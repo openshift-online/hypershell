@@ -31,8 +31,10 @@ Runs for one item are serialized: an active run always finishes, and later
 events queue behind it. GitHub keeps only the newest pending run, so every run
 starts the agents that the item's current labels require, whichever event
 started it. An attempt claim on the item stops a second run from starting an
-agent that is already in progress. After a failed attempt, the sweep waits 30 minutes,
-then 60, then 120, and so on before retrying. After three consecutive failures
+agent that is already in progress. After a failed attempt, every run waits 30 minutes,
+then 60, then 120, and so on before retrying, including a label event that was
+queued behind the failed run. A run step that fails before the attempt ends
+counts as a failed attempt; a cancelled run does not. After three consecutive failures
 of the same agent without a phase change, the item is labeled
 `agent/blocked` with links to the failed runs. Remove the label after fixing
 the cause.

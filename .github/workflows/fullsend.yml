@@ -394,7 +394,7 @@ jobs:
             fi
             claim_id="$(jq -r .comment_id <<<"${claim}")"
             # The always() step below records an outcome for a claim this loop cannot finish.
-            printf '%s\n' "${claim_id}" >> "${RUNNER_TEMP}/open-claims"
+            printf '%s %s\n' "${claim_id}" "${agent}" >> "${RUNNER_TEMP}/open-claims"
             token_file="${RUNNER_TEMP}/gh-${role}"
             ${DISPATCH} app-token --role "${role}" --out "${token_file}" >/dev/null
             # SDLC-HOST-07: keep the role identity valid for the whole harness timeout.
@@ -442,13 +442,10 @@ jobs:
             wait "${refresher}" 2>/dev/null || true
             rm -f "${token_file}"
             outcome=success; [ "${agent_rc}" -eq 0 ] || outcome=failure
+            # Kept for the always() step if this step stops before the claim is released.
+            printf '%s\n' "${outcome}" > "${RUNNER_TEMP}/claim-${claim_id}.outcome"
             python3 .hypershell/execute-sdlc/sdlc_metrics.py push --agent "${agent}" --status 0 --outcome "${outcome}" || true
             ${DISPATCH} app-token --role dispatch --out "${RUNNER_TEMP}/gh-dispatch" >/dev/null
-            # SDLC-HOST-13: record the outcome against the claim, which releases it.
-            if GH_TOKEN="$(cat "${RUNNER_TEMP}/gh-dispatch")" ${DISPATCH} release --comment-id "${claim_id}" --outcome "${outcome}" >/dev/null; then
-              grep -vxF "${claim_id}" "${RUNNER_TEMP}/open-claims" > "${RUNNER_TEMP}/open-claims.next" || true
-              mv "${RUNNER_TEMP}/open-claims.next" "${RUNNER_TEMP}/open-claims"
-            fi
             if [ "${agent_rc}" -eq 0 ]; then
               results+=("${agent}=success")
             else
@@ -456,6 +453,12 @@ jobs:
               results+=("${agent}=failure (exit ${agent_rc})")
               GH_TOKEN="$(cat "${RUNNER_TEMP}/gh-dispatch")" \
                 ${DISPATCH} record-failure --item "${ITEM}" --agent "${agent}" --run-url "${RUN_URL}" || true
+              : > "${RUNNER_TEMP}/claim-${claim_id}.failure-recorded"
+            fi
+            # SDLC-HOST-13: record the outcome against the claim, which releases it.
+            if GH_TOKEN="$(cat "${RUNNER_TEMP}/gh-dispatch")" ${DISPATCH} release --comment-id "${claim_id}" --outcome "${outcome}" >/dev/null; then
+              grep -vxF "${claim_id} ${agent}" "${RUNNER_TEMP}/open-claims" > "${RUNNER_TEMP}/open-claims.next" || true
+              mv "${RUNNER_TEMP}/open-claims.next" "${RUNNER_TEMP}/open-claims"
             fi
           done < <(jq -r '.[] | [.agent, .role] | @tsv' <<<"${AGENTS}")
           printf '%s\n' "${results[@]}" > "${RUNNER_TEMP}/agent-results"
@@ -467,14 +470,29 @@ jobs:
         if: always() && steps.select.outputs.run == 'true'
         env:
           OUTCOME: ${{ job.status == 'cancelled' && 'cancelled' || 'interrupted' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           [ -s "${RUNNER_TEMP}/open-claims" ] || exit 0
           ${DISPATCH} app-token --role dispatch --out "${RUNNER_TEMP}/gh-dispatch" >/dev/null
           rc=0
-          while read -r claim_id; do
+          while read -r claim_id agent; do
             [ -n "${claim_id}" ] || continue
-            GH_TOKEN="$(cat "${RUNNER_TEMP}/gh-dispatch")" ${DISPATCH} release --comment-id "${claim_id}" --outcome "${OUTCOME}" || rc=1
+            # An attempt that ended keeps its own outcome; one that never ended takes the job's.
+            outcome="${OUTCOME}"
+            if [ -s "${RUNNER_TEMP}/claim-${claim_id}.outcome" ]; then
+              outcome="$(cat "${RUNNER_TEMP}/claim-${claim_id}.outcome")"
+            fi
+            GH_TOKEN="$(cat "${RUNNER_TEMP}/gh-dispatch")" ${DISPATCH} release --comment-id "${claim_id}" --outcome "${outcome}" >/dev/null || rc=1
+            # SDLC-HOST-06/13: an interrupted or failed attempt counts toward backoff and blocking.
+            case "${outcome}" in
+              failure | interrupted)
+                if [ ! -e "${RUNNER_TEMP}/claim-${claim_id}.failure-recorded" ]; then
+                  GH_TOKEN="$(cat "${RUNNER_TEMP}/gh-dispatch")" \
+                    ${DISPATCH} record-failure --item "${ITEM}" --agent "${agent}" --run-url "${RUN_URL}" || rc=1
+                fi
+                ;;
+            esac
           done < "${RUNNER_TEMP}/open-claims"
           exit $rc
 

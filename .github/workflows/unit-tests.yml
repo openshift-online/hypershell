@@ -250,5 +250,16 @@ jobs:
         with:
           go-version-file: .hypershell/execute-sdlc/dispatcher/go.mod
           cache-dependency-path: .hypershell/execute-sdlc/dispatcher/go.sum
+      - name: Install the pinned fullsend for the routing agreement tests
+        # SDLC-HOST-03.04: the native-vs-state route tests and the harness
+        # trigger checks skip without fullsend. Use the version the hosted
+        # workflow pins, so the tests check the router production runs.
+        run: |
+          set -euo pipefail
+          FULLSEND_VERSION="$(sed -n 's/^  FULLSEND_VERSION: *//p' .github/workflows/fullsend.yml)"
+          [ -n "${FULLSEND_VERSION}" ] || { echo "::error::FULLSEND_VERSION not found in fullsend.yml"; exit 1; }
+          export FULLSEND_VERSION
+          bash .hypershell/execute-sdlc/hosted-install.sh fullsend
+          echo "${HOME}/.local/bin" >> "$GITHUB_PATH"
       - name: Run discovered *_test.sh tests
         run: make ci-test

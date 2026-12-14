@@ -162,7 +162,10 @@ labels.
   itself. While the event's label is still on the item, the native route and
   the state route SHALL select the same agents for the same live labels: there
   is one routing rule. When the event's label is no longer on the item, the
-  run SHALL use the state route.
+  run SHALL use the state route. Failure backoff (SDLC-HOST-06) and attempt
+  claims (SDLC-HOST-13) SHALL hold the native route's agents as they hold the
+  state route's, so a label event queued behind a run that already attempted
+  the agent does not start it again at once.
 - **Sweeps, operator runs, CI completion and default-branch pushes** SHALL use
   the state route. For CI completion, default-branch pushes and sweeps, the
   run first converges the item's code state (SDLC-HOST-04) and then routes the
@@ -213,6 +216,14 @@ post-script's phase transition triggers the next phase without polling.
 - AND a phase transition replaced `agent/workable` with `agent/reviewable-spec` before the run executes
 - WHEN the run selects agents
 - THEN it SHALL select the agents that `agent/reviewable-spec` requires
+
+#### Scenario: SDLC-HOST-03.06 -- Queued label event does not repeat a failed attempt
+
+- GIVEN a `refresh` run that labeled an item `agent/code-conflicts` and then started `code-implementation` in the same run
+- AND that attempt failed and recorded its failure marker and outcome
+- WHEN the run for the `agent/code-conflicts` label event executes within the backoff period
+- THEN it SHALL NOT start `code-implementation`
+- AND the summary SHALL name the failure backoff as the reason
 - AND it SHALL NOT select `spec-implementation`
 
 ### Requirement: SDLC-HOST-04 -- Mechanical code-state convergence
@@ -310,7 +321,7 @@ results in at most one sweep interval of delay.
 When an agent attempt fails, the workflow SHALL record a machine-readable
 failure marker on the item. The marker carries the agent name, attempt
 outcome, run URL, and the item's phase labels at launch. A later attempt of
-the same agent SHALL be held by state routing (SDLC-HOST-03) for a backoff period, which
+the same agent SHALL be held by every route (SDLC-HOST-03) for a backoff period, which
 doubles with each consecutive failure starting at one sweep interval. When an
 agent reaches `FULLSEND_MAX_FAILURES` consecutive failures on an item, with no
 successful phase transition since the first of them, the workflow SHALL apply
@@ -596,8 +607,8 @@ completion or default-branch push), the item labels the run read when it
 selected agents, and each agent it chose or the reason it chose none.
 Credentials SHALL never appear in logs, summaries, matrix data or job outputs.
 
-When a `refresh` run dispatches an agent because of a phase label that the run
-did not write itself, the workflow SHALL log `dispatched after superseded
+When a `refresh` run that is not a dry run dispatches an agent because of a
+phase label that the run did not write itself, the workflow SHALL log `dispatched after superseded
 trigger` with that label and the time since the label was most recently
 applied, in the job log and the step summary.
 
@@ -669,7 +680,13 @@ claims. A claim holds while all of these are true:
 
 When an attempt ends, with any outcome, the workflow SHALL record the outcome
 against the attempt's claim. A failed attempt SHALL also record its failure
-marker (SDLC-HOST-06), and failure backoff then governs the retry. A claim
+marker (SDLC-HOST-06), and failure backoff then governs the retry. An attempt
+whose workflow step fails before the attempt's outcome is recorded counts as
+failed: the workflow SHALL record the outcome `interrupted` against its claim
+and a failure marker. An attempt in a cancelled run, including a run that
+reaches the job timeout, SHALL record the outcome `cancelled` and no failure
+marker; the harness timeout, which is shorter, already ends a hung agent as a
+failed attempt. A claim
 SHALL NOT count as a failure or as a review rejection. The per-item concurrency
 group (SDLC-HOST-05) SHALL remain: claims make starts idempotent across runs,
 and the group keeps two runs for one item from executing at once.
@@ -702,3 +719,10 @@ and the group keeps two runs for one item from executing at once.
 - GIVEN a comment in the claim format written by a human account
 - WHEN a run routes the item
 - THEN the comment SHALL NOT hold any agent
+
+#### Scenario: SDLC-HOST-13.05 -- Interrupted attempt counts as a failure
+
+- GIVEN a `code-implementation` attempt whose run step fails before the attempt's outcome is recorded
+- WHEN the job's always-run steps execute
+- THEN the attempt's claim SHALL record the outcome `interrupted`
+- AND a failure marker for `code-implementation` SHALL be recorded on the item

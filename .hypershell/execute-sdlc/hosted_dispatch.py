@@ -320,16 +320,24 @@ def route_mode(mode, labels, event_label):
     return mode
 
 
-def state_agents(forge, item, item_events, bot_login, now, item_comments=None):
-    """State routing: synthetic label-added events for the live labels, minus backoff."""
+def apply_backoff(forge, item, item_events, bot_login, now, selected, item_comments=None):
+    """SDLC-HOST-06: split routed agents into (due, held) by failure backoff.
+
+    Every route applies it (SDLC-HOST-03), so a label event queued behind a run
+    that already attempted the agent and failed does not start it again at once.
+    """
     agents, held = [], []
-    selected = forge.classify(item)
     if item_comments is None:
         item_comments = forge.comments(item['number']) if selected else []
     for agent in selected:
         until = backoff_until(failures(item_comments, item_events, agent, bot_login))
         (held if until > now else agents).append((agent, until))
     return [agent for agent, _ in agents], held
+
+
+def state_agents(forge, item, item_events, bot_login, now, item_comments=None):
+    """State routing: synthetic label-added events for the live labels, minus backoff."""
+    return apply_backoff(forge, item, item_events, bot_login, now, forge.classify(item), item_comments)
 
 
 def code_stage_pr(forge, item, prs):
@@ -368,13 +376,15 @@ def cmd_plan(args, forge):
                 agents = []
             elif args.agent:
                 agents = [args.agent]
-            elif route == 'event':
-                agents = dispatch_native(args.fullsend_dir)
-                if not agents:
-                    summary.append(dict(seen, skipped='no harness matched the event'))
-                    continue
             else:
-                agents, held = state_agents(forge, item, item_events, args.bot_login, now)
+                if route == 'event':
+                    native = dispatch_native(args.fullsend_dir)
+                    if not native:
+                        summary.append(dict(seen, skipped='no harness matched the event'))
+                        continue
+                    agents, held = apply_backoff(forge, item, item_events, args.bot_login, now, native)
+                else:
+                    agents, held = state_agents(forge, item, item_events, args.bot_login, now)
                 for agent, until in held:
                     summary.append(dict(seen, held=agent, until=iso(until)))
                 if not agents:
@@ -438,11 +448,14 @@ def cmd_select(args, forge):
         if args.agent not in roles or args.agent in LIFECYCLE_AGENTS:
             raise HostedError(f'{args.agent} is not a registered phase harness')
         result['route'], agents = 'forced', [args.agent]
-    elif mode == 'event':
-        result['route'], agents = 'native', dispatch_native(args.fullsend_dir)
     else:
-        result['route'] = 'state'
-        agents, held = state_agents(forge, item, item_events, args.bot_login, now, item_comments)
+        if mode == 'event':
+            result['route'] = 'native'
+            agents, held = apply_backoff(forge, item, item_events, args.bot_login, now,
+                                         dispatch_native(args.fullsend_dir), item_comments)
+        else:
+            result['route'] = 'state'
+            agents, held = state_agents(forge, item, item_events, args.bot_login, now, item_comments)
         held_reasons += [f'{agent}: failure backoff until {iso(until)}' for agent, until in held]
     # SDLC-HOST-13: an in-flight attempt of the same agent holds it. The run
     # step re-checks and records the claim immediately before the agent starts.
@@ -472,7 +485,8 @@ def cmd_select(args, forge):
         reasons = ['no harness matched the current labels']
     if converged:
         reasons.insert(0, 'code state converged; routed the new labels in this run')
-    if args.mode == 'refresh':
+    # A dry run starts no agent, so it reports no superseded-trigger dispatch.
+    if args.mode == 'refresh' and not args.dry_run:
         result['notes'] = superseded_notes(args.fullsend_dir, selected, result['labels'], written,
                                            item_events, now)
         for note in result['notes']:

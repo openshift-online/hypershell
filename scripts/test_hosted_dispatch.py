@@ -238,6 +238,17 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(result['matrix']['include'], [dict(item=7, mode='event', agent='')])
         self.assertEqual(result['summary'][0]['agents'], ['spec-review'])
 
+    def test_label_event_queued_behind_a_failed_attempt_is_held(self):
+        # Verifies: SDLC-HOST-03.06
+        events = [grant(), grant(DISPATCH, 'Bot', 20, 'agent/code-conflicts', ago(600))]
+        forge = FakeForge([issue(1, CONFLICTS)], {1: events}, WRITER, prs=[PR50],
+                          comments={1: [marker_comment('code-implementation', ago(60))]})
+        event = dict(action='labeled', issue=dict(number=1), label=dict(name='agent/code-conflicts'))
+        with patch.object(hd, 'dispatch_native', return_value=['code-implementation']):
+            result = self.plan(forge, 'issues', event)
+        self.assertEqual(result['matrix']['include'], [])
+        self.assertEqual(result['summary'][0]['held'], 'code-implementation')
+
     def test_refresh_plans_code_stage_items_for_convergence(self):
         # Verifies: SDLC-HOST-11.02
         labels = [SCOPE, hd.ALLOWED, 'agent/review-spec-approved', 'agent/code-conflicts']
@@ -357,6 +368,33 @@ class SelectTests(unittest.TestCase):
         age = int(note.split(' applied ')[1].split('s ago')[0])
         self.assertTrue(9 <= age <= 15, note)
         logged.assert_any_call(note)
+
+    def test_dry_run_refresh_reports_no_superseded_dispatch(self):
+        # Verifies: SDLC-HOST-11.01
+        labels = [SCOPE, hd.ALLOWED, 'agent/review-spec-approved', 'agent/code-conflicts']
+        events = [grant(), grant(DISPATCH, 'Bot', 20, 'agent/code-conflicts', ago(10))]
+        forge = FakeForge([issue(1, labels)], {1: events}, WRITER, prs=[PR50], classify=by_labels)
+        with patch.object(hd.Forge, 'code_state', side_effect=code_state_current(forge)), \
+                patch.object(hd, 'log') as logged:
+            result = hd.cmd_select(hd.parse_args(['--dry-run', '--bot-login', DISPATCH, 'select', '--event-path', '',
+                                                  '--item', '1', '--mode', 'refresh']), forge)
+        self.assertEqual([entry['agent'] for entry in result['agents']], ['code-implementation'])
+        self.assertEqual(result['notes'], [])
+        logged.assert_not_called()
+
+    def test_label_event_queued_behind_a_failed_attempt_does_not_repeat_it(self):
+        # Verifies: SDLC-HOST-03.06
+        # A refresh run wrote agent/code-conflicts, started code-implementation in
+        # the same run, and the attempt failed. The queued label-event run follows.
+        events = [grant(), grant(DISPATCH, 'Bot', 20, 'agent/code-conflicts', ago(600))]
+        comments = [claim_comment('code-implementation', CONFLICT_PHASE, 590, outcome='failure', comment_id=3),
+                    marker_comment('code-implementation', ago(60))]
+        forge = FakeForge([issue(1, CONFLICTS)], {1: events}, WRITER, prs=[PR50], comments={1: comments})
+        with patch.object(hd, 'dispatch_native', return_value=['code-implementation']):
+            result = select(forge, '--item', '1', '--mode', 'event', '--event-label', 'agent/code-conflicts')
+        self.assertEqual(result['route'], 'native')
+        self.assertEqual(result['agents'], [])
+        self.assertIn('code-implementation: failure backoff until', result['reason'])
 
     def test_base_movement_conflict_starts_code_implementation_in_the_same_run(self):
         # Verifies: SDLC-HOST-04.01
@@ -545,6 +583,72 @@ class ClaimTests(unittest.TestCase):
                          {'agent/review-spec-approved', 'agent/review-code-rejected', 'agent/code-conflicts'})
         self.assertEqual(triggers['issue-triage'], {hd.ALLOWED})
         self.assertGreater(hd.harness_timeouts(fullsend)['code-implementation'], 20)
+
+
+def workflow_step_script(name):
+    """The run script of the named step in .github/workflows/fullsend.yml."""
+    lines = (ROOT/'.github/workflows/fullsend.yml').read_text().splitlines()
+    start = next(i for i, line in enumerate(lines) if line.strip() == f'- name: {name}')
+    run = next(i for i in range(start + 1, len(lines)) if lines[i].strip() == 'run: |')
+    indent = len(lines[run]) - len(lines[run].lstrip()) + 2
+    body = []
+    for line in lines[run + 1:]:
+        if line.strip() and len(line) - len(line.lstrip()) < indent:
+            break
+        body.append(line[indent:])
+    return '\n'.join(body) + '\n'
+
+
+STUB_DISPATCH = """#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "${STUB_LOG}"
+if [ "$1" = app-token ]; then
+  while [ $# -gt 0 ]; do [ "$1" = --out ] && printf tok > "$2"; shift; done
+fi
+"""
+
+
+class WorkflowClaimTests(unittest.TestCase):
+    """The always() step that closes the claims a failed or cancelled run step left open."""
+
+    def run_step(self, job_outcome, claims):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        stub = tmp/'dispatch'
+        stub.write_text(STUB_DISPATCH)
+        stub.chmod(0o755)
+        lines = []
+        for claim_id, agent, outcome, recorded in claims:
+            lines.append(f'{claim_id} {agent}')
+            if outcome:
+                (tmp/f'claim-{claim_id}.outcome').write_text(outcome + '\n')
+            if recorded:
+                (tmp/f'claim-{claim_id}.failure-recorded').write_text('')
+        (tmp/'open-claims').write_text('\n'.join(lines) + '\n')
+        env = dict(os.environ, DISPATCH=str(stub), RUNNER_TEMP=str(tmp), STUB_LOG=str(tmp/'log'),
+                   OUTCOME=job_outcome, ITEM='7', RUN_URL='https://ci/run/9')
+        result = subprocess.run(['bash', '-c', workflow_step_script('Record unfinished attempt outcomes (always)')],
+                                env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return [line for line in (tmp/'log').read_text().splitlines() if not line.startswith('app-token')]
+
+    def test_interrupted_attempt_records_its_outcome_and_a_failure_marker(self):
+        # Verifies: SDLC-HOST-13.05
+        calls = self.run_step('interrupted', [('103', 'code-implementation', None, False)])
+        self.assertEqual(calls, ['release --comment-id 103 --outcome interrupted',
+                                 'record-failure --item 7 --agent code-implementation --run-url https://ci/run/9'])
+
+    def test_cancelled_attempt_records_no_failure_marker(self):
+        calls = self.run_step('cancelled', [('103', 'code-implementation', None, False)])
+        self.assertEqual(calls, ['release --comment-id 103 --outcome cancelled'])
+
+    def test_ended_attempts_keep_their_outcome_and_record_one_marker(self):
+        calls = self.run_step('interrupted', [('101', 'code-review', 'failure', True),
+                                              ('102', 'spec-review', 'failure', False),
+                                              ('104', 'issue-triage', 'success', False)])
+        self.assertEqual(calls, ['release --comment-id 101 --outcome failure',
+                                 'release --comment-id 102 --outcome failure',
+                                 'record-failure --item 7 --agent spec-review --run-url https://ci/run/9',
+                                 'release --comment-id 104 --outcome success'])
 
 
 @unittest.skipUnless(shutil.which('fullsend'), 'fullsend CLI is not installed')
