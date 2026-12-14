@@ -347,6 +347,10 @@ type ReconcileOpts struct {
 	// Empty string uses the cluster default (runc). Set to "kata" or "kata-remote"
 	// to run sandboxes inside lightweight VMs for hardware-enforced isolation.
 	SandboxRuntimeClass string
+	// WorkspaceStorageClass is the StorageClass of every new sandbox workspace
+	// claim (GATEWAY_WORKSPACE_STORAGE_CLASS, OSG-CORE-22). Empty uses the
+	// cluster default StorageClass.
+	WorkspaceStorageClass string
 	// AllowedPodLabels is the deployment-wide set of Pod label keys, or
 	// `<prefix>/*` patterns, a gateway client may set on its sandbox Pods
 	// (GATEWAY_ALLOWED_POD_LABELS, OSG-CORE-21). It applies to every workspace mode.
