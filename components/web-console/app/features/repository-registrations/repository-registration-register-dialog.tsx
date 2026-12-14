@@ -298,15 +298,18 @@ export function RepositoryRegisterDialog({
   const [canRetry, setCanRetry] = useState(false);
   const [isLookingUp, setIsLookingUp] = useState(false);
   const lookupRef = useRef<AbortController | null>(null);
+  const isMountedRef = useRef(false);
   const isBusy = register.isPending || isLookingUp;
 
-  // Cancels a running lookup of the conflicting registration on close.
-  useEffect(
-    () => () => {
+  // Cancels a running lookup of the conflicting registration when the form
+  // goes away, and stops a late result from moving the user.
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
       lookupRef.current?.abort();
-    },
-    [],
-  );
+    };
+  }, []);
 
   const markUrl = (error: RepositoryRegisterUrlError) => {
     setUrlError(error);
@@ -349,7 +352,12 @@ export function RepositoryRegisterDialog({
     setShowSummary(false);
     setUrlError(undefined);
     try {
-      onRegistered(await register.mutateAsync(request));
+      const repository = await register.mutateAsync(request);
+      // The cache already holds the registration; a user who left the page
+      // stays where they are.
+      if (isMountedRef.current) {
+        onRegistered(repository);
+      }
     } catch (error) {
       const outcome = repositoryRegisterFailure(error);
       switch (outcome.kind) {
@@ -383,6 +391,8 @@ export function RepositoryRegisterDialog({
     value: string,
   ) => {
     setValues((current) => ({ ...current, [field]: value }));
+    // Changed entries are a new request, not a retry.
+    setCanRetry(false);
     if (field === "url") {
       setUrlError(undefined);
     }

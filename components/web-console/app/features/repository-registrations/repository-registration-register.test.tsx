@@ -3,17 +3,26 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { IntlProvider } from "react-intl";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import {
+  createMemoryRouter,
+  Outlet,
+  RouterProvider,
+  useLocation,
+  useParams,
+} from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   defaultRepositoryRegistrationListRequest,
   RepositoryRegistrationOperationError,
+  type RepositoryRegistration,
   type RepositoryRegistrationFailureKind,
   type RepositoryRegistrationOperations,
 } from "../../application/repository-registrations/repository-registration-types";
 import { englishMessages } from "../../i18n/catalog";
+import { useRouteHeadingFocus } from "../shell/route-focus";
 import { pendingRepositoryRegistration } from "./fixtures/repository-registration-fixtures";
+import { RepositoryRegistrationDetailPage } from "./repository-registration-detail-page";
 import { repositoryRegistrationQueryKeys } from "./repository-registration-query-keys";
 import { RepositoryRegistrationsPage } from "./repository-registrations-page";
 import { RequireRepositoryRegistrationAccess } from "./require-repository-registration-access";
@@ -65,16 +74,48 @@ function Harness() {
   );
 }
 
-function renderPage() {
+function DetailRoute() {
+  const { repositoryId = "" } = useParams();
+  return (
+    <RepositoryRegistrationDetailPage
+      collectionHref={collectionPath}
+      gatewaysHref="/gateways"
+      repositoryId={repositoryId}
+    />
+  );
+}
+
+/** The main region of the shell with its route heading focus. */
+function ShellMain() {
+  const { pathname } = useLocation();
+  useRouteHeadingFocus(pathname);
+  return (
+    <main id="main-content">
+      <Outlet />
+    </main>
+  );
+}
+
+/**
+ * Renders the collection page; `detail` chooses a stub detail route or the
+ * real detail page.
+ */
+function renderPage(detail: "page" | "stub" = "stub") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   const router = createMemoryRouter(
     [
-      { element: <Harness />, path: collectionPath },
       {
-        element: <h1>{detailHeading}</h1>,
-        path: "/repositories/:repositoryId",
+        children: [
+          { element: <Harness />, path: collectionPath },
+          {
+            element:
+              detail === "page" ? <DetailRoute /> : <h1>{detailHeading}</h1>,
+            path: "/repositories/:repositoryId",
+          },
+        ],
+        element: <ShellMain />,
       },
     ],
     { initialEntries: [collectionPath] },
@@ -101,6 +142,13 @@ function failure(
 ) {
   return new RepositoryRegistrationOperationError(kind, options);
 }
+
+/** The sessions that may register: label, roles, and auth enabled. */
+const registerRoles = [
+  ["gateway:creator", ["gateway:creator"], true],
+  ["platform:admin", ["platform:admin"], true],
+  ["no-auth development mode", [], false],
+] as const;
 
 interface AlertRow {
   error: RepositoryRegistrationOperationError;
@@ -147,11 +195,7 @@ beforeEach(() => {
 
 describe("register action", () => {
   // Verifies: WEB-REPO-12, WEB-REPO-12.02
-  it.each([
-    ["gateway:creator", ["gateway:creator"], true],
-    ["platform:admin", ["platform:admin"], true],
-    ["no-auth development mode", [], false],
-  ] as const)(
+  it.each(registerRoles)(
     "is in the toolbar for %s, between the filter and the pagination",
     async (_label, roles, authEnabled) => {
       session.roles = [...roles];
@@ -202,28 +246,35 @@ describe("register action", () => {
   });
 
   // Verifies: WEB-REPO-12.01, WEB-REPO-10
-  it("is the Empty state action and opens the form with focus in the URL field", async () => {
-    operations.listRepositoryRegistrations.mockResolvedValue({
-      items: [],
-      page: 1,
-      size: 20,
-      total: 0,
-    });
-    renderPage();
-    await screen.findByRole("heading", { name: "No repository is registered" });
+  it.each(registerRoles)(
+    "is the Empty state action for %s and opens the form with focus in the URL field",
+    async (_label, roles, authEnabled) => {
+      session.roles = [...roles];
+      session.authEnabled = authEnabled;
+      operations.listRepositoryRegistrations.mockResolvedValue({
+        items: [],
+        page: 1,
+        size: 20,
+        total: 0,
+      });
+      renderPage();
+      await screen.findByRole("heading", {
+        name: "No repository is registered",
+      });
 
-    const dialog = await openForm();
+      const dialog = await openForm();
 
-    expect(
-      within(dialog).getByText(/Only a public repository on github.com/u),
-    ).toBeTruthy();
-    await waitFor(() => {
-      expect(document.activeElement).toBe(urlField());
-    });
-    expect(urlField().getAttribute("aria-describedby")).toContain("help");
-    expect(urlField().hasAttribute("required")).toBe(true);
-    expect(nameField().hasAttribute("required")).toBe(false);
-  });
+      expect(
+        within(dialog).getByText(/Only a public repository on github.com/u),
+      ).toBeTruthy();
+      await waitFor(() => {
+        expect(document.activeElement).toBe(urlField());
+      });
+      expect(urlField().getAttribute("aria-describedby")).toContain("help");
+      expect(urlField().hasAttribute("required")).toBe(true);
+      expect(nameField().hasAttribute("required")).toBe(false);
+    },
+  );
 
   // Verifies: WEB-REPO-12, WEB-REPO-10
   it("cancels without a request and returns focus to the action", async () => {
@@ -320,7 +371,7 @@ describe("register form", () => {
 });
 
 describe("register result", () => {
-  // Verifies: WEB-REPO-13, WEB-REPO-13.01, WEB-REPO-13.06
+  // Verifies: WEB-REPO-13
   it("caches the new registration and opens its detail page", async () => {
     const created = { ...pendingRepositoryRegistration, id: "r9" };
     operations.registerRepository.mockResolvedValue(created);
@@ -337,6 +388,83 @@ describe("register result", () => {
       queryClient.getQueryData(repositoryRegistrationQueryKeys.detail("r9")),
     ).toEqual(created);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  // Verifies: WEB-REPO-13.01, WEB-REPO-08.02, WEB-REPO-10
+  it("opens the enforce guidance from the 201 response and focuses its heading", async () => {
+    const created: RepositoryRegistration = {
+      ...pendingRepositoryRegistration,
+      id: "r9",
+      registrant: "user-a",
+    };
+    operations.registerRepository.mockResolvedValue(created);
+    const { queryClient } = renderPage("page");
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    await openForm();
+
+    await fillAndSubmit("https://github.com/acme/app");
+
+    const heading = await screen.findByRole("heading", {
+      level: 1,
+      name: "app",
+    });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(heading);
+    });
+    const enforceTitle = screen.getByText("This registration is not Verified");
+    expect(
+      enforceTitle.closest(".pf-v6-c-alert")?.getAttribute("class"),
+    ).toContain("pf-m-warning");
+    expect(
+      screen.getByText(/^A Pending registration expires at /u),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Copy the file content" }),
+    ).toBeTruthy();
+    const link = screen.getByRole("link", {
+      name: "Create the file on GitHub (opens in a new tab)",
+    });
+    expect(link.getAttribute("href")).toMatch(
+      /^https:\/\/github\.com\/acme\/app\/new\/main\?filename=/u,
+    );
+    expect(operations.getRepositoryRegistration).not.toHaveBeenCalled();
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: repositoryRegistrationQueryKeys.lists(),
+    });
+  });
+
+  // Verifies: WEB-REPO-13.06
+  it("opens the observe alert and the repository problem guidance", async () => {
+    operations.registerRepository.mockResolvedValue({
+      ...pendingRepositoryRegistration,
+      forgeFullName: "acme/secret",
+      id: "r8",
+      name: "secret",
+      registrant: "user-a",
+      url: "https://github.com/acme/secret",
+      verificationMode: "observe",
+      verificationReason: "RepositoryNotPublic",
+    });
+    renderPage("page");
+    await openForm();
+
+    await fillAndSubmit("https://github.com/acme/secret");
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "secret" }),
+    ).toBeTruthy();
+    const observeTitle = screen.getByText(
+      "Verification is not enforced on this instance.",
+    );
+    expect(
+      observeTitle.closest(".pf-v6-c-alert")?.getAttribute("class"),
+    ).toContain("pf-m-info");
+    expect(
+      screen.getByText(
+        "Only a public repository can verify. Make the repository public, then request a verification.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Copy/u })).toBeNull();
   });
 
   // Verifies: WEB-REPO-13, WEB-REPO-13.04
@@ -614,5 +742,21 @@ describe("register result", () => {
     await screen.findByRole("heading", { name: detailHeading });
     expect(router.state.location.pathname).toBe("/repositories/r3");
     expect(operations.registerRepository).toHaveBeenCalledTimes(2);
+  });
+
+  // Verifies: WEB-REPO-13.05
+  it("makes a changed entry a new request instead of a retry", async () => {
+    operations.registerRepository.mockRejectedValue(
+      failure("unavailable", { code: "forge_unavailable", statusCode: 503 }),
+    );
+    renderPage();
+    await openForm();
+    await fillAndSubmit("https://github.com/acme/app");
+    await screen.findByRole("button", { name: "Try again" });
+
+    await userEvent.type(nameField(), "x");
+
+    expect(screen.getByRole("button", { name: "Register" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 });

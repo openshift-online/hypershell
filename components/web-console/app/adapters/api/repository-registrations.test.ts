@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { buildRegistrationGuidance } from "../../application/repository-registrations/registration-guidance";
 import {
+  repositoryRegistrationLookupUrlMaxLength,
   RepositoryRegistrationOperationError,
   type RepositoryRegistrationListRequest,
 } from "../../application/repository-registrations/repository-registration-types";
@@ -488,6 +489,21 @@ describe("register adapter", () => {
     await expect(
       adapter.findVerifiedRepository("https://github.com/acme/tools", context),
     ).resolves.toBeNull();
+  });
+
+  // Verifies: WEB-REPO-09, WEB-REPO-13.03
+  it("keeps the longest conflict lookup URL under 2 KiB", async () => {
+    const { adapter, request } = setup(json(200, { items: [] }));
+    // Each character of a three-byte UTF-8 URL is nine URL characters, more
+    // than an escaped `'`, `%`, or `_`.
+    await adapter.findVerifiedRepository(
+      "\u20ac".repeat(repositoryRegistrationLookupUrlMaxLength),
+      context,
+    );
+    const url = request(0).url;
+    expect(url).toContain(`${base}?`);
+    expect(url).toContain("%E2%82%AC");
+    expect(url.length).toBeLessThan(2048);
   });
 
   // Verifies: WEB-REPO-13
