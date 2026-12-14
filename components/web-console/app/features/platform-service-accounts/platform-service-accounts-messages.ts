@@ -146,7 +146,7 @@ export const platformServiceAccountsMessages = defineMessages({
   repositoryManagedRefusal: {
     id: "app.platformServiceAccounts.repository.managedRefusal",
     defaultMessage:
-      "This account is managed by its repository, so this change is not allowed here. Change it in the repository declaration.",
+      "This account is managed by its repository, so this change isn't allowed here. Change it in the repository declaration.",
     description:
       "Message when the API returns 409 service_account_managed_by_repository.",
   },
