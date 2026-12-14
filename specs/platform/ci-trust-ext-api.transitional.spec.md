@@ -115,8 +115,9 @@ path, the broker SHALL detect whether the federation client is still public:
 2. When Keycloak answers with the OAuth error `invalid_client` (HTTP `400` or `401`),
    which it returns once the federation client is confidential, and
    `HYPERSHELL_CI_BROKER_ASSERTION_TOKEN_FILE` is set, the broker SHALL send the same
-   request one more time with the client assertion of PLAT-CITR-19, and use that
-   answer.
+   exchange one more time with the client assertion of PLAT-CITR-19, and use that
+   answer. The second request SHALL carry the same form without `client_id`, as
+   PLAT-CITR-17 step 6 requires for a request with a client assertion.
 3. In every other case it SHALL use the first answer. An `invalid_client` answer with no
    assertion file is a Keycloak failure (PLAT-CITR-17, step 7).
 
@@ -148,7 +149,7 @@ tokens only for imported accounts.
 - AND the federation client is confidential
 - WHEN a CI run whose token matches a Ready `CITrust` posts it to the broker
 - THEN Keycloak SHALL answer the first request, which has no client authentication, with `invalid_client`
-- AND the broker SHALL send the request one more time with the client assertion, and return the token from that answer
+- AND the broker SHALL send the request one more time with the client assertion and without `client_id`, and return the token from that answer
 
 #### Scenario: PLAT-CITT-02.03 -- No assertion to retry with
 

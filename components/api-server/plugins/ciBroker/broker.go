@@ -380,9 +380,10 @@ func (b *Broker) exchangeCITrust(ctx context.Context, req Request, p *Provider, 
 	if r, ok := b.accept(ctx, accepted, fact); !ok {
 		return r
 	}
+	// The form carries no client_id: federationExchange adds it only to the
+	// public-client attempt (PLAT-CITR-17 step 6, PLAT-CITT-02).
 	form := url.Values{
 		"grant_type":         {grantTokenExchange},
-		"client_id":          {b.Config.ClientID},
 		"subject_token":      {req.SubjectToken},
 		"subject_token_type": {tokenTypeJWT},
 		"subject_issuer":     {p.IdpAlias},
@@ -482,9 +483,18 @@ func tokenPayload(token string) (map[string]any, bool) {
 // federationExchange sends form as the federation client with the client
 // authentication of PLAT-CITR-19, or the public-client detection of
 // PLAT-CITT-02: at most two requests.
+//
+// Only the public attempt names the client with client_id. The request with
+// the client assertion carries no client_id: Keycloak finds the client from
+// the assertion's issuer and subject, and Keycloak 26.6 and later refuse a
+// client_id that differs from the assertion sub with invalid_client
+// (OBS-PRB-06, PLAT-CITR-17 step 6). The account path does the same
+// (PLAT-PSA-25).
 func (b *Broker) federationExchange(ctx context.Context, form url.Values) (TokenResponse, error) {
 	if b.Config.PublicClient {
-		token, err := b.Keycloak.Token(ctx, form)
+		public := cloneForm(form)
+		public.Set("client_id", b.Config.ClientID)
+		token, err := b.Keycloak.Token(ctx, public)
 		var oe *OAuthError
 		if err == nil || !errors.As(err, &oe) || oe.Code != "invalid_client" ||
 			(oe.Status != http.StatusBadRequest && oe.Status != http.StatusUnauthorized) ||
@@ -496,13 +506,20 @@ func (b *Broker) federationExchange(ctx context.Context, form url.Values) (Token
 	if err != nil {
 		return TokenResponse{}, err
 	}
-	withAuth := url.Values{}
-	for k, v := range form {
-		withAuth[k] = append([]string(nil), v...)
-	}
+	withAuth := cloneForm(form)
+	withAuth.Del("client_id")
 	withAuth.Set("client_assertion_type", clientAssertionTypeJWT)
 	withAuth.Set("client_assertion", assertion)
 	return b.Keycloak.Token(ctx, withAuth)
+}
+
+// cloneForm copies form, so that one attempt cannot change another's form.
+func cloneForm(form url.Values) url.Values {
+	c := make(url.Values, len(form)+2)
+	for k, v := range form {
+		c[k] = append([]string(nil), v...)
+	}
+	return c
 }
 
 func (b *Broker) readAssertion() (string, error) {

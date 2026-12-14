@@ -859,12 +859,17 @@ For a valid request the API server SHALL:
 6. **Exchange.** For a `CITrust`, it SHALL send the token-exchange grant of
    PLAT-CITR-08 to the Keycloak token endpoint as the federation client, with the
    client authentication of PLAT-CITR-19. The form SHALL carry `grant_type`
-   `urn:ietf:params:oauth:grant-type:token-exchange`, `client_id` (the federation
-   client ID), `subject_token` (the CI token), `subject_token_type`
-   `urn:ietf:params:oauth:token-type:jwt`, `subject_issuer` (the `CIProvider`'s
-   `status.idp_alias`), and `audience` (the gateway's Keycloak client ID, which is the
-   gateway ID, PLAT-CITR-13). It SHALL NOT send a `scope` parameter: the gateway
-   client's own scopes shape the token. For a PlatformServiceAccount, it SHALL obtain a
+   `urn:ietf:params:oauth:grant-type:token-exchange`, `subject_token` (the CI token),
+   `subject_token_type` `urn:ietf:params:oauth:token-type:jwt`, `subject_issuer` (the
+   `CIProvider`'s `status.idp_alias`), and `audience` (the gateway's Keycloak client
+   ID, which is the gateway ID, PLAT-CITR-13). It SHALL NOT send a `scope` parameter:
+   the gateway client's own scopes shape the token. A request that carries the client
+   assertion SHALL NOT carry `client_id`: Keycloak finds the client from the
+   assertion's issuer and subject, and refuses a `client_id` that differs from the
+   assertion `sub` with `invalid_client` (`outside-prober.spec.md` OBS-PRB-06; the
+   PlatformServiceAccount path does the same, PLAT-PSA-25). Only a request with no
+   client authentication, the public-client attempt of PLAT-CITT-02, SHALL carry
+   `client_id` (the federation client ID). For a PlatformServiceAccount, it SHALL obtain a
    federated token under PLAT-PSA-25. When the token that Keycloak returns passes the
    lifetime check of PLAT-CITR-24, the broker SHALL return `200 OK` with
    `access_token`, `token_type` `Bearer`, `expires_in` (180 or less), and `audience`,

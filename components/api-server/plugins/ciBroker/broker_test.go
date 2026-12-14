@@ -666,7 +666,10 @@ func accountFor(provider string) string {
 	return "ci-bot"
 }
 
-// PLAT-CITR-17.01, PLAT-CITR-23: the exact token-exchange form of step 4.
+// PLAT-CITR-17.01, PLAT-CITR-23: the exact token-exchange form of step 6.
+// The request with the client assertion carries no client_id: Keycloak 26.6
+// and later refuse a client_id that differs from the assertion sub
+// (OBS-PRB-06).
 func TestCITrustSuccess(t *testing.T) {
 	h := newHarness(t)
 	tok := h.token(githubClaims())
@@ -690,7 +693,6 @@ func TestCITrustSuccess(t *testing.T) {
 	}
 	wantForm := url.Values{
 		"grant_type":            {"urn:ietf:params:oauth:grant-type:token-exchange"},
-		"client_id":             {"ci-federation"},
 		"subject_token":         {tok},
 		"subject_token_type":    {"urn:ietf:params:oauth:token-type:jwt"},
 		"subject_issuer":        {"github-actions"},
@@ -1062,7 +1064,8 @@ func TestPublicClient(t *testing.T) {
 		if rec := h.post(reqBody("github-actions", h.token(githubClaims()), "gw-1", "")); rec.Code != http.StatusOK {
 			t.Fatalf("status = %d", rec.Code)
 		}
-		if len(h.keycloak.forms) != 1 || h.keycloak.forms[0].Has("client_assertion") || h.keycloak.forms[0].Has("client_assertion_type") {
+		if len(h.keycloak.forms) != 1 || h.keycloak.forms[0].Has("client_assertion") || h.keycloak.forms[0].Has("client_assertion_type") ||
+			h.keycloak.forms[0].Get("client_id") != "ci-federation" {
 			t.Fatalf("forms = %v", h.keycloak.forms)
 		}
 		// A token that no trust matches still gets 403 with no call.
@@ -1084,6 +1087,17 @@ func TestPublicClient(t *testing.T) {
 		}
 		if len(h.keycloak.forms) != 2 || h.keycloak.forms[0].Has("client_assertion") || h.keycloak.forms[1].Get("client_assertion") != assertionValue {
 			t.Fatalf("forms = %v", h.keycloak.forms)
+		}
+		// Only the public attempt names the client; the assertion request
+		// carries no client_id (OBS-PRB-06). The two requests are otherwise
+		// the same exchange.
+		if h.keycloak.forms[0].Get("client_id") != "ci-federation" || h.keycloak.forms[1].Has("client_id") {
+			t.Fatalf("client_id: public %q, with assertion %v", h.keycloak.forms[0].Get("client_id"), h.keycloak.forms[1]["client_id"])
+		}
+		for _, k := range []string{"grant_type", "subject_token", "subject_token_type", "subject_issuer", "audience"} {
+			if h.keycloak.forms[0].Get(k) != h.keycloak.forms[1].Get(k) {
+				t.Fatalf("%s differs between the attempts: %q, %q", k, h.keycloak.forms[0].Get(k), h.keycloak.forms[1].Get(k))
+			}
 		}
 	})
 	t.Run("02.03 no assertion to retry with", func(t *testing.T) {

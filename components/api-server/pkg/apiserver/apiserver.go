@@ -153,12 +153,16 @@ func NewHandler(env *environments.Env, specData []byte, routes ...ExactRoute) (h
 	)(mainHandler)
 	mainHandler = pkgserver.RemoveTrailingSlash(mainHandler)
 
-	// Each exact route gets the operation ID and the pre-auth middlewares
-	// (tracing), but no request logging and no audit body capture: its body
-	// can carry a credential.
+	// Each exact route gets the operation ID, the pre-auth middlewares
+	// (tracing) and the framework audit hook, in the order the framework
+	// applies them to its routers (SEC-AUD-01, SEC-RBAC-11). The audit hook
+	// records only the method, path, status, source and trace ID, never the
+	// body, so a request that fails with 400 or more is recorded as a failure
+	// with no credential in it. The exact routes get no request logging: the
+	// request logger can record the response, which carries a token.
 	wrapped := make([]ExactRoute, 0, len(routes))
 	for _, route := range routes {
-		h := route.Handler
+		h := env.Audit.HTTPBegin(route.Handler)
 		for _, mw := range preAuth {
 			h = mw(h)
 		}

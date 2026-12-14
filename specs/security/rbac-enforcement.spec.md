@@ -1621,13 +1621,27 @@ share this exemption:
 - Every other request SHALL go through normal authentication and authorization,
   including another method on the broker path and any path that only starts with the
   broker path.
+- The exempt route SHALL still go through the framework audit capture (SEC-RBAC-12,
+  `security/audit-capture.spec.md` SEC-AUD-01), so that a refused broker request
+  (`400` or higher) is recorded as one `failure` event with the method, path, status,
+  source address, and trace ID. The event SHALL NOT carry the request body, the query
+  string, a header value, or the response, because each can carry a credential. The
+  exempt route SHALL NOT go through the request logger, which can record the response
+  token.
 
 #### Scenario: SEC-RBAC-11.01 -- Only the exact broker route skips authentication
 
 - GIVEN an API server with JWT validation enabled
 - WHEN a caller with no bearer token sends `POST /api/hypershell/v1/ci/token`
 - THEN the request SHALL reach the broker (PLAT-CITR-17)
-- AND each of `POST /api/hypershell/v1/ci/token/x`, `POST /api/hypershell/v1/ci/tokens`, `POST /api/hypershell/v1/ci/token/../x`, and `GET /api/hypershell/v1/ci/token` with no bearer token SHALL NOT reach the broker, and SHALL get `401 Unauthorized` from the normal authentication, unless the router first answers with a redirect to a path that also needs authentication
+- AND each of `POST /api/hypershell/v1/ci/token/x`, `POST /api/hypershell/v1/ci/tokens`, `POST /api/hypershell/v1/ci/token/../x`, and `GET /api/hypershell/v1/ci/token` with no bearer token SHALL NOT reach the broker, and SHALL get `401 Unauthorized` from the normal authentication
+
+#### Scenario: SEC-RBAC-11.02 -- A refused broker request is audited without its token
+
+- GIVEN an API server with audit capture enabled
+- WHEN a caller sends `POST /api/hypershell/v1/ci/token` and the broker refuses it with `403 ci_token_rejected`
+- THEN the audit capture SHALL record exactly one `failure` event with the method `POST`, the path `/api/hypershell/v1/ci/token`, the status `403`, and the source address
+- AND the event SHALL NOT contain the CI token, whether the token was sent in the body, the query string, or a header
 
 ### Requirement: SEC-RBAC-12 -- Audit Logging
 
