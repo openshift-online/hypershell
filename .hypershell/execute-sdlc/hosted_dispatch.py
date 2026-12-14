@@ -204,8 +204,8 @@ def harness_trigger_labels(fullsend_dir):
     labels = {}
     for name, text in harness_sources(fullsend_dir).items():
         trigger = re.search(r'^trigger:[^\n]*\n((?:[ \t]+[^\n]*\n?)*)', text, re.M)
-        labels[name] = set(re.findall(r'event\.transition\.label\.name\s*==\s*"([^"]+)"',
-                                      trigger.group(1) if trigger else ''))
+        block = trigger.group(1) if trigger else ''
+        labels[name] = set(re.findall(r'event\.transition\.label\.name\s*==\s*"([^"]+)"', block))
     return labels
 
 
@@ -451,8 +451,8 @@ def cmd_select(args, forge):
     else:
         if mode == 'event':
             result['route'] = 'native'
-            agents, held = apply_backoff(forge, item, item_events, args.bot_login, now,
-                                         dispatch_native(args.fullsend_dir), item_comments)
+            native = dispatch_native(args.fullsend_dir)
+            agents, held = apply_backoff(forge, item, item_events, args.bot_login, now, native, item_comments)
         else:
             result['route'] = 'state'
             agents, held = state_agents(forge, item, item_events, args.bot_login, now, item_comments)
@@ -487,8 +487,8 @@ def cmd_select(args, forge):
         reasons.insert(0, 'code state converged; routed the new labels in this run')
     # A dry run starts no agent, so it reports no superseded-trigger dispatch.
     if args.mode == 'refresh' and not args.dry_run:
-        result['notes'] = superseded_notes(args.fullsend_dir, selected, result['labels'], written,
-                                           item_events, now)
+        result['notes'] = superseded_notes(
+            args.fullsend_dir, selected, result['labels'], written, item_events, now)
         for note in result['notes']:
             log(note)
     return dict(result, agents=selected, reason='; '.join(reasons))
