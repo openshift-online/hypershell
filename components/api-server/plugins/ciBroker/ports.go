@@ -101,8 +101,11 @@ type UsedTokens interface {
 	Accept(ctx context.Context, providerID, jti string, exp time.Time) (replayed bool, err error)
 	// Release deletes the pair so that the caller can retry.
 	Release(ctx context.Context, providerID, jti string) error
-	// Purge deletes the rows whose exp is before cutoff.
-	Purge(ctx context.Context, cutoff time.Time) (int64, error)
+	// Purge deletes the rows whose exp is more than skew before the
+	// store's own clock. The store's clock, not the clock of the replica
+	// that runs the purge, decides, so that clock skew between replicas
+	// cannot purge a row early and open a replay window (PLAT-CITR-24).
+	Purge(ctx context.Context, skew time.Duration) (int64, error)
 }
 
 // AccountRights reports whether the last namespace self-check matched

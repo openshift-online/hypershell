@@ -634,8 +634,14 @@ func (b *Broker) exchangeAccount(ctx context.Context, req Request, p *Provider, 
 		return b.release(ctx, accepted, fail(fact, outcomeFailed, reasonKeycloakError, err))
 	}
 	// PLAT-PSA-25: a telemetry token must carry exactly the requested audience.
+	// The caller passed the allowlist, so a mismatch here is a realm
+	// misconfiguration: keep the same 403 for the caller, and attach the
+	// cause (the audiences, never the token) so that operators can tell it
+	// from a caller outside the allowlist.
 	if fact.AudienceKind == kindTelemetry && !exactAudience(token.AccessToken, AudienceTelemetry) {
-		return finish(fact, outcomeDenied, reasonTelemetryNotAllowed)
+		return fail(fact, outcomeDenied, reasonTelemetryNotAllowed, fmt.Errorf(
+			"keycloak issued a telemetry token whose audience is %s, not exactly %q: check the telemetry client scope of the account client",
+			describeAudience(token.AccessToken), AudienceTelemetry))
 	}
 	return b.issue(ctx, accepted, fact, token)
 }
@@ -643,6 +649,44 @@ func (b *Broker) exchangeAccount(ctx context.Context, req Request, p *Provider, 
 // ServiceAccountName is the account ServiceAccount name (PLAT-PSA-25).
 func ServiceAccountName(accountID string) string {
 	return serviceAccountPrefix + strings.ToLower(accountID)
+}
+
+// describeAudience names the aud claim of the JWT token for an error
+// message: at most four values of at most 64 bytes each. It returns no other
+// part of the token.
+func describeAudience(token string) string {
+	claims, ok := tokenPayload(token)
+	if !ok {
+		return "unreadable (the token is not a JWT)"
+	}
+	var values []string
+	switch aud := claims["aud"].(type) {
+	case string:
+		values = []string{aud}
+	case []any:
+		for _, v := range aud {
+			s, _ := v.(string)
+			values = append(values, s)
+		}
+	default:
+		return "missing"
+	}
+	const maxValues, maxLen = 4, 64
+	more := len(values) > maxValues
+	if more {
+		values = values[:maxValues]
+	}
+	for i, v := range values {
+		if len(v) > maxLen {
+			v = v[:maxLen] + "..."
+		}
+		values[i] = strconv.Quote(v)
+	}
+	out := "[" + strings.Join(values, ", ")
+	if more {
+		out += ", ..."
+	}
+	return out + "]"
 }
 
 // exactAudience reports whether the payload of the JWT token has want as its

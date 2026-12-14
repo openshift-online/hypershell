@@ -80,6 +80,8 @@ func TestParseConfigFailures(t *testing.T) {
 		{"public client not a boolean", map[string]string{EnvPublicClient: "yes"}, issuer, EnvPublicClient},
 		{"enabled without JWT issuer", map[string]string{EnvAssertionTokenFile: "/tokens/ok"}, "", EnvAssertionTokenFile},
 		{"public client without JWT issuer", map[string]string{EnvPublicClient: "true"}, "", EnvPublicClient},
+		{"http JWT issuer", map[string]string{EnvAssertionTokenFile: "/tokens/ok"}, "http://keycloak.example.com/realms/hypershell", EnvAssertionTokenFile},
+		{"public client with http JWT issuer", map[string]string{EnvPublicClient: "true"}, "http://keycloak.example.com/realms/hypershell", EnvPublicClient},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

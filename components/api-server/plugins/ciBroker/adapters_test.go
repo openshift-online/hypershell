@@ -78,3 +78,28 @@ func TestTokenRequestClient(t *testing.T) {
 		t.Fatal("a 403 answer returned a token")
 	}
 }
+
+// PLAT-CITR-19: the Keycloak adapter never follows a redirect, so the form
+// (the CI token and the client assertion) is never sent to the target. The
+// redirect answer is a failed request.
+func TestKeycloakClientDoesNotFollowRedirects(t *testing.T) {
+	for _, status := range []int{http.StatusFound, http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+		targetHits := 0
+		target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			targetHits++
+			_, _ = io.WriteString(w, `{"access_token":"abc","expires_in":60}`)
+		}))
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, target.URL, status)
+		}))
+		_, err := NewKeycloakClient(srv.URL, srv.Client()).Token(context.Background(), url.Values{"subject_token": {"ci-token"}})
+		srv.Close()
+		target.Close()
+		if err == nil {
+			t.Fatalf("status %d: a redirect answer was accepted", status)
+		}
+		if targetHits != 0 {
+			t.Fatalf("status %d: the redirect target got %d requests", status, targetHits)
+		}
+	}
+}

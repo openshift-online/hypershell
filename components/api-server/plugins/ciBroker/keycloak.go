@@ -21,12 +21,17 @@ type keycloakClient struct {
 }
 
 // NewKeycloakClient returns the TokenEndpoint for endpoint. A nil client uses
-// a client with a 15 second timeout.
+// a client with a 15 second timeout. The client never follows a redirect: on
+// a 307 or 308 the default client sends the form again, also to another host,
+// and the form carries the CI token and a client assertion or an account
+// ServiceAccount token. A redirect answer is a failed request.
 func NewKeycloakClient(endpoint string, client *http.Client) TokenEndpoint {
 	if client == nil {
 		client = &http.Client{Timeout: 15 * time.Second}
 	}
-	return &keycloakClient{endpoint: endpoint, client: client}
+	noRedirects := *client
+	noRedirects.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &keycloakClient{endpoint: endpoint, client: &noRedirects}
 }
 
 func (k *keycloakClient) Token(ctx context.Context, form url.Values) (TokenResponse, error) {

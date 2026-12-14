@@ -206,6 +206,8 @@ type fakeUsedTokens struct {
 	// acceptCtxErr is that context's error after onAccept returns.
 	onAccept     func()
 	acceptCtxErr error
+	// now is the store's clock for Purge; nil is testNow.
+	now func() time.Time
 }
 
 func newFakeUsedTokens() *fakeUsedTokens { return &fakeUsedTokens{rows: map[string]time.Time{}} }
@@ -239,9 +241,14 @@ func (f *fakeUsedTokens) Release(_ context.Context, providerID, jti string) erro
 	return nil
 }
 
-func (f *fakeUsedTokens) Purge(_ context.Context, cutoff time.Time) (int64, error) {
+func (f *fakeUsedTokens) Purge(_ context.Context, skew time.Duration) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	now := testNow
+	if f.now != nil {
+		now = f.now()
+	}
+	cutoff := now.Add(-skew)
 	var n int64
 	for k, exp := range f.rows {
 		if exp.Before(cutoff) {
@@ -793,6 +800,46 @@ func TestTelemetryWrongAudienceRefused(t *testing.T) {
 	rec := h.post(reqBody("github-actions", h.token(githubClaims()), AudienceTelemetry, "ci-bot"))
 	if rec.Code != http.StatusForbidden || rec.Body.String() != rejectedBody {
 		t.Fatalf("status = %d, body %q", rec.Code, rec.Body)
+	}
+	// The caller is on the allowlist, so the cause is a realm
+	// misconfiguration. It is logged with the audiences, and not as an
+	// ordinary allowlist denial with no cause.
+	if f := h.lastFact(); f.Outcome != outcomeDenied || f.Reason != reasonTelemetryNotAllowed {
+		t.Fatalf("fact = %+v", f)
+	}
+	logs := h.logs.String()
+	if strings.Count(logs, "CI token broker request failed") != 1 || !strings.Contains(logs, "hypershell-api") ||
+		!strings.Contains(logs, "telemetry client scope") {
+		t.Fatalf("logs do not carry the audience mismatch once: %s", logs)
+	}
+}
+
+// PLAT-PSA-25: an account outside the telemetry allowlist is an ordinary
+// denial, with no logged cause and no Keycloak call.
+func TestTelemetryOutsideAllowlistHasNoCause(t *testing.T) {
+	h := newHarness(t)
+	rec := h.post(reqBody("github-actions", h.token(githubClaims()), AudienceTelemetry, "outside-bot"))
+	if rec.Code != http.StatusForbidden || len(h.keycloak.forms) != 0 {
+		t.Fatalf("status = %d, keycloak = %d", rec.Code, len(h.keycloak.forms))
+	}
+	if strings.Contains(h.logs.String(), "CI token broker request failed") {
+		t.Fatalf("an allowlist denial logged a failure: %s", h.logs.String())
+	}
+}
+
+func TestDescribeAudience(t *testing.T) {
+	long := strings.Repeat("a", 100)
+	for tok, want := range map[string]string{
+		accessToken(`{"aud":"x"}`):                   `["x"]`,
+		accessToken(`{"aud":["a","b"]}`):             `["a", "b"]`,
+		accessToken(`{"aud":["1","2","3","4","5"]}`): `["1", "2", "3", "4", ...]`,
+		accessToken(`{"aud":"` + long + `"}`):        `["` + long[:64] + `..."]`,
+		accessToken(`{"sub":"s"}`):                   "missing",
+		"not-a-jwt":                                  "unreadable (the token is not a JWT)",
+	} {
+		if got := describeAudience(tok); got != want {
+			t.Errorf("describeAudience = %s, want %s", got, want)
+		}
 	}
 }
 

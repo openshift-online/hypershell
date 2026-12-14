@@ -91,7 +91,11 @@ func TestCIBrokerUsedTokensInPostgres(t *testing.T) {
 	Expect(err).NotTo(HaveOccurred())
 	Expect(again).To(BeFalse(), "a released token is accepted again")
 
-	now := time.Now()
+	// The purge compares exp with the database clock (NOW()), not the clock
+	// of the replica that runs it. Read that clock so that the test does not
+	// depend on the skew between the test process and the database.
+	var now time.Time
+	Expect(h.DBFactory.New(ctx).Raw(`SELECT NOW()`).Row().Scan(&now)).To(Succeed())
 	for jti, e := range map[string]time.Time{
 		"old":    now.Add(-2 * time.Minute),
 		"recent": now.Add(-30 * time.Second),
@@ -101,7 +105,7 @@ func TestCIBrokerUsedTokensInPostgres(t *testing.T) {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(again).To(BeFalse())
 	}
-	n, err := used.Purge(ctx, now.Add(-ciBroker.ExpirySkew))
+	n, err := used.Purge(ctx, ciBroker.ExpirySkew)
 	Expect(err).NotTo(HaveOccurred())
 	Expect(n).To(Equal(int64(1)))
 	for jti, wantReplayed := range map[string]bool{"old": false, "recent": true, "future": true} {

@@ -259,7 +259,9 @@ func (u *gormUsedTokens) Release(ctx context.Context, providerID, jti string) er
 		Exec(`DELETE FROM ci_broker_used_tokens WHERE ci_provider_id = ? AND jti = ?`, providerID, jti).Error
 }
 
-func (u *gormUsedTokens) Purge(ctx context.Context, cutoff time.Time) (int64, error) {
-	res := u.sessionFactory.New(ctx).Exec(`DELETE FROM ci_broker_used_tokens WHERE exp < ?`, cutoff.UTC())
+func (u *gormUsedTokens) Purge(ctx context.Context, skew time.Duration) (int64, error) {
+	// NOW() is the database clock, which every replica shares.
+	res := u.sessionFactory.New(ctx).Exec(
+		`DELETE FROM ci_broker_used_tokens WHERE exp < NOW() - make_interval(secs => ?)`, skew.Seconds())
 	return res.RowsAffected, res.Error
 }

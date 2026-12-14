@@ -189,7 +189,10 @@ at once when a command is refused as unauthenticated. The job needs
 - `umask 077` keeps the token files readable by the job user only, and the `EXIT`
   trap removes them, including the OpenShell token store.
 - The age check runs before each gateway command, not once per step, so a command
-  never starts with a token older than 120 seconds. Keep each command shorter than
+  never starts with a token older than 120 seconds. The age counts from the moment
+  the script sends the broker request, not from the answer, because Keycloak issues
+  the token while the broker request runs, and that request can take up to 30
+  seconds. Keep each command shorter than
   60 seconds, or split it, so that the token does not expire while it runs.
 
 ```shell
@@ -208,19 +211,21 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"; rm -f "$store"' EXIT
 
 # exchange: one attempt with a NEW CI token. Writes the access token to
-# $work/token. Returns 0 on success, 1 on a denial, 2 on a retryable failure.
+# $work/token and sets asked to the time the broker request was sent.
+# Returns 0 on success, 1 on a denial, 2 on a retryable failure.
 # Tokens go through files and shell builtins (printf, echo), never through a
 # command argument, so no other process can read them from the process list.
 exchange() {
   local status
   printf 'Authorization: bearer %s\n' "${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" > "$work/hdr"
-  curl -sS -H @"$work/hdr" -o "$work/ci.json" \
+  curl -sS --max-time 30 -H @"$work/hdr" -o "$work/ci.json" \
     "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${FLEET_AUD}" || return 2
   jq -j '.value // empty' "$work/ci.json" > "$work/ci" 2>/dev/null || return 2
   test -s "$work/ci" || return 2
   echo "::add-mask::$(cat "$work/ci")"
   jq -n --arg p "$PROVIDER" --rawfile t "$work/ci" --arg a "$AUDIENCE" \
     '{provider: $p, subject_token: $t, audience: $a}' > "$work/req"
+  asked=$SECONDS
   status=$(curl -sS --max-time 30 -o "$work/body" -w '%{http_code}' -X POST \
     -H 'Content-Type: application/json' --data @"$work/req" \
     "${HYPERSHELL_URL}/api/hypershell/v1/ci/token")
@@ -236,19 +241,21 @@ exchange() {
   esac
 }
 
-# get_token: up to 4 attempts, waiting 5, 10, 20 seconds between them. On
-# success it writes the OpenShell token store of Step 4 and resets the age.
+# get_token: up to 4 attempts, waiting 5, 10, 20 seconds between them, and
+# not after the last one. On success it writes the OpenShell token store of
+# Step 4 and starts the age at the time the broker request was sent.
 get_token() {
-  local wait=5 rc
-  for _ in 1 2 3 4; do
+  local wait=5 rc attempt
+  for attempt in 1 2 3 4; do
     exchange; rc=$?
     if test "$rc" -eq 0; then
       jq -n --rawfile t "$work/token" --arg c "$AUDIENCE" --arg i "$ISSUER" \
         '{access_token: ($t | rtrimstr("\n")), issuer: $i, client_id: $c}' > "$store"
-      last=$SECONDS
+      last=$asked
       return 0
     fi
     test "$rc" -eq 1 && return 1
+    test "$attempt" -eq 4 && break
     sleep "$wait"; wait=$((wait * 2))
   done
   return 1

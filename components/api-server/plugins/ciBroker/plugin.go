@@ -128,7 +128,7 @@ func Setup(ctx context.Context, env *environments.Env) (http.Handler, error) {
 		Verifier: NewVerifier(nil, nil),
 		Keycloak: NewKeycloakClient(cfg.TokenEndpoint, nil),
 	}
-	go RunPurge(ctx, used, PurgeInterval, time.Now)
+	go RunPurge(ctx, used, PurgeInterval)
 	if cfg.AccountNamespace != "" {
 		startRightsCheck(ctx, cfg.AccountNamespace, broker, probes, metrics, NewInClusterTokenRequestClient)
 	}
@@ -156,12 +156,13 @@ func startRightsCheck(ctx context.Context, namespace string, broker *Broker, pro
 }
 
 // RunPurge deletes expired single-use records every interval until ctx ends
-// (PLAT-CITR-24). A failed purge is logged and retried at the next tick.
-func RunPurge(ctx context.Context, used UsedTokens, interval time.Duration, now Clock) {
+// (PLAT-CITR-24). The store compares exp with its own clock. A failed purge
+// is logged and retried at the next tick.
+func RunPurge(ctx context.Context, used UsedTokens, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
-		if n, err := used.Purge(ctx, now().Add(-ExpirySkew)); err != nil {
+		if n, err := used.Purge(ctx, ExpirySkew); err != nil {
 			slog.WarnContext(ctx, "CI token broker could not purge expired single-use records", "error", err.Error())
 		} else if n > 0 {
 			slog.DebugContext(ctx, "CI token broker purged expired single-use records", "rows", n)

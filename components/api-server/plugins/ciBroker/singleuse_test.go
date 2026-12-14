@@ -161,14 +161,14 @@ func TestLifetimeCap(t *testing.T) {
 }
 
 // PLAT-CITR-24: the purge deletes rows whose exp is more than 60 seconds
-// past.
+// past, by the store's clock (the fake store's clock is testNow).
 func TestRunPurge(t *testing.T) {
 	used := newFakeUsedTokens()
 	_, _ = used.Accept(context.Background(), "p", "old", testNow.Add(-61*time.Second))
 	_, _ = used.Accept(context.Background(), "p", "recent", testNow.Add(-59*time.Second))
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	RunPurge(ctx, used, time.Hour, func() time.Time { return testNow })
+	RunPurge(ctx, used, time.Hour)
 	if used.count() != 1 {
 		t.Fatalf("rows = %d, want 1", used.count())
 	}

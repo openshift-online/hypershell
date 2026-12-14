@@ -1018,7 +1018,7 @@ The API server SHALL read the broker settings from its deployment configuration:
 | --- | --- | --- | --- |
 | `HYPERSHELL_CI_BROKER_CLIENT_ID` | No | `ci-federation` | The client ID of the confidential federation client |
 | `HYPERSHELL_CI_BROKER_ASSERTION_TOKEN_FILE` | No | none | The path of the API server's projected Kubernetes service-account token whose audience is the realm issuer. The broker sends it as the client assertion of the federation client, and of no other client |
-| `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` | No | none | The namespace on the hub cluster that holds the account ServiceAccount of each imported PlatformServiceAccount. It SHALL have the same value as the control-plane setting of the same name (`platform-service-accounts.spec.md`, PLAT-PSA-29) |
+| `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` | No | none | The namespace on the hub cluster that holds the account ServiceAccount of each imported PlatformServiceAccount. On a hub deployment it SHALL have the same value as the control-plane setting of the same name (`platform-service-accounts.spec.md`, PLAT-PSA-29). Exception: the Kind development deployment sets it only on the API server, so that the broker integration test (PLAT-CITR-23.02) can run; the Kind control plane keeps its setting unset and converges no account, and the test creates and removes its own account ServiceAccounts (`deploy/kind/ci-broker.yaml`) |
 | `HYPERSHELL_CI_BROKER_TELEMETRY_REPOSITORIES` | No | empty | A comma-separated list of repository URLs whose imported PlatformServiceAccounts may get a token for the `hypershell-sdlc-telemetry` audience (PLAT-PSA-25). When it is empty, no account gets that audience |
 
 **Availability.** No broker setting is required. When
@@ -1051,7 +1051,11 @@ code. The hyp0 value is
 
 **Keycloak endpoint.** The API server SHALL derive the realm issuer and the Keycloak
 token endpoint (`<issuer>/protocol/openid-connect/token`) from its configured JWT
-issuer.
+issuer. When the broker is enabled and that issuer is not an `https` URL with a host,
+the API server SHALL fail to start and name the broker setting that enabled it. The
+broker SHALL NOT follow a redirect from the token endpoint: a redirect answer is a
+Keycloak failure (PLAT-CITR-17 step 7), because a client that follows it would send the
+CI token and the client assertion again, possibly to another host.
 
 **Client authentication.** The broker SHALL authenticate to Keycloak only with client
 assertions (`client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer`)
@@ -1468,7 +1472,9 @@ of the record, under a unique constraint on the pair (`ci_provider_id`, `jti`):
   and SHALL make no Keycloak or Kubernetes request.
 - **Purge.** A row SHALL stay until the token's `exp` plus 60 seconds, the clock skew
   of PLAT-CITR-17 step 1. At least once every 10 minutes, the API server SHALL delete
-  the rows after that time. Any replica MAY run the delete. A token presented after
+  the rows after that time. Any replica MAY run the delete. The delete SHALL compare
+  `exp` with the database clock, not with the clock of the replica that runs it, so
+  that clock skew between replicas cannot delete a row early. A token presented after
   that time fails step 1 as expired, so the purge cannot make a replay succeed.
 - **Contents.** The row SHALL hold no token. The `jti` SHALL NOT enter a log line, a
   fact, a metric label, or a trace attribute.
