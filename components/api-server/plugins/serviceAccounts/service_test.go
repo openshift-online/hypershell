@@ -914,7 +914,7 @@ func TestCleanupGatewayHoldsBarrierThroughGatewayDeletion(t *testing.T) {
 		}()
 		<-createStarted
 		select {
-		case <-createDone:
+		case <-createDone: //nolint:errcheck // Any early completion violates the lock invariant.
 			t.Error("Create completed while CleanupGateway still held the lock")
 		case <-time.After(50 * time.Millisecond):
 		}
