@@ -3,7 +3,6 @@ package ciBroker
 import (
 	"context"
 	"crypto"
-	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rsa"
@@ -422,18 +421,17 @@ func parseJWKS(body []byte) (map[string]jwkKey, error) {
 	return keys, nil
 }
 
-// ecKey builds an EC public key. crypto/ecdh checks that the point is on the
-// curve.
+// ecKey builds an EC public key. ecdsa.ParseUncompressedPublicKey checks that
+// the point is on the curve.
 func ecKey(k jwk) (*ecdsa.PublicKey, bool) {
 	var curve elliptic.Curve
-	var ecdhCurve ecdh.Curve
 	switch k.Crv {
 	case "P-256":
-		curve, ecdhCurve = elliptic.P256(), ecdh.P256()
+		curve = elliptic.P256()
 	case "P-384":
-		curve, ecdhCurve = elliptic.P384(), ecdh.P384()
+		curve = elliptic.P384()
 	case "P-521":
-		curve, ecdhCurve = elliptic.P521(), ecdh.P521()
+		curve = elliptic.P521()
 	default:
 		return nil, false
 	}
@@ -450,10 +448,11 @@ func ecKey(k jwk) (*ecdsa.PublicKey, bool) {
 	point[0] = 4
 	x.FillBytes(point[1 : 1+size])
 	y.FillBytes(point[1+size:])
-	if _, err := ecdhCurve.NewPublicKey(point); err != nil {
+	pub, err := ecdsa.ParseUncompressedPublicKey(curve, point)
+	if err != nil {
 		return nil, false
 	}
-	return &ecdsa.PublicKey{Curve: curve, X: x, Y: y}, true
+	return pub, true
 }
 
 func b64Int(s string) (*big.Int, error) {
