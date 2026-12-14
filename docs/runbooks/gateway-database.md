@@ -103,6 +103,42 @@ refresh.
    and restart every gateway (the cached TLS root store still holds the old CA until
    the pod restarts). Then repeat step 5.
 
+### Provider specifics
+
+Server certificate renewal under the **same** CA needs no action: the chain still
+verifies against the bundle. Only a change of CA needs the steps above. What that
+looks like per provider in this deployment (confirm dates and CA names in the
+provider's announcements before acting):
+
+- **AWS RDS.** The CA bundle lives in the `rds-ca` ConfigMap, built from
+  `bases/postgres/rds-ca` in hypershell-gitops (a regional bundle, which holds
+  several CAs), and the `sslrootcert` of `<cluster>/gateways-db` in Secrets
+  Manager. Instances pin their CA with `ca_cert_identifier` (currently
+  `rds-ca-rsa2048-g1`). To move to a new RDS CA: refresh the bundle file so it holds
+  the old and the new CA, deploy it, then change `ca_cert_identifier` and apply
+  (RDS restarts the instance if the change is not applied online), then drop the
+  old CA from the bundle.
+- **IBM Cloud Databases.** The CA comes from the `ibm-postgres` module output
+  `ca_certificate_base64`, is stored in Secrets Manager and reaches workloads as
+  `ca.pem` / `sslrootcert`. On a CA change, put old and new CA in that value, let
+  External Secrets sync it, and `rollout restart` the api-server (it reads its CA
+  once at start; a CA it cannot verify is fatal, not a plaintext fallback).
+
+### What an invalid certificate looks like
+
+All of these fail closed. There is no plaintext or unverified fallback.
+
+| Server certificate | Gateway `DatabaseReady` / controller log | Gateway pod |
+|---|---|---|
+| Expired | `tls_failed`, `x509: certificate has expired` | `CrashLoopBackOff`, same x509 error |
+| Name does not match `host` | `tls_failed`, `x509: certificate is valid for ..., not ...` | same |
+| CA missing from the bundle | `tls_failed`, `x509: certificate signed by unknown authority` | same |
+| Revoked, otherwise valid | Not detected: the driver does not check CRL or OCSP | Connects; replace the CA bundle to cut it off |
+
+Fix by supplying the correct bundle (keeping old and new CA during a rotation) or
+by renewing the server certificate. Gateways recover on the next reconcile (the CA
+ConfigMap refresh) or pod restart.
+
 ## Changing the admin password
 
 1. Change the password on the server (`ALTER ROLE hypershell_admin PASSWORD ...`, or

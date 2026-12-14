@@ -525,6 +525,20 @@ bundle change (see the CA rotation runbook).
 - AND SHALL NOT restart gateway Deployments itself; the operator restarts them
 - AND SHALL NOT alter any role on the server
 
+#### Scenario: OSG-DBS-05.02 -- Invalid server certificate fails closed
+
+- GIVEN the server presents an expired certificate, a certificate whose name does
+  not match the admin `host`, or a certificate signed by a CA that is not in the
+  bundle
+- WHEN the control plane opens the admin connection or the gateway readiness probe
+- THEN the connection SHALL fail rather than fall back to an unverified one
+- AND the error SHALL carry the `tls_failed` category and the certificate
+  problem (expired, name mismatch, unknown authority) with credentials redacted
+
+The driver checks the chain, validity period and name only. It does not check
+certificate revocation (CRL or OCSP), so a revoked-but-valid certificate is
+caught by replacing the CA bundle, not by the connection.
+
 ---
 
 ### Requirement: OSG-DBS-06 -- Gateway Workload Type
