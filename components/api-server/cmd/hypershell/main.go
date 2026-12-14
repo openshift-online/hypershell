@@ -11,6 +11,7 @@ import (
 	localapi "github.com/openshift-online/hypershell/components/api-server/pkg/api"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/logging"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/ciBroker"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/gatewayAccess"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/gateways"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/repositories"
@@ -66,6 +67,12 @@ func main() {
 		if err := repoverify.Configure(os.Getenv); err != nil {
 			return fmt.Errorf("configure repository verification: %w", err)
 		}
+		// Read the CI token broker settings before serving. An invalid value
+		// or an unreadable assertion token file stops the start
+		// (PLAT-CITR-19).
+		if err := ciBroker.Configure(pkgenv.Environment()); err != nil {
+			return err
+		}
 		// Read the dependency deadline of the gateway access facade. A set but
 		// invalid value stops the start with an error that names the setting
 		// (GTW-ACC-17).
@@ -89,6 +96,9 @@ func main() {
 		serviceAccounts.StartDefaultWorkspaceReconciler(context.Background(), pkgenv.Environment())
 		return nil
 	}
+	// Serve with the HyperShell API server, which serves the CI token broker
+	// outside the JWT handler (SEC-RBAC-11, see serve.go).
+	serveCmd.Run = func(*cobra.Command, []string) { runServe(localapi.GetOpenAPISpec) }
 	rootCmd.AddCommand(
 		pkgcmd.NewMigrateCommand("hypershell"),
 		serveCmd,

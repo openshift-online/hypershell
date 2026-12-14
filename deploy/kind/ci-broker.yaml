@@ -1,0 +1,67 @@
+# The account namespace of the CI token broker's PlatformServiceAccount path
+# on Kind (specs/platform/ci-trust-ext-api.spec.md, PLAT-CITR-19, PLAT-CITR-25;
+# specs/platform/platform-service-accounts.spec.md, PLAT-PSA-29 "Deployment
+# configuration"). In a real deployment hypershell-gitops provides these
+# objects on the hub; Kind provides them here so that the Kind-backed broker
+# integration test (scripts/kind/ci-broker-it.sh, PLAT-CITR-23.02) runs the
+# broker end to end against the Kind Keycloak and the Kind API server.
+#
+# The API server patch in kustomization.yaml sets
+# HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE to this namespace. The Kind
+# control plane keeps the setting unset, so it does not converge accounts here;
+# the integration test creates and removes its own ServiceAccounts.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: hypershell-psa
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+# No pod can run as an account ServiceAccount.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: no-pods
+  namespace: hypershell-psa
+spec:
+  hard:
+    pods: "0"
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: hypershell-psa
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+# The only right of the API server in the namespace: TokenRequest for the
+# account ServiceAccounts (PLAT-CITR-19 "Kubernetes access"). The broker's
+# namespace self-check (PLAT-CITR-25) keeps the account path unavailable when
+# this right is missing or when any forbidden right appears.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: hypershell-api-server-token-request
+  namespace: hypershell-psa
+rules:
+  - apiGroups: [""]
+    resources: ["serviceaccounts/token"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: hypershell-api-server-token-request
+  namespace: hypershell-psa
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: hypershell-api-server-token-request
+subjects:
+  - kind: ServiceAccount
+    name: hypershell-api-server
+    namespace: hypershell-system
