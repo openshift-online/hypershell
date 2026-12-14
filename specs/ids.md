@@ -153,7 +153,7 @@ listed in `specs/id-rename-map.md`, not here.
 | Prefix | File | Requirements |
 |--------|------|--------------|
 | `PLAT-ARCH` | `platform/global-architecture.spec.md` | 19 |
-| `PLAT-CITR` | `platform/ci-trust-ext-api.spec.md` | 26 |
+| `PLAT-CITR` | `platform/ci-trust-ext-api.spec.md` | 27 |
 | `PLAT-CITT` | `platform/ci-trust-ext-api.transitional.spec.md` | 3 |
 | `PLAT-CLUS` | `platform/managed-cluster-registration.spec.md` | 15 |
 | `PLAT-DATA` | `platform/data-model.spec.md` | 45 |
@@ -230,6 +230,7 @@ the rest of `WEB` here for lookup convenience.
 | `WEB-ARCH` | `web-console/architecture.spec.md` | 3 |
 | `WEB-AUTH` | `web-console/architecture.spec.md` | 5 |
 | `WEB-BFF` | `web-console/architecture.spec.md` | 1 |
+| `WEB-CIT` | `web-console/gateway-ci-trusts.spec.md` | 14 |
 | `WEB-COST` | `web-console/cost-dashboard.spec.md` | 10 |
 | `WEB-DATA` | `web-console/architecture.spec.md` | 4 |
 | `WEB-DOCS` | `platform/openshell-install-docs-link.spec.md` | 2 |

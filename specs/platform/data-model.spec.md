@@ -3658,8 +3658,11 @@ every federated credential, which the API server validates on each import write
 (PLAT-PSA-24, PLAT-PSA-28). These rules apply on every instance, whether or not the CI
 token broker is configured (`ci-trust-ext-api.spec.md`, PLAT-CITR-19).
 
-A REST `PATCH` that sets `subject.events` SHALL replace the stored list. A `PATCH` that
-omits it SHALL keep the stored list, as for the other subject keys. An import update
+A REST `PATCH` that sets `subject.events` to a list SHALL replace the stored list. A
+`PATCH` that omits it SHALL keep the stored list, as for the other subject keys. A
+`PATCH` that sets `subject.events` to JSON `null` SHALL get `400 Bad Request` and SHALL
+change nothing: no REST value removes a stored list, and a caller that wants the
+default sets the default list. An import update
 replaces the whole `subject` with the manifest's keys, so a manifest that omits `events`
 clears the stored list (PLAT-CITR-10, PLAT-PSA-28).
 
@@ -3795,6 +3798,14 @@ The control plane realizes a `CITrust` as: a scoped Keycloak claim-to-workspace 
 - WHEN CI tokens of `acme/app` with each `event_name` below are posted to the broker for each trust's gateway
 - THEN for the first trust, `issues` SHALL match, and `push` and a token with no `event_name` SHALL NOT match
 - AND for the second trust, `push`, `schedule`, and `workflow_dispatch` SHALL match, and `issues`, `issue_comment`, `pull_request`, `workflow_run`, and a token with no `event_name` SHALL NOT match
+
+#### Scenario: PLAT-DATA-25.12 -- A REST PATCH of the event list
+
+- GIVEN a `CITrust` of a `github` provider whose `subject` sets `repository` `acme/app` and `events` `[issues]`, on gateway `gw-a` that the caller manages
+- WHEN the caller sends a `PATCH` whose `subject.events` is `[push, issues]`
+- THEN a read of the trust SHALL return `subject.events` `[issues, push]`
+- AND a later `PATCH` that changes only `role` SHALL keep `subject.events` `[issues, push]`
+- AND a `PATCH` whose `subject.events` is `null` SHALL return `400 Bad Request` and SHALL change nothing
 
 ### Requirement: PLAT-DATA-42 -- CITrust Requires a Verified Repository
 

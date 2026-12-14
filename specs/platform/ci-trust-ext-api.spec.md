@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-04
 **Status:** Draft
-**Related:** [`data-model.spec.md`](./data-model.spec.md) (CIProvider / CITrust kinds, PLAT-DATA-24/25; Repository verification and the registered repository of a CITrust, PLAT-DATA-37 to PLAT-DATA-42), [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md) (CIProvider `ci-federation:admin` authorization SEC-RBAC-21, CITrust per-gateway tenancy SEC-RBAC-22, the exact-match authentication exemption of the broker SEC-RBAC-11), gitops `specs/ci-oidc-federation.spec.md` (platform Keycloak federation design), [`control-plane.spec.md`](./control-plane.spec.md) (reconciler, late-bound placement CTRL-CORE-10), [`openshell-gateway-keycloak.spec.md`](./openshell-gateway-keycloak.spec.md) (gateway Keycloak client id = immutable gateway resource id, used as the exchange audience), [`agent-workspace-gateway-api.spec.md`](./agent-workspace-gateway-api.spec.md) (AGT-WSP OpenShell admin workspace realization reused for the derived CI workspace), [`openshell-gateway.spec.md`](./openshell-gateway.spec.md) (OSG-CORE-18 workspace mode), `gateway-access-management.spec.md` (GTW-ACC Keycloak role bridge), [`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md) (PLAT-PSA-23 to PLAT-PSA-27 imported PlatformServiceAccounts and their federated credentials; PLAT-PSA-29 account ServiceAccounts and the account namespace)
+**Related:** [`data-model.spec.md`](./data-model.spec.md) (CIProvider / CITrust kinds, PLAT-DATA-24/25; Repository verification and the registered repository of a CITrust, PLAT-DATA-37 to PLAT-DATA-42), [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md) (CIProvider `ci-federation:admin` authorization SEC-RBAC-21, CITrust per-gateway tenancy SEC-RBAC-22, the exact-match authentication exemption of the broker SEC-RBAC-11), gitops `specs/ci-oidc-federation.spec.md` (platform Keycloak federation design), [`control-plane.spec.md`](./control-plane.spec.md) (reconciler, late-bound placement CTRL-CORE-10), [`openshell-gateway-keycloak.spec.md`](./openshell-gateway-keycloak.spec.md) (gateway Keycloak client id = immutable gateway resource id, used as the exchange audience), [`agent-workspace-gateway-api.spec.md`](./agent-workspace-gateway-api.spec.md) (AGT-WSP OpenShell admin workspace realization reused for the derived CI workspace), [`openshell-gateway.spec.md`](./openshell-gateway.spec.md) (OSG-CORE-18 workspace mode), `gateway-access-management.spec.md` (GTW-ACC Keycloak role bridge), [`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md) (PLAT-PSA-23 to PLAT-PSA-27 imported PlatformServiceAccounts and their federated credentials; PLAT-PSA-29 account ServiceAccounts and the account namespace), [`../web-console/gateway-ci-trusts.spec.md`](../web-console/gateway-ci-trusts.spec.md) (WEB-CIT, the CI trusts tab of the gateway detail page)
 **Transitional:** [`ci-trust-ext-api.transitional.spec.md`](./ci-trust-ext-api.transitional.spec.md) (PLAT-CITT: the direct Keycloak exchange kept while CI moves to the broker)
 
 ## Overview
@@ -506,6 +506,10 @@ The import SHALL:
   exactly as for the other importable Kinds. A re-import of unchanged repository state
   SHALL be idempotent, and a `CITrust` created directly over REST SHALL NOT be pruned by
   another `Repository`'s import.
+- Replace the whole `subject` of an existing imported `CITrust` on an import update:
+  the stored `subject` becomes exactly the keys of the manifest's `spec.subject`. A key
+  that the manifest omits, for example `events` or `environment`, is cleared, so the
+  trust then uses the default of that key (PLAT-DATA-25).
 - Be authorized as the control-plane import identity, satisfying the per-gateway tenancy
   of SEC-RBAC-22 through `Repository` ownership of the referenced gateway rather than a
   human role binding: the import writes a `CITrust` only onto a `Gateway` the SAME
@@ -1398,7 +1402,6 @@ PlatformServiceAccount path. They SHALL also cover:
   claim is `prod`;
 - the `event_name` field and the `event_not_listed` reason of the decision fact
   (PLAT-CITR-18);
-
 - a successful exchange on both paths, with the exact Keycloak request form of
   PLAT-CITR-17 step 6 and PLAT-PSA-25;
 - on the PlatformServiceAccount path, the exact TokenRequest of PLAT-PSA-25 (the
@@ -1709,8 +1712,17 @@ path that writes or reads a subject:
 - the `.hypershell` import of a federated credential, `spec.federated_credentials[].subject`,
   stored as `subject_events` and `subject_environment` (`platform-service-accounts.spec.md`,
   PLAT-PSA-24, PLAT-PSA-28). REST, `hsctl`, and the web console show them read-only;
-- `hsctl` as below, and the web console for an imported account
+- `hsctl` as below;
+- the web console: the CI trusts tab of the gateway detail page sets both keys when it
+  creates a `CITrust`, and shows them on each trust of the gateway
+  (`../web-console/gateway-ci-trusts.spec.md`, WEB-CIT-03, WEB-CIT-08, WEB-CIT-09). The
+  federated credentials section of an imported account shows them read-only
   (`../web-console/platform-service-accounts.spec.md`, WEB-PSA-25).
+
+Each surface that shows a subject with `environment` SHALL say that the trust or the
+credential requires that environment and name it: the web console in the Subject column
+(WEB-CIT-03, WEB-PSA-25), `hsctl` on standard error (below), and the `workflow_hint` of a
+`CITrust` (PLAT-CITR-06).
 
 **`hsctl`.**
 
@@ -1738,7 +1750,9 @@ path that writes or reads a subject:
 **Ring safety.** The subject validation of PLAT-DATA-25 applies on every instance. On
 an API server with none of the broker settings (PLAT-CITR-19), nothing else changes:
 the broker answers `503`, and the direct exchange of a stored trust works as before
-wherever it still exists (`ci-trust-ext-api.transitional.spec.md`).
+wherever it still exists (`ci-trust-ext-api.transitional.spec.md`). The CI trust options
+of a gateway report `broker_available` `false` (PLAT-CITR-27), and the web console then
+lists the stored trusts and offers no create action (WEB-CIT-07).
 
 **User guide.** `docs/how-to/ci-federation-from-github-actions.md` SHALL have a section
 on a required GitHub Environment. It SHALL show how to:
@@ -1798,6 +1812,63 @@ protection rules, so the repository must keep them in place.
 
 ---
 
+### Requirement: PLAT-CITR-27 -- CI Trust Options of a Gateway
+
+The API server SHALL serve `GET /api/hypershell/ext/ci_trusts/options?gateway_id=<id>`,
+the facts that a client needs to show and create the `CITrust` records of one gateway
+without the `ci-federation:admin` role. The web console's CI trusts tab uses it
+(`../web-console/gateway-ci-trusts.spec.md`). The response SHALL be:
+
+| Field | Value |
+| --- | --- |
+| `gateway_id` | The requested gateway |
+| `can_manage` | `true` when the caller passes the write check of SEC-RBAC-22 for this gateway (`gateway:owner`, `gateway:admin`, or `platform:admin`), otherwise `false` |
+| `allowed_roles` | The roles that a `CITrust` that the caller creates on this gateway may grant (PLAT-CITR-03), in the order `openshell-user`, `openshell-admin`. Empty when `can_manage` is `false` |
+| `broker_available` | `false` when the CI token broker answers `503 ci_broker_unavailable` for a `CITrust` request because a broker setting is absent (PLAT-CITR-19), otherwise `true` |
+| `providers` | Every non-deleted `CIProvider`, ordered by `name` ascending, at most 100, each with only `id`, `name`, `forge`, and `ready`. `ready` is `true` when the provider's `status.idp_alias` is set (PLAT-CITR-01, PLAT-CITR-06) |
+| `providers_total` | The number of non-deleted `CIProvider` records |
+
+**Authorization.** The API server SHALL answer only a caller who may read the gateway's
+`CITrust` records (SEC-RBAC-22, "Reads": `gateway:owner`, `gateway:admin`,
+`gateway:viewer`, or `platform:admin`). It SHALL answer every other caller, and a
+gateway that does not exist, with the same `404 Not Found` (SEC-RBAC-10). A request
+without `gateway_id` SHALL get `400 Bad Request`.
+
+**Provider fields.** Each provider SHALL carry only the four fields above. The response
+SHALL NOT contain a provider's `issuer`, `jwks_url`, `audience`, `idp_alias`, or
+`conditions`. This response is not a read of the `ci_providers` kind, which stays
+limited to `ci-federation:admin` and `platform:admin` (SEC-RBAC-21).
+
+The endpoint is REST only. It has no gRPC method and no `hsctl` command, in the same way
+as the owner directory search that serves the web console owner picker
+(`platform-service-accounts.spec.md`, PLAT-PSA-21). It SHALL make no Keycloak call and no
+Kubernetes call, and it SHALL work on every instance, also on an instance where CI
+federation is not configured; it then reports `broker_available` `false`.
+
+#### Scenario: PLAT-CITR-27.01 -- A viewer reads the options
+
+- GIVEN user-v holds `gateway:viewer` on gw-1, and the `CIProvider` records `github-actions` (forge `github`, `status.idp_alias` set) and `gitlab-cee` (forge `gitlab`, no `status.idp_alias`)
+- WHEN user-v requests the CI trust options of gw-1
+- THEN the response SHALL be `200 OK` with `can_manage` `false` and an empty `allowed_roles`
+- AND `providers` SHALL list `github-actions` with `ready` `true` and then `gitlab-cee` with `ready` `false`, each with only `id`, `name`, `forge`, and `ready`
+- AND the same user's `GET /api/hypershell/ext/ci_providers` SHALL still get `403 Forbidden` (SEC-RBAC-21)
+
+#### Scenario: PLAT-CITR-27.02 -- An owner can manage and a stranger gets 404
+
+- GIVEN user-o holds `gateway:owner` on gw-1, and user-x has no binding on gw-1
+- WHEN each requests the CI trust options of gw-1
+- THEN user-o SHALL get `can_manage` `true` and `allowed_roles` `[openshell-user, openshell-admin]`
+- AND user-x SHALL get `404 Not Found`, the same response as for a gateway ID that does not exist
+
+#### Scenario: PLAT-CITR-27.03 -- No broker settings
+
+- GIVEN an API server with none of the broker settings, and user-o holds `gateway:owner` on gw-1
+- WHEN user-o requests the CI trust options of gw-1
+- THEN the response SHALL be `200 OK` with `broker_available` `false`
+- AND the API server SHALL make no Keycloak call and no Kubernetes call for the request
+
+---
+
 ## Security analysis
 
 - **Tenancy is the gate** (PLAT-CITR-03): a tenant can only enable CI on a
@@ -1850,6 +1921,9 @@ protection rules, so the repository must keep them in place.
   all API server replicas, and every broker token lives at most 180 seconds with no
   refresh token. A stolen CI token or HyperShell token is therefore useful only for a
   short time, and a CI token that a job has used cannot be used again.
+- **Provider details stay with the platform** (PLAT-CITR-27, SEC-RBAC-21): a gateway
+  user who creates a `CITrust` learns only the name, forge, and readiness of each
+  `CIProvider`, never its issuer, JWKS URL, audience, or alias settings.
 - **Narrow public surface** (SEC-RBAC-11): only `POST` on the exact broker path skips
   authentication; every other path and method needs a HyperShell token.
 - **Account token minting fails closed** (PLAT-CITR-25, PLAT-PSA-29): the API server

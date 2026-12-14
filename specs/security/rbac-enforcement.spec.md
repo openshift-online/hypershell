@@ -1230,7 +1230,10 @@ collection request without the role SHALL be rejected with 403, and a request
 to a specific `ci_providers/{id}` MAY be masked as 404 per the not-found-masking
 convention (SEC-RBAC-10). `gateway:creator` alone SHALL NOT authorize
 `ci_providers`; the generic ext creator gate does not apply to this kind
-(SEC-RBAC-19).
+(SEC-RBAC-19). The CI trust options of a gateway
+(`platform/ci-trust-ext-api.spec.md`, PLAT-CITR-27) are not a `ci_providers` method:
+they give the readers of a gateway's `CITrust` records (SEC-RBAC-22) only the `id`,
+`name`, `forge`, and readiness of each `CIProvider`.
 
 **Assignment (API-assignable, platform-admin-granted).** Unlike
 `gateway:creator`, `gateway:dedicated-route-creator`, and `platform:admin`, this
@@ -1324,7 +1327,12 @@ only to a different gateway SHALL NOT manage another gateway's trusts.
 **Reads.** A `gateway:owner`, `gateway:admin`, or `gateway:viewer` on the
 referenced gateway (or `platform:admin`) MAY read that gateway's `CITrust`
 records; a caller with no binding on the referenced gateway SHALL NOT, and a
-request to a specific `ci_trusts/{id}` MAY be masked as 404 per SEC-RBAC-10.
+request to a specific `ci_trusts/{id}` MAY be masked as 404 per SEC-RBAC-10. The
+same read rule authorizes the CI trust options of a gateway
+(`platform/ci-trust-ext-api.spec.md`, PLAT-CITR-27), and a caller who may not read
+them SHALL get `404`. The options report, as `can_manage`, the result of the write
+check above for the caller, so that a client shows management controls from the API
+server's decision and not from session roles.
 
 #### Scenario: SEC-RBAC-22.01 -- Gateway owner creates a trust on their own gateway
 
@@ -1357,6 +1365,14 @@ request to a specific `ci_trusts/{id}` MAY be masked as 404 per SEC-RBAC-10.
 - WHEN caller R reads the `CITrust` records for gw-1
 - THEN the read SHALL be authorized
 - AND a caller with no binding on gw-1 SHALL NOT read them
+
+#### Scenario: SEC-RBAC-22.06 -- CI trust options follow the read and write checks
+
+- GIVEN caller R holds `gateway:viewer` on gw-1, caller A holds `gateway:admin` on gw-1, and caller X has no binding on gw-1
+- WHEN each requests the CI trust options of gw-1 (PLAT-CITR-27)
+- THEN caller R SHALL get `can_manage` `false`, and caller A SHALL get `can_manage` `true`
+- AND caller X SHALL get `404`
+- AND no response SHALL contain a `CIProvider` `issuer`, `jwks_url`, or `audience`
 
 ### Requirement: SEC-RBAC-25 -- Low-Level RoleBinding Write Authorization
 
