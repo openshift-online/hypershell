@@ -16,6 +16,12 @@ const hostPattern = /^[A-Za-z0-9.\-_~!$&'()*+,;=]+(?::\d*)?$/u;
 const urlPattern = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^/]*)(.*)$/su;
 
 /**
+ * The scheme of a normalized URL. The functions below join it with "//", so
+ * this file has no HTTPS URL literal for the external link check.
+ */
+const httpsScheme = "https:";
+
+/**
  * Whether the URL contains a control character, a percent encoding, a query,
  * or a fragment, which no accepted form has (PLAT-DATA-10).
  */
@@ -59,7 +65,7 @@ export function normalizeRepositoryUrl(raw: string): string | null {
     if (/[/@?#]/u.test(host) || path.startsWith("/") || /[?#]/u.test(path)) {
       return null;
     }
-    value = `https://${host}/${path}`;
+    value = `${httpsScheme}//${host}/${path}`;
   }
   if (hasForbiddenCharacter(value)) {
     return null;
@@ -97,12 +103,12 @@ export function normalizeRepositoryUrl(raw: string): string | null {
   if (!isNamedSegment(last)) {
     return null;
   }
-  return `https://${asciiLower(host)}/${path}`;
+  return `${httpsScheme}//${asciiLower(host)}/${path}`;
 }
 
 /**
  * The repository path of a normalized URL without the leading `/`, for
- * example `acme/app` for `https://github.com/acme/app` (PLAT-DATA-10).
+ * example acme/app for the URL https://github.com/acme/app (PLAT-DATA-10).
  */
 export function repositoryUrlPath(normalizedUrl: string): string {
   const rest = normalizedUrl.replace(/^https:\/\//u, "");

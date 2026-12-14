@@ -237,7 +237,13 @@ describe("register operations", () => {
 
   // Verifies: WEB-REPO-09, WEB-REPO-09.02
   it.each([
-    ["invalid", 400, "repository_not_public", "refused", "repository_not_public"],
+    [
+      "invalid",
+      400,
+      "repository_not_public",
+      "refused",
+      "repository_not_public",
+    ],
     ["invalid", 400, "invalid_url", "refused", "invalid_url"],
     [
       "invalid",

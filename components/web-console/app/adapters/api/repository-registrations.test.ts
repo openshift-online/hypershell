@@ -432,7 +432,9 @@ describe("register adapter", () => {
         reason: "repository_url_conflict: a registration exists",
       }),
     );
-    const moved = await failure(adapter.createRepository(createRequest, context));
+    const moved = await failure(
+      adapter.createRepository(createRequest, context),
+    );
     expect(moved).toMatchObject({ code: "repository_url_not_canonical" });
     expect((moved as RepositoryRegistrationOperationError).canonicalUrl).toBe(
       undefined,
@@ -457,18 +459,12 @@ describe("register adapter", () => {
     expect(
       conflictUrlOfReason("repository_not_public: https://github.com/a/b"),
     ).toBeUndefined();
-    expect(
-      canonicalUrlOfReason("x: register the canonical url https://github.com/a/b"),
-    ).toBe("https://github.com/a/b");
-    expect(
-      canonicalUrlOfReason("x: register the canonical url https://github.com/a/b/c"),
-    ).toBeUndefined();
-    expect(
-      canonicalUrlOfReason("x: register the canonical url https://gitlab.com/a/b"),
-    ).toBeUndefined();
-    expect(
-      canonicalUrlOfReason("x: register the canonical url https://github.com/a/b?x"),
-    ).toBeUndefined();
+    const canonical = (url: string) =>
+      canonicalUrlOfReason(`x: register the canonical url ${url}`);
+    expect(canonical("https://github.com/a/b")).toBe("https://github.com/a/b");
+    expect(canonical("https://github.com/a/b/c")).toBeUndefined();
+    expect(canonical("https://gitlab.com/a/b")).toBeUndefined();
+    expect(canonical("https://github.com/a/b?x")).toBeUndefined();
   });
 
   // Verifies: WEB-REPO-09, WEB-REPO-13.03

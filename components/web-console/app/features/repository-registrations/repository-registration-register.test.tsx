@@ -304,9 +304,7 @@ describe("register form", () => {
 
     await fillAndSubmit("https://github.com/acme");
 
-    const summary = await screen.findByText(
-      "Fix 1 field before you continue",
-    );
+    const summary = await screen.findByText("Fix 1 field before you continue");
     const link = within(
       summary.closest(".pf-v6-c-alert") ?? document.body,
     ).getByRole("link", { name: /^Repository URL: Enter the repository URL/u });

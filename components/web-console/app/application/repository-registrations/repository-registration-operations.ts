@@ -51,7 +51,10 @@ function failureOutcome(
   if (kind === "cancelled" || kind === "conflicted" || kind === "denied") {
     return kind;
   }
-  if (kind === "rate-limited" || (action === "register" && kind === "invalid")) {
+  if (
+    kind === "rate-limited" ||
+    (action === "register" && kind === "invalid")
+  ) {
     return "refused";
   }
   return "failed";
@@ -77,9 +80,8 @@ function refusalOf(
       return null;
     }
     const code = error.code ?? "";
-    return (repositoryRegistrationRegisterRefusals as readonly string[]).includes(
-      code,
-    )
+    const refusals: readonly string[] = repositoryRegistrationRegisterRefusals;
+    return refusals.includes(code)
       ? (code as RepositoryRegistrationRefusal)
       : "other";
   }
