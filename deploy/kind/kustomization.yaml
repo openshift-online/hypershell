@@ -27,6 +27,9 @@ resources:
   - httproutes.yaml
   - oidc-secrets.yaml
   - cost-rules.yaml
+  # The CI token broker's account namespace and the API server's Role in it
+  # (PLAT-CITR-19, PLAT-CITR-25); see ci-broker.yaml.
+  - ci-broker.yaml
 patches:
   # --- Controller: Kind env vars + OIDC ---
   - patch: |
@@ -258,6 +261,61 @@ patches:
                     value: "development_oidc"
                   - name: RBAC_SERVICE_ACCOUNTS
                     value: "service-account-hypershell-control-plane"
+  # --- API server: CI token broker PlatformServiceAccount path ---
+  # Turns on the broker (PLAT-CITR-19) with its account path, so the Kind-backed
+  # broker integration test (scripts/kind/ci-broker-it.sh, PLAT-CITR-23.02)
+  # runs POST /api/hypershell/v1/ci/token end to end. The broker sends the
+  # projected token below only on the CITrust path; the account path uses a
+  # TokenRequest token of each account's own ServiceAccount in hypershell-psa
+  # (ci-broker.yaml), which the namespace self-check (PLAT-CITR-25) verifies.
+  # Kind has no federation client (ci-federation), so a CITrust request gets
+  # 502 ci_exchange_failed here.
+  #
+  # The broker reaches the Keycloak token endpoint at the realm issuer
+  # (keycloak.hypershell.localhost, the gateway LB through the CoreDNS patch)
+  # and a CIProvider JWKS over https with the default system roots. Kind's
+  # self-signed cert-manager CA is in the gateway-trusted-ca ConfigMap that
+  # scripts/kind/up.sh creates after this overlay is applied, so the volume is
+  # optional, and SSL_CERT_DIR adds its directory to Go's default certificate
+  # directories (the default bundle file still loads). Never set this in
+  # deploy/base or deploy/openshift.
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: hypershell-api-server
+        namespace: hypershell-system
+      spec:
+        template:
+          spec:
+            containers:
+              - name: api-server
+                env:
+                  - name: HYPERSHELL_CI_BROKER_ASSERTION_TOKEN_FILE
+                    value: /var/run/secrets/hypershell/ci-federation/token
+                  - name: HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE
+                    value: hypershell-psa
+                  - name: SSL_CERT_DIR
+                    value: /etc/ssl/certs:/etc/pki/tls/certs:/etc/hypershell/kind-trusted-ca
+                volumeMounts:
+                  - name: ci-federation-token
+                    mountPath: /var/run/secrets/hypershell/ci-federation
+                    readOnly: true
+                  - name: kind-trusted-ca
+                    mountPath: /etc/hypershell/kind-trusted-ca
+                    readOnly: true
+            volumes:
+              - name: ci-federation-token
+                projected:
+                  sources:
+                    - serviceAccountToken:
+                        path: token
+                        audience: https://keycloak.hypershell.localhost/realms/hypershell
+                        expirationSeconds: 600
+              - name: kind-trusted-ca
+                configMap:
+                  name: gateway-trusted-ca
+                  optional: true
   # --- Keycloak: fixed HTTPS issuer reachable in-cluster and from host ---
   # The token `iss` is derived from KC_HOSTNAME. Gateways validate tokens by
   # requiring config.issuer == discovery.issuer == token.iss, so the issuer
