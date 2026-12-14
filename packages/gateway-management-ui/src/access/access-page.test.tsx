@@ -810,9 +810,7 @@ describe("AccessPage", () => {
       expect(
         await screen.findByText("Added to the default workspace"),
       ).toBeTruthy();
-      expect(
-        screen.getByText("Adding to the default workspace"),
-      ).toBeTruthy();
+      expect(screen.getByText("Adding to the default workspace")).toBeTruthy();
       expect(
         screen.getAllByText("Not added to the default workspace"),
       ).toHaveLength(2);
