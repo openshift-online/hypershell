@@ -181,8 +181,12 @@ type AssertionRefusal struct {
 	// Audience is the requested audience: hypershell-api,
 	// hypershell-sdlc-telemetry, or a gateway ID.
 	Audience string
-	// Error is one of the AssertionError values.
+	// Error is one of the AssertionError values, the bounded label of the
+	// refusal counter.
 	Error string
+	// KeycloakError is the Keycloak error code as answered, at most
+	// maxKeycloakErrorLen bytes, for the log record.
+	KeycloakError string
 }
 
 // AssertionProbe receives one fact for each refused client assertion

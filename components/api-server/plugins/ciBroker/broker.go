@@ -651,22 +651,34 @@ func (b *Broker) exchangeAccount(ctx context.Context, req Request, p *Provider, 
 	return b.issue(ctx, accepted, fact, token)
 }
 
+// maxKeycloakErrorLen bounds the Keycloak error code in a refusal log record.
+const maxKeycloakErrorLen = 64
+
 // assertionRefusal returns the refusal fact of PLAT-PSA-25 when err is a
-// Keycloak OAuth error answer with a 4xx status: Keycloak refused the client
-// credentials request, for example because the realm has no kubernetes
-// identity provider. A transport failure or a 5xx answer is not a refusal and
-// returns nil. Only the error code is kept, never error_description.
+// Keycloak OAuth error answer that refuses the client credentials request:
+// status 400 or 401 with an error code other than invalid_scope or
+// invalid_request, which name a problem of the requested scope or of the form,
+// not of the client assertion. A transport failure, another status, or such a
+// code returns nil. Only the error code is kept, never error_description.
 func assertionRefusal(accountID, audience string, err error) *AssertionRefusal {
 	var oe *OAuthError
-	if !errors.As(err, &oe) || oe.Status < 400 || oe.Status > 499 {
+	if !errors.As(err, &oe) || (oe.Status != http.StatusBadRequest && oe.Status != http.StatusUnauthorized) {
 		return nil
 	}
-	code := AssertionErrorOther
+	switch oe.Code {
+	case "invalid_scope", "invalid_request":
+		return nil
+	}
+	label := AssertionErrorOther
 	switch oe.Code {
 	case AssertionErrorInvalidClient, AssertionErrorUnauthorizedClient:
-		code = oe.Code
+		label = oe.Code
 	}
-	return &AssertionRefusal{AccountID: accountID, Audience: audience, Error: code}
+	code := oe.Code
+	if len(code) > maxKeycloakErrorLen {
+		code = code[:maxKeycloakErrorLen]
+	}
+	return &AssertionRefusal{AccountID: accountID, Audience: audience, Error: label, KeycloakError: code}
 }
 
 // ServiceAccountName is the account ServiceAccount name (PLAT-PSA-25).

@@ -93,7 +93,7 @@ func (l LogProbe) AssertionRefused(ctx context.Context, fact AssertionRefusal) {
 	}
 	logger.WarnContext(ctx, "Keycloak refused the client assertion of a PlatformServiceAccount",
 		"event", AssertionRefusedEvent, "account_id", fact.AccountID,
-		"audience", fact.Audience, "error", fact.Error)
+		"audience", fact.Audience, "error", fact.KeycloakError)
 }
 
 // MetricName is the broker decision counter (PLAT-CITR-18).
@@ -115,33 +115,19 @@ type MetricsProbe struct {
 
 // NewMetricsProbe registers the counter on reg.
 func NewMetricsProbe(reg prometheus.Registerer) (*MetricsProbe, error) {
-	counter := prometheus.NewCounterVec(prometheus.CounterOpts{
+	counter, err := registerCollector(reg, prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: MetricName,
 		Help: "CI token broker requests by outcome, requested CIProvider name, and path (PLAT-CITR-18).",
-	}, []string{"outcome", "provider", "path"})
-	if err := reg.Register(counter); err != nil {
-		var are prometheus.AlreadyRegisteredError
-		existing, ok := prometheus.Collector(nil), false
-		if asAlreadyRegistered(err, &are) {
-			existing = are.ExistingCollector
-		}
-		if counter, ok = existing.(*prometheus.CounterVec); !ok {
-			return nil, err
-		}
+	}, []string{"outcome", "provider", "path"}))
+	if err != nil {
+		return nil, err
 	}
-	drift := prometheus.NewGauge(prometheus.GaugeOpts{
+	drift, err := registerCollector(reg, prometheus.NewGauge(prometheus.GaugeOpts{
 		Name: RightsDriftMetricName,
 		Help: "0 when the last CI token broker namespace self-check found a match, 1 for drift or before any check has matched (PLAT-CITR-25).",
-	})
-	if err := reg.Register(drift); err != nil {
-		var are prometheus.AlreadyRegisteredError
-		existing, ok := prometheus.Collector(nil), false
-		if asAlreadyRegistered(err, &are) {
-			existing = are.ExistingCollector
-		}
-		if drift, ok = existing.(prometheus.Gauge); !ok {
-			return nil, err
-		}
+	}))
+	if err != nil {
+		return nil, err
 	}
 	refused, err := registerCollector(reg, prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: AssertionRefusedMetricName,
@@ -149,6 +135,11 @@ func NewMetricsProbe(reg prometheus.Registerer) (*MetricsProbe, error) {
 	}, []string{"error"}))
 	if err != nil {
 		return nil, err
+	}
+	// Every label value exists from the start at zero, so that an increase()
+	// alert sees the first refusal after a restart.
+	for _, code := range []string{AssertionErrorInvalidClient, AssertionErrorUnauthorizedClient, AssertionErrorOther} {
+		refused.WithLabelValues(code)
 	}
 	return &MetricsProbe{counter: counter, drift: drift, refused: refused}, nil
 }
@@ -168,7 +159,7 @@ func registerCollector[T prometheus.Collector](reg prometheus.Registerer, c T) (
 	return c, nil
 }
 
-// AssertionRefused counts one refusal by its bounded error code
+// AssertionRefused counts one refusal by its bounded error label
 // (PLAT-PSA-25). The decision counter counts the same request once, as
 // failed with reason keycloak_error.
 func (m *MetricsProbe) AssertionRefused(_ context.Context, fact AssertionRefusal) {

@@ -25,6 +25,7 @@ import (
 	"github.com/golang-jwt/jwt/v4"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/cisubject"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	dto "github.com/prometheus/client_model/go"
 )
 
@@ -1298,7 +1299,7 @@ func TestRefusedClientAssertionIsATypedFact(t *testing.T) {
 			if len(recs) != 1 {
 				t.Fatalf("refusal records = %d, want 1: %s", len(recs), h.logs)
 			}
-			for k, v := range map[string]string{"account_id": testAccountID, "audience": c.audience, "error": c.label, "level": "WARN"} {
+			for k, v := range map[string]string{"account_id": testAccountID, "audience": c.audience, "error": c.code, "level": "WARN"} {
 				if recs[0][k] != v {
 					t.Errorf("refusal %s = %v, want %s", k, recs[0][k], v)
 				}
@@ -1329,6 +1330,9 @@ func TestNoRefusalFactWithoutAccountAssertionRefusal(t *testing.T) {
 		{"transport failure", "ci-bot", errors.New("connection refused")},
 		{"server error", "ci-bot", &OAuthError{Status: http.StatusServiceUnavailable, Code: "temporarily_unavailable"}},
 		{"CITrust path", "", &OAuthError{Status: http.StatusUnauthorized, Code: "invalid_client"}},
+		{"scope refused", "ci-bot", &OAuthError{Status: http.StatusBadRequest, Code: "invalid_scope"}},
+		{"form refused", "ci-bot", &OAuthError{Status: http.StatusBadRequest, Code: "invalid_request"}},
+		{"rate limited", "ci-bot", &OAuthError{Status: http.StatusTooManyRequests, Code: "invalid_client"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -1368,6 +1372,10 @@ func TestNewMetricsProbeReusesRegisteredCollectors(t *testing.T) {
 	second, err := NewMetricsProbe(reg)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Every label value exists at zero before the first refusal.
+	if n := testutil.CollectAndCount(first.refused); n != 3 {
+		t.Fatalf("refusal series = %d, want 3 (invalid_client, unauthorized_client, other)", n)
 	}
 	first.AssertionRefused(context.Background(), AssertionRefusal{Error: AssertionErrorInvalidClient})
 	m := &dto.Metric{}
