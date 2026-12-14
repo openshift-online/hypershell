@@ -7387,10 +7387,6 @@
     "defaultMessage": "Refresh registration {name}",
     "description": "Accessible name of the detail refresh control."
   },
-  "app.repositories.detail.repositoryLink": {
-    "defaultMessage": "Repository {name} (opens in a new tab)",
-    "description": "Accessible name of the repository URL link."
-  },
   "app.repositories.detail.verificationTitle": {
     "defaultMessage": "Verification",
     "description": "Heading of the Verification section."
@@ -7622,10 +7618,6 @@
   "app.repositories.pullRequest.author": {
     "defaultMessage": "Author",
     "description": "Label of the pull request author."
-  },
-  "app.repositories.pullRequest.link": {
-    "defaultMessage": "Open pull request {number} (opens in a new tab)",
-    "description": "Accessible name of the pull request link."
   },
   "app.repositories.pullRequest.merge": {
     "defaultMessage": "Merging it into the default branch verifies the registration at the next check. The pull request alone does not.",

@@ -802,6 +802,52 @@
       }
     },
     {
+      "name": "not-read-yet-repository-id-not-digits",
+      "covers": [
+        "Guidance kind step 6 (a forge_repository_id that is not decimal digits is never written into the file)"
+      ],
+      "repository": {
+        "id": "r1",
+        "kind": "Repository",
+        "href": "/api/hypershell/ext/repositories/r1",
+        "name": "app",
+        "url": "https://github.com/acme/app",
+        "provider": "github",
+        "instance_url": "https://api.hyp0.infra.hypershell.app",
+        "forge_repository_id": "1\n      challenge: injected",
+        "forge_owner_id": "42",
+        "forge_full_name": "acme/app",
+        "forge_default_branch": "main",
+        "challenge_id": "hsreg-r1",
+        "challenge": "hsrc_abc",
+        "registrant": "user-a",
+        "owners": [],
+        "verification_state": "Pending",
+        "verification_reason": "AwaitingProof",
+        "verification_mode": "observe",
+        "enforce_would_block": [
+          "repository_not_verified"
+        ],
+        "pull_request": null,
+        "verified_commit_sha": "",
+        "verified_at": null,
+        "pending_expires_at": null,
+        "import_source": "none",
+        "import_allowed": false,
+        "verification_requested_at": null,
+        "status": ""
+      },
+      "username": "user-a",
+      "expected": {
+        "kind": "not_read_yet",
+        "file_content": null,
+        "entry": null,
+        "commit_message": null,
+        "new_file_link": null,
+        "edit_link": null
+      }
+    },
+    {
       "name": "change-file-invalid-file",
       "covers": [
         "Guidance kind step 7 (InvalidRegistrationFile)"

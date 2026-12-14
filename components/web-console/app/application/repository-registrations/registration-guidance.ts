@@ -55,6 +55,9 @@ const repositoryProblemReasons: ReadonlySet<string> = new Set([
   "RepositoryAlreadyVerified",
 ]);
 
+/** A `forge_repository_id` that may be written into the file (step 6). */
+const decimalDigits = /^[0-9]+$/u;
+
 /** Reasons whose file exists and does not verify (PLAT-DATA-45, step 7). */
 const changeFileReasons: ReadonlySet<string> = new Set([
   "InvalidRegistrationFile",
@@ -186,8 +189,10 @@ export function buildRegistrationGuidance(
   if (challenge === undefined || challenge === "") {
     return guidanceWithoutFile("hidden");
   }
+  // A forge_repository_id that is not decimal digits is never written into
+  // the file (PLAT-DATA-45, step 6).
   if (
-    repository.forgeRepositoryId === "" ||
+    !decimalDigits.test(repository.forgeRepositoryId) ||
     repository.forgeFullName === "" ||
     repository.forgeDefaultBranch === ""
   ) {

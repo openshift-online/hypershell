@@ -194,7 +194,6 @@ export function RepositoryRegistrationDetails({
   const commitId = useId();
   const unknown = intl.formatMessage(messages.unknownValue);
   const none = intl.formatMessage(messages.noneValue);
-  const name = repository.forgeFullName || repository.name;
   const showExpires =
     repository.verificationState === "Pending" &&
     repository.verificationMode === "enforce";
@@ -208,8 +207,8 @@ export function RepositoryRegistrationDetails({
         <DescriptionListDescription>
           {isHttpsUrl(repository.url) ? (
             <ExternalLink
-              ariaLabel={intl.formatMessage(messages.repositoryLinkName, {
-                name,
+              ariaLabel={intl.formatMessage(messages.externalLinkName, {
+                label: repository.url,
               })}
               href={repository.url}
             >

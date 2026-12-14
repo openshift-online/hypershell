@@ -155,7 +155,11 @@ The command SHALL handle each response of PLAT-DATA-43 as follows:
 | `404 Not Found` | Nothing | That no `Repository` has the ID | Non-zero |
 | Any other response | Nothing | The status and the API error `reason` | Non-zero |
 
-Each error message SHALL name the API error code when the response has one.
+A `409` or `503` whose API error code is not the one in its row, for example a `503`
+from a router while the API server restarts, is "Any other response". Each error
+message SHALL name the API error code when the response has one. A failure to write the
+standard error note of a `202` SHALL NOT change its exit status `0`, because the
+request was accepted.
 
 #### Scenario: CLI-RVER-02.01 -- The registrant requests a verification
 
@@ -186,6 +190,14 @@ Each error message SHALL name the API error code when the response has one.
 - WHEN user-b, a `gateway:creator`, runs `hsctl verify repository <R1 id>`
 - THEN the command SHALL report a denied operation that names who may request a verification
 - AND it SHALL exit with a non-zero status
+
+#### Scenario: CLI-RVER-02.05 -- A 503 that is not the API server's refusal
+
+- GIVEN the `Pending` `Repository` R1 of user-a
+- WHEN user-a runs `hsctl verify repository <R1 id>` and a router returns `503` with a body that has no API error code
+- THEN standard error SHALL name the status `503` and the body
+- AND it SHALL NOT say that verification is disabled on this instance, and SHALL NOT name `repository_verification_unavailable`
+- AND the command SHALL exit with a non-zero status
 
 ### Requirement: CLI-RVER-03 -- CITrust and an Unregistered Repository
 

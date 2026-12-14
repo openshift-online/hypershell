@@ -570,11 +570,6 @@ export const repositoryRegistrationMessages = defineMessages({
     defaultMessage: "{label} (opens in a new tab)",
     description: "Accessible name of a link that opens in a new tab.",
   },
-  repositoryLinkName: {
-    id: "app.repositories.detail.repositoryLink",
-    defaultMessage: "Repository {name} (opens in a new tab)",
-    description: "Accessible name of the repository URL link.",
-  },
   observeTitle: {
     id: "app.repositories.alert.observeTitle",
     defaultMessage: "Verification is not enforced on this instance.",
@@ -813,11 +808,6 @@ export const repositoryRegistrationMessages = defineMessages({
     defaultMessage:
       "Pull request {number} is open and adds the registration file.",
     description: "Inline status of an open pull request.",
-  },
-  pullRequestLink: {
-    id: "app.repositories.pullRequest.link",
-    defaultMessage: "Open pull request {number} (opens in a new tab)",
-    description: "Accessible name of the pull request link.",
   },
   pullRequestTitle: {
     id: "app.repositories.pullRequest.title",

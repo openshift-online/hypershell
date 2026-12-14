@@ -174,8 +174,10 @@ func Build(repo Repository, username string) Guidance {
 	}
 	owners := entryOwners(repo, username)
 	// Not read yet has no entry, so it does not need the username of the
-	// signed-in user; only the file guidance below does (CLI-RVER-01).
-	if repo.ForgeRepositoryID == "" || repo.ForgeFullName == "" || repo.ForgeDefaultBranch == "" {
+	// signed-in user; only the file guidance below does (CLI-RVER-01). A
+	// forge_repository_id that is not decimal digits is never written into
+	// the file (PLAT-DATA-45, step 6).
+	if !isDecimalDigits(string(repo.ForgeRepositoryID)) || repo.ForgeFullName == "" || repo.ForgeDefaultBranch == "" {
 		return Guidance{Kind: KindNotReadYet, Owners: owners}
 	}
 	if len(owners) == 0 {
@@ -199,6 +201,19 @@ func Build(repo Repository, username string) Guidance {
 			"?filename=" + Encode(FilePath) + "&value=" + Encode(content) + "&message=" + Encode(message),
 		EditLink: "https://github.com/" + Path(repo.ForgeFullName) + "/edit/" + Path(repo.ForgeDefaultBranch) + "/" + FilePath,
 	}
+}
+
+// isDecimalDigits reports whether v is one or more of the ASCII digits 0 to 9.
+func isDecimalDigits(v string) bool {
+	if v == "" {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		if v[i] < '0' || v[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func isRepositoryProblem(repo Repository) bool {

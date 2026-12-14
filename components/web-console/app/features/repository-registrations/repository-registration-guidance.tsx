@@ -90,8 +90,8 @@ export function RepositoryPullRequestStatus({
             {" "}
             {isHttpsUrl(pullRequest.url) ? (
               <ExternalLink
-                ariaLabel={intl.formatMessage(messages.pullRequestLink, {
-                  number,
+                ariaLabel={intl.formatMessage(messages.externalLinkName, {
+                  label: pullRequest.url,
                 })}
                 href={pullRequest.url}
               >

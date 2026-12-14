@@ -169,7 +169,7 @@ describe("RepositoryRegistrationDetailPage", () => {
     expect(document.querySelector("b")).toBeNull();
     expect(screen.queryByRole("link", { name: /evil/u })).toBeNull();
     const pullRequestLink = screen.getByRole("link", {
-      name: /Open pull request 7/u,
+      name: "https://github.com/acme/app/pull/7 (opens in a new tab)",
     });
     expect(pullRequestLink.getAttribute("href")).toBe(
       "https://github.com/acme/app/pull/7",
@@ -467,7 +467,7 @@ describe("RepositoryRegistrationDetailPage", () => {
     ).toBeTruthy();
   });
 
-  // Verifies: WEB-REPO-07
+  // Verifies: WEB-REPO-07, WEB-REPO-07.04
   it.each([
     [
       "conflicted",

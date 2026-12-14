@@ -86,8 +86,10 @@ func runRepository(cmd *cobra.Command, argv []string) error {
 		if err := dump.Pretty(cmd.OutOrStdout(), body); err != nil {
 			return err
 		}
-		_, err := fmt.Fprintf(cmd.ErrOrStderr(), "%s", AcceptedMessage(id))
-		return err
+		// The request was accepted: a failed write of the note does not
+		// change the exit status (CLI-RVER-02, 202 exits 0).
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s", AcceptedMessage(id))
+		return nil
 	}
 	return RefusalError(id, resp.StatusCode, resp.Header.Get("Retry-After"), body)
 }
@@ -118,11 +120,18 @@ func RefusalError(id string, status int, retryAfter string, body []byte) error {
 	case http.StatusTooManyRequests:
 		return fmt.Errorf("%s: a verification of this repository was requested less than a minute ago; "+
 			"the next check is possible in %d seconds", withCode(codeRateLimited), RetryAfterSeconds(retryAfter))
+	// A 409 or 503 with any other code, for example a 503 from a router while
+	// the API server restarts, is not the refusal of PLAT-DATA-43, so it gets
+	// the message of any other response.
 	case http.StatusConflict:
-		return fmt.Errorf("%s: the registration is Superseded or Expired and cannot verify; "+
-			"a new registration of the repository is needed (hsctl apply -f with a Repository manifest)", withCode(codeClosed))
+		if code == codeClosed {
+			return fmt.Errorf("%s: the registration is Superseded or Expired and cannot verify; "+
+				"a new registration of the repository is needed (hsctl apply -f with a Repository manifest)", withCode(codeClosed))
+		}
 	case http.StatusServiceUnavailable:
-		return fmt.Errorf("%s: verification is disabled on this instance", withCode(codeUnavailable))
+		if code == codeUnavailable {
+			return fmt.Errorf("%s: verification is disabled on this instance", withCode(codeUnavailable))
+		}
 	case http.StatusForbidden:
 		return &apierror.DeniedError{
 			Operation: "request a verification of repository " + shown,

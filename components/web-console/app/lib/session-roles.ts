@@ -11,6 +11,13 @@ export {
 /** Keycloak realm role that may provision gateways (PLAT-PSA-06). */
 export const GATEWAY_CREATOR_ROLE = "gateway:creator";
 
+/** True when the roles include a gateway creator or a platform admin. */
+function hasCreatorOrAdminRole(roles: readonly string[]): boolean {
+  return roles.some(
+    (role) => role === GATEWAY_CREATOR_ROLE || role === PLATFORM_ADMIN_ROLE,
+  );
+}
+
 /**
  * Reports whether the roles open the platform service accounts area: a
  * gateway creator or a platform admin (WEB-PSA-01). Hiding the area is
@@ -19,9 +26,7 @@ export const GATEWAY_CREATOR_ROLE = "gateway:creator";
 export function hasPlatformServiceAccountAccess(
   roles: readonly string[],
 ): boolean {
-  return roles.some(
-    (role) => role === GATEWAY_CREATOR_ROLE || role === PLATFORM_ADMIN_ROLE,
-  );
+  return hasCreatorOrAdminRole(roles);
 }
 
 /**
@@ -33,7 +38,5 @@ export function hasPlatformServiceAccountAccess(
 export function hasRepositoryRegistrationAccess(
   roles: readonly string[],
 ): boolean {
-  return roles.some(
-    (role) => role === GATEWAY_CREATOR_ROLE || role === PLATFORM_ADMIN_ROLE,
-  );
+  return hasCreatorOrAdminRole(roles);
 }

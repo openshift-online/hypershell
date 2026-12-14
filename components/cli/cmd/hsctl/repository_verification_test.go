@@ -508,7 +508,7 @@ func verifyResponse(status int, retryAfter, body string) func(http.ResponseWrite
 
 // hsctl verify repository sends an empty POST and handles each response row of
 // CLI-RVER-02.
-// Verifies: CLI-RVER-02, CLI-RVER-02.01, CLI-RVER-02.02, CLI-RVER-02.03, CLI-RVER-02.04, CLI-RVER-05, PLAT-DATA-45
+// Verifies: CLI-RVER-02, CLI-RVER-02.01, CLI-RVER-02.02, CLI-RVER-02.03, CLI-RVER-02.04, CLI-RVER-02.05, CLI-RVER-05, PLAT-DATA-45
 func TestVerifyRepositoryResponses(t *testing.T) {
 	const path = "/api/hypershell/ext/repositories/r1/verify"
 	problem := func(code, reason string) string {
@@ -520,6 +520,7 @@ func TestVerifyRepositoryResponses(t *testing.T) {
 		respond    func(http.ResponseWriter)
 		wantErr    bool
 		wantStderr []string
+		notStderr  []string
 		denied     bool
 	}{
 		{name: "202", respond: verifyResponse(http.StatusAccepted, "", string(pendingRepository(t))),
@@ -538,6 +539,12 @@ func TestVerifyRepositoryResponses(t *testing.T) {
 			wantErr: true, wantStderr: []string{"repository_registration_closed", "Superseded or Expired", "cannot verify", "new registration"}},
 		{name: "503", respond: verifyResponse(http.StatusServiceUnavailable, "", problem("HYPERSHELL-503", "repository_verification_unavailable: HYPERSHELL_INSTANCE_URL is unset")),
 			wantErr: true, wantStderr: []string{"repository_verification_unavailable", "verification is disabled on this instance"}},
+		{name: "503 from a router", respond: verifyResponse(http.StatusServiceUnavailable, "", "upstream connect error"),
+			wantErr: true, wantStderr: []string{"API returned 503", "upstream connect error"}, notStderr: []string{"disabled", "repository_verification_unavailable"}},
+		{name: "503 other code", respond: verifyResponse(http.StatusServiceUnavailable, "", problem("HYPERSHELL-503", "session_store_unavailable: retry")),
+			wantErr: true, wantStderr: []string{"API returned 503", "session_store_unavailable"}, notStderr: []string{"disabled"}},
+		{name: "409 other code", respond: verifyResponse(http.StatusConflict, "", problem("HYPERSHELL-409", "conflict")),
+			wantErr: true, wantStderr: []string{"API returned 409", "HYPERSHELL-409"}, notStderr: []string{"Superseded or Expired", "repository_registration_closed"}},
 		{name: "403", respond: verifyResponse(http.StatusForbidden, "", problem("HYPERSHELL-403", "not allowed")),
 			wantErr: true, denied: true, wantStderr: []string{"permission denied", "HYPERSHELL-403", "registrant", "owners", "platform admin"}},
 		{name: "404", respond: verifyResponse(http.StatusNotFound, "", problem("HYPERSHELL-404", "not found")),
@@ -570,6 +577,11 @@ func TestVerifyRepositoryResponses(t *testing.T) {
 			for _, want := range tc.wantStderr {
 				if !strings.Contains(stderr, want) {
 					t.Errorf("stderr does not contain %q:\n%s", want, stderr)
+				}
+			}
+			for _, unwanted := range tc.notStderr {
+				if strings.Contains(stderr, unwanted) {
+					t.Errorf("stderr contains %q:\n%s", unwanted, stderr)
 				}
 			}
 			mu.Lock()

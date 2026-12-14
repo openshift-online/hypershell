@@ -162,7 +162,11 @@ SHALL match the registration name or URL. The API adapter SHALL send it as the T
 input cut to 50 characters with `'` doubled and `\`, `%`, and `_` escaped with `\`, so
 that the text is a literal (the gateways search of `platform-policy-admin.spec.md`). The
 state filter SHALL be a single choice among all states and the five states of WEB-REPO-05,
-sent as `verification_state = '<state>'`, joined to the search with `and`. Search SHALL
+sent as `verification_state = '<state>'`, joined to the search with `and`. The filter
+matches the stored state (PLAT-DATA-38, "Searchable fields"): until the expiry sweep
+stores `Expired`, the `Pending` filter can list a row whose State column shows `Expired`,
+and the `Expired` filter does not list it yet. The console SHALL show the state of the
+representation and SHALL NOT filter rows on the client. Search SHALL
 coalesce input with a 300 millisecond debounce and SHALL cancel superseded requests.
 Active filters SHALL show as removable chips with a control that clears all filters. No
 search or sort SHALL name the `challenge` column (PLAT-DATA-41).
@@ -231,8 +235,9 @@ The Details section SHALL be a description list with these items:
 | Expires | `pending_expires_at`, as a localized date and time, only for a `Pending` registration in the mode `enforce` | Not shown |
 | Last verification request | `verification_requested_at`, as a localized date and time | A localized "none" value |
 
-The external link SHALL have an accessible name that names the repository and says that
-it opens in a new tab, and SHALL use `rel="noopener noreferrer"`. The console SHALL make
+The external link SHALL have an accessible name that is its visible text, the `url`, which
+names the repository, followed by the words that say it opens in a new tab, and SHALL use
+`rel="noopener noreferrer"`. The console SHALL make
 a link of `url` only when its scheme is `https`; otherwise it SHALL show it as text.
 
 **Detail states.**
@@ -392,7 +397,7 @@ selection. The console SHALL handle the response as follows:
 | `409 Conflict` (`repository_registration_closed`) | A message that the registration can no longer verify; the console SHALL refetch the registration. |
 | `503 Service Unavailable` (`repository_verification_unavailable`) | A message that verification is disabled on this instance; the console SHALL refetch the registration. |
 | `403 Forbidden` | A denied message that names who may request a verification. |
-| Any other failure | A danger message that the request failed, with the button enabled again for a retry. |
+| Any other failure, including a `409` or `503` with another API error code | A danger message that the request failed, with the button enabled again for a retry. |
 
 While the button is disabled after a `202` or a `429`, the section SHALL show when the
 next check is possible, as whole seconds that count down, and the button SHALL be
@@ -421,6 +426,14 @@ second.
 - WHEN user-b, a `gateway:creator`, opens its detail page, and a `platform:admin` opens it
 - THEN user-b SHALL see no Verify now button
 - AND the `platform:admin` SHALL see the Verify now button
+
+#### Scenario: WEB-REPO-07.04 -- A 503 that is not the API server's refusal
+
+- GIVEN the `Pending` registration R1 of user-a
+- WHEN user-a selects Verify now and the BFF returns `503` with the code `session_store_unavailable`
+- THEN the section SHALL show the danger message that the request failed
+- AND it SHALL NOT say that verification is disabled on this instance
+- AND the Verify now button SHALL be enabled again for a retry
 
 ---
 
@@ -510,6 +523,9 @@ The area SHALL meet the accessibility baseline (`standards/ui/accessibility.spec
   line breaks. Each copy action SHALL have an accessible name that names what it copies
   (the file content or the entry), and copy success or failure SHALL be announced.
 - Each link that opens in a new tab SHALL say so in its accessible name.
+- The accessible name of each link SHALL start with its visible text (WCAG 2.5.3, label
+  in name). A link whose visible text is a URL, such as the pull request link, SHALL use
+  that URL as the start of its accessible name.
 - A state SHALL never be shown by color or icon alone.
 - The ordered steps of the guidance SHALL be an ordered list.
 - The expandable sections SHALL be operable with the keyboard and SHALL expose their

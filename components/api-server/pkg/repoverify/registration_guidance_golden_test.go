@@ -1,7 +1,8 @@
-package repositories
+package repoverify
 
 // Tests of the shared registration guidance golden cases (PLAT-DATA-45): the
-// file content that hsctl and the web console show must verify.
+// file content that hsctl and the web console show must verify. The test is in
+// this package, not in plugins/repositories, so that it needs no database.
 
 import (
 	"encoding/json"
@@ -9,8 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
-
-	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
 )
 
 // goldenCase is the part of a registration guidance golden case that the API
@@ -74,7 +73,7 @@ func TestRegistrationGuidanceGoldenFileContentVerifies(t *testing.T) {
 		}
 		checked++
 		t.Run(c.Name, func(t *testing.T) {
-			file, err := repoverify.ParseRegistrationFile([]byte(c.Expected.FileContent))
+			file, err := ParseRegistrationFile([]byte(c.Expected.FileContent))
 			if err != nil {
 				t.Fatalf("file content is not a valid registration file: %v", err)
 			}

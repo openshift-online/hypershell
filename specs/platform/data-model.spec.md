@@ -2572,7 +2572,7 @@ table that holds:
 | 3 | `instance_url` is empty | **Disabled.** Verification is disabled on this instance (PLAT-DATA-44, "Verification disabled"). No file guidance and no verification request. |
 | 4 | `verification_reason` is `RepositoryHostNotSupported`, `RepositoryNotPublic`, `RepositoryNotFound`, `RepositoryOwnerChanged`, or `RepositoryAlreadyVerified`, or it is `RepositoryUrlNotCanonical` and `forge_repository_id` is empty | **Repository problem.** No file guidance, because no file change can verify the registration. Show the next step of the table "Next steps" below. |
 | 5 | The representation has no `challenge` | **Hidden.** Only the registrant and the owners see the file content (PLAT-DATA-41). Say so, and show no file content and no link. |
-| 6 | `forge_repository_id`, `forge_full_name`, or `forge_default_branch` is empty | **Not read yet.** HyperShell has not read the repository yet, so the file content cannot be complete. Offer the verification request, which makes the control plane read the repository (PLAT-DATA-43). |
+| 6 | `forge_full_name` or `forge_default_branch` is empty, or `forge_repository_id` is not one or more decimal digits (`0` to `9`), for example empty | **Not read yet.** HyperShell has not read the repository yet, so the file content cannot be complete. Offer the verification request, which makes the control plane read the repository (PLAT-DATA-43). |
 | 7 | `verification_reason` is `InvalidRegistrationFile`, `RegistrationEntryMismatch`, or `NoValidOwner` | **Change the file.** The default branch has the file, and its content does not verify this registration. Show the entry and the edit link below. |
 | 8 | Any other case (`AwaitingProof`, `RegistrationFileMissing`, or a reason that the client does not know) | **Add the file.** Show the file content and the new-file link below. For `AwaitingProof`, no read has shown whether the file exists, so also show the entry and the edit link for a repository that already has the file, for example for another HyperShell instance. |
 
@@ -2591,7 +2591,10 @@ step:
 **Owners of the entry.** The `owners` of the entry SHALL be the `owners` of the
 registration when it has owners; otherwise the `registrant` when it is not empty;
 otherwise the username of the signed-in user (a registration created before
-verification, `data-model.transitional.spec.md`, PLAT-DATT-01). The guidance SHALL say
+verification, `data-model.transitional.spec.md`, PLAT-DATT-01). When none of the three
+exists, for example when the signed-in username is unknown, the entry has no owner, and
+in place of steps 7 and 8 the guidance kind SHALL be **Hidden**, with no file content
+and no link. The guidance SHALL say
 that the users that the entry lists become the owners of the registration
 (PLAT-DATA-38), and that the maintainers may change the list to 1 to 20 HyperShell
 usernames before they commit it.
@@ -2610,7 +2613,8 @@ spec:
       owners: ["<owner 1>", "<owner 2>"]
 ```
 
-- `<forge_repository_id>` is the decimal digits of `forge_repository_id`.
+- `<forge_repository_id>` is the decimal digits of `forge_repository_id`. Step 6 makes
+  sure that the client never writes any other character there.
 - `<instance_url>`, `<challenge>`, and each owner are YAML double-quoted scalars. The
   client SHALL write `\` as `\\`, `"` as `\"`, and each character from U+0000 to
   U+001F, from U+007F to U+009F, U+2028, and U+2029 as `\u` followed by four uppercase
