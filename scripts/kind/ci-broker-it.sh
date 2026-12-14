@@ -27,13 +27,14 @@
 #     deploy/kind/kustomization.yaml turns the account path on;
 #   - the realm's "kubernetes" identity provider trusts the Kind
 #     service-account issuer (as scripts/kind/psa-identity-it.sh ensures).
-# The script does not restart the API server: `make e2e` runs the console
-# suites against it at the same time.
+# The script does not restart the API server: the Kind E2E job runs the Go and
+# console suites against the same API server.
 #
 #   make kind-ci-broker-it
 #
-# `make e2e` runs this target when E2E_INFRA_DRIVER=kind, which is how the Kind
-# E2E job runs it.
+# The test changes the platform's Keycloak realm, so `make kind-realm-it` runs
+# this target, and the Kind E2E job runs that target as its own step before the
+# Go and console suites start (E2E-CORE-25.20). `make e2e` does not run it.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

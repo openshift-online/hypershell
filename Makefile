@@ -1,6 +1,6 @@
 CONTAINER_ENGINE?=$(shell command -v podman 2>/dev/null || echo docker)
 LEFTHOOK_CMD=go tool lefthook
-GOLANGCI_LINT_VERSION=v2.12.2
+GOLANGCI_LINT_VERSION=v2.16.0
 GOLANGCI_LINT_PACKAGE=github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 DEPENDENCY_MIN_AGE_DAYS=14
 PNPM_MIN_VERSION=11.15.1
@@ -712,7 +712,7 @@ kind-grpc-tls-smoke:
 # Real-Keycloak integration test of imported PlatformServiceAccount clients
 # (PLAT-PSA-18, PLAT-PSA-29.02, PLAT-PSA-29.03): the issuer-and-subject lookup of
 # federated client authentication against the Kind Keycloak and API server.
-# `make e2e` runs it first when E2E_INFRA_DRIVER=kind (the Kind E2E job).
+# It changes the platform's Keycloak realm, so run it through kind-realm-it.
 .PHONY: kind-psa-identity-it
 kind-psa-identity-it:
 	@scripts/kind/psa-identity-it.sh
@@ -720,11 +720,23 @@ kind-psa-identity-it:
 # Kind-backed integration test of the CI token broker's PlatformServiceAccount
 # path (PLAT-CITR-23.02): two imported accounts under one identity provider
 # alias, forge-identity mismatch, replay, and lifetime against the Kind API
-# server and Keycloak. `make e2e` runs it after kind-psa-identity-it when
-# E2E_INFRA_DRIVER=kind (the Kind E2E job).
+# server and Keycloak. It changes the platform's Keycloak realm (a test identity
+# provider and account clients), so run it through kind-realm-it.
 .PHONY: kind-ci-broker-it
 kind-ci-broker-it:
 	@scripts/kind/ci-broker-it.sh
+
+# Every Kind integration test that changes the platform's Keycloak realm
+# (identity providers, or clients and their service-account users). The Kind
+# E2E job runs this target as its own step, which must finish before
+# tests/e2e/run-parallel.sh starts the Go and console suites: a realm change
+# while the console suite runs can hide a user from the directory pickers
+# (specs/platform/e2e-testing.spec.md, E2E-CORE-25.20). Add a later test of the
+# same kind here, not to `make e2e`, unless it uses a realm of its own.
+.PHONY: kind-realm-it
+kind-realm-it:
+	@$(MAKE) --no-print-directory kind-psa-identity-it
+	@$(MAKE) --no-print-directory kind-ci-broker-it
 
 # ============================================================================
 # OpenShift cluster lifecycle - shell logic lives in scripts/cluster/
@@ -809,9 +821,9 @@ generate-tui-check:
 # -failfast aborts on the first failing step (see the Three-Outcome Reporting
 # requirement in specs/platform/e2e-testing.spec.md). TearDownSuite collects
 # failure diagnostics before cleanup for both direct and matrix/promotion runs.
-# With E2E_INFRA_DRIVER=kind and no E2E_RUN, the target first runs
-# kind-psa-identity-it (the real-Keycloak PlatformServiceAccount identity test)
-# and kind-ci-broker-it (the CI token broker account-path test).
+# The target does not run the realm-changing Kind integration tests: the Kind
+# E2E job may run it alongside the console suite. Run `make kind-realm-it` before
+# it (the Kind E2E job does, E2E-CORE-25.20).
 E2E_GO_TIMEOUT ?= 35m
 # E2E_RUN targets a single phase or step in isolation (the primary gateway is
 # provisioned once in suite setup, so any phase or step is independently runnable).
@@ -831,10 +843,6 @@ E2E_RUN_TARGET := TestE2E/TestPhases/.*/$(E2E_RUN)
 endif
 .PHONY: e2e
 e2e:
-ifeq ($(E2E_INFRA_DRIVER)$(strip $(E2E_RUN)),kind)
-	@$(MAKE) --no-print-directory kind-psa-identity-it
-	@$(MAKE) --no-print-directory kind-ci-broker-it
-endif
 	@echo ""
 	@echo "==> Running E2E suite (go test -run $(E2E_RUN_TARGET))"
 	@echo ""

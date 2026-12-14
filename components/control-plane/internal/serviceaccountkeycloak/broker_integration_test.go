@@ -30,7 +30,8 @@ import (
 
 // ciBrokerITRequireVar makes the broker integration test fail instead of skip
 // when its environment is missing. scripts/kind/ci-broker-it.sh sets it, and
-// `make e2e` runs that script on Kind, so a broken setup cannot pass as a skip.
+// the Kind E2E job runs that script through `make kind-realm-it`, so a broken
+// setup cannot pass as a skip.
 const ciBrokerITRequireVar = "HYPERSHELL_REQUIRE_CI_BROKER_IT"
 
 // The settings of the broker integration test. scripts/kind/ci-broker-it.sh

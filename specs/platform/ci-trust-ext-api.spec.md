@@ -1405,9 +1405,11 @@ show:
 
 A fake Keycloak is not enough for this test, because Keycloak's lookup of the client
 by issuer and subject is the behavior under test. The test SHALL fail, not skip, when
-`HYPERSHELL_REQUIRE_CI_BROKER_IT` is `1`, and the script sets it. `make e2e` SHALL run
-the script when `E2E_INFRA_DRIVER` is `kind`, so the test runs in the Kind job of the
-E2E workflow, and its failure SHALL fail that job. PLAT-PSA-29.03 shows that the token
+`HYPERSHELL_REQUIRE_CI_BROKER_IT` is `1`, and the script sets it. The test changes the
+platform's Keycloak realm, so `make kind-realm-it` SHALL run the script, and `make e2e`
+SHALL NOT. The Kind job of the E2E workflow runs `make kind-realm-it` before the Go and
+console suites start (`e2e-testing.spec.md` E2E-CORE-25.20), and a failure of the test
+SHALL fail that job. PLAT-PSA-29.03 shows that the token
 of one account's ServiceAccount does not authenticate as another account's client.
 
 The CI e2e suite SHALL show, against a real Keycloak, that a token from a repository

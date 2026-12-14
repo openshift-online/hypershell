@@ -77,6 +77,9 @@ func (s *E2ESuite) p2_5GatewayAccessManagement(t *testing.T) {
 	s.Require().NoError(err, "gateway user access grant request")
 	s.Assert().Equalf(http.StatusForbidden, status, "gateway user cannot grant access (body: %s)", string(body))
 
+	// A user grant answers before the gateway adds the member; the developer
+	// uses the default workspace only once its membership is ready.
+	s.waitDefaultWorkspaceReady(t, gatewayID, devGrant.UserID)
 	s.exerciseDeveloperSandbox(t)
 
 	updated, err := access.Update(ctx, gatewayID, devGrant.UserID,
@@ -153,12 +156,10 @@ func (s *E2ESuite) exerciseDeveloperSandbox(t *testing.T) {
 	}, tok.AccessToken)
 
 	name := fmt.Sprintf("dev-%06d", time.Now().UnixNano()%1000000)
-	var out string
-	if out, err = s.cli(t, developerLocal, "sandbox", "create", "--from", s.sandboxImage, "--name", name); err != nil {
-		s.Logf("developer sandbox create returned an error (continuing to poll): %v\n%s", err, out)
-	}
+	sandboxTimeout := durationSecondsEnv("E2E_SANDBOX_TIMEOUT", 120*time.Second)
+	createOut := s.createSandboxUntilAccepted(t, developerLocal, name, sandboxTimeout)
 	s.Require().NoError(s.waitPodRunning(ctx, sandboxPodNamespace(s.primaryWorkspaceMode, s.primary.Namespace, "default"), sandboxPodName(s.primaryWorkspaceMode, "default", name),
-		durationSecondsEnv("E2E_SANDBOX_TIMEOUT", 120*time.Second)), "developer may create sandbox as workspace user")
+		sandboxTimeout), "developer may create sandbox as workspace user (last create output: %s)", createOut)
 	s.deleteSandboxAndWaitForCount(t, developerLocal, name, s.primary.ID, 0)
 }
 
@@ -350,6 +351,12 @@ func (s *E2ESuite) exerciseDefaultWorkspaceServiceAccount(t *testing.T) {
 		defer cancel()
 		_, _ = s.admin.OpenShellGatewayServiceAccounts().Delete(cleanupCtx, s.primary.ID, created.ID)
 	}()
+	// Creation commits the account and answers at once; the default
+	// workspace membership converges in the background.
+	s.Require().NotNil(created.DefaultWorkspace, "an openshell-user service account reports default_workspace")
+	s.Require().Contains([]string{"pending", "ready"}, created.DefaultWorkspace.Status,
+		"creation answers before the membership is attempted")
+	s.waitServiceAccountDefaultWorkspaceReady(t, s.primary.ID, created.ID)
 
 	token, status, tokenErr := requestClientCredentialsToken(ctx, created.Credential)
 	s.Require().NoError(tokenErr, "mint default-workspace service-account token")
@@ -369,14 +376,13 @@ func (s *E2ESuite) exerciseDefaultWorkspaceServiceAccount(t *testing.T) {
 	}, token)
 
 	name := fmt.Sprintf("sa-workspace-%06d", time.Now().UnixNano()%1000000)
-	if out, cliErr := s.cli(t, local, "sandbox", "create", "--from", s.sandboxImage, "--name", name); cliErr != nil {
-		s.Logf("service-account sandbox create returned an error (continuing to poll): %v\n%s", cliErr, out)
-	}
+	sandboxTimeout := durationSecondsEnv("E2E_SANDBOX_TIMEOUT", 120*time.Second)
+	createOut := s.createSandboxUntilAccepted(t, local, name, sandboxTimeout)
 	s.Require().NoError(s.waitPodRunning(ctx,
 		sandboxPodNamespace(s.primaryWorkspaceMode, s.primary.Namespace, "default"),
 		sandboxPodName(s.primaryWorkspaceMode, "default", name),
-		durationSecondsEnv("E2E_SANDBOX_TIMEOUT", 120*time.Second)),
-		"openshell-user service account may create a sandbox in the default workspace")
+		sandboxTimeout),
+		"openshell-user service account may create a sandbox in the default workspace (last create output: %s)", createOut)
 	s.deleteSandboxAndWaitForCount(t, local, name, s.primary.ID, 0)
 }
 
@@ -387,6 +393,73 @@ func directoryContains(items []sdktypes.GatewayDirectoryUser, username string) b
 		}
 	}
 	return false
+}
+
+// waitDefaultWorkspaceReady waits until the access list shows the reserved
+// default workspace membership of userID on gatewayID as ready. A grant
+// answers with the membership pending, and a background worker adds the
+// member; a failed attempt is retried, so the wait reports the last state when
+// it times out.
+//
+// Verifies: GTW-ACC-19.03
+func (s *E2ESuite) waitDefaultWorkspaceReady(t *testing.T, gatewayID, userID string) {
+	t.Helper()
+	ctx := t.Context()
+	last := "not listed"
+	err := harness.Poll(ctx, 2*time.Second, durationSecondsEnv("E2E_ROLE_GRANT_TIMEOUT", 120*time.Second), func(ctx context.Context) (bool, error) {
+		list, err := s.admin.GatewayAccesses().List(ctx, gatewayID, nil)
+		if err != nil {
+			last = err.Error()
+			return false, nil
+		}
+		for _, item := range list.Items {
+			if item.UserID != userID {
+				continue
+			}
+			if item.DefaultWorkspace == nil {
+				last = "no default_workspace state"
+				return false, nil
+			}
+			last = item.DefaultWorkspace.Status
+			if item.DefaultWorkspace.Reason != "" {
+				last += " (" + item.DefaultWorkspace.Reason + ": " + item.DefaultWorkspace.Message + ")"
+			}
+			return item.DefaultWorkspace.Status == "ready", nil
+		}
+		last = "not listed"
+		return false, nil
+	})
+	s.Require().NoErrorf(err, "default_workspace of user %s on gateway %s becomes ready (last: %s)", userID, gatewayID, last)
+}
+
+// waitServiceAccountDefaultWorkspaceReady waits until the gateway service
+// account accountID reports its default workspace membership as ready.
+// Creation answers with the membership pending, and a background worker adds
+// the account; a failed attempt is retried, so the wait reports the last state
+// when it times out.
+//
+// Verifies: GTW-BOOT-04.01, GTW-BOOT-04.05
+func (s *E2ESuite) waitServiceAccountDefaultWorkspaceReady(t *testing.T, gatewayID, accountID string) {
+	t.Helper()
+	ctx := t.Context()
+	last := "not read"
+	err := harness.Poll(ctx, 2*time.Second, durationSecondsEnv("E2E_ROLE_GRANT_TIMEOUT", 120*time.Second), func(ctx context.Context) (bool, error) {
+		account, err := s.admin.OpenShellGatewayServiceAccounts().Get(ctx, gatewayID, accountID)
+		if err != nil {
+			last = err.Error()
+			return false, nil
+		}
+		if account.DefaultWorkspace == nil {
+			last = "no default_workspace state"
+			return false, nil
+		}
+		last = account.DefaultWorkspace.Status
+		if account.DefaultWorkspace.Reason != "" {
+			last += " (" + account.DefaultWorkspace.Reason + ": " + account.DefaultWorkspace.Message + ")"
+		}
+		return account.DefaultWorkspace.Status == "ready", nil
+	})
+	s.Require().NoErrorf(err, "default_workspace of service account %s on gateway %s becomes ready (last: %s)", accountID, gatewayID, last)
 }
 
 func accessListContains(items []sdktypes.GatewayAccessListItem, username string) bool {
