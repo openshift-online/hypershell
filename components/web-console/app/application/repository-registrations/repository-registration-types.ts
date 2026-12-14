@@ -146,9 +146,7 @@ export type RepositoryRegistrationRegisterRefusal =
 
 /** The typed refusal of a terminal fact (WEB-REPO-09). */
 export type RepositoryRegistrationRefusal =
-  | "other"
-  | "rate_limited"
-  | RepositoryRegistrationRegisterRefusal;
+  "other" | "rate_limited" | RepositoryRegistrationRegisterRefusal;
 
 /** A typed operation failure that the host adapter raises (WEB-REPO-09). */
 export class RepositoryRegistrationOperationError extends Error {

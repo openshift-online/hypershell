@@ -443,9 +443,9 @@ describe("register adapter", () => {
       adapter.createRepository(createRequest, context),
     );
     expect(conflict).toMatchObject({ code: "repository_url_conflict" });
-    expect(
-      (conflict as RepositoryRegistrationOperationError).conflictUrl,
-    ).toBe(undefined);
+    expect((conflict as RepositoryRegistrationOperationError).conflictUrl).toBe(
+      undefined,
+    );
   });
 
   // Verifies: WEB-REPO-09

@@ -514,7 +514,7 @@ export function RepositoryRegisterDialog({
                     }}
                     variant="link"
                   >
-                    {intl.formatMessage(messages.useCanonicalUrl)}
+                    {intl.formatMessage(messages.canonicalUrlAction)}
                   </Button>
                 )}
               </FormGroup>

@@ -92,7 +92,7 @@ export const repositoryRegisterMessages = defineMessages({
     description:
       "Error of the repository URL field after a 400 repository_url_not_canonical response that names no URL.",
   },
-  useCanonicalUrl: {
+  canonicalUrlAction: {
     id: "app.repositories.register.useCanonicalUrl",
     defaultMessage: "Use the current URL",
     description:

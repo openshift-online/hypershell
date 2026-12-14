@@ -479,29 +479,26 @@ describe("register result", () => {
       "invalid_url",
       "Enter the repository URL as https://github.com/owner/repository or git@github.com:owner/repository.git. No registration was created.",
     ],
-  ])(
-    "shows %s on the URL field and keeps the entries",
-    async (code, text) => {
-      operations.registerRepository.mockRejectedValue(
-        failure("invalid", { code, reason: `${code}: x`, statusCode: 400 }),
-      );
-      const { router } = renderPage();
-      await openForm();
+  ])("shows %s on the URL field and keeps the entries", async (code, text) => {
+    operations.registerRepository.mockRejectedValue(
+      failure("invalid", { code, reason: `${code}: x`, statusCode: 400 }),
+    );
+    const { router } = renderPage();
+    await openForm();
 
-      await fillAndSubmit("https://github.com/acme/secret", "secret");
+    await fillAndSubmit("https://github.com/acme/secret", "secret");
 
-      expect(await screen.findByText(text)).toBeTruthy();
-      expect(urlField().getAttribute("aria-invalid")).toBe("true");
-      expect(document.activeElement).toBe(urlField());
-      expect(urlField()).toHaveProperty(
-        "value",
-        "https://github.com/acme/secret",
-      );
-      expect(nameField()).toHaveProperty("value", "secret");
-      expect(router.state.location.pathname).toBe(collectionPath);
-      expect(screen.queryByText("Fix 1 field before you continue")).toBeNull();
-    },
-  );
+    expect(await screen.findByText(text)).toBeTruthy();
+    expect(urlField().getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(urlField());
+    expect(urlField()).toHaveProperty(
+      "value",
+      "https://github.com/acme/secret",
+    );
+    expect(nameField()).toHaveProperty("value", "secret");
+    expect(router.state.location.pathname).toBe(collectionPath);
+    expect(screen.queryByText("Fix 1 field before you continue")).toBeNull();
+  });
 
   // Verifies: WEB-REPO-13, WEB-REPO-13.02, WEB-REPO-10
   it("offers the canonical URL of a moved repository", async () => {
