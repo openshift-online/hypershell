@@ -50,6 +50,26 @@ skills/
 
 ## Reconciliation State
 
+### OSG-CORE-22 -- Sandbox workspace StorageClass (done, issue #1412, PR #1413)
+
+Scoped reconciliation of `specs/platform/openshell-gateway.spec.md` OSG-CORE-22
+(and its rows in the control-plane settings and Helm values tables). The optional
+`GATEWAY_WORKSPACE_STORAGE_CLASS` setting follows the `GATEWAY_SANDBOX_RUNTIME_CLASS`
+pattern: cluster-wide, omitted from chart values when unset, fail-fast validation.
+
+| ID | Requirement | Status | Evidence |
+|----|-------------|--------|----------|
+| OSG-CORE-22 (setting) | Optional DNS-1123 subdomain; invalid value fails startup naming the setting | Present | control-plane `internal/config/config.go` (`ParseWorkspaceStorageClass`, `WorkspaceStorageClass`); test `internal/config/config_test.go` `TestLoadWorkspaceStorageClass` (OSG-CORE-22.03) |
+| OSG-CORE-22 (values) | `server.workspaceStorageClass` set only when configured, every workspace mode; `server.dataStorageClass` never set | Present | `internal/helm/values.go`, `internal/gateway/helm_deploy.go` (`newValuesBuilder`), `internal/reconciler/reconciler.go` (`SetWorkspaceStorageClass`), `cmd/hypershell-controller/main.go`; tests `internal/helm/values_test.go` `TestBuild_WorkspaceStorageClass`, `TestBuild_WorkspaceStorageClassRendersInChart`, `internal/gateway/helm_deploy_test.go` `TestNewValuesBuilder_WorkspaceStorageClass` (OSG-CORE-22.01/.02, chart render skipped without helm) |
+| OSG-CORE-22.04 | New claims get the new class after the next Helm upgrade; existing claims keep theirs | Present (by construction) | Kubernetes PVC `storageClassName` is immutable; the driver reads `workspace_storage_class` only for new claims. Claim-level behavior has no automated e2e. |
+
+No web-console change. The hyp0 gitops rollout
+(`GATEWAY_WORKSPACE_STORAGE_CLASS=ibmc-vpc-block-metro-10iops-tier`) is a
+maintainer step in `hypershell-gitops`.
+
+**Last analyzed**: 2026-12-14 (scoped reconciliation of branch
+implementer/spec-1412-workspace-storage-class).
+
 ### HYPERSHELL-573 -- Console user docs, runbooks, and browser hsctl terminal (implemented, issue #1182, PR #1186)
 
 Scoped reconciliation of `web-console/user-documentation.spec.md` (WEB-UDOC-01..13),
@@ -998,6 +1018,7 @@ Local-dev lifecycle (`make openshift-up` / `down` / component swaps) is implemen
 | G16 | Separation from Agent Config | Present | - | - | - |
 | G17 | SSH Payload Delivery | Retired | OSG-CORE-17 retired; agent configuration is out of scope (OSG-CORE-16) | - | - |
 | G18 | Per-Tenant Gateway API Resource | Missing | Code creates GRPCRoute only; no per-tenant K8s Gateway | - | W8 |
+| G22 | Sandbox Workspace StorageClass (OSG-CORE-22) | Present | - | `internal/config/config.go`, `internal/helm/values.go` | - |
 
 ### openshell-gateway-database.spec.md
 
