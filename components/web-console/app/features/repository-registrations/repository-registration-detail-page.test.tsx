@@ -469,19 +469,58 @@ describe("RepositoryRegistrationDetailPage", () => {
 
   // Verifies: WEB-REPO-07
   it.each([
-    ["conflicted", 409, "This registration can no longer verify."],
-    ["unavailable", 503, "Verification is disabled on this instance."],
+    [
+      "conflicted",
+      409,
+      "repository_registration_closed",
+      "This registration can no longer verify.",
+    ],
+    [
+      "unavailable",
+      503,
+      "repository_verification_unavailable",
+      "Verification is disabled on this instance.",
+    ],
     [
       "denied",
       403,
+      "forbidden",
       "Only the registrant, an owner, or a platform admin can request a verification.",
     ],
-    ["unknown", 500, "The verification request failed. Try again."],
+    [
+      "unknown",
+      500,
+      "internal_error",
+      "The verification request failed. Try again.",
+    ],
+    // A 503 or 409 with any other code is a plain failure, for example a BFF
+    // session store outage or a router during a restart.
+    [
+      "unavailable",
+      503,
+      "session_store_unavailable",
+      "The verification request failed. Try again.",
+    ],
+    [
+      "unavailable",
+      503,
+      undefined,
+      "The verification request failed. Try again.",
+    ],
+    [
+      "conflicted",
+      409,
+      "conflict",
+      "The verification request failed. Try again.",
+    ],
   ] as const)(
-    "shows the %s message after a %i",
-    async (kind, statusCode, text) => {
+    "shows the %s message after a %i with code %s",
+    async (kind, statusCode, code, text) => {
       operations.requestRepositoryVerification.mockRejectedValue(
-        new RepositoryRegistrationOperationError(kind, { statusCode }),
+        new RepositoryRegistrationOperationError(kind, {
+          ...(code === undefined ? {} : { code }),
+          statusCode,
+        }),
       );
       renderPage();
       await userEvent.click(

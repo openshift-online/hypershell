@@ -33,6 +33,9 @@ export const repositoryRegistrationDetailStaleMilliseconds = 5_000;
 /** Refetch interval and limit after an accepted request (WEB-REPO-07). */
 export const repositoryVerifyPollMilliseconds = 5_000;
 export const repositoryVerifyPollLimitMilliseconds = 60_000;
+/** API error codes that Verify now maps to its own message (WEB-REPO-07). */
+const registrationClosedCode = "repository_registration_closed";
+const verificationUnavailableCode = "repository_verification_unavailable";
 
 /**
  * The application operations the area uses. Defaults to the composition root;
@@ -184,11 +187,20 @@ export function useVerifyNow(
           );
           return;
         case "conflicted":
+          if (typed.code !== registrationClosedCode) {
+            // Any other conflict: the button is available again for a retry.
+            setMessage("failed");
+            return;
+          }
           setMessage("closed");
           break;
         case "unavailable":
-          if (typed.statusCode !== 503) {
-            // Any other failure: the button is available again for a retry.
+          if (
+            typed.statusCode !== 503 ||
+            typed.code !== verificationUnavailableCode
+          ) {
+            // Any other failure, such as a 503 from the BFF session store or
+            // a router: the button is available again for a retry.
             setMessage("failed");
             return;
           }
