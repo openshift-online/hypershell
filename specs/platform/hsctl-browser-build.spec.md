@@ -49,22 +49,27 @@ module links neither `github.com/charmbracelet/bubbletea` nor
 ### Requirement: CLI-WASM-02 -- JavaScript Bridge
 
 The browser module SHALL define exactly one global function in its worker scope:
-`hsctlRun(argv)`. `argv` SHALL be an array of strings without the program name.
+`hsctlRun(argv, stdin)`. `argv` SHALL be an array of strings without the program
+name. `stdin` SHALL be optional: a string that is the command's standard input,
+such as a here-document body from the terminal (WEB-TERM-15), or `undefined`.
 The function SHALL return a promise that resolves to an object with `stdout`
 (string), `stderr` (string), `exitCode` (integer), and `mutated` (boolean: `true`
 when the command sent at least one request with a method other than `GET`,
-`HEAD`, or `OPTIONS`). A non-array `argv` or a non-string element SHALL resolve
-with exit code `2`, a usage message in `stderr`, and no request.
+`HEAD`, or `OPTIONS`). A non-array `argv`, a non-string element, or a `stdin`
+that is neither a string nor `undefined` SHALL resolve with exit code `2`, a
+usage message in `stderr`, and no request.
 
 Each call SHALL start from fresh command and flag state, so no flag value or
 argument from an earlier call affects a later call. The module SHALL run one call
 at a time; a call made while another runs SHALL resolve at once with exit code `1`
 and a busy message, and SHALL NOT start the command. Exit codes and error text
 SHALL match the native `hsctl` for the same command and API response. The module
-SHALL NOT start a pager, and standard input SHALL be empty and not a terminal, so
-a command that asks for confirmation behaves as it does in a script and needs
-`--yes`. The host cancels a running call by terminating the worker; the next call
-then uses a new worker.
+SHALL NOT start a pager. Standard input SHALL NOT be a terminal. Without `stdin`
+it SHALL be empty; with `stdin` it SHALL return the string and then end of file.
+Only `apply -f -` reads `stdin` (CLI-WASM-04), so a command that asks for
+confirmation behaves as it does in a script with empty input and needs `--yes`.
+No `stdin` text SHALL carry over to a later call. The host cancels a running
+call by terminating the worker; the next call then uses a new worker.
 
 #### Scenario: CLI-WASM-02.01 -- Flags do not leak between calls
 
@@ -79,6 +84,20 @@ then uses a new worker.
 - THEN it SHALL resolve with a non-zero exit code and the native message that asks for `--yes`
 - AND no delete request SHALL be sent
 - AND `mutated` SHALL be `false`
+
+#### Scenario: CLI-WASM-02.03 -- Standard input reaches apply once
+
+- GIVEN a signed-in session
+- WHEN `hsctlRun(["apply", "-f", "-"], "<a Repository manifest>\n")` runs and then `hsctlRun(["apply", "-f", "-"])` runs
+- THEN the first call SHALL apply the `Repository` from the manifest, as the native `hsctl apply -f -` does with the same standard input
+- AND the second call SHALL fail with the empty-input error of CLI-WASM-04 and send no request
+
+#### Scenario: CLI-WASM-02.04 -- A non-string stdin is a usage error
+
+- GIVEN the browser module
+- WHEN `hsctlRun(["apply", "-f", "-"], 42)` runs
+- THEN it SHALL resolve with exit code `2` and a usage message in `stderr`
+- AND no request SHALL be sent
 
 ### Requirement: CLI-WASM-03 -- Console Session Connection
 
@@ -111,13 +130,31 @@ and the user must sign in to the console again.
 
 These commands SHALL be local-only in the browser module: `login`, `logout`,
 `whoami`, `config`, `completion`, and `tui`; any command or flag that reads or writes a
-local file or reads standard input (for example `apply -f` and SecretSource
-material upload, CLI-EXT-05); and any command that starts a local process. A
+local file or reads standard input, except `apply -f -` below (for example `apply -f
+<file>`, `apply -k`, the request body file `--body`, `--cedar-file`, `login
+--token-file`, and SecretSource material upload with `--value-file` or
+`--value-stdin`, CLI-EXT-05); and any command that starts a local process. A
 local-only command SHALL send no request and SHALL resolve with exit code `1`
 and a message that says the command needs the installed `hsctl`, names the
 console page `/docs/cli/install-hsctl`, and, for `login`, `logout`, and `whoami`,
 says that the browser terminal uses the console sign-in. `help` and `version` SHALL work in
 the browser module.
+
+`apply` SHALL run in the browser module when `-f` (`--filename`) is `-`, so it
+reads its manifest from `stdin` (CLI-WASM-02). It then SHALL behave as the native
+`apply -f -`, with the same output, exit codes, refusal of every
+`PlatformServiceAccount` document before any request (PLAT-PSA-26), and
+`Repository` verification guidance (CLI-RVER-01). Any other `-f` value and `-k`
+SHALL stay local-only. When `stdin` is missing or empty, `apply -f -` SHALL fail
+before any request with exit code `1` and a message that says to give the
+manifest as a here-document, for example `hsctl apply -f - <<'EOF'`.
+
+A here-document body can be kept in the terminal's in-memory history and log
+(WEB-TERM-07), so `stdin` SHALL NOT be a way to give secret material. When
+`stdin` is not empty and the command is not `apply -f -`, the call SHALL fail
+before any request with exit code `1` and a message that says only `hsctl apply
+-f -` reads a here-document in the browser terminal. A local-only command or
+flag keeps its local-only result whether or not `stdin` is given.
 
 #### Scenario: CLI-WASM-04.01 -- login explains the browser session
 
@@ -125,6 +162,36 @@ the browser module.
 - WHEN `hsctlRun(["login"])` runs
 - THEN it SHALL resolve with exit code `1`
 - AND `stderr` SHALL say that the browser terminal uses the console sign-in and that `hsctl login` needs the installed `hsctl` (`/docs/cli/install-hsctl`)
+- AND no request SHALL be sent
+
+#### Scenario: CLI-WASM-04.02 -- apply reads only standard input
+
+- GIVEN the browser module
+- WHEN `hsctlRun(["apply", "-f", "repository.yaml"])` or `hsctlRun(["apply", "-k", "overlay"])` runs, with or without `stdin`
+- THEN it SHALL resolve with exit code `1` and the local-only message that names `/docs/cli/install-hsctl`
+- AND no request SHALL be sent
+
+#### Scenario: CLI-WASM-04.03 -- apply with no manifest is not a success
+
+- GIVEN the browser module
+- WHEN `hsctlRun(["apply", "-f", "-"])` runs, or `hsctlRun(["apply", "-f", "-"], "")` runs
+- THEN it SHALL resolve with exit code `1` and a message that says to give the manifest as a here-document
+- AND no request SHALL be sent
+
+#### Scenario: CLI-WASM-04.04 -- Standard input is refused for other commands
+
+- GIVEN the browser module
+- WHEN `hsctlRun(["secret-source", "upload", "s1", "--value-stdin"], "value\n")` runs
+- THEN it SHALL resolve with exit code `1` and the local-only message, and no request SHALL be sent
+- AND WHEN `hsctlRun(["delete", "gatewayAccess", "u1", "--gateway-id", "g1"], "y\n")` runs
+- THEN it SHALL resolve with exit code `1` and the message that only `hsctl apply -f -` reads a here-document
+- AND no delete request SHALL be sent
+
+#### Scenario: CLI-WASM-04.05 -- A PlatformServiceAccount document stays refused
+
+- GIVEN the browser module
+- WHEN `hsctlRun(["apply", "-f", "-"], stdin)` runs with a stream that holds a `Repository` and a `PlatformServiceAccount` document
+- THEN it SHALL fail with the PLAT-PSA-26 refusal that names the `PlatformServiceAccount` document
 - AND no request SHALL be sent
 
 ### Requirement: CLI-WASM-05 -- Packaging and Delivery
@@ -163,7 +230,9 @@ stay the same.
 CLI CI SHALL build and vet `components/cli` for `GOOS=js GOARCH=wasm`. Tests run
 under the Go `js/wasm` test runner SHALL cover the bridge input checks, fresh flag
 state, the busy result, the `mutated` flag, the session connection (no
-`Authorization` header and no configuration file), and the local-only result. A
+`Authorization` header and no configuration file), the local-only result,
+`apply -f -` with and without `stdin`, the refusal of `stdin` for other
+commands, and that no `stdin` carries over to a later call. A
 drift test SHALL fail when the browser command tree differs from the native
 command tree by anything other than the local-only set of CLI-WASM-04.
 

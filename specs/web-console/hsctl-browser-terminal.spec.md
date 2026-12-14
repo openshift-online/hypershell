@@ -5,7 +5,7 @@
 **Date:** 2026-11-24
 **Status:** Draft
 **Source mockups:** None approved yet. The `docs-preview` prototype branch is a visual reference only. Until an approved mockup exists, the parity checks of UIS-VER-10 do not apply; every non-parity check still applies (WEB-TERM-14).
-**Related:** [`../platform/hsctl-browser-build.spec.md`](../platform/hsctl-browser-build.spec.md) (the `js/wasm` `hsctl` runtime and its bridge CLI-WASM), [`user-documentation.spec.md`](./user-documentation.spec.md) (docs pages and runbook cells WEB-UDOC), [`architecture.spec.md`](./architecture.spec.md) (session and CSRF WEB-AUTH-02/03, BFF WEB-BFF-01, storage rules WEB-DATA-02, specialized widgets WEB-UIEX-01, assets and no service worker WEB-DPLY-02, CSP WEB-SEC-01, telemetry WEB-OBS-01), [`../standards/ui/`](../standards/ui/) (UI standards)
+**Related:** [`../platform/hsctl-browser-build.spec.md`](../platform/hsctl-browser-build.spec.md) (the `js/wasm` `hsctl` runtime and its bridge CLI-WASM), [`user-documentation.spec.md`](./user-documentation.spec.md) (docs pages and runbook cells WEB-UDOC), [`architecture.spec.md`](./architecture.spec.md) (session and CSRF WEB-AUTH-02/03, BFF WEB-BFF-01, storage rules WEB-DATA-02, specialized widgets WEB-UIEX-01, assets and no service worker WEB-DPLY-02, CSP WEB-SEC-01, telemetry WEB-OBS-01), [`../standards/ui/`](../standards/ui/) (UI standards), [`../platform/hsctl-repository-verification.spec.md`](../platform/hsctl-repository-verification.spec.md) (`apply` guidance for a `Repository` CLI-RVER-01), [`../platform/platform-service-accounts.spec.md`](../platform/platform-service-accounts.spec.md) (`apply` refuses `PlatformServiceAccount` PLAT-PSA-26)
 
 ## Purpose
 
@@ -17,7 +17,9 @@ in a Web Worker. Every request goes to the same-origin BFF `/api` proxy with the
 console session cookie, so authentication, CSRF protection, and server-side
 authorization stay exactly as they are for the rest of the console. The drawer
 adds no clutter while closed, docks at the bottom or right, resizes, and shares
-one history with the runbook cells of the docs pages.
+one history with the runbook cells of the docs pages. The terminal runs no shell,
+but it accepts one here-document per command, so a user can give a manifest to
+`hsctl apply -f -` with no local install.
 
 ## Requirements
 
@@ -91,17 +93,23 @@ width when docked at the right. The size for each position SHALL be saved in
 ### Requirement: WEB-TERM-04 -- Command Entry and Execution
 
 The terminal SHALL show a prompt with one text input and a log of earlier
-commands and output. `Enter` SHALL run the input line. The line SHALL be split
+commands and output. `Enter` SHALL run the input line, except that a line that
+opens a here-document SHALL run when its here-document is complete
+(WEB-TERM-15). The line SHALL be split
 into words with single quotes, double quotes, and backslash escapes, as a POSIX
 shell splits words. A leading `hsctl` word SHALL be optional. The terminal SHALL
 run the remaining words through the browser runtime bridge (CLI-WASM-02).
 Pasted text with line breaks SHALL become one line: a backslash before a line
 break SHALL continue the line, as in a POSIX shell, and any other line break
-SHALL become a space. A paste SHALL NOT run the line.
+SHALL become a space. The exception is a paste whose line opens a
+here-document: its following lines SHALL become here-document lines
+(WEB-TERM-15). A paste SHALL NOT run the line.
 
 The terminal SHALL NOT run a shell. When the line contains an unquoted pipe,
 redirection, `;`, `&`, `$(`, or backtick, the terminal SHALL say that shell
-operators are not supported and SHALL NOT run the line. When the first word is
+operators are not supported and SHALL NOT run the line. The one exception is a
+single here-document operator of the forms in WEB-TERM-15; every other use of
+`<`, including a second here-document, `<<-`, and `<<<`, stays refused. When the first word is
 neither `hsctl` nor an `hsctl` command, the terminal SHALL say that only `hsctl`
 commands run here and that other programs, such as `openshell` or `kubectl`,
 must run in a local terminal. `clear` SHALL clear the log.
@@ -133,6 +141,13 @@ non-zero exit code SHALL be shown after the output.
 - THEN the input SHALL hold one line that splits into the same words
 - AND the command SHALL NOT run until the user presses `Enter`
 
+#### Scenario: WEB-TERM-04.04 -- A here-document keeps its line breaks
+
+- GIVEN a signed-in user with the runtime loaded
+- WHEN the user pastes `hsctl apply -f - <<'EOF'`, two manifest lines, and `EOF`
+- THEN the manifest lines SHALL stay separate here-document lines and SHALL NOT be joined into the command line (WEB-TERM-15)
+- AND the command SHALL NOT run until the user presses `Enter`
+
 ### Requirement: WEB-TERM-05 -- Line Editing Keys
 
 While the terminal input has focus, the terminal SHALL handle these keys and
@@ -146,11 +161,13 @@ to the page:
 | `Ctrl+K` | Delete from the cursor to the end of the line |
 | `Ctrl+A` | Move the cursor to the start of the line |
 | `Ctrl+E` | Move the cursor to the end of the line |
-| `Ctrl+C` | With no running command, print the line followed by `^C` and clear the input; with a running command, cancel it (CLI-WASM-02) |
+| `Ctrl+C` | With no running command, print the line followed by `^C` and clear the input; at the here-document continuation prompt, also cancel the here-document (WEB-TERM-15); with a running command, cancel it (CLI-WASM-02) |
 | `Ctrl+W`, `Alt+Backspace`, `Ctrl+Backspace` | Delete the word before the cursor |
-| `ArrowUp`, `ArrowDown` | Recall earlier and later commands from the in-memory history |
+| `ArrowUp`, `ArrowDown` | Recall earlier and later commands from the in-memory history; at the here-document continuation prompt, do nothing |
 
-Outside the terminal input these keys SHALL keep their browser behavior.
+At the here-document continuation prompt, the line-editing keys SHALL edit the
+current here-document line only. Outside the terminal input these keys SHALL
+keep their browser behavior.
 
 #### Scenario: WEB-TERM-05.01 -- Ctrl+C cancels a running command
 
@@ -162,7 +179,8 @@ Outside the terminal input these keys SHALL keep their browser behavior.
 ### Requirement: WEB-TERM-06 -- Tab-Close Protection
 
 The terminal SHALL register a `beforeunload` guard only while the drawer is open
-and the input has focus, the input is not empty, or a command is running. It SHALL
+and the input has focus, the input is not empty, a here-document is being
+collected or recalled (WEB-TERM-15), or a command is running. It SHALL
 remove the guard as soon as none of these is true. This protects work when a
 browser reserves `Ctrl+W` to close the tab.
 
@@ -180,7 +198,10 @@ runbook cell runs (WEB-UDOC-05); a runbook entry SHALL be tagged `[runbook]`.
 **Open in terminal** on a runbook cell SHALL open the drawer and scroll to that
 entry. The log SHALL keep at most 5,000 lines; when it drops older lines, it SHALL
 say so at the top. The `ArrowUp`/`ArrowDown` recall list SHALL keep at most the
-500 most recent command lines.
+500 most recent commands. A command with a here-document SHALL be one recall
+entry that holds the command line and its here-document body (WEB-TERM-15).
+When the here-document bodies in the recall list hold more than 4 MiB in total,
+the list SHALL drop its oldest entries until they hold at most 4 MiB.
 
 The history SHALL exist only in memory for the current page session. It SHALL
 NOT be written to `localStorage`, `sessionStorage`, IndexedDB, a cache, or a URL
@@ -339,7 +360,10 @@ The terminal SHALL publish typed domain facts through the fan-out probe port
 duration, and command finished with its exit status class. A command-finished
 fact SHALL name the command only by its `hsctl` command path from a bounded list
 of known command paths (for example `list gateways`), or `other`. No fact SHALL
-contain arguments, flag values, identifiers, or output (WEB-OBS-01). Terminal
+contain arguments, flag values, identifiers, here-document text, or output
+(WEB-OBS-01). A command line refused before it reaches the bridge, including a
+refused here-document (WEB-TERM-15), SHALL publish only a refusal reason from a
+bounded list. Terminal
 labels, messages, and errors SHALL be FormatJS messages (WEB-I18N-01); `hsctl`
 output SHALL be shown as the runtime returns it.
 
@@ -355,11 +379,12 @@ output SHALL be shown as the runtime returns it.
 The terminal SHALL have Storybook stories for closed, signed out, session store
 unavailable, loading,
 load failed, idle bottom dock, idle right dock, running command, failed command,
-and long output.
+long output, here-document continuation prompt, and recalled here-document.
 
 Playwright journeys against the development server with mocked session and API
-responses SHALL cover the keyboard toggle, keyboard resize, and the absence of
-runtime requests before the drawer opens. The required CI gate SHALL build the
+responses SHALL cover the keyboard toggle, keyboard resize, the absence of
+runtime requests before the drawer opens, and the here-document paste flow of
+WEB-TERM-15.01. The required CI gate SHALL build the
 runtime (CLI-WASM-05) and run them in Chromium with it (`HSCTL_RUNTIME_DIR` set);
 the Playwright configuration SHALL also define Firefox and WebKit projects. When
 a journey runs with a built runtime, it SHALL require at least one runtime
@@ -395,3 +420,151 @@ completion gate, including the parity checks of UIS-VER-10.
 - WHEN the journey opens the drawer
 - THEN the browser SHALL request the runtime assets
 - AND the prompt SHALL become editable; the load error SHALL fail the journey
+
+#### Scenario: WEB-TERM-14.03 -- Here-document paste journey
+
+- GIVEN the development server with a built runtime and a mocked API
+- WHEN the journey pastes an `hsctl apply -f - <<'EOF'` block with a `Repository` manifest and the line `EOF`, and presses `Enter`
+- THEN the mocked API SHALL receive the `Repository` write from the manifest
+- AND the log SHALL show the command block and the `apply` output
+
+### Requirement: WEB-TERM-15 -- Here-Document Input
+
+The terminal SHALL accept one here-document per command, so that a user can give
+a manifest to `hsctl apply -f -` (CLI-WASM-04). These forms SHALL open a
+here-document, outside quotes, anywhere on the command line, with or without
+blanks between `<<` and the delimiter word:
+
+| Form | Delimiter | Body |
+|------|-----------|------|
+| `<<'DELIM'` | The text between the single quotes | Literal |
+| `<<"DELIM"` | The text between the double quotes; it SHALL NOT contain `$`, a backtick, or a backslash | Literal |
+| `<<DELIM` | One unquoted word of ASCII letters, digits, and `_` | Literal; refused when it contains `$`, a backtick, or a backslash |
+
+The delimiter SHALL NOT be empty. The here-document operator and its delimiter
+word SHALL NOT be passed to `hsctl` as words. The terminal SHALL refuse, before
+any request, a line with `<<-`, `<<<`, more than one here-document, or a
+delimiter word that matches none of the forms above. The refusal SHALL say which
+here-document forms are supported. Every other shell operator stays refused
+(WEB-TERM-04).
+
+**Continuation prompt.** When the user presses `Enter` on a line that opens a
+here-document, the terminal SHALL move the line into a pending block above the
+input and SHALL show a continuation prompt `>` in place of `$`. Each following
+`Enter` SHALL add the input line to the pending block as one body line. A line
+that is exactly the delimiter SHALL complete the here-document. The terminal
+SHALL then run the command once, with the body lines as standard input
+(CLI-WASM-02). The body SHALL be the body lines in order, each followed by a line
+feed; a carriage return before a line feed SHALL be removed. The pending block
+SHALL render as text (WEB-TERM-12). While the continuation prompt shows, the
+input's accessible description SHALL say that the input collects here-document
+lines, name the delimiter that ends them, and say that `Ctrl+C` cancels.
+
+**Paste.** A paste SHALL be inserted at the cursor. When the resulting text
+holds line breaks and its first line, after backslash continuations are joined
+(WEB-TERM-04), opens a here-document, each following pasted line SHALL become a
+body line. When the paste holds the delimiter line, the terminal SHALL put the
+delimiter line in the input and SHALL run the command when the user presses
+`Enter`, because a paste never runs a command (WEB-TERM-04). When the paste ends
+before the delimiter line, the terminal SHALL stay at the continuation prompt. A
+paste at the continuation prompt SHALL add its lines as body lines in the same
+way. Line breaks at the end of a paste SHALL be ignored. When a non-empty line
+follows the delimiter line in a paste, the terminal SHALL refuse the paste, keep
+the input and the pending block as they were, and say that a paste holds at most
+one command.
+
+**Checks before the run.** When the here-document is complete, and before the
+terminal calls the bridge, the terminal SHALL refuse an unquoted here-document
+(`<<DELIM`) whose body contains `$`, a backtick, or a backslash, because a POSIX
+shell expands those characters and the terminal does not. The refusal SHALL tell
+the user to quote the delimiter. The body SHALL be at most 256 KiB, counted as
+UTF-8 bytes. As soon as the collected body is larger, the terminal SHALL discard
+the pending block, say that the here-document is larger than 256 KiB, and return
+to the `$` prompt. A refused here-document SHALL send no request and SHALL NOT
+call the bridge.
+
+**Cancel.** `Ctrl+C` at the continuation prompt SHALL move the pending block and
+the input line to the log followed by `^C`, discard the here-document, return to
+the `$` prompt, and send nothing.
+
+**Log and recall.** When the command runs, the log SHALL show the command line,
+each body line, and the delimiter line as one command entry, before the output.
+The recall list SHALL hold the command as one entry (WEB-TERM-07). Recalling that
+entry SHALL put the command line in the input and SHALL show the body and the
+delimiter line as a pending block above it. When the user presses `Enter` and the
+line still opens one here-document with the same delimiter word, the terminal
+SHALL run the command with the recalled body, after the checks above, and SHALL
+NOT collect the lines again. When the line no longer opens a here-document with
+that delimiter word, the terminal SHALL discard the recalled body and handle the
+line as typed. Recalling another entry or clearing the input with `Ctrl+C` SHALL
+discard the recalled body.
+
+The browser module decides which commands read standard input. A here-document
+on any command other than `apply -f -` fails there with no request
+(CLI-WASM-04).
+
+#### Scenario: WEB-TERM-15.01 -- A pasted block runs as one command
+
+- GIVEN a signed-in user with the runtime loaded
+- WHEN the user pastes `hsctl apply -f - <<'EOF'`, the lines of a `Repository` manifest, and `EOF`
+- THEN the terminal SHALL show the command line and the manifest lines in the pending block, and `EOF` in the input
+- AND no bridge call SHALL be made until the user presses `Enter`
+- AND after `Enter` the bridge SHALL receive `["apply", "-f", "-"]` and the manifest lines as standard input, each followed by a line feed
+- AND the log SHALL show the `apply` output with the verification guidance of CLI-RVER-01
+
+#### Scenario: WEB-TERM-15.02 -- A typed block runs after the delimiter line
+
+- GIVEN a signed-in user with the runtime loaded
+- WHEN the user types `apply -f - <<EOF` and presses `Enter`
+- THEN the prompt SHALL change to `>` and the input's accessible description SHALL name `EOF`
+- AND WHEN the user types two manifest lines, each followed by `Enter`
+- THEN no bridge call SHALL be made
+- AND WHEN the user types `EOF` and presses `Enter`
+- THEN the bridge SHALL be called once with the two lines as standard input
+
+#### Scenario: WEB-TERM-15.03 -- An unquoted body with expansion characters is refused
+
+- GIVEN a signed-in user with the runtime loaded
+- WHEN the user enters `hsctl apply -f - <<EOF`, a body line `name: $NAME`, and `EOF`
+- THEN the terminal SHALL say to quote the delimiter
+- AND the bridge SHALL NOT be called
+- AND WHEN the user enters the same command with `<<'EOF'`
+- THEN the bridge SHALL receive the body line `name: $NAME` unchanged
+
+#### Scenario: WEB-TERM-15.04 -- Unsupported here-document forms are refused
+
+- GIVEN a signed-in user with the runtime loaded
+- WHEN the user enters `hsctl apply -f - <<-EOF`, `hsctl apply -f - <<A <<B`, or `hsctl apply -f - <<<x`
+- THEN the terminal SHALL say which here-document forms are supported
+- AND the terminal SHALL NOT show the continuation prompt
+- AND the bridge SHALL NOT be called
+
+#### Scenario: WEB-TERM-15.05 -- An oversized body is refused
+
+- GIVEN a signed-in user at the continuation prompt of `apply -f - <<'EOF'`
+- WHEN the user pastes body lines that hold more than 256 KiB
+- THEN the terminal SHALL say that the here-document is larger than 256 KiB and return to the `$` prompt
+- AND the bridge SHALL NOT be called
+
+#### Scenario: WEB-TERM-15.06 -- Ctrl+C cancels the here-document
+
+- GIVEN a signed-in user at the continuation prompt with one body line collected
+- WHEN the user presses `Ctrl+C`
+- THEN the log SHALL show the command line and the body line followed by `^C`
+- AND the prompt SHALL return to `$`
+- AND the bridge SHALL NOT be called
+
+#### Scenario: WEB-TERM-15.07 -- Recall gives back the whole block
+
+- GIVEN the user ran `apply -f - <<'EOF'` with a two-line body
+- WHEN the user presses `ArrowUp`
+- THEN the input SHALL hold `apply -f - <<'EOF'` and the pending block SHALL show the two body lines and `EOF`
+- AND WHEN the user presses `Enter`
+- THEN the bridge SHALL receive the same arguments and the same body
+
+#### Scenario: WEB-TERM-15.08 -- A paste with a second command is refused
+
+- GIVEN a signed-in user with the runtime loaded
+- WHEN the user pastes `apply -f - <<'EOF'`, one body line, `EOF`, and `hsctl list gateways`
+- THEN the terminal SHALL say that a paste holds at most one command
+- AND the input and the pending block SHALL stay as they were before the paste
