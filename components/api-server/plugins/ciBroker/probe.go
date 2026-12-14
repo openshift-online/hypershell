@@ -19,6 +19,15 @@ func (f FanOut) Decision(ctx context.Context, fact Fact) {
 	}
 }
 
+// AssertionRefused sends each refusal fact to every probe that takes it.
+func (f FanOut) AssertionRefused(ctx context.Context, fact AssertionRefusal) {
+	for _, p := range f {
+		if ap, ok := p.(AssertionProbe); ok && ap != nil {
+			ap.AssertionRefused(ctx, fact)
+		}
+	}
+}
+
 // NamespaceRights sends each self-check fact to every probe that takes it.
 func (f FanOut) NamespaceRights(ctx context.Context, fact RightsFact) {
 	for _, p := range f {
@@ -72,8 +81,26 @@ func (l LogProbe) NamespaceRights(ctx context.Context, fact RightsFact) {
 		"missing", fact.Missing, "forbidden", fact.Forbidden, "incomplete", fact.Incomplete)
 }
 
+// AssertionRefusedEvent is the log event of a refused client assertion
+// (PLAT-PSA-25).
+const AssertionRefusedEvent = "psa.federated_assertion_refused"
+
+// AssertionRefused writes one structured warning for each refusal fact.
+func (l LogProbe) AssertionRefused(ctx context.Context, fact AssertionRefusal) {
+	logger := l.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	logger.WarnContext(ctx, "Keycloak refused the client assertion of a PlatformServiceAccount",
+		"event", AssertionRefusedEvent, "account_id", fact.AccountID,
+		"audience", fact.Audience, "error", fact.Error)
+}
+
 // MetricName is the broker decision counter (PLAT-CITR-18).
 const MetricName = "hypershell_ci_token_exchange_total"
+
+// AssertionRefusedMetricName is the refusal counter of PLAT-PSA-25.
+const AssertionRefusedMetricName = "hypershell_psa_federated_assertion_refused_total"
 
 // RightsDriftMetricName is the self-check gauge (PLAT-CITR-25).
 const RightsDriftMetricName = "hypershell_ci_broker_namespace_rights_drift"
@@ -83,6 +110,7 @@ const RightsDriftMetricName = "hypershell_ci_broker_namespace_rights_drift"
 type MetricsProbe struct {
 	counter *prometheus.CounterVec
 	drift   prometheus.Gauge
+	refused *prometheus.CounterVec
 }
 
 // NewMetricsProbe registers the counter on reg.
@@ -115,7 +143,36 @@ func NewMetricsProbe(reg prometheus.Registerer) (*MetricsProbe, error) {
 			return nil, err
 		}
 	}
-	return &MetricsProbe{counter: counter, drift: drift}, nil
+	refused, err := registerCollector(reg, prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: AssertionRefusedMetricName,
+		Help: "Client assertions of PlatformServiceAccount federated exchanges that Keycloak refused, by error code (PLAT-PSA-25).",
+	}, []string{"error"}))
+	if err != nil {
+		return nil, err
+	}
+	return &MetricsProbe{counter: counter, drift: drift, refused: refused}, nil
+}
+
+// registerCollector registers c on reg, or returns the collector of the same
+// type that is already registered under its name.
+func registerCollector[T prometheus.Collector](reg prometheus.Registerer, c T) (T, error) {
+	if err := reg.Register(c); err != nil {
+		var are prometheus.AlreadyRegisteredError
+		if asAlreadyRegistered(err, &are) {
+			if existing, ok := are.ExistingCollector.(T); ok {
+				return existing, nil
+			}
+		}
+		return c, err
+	}
+	return c, nil
+}
+
+// AssertionRefused counts one refusal by its bounded error code
+// (PLAT-PSA-25). The decision counter counts the same request once, as
+// failed with reason keycloak_error.
+func (m *MetricsProbe) AssertionRefused(_ context.Context, fact AssertionRefusal) {
+	m.refused.WithLabelValues(fact.Error).Inc()
 }
 
 // RightsUnverified sets the gauge to 1 before the first self-check: the

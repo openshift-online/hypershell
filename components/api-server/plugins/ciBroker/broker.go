@@ -109,6 +109,9 @@ type Result struct {
 	// Err is the underlying error of a failed or unavailable request. It
 	// never carries a token; the handler logs it once with the decision.
 	Err error
+	// Refusal is set when Keycloak refused the client assertion of the
+	// account path (PLAT-PSA-25); the handler publishes it as a fact.
+	Refusal *AssertionRefusal
 }
 
 // Broker is the application core of the CI token broker. It depends only on
@@ -631,7 +634,9 @@ func (b *Broker) exchangeAccount(ctx context.Context, req Request, p *Provider, 
 		"scope":                 {scope},
 	})
 	if err != nil {
-		return b.release(ctx, accepted, fail(fact, outcomeFailed, reasonKeycloakError, err))
+		r := fail(fact, outcomeFailed, reasonKeycloakError, err)
+		r.Refusal = assertionRefusal(account.ID, req.Audience, err)
+		return b.release(ctx, accepted, r)
 	}
 	// PLAT-PSA-25: a telemetry token must carry exactly the requested audience.
 	// The caller passed the allowlist, so a mismatch here is a realm
@@ -644,6 +649,24 @@ func (b *Broker) exchangeAccount(ctx context.Context, req Request, p *Provider, 
 			describeAudience(token.AccessToken), AudienceTelemetry))
 	}
 	return b.issue(ctx, accepted, fact, token)
+}
+
+// assertionRefusal returns the refusal fact of PLAT-PSA-25 when err is a
+// Keycloak OAuth error answer with a 4xx status: Keycloak refused the client
+// credentials request, for example because the realm has no kubernetes
+// identity provider. A transport failure or a 5xx answer is not a refusal and
+// returns nil. Only the error code is kept, never error_description.
+func assertionRefusal(accountID, audience string, err error) *AssertionRefusal {
+	var oe *OAuthError
+	if !errors.As(err, &oe) || oe.Status < 400 || oe.Status > 499 {
+		return nil
+	}
+	code := AssertionErrorOther
+	switch oe.Code {
+	case AssertionErrorInvalidClient, AssertionErrorUnauthorizedClient:
+		code = oe.Code
+	}
+	return &AssertionRefusal{AccountID: accountID, Audience: audience, Error: code}
 }
 
 // ServiceAccountName is the account ServiceAccount name (PLAT-PSA-25).

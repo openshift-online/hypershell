@@ -163,6 +163,34 @@ type Fact struct {
 	ProviderKnown bool
 }
 
+// Error values of an AssertionRefusal (PLAT-PSA-25). Any other Keycloak
+// error code is AssertionErrorOther, so the metric label stays bounded.
+const (
+	AssertionErrorInvalidClient      = "invalid_client"
+	AssertionErrorUnauthorizedClient = "unauthorized_client"
+	AssertionErrorOther              = "other"
+)
+
+// AssertionRefusal is the refusal fact of PLAT-PSA-25: Keycloak refused the
+// client assertion of a federated exchange on the account path. It is the
+// operator signal for a missing or misconfigured realm identity provider,
+// which the control plane does not read (PLAT-PSA-29). It never carries a
+// token, an assertion, or a Keycloak error_description.
+type AssertionRefusal struct {
+	AccountID string
+	// Audience is the requested audience: hypershell-api,
+	// hypershell-sdlc-telemetry, or a gateway ID.
+	Audience string
+	// Error is one of the AssertionError values.
+	Error string
+}
+
+// AssertionProbe receives one fact for each refused client assertion
+// (PLAT-PSA-25). The fact is in addition to the decision fact of the request.
+type AssertionProbe interface {
+	AssertionRefused(ctx context.Context, fact AssertionRefusal)
+}
+
 // Probe receives exactly one decision fact per broker request (UIS-OBS-03).
 type Probe interface {
 	Decision(ctx context.Context, fact Fact)

@@ -73,6 +73,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.Probe != nil {
 		h.Probe.Decision(r.Context(), result.Fact)
+		// PLAT-PSA-25: a refused client assertion is a second, typed fact.
+		// The decision fact above already counts the request once.
+		if ap, ok := h.Probe.(AssertionProbe); ok && result.Refusal != nil {
+			ap.AssertionRefused(r.Context(), *result.Refusal)
+		}
 	}
 	if result.Err != nil {
 		// The decision fact carries only the reason category. Log the cause

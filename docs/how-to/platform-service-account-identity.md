@@ -308,8 +308,13 @@ and learns about the provider only from the outcomes of its own writes:
   assertion (`invalid_client` or `unauthorized_client`), and no token is
   issued. Keycloak 26.7 does not validate the issuer alias when it stores a
   `federated-jwt` client, so expect this case: `IdentityReady` stays the
-  result of the client convergence. Check the provider when a CI exchange is
-  refused for an account that reports `Ready`.
+  result of the client convergence. The CI token broker answers
+  `502 ci_exchange_failed`, logs the warning event
+  `psa.federated_assertion_refused` with the account ID, the requested
+  audience, and the Keycloak `error` code, and increments
+  `hypershell_psa_federated_assertion_refused_total{error}` (`invalid_client`,
+  `unauthorized_client`, or `other`). Alert on that counter, and check the
+  provider when it grows for an account that reports `Ready`.
 
 Example realm import excerpt
 (replace the issuer and JWKS URL with the values of the hub cluster, from

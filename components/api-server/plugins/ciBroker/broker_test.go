@@ -1228,3 +1228,151 @@ func TestMetricProviderLabelIsBounded(t *testing.T) {
 		t.Fatal("an unknown provider name became a label value")
 	}
 }
+
+func (h *harness) refusedCounter(code string) float64 {
+	m := &dto.Metric{}
+	if err := h.metrics.refused.WithLabelValues(code).Write(m); err != nil {
+		h.t.Fatal(err)
+	}
+	return m.GetCounter().GetValue()
+}
+
+// refusalLogs returns the log records of the refusal event.
+func (h *harness) refusalLogs() []map[string]any {
+	h.t.Helper()
+	var out []map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(h.logs.String()), "\n") {
+		var rec map[string]any
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			h.t.Fatalf("log line %q: %v", line, err)
+		}
+		if rec["event"] == AssertionRefusedEvent {
+			out = append(out, rec)
+		}
+	}
+	return out
+}
+
+// Verifies: PLAT-PSA-25.11
+// PLAT-PSA-25 "Refused client assertion": Keycloak refuses the client
+// assertion of the account path. The caller gets 502 ci_exchange_failed with
+// no token, the broker publishes one typed refusal fact with a bounded error
+// label and no token, assertion, or error_description, and the request
+// counts once in the PLAT-CITR-18 counter.
+func TestRefusedClientAssertionIsATypedFact(t *testing.T) {
+	const failedBody = `{"kind":"Error","code":"ci_exchange_failed","reason":"The token exchange failed."}` + "\n"
+	cases := []struct {
+		name, audience, code, label string
+		status                      int
+	}{
+		{"invalid_client", AudienceManagement, "invalid_client", AssertionErrorInvalidClient, http.StatusUnauthorized},
+		{"unauthorized_client", "gw-1", "unauthorized_client", AssertionErrorUnauthorizedClient, http.StatusBadRequest},
+		{"other code is bounded", AudienceManagement, "made_up_error", AssertionErrorOther, http.StatusBadRequest},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.keycloak.responses = []func(url.Values) (TokenResponse, error){func(url.Values) (TokenResponse, error) {
+				return TokenResponse{}, &OAuthError{Status: c.status, Code: c.code}
+			}}
+			ciToken := h.token(githubClaims())
+			rec := h.post(reqBody("github-actions", ciToken, c.audience, "ci-bot"))
+			if rec.Code != http.StatusBadGateway || rec.Body.String() != failedBody {
+				t.Fatalf("status = %d, body %q", rec.Code, rec.Body)
+			}
+			if f := h.lastFact(); f.Outcome != outcomeFailed || f.Reason != reasonKeycloakError || f.MatchedID != testAccountID {
+				t.Fatalf("decision fact = %+v", f)
+			}
+			if got := h.counter(outcomeFailed, "github-actions", pathServiceAccount); got != 1 {
+				t.Fatalf("decision counter = %v, want the request counted once", got)
+			}
+			if got := h.refusedCounter(c.label); got != 1 {
+				t.Fatalf("refusal counter{error=%q} = %v, want 1", c.label, got)
+			}
+			if c.label != c.code {
+				if got := h.refusedCounter(c.code); got != 0 {
+					t.Fatalf("an unbounded error code %q became a label value", c.code)
+				}
+			}
+			recs := h.refusalLogs()
+			if len(recs) != 1 {
+				t.Fatalf("refusal records = %d, want 1: %s", len(recs), h.logs)
+			}
+			for k, v := range map[string]string{"account_id": testAccountID, "audience": c.audience, "error": c.label, "level": "WARN"} {
+				if recs[0][k] != v {
+					t.Errorf("refusal %s = %v, want %s", k, recs[0][k], v)
+				}
+			}
+			logs := h.logs.String()
+			for name, secret := range map[string]string{"CI token": ciToken, "service-account token": saTokenValue, "client assertion": assertionValue} {
+				if strings.Contains(logs, secret) {
+					t.Errorf("the %s appears in the log", name)
+				}
+			}
+			// The broker has no port that writes IdentityReady; the account
+			// it read is unchanged.
+			if !h.store.accounts["ci-bot"].IdentityReady {
+				t.Fatal("IdentityReady changed")
+			}
+		})
+	}
+}
+
+// PLAT-PSA-25: a transport failure, a 5xx answer, and a refusal on the
+// CITrust path are not refused client assertions of an account.
+func TestNoRefusalFactWithoutAccountAssertionRefusal(t *testing.T) {
+	cases := []struct {
+		name    string
+		account string
+		err     error
+	}{
+		{"transport failure", "ci-bot", errors.New("connection refused")},
+		{"server error", "ci-bot", &OAuthError{Status: http.StatusServiceUnavailable, Code: "temporarily_unavailable"}},
+		{"CITrust path", "", &OAuthError{Status: http.StatusUnauthorized, Code: "invalid_client"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.keycloak.responses = []func(url.Values) (TokenResponse, error){func(url.Values) (TokenResponse, error) {
+				return TokenResponse{}, c.err
+			}}
+			audience := AudienceManagement
+			if c.account == "" {
+				audience = "gw-1"
+				// The CITrust path retries an invalid_client answer once
+				// (PLAT-CITT-02); refuse both requests.
+				h.keycloak.responses = append(h.keycloak.responses, h.keycloak.responses[0])
+			}
+			rec := h.post(reqBody("github-actions", h.token(githubClaims()), audience, c.account))
+			if rec.Code != http.StatusBadGateway {
+				t.Fatalf("status = %d, body %q", rec.Code, rec.Body)
+			}
+			if recs := h.refusalLogs(); len(recs) != 0 {
+				t.Fatalf("refusal records = %v", recs)
+			}
+			for _, code := range []string{AssertionErrorInvalidClient, AssertionErrorUnauthorizedClient, AssertionErrorOther} {
+				if got := h.refusedCounter(code); got != 0 {
+					t.Fatalf("refusal counter{error=%q} = %v", code, got)
+				}
+			}
+		})
+	}
+}
+
+func TestNewMetricsProbeReusesRegisteredCollectors(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	first, err := NewMetricsProbe(reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := NewMetricsProbe(reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.AssertionRefused(context.Background(), AssertionRefusal{Error: AssertionErrorInvalidClient})
+	m := &dto.Metric{}
+	_ = second.refused.WithLabelValues(AssertionErrorInvalidClient).Write(m)
+	if m.GetCounter().GetValue() != 1 {
+		t.Fatal("a second probe on the same registry does not share the refusal counter")
+	}
+}

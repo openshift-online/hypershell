@@ -54,7 +54,9 @@ skills/
 
 Scoped reconciliation of the PLAT-PSA-29 identity-provider amendment in
 `platform/platform-service-accounts.spec.md` (PLAT-PSA-29.15, PLAT-PSA-29.21,
-PLAT-PSA-25.09, PLAT-PSA-18) and its deployment configuration.
+PLAT-PSA-25.11, PLAT-PSA-18) and its deployment configuration. Main's CI
+token broker (#1344) took PLAT-PSA-25.09 and PLAT-PSA-25.10, so the refused
+client assertion scenario of this change is PLAT-PSA-25.11.
 
 | ID | Status | Evidence |
 |----|--------|----------|
@@ -62,8 +64,8 @@ PLAT-PSA-25.09, PLAT-PSA-18) and its deployment configuration.
 | PLAT-PSA-29.15 | Present | `internal/psaidentity/steps.go` (`IdentityProviderMissing` from the refused write, `IdentityProviderMissingMessage`), `internal/serviceaccountprovisioner/platform_server.go` (`FailedPrecondition` from the converge step); tests `psaidentity/reconciler_test.go` `TestIdentityProviderMissing`, `serviceaccountprovisioner/platform_imported_test.go` |
 | PLAT-PSA-29.21 | Present | `serviceaccountkeycloak/imported_client_test.go` `TestImportedIdentityPortMakesNoIdentityProviderRequest` and the refusal tests; `deploy/base/keycloak/keycloak.yaml` (no `view-identity-providers`) |
 | PLAT-PSA-29.21 (real Keycloak) | Present | `scripts/kind/psa-identity-it.sh` fails when the administrator client holds an identity-provider role, before the realm is changed (not run locally: no Kind cluster in the sandbox) |
-| PLAT-PSA-25.09 | Deferred | Needs the CI token broker (`POST /api/hypershell/v1/ci/token`, PLAT-CITR-17), which is not implemented; the `psa.federated_assertion_refused` fact and `hypershell_psa_federated_assertion_refused_total{error}` counter land with the broker |
-| PLAT-PSA-18 (broker `invalid_client` test) | Deferred | Same broker prerequisite; `scripts/kind/ci-broker-it.sh` does not exist yet |
+| PLAT-PSA-25.11 | Present | `components/api-server/plugins/ciBroker/broker.go` (`assertionRefusal`: a 4xx Keycloak answer to the account Client Credentials grant), `handler.go` (publishes the `AssertionRefusal` fact after the decision fact), `probe.go` (`psa.federated_assertion_refused` log event and `hypershell_psa_federated_assertion_refused_total{error}` with a bounded label) |
+| PLAT-PSA-18 (broker `invalid_client` test) | Present | `ciBroker/broker_test.go` `TestRefusedClientAssertionIsATypedFact` (502, one refusal fact without token or assertion, request counted once in the PLAT-CITR-18 counter) and `TestNoRefusalFactWithoutAccountAssertionRefusal` |
 
 ### HYPERSHELL-573 -- Console user docs, runbooks, and browser hsctl terminal (implemented, issue #1182, PR #1186)
 
