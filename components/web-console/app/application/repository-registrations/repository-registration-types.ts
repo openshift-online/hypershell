@@ -166,6 +166,11 @@ export class RepositoryRegistrationOperationError extends Error {
   readonly kind: RepositoryRegistrationFailureKind;
   readonly noResponse: boolean;
   readonly operationId?: string;
+  /**
+   * The API `reason` of a refused register request, shown as text for a
+   * `400` without its own message (WEB-REPO-13). Never published in a probe.
+   */
+  readonly reason?: string;
   /** Whole seconds of `Retry-After` for a rate-limited failure. */
   readonly retryAfterSeconds?: number;
   readonly statusCode?: number;
@@ -179,6 +184,7 @@ export class RepositoryRegistrationOperationError extends Error {
       conflictUrl?: string;
       noResponse?: boolean;
       operationId?: string;
+      reason?: string;
       retryAfterSeconds?: number;
       statusCode?: number;
     } = {},
@@ -200,6 +206,9 @@ export class RepositoryRegistrationOperationError extends Error {
     }
     if (options.operationId !== undefined) {
       this.operationId = options.operationId;
+    }
+    if (options.reason !== undefined) {
+      this.reason = options.reason;
     }
     if (options.retryAfterSeconds !== undefined) {
       this.retryAfterSeconds = options.retryAfterSeconds;

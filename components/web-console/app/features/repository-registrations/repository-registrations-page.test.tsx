@@ -32,8 +32,11 @@ type Op<K extends keyof RepositoryRegistrationOperations> =
   RepositoryRegistrationOperations[K];
 
 const operations = {
+  findVerifiedRepositoryRegistration:
+    vi.fn<Op<"findVerifiedRepositoryRegistration">>(),
   getRepositoryRegistration: vi.fn<Op<"getRepositoryRegistration">>(),
   listRepositoryRegistrations: vi.fn<Op<"listRepositoryRegistrations">>(),
+  registerRepository: vi.fn<Op<"registerRepository">>(),
   requestRepositoryVerification: vi.fn<Op<"requestRepositoryVerification">>(),
 };
 

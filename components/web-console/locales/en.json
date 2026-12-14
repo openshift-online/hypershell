@@ -7196,7 +7196,7 @@
     "description": "Accessible name of the spinner while the session loads."
   },
   "app.repositories.access.deniedBody": {
-    "defaultMessage": "Gateway creators and platform admins can see repository registrations. Ask a platform admin for access.",
+    "defaultMessage": "Gateway creators and platform admins can see and register repositories. Ask a platform admin for access.",
     "description": "Body of the access-denied state of the repository registrations area."
   },
   "app.repositories.access.deniedGatewaysLink": {
@@ -7536,7 +7536,7 @@
     "description": "Registrations table column header."
   },
   "app.repositories.list.emptyBody": {
-    "defaultMessage": "A registration is created with hsctl apply and a Repository manifest.",
+    "defaultMessage": "Register a public GitHub repository to connect it to HyperShell. You can also register one with hsctl register repository.",
     "description": "Body of the empty collection state."
   },
   "app.repositories.list.emptyTitle": {
@@ -7544,7 +7544,7 @@
     "description": "Title of the empty collection state."
   },
   "app.repositories.list.intro": {
-    "defaultMessage": "A registration connects a repository to HyperShell. The repository proves that it controls the registration by committing a registration file. Registrations are created with hsctl apply.",
+    "defaultMessage": "A registration connects a repository to HyperShell. The repository proves that it controls the registration by committing a registration file. Register a repository here or with hsctl register repository.",
     "description": "Intro text of the repository registrations collection page."
   },
   "app.repositories.list.loadErrorBody": {
@@ -7742,6 +7742,150 @@
   "app.repositories.reason.verified.label": {
     "defaultMessage": "Verified",
     "description": "Short label of the verification reason Verified."
+  },
+  "app.repositories.register.action": {
+    "defaultMessage": "Register repository",
+    "description": "Primary action of the repository registrations collection page that opens the register form."
+  },
+  "app.repositories.register.cancel": {
+    "defaultMessage": "Cancel",
+    "description": "Cancel action of the register form; it sends nothing."
+  },
+  "app.repositories.register.conflictBody": {
+    "defaultMessage": "It cannot be registered again, so no registration was created.",
+    "description": "Body of the form alert after a 409 repository_url_conflict."
+  },
+  "app.repositories.register.conflictFallbackLink": {
+    "defaultMessage": "See the verified registrations",
+    "description": "Link to the collection page filtered to Verified when the verified registration is not known."
+  },
+  "app.repositories.register.conflictTitle": {
+    "defaultMessage": "The repository already has a verified registration",
+    "description": "Title of the form alert after a 409 repository_url_conflict."
+  },
+  "app.repositories.register.deniedBody": {
+    "defaultMessage": "Gateway creators and platform admins register repositories. No registration was created.",
+    "description": "Body of the form alert after a 403 response."
+  },
+  "app.repositories.register.deniedTitle": {
+    "defaultMessage": "You cannot register repositories",
+    "description": "Title of the form alert after a 403 response."
+  },
+  "app.repositories.register.description": {
+    "defaultMessage": "A registration connects the repository to HyperShell. A maintainer of the repository then verifies it by committing a registration file, which the next page explains. Only a public repository on github.com can verify.",
+    "description": "Description of the register form modal."
+  },
+  "app.repositories.register.errorSummaryEntry": {
+    "defaultMessage": "{field}: {error}",
+    "description": "One entry of the form error summary: the field label and its error. The entry links to the field."
+  },
+  "app.repositories.register.errorSummaryTitle": {
+    "defaultMessage": "{count, plural, one {Fix # field} other {Fix # fields}} before you continue",
+    "description": "Title of the danger alert that lists the invalid fields."
+  },
+  "app.repositories.register.failedBody": {
+    "defaultMessage": "Try again. No registration was created.",
+    "description": "Body of the danger alert after a server error without its own message."
+  },
+  "app.repositories.register.failedTitle": {
+    "defaultMessage": "The registration request failed",
+    "description": "Title of the danger alert after a server error without its own message."
+  },
+  "app.repositories.register.forgeUnavailableBody": {
+    "defaultMessage": "GitHub did not answer the check that the repository is public. Try again later. No registration was created.",
+    "description": "Body of the danger alert after a 503 forge_unavailable."
+  },
+  "app.repositories.register.forgeUnavailableTitle": {
+    "defaultMessage": "GitHub did not answer",
+    "description": "Title of the danger alert after a 503 forge_unavailable."
+  },
+  "app.repositories.register.hostNotSupported": {
+    "defaultMessage": "Only repositories on github.com can be registered on this instance. No registration was created.",
+    "description": "Error of the repository URL field after a 400 repository_host_not_supported response."
+  },
+  "app.repositories.register.nameHelp": {
+    "defaultMessage": "A name for the registration in HyperShell. When it is empty, the name is the repository path, for example acme/app.",
+    "description": "Helper text of the registration name field."
+  },
+  "app.repositories.register.nameLabel": {
+    "defaultMessage": "Name",
+    "description": "Label of the optional registration name field."
+  },
+  "app.repositories.register.noResponseBody": {
+    "defaultMessage": "The API server did not answer. Check the repository registrations before you register again.",
+    "description": "Body of the warning after the register request got no response."
+  },
+  "app.repositories.register.noResponseLink": {
+    "defaultMessage": "Check the repository registrations",
+    "description": "Link to the collection page after no response."
+  },
+  "app.repositories.register.noResponseTitle": {
+    "defaultMessage": "The registration may have been created",
+    "description": "Title of the warning after the register request got no response."
+  },
+  "app.repositories.register.notCanonical": {
+    "defaultMessage": "The repository has moved. Its current URL is {url}. No registration was created.",
+    "description": "Error of the repository URL field after a 400 repository_url_not_canonical response. {url} is the canonical URL."
+  },
+  "app.repositories.register.notCanonicalWithoutUrl": {
+    "defaultMessage": "The repository has moved. Register its current URL. No registration was created.",
+    "description": "Error of the repository URL field after a 400 repository_url_not_canonical response that names no URL."
+  },
+  "app.repositories.register.notPublic": {
+    "defaultMessage": "The repository is not public on GitHub, or it cannot be read without signing in. Only a public repository can be registered on this instance. No registration was created.",
+    "description": "Error of the repository URL field after a 400 repository_not_public response."
+  },
+  "app.repositories.register.pendingLimitBody": {
+    "defaultMessage": "Delete a pending registration or verify it before you register another repository. No registration was created.",
+    "description": "Body of the form alert after a 429 repository_pending_limit."
+  },
+  "app.repositories.register.pendingLimitLink": {
+    "defaultMessage": "See your pending registrations",
+    "description": "Link to the collection page filtered to Pending."
+  },
+  "app.repositories.register.pendingLimitTitle": {
+    "defaultMessage": "You hold the most pending registrations that are allowed",
+    "description": "Title of the form alert after a 429 repository_pending_limit."
+  },
+  "app.repositories.register.refusedTitle": {
+    "defaultMessage": "No registration was created",
+    "description": "Title of the form alert after another 400 response; the body is the API reason."
+  },
+  "app.repositories.register.retry": {
+    "defaultMessage": "Try again",
+    "description": "Submit action of the register form after a failure that can be retried."
+  },
+  "app.repositories.register.submit": {
+    "defaultMessage": "Register",
+    "description": "Submit action of the register form."
+  },
+  "app.repositories.register.submitting": {
+    "defaultMessage": "Registering the repository",
+    "description": "Accessible text of the submit action's progress while the request is in flight."
+  },
+  "app.repositories.register.title": {
+    "defaultMessage": "Register repository",
+    "description": "Title of the register form modal."
+  },
+  "app.repositories.register.urlHelp": {
+    "defaultMessage": "The URL of a public GitHub repository on github.com, for example https://github.com/acme/app. The Git form git@github.com:acme/app.git is also accepted.",
+    "description": "Helper text of the repository URL field."
+  },
+  "app.repositories.register.urlInvalid": {
+    "defaultMessage": "Enter the repository URL as https://github.com/owner/repository or git@github.com:owner/repository.git.",
+    "description": "Error of the repository URL field when the entry is not an accepted URL form."
+  },
+  "app.repositories.register.urlInvalidRefused": {
+    "defaultMessage": "Enter the repository URL as https://github.com/owner/repository or git@github.com:owner/repository.git. No registration was created.",
+    "description": "Error of the repository URL field when the API server refuses the URL form."
+  },
+  "app.repositories.register.urlLabel": {
+    "defaultMessage": "Repository URL",
+    "description": "Label of the repository URL field."
+  },
+  "app.repositories.register.useCanonicalUrl": {
+    "defaultMessage": "Use the current URL",
+    "description": "Action that puts the canonical URL in the repository URL field and sends nothing."
   },
   "app.repositories.retry": {
     "defaultMessage": "Try again",

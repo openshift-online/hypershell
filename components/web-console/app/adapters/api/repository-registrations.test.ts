@@ -415,7 +415,7 @@ describe("register adapter", () => {
       );
       await expect(
         failure(adapter.createRepository(createRequest, context)),
-      ).resolves.toMatchObject({ ...expected, statusCode: status });
+      ).resolves.toMatchObject({ ...expected, reason, statusCode: status });
     },
   );
 

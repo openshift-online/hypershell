@@ -34,6 +34,7 @@ const pending = () => new Promise<never>(() => undefined);
 
 function fakeOperations(list: ListScenario): RepositoryRegistrationOperations {
   return {
+    findVerifiedRepositoryRegistration: pending,
     getRepositoryRegistration: pending,
     listRepositoryRegistrations: (request) => {
       if (list === "loading") {
@@ -64,6 +65,7 @@ function fakeOperations(list: ListScenario): RepositoryRegistrationOperations {
         total: matching.length,
       });
     },
+    registerRepository: pending,
     requestRepositoryVerification: pending,
   };
 }
@@ -127,10 +129,21 @@ export const Default: Story = {
     await expect(
       within(table).getByRole("link", { name: "service-001" }),
     ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Register repository" }),
+    ).toBeVisible();
   },
 };
 
-export const Empty: Story = { args: { list: "empty" } };
+export const Empty: Story = {
+  args: { list: "empty" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByRole("button", { name: "Register repository" }),
+    ).toBeVisible();
+  },
+};
 
 export const FilteredEmpty: Story = {
   args: {
@@ -167,5 +180,8 @@ export const NoAccess: Story = {
       }),
     ).toBeVisible();
     await expect(canvas.queryByRole("grid")).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: "Register repository" }),
+    ).toBeNull();
   },
 };

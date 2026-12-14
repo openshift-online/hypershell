@@ -163,7 +163,12 @@ async function mapFailure<T>(
       throw new RepositoryRegistrationOperationError(kind, {
         cause: error,
         ...(code ? { code } : {}),
-        ...(options.register ? registerRefusalDetails(error, code) : {}),
+        ...(options.register
+          ? {
+              ...registerRefusalDetails(error, code),
+              ...(error.reason === "" ? {} : { reason: error.reason }),
+            }
+          : {}),
         ...(error.operationId ? { operationId: error.operationId } : {}),
         ...(kind === "rate-limited"
           ? {

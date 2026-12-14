@@ -83,6 +83,8 @@ const resourceCommands = {
     "serviceAccounts",
     "users",
   ],
+  // CLI-RVER-06: registers a public repository with one request.
+  register: ["repository"],
   revoke: ["serviceAccount"],
   "secret-source": ["upload"],
   update: [
