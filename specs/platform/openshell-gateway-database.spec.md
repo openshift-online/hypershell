@@ -172,7 +172,12 @@ The shipped controller Deployment SHALL set `dnsConfig.options` `ndots=2` so the
 admin `host` FQDN is resolved as an absolute name. Kubernetes defaults `ndots:5`,
 which searches a four-dot hostname as a relative name first. This applies in every
 environment, not only Kind: production RDS and IBM Cloud endpoints are also FQDNs,
-and in-namespace short names still search under `ndots:2`.
+and in-namespace short names still search under `ndots:2`. The same option keeps the
+controller's other four-dot Service FQDNs, such as the per-call gateway endpoint
+`openshell-gateway.<namespace>.svc.cluster.local` that gateway access grants and
+access lists reach through the default-workspace bootstrap, out of the node search
+domains. An overlay that patches `dnsConfig.options` (Kind adds `use-vc`) replaces the
+whole list under a strategic merge patch, so it SHALL repeat `ndots=2`.
 
 The control plane SHALL re-read the mounted files for **every** database operation
 (provisioning and cleanup) rather than caching their contents. The kubelet refreshes
@@ -198,6 +203,14 @@ directory path; they SHALL NOT include the file contents.
 - WHEN the control plane starts
 - THEN it SHALL read the credential files from that directory
 - AND SHALL NOT look up any Secret by name through the Kubernetes API
+
+#### Scenario: OSG-DBS-01.03 -- Overlay adds a DNS option
+
+- GIVEN a shipped overlay (base, OpenShift, hub, or Kind) that renders the controller
+  Deployment, including one that patches `dnsConfig.options` with another option
+- WHEN the overlay is rendered
+- THEN the controller's `dnsConfig.options` SHALL contain `ndots=2`
+- AND the Kind overlay SHALL also keep its `use-vc` option
 
 ---
 
