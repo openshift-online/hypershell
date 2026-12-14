@@ -7,8 +7,11 @@ workflow .github/workflows/fullsend.yml calls these subcommands:
   plan            Resolve the work items a trigger affects, apply the gate, and
                   emit the per-item job matrix (read-only).
   select          Inside an item's serialized job: re-gate, converge code state,
-                  and choose the agents to run.
+                  and choose the agents that the item's live labels require.
   gate            Re-check the authorization gate just before an agent starts.
+  claim           Record an attempt claim before an agent starts, or report the
+                  claim that already holds (SDLC-HOST-13).
+  release         Record an attempt's outcome against its claim.
   record-failure  Record a failed agent attempt; block after repeated failures.
   app-token       Mint a role GitHub App installation token into a file.
   refresh-token   Keep a role token (file and gateway provider) current.
@@ -44,6 +47,11 @@ CODE_LABELS = {'agent/reviewable-code', 'agent/review-code-approved',
 NON_PHASE = {ALLOWED, BLOCKED, 'agent/execution-record'}
 MARKER = 'fullsend-hosted-failure'
 MARKER_RE = re.compile(r'<!--\s*' + MARKER + r'\s+(\{.*?\})\s*-->', re.S)
+CLAIM = 'fullsend-hosted-claim'
+CLAIM_RE = re.compile(r'<!--\s*' + CLAIM + r'\s+(\{.*?\})\s*-->', re.S)
+# Claim expiry when a harness declares no timeout_minutes.
+DEFAULT_TIMEOUT_MINUTES = 60
+SUPERSEDED = 'dispatched after superseded trigger'
 SWEEP_SECONDS = 1800
 ROLES = ('triage', 'coder', 'review', 'dispatch')
 ACTOR_ID = 'hypershell-hosted-dispatch'
@@ -63,6 +71,14 @@ def parse_time(value):
 
 def is_phase_label(name):
     return name.startswith('agent/') and not name.startswith('agent/scope/') and name not in NON_PHASE
+
+
+def phase_labels(item):
+    return sorted(label for label in LocalGitHub.labels(item) if is_phase_label(label))
+
+
+def iso(timestamp):
+    return datetime.fromtimestamp(timestamp, timezone.utc).isoformat()
 
 
 class Forge(LocalGitHub):
@@ -152,19 +168,93 @@ def backoff_until(found):
     return found[-1] + SWEEP_SECONDS * 2 ** (len(found) - 1)
 
 
-def harness_roles(fullsend_dir):
-    """Agent name -> harness role, read from .fullsend/config.yaml sources."""
+def harness_sources(fullsend_dir):
+    """Agent name -> harness YAML text, read from .fullsend/config.yaml sources."""
     root = Path(fullsend_dir)
-    roles, name = {}, None
+    sources, name = {}, None
     for line in (root/'config.yaml').read_text().splitlines():
         if m := re.match(r'\s*-\s*name:\s*(\S+)', line):
             name = m.group(1)
         elif (m := re.match(r'\s*source:\s*(\S+)', line)) and name:
-            text = (root/m.group(1)).read_text()
-            role = re.search(r'^role:\s*(\S+)', text, re.M)
-            roles[name] = role.group(1) if role else ''
+            sources[name] = (root/m.group(1)).read_text()
             name = None
+    return sources
+
+
+def harness_roles(fullsend_dir):
+    """Agent name -> harness role."""
+    roles = {}
+    for name, text in harness_sources(fullsend_dir).items():
+        role = re.search(r'^role:\s*(\S+)', text, re.M)
+        roles[name] = role.group(1) if role else ''
     return roles
+
+
+def harness_timeouts(fullsend_dir):
+    """Agent name -> harness timeout_minutes (the attempt-claim expiry, SDLC-HOST-13)."""
+    timeouts = {}
+    for name, text in harness_sources(fullsend_dir).items():
+        minutes = re.search(r'^timeout_minutes:\s*(\d+)', text, re.M)
+        timeouts[name] = int(minutes.group(1)) if minutes else DEFAULT_TIMEOUT_MINUTES
+    return timeouts
+
+
+def harness_trigger_labels(fullsend_dir):
+    """Agent name -> the labels whose addition its harness trigger names."""
+    labels = {}
+    for name, text in harness_sources(fullsend_dir).items():
+        trigger = re.search(r'^trigger:[^\n]*\n((?:[ \t]+[^\n]*\n?)*)', text, re.M)
+        labels[name] = set(re.findall(r'event\.transition\.label\.name\s*==\s*"([^"]+)"',
+                                      trigger.group(1) if trigger else ''))
+    return labels
+
+
+def last_applied(item_events, label):
+    """When label was most recently added to the item, or None."""
+    times = [parse_time(event['created_at']) for event in item_events
+             if event.get('event') == 'labeled' and (event.get('label') or {}).get('name') == label
+             and event.get('created_at')]
+    return max(times, default=None)
+
+
+# --- Attempt claims (SDLC-HOST-13) -------------------------------------------
+
+def claims(item_comments, agent, bot_login):
+    """DISPATCH-authored attempt claims of agent, oldest first: [(comment, claim)]."""
+    found = []
+    if not bot_login:
+        return found  # without the DISPATCH login no record can be trusted as a claim
+    for comment in item_comments:
+        if (comment.get('user') or {}).get('login') != bot_login:
+            continue
+        match = CLAIM_RE.search(comment.get('body') or '')
+        if not match:
+            continue
+        try:
+            claim = json.loads(match.group(1))
+        except ValueError:
+            continue
+        if isinstance(claim, dict) and claim.get('agent') == agent:
+            found.append((comment, claim))
+    return found
+
+
+def holding_claim(item_comments, item, agent, bot_login, timeout_minutes, now):
+    """The newest claim of agent that still holds on item, else None."""
+    phase = phase_labels(item)
+    for comment, claim in reversed(claims(item_comments, agent, bot_login)):
+        if claim.get('outcome') or sorted(claim.get('phase') or []) != phase:
+            continue
+        if now - parse_time(comment['created_at']) >= timeout_minutes * 60:
+            continue
+        return dict(claim, comment_id=comment.get('id'), created_at=comment['created_at'])
+    return None
+
+
+def claim_body(claim):
+    marker = json.dumps(claim, separators=(',', ':'))
+    state = f'ended with `{claim["outcome"]}`' if claim.get('outcome') else 'started'
+    return f'<!-- {CLAIM} {marker} -->\nHosted Fullsend run of `{claim["agent"]}` {state}: {claim["run"]}'
 
 
 def dispatch_native(fullsend_dir):
@@ -212,11 +302,30 @@ def candidates(forge, event_name, event, issue_input):
     return []
 
 
-def state_agents(forge, item, item_events, bot_login, now):
-    """Sweep routing: synthetic label-added events for the live labels, minus backoff."""
+def event_label_of(event_path):
+    """The label of the native event at event_path, or '' when there is none."""
+    if not event_path or not Path(event_path).is_file():
+        return ''
+    try:
+        event = json.loads(Path(event_path).read_text()) or {}
+    except ValueError:
+        return ''
+    return ((event.get('label') or {}).get('name') or '') if isinstance(event, dict) else ''
+
+
+def route_mode(mode, labels, event_label):
+    """SDLC-HOST-03: a label event whose label is no longer on the item routes by state."""
+    if mode == 'event' and event_label not in labels:
+        return 'state'
+    return mode
+
+
+def state_agents(forge, item, item_events, bot_login, now, item_comments=None):
+    """State routing: synthetic label-added events for the live labels, minus backoff."""
     agents, held = [], []
     selected = forge.classify(item)
-    item_comments = forge.comments(item['number']) if selected else []
+    if item_comments is None:
+        item_comments = forge.comments(item['number']) if selected else []
     for agent in selected:
         until = backoff_until(failures(item_comments, item_events, agent, bot_login))
         (held if until > now else agents).append((agent, until))
@@ -236,6 +345,7 @@ def code_stage_pr(forge, item, prs):
 
 def cmd_plan(args, forge):
     event = json.loads(Path(args.event_path).read_text()) if args.event_path else {}
+    event_label = (event.get('label') or {}).get('name', '')
     rows, summary, now, prs = [], [], time.time(), None
     for number, mode in candidates(forge, args.event_name, event, args.issue):
         try:
@@ -243,67 +353,113 @@ def cmd_plan(args, forge):
             item_events = forge.events(number)
             reason = gate(forge, item, item_events)
             if reason:
-                summary.append(dict(item=number, skipped=reason))
+                summary.append(dict(item=number, mode=mode, skipped=reason))
                 continue
             labels = set(LocalGitHub.labels(item))
-            if mode in ('state', 'refresh') and CODE_LABELS & labels:
+            seen = dict(item=number, mode=mode, labels=sorted(labels))
+            route = route_mode(mode, labels, event_label)
+            if route in ('state', 'refresh') and CODE_LABELS & labels:
                 prs = forge.pages('pulls', state='all') if prs is None else prs
                 pr, why = code_stage_pr(forge, item, prs)
                 if pr is None:
-                    summary.append(dict(item=number, skipped=why))
+                    summary.append(dict(seen, skipped=why))
                     continue
-            if mode == 'event':
+                # The item job converges code state first, then routes the result.
+                agents = []
+            elif args.agent:
+                agents = [args.agent]
+            elif route == 'event':
                 agents = dispatch_native(args.fullsend_dir)
                 if not agents:
-                    summary.append(dict(item=number, skipped='no harness matched the event'))
+                    summary.append(dict(seen, skipped='no harness matched the event'))
                     continue
-            elif mode == 'state' and not args.agent and not CODE_LABELS & labels:
+            else:
                 agents, held = state_agents(forge, item, item_events, args.bot_login, now)
                 for agent, until in held:
-                    summary.append(dict(item=number, held=agent,
-                                        until=datetime.fromtimestamp(until, timezone.utc).isoformat()))
+                    summary.append(dict(seen, held=agent, until=iso(until)))
                 if not agents:
                     if not held:
-                        summary.append(dict(item=number, skipped='no harness matched the current labels'))
+                        summary.append(dict(seen, skipped='no harness matched the current labels'))
                     continue
             rows.append(dict(item=number, mode=mode, agent=args.agent or ''))
-            summary.append(dict(item=number, mode=mode, planned=True))
+            summary.append(dict(seen, planned=True, agents=agents))
         except (HostedError, DispatchError) as exc:
-            summary.append(dict(item=number, error=str(exc)))
+            summary.append(dict(item=number, mode=mode, error=str(exc)))
     return dict(matrix={'include': rows}, summary=summary)
 
 
+def superseded_notes(fullsend_dir, selected, labels, written, item_events, now):
+    """SDLC-HOST-11: a refresh run starts an agent for a phase label it did not write."""
+    triggers, notes = harness_trigger_labels(fullsend_dir), []
+    for entry in selected:
+        # The phase label that made the agent due is its most recently applied trigger label.
+        due = [(label in written, last_applied(item_events, label) or 0, label)
+               for label in triggers.get(entry['agent'], set()) & set(labels)]
+        if not due:
+            continue
+        mine, at, label = max(due)
+        if mine:
+            continue  # this run's own code-state write made the agent due
+        age = f'{max(0, int(now - at))}s' if at else 'an unknown time'
+        notes.append(f'{SUPERSEDED}: {label} applied {age} ago ({entry["agent"]})')
+    return notes
+
+
 def cmd_select(args, forge):
+    """SDLC-HOST-03/04: choose every agent that the item's live labels require."""
+    now = time.time()
     item = forge.current(args.item)
     item_events = forge.events(args.item)
+    result = dict(trigger=args.mode, route='', labels=LocalGitHub.labels(item), agents=[], reason='', notes=[])
     reason = gate(forge, item, item_events)
     if reason:
-        return dict(agents=[], reason=f'skipped: {reason}')
+        return dict(result, reason=f'skipped: {reason}')
     labels = set(LocalGitHub.labels(item))
-    if args.mode in ('refresh', 'state') and CODE_LABELS & labels:
+    event_label = args.event_label if args.event_label is not None else event_label_of(args.event_path)
+    mode = route_mode(args.mode, labels, event_label)
+    written, converged = set(), False
+    if mode in ('refresh', 'state') and CODE_LABELS & labels:
         pr, why = code_stage_pr(forge, item, forge.pages('pulls', state='all'))
         if pr is None:
-            return dict(agents=[], reason=f'skipped: {why}')
+            return dict(result, reason=f'skipped: {why}')
         state = forge.code_state(item, pr, inspect=args.dry_run)
-        if state and state.get('changed'):
-            return dict(agents=[], reason='code state converged; the resulting label event routes the next phase')
+        converged = bool(state and state.get('changed'))
         item = forge.current(args.item)
-    if args.mode == 'refresh':
-        return dict(agents=[], reason='code state current')
+        if converged:
+            # Route the converged labels in this run: GitHub can replace the
+            # pending run that the hook's label event started (SDLC-HOST-04).
+            item_events = forge.events(args.item)
+            written = set(LocalGitHub.labels(item)) - labels
+    result['labels'] = LocalGitHub.labels(item)
     roles = harness_roles(args.fullsend_dir)
+    item_comments = forge.comments(args.item)
+    held_reasons = []
     if args.agent:
         if args.agent not in roles or args.agent in LIFECYCLE_AGENTS:
             raise HostedError(f'{args.agent} is not a registered phase harness')
-        agents = [args.agent]
-    elif args.mode == 'event':
-        agents = dispatch_native(args.fullsend_dir)
+        result['route'], agents = 'forced', [args.agent]
+    elif mode == 'event':
+        result['route'], agents = 'native', dispatch_native(args.fullsend_dir)
     else:
-        agents, _ = state_agents(forge, item, item_events, args.bot_login, time.time())
+        result['route'] = 'state'
+        agents, held = state_agents(forge, item, item_events, args.bot_login, now, item_comments)
+        held_reasons += [f'{agent}: failure backoff until {iso(until)}' for agent, until in held]
+    # SDLC-HOST-13: an in-flight attempt of the same agent holds it. The run
+    # step re-checks and records the claim immediately before the agent starts.
+    timeouts = harness_timeouts(args.fullsend_dir)
+    free = []
+    for agent in agents:
+        claim = holding_claim(item_comments, item, agent, args.bot_login,
+                              timeouts.get(agent, DEFAULT_TIMEOUT_MINUTES), now)
+        if claim:
+            held_reasons.append(f'{agent}: attempt claimed by {claim.get("run") or "another run"}')
+        else:
+            free.append(agent)
     # The harnesses read PR_NUMBER/PR_URL (review and implementation phases).
     # Resolve them with the local dispatcher's own rule (GitHub.phase_job), so a
     # hosted run gets the same single linked open PR, or skips an ambiguous item.
     selected, skipped = [], []
-    for agent in agents:
+    for agent in free:
         try:
             job = forge.phase_job(forge.scope, agent, item, include_review_request=False)
         except DispatchError as exc:
@@ -311,13 +467,56 @@ def cmd_select(args, forge):
             continue
         selected.append(dict(agent=agent, role=roles.get(agent, ''),
                              pr_number=job.get('pr_number', ''), pr_url=job.get('pr_url', '')))
-    reason = '; '.join(skipped) if skipped else ('' if selected else 'no harness selected')
-    return dict(agents=selected, reason=reason)
+    reasons = held_reasons + skipped
+    if not reasons and not selected:
+        reasons = ['no harness matched the current labels']
+    if converged:
+        reasons.insert(0, 'code state converged; routed the new labels in this run')
+    if args.mode == 'refresh':
+        result['notes'] = superseded_notes(args.fullsend_dir, selected, result['labels'], written,
+                                           item_events, now)
+        for note in result['notes']:
+            log(note)
+    return dict(result, agents=selected, reason='; '.join(reasons))
 
 
 def cmd_gate(args, forge):
     reason = gate(forge, forge.current(args.item))
     return dict(authorized=reason is None, reason=reason or '')
+
+
+def cmd_claim(args, forge):
+    """SDLC-HOST-13: claim an attempt immediately before the agent starts."""
+    item = forge.current(args.item)
+    timeout = harness_timeouts(args.fullsend_dir).get(args.agent, DEFAULT_TIMEOUT_MINUTES)
+    now = time.time()
+    held = holding_claim(forge.comments(args.item), item, args.agent, args.bot_login, timeout, now)
+    if held:
+        return dict(claimed=False, run=held.get('run') or '',
+                    reason=f'attempt claimed by {held.get("run") or "another run"}')
+    claim = dict(agent=args.agent, phase=phase_labels(item), run=args.run_url,
+                 started=iso(now), outcome=None)
+    if args.dry_run:
+        return dict(claimed=True, recorded=False, comment_id='')
+    created = forge.api(f'repos/{forge.repo}/issues/{args.item}/comments', 'POST', {'body': claim_body(claim)})
+    comment_id = (created or {}).get('id')
+    if not comment_id:
+        raise HostedError(f'recording the {args.agent} attempt claim returned no comment id')
+    return dict(claimed=True, recorded=True, comment_id=comment_id)
+
+
+def cmd_release(args, forge):
+    """SDLC-HOST-13: record the attempt's outcome against its claim."""
+    comment = forge.api(f'repos/{forge.repo}/issues/comments/{args.comment_id}') or {}
+    login = (comment.get('user') or {}).get('login')
+    match = CLAIM_RE.search(comment.get('body') or '')
+    if not match or (args.bot_login and login != args.bot_login):
+        raise HostedError(f'comment {args.comment_id} is not an attempt claim by {args.bot_login or "DISPATCH"}')
+    claim = dict(json.loads(match.group(1)), outcome=args.outcome)
+    if args.dry_run:
+        return dict(released=False)
+    forge.api(f'repos/{forge.repo}/issues/comments/{args.comment_id}', 'PATCH', {'body': claim_body(claim)})
+    return dict(released=True, agent=claim.get('agent'), outcome=args.outcome)
 
 
 def cmd_record_failure(args, forge):
@@ -528,8 +727,19 @@ def parse_args(argv=None):
     select.add_argument('--item', type=int, required=True)
     select.add_argument('--mode', choices=('event', 'state', 'refresh'), required=True)
     select.add_argument('--agent', default='')
+    select.add_argument('--event-label', default=None,
+                        help='label of the issues.labeled event that started the run '
+                             '(default: read from GITHUB_EVENT_PATH)')
+    select.add_argument('--event-path', default=os.environ.get('GITHUB_EVENT_PATH', ''))
     gate_cmd = sub.add_parser('gate')
     gate_cmd.add_argument('--item', type=int, required=True)
+    claim = sub.add_parser('claim')
+    claim.add_argument('--item', type=int, required=True)
+    claim.add_argument('--agent', required=True)
+    claim.add_argument('--run-url', required=True)
+    release = sub.add_parser('release')
+    release.add_argument('--comment-id', required=True)
+    release.add_argument('--outcome', required=True)
     failure = sub.add_parser('record-failure')
     failure.add_argument('--item', type=int, required=True)
     failure.add_argument('--agent', required=True)
@@ -556,7 +766,7 @@ def parse_args(argv=None):
 
 
 COMMANDS = {'plan': cmd_plan, 'select': cmd_select, 'gate': cmd_gate,
-            'record-failure': cmd_record_failure, 'app-token': cmd_app_token,
+            'claim': cmd_claim, 'release': cmd_release, 'record-failure': cmd_record_failure, 'app-token': cmd_app_token,
             'refresh-token': cmd_refresh_token, 'gateway-login': cmd_gateway_login}
 
 

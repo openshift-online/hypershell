@@ -427,6 +427,21 @@ else
   else
     _skip "dispatch ignores obsolete human-review approval routing" "fullsend dispatch failed (environment)"
   fi
+
+  # A7: state routing (SDLC-HOST-03) submits an agent/allowed event for an item in
+  # any phase; triage starts only when no phase label is present.
+  for phase_label in agent/code-conflicts agent/review-spec-approved agent/release-pending; do
+    E="${WORK}/a7.json"
+    _write_event "${E}" "agent/allowed" "agent/allowed,${phase_label},${SCOPE}"
+    if a7="$(_dispatch_agents "${E}")"; then
+      case ",${a7}," in
+        *,issue-triage,*) _no "dispatch excludes triage when ${phase_label} is present" "agents=[${a7}]" ;;
+        *) _ok "dispatch excludes triage when ${phase_label} is present" ;;
+      esac
+    else
+      _skip "dispatch excludes triage when ${phase_label} is present" "fullsend dispatch failed (environment)"
+    fi
+  done
 fi
 
 printf '\n%d passed, %d failed, %d skipped\n' "${PASS}" "${FAIL}" "${SKIP}"

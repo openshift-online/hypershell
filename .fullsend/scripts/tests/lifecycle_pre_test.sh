@@ -166,5 +166,14 @@ _runpre "${R}" triage MOCK_STATE="${S}" > "${WORK}/H.out" 2>&1
 if _skipped "${R}"; then _ok "triage skips an issue that already has a phase label"
 else _no "triage skips an issue that already has a phase label" "relay=$(cat "${R}")"; fi
 
+# ---- H2: triage skips an item in a code or release phase (SDLC-HOST-03) ----
+for phase_label in agent/code-conflicts agent/release-pending; do
+  R="${WORK}/H2.relay"; S="${WORK}/H2.labels"; : > "${R}"
+  _seed "${S}" "${phase_label}" agent/allowed
+  _runpre "${R}" triage MOCK_STATE="${S}" > "${WORK}/H2.out" 2>&1
+  if _skipped "${R}"; then _ok "triage skips an issue labeled ${phase_label}"
+  else _no "triage skips an issue labeled ${phase_label}" "relay=$(cat "${R}")"; fi
+done
+
 printf '\n%d passed, %d failed\n' "${PASS}" "${FAIL}"
 [[ "${FAIL}" -eq 0 ]]

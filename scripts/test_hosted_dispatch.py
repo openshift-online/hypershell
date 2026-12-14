@@ -1,11 +1,13 @@
-# Verifies: SDLC-HOST-02, SDLC-HOST-03, SDLC-HOST-04, SDLC-HOST-06, SDLC-HOST-07, SDLC-HOST-08
+# Verifies: SDLC-HOST-02, SDLC-HOST-03, SDLC-HOST-04, SDLC-HOST-06, SDLC-HOST-07, SDLC-HOST-08, SDLC-HOST-11, SDLC-HOST-13
 """Unit tests for .hypershell/execute-sdlc/hosted_dispatch.py (no network)."""
 from pathlib import Path
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -63,21 +65,62 @@ class FakeForge(hd.Forge):
         return dict(user=dict(permissions=self._permissions.get(login, {})))
 
     def classify(self, item):
+        if callable(self._classify):
+            return self._classify(set(self.labels(item)))
         return self._classify.get(item['number'], [])
 
     def pull(self, number):
         return next(pr for pr in self._prs if pr['number'] == int(number))
 
     def api(self, path, method='GET', fields=None):
-        self.writes.append((method, path, fields))
+        if method != 'GET':
+            self.writes.append((method, path, fields))
+        if '/issues/comments/' in path:
+            comment_id = int(path.rsplit('/', 1)[1])
+            comment = next(c for found in self._comments.values() for c in found if c.get('id') == comment_id)
+            if method == 'PATCH':
+                comment['body'] = fields['body']
+            return comment
         if method == 'POST' and path.endswith('/comments'):
             number = int(path.split('/')[-2])
-            self._comments.setdefault(number, []).append(
-                dict(body=fields['body'], created_at='2026-12-04T00:00:00Z', user=dict(login='hypershell-dispatch[bot]')))
+            comment = dict(id=1000 + len(self.writes), body=fields['body'], created_at=hd.iso(time.time()),
+                           user=dict(login=DISPATCH))
+            self._comments.setdefault(number, []).append(comment)
+            return dict(comment)
         return {}
+
+    def relabel(self, number, labels, at):
+        """A label write by DISPATCH (the code-state hook), with its label events."""
+        item = self.items[number]
+        before = set(self.labels(item))
+        for label in sorted(set(labels) - before):
+            self._events.setdefault(number, []).append(grant(DISPATCH, 'Bot', 900 + len(before), label, at))
+        item['labels'] = [dict(name=label) for label in labels]
 
 
 WRITER = {'alice': dict(push=True)}
+DISPATCH = 'hypershell-dispatch[bot]'
+# The phase harness triggers (.fullsend/harness/*.yaml), as a label -> agent table.
+TRIGGERS = {'agent/workable': 'spec-implementation', 'agent/review-spec-rejected': 'spec-implementation',
+            'agent/reviewable-spec': 'spec-review', 'agent/review-spec-approved': 'code-implementation',
+            'agent/review-code-rejected': 'code-implementation', 'agent/code-conflicts': 'code-implementation',
+            'agent/reviewable-code': 'code-review'}
+
+
+def by_labels(labels):
+    """State routing for unit tests: the agents the live labels trigger."""
+    if labels & {'agent/reviewable-code', 'agent/review-code-approved'}:
+        return ['code-review'] if 'agent/reviewable-code' in labels else []
+    return sorted({TRIGGERS[label] for label in labels if label in TRIGGERS})
+
+
+def ago(seconds):
+    return hd.iso(time.time() - seconds)
+
+
+def claim_comment(agent, phase, seconds_ago, login=DISPATCH, outcome=None, run='https://ci/run/1', comment_id=1):
+    claim = dict(agent=agent, phase=sorted(phase), run=run, started=ago(seconds_ago), outcome=outcome)
+    return dict(id=comment_id, body=hd.claim_body(claim), created_at=ago(seconds_ago), user=dict(login=login))
 
 
 class GateTests(unittest.TestCase):
@@ -184,6 +227,26 @@ class PlanTests(unittest.TestCase):
         native.assert_called_once()
         self.assertEqual(result['matrix']['include'], [dict(item=7, mode='event', agent='')])
 
+    def test_stale_label_event_plans_by_state(self):
+        # Verifies: SDLC-HOST-03.05
+        forge = FakeForge([issue(7, [SCOPE, hd.ALLOWED, 'agent/reviewable-spec'])], {7: [grant()]}, WRITER,
+                          classify=by_labels)
+        event = dict(action='labeled', issue=dict(number=7), label=dict(name='agent/workable'))
+        with patch.object(hd, 'dispatch_native') as native:
+            result = self.plan(forge, 'issues', event)
+        native.assert_not_called()
+        self.assertEqual(result['matrix']['include'], [dict(item=7, mode='event', agent='')])
+        self.assertEqual(result['summary'][0]['agents'], ['spec-review'])
+
+    def test_refresh_plans_code_stage_items_for_convergence(self):
+        # Verifies: SDLC-HOST-11.02
+        labels = [SCOPE, hd.ALLOWED, 'agent/review-spec-approved', 'agent/code-conflicts']
+        forge = FakeForge([issue(1, labels)], {1: [grant()]}, WRITER, prs=[PR50], classify=by_labels)
+        result = self.plan(forge, 'push')
+        self.assertEqual(result['matrix']['include'], [dict(item=1, mode='refresh', agent='')])
+        row = result['summary'][0]
+        self.assertEqual((row['mode'], row['labels']), ('refresh', sorted(labels)))
+
     def test_unmatched_label_event_creates_no_job(self):
         forge = FakeForge([issue(7, [SCOPE, hd.ALLOWED, 'bug'])], {7: [grant()]}, WRITER)
         event = dict(action='labeled', issue=dict(number=7), label=dict(name='bug'))
@@ -233,15 +296,123 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(result['matrix']['include'], [])
 
 
+PR50 = dict(number=50, state='open', html_url=f'https://github.com/{REPO}/pull/50', body='Fixes #1')
+
+
+def converge_to(forge, labels, at=None):
+    """A fake refresh-code-state.py: rewrites the item's labels when they differ."""
+    def code_state(item, pr, inspect=True):
+        number = item['number']
+        changed = set(forge.labels(forge.items[number])) != set(labels)
+        if changed and not inspect:
+            forge.relabel(number, labels, at or ago(1))
+        result = dict(changed=changed, head='abc')
+        forge.code_states[str(number)] = result
+        return result
+    return code_state
+
+
+def code_state_current(forge):
+    def code_state(item, pr, inspect=True):
+        result = dict(changed=False, head='abc')
+        forge.code_states[str(item['number'])] = result
+        return result
+    return code_state
+
+
+def select(forge, *argv):
+    return hd.cmd_select(hd.parse_args(['--bot-login', DISPATCH, 'select', '--event-path', '', *argv]), forge)
+
+
 class SelectTests(unittest.TestCase):
-    def test_converged_code_state_ends_the_run(self):
-        pr = dict(number=50, state='open', html_url=f'https://github.com/{REPO}/pull/50', body='Fixes #1')
-        forge = FakeForge([issue(1, [SCOPE, hd.ALLOWED, 'agent/review-code-approved'])], {1: [grant()]},
-                          WRITER, prs=[pr])
-        with patch.object(hd.Forge, 'code_state', return_value=dict(changed=True)):
-            result = hd.cmd_select(hd.parse_args(['select', '--item', '1', '--mode', 'state']), forge)
+    def test_converged_state_with_no_agent_due_gives_the_reason(self):
+        # Verifies: SDLC-HOST-04.04
+        labels = [SCOPE, hd.ALLOWED, 'agent/review-spec-approved']
+        forge = FakeForge([issue(1, labels + ['agent/reviewable-code'])], {1: [grant()]}, WRITER,
+                          prs=[PR50], classify=by_labels)
+        with patch.object(hd.Forge, 'code_state', side_effect=converge_to(forge, labels + ['agent/review-code-approved'])):
+            result = select(forge, '--item', '1', '--mode', 'refresh')
         self.assertEqual(result['agents'], [])
-        self.assertIn('converged', result['reason'])
+        self.assertIn('agent/review-code-approved', result['labels'])
+        self.assertIn('code state converged', result['reason'])
+        self.assertIn('no harness matched the current labels', result['reason'])
+        self.assertEqual(result['notes'], [])
+
+    def test_superseded_label_event_starts_code_implementation(self):
+        # Verifies: SDLC-HOST-03.03, SDLC-HOST-11.03
+        # Replays #1302: the hook labeled the item agent/code-conflicts, and a CI
+        # completion run replaced the pending issues.labeled run.
+        labels = [SCOPE, hd.ALLOWED, 'agent/review-spec-approved', 'agent/code-conflicts']
+        events = [grant(), grant(DISPATCH, 'Bot', 20, 'agent/code-conflicts', ago(10))]
+        forge = FakeForge([issue(1, labels)], {1: events}, WRITER, prs=[PR50], classify=by_labels)
+        with patch.object(hd.Forge, 'code_state', side_effect=code_state_current(forge)), \
+                patch.object(hd, 'log') as logged:
+            result = select(forge, '--item', '1', '--mode', 'refresh')
+        self.assertEqual([entry['agent'] for entry in result['agents']], ['code-implementation'])
+        self.assertEqual(result['agents'][0]['pr_number'], '50')
+        self.assertEqual(result['route'], 'state')
+        self.assertEqual(len(result['notes']), 1)
+        note = result['notes'][0]
+        self.assertTrue(note.startswith(hd.SUPERSEDED + ': agent/code-conflicts applied '), note)
+        age = int(note.split(' applied ')[1].split('s ago')[0])
+        self.assertTrue(9 <= age <= 15, note)
+        logged.assert_any_call(note)
+
+    def test_base_movement_conflict_starts_code_implementation_in_the_same_run(self):
+        # Verifies: SDLC-HOST-04.01
+        labels = [SCOPE, hd.ALLOWED, 'agent/review-spec-approved']
+        forge = FakeForge([issue(1, labels + ['agent/review-code-approved'])], {1: [grant()]}, WRITER,
+                          prs=[PR50], classify=by_labels)
+        with patch.object(hd.Forge, 'code_state', side_effect=converge_to(forge, labels + ['agent/code-conflicts'])):
+            result = select(forge, '--item', '1', '--mode', 'refresh')
+        self.assertEqual([entry['agent'] for entry in result['agents']], ['code-implementation'])
+        self.assertIn('code state converged', result['reason'])
+        self.assertEqual(result['notes'], [], 'the run wrote the label itself')
+
+    def test_failed_ci_requests_implementation_in_the_same_run(self):
+        # Verifies: SDLC-HOST-04.03
+        labels = [SCOPE, hd.ALLOWED, 'agent/review-spec-approved']
+        forge = FakeForge([issue(1, labels + ['agent/reviewable-code'])], {1: [grant()]}, WRITER,
+                          prs=[PR50], classify=by_labels)
+        with patch.object(hd.Forge, 'code_state',
+                          side_effect=converge_to(forge, labels + ['agent/review-code-rejected'])):
+            result = select(forge, '--item', '1', '--mode', 'refresh')
+        self.assertEqual([entry['agent'] for entry in result['agents']], ['code-implementation'])
+        self.assertTrue(result['agents'][0]['pr_number'])
+
+    def test_refresh_summary_shows_trigger_labels_and_reason(self):
+        # Verifies: SDLC-HOST-11.02
+        labels = [SCOPE, hd.ALLOWED, 'agent/review-spec-approved', 'agent/review-code-approved']
+        forge = FakeForge([issue(1, labels)], {1: [grant()]}, WRITER, prs=[PR50], classify=by_labels)
+        with patch.object(hd.Forge, 'code_state', side_effect=code_state_current(forge)):
+            result = select(forge, '--item', '1', '--mode', 'refresh')
+        self.assertEqual(result['trigger'], 'refresh')
+        self.assertEqual(sorted(result['labels']), sorted(labels))
+        self.assertEqual(result['agents'], [])
+        self.assertEqual(result['reason'], 'no harness matched the current labels')
+
+    def test_stale_label_event_routes_the_live_labels(self):
+        # Verifies: SDLC-HOST-03.05
+        forge = FakeForge([issue(1, [SCOPE, hd.ALLOWED, 'agent/reviewable-spec'])], {1: [grant()]}, WRITER,
+                          prs=[PR50], classify=by_labels)
+        with patch.object(hd, 'dispatch_native') as native:
+            result = select(forge, '--item', '1', '--mode', 'event', '--event-label', 'agent/workable')
+        native.assert_not_called()
+        self.assertEqual(result['route'], 'state')
+        self.assertEqual([entry['agent'] for entry in result['agents']], ['spec-review'])
+
+    def test_live_label_event_routes_natively(self):
+        forge = FakeForge([issue(1, [SCOPE, hd.ALLOWED, 'agent/reviewable-spec'])], {1: [grant()]}, WRITER,
+                          prs=[PR50], classify=by_labels)
+        with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as handle:
+            json.dump(dict(action='labeled', label=dict(name='agent/reviewable-spec')), handle)
+        self.addCleanup(os.unlink, handle.name)
+        with patch.object(hd, 'dispatch_native', return_value=['spec-review']) as native:
+            result = hd.cmd_select(hd.parse_args(['--bot-login', DISPATCH, 'select', '--item', '1',
+                                                  '--mode', 'event', '--event-path', handle.name]), forge)
+        native.assert_called_once()
+        self.assertEqual(result['route'], 'native')
+        self.assertEqual([entry['agent'] for entry in result['agents']], ['spec-review'])
 
     def test_selected_agents_carry_their_harness_role_and_linked_pr(self):
         pr = dict(number=50, state='open', html_url=f'https://github.com/{REPO}/pull/50', body='Fixes #1')
@@ -268,6 +439,141 @@ class SelectTests(unittest.TestCase):
         forge = FakeForge([issue(1, [SCOPE, hd.ALLOWED])], {1: [grant()]}, WRITER)
         with self.assertRaises(hd.HostedError):
             hd.cmd_select(hd.parse_args(['select', '--item', '1', '--mode', 'state', '--agent', 'ingest']), forge)
+
+
+CONFLICTS = [SCOPE, hd.ALLOWED, 'agent/review-spec-approved', 'agent/code-conflicts']
+CONFLICT_PHASE = ['agent/code-conflicts', 'agent/review-spec-approved']
+
+
+class ClaimTests(unittest.TestCase):
+    def refresh(self, comments):
+        forge = FakeForge([issue(1, CONFLICTS)], {1: [grant()]}, WRITER, prs=[PR50],
+                          comments={1: comments}, classify=by_labels)
+        with patch.object(hd.Forge, 'code_state', side_effect=code_state_current(forge)):
+            return forge, select(forge, '--item', '1', '--mode', 'refresh')
+
+    def test_in_flight_attempt_blocks_a_second_start(self):
+        # Verifies: SDLC-HOST-13.01
+        forge, result = self.refresh([claim_comment('code-implementation', CONFLICT_PHASE, 20 * 60,
+                                                    run='https://ci/run/7')])
+        self.assertEqual(result['agents'], [])
+        self.assertIn('code-implementation: attempt claimed by https://ci/run/7', result['reason'])
+        self.assertEqual(forge.writes, [])
+
+    def test_expired_claim_does_not_hold(self):
+        # Verifies: SDLC-HOST-13.02
+        timeout = hd.harness_timeouts(str(ROOT/'.fullsend'))['code-implementation']
+        forge, result = self.refresh([claim_comment('code-implementation', CONFLICT_PHASE, timeout * 60 + 5)])
+        self.assertEqual([entry['agent'] for entry in result['agents']], ['code-implementation'])
+        claimed = hd.cmd_claim(hd.parse_args(['--bot-login', DISPATCH, 'claim', '--item', '1', '--agent',
+                                              'code-implementation', '--run-url', 'https://ci/run/9']), forge)
+        self.assertTrue(claimed['claimed'])
+        self.assertTrue(claimed['recorded'])
+
+    def test_finished_attempt_releases_its_claim(self):
+        # Verifies: SDLC-HOST-13.03
+        labels = [SCOPE, hd.ALLOWED, 'agent/review-spec-approved', 'agent/reviewable-code']
+        phase = ['agent/review-spec-approved', 'agent/reviewable-code']
+        forge = FakeForge([issue(1, labels)], {1: [grant(), grant(DISPATCH, 'Bot', 30, 'agent/reviewable-code')]},
+                          WRITER, prs=[PR50], comments={1: [claim_comment('code-review', phase, 60, comment_id=5)]},
+                          classify=by_labels)
+        args = ['--bot-login', DISPATCH]
+        with patch.object(hd.Forge, 'code_state', side_effect=code_state_current(forge)):
+            self.assertEqual(select(forge, '--item', '1', '--mode', 'state')['agents'], [])
+            released = hd.cmd_release(hd.parse_args(args + ['release', '--comment-id', '5',
+                                                            '--outcome', 'success']), forge)
+            self.assertTrue(released['released'])
+            self.assertIn('"outcome":"success"', forge._comments[1][0]['body'])
+            result = select(forge, '--item', '1', '--mode', 'state')
+        self.assertEqual([entry['agent'] for entry in result['agents']], ['code-review'])
+
+    def test_claim_by_another_identity_is_ignored(self):
+        # Verifies: SDLC-HOST-13.04
+        _, result = self.refresh([claim_comment('code-implementation', CONFLICT_PHASE, 60, login='alice')])
+        self.assertEqual([entry['agent'] for entry in result['agents']], ['code-implementation'])
+
+    def test_claim_from_an_earlier_phase_does_not_hold(self):
+        _, result = self.refresh([claim_comment('code-implementation', ['agent/review-spec-approved'], 60)])
+        self.assertEqual([entry['agent'] for entry in result['agents']], ['code-implementation'])
+
+    def test_claim_records_phase_run_and_start_then_holds(self):
+        forge = FakeForge([issue(1, CONFLICTS)], {1: [grant()]}, WRITER)
+        argv = ['--bot-login', DISPATCH, 'claim', '--item', '1', '--agent', 'code-implementation',
+                '--run-url', 'https://ci/run/3']
+        first = hd.cmd_claim(hd.parse_args(argv), forge)
+        self.assertTrue(first['claimed'])
+        match = hd.CLAIM_RE.search(forge._comments[1][0]['body'])
+        claim = json.loads(match.group(1))
+        self.assertEqual(claim['agent'], 'code-implementation')
+        self.assertEqual(claim['phase'], CONFLICT_PHASE)
+        self.assertEqual(claim['run'], 'https://ci/run/3')
+        self.assertIsNone(claim['outcome'])
+        self.assertTrue(claim['started'])
+        second = hd.cmd_claim(hd.parse_args(argv[:-1] + ['https://ci/run/4']), forge)
+        self.assertFalse(second['claimed'])
+        self.assertIn('https://ci/run/3', second['reason'])
+
+    def test_claim_is_not_a_failure(self):
+        comments = [claim_comment('code-implementation', CONFLICT_PHASE, 60, outcome='failure')]
+        self.assertEqual(hd.failures(comments, [grant()], 'code-implementation', DISPATCH), [])
+
+    def test_release_rejects_a_comment_that_is_not_a_dispatch_claim(self):
+        forge = FakeForge([issue(1, CONFLICTS)], {1: [grant()]}, WRITER,
+                          comments={1: [claim_comment('code-review', [], 60, login='alice', comment_id=8)]})
+        with self.assertRaises(hd.HostedError):
+            hd.cmd_release(hd.parse_args(['--bot-login', DISPATCH, 'release', '--comment-id', '8',
+                                          '--outcome', 'success']), forge)
+        self.assertEqual(forge.writes, [])
+
+    def test_dry_run_records_no_claim(self):
+        # Verifies: SDLC-HOST-11.01
+        forge = FakeForge([issue(1, CONFLICTS)], {1: [grant()]}, WRITER,
+                          comments={1: [claim_comment('code-review', [], 60, outcome=None, comment_id=6)]})
+        args = ['--dry-run', '--bot-login', DISPATCH]
+        claimed = hd.cmd_claim(hd.parse_args(args + ['claim', '--item', '1', '--agent', 'code-implementation',
+                                                     '--run-url', 'u']), forge)
+        released = hd.cmd_release(hd.parse_args(args + ['release', '--comment-id', '6', '--outcome', 'x']), forge)
+        self.assertTrue(claimed['claimed'])
+        self.assertFalse(claimed['recorded'])
+        self.assertFalse(released['released'])
+        self.assertEqual(forge.writes, [])
+
+    def test_harness_trigger_labels_and_timeouts(self):
+        fullsend = str(ROOT/'.fullsend')
+        triggers = hd.harness_trigger_labels(fullsend)
+        self.assertEqual(triggers['code-implementation'],
+                         {'agent/review-spec-approved', 'agent/review-code-rejected', 'agent/code-conflicts'})
+        self.assertEqual(triggers['issue-triage'], {hd.ALLOWED})
+        self.assertGreater(hd.harness_timeouts(fullsend)['code-implementation'], 20)
+
+
+@unittest.skipUnless(shutil.which('fullsend'), 'fullsend CLI is not installed')
+class RouteAgreementTests(unittest.TestCase):
+    def test_native_and_state_routes_agree_for_every_trigger_label(self):
+        # Verifies: SDLC-HOST-03.04
+        fullsend = str(ROOT/'.fullsend')
+        forge = FakeForge()
+        trigger_labels = set().union(*(labels for agent, labels in hd.harness_trigger_labels(fullsend).items()
+                                       if agent not in hd.LIFECYCLE_AGENTS))
+        self.assertIn('agent/code-conflicts', trigger_labels)
+        for label in sorted(trigger_labels):
+            # Code-stage labels arrive on top of the approved spec; others stand alone.
+            extras = [[], ['agent/review-spec-approved']] if label in hd.CODE_LABELS else [[]]
+            for extra in extras:
+                labels = sorted({hd.ALLOWED, SCOPE, label, *extra})
+                with self.subTest(label=label, labels=labels):
+                    item = issue(868, labels)
+                    event = dict(action='labeled', label=dict(name=label), issue=item,
+                                 repository=dict(full_name=REPO, id=1),
+                                 sender=dict(login='alice', id=1, type='User'))
+                    with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as handle:
+                        json.dump(event, handle)
+                    self.addCleanup(os.unlink, handle.name)
+                    env = dict(GITHUB_EVENT_NAME='issues', GITHUB_EVENT_PATH=handle.name, GITHUB_REPOSITORY=REPO)
+                    with patch.dict(os.environ, env):
+                        native = hd.dispatch_native(fullsend)
+                    state = hd.Forge.classify(forge, dict(item, labels=labels))
+                    self.assertEqual(native, state)
 
 
 class RoleTokenTests(unittest.TestCase):
