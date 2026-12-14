@@ -141,13 +141,14 @@ jobs:
           [[ -z "${AGENT_INPUT}" || -n "${ISSUE_INPUT}" ]] || { echo "::error::agent requires issue_number"; exit 1; }
           result="$(${DISPATCH} plan --issue "${ISSUE_INPUT}" --agent "${AGENT_INPUT}")"
           echo "matrix=$(jq -c .matrix <<<"$result")" >> "$GITHUB_OUTPUT"
+          # SDLC-HOST-11: per item, the trigger kind, the labels read and the choice or reason.
           {
             echo "# Fullsend plan (${GITHUB_EVENT_NAME})"
             echo "- Scope: \`${FULLSEND_SCOPE}\`, dry run: \`${FULLSEND_DRY_RUN}\`"
             echo
-            echo "| Item | Result |"
-            echo "|------|--------|"
-            jq -r '.summary[] | "| #\(.item) | \(if .planned then "planned (\(.mode))" elif .held then "held: \(.held) backoff until \(.until)" elif .error then "error: \(.error)" else "skipped: \(.skipped)" end) |"' <<<"$result"
+            echo "| Item | Trigger | Labels read | Result |"
+            echo "|------|---------|-------------|--------|"
+            jq -r '.summary[] | "| #\(.item) | \(.mode // "-") | \((.labels // []) | map("`\(.)`") | join(" ")) | \(if .planned then (if (.agents // []) | length > 0 then "planned: \(.agents | join(", "))" else "planned: agents chosen after code-state convergence" end) elif .held then "held: \(.held) backoff until \(.until)" elif .error then "error: \(.error)" else "skipped: \(.skipped)" end) |"' <<<"$result"
           } >> "$GITHUB_STEP_SUMMARY"
           if jq -e '[.summary[] | select(.error)] | length > 0' <<<"$result" >/dev/null; then
             jq -r '.summary[] | select(.error) | "::warning::#\(.item): \(.error)"' <<<"$result"
@@ -224,12 +225,16 @@ jobs:
           FULLSEND_DISPATCH_LOGIN="$(jq -r .login <<<"$out")"; export FULLSEND_DISPATCH_LOGIN
           echo "FULLSEND_DISPATCH_LOGIN=${FULLSEND_DISPATCH_LOGIN}" >> "$GITHUB_ENV"
           GH_TOKEN="$(cat "${RUNNER_TEMP}/gh-dispatch")"; export GH_TOKEN
+          # SDLC-HOST-03/04: every trigger kind routes the item's live labels.
           result="$(${DISPATCH} select --item "${ITEM}" --mode "${MODE}" --agent "${FORCED_AGENT}")"
           echo "agents=$(jq -c .agents <<<"$result")" >> "$GITHUB_OUTPUT"
-          # Delimited write: a reason can carry tool text, which must not inject outputs.
+          echo "route=$(jq -r .route <<<"$result")" >> "$GITHUB_OUTPUT"
+          # Delimited writes: a reason or label can carry tool text, which must not inject outputs.
           delim="REASON_$(openssl rand -hex 8)"
           { echo "reason<<${delim}"; jq -r .reason <<<"$result"; echo "${delim}"; } >> "$GITHUB_OUTPUT"
-          echo "#${ITEM} (${MODE}): agents=$(jq -c '[.agents[].agent]' <<<"$result") $(jq -r .reason <<<"$result")"
+          { echo "labels<<${delim}"; jq -r '.labels | map("`\(.)`") | join(" ")' <<<"$result"; echo "${delim}"; } >> "$GITHUB_OUTPUT"
+          { echo "notes<<${delim}"; jq -r '.notes[]' <<<"$result"; echo "${delim}"; } >> "$GITHUB_OUTPUT"
+          echo "#${ITEM} (${MODE}): labels=$(jq -c .labels <<<"$result") agents=$(jq -c '[.agents[].agent]' <<<"$result") $(jq -r .reason <<<"$result")"
           run=false
           if [ "$(jq '.agents | length' <<<"$result")" -gt 0 ] && [ "${FULLSEND_DRY_RUN}" != "true" ]; then run=true; fi
           echo "run=${run}" >> "$GITHUB_OUTPUT"
@@ -379,6 +384,17 @@ jobs:
             if ! GH_TOKEN="$(cat "${RUNNER_TEMP}/gh-dispatch")" ${DISPATCH} gate --item "${ITEM}" | jq -e .authorized >/dev/null; then
               results+=("${agent}=skipped (authorization changed)"); continue
             fi
+            # SDLC-HOST-13: skip an agent whose attempt another run has in flight;
+            # otherwise record this run's claim before the agent starts.
+            if ! claim="$(GH_TOKEN="$(cat "${RUNNER_TEMP}/gh-dispatch")" ${DISPATCH} claim --item "${ITEM}" --agent "${agent}" --run-url "${RUN_URL}")"; then
+              rc=1; results+=("${agent}=skipped (could not record the attempt claim)"); continue
+            fi
+            if [ "$(jq -r .claimed <<<"${claim}")" != true ]; then
+              results+=("${agent}=skipped ($(jq -r .reason <<<"${claim}"))"); continue
+            fi
+            claim_id="$(jq -r .comment_id <<<"${claim}")"
+            # The always() step below records an outcome for a claim this loop cannot finish.
+            printf '%s\n' "${claim_id}" >> "${RUNNER_TEMP}/open-claims"
             token_file="${RUNNER_TEMP}/gh-${role}"
             ${DISPATCH} app-token --role "${role}" --out "${token_file}" >/dev/null
             # SDLC-HOST-07: keep the role identity valid for the whole harness timeout.
@@ -427,17 +443,39 @@ jobs:
             rm -f "${token_file}"
             outcome=success; [ "${agent_rc}" -eq 0 ] || outcome=failure
             python3 .hypershell/execute-sdlc/sdlc_metrics.py push --agent "${agent}" --status 0 --outcome "${outcome}" || true
+            ${DISPATCH} app-token --role dispatch --out "${RUNNER_TEMP}/gh-dispatch" >/dev/null
+            # SDLC-HOST-13: record the outcome against the claim, which releases it.
+            if GH_TOKEN="$(cat "${RUNNER_TEMP}/gh-dispatch")" ${DISPATCH} release --comment-id "${claim_id}" --outcome "${outcome}" >/dev/null; then
+              grep -vxF "${claim_id}" "${RUNNER_TEMP}/open-claims" > "${RUNNER_TEMP}/open-claims.next" || true
+              mv "${RUNNER_TEMP}/open-claims.next" "${RUNNER_TEMP}/open-claims"
+            fi
             if [ "${agent_rc}" -eq 0 ]; then
               results+=("${agent}=success")
             else
               rc=1
               results+=("${agent}=failure (exit ${agent_rc})")
-              ${DISPATCH} app-token --role dispatch --out "${RUNNER_TEMP}/gh-dispatch" >/dev/null
               GH_TOKEN="$(cat "${RUNNER_TEMP}/gh-dispatch")" \
                 ${DISPATCH} record-failure --item "${ITEM}" --agent "${agent}" --run-url "${RUN_URL}" || true
             fi
           done < <(jq -r '.[] | [.agent, .role] | @tsv' <<<"${AGENTS}")
           printf '%s\n' "${results[@]}" > "${RUNNER_TEMP}/agent-results"
+          exit $rc
+
+      - name: Record unfinished attempt outcomes (always)
+        # SDLC-HOST-13: a failed or cancelled step leaves no claim holding until
+        # the harness timeout. Runs before the staged credentials are removed.
+        if: always() && steps.select.outputs.run == 'true'
+        env:
+          OUTCOME: ${{ job.status == 'cancelled' && 'cancelled' || 'interrupted' }}
+        run: |
+          set -euo pipefail
+          [ -s "${RUNNER_TEMP}/open-claims" ] || exit 0
+          ${DISPATCH} app-token --role dispatch --out "${RUNNER_TEMP}/gh-dispatch" >/dev/null
+          rc=0
+          while read -r claim_id; do
+            [ -n "${claim_id}" ] || continue
+            GH_TOKEN="$(cat "${RUNNER_TEMP}/gh-dispatch")" ${DISPATCH} release --comment-id "${claim_id}" --outcome "${OUTCOME}" || rc=1
+          done < "${RUNNER_TEMP}/open-claims"
           exit $rc
 
       - name: Tear down the gateway (always)
@@ -462,11 +500,18 @@ jobs:
         env:
           AGENTS: ${{ steps.select.outputs.agents }}
           REASON: ${{ steps.select.outputs.reason }}
+          ROUTE: ${{ steps.select.outputs.route }}
+          LABELS: ${{ steps.select.outputs.labels }}
+          NOTES: ${{ steps.select.outputs.notes }}
           GW_NAME: ${{ steps.gw.outputs.name }}
         run: |
+          # SDLC-HOST-11: the trigger kind, the labels read and the choice or reason.
           {
             echo "## #${ITEM} (${MODE})"
+            echo "- Trigger: \`${MODE}\`, route: \`${ROUTE:-none}\`"
+            echo "- Labels read: ${LABELS:-none}"
             echo "- Selected: \`$(jq -c '[.[]?.agent]' <<<"${AGENTS:-[]}" 2>/dev/null || echo '[]')\` ${REASON}"
+            if [ -n "${NOTES}" ]; then printf '%s\n' "${NOTES}" | sed 's/^/- /'; fi
             echo "- Dry run: \`${FULLSEND_DRY_RUN}\`"
             echo "- Gateway: \`${GW_NAME:-none}\`"
             if [ -s "${RUNNER_TEMP}/agent-results" ]; then sed 's/^/- Outcome: /' "${RUNNER_TEMP}/agent-results"; fi
