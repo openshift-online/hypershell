@@ -265,8 +265,8 @@ The tab SHALL cover these states (`foundations/state-coverage.md`):
   trusts. The create action SHALL be disabled with that reason, and rows SHALL have no
   delete action.
 - **Broker unavailable:** when the options have `broker_available` `false`, an inline
-  info alert before the table SHALL say that CI token exchange is not available on this
-  HyperShell instance, so CI cannot use CI trusts here. The create action SHALL be
+  info alert before the table SHALL say that the CI token broker is not available on
+  this HyperShell instance, so CI trusts cannot be created here. The create action SHALL be
   disabled with that reason. Existing trusts SHALL still be listed (PLAT-CITR-26, "Ring
   safety").
 
@@ -282,7 +282,7 @@ The tab SHALL cover these states (`foundations/state-coverage.md`):
 
 - GIVEN an API server with none of the broker settings, and an owner of gw-1
 - WHEN the owner opens the CI trusts tab
-- THEN an info alert SHALL say that CI token exchange is not available on this instance
+- THEN an info alert SHALL say that the CI token broker is not available on this instance
 - AND the create action SHALL be disabled with that reason
 
 ---
@@ -333,6 +333,7 @@ modal open:
 | `400` whose `reason` starts with `repository_not_registered:` | Form alert that says the repository must have a verified registration before a CI trust can name it, with a link to the registrations collection (`/repositories`) |
 | Another `400` | Form alert with the API `reason` as literal text |
 | `403` | Form alert that says the user can no longer create CI trusts on this gateway, or cannot grant the selected role. The console SHALL refetch the options |
+| `409` | Field error on Name that says the name is already in use. When the Name field was empty, it SHALL also say that the default name for this provider and role is in use, so the user must enter a name. Source: WEB-PSA-09 (name already used on `409`, every entry kept) and WEB-GLIS-22 (`409` to conflicted) |
 | Another failure | Form alert with a generic failure message and the submit action available again |
 
 #### Scenario: WEB-CIT-08.01 -- Create a GitHub trust with a required environment and events
@@ -356,6 +357,13 @@ modal open:
 - WHEN the owner submits a create form for `acme/app`
 - THEN the API SHALL return `400` with a `reason` that starts with `repository_not_registered:`
 - AND the modal SHALL stay open with its values, and a form alert SHALL link to `/repositories`
+
+#### Scenario: WEB-CIT-08.04 -- The trust name is already in use
+
+- GIVEN an owner of gw-1, and a CI trust on gw-1 that has the default name for the provider `github-actions` and the role `openshell-user`
+- WHEN the owner submits a create form for `github-actions` with an empty Name and the role `openshell-user`, and the API returns `409 Conflict`
+- THEN the Name field SHALL show an error that says the name is already in use and that the default name for this provider and role is in use, so the user must enter a name
+- AND the modal SHALL stay open with every value, and the create operation SHALL publish a terminal `conflicted` fact
 
 ---
 
@@ -459,7 +467,8 @@ The API adapter SHALL map the `CITrust` endpoints and the options endpoint to do
 types, including every subject key of PLAT-DATA-25, `repository_id`,
 `registered_repository_id`, `repository_registration`, and the three status fields. It
 SHALL map transport errors to typed operation errors: `400` to invalid with the API
-`reason`, `403` to denied, and `404` to not found.
+`reason`, `403` to denied, `404` to not found, and `409` to conflicted. A create that
+gets `409` SHALL publish a terminal `conflicted` fact (WEB-GLIS-22).
 
 Every operation SHALL run through the shared use-case executor, so that each invocation
 publishes exactly one started fact and one terminal fact, and each API attempt publishes
@@ -538,7 +547,8 @@ The tab SHALL have component and use-case tests, run against fake adapters, for:
 - every state of WEB-CIT-07, for an owner, an admin, a viewer, and a `platform:admin`;
 - the create form for each forge, including the fields shown, the exact request body,
   the default role, an empty name, the event checks of WEB-CIT-09, and every row of the
-  refusal mapping of WEB-CIT-08;
+  refusal mapping of WEB-CIT-08, including the `409` name conflict with a typed name and
+  with an empty name;
 - the delete flow, including a repository-managed trust without the action and the
   `404` and `403` responses;
 - the refetch of WEB-CIT-11 and its stop conditions; and
