@@ -1672,6 +1672,40 @@ For `ReportPlatformServiceAccountIdentity`, the API server SHALL:
 - AND a recording Keycloak SHALL receive no administrator call
 - AND when the hub control plane, which has the setting, has written `Ready`, the control plane without the setting SHALL NOT replace it
 
+### Requirement: PLAT-PSA-30 -- Request Cost of an Account Caller
+
+The management API SHALL identify a PlatformServiceAccount caller and apply the account check of PLAT-PSA-12 at the same cost as for a person:
+
+- It SHALL make no call to Keycloak and no call to the control plane.
+- It SHALL use a fixed number of database statements. This number SHALL NOT grow with the number of PlatformServiceAccounts, owners, federated credentials, gateways, or RoleBindings. The account check adds exactly one statement to the statements of a person's request: the read of the account state.
+- It SHALL NOT wait for work that the API server or the control plane does in the background: account reconciliation, the import write path (PLAT-PSA-28), and identity reports (PLAT-PSA-29). Background work SHALL NOT hold a lock that a request of the account needs while it waits for Keycloak or the control plane.
+
+The access facade gives a PlatformServiceAccount caller the same response time bound and the same dependency calls as a person (`gateway-access-management.spec.md`, GTW-ACC-17).
+
+**Verification:** Test. API server integration tests SHALL count the database statements of each request, and SHALL use a recording control-plane fake and a control-plane fake that blocks each call until the call's context ends.
+
+#### Scenario: PLAT-PSA-30.01 -- An account caller costs the same as a person
+
+- GIVEN the PlatformServiceAccount `fleet-bot` owns gw-1
+- AND user A owns gw-2, which has the same grants as gw-1
+- WHEN `fleet-bot` lists access on gw-1 and user A lists access on gw-2
+- THEN both requests SHALL make the same control-plane calls
+- AND the request of `fleet-bot` SHALL make the database statements of the request of user A plus the one read of the account state
+- AND neither request SHALL call Keycloak or the control plane to identify or check its caller
+
+#### Scenario: PLAT-PSA-30.02 -- The cost does not grow with the account's gateways
+
+- GIVEN `fleet-bot` owns one gateway
+- WHEN `fleet-bot` lists access on that gateway
+- AND `fleet-bot` then owns 25 gateways with 10 grants each and lists access on one of them
+- THEN the identification and the account check SHALL use the same number of database statements in both requests
+
+#### Scenario: PLAT-PSA-30.03 -- Background work does not hold the account's requests
+
+- GIVEN the API server reconciles `fleet-bot` and waits for a control-plane call that does not answer
+- WHEN `fleet-bot` lists access on gw-1
+- THEN the API SHALL answer within the bound of GTW-ACC-17
+
 ### Requirement: PLAT-PSA-15 -- hsctl Account Management
 
 `hsctl` SHALL provide these commands. The resource name SHALL be `platformServiceAccount`, with the alias `platform-service-account`.
