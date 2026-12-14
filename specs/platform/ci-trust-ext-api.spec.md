@@ -25,6 +25,11 @@ HyperShell resource explicitly trusts it:
   registered `Repository` whose import is allowed can set a federated credential, and
   it can trust only that same repository.
 
+A GitHub trust also names the events whose runs it accepts (`events`; by default
+`push`, `schedule`, and `workflow_dispatch`), and it can require a GitHub Environment
+(`environment`), which the repository can protect with required reviewers. A
+`pull_request_target` run never gets a HyperShell identity (PLAT-CITR-17, PLAT-CITR-26).
+
 Both kinds of trust are anchored to a `Repository` registration that the repository
 itself verified (`data-model.spec.md`, PLAT-DATA-38). On an instance in the
 verification mode `enforce` (PLAT-DATA-44), a `CITrust` requires a `Verified`
@@ -350,7 +355,12 @@ CI token broker, `/api/hypershell/v1/ci/token` on the public API URL, PLAT-CITR-
 `workspace` (the derived forge-namespaced workspace), and `workflow_hint` (a runnable
 CI snippet for the provider's forge that mints the OIDC token with the pinned audience
 and sends it to the broker with the trust's gateway ID as `audience`). The
-`workflow_hint` SHALL NOT contain any secret.
+`workflow_hint` SHALL NOT contain any secret. For a trust of a `github` provider, the
+`workflow_hint` SHALL also name the events that the trust accepts (its `events` list,
+or the default list of PLAT-DATA-25 when `events` is not set). When the trust sets
+`environment`, the `workflow_hint` SHALL state that the trust requires that environment
+and SHALL show the job's `environment:` setting with that name, because the CI token
+carries the `environment` claim only for a job that declares it (PLAT-CITR-26).
 
 A `CITrust` SHALL be **Ready** when all of these hold:
 
@@ -511,8 +521,8 @@ The import SHALL:
   accepts the write with an empty `registered_repository_id`.
   It also refuses every import create and update of a `Repository` whose
   `import_allowed` is `false` (PLAT-DATA-38, SEC-RBAC-09).
-- Accept the manifest shape without a 400: the nested `spec.subject.{repository,
-  ref_protected}` already matches the presenter; `metadata.description` SHALL be accepted
+- Accept the manifest shape without a 400: the nested `spec.subject` keys of
+  PLAT-DATA-25, including the list `events`, match the presenter; `metadata.description` SHALL be accepted
   and persisted like the other importable Kinds (gateway and repository manifests also
   carry a description); and a valid `role` such as `openshell-user` SHALL pass validation.
 
@@ -825,8 +835,8 @@ For a valid request the API server SHALL:
    workflow on code that a fork can supply, and its `ref` and `job_workflow_ref` look
    like trusted default-branch CI, so no subject key can tell it apart. No setting,
    `CITrust` field, federated credential, or import SHALL allow it.
-3. **Find the trust.** Every match uses the claim matching rule and the forge identity
-   binding of PLAT-DATA-25.
+3. **Find the trust.** Every match uses the claim matching rule, with its event rule,
+   and the forge identity binding of PLAT-DATA-25.
    - When `service_account` is set, the trust is a federated credential of that
      account under PLAT-PSA-25. Only an imported, enabled account whose
      `IdentityReady` condition is `True` can match, and in the verification mode
@@ -843,7 +853,10 @@ For a valid request the API server SHALL:
    Kubernetes API. The status, the code, and the body SHALL be the same for every
    cause: an unknown provider, a token that fails any check of step 1, a
    `pull_request_target` token (step 2), no matching `CITrust` or federated
-   credential, a `CITrust` that is not Ready, in the verification mode `enforce` a
+   credential, a token whose `event_name` is absent or not in the event list of the
+   trust that it otherwise matches (PLAT-DATA-25, "Event rule"), a token without the
+   `environment` that the trust requires or with another one, a `CITrust` that is not
+   Ready, in the verification mode `enforce` a
    `CITrust` or an account whose `Repository` is not `Verified` or is not registered
    (PLAT-DATA-38, PLAT-DATA-42, PLAT-DATA-44), a token whose forge identity is not the
    recorded one (PLAT-DATA-25), an unknown, disabled, or REST-created account, an
@@ -950,6 +963,7 @@ carry:
 | `path` | `service_account` when a valid request names an account, `citrust` when a valid request names no account, and `none` when the broker refused the request before it read a valid body (`invalid`, and `unavailable` because the broker is disabled) |
 | `provider` | The requested `CIProvider` name; absent when the body was not read or is not valid |
 | `repository` | The CI token's `repository` claim (`github`, `forgejo`) or `project_path` claim (`gitlab`); absent when the token did not verify |
+| `event_name` | The CI token's `event_name` claim, at most its first 64 bytes; absent when the token did not verify or has no such string claim |
 | `audience_kind` | `management`, `gateway`, or `telemetry`, and the gateway ID for `gateway`; absent when the body was not read or is not valid |
 | `matched_kind` and `matched_id` | `CITrust` or `PlatformServiceAccount` and its ID, on `allowed` and `failed` only |
 | `reason` | The internal category, on every outcome except `allowed` (see below) |
@@ -958,7 +972,7 @@ The `reason` SHALL be one of these values:
 
 | `outcome` | `reason` |
 | --- | --- |
-| `denied` | `unknown_provider`, `malformed_token`, `signature`, `issuer`, `audience` (the CI token's `aud`), `expired`, `jti_missing` (no `jti` claim, or one that is not a string of 1 to 256 bytes), `event_not_allowed` (the `event_name` claim is `pull_request_target`), `account_unknown`, `account_not_imported`, `account_disabled`, `identity_not_ready`, `repository_not_verified` (in the verification mode `enforce`, the subject of a trust matches, and its `Repository` is not `Verified` or not registered), `trust_not_ready` (the only trusts that match are not Ready), `forge_identity_mismatch` (the subject of a trust matches, and the token's forge identity is not the recorded one, or the token lacks a forge identity claim), `no_match` (the subject of no trust matches), `audience_not_allowed` (the requested `audience` is not allowed on the path), `no_gateway_role`, `telemetry_not_allowed`, `token_replayed` (the CI token was already accepted, PLAT-CITR-24) |
+| `denied` | `unknown_provider`, `malformed_token`, `signature`, `issuer`, `audience` (the CI token's `aud`), `expired`, `jti_missing` (no `jti` claim, or one that is not a string of 1 to 256 bytes), `event_not_allowed` (the `event_name` claim is `pull_request_target`), `account_unknown`, `account_not_imported`, `account_disabled`, `identity_not_ready`, `repository_not_verified` (in the verification mode `enforce`, the subject of a trust matches, and its `Repository` is not `Verified` or not registered), `trust_not_ready` (the only trusts that match are not Ready), `forge_identity_mismatch` (the subject of a trust matches, and the token's forge identity is not the recorded one, or the token lacks a forge identity claim), `event_not_listed` (the subject of a trust matches in every key, and the token's `event_name` is absent or not in that trust's event list, PLAT-DATA-25 "Event rule"), `no_match` (the subject of no trust matches), `audience_not_allowed` (the requested `audience` is not allowed on the path), `no_gateway_role`, `telemetry_not_allowed`, `token_replayed` (the CI token was already accepted, PLAT-CITR-24) |
 | `invalid` | `request_invalid` |
 | `failed` | `keycloak_error`, `service_account_token_error` (the Kubernetes TokenRequest of PLAT-PSA-25 failed), `token_lifetime_exceeded` (the broker withheld the Keycloak token, PLAT-CITR-24), `jwks_unavailable` (the provider's JWKS could not be fetched and no usable key set is cached), `store_error` (the broker could not read or write the API server database) |
 | `unavailable` | `broker_disabled` (every request, PLAT-CITR-19), `account_path_disabled` (a request that names an account while `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` is unset, PLAT-CITR-19), `account_rights_drift` (a request that names an account while the namespace self-check does not pass, PLAT-CITR-25) |
@@ -968,15 +982,16 @@ order of the table, with one exception: on the `citrust` path, an `audience` tha
 not a gateway ID SHALL be refused with `audience_not_allowed` before the broker reads
 any `CITrust` (PLAT-CITR-17 step 3), so that a caller cannot make the broker read
 every trust of a provider. The fact SHALL NOT carry the CI token, its `jti`, the issued token,
-a Kubernetes service-account token, or a client assertion. The internal `reason` SHALL
-NOT be returned to the caller (PLAT-CITR-17).
+a Kubernetes service-account token, or a client assertion. It MAY carry `event_name`,
+which is not a credential. The internal `reason` SHALL NOT be returned to the caller
+(PLAT-CITR-17).
 
 The API server SHALL expose the counter `hypershell_ci_token_exchange_total` with the
 labels `outcome`, `provider`, and `path`. `outcome` and `path` SHALL have the values
 of the fact. `provider` SHALL be the requested name only when it names an existing
 `CIProvider`, and empty otherwise, so that a caller cannot add label values. It SHALL
-NOT use the repository, the gateway, the account, the `jti`, or the reason as a metric
-label.
+NOT use the repository, the gateway, the account, the `jti`, the `event_name`, or the
+reason as a metric label.
 
 #### Scenario: PLAT-CITR-18.01 -- Denied request is recorded without the token
 
@@ -1007,6 +1022,14 @@ label.
 - THEN the broker SHALL return `502 Bad Gateway` with `ci_exchange_failed`
 - AND the decision SHALL have `outcome` `failed` and `reason` `jwks_unavailable`
 - AND the API server log SHALL contain the fetch error without the CI token
+
+#### Scenario: PLAT-CITR-18.05 -- An unlisted event is recorded with its event name
+
+- GIVEN a Ready `CITrust` of a `github` provider for `acme/app` on gateway `gw-1` with no `events`
+- WHEN a CI run of `acme/app` with `event_name` `issues` posts its token with `audience` set to the ID of `gw-1`
+- THEN the broker SHALL return `403 Forbidden` with `ci_token_rejected`
+- AND the decision SHALL have `outcome` `denied`, `path` `citrust`, `event_name` `issues`, and `reason` `event_not_listed`
+- AND no metric label SHALL contain `issues`
 
 ---
 
@@ -1335,7 +1358,13 @@ and SHALL assert, for each case below, `403 Forbidden` with `ci_token_rejected`,
 same body as for the other cases, and no Keycloak call and no Kubernetes call:
 
 - a token from the wrong repository;
-- a token whose `environment` claim differs from the trust's `environment`;
+- a token whose `environment` claim differs from the trust's `environment`, and a
+  token with no `environment` claim for a trust that sets `environment`;
+- a token whose `event_name` claim is not in the trust's `events` list;
+- for a trust with no `events`, a token for each of the events `issues`,
+  `issue_comment`, `pull_request`, and `workflow_run`;
+- a token with no `event_name` claim, for a trust with `events` and for a trust
+  without it;
 - a token whose `job_workflow_ref` claim differs from the trust's `workflow_ref`;
 - a token whose `ref_protected` claim is not `true` for a trust that sets `ref_protected: true`;
 - a `service_account` that names an account created over REST;
@@ -1361,6 +1390,14 @@ same body as for the other cases, and no Keycloak call and no Kubernetes call:
 
 The tests SHALL run each subject case on both the `CITrust` path and the
 PlatformServiceAccount path. They SHALL also cover:
+
+- on both paths, a matrix over the default event list: for a trust with no `events`,
+  a token for each of `push`, `schedule`, and `workflow_dispatch` succeeds; a trust
+  whose `events` lists `issues` accepts an `issues` token and refuses a `push` token;
+  and a trust that requires `environment` `prod` accepts a token whose `environment`
+  claim is `prod`;
+- the `event_name` field and the `event_not_listed` reason of the decision fact
+  (PLAT-CITR-18);
 
 - a successful exchange on both paths, with the exact Keycloak request form of
   PLAT-CITR-17 step 6 and PLAT-PSA-25;
@@ -1649,6 +1686,118 @@ the API server's own guard.
 - AND when the Kubernetes client cannot be built, the self-check fact SHALL have the result `unknown`
 ---
 
+### Requirement: PLAT-CITR-26 -- GitHub Event Allowlist and Required Environment
+
+A `CITrust` or a federated credential of a `github` provider SHALL control which GitHub
+runs get a HyperShell identity with two optional subject keys (PLAT-DATA-25):
+
+- `events`: the GitHub events whose runs the trust accepts. When the key is not set,
+  the trust accepts `push`, `schedule`, and `workflow_dispatch` (PLAT-DATA-25, "Event
+  rule"). `pull_request_target` can never be listed (PLAT-CITR-17, step 2).
+- `environment`: the GitHub Environment that the job must run in. The broker SHALL
+  require the token's `environment` claim to equal it. A repository that gives the
+  Environment required reviewers and a deployment-branch policy makes the trust a human
+  approval gate: GitHub starts the job, and so issues a token with that `environment`
+  claim, only after a reviewer approves it. HyperShell cannot read the Environment's
+  protection rules. It trusts the signed claim.
+
+**Where the keys are set and shown.** Both keys SHALL be settable and readable on every
+path that writes or reads a subject:
+
+- REST and gRPC for a `CITrust` (PLAT-DATA-25), and the `.hypershell` import of a
+  `CITrust` (PLAT-CITR-10);
+- the `.hypershell` import of a federated credential, `spec.federated_credentials[].subject`,
+  stored as `subject_events` and `subject_environment` (`platform-service-accounts.spec.md`,
+  PLAT-PSA-24, PLAT-PSA-28). REST, `hsctl`, and the web console show them read-only;
+- `hsctl` as below, and the web console for an imported account
+  (`../web-console/platform-service-accounts.spec.md`, WEB-PSA-25).
+
+**`hsctl`.**
+
+- `hsctl create ciTrust` SHALL accept `--events`, a comma-separated list of event names
+  that it MAY also take more than once, and SHALL send the names as `subject.events`.
+  It SHALL send no `events` key when the flag is not given. The help text SHALL name the
+  default list and say that `pull_request_target` cannot be listed. The existing
+  `--environment` flag SHALL send `subject.environment`.
+- `hsctl apply` SHALL send the `spec.subject.events` and `spec.subject.environment` of a
+  `CITrust` manifest unchanged.
+- `hsctl get ciTrust` SHALL print every field of the API representation, including
+  `subject.events` and `subject.environment` (`hsctl-extension-commands.spec.md`,
+  CLI-EXT-03).
+- After `hsctl create ciTrust`, `hsctl apply`, or `hsctl get ciTrust` prints a trust
+  whose subject sets `environment`, `hsctl` SHALL write one line to standard error that
+  says the trust requires that environment and names it. After `hsctl get
+  platformServiceAccount` prints an imported account, it SHALL write one such line for
+  each federated credential that sets `environment`, and the line SHALL name the
+  credential. Standard output SHALL stay the API object, and the line SHALL NOT change
+  the exit status.
+- When the API server refuses a write with a `reason` that starts with
+  `event_not_allowed:` or `field_not_supported_by_provider:` (PLAT-DATA-25), `hsctl`
+  SHALL exit with a non-zero status and print the API reason.
+
+**Ring safety.** The subject validation of PLAT-DATA-25 applies on every instance. On
+an API server with none of the broker settings (PLAT-CITR-19), nothing else changes:
+the broker answers `503`, and the direct exchange of a stored trust works as before
+wherever it still exists (`ci-trust-ext-api.transitional.spec.md`).
+
+**User guide.** `docs/how-to/ci-federation-from-github-actions.md` SHALL have a section
+on a required GitHub Environment. It SHALL show how to:
+
+- create the Environment in the repository settings, with required reviewers and a
+  deployment-branch policy that allows only the protected branches that may use the
+  trust;
+- declare `environment: <name>` on the job that requests the token;
+- set `environment` on the `CITrust` (`hsctl create ciTrust --environment`, or the
+  manifest) or on the federated credential in `.hypershell`;
+- set `events` when the workflow runs on events other than the default list, with an
+  example for `issues` and `workflow_run`.
+
+It SHALL say that a job without that environment, a job in another environment, and a
+run of an event that the trust does not list all get the same
+`403 ci_token_rejected`; that `pull_request_target` never gets a token; and that
+HyperShell trusts the `environment` claim and cannot check the Environment's
+protection rules, so the repository must keep them in place.
+
+#### Scenario: PLAT-CITR-26.01 -- A job without the required environment is refused
+
+- GIVEN a Ready `CITrust` on `gw-1` and the imported account `fullsend-hosted`, whose subjects both set `repository` `acme/app` and `environment` `fullsend`
+- WHEN a job of `acme/app` that declares no environment posts its token, once with `audience` set to the ID of `gw-1` and once with `service_account` `fullsend-hosted`
+- THEN both responses SHALL be `403 Forbidden` with `ci_token_rejected`, with the same body as for a token that no trust matches
+- AND a job that runs in the environment `staging` SHALL get the same responses
+- AND the broker SHALL NOT call Keycloak or the Kubernetes API for any of these requests
+
+#### Scenario: PLAT-CITR-26.02 -- An approved job in the required environment gets a token
+
+- GIVEN the same trust and account, and the GitHub Environment `fullsend` of `acme/app` with a required reviewer
+- AND the federated credential of `fullsend-hosted` sets `events` `[issues, workflow_run, push, schedule, workflow_dispatch]`
+- WHEN a reviewer approves an `issues` job that declares `environment: fullsend`, and the job posts its token with `service_account` `fullsend-hosted`
+- THEN the broker SHALL return `200 OK` with a token for `fullsend-hosted`
+- AND the same job posting its token with `audience` set to the ID of `gw-1` SHALL get `403 Forbidden`, because the `CITrust` does not list `issues`
+
+#### Scenario: PLAT-CITR-26.03 -- hsctl sets and shows the keys
+
+- GIVEN user-a manages gateway `gw-1`, and the `github` `CIProvider` `github-actions`
+- WHEN user-a runs `hsctl create ciTrust --repository acme/app --events issues,push --environment prod` with the provider and gateway IDs
+- THEN the request body SHALL carry `subject.events` `[issues, push]` and `subject.environment` `prod`
+- AND `hsctl get ciTrust` of the new trust SHALL print `subject.events` and `subject.environment`, and SHALL write to standard error a line that says the trust requires the environment `prod`
+- AND `hsctl create ciTrust --repository acme/app --events pull_request_target` SHALL exit with a non-zero status and print the `event_not_allowed` reason
+
+#### Scenario: PLAT-CITR-26.04 -- Validation without the broker
+
+- GIVEN an API server with none of the broker settings
+- WHEN a caller creates a `CITrust` whose `subject.events` lists `pull_request_target`, and another whose `subject.events` is `[issues]`
+- THEN the first write SHALL get `400 Bad Request` with the `event_not_allowed` reason, and the second SHALL succeed
+- AND every request to the broker SHALL still get `503 Service Unavailable` with `ci_broker_unavailable`
+
+#### Scenario: PLAT-CITR-26.05 -- The workflow hint names the environment and the events
+
+- GIVEN a `github` `CITrust` whose subject sets `environment` `prod` and no `events`
+- WHEN the control plane writes its status
+- THEN `status.workflow_hint` SHALL say that the trust requires the environment `prod` and SHALL show the job's `environment: prod` setting
+- AND it SHALL name `push`, `schedule`, and `workflow_dispatch` as the accepted events
+
+---
+
 ## Security analysis
 
 - **Tenancy is the gate** (PLAT-CITR-03): a tenant can only enable CI on a
@@ -1691,6 +1840,12 @@ the API server's own guard.
   base repository's workflow and can run a fork's code, and its claims look like
   trusted default-branch CI. The broker refuses it before any trust match, and no
   setting allows it.
+- **Only the listed events** (PLAT-DATA-25, "Event rule"): a GitHub trust accepts only
+  the events it lists, by default `push`, `schedule`, and `workflow_dispatch`. A run of
+  an event that the repository did not choose, for example `issue_comment` or
+  `pull_request`, gets no identity. A required GitHub Environment adds a human approval
+  gate that the repository controls (PLAT-CITR-26). HyperShell trusts the
+  `environment` claim and cannot see the Environment's protection rules.
 - **Single use and short life** (PLAT-CITR-24): each CI token is exchanged once, across
   all API server replicas, and every broker token lives at most 180 seconds with no
   refresh token. A stolen CI token or HyperShell token is therefore useful only for a

@@ -3608,12 +3608,23 @@ A `CITrust` is an **importable Kind** (see "Declarative `.hypershell` Import", P
 
 | Forge | Required | Optional (tighter) |
 |---|---|---|
-| `github` | `repository` (`owner/name`) | `ref`, `environment`, `workflow_ref`, `ref_protected` |
+| `github` | `repository` (`owner/name`) | `ref`, `environment`, `workflow_ref`, `ref_protected`, `events` |
 | `gitlab` | `project_path` (`group/project`) | `ref`, `ref_protected`, `environment` |
 | `forgejo` | `repository` | `ref` |
 
+Every key is a string, except `ref_protected` (a boolean) and `events` (a list of
+strings). `events` is the list of GitHub event names whose runs the trust accepts, for
+example `push` or `issues` (see "Event rule" below). `environment` names the GitHub
+Environment (GitLab: the environment) that the CI job must run in. On GitHub it is a
+human approval gate when the Environment has required reviewers (`ci-trust-ext-api.spec.md`,
+PLAT-CITR-26).
+
 The same matcher, with the same keys, is the `subject` of a PlatformServiceAccount
-federated credential (`platform-service-accounts.spec.md`, PLAT-PSA-24).
+federated credential (`platform-service-accounts.spec.md`, PLAT-PSA-24). The REST
+representation carries `events` as the JSON array `subject.events`. The gRPC messages
+and the database column carry it as `subject_events`. The gRPC field SHALL be a message
+field with presence that wraps a list of strings, so that an absent key and an empty
+list are different values.
 
 **Subject validation.** On every `CITrust` create, and on every update that changes
 `subject` or `ci_provider_id`, over REST and over the import write path, the API server
@@ -3621,12 +3632,36 @@ SHALL validate `subject` against the `forge` of the referenced `CIProvider`. An 
 that changes neither (for example the control plane's write of `status`, or a change
 of `role` only) SHALL NOT validate `subject`, so that a `CITrust` stored before this
 rule stays writable. It SHALL reject the write, with `400 Bad Request` over REST
-and `InvalidArgument` over gRPC, when `subject` lacks the forge's required key, sets a
-string key to an empty value, or sets a key that the table above does not list for
-that forge (for example `workflow_ref` for a `gitlab` provider). A rejected write
-SHALL change nothing. The same key rules apply to the `subject` of every federated
-credential, which the API server validates on each import write (PLAT-PSA-24,
-PLAT-PSA-28).
+and `InvalidArgument` over gRPC, when any of these holds. It SHALL check them in this
+order and report the first one that holds:
+
+1. `subject` sets a key that the table above does not list for that forge, for
+   example `workflow_ref` or `events` for a `gitlab` provider, or `events` for a
+   `forgejo` provider. The REST `reason` SHALL start with
+   `field_not_supported_by_provider:` and name the key. The gRPC message SHALL start
+   with `field_not_supported_by_provider`.
+2. `events` contains `pull_request_target`. The REST `reason` SHALL start with
+   `event_not_allowed:`, and the gRPC message SHALL start with `event_not_allowed`. No
+   setting, role, or caller SHALL allow this event (`ci-trust-ext-api.spec.md`,
+   PLAT-CITR-17 step 2).
+3. `subject` lacks the forge's required key, sets a string key to an empty value, or
+   sets `events` to a value that is not a list of 1 to 20 distinct event names. An
+   event name SHALL be 1 to 64 characters: lowercase ASCII letters, digits, and `_`,
+   starting with a letter. The API server SHALL NOT keep its own list of GitHub
+   events: every name of this form, other than `pull_request_target`, is accepted, so
+   that a new GitHub event needs no HyperShell change.
+
+A rejected write SHALL change nothing. The API server SHALL store `events` sorted in
+ascending byte order, so that two lists with the same names in another order are the
+same stored value. The same key rules, and the same reasons, apply to the `subject` of
+every federated credential, which the API server validates on each import write
+(PLAT-PSA-24, PLAT-PSA-28). These rules apply on every instance, whether or not the CI
+token broker is configured (`ci-trust-ext-api.spec.md`, PLAT-CITR-19).
+
+A REST `PATCH` that sets `subject.events` SHALL replace the stored list. A `PATCH` that
+omits it SHALL keep the stored list, as for the other subject keys. An import update
+replaces the whole `subject` with the manifest's keys, so a manifest that omits `events`
+clears the stored list (PLAT-CITR-10, PLAT-PSA-28).
 
 **Claim matching.** A CI token SHALL match a `subject` only when every key the
 `subject` sets equals the token claim of the same meaning: `repository`,
@@ -3637,11 +3672,25 @@ GitHub `job_workflow_ref` claim (for example
 boolean: `true` requires the claim to be `true`, and `false` requires it to be
 `false`; the claim's string form `"true"` or `"false"` SHALL compare as the boolean.
 Comparison of the other keys SHALL be exact and case-sensitive. A key the `subject` sets that the token lacks SHALL NOT
-match. A key the `subject` does not set SHALL NOT restrict the match. The CI token
-broker (`ci-trust-ext-api.spec.md`, PLAT-CITR-17) and the compiled Keycloak predicate
-SHALL apply this one rule. In the API server, one matching function SHALL implement
-the rule for both the `CITrust` path and the federated-credential path, so that the two
-paths cannot match differently.
+match. Except for the event rule below, a key the `subject` does not set SHALL NOT
+restrict the match. The CI token broker (`ci-trust-ext-api.spec.md`, PLAT-CITR-17)
+SHALL apply this one rule, including the event rule. In the API server, one matching
+function SHALL implement the rule for both the `CITrust` path and the
+federated-credential path, so that the two paths cannot match differently.
+
+**Event rule.** For a `subject` of a `github` provider, a CI token SHALL match only when
+its `event_name` claim is a string that is in the subject's `events` list. When the
+`subject` does not set `events`, the list SHALL be the default `push`, `schedule`,
+`workflow_dispatch`. The comparison SHALL be exact and case-sensitive. A token with no
+`event_name` claim SHALL NOT match. Thus a trust or a federated credential that was
+stored before `events` existed accepts only the default events at the broker. A
+`subject` of a `gitlab` or `forgejo` provider has no event rule, because `events` is
+not a key of those forges. The broker refuses a `pull_request_target` token of every
+provider before it looks for a trust (PLAT-CITR-17, step 2).
+
+The compiled Keycloak predicate of the direct exchange (`ci-trust-ext-api.transitional.spec.md`)
+applies the key comparisons above, and does not apply the event rule. The direct
+exchange of a stored trust therefore works as before wherever it still exists.
 
 **Forge identity binding.** Names alone SHALL NOT authorize, because anyone can take the
 name of a renamed or deleted repository or organization. The broker SHALL also require
@@ -3709,6 +3758,43 @@ The control plane realizes a `CITrust` as: a scoped Keycloak claim-to-workspace 
 - WHEN the control plane writes only its `status`, or a caller changes only its `role`
 - THEN the write SHALL succeed
 - AND an update that changes its `subject` SHALL return `400 Bad Request` (REST) or `InvalidArgument` (gRPC) and SHALL change nothing
+
+#### Scenario: PLAT-DATA-25.07 -- Listed events are stored sorted
+
+- GIVEN a caller who manages gateway `gw-a`, and the `github` `CIProvider` `github-actions`
+- WHEN the caller creates a `CITrust` for `github-actions` and `gw-a` whose `subject` sets `repository` `acme/app` and `events` `[workflow_run, issues, push]`
+- THEN the write SHALL succeed
+- AND a read of the trust SHALL return `subject.events` `[issues, push, workflow_run]`
+
+#### Scenario: PLAT-DATA-25.08 -- pull_request_target cannot be listed
+
+- GIVEN a caller who manages gateway `gw-a`, and the `github` `CIProvider` `github-actions`
+- WHEN the caller creates a `CITrust` whose `subject` sets `repository` `acme/app` and `events` `[push, pull_request_target]`
+- THEN the API server SHALL return `400 Bad Request` whose `reason` starts with `event_not_allowed:`
+- AND no `CITrust` SHALL be created
+- AND the same request from a `platform:admin` SHALL get the same response
+
+#### Scenario: PLAT-DATA-25.09 -- events is a GitHub key only
+
+- GIVEN the `CIProvider` `gitlab-cee` has `forge` `gitlab`, and the `CIProvider` `forgejo-ci` has `forge` `forgejo`
+- WHEN a caller who manages gateway `gw-a` creates a `CITrust` for `gitlab-cee` whose `subject` sets `project_path` and `events` `[push]`
+- THEN the API server SHALL return `400 Bad Request` whose `reason` starts with `field_not_supported_by_provider:` and names `events`
+- AND a `CITrust` for `forgejo-ci` whose `subject` sets `events` SHALL get the same response
+- AND over gRPC both writes SHALL get `InvalidArgument` whose message starts with `field_not_supported_by_provider`
+
+#### Scenario: PLAT-DATA-25.10 -- Invalid event lists
+
+- GIVEN a caller who manages gateway `gw-a`, and the `github` `CIProvider` `github-actions`
+- WHEN the caller creates a `CITrust` whose `subject.events` is `[]`, has 21 names, lists `push` twice, or contains `Push` or `pull-request`
+- THEN each write SHALL return `400 Bad Request` and SHALL change nothing
+- AND a list that contains the name `merge_group` SHALL be accepted, although no HyperShell list names that event
+
+#### Scenario: PLAT-DATA-25.11 -- Event rule at the broker
+
+- GIVEN a Ready `CITrust` of a `github` provider whose `subject` sets `repository` `acme/app` and `events` `[issues]`, and a second Ready `CITrust` for the same repository on another gateway with no `events`
+- WHEN CI tokens of `acme/app` with each `event_name` below are posted to the broker for each trust's gateway
+- THEN for the first trust, `issues` SHALL match, and `push` and a token with no `event_name` SHALL NOT match
+- AND for the second trust, `push`, `schedule`, and `workflow_dispatch` SHALL match, and `issues`, `issue_comment`, `pull_request`, `workflow_run`, and a token with no `event_name` SHALL NOT match
 
 ### Requirement: PLAT-DATA-42 -- CITrust Requires a Verified Repository
 
