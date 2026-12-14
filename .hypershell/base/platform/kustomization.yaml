@@ -6,6 +6,7 @@ kind: Kustomization
 # plane assigns a ManagedCluster by capability-label matching.
 resources:
   - ci-trust.yaml
+  - fullsend-hosted-psa.yaml
   - repository.yaml
   - gateway.yaml
   - sandbox-template.yaml
