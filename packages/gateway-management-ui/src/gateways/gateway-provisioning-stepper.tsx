@@ -40,6 +40,23 @@ const defaultConditionOrder: readonly string[] = [
   "Provisioned",
 ];
 
+// Conditions the server records for its own bookkeeping, not provisioning
+// steps a user waits on. DefaultWorkspaceBootstrapReady only marks that the
+// gateway takes part in default-workspace bootstrap (GTW-BOOT-01); it never
+// reports progress or failure, and a gateway without it still works.
+const internalConditionTypes: ReadonlySet<string> = new Set([
+  "DefaultWorkspaceBootstrapReady",
+]);
+
+/** Returns the provisioning conditions that represent user-facing steps. */
+export function userFacingProvisioningConditions(
+  conditions: readonly ProvisioningCondition[],
+): readonly ProvisioningCondition[] {
+  return conditions.filter(
+    (condition) => !internalConditionTypes.has(condition.type),
+  );
+}
+
 function stepVariant(
   conditionStatus: ProvisioningConditionStatus,
   conditionType: string,
@@ -88,11 +105,12 @@ interface GatewayProvisioningStepperProps {
 }
 
 export function GatewayProvisioningStepper({
-  conditions,
+  conditions: serverConditions,
   consoleReady = false,
   phase,
 }: GatewayProvisioningStepperProps) {
   const intl = useIntl();
+  const conditions = userFacingProvisioningConditions(serverConditions);
 
   const consoleCondition: ProvisioningCondition = {
     conditionStatus: consoleConditionStatus(consoleReady, conditions),

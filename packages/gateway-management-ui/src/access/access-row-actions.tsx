@@ -25,11 +25,12 @@ import type {
 import { useGatewayUi } from "../gateway-ui-provider";
 import { messages } from "../messages";
 import { accessListQueryRoot } from "./access-data";
-import { actionErrorMessage, assignableRoles, roleLabel } from "./access-role";
-
-function userDisplayName(grant: GatewayAccessGrantRecord): string {
-  return grant.name?.trim() ? grant.name : grant.username;
-}
+import {
+  actionErrorMessage,
+  assignableRoles,
+  grantDisplayName as userDisplayName,
+  roleLabel,
+} from "./access-role";
 
 export function AccessRoleControl({
   capabilities,
@@ -277,9 +278,24 @@ export function AccessRemoveAction({
             })}
           />
           <ModalBody>
-            <p id={descriptionId}>
-              {intl.formatMessage(messages.accessRemoveBody)}
-            </p>
+            {grant.serviceAccountId ? (
+              <div id={descriptionId}>
+                <p>
+                  {intl.formatMessage(messages.accessRemoveServiceAccountBody, {
+                    name: userDisplayName(grant),
+                  })}
+                </p>
+                <p>
+                  {intl.formatMessage(
+                    messages.accessRemoveServiceAccountKeepsAccount,
+                  )}
+                </p>
+              </div>
+            ) : (
+              <p id={descriptionId}>
+                {intl.formatMessage(messages.accessRemoveBody)}
+              </p>
+            )}
             {mutation.isError ? (
               <Alert
                 isInline
@@ -290,14 +306,13 @@ export function AccessRemoveAction({
           </ModalBody>
           <ModalFooter>
             <Button
-              isDanger
               isDisabled={mutation.isPending}
               isLoading={mutation.isPending}
               onClick={() => {
                 mutation.mutate();
               }}
               spinnerAriaValueText={intl.formatMessage(messages.accessRemoving)}
-              variant="primary"
+              variant="danger"
             >
               {intl.formatMessage(messages.accessRemove)}
             </Button>

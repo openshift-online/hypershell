@@ -1,3 +1,4 @@
+/* patternfly-gap: specs/web-console/patterns/patterns/application-shell.md - masthead brand link pairs the product logo and name with tokenized size, weight, and spacing */
 .brand {
   align-items: center;
   color: var(--pf-t--global--text--color--regular);

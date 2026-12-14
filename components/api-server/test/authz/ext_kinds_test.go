@@ -170,3 +170,56 @@ func TestExtRequestsProvisionUsersAndServeCreatorReads(t *testing.T) {
 	Expect(svcErr).NotTo(HaveOccurred(), "the ext request must provision the caller's User record")
 	Expect(u).NotTo(BeNil())
 }
+
+// An AgentRuntime runs on the cluster its cluster_id names, and the caller's
+// right to create it comes from managing its gateway, so cluster_id must be
+// omitted or equal that gateway's cluster (PLAT-DATA-08).
+func TestExtAgentRuntimeClusterFollowsGateway(t *testing.T) {
+	h, client := test.RegisterIntegration(t)
+	spokeA := registerSpoke(t, h, client)
+	spokeB := registerSpoke(t, h, client)
+	creator := newPrincipal(t, h, "creator-"+strings.ToLower(api.NewID()), realmRoles("gateway:creator"))
+	gw := createGateway(t, client, creator, spokeA.clusterID)
+
+	create := func(clusterID string) (*openapi.AgentRuntime, *http.Response, error) {
+		req := openapi.NewAgentRuntime("ar-"+strings.ToLower(api.NewID())[:8], *gw.Id)
+		if clusterID != "" {
+			req.ClusterId = openapi.PtrString(clusterID)
+		}
+		req.CoordinatorImage = openapi.PtrString("quay.io/example/coordinator:latest")
+		req.Cron = openapi.PtrString("*/5 * * * *")
+		return client.DefaultAPI.CreateAgentRuntime(creator.rest).AgentRuntime(*req).Execute()
+	}
+
+	// The creator's gateway is on cluster A; naming cluster B is refused.
+	_, httpResp, err := create(spokeB.clusterID)
+	Expect(err).To(HaveOccurred(), "a creator placed an agent runtime on a cluster its gateway is not on")
+	Expect(statusOf(httpResp)).To(Equal(http.StatusBadRequest))
+
+	// An unknown cluster id is refused too.
+	_, httpResp, err = create("not-a-cluster")
+	Expect(err).To(HaveOccurred(), "a creator placed an agent runtime on an unknown cluster")
+	Expect(statusOf(httpResp)).To(Equal(http.StatusBadRequest))
+
+	// The gateway's own cluster, and an omitted cluster_id, are accepted.
+	ar, httpResp, err := create(spokeA.clusterID)
+	Expect(err).NotTo(HaveOccurred(), "create on the gateway's cluster refused: HTTP %d %s", statusOf(httpResp), test.APIErrorReason(err))
+	Expect(ar.GetClusterId()).To(Equal(spokeA.clusterID))
+	derived, httpResp, err := create("")
+	Expect(err).NotTo(HaveOccurred(), "create without cluster_id refused: HTTP %d %s", statusOf(httpResp), test.APIErrorReason(err))
+
+	// cluster_id is not a field of AgentRuntimePatchRequest, so a patch
+	// leaves the runtime on its cluster.
+	patch := openapi.NewAgentRuntimePatchRequestWithDefaults()
+	patch.Description = openapi.PtrString("edited")
+	_, httpResp, err = client.DefaultAPI.UpdateAgentRuntime(creator.rest, ar.GetId()).AgentRuntimePatchRequest(*patch).Execute()
+	Expect(err).NotTo(HaveOccurred(), "owner patch refused: HTTP %d %s", statusOf(httpResp), test.APIErrorReason(err))
+	got, _, err := client.DefaultAPI.GetAgentRuntime(creator.rest, ar.GetId()).Execute()
+	Expect(err).NotTo(HaveOccurred())
+	Expect(got.GetClusterId()).To(Equal(spokeA.clusterID))
+
+	for _, id := range []string{ar.GetId(), derived.GetId()} {
+		_, err = client.DefaultAPI.DeleteAgentRuntime(creator.rest, id).Execute()
+		Expect(err).NotTo(HaveOccurred())
+	}
+}

@@ -145,6 +145,8 @@ type DeliveryChange struct {
 	// ImageCheck is the image check run on the commit, for the Build popup
 	// (FLT-DLV-20). It is not a phase.
 	ImageCheck *DeliveryImageCheck `json:"imageCheck,omitempty"`
+	// ReleaseSteps are the rows of the Release details popup (FLT-DLV-27).
+	ReleaseSteps []DeliveryReleaseStep `json:"releaseSteps,omitempty"`
 }
 
 // DeliveryStage is one stage cell.
@@ -283,13 +285,17 @@ type Delivery struct {
 	releaseLogURL string
 	releaseAppURL string
 	releasePaths  []string
-	gh            DeliveryGitHub
-	registry      BundleRegistry
-	lock          LockTimeline
-	windower      BundleWindower
-	promo         SnapshotReader
-	now           func() time.Time
-	logger        *slog.Logger
+	// Merge queue settings (FLT-DLV-26); an empty label turns it off.
+	queueLabel  string
+	queueCheck  string
+	queuePrefix string
+	gh          DeliveryGitHub
+	registry    BundleRegistry
+	lock        LockTimeline
+	windower    BundleWindower
+	promo       SnapshotReader
+	now         func() time.Time
+	logger      *slog.Logger
 
 	mu sync.Mutex
 	// Last good data per source, so a failing source serves stale (FLT-DLV-13).
@@ -302,7 +308,11 @@ type Delivery struct {
 	tagsEver  bool
 	pr        *BundlePR
 	prErr     string
-	checks    map[string][]CheckRun
+	// The merge queue's last good list (FLT-DLV-26).
+	queue    *DeliveryQueue
+	queueAt  time.Time
+	queueErr string
+	checks   map[string][]CheckRun
 	// failures caches a failed image check run's annotations by check run id.
 	// A re-run creates a new check run, so an entry never changes.
 	failures map[int64][]string
@@ -360,6 +370,9 @@ func newDelivery(c *config.Config, gh DeliveryGitHub, reg BundleRegistry, lock L
 		releaseLogURL: c.DeliveryReleaseLogURL,
 		releaseAppURL: c.DeliveryReleaseAppURL,
 		releasePaths:  c.DeliveryReleasePaths,
+		queueLabel:    c.DeliveryQueueLabel,
+		queueCheck:    c.DeliveryQueueCheck,
+		queuePrefix:   c.DeliveryQueueBranchPrefix,
 		gh:            gh,
 		registry:      reg,
 		lock:          lock,
@@ -434,6 +447,13 @@ func (d *Delivery) Delivery(ctx context.Context) (any, error) {
 		}
 	}
 
+	// 4b. The merge queue (one pull-request list call and one check-runs call
+	// per queued pull request, FLT-DLV-26).
+	queue, queueStatus := d.readQueue(ctx, now)
+	if queueStatus != nil {
+		sources[srcQueue] = *queueStatus
+	}
+
 	// 5. Promotion snapshot (shared cache, no call).
 	promo, promoStatus := d.promotion()
 	sources[srcPromotion] = promoStatus
@@ -481,11 +501,13 @@ func (d *Delivery) Delivery(ctx context.Context) (any, error) {
 	in.checks = d.readChecks(ctx, listed, in)
 	listed = replace(in, listed)
 	in.history, sources[srcHistory] = d.readHistory(ctx, promo, oldestMerge(listed, now), now)
+	capGatesByDependents(in.history, promo)
 	d.markLoading(sources, now)
 	d.learnAppName(in.checks)
 	in.appName = d.appName
 
 	payload := buildDelivery(in, listed, omitted)
+	payload.Now.Queue = queue
 	d.attachReleaseLinks(ctx, &payload)
 	d.attachImageFailures(ctx, &payload)
 	if releaseOverdue(payload, now) {
@@ -697,9 +719,13 @@ func checksSettled(runs []CheckRun, mergedAt string, delivered bool, now time.Ti
 	for _, b := range builds {
 		relevant = append(relevant, b.run)
 	}
-	for _, p := range policies {
-		if built[p.component] {
-			relevant = append(relevant, p.run)
+	if g, ok := finishedGroupPolicy(policies); ok && len(built) > 0 {
+		relevant = append(relevant, g.run)
+	} else {
+		for _, p := range policies {
+			if built[p.component] {
+				relevant = append(relevant, p.run)
+			}
 		}
 	}
 	for _, r := range relevant {
@@ -1231,6 +1257,7 @@ func buildDelivery(in deliveryInput, listed []listedChange, omitted int) Deliver
 	p.Estimates = estimates(phaseSamples(in, pl, groups), in.now)
 	groupEstimates(p.Estimates, in, groups)
 	attachEstimates(in, pl, p.Changes, p.Estimates)
+	attachReleaseSteps(in, p.Changes, p.Estimates)
 	p.Train = buildTrain(in, pl, groups, p.Estimates)
 	p.Now = buildNow(in, pl, groups, p.Estimates, p.Train, p.Changes)
 	return p
@@ -1309,6 +1336,12 @@ func buildChange(in deliveryInput, pl placement, groups []envGroup, l listedChan
 			if checkState(r.build.run) == StagePassed {
 				mine = append(mine, r.policies...)
 			}
+		}
+		// A finished group policy check decides: Konflux releases the group
+		// Snapshot, whose images are all from this commit. A per-component
+		// Snapshot also holds the other components' older images.
+		if g, ok := finishedGroupPolicy(policies); ok && len(mine) > 0 {
+			mine = []componentCheck{g}
 		}
 		switch st {
 		case StagePassed:
@@ -1464,12 +1497,14 @@ func buildChange(in deliveryInput, pl placement, groups []envGroup, l listedChan
 }
 
 // withStartTimes starts each stage when the closest earlier stage with an end
-// finished.
+// finished. A stage that finished before that time keeps no start, so its
+// start is unknown rather than after its end: a bundle's snapshot can be cut
+// before the policy check that precedes it finishes (FLT-DLV-19).
 func withStartTimes(stages []DeliveryStage) []DeliveryStage {
 	prevEnd := ""
 	for i := range stages {
 		s := &stages[i]
-		if s.StartedAt == "" && prevEnd != "" && (s.State == StageRunning || s.State == StageWaiting || s.State == StagePassed || s.State == StageFailed) {
+		if s.StartedAt == "" && prevEnd != "" && (s.State == StageRunning || s.State == StageWaiting || s.State == StagePassed || s.State == StageFailed) && !endsBefore(s.FinishedAt, prevEnd) {
 			s.StartedAt = prevEnd
 		}
 		if s.FinishedAt != "" {
@@ -1477,6 +1512,16 @@ func withStartTimes(stages []DeliveryStage) []DeliveryStage {
 		}
 	}
 	return stages
+}
+
+// endsBefore reports whether the end time is known and earlier than start.
+func endsBefore(end, start string) bool {
+	e, ok := parseTime(end)
+	if !ok {
+		return false
+	}
+	st, ok := parseTime(start)
+	return ok && e.Before(st)
 }
 
 // partlyStage marks a later stage of a partly shipped change: it cannot pass

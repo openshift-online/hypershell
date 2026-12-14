@@ -87,6 +87,9 @@ steps. The ordering reflects the actual dependency chain in the reconciler.
   ([`openshell-gateway-keycloak.spec.md`](./openshell-gateway-keycloak.spec.md),
   OSG-KCLK-01).
 
+The server may also record internal conditions that are not provisioning steps,
+such as `DefaultWorkspaceBootstrapReady`. The UI hides them (GTW-PROG-06).
+
 ### Client-Derived Presentation Steps
 
 The UI appends two additional steps to the stepper that are **not** server-side
@@ -376,6 +379,42 @@ only the user-facing summary.
   configuration failed - the authentication service is currently unavailable")
 - AND the `message` SHALL NOT contain the HTTP status code, Keycloak API path,
   or internal client name
+
+---
+
+### Requirement: GTW-PROG-06 -- Internal Conditions Are Not Provisioning Steps
+
+The control plane also records `DefaultWorkspaceBootstrapReady` in
+`provisioning_conditions`
+([`default-workspace-membership-bootstrap.spec.md`](./default-workspace-membership-bootstrap.spec.md),
+GTW-BOOT-01). It is a compatibility marker, not a step the user waits on. It
+moves only from `Pending` to `Complete`, never reports progress or failure, and
+a gateway without it still works.
+
+The UI SHALL NOT render `DefaultWorkspaceBootstrapReady` as a stepper step, and
+SHALL NOT show its raw condition type to the user. The UI SHALL leave it out of
+every completion check: deriving the `ConsoleReady` and `Provisioned`
+presentation steps, and deciding whether a gateway is fully provisioned so the
+gateway detail page can hide the stepper (WEB-GLIS-08). A gateway whose
+user-facing conditions are all `Complete` SHALL be treated as provisioned even
+while this marker is `Pending`.
+
+#### Scenario: GTW-PROG-06.01 -- Bootstrap marker is not shown
+
+- GIVEN a gateway's conditions include `DefaultWorkspaceBootstrapReady`
+- WHEN the provisioning stepper renders
+- THEN no step SHALL be labeled `DefaultWorkspaceBootstrapReady`
+- AND the stepper SHALL show only the user-facing steps and the two
+  presentation steps
+
+#### Scenario: GTW-PROG-06.02 -- Pending marker does not hold provisioning open
+
+- GIVEN every user-facing condition is `Complete` and the console is ready
+- AND `DefaultWorkspaceBootstrapReady` is `Pending`
+- WHEN the provisioning stepper renders
+- THEN `ConsoleReady` and `Provisioned` SHALL be `Complete`
+- AND a gateway detail page visited outside the provisioning session SHALL hide
+  the stepper
 
 ---
 

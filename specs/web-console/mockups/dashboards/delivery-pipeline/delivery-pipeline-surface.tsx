@@ -809,6 +809,7 @@ function ChangePanel({
       ? prod.primary
       : undefined;
   return (
+    // patternfly-gap: specs/platform/fleet-dashboard-delivery-pipeline.spec.md - FLT-DLV-03 needs one sideways-scrolling row of full-height change cards; PatternFly List stacks items and wraps each in a span
     <li className={styles.panel} data-selected={selected ? "true" : undefined}>
       <Card isCompact isFullHeight isPlain>
         <CardHeader>
@@ -1032,6 +1033,7 @@ function ChangeStrip({
         </CardTitle>
       </CardHeader>
       <CardBody>
+        {/* patternfly-gap: specs/platform/fleet-dashboard-delivery-pipeline.spec.md - FLT-DLV-03 needs one sideways-scrolling row of full-height change cards; PatternFly List stacks items and wraps each in a span */}
         <ol
           aria-label="Changes on main, newest first"
           className={styles.strip}

@@ -62,7 +62,16 @@ type PolicyService interface {
 	CountFindingsByGateway(ctx context.Context, policyName string, since time.Time) (map[string]int32, *errors.ServiceError)
 	PruneFindings(ctx context.Context, now time.Time) (int64, *errors.ServiceError)
 	GatewayExists(ctx context.Context, gatewayID string) (bool, *errors.ServiceError)
+
+	RolloutCounts(ctx context.Context, policyIDs []string) (map[string]RolloutCounts, *errors.ServiceError)
+	GatewayRollout(ctx context.Context, gatewayID string) (map[string]GatewayStatus, *errors.ServiceError)
+	ListRollout(ctx context.Context, p *PlatformGatewayPolicy, since time.Time, q subCollectionQuery, scope GatewayNameScope) ([]GatewayStatus, int64, *errors.ServiceError)
+	EnforcementImpact(ctx context.Context, s ImpactScope) (EnforcementImpact, *errors.ServiceError)
+	GatewayNames(ctx context.Context, ids []string, scope GatewayNameScope) (map[string]string, *errors.ServiceError)
 }
+
+// maxRolloutEntriesPerWrite bounds one status write-back request (PLAT-PGP-22).
+const maxRolloutEntriesPerWrite = 100
 
 // NewService builds the service. cfgErr is the configuration load error, if
 // any: a misconfigured fleet default fails every validating operation closed
@@ -220,18 +229,6 @@ func DecodeTarget(raw string) (Target, error) {
 	return t, nil
 }
 
-// DecodeStatus decodes the stored status document.
-func DecodeStatus(raw string) (StoredStatus, error) {
-	var st StoredStatus
-	if raw == "" || raw == "{}" {
-		return st, nil
-	}
-	if err := json.Unmarshal([]byte(raw), &st); err != nil {
-		return StoredStatus{}, fmt.Errorf("decode policy status: %w", err)
-	}
-	return st, nil
-}
-
 func conflictForName(err error, name string) *errors.ServiceError {
 	if dberr.IsUniqueViolation(err) {
 		return errors.Conflict("a PlatformGatewayPolicy named %q already exists", name)
@@ -317,7 +314,9 @@ func (s *sqlService) Update(ctx context.Context, id string, patch PolicyPatch) (
 		return nil, svcErr
 	}
 	found.Target = encoded
-	updated, dbErr := s.dao.Replace(ctx, found)
+	// The rollout entries of gateways the new target no longer selects are
+	// deleted in the same transaction as the update (PLAT-PGP-22.04).
+	updated, dbErr := s.dao.ReplaceWithRollout(ctx, found, target)
 	if dbErr != nil {
 		if c := conflictForName(dbErr, found.Name); c != nil {
 			return nil, c
@@ -340,26 +339,24 @@ func (s *sqlService) Delete(ctx context.Context, id string) *errors.ServiceError
 	if found.BuiltIn {
 		return errors.Conflict("PlatformGatewayPolicy %q is built in and cannot be deleted", found.Name)
 	}
-	if err := s.dao.Delete(ctx, id); err != nil {
+	if err := s.dao.DeleteWithRollout(ctx, id); err != nil {
 		return errors.GeneralError("unable to delete PlatformGatewayPolicy: %s", err)
 	}
 	return s.emit(ctx, policyEventSource, id, api.DeleteEventType)
 }
 
-// UpdateStatus merges the control plane's per-gateway rollout entries into the
-// stored status (CTRL-CORE-22.03). It is status-only and emits no watch event,
-// so the control plane's own write-back never re-triggers its reconcile.
+// UpdateStatus applies the control plane's per-gateway rollout entries to the
+// rollout table (CTRL-CORE-22.03, PLAT-PGP-22). Entries for a gateway that is
+// not live or not targeted are ignored without failing the others. It never
+// writes the policy record and emits no watch event, so the control plane's
+// own write-back never re-triggers its reconcile or re-streams the policy.
 func (s *sqlService) UpdateStatus(ctx context.Context, id string, entries []GatewayStatus, removed []string) (*PlatformGatewayPolicy, *errors.ServiceError) {
 	found, svcErr := s.Get(ctx, id)
 	if svcErr != nil {
 		return nil, svcErr
 	}
-	st, err := DecodeStatus(found.Status)
-	if err != nil {
-		return nil, errors.GeneralError("%s", err)
-	}
-	if st.Gateways == nil {
-		st.Gateways = map[string]GatewayStatus{}
+	if len(entries)+len(removed) > maxRolloutEntriesPerWrite {
+		return nil, errors.Validation("at most %d gateway status entries and removals per write", maxRolloutEntriesPerWrite)
 	}
 	for _, e := range entries {
 		if e.GatewayID == "" {
@@ -370,21 +367,56 @@ func (s *sqlService) UpdateStatus(ctx context.Context, id string, entries []Gate
 		default:
 			return nil, errors.Validation("condition must be Applied, Pending, or Unsupported, got %q", e.Condition)
 		}
-		st.Gateways[e.GatewayID] = e
 	}
-	for _, g := range removed {
-		delete(st.Gateways, g)
-	}
-	raw, err := json.Marshal(st)
-	if err != nil {
-		return nil, errors.GeneralError("encode policy status: %s", err)
-	}
-	found.Status = string(raw)
-	updated, dbErr := s.dao.Replace(ctx, found)
+	skipped, dbErr := s.dao.UpsertRollout(ctx, id, entries, removed)
 	if dbErr != nil {
-		return nil, errors.GeneralError("unable to update PlatformGatewayPolicy status: %s", dbErr)
+		return nil, errors.GeneralError("unable to update PlatformGatewayPolicy rollout entries: %s", dbErr)
 	}
-	return updated, nil
+	if len(skipped) > 0 {
+		slog.DebugContext(ctx, "ignored rollout entries for gateways that are not live or not targeted",
+			"policy_id", id, "gateway_ids", skipped)
+	}
+	return found, nil
+}
+
+func (s *sqlService) RolloutCounts(ctx context.Context, policyIDs []string) (map[string]RolloutCounts, *errors.ServiceError) {
+	c, err := s.dao.RolloutCounts(ctx, policyIDs)
+	if err != nil {
+		return nil, errors.GeneralError("unable to count policy rollout entries: %s", err)
+	}
+	return c, nil
+}
+
+func (s *sqlService) GatewayRollout(ctx context.Context, gatewayID string) (map[string]GatewayStatus, *errors.ServiceError) {
+	m, err := s.dao.GatewayRollout(ctx, gatewayID)
+	if err != nil {
+		return nil, errors.GeneralError("unable to read the gateway's policy rollout entries: %s", err)
+	}
+	return m, nil
+}
+
+func (s *sqlService) ListRollout(ctx context.Context, p *PlatformGatewayPolicy, since time.Time, q subCollectionQuery, scope GatewayNameScope) ([]GatewayStatus, int64, *errors.ServiceError) {
+	items, total, err := s.dao.ListRollout(ctx, p.ID, p.Name, since, q, scope)
+	if err != nil {
+		return nil, 0, errors.GeneralError("unable to list policy rollout entries: %s", err)
+	}
+	return items, total, nil
+}
+
+func (s *sqlService) EnforcementImpact(ctx context.Context, scope ImpactScope) (EnforcementImpact, *errors.ServiceError) {
+	out, err := s.dao.EnforcementImpact(ctx, scope)
+	if err != nil {
+		return EnforcementImpact{}, errors.GeneralError("unable to compute the enforcement impact: %s", err)
+	}
+	return out, nil
+}
+
+func (s *sqlService) GatewayNames(ctx context.Context, ids []string, scope GatewayNameScope) (map[string]string, *errors.ServiceError) {
+	out, err := s.dao.GatewayNames(ctx, ids, scope)
+	if err != nil {
+		return nil, errors.GeneralError("unable to read gateway names: %s", err)
+	}
+	return out, nil
 }
 
 // Settings returns the singleton with the accepted fleet defaults. When no

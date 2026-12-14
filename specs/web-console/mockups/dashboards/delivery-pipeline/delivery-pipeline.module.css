@@ -1,3 +1,5 @@
+/* patternfly-gap: specs/platform/fleet-dashboard-delivery-pipeline.spec.md - sideways-scrolling change strip (FLT-DLV-03), selected panel outline (FLT-DLV-14), time and identicon treatments (FLT-DLV-24), and refresh spin (FLT-DLV-01.03) */
+
 /* Changes on main (FLT-DLV-03): change panels side by side, newest first.
    Only the strip scrolls sideways; the page does not. */
 .strip {

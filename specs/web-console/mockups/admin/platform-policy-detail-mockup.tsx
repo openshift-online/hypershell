@@ -6,11 +6,7 @@ import {
   type PlatformPolicyDetailTab,
 } from "./platform-policy-detail";
 
-/*
- * Full-shell design-review wrapper. It lives apart from the page surface so
- * the surface stays shell-free for the Storybook parity gate
- * (skills/build/ui-build-gate).
- */
+/* Full-shell design-review wrapper around the page surface. */
 export function PlatformPolicyDetailMockup({
   activeTab,
 }: {

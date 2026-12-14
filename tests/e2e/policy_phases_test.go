@@ -113,6 +113,19 @@ func TestCanarySandboxNamesKeepReservedPrefix(t *testing.T) {
 	}
 }
 
+// Verifies: E2E-CORE-49.02, PLAT-PGP-20.01
+func TestCollateralSandboxNameAvoidsReservedPrefix(t *testing.T) {
+	name := collateralSandboxName(sandboxToken())
+	// The collateral sandbox proves the canary leaves other names alone, so it
+	// must not carry the reserved prefix the canary matches.
+	if strings.HasPrefix(name, canarySandboxPrefix) {
+		t.Fatalf("collateral sandbox name %q uses the reserved prefix %q", name, canarySandboxPrefix)
+	}
+	if !fitsGatewaySandboxName(name) {
+		t.Fatalf("%q exceeds the %d-character gateway limit", name, gatewaySandboxNameMax)
+	}
+}
+
 // Verifies: E2E-CORE-49.01, E2E-CORE-49.03
 func TestClassifyCanary(t *testing.T) {
 	canary := effectivePolicy{Name: canaryPolicyName, EffectiveMode: policyModeEnforce, Condition: policyConditionApplied}
@@ -137,10 +150,10 @@ func TestClassifyCanary(t *testing.T) {
 // Verifies: E2E-CORE-49.03, PLAT-PGP-20.02
 func TestCanaryDisabledStatusMessage(t *testing.T) {
 	const disabled = "disabled: HYPERSHELL_POLICY_CANARY_ENABLED=false in this environment"
-	list := []byte(`{"name":"e2e-enforcement-canary","status":{"gateways":[{"gateway_id":"g0","message":""},{"gateway_id":"g1","condition":"Pending","message":"` + disabled + `"}]}}`)
+	list := []byte(`{"kind":"PlatformGatewayPolicyGatewayList","page":1,"size":2,"total":2,"items":[{"gateway_id":"g0","message":""},{"gateway_id":"g1","condition":"Pending","message":"` + disabled + `"}]}`)
 	msg, ok := policyGatewayStatusMessage(list, "g1")
 	if !ok || !canaryDisabledByMessage(msg) {
-		t.Fatalf("disabled message not found in list status: %q %t", msg, ok)
+		t.Fatalf("disabled message not found in the gateways page: %q %t", msg, ok)
 	}
 	if msg, ok := policyGatewayStatusMessage(list, "g0"); !ok || canaryDisabledByMessage(msg) {
 		t.Fatalf("gateway g0 must not read as disabled: %q %t", msg, ok)
@@ -148,12 +161,11 @@ func TestCanaryDisabledStatusMessage(t *testing.T) {
 	if _, ok := policyGatewayStatusMessage(list, "missing"); ok {
 		t.Fatal("absent gateway reported a status")
 	}
-	byID := []byte(`{"status":{"gateways":{"g1":{"message":"` + disabled + `"}}}}`)
-	if msg, ok := policyGatewayStatusMessage(byID, "g1"); !ok || !canaryDisabledByMessage(msg) {
-		t.Fatalf("disabled message not found in map status: %q %t", msg, ok)
+	if _, ok := policyGatewayStatusMessage([]byte(`{"items":[]}`), "g1"); ok {
+		t.Fatal("empty page reported a message")
 	}
-	if _, ok := policyGatewayStatusMessage([]byte(`{"status":{}}`), "g1"); ok {
-		t.Fatal("empty status reported a message")
+	if got := policyGatewayRolloutPath("p1", "g'1"); len(got) >= 2048 || !strings.Contains(got, "size=1") || !strings.Contains(got, "/platform_gateway_policies/p1/gateways?") {
+		t.Fatalf("unexpected rollout path %q", got)
 	}
 	if canaryDisabledByMessage("bundle revision r3 not acknowledged") {
 		t.Fatal("a non-disabled pending message read as disabled")

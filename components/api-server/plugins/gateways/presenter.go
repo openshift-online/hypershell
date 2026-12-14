@@ -5,6 +5,7 @@ import (
 	"log/slog"
 
 	"github.com/openshift-online/hypershell/components/api-server/pkg/api/openapi"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api/presenters"
 )
 
@@ -20,7 +21,8 @@ func ConvertGateway(gateway openapi.GatewayCreateRequest) *Gateway {
 }
 
 // PresentGateway converts a Gateway model to its REST representation.
-func PresentGateway(gateway *Gateway, createdBy string, canDelete bool, canEdit bool) openapi.Gateway {
+// creator carries the read-time created_by fields (PLAT-DATA-36).
+func PresentGateway(gateway *Gateway, creator rbac.GatewayCreator, canDelete bool, canEdit bool) openapi.Gateway {
 	reference := presenters.PresentReference(gateway.ID, gateway)
 	g := openapi.Gateway{
 		CanDelete:          openapi.PtrBool(canDelete),
@@ -51,6 +53,7 @@ func PresentGateway(gateway *Gateway, createdBy string, canDelete bool, canEdit 
 		CredentialDriver:   gateway.CredentialDriver,
 		WorkspaceMode:      gateway.WorkspaceMode,
 		RepositoryId:       gateway.RepositoryId,
+		SourceCommitSha:    *openapi.NewNullableString(gateway.SourceCommitSha),
 		Generation:         &gateway.Generation,
 		ObservedGeneration: &gateway.ObservedGeneration,
 		ActiveSandboxCount: func() *int32 {
@@ -61,8 +64,11 @@ func PresentGateway(gateway *Gateway, createdBy string, canDelete bool, canEdit 
 		}(),
 	}
 
-	if createdBy != "" {
-		g.CreatedBy = &createdBy
+	if creator.Name != "" {
+		g.CreatedBy = openapi.PtrString(creator.Name)
+		if creator.ServiceAccountID != "" {
+			g.CreatedByServiceAccountId = openapi.PtrString(creator.ServiceAccountID)
+		}
 	}
 
 	if gateway.ServerDnsNames != nil {

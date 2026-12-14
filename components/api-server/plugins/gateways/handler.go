@@ -30,8 +30,9 @@ type GatewayVisibilityFilter interface {
 
 var _ handlers.RestHandler = gatewayHandler{}
 
+// GatewayOwnerLookup resolves the created_by fields of gateways (PLAT-DATA-36).
 type GatewayOwnerLookup interface {
-	FindOwnerUsernamesByGatewayIDs(ctx context.Context, gatewayIDs []string) (map[string]string, error)
+	FindCreatorsByGatewayIDs(ctx context.Context, gatewayIDs []string) (map[string]rbac.GatewayCreator, error)
 }
 
 type gatewayHandler struct {
@@ -70,15 +71,17 @@ func (h gatewayHandler) callerBindings(ctx context.Context) []rbac.BindingSummar
 	return bindings
 }
 
-func (h gatewayHandler) creatorUsername(ctx context.Context, gatewayID string) string {
+func (h gatewayHandler) creator(ctx context.Context, gatewayID string) rbac.GatewayCreator {
 	if h.ownerLookup == nil {
-		return ""
+		return rbac.GatewayCreator{}
 	}
-	owners, err := h.ownerLookup.FindOwnerUsernamesByGatewayIDs(ctx, []string{gatewayID})
+	creators, err := h.ownerLookup.FindCreatorsByGatewayIDs(ctx, []string{gatewayID})
 	if err != nil {
-		return ""
+		// created_by is display data; the response omits it rather than fail.
+		slog.WarnContext(ctx, "gateway creator lookup failed", "gateway_id", gatewayID, "error", err)
+		return rbac.GatewayCreator{}
 	}
-	return owners[gatewayID]
+	return creators[gatewayID]
 }
 
 // callerCanDelete reports whether the caller holding bindings may DELETE the
@@ -296,7 +299,7 @@ func (h gatewayHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 			// The creator just received a gateway:owner binding (or RBAC is off), so
 			// they can always delete and edit what they just created.
-			return PresentGateway(gatewayModel, h.creatorUsername(ctx, gatewayModel.ID), true, true), nil
+			return PresentGateway(gatewayModel, h.creator(ctx, gatewayModel.ID), true, true), nil
 		},
 		ErrorHandler: handlers.HandleError,
 	}
@@ -381,7 +384,7 @@ func (h gatewayHandler) Patch(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return nil, err
 			}
-			return PresentGateway(gatewayModel, h.creatorUsername(ctx, gatewayModel.ID), h.callerCanDelete(bindings, gatewayModel.ID), h.callerCanEdit(bindings, gatewayModel.ID)), nil
+			return PresentGateway(gatewayModel, h.creator(ctx, gatewayModel.ID), h.callerCanDelete(bindings, gatewayModel.ID), h.callerCanEdit(bindings, gatewayModel.ID)), nil
 		},
 		ErrorHandler: handlers.HandleError,
 	}
@@ -439,10 +442,12 @@ func (h gatewayHandler) List(w http.ResponseWriter, r *http.Request) {
 			onlyMine := r.URL.Query().Get("mine") == "true"
 
 			userID := rbac.GetUserIDFromContext(ctx)
-			// platform:admin and fleet:reader both see the whole fleet unfiltered
-			// (SEC-RBAC-07, SEC-RBAC-29); every other caller is scoped to its
-			// accessible gateways (SEC-RBAC-10).
-			hasFleetWideRead := rbac.HasPlatformAdminRole(ctx, userID) || rbac.HasFleetReaderRole(ctx, userID)
+			// platform:admin, fleet:reader, and dashboard:viewer see the whole
+			// fleet unfiltered (SEC-RBAC-07, SEC-RBAC-29, SEC-RBAC-37); every
+			// other caller is scoped to its accessible gateways (SEC-RBAC-10).
+			hasFleetWideRead := rbac.HasPlatformAdminRole(ctx, userID) ||
+				rbac.HasFleetReaderRole(ctx, userID) ||
+				rbac.HasDashboardViewerRole(ctx, userID)
 			scoped := userID != "" && h.visibilityFilter != nil && !hasFleetWideRead
 
 			// Check the caller's search on its own before any restriction is
@@ -566,15 +571,17 @@ func (h gatewayHandler) List(w http.ResponseWriter, r *http.Request) {
 			for i, gw := range gateways {
 				gatewayIDs[i] = gw.ID
 			}
-			ownerUsernames := map[string]string{}
+			creators := map[string]rbac.GatewayCreator{}
 			if h.ownerLookup != nil {
-				if owners, lookupErr := h.ownerLookup.FindOwnerUsernamesByGatewayIDs(ctx, gatewayIDs); lookupErr == nil {
-					ownerUsernames = owners
+				if found, lookupErr := h.ownerLookup.FindCreatorsByGatewayIDs(ctx, gatewayIDs); lookupErr == nil {
+					creators = found
+				} else {
+					slog.WarnContext(ctx, "gateway creator lookup failed", "gateway_count", len(gatewayIDs), "error", lookupErr)
 				}
 			}
 			bindings := h.callerBindings(ctx)
 			for _, gateway := range gateways {
-				converted := PresentGateway(&gateway, ownerUsernames[gateway.ID], h.callerCanDelete(bindings, gateway.ID), h.callerCanEdit(bindings, gateway.ID))
+				converted := PresentGateway(&gateway, creators[gateway.ID], h.callerCanDelete(bindings, gateway.ID), h.callerCanEdit(bindings, gateway.ID))
 				gatewayList.Items = append(gatewayList.Items, converted)
 			}
 			if listArgs.Fields != nil {
@@ -612,7 +619,7 @@ func (h gatewayHandler) Get(w http.ResponseWriter, r *http.Request) {
 			// Platform-admin view is captured by the framework audit trail on
 			// both REST and gRPC (SEC-AUD-01); no hand-written log line here.
 			bindings := h.callerBindings(ctx)
-			return PresentGateway(gateway, h.creatorUsername(ctx, gateway.ID), h.callerCanDelete(bindings, gateway.ID), h.callerCanEdit(bindings, gateway.ID)), nil
+			return PresentGateway(gateway, h.creator(ctx, gateway.ID), h.callerCanDelete(bindings, gateway.ID), h.callerCanEdit(bindings, gateway.ID)), nil
 		},
 	}
 

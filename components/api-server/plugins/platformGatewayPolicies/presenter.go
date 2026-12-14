@@ -1,10 +1,6 @@
 package platformGatewayPolicies
 
 import (
-	"time"
-
-	"sort"
-
 	"github.com/openshift-online/hypershell/components/api-server/pkg/api/openapi"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/cedar"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api/presenters"
@@ -108,16 +104,15 @@ func presentCounts(c FindingCounts) *openapi.PolicyFindingCounts {
 
 // policyView carries the read-time facts a presented policy needs.
 type policyView struct {
-	globalMode      string
-	validation      *cedar.ValidationError
-	counts24h       FindingCounts
-	gatewayCounts   map[string]int32
-	includeTarget   bool
-	includeRollouts bool
+	globalMode    string
+	validation    *cedar.ValidationError
+	counts24h     FindingCounts
+	rollout       *RolloutCounts
+	includeTarget bool
 }
 
 // PresentPolicy maps a stored policy to the API shape with its effective mode,
-// rendered rules, validation result, per-gateway rollout, and 24-hour counts.
+// rendered rules, validation result, rollout counts, and 24-hour counts.
 func PresentPolicy(p *PlatformGatewayPolicy, v policyView) openapi.PlatformGatewayPolicy {
 	reference := presenters.PresentReference(p.ID, p)
 	out := openapi.PlatformGatewayPolicy{
@@ -149,43 +144,35 @@ func PresentPolicy(p *PlatformGatewayPolicy, v policyView) openapi.PlatformGatew
 		},
 		FindingsLast24h: presentCounts(v.counts24h),
 	}
-	if v.includeRollouts {
-		st, err := DecodeStatus(p.Status)
-		if err == nil {
-			var applied, pending, unsupported int32
-			ids := make([]string, 0, len(st.Gateways))
-			for id := range st.Gateways {
-				ids = append(ids, id)
-			}
-			sort.Strings(ids)
-			for _, id := range ids {
-				g := st.Gateways[id]
-				switch g.Condition {
-				case ConditionApplied:
-					applied++
-				case ConditionPending:
-					pending++
-				case ConditionUnsupported:
-					unsupported++
-				}
-				status.Gateways = append(status.Gateways, presentGatewayStatus(g, v.gatewayCounts[id]))
-			}
-			status.Rollout = &openapi.PlatformGatewayPolicyStatusRollout{
-				Applied:     openapi.PtrInt32(applied),
-				Pending:     openapi.PtrInt32(pending),
-				Unsupported: openapi.PtrInt32(unsupported),
-			}
+	if v.rollout != nil {
+		// Server-computed counts over live gateways; the representation
+		// carries no per-gateway entries (PLAT-PGP-01.03, STD-API-01).
+		status.Rollout = &openapi.PlatformGatewayPolicyStatusRollout{
+			Applied:     openapi.PtrInt32(v.rollout.Applied),
+			Pending:     openapi.PtrInt32(v.rollout.Pending),
+			Unsupported: openapi.PtrInt32(v.rollout.Unsupported),
+			Total:       openapi.PtrInt32(v.rollout.Total()),
 		}
 	}
 	out.Status = status
 	return out
 }
 
-func presentGatewayStatus(g GatewayStatus, wouldReject int32) openapi.PlatformGatewayPolicyGatewayStatus {
+// presentGatewayStatus maps one rollout entry to a row of the policy gateways
+// sub-collection (PLAT-PGP-23). gateway_name is present only when the caller
+// may read the gateway (SEC-RBAC-30).
+func presentGatewayStatus(g GatewayStatus) openapi.PlatformGatewayPolicyGatewayStatus {
 	out := openapi.PlatformGatewayPolicyGatewayStatus{
-		GatewayId:      openapi.PtrString(g.GatewayID),
-		Condition:      openapi.PtrString(g.Condition),
-		WouldReject24h: openapi.PtrInt32(wouldReject),
+		GatewayId:                openapi.PtrString(g.GatewayID),
+		Condition:                openapi.PtrString(g.Condition),
+		WouldReject24h:           openapi.PtrInt32(g.WouldReject24h),
+		NonCompliantSandboxCount: openapi.PtrInt32(g.NonCompliantSandboxCount),
+	}
+	if g.GatewayName != nil {
+		out.GatewayName = openapi.PtrString(*g.GatewayName)
+	}
+	if g.UpdatedAt != nil {
+		out.UpdatedAt = openapi.PtrTime(g.UpdatedAt.UTC())
 	}
 	if g.Revision != "" {
 		out.Revision = openapi.PtrString(g.Revision)
@@ -203,7 +190,53 @@ func presentGatewayStatus(g GatewayStatus, wouldReject int32) openapi.PlatformGa
 		out.NonCompliantSandboxes = append([]string{}, g.NonCompliantSandboxes...)
 	}
 	if g.ObservedAt != nil {
-		out.ObservedAt = openapi.PtrString(g.ObservedAt.UTC().Format(time.RFC3339))
+		out.ObservedAt = openapi.PtrTime(g.ObservedAt.UTC())
+	}
+	return out
+}
+
+func presentGatewayList(items []GatewayStatus, page int, total int64) openapi.PlatformGatewayPolicyGatewayList {
+	kind := "PlatformGatewayPolicyGatewayList"
+	out := openapi.PlatformGatewayPolicyGatewayList{
+		Kind:  &kind,
+		Page:  openapi.PtrInt32(int32(page)),
+		Size:  openapi.PtrInt32(int32(len(items))),
+		Total: openapi.PtrInt32(int32(total)),
+		Items: []openapi.PlatformGatewayPolicyGatewayStatus{},
+	}
+	for _, g := range items {
+		out.Items = append(out.Items, presentGatewayStatus(g))
+	}
+	return out
+}
+
+// presentImpact maps the enforcement impact summary (PLAT-PGP-24).
+func presentImpact(e EnforcementImpact) openapi.PolicyEnforcementImpact {
+	out := openapi.PolicyEnforcementImpact{
+		Kind:                openapi.PtrString("PolicyEnforcementImpact"),
+		Gateways:            openapi.PtrInt32(e.Gateways),
+		AffectedGateways:    openapi.PtrInt32(e.AffectedGateways),
+		PendingGateways:     openapi.PtrInt32(e.PendingGateways),
+		UnsupportedGateways: openapi.PtrInt32(e.UnsupportedGateways),
+		WouldReject24h:      openapi.PtrInt32(e.WouldReject24h),
+		WouldAddDefaults24h: openapi.PtrInt32(e.WouldAddDefaults24h),
+		TopGateways:         []openapi.PolicyImpactGateway{},
+	}
+	for _, g := range e.TopGateways {
+		item := openapi.PolicyImpactGateway{
+			GatewayId:      openapi.PtrString(g.GatewayID),
+			WouldReject24h: openapi.PtrInt32(g.WouldReject24h),
+		}
+		if g.GatewayName != nil {
+			item.GatewayName = openapi.PtrString(*g.GatewayName)
+		}
+		if g.Condition != "" {
+			item.Condition = openapi.PtrString(g.Condition)
+		}
+		if g.Message != "" {
+			item.Message = openapi.PtrString(g.Message)
+		}
+		out.TopGateways = append(out.TopGateways, item)
 	}
 	return out
 }

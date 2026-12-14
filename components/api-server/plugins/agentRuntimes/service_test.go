@@ -106,7 +106,7 @@ func strPtr(s string) *string { return &s }
 
 // Verifies: PLAT-DATA-09.02
 func TestCreate_SelectorWithoutRepository_422(t *testing.T) {
-	svc := agentRuntimes.NewAgentRuntimeService(&fakeAgentRuntimeDao{}, &fakeEventService{})
+	svc := agentRuntimes.NewAgentRuntimeService(&fakeAgentRuntimeDao{}, &fakeEventService{}, gatewayOn("c-1"))
 	ar := &agentRuntimes.AgentRuntime{
 		Name:      "reviewer",
 		ClusterId: "c-1",
@@ -123,7 +123,7 @@ func TestCreate_SelectorWithoutRepository_422(t *testing.T) {
 }
 
 func TestCreate_SelectorWithRepository_OK(t *testing.T) {
-	svc := agentRuntimes.NewAgentRuntimeService(&fakeAgentRuntimeDao{repositoryExists: true}, &fakeEventService{})
+	svc := agentRuntimes.NewAgentRuntimeService(&fakeAgentRuntimeDao{repositoryExists: true}, &fakeEventService{}, gatewayOn("c-1"))
 	ar := &agentRuntimes.AgentRuntime{
 		Name:         "reviewer",
 		ClusterId:    "c-1",
@@ -137,7 +137,7 @@ func TestCreate_SelectorWithRepository_OK(t *testing.T) {
 }
 
 func TestCreate_RepositoryDoesNotExist(t *testing.T) {
-	svc := agentRuntimes.NewAgentRuntimeService(&fakeAgentRuntimeDao{repositoryExists: false}, &fakeEventService{})
+	svc := agentRuntimes.NewAgentRuntimeService(&fakeAgentRuntimeDao{repositoryExists: false}, &fakeEventService{}, gatewayOn("c-1"))
 	ar := &agentRuntimes.AgentRuntime{
 		Name:         "reviewer",
 		ClusterId:    "c-1",
@@ -151,7 +151,7 @@ func TestCreate_RepositoryDoesNotExist(t *testing.T) {
 }
 
 func TestCreate_NoSelectorNoRepository_OK(t *testing.T) {
-	svc := agentRuntimes.NewAgentRuntimeService(&fakeAgentRuntimeDao{}, &fakeEventService{})
+	svc := agentRuntimes.NewAgentRuntimeService(&fakeAgentRuntimeDao{}, &fakeEventService{}, gatewayOn("c-1"))
 	ar := &agentRuntimes.AgentRuntime{
 		Name:      "plain",
 		ClusterId: "c-1",
@@ -165,7 +165,7 @@ func TestCreate_NoSelectorNoRepository_OK(t *testing.T) {
 // cluster_id is optional: the scheduling cluster is derived from the referenced
 // Gateway's placement, so a fully declarable agent omits it entirely.
 func TestCreate_NoClusterID_OK(t *testing.T) {
-	svc := agentRuntimes.NewAgentRuntimeService(&fakeAgentRuntimeDao{}, &fakeEventService{})
+	svc := agentRuntimes.NewAgentRuntimeService(&fakeAgentRuntimeDao{}, &fakeEventService{}, gatewayOn("c-1"))
 	ar := &agentRuntimes.AgentRuntime{
 		Name:      "cluster-free",
 		GatewayId: "g-1",
@@ -177,7 +177,7 @@ func TestCreate_NoClusterID_OK(t *testing.T) {
 
 func TestUpdateStatus_PersistsTransition(t *testing.T) {
 	dao := &fakeAgentRuntimeDao{getResult: &agentRuntimes.AgentRuntime{Status: strPtr("Pending")}}
-	svc := agentRuntimes.NewAgentRuntimeService(dao, &fakeEventService{})
+	svc := agentRuntimes.NewAgentRuntimeService(dao, &fakeEventService{}, gatewayOn("c-1"))
 
 	got, err := svc.UpdateStatus(context.Background(), "ar-1", "Provisioning", nil)
 	if err != nil {
@@ -198,7 +198,7 @@ func TestUpdateStatus_PersistsTransition(t *testing.T) {
 
 func TestUpdateStatus_SurfacesDegradedMessage(t *testing.T) {
 	dao := &fakeAgentRuntimeDao{getResult: &agentRuntimes.AgentRuntime{Status: strPtr("Running")}}
-	svc := agentRuntimes.NewAgentRuntimeService(dao, &fakeEventService{})
+	svc := agentRuntimes.NewAgentRuntimeService(dao, &fakeEventService{}, gatewayOn("c-1"))
 
 	msg := `SecretSource "amber-key" failed to sync`
 	got, err := svc.UpdateStatus(context.Background(), "ar-1", "Degraded", &msg)
@@ -214,7 +214,7 @@ func TestUpdateStatus_SurfacesDegradedMessage(t *testing.T) {
 // would fire a self-event and risk a status write-back loop).
 func TestUpdateStatus_ShortCircuitsWhenUnchanged(t *testing.T) {
 	dao := &fakeAgentRuntimeDao{getResult: &agentRuntimes.AgentRuntime{Status: strPtr("Running")}}
-	svc := agentRuntimes.NewAgentRuntimeService(dao, &fakeEventService{})
+	svc := agentRuntimes.NewAgentRuntimeService(dao, &fakeEventService{}, gatewayOn("c-1"))
 
 	if _, err := svc.UpdateStatus(context.Background(), "ar-1", "Running", nil); err != nil {
 		t.Fatalf("UpdateStatus returned error: %v", err)

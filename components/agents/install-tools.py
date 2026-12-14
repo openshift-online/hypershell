@@ -5,12 +5,15 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
+import stat
 import sys
 import tarfile
 import tempfile
 import time
 import urllib.error
 import urllib.request
+import zipfile
 
 
 def download(item, directory):
@@ -37,6 +40,25 @@ def download(item, directory):
     return target
 
 
+def extract_zip(archive, target):
+    """Extract regular files and directories only; reject links and escaping paths."""
+    root = target.resolve()
+    with zipfile.ZipFile(archive) as bundle:
+        for member in bundle.infolist():
+            mode = member.external_attr >> 16
+            path = (root / member.filename).resolve()
+            if not path.is_relative_to(root) or stat.S_ISLNK(mode):
+                raise ValueError('Unsafe archive member: ' + member.filename)
+            if member.is_dir():
+                path.mkdir(parents=True, exist_ok=True)
+                continue
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with bundle.open(member) as source, path.open('wb') as output:
+                shutil.copyfileobj(source, output, 1024 * 1024)
+            # Keep only the executable bit from the archive; never setuid/setgid.
+            os.chmod(path, 0o755 if mode & 0o111 else 0o644)
+
+
 def main():
     mode, lock, destination = sys.argv[1:]
     items = json.loads(Path(lock).read_text())
@@ -53,6 +75,9 @@ def main():
             archive = download(item, Path(temporary))
             output = destination / item['name']
             if item.get('directory'):
+                if archive.suffix == '.zip':
+                    extract_zip(archive, destination / item['directory'])
+                    continue
                 with tarfile.open(archive) as tar:
                     tar.extractall(destination / item['directory'], filter='data')
                 continue
@@ -66,7 +91,7 @@ def main():
                             target.write(chunk)
             else:
                 archive.replace(output)
-            os.chmod(output, 0o755)
+            os.chmod(output, 0o644 if item.get('data') else 0o755)
 
 
 if __name__ == '__main__':

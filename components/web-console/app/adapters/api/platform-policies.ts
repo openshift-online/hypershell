@@ -1,4 +1,5 @@
-import { SDKAPIError, type SDKClient } from "@openshift-online/hypershell-sdk";
+import type { PolicyRolloutCondition } from "@openshift-online/hypershell-gateway-management-ui";
+import { SDKAPIError } from "@openshift-online/hypershell-sdk";
 
 import {
   PlatformPolicyOperationError,
@@ -6,9 +7,13 @@ import {
   type PlatformPolicyControlPlane,
   type PlatformPolicyDiagnostic,
   type PlatformPolicyDraft,
+  type PlatformPolicyEnforcementImpact,
   type PlatformPolicyEvaluation,
   type PlatformPolicyFailureKind,
+  type PlatformPolicyFinding,
+  type PlatformPolicyGatewaysRequest,
   type PlatformPolicyGatewayStatus,
+  type PlatformPolicyImpactGateway,
   type PlatformPolicyInvocationContext,
   type PlatformPolicySettings,
   type PlatformPolicyTarget,
@@ -40,12 +45,8 @@ import type { PolicyTransportFactory } from "./policy-transport";
 
 const policiesPath = "/api/hypershell/ext/platform_gateway_policies";
 const settingsPath = "/api/hypershell/ext/platform_policy_settings";
+/** Declared page size of the policy list reads (UIS-PERF-02 rule 2). */
 const listPageSize = 100;
-
-type GatewayNameApi = Pick<SDKClient["gateways"], "list">;
-export type GatewayNameApiFactory = (correlationId: string) => {
-  gateways: GatewayNameApi;
-};
 
 export function platformPolicyFailureKindForStatus(
   statusCode: number,
@@ -95,9 +96,10 @@ function toTarget(value: unknown): PlatformPolicyTarget {
   };
 }
 
-function toGatewayStatus(value: unknown): PlatformPolicyGatewayStatus {
+export function toGatewayStatus(value: unknown): PlatformPolicyGatewayStatus {
   const record = asRecord(value);
   const appliedRevision = asOptionalString(record.applied_revision);
+  const gatewayName = asOptionalString(record.gateway_name);
   const message = asOptionalString(record.message);
   const revision = asOptionalString(record.revision);
   return {
@@ -105,10 +107,47 @@ function toGatewayStatus(value: unknown): PlatformPolicyGatewayStatus {
     condition: toRolloutCondition(record.condition),
     effectiveMode: toPolicyMode(record.effective_mode),
     gatewayId: asString(record.gateway_id),
+    ...(gatewayName ? { gatewayName } : {}),
     ...(message ? { message } : {}),
+    nonCompliantSandboxCount: asNumber(record.non_compliant_sandbox_count),
     ...(revision ? { revision } : {}),
     wouldReject24h: asNumber(record.would_reject_24h),
   };
+}
+
+function toImpactGateway(value: unknown): PlatformPolicyImpactGateway {
+  const record = asRecord(value);
+  const gatewayName = asOptionalString(record.gateway_name);
+  const message = asOptionalString(record.message);
+  return {
+    condition: toRolloutCondition(record.condition),
+    gatewayId: asString(record.gateway_id),
+    ...(gatewayName ? { gatewayName } : {}),
+    ...(message ? { message } : {}),
+    wouldReject24h: asNumber(record.would_reject_24h),
+  };
+}
+
+export function toPlatformPolicyEnforcementImpact(
+  value: unknown,
+): PlatformPolicyEnforcementImpact {
+  const record = asRecord(value);
+  return {
+    affectedGateways: asNumber(record.affected_gateways),
+    gateways: asNumber(record.gateways),
+    pendingGateways: asNumber(record.pending_gateways),
+    // The contract caps top_gateways at 10; the slice keeps the view bounded
+    // even when a server returns more.
+    topGateways: asArray(record.top_gateways).slice(0, 10).map(toImpactGateway),
+    unsupportedGateways: asNumber(record.unsupported_gateways),
+    wouldAddDefaults24h: asNumber(record.would_add_defaults_24h),
+    wouldReject24h: asNumber(record.would_reject_24h),
+  };
+}
+
+function toPlatformPolicyFinding(value: unknown): PlatformPolicyFinding {
+  const gatewayName = asOptionalString(asRecord(value).gateway_name);
+  return { ...toFinding(value), ...(gatewayName ? { gatewayName } : {}) };
 }
 
 export function toPlatformPolicy(value: unknown): PlatformPolicy {
@@ -128,13 +167,13 @@ export function toPlatformPolicy(value: unknown): PlatformPolicy {
     effectiveMode: toPolicyMode(record.effective_mode),
     enforcementMode: toPolicyMode(record.enforcement_mode),
     findingsLast24h: toFindingCounts(status.findings_last_24h),
-    gateways: asArray(status.gateways).map(toGatewayStatus),
     id: asString(record.id),
     name: asString(record.name),
     rendered: toRenderedRules(record.rendered),
     rollout: {
       applied: asNumber(rollout.applied),
       pending: asNumber(rollout.pending),
+      total: asNumber(rollout.total),
       unsupported: asNumber(rollout.unsupported),
     },
     target: toTarget(record.target),
@@ -229,76 +268,66 @@ function testRequestBody(request: PlatformPolicyTestRequest) {
   return body;
 }
 
-function escapeSearchLiteral(value: string): string {
-  return value.replaceAll("'", "''");
+/**
+ * Longest gateway search text the adapter sends. With quote doubling and
+ * percent-encoding of multi-byte characters the search stays well inside the
+ * 2 KiB URL bound for every input (UIS-PERF-02 rule 1).
+ */
+export const policyGatewaySearchMaxLength = 50;
+
+const conditionSearchValue = {
+  applied: "Applied",
+  pending: "Pending",
+  unsupported: "Unsupported",
+} as const satisfies Record<PolicyRolloutCondition, string>;
+
+function escapeIlikeLiteral(value: string): string {
+  // Quote doubling first, then backslashes, so the escapes added for SQL
+  // wildcards remain single escapes.
+  return value
+    .replaceAll("'", "''")
+    .replaceAll("\\", "\\\\")
+    .replaceAll("%", "\\%")
+    .replaceAll("_", "\\_");
+}
+
+/**
+ * The TSL search of one gateways sub-collection page (PLAT-PGP-23): gateway
+ * name or id text, combined with the condition filter.
+ */
+export function policyGatewaysSearch(
+  request: Pick<PlatformPolicyGatewaysRequest, "condition" | "search">,
+): string | undefined {
+  const clauses: string[] = [];
+  const text = (request.search ?? "")
+    .trim()
+    .slice(0, policyGatewaySearchMaxLength);
+  if (text) {
+    const literal = escapeIlikeLiteral(text);
+    clauses.push(
+      `(gateway_name ilike '%${literal}%' or gateway_id ilike '%${literal}%')`,
+    );
+  }
+  if (request.condition) {
+    clauses.push(`condition = '${conditionSearchValue[request.condition]}'`);
+  }
+  return clauses.length ? clauses.join(" and ") : undefined;
 }
 
 export function createPlatformPolicyControlPlaneAdapter(
   transportFactory: PolicyTransportFactory,
-  gatewayNameApiFactory?: GatewayNameApiFactory,
 ): PlatformPolicyControlPlane {
   const transport = (context: PlatformPolicyInvocationContext) =>
     transportFactory(context.correlationId);
 
-  /**
-   * Resolves gateway display names for rollout rows. `platform-policy:admin`
-   * holds no gateway read authority (SEC-RBAC-30), so a denied lookup falls
-   * back to gateway ids; any other failure propagates.
-   */
-  async function gatewayNames(
-    ids: readonly string[],
-    context: PlatformPolicyInvocationContext,
-  ): Promise<ReadonlyMap<string, string>> {
-    const unique = [...new Set(ids)].filter(Boolean);
-    if (!gatewayNameApiFactory || unique.length === 0) {
-      return new Map();
-    }
-    try {
-      const response = await gatewayNameApiFactory(
-        context.correlationId,
-      ).gateways.list(
-        {
-          page: 1,
-          search: `id in (${unique.map((id) => `'${escapeSearchLiteral(id)}'`).join(", ")})`,
-          size: unique.length,
-        },
-        { signal: context.signal },
-      );
-      return new Map(
-        response.items.map((gateway) => [gateway.id, gateway.name]),
-      );
-    } catch (error) {
-      if (
-        error instanceof SDKAPIError &&
-        platformPolicyFailureKindForStatus(error.statusCode) === "denied"
-      ) {
-        return new Map();
-      }
-      throw error;
-    }
-  }
-
-  async function withGatewayNames(
-    policies: readonly PlatformPolicy[],
-    context: PlatformPolicyInvocationContext,
-  ): Promise<readonly PlatformPolicy[]> {
-    const names = await gatewayNames(
-      policies.flatMap((policy) =>
-        policy.gateways.map((gateway) => gateway.gatewayId),
+  const readImpact = (path: string, context: PlatformPolicyInvocationContext) =>
+    mapFailure(async () =>
+      toPlatformPolicyEnforcementImpact(
+        await transport(context).request("GET", path, {
+          signal: context.signal,
+        }),
       ),
-      context,
     );
-    if (names.size === 0) {
-      return policies;
-    }
-    return policies.map((policy) => ({
-      ...policy,
-      gateways: policy.gateways.map((gateway) => {
-        const gatewayName = names.get(gateway.gatewayId);
-        return gatewayName ? { ...gateway, gatewayName } : gateway;
-      }),
-    }));
-  }
 
   return {
     createPolicy: (draft, context) =>
@@ -337,18 +366,23 @@ export function createPlatformPolicyControlPlaneAdapter(
           }),
         ),
       ),
+    getEnforcementImpact: (context) =>
+      readImpact(`${policiesPath}/enforcement_impact`, context),
     getPolicy: (policyId, context) =>
-      mapFailure(async () => {
-        const policy = toPlatformPolicy(
+      mapFailure(async () =>
+        toPlatformPolicy(
           await transport(context).request(
             "GET",
             `${policiesPath}/${encodeURIComponent(policyId)}`,
             { signal: context.signal },
           ),
-        );
-        const [named] = await withGatewayNames([policy], context);
-        return named ?? policy;
-      }),
+        ),
+      ),
+    getPolicyEnforcementImpact: (policyId, context) =>
+      readImpact(
+        `${policiesPath}/${encodeURIComponent(policyId)}/enforcement_impact`,
+        context,
+      ),
     getSettings: (context) =>
       mapFailure(async () =>
         toPlatformPolicySettings(
@@ -382,7 +416,7 @@ export function createPlatformPolicyControlPlaneAdapter(
           ),
         );
         return {
-          items: asArray(record.items).map(toFinding),
+          items: asArray(record.items).map(toPlatformPolicyFinding),
           page: asNumber(record.page) || request.page,
           size: asNumber(record.size) || request.size,
           total: asNumber(record.total),
@@ -405,7 +439,35 @@ export function createPlatformPolicyControlPlaneAdapter(
             break;
           }
         }
-        return withGatewayNames(policies, context);
+        return policies;
+      }),
+    listPolicyGateways: (policyId, request, context) =>
+      mapFailure(async () => {
+        const query = new URLSearchParams({
+          page: String(request.page),
+          size: String(request.size),
+        });
+        const search = policyGatewaysSearch(request);
+        if (search) {
+          query.set("search", search);
+        }
+        query.set(
+          "orderBy",
+          `${request.sortField ?? "gateway_name"} ${request.direction ?? "asc"}`,
+        );
+        const record = asRecord(
+          await transport(context).request(
+            "GET",
+            `${policiesPath}/${encodeURIComponent(policyId)}/gateways?${query.toString()}`,
+            { signal: context.signal },
+          ),
+        );
+        return {
+          items: asArray(record.items).map(toGatewayStatus),
+          page: asNumber(record.page) || request.page,
+          size: asNumber(record.size) || request.size,
+          total: asNumber(record.total),
+        };
       }),
     updatePolicy: (policyId, update: PlatformPolicyUpdate, context) =>
       mapFailure(async () =>

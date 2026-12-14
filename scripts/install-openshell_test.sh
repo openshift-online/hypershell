@@ -88,6 +88,7 @@ case "\$1" in
     ;;
   run)
     printf 'openshell 0.0.116-rhaiv.6\n'
+    exit "\${TEST_RUN_STATUS:-0}"
     ;;
   rm) ;;
   *) echo "unexpected podman subcommand: \$1" >&2; exit 1 ;;
@@ -164,6 +165,143 @@ if grep -Fq 'dummy-secret-value' "$TEST_DIR/podman.log"; then
   echo 'The wrapper leaked an environment variable value into the container command line'
   exit 1
 fi
+
+# Browser login needs the CLI's callback listener to be reachable from the
+# host browser. The wrapper pins and publishes the port on host loopback,
+# and binds 0.0.0.0 in the container, for browser-capable invocations.
+run_wrapper() {
+  : > "$TEST_DIR/podman.log"
+  (
+    cd "$TEST_DIR/work"
+    env HOME="$TEST_DIR/home" \
+      XDG_CONFIG_HOME="$TEST_DIR/home/.config" \
+      CLOUDSDK_CONFIG="$TEST_DIR/home/.config/gcloud" \
+      "$@"
+  )
+}
+expect_callback_port() {
+  grep -Fq -- "-p 127.0.0.1:$1:$1 -e OPENSHELL_CALLBACK_PORT=$1 -e OPENSHELL_CALLBACK_BIND_ADDRESS=0.0.0.0" "$TEST_DIR/podman.log"
+}
+expect_no_published_port() {
+  if grep -Eq -- ' -p |OPENSHELL_CALLBACK' "$TEST_DIR/podman.log"; then
+    echo 'The wrapper published a callback port for a command that does not need one'
+    exit 1
+  fi
+}
+run_wrapper "$OPENSHELL_INSTALL_DIR/openshell" gateway login
+expect_callback_port 18080
+grep -Fq -- '-v '"$TEST_DIR/home/.config/gcloud"':/home/cli/.config/gcloud:ro' "$TEST_DIR/podman.log"
+run_wrapper "$OPENSHELL_INSTALL_DIR/openshell" --gateway-insecure -g dev gw login
+expect_callback_port 18080
+run_wrapper OPENSHELL_CALLBACK_PORT=19876 "$OPENSHELL_INSTALL_DIR/openshell" gateway add https://gw.example.com
+expect_callback_port 19876
+run_wrapper OPENSHELL_CALLBACK_PORT=65535 "$OPENSHELL_INSTALL_DIR/openshell" gateway --workspace add login
+expect_callback_port 65535
+run_wrapper "$OPENSHELL_INSTALL_DIR/openshell" gateway add --local http://gw.example.com --oidc-issuer=https://issuer.example.com
+expect_callback_port 18080
+run_wrapper "$OPENSHELL_INSTALL_DIR/openshell" gateway list
+expect_no_published_port
+run_wrapper "$OPENSHELL_INSTALL_DIR/openshell" sandbox connect add
+expect_no_published_port
+run_wrapper "$OPENSHELL_INSTALL_DIR/openshell" -g gateway sandbox connect add
+expect_no_published_port
+run_wrapper "$OPENSHELL_INSTALL_DIR/openshell" gateway select login
+expect_no_published_port
+run_wrapper "$OPENSHELL_INSTALL_DIR/openshell" gateway login --help
+expect_no_published_port
+run_wrapper "$OPENSHELL_INSTALL_DIR/openshell" gateway add http://gw.example.com
+expect_no_published_port
+run_wrapper "$OPENSHELL_INSTALL_DIR/openshell" gateway add https://gw.example.com --local
+expect_no_published_port
+run_wrapper "$OPENSHELL_INSTALL_DIR/openshell" gateway add --remote user@gw.example.com https://gw.example.com
+expect_no_published_port
+run_wrapper "$OPENSHELL_INSTALL_DIR/openshell" gateway add ssh://user@gw.example.com:8080
+expect_no_published_port
+run_wrapper OPENSHELL_OIDC_CLIENT_SECRET=dummy-secret-value "$OPENSHELL_INSTALL_DIR/openshell" \
+  gateway add https://gw.example.com --oidc-issuer https://issuer.example.com
+expect_no_published_port
+run_wrapper OPENSHELL_NO_BROWSER=1 "$OPENSHELL_INSTALL_DIR/openshell" gateway login
+expect_no_published_port
+grep -Fq -- '-e OPENSHELL_NO_BROWSER' "$TEST_DIR/podman.log"
+run_wrapper OPENSHELL_NO_BROWSER=TrUe "$OPENSHELL_INSTALL_DIR/openshell" gateway login
+expect_no_published_port
+run_wrapper OPENSHELL_NO_BROWSER=0 "$OPENSHELL_INSTALL_DIR/openshell" gateway login
+expect_callback_port 18080
+for bad_port in 0 65536 08080 abc 999999999999999999999999; do
+  if run_wrapper OPENSHELL_CALLBACK_PORT="$bad_port" "$OPENSHELL_INSTALL_DIR/openshell" gateway login 2> "$TEST_DIR/error.log"; then
+    echo "The wrapper accepted OPENSHELL_CALLBACK_PORT=$bad_port"
+    exit 1
+  fi
+  grep -q 'OPENSHELL_CALLBACK_PORT must be a port number' "$TEST_DIR/error.log"
+  if grep -q '^run ' "$TEST_DIR/podman.log"; then
+    echo 'The wrapper started the container with an invalid callback port'
+    exit 1
+  fi
+done
+# When the engine cannot start the container because the port is in use
+# (docker exits 125, rootless podman with pasta 126), the wrapper keeps the
+# status and says how to recover.
+for engine_status in 125 126; do
+  status=0
+  run_wrapper TEST_RUN_STATUS="$engine_status" "$OPENSHELL_INSTALL_DIR/openshell" gateway login 2> "$TEST_DIR/error.log" || status=$?
+  [[ "$status" -eq "$engine_status" ]]
+  grep -q 'set OPENSHELL_CALLBACK_PORT to a free port' "$TEST_DIR/error.log"
+done
+status=0
+run_wrapper TEST_RUN_STATUS=3 "$OPENSHELL_INSTALL_DIR/openshell" gateway login 2> "$TEST_DIR/error.log" || status=$?
+[[ "$status" -eq 3 ]]
+if grep -q 'OPENSHELL_CALLBACK_PORT' "$TEST_DIR/error.log"; then
+  echo 'The wrapper blamed the callback port for a CLI failure'
+  exit 1
+fi
+
+# OPENSHELL_FORWARD_ENV names more caller variables for the CLI, such as the
+# provider credential that provider create --from-existing reads. The web
+# console's EnMaaS provider command sets it to ANTHROPIC_API_KEY. Names are
+# forwarded by name only, and invalid names fail before the container starts.
+: > "$TEST_DIR/podman.log"
+(
+  cd "$TEST_DIR/work"
+  HOME="$TEST_DIR/home" \
+    XDG_CONFIG_HOME="$TEST_DIR/home/.config" \
+    CLOUDSDK_CONFIG="$TEST_DIR/home/.config/gcloud" \
+    ANTHROPIC_API_KEY=dummy-provider-key \
+    OPENSHELL_FORWARD_ENV='ANTHROPIC_API_KEY,EXTRA_ONE EXTRA_TWO' \
+    "$OPENSHELL_INSTALL_DIR/openshell" provider create --name p --type enmaas --from-existing
+)
+for name in ANTHROPIC_API_KEY EXTRA_ONE EXTRA_TWO; do
+  grep -Fq -- "-e $name " "$TEST_DIR/podman.log"
+done
+if grep -Fq 'dummy-provider-key' "$TEST_DIR/podman.log"; then
+  echo 'The wrapper leaked a forwarded variable value into the container command line'
+  exit 1
+fi
+: > "$TEST_DIR/podman.log"
+(
+  cd "$TEST_DIR/work"
+  HOME="$TEST_DIR/home" "$OPENSHELL_INSTALL_DIR/openshell" gateway list
+)
+if grep -Fq 'ANTHROPIC_API_KEY' "$TEST_DIR/podman.log"; then
+  echo 'The wrapper forwarded ANTHROPIC_API_KEY without OPENSHELL_FORWARD_ENV'
+  exit 1
+fi
+for names in 'ANTHROPIC_API_KEY=dummy-provider-key' '1ABC' '*' 'OK,BAD-NAME'; do
+  : > "$TEST_DIR/podman.log"
+  if (cd "$TEST_DIR/work" && HOME="$TEST_DIR/home" OPENSHELL_FORWARD_ENV=$names \
+    "$OPENSHELL_INSTALL_DIR/openshell" gateway list) > "$TEST_DIR/error.log" 2>&1; then
+    echo "The wrapper accepted an invalid OPENSHELL_FORWARD_ENV: $names"
+    exit 1
+  fi
+  grep -Fq 'OPENSHELL_FORWARD_ENV must list environment variable names' "$TEST_DIR/error.log"
+  if grep -Fq 'dummy-provider-key' "$TEST_DIR/error.log"; then
+    echo 'The wrapper leaked a value from a malformed forwarding list'
+    exit 1
+  fi
+  if grep -q '^run ' "$TEST_DIR/podman.log"; then
+    echo "The wrapper started the container for an invalid OPENSHELL_FORWARD_ENV: $names"
+    exit 1
+  fi
+done
 
 # Restore the native baseline so the failure-atomicity helper below can prove
 # that a missing container engine does not replace an existing installation.

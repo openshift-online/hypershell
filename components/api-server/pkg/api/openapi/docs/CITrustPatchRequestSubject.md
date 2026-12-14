@@ -9,6 +9,7 @@ Name | Type | Description | Notes
 **Ref** | Pointer to **string** |  | [optional]
 **Environment** | Pointer to **string** |  | [optional]
 **RefProtected** | Pointer to **bool** |  | [optional]
+**WorkflowRef** | Pointer to **string** |  | [optional]
 
 ## Methods
 
@@ -153,6 +154,31 @@ SetRefProtected sets RefProtected field to given value.
 `func (o *CITrustPatchRequestSubject) HasRefProtected() bool`
 
 HasRefProtected returns a boolean if a field has been set.
+
+### GetWorkflowRef
+
+`func (o *CITrustPatchRequestSubject) GetWorkflowRef() string`
+
+GetWorkflowRef returns the WorkflowRef field if non-nil, zero value otherwise.
+
+### GetWorkflowRefOk
+
+`func (o *CITrustPatchRequestSubject) GetWorkflowRefOk() (*string, bool)`
+
+GetWorkflowRefOk returns a tuple with the WorkflowRef field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetWorkflowRef
+
+`func (o *CITrustPatchRequestSubject) SetWorkflowRef(v string)`
+
+SetWorkflowRef sets WorkflowRef field to given value.
+
+### HasWorkflowRef
+
+`func (o *CITrustPatchRequestSubject) HasWorkflowRef() bool`
+
+HasWorkflowRef returns a boolean if a field has been set.
 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)

@@ -237,6 +237,20 @@ export function createPlatformPolicyOperations({
         (context) => controlPlane.getPolicy(policyId, context),
         loaded("get", 1),
       ),
+    getEnforcementImpact: (signal) =>
+      execute(
+        "get-impact",
+        signal,
+        (context) => controlPlane.getEnforcementImpact(context),
+        loaded("get-impact", 1),
+      ),
+    getPolicyEnforcementImpact: (policyId, signal) =>
+      execute(
+        "get-policy-impact",
+        signal,
+        (context) => controlPlane.getPolicyEnforcementImpact(policyId, context),
+        loaded("get-policy-impact", 1),
+      ),
     getSettings: (signal) =>
       execute(
         "get-settings",
@@ -260,6 +274,16 @@ export function createPlatformPolicyOperations({
         (context) => controlPlane.listPolicies(context),
         (result, invocation) => {
           loaded("list", result.length)(result, invocation);
+        },
+      ),
+    listPolicyGateways: (policyId, request, signal) =>
+      execute(
+        "list-gateways",
+        signal,
+        (context) =>
+          controlPlane.listPolicyGateways(policyId, request, context),
+        (result, invocation) => {
+          loaded("list-gateways", result.items.length)(result, invocation);
         },
       ),
     setGlobalMode: (mode, signal) =>

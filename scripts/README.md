@@ -9,7 +9,10 @@ make check
 The checks scan Git-tracked files for forbidden or discouraged text, mutable
 external dependencies, dependencies younger than 14 days, and incomplete CI
 component registration. Typographic em dashes (U+2014) are discouraged; use
-ASCII punctuation instead. Every directory under `components/` must declare
+ASCII punctuation instead. The vendored OpenShell chart under
+`charts/openshell/` is exempt from the em-dash rule only, because
+`make vendor-openshell-chart` copies it unchanged from upstream; other
+forbidden terms still apply there. Every directory under `components/` must declare
 its detection paths and lint job, and that job must be included in the stable
 lint summary gate. GitHub Actions and Git dependencies require full commit
 SHAs, remote images require sha256 digests, and Buf plugins require exact

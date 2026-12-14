@@ -48,6 +48,9 @@ func NewServiceLocator(env *environments.Env) ServiceLocator {
 	convergence := newConvergenceStore(&env.Database.SessionFactory, db.NewAdvisoryLockFactory(env.Database.SessionFactory))
 	RegisterConvergenceMetrics(convergence)
 
+	ownership := newGatewayOwnershipDao(&env.Database.SessionFactory)
+	RegisterGatewayBillingOwnerMetrics(ownership)
+
 	return ServiceLocator{
 		gateway: func() GatewayService {
 			return newGatewayService(
@@ -59,7 +62,7 @@ func NewServiceLocator(env *environments.Env) ServiceLocator {
 			)
 		},
 		list:      newGatewayListService(&env.Database.SessionFactory),
-		ownership: newGatewayOwnershipDao(&env.Database.SessionFactory),
+		ownership: ownership,
 	}
 }
 
@@ -577,6 +580,7 @@ func init() {
 	db.RegisterMigration(migrationAddConvergenceTracking())
 	db.RegisterMigration(migrationReplaceRetiredPlacementLabels())
 	db.RegisterMigration(migrationAddTargetAndDeployedBundle())
+	db.RegisterMigration(migrationAddSourceCommit())
 }
 
 // gatewayGRPCResources declares every GatewayService method for authorization.

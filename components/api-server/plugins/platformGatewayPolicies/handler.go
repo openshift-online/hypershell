@@ -3,7 +3,6 @@ package platformGatewayPolicies
 import (
 	"context"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -64,17 +63,11 @@ func (h *handler) view(ctx context.Context, p *PlatformGatewayPolicy, globalMode
 	if svcErr != nil {
 		return policyView{}, svcErr
 	}
-	perGateway, svcErr := h.service.CountFindingsByGateway(ctx, p.Name, since)
-	if svcErr != nil {
-		return policyView{}, svcErr
-	}
 	return policyView{
-		globalMode:      globalMode,
-		validation:      ve,
-		counts24h:       counts,
-		gatewayCounts:   perGateway,
-		includeTarget:   true,
-		includeRollouts: true,
+		globalMode:    globalMode,
+		validation:    ve,
+		counts24h:     counts,
+		includeTarget: true,
 	}, nil
 }
 
@@ -87,6 +80,12 @@ func (h *handler) present(ctx context.Context, p *PlatformGatewayPolicy) (interf
 	if svcErr != nil {
 		return nil, svcErr
 	}
+	counts, svcErr := h.service.RolloutCounts(ctx, []string{p.ID})
+	if svcErr != nil {
+		return nil, svcErr
+	}
+	c := counts[p.ID]
+	v.rollout = &c
 	return PresentPolicy(p, v), nil
 }
 
@@ -112,11 +111,23 @@ func (h *handler) List(w http.ResponseWriter, r *http.Request) {
 				Total: openapi.PtrInt32(int32(paging.Total)),
 				Items: []openapi.PlatformGatewayPolicy{},
 			}
+			// One grouped query computes the rollout counts of every policy on
+			// the page (PLAT-PGP-22, STD-API-03).
+			ids := make([]string, 0, len(items))
+			for i := range items {
+				ids = append(ids, items[i].ID)
+			}
+			rollout, svcErr := h.service.RolloutCounts(ctx, ids)
+			if svcErr != nil {
+				return nil, svcErr
+			}
 			for i := range items {
 				v, svcErr := h.view(ctx, &items[i], mode, defaults)
 				if svcErr != nil {
 					return nil, svcErr
 				}
+				c := rollout[items[i].ID]
+				v.rollout = &c
 				list.Items = append(list.Items, PresentPolicy(&items[i], v))
 			}
 			if listArgs.Fields != nil {
@@ -319,28 +330,143 @@ func (h *handler) Findings(w http.ResponseWriter, r *http.Request) {
 				return nil, svcErr
 			}
 			q := r.URL.Query()
-			page, size := pageArgs(q.Get("page"), q.Get("size"))
+			sq, svcErr := parseSubCollectionQuery(q, findingsSubCollection)
+			if svcErr != nil {
+				return nil, svcErr
+			}
 			outcome := q.Get("outcome")
 			if outcome != "" && outcome != OutcomeWouldReject && outcome != OutcomeWouldAddDefaults {
 				return nil, errors.Validation("outcome must be would_reject or would_add_defaults")
 			}
 			items, total, svcErr := h.service.ListFindings(r.Context(), FindingQuery{
-				PolicyName: p.Name,
-				GatewayID:  q.Get("gateway_id"),
-				Outcome:    outcome,
-				Limit:      size,
-				Offset:     (page - 1) * size,
+				PolicyName:  p.Name,
+				GatewayID:   q.Get("gateway_id"),
+				Outcome:     outcome,
+				Limit:       sq.Size,
+				Offset:      sq.Offset(),
+				OldestFirst: len(sq.OrderBy) > 0 && !sq.OrderBy[0].Desc,
 			})
 			if svcErr != nil {
 				return nil, svcErr
 			}
-			return presentFindingList(items, page, size, total), nil
+			names, svcErr := h.findingGatewayNames(r.Context(), items)
+			if svcErr != nil {
+				return nil, svcErr
+			}
+			return presentFindingList(items, names, sq.Page, total), nil
 		},
 	}
 	handlers.HandleList(w, r, cfg)
 }
 
-func presentFindingList(items []Finding, page, size int, total int64) openapi.PolicyAuditFindingList {
+// findingGatewayNames joins the names of the gateways of one page of findings
+// that the caller may read (PLAT-PGP-21, SEC-RBAC-30) with one bounded query.
+func (h *handler) findingGatewayNames(ctx context.Context, items []Finding) (map[string]string, *errors.ServiceError) {
+	scope, svcErr := h.visibility.gatewayNameScope(ctx)
+	if svcErr != nil {
+		return nil, svcErr
+	}
+	seen := map[string]bool{}
+	ids := []string{}
+	for _, f := range items {
+		if !seen[f.GatewayID] {
+			seen[f.GatewayID] = true
+			ids = append(ids, f.GatewayID)
+		}
+	}
+	return h.service.GatewayNames(ctx, ids, scope)
+}
+
+// PolicyGateways lists one page of a policy's rollout entries (PLAT-PGP-23).
+func (h *handler) PolicyGateways(w http.ResponseWriter, r *http.Request) {
+	cfg := &handlers.HandlerConfig{
+		Action: func() (interface{}, *errors.ServiceError) {
+			ctx := r.Context()
+			p, svcErr := h.service.Get(ctx, mux.Vars(r)["id"])
+			if svcErr != nil {
+				return nil, svcErr
+			}
+			sq, svcErr := parseSubCollectionQuery(r.URL.Query(), gatewaysSubCollection)
+			if svcErr != nil {
+				return nil, svcErr
+			}
+			scope, svcErr := h.visibility.gatewayNameScope(ctx)
+			if svcErr != nil {
+				return nil, svcErr
+			}
+			items, total, svcErr := h.service.ListRollout(ctx, p, h.now().Add(-24*time.Hour), sq, scope)
+			if svcErr != nil {
+				return nil, svcErr
+			}
+			return presentGatewayList(items, sq.Page, total), nil
+		},
+	}
+	handlers.HandleList(w, r, cfg)
+}
+
+// GlobalEnforcementImpact summarizes every policy for the global toggle
+// (PLAT-PGP-24).
+func (h *handler) GlobalEnforcementImpact(w http.ResponseWriter, r *http.Request) {
+	cfg := &handlers.HandlerConfig{
+		Action: func() (interface{}, *errors.ServiceError) {
+			policies, svcErr := h.service.All(r.Context())
+			if svcErr != nil {
+				return nil, svcErr
+			}
+			return h.impact(r.Context(), policies)
+		},
+	}
+	handlers.HandleGet(w, r, cfg)
+}
+
+// PolicyEnforcementImpact summarizes one policy for its own mode change
+// (PLAT-PGP-24).
+func (h *handler) PolicyEnforcementImpact(w http.ResponseWriter, r *http.Request) {
+	cfg := &handlers.HandlerConfig{
+		Action: func() (interface{}, *errors.ServiceError) {
+			p, svcErr := h.service.Get(r.Context(), mux.Vars(r)["id"])
+			if svcErr != nil {
+				return nil, svcErr
+			}
+			return h.impact(r.Context(), PlatformGatewayPolicyList{p})
+		},
+	}
+	handlers.HandleGet(w, r, cfg)
+}
+
+func (h *handler) impact(ctx context.Context, policies PlatformGatewayPolicyList) (interface{}, *errors.ServiceError) {
+	st, svcErr := h.service.Settings(ctx)
+	if svcErr != nil {
+		return nil, svcErr
+	}
+	scope, svcErr := h.visibility.gatewayNameScope(ctx)
+	if svcErr != nil {
+		return nil, svcErr
+	}
+	is := impactScope(policies, st.Mode)
+	is.Since = h.now().Add(-24 * time.Hour)
+	is.GatewayName = scope
+	out, svcErr := h.service.EnforcementImpact(ctx, is)
+	if svcErr != nil {
+		return nil, svcErr
+	}
+	return presentImpact(out), nil
+}
+
+// impactScope collects the policy ids in scope and the names of those whose
+// effective mode is audit (PLAT-PGP-24).
+func impactScope(policies PlatformGatewayPolicyList, globalMode string) ImpactScope {
+	out := ImpactScope{PolicyIDs: []string{}, AuditNames: []string{}}
+	for _, p := range policies {
+		out.PolicyIDs = append(out.PolicyIDs, p.ID)
+		if EffectiveMode(globalMode, p.EnforcementMode) == ModeAudit {
+			out.AuditNames = append(out.AuditNames, p.Name)
+		}
+	}
+	return out
+}
+
+func presentFindingList(items []Finding, names map[string]string, page int, total int64) openapi.PolicyAuditFindingList {
 	kind := "PolicyAuditFindingList"
 	out := openapi.PolicyAuditFindingList{
 		Kind:  &kind,
@@ -350,23 +476,13 @@ func presentFindingList(items []Finding, page, size int, total int64) openapi.Po
 		Items: []openapi.PolicyAuditFinding{},
 	}
 	for _, f := range items {
-		out.Items = append(out.Items, PresentFinding(f))
+		item := PresentFinding(f)
+		if name, ok := names[f.GatewayID]; ok {
+			item.GatewayName = openapi.PtrString(name)
+		}
+		out.Items = append(out.Items, item)
 	}
 	return out
-}
-
-func pageArgs(rawPage, rawSize string) (int, int) {
-	page, size := 1, 100
-	if n, err := strconv.Atoi(rawPage); err == nil && n > 0 {
-		page = n
-	}
-	if n, err := strconv.Atoi(rawSize); err == nil && n > 0 {
-		size = n
-	}
-	if size > 500 {
-		size = 500
-	}
-	return page, size
 }
 
 func (h *handler) GetSettings(w http.ResponseWriter, r *http.Request) {
@@ -444,6 +560,12 @@ func (h *handler) effective(ctx context.Context, gatewayID string) (openapi.Gate
 		Policies:      []openapi.EffectivePolicy{},
 		Findings:      []openapi.PolicyAuditFinding{},
 	}
+	// The gateway's rollout condition per policy is read from the rollout
+	// table (PLAT-PGP-19, PLAT-PGP-22).
+	rollout, svcErr := h.service.GatewayRollout(ctx, gatewayID)
+	if svcErr != nil {
+		return openapi.GatewayEffectivePolicies{}, svcErr
+	}
 	for _, p := range policies {
 		target, err := DecodeTarget(p.Target)
 		if err != nil {
@@ -452,7 +574,7 @@ func (h *handler) effective(ctx context.Context, gatewayID string) (openapi.Gate
 		if !target.Applies(gatewayID) {
 			continue
 		}
-		out.Policies = append(out.Policies, presentEffective(p, target, mode, gatewayID, seeTargets))
+		out.Policies = append(out.Policies, presentEffective(p, target, mode, rollout, seeTargets))
 	}
 	findings, _, svcErr := h.service.ListFindings(ctx, FindingQuery{GatewayID: gatewayID, Limit: maxEffectiveFindings})
 	if svcErr != nil {
@@ -469,7 +591,7 @@ func (h *handler) effective(ctx context.Context, gatewayID string) (openapi.Gate
 	return out, nil
 }
 
-func presentEffective(p *PlatformGatewayPolicy, target Target, globalMode, gatewayID string, seeTargets bool) openapi.EffectivePolicy {
+func presentEffective(p *PlatformGatewayPolicy, target Target, globalMode string, rollout map[string]GatewayStatus, seeTargets bool) openapi.EffectivePolicy {
 	effective := EffectiveMode(globalMode, p.EnforcementMode)
 	reason := "audit"
 	switch {
@@ -492,12 +614,10 @@ func presentEffective(p *PlatformGatewayPolicy, target Target, globalMode, gatew
 		Condition:           openapi.PtrString(ConditionPending),
 		UpdatedAt:           openapi.PtrTime(p.UpdatedAt),
 	}
-	if st, err := DecodeStatus(p.Status); err == nil {
-		if g, ok := st.Gateways[gatewayID]; ok {
-			out.Condition = openapi.PtrString(g.Condition)
-			if g.Revision != "" {
-				out.Revision = openapi.PtrString(g.Revision)
-			}
+	if g, ok := rollout[p.ID]; ok {
+		out.Condition = openapi.PtrString(g.Condition)
+		if g.Revision != "" {
+			out.Revision = openapi.PtrString(g.Revision)
 		}
 	}
 	if seeTargets {

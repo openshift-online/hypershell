@@ -1,6 +1,10 @@
 package serviceAccounts
 
-import "time"
+import (
+	"time"
+
+	"github.com/openshift-online/hypershell/components/api-server/plugins/defaultWorkspaceBootstrap"
+)
 
 type listItemResponse struct {
 	ID              string     `json:"id"`
@@ -13,6 +17,7 @@ type listItemResponse struct {
 	CreatedByUserID string     `json:"created_by_user_id"`
 	ClientID        string     `json:"client_id"`
 	Subject         string     `json:"subject"`
+	Workspaces      []string   `json:"workspaces"`
 	ExpiresAt       time.Time  `json:"expires_at"`
 	RevokedAt       *time.Time `json:"revoked_at"`
 	LastError       *string    `json:"last_error"`
@@ -44,20 +49,36 @@ type capabilitiesResponse struct {
 }
 
 type listResponse struct {
-	Page         int                  `json:"page"`
-	Size         int                  `json:"size"`
-	Total        int64                `json:"total"`
-	Capabilities capabilitiesResponse `json:"capabilities"`
-	Items        []listItemResponse   `json:"items"`
+	Page                int                         `json:"page"`
+	Size                int                         `json:"size"`
+	Total               int64                       `json:"total"`
+	WorkspaceVisibility workspaceVisibilityResponse `json:"workspace_visibility"`
+	Capabilities        capabilitiesResponse        `json:"capabilities"`
+	Items               []listItemResponse          `json:"items"`
+}
+
+type workspaceVisibilityResponse struct {
+	Status  string `json:"status"`
+	Code    string `json:"code,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+func presentWorkspaceVisibility(visibility defaultWorkspaceBootstrap.VisibilityStatus) workspaceVisibilityResponse {
+	return workspaceVisibilityResponse{Status: visibility.Status, Code: visibility.Code, Message: visibility.Message}
 }
 
 func presentItem(account *OpenShellGatewayServiceAccount) listItemResponse {
+	workspaces := account.Workspaces
+	if workspaces == nil {
+		workspaces = []string{}
+	}
 	return listItemResponse{
 		ID: account.ID, GatewayID: account.GatewayID, Name: account.Name,
 		Description: account.Description, CredentialType: account.CredentialType,
 		Role: account.Role, Status: account.Status, CreatedByUserID: account.CreatedByUserID,
 		ClientID: account.KeycloakClientID, Subject: account.Subject,
-		ExpiresAt: account.ExpiresAt, RevokedAt: account.RevokedAt,
+		Workspaces: workspaces,
+		ExpiresAt:  account.ExpiresAt, RevokedAt: account.RevokedAt,
 		LastError: account.LastError, CreatedAt: account.CreatedAt, UpdatedAt: account.UpdatedAt,
 	}
 }

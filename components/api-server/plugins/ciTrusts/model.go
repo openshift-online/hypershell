@@ -1,6 +1,7 @@
 package ciTrusts
 
 import (
+	"github.com/openshift-online/hypershell/components/api-server/pkg/cisubject"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	"gorm.io/gorm"
 )
@@ -26,16 +27,32 @@ type CITrust struct {
 	SubjectRef          *string `json:"subject_ref"`
 	SubjectEnvironment  *string `json:"subject_environment"`
 	SubjectRefProtected *bool   `json:"subject_ref_protected"`
-	Role                string  `json:"role"`
+	// SubjectWorkflowRef matches the GitHub job_workflow_ref claim (PLAT-DATA-25).
+	SubjectWorkflowRef *string `json:"subject_workflow_ref" gorm:"column:subject_workflow_ref"`
+	Role               string  `json:"role"`
 	// RepositoryID is the ownership mark set by the control-plane declarative
 	// import reconciler (SEC-RBAC-26, PLAT-DATA-25). It is NULL for a CITrust
 	// created directly over REST or hsctl apply, and carries the owning
 	// Repository id for an imported trust so prune is scoped per-Repository. It is
 	// set server-side from trusted metadata, never from a client request body.
-	RepositoryID           *string `json:"repository_id" gorm:"column:repository_id;index"`
+	RepositoryID *string `json:"repository_id" gorm:"column:repository_id;index"`
+	// SourceCommitSha is the 40-hex commit from which the declarative .hypershell
+	// import last created or changed this resource (PLAT-DATA-11, "Source commit").
+	// It is read-only: set server-side only from the import metadata
+	// (x-hypershell-import-commit-sha), never from a client body, and nil for a
+	// resource created directly through the REST API or hsctl apply.
+	SourceCommitSha        *string `json:"source_commit_sha" gorm:"column:source_commit_sha"`
 	StatusExchangeEndpoint *string `json:"status_exchange_endpoint"`
 	StatusWorkspace        *string `json:"status_workspace"`
 	StatusWorkflowHint     *string `json:"status_workflow_hint"`
+	// RegisteredRepositoryID is the Verified Repository that the subject names,
+	// found by the repository lookup or set by the link on verification
+	// (PLAT-DATA-42). It is empty when there is none. No client value sets it.
+	RegisteredRepositoryID string `json:"registered_repository_id" gorm:"column:registered_repository_id"`
+	// RepositoryRegistration and EnforceWouldBlock are computed at read time
+	// from the registered Repository (PLAT-DATA-42); they are not stored.
+	RepositoryRegistration string   `json:"repository_registration" gorm:"-"`
+	EnforceWouldBlock      []string `json:"enforce_would_block" gorm:"-"`
 }
 
 // TableName pins the table to the clean plural "ci_trusts" that the OpenAPI
@@ -51,6 +68,7 @@ type CITrustPatchRequest struct {
 	SubjectRef          *string `json:"subject_ref"`
 	SubjectEnvironment  *string `json:"subject_environment"`
 	SubjectRefProtected *bool   `json:"subject_ref_protected"`
+	SubjectWorkflowRef  *string `json:"subject_workflow_ref"`
 	Role                *string `json:"role"`
 }
 
@@ -73,4 +91,18 @@ func (d *CITrust) BeforeCreate(tx *gorm.DB) error {
 // same shape for pre-existing rows so new and old rows resolve identically.
 func DeriveName(ciProviderID, gatewayID, role string) string {
 	return ciProviderID + "/" + gatewayID + "/" + role
+}
+
+// Subject returns the forge-discriminated claim matcher the trust declares
+// (PLAT-DATA-25), for validation against the CIProvider forge and for claim
+// matching.
+func (d *CITrust) Subject() cisubject.Subject {
+	return cisubject.Subject{
+		Repository:   d.SubjectRepository,
+		ProjectPath:  d.SubjectProjectPath,
+		Ref:          d.SubjectRef,
+		Environment:  d.SubjectEnvironment,
+		WorkflowRef:  d.SubjectWorkflowRef,
+		RefProtected: d.SubjectRefProtected,
+	}
 }

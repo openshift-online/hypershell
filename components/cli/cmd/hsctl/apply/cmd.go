@@ -61,18 +61,8 @@ func run(cmd *cobra.Command, argv []string) error {
 		return fmt.Errorf("must specify either -f or -k")
 	}
 
-	cfg, err := config.Load()
-	if err != nil {
-		return err
-	}
-
-	conn, err := connection.NewConnectionBuilder().Config(cfg).Build()
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-
 	var resources []Resource
+	var err error
 
 	if args.filename != "" {
 		resources, err = loadFromFile(args.filename)
@@ -85,6 +75,23 @@ func run(cmd *cobra.Command, argv []string) error {
 			return err
 		}
 	}
+
+	// Check every loaded document before the first request, also with
+	// --dry-run, so a refused input applies nothing (PLAT-PSA-26).
+	if err := refusePlatformServiceAccounts(resources); err != nil {
+		return err
+	}
+
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+
+	conn, err := connection.NewConnectionBuilder().Config(cfg).Build()
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
 
 	results := []map[string]interface{}{}
 
@@ -138,6 +145,37 @@ func run(cmd *cobra.Command, argv []string) error {
 	}
 
 	return nil
+}
+
+// platformServiceAccountKind is refused by apply: an account with federated
+// credentials is declared only in the .hypershell root of a registered
+// Repository, and an account with a client secret is created with
+// 'hsctl create platformServiceAccount' (PLAT-PSA-26). This is a client-side
+// guard; the API refusals remain the enforcement point for other clients.
+const platformServiceAccountKind = "PlatformServiceAccount"
+
+// refusePlatformServiceAccounts returns an error naming every
+// PlatformServiceAccount document, whatever its content, or nil when there is
+// none.
+func refusePlatformServiceAccounts(resources []Resource) error {
+	var refused []string
+	for _, resource := range resources {
+		if resource.Kind != platformServiceAccountKind {
+			continue
+		}
+		name := getName(resource)
+		if name == "" {
+			name = "(no metadata.name)"
+		}
+		refused = append(refused, name)
+	}
+	if len(refused) == 0 {
+		return nil
+	}
+	return fmt.Errorf("refusing to apply: the input contains %s document(s) %s, so no document was applied; "+
+		"a PlatformServiceAccount with federated credentials is declared only in the .hypershell root of a registered Repository, "+
+		"and 'hsctl create platformServiceAccount' creates an account with a client secret",
+		platformServiceAccountKind, strings.Join(refused, ", "))
 }
 
 func loadFromFile(path string) ([]Resource, error) {

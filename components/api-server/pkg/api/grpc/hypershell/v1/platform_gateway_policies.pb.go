@@ -92,15 +92,20 @@ type PlatformGatewayPolicyGatewayStatus struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	GatewayId string                 `protobuf:"bytes,1,opt,name=gateway_id,json=gatewayId,proto3" json:"gateway_id,omitempty"`
 	// Applied, Pending, or Unsupported.
-	Condition             string                 `protobuf:"bytes,2,opt,name=condition,proto3" json:"condition,omitempty"`
-	Revision              string                 `protobuf:"bytes,3,opt,name=revision,proto3" json:"revision,omitempty"`
-	AppliedRevision       string                 `protobuf:"bytes,4,opt,name=applied_revision,json=appliedRevision,proto3" json:"applied_revision,omitempty"`
-	EffectiveMode         string                 `protobuf:"bytes,5,opt,name=effective_mode,json=effectiveMode,proto3" json:"effective_mode,omitempty"`
-	Message               string                 `protobuf:"bytes,6,opt,name=message,proto3" json:"message,omitempty"`
+	Condition       string `protobuf:"bytes,2,opt,name=condition,proto3" json:"condition,omitempty"`
+	Revision        string `protobuf:"bytes,3,opt,name=revision,proto3" json:"revision,omitempty"`
+	AppliedRevision string `protobuf:"bytes,4,opt,name=applied_revision,json=appliedRevision,proto3" json:"applied_revision,omitempty"`
+	EffectiveMode   string `protobuf:"bytes,5,opt,name=effective_mode,json=effectiveMode,proto3" json:"effective_mode,omitempty"`
+	Message         string `protobuf:"bytes,6,opt,name=message,proto3" json:"message,omitempty"`
+	// A sample of at most 20 non-compliant sandbox names, sorted (PLAT-PGP-16).
 	NonCompliantSandboxes []string               `protobuf:"bytes,7,rep,name=non_compliant_sandboxes,json=nonCompliantSandboxes,proto3" json:"non_compliant_sandboxes,omitempty"`
 	ObservedAt            *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=observed_at,json=observedAt,proto3" json:"observed_at,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// The total number of running sandboxes on the gateway that do not comply
+	// with this enforced policy (PLAT-PGP-16). It is not capped and can exceed
+	// the number of names in non_compliant_sandboxes.
+	NonCompliantSandboxCount int32 `protobuf:"varint,9,opt,name=non_compliant_sandbox_count,json=nonCompliantSandboxCount,proto3" json:"non_compliant_sandbox_count,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *PlatformGatewayPolicyGatewayStatus) Reset() {
@@ -187,6 +192,13 @@ func (x *PlatformGatewayPolicyGatewayStatus) GetObservedAt() *timestamppb.Timest
 		return x.ObservedAt
 	}
 	return nil
+}
+
+func (x *PlatformGatewayPolicyGatewayStatus) GetNonCompliantSandboxCount() int32 {
+	if x != nil {
+		return x.NonCompliantSandboxCount
+	}
+	return 0
 }
 
 // PlatformGatewayPolicy is a platform-scoped admission rule set: forbid-only
@@ -1263,7 +1275,7 @@ const file_hypershell_v1_platform_gateway_policies_proto_rawDesc = "" +
 	"\x03all\x18\x01 \x01(\bR\x03all\x12\x1f\n" +
 	"\vgateway_ids\x18\x02 \x03(\tR\n" +
 	"gatewayIds\x12\x18\n" +
-	"\aexclude\x18\x03 \x03(\tR\aexclude\"\xde\x02\n" +
+	"\aexclude\x18\x03 \x03(\tR\aexclude\"\x9d\x03\n" +
 	"\"PlatformGatewayPolicyGatewayStatus\x12\x1d\n" +
 	"\n" +
 	"gateway_id\x18\x01 \x01(\tR\tgatewayId\x12\x1c\n" +
@@ -1274,7 +1286,8 @@ const file_hypershell_v1_platform_gateway_policies_proto_rawDesc = "" +
 	"\amessage\x18\x06 \x01(\tR\amessage\x126\n" +
 	"\x17non_compliant_sandboxes\x18\a \x03(\tR\x15nonCompliantSandboxes\x12;\n" +
 	"\vobserved_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"observedAt\"\xd7\x03\n" +
+	"observedAt\x12=\n" +
+	"\x1bnon_compliant_sandbox_count\x18\t \x01(\x05R\x18nonCompliantSandboxCount\"\xd7\x03\n" +
 	"\x15PlatformGatewayPolicy\x12:\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +

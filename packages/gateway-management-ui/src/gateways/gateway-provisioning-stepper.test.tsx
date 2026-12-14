@@ -186,4 +186,52 @@ describe("GatewayProvisioningStepper", () => {
       expect(consoleStep.classList.contains("pf-m-success")).toBe(true);
     }
   });
+
+  describe("internal provisioning conditions", () => {
+    const withBootstrapMarker = (
+      markerStatus: ProvisioningCondition["conditionStatus"],
+    ): ProvisioningCondition[] => [
+      { conditionStatus: "Complete", message: "", type: "EnvironmentReady" },
+      { conditionStatus: "Complete", message: "", type: "DatabaseReady" },
+      {
+        conditionStatus: "Complete",
+        message: "",
+        type: "IdentityProviderReady",
+      },
+      {
+        conditionStatus: markerStatus,
+        message: "",
+        type: "DefaultWorkspaceBootstrapReady",
+      },
+      { conditionStatus: "Complete", message: "", type: "GatewayDeployed" },
+      { conditionStatus: "Complete", message: "", type: "GatewayHealthy" },
+    ];
+
+    // Verifies: GTW-PROG-06.01
+    it("does not render DefaultWorkspaceBootstrapReady as a step", () => {
+      renderStepper(withBootstrapMarker("Complete"), "Running", true);
+
+      expect(screen.queryByText("DefaultWorkspaceBootstrapReady")).toBeNull();
+      expect(
+        document.getElementById("DefaultWorkspaceBootstrapReady"),
+      ).toBeNull();
+      expect(screen.getByText("Health verified")).toBeTruthy();
+    });
+
+    // Verifies: GTW-PROG-06.02
+    it("completes provisioning while the bootstrap marker is still pending", () => {
+      const { container } = renderStepper(
+        withBootstrapMarker("Pending"),
+        "Running",
+        true,
+      );
+
+      expect(screen.getByText("Console ready")).toBeTruthy();
+      expect(
+        container.querySelectorAll(
+          ".pf-v6-c-progress-stepper__step.pf-m-success",
+        ),
+      ).toHaveLength(7);
+    });
+  });
 });

@@ -89,6 +89,10 @@ type Client struct {
 	mu          sync.Mutex
 	token       string
 	tokenExpiry time.Time
+
+	// scopeMu serializes convergence of the shared management client scope
+	// (platform_client.go).
+	scopeMu sync.Mutex
 }
 
 func NewClient(serverURL, realm, clientID, clientSecret string) *Client {
@@ -107,6 +111,8 @@ func (c *Client) Configured() bool {
 }
 
 func (c *Client) issuer() string { return fmt.Sprintf("%s/realms/%s", c.serverURL, c.realm) }
+
+func (c *Client) Issuer() string { return c.issuer() }
 
 type kcClient struct {
 	ID                           string            `json:"id,omitempty"`
@@ -685,6 +691,33 @@ func (c *Client) listManagedClientsByScan(ctx context.Context, gatewayID string)
 	return out, nil
 }
 
+func (c *Client) GetManagedClient(ctx context.Context, clientID, gatewayID, serviceAccountID string) (*ManagedClient, error) {
+	clientUUID, err := c.clientUUID(ctx, clientID)
+	if err != nil {
+		return nil, err
+	}
+	if clientUUID == "" {
+		return nil, nil
+	}
+	client, err := c.getClient(ctx, clientUUID)
+	if errors.Is(err, ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if client.Attributes[managedAttribute] != "true" ||
+		client.Attributes[gatewayIDAttribute] != gatewayID ||
+		client.Attributes[serviceAccountIDAttribute] != serviceAccountID {
+		return nil, ErrNotManaged
+	}
+	return &ManagedClient{
+		UUID: client.ID, ClientID: client.ClientID,
+		GatewayID:        client.Attributes[gatewayIDAttribute],
+		ServiceAccountID: client.Attributes[serviceAccountIDAttribute],
+	}, nil
+}
+
 // managedClientQuery builds the Keycloak attribute search expression. Keycloak
 // separates pairs with spaces, so a gateway ID containing whitespace cannot be
 // expressed and is rejected rather than silently matching something else.
@@ -1064,6 +1097,12 @@ func (c *Client) replaceProtocolMappers(ctx context.Context, clientUUID, gateway
 	return nil
 }
 
+// ClientSecret reads the current credential of a confidential client. Callers
+// must first confirm the client is HyperShell-managed (GetManagedClient).
+func (c *Client) ClientSecret(ctx context.Context, clientUUID string) (string, error) {
+	return c.getClientSecret(ctx, clientUUID)
+}
+
 func (c *Client) getClientSecret(ctx context.Context, clientUUID string) (string, error) {
 	body, status, err := c.admin(ctx, http.MethodGet, fmt.Sprintf("/admin/realms/%s/clients/%s/client-secret", c.realm, url.PathEscape(clientUUID)), nil)
 	if err != nil {
@@ -1266,6 +1305,9 @@ func (c *Client) admin(ctx context.Context, method, path string, body []byte) ([
 func (c *Client) adminRaw(ctx context.Context, method, path string, body []byte) ([]byte, int, http.Header, error) {
 	if err := c.ensureAdminToken(ctx); err != nil {
 		return nil, 0, nil, err
+	}
+	if method != http.MethodGet {
+		recordAdminWrite(ctx)
 	}
 	var reader io.Reader
 	if body != nil {

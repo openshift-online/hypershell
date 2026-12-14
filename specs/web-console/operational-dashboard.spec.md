@@ -1,12 +1,14 @@
 # Operational Dashboard
 
+> **Dashboard-operator access (WEB-OPS-04, SEC-RBAC-37):** wherever this document uses `platform:admin` as the gate for a dashboard page, metric route, fleet-wide aggregate, navigation item, or badge, the gate SHALL admit a dashboard operator: a user with `dashboard:viewer` or `platform:admin` (`platform:admin` implies `dashboard:viewer`). Gateway-administration capabilities outside the dashboard keep requiring `platform:admin`.
+
 **Status:** Active
 **Version:** 0.4.0
 **Applies to:** `packages/operational-dashboard-ui`, `components/web-console` SPA and BFF, `packages/gateway-management-ui` (display-status aggregation), `components/sdk-typescript` (gateway list client)
 
 ## Purpose
 
-Provide a widgetized operational dashboard in the HyperShell web console where users can assess the health of resources they are authorized to operate. The dashboard composes summary and detail widgets in a customizable grid layout. Live data is loaded through a narrow application port (`DashboardControlPlane`) implemented by the web-console host; a widget whose source is unavailable renders a localized unavailable state rather than disappearing. The approved overview design is represented by the shell-free `Parity/Dashboards/Operational` Storybook story in `specs/web-console/mockups/dashboards/operational-dashboard.parity.stories.tsx`; its approved source visual is GitHub issue #808 and pull request #816.
+Provide a widgetized operational dashboard in the HyperShell web console where users can assess the health of resources they are authorized to operate. The dashboard composes summary and detail widgets in a customizable grid layout. Live data is loaded through a narrow application port (`DashboardControlPlane`) implemented by the web-console host; a widget whose source is unavailable renders a localized unavailable state rather than disappearing. The design reference is the `Mockups/Dashboards/Operational dashboard` Storybook story in `specs/web-console/mockups/dashboards/operational-dashboard.stories.tsx`, sourced from GitHub issue #808 and pull request #816 (design intent, not a contract).
 
 This specification covers the reusable `operational-dashboard-ui` package, the host adapter that loads operational metrics from BFF Prometheus proxy routes and HyperShell REST where noted below, access-scoped dashboard data, SPA and BFF route surfaces, layout persistence, and the widget catalog. Platform inventory metrics (managed clusters and managed databases) are defined in `platform/platform-inventory.spec.md`. Prometheus gateway phase counts (`hypershell_gateways_total`, BFF `GET /api/metrics/gateways`) are defined in `platform/gateway-metrics-dashboard.spec.md` and consumed by this dashboard for `provisioned-gateways` and `gateway-status`. Gateway provision duration and provision outcomes are defined in `platform/gateway-provision-time.spec.md` and `platform/gateway-provision-outcomes.spec.md`. Gateway release adoption (`gateway-releases`, REST gateway-list aggregation grouped by observed `gateway_version`) is defined in `platform/gateway-release-distribution.spec.md` (WEB-OPS-25). The embeddable `GatewayMetricsDashboard` component remains a separate surface.
 
@@ -92,9 +94,9 @@ Access to the operational dashboard SHALL require an authenticated user with per
 
 The dashboard SHALL apply authorization scope before calculating or returning aggregate metrics. The browser SHALL NOT receive fleet aggregates and filter those aggregates locally.
 
-Users with gateway- or sandbox-scoped access SHALL see only gateways and sandboxes authorized for the signed-in user. A user with the `platform:admin` realm role SHALL see all gateways and sandboxes in the platform scope. This resource-scope rule is independent of dashboard-navigation visibility: a non-admin sees the dashboard widgets populated from the resources they can access, while an admin sees the platform-wide resource totals and details.
+Users with gateway- or sandbox-scoped access SHALL see only gateways and sandboxes authorized for the signed-in user. A dashboard operator SHALL see all gateways and sandboxes in the platform scope. A dashboard operator is a user with the `dashboard:viewer` realm role (`security/rbac-enforcement.spec.md` SEC-RBAC-37) or the `platform:admin` realm role; `platform:admin` implies `dashboard:viewer`. Every dashboard-operator gate (the platform-wide dashboard pages, the platform-only metric routes, fleet-wide aggregates, and dashboard navigation) SHALL use this one check. Holding only `dashboard:viewer` SHALL NOT grant any platform-administration capability outside the dashboard, such as the gateway list's search by creator. This resource-scope rule is independent of dashboard-navigation visibility: a non-admin sees the dashboard widgets populated from the resources they can access, while an admin sees the platform-wide resource totals and details.
 
-The dashboard SHALL display an `Admin` badge in the resource-summary widget title when the signed-in user has `platform:admin`. The badge SHALL NOT appear for non-admin users.
+The dashboard SHALL display an `Admin` badge in the resource-summary widget title when the signed-in user is a dashboard operator. The badge SHALL NOT appear for other users.
 
 The SPA route module for `/dashboard` and the dashboard-host root (`/`) SHALL wrap the operational dashboard page in an authorization guard, which:
 
@@ -121,6 +123,13 @@ When OIDC is enabled, the BFF SHALL enforce authentication and resource authoriz
 - WHEN the user navigates to `/dashboard`
 - THEN the BFF SHALL serve `index.html` with HTTP `200`
 - AND `OperationalDashboardPage` SHALL render
+
+#### Scenario: WEB-OPS-04.08 -- Dashboard viewer can open the dashboard without platform:admin
+
+- GIVEN OIDC is enabled and the signed-in user has `dashboard:viewer` and not `platform:admin`
+- WHEN the user navigates to a platform-wide dashboard page or requests a platform-only metric route
+- THEN the BFF SHALL serve the page or the fleet-wide metrics as for `platform:admin`
+- AND the gateway list SHALL NOT offer the platform-admin search by creator
 
 #### Scenario: WEB-OPS-04.03 -- User cannot fetch metrics outside the authorized scope
 
@@ -393,7 +402,7 @@ When the signed-in user has `platform:admin`, the widget title SHALL display an 
 
 ### Requirement: WEB-OPS-33 -- Pod and Sandbox Readiness
 
-The operational overview SHALL include the admin-only `pod-and-sandbox-readiness` widget from the approved `Parity/Dashboards/Operational` story. The BFF SHALL expose `GET /api/metrics/resource-readiness` and return independently optional `pod_readiness_percent`, `sandbox_readiness_percent`, and `unready_resources` fields.
+The operational overview SHALL include the admin-only `pod-and-sandbox-readiness` widget. The BFF SHALL expose `GET /api/metrics/resource-readiness` and return independently optional `pod_readiness_percent`, `sandbox_readiness_percent`, and `unready_resources` fields.
 
 Pod readiness SHALL use `100 * sum(kube_pod_status_ready{condition="true"}) / count(kube_pod_info)`. Sandbox readiness SHALL use `100 * sum(gateway_sandbox_ready) / sum(gateway_sandbox_total)` after replica deduplication by `hypershell.cluster_id`. A missing source or zero denominator SHALL make only that field unavailable; the BFF and UI SHALL NOT substitute `0` or `100`.
 
@@ -409,7 +418,7 @@ Pod readiness SHALL use `100 * sum(kube_pod_status_ready{condition="true"}) / co
 
 ### Requirement: WEB-OPS-34 -- Certificate Health
 
-The operational overview SHALL include the admin-only `certificate-health` widget from the approved `Parity/Dashboards/Operational` story. The BFF SHALL expose `GET /api/metrics/certificate-health` and return `valid_certificates`, `total_certificates`, `expired_certificates`, `status_unavailable`, and nullable `soonest_days_to_expiry` fields derived from the OBS-CPL-10 certificate gauges.
+The operational overview SHALL include the admin-only `certificate-health` widget. The BFF SHALL expose `GET /api/metrics/certificate-health` and return `valid_certificates`, `total_certificates`, `expired_certificates`, `status_unavailable`, and nullable `soonest_days_to_expiry` fields derived from the OBS-CPL-10 certificate gauges.
 
 The widget SHALL show Valid certificates as `x / y`, Days to expiry (soonest), Expired certificates, and Status unavailable. `total_certificates` SHALL equal valid plus expired plus unavailable certificates. Per OBS-CPL-10, `soonest_days_to_expiry` SHALL be the minimum of the replica-deduplicated per-cluster minimums and SHALL be unavailable when no valid finite sample exists; it SHALL NOT be their sum. This route SHALL require `platform:admin` when OIDC is enabled. If no certificate can be evaluated, the widget SHALL show the localized unavailable state. A missing or unreadable certificate SHALL contribute to status unavailable and SHALL NOT be treated as valid or expired.
 
@@ -612,7 +621,7 @@ The dashboard page SHALL derive partial-failure warnings from the adapter result
 
 The dashboard SHALL use PatternFly's `@patternfly/widgetized-dashboard` (`GridLayout`, `WidgetDrawer`, `AddWidgetsButton`) with a four-column grid on `xl`, `lg`, and `md` breakpoints and a single-column stack on `sm`.
 
-The default overview layout template (`defaultDashboardLayoutTemplate`) SHALL place the compact overview widgets from the approved operational parity story. The overview SHALL NOT include the Provisioning dashboard widgets; those widgets belong on `/dashboard/provisioning`.
+The default overview layout template (`defaultDashboardLayoutTemplate`) SHALL place the compact overview widgets listed below. The overview SHALL NOT include the Provisioning dashboard widgets; those widgets belong on `/dashboard/provisioning`.
 
 | Widget type             | Layout item `i`           | Default position (4-column) |
 | ----------------------- | ------------------------- | --------------------------- |

@@ -1,0 +1,665 @@
+import {
+  Alert,
+  AlertActionLink,
+  Button,
+  Checkbox,
+  Form,
+  FormGroup,
+  FormHelperText,
+  HelperText,
+  HelperTextItem,
+  MenuToggle,
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+  ModalVariant,
+  Radio,
+  Select,
+  SelectList,
+  SelectOption,
+  Stack,
+  StackItem,
+  TextInputGroup,
+  TextInputGroupMain,
+  TextInputGroupUtilities,
+  ToggleGroup,
+  ToggleGroupItem,
+  type MenuToggleElement,
+} from "@patternfly/react-core";
+import RhMicronsCloseIcon from "@patternfly/react-icons/dist/esm/icons/rh-microns-close-icon";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useId, useState } from "react";
+import { useIntl } from "react-intl";
+
+import {
+  GatewayOperationError,
+  type GatewayAccessCapabilities,
+  type GatewayAccessGrantInput,
+  type GatewayAccessRole,
+  type GatewayDirectoryUser,
+  type GatewayGrantablePlatformServiceAccount,
+} from "../application/gateway-types";
+import { useGatewayUi } from "../gateway-ui-provider";
+import { messages } from "../messages";
+import { useDebouncedValue } from "../shared/use-debounced-value";
+import {
+  accessDirectoryQueryKey,
+  accessListQueryRoot,
+  accessSearchDebounceMilliseconds,
+  accessServiceAccountLookupQueryKey,
+  accessServiceAccountQueryRoot,
+  pastedClientId,
+} from "./access-data";
+import {
+  actionErrorMessage,
+  assignableRoles,
+  isGrantableServiceAccountStatus,
+  roleDescription,
+  roleLabel,
+  serviceAccountGrantErrorMessage,
+} from "./access-role";
+import {
+  PlatformServiceAccountFinder,
+  type ServiceAccountLookupView,
+} from "./platform-service-account-finder";
+import { WorkspaceAccessCommand } from "./workspace-access-command";
+
+const loadingValue = Symbol();
+const noResultsValue = Symbol();
+
+function DirectoryTypeahead({
+  gatewayId,
+  inputId,
+  isDisabled,
+  onSelect,
+  selected,
+}: {
+  gatewayId: string;
+  inputId: string;
+  isDisabled: boolean;
+  onSelect: (user: GatewayDirectoryUser) => void;
+  selected: GatewayDirectoryUser | null;
+}) {
+  const intl = useIntl();
+  const { gateways } = useGatewayUi();
+  const [isOpen, setIsOpen] = useState(false);
+  const [inputValue, setInputValue] = useState(selected?.username ?? "");
+  const [searchValue, setSearchValue] = useState("");
+  const normalizedSearch = searchValue.trim();
+  const debouncedSearch = useDebouncedValue(
+    normalizedSearch,
+    accessSearchDebounceMilliseconds,
+  );
+  const isSearchPending = normalizedSearch !== debouncedSearch;
+  const directory = useQuery({
+    queryFn: ({ signal }) =>
+      gateways.searchGatewayDirectory(gatewayId, debouncedSearch, signal),
+    queryKey: accessDirectoryQueryKey(gatewayId, debouncedSearch),
+    staleTime: 10_000,
+  });
+
+  const candidates = !isSearchPending ? (directory.data ?? []) : [];
+  const options = candidates.map((candidate) => ({
+    key: candidate.username,
+    label: candidate.name?.trim() ? candidate.name : candidate.username,
+    user: candidate,
+  }));
+
+  const choose = (username: string) => {
+    const match = options.find((option) => option.key === username);
+    if (!match) {
+      return;
+    }
+    onSelect(match.user);
+    setInputValue(match.label);
+    setSearchValue("");
+    setIsOpen(false);
+  };
+
+  const toggle = (toggleRef: React.Ref<MenuToggleElement>) => (
+    <MenuToggle
+      aria-label={intl.formatMessage(messages.accessDirectorySearchLabel)}
+      isDisabled={isDisabled}
+      isExpanded={isOpen}
+      isFullWidth
+      onClick={() => {
+        setIsOpen((open) => !open);
+      }}
+      ref={toggleRef}
+      variant="typeahead"
+    >
+      <TextInputGroup isPlain>
+        <TextInputGroupMain
+          aria-label={intl.formatMessage(messages.accessDirectorySearchLabel)}
+          inputId={inputId}
+          inputProps={{
+            "aria-autocomplete": "list",
+            "aria-busy": isSearchPending || directory.isFetching,
+            autoComplete: "off",
+          }}
+          isExpanded={isOpen}
+          onChange={(_event, value) => {
+            setInputValue(value);
+            setSearchValue(value);
+            setIsOpen(true);
+          }}
+          onClick={() => {
+            setIsOpen(true);
+          }}
+          placeholder={intl.formatMessage(messages.accessFindPeople)}
+          role="combobox"
+          value={inputValue}
+        />
+        {inputValue ? (
+          <TextInputGroupUtilities>
+            <Button
+              aria-label={intl.formatMessage(messages.accessDirectoryClear)}
+              icon={<RhMicronsCloseIcon />}
+              onClick={() => {
+                setInputValue("");
+                setSearchValue("");
+              }}
+              variant="plain"
+            />
+          </TextInputGroupUtilities>
+        ) : null}
+      </TextInputGroup>
+    </MenuToggle>
+  );
+
+  const showLoading = isSearchPending || directory.isPending;
+  const showNoResults =
+    !showLoading && options.length === 0 && !directory.isError;
+
+  return (
+    <Stack hasGutter>
+      <StackItem>
+        <Select
+          id="gateway-access-directory-select"
+          isOpen={isOpen}
+          maxMenuHeight="min(20rem, 40vh)"
+          onOpenChange={setIsOpen}
+          popperProps={{ preventOverflow: true }}
+          onSelect={(_event, value) => {
+            if (typeof value === "string") {
+              choose(value);
+            }
+          }}
+          selected={selected?.username}
+          toggle={toggle}
+          variant="typeahead"
+        >
+          <SelectList>
+            {showLoading ? (
+              <SelectOption isAriaDisabled key="loading" value={loadingValue}>
+                {intl.formatMessage(messages.accessDirectoryLoading)}
+              </SelectOption>
+            ) : showNoResults ? (
+              <SelectOption
+                isAriaDisabled
+                key="no-results"
+                value={noResultsValue}
+              >
+                {intl.formatMessage(messages.accessDirectoryNoResults)}
+              </SelectOption>
+            ) : (
+              options.map((option) => (
+                <SelectOption
+                  description={option.user.username}
+                  key={option.key}
+                  value={option.key}
+                >
+                  {option.label}
+                </SelectOption>
+              ))
+            )}
+          </SelectList>
+        </Select>
+      </StackItem>
+      {directory.isError && !isSearchPending ? (
+        <StackItem>
+          <Alert
+            actionLinks={
+              <AlertActionLink onClick={() => void directory.refetch()}>
+                {intl.formatMessage(messages.retry)}
+              </AlertActionLink>
+            }
+            isInline
+            title={intl.formatMessage(messages.accessDirectoryError)}
+            variant="warning"
+          />
+        </StackItem>
+      ) : null}
+    </Stack>
+  );
+}
+
+type SubjectChoice = "person" | "platform-service-account";
+
+/** The subject a grant succeeded for, kept for the result step. */
+interface GrantedSubject {
+  addToDefault: boolean;
+  serviceAccountName?: string;
+  subject: string | undefined;
+}
+
+/**
+ * Looks up the account the finder points at on this gateway: a pasted client
+ * ID (debounced, one request per distinct value) or the client ID of a selected
+ * option, because the account list does not report access on this gateway
+ * (WEB-ACC-12).
+ */
+function useServiceAccountLookup(
+  gatewayId: string,
+  enabled: boolean,
+  enteredText: string,
+  selectedOption: GatewayGrantablePlatformServiceAccount | null,
+): ServiceAccountLookupView {
+  const { gateways } = useGatewayUi();
+  const queryClient = useQueryClient();
+  const pasted = pastedClientId(enteredText) ?? "";
+  const debouncedPasted = useDebouncedValue(
+    pasted,
+    accessSearchDebounceMilliseconds,
+  );
+  const clientId = selectedOption?.clientId ?? debouncedPasted;
+  const lookup = useQuery({
+    enabled: enabled && clientId !== "",
+    queryFn: ({ signal }) =>
+      gateways.lookupGatewayAccessServiceAccount(gatewayId, clientId, signal),
+    queryKey: accessServiceAccountLookupQueryKey(gatewayId, clientId),
+    retry: false,
+  });
+  const isDenied =
+    lookup.error instanceof GatewayOperationError &&
+    lookup.error.kind === "denied";
+  // A denied lookup means the caller can no longer manage access: refresh the
+  // access list so its capabilities remove the management controls (WEB-ACC-07).
+  useEffect(() => {
+    if (isDenied) {
+      void queryClient.invalidateQueries({
+        queryKey: accessListQueryRoot(gatewayId),
+      });
+    }
+  }, [gatewayId, isDenied, queryClient]);
+  if (!selectedOption && pasted === "") {
+    return { kind: "idle" };
+  }
+  if ((!selectedOption && pasted !== debouncedPasted) || lookup.isPending) {
+    return { kind: "checking" };
+  }
+  if (lookup.isError) {
+    const error = lookup.error;
+    if (error instanceof GatewayOperationError && error.kind === "not-found") {
+      return { clientId, kind: "not-found" };
+    }
+    if (error instanceof GatewayOperationError && error.kind === "denied") {
+      return { kind: "denied" };
+    }
+    return {
+      kind: "error",
+      retry: () => {
+        void lookup.refetch();
+      },
+    };
+  }
+  if (lookup.isFetching) {
+    return { kind: "checking" };
+  }
+  const result = lookup.data;
+  // Already having access takes precedence over a status reason.
+  if (result.hasAccess) {
+    return { kind: "has-access", lookup: result };
+  }
+  if (!isGrantableServiceAccountStatus(result.status)) {
+    return { kind: "unavailable", lookup: result };
+  }
+  return { kind: "found", lookup: result };
+}
+
+/**
+ * The Grant access dialog (WEB-ACC-04): one entry point that grants a gateway
+ * role to a person from the realm directory or to a platform service account
+ * (WEB-ACC-12, WEB-ACC-13).
+ */
+export function GrantAccessDialog({
+  capabilities,
+  gatewayId,
+  initialSubjectChoice = "person",
+  isOpen,
+  onClose,
+}: {
+  capabilities: GatewayAccessCapabilities;
+  gatewayId: string;
+  initialSubjectChoice?: SubjectChoice;
+  isOpen: boolean;
+  onClose: () => void;
+}) {
+  const intl = useIntl();
+  const { gateways } = useGatewayUi();
+  const queryClient = useQueryClient();
+  const titleId = useId();
+  const roles = assignableRoles(capabilities);
+  const [subjectChoice, setSubjectChoice] =
+    useState<SubjectChoice>(initialSubjectChoice);
+  const [selected, setSelected] = useState<GatewayDirectoryUser | null>(null);
+  const [accountText, setAccountText] = useState("");
+  const [accountOption, setAccountOption] =
+    useState<GatewayGrantablePlatformServiceAccount | null>(null);
+  const [role, setRole] = useState<GatewayAccessRole>(roles[0] ?? "user");
+  const [addToDefaultWorkspace, setAddToDefaultWorkspace] = useState(true);
+  const isServiceAccount = subjectChoice === "platform-service-account";
+  const accountLookup = useServiceAccountLookup(
+    gatewayId,
+    isOpen && isServiceAccount,
+    accountText,
+    accountOption,
+  );
+  const grantableAccount =
+    isServiceAccount && accountLookup.kind === "found"
+      ? accountLookup.lookup
+      : undefined;
+  const hasSubject = isServiceAccount
+    ? grantableAccount !== undefined
+    : selected !== null;
+
+  // The account options and lookups are discarded when the dialog closes, so
+  // a reopened dialog shows the current account status and access (WEB-ACC-10).
+  useEffect(
+    () => () => {
+      queryClient.removeQueries({
+        queryKey: accessServiceAccountQueryRoot(gatewayId),
+      });
+    },
+    [gatewayId, queryClient],
+  );
+
+  const accountSubject =
+    grantableAccount && accountOption?.id === grantableAccount.id
+      ? accountOption.subject
+      : undefined;
+
+  const mutation = useMutation({
+    mutationFn: async (addToDefault: boolean): Promise<GrantedSubject> => {
+      const base = { skipDefaultWorkspaceBootstrap: !addToDefault, role };
+      if (isServiceAccount) {
+        if (!grantableAccount) {
+          throw new GatewayOperationError("unknown", {
+            cause: new Error("no grantable platform service account"),
+          });
+        }
+        // The grant uses the ID that the lookup returned; it is never derived
+        // from the client ID (WEB-ACC-12, WEB-ACC-13).
+        await gateways.grantGatewayAccess(gatewayId, {
+          ...base,
+          serviceAccountId: grantableAccount.id,
+        });
+        // Keep the granted account so the result does not depend on the
+        // lookup cache, which reports has_access once it refetches.
+        return {
+          addToDefault,
+          serviceAccountName: grantableAccount.name,
+          subject: accountSubject,
+        };
+      }
+      if (!selected) {
+        throw new GatewayOperationError("unknown", {
+          cause: new Error("no person selected"),
+        });
+      }
+      const input: GatewayAccessGrantInput = {
+        ...base,
+        ...(selected.subject ? { subject: selected.subject } : {}),
+        username: selected.username,
+      };
+      await gateways.grantGatewayAccess(gatewayId, input);
+      return { addToDefault, subject: selected.subject };
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: accessListQueryRoot(gatewayId),
+      });
+      if (role !== "user") {
+        onClose();
+      }
+    },
+    retry: false,
+  });
+  const workspaceFailure =
+    mutation.error instanceof GatewayOperationError &&
+    mutation.error.code === "default-workspace-bootstrap-failed"
+      ? mutation.error
+      : undefined;
+
+  // After a successful "user" grant, swap the form for the workspace-access
+  // command (the directory selection still holds the resolved subject).
+  const grantedForWorkspace =
+    mutation.isSuccess && role === "user" ? mutation.data : undefined;
+  const showWorkspaceStep = grantedForWorkspace !== undefined;
+
+  const close = () => {
+    mutation.reset();
+    onClose();
+  };
+
+  const chooseSubject = (choice: SubjectChoice) => {
+    if (choice === subjectChoice) {
+      return;
+    }
+    // Changing the choice clears the other choice's subject, its lookup
+    // result, and any error, and keeps the dialog open (WEB-ACC-04).
+    mutation.reset();
+    setSelected(null);
+    setAccountText("");
+    setAccountOption(null);
+    setSubjectChoice(choice);
+  };
+
+  const failureTitle = workspaceFailure
+    ? intl.formatMessage(messages.defaultWorkspaceBootstrapError)
+    : isServiceAccount
+      ? serviceAccountGrantErrorMessage(
+          intl.formatMessage,
+          mutation.error,
+          grantableAccount?.name ?? "",
+        )
+      : actionErrorMessage(intl.formatMessage, mutation.error);
+
+  return (
+    <Modal
+      aria-labelledby={titleId}
+      isOpen={isOpen}
+      onClose={mutation.isPending ? undefined : close}
+      variant={showWorkspaceStep ? ModalVariant.medium : ModalVariant.small}
+    >
+      <ModalHeader
+        labelId={titleId}
+        title={intl.formatMessage(
+          showWorkspaceStep
+            ? messages.accessGrantSuccessTitle
+            : messages.accessGrantDialogTitle,
+        )}
+      />
+      <ModalBody>
+        {grantedForWorkspace ? (
+          <WorkspaceAccessCommand
+            isDefaultWorkspaceMembershipSkipped={
+              !grantedForWorkspace.addToDefault
+            }
+            serviceAccountName={grantedForWorkspace.serviceAccountName}
+            subject={grantedForWorkspace.subject}
+          />
+        ) : (
+          <Form>
+            <ToggleGroup
+              aria-label={intl.formatMessage(messages.accessSubjectChoiceLabel)}
+            >
+              <ToggleGroupItem
+                buttonId="gateway-access-subject-person"
+                isDisabled={mutation.isPending}
+                isSelected={!isServiceAccount}
+                onChange={() => {
+                  chooseSubject("person");
+                }}
+                text={intl.formatMessage(messages.accessSubjectPerson)}
+              />
+              <ToggleGroupItem
+                buttonId="gateway-access-subject-service-account"
+                isDisabled={mutation.isPending}
+                isSelected={isServiceAccount}
+                onChange={() => {
+                  chooseSubject("platform-service-account");
+                }}
+                text={intl.formatMessage(
+                  messages.accessSubjectPlatformServiceAccount,
+                )}
+              />
+            </ToggleGroup>
+            {isServiceAccount ? (
+              <FormGroup
+                fieldId="gateway-access-service-account"
+                label={intl.formatMessage(messages.serviceAccountFinderLabel)}
+              >
+                <PlatformServiceAccountFinder
+                  gatewayId={gatewayId}
+                  inputId="gateway-access-service-account"
+                  isDisabled={mutation.isPending}
+                  lookup={accountLookup}
+                  onEnteredTextChange={(text) => {
+                    mutation.reset();
+                    setAccountText(text);
+                  }}
+                  onSelectOption={(option) => {
+                    mutation.reset();
+                    setAccountOption(option);
+                  }}
+                  selectedOption={accountOption}
+                />
+              </FormGroup>
+            ) : (
+              <FormGroup
+                fieldId="gateway-access-directory"
+                label={intl.formatMessage(messages.accessDirectorySearchLabel)}
+              >
+                <DirectoryTypeahead
+                  gatewayId={gatewayId}
+                  inputId="gateway-access-directory"
+                  isDisabled={mutation.isPending}
+                  onSelect={setSelected}
+                  selected={selected}
+                />
+              </FormGroup>
+            )}
+            {hasSubject ? (
+              <FormGroup
+                label={intl.formatMessage(messages.accessSelectRole)}
+                role="radiogroup"
+              >
+                <Stack hasGutter>
+                  {roles.map((candidateRole) => (
+                    <StackItem key={candidateRole}>
+                      <Radio
+                        description={roleDescription(
+                          intl.formatMessage,
+                          candidateRole,
+                        )}
+                        id={`gateway-access-role-${candidateRole}`}
+                        isChecked={role === candidateRole}
+                        isDisabled={mutation.isPending}
+                        label={roleLabel(intl.formatMessage, candidateRole)}
+                        name="gateway-access-role"
+                        onChange={() => {
+                          setRole(candidateRole);
+                        }}
+                      />
+                    </StackItem>
+                  ))}
+                </Stack>
+              </FormGroup>
+            ) : null}
+            {role === "user" && (!isServiceAccount || hasSubject) ? (
+              <StackItem>
+                <Checkbox
+                  id="gateway-access-default-workspace"
+                  isChecked={addToDefaultWorkspace}
+                  isDisabled={mutation.isPending}
+                  label={intl.formatMessage(
+                    isServiceAccount
+                      ? messages.accessDefaultWorkspaceAccountLabel
+                      : messages.accessDefaultWorkspaceLabel,
+                  )}
+                  onChange={(_event, checked) => {
+                    setAddToDefaultWorkspace(checked);
+                  }}
+                />
+                <FormHelperText>
+                  <HelperText>
+                    <HelperTextItem>
+                      {intl.formatMessage(messages.defaultWorkspaceHelp)}
+                    </HelperTextItem>
+                  </HelperText>
+                </FormHelperText>
+              </StackItem>
+            ) : null}
+            {mutation.isError ? (
+              <Alert
+                actionLinks={
+                  workspaceFailure &&
+                  mutation.variables &&
+                  hasSubject &&
+                  role === "user" ? (
+                    <AlertActionLink
+                      onClick={() => {
+                        setAddToDefaultWorkspace(false);
+                        mutation.mutate(false);
+                      }}
+                      type="button"
+                    >
+                      {intl.formatMessage(
+                        messages.retryWithoutDefaultWorkspace,
+                      )}
+                    </AlertActionLink>
+                  ) : undefined
+                }
+                isInline
+                title={failureTitle}
+                variant="danger"
+              >
+                {workspaceFailure?.detail}
+              </Alert>
+            ) : null}
+          </Form>
+        )}
+      </ModalBody>
+      <ModalFooter>
+        {showWorkspaceStep ? (
+          <Button onClick={close} variant="primary">
+            {intl.formatMessage(messages.close)}
+          </Button>
+        ) : (
+          <>
+            <Button
+              isDisabled={!hasSubject || mutation.isPending}
+              isLoading={mutation.isPending}
+              onClick={() => {
+                mutation.mutate(addToDefaultWorkspace);
+              }}
+              spinnerAriaValueText={intl.formatMessage(messages.accessGranting)}
+              variant="primary"
+            >
+              {intl.formatMessage(messages.accessGrant)}
+            </Button>
+            <Button
+              isDisabled={mutation.isPending}
+              onClick={close}
+              variant="link"
+            >
+              {intl.formatMessage(messages.cancel)}
+            </Button>
+          </>
+        )}
+      </ModalFooter>
+    </Modal>
+  );
+}

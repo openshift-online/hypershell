@@ -113,6 +113,17 @@ export const deliveryMessages = defineMessages({
     defaultMessage: "Promotion history",
     description: "Name of the per-environment promotion history source.",
   },
+  sourceQueue: {
+    id: "fleet.delivery.source.queue",
+    defaultMessage: "Merge queue",
+    description: "Name of the merge queue source (FLT-DLV-26).",
+  },
+  queueStages: {
+    id: "fleet.delivery.source.queueStages",
+    defaultMessage: "The merge queue",
+    description:
+      "Names what the merge queue source feeds, in a source alert (FLT-DLV-26).",
+  },
   historyStages: {
     id: "fleet.delivery.source.historyStages",
     defaultMessage: "Promotion times and attempts",
@@ -994,6 +1005,73 @@ export const deliveryMessages = defineMessages({
     defaultMessage: "what happens next",
     description: "The Next answer of the Pipeline now panel.",
   },
+  queueTitle: {
+    id: "fleet.delivery.queue.title",
+    defaultMessage: "Merge queue",
+    description: "Pipeline now: merge queue table label (FLT-DLV-26).",
+  },
+  queuePr: {
+    id: "fleet.delivery.queue.pr",
+    defaultMessage: "Pull request",
+    description: "Merge queue column: the queued pull request.",
+  },
+  queueState: {
+    id: "fleet.delivery.queue.state",
+    defaultMessage: "State",
+    description: "Merge queue column: the pull request's queue state.",
+  },
+  queueSince: {
+    id: "fleet.delivery.queue.since",
+    defaultMessage: "In queue",
+    description:
+      "Merge queue column: time since the pull request entered the queue.",
+  },
+  queueBy: {
+    id: "fleet.delivery.queue.by",
+    defaultMessage: "{title} by {author}",
+    description: "Merge queue: the pull request's title and author.",
+  },
+  queueEmpty: {
+    id: "fleet.delivery.queue.empty",
+    defaultMessage: "No pull requests in the merge queue.",
+    description: "Merge queue: nothing is queued (FLT-DLV-26.05).",
+  },
+  queueUnknown: {
+    id: "fleet.delivery.queue.unknown",
+    defaultMessage: "The merge queue is unknown: it has not been read yet.",
+    description: "Merge queue: the source never succeeded (FLT-DLV-26).",
+  },
+  queueOmitted: {
+    id: "fleet.delivery.queue.omitted",
+    defaultMessage:
+      "{count, plural, one {# more pull request is} other {# more pull requests are}} queued and not shown.",
+    description: "Merge queue: queued pull requests past the listed ones.",
+  },
+  queueChecking: {
+    id: "fleet.delivery.queue.checking",
+    defaultMessage: "Checking",
+    description: "Merge queue state: the queue is testing this pull request.",
+  },
+  queueQueued: {
+    id: "fleet.delivery.queue.queued",
+    defaultMessage: "Queued",
+    description: "Merge queue state: waiting for its turn.",
+  },
+  queueWaiting: {
+    id: "fleet.delivery.queue.waiting",
+    defaultMessage: "Waiting for conditions",
+    description: "Merge queue state: the queue conditions do not match yet.",
+  },
+  queueDequeued: {
+    id: "fleet.delivery.queue.dequeued",
+    defaultMessage: "Dequeued",
+    description: "Merge queue state: the queue removed it.",
+  },
+  queueUnknownState: {
+    id: "fleet.delivery.queue.unknownState",
+    defaultMessage: "Unknown",
+    description: "Merge queue state: no merge queue check run was found.",
+  },
   trainTitle: {
     id: "fleet.delivery.train.title",
     defaultMessage: "Bundle train",
@@ -1180,5 +1258,91 @@ export const deliveryMessages = defineMessages({
     id: "fleet.delivery.renovate.failed",
     defaultMessage: "PR #{number} checks failed",
     description: "Renovate state: the pull request's checks failed.",
+  },
+  releaseDetails: {
+    id: "fleet.delivery.releaseDetails.trigger",
+    defaultMessage: "Release details",
+    description:
+      "Opens the steps from the builds to the published bundle (FLT-DLV-27).",
+  },
+  releaseDetailsTitle: {
+    id: "fleet.delivery.releaseDetails.title",
+    defaultMessage: "Release details",
+    description: "Heading of the Release details popup (FLT-DLV-27).",
+  },
+  releaseDetailsStep: {
+    id: "fleet.delivery.releaseDetails.step",
+    defaultMessage: "Step",
+    description: "Release details column: the step.",
+  },
+  releaseDetailsState: {
+    id: "fleet.delivery.releaseDetails.state",
+    defaultMessage: "State",
+    description: "Release details column: the step's state.",
+  },
+  releaseDetailsTime: {
+    id: "fleet.delivery.releaseDetails.time",
+    defaultMessage: "Time",
+    description: "Release details column: start and finish clock times.",
+  },
+  releaseDetailsTook: {
+    id: "fleet.delivery.releaseDetails.took",
+    defaultMessage: "Took",
+    description:
+      "Release details column: duration, or elapsed time while running.",
+  },
+  releaseDetailsUsually: {
+    id: "fleet.delivery.releaseDetails.usually",
+    defaultMessage: "Usually",
+    description:
+      "Release details column: the median of the step's last 5 runs.",
+  },
+  releaseStepBuild: {
+    id: "fleet.delivery.releaseDetails.build",
+    defaultMessage: "Build {component}",
+    description: "Release details row: one component build.",
+  },
+  releaseStepImagePolicy: {
+    id: "fleet.delivery.releaseDetails.imagePolicy",
+    defaultMessage: "Policy check {component}",
+    description: "Release details row: one component's policy check.",
+  },
+  releaseStepGroupPolicy: {
+    id: "fleet.delivery.releaseDetails.groupPolicy",
+    defaultMessage: "Group policy check",
+    description:
+      "Release details row: the policy check of the group Snapshot the release is cut from.",
+  },
+  releaseStepManagedRelease: {
+    id: "fleet.delivery.releaseDetails.managedRelease",
+    defaultMessage: "Konflux release",
+    description: "Release details row: the Konflux managed release.",
+  },
+  releaseStepNotBlocking: {
+    id: "fleet.delivery.releaseDetails.notBlocking",
+    defaultMessage: "Does not block the release",
+    description:
+      "Note on a component policy check when the group policy check decides the release.",
+  },
+  releaseStepInferred: {
+    id: "fleet.delivery.releaseDetails.inferred",
+    defaultMessage: "Times inferred: Konflux release runs are not readable",
+    description:
+      "Note on the Konflux release row: its start and finish are inferred.",
+  },
+  releaseStepView: {
+    id: "fleet.delivery.releaseDetails.view",
+    defaultMessage: "View",
+    description: "Link to the step's check run.",
+  },
+  releaseStepTimeRange: {
+    id: "fleet.delivery.releaseDetails.timeRange",
+    defaultMessage: "{start} - {finish}",
+    description: "Start and finish clock times of a step.",
+  },
+  releaseStepElapsed: {
+    id: "fleet.delivery.releaseDetails.elapsed",
+    defaultMessage: "{duration} so far",
+    description: "Elapsed time of a running step.",
   },
 });

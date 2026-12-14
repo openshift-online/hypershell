@@ -1,7 +1,8 @@
 // Build-tool module: pins gitleaks (github.com/zricethezav/gitleaks/v8) as a Go
 // `tool` dependency so its full dependency tree is tracked in go.sum and resolved
-// through Hermeto for Konflux builds. The fullsend-sandbox image builds `gitleaks`
-// from this module instead of downloading the upstream release binary, so its
+// through Hermeto for Konflux builds. The fullsend-sandbox and full agent-runtime
+// images build `gitleaks` from this module instead of downloading the upstream
+// release binary, so its
 // dependency closure is attributed through Hermeto (CICD-ECC-02) rather than left
 // as an unattributed baked binary. It is intentionally isolated from the
 // repository's product modules so gitleaks's dependency pins do not perturb any

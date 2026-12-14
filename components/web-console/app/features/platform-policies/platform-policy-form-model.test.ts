@@ -12,6 +12,8 @@ import {
   platformPolicyFormValues,
   platformPolicyPreviewRows,
   platformPolicyRejections,
+  resourceLimitHelpUrl,
+  shouldSuggestResourceLimitHelp,
   toPlatformPolicyDraft,
   toPlatformPolicyTestRequest,
 } from "./platform-policy-form-model";
@@ -22,11 +24,10 @@ const policy: PlatformPolicy = {
   effectiveMode: "audit",
   enforcementMode: "audit",
   findingsLast24h: { wouldAddDefaults: 0, wouldReject: 0 },
-  gateways: [],
   id: "p1",
   name: "baseline",
   rendered: [],
-  rollout: { applied: 0, pending: 0, unsupported: 0 },
+  rollout: { applied: 0, pending: 0, total: 0, unsupported: 0 },
   target: { all: true, exclude: [], gatewayIds: [] },
   userMessage: "message",
 };
@@ -152,5 +153,54 @@ describe("platform policy form model", () => {
         summary: [],
       }),
     ).toBe("forbid (principal, action, resource)");
+  });
+  // Verifies: WEB-PADM-13, WEB-PADM-13.01
+  it("builds the resource limit help URL with the encoded policy name", () => {
+    expect(
+      resourceLimitHelpUrl("https://console.example.com", "sandbox-cpu-limit"),
+    ).toBe(
+      "https://console.example.com/docs/refusals/resource-limits?policy=sandbox-cpu-limit",
+    );
+    expect(
+      resourceLimitHelpUrl("https://console.example.com", "team a&b"),
+    ).toBe(
+      "https://console.example.com/docs/refusals/resource-limits?policy=team%20a%26b",
+    );
+    expect(resourceLimitHelpUrl("https://console.example.com", " ")).toBe(
+      "https://console.example.com/docs/refusals/resource-limits",
+    );
+  });
+
+  // Verifies: WEB-PADM-13.02, WEB-PADM-13.03
+  it("suggests the help page only for a CPU or memory rule with no URL", () => {
+    expect(
+      shouldSuggestResourceLimitHelp({
+        cedar: validCedar,
+        documentationUrl: "",
+        name: "sandbox-cpu-limit",
+      }),
+    ).toBe(true);
+    expect(
+      shouldSuggestResourceLimitHelp({
+        cedar: validCedar,
+        documentationUrl: "",
+        name: " ",
+      }),
+    ).toBe(false);
+    expect(
+      shouldSuggestResourceLimitHelp({
+        cedar: validCedar,
+        documentationUrl: "https://example.com/limits",
+        name: "sandbox-cpu-limit",
+      }),
+    ).toBe(false);
+    expect(
+      shouldSuggestResourceLimitHelp({
+        cedar:
+          "forbid (principal, action, resource) when { context.gpuCount > 1 };",
+        documentationUrl: "",
+        name: "gpu-cap",
+      }),
+    ).toBe(false);
   });
 });

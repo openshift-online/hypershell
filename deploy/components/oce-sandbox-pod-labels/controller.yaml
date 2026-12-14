@@ -1,0 +1,19 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hypershell-controller
+  namespace: hypershell-system
+spec:
+  template:
+    spec:
+      containers:
+        - name: controller
+          env:
+            # OCE's required sandbox Pod label list, taken from its own driver
+            # documentation: the Harness labels it sets on the sandbox Pods it
+            # creates. A pattern that is neither a Kubernetes label key nor a
+            # `<prefix>/*` value fails controller startup naming this variable
+            # (OSG-CORE-21.03), so a typo cannot silently drop a label and
+            # surface later as SANDBOX_POD_LABELS_NOT_PERMITTED.
+            - name: GATEWAY_ALLOWED_POD_LABELS
+              value: "openclaw.dev/*,app.kubernetes.io/name,app.kubernetes.io/managed-by"

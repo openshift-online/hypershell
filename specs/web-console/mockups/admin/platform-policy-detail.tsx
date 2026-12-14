@@ -11,15 +11,22 @@ import {
   DescriptionListTerm,
   Flex,
   FlexItem,
+  FormSelect,
+  FormSelectOption,
   Grid,
   GridItem,
   PageSection,
+  Pagination,
+  SearchInput,
   Stack,
   StackItem,
   Tab,
   Tabs,
   TabTitleText,
   Title,
+  Toolbar,
+  ToolbarContent,
+  ToolbarItem,
 } from "@patternfly/react-core";
 import { Table, Tbody, Td, Th, Thead, Tr } from "@patternfly/react-table";
 import { ExternalLinkAltIcon } from "@patternfly/react-icons";
@@ -38,7 +45,7 @@ import {
 export type PlatformPolicyDetailTab = "overview" | "gateways" | "findings";
 
 const rolloutPresentation = {
-  applied: { appearance: "good" as const, label: "Applied" },
+  applied: { appearance: "success" as const, label: "Applied" },
   pending: { appearance: "warning" as const, label: "Pending" },
   unsupported: { appearance: "danger" as const, label: "Cannot enforce" },
 };
@@ -183,6 +190,44 @@ export function PlatformPolicyDetailPageSurface({
             eventKey="gateways"
             title={<TabTitleText>Gateways</TabTitleText>}
           >
+            {/* WEB-PADM-04: the tab reads one server page of the policy
+                gateways sub-collection; search, condition filter, sort, and
+                pagination run on the server (UIS-PERF-02). */}
+            <Toolbar>
+              <ToolbarContent>
+                <ToolbarItem>
+                  <SearchInput
+                    aria-label="Search gateways by name or ID"
+                    placeholder="Search by name or ID"
+                  />
+                </ToolbarItem>
+                <ToolbarItem>
+                  <FormSelect
+                    aria-label="Rollout condition"
+                    id="mockup-platform-policy-gateways-condition"
+                  >
+                    <FormSelectOption label="All conditions" value="" />
+                    <FormSelectOption label="Applied" value="applied" />
+                    <FormSelectOption label="Pending" value="pending" />
+                    <FormSelectOption label="Unsupported" value="unsupported" />
+                  </FormSelect>
+                </ToolbarItem>
+                <ToolbarItem variant="pagination">
+                  <Pagination
+                    isCompact
+                    itemCount={(policy.rollout ?? []).length}
+                    page={1}
+                    perPage={20}
+                    perPageOptions={[
+                      { title: "10", value: 10 },
+                      { title: "20", value: 20 },
+                      { title: "50", value: 50 },
+                      { title: "100", value: 100 },
+                    ]}
+                  />
+                </ToolbarItem>
+              </ToolbarContent>
+            </Toolbar>
             <Table aria-label="Gateways this policy applies to">
               <Thead>
                 <Tr>

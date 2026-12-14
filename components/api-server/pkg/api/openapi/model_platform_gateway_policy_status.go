@@ -19,10 +19,9 @@ var _ MappedNullable = &PlatformGatewayPolicyStatus{}
 
 // PlatformGatewayPolicyStatus struct for PlatformGatewayPolicyStatus
 type PlatformGatewayPolicyStatus struct {
-	Validation      *PlatformGatewayPolicyValidation     `json:"validation,omitempty"`
-	Gateways        []PlatformGatewayPolicyGatewayStatus `json:"gateways,omitempty"`
-	Rollout         *PlatformGatewayPolicyStatusRollout  `json:"rollout,omitempty"`
-	FindingsLast24h *PolicyFindingCounts                 `json:"findings_last_24h,omitempty"`
+	Validation      *PlatformGatewayPolicyValidation    `json:"validation,omitempty"`
+	Rollout         *PlatformGatewayPolicyStatusRollout `json:"rollout,omitempty"`
+	FindingsLast24h *PolicyFindingCounts                `json:"findings_last_24h,omitempty"`
 }
 
 // NewPlatformGatewayPolicyStatus instantiates a new PlatformGatewayPolicyStatus object
@@ -72,38 +71,6 @@ func (o *PlatformGatewayPolicyStatus) HasValidation() bool {
 // SetValidation gets a reference to the given PlatformGatewayPolicyValidation and assigns it to the Validation field.
 func (o *PlatformGatewayPolicyStatus) SetValidation(v PlatformGatewayPolicyValidation) {
 	o.Validation = &v
-}
-
-// GetGateways returns the Gateways field value if set, zero value otherwise.
-func (o *PlatformGatewayPolicyStatus) GetGateways() []PlatformGatewayPolicyGatewayStatus {
-	if o == nil || IsNil(o.Gateways) {
-		var ret []PlatformGatewayPolicyGatewayStatus
-		return ret
-	}
-	return o.Gateways
-}
-
-// GetGatewaysOk returns a tuple with the Gateways field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *PlatformGatewayPolicyStatus) GetGatewaysOk() ([]PlatformGatewayPolicyGatewayStatus, bool) {
-	if o == nil || IsNil(o.Gateways) {
-		return nil, false
-	}
-	return o.Gateways, true
-}
-
-// HasGateways returns a boolean if a field has been set.
-func (o *PlatformGatewayPolicyStatus) HasGateways() bool {
-	if o != nil && !IsNil(o.Gateways) {
-		return true
-	}
-
-	return false
-}
-
-// SetGateways gets a reference to the given []PlatformGatewayPolicyGatewayStatus and assigns it to the Gateways field.
-func (o *PlatformGatewayPolicyStatus) SetGateways(v []PlatformGatewayPolicyGatewayStatus) {
-	o.Gateways = v
 }
 
 // GetRollout returns the Rollout field value if set, zero value otherwise.
@@ -182,9 +149,6 @@ func (o PlatformGatewayPolicyStatus) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	if !IsNil(o.Validation) {
 		toSerialize["validation"] = o.Validation
-	}
-	if !IsNil(o.Gateways) {
-		toSerialize["gateways"] = o.Gateways
 	}
 	if !IsNil(o.Rollout) {
 		toSerialize["rollout"] = o.Rollout

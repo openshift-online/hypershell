@@ -82,6 +82,11 @@ has no declarative equivalent and is loaded by the coordinator at run time.
 
 ## CI federation (keyless CI)
 
+The hosted Fullsend workflow (`.github/workflows/fullsend.yml`,
+[`docs/development/fullsend-hosted.md`](../docs/development/fullsend-hosted.md))
+uses this federation to create a disposable gateway per work item and run the
+`.fullsend/` agents on it from GitHub events.
+
 `base/platform/ci-trust.yaml` declares a `CITrust`: it lets GitHub Actions in this
 repository federate into `agents-gateway` with **no stored secret**. A CI job mints
 its native OIDC token, exchanges it at the cluster Keycloak, and receives a

@@ -33,7 +33,7 @@ repository. Each has three pipeline files,
 | `cli` | `components/cli/Dockerfile` | Go (gomod, `components/cli`) |
 | `web-console` | `components/web-console/Dockerfile` | Node (pnpm, shared root workspace lockfile) |
 | `fleet-dashboard` | `components/fleet-dashboard/Dockerfile` | Go (gomod, `components/fleet-dashboard`) + Node (pnpm, shared root workspace lockfile) |
-| `agent-runtime` | `components/agents/Containerfile.agent-runtime` | Go (gomod: `hsctl` from `components/cli`, `fullsend` from the pinned submodule, `gh` from `components/agents/tools/gh`); remaining tool closure SHA-256-locked |
+| `agent-runtime` | `components/agents/Containerfile.agent-runtime` | Go (gomod: `hsctl` from `components/cli`, `fullsend` from the pinned submodule, `gh` from `components/agents/tools/gh`, `buf` from `components/agents/tools/buf`, `gitleaks` from `components/agents/tools/gitleaks`); remaining tool closure, including the Fullsend sandbox Python wheels, SHA-256-locked |
 | `agent-runtime-slim` | `components/agents/Containerfile.agent-runtime-slim` | Go (gomod: `hsctl` from `components/cli`, `fullsend` from the pinned submodule, `gh` from `components/agents/tools/gh`); remaining tool closure SHA-256-locked |
 | `fullsend-sandbox` | `components/agents/Containerfile.fullsend-sandbox` | Go (gomod: `gh` from `components/agents/tools/gh`, `gitleaks` from `components/agents/tools/gitleaks`); remaining toolchain checksum-pinned downloads |
 
@@ -256,7 +256,8 @@ remaining downloads are vendored or built from source.
 > not physically bundle the repository source (the final stages copy only the
 > assembled rootfs, the tool closure, and the built `hsctl`/`fullsend`/`gh`
 > binaries). A `gomod` tool module that an agent image does not build (for example
-> `components/agents/tools/gitleaks`, built only into `fullsend-sandbox`) is
+> `components/agents/tools/gitleaks` in `agent-runtime-slim`; only `fullsend-sandbox`
+> and the full `agent-runtime` build it) is
 > therefore still inventoried in that image's SBOM and SHALL be included in the agent
 > image `prefetch-input` so Hermeto attributes the inventoried module, exactly as a
 > built tool module is. Omitting it leaves an avoidable, source-available attribution
@@ -447,3 +448,42 @@ visible in the pull request and the reconcile checkpoint.
 - WHEN the warning is triaged
 - THEN it SHALL NOT be treated as an accepted residual under this requirement
 - AND it SHALL be resolved by building that tool from source through Hermeto (Scenario CICD-ECC-02.08)
+
+### Requirement: CICD-ECC-08 -- Images The Build Vulnerability Scan Can Index
+
+**Verification:** Test -- `components/agents/strip-python-cyclonedx_test.sh`
+checks the cleanup helper and its use in every agent image definition; the
+`roxctl-scan` TaskRun of each agent image build reports `SUCCESS`.
+
+Conforma's `test.no_erred_tests` rule fails a Snapshot when any build task test
+ends with `ERROR`. The build pipeline's `roxctl-scan` task ends with `ERROR` when
+ACS Scanner V4 cannot index an image layer. Since 2026-12-09, Scanner V4
+(Claircore's Java package scanner) reads every file named `*.cdx.json` or
+`*.cdx.xml` (optionally gzip-compressed) that no RPM owns as a Java SBOM. If one
+such document has no root component, no components or no dependencies, the scan of
+the whole layer fails. Python wheels ship CycloneDX documents under
+`*.dist-info/sboms/` (PEP 770), and pip vendors one; several have exactly those
+gaps (for example `filelock` and `platformdirs`, and the `rpm.cdx.json` in the
+`hi/python` base image's pip).
+
+Every image that installs Python packages SHALL therefore remove the CycloneDX
+documents under Python `site-packages` that no RPM owns, as part of the build
+step that installs those packages. RPM-owned documents SHALL be kept, because the
+scanner skips them and removing them breaks RPM verification. The image SBOM
+still lists the affected Python packages from their `dist-info` metadata. The
+platform SHALL NOT exclude `test.no_erred_tests` from the Conforma policy to hide a
+scan error.
+
+#### Scenario: CICD-ECC-08.01 -- Python CycloneDX documents are removed
+
+- GIVEN an image build that installs Python packages shipping `*.cdx.json` or `*.cdx.xml` documents under `site-packages`
+- WHEN the installing build step finishes
+- THEN those documents SHALL be removed unless an RPM owns them
+- AND other files, including the package `dist-info` metadata, SHALL be kept
+
+#### Scenario: CICD-ECC-08.02 -- Every agent image applies the cleanup
+
+- GIVEN the `agent-runtime`, `agent-runtime-slim` and `fullsend-sandbox` image definitions
+- WHEN each image is built
+- THEN the base root filesystem and every pip-installed tool set SHALL pass through the cleanup
+- AND the `roxctl-scan` task SHALL report `SUCCESS` rather than `ERROR`

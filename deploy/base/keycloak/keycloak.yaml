@@ -243,7 +243,10 @@ spec:
 # gateway reconcile. Distinct from hypershell-provisioner
 # (manage-clients / manage-users / manage-authorization, the last needed to
 # manage the hypershell-e2e-token-exchange authorization policy on
-# realm-management; see keycloak/client.go EnsureE2ETokenExchange).
+# realm-management; see keycloak/client.go EnsureE2ETokenExchange; and
+# view-identity-providers, so the control plane can read the realm's
+# "kubernetes" identity provider before it converges the client of an imported
+# PlatformServiceAccount, PLAT-PSA-29).
 # GitHub IdP mappers grant realm-management view-users, query-users, and
 # impersonation so a brokered user can open /admin/hypershell/console/ and
 # impersonate the seeded developer / platform-admin principals. impersonation
@@ -763,6 +766,7 @@ data:
           { "name": "hypershell-users", "description": "HyperShell users" },
           { "name": "gateway:creator", "description": "HyperShell platform gateway creators (gateway:creator RBAC role)" },
           { "name": "platform:admin", "description": "HyperShell platform administrators with global view and delete access (platform:admin RBAC role)" },
+          { "name": "dashboard:viewer", "description": "HyperShell operational dashboard viewers: open the platform-wide dashboard without platform:admin, which implies it (dashboard:viewer RBAC role, SEC-RBAC-37)" },
           { "name": "gateway:cluster-targeting", "description": "HyperShell gateway creators who may choose a gateway's cluster: cluster_id, managed-cluster/<name>, purpose/ labels (gateway:cluster-targeting RBAC role)" },
           { "name": "managed-cluster-registrar", "description": "Allows a control-plane service account to self-register its managed cluster (POST /managed_clusters/registration)" },
           { "name": "github-identity", "description": "Marks a session as GitHub-brokered; not an RBAC permission. Read by the web-console BFF to decide whether the GitHub org gate applies, without depending on the broker read-token permission check" }
@@ -774,7 +778,7 @@ data:
           "enabled": true,
           "serviceAccountClientId": "hypershell-provisioner",
           "clientRoles": {
-            "realm-management": ["manage-clients", "manage-users", "manage-authorization"]
+            "realm-management": ["manage-clients", "manage-users", "manage-authorization", "view-identity-providers"]
           }
         },
         {
@@ -796,7 +800,7 @@ data:
       ],
       "clientScopeMappings": {
         "hypershell-provisioner": [
-          { "client": "realm-management", "roles": ["manage-clients", "manage-users", "manage-authorization"] }
+          { "client": "realm-management", "roles": ["manage-clients", "manage-users", "manage-authorization", "view-identity-providers"] }
         ],
         "hypershell-e2e": [
           { "client": "realm-management", "roles": ["impersonation"] }

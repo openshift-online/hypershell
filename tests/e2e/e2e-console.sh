@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Infrastructure adapter for the TypeScript Playwright live-console suite.
 # Cluster creation and route discovery stay in shell; browser assertions live in
-# components/web-console/e2e-live/console.live.spec.ts.
+# components/web-console/e2e-live/console/ (the console Playwright projects).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -37,6 +37,16 @@ if [[ -z "${E2E_CONSOLE_URL:-}" ]]; then
     exit 1
   fi
   export E2E_CONSOLE_URL="${_DISCOVER_CONSOLE_HOST}"
+fi
+
+# The platform service account tests call the API server directly with the
+# account's own token. Container mode (Kind only) uses the Kind default.
+if [[ -z "${E2E_API_URL:-}" ]]; then
+  if ! discover_api_host; then
+    red "ERROR: Could not discover the HyperShell API host"
+    exit 1
+  fi
+  export E2E_API_URL="${_DISCOVER_API_HOST}"
 fi
 
 export E2E_MODE E2E_INFRA_DRIVER

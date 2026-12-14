@@ -5,6 +5,7 @@ import { IntlProvider } from "react-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  GatewayOperationError,
   type GatewayAccessCapabilities,
   type GatewayAccessGrantRecord,
   type GatewayAccessPage,
@@ -20,6 +21,7 @@ const creator: GatewayAccessGrantRecord = {
   roleBindingId: "rb-owner",
   userId: "u-owner",
   username: "owner1",
+  workspaces: [],
 };
 const secondOwner: GatewayAccessGrantRecord = {
   grantedAt: "2026-08-21T12:00:00Z",
@@ -28,6 +30,7 @@ const secondOwner: GatewayAccessGrantRecord = {
   roleBindingId: "rb-owner-2",
   userId: "u-owner-2",
   username: "owner2",
+  workspaces: [],
 };
 const admin: GatewayAccessGrantRecord = {
   grantedAt: "2026-08-21T12:00:00Z",
@@ -36,6 +39,7 @@ const admin: GatewayAccessGrantRecord = {
   roleBindingId: "rb-admin",
   userId: "u-admin",
   username: "admin1",
+  workspaces: [],
 };
 const user: GatewayAccessGrantRecord = {
   grantedAt: "2026-08-21T12:00:00Z",
@@ -44,6 +48,32 @@ const user: GatewayAccessGrantRecord = {
   roleBindingId: "rb-user",
   userId: "u-user",
   username: "user1",
+  workspaces: ["research", "default"],
+};
+
+const fleetBot: GatewayAccessGrantRecord = {
+  canViewServiceAccount: true,
+  clientId: "hs-psa-35GtY7",
+  grantedAt: "2026-11-04T10:20:00Z",
+  name: "fleet-bot",
+  role: "admin",
+  roleBindingId: "rb-fleet-bot",
+  serviceAccountId: "35GtY7",
+  userId: "u-fleet-bot",
+  username: "service-account-hs-psa-35GtY7",
+  workspaces: [],
+};
+const securityScanner: GatewayAccessGrantRecord = {
+  canViewServiceAccount: false,
+  clientId: "hs-psa-9Wq4Lm",
+  grantedAt: "2026-11-12T15:05:00Z",
+  name: "security-scanner",
+  role: "user",
+  roleBindingId: "rb-security-scanner",
+  serviceAccountId: "9Wq4Lm",
+  userId: "u-security-scanner",
+  username: "service-account-hs-psa-9Wq4Lm",
+  workspaces: ["default"],
 };
 
 const ownerCapabilities: GatewayAccessCapabilities = {
@@ -65,13 +95,25 @@ const viewerCapabilities: GatewayAccessCapabilities = {
 function accessPage(
   items: readonly GatewayAccessGrantRecord[],
   capabilities: GatewayAccessCapabilities,
+  workspaces: readonly string[] = ["default", "research"],
 ): GatewayAccessPage {
-  return { capabilities, items, page: 1, size: 20, total: items.length };
+  return {
+    capabilities,
+    items,
+    page: 1,
+    size: 20,
+    total: items.length,
+    workspaceVisibility: { status: "available" },
+    workspaces,
+  };
 }
 
 const mocks = vi.hoisted(() => ({
+  accountSubject: vi.fn(),
   change: vi.fn(),
+  findAccounts: vi.fn(),
   grant: vi.fn(),
+  lookup: vi.fn(),
   list: vi.fn(),
   revoke: vi.fn(),
   search: vi.fn(),
@@ -97,6 +139,9 @@ const operations: GatewayOperations = {
   revokeOpenShellGatewayServiceAccount: vi.fn(),
   updateOpenShellGatewayServiceAccountRole: vi.fn(),
   searchGatewayDirectory: mocks.search,
+  findGrantablePlatformServiceAccounts: mocks.findAccounts,
+  lookupGatewayAccessServiceAccount: mocks.lookup,
+  getPlatformServiceAccountSubject: mocks.accountSubject,
 };
 
 function renderPage(currentUser?: { username?: string }) {
@@ -106,7 +151,7 @@ function renderPage(currentUser?: { username?: string }) {
       queries: { retry: false },
     },
   });
-  return render(
+  const view = render(
     <IntlProvider locale="en">
       <QueryClientProvider client={queryClient}>
         <GatewayUiProvider
@@ -117,6 +162,9 @@ function renderPage(currentUser?: { username?: string }) {
             createHref: "/gateways/new",
             detailHref: (id) => `/gateways/${id}`,
             navigate: vi.fn(),
+            platformServiceAccountDetailHref: (id) =>
+              `/platform-service-accounts/${id}`,
+            platformServiceAccountsHref: "/platform-service-accounts",
           }}
         >
           <AccessPage gatewayId="gateway-1" />
@@ -124,6 +172,7 @@ function renderPage(currentUser?: { username?: string }) {
       </QueryClientProvider>
     </IntlProvider>,
   );
+  return { ...view, queryClient };
 }
 
 describe("AccessPage", () => {
@@ -145,6 +194,88 @@ describe("AccessPage", () => {
     expect(screen.getByText("owner1")).toBeTruthy();
     expect(screen.getByText("Amy Admin")).toBeTruthy();
     expect(screen.getByText("Uma User")).toBeTruthy();
+    expect(screen.getAllByText("Admin").length).toBeGreaterThanOrEqual(1);
+    const expectedWidths: Record<string, string> = {
+      "User ID": "25",
+      "Gateway role": "25",
+      Workspaces: "50",
+    };
+    Object.entries(expectedWidths).forEach(([name, width]) => {
+      expect(screen.getByRole("columnheader", { name }).className).toContain(
+        `pf-m-width-${width}`,
+      );
+    });
+    expect(
+      screen.getAllByRole("listitem").map((item) => item.textContent),
+    ).toEqual(["default", "research"]);
+  });
+
+  it("filters by workspace server-side", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("Uma User");
+
+    await user.click(
+      screen.getByRole("button", { name: "Filter by workspace" }),
+    );
+    await user.click(screen.getByRole("option", { name: "research" }));
+
+    await waitFor(() => {
+      expect(mocks.list).toHaveBeenLastCalledWith(
+        "gateway-1",
+        expect.objectContaining({ page: 1, workspace: "research" }),
+        expect.any(AbortSignal),
+      );
+    });
+  });
+
+  // Verifies: GTW-BOOT-08.03
+  it("shows access rows with a warning when workspace memberships are unavailable", async () => {
+    mocks.list.mockResolvedValue({
+      ...accessPage([creator, user], ownerCapabilities, []),
+      items: [creator, { ...user, workspaces: [] }],
+      workspaceVisibility: {
+        detail:
+          "HyperShell could not connect to the OpenShell gateway to read workspace memberships.",
+        status: "unavailable",
+      },
+    });
+    renderPage();
+
+    expect(await screen.findByText("Uma User")).toBeTruthy();
+    expect(screen.getByText("Olivia Owner")).toBeTruthy();
+    expect(
+      screen.getByText("Workspace memberships can't be shown right now"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "HyperShell could not connect to the OpenShell gateway to read workspace memberships.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("Unavailable")).toBeTruthy();
+    expect(screen.getByText("All workspaces")).toBeTruthy();
+    expect(screen.queryByText("None")).toBeNull();
+    expect(screen.queryByText("Access could not be loaded")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Filter by workspace" }),
+    ).toBeNull();
+
+    mocks.list.mockClear();
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => {
+      expect(mocks.list).toHaveBeenCalled();
+    });
+  });
+
+  it("hides the workspace filter when the gateway has one workspace", async () => {
+    mocks.list.mockResolvedValue(
+      accessPage([user], ownerCapabilities, ["default"]),
+    );
+    renderPage();
+    await screen.findByText("Uma User");
+    expect(
+      screen.queryByRole("button", { name: "Filter by workspace" }),
+    ).toBeNull();
   });
 
   // Verifies: WEB-ACC-08.01
@@ -191,7 +322,9 @@ describe("AccessPage", () => {
     await screen.findByText("Olivia Owner");
 
     await user1.type(
-      screen.getByRole("textbox", { name: "Find people..." }),
+      screen.getByRole("textbox", {
+        name: "Find people or service accounts...",
+      }),
       "ali",
     );
     await waitFor(
@@ -205,7 +338,9 @@ describe("AccessPage", () => {
       { timeout: 2_000 },
     );
 
-    await user1.click(screen.getByRole("button", { name: "Filter by role" }));
+    await user1.click(
+      screen.getByRole("button", { name: "Filter by gateway role" }),
+    );
     await user1.click(screen.getByRole("option", { name: "User" }));
     await waitFor(() => {
       expect(mocks.list).toHaveBeenLastCalledWith(
@@ -223,7 +358,7 @@ describe("AccessPage", () => {
     await screen.findByText("Uma User");
 
     await user1.click(
-      screen.getByRole("button", { name: "Change role: Uma User" }),
+      screen.getByRole("button", { name: "Change gateway role: Uma User" }),
     );
     await user1.click(screen.getByRole("option", { name: "Admin" }));
     await waitFor(() => {
@@ -243,18 +378,18 @@ describe("AccessPage", () => {
     await screen.findByText("Owen Two");
 
     await user1.click(
-      screen.getByRole("button", { name: "Change role: Owen Two" }),
+      screen.getByRole("button", { name: "Change gateway role: Owen Two" }),
     );
     await user1.click(screen.getByRole("option", { name: "Admin" }));
 
     // The change is held until the user confirms in the modal.
     const dialog = await screen.findByRole("dialog", {
-      name: "Change your own role?",
+      name: "Change your own gateway role?",
     });
     expect(mocks.change).not.toHaveBeenCalled();
 
     await user1.click(
-      within(dialog).getByRole("button", { name: "Change my role" }),
+      within(dialog).getByRole("button", { name: "Change my gateway role" }),
     );
     await waitFor(() => {
       expect(mocks.change).toHaveBeenCalledWith(
@@ -274,14 +409,14 @@ describe("AccessPage", () => {
     await screen.findByText("Uma User");
 
     await user1.click(
-      screen.getByRole("button", { name: "Change role: Uma User" }),
+      screen.getByRole("button", { name: "Change gateway role: Uma User" }),
     );
     await user1.click(screen.getByRole("option", { name: "Admin" }));
     await waitFor(() => {
       expect(mocks.change).toHaveBeenCalledWith("gateway-1", "u-user", "admin");
     });
     expect(
-      screen.queryByRole("dialog", { name: "Change your own role?" }),
+      screen.queryByRole("dialog", { name: "Change your own gateway role?" }),
     ).toBeNull();
   });
 
@@ -297,6 +432,12 @@ describe("AccessPage", () => {
     const dialog = screen.getByRole("dialog", {
       name: "Remove access for Uma User?",
     });
+    // Remove access: danger treatment, no warning icon.
+    // Verifies: WEB-GLIS-20.04
+    expect(
+      within(dialog).getByRole("button", { name: "Remove access" }).className,
+    ).toContain("pf-m-danger");
+    expect(dialog.querySelector(".pf-v6-c-modal-box__title-icon")).toBeNull();
     await user1.click(
       within(dialog).getByRole("button", { name: "Remove access" }),
     );
@@ -311,8 +452,8 @@ describe("AccessPage", () => {
     renderPage();
     await screen.findByText("Olivia Owner");
 
-    await user1.click(screen.getByRole("button", { name: "Add users" }));
-    const dialog = screen.getByRole("dialog", { name: "Add users" });
+    await user1.click(screen.getByRole("button", { name: "Grant access" }));
+    const dialog = screen.getByRole("dialog", { name: "Grant access" });
     await user1.click(
       within(dialog).getByRole("combobox", {
         name: "Search the identity directory",
@@ -329,6 +470,7 @@ describe("AccessPage", () => {
     await waitFor(() => {
       expect(mocks.grant).toHaveBeenCalledWith("gateway-1", {
         role: "owner",
+        skipDefaultWorkspaceBootstrap: false,
         username: "dana",
       });
     });
@@ -342,8 +484,8 @@ describe("AccessPage", () => {
     renderPage();
     await screen.findByText("Olivia Owner");
 
-    await user1.click(screen.getByRole("button", { name: "Add users" }));
-    const dialog = screen.getByRole("dialog", { name: "Add users" });
+    await user1.click(screen.getByRole("button", { name: "Grant access" }));
+    const dialog = screen.getByRole("dialog", { name: "Grant access" });
     await user1.click(
       within(dialog).getByRole("combobox", {
         name: "Search the identity directory",
@@ -358,22 +500,138 @@ describe("AccessPage", () => {
     await waitFor(() => {
       expect(mocks.grant).toHaveBeenCalledWith("gateway-1", {
         role: "user",
+        skipDefaultWorkspaceBootstrap: false,
         subject: "sub-dana",
         username: "dana",
       });
     });
-    // The dialog stays open and shows the copyable workspace membership command.
+    // The dialog stays open with the default-workspace result and a collapsed
+    // advanced command for adding the user to another workspace.
+    const resultDialog = screen.getByRole("dialog", { name: "Access granted" });
+    expect(resultDialog.textContent).toContain(
+      "This user can now use the default workspace.",
+    );
+    const collapsedCommand = within(resultDialog).getByText(
+      /openshell workspace member add/u,
+    );
+    expect(collapsedCommand.closest("[hidden]")).toBeTruthy();
+    await user1.click(
+      within(resultDialog).getByRole("button", {
+        name: "Advanced: add to another workspace",
+      }),
+    );
     expect(
-      await screen.findByText(/openshell workspace member add/u),
+      within(resultDialog).getByText(/openshell workspace member add/u),
     ).toBeTruthy();
-    expect(screen.getByText(/--subject sub-dana/u)).toBeTruthy();
-    expect(screen.getByText(/WORKSPACE_NAME='default'/u)).toBeTruthy();
+    expect(within(resultDialog).getByText(/--subject sub-dana/u)).toBeTruthy();
+    expect(
+      within(resultDialog).getByText(/WORKSPACE_NAME='default'/u),
+    ).toBeTruthy();
   });
+
+  it("shows grant success while the access list refresh is pending", async () => {
+    const user1 = userEvent.setup();
+    mocks.search.mockResolvedValue([
+      { name: "Dana Scully", subject: "sub-dana", username: "dana" },
+    ]);
+    renderPage();
+    await screen.findByText("Olivia Owner");
+    mocks.list.mockImplementationOnce(() => new Promise(() => undefined));
+
+    await user1.click(screen.getByRole("button", { name: "Grant access" }));
+    const dialog = screen.getByRole("dialog", { name: "Grant access" });
+    await user1.click(
+      within(dialog).getByRole("combobox", {
+        name: "Search the identity directory",
+      }),
+    );
+    await user1.click(await screen.findByText(/Dana Scully/u));
+    await user1.click(within(dialog).getByRole("radio", { name: /User/u }));
+    await user1.click(
+      within(dialog).getByRole("button", { name: "Grant access" }),
+    );
+
+    expect(
+      await screen.findByRole("dialog", { name: "Access granted" }),
+    ).toBeTruthy();
+  });
+
+  it.each(["before submission", "after a bootstrap failure"])(
+    "allows a user grant to opt out of default-workspace membership %s",
+    async (when) => {
+      const user1 = userEvent.setup();
+      mocks.search.mockResolvedValue([
+        { name: "Dana Scully", subject: "sub-dana", username: "dana" },
+      ]);
+      renderPage();
+      await screen.findByText("Olivia Owner");
+
+      await user1.click(screen.getByRole("button", { name: "Grant access" }));
+      const dialog = screen.getByRole("dialog", { name: "Grant access" });
+      await user1.click(
+        within(dialog).getByRole("combobox", {
+          name: "Search the identity directory",
+        }),
+      );
+      await user1.click(await screen.findByText(/Dana Scully/u));
+      await user1.click(within(dialog).getByRole("radio", { name: /User/u }));
+      const defaultWorkspace = within(dialog).getByRole("checkbox", {
+        name: "Automatically add this user to the default workspace",
+      });
+      expect((defaultWorkspace as HTMLInputElement).checked).toBe(true);
+      const grantButton = within(dialog).getByRole("button", {
+        name: "Grant access",
+      });
+      if (when === "after a bootstrap failure") {
+        const detail =
+          "The OpenShell gateway rejected the request to add this identity to the default workspace.";
+        mocks.grant.mockRejectedValueOnce(
+          new GatewayOperationError("unavailable", {
+            code: "default-workspace-bootstrap-failed",
+            detail,
+          }),
+        );
+        await user1.click(grantButton);
+        expect(await within(dialog).findByText(detail)).toBeTruthy();
+        expect(mocks.grant).toHaveBeenCalledWith(
+          "gateway-1",
+          expect.objectContaining({
+            username: "dana",
+            skipDefaultWorkspaceBootstrap: false,
+          }),
+        );
+        await user1.click(
+          within(dialog).getByRole("button", {
+            name: "Retry without adding to the default workspace",
+          }),
+        );
+        expect(mocks.grant).toHaveBeenCalledTimes(2);
+      } else {
+        await user1.click(defaultWorkspace);
+        await user1.click(grantButton);
+      }
+
+      await waitFor(() => {
+        expect(mocks.grant).toHaveBeenCalledWith("gateway-1", {
+          role: "user",
+          skipDefaultWorkspaceBootstrap: true,
+          subject: "sub-dana",
+          username: "dana",
+        });
+      });
+      expect(
+        screen.getByText("Access granted without default-workspace access."),
+      ).toBeTruthy();
+    },
+  );
 
   it("re-opens the workspace-access command from a row icon", async () => {
     const user1 = userEvent.setup();
     mocks.list.mockResolvedValue(
-      accessPage([creator, admin, user], ownerCapabilities),
+      accessPage([creator, admin, user], ownerCapabilities, [
+        "research",
+        "default",
+      ]),
     );
     mocks.search.mockResolvedValue([
       { name: "Uma User", subject: "sub-uma", username: "user1" },
@@ -392,8 +650,17 @@ describe("AccessPage", () => {
     await user1.click(
       screen.getByRole("button", { name: "Copy workspace access command" }),
     );
+    const commandDialog = screen.getByRole("dialog", {
+      name: "Add workspace access",
+    });
+    expect(commandDialog.textContent).toContain(
+      "Run this command to add this user to a workspace:",
+    );
+    expect(commandDialog.textContent).toContain(
+      "Available workspaces: default, research",
+    );
     expect(
-      await screen.findByText(/openshell workspace member add/u),
+      within(commandDialog).getByText(/openshell workspace member add/u),
     ).toBeTruthy();
     expect(screen.getByText(/--subject sub-uma/u)).toBeTruthy();
     expect(mocks.search).toHaveBeenCalledWith(
@@ -411,8 +678,8 @@ describe("AccessPage", () => {
     renderPage();
     await screen.findByText("Amy Admin");
 
-    await user1.click(screen.getByRole("button", { name: "Add users" }));
-    const dialog = screen.getByRole("dialog", { name: "Add users" });
+    await user1.click(screen.getByRole("button", { name: "Grant access" }));
+    const dialog = screen.getByRole("dialog", { name: "Grant access" });
     await user1.click(
       within(dialog).getByRole("combobox", {
         name: "Search the identity directory",
@@ -435,14 +702,688 @@ describe("AccessPage", () => {
     expect(
       screen.getByText("You have read-only access to this list."),
     ).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Add users" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Grant access" })).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Remove access: Uma User" }),
     ).toBeNull();
     expect(
-      screen.queryByRole("button", { name: "Change role: Uma User" }),
+      screen.queryByRole("button", { name: "Change gateway role: Uma User" }),
     ).toBeNull();
     // Role shows as plain text for viewers.
     expect(screen.getByText("User")).toBeTruthy();
+  });
+
+  describe("platform service accounts", () => {
+    const ownedAccounts = {
+      items: [
+        {
+          clientId: "hs-psa-Rp1",
+          id: "Rp1",
+          name: "release-pipeline",
+          status: "ready",
+          subject: "sub-release-pipeline",
+        },
+        {
+          clientId: "hs-psa-Pc2",
+          id: "Pc2",
+          name: "payments-ci",
+          status: "disabled",
+        },
+        {
+          clientId: "hs-psa-Dp3",
+          id: "Dp3",
+          name: "docs-preview-bot",
+          status: "provisioning",
+        },
+      ],
+      total: 3,
+    } as const;
+
+    beforeEach(() => {
+      mocks.list.mockResolvedValue(
+        accessPage(
+          [creator, secondOwner, user, fleetBot, securityScanner],
+          ownerCapabilities,
+        ),
+      );
+      mocks.findAccounts.mockResolvedValue(ownedAccounts);
+      mocks.lookup.mockResolvedValue({
+        hasAccess: false,
+        id: "Rp1",
+        name: "release-pipeline",
+        status: "ready",
+      });
+    });
+
+    async function openAccountChoice() {
+      const user1 = userEvent.setup();
+      const { queryClient } = renderPage();
+      await screen.findByText("Olivia Owner");
+      await user1.click(screen.getByRole("button", { name: "Grant access" }));
+      const dialog = screen.getByRole("dialog", { name: "Grant access" });
+      await user1.click(
+        within(dialog).getByRole("button", {
+          name: "Platform service account",
+        }),
+      );
+      const finder = within(dialog).getByRole("combobox", {
+        name: "Find a platform service account",
+      });
+      return { dialog, finder, queryClient, user1 };
+    }
+
+    // Verifies: WEB-ACC-02.02, WEB-ACC-02.03
+    it("marks account rows, shows client IDs, and links only viewable accounts", async () => {
+      renderPage();
+      const fleetLink = await screen.findByRole("link", { name: "fleet-bot" });
+      expect(fleetLink.getAttribute("href")).toBe(
+        "/platform-service-accounts/35GtY7",
+      );
+      expect(screen.queryByRole("link", { name: "security-scanner" })).toBe(
+        null,
+      );
+      expect(screen.getByText("security-scanner")).toBeTruthy();
+      expect(screen.getAllByText("Service account")).toHaveLength(2);
+      expect(screen.getByText("hs-psa-35GtY7")).toBeTruthy();
+      expect(screen.getByText("hs-psa-9Wq4Lm")).toBeTruthy();
+      expect(screen.queryByText("service-account-hs-psa-35GtY7")).toBeNull();
+      // Same row controls as a person with the same role.
+      expect(
+        screen.getByRole("button", { name: "Change gateway role: fleet-bot" }),
+      ).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: "Remove access: fleet-bot" }),
+      ).toBeTruthy();
+    });
+
+    it("shows the not-available fallback when an account row has no client ID", async () => {
+      mocks.list.mockResolvedValue(
+        accessPage(
+          [creator, { ...fleetBot, clientId: undefined }],
+          ownerCapabilities,
+        ),
+      );
+      renderPage();
+      await screen.findByText("fleet-bot");
+      expect(screen.getByText("Not available")).toBeTruthy();
+      expect(screen.queryByText("hs-psa-35GtY7")).toBeNull();
+    });
+
+    // Verifies: WEB-ACC-03.03
+    it("searches by client ID on the server", async () => {
+      const user1 = userEvent.setup();
+      renderPage();
+      await screen.findByText("Olivia Owner");
+      mocks.list.mockImplementation(
+        (_gatewayId: string, request: { search?: string }) =>
+          Promise.resolve(
+            accessPage(
+              request.search === "hs-psa-35GtY7" ? [fleetBot] : [creator],
+              ownerCapabilities,
+            ),
+          ),
+      );
+
+      await user1.type(
+        screen.getByRole("textbox", {
+          name: "Find people or service accounts...",
+        }),
+        "hs-psa-35GtY7",
+      );
+      await waitFor(
+        () => {
+          expect(mocks.list).toHaveBeenLastCalledWith(
+            "gateway-1",
+            expect.objectContaining({ search: "hs-psa-35GtY7" }),
+            expect.any(AbortSignal),
+          );
+        },
+        { timeout: 2_000 },
+      );
+      expect(await screen.findByText("fleet-bot")).toBeTruthy();
+    });
+
+    // Verifies: WEB-ACC-03.02
+    it("filters platform service accounts on the server", async () => {
+      const user1 = userEvent.setup();
+      renderPage();
+      await screen.findByText("Olivia Owner");
+
+      await user1.click(screen.getByRole("button", { name: "Filter by type" }));
+      await user1.click(
+        screen.getByRole("option", { name: "Platform service accounts" }),
+      );
+      await waitFor(() => {
+        expect(mocks.list).toHaveBeenLastCalledWith(
+          "gateway-1",
+          expect.objectContaining({ page: 1, type: "service_account" }),
+          expect.any(AbortSignal),
+        );
+      });
+    });
+
+    // Verifies: WEB-ACC-03.02
+    it("filters people on the server and returns to all types", async () => {
+      const user1 = userEvent.setup();
+      renderPage();
+      await screen.findByText("Olivia Owner");
+
+      await user1.click(screen.getByRole("button", { name: "Filter by type" }));
+      await user1.click(screen.getByRole("option", { name: "People" }));
+      await waitFor(() => {
+        expect(mocks.list).toHaveBeenLastCalledWith(
+          "gateway-1",
+          expect.objectContaining({ type: "user" }),
+          expect.any(AbortSignal),
+        );
+      });
+
+      await user1.click(screen.getByRole("button", { name: "Filter by type" }));
+      await user1.click(screen.getByRole("option", { name: "All types" }));
+      // All types omits `type`; the first page for it is already cached.
+      expect(
+        screen.getByRole("button", { name: "Filter by type" }).textContent,
+      ).toBe("All types");
+      const firstRequest: unknown = mocks.list.mock.calls[0]?.[1];
+      expect(firstRequest).not.toHaveProperty("type");
+    });
+
+    // Verifies: WEB-ACC-04.02
+    it("clears the person selection when the subject choice changes", async () => {
+      const user1 = userEvent.setup();
+      mocks.search.mockResolvedValue([
+        { name: "Dana Scully", username: "dana" },
+      ]);
+      renderPage();
+      await screen.findByText("Olivia Owner");
+      await user1.click(screen.getByRole("button", { name: "Grant access" }));
+      const dialog = screen.getByRole("dialog", { name: "Grant access" });
+      await user1.click(
+        within(dialog).getByRole("combobox", {
+          name: "Search the identity directory",
+        }),
+      );
+      await user1.click(await screen.findByText(/Dana Scully/u));
+      expect(
+        within(dialog).getByRole("radio", { name: /Owner/u }),
+      ).toBeTruthy();
+
+      await user1.click(
+        within(dialog).getByRole("button", {
+          name: "Platform service account",
+        }),
+      );
+      await user1.click(within(dialog).getByRole("button", { name: "Person" }));
+
+      expect(
+        within(dialog).queryByRole("radio", { name: /Owner/u }),
+      ).toBeNull();
+      const confirm = within(dialog).getByRole("button", {
+        name: "Grant access",
+      });
+      expect(confirm.hasAttribute("disabled")).toBe(true);
+    });
+
+    // Verifies: WEB-ACC-12.01
+    it("lists owned accounts with client IDs and unavailable reasons", async () => {
+      const { dialog, finder, user1 } = await openAccountChoice();
+      expect(
+        within(dialog).getByText(
+          /The list shows the platform service accounts you own/u,
+        ),
+      ).toBeTruthy();
+      await user1.click(finder);
+
+      const ready = await screen.findByRole("option", {
+        name: /release-pipeline/u,
+      });
+      expect(ready.textContent).toContain("hs-psa-Rp1");
+      expect(ready.getAttribute("aria-disabled")).not.toBe("true");
+      const disabled = screen.getByRole("option", { name: /payments-ci/u });
+      expect(disabled.textContent).toContain(
+        "Disabled - enable it before granting access",
+      );
+      expect(disabled.getAttribute("aria-disabled")).toBe("true");
+      const provisioning = screen.getByRole("option", {
+        name: /docs-preview-bot/u,
+      });
+      expect(provisioning.textContent).toContain(
+        "Provisioning - grant access when it is ready",
+      );
+      expect(provisioning.getAttribute("aria-disabled")).toBe("true");
+      expect(mocks.findAccounts).toHaveBeenCalledWith(
+        "",
+        expect.any(AbortSignal),
+      );
+    });
+
+    it("asks to refine the search when more accounts match", async () => {
+      mocks.findAccounts.mockResolvedValue({ ...ownedAccounts, total: 42 });
+      const { finder, user1 } = await openAccountChoice();
+      await user1.click(finder);
+      expect(
+        await screen.findByText(
+          "More accounts match. Refine your search to see them.",
+        ),
+      ).toBeTruthy();
+    });
+
+    // Verifies: WEB-ACC-12.02
+    it("looks up a pasted client ID instead of searching the list", async () => {
+      mocks.lookup.mockResolvedValue({
+        hasAccess: false,
+        id: "Ml9",
+        name: "ml-training-scheduler",
+        status: "ready",
+      });
+      const { dialog, finder, user1 } = await openAccountChoice();
+      mocks.findAccounts.mockClear();
+
+      await user1.click(finder);
+      await user1.paste("hs-psa-Ml9");
+
+      expect(
+        await within(dialog).findByText("Found ml-training-scheduler"),
+      ).toBeTruthy();
+      expect(mocks.lookup).toHaveBeenCalledWith(
+        "gateway-1",
+        "hs-psa-Ml9",
+        expect.any(AbortSignal),
+      );
+      expect(mocks.findAccounts).not.toHaveBeenCalledWith(
+        "hs-psa-Ml9",
+        expect.anything(),
+      );
+      expect(within(dialog).getByRole("radio", { name: /User/u })).toBeTruthy();
+      expect(
+        within(dialog)
+          .getByRole("button", { name: "Grant access" })
+          .hasAttribute("disabled"),
+      ).toBe(false);
+    });
+
+    // Verifies: WEB-ACC-12.03
+    it("explains that a pasted account already has access", async () => {
+      mocks.lookup.mockResolvedValue({
+        hasAccess: true,
+        id: "9Wq4Lm",
+        name: "security-scanner",
+        role: "user",
+        status: "disabled",
+      });
+      const { dialog, finder, user1 } = await openAccountChoice();
+      await user1.click(finder);
+      await user1.paste("hs-psa-9Wq4Lm");
+
+      expect(
+        await within(dialog).findByText(
+          "Found security-scanner. It already has access to this gateway (User). To change its role, use the access list.",
+        ),
+      ).toBeTruthy();
+      expect(within(dialog).queryByRole("radio", { name: /User/u })).toBeNull();
+      expect(
+        within(dialog)
+          .getByRole("button", { name: "Grant access" })
+          .hasAttribute("disabled"),
+      ).toBe(true);
+    });
+
+    it("gives the status reason for a pasted account that cannot be granted", async () => {
+      mocks.lookup.mockResolvedValue({
+        hasAccess: false,
+        id: "Pc2",
+        name: "payments-ci",
+        status: "disabled",
+      });
+      const { dialog, finder, user1 } = await openAccountChoice();
+      await user1.click(finder);
+      await user1.paste("hs-psa-Pc2");
+
+      expect(
+        await within(dialog).findByText(
+          "Found payments-ci. Disabled - enable it before granting access",
+        ),
+      ).toBeTruthy();
+      expect(
+        within(dialog)
+          .getByRole("button", { name: "Grant access" })
+          .hasAttribute("disabled"),
+      ).toBe(true);
+    });
+
+    // Verifies: WEB-ACC-12.04
+    it("explains when no account has the pasted client ID", async () => {
+      mocks.lookup.mockRejectedValue(new GatewayOperationError("not-found"));
+      const { dialog, finder, user1 } = await openAccountChoice();
+      await user1.click(finder);
+      await user1.paste("hs-psa-8Kq2WzRt5YbN");
+
+      expect(
+        await within(dialog).findByText(
+          "No platform service account has the client ID hs-psa-8Kq2WzRt5YbN. Check the ID with the account's owner.",
+        ),
+      ).toBeTruthy();
+      expect(
+        within(dialog)
+          .getByRole("button", { name: "Grant access" })
+          .hasAttribute("disabled"),
+      ).toBe(true);
+    });
+
+    // Verifies: WEB-ACC-12.05
+    it("checks a selected owned account on this gateway", async () => {
+      mocks.findAccounts.mockResolvedValue({
+        items: [
+          {
+            clientId: "hs-psa-35GtY7",
+            id: "35GtY7",
+            name: "fleet-bot",
+            status: "ready",
+          },
+        ],
+        total: 1,
+      });
+      mocks.lookup.mockResolvedValue({
+        hasAccess: true,
+        id: "35GtY7",
+        name: "fleet-bot",
+        role: "admin",
+        status: "ready",
+      });
+      const { dialog, finder, user1 } = await openAccountChoice();
+      await user1.click(finder);
+      await user1.click(
+        await screen.findByRole("option", { name: /fleet-bot/u }),
+      );
+
+      expect(
+        await within(dialog).findByText(
+          "Found fleet-bot. It already has access to this gateway (Admin). To change its role, use the access list.",
+        ),
+      ).toBeTruthy();
+      expect(mocks.lookup).toHaveBeenCalledWith(
+        "gateway-1",
+        "hs-psa-35GtY7",
+        expect.any(AbortSignal),
+      );
+      expect(
+        within(dialog)
+          .getByRole("button", { name: "Grant access" })
+          .hasAttribute("disabled"),
+      ).toBe(true);
+    });
+
+    // Verifies: WEB-ACC-12.06
+    it("offers a non-owner admin only the User and Admin roles", async () => {
+      mocks.list.mockResolvedValue(
+        accessPage([creator, secondOwner, admin], adminCapabilities),
+      );
+      const { dialog, finder, user1 } = await openAccountChoice();
+      await user1.click(finder);
+      await user1.click(
+        await screen.findByRole("option", { name: /release-pipeline/u }),
+      );
+      expect(
+        await within(dialog).findByText("Client ID hs-psa-Rp1"),
+      ).toBeTruthy();
+      expect(
+        within(dialog).queryByRole("radio", { name: /Owner/u }),
+      ).toBeNull();
+      expect(
+        within(dialog).getByRole("radio", { name: /Admin/u }),
+      ).toBeTruthy();
+    });
+
+    // Verifies: WEB-ACC-13.01
+    it("grants with the looked-up ID and shows the account result", async () => {
+      mocks.lookup.mockResolvedValue({
+        hasAccess: false,
+        id: "psa-8Tr5",
+        name: "ml-training-scheduler",
+        status: "ready",
+      });
+      const { dialog, finder, user1 } = await openAccountChoice();
+      await user1.click(finder);
+      await user1.paste("hs-psa-8Tr5xx");
+      await within(dialog).findByText("Found ml-training-scheduler");
+
+      expect(
+        within(dialog).getByRole("checkbox", {
+          name: "Automatically add this account to the default workspace",
+        }),
+      ).toBeTruthy();
+      await user1.click(
+        within(dialog).getByRole("button", { name: "Grant access" }),
+      );
+      await waitFor(() => {
+        expect(mocks.grant).toHaveBeenCalledWith("gateway-1", {
+          role: "user",
+          serviceAccountId: "psa-8Tr5",
+          skipDefaultWorkspaceBootstrap: false,
+        });
+      });
+      const result = await screen.findByRole("dialog", {
+        name: "Access granted",
+      });
+      expect(
+        within(result).getByText(
+          "Access granted. The account ml-training-scheduler can now use the default workspace. The default workspace is shared with other gateway users.",
+        ),
+      ).toBeTruthy();
+    });
+
+    // Verifies: WEB-ACC-13.01
+    it("keeps the account result when the lookup refetches after the grant", async () => {
+      mocks.lookup.mockResolvedValue({
+        hasAccess: false,
+        id: "psa-8Tr5",
+        name: "ml-training-scheduler",
+        status: "ready",
+      });
+      const { dialog, finder, queryClient, user1 } = await openAccountChoice();
+      await user1.click(finder);
+      await user1.paste("hs-psa-8Tr5xx");
+      await within(dialog).findByText("Found ml-training-scheduler");
+      await user1.click(
+        within(dialog).getByRole("button", { name: "Grant access" }),
+      );
+      const result = await screen.findByRole("dialog", {
+        name: "Access granted",
+      });
+
+      // The account now has access; a refetch (for example on reconnect)
+      // must not turn the result into the person wording.
+      mocks.lookup.mockResolvedValue({
+        hasAccess: true,
+        id: "psa-8Tr5",
+        name: "ml-training-scheduler",
+        role: "user",
+        status: "ready",
+      });
+      await queryClient.invalidateQueries();
+      await waitFor(() => {
+        expect(mocks.lookup).toHaveBeenCalledTimes(2);
+      });
+      expect(
+        within(result).getByText(
+          "Access granted. The account ml-training-scheduler can now use the default workspace. The default workspace is shared with other gateway users.",
+        ),
+      ).toBeTruthy();
+      expect(within(result).queryByText(/This user can now use/u)).toBeNull();
+    });
+
+    // Verifies: WEB-ACC-13.02
+    it("keeps the selection and explains a 409 grant refusal", async () => {
+      mocks.grant.mockRejectedValue(new GatewayOperationError("conflict"));
+      const { dialog, finder, user1 } = await openAccountChoice();
+      await user1.click(finder);
+      await user1.click(
+        await screen.findByRole("option", { name: /release-pipeline/u }),
+      );
+      await within(dialog).findByText("Client ID hs-psa-Rp1");
+      await user1.click(within(dialog).getByRole("radio", { name: /Admin/u }));
+      await user1.click(
+        within(dialog).getByRole("button", { name: "Grant access" }),
+      );
+
+      expect(
+        await within(dialog).findByText(
+          "release-pipeline is not ready or is disabled. An owner of the account must make it ready before it can be granted access.",
+        ),
+      ).toBeTruthy();
+      expect(
+        within(dialog).getByRole("radio", { name: /Admin/u }),
+      ).toHaveProperty("checked", true);
+      expect(
+        within(dialog).getByRole("combobox", {
+          name: "Find a platform service account",
+        }),
+      ).toHaveProperty("value", "release-pipeline");
+    });
+
+    // Verifies: WEB-ACC-06.02
+    it("explains what removing a platform service account's access does", async () => {
+      const user1 = userEvent.setup();
+      renderPage();
+      await screen.findByRole("link", { name: "fleet-bot" });
+      await user1.click(
+        screen.getByRole("button", { name: "Remove access: fleet-bot" }),
+      );
+      const dialog = screen.getByRole("dialog", {
+        name: "Remove access for fleet-bot?",
+      });
+      expect(
+        within(dialog).getByText(
+          "fleet-bot is a platform service account. Automation that uses it will no longer be able to manage or use this gateway.",
+        ),
+      ).toBeTruthy();
+      expect(
+        within(dialog).getByText(
+          "The account itself isn't changed, and it keeps its access to other gateways.",
+        ),
+      ).toBeTruthy();
+      const confirm = within(dialog).getByRole("button", {
+        name: "Remove access",
+      });
+      expect(confirm.className).toContain("pf-m-danger");
+      await user1.click(confirm);
+      await waitFor(() => {
+        expect(mocks.revoke).toHaveBeenCalledWith("gateway-1", "u-fleet-bot");
+      });
+    });
+
+    // Verifies: WEB-ACC-02, WEB-ACC-02.04
+    it("reads a viewable account's subject for its workspace command", async () => {
+      const user1 = userEvent.setup();
+      const viewableUserAccount: GatewayAccessGrantRecord = {
+        ...securityScanner,
+        canViewServiceAccount: true,
+        name: "nightly-eval-runner",
+        roleBindingId: "rb-nightly",
+        serviceAccountId: "Ne4Qz2",
+        userId: "u-nightly",
+      };
+      mocks.list.mockResolvedValue(
+        accessPage(
+          [creator, secondOwner, viewableUserAccount, securityScanner],
+          ownerCapabilities,
+        ),
+      );
+      mocks.accountSubject.mockResolvedValue("sub-nightly");
+      renderPage();
+      await screen.findByRole("link", { name: "nightly-eval-runner" });
+
+      const icons = screen.getAllByRole("button", {
+        name: "Copy workspace access command",
+      });
+      expect(icons).toHaveLength(2);
+      const [viewableIcon, hiddenIcon] = icons;
+      if (!viewableIcon || !hiddenIcon) {
+        throw new Error("expected two workspace command icons");
+      }
+      await user1.click(viewableIcon);
+      const viewable = await screen.findByRole("dialog");
+      expect(await within(viewable).findByText(/sub-nightly/u)).toBeTruthy();
+      expect(mocks.accountSubject).toHaveBeenCalledWith(
+        "Ne4Qz2",
+        expect.any(AbortSignal),
+      );
+      expect(mocks.search).not.toHaveBeenCalled();
+      await user1.keyboard("{Escape}");
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+
+      await user1.click(hiddenIcon);
+      const hidden = await screen.findByRole("dialog");
+      expect(
+        within(hidden).getByText(
+          "The workspace command is not available for this account. An owner of the account can find its subject on the account page.",
+        ),
+      ).toBeTruthy();
+      expect(mocks.accountSubject).toHaveBeenCalledTimes(1);
+      expect(mocks.search).not.toHaveBeenCalled();
+    });
+
+    // Verifies: WEB-ACC-12
+    it("looks up typed client ID text once, after the debounce", async () => {
+      const { dialog, finder, user1 } = await openAccountChoice();
+      mocks.lookup.mockClear();
+      await user1.click(finder);
+      await user1.type(finder, "hs-psa-Rp1");
+
+      expect(
+        await within(dialog).findByText("Found release-pipeline"),
+      ).toBeTruthy();
+      expect(mocks.lookup).toHaveBeenCalledTimes(1);
+      expect(mocks.lookup).toHaveBeenCalledWith(
+        "gateway-1",
+        "hs-psa-Rp1",
+        expect.any(AbortSignal),
+      );
+    });
+
+    // Verifies: WEB-ACC-10
+    it("discards account lookups when the dialog closes", async () => {
+      const { dialog, finder, user1 } = await openAccountChoice();
+      await user1.click(finder);
+      await user1.paste("hs-psa-Rp1");
+      await within(dialog).findByText("Found release-pipeline");
+      expect(mocks.lookup).toHaveBeenCalledTimes(1);
+      await user1.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+      await user1.click(screen.getByRole("button", { name: "Grant access" }));
+      const reopened = screen.getByRole("dialog", { name: "Grant access" });
+      await user1.click(
+        within(reopened).getByRole("button", {
+          name: "Platform service account",
+        }),
+      );
+      await user1.click(
+        within(reopened).getByRole("combobox", {
+          name: "Find a platform service account",
+        }),
+      );
+      await user1.paste("hs-psa-Rp1");
+      await within(reopened).findByText("Found release-pipeline");
+      expect(mocks.lookup).toHaveBeenCalledTimes(2);
+    });
+
+    it("refreshes the access list when a lookup is denied", async () => {
+      mocks.lookup.mockRejectedValue(new GatewayOperationError("denied"));
+      const { dialog, finder, user1 } = await openAccountChoice();
+      const listCalls = mocks.list.mock.calls.length;
+      await user1.click(finder);
+      await user1.paste("hs-psa-Rp1");
+
+      expect(
+        await within(dialog).findByText(
+          "You are not allowed to perform this action.",
+        ),
+      ).toBeTruthy();
+      await waitFor(() => {
+        expect(mocks.list.mock.calls.length).toBeGreaterThan(listCalls);
+      });
+    });
   });
 });

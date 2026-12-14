@@ -1,4 +1,5 @@
 import {
+  CedarCodeBlock,
   GatewayStatus,
   policyMessages,
   policyResourceLabel,
@@ -95,6 +96,8 @@ import {
   cedarStatementHeadline,
   platformPolicyPreviewRows,
   platformPolicyRejections,
+  resourceLimitHelpUrl,
+  shouldSuggestResourceLimitHelp,
   toPlatformPolicyTestRequest,
   type PlatformPolicyFormValues,
   type PlatformPolicyTargetScope,
@@ -488,9 +491,7 @@ function SnippetModal({
             label={intl.formatMessage(messages.snippetPreview)}
           >
             {result.ok ? (
-              <CodeBlock id="snippet-preview">
-                <CodeBlockCode>{result.cedar}</CodeBlockCode>
-              </CodeBlock>
+              <CedarCodeBlock id="snippet-preview" source={result.cedar} />
             ) : (
               <Content component="small" id="snippet-preview">
                 {intl.formatMessage(messages.snippetPreviewEmpty)}
@@ -1364,6 +1365,35 @@ export function PlatformPolicyFormPage({
                             type="url"
                             value={values.documentationUrl}
                           />
+                          {shouldSuggestResourceLimitHelp(values) ? (
+                            <FormHelperText>
+                              <HelperText>
+                                <HelperTextItem>
+                                  <Button
+                                    isInline
+                                    onClick={() => {
+                                      update({
+                                        documentationUrl: resourceLimitHelpUrl(
+                                          globalThis.location.origin,
+                                          values.name,
+                                        ),
+                                      });
+                                    }}
+                                    variant="link"
+                                  >
+                                    {intl.formatMessage(
+                                      messages.documentationSuggestion,
+                                    )}
+                                  </Button>
+                                </HelperTextItem>
+                                <HelperTextItem>
+                                  {intl.formatMessage(
+                                    messages.documentationSuggestionHelper,
+                                  )}
+                                </HelperTextItem>
+                              </HelperText>
+                            </FormHelperText>
+                          ) : null}
                         </FormGroup>
                       </FormSection>
                       <FormSection

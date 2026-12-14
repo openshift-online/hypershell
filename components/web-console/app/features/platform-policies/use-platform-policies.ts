@@ -5,17 +5,20 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 
 import { platformPolicyFailureKind } from "../../application/platform-policies/platform-policy-operations";
 import type {
   PlatformPolicy,
   PlatformPolicyFindingsRequest,
+  PlatformPolicyGatewaysRequest,
   PlatformPolicySettings,
 } from "../../application/platform-policies/platform-policy-types";
 import { platformPolicyOperations } from "../../composition/platform-policy-composition";
 import {
   platformPolicyQueryKeys,
   platformPolicyQueryRoot,
+  platformPolicySearchDebounceMilliseconds,
   platformPolicyStaleMilliseconds,
 } from "./platform-policy-query-keys";
 import {
@@ -73,11 +76,85 @@ export function usePlatformPolicyFindings(
 }
 
 /**
+ * One page of a policy's gateways sub-collection (WEB-PADM-04, PLAT-PGP-23).
+ * Search, condition, sort, page, and size run on the server and are part of
+ * the query identity.
+ */
+export function usePlatformPolicyGateways(
+  policyId: string,
+  request: PlatformPolicyGatewaysRequest,
+  enabled = true,
+) {
+  return useQuery({
+    enabled: enabled && policyId.length > 0,
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) =>
+      platformPolicyOperations.listPolicyGateways(policyId, request, signal),
+    queryKey: platformPolicyQueryKeys.gateways(policyId, request),
+    staleTime: platformPolicyStaleMilliseconds,
+  });
+}
+
+/** The global enforcement impact summary (WEB-PADM-02/03, PLAT-PGP-24). */
+export function usePlatformPolicyGlobalImpact(enabled = true) {
+  return useQuery({
+    enabled,
+    queryFn: ({ signal }) =>
+      platformPolicyOperations.getEnforcementImpact(signal),
+    queryKey: platformPolicyQueryKeys.impact(),
+    staleTime: platformPolicyStaleMilliseconds,
+  });
+}
+
+/** One policy's enforcement impact summary (WEB-PADM-03, PLAT-PGP-24). */
+export function usePlatformPolicyImpact(policyId: string, enabled = true) {
+  return useQuery({
+    enabled: enabled && policyId.length > 0,
+    queryFn: ({ signal }) =>
+      platformPolicyOperations.getPolicyEnforcementImpact(policyId, signal),
+    queryKey: platformPolicyQueryKeys.policyImpact(policyId),
+    staleTime: platformPolicyStaleMilliseconds,
+  });
+}
+
+/** Coalesces rapid input before it reaches the server (UIS-PERF-02). */
+export function useDebouncedPolicySearch(
+  value: string,
+  delay: number = platformPolicySearchDebounceMilliseconds,
+): string {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebounced(value);
+    }, delay);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [value, delay]);
+  return debounced;
+}
+
+/**
+ * Query families a policy write or mode change invalidates (WEB-PADM-11):
+ * the list, details, gateways sub-collections, findings, and the enforcement
+ * impact summaries, plus the settings singleton.
+ */
+export const platformPolicyWriteInvalidations = [
+  platformPolicyQueryKeys.list(),
+  [...platformPolicyQueryRoot, "detail"],
+  [...platformPolicyQueryRoot, "gateways"],
+  [...platformPolicyQueryRoot, "findings"],
+  platformPolicyQueryKeys.impact(),
+  platformPolicyQueryKeys.settings(),
+] as const;
+
+/**
  * Policy writes from the list and detail views. Each write is attempted once:
  * a `403` is a denied operation and a `409` a conflict, never retried
  * (WEB-PADM-01.02). A successful write invalidates the policy list, details,
- * settings, findings, and every gateway's effective policies so the views
- * refresh without a reload (WEB-PADM-11).
+ * gateways sub-collections, findings, impact summaries, settings, and every
+ * gateway's effective policies so the views refresh without a reload
+ * (WEB-PADM-11).
  */
 export function usePlatformPolicyWrites({
   globalMode,
@@ -116,7 +193,9 @@ export function usePlatformPolicyWrites({
         });
       }
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: platformPolicyQueryRoot }),
+        ...platformPolicyWriteInvalidations.map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey }),
+        ),
         queryClient.invalidateQueries({
           queryKey: gatewayEffectivePoliciesQueryRoot,
         }),

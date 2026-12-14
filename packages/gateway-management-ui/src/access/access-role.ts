@@ -2,9 +2,11 @@ import type { useIntl } from "react-intl";
 
 import {
   GatewayOperationError,
+  grantablePlatformServiceAccountStatuses,
   type GatewayAccessCapabilities,
   type GatewayAccessGrantRecord,
   type GatewayAccessRole,
+  type GatewayPlatformServiceAccountStatus,
 } from "../application/gateway-types";
 import { messages } from "../messages";
 
@@ -93,4 +95,57 @@ export function actionErrorMessage(
     }
   }
   return formatMessage(messages.accessActionErrorGeneric);
+}
+
+/** The name a row shows: the display name, or the username when it is empty. */
+export function grantDisplayName(grant: GatewayAccessGrantRecord): string {
+  return grant.name?.trim() ? grant.name : grant.username;
+}
+
+/** Whether the grant API accepts an account with this status (PLAT-PSA-09). */
+export function isGrantableServiceAccountStatus(
+  status: GatewayPlatformServiceAccountStatus,
+): boolean {
+  return grantablePlatformServiceAccountStatuses.includes(status);
+}
+
+/**
+ * Why a platform service account cannot be granted access, or null when its
+ * status is grantable. The finder options and the lookup result share these
+ * reasons (WEB-ACC-12).
+ */
+export function serviceAccountUnavailableReason(
+  formatMessage: FormatMessage,
+  status: GatewayPlatformServiceAccountStatus,
+): string | null {
+  switch (status) {
+    case "provisioning":
+      return formatMessage(messages.serviceAccountUnavailableProvisioning);
+    case "disabled":
+      return formatMessage(messages.serviceAccountUnavailableDisabled);
+    case "deleting":
+      return formatMessage(messages.serviceAccountUnavailableDeleting);
+    case "error":
+      return formatMessage(messages.serviceAccountUnavailableError);
+    default:
+      return null;
+  }
+}
+
+/** Maps a failed platform service account grant to a localized message
+ * (WEB-ACC-13). */
+export function serviceAccountGrantErrorMessage(
+  formatMessage: FormatMessage,
+  error: unknown,
+  name: string,
+): string {
+  if (error instanceof GatewayOperationError) {
+    if (error.kind === "conflict") {
+      return formatMessage(messages.serviceAccountGrantConflict, { name });
+    }
+    if (error.kind === "not-found") {
+      return formatMessage(messages.serviceAccountGrantNotFound);
+    }
+  }
+  return actionErrorMessage(formatMessage, error);
 }

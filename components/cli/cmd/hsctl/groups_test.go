@@ -18,10 +18,11 @@ func TestParentCommandsSplitCoreAndExtensionHelp(t *testing.T) {
 	getExt := append(append([]string{}, ext...), "repository")
 	listExt := append(append([]string{}, extPlural...), "repositories")
 	// PlatformGatewayPolicy has every verb, plus reads of the platform policy
-	// toggle and a gateway's effective policies, and a toggle change (CLI-EXT-06).
+	// toggle, a gateway's effective policies, and a policy's gateways
+	// sub-collection, and a toggle change (CLI-EXT-06).
 	ext = append(ext, "platformGatewayPolicy")
 	getExt = append(getExt, "platformGatewayPolicy", "platformPolicySettings", "effectivePolicies")
-	listExt = append(listExt, "platformGatewayPolicies")
+	listExt = append(listExt, "platformGatewayPolicies", "platformGatewayPolicyGateways")
 	updateExt := []string{"platformGatewayPolicy", "platformPolicySettings"}
 
 	for _, tc := range []struct {

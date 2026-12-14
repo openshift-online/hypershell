@@ -72,14 +72,18 @@ type Gateway struct {
 	ActiveSandboxCount *int32 `json:"active_sandbox_count,omitempty"`
 	// Ordered list of provisioning conditions describing sub-phase progress
 	ProvisioningConditions []GatewayAllOfProvisioningConditions `json:"provisioning_conditions,omitempty"`
-	// Username of the user who provisioned this gateway, resolved from RBAC role bindings
+	// Display name of the gateway creator, computed at read time from the oldest live gateway:owner binding (PLAT-DATA-36). The username for a human creator, or the current PlatformServiceAccount name when the creator is a platform service account. Absent when the gateway has no live owner.
 	CreatedBy *string `json:"created_by,omitempty"`
+	// ID of the PlatformServiceAccount when the creator is a platform service account (PLAT-DATA-36). Absent for a human creator or when there is no creator.
+	CreatedByServiceAccountId *string `json:"created_by_service_account_id,omitempty"`
 	// Monotonic desired-state revision, incremented by the API server on any desired-spec change
 	Generation *int64 `json:"generation,omitempty"`
 	// Generation the control plane last successfully applied; converged when equal to generation
 	ObservedGeneration *int64 `json:"observed_generation,omitempty"`
 	// Repository that owns this gateway through the control-plane .hypershell import. Null for gateways created directly through the REST API or hsctl apply. Set server-side; read-only in the client contract.
 	RepositoryId *string `json:"repository_id,omitempty"`
+	// The 40-hex commit from which the declarative .hypershell import last created or changed this resource (PLAT-DATA-11, \"Source commit\"). Null for a resource created directly through the REST API or hsctl apply. Set server-side from the import metadata only; read-only in the client contract.
+	SourceCommitSha NullableString `json:"source_commit_sha,omitempty"`
 	// Whether the authenticated caller is authorized to delete this gateway (gateway owner or platform admin). Advertised so clients can disable a delete affordance the API would reject; the server remains authoritative.
 	CanDelete *bool `json:"can_delete,omitempty"`
 	// Whether the authenticated caller is authorized to modify this gateway (PATCH, e.g. rename) -- gateway owner or admin. Advertised so clients can disable an edit affordance the API would reject; the server remains authoritative.
@@ -1012,6 +1016,38 @@ func (o *Gateway) SetCreatedBy(v string) {
 	o.CreatedBy = &v
 }
 
+// GetCreatedByServiceAccountId returns the CreatedByServiceAccountId field value if set, zero value otherwise.
+func (o *Gateway) GetCreatedByServiceAccountId() string {
+	if o == nil || IsNil(o.CreatedByServiceAccountId) {
+		var ret string
+		return ret
+	}
+	return *o.CreatedByServiceAccountId
+}
+
+// GetCreatedByServiceAccountIdOk returns a tuple with the CreatedByServiceAccountId field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Gateway) GetCreatedByServiceAccountIdOk() (*string, bool) {
+	if o == nil || IsNil(o.CreatedByServiceAccountId) {
+		return nil, false
+	}
+	return o.CreatedByServiceAccountId, true
+}
+
+// HasCreatedByServiceAccountId returns a boolean if a field has been set.
+func (o *Gateway) HasCreatedByServiceAccountId() bool {
+	if o != nil && !IsNil(o.CreatedByServiceAccountId) {
+		return true
+	}
+
+	return false
+}
+
+// SetCreatedByServiceAccountId gets a reference to the given string and assigns it to the CreatedByServiceAccountId field.
+func (o *Gateway) SetCreatedByServiceAccountId(v string) {
+	o.CreatedByServiceAccountId = &v
+}
+
 // GetGeneration returns the Generation field value if set, zero value otherwise.
 func (o *Gateway) GetGeneration() int64 {
 	if o == nil || IsNil(o.Generation) {
@@ -1106,6 +1142,49 @@ func (o *Gateway) HasRepositoryId() bool {
 // SetRepositoryId gets a reference to the given string and assigns it to the RepositoryId field.
 func (o *Gateway) SetRepositoryId(v string) {
 	o.RepositoryId = &v
+}
+
+// GetSourceCommitSha returns the SourceCommitSha field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *Gateway) GetSourceCommitSha() string {
+	if o == nil || IsNil(o.SourceCommitSha.Get()) {
+		var ret string
+		return ret
+	}
+	return *o.SourceCommitSha.Get()
+}
+
+// GetSourceCommitShaOk returns a tuple with the SourceCommitSha field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *Gateway) GetSourceCommitShaOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.SourceCommitSha.Get(), o.SourceCommitSha.IsSet()
+}
+
+// HasSourceCommitSha returns a boolean if a field has been set.
+func (o *Gateway) HasSourceCommitSha() bool {
+	if o != nil && o.SourceCommitSha.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetSourceCommitSha gets a reference to the given NullableString and assigns it to the SourceCommitSha field.
+func (o *Gateway) SetSourceCommitSha(v string) {
+	o.SourceCommitSha.Set(&v)
+}
+
+// SetSourceCommitShaNil sets the value for SourceCommitSha to be an explicit nil
+func (o *Gateway) SetSourceCommitShaNil() {
+	o.SourceCommitSha.Set(nil)
+}
+
+// UnsetSourceCommitSha ensures that no value is present for SourceCommitSha, not even an explicit nil
+func (o *Gateway) UnsetSourceCommitSha() {
+	o.SourceCommitSha.Unset()
 }
 
 // GetCanDelete returns the CanDelete field value if set, zero value otherwise.
@@ -1263,6 +1342,9 @@ func (o Gateway) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.CreatedBy) {
 		toSerialize["created_by"] = o.CreatedBy
 	}
+	if !IsNil(o.CreatedByServiceAccountId) {
+		toSerialize["created_by_service_account_id"] = o.CreatedByServiceAccountId
+	}
 	if !IsNil(o.Generation) {
 		toSerialize["generation"] = o.Generation
 	}
@@ -1271,6 +1353,9 @@ func (o Gateway) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.RepositoryId) {
 		toSerialize["repository_id"] = o.RepositoryId
+	}
+	if o.SourceCommitSha.IsSet() {
+		toSerialize["source_commit_sha"] = o.SourceCommitSha.Get()
 	}
 	if !IsNil(o.CanDelete) {
 		toSerialize["can_delete"] = o.CanDelete

@@ -181,7 +181,15 @@ type Config struct {
 	DeliveryReleaseLogURL string
 	DeliveryReleaseAppURL string
 	DeliveryReleasePaths  []string
-	RefreshDelivery       time.Duration
+	// DeliveryQueueLabel puts an application pull request in the merge queue;
+	// empty turns the Pipeline now merge queue section off. DeliveryQueueCheck
+	// names the check run whose title states the queue place, and
+	// DeliveryQueueBranchPrefix is the head branch prefix of the draft pull
+	// requests the queue opens to check queued ones (FLT-DLV-26).
+	DeliveryQueueLabel        string
+	DeliveryQueueCheck        string
+	DeliveryQueueBranchPrefix string
+	RefreshDelivery           time.Duration
 	// RefreshE2E is the e2e-run history source's refresh cadence (the bounded Loki
 	// query_range sweep of recent runs). Live updates do not use this interval;
 	// they ride the Loki tail (e2e-run-log-visibility.spec E2E-LOG-04/05).
@@ -303,16 +311,19 @@ func Load() (*Config, error) {
 		E2ELogTimeMargin:  envDuration("FD_E2E_LOG_TIME_MARGIN", 5*time.Minute),
 		RefreshE2E:        envDuration("FD_REFRESH_E2E", 30*time.Second),
 
-		DeliveryBundleRepository: strings.Trim(env("FD_DELIVERY_BUNDLE_REPOSITORY", ""), "/"),
-		DeliveryReleasePRBranch:  env("FD_DELIVERY_RELEASE_PR_BRANCH", ""),
-		DeliveryCheckApp:         env("FD_DELIVERY_CHECK_APP", "red-hat-konflux"),
-		DeliveryImageCheck:       env("FD_DELIVERY_IMAGE_CHECK", "E2E / Wait for Konflux images"),
-		DeliveryWindow:           envInt("FD_DELIVERY_WINDOW", 30),
-		DeliveryHistoryDays:      envInt("FD_DELIVERY_HISTORY_DAYS", 7),
-		DeliveryReleaseLogURL:    env("FD_DELIVERY_RELEASE_LOG_URL", ""),
-		DeliveryReleaseAppURL:    env("FD_DELIVERY_RELEASE_APP_URL", ""),
-		DeliveryReleasePaths:     csv(env("FD_DELIVERY_RELEASE_PATHS", "pipelines/release-bundle/,scripts/release_bundle.py")),
-		RefreshDelivery:          envDuration("FD_REFRESH_DELIVERY", 60*time.Second),
+		DeliveryBundleRepository:  strings.Trim(env("FD_DELIVERY_BUNDLE_REPOSITORY", ""), "/"),
+		DeliveryReleasePRBranch:   env("FD_DELIVERY_RELEASE_PR_BRANCH", ""),
+		DeliveryCheckApp:          env("FD_DELIVERY_CHECK_APP", "red-hat-konflux"),
+		DeliveryImageCheck:        env("FD_DELIVERY_IMAGE_CHECK", "E2E / Wait for Konflux images"),
+		DeliveryWindow:            envInt("FD_DELIVERY_WINDOW", 30),
+		DeliveryHistoryDays:       envInt("FD_DELIVERY_HISTORY_DAYS", 7),
+		DeliveryReleaseLogURL:     env("FD_DELIVERY_RELEASE_LOG_URL", ""),
+		DeliveryReleaseAppURL:     env("FD_DELIVERY_RELEASE_APP_URL", ""),
+		DeliveryReleasePaths:      csv(env("FD_DELIVERY_RELEASE_PATHS", "pipelines/release-bundle/,scripts/release_bundle.py")),
+		DeliveryQueueLabel:        strings.TrimSpace(env("FD_DELIVERY_QUEUE_LABEL", "agent/review-code-approved")),
+		DeliveryQueueCheck:        env("FD_DELIVERY_QUEUE_CHECK", "Mergify Merge Queue"),
+		DeliveryQueueBranchPrefix: env("FD_DELIVERY_QUEUE_BRANCH_PREFIX", "mergify/merge-queue/"),
+		RefreshDelivery:           envDuration("FD_REFRESH_DELIVERY", 60*time.Second),
 	}
 
 	if c.PromURL == "" {

@@ -75,6 +75,54 @@ class GitOpsManifestTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertTrue(render(path, legacy=True))
 
+    def test_only_web_console_mounts_session_database_secret(self):
+        # SEC-OIDC-14.03 (oidc-integration.spec.md) and naming-multitenancy.spec.md:
+        # only the web console Deployment mounts hypershell-web-console-session-db,
+        # read-only at /etc/hypershell/session-database, and the volume is not
+        # optional because every consumer runs the BFF with OIDC.
+        # Verifies: SEC-OIDC-14.03
+        secret = "hypershell-web-console-session-db"
+        renders = {
+            "hub": self.hub,
+            "kind": render("kind", legacy=True),
+            "openshift": render("openshift", legacy=True),
+        }
+        for entry_point, resources in renders.items():
+            mounting = set()
+            for key, resource in resources.items():
+                if resource["kind"] != "Deployment":
+                    continue
+                pod = resource["spec"]["template"]["spec"]
+                volumes = [
+                    volume
+                    for volume in pod.get("volumes", [])
+                    if volume.get("secret", {}).get("secretName") == secret
+                ]
+                if not volumes:
+                    continue
+                mounting.add(key[3])
+                with self.subTest(entry_point=entry_point, deployment=key[3]):
+                    self.assertEqual(len(volumes), 1)
+                    self.assertNotIn("optional", volumes[0]["secret"])
+                    mounts = [
+                        mount
+                        for container in pod["containers"]
+                        for mount in container.get("volumeMounts", [])
+                        if mount["name"] == volumes[0]["name"]
+                    ]
+                    self.assertEqual(
+                        mounts,
+                        [
+                            {
+                                "name": volumes[0]["name"],
+                                "mountPath": "/etc/hypershell/session-database",
+                                "readOnly": True,
+                            }
+                        ],
+                    )
+            with self.subTest(entry_point=entry_point):
+                self.assertEqual(mounting, {"hypershell-web-console"})
+
     def test_openshift_keycloak_guard_is_restricted_and_uses_jwks_url(self):
         resources = render("openshift", legacy=True)
         for deployment_name in ("hypershell-api-server", "hypershell-web-console"):

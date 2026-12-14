@@ -31,7 +31,9 @@ $ARGUMENTS
 - **Desired state only.** Ask what the system should do, not what's broken.
 - **Scope boundary.** Which components does this change touch? (API, gRPC, CP, plugins)
 - **Reserved terms check.** Verify no collision with HyperShell domain terms (Gateway, ManagedCluster).
-- **Visual deliverable check.** If the spec describes a new or materially changed visual web-console page and the user provides an approved screenshot or visual reference, the deliverable includes a repository mockup under `specs/web-console/mockups/` and its Storybook design-review story. Treat both the written spec and visual artifact as required before finalizing.
+- **UI intent check.** Describe user intent, role, route, state, and accessibility semantics. Do not bind localized link or button wording to the requirement unless the exact string is itself a legal, branding, API, or accessibility contract.
+- **Missing state check.** When the request or mockup leaves out a state or value (missing or unknown data, empty, loading, error, no permission), fill it from established behavior: related specs, the pattern library, existing production behavior, then PatternFly 6. Write the answer as a requirement with a scenario and cite the source. Ask only when those sources conflict or do not cover the case. See "Fill gaps from established behavior" in `skills/web-console/ui-change-flow/SKILL.md`.
+- **Visual input check.** A mockup or screenshot is helpful but never required. When the user supplies one for a web-console page, capture what it shows in the spec (visible elements, states, layout intent) and reference its source. When the mockup shows a whole page, capture only the regions the request changes and leave the rest as context (see "Whole-page mockups: scope to the change" in `skills/web-console/ui-change-flow/references/visual-input.md`). For an interactive (TSX) mockup, include its mockup reference in the spec, using the format in `skills/web-console/ui-change-flow/references/visual-input.md` (Interactive mockups); point at the documented branch, not a commit. When none is supplied, write the spec from the text. This skill does not create mockups; that is a separate developer workflow (`skills/web-console/mockup-builder/`).
 
 ### Phase 2 -- Ground in the codebase
 
@@ -77,13 +79,7 @@ Check for:
 
 Apply all fixes. Place the file in `specs/{domain}/` with filename `<descriptive-title>.spec.md`.
 
-When the Phase 1 visual deliverable check applies:
-
-- Create or update the mockup TSX/CSS and Storybook story.
-- Read `skills/web-console/ui-spec/references/patternfly-mockup-implementation.md`.
-- Run `skills/web-console/ui-spec/scripts/check_mockup_patternfly.py` on every changed mockup TSX/CSS file.
-- Reference the mockup story and source visual reference in the spec.
-- Do not finalize the spec while the mockup or its checks are missing.
+When the Phase 1 visual input check applies, confirm the spec captures what the supplied visual shows and references its source. Do not create or require a mockup to finalize the spec.
 
 ## Spec Format Reference
 
@@ -142,6 +138,9 @@ same way.
   availability, placement capability labels, and application features. Describe
   platform-specific outcomes directly rather than defining one platform through
   features excluded from another.
+- **UI copy and labels.** Keep localized labels, link text, and other cosmetic
+  wording out of requirements. Name the semantic action and its destination;
+  exact strings belong in the implementation and localized message catalogs.
 
 During the critic pass, check for required settings with defaults, contradictory
 omission behavior, bug-specific exclusions, and rollout workarounds presented as

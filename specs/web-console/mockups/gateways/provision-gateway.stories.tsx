@@ -1,14 +1,14 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
-import { ProvisionGatewayParityMockup } from "./provision-gateway";
+import { ProvisionGatewayMockup } from "./provision-gateway";
 
 const meta = {
   title: "Mockups/Gateways/Provision gateway",
-  component: ProvisionGatewayParityMockup,
+  component: ProvisionGatewayMockup,
   parameters: {
     layout: "fullscreen",
   },
-} satisfies Meta<typeof ProvisionGatewayParityMockup>;
+} satisfies Meta<typeof ProvisionGatewayMockup>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
@@ -16,5 +16,5 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {};
 
 export const LocalDevelopmentOnly: Story = {
-  render: () => <ProvisionGatewayParityMockup localDevelopmentOnly />,
+  render: () => <ProvisionGatewayMockup localDevelopmentOnly />,
 };

@@ -53,6 +53,12 @@ func CITrustPath(id string) string { return CITrustsPath + "/" + id }
 
 func PlatformGatewayPolicyPath(id string) string { return PlatformGatewayPoliciesPath + "/" + id }
 
+// PlatformGatewayPolicyGatewaysPath is the paginated per-gateway rollout
+// sub-collection of one policy (PLAT-PGP-23).
+func PlatformGatewayPolicyGatewaysPath(id string) string {
+	return PlatformGatewayPolicyPath(id) + "/gateways"
+}
+
 // GatewayEffectivePoliciesPath is the read-only effective-policies view of one
 // gateway (PLAT-PGP-19). It sits under the core /v1/ gateways collection, but
 // the generator emits only standard resource collection paths, so it is

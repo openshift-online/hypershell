@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { englishMessages } from "../../i18n/catalog";
 import {
+  globalEnforcementImpact,
   platformPolicies,
   platformPolicySettings,
 } from "./fixtures/platform-policy-fixtures";
@@ -14,8 +15,15 @@ import {
 } from "./platform-policies-page";
 
 function renderPage(overrides: Partial<PlatformPoliciesPageProps> = {}) {
+  const impact = {
+    data: globalEnforcementImpact(),
+    isError: false,
+    isLoading: false,
+  };
   const props: PlatformPoliciesPageProps = {
+    dialogImpact: impact,
     filterText: "",
+    globalImpact: impact,
     isError: false,
     isLoading: false,
     isWriting: false,
@@ -205,6 +213,57 @@ describe("PlatformPoliciesPage", () => {
     const props = renderPage({ isError: true });
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(props.onRetry).toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-PADM-02
+  it("reads the fleet-wide findings summary from the global impact summary", () => {
+    renderPage({
+      globalImpact: {
+        data: {
+          ...globalEnforcementImpact(),
+          affectedGateways: 37,
+          gateways: 500,
+          wouldAddDefaults24h: 900,
+          wouldReject24h: 250,
+        },
+        isError: false,
+        isLoading: false,
+      },
+    });
+    expect(screen.getByText("37 of 500")).toBeTruthy();
+    expect(screen.getByText("250 operations")).toBeTruthy();
+    expect(screen.getByText("900 operations")).toBeTruthy();
+  });
+
+  it("shows a truthful state when the fleet summary is unavailable", () => {
+    renderPage({
+      globalImpact: { isError: true, isLoading: false },
+    });
+    expect(
+      screen.getByText("Could not load the audit findings summary."),
+    ).toBeTruthy();
+    expect(screen.getByRole("link", { name: "gpu-sandbox-cap" })).toBeTruthy();
+  });
+
+  // Verifies: WEB-PADM-03
+  it("shows a gateway id where the impact summary omits the name", () => {
+    renderPage({
+      dialog: { kind: "global-mode", to: "enforce" },
+      dialogImpact: {
+        data: {
+          ...globalEnforcementImpact(),
+          topGateways: [
+            { condition: "applied", gatewayId: "gw-hidden", wouldReject24h: 5 },
+          ],
+        },
+        isError: false,
+        isLoading: false,
+      },
+    });
+    const impact = within(screen.getByRole("dialog")).getByRole("grid", {
+      name: "Impact by gateway",
+    });
+    expect(within(impact).getByText("gw-hidden")).toBeTruthy();
   });
 
   it("renders the loading state", () => {

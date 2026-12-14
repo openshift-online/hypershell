@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -37,7 +38,10 @@ const (
 
 	sandboxPodLabel  = "agents.x-k8s.io/sandbox-name-hash"
 	gatewayPageSize  = 500
-	statusWriteLimit = 20 // non-compliant sandbox names kept per gateway
+	statusWriteLimit = 20 // non-compliant sandbox names sent per gateway, a sample; the count is not capped
+	// statusBatchSize caps the rollout entries (written plus removed) in one
+	// status write-back request (CTRL-CORE-22).
+	statusBatchSize = 100
 )
 
 // AppliedRevisions records, per gateway, the bundle revision its interceptor
@@ -85,8 +89,9 @@ type PolicyGateway struct {
 // interceptor sidecars of this cluster's gateways (CTRL-CORE-22): it builds a
 // per-gateway bundle, writes it to the hypershell-policy-bundle ConfigMap in the
 // gateway namespace with update-or-create (never through Helm, so a policy
-// change never rolls the gateway), and copies the applied revisions and
-// conditions into policy status as a status-only write-back.
+// change never rolls the gateway), and writes each gateway's rollout entry
+// (applied revision and condition) through the status-only write-back, sending
+// only the entries that changed since it last wrote them.
 type PolicyBundleReconciler struct {
 	kube          kubernetes.Interface
 	policies      pb.PlatformGatewayPolicyServiceClient
@@ -97,6 +102,7 @@ type PolicyBundleReconciler struct {
 	canaryEnabled bool
 	resync        time.Duration
 	applied       *AppliedRevisions
+	written       *writtenStatuses
 	nudge         chan struct{}
 	now           func() time.Time
 	// unsupported reports whether a gateway's driver cannot honor resource
@@ -122,6 +128,7 @@ func NewPolicyBundleReconciler(kube kubernetes.Interface, conn grpc.ClientConnIn
 		canaryEnabled: canaryEnabled,
 		resync:        resync,
 		applied:       applied,
+		written:       newWrittenStatuses(),
 		nudge:         make(chan struct{}, 1),
 		now:           time.Now,
 		unsupported:   func(*pb.Gateway) bool { return false },
@@ -329,6 +336,9 @@ func (r *PolicyBundleReconciler) ReconcileOnce(ctx context.Context) error {
 	}
 
 	desired := map[string]map[string]GatewayPolicyStatus{} // policy id -> gateway id -> status
+	// evaluated holds the gateways whose desired entries this pass computed; a
+	// gateway whose bundle failed to build keeps its last written entries.
+	evaluated := map[string]bool{}
 	var errs []error
 	for _, gw := range gateways {
 		bundle, skipped, err := r.buildBundle(gw, in)
@@ -336,6 +346,7 @@ func (r *PolicyBundleReconciler) ReconcileOnce(ctx context.Context) error {
 			errs = append(errs, fmt.Errorf("build bundle for gateway %s: %w", gw.ID, err))
 			continue
 		}
+		evaluated[gw.ID] = true
 		written, err := r.writeBundle(ctx, gw, bundle)
 		if err != nil {
 			errs = append(errs, err)
@@ -378,7 +389,9 @@ func (r *PolicyBundleReconciler) ReconcileOnce(ctx context.Context) error {
 				st.Message = "waiting for the gateway's policy interceptor to apply revision " + bundle.Revision
 			}
 			if enforced {
-				st.NonCompliant = nonCompliant[p.GetName()]
+				nc := nonCompliant[p.GetName()]
+				st.NonCompliantCount = nc.Count
+				st.NonCompliant = nc.Names
 			}
 			if desired[id] == nil {
 				desired[id] = map[string]GatewayPolicyStatus{}
@@ -391,10 +404,8 @@ func (r *PolicyBundleReconciler) ReconcileOnce(ctx context.Context) error {
 	for _, gw := range gateways {
 		own[gw.ID] = true
 	}
-	for _, p := range policies {
-		if err := r.writeStatus(ctx, p, desired[p.GetMetadata().GetId()], own); err != nil {
-			errs = append(errs, err)
-		}
+	if err := r.writeStatuses(ctx, policies, desired, own, evaluated); err != nil {
+		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }
@@ -466,11 +477,19 @@ func (r *PolicyBundleReconciler) listSandboxPods(ctx context.Context) ([]corev1.
 	return list.Items, nil
 }
 
+// nonCompliantSandboxes is the non-compliant sandbox report of one enforced
+// policy on one gateway (PLAT-PGP-16): the true total count and a sample of at
+// most statusWriteLimit names, the first names in sorted order.
+type nonCompliantSandboxes struct {
+	Count int32
+	Names []string
+}
+
 // nonCompliant evaluates the enforced set against this gateway's running
 // sandbox pods and returns, per policy name, the sandboxes it would reject
 // (PLAT-PGP-16). It never stops a sandbox.
-func (r *PolicyBundleReconciler) nonCompliant(bundle policybundle.Bundle, gw PolicyGateway, pods []corev1.Pod) map[string][]string {
-	out := map[string][]string{}
+func (r *PolicyBundleReconciler) nonCompliant(bundle policybundle.Bundle, gw PolicyGateway, pods []corev1.Pod) map[string]nonCompliantSandboxes {
+	out := map[string]nonCompliantSandboxes{}
 	if len(bundle.Enforced) == 0 || len(pods) == 0 {
 		return out
 	}
@@ -478,6 +497,7 @@ func (r *PolicyBundleReconciler) nonCompliant(bundle policybundle.Bundle, gw Pol
 	if err != nil {
 		return out
 	}
+	matched := map[string][]string{}
 	for i := range pods {
 		pod := &pods[i]
 		if pod.Status.Phase != corev1.PodRunning || gateway.SandboxGatewayNamespace(pod.Namespace) != gw.Namespace {
@@ -486,13 +506,17 @@ func (r *PolicyBundleReconciler) nonCompliant(bundle policybundle.Bundle, gw Pol
 		ctx := podContext(pod)
 		decision := enforced.Evaluate(cedar.Request{GatewayID: gw.ID, GatewayName: gw.Name, Context: ctx})
 		for _, name := range decision.MatchedPolicies() {
-			if len(out[name]) < statusWriteLimit {
-				out[name] = append(out[name], pod.Name)
-			}
+			matched[name] = append(matched[name], pod.Name)
 		}
 	}
-	for k := range out {
-		sort.Strings(out[k])
+	for name, names := range matched {
+		// Sort before sampling so the sample is stable across passes and an
+		// unchanged set of sandboxes does not cause a status write.
+		sort.Strings(names)
+		out[name] = nonCompliantSandboxes{
+			Count: int32(len(names)),
+			Names: slices.Clone(names[:min(len(names), statusWriteLimit)]),
+		}
 	}
 	return out
 }
@@ -533,59 +557,199 @@ type GatewayPolicyStatus struct {
 	Applied       string
 	EffectiveMode string
 	Message       string
-	NonCompliant  []string
+	// NonCompliantCount is the true number of non-compliant running sandboxes;
+	// NonCompliant is a sample of at most statusWriteLimit of their names.
+	NonCompliantCount int32
+	NonCompliant      []string
 }
 
-func (s GatewayPolicyStatus) equal(p *pb.PlatformGatewayPolicyGatewayStatus) bool {
-	return p != nil && p.GetCondition() == s.Condition && p.GetRevision() == s.Revision &&
-		p.GetAppliedRevision() == s.Applied && p.GetEffectiveMode() == s.EffectiveMode &&
-		p.GetMessage() == s.Message && strings.Join(p.GetNonCompliantSandboxes(), ",") == strings.Join(s.NonCompliant, ",")
+func (s GatewayPolicyStatus) equal(o GatewayPolicyStatus) bool {
+	return s.GatewayID == o.GatewayID && s.Condition == o.Condition && s.Revision == o.Revision &&
+		s.Applied == o.Applied && s.EffectiveMode == o.EffectiveMode && s.Message == o.Message &&
+		s.NonCompliantCount == o.NonCompliantCount && slices.Equal(s.NonCompliant, o.NonCompliant)
 }
 
-// writeStatus writes the policy's rollout entries for this cluster's gateways
-// when they changed, and removes entries for this cluster's gateways the policy
-// no longer targets. Entries of other clusters' gateways are never touched.
-func (r *PolicyBundleReconciler) writeStatus(ctx context.Context, p *pb.PlatformGatewayPolicy, desired map[string]GatewayPolicyStatus, own map[string]bool) error {
-	current := map[string]*pb.PlatformGatewayPolicyGatewayStatus{}
-	for _, g := range p.GetGatewayStatuses() {
-		current[g.GetGatewayId()] = g
+func (s GatewayPolicyStatus) clone() GatewayPolicyStatus {
+	s.NonCompliant = slices.Clone(s.NonCompliant)
+	return s
+}
+
+func (s GatewayPolicyStatus) proto(observedAt *timestamppb.Timestamp) *pb.PlatformGatewayPolicyGatewayStatus {
+	return &pb.PlatformGatewayPolicyGatewayStatus{
+		GatewayId:                s.GatewayID,
+		Condition:                s.Condition,
+		Revision:                 s.Revision,
+		AppliedRevision:          s.Applied,
+		EffectiveMode:            s.EffectiveMode,
+		Message:                  s.Message,
+		NonCompliantSandboxes:    slices.Clone(s.NonCompliant),
+		NonCompliantSandboxCount: s.NonCompliantCount,
+		ObservedAt:               observedAt,
 	}
-	req := &pb.UpdatePlatformGatewayPolicyStatusRequest{Id: p.GetMetadata().GetId()}
-	ids := make([]string, 0, len(desired))
-	for id := range desired {
-		ids = append(ids, id)
+}
+
+// writtenStatuses remembers, per policy and gateway, the rollout entry content
+// this control plane last wrote successfully (CTRL-CORE-22). The watched policy
+// carries no rollout entries (PLAT-PGP-22), so this record is the only way to
+// skip an unchanged entry. It is in memory: after a restart every entry is sent
+// once. The record of a policy is also forgotten whenever the policy record
+// changes (its updated_at): a target change makes the api-server delete the
+// entries of gateways it no longer selects (PLAT-PGP-22.04), so a gateway
+// excluded and re-included between two passes would otherwise never be written
+// again. Safe for concurrent use.
+type writtenStatuses struct {
+	mu       sync.Mutex
+	entries  map[string]map[string]GatewayPolicyStatus // policy id -> gateway id -> entry
+	versions map[string]string                         // policy id -> policy updated_at the record was planned against
+}
+
+func newWrittenStatuses() *writtenStatuses {
+	return &writtenStatuses{
+		entries:  map[string]map[string]GatewayPolicyStatus{},
+		versions: map[string]string{},
 	}
-	sort.Strings(ids)
-	now := timestamppb.New(r.now())
-	for _, id := range ids {
-		d := desired[id]
-		if d.equal(current[id]) {
-			continue
+}
+
+// policyVersion identifies one version of the policy record. The status
+// write-back never changes it, so only a policy edit (for example a target
+// change) does.
+func policyVersion(p *pb.PlatformGatewayPolicy) string {
+	ts := p.GetMetadata().GetUpdatedAt()
+	if ts == nil {
+		return ""
+	}
+	return ts.AsTime().UTC().Format(time.RFC3339Nano)
+}
+
+// policyStatusWrite is one planned write-back for one policy: the changed
+// entries and the gateways (still managed here) whose entries the policy no
+// longer needs.
+type policyStatusWrite struct {
+	policyID   string
+	policyName string
+	entries    []GatewayPolicyStatus
+	removed    []string
+}
+
+// plan forgets the entries of deleted policies and of gateways this control
+// plane no longer manages, and returns the writes needed to bring every policy's
+// entries for the evaluated gateways to the desired content.
+func (w *writtenStatuses) plan(policies []*pb.PlatformGatewayPolicy, desired map[string]map[string]GatewayPolicyStatus, own, evaluated map[string]bool) []policyStatusWrite {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	live := map[string]bool{}
+	var writes []policyStatusWrite
+	for _, p := range policies {
+		id := p.GetMetadata().GetId()
+		live[id] = true
+		if v := policyVersion(p); w.versions[id] != v {
+			// The policy changed since the record was made: the api-server may
+			// have pruned entries on a target change, so resend every entry.
+			delete(w.entries, id)
+			w.versions[id] = v
 		}
-		req.GatewayStatuses = append(req.GatewayStatuses, &pb.PlatformGatewayPolicyGatewayStatus{
-			GatewayId:             d.GatewayID,
-			Condition:             d.Condition,
-			Revision:              d.Revision,
-			AppliedRevision:       d.Applied,
-			EffectiveMode:         d.EffectiveMode,
-			Message:               d.Message,
-			NonCompliantSandboxes: d.NonCompliant,
-			ObservedAt:            now,
-		})
-	}
-	for id := range current {
-		if own[id] {
-			if _, still := desired[id]; !still {
-				req.RemovedGatewayIds = append(req.RemovedGatewayIds, id)
+		last := w.entries[id]
+		for gwID := range last {
+			if !own[gwID] {
+				// Deleted or moved to another cluster: the api-server removes the
+				// entries of a deleted gateway (GTW-DEL-11), and the managing
+				// control plane writes a moved gateway's entries.
+				delete(last, gwID)
 			}
 		}
+		want := desired[id]
+		sw := policyStatusWrite{policyID: id, policyName: p.GetName()}
+		gwIDs := make([]string, 0, len(want))
+		for gwID := range want {
+			gwIDs = append(gwIDs, gwID)
+		}
+		sort.Strings(gwIDs)
+		for _, gwID := range gwIDs {
+			if prev, ok := last[gwID]; ok && prev.equal(want[gwID]) {
+				continue
+			}
+			sw.entries = append(sw.entries, want[gwID])
+		}
+		for gwID := range last {
+			if _, still := want[gwID]; !still && evaluated[gwID] {
+				// Still managed here but no longer targeted. The api-server
+				// already removes such entries on a target change (PLAT-PGP-22);
+				// the removal is idempotent and keeps this record in step.
+				sw.removed = append(sw.removed, gwID)
+			}
+		}
+		sort.Strings(sw.removed)
+		if len(last) == 0 {
+			delete(w.entries, id)
+		}
+		if len(sw.entries) > 0 || len(sw.removed) > 0 {
+			writes = append(writes, sw)
+		}
 	}
-	sort.Strings(req.RemovedGatewayIds)
-	if len(req.GatewayStatuses) == 0 && len(req.RemovedGatewayIds) == 0 {
-		return nil
+	for id := range w.entries {
+		if !live[id] {
+			delete(w.entries, id)
+		}
 	}
-	if _, err := r.policies.UpdatePlatformGatewayPolicyStatus(ctx, req); err != nil {
-		return fmt.Errorf("write status of policy %s: %w", p.GetName(), err)
+	for id := range w.versions {
+		if !live[id] {
+			delete(w.versions, id)
+		}
 	}
-	return nil
+	return writes
+}
+
+// record stores the entries and removals of one successful request.
+func (w *writtenStatuses) record(policyID string, entries []GatewayPolicyStatus, removed []string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	last := w.entries[policyID]
+	if last == nil {
+		last = map[string]GatewayPolicyStatus{}
+		w.entries[policyID] = last
+	}
+	for _, e := range entries {
+		last[e.GatewayID] = e.clone()
+	}
+	for _, id := range removed {
+		delete(last, id)
+	}
+	if len(last) == 0 {
+		delete(w.entries, policyID)
+	}
+}
+
+// writeStatuses sends, through the status-only write-back, only the rollout
+// entries that differ from the entries this control plane last wrote, for the
+// gateways it manages, in requests of at most statusBatchSize entries
+// (CTRL-CORE-22, PLAT-PGP-22). Entries of other clusters' gateways are never
+// touched. A failed request leaves its entries unrecorded, so the next pass
+// sends them again; the other requests still go out.
+func (r *PolicyBundleReconciler) writeStatuses(ctx context.Context, policies []*pb.PlatformGatewayPolicy, desired map[string]map[string]GatewayPolicyStatus, own, evaluated map[string]bool) error {
+	var errs []error
+	now := timestamppb.New(r.now())
+	for _, sw := range r.written.plan(policies, desired, own, evaluated) {
+		entries, removed := sw.entries, sw.removed
+		for len(entries) > 0 || len(removed) > 0 {
+			n := min(len(entries), statusBatchSize)
+			batch := entries[:n]
+			entries = entries[n:]
+			m := min(len(removed), statusBatchSize-n)
+			gone := removed[:m]
+			removed = removed[m:]
+			req := &pb.UpdatePlatformGatewayPolicyStatusRequest{Id: sw.policyID, RemovedGatewayIds: gone}
+			for _, e := range batch {
+				req.GatewayStatuses = append(req.GatewayStatuses, e.proto(now))
+			}
+			if _, err := r.policies.UpdatePlatformGatewayPolicyStatus(ctx, req); err != nil {
+				errs = append(errs, fmt.Errorf("write status of policy %s: %w", sw.policyName, err))
+				if ctx.Err() != nil {
+					return errors.Join(errs...)
+				}
+				continue
+			}
+			r.written.record(sw.policyID, batch, gone)
+		}
+	}
+	return errors.Join(errs...)
 }

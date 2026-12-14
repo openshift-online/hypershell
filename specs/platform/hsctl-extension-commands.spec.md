@@ -181,11 +181,17 @@ no generated parent command file SHALL be hand-edited to add it.
 platform-gateway-policies` and `hsctl get platform-gateway-policy <id>` through the
 shared extension registrar (`extgroup`), following the generic read-back pattern
 (CLI-EXT-02), and SHALL get `create`, `update`, and `delete` verbs on the same parent
-commands. `get` SHALL render the policy's read-only `status`, including per-gateway
-rollout condition and 24-hour finding counts (CLI-EXT-03). The CLI SHALL also expose
-reads of the global enforcement toggle (`platform_policy_settings`, PLAT-DATA-29) and
-a gateway's effective policies (`GET /gateways/{id}/effective_policies`, PLAT-PGP-19),
-following the same registrar pattern. Policy writes and toggle changes are authorized
+commands. `get` SHALL render the policy's read-only `status`, including the rollout
+counts (`status.rollout`) and 24-hour finding counts (CLI-EXT-03). The CLI SHALL
+expose the policy's gateways sub-collection (`GET
+/platform_gateway_policies/{id}/gateways`, PLAT-PGP-23) as `hsctl list
+platformGatewayPolicyGateways POLICY_ID` (alias `platform-gateway-policy-gateways`)
+with `--page`, `--size`, `--search`, and `--order-by` flags that pass through to the
+API, so a user reads per-gateway rollout one page at a time. The CLI SHALL also
+expose reads of the global enforcement toggle (`platform_policy_settings`,
+PLAT-DATA-29) and a gateway's effective policies (`GET
+/gateways/{id}/effective_policies`, PLAT-PGP-19), following the same registrar
+pattern. Policy writes and toggle changes are authorized
 by `platform-policy:admin` (SEC-RBAC-30): a CLI write by an unauthorized caller SHALL
 surface the API `403` as a denied operation. Generated parent command files SHALL NOT
 be hand-edited, and a new kind SHALL be reflected in the TUI through `make
@@ -196,10 +202,17 @@ generate-tui`, enforced by `make check` (CLI-EXT-01, CLI-EXT-04).
 - GIVEN `platform_gateway_policies` served with list and get-by-id endpoints
 - WHEN a user runs `hsctl list platform-gateway-policies` and `hsctl get platform-gateway-policy <id>`
 - THEN both commands SHALL be registered through the extension registrar and appear in the parent command's extension help section
-- AND `get` SHALL render the policy's read-only status including per-gateway rollout and finding counts
+- AND `get` SHALL render the policy's read-only status including rollout counts and finding counts
 
 #### Scenario: CLI-EXT-06.02 -- Unauthorized Write Surfaces as Denied
 
 - GIVEN a caller without `platform-policy:admin` or `platform:admin`
 - WHEN the caller runs a policy `create`, `update`, `delete`, or a toggle change
 - THEN the command SHALL surface the API `403` as a denied operation, not a retryable error
+
+#### Scenario: CLI-EXT-06.03 -- Per-Gateway Rollout Is Listed One Page at a Time
+
+- GIVEN a policy with rollout entries for 500 gateways
+- WHEN a user runs `hsctl list platformGatewayPolicyGateways <id> --size 50 --page 2`
+- THEN the command SHALL request page 2 of `.../platform_gateway_policies/<id>/gateways` with `size=50` and print its 50 rows
+- AND `--size 101` SHALL surface the API `400` naming the `size` parameter

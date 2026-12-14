@@ -4,7 +4,7 @@
 **Status:** Draft
 **Applies to:** `components/api-server` roleBindings/roles/gateways/users plugins and RBAC middleware, `components/control-plane` Keycloak client and RoleBinding reconciler, `components/sdk-typescript`, `components/web-console` BFF
 **Parent:** `security/rbac-enforcement.spec.md` -- scope-aware RBAC model and RoleBinding storage
-**Related:** `openshell-gateway-keycloak.spec.md` -- per-gateway Keycloak clients and the OIDC Role Bridge; `openshell-gateway-service-accounts.spec.md` -- gateway-nested sub-resource and role capping; `registered-users.spec.md` -- registered User records and the read-only users inventory; `data-model.spec.md` -- Gateway, Role, RoleBinding, and User kinds; `web-console/gateway-access-management.spec.md` -- the Manage access console surface
+**Related:** `openshell-gateway-keycloak.spec.md` -- per-gateway Keycloak clients and the OIDC Role Bridge; `openshell-gateway-service-accounts.spec.md` -- gateway-nested sub-resource and role capping; `registered-users.spec.md` -- registered User records and the read-only users inventory; `platform-service-accounts.spec.md` -- PlatformServiceAccounts as grant subjects; `data-model.spec.md` -- Gateway, Role, RoleBinding, and User kinds; `web-console/gateway-access-management.spec.md` -- the Manage access console surface
 
 ---
 
@@ -39,7 +39,7 @@ The creator (the auto-provisioned first owner, `security/rbac-enforcement.spec.m
 
 ## Non-Goals
 
-- Identity-provider **group** grants. Access is granted to individual users only. Group-based access remains unresolved (`web-console/user_flows.md`).
+- Identity-provider **group** grants. Access is granted to individual users only. Group-based access remains unresolved.
 - Changing how `platform:admin`, `gateway:creator`, or Keycloak realm roles are assigned. Those remain Keycloak-sourced (`security/rbac-enforcement.spec.md`).
 - Using Keycloak Organizations (the Keycloak feature). "Keycloak organization" in requirements means the configured realm's user directory; tenancy stays RBAC-based.
 
@@ -198,13 +198,29 @@ Each grant item SHALL expose:
 | --- | --- | --- |
 | `role_binding_id` | string | The backing RoleBinding id; informational only. Change (GTW-ACC-05) and revoke (GTW-ACC-06) are keyed by `user_id` in the URL and operate on all of that user's bindings on the gateway, not by `role_binding_id` |
 | `user_id` | string | HyperShell User id |
-| `username` | string | `User.username` (= Keycloak `preferred_username`); the console "User ID" column |
-| `name` | string | `User.name` display name, when present; the console "Name" column |
+| `username` | string | `User.username` (= Keycloak `preferred_username`); the console "User ID" column. For a PlatformServiceAccount row, the username of its account user |
+| `name` | string | The display name; the console "Name" column. For a person, `User.name`, when present. For a PlatformServiceAccount row, the current `name` of the PlatformServiceAccount record (`platform-service-accounts.spec.md`, PLAT-PSA-09) |
 | `email` | string | Optional |
+| `service_account_id` | string | The PlatformServiceAccount ID. Present only on PlatformServiceAccount rows; it is the service-account marker |
+| `client_id` | string | The stored client ID of the PlatformServiceAccount (`hs-psa-{service-account-id}`). Present only on PlatformServiceAccount rows; absent for people |
+| `can_view_service_account` | boolean | `true` when the caller may read the PlatformServiceAccount under PLAT-PSA-06: the caller is an owner of the account, a `platform:admin`, or the account itself. Present only on PlatformServiceAccount rows; absent for people. Computed for the caller at read time, in the same query as the list, without one lookup per row. The console links an account name to the account page only when it is `true` (`web-console/gateway-access-management.spec.md`, WEB-ACC-02) |
 | `role` | string | `owner`, `admin`, or `user` (the console tier) mapping to `gateway:owner`, `gateway:admin`, `gateway:viewer` |
 | `granted_at` | date-time | Binding creation time |
+| `workspaces` | array of strings | Gateway-scoped workspace names for `user`-tier rows. The API returns an empty array for `owner` and `admin` rows; the console displays **Admin** for those roles (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-08) |
 
-The response SHALL be assembled server-side with the user fields already joined; it SHALL NOT require the caller to perform one lookup per row. The endpoint SHALL support `search` (case-insensitive substring over `username` and `name`), a `role` filter (`owner`, `admin`, or `user`), pagination, and ordering, following the shared list contract. Search terms SHALL be treated as literals (wildcard/escape semantics handled server-side).
+The response SHALL be assembled server-side with the user fields already joined; it SHALL NOT require the caller to perform one lookup per row. The endpoint SHALL support `search`, a `role` filter, a `type` filter, the `workspace` filter (`default-workspace-membership-bootstrap.spec.md`), pagination, and ordering, following the shared list contract:
+
+| Parameter | Accepted values | Default | Effect |
+| --- | --- | --- | --- |
+| `search` | Any text | None | Case-insensitive substring match over `username`, `name`, and `client_id`. Search terms SHALL be treated as literals (wildcard/escape semantics handled server-side) |
+| `role` | `owner`, `admin`, or `user` | All roles | Only grants of that tier |
+| `type` | `user` or `service_account` | Both types | `user` returns only rows of people. `service_account` returns only PlatformServiceAccount rows |
+| `sort` | `granted_at`, `username`, `name`, or `role` | `granted_at` | Sort field. `name` SHALL sort by the `name` value that the row shows, so a PlatformServiceAccount sorts by its current name. Rows with equal sort values SHALL be ordered by user ID ascending, so paging is stable |
+| `order` | `asc` or `desc` | `desc` | Sort direction |
+
+The API SHALL return `400 Bad Request` for a `role`, `type`, `sort`, or `order` value outside the accepted values. The API SHALL apply `search`, `role`, `type`, and `workspace` before it calculates `total` and pages, so `total` counts exactly the rows that match.
+
+A rename of a PlatformServiceAccount SHALL show in `name`, `search`, and the `name` sort on the next read, without a change to the account user record.
 
 Any caller with a binding on the gateway (owner, admin, or viewer) or `platform:admin` SHALL be authorized to read the access list. Callers with no access to the gateway SHALL receive `404` (existence not disclosed, per `security/rbac-enforcement.spec.md`).
 
@@ -226,15 +242,67 @@ Any caller with a binding on the gateway (owner, admin, or viewer) or `platform:
 - WHEN user C calls `GET /api/hypershell/v1/gateways/gw-1/access`
 - THEN the response SHALL be `404`
 
+#### Scenario: GTW-ACC-03.04 -- Renamed PlatformServiceAccount shows its current name
+
+- GIVEN the PlatformServiceAccount `fleet-bot` holds `gateway:viewer` on gw-1
+- AND an owner renames `fleet-bot` to `deploy-bot`
+- WHEN a caller lists access on gw-1
+- THEN the row of the account SHALL have `name` `deploy-bot`
+- AND a request with `search=deploy` SHALL return that row
+- AND a request with `search=fleet` SHALL NOT return that row
+- AND a request with `sort=name` SHALL place that row by `deploy-bot`
+
+#### Scenario: GTW-ACC-03.05 -- Search by client ID
+
+- GIVEN the PlatformServiceAccount `fleet-bot` with client ID `hs-psa-35GtY7` holds `gateway:viewer` on gw-1
+- WHEN a caller lists access on gw-1 with `search=hs-psa-35GtY7`
+- THEN the response SHALL contain the row of `fleet-bot`
+
+#### Scenario: GTW-ACC-03.06 -- Type filter with totals and paging
+
+- GIVEN gw-1 has grants for three people and two PlatformServiceAccounts
+- WHEN a caller lists access on gw-1 with `type=service_account` and `size=1`
+- THEN `total` SHALL be `2`
+- AND the page SHALL contain one PlatformServiceAccount row
+- WHEN the caller requests `type=user`
+- THEN `total` SHALL be `3` and every row SHALL be a person
+- WHEN the caller omits `type`
+- THEN `total` SHALL be `5`
+
+#### Scenario: GTW-ACC-03.07 -- Client ID only on PlatformServiceAccount rows
+
+- GIVEN gw-1 has grants for user B and for the PlatformServiceAccount `fleet-bot`
+- WHEN a caller lists access on gw-1
+- THEN the row of `fleet-bot` SHALL contain `service_account_id` and `client_id` `hs-psa-{fleet-bot ID}`
+- AND the row of user B SHALL contain neither `service_account_id` nor `client_id`
+
+#### Scenario: GTW-ACC-03.08 -- Unknown type is rejected
+
+- WHEN a caller lists access with `type=robot`
+- THEN the response SHALL be `400`
+
+#### Scenario: GTW-ACC-03.09 -- Caller's view of each PlatformServiceAccount row
+
+- GIVEN `fleet-bot` and `security-scanner` hold roles on gw-1
+- AND user A owns gw-1 and `fleet-bot`, and does not own `security-scanner`
+- WHEN user A lists access on gw-1
+- THEN the row of `fleet-bot` SHALL have `can_view_service_account` `true`
+- AND the row of `security-scanner` SHALL have `can_view_service_account` `false`
+- AND rows of people SHALL NOT contain `can_view_service_account`
+- WHEN a `platform:admin` lists access on gw-1
+- THEN both rows SHALL have `can_view_service_account` `true`
+
 ---
 
 ### Requirement: GTW-ACC-04 -- Grant Access
 
 The API server SHALL expose `POST /api/hypershell/v1/gateways/{gateway_id}/access` to grant a user `owner`, `admin`, or `user` access to the gateway.
 
-The request SHALL identify the target user by a directory identity (`username`, or an equivalent Keycloak subject reference returned by GTW-ACC-09) and a `role` of `owner`, `admin`, or `user`. Granting `owner` SHALL create a `gateway:owner` binding; granting `admin` SHALL create a `gateway:admin` binding; granting `user` SHALL create a `gateway:viewer` binding. Granting (or changing to) the `owner` tier SHALL require the caller to be a `gateway:owner` or `platform:admin` (GTW-ACC-08); `gateway:admin` callers SHALL NOT assign owners.
+The request SHALL identify the target by exactly one of a directory identity (`username`, or an equivalent Keycloak subject reference returned by GTW-ACC-09) or a PlatformServiceAccount ID (`service_account_id`, `platform-service-accounts.spec.md`, PLAT-PSA-09), and a `role` of `owner`, `admin`, or `user`. The realm directory rules below apply to a directory identity. Granting `owner` SHALL create a `gateway:owner` binding; granting `admin` SHALL create a `gateway:admin` binding; granting `user` SHALL create a `gateway:viewer` binding. Granting (or changing to) the `owner` tier SHALL require the caller to be a `gateway:owner` or `platform:admin` (GTW-ACC-08); `gateway:admin` callers SHALL NOT assign owners.
 
 The target identity SHALL be resolved against the Keycloak realm directory before any binding is created. If the identity does not correspond to a user in the realm, the request SHALL be rejected with `404 Not Found` and a clear error (the person must exist in the realm to be granted access); no `User` record SHALL be pre-provisioned and no binding SHALL be created. Resolution SHALL reuse the directory projection / lookup of GTW-ACC-09.
+
+The request MAY include `skip_default_workspace_bootstrap`. The default value SHALL be `false`. For a `user` grant, setting the value to `true` SHALL suppress the reserved `default` workspace bootstrap (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-03). The field SHALL have no effect for `owner` or `admin` grants.
 
 When the target identity resolves to a realm user that has no existing HyperShell `User` record, the API server SHALL **pre-provision** one from the Keycloak directory record (upsert keyed on `username`, populating `username`, `email`, and `name`) before creating the binding, so the binding references a real `user_id` and the Role Bridge can resolve the Keycloak user by username. Pre-provisioning SHALL use the same upsert semantics as JWT auto-provisioning (`security/rbac-enforcement.spec.md`) and SHALL NOT expand the public users API, which remains read-only (`registered-users.spec.md`).
 
@@ -386,11 +454,11 @@ The creator (the auto-provisioned first owner) is not distinguished from any oth
 
 ### Requirement: GTW-ACC-08 -- Access Management Authorization
 
-Granting, changing, and revoking access (GTW-ACC-04, GTW-ACC-05, GTW-ACC-06) and searching the directory (GTW-ACC-09) SHALL require `gateway:owner` or `gateway:admin` on the target gateway, or `platform:admin`. Operations that touch the **Owner tier** -- granting `owner`, promoting to `owner`, or demoting/revoking a user who holds `gateway:owner` -- SHALL additionally require the caller to be a `gateway:owner` or `platform:admin`. A `gateway:admin` caller MAY manage only the Admin and User tiers.
+Granting, changing, and revoking access (GTW-ACC-04, GTW-ACC-05, GTW-ACC-06), searching the directory (GTW-ACC-09), and looking up a PlatformServiceAccount by client ID (GTW-ACC-16) SHALL require `gateway:owner` or `gateway:admin` on the target gateway, or `platform:admin`. Operations that touch the **Owner tier** -- granting `owner`, promoting to `owner`, or demoting/revoking a user who holds `gateway:owner` -- SHALL additionally require the caller to be a `gateway:owner` or `platform:admin`. A `gateway:admin` caller MAY manage only the Admin and User tiers.
 
-`gateway:viewer` callers SHALL NOT manage access or search the directory.
+`gateway:viewer` callers SHALL NOT manage access, search the directory, or look up a PlatformServiceAccount by client ID.
 
-A `platform:admin` SHALL be authorized for **all** access-management operations on **any** gateway -- listing, granting, changing, and revoking **any** tier including `gateway:owner`, and searching the directory -- exactly like a `gateway:owner`, and **without requiring any per-gateway binding**. This authority is management-plane only: performing access management SHALL NOT grant the `platform:admin` gateway login (the per-gateway Keycloak client roles `openshell-admin`/`openshell-user`); gateway login follows solely from an explicit gateway-scoped binding on that gateway (`security/rbac-enforcement.spec.md`, OpenShell Role Bridge). Last-owner protection (GTW-ACC-07) applies to `platform:admin` actions exactly as to an owner's: a `platform:admin` SHALL NOT remove or demote the last remaining owner, but MAY assign a new owner first. The access-list capabilities (GTW-ACC-03) returned to a `platform:admin` SHALL report `can_manage_access` and `can_manage_owners` as true.
+A `platform:admin` SHALL be authorized for **all** access-management operations on **any** gateway -- listing, granting, changing, and revoking **any** tier including `gateway:owner`, searching the directory, and looking up a PlatformServiceAccount by client ID -- exactly like a `gateway:owner`, and **without requiring any per-gateway binding**. This authority is management-plane only: performing access management SHALL NOT grant the `platform:admin` gateway login (the per-gateway Keycloak client roles `openshell-admin`/`openshell-user`); gateway login follows solely from an explicit gateway-scoped binding on that gateway (`security/rbac-enforcement.spec.md`, OpenShell Role Bridge). Last-owner protection (GTW-ACC-07) applies to `platform:admin` actions exactly as to an owner's: a `platform:admin` SHALL NOT remove or demote the last remaining owner, but MAY assign a new owner first. The access-list capabilities (GTW-ACC-03) returned to a `platform:admin` SHALL report `can_manage_access` and `can_manage_owners` as true.
 
 Unauthorized management attempts SHALL return `403`; callers with no access to the gateway SHALL receive `404`.
 
@@ -454,6 +522,68 @@ Authorization SHALL follow GTW-ACC-08 (owner or admin on the gateway, or `platfo
 
 ---
 
+### Requirement: GTW-ACC-16 -- PlatformServiceAccount Lookup by Client ID
+
+The API server SHALL expose `GET /api/hypershell/v1/gateways/{gateway_id}/access/service_account?client_id=<client ID>`. It SHALL find one PlatformServiceAccount by its client ID, so that a caller can confirm the account and its state before a grant (GTW-ACC-04, `platform-service-accounts.spec.md`, PLAT-PSA-09). The account MAY be owned by anyone: the caller does not need to see the account under PLAT-PSA-06.
+
+**Authorization.** Authorization SHALL follow GTW-ACC-08, the same as the directory search (GTW-ACC-09): `gateway:owner` or `gateway:admin` on the gateway, or `platform:admin`. This includes a PlatformServiceAccount caller that holds one of these roles (PLAT-PSA-11). A `gateway:viewer` SHALL receive `403`. A caller with no access to the gateway SHALL receive `404`. The API SHALL check authorization before it validates or looks up `client_id`.
+
+**Match.** The API SHALL compare `client_id` with the stored client ID of each PlatformServiceAccount that is not deleted, as an exact, case-sensitive match. It SHALL NOT do a partial match, a search, or a listing. A missing or empty `client_id` SHALL return `400`. A value that matches no account, including a value that is not in the form `hs-psa-{service-account-id}`, SHALL return `404`.
+
+**Response.** A match SHALL return `200` with this object and no other field:
+
+| Field | Type | Content |
+| --- | --- | --- |
+| `id` | string | The PlatformServiceAccount ID; the `service_account_id` of a grant request |
+| `name` | string | The current name of the PlatformServiceAccount |
+| `status` | string | `provisioning`, `ready`, `degraded`, `disabled`, `deleting`, or `error` |
+| `has_access` | boolean | `true` when the account user holds a role on this gateway |
+| `role` | string | `owner`, `admin`, or `user`: the account's current tier on this gateway. Present only when `has_access` is `true` |
+
+The response SHALL NOT contain the description, cost center, owners, subject, account user ID, or the gateways of the account. The endpoint SHALL change nothing. A grant remains authoritative: the lookup result does not reserve or validate a later grant.
+
+#### Scenario: GTW-ACC-16.01 -- Find another team's account
+
+- GIVEN user A owns gw-1
+- AND the PlatformServiceAccount `fleet-bot` is ready, is owned by user B, and has no role on gw-1
+- WHEN user A looks up `client_id=hs-psa-{fleet-bot ID}` on gw-1
+- THEN the response SHALL be `200` with the ID of `fleet-bot`, `name` `fleet-bot`, `status` `ready`, and `has_access` `false`
+- AND the response SHALL contain no `role` and no other attribute of `fleet-bot`
+
+#### Scenario: GTW-ACC-16.02 -- Account that already has access
+
+- GIVEN `fleet-bot` holds `gateway:admin` on gw-1
+- WHEN an owner of gw-1 looks up the client ID of `fleet-bot` on gw-1
+- THEN `has_access` SHALL be `true` and `role` SHALL be `admin`
+
+#### Scenario: GTW-ACC-16.03 -- Disabled account
+
+- GIVEN `fleet-bot` is disabled
+- WHEN an owner of gw-1 looks up the client ID of `fleet-bot` on gw-1
+- THEN the response SHALL be `200` with `status` `disabled`
+
+#### Scenario: GTW-ACC-16.04 -- Unknown client ID
+
+- GIVEN no PlatformServiceAccount has the client ID `hs-psa-unknown`
+- WHEN an owner of gw-1 looks up `client_id=hs-psa-unknown` on gw-1
+- THEN the response SHALL be `404`
+
+#### Scenario: GTW-ACC-16.05 -- Malformed or partial client ID
+
+- GIVEN `fleet-bot` exists
+- WHEN an owner of gw-1 looks up `client_id=fleet-bot`, or a `client_id` that is only the first part of the client ID of `fleet-bot`
+- THEN the response SHALL be `404`
+
+#### Scenario: GTW-ACC-16.06 -- Caller who cannot manage access
+
+- GIVEN user C holds only `gateway:viewer` on gw-1, and user D has no access to gw-1 and is not `platform:admin`
+- WHEN user C looks up the client ID of `fleet-bot` on gw-1
+- THEN the response SHALL be `403`
+- WHEN user D does the same lookup
+- THEN the response SHALL be `404`
+
+---
+
 ### Requirement: GTW-ACC-10 -- One Effective Role Per User Per Gateway
 
 A user SHALL have at most one effective access tier on a gateway. The access facade SHALL NOT create duplicate or conflicting bindings for the same user on the same gateway.
@@ -513,7 +643,7 @@ The `hsctl` CLI mirrors the REST API one-for-one (`data-model.spec.md`), as it a
 | GTW-ACC-05 change role | `hsctl update gatewayAccess <user_id> --gateway-id <id> --role <owner\|admin\|user>` |
 | GTW-ACC-06 revoke access | `hsctl delete gatewayAccess <user_id> --gateway-id <id>` |
 
-The directory search (GTW-ACC-09) is a deliberate exception to the CLI mirror: it serves the web console "Add users" picker and SHALL NOT have an `hsctl` command. CLI callers already supply the username to `create gatewayAccess --user <username>`.
+The directory search (GTW-ACC-09) is a deliberate exception to the CLI mirror: it serves the web console "Add users" picker and SHALL NOT have an `hsctl` command. CLI callers already supply the username to `create gatewayAccess --user <username>`. The PlatformServiceAccount lookup by client ID (GTW-ACC-16) is the same kind of exception: it serves the web console grant dialog and SHALL NOT have an `hsctl` command. CLI callers supply the account ID to `create gatewayAccess --service-account-id <id>` (PLAT-PSA-15).
 
 `--role` SHALL accept `owner`, `admin`, or `user` (mapping to `gateway:owner`, `gateway:admin`, `gateway:viewer`). The commands SHALL use the generated SDK and SHALL surface the same authorization and protection outcomes as the REST API -- a `403` (unauthorized management, including a non-owner touching the Owner tier) or `409` (last-owner protection) SHALL produce a non-zero exit with a clear message rather than a silent success. These commands assign only the role given by `--role`; assigning or removing the Owner tier requires the caller to be an owner (GTW-ACC-08).
 
@@ -536,6 +666,10 @@ The directory search (GTW-ACC-09) is a deliberate exception to the CLI mirror: i
 ### Requirement: GTW-ACC-14 -- Verification
 
 The API server SHALL include integration tests covering: enriched access list with search and role filter across all three tiers; grant (owner, admin, user) to a registered user and to a never-signed-in directory user (pre-provisioning); grant to an identity absent from the realm rejected with `404` and no pre-provision/binding; atomic role change (promote and demote, including to/from owner) implemented as an in-place `role_id` update (single `UPDATED` event) with no zero-access window; revoke; last-owner-protection rejections (`409`) for demoting or revoking the sole owner, asserting the response carries a descriptive message; owner-tier authorization (a non-owner admin assigning, demoting, or revoking an owner returns `403`); management authorization (viewer `403`, admin allowed for admin/user tiers, non-member `404`); directory-search authorization and serving from the control-plane projection; and idempotent re-grant.
+
+The access-list tests SHALL cover a renamed PlatformServiceAccount (current `name`, search by the new name, search by client ID, and sort by `name`), the `type` filter with correct `total` and paging, `client_id` present on PlatformServiceAccount rows and absent on rows of people, and `can_view_service_account` for an owner of the account, a non-owner, and a `platform:admin` (GTW-ACC-03.09). The lookup tests SHALL cover GTW-ACC-16: found, not found, malformed, already has access, disabled, and a caller without access-management authority denied.
+
+The access-list tests SHALL cover the gateway-scoped `workspaces` array, including all attached workspaces for a `user` row and the empty array used for owner and admin rows. The grant tests SHALL cover the `skip_default_workspace_bootstrap` payload and its role-dependent behavior.
 
 The control plane SHALL include tests covering the `gateway:owner` and `gateway:admin` bridge mappings and reconcile-to-union on create, update, and delete (including demotion stripping `openshell-admin` while retaining `openshell-user`), and the periodic directory-projection refresh. The control-plane tests SHALL additionally cover the confirmed-revocation guard (GTW-ACC-15): a delete event whose first `ListRoleBindings` returns empty but whose confirming read returns a surviving binding asserts no `RemoveClientRole` for the still-backed role(s) and a requeue; a delete event whose reads are consistently empty asserts both client roles are revoked; a demotion with a surviving viewer binding asserts `openshell-admin` removed and `openshell-user` kept with no extra confirmation; and a confirming read that errors asserts a retryable error with no revoke.
 

@@ -58,6 +58,12 @@ message AgentRuntime {
   repeated WorkspaceMembership workspace_memberships = 19;
   // inference_route is the workspace's single InferenceRoute (0..1).
   optional InferenceRoute inference_route = 20;
+  // source_commit_sha is the 40-hex commit from which the declarative import last
+  // created or changed the resource (data-model.spec.md PLAT-DATA-11, "Source
+  // commit"). Read-only: the API server sets it only from the
+  // x-hypershell-import-commit-sha metadata of an import write, never from a
+  // request body. Empty for a resource created through the REST API.
+  optional string source_commit_sha = 21;
 }
 
 message WatchAgentRuntimesRequest {

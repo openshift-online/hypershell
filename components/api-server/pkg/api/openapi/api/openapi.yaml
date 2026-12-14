@@ -1046,6 +1046,692 @@ paths:
                 $ref: "#/components/schemas/Error"
           description: Keycloak provisioning or lifecycle verification is unavailable
       summary: Change an OpenShell gateway service account's role
+  /api/hypershell/v1/platform_service_accounts:
+    get:
+      description: |
+        Return the platform service accounts the caller owns. A platform administrator sees every account.
+      operationId: listPlatformServiceAccounts
+      parameters:
+      - description: Page number of record list when record list exceeds specified
+          page size
+        explode: true
+        in: query
+        name: page
+        required: false
+        schema:
+          default: 1
+          minimum: 1
+          type: integer
+        style: form
+      - description: Maximum number of records to return
+        explode: true
+        in: query
+        name: size
+        required: false
+        schema:
+          default: 100
+          minimum: 0
+          type: integer
+        style: form
+      - in: query
+        name: status
+        required: false
+        schema:
+          $ref: "#/components/schemas/OpenShellGatewayServiceAccountStatus"
+      - description: Specifies the search criteria
+        explode: true
+        in: query
+        name: search
+        required: false
+        schema:
+          type: string
+        style: form
+      - description: Exact cost center to filter by
+        in: query
+        name: cost_center
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: sort
+        required: false
+        schema:
+          default: created_at
+          enum:
+          - name
+          - role
+          - status
+          - expires_at
+          - created_at
+          type: string
+      - in: query
+        name: order
+        required: false
+        schema:
+          default: desc
+          enum:
+          - asc
+          - desc
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccountList"
+          description: Visible platform service accounts
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Invalid request or query value
+        "401":
+          description: Access token is missing or invalid
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unexpected error occurred
+      summary: List platform service accounts
+    post:
+      description: |
+        Create the account and its Keycloak client in one request. The client secret is returned once, in this response only. A body that contains the key federated_credentials, with any value including null or an empty array, is refused with 403 federated_credentials_import_only before authorization and before the rest of the body is validated (PLAT-PSA-24).
+      operationId: createPlatformServiceAccount
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformServiceAccountCreateRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccountSecretResponse"
+          description: Account created; the credential is returned once
+          headers:
+            Cache-Control:
+              description: Prevent storage of the one-time credential response
+              schema:
+                example: no-store
+                type: string
+            Pragma:
+              description: Prevent legacy caches from storing the response
+              schema:
+                example: no-cache
+                type: string
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Invalid request or query value
+        "401":
+          description: Access token is missing or invalid
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: |
+            The caller may not create service accounts (forbidden, service_account_cannot_create_service_accounts), or the body contains federated_credentials (federated_credentials_import_only, PLAT-PSA-24)
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway is not ready or the active name already exists
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Keycloak provisioning or lifecycle verification is unavailable
+      summary: Create a platform service account
+  /api/hypershell/v1/platform_service_accounts/{id}:
+    delete:
+      description: |
+        Rejected with 409 while the account is the only owner of a gateway. The refusal lists the solely owned gateways the caller can access and counts the others (PLAT-PSA-13). An imported account is refused with 409 service_account_managed_by_repository (PLAT-PSA-23).
+      operationId: deletePlatformServiceAccount
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccount"
+          description: Deletion is persisted and cleanup is still pending
+        "204":
+          description: Keycloak client removed and account soft-deleted
+        "401":
+          description: Access token is missing or invalid
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccountSoleGatewayOwnerError"
+          description: |
+            The account is the only owner of one or more gateways (service_account_sole_gateway_owner), or the account is imported and only its .hypershell declaration can delete it (service_account_managed_by_repository; code and reason only)
+      summary: Delete a platform service account
+    get:
+      operationId: getPlatformServiceAccount
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccountGetResponse"
+          description: |
+            Account metadata, and the non-secret connection details of a REST-created account. An imported account has no connection object.
+        "401":
+          description: Access token is missing or invalid
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unexpected error occurred
+      summary: Get a platform service account
+    patch:
+      description: |
+        Only the fields present in the body change. An empty description or cost center clears the stored value. A body that contains the key federated_credentials, with any value, is refused with 403 federated_credentials_import_only for every caller, before authorization and before the account is read, so an unknown or invisible account also gets 403 (PLAT-PSA-24). An imported account is refused with 409 service_account_managed_by_repository after authorization (PLAT-PSA-23).
+      operationId: updatePlatformServiceAccount
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformServiceAccountPatchRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccount"
+          description: Updated account
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Invalid request or query value
+        "401":
+          description: Access token is missing or invalid
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: |
+            The body contains federated_credentials (federated_credentials_import_only, PLAT-PSA-24; returned for every caller and every account ID), or the account tries to manage itself (service_account_cannot_manage_itself)
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway is not ready or the active name already exists
+      summary: "Change the name, description or cost center"
+  /api/hypershell/v1/platform_service_accounts/{id}/regenerate_secret:
+    post:
+      description: |
+        The old secret stops working at once. The new secret is returned once, in this response only. An imported account has no client secret and is refused with 409 service_account_federation_only, with no Keycloak call (PLAT-PSA-04).
+      operationId: regeneratePlatformServiceAccountSecret
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccountSecretResponse"
+          description: New credential
+          headers:
+            Cache-Control:
+              description: Prevent storage of the one-time credential response
+              schema:
+                example: no-store
+                type: string
+            Pragma:
+              description: Prevent legacy caches from storing the response
+              schema:
+                example: no-cache
+                type: string
+        "401":
+          description: Access token is missing or invalid
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway is not ready or the active name already exists
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Keycloak provisioning or lifecycle verification is unavailable
+      summary: Replace the client secret
+  /api/hypershell/v1/platform_service_accounts/{id}/disable:
+    post:
+      operationId: disablePlatformServiceAccount
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccount"
+          description: Keycloak client disabled
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccount"
+          description: Disablement is persisted and Keycloak convergence is pending
+        "401":
+          description: Access token is missing or invalid
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway is not ready or the active name already exists
+      summary: Stop the account from obtaining tokens
+  /api/hypershell/v1/platform_service_accounts/{id}/enable:
+    post:
+      operationId: enablePlatformServiceAccount
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccount"
+          description: Keycloak client enabled
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccount"
+          description: Enablement is persisted and Keycloak convergence is pending
+        "401":
+          description: Access token is missing or invalid
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway is not ready or the active name already exists
+      summary: Let a disabled account obtain tokens again
+  /api/hypershell/v1/platform_service_accounts/{id}/gateways:
+    get:
+      description: |
+        Return the gateways on which the account user holds a per-gateway role. Only gateways the caller can access are listed; the others are reported only in hidden_count (PLAT-PSA-19).
+      operationId: listPlatformServiceAccountGateways
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      - description: Page number of record list when record list exceeds specified
+          page size
+        explode: true
+        in: query
+        name: page
+        required: false
+        schema:
+          default: 1
+          minimum: 1
+          type: integer
+        style: form
+      - description: Maximum number of records to return
+        explode: true
+        in: query
+        name: size
+        required: false
+        schema:
+          default: 100
+          minimum: 0
+          type: integer
+        style: form
+      - description: "When true, only gateways on which the account is the only owner\
+          \ are returned and counted"
+        in: query
+        name: sole_owner
+        required: false
+        schema:
+          default: false
+          type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccountGatewayList"
+          description: Gateways of the account that the caller can access
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Invalid request or query value
+        "401":
+          description: Access token is missing or invalid
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+      summary: List the gateways of a platform service account
+  /api/hypershell/v1/platform_service_accounts/{id}/owners:
+    get:
+      operationId: listPlatformServiceAccountOwners
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccountOwnerList"
+          description: Owners
+        "401":
+          description: Access token is missing or invalid
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+      summary: List the owners of a platform service account
+    post:
+      description: |
+        Resolve the username in the Keycloak realm directory, create the user record when the person has none, and add the person as an owner. Adding a user who is already an owner succeeds with 200 and changes nothing. The username of a service account is rejected with 400. An account has at most 20 owners; adding a new owner to a full account is rejected with 409.
+      operationId: addPlatformServiceAccountOwnerByUsername
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformServiceAccountOwnerAddRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccountOwner"
+          description: The user already was an owner
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccountOwner"
+          description: The user is now an owner
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Invalid request or query value
+        "401":
+          description: Access token is missing or invalid
+        "403":
+          description: Access token does not have sufficient privileges
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway is not ready or the active name already exists
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: The Keycloak realm directory is unavailable
+      summary: Add an owner by realm username
+  /api/hypershell/v1/platform_service_accounts/{id}/owners/directory:
+    get:
+      operationId: searchPlatformServiceAccountOwnerDirectory
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      - description: Case-insensitive literal substring over username and name
+        in: query
+        name: search
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayDirectoryUserList"
+          description: Candidate realm users
+        "401":
+          description: Access token is missing or invalid
+        "403":
+          description: Access token does not have sufficient privileges
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: The Keycloak realm directory is unavailable
+      summary: Search the Keycloak realm directory for people to add as owners
+  /api/hypershell/v1/platform_service_accounts/{id}/owners/{user_id}:
+    delete:
+      description: |
+        Rejected with 409 when the user is the only remaining owner, and with 409 service_account_managed_by_repository for an imported account, whose owners come from its .hypershell declaration (PLAT-PSA-23).
+      operationId: removePlatformServiceAccountOwner
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      - description: User ID of the owner
+        in: path
+        name: user_id
+        required: true
+        schema:
+          type: string
+      responses:
+        "204":
+          description: The user is no longer an owner
+        "401":
+          description: Access token is missing or invalid
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway is not ready or the active name already exists
+      summary: Remove an owner
+    put:
+      description: |
+        Adding a user who is already an owner succeeds and changes nothing. An owner must be a human user. An account has at most 20 owners; adding a new owner to a full account is rejected with 409. An imported account is refused with 409 service_account_managed_by_repository (PLAT-PSA-23).
+      operationId: addPlatformServiceAccountOwner
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      - description: User ID of the owner
+        in: path
+        name: user_id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccountOwner"
+          description: The user is an owner
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Invalid request or query value
+        "401":
+          description: Access token is missing or invalid
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway is not ready or the active name already exists
+      summary: Add an owner
   /api/hypershell/v1/roles:
     get:
       operationId: listRoles
@@ -1462,6 +2148,16 @@ paths:
         required: false
         schema:
           $ref: "#/components/schemas/GatewayAccessRole"
+      - description: Keep only people (user) or only platform service accounts (service_account);
+          omit for both
+        in: query
+        name: type
+        required: false
+        schema:
+          enum:
+          - user
+          - service_account
+          type: string
       - description: Specifies the search criteria
         explode: true
         in: query
@@ -1470,6 +2166,13 @@ paths:
         schema:
           type: string
         style: form
+      - description: Filter rows to identities with access to a gateway workspace
+        in: query
+        name: workspace
+        required: false
+        schema:
+          minLength: 1
+          type: string
       - in: query
         name: sort
         required: false
@@ -1678,6 +2381,49 @@ paths:
                 $ref: "#/components/schemas/Error"
           description: Keycloak provisioning or lifecycle verification is unavailable
       summary: Search the Keycloak realm directory for candidate users
+  /api/hypershell/v1/gateways/{gateway_id}/access/service_account:
+    get:
+      description: |
+        Exact, case-sensitive match on the client ID of any platform service account, including one the caller does not own. No search and no listing. Requires owner or admin on the gateway, or platform:admin. A client ID that matches no account, including a malformed one, returns 404.
+      operationId: lookupGatewayAccessServiceAccount
+      parameters:
+      - description: Selected Gateway ID
+        in: path
+        name: gateway_id
+        required: true
+        schema:
+          type: string
+      - description: "The full client ID of a platform service account (hs-psa-{id})"
+        in: query
+        name: client_id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayAccessServiceAccountLookup"
+          description: The platform service account and whether it already has access
+            to this gateway
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Invalid request or query value
+        "401":
+          description: Access token is missing or invalid
+        "403":
+          description: Access token does not have sufficient privileges
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+      summary: Find a platform service account by its client ID before a grant
   /api/hypershell/v1/gateways/{gateway_id}/access/{user_id}:
     delete:
       operationId: revokeGatewayAccess
@@ -1688,7 +2434,7 @@ paths:
         required: true
         schema:
           type: string
-      - description: HyperShell User ID
+      - description: User ID of the owner
         in: path
         name: user_id
         required: true
@@ -1723,7 +2469,7 @@ paths:
         required: true
         schema:
           type: string
-      - description: HyperShell User ID
+      - description: User ID of the owner
         in: path
         name: user_id
         required: true
@@ -3220,18 +3966,37 @@ paths:
           description: Access token is missing or invalid
         "403":
           description: Access token does not have sufficient privileges
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: A Verified registration names the same repository
         "422":
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
           description: Unprocessable entity
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: The caller holds the maximum number of Pending registrations
+            (mode enforce)
         "500":
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
           description: Unexpected error occurred
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: The forge did not answer the public check (mode enforce)
       security:
       - Bearer: []
       summary: Register a new repository
@@ -3368,6 +4133,82 @@ paths:
       security:
       - Bearer: []
       summary: Update a repository
+  /api/hypershell/ext/repositories/{id}/verify:
+    post:
+      description: Asks the control plane to read the repository now (PLAT-DATA-43).
+        The request body is empty or an empty object.
+      operationId: verifyRepository
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              type: object
+        required: false
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Repository"
+          description: The verification request was accepted
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: The request body is not empty
+        "401":
+          description: Access token is missing or invalid
+        "403":
+          description: Access token does not have sufficient privileges
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: No repository with specified ID exists
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: The registration is Superseded or Expired
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: A verification was requested less than 60 seconds ago
+          headers:
+            Retry-After:
+              description: Seconds until a new request is accepted
+              schema:
+                type: integer
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unexpected error occurred
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Repository verification is not configured on this instance
+      security:
+      - Bearer: []
+      summary: Request a verification of a repository registration
   /api/hypershell/ext/agent_workspaces:
     get:
       operationId: listAgentWorkspaces
@@ -4623,6 +5464,8 @@ paths:
       summary: "Update a platform gateway policy, including its enforcement mode"
   /api/hypershell/ext/platform_gateway_policies/{id}/findings:
     get:
+      description: "A paginated sub-collection (STD-API-02, PLAT-PGP-21). Each finding\
+        \ carries the server-joined gateway_name when the caller may read that gateway."
       operationId: listPlatformGatewayPolicyFindings
       parameters:
       - description: The id of record
@@ -4644,16 +5487,21 @@ paths:
           minimum: 1
           type: integer
         style: form
-      - description: Maximum number of records to return
-        explode: true
+      - description: Maximum number of records to return (STD-API-02)
         in: query
         name: size
         required: false
         schema:
-          default: 100
-          minimum: 0
+          default: 20
+          maximum: 100
+          minimum: 1
           type: integer
-        style: form
+      - description: Only occurred_at is sortable; the default is occurred_at desc
+        in: query
+        name: orderBy
+        required: false
+        schema:
+          type: string
       - description: Only findings recorded on this gateway
         in: query
         name: gateway_id
@@ -4695,6 +5543,156 @@ paths:
       security:
       - Bearer: []
       summary: List the audit findings that name a platform gateway policy
+  /api/hypershell/ext/platform_gateway_policies/{id}/gateways:
+    get:
+      description: "A paginated sub-collection (STD-API-02, PLAT-PGP-23). search accepts\
+        \ gateway_id, gateway_name, and condition. orderBy accepts gateway_name, gateway_id,\
+        \ condition, would_reject_24h, and updated_at; the default is gateway_name\
+        \ asc. gateway_name is joined on the server and omitted for a gateway the\
+        \ caller may not read (SEC-RBAC-30)."
+      operationId: listPlatformGatewayPolicyGateways
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      - description: Page number of record list when record list exceeds specified
+          page size
+        explode: true
+        in: query
+        name: page
+        required: false
+        schema:
+          default: 1
+          minimum: 1
+          type: integer
+        style: form
+      - description: Maximum number of records to return (STD-API-02)
+        in: query
+        name: size
+        required: false
+        schema:
+          default: 20
+          maximum: 100
+          minimum: 1
+          type: integer
+      - description: Specifies the search criteria
+        explode: true
+        in: query
+        name: search
+        required: false
+        schema:
+          type: string
+        style: form
+      - description: Specifies the order by criteria
+        explode: true
+        in: query
+        name: orderBy
+        required: false
+        schema:
+          type: string
+        style: form
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformGatewayPolicyGatewayList"
+          description: One page of rollout entries
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: "A page, size, search, or orderBy value is invalid"
+        "401":
+          description: Access token is missing or invalid
+        "403":
+          description: Access token does not have sufficient privileges
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: No platform gateway policy with specified ID exists
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unexpected error occurred
+      security:
+      - Bearer: []
+      summary: List the per-gateway rollout entries of a platform gateway policy
+  /api/hypershell/ext/platform_gateway_policies/{id}/enforcement_impact:
+    get:
+      description: PLAT-PGP-24. Counts cover live gateways only; top_gateways holds
+        at most 10 gateways.
+      operationId: getPlatformGatewayPolicyEnforcementImpact
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PolicyEnforcementImpact"
+          description: The enforcement impact summary of the policy
+        "401":
+          description: Access token is missing or invalid
+        "403":
+          description: Access token does not have sufficient privileges
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: No platform gateway policy with specified ID exists
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unexpected error occurred
+      security:
+      - Bearer: []
+      summary: Read the server-computed impact summary of one policy's mode change
+  /api/hypershell/ext/platform_gateway_policies/enforcement_impact:
+    get:
+      description: PLAT-PGP-24. Covers every policy. Counts cover live gateways only;
+        top_gateways holds at most 10 gateways.
+      operationId: getPlatformGatewayPoliciesEnforcementImpact
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PolicyEnforcementImpact"
+          description: The global enforcement impact summary
+        "401":
+          description: Access token is missing or invalid
+        "403":
+          description: Access token does not have sufficient privileges
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unexpected error occurred
+      security:
+      - Bearer: []
+      summary: Read the server-computed impact summary of the global enforcement toggle
   /api/hypershell/ext/platform_policy_settings:
     get:
       operationId: getPlatformPolicySettings
@@ -4865,6 +5863,36 @@ components:
       required: true
       schema:
         type: string
+    costCenter:
+      description: Exact cost center to filter by
+      in: query
+      name: cost_center
+      required: false
+      schema:
+        type: string
+    soleOwner:
+      description: "When true, only gateways on which the account is the only owner\
+        \ are returned and counted"
+      in: query
+      name: sole_owner
+      required: false
+      schema:
+        default: false
+        type: boolean
+    directorySearch:
+      description: Case-insensitive literal substring over username and name
+      in: query
+      name: search
+      required: false
+      schema:
+        type: string
+    userId:
+      description: User ID of the owner
+      in: path
+      name: user_id
+      required: true
+      schema:
+        type: string
     role:
       description: Filter by console role tier
       in: query
@@ -4872,13 +5900,42 @@ components:
       required: false
       schema:
         $ref: "#/components/schemas/GatewayAccessRole"
-    userId:
-      description: HyperShell User ID
-      in: path
-      name: user_id
+    subjectType:
+      description: Keep only people (user) or only platform service accounts (service_account);
+        omit for both
+      in: query
+      name: type
+      required: false
+      schema:
+        enum:
+        - user
+        - service_account
+        type: string
+    workspace:
+      description: Filter rows to identities with access to a gateway workspace
+      in: query
+      name: workspace
+      required: false
+      schema:
+        minLength: 1
+        type: string
+    clientId:
+      description: "The full client ID of a platform service account (hs-psa-{id})"
+      in: query
+      name: client_id
       required: true
       schema:
         type: string
+    subCollectionSize:
+      description: Maximum number of records to return (STD-API-02)
+      in: query
+      name: size
+      required: false
+      schema:
+        default: 20
+        maximum: 100
+        minimum: 1
+        type: integer
   responses:
     UnauthorizedError:
       description: Access token is missing or invalid
@@ -4920,6 +5977,33 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
       description: Keycloak provisioning or lifecycle verification is unavailable
+    CreateForbiddenError:
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+      description: |
+        The caller may not create service accounts (forbidden, service_account_cannot_create_service_accounts), or the body contains federated_credentials (federated_credentials_import_only, PLAT-PSA-24)
+    SoleGatewayOwnerError:
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/PlatformServiceAccountSoleGatewayOwnerError"
+      description: |
+        The account is the only owner of one or more gateways (service_account_sole_gateway_owner), or the account is imported and only its .hypershell declaration can delete it (service_account_managed_by_repository; code and reason only)
+    PatchForbiddenError:
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+      description: |
+        The body contains federated_credentials (federated_credentials_import_only, PLAT-PSA-24; returned for every caller and every account ID), or the account tries to manage itself (service_account_cannot_manage_itself)
+    DirectoryUnavailableError:
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+      description: The Keycloak realm directory is unavailable
   schemas:
     List:
       allOf:
@@ -5376,8 +6460,17 @@ components:
             readOnly: true
             type: array
           created_by:
-            description: "Username of the user who provisioned this gateway, resolved\
-              \ from RBAC role bindings"
+            description: "Display name of the gateway creator, computed at read time\
+              \ from the oldest live gateway:owner binding (PLAT-DATA-36). The username\
+              \ for a human creator, or the current PlatformServiceAccount name when\
+              \ the creator is a platform service account. Absent when the gateway\
+              \ has no live owner."
+            readOnly: true
+            type: string
+          created_by_service_account_id:
+            description: ID of the PlatformServiceAccount when the creator is a platform
+              service account (PLAT-DATA-36). Absent for a human creator or when there
+              is no creator.
             readOnly: true
             type: string
           generation:
@@ -5396,6 +6489,15 @@ components:
             description: Repository that owns this gateway through the control-plane
               .hypershell import. Null for gateways created directly through the REST
               API or hsctl apply. Set server-side; read-only in the client contract.
+            readOnly: true
+            type: string
+          source_commit_sha:
+            description: "The 40-hex commit from which the declarative .hypershell\
+              \ import last created or changed this resource (PLAT-DATA-11, \"Source\
+              \ commit\"). Null for a resource created directly through the REST API\
+              \ or hsctl apply. Set server-side from the import metadata only; read-only\
+              \ in the client contract."
+            nullable: true
             readOnly: true
             type: string
           can_delete:
@@ -5459,6 +6561,8 @@ components:
         route: route
         name: name
         namespace: namespace
+        created_by_service_account_id: created_by_service_account_id
+        source_commit_sha: source_commit_sha
         status: status
     GatewayList:
       allOf:
@@ -5531,6 +6635,8 @@ components:
           route: route
           name: name
           namespace: namespace
+          created_by_service_account_id: created_by_service_account_id
+          source_commit_sha: source_commit_sha
           status: status
         - deployed_bundle: deployed_bundle
           server_dns_names:
@@ -5573,6 +6679,8 @@ components:
           route: route
           name: name
           namespace: namespace
+          created_by_service_account_id: created_by_service_account_id
+          source_commit_sha: source_commit_sha
           status: status
         has_other_owned_gateways: true
     GatewayPatchRequest:
@@ -5661,6 +6769,7 @@ components:
         credential_type: client_secret
         role: openshell-user
         expires_at: 2000-01-23T04:56:07.000+00:00
+        skip_default_workspace_bootstrap: false
         name: name
         description: description
       properties:
@@ -5682,6 +6791,11 @@ components:
         expires_at:
           format: date-time
           type: string
+        skip_default_workspace_bootstrap:
+          default: false
+          description: Skip adding an openshell-user service account to the gateway's
+            OpenShell default workspace
+          type: boolean
       required:
       - name
       type: object
@@ -5700,6 +6814,9 @@ components:
         updated_at: 2000-01-23T04:56:07.000+00:00
         name: name
         id: id
+        workspaces:
+        - workspaces
+        - workspaces
         last_error: last_error
         status: provisioning
       properties:
@@ -5726,6 +6843,12 @@ components:
           type: string
         subject:
           type: string
+        workspaces:
+          description: Gateway-scoped workspace names for openshell-user rows; empty
+            for openshell-admin rows and when workspace_visibility is unavailable
+          items:
+            type: string
+          type: array
         expires_at:
           format: date-time
           type: string
@@ -5755,6 +6878,7 @@ components:
       - status
       - subject
       - updated_at
+      - workspaces
       type: object
     OpenShellGatewayServiceAccountConnection:
       example:
@@ -5881,6 +7005,9 @@ components:
           gateway_name: gateway_name
           token_endpoint: https://openapi-generator.tech
         id: id
+        workspaces:
+        - workspaces
+        - workspaces
         last_error: last_error
         status: provisioning
     OpenShellGatewayServiceAccountCreateResponse:
@@ -5916,6 +7043,9 @@ components:
           token_endpoint: https://openapi-generator.tech
         name: name
         id: id
+        workspaces:
+        - workspaces
+        - workspaces
         last_error: last_error
         status: provisioning
     OpenShellGatewayServiceAccountExpirationPolicy:
@@ -5981,6 +7111,10 @@ components:
             default_seconds: 3600
             maximum_seconds: 7262786
         size: 6
+        workspace_visibility:
+          code: code
+          message: message
+          status: available
         page: 0
         items:
         - role: null
@@ -5996,6 +7130,9 @@ components:
           updated_at: 2000-01-23T04:56:07.000+00:00
           name: name
           id: id
+          workspaces:
+          - workspaces
+          - workspaces
           last_error: last_error
           status: provisioning
         - role: null
@@ -6011,6 +7148,9 @@ components:
           updated_at: 2000-01-23T04:56:07.000+00:00
           name: name
           id: id
+          workspaces:
+          - workspaces
+          - workspaces
           last_error: last_error
           status: provisioning
       properties:
@@ -6020,6 +7160,8 @@ components:
           type: integer
         total:
           type: integer
+        workspace_visibility:
+          $ref: "#/components/schemas/OpenShellGatewayServiceAccountWorkspaceVisibility"
         capabilities:
           $ref: "#/components/schemas/OpenShellGatewayServiceAccountCapabilities"
         items:
@@ -6032,6 +7174,1088 @@ components:
       - page
       - size
       - total
+      - workspace_visibility
+      type: object
+    OpenShellGatewayServiceAccountWorkspaceVisibility:
+      description: "Whether the per-item workspaces arrays are real data. When status\
+        \ is unavailable, HyperShell could not read workspace memberships from OpenShell;\
+        \ the arrays are empty placeholders and code and message explain why. Retry\
+        \ the request later."
+      example:
+        code: code
+        message: message
+        status: available
+      properties:
+        status:
+          enum:
+          - available
+          - unavailable
+          type: string
+        code:
+          description: "Stable machine-readable reason, present when status is unavailable"
+          type: string
+        message:
+          description: "Human-readable reason, present when status is unavailable"
+          type: string
+      required:
+      - status
+      type: object
+    PlatformServiceAccountCreateRequest:
+      additionalProperties: false
+      example:
+        cost_center: cost_center
+        name: name
+        description: description
+      properties:
+        name:
+          maxLength: 128
+          minLength: 1
+          type: string
+        description:
+          maxLength: 1024
+          nullable: true
+          type: string
+        cost_center:
+          description: Cost center the account's gateway costs are reported under
+          maxLength: 64
+          minLength: 1
+          nullable: true
+          pattern: "^[A-Za-z0-9._-]+$"
+          type: string
+      required:
+      - name
+      type: object
+    PlatformServiceAccountPatchRequest:
+      additionalProperties: false
+      example:
+        cost_center: cost_center
+        name: name
+        description: description
+      properties:
+        name:
+          maxLength: 128
+          minLength: 1
+          type: string
+        description:
+          description: An empty string clears the description
+          maxLength: 1024
+          type: string
+        cost_center:
+          description: An empty string clears the cost center
+          maxLength: 64
+          pattern: "^[A-Za-z0-9._-]*$"
+          type: string
+      type: object
+    PlatformServiceAccount:
+      example:
+        subject: subject
+        disabled_at: 2000-01-23T04:56:07.000+00:00
+        description: description
+        created_at: 2000-01-23T04:56:07.000+00:00
+        owners:
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
+        created_by_user_id: created_by_user_id
+        client_id: client_id
+        secret_generated_at: 2000-01-23T04:56:07.000+00:00
+        federated_credentials:
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
+        updated_at: 2000-01-23T04:56:07.000+00:00
+        cost_center: cost_center
+        user_id: user_id
+        name: name
+        source_commit_sha: source_commit_sha
+        repository_id: repository_id
+        id: id
+        repository_url: repository_url
+        last_error: last_error
+        conditions:
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        status: provisioning
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          nullable: true
+          type: string
+        cost_center:
+          nullable: true
+          type: string
+        status:
+          enum:
+          - provisioning
+          - ready
+          - degraded
+          - disabled
+          - deleting
+          - error
+          type: string
+        user_id:
+          description: The HyperShell user that represents this account in role bindings
+            and gateway ownership
+          nullable: true
+          type: string
+        created_by_user_id:
+          description: The user who created the account over REST; null for an imported
+            account
+          nullable: true
+          readOnly: true
+          type: string
+        repository_id:
+          description: The importing Repository of an imported account (PLAT-PSA-23);
+            null for a REST-created account
+          nullable: true
+          readOnly: true
+          type: string
+        source_commit_sha:
+          description: "The 40-hex commit from which the declarative .hypershell import\
+            \ last created or changed this resource (PLAT-DATA-11, \"Source commit\"\
+            ). Null for a resource created directly through the REST API or hsctl\
+            \ apply. Set server-side from the import metadata only; read-only in the\
+            \ client contract. A change of it alone does not increment generation."
+          nullable: true
+          readOnly: true
+          type: string
+        repository_url:
+          description: "The url of the importing Repository, read at response time;\
+            \ null when repository_id is null or the Repository no longer exists"
+          nullable: true
+          readOnly: true
+          type: string
+        federated_credentials:
+          description: "The federated credentials of an imported account, ordered\
+            \ by name; empty for a REST-created account. Only the account's .hypershell\
+            \ declaration can set them (PLAT-PSA-24)."
+          items:
+            $ref: "#/components/schemas/PlatformServiceAccountFederatedCredential"
+          maxItems: 20
+          readOnly: true
+          type: array
+        client_id:
+          type: string
+        subject:
+          type: string
+        secret_generated_at:
+          format: date-time
+          nullable: true
+          type: string
+        disabled_at:
+          format: date-time
+          nullable: true
+          type: string
+        last_error:
+          nullable: true
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+        owners:
+          description: "The current owners in owner order, at most 20. Present on\
+            \ list items and on the single-account response; the other responses omit\
+            \ it."
+          items:
+            $ref: "#/components/schemas/PlatformServiceAccountOwner"
+          maxItems: 20
+          type: array
+        conditions:
+          description: "The observed state the control plane reports for an imported\
+            \ account, at most one condition of each type (PLAT-PSA-29); empty for\
+            \ a REST-created account."
+          items:
+            $ref: "#/components/schemas/PlatformServiceAccountCondition"
+          maxItems: 8
+          readOnly: true
+          type: array
+      required:
+      - client_id
+      - conditions
+      - created_at
+      - created_by_user_id
+      - federated_credentials
+      - id
+      - name
+      - repository_id
+      - repository_url
+      - status
+      - subject
+      - updated_at
+      type: object
+    PlatformServiceAccountConnection:
+      example:
+        grant_type: client_credentials
+        management_scope: management_scope
+        access_token_lifetime_seconds: 72
+        issuer: https://openapi-generator.tech
+        client_id: client_id
+        token_endpoint: https://openapi-generator.tech
+      properties:
+        issuer:
+          format: uri
+          type: string
+        token_endpoint:
+          format: uri
+          type: string
+        grant_type:
+          enum:
+          - client_credentials
+          type: string
+        client_id:
+          type: string
+        management_scope:
+          description: Scope to request for a token that the HyperShell API accepts
+          type: string
+        access_token_lifetime_seconds:
+          maximum: 900
+          minimum: 1
+          type: integer
+      required:
+      - access_token_lifetime_seconds
+      - client_id
+      - grant_type
+      - issuer
+      - management_scope
+      - token_endpoint
+      type: object
+    PlatformServiceAccountCredential:
+      example:
+        grant_type: client_credentials
+        management_scope: management_scope
+        client_secret: client_secret
+        access_token_lifetime_seconds: 72
+        issuer: https://openapi-generator.tech
+        client_id: client_id
+        token_endpoint: https://openapi-generator.tech
+      properties:
+        issuer:
+          format: uri
+          type: string
+        token_endpoint:
+          format: uri
+          type: string
+        grant_type:
+          enum:
+          - client_credentials
+          type: string
+        client_id:
+          type: string
+        client_secret:
+          format: password
+          readOnly: true
+          type: string
+          x-sensitive: true
+        management_scope:
+          type: string
+        access_token_lifetime_seconds:
+          maximum: 900
+          minimum: 1
+          type: integer
+      required:
+      - access_token_lifetime_seconds
+      - client_id
+      - client_secret
+      - grant_type
+      - issuer
+      - management_scope
+      - token_endpoint
+      type: object
+    PlatformServiceAccountGetResponse:
+      allOf:
+      - $ref: "#/components/schemas/PlatformServiceAccount"
+      - properties:
+          connection:
+            $ref: "#/components/schemas/PlatformServiceAccountConnection"
+        type: object
+      example:
+        subject: subject
+        disabled_at: 2000-01-23T04:56:07.000+00:00
+        description: description
+        created_at: 2000-01-23T04:56:07.000+00:00
+        owners:
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
+        created_by_user_id: created_by_user_id
+        client_id: client_id
+        secret_generated_at: 2000-01-23T04:56:07.000+00:00
+        federated_credentials:
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
+        updated_at: 2000-01-23T04:56:07.000+00:00
+        cost_center: cost_center
+        user_id: user_id
+        name: name
+        source_commit_sha: source_commit_sha
+        repository_id: repository_id
+        connection:
+          grant_type: client_credentials
+          management_scope: management_scope
+          access_token_lifetime_seconds: 72
+          issuer: https://openapi-generator.tech
+          client_id: client_id
+          token_endpoint: https://openapi-generator.tech
+        id: id
+        repository_url: repository_url
+        last_error: last_error
+        conditions:
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        status: provisioning
+    PlatformServiceAccountSecretResponse:
+      allOf:
+      - $ref: "#/components/schemas/PlatformServiceAccount"
+      - properties:
+          credential:
+            $ref: "#/components/schemas/PlatformServiceAccountCredential"
+        required:
+        - credential
+        type: object
+      example:
+        subject: subject
+        disabled_at: 2000-01-23T04:56:07.000+00:00
+        description: description
+        created_at: 2000-01-23T04:56:07.000+00:00
+        owners:
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
+        created_by_user_id: created_by_user_id
+        client_id: client_id
+        secret_generated_at: 2000-01-23T04:56:07.000+00:00
+        federated_credentials:
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
+        updated_at: 2000-01-23T04:56:07.000+00:00
+        credential:
+          grant_type: client_credentials
+          management_scope: management_scope
+          client_secret: client_secret
+          access_token_lifetime_seconds: 72
+          issuer: https://openapi-generator.tech
+          client_id: client_id
+          token_endpoint: https://openapi-generator.tech
+        cost_center: cost_center
+        user_id: user_id
+        name: name
+        source_commit_sha: source_commit_sha
+        repository_id: repository_id
+        id: id
+        repository_url: repository_url
+        last_error: last_error
+        conditions:
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        status: provisioning
+    PlatformServiceAccountList:
+      example:
+        total: 1
+        size: 6
+        page: 0
+        items:
+        - subject: subject
+          disabled_at: 2000-01-23T04:56:07.000+00:00
+          description: description
+          created_at: 2000-01-23T04:56:07.000+00:00
+          owners:
+          - user_id: user_id
+            name: name
+            created_at: 2000-01-23T04:56:07.000+00:00
+            email: email
+            username: username
+          - user_id: user_id
+            name: name
+            created_at: 2000-01-23T04:56:07.000+00:00
+            email: email
+            username: username
+          - user_id: user_id
+            name: name
+            created_at: 2000-01-23T04:56:07.000+00:00
+            email: email
+            username: username
+          - user_id: user_id
+            name: name
+            created_at: 2000-01-23T04:56:07.000+00:00
+            email: email
+            username: username
+          - user_id: user_id
+            name: name
+            created_at: 2000-01-23T04:56:07.000+00:00
+            email: email
+            username: username
+          created_by_user_id: created_by_user_id
+          client_id: client_id
+          secret_generated_at: 2000-01-23T04:56:07.000+00:00
+          federated_credentials:
+          - provider: provider
+            subject:
+              ref: ref
+              environment: environment
+              project_path: project_path
+              workflow_ref: workflow_ref
+              ref_protected: true
+              repository: repository
+            name: name
+          - provider: provider
+            subject:
+              ref: ref
+              environment: environment
+              project_path: project_path
+              workflow_ref: workflow_ref
+              ref_protected: true
+              repository: repository
+            name: name
+          - provider: provider
+            subject:
+              ref: ref
+              environment: environment
+              project_path: project_path
+              workflow_ref: workflow_ref
+              ref_protected: true
+              repository: repository
+            name: name
+          - provider: provider
+            subject:
+              ref: ref
+              environment: environment
+              project_path: project_path
+              workflow_ref: workflow_ref
+              ref_protected: true
+              repository: repository
+            name: name
+          - provider: provider
+            subject:
+              ref: ref
+              environment: environment
+              project_path: project_path
+              workflow_ref: workflow_ref
+              ref_protected: true
+              repository: repository
+            name: name
+          updated_at: 2000-01-23T04:56:07.000+00:00
+          cost_center: cost_center
+          user_id: user_id
+          name: name
+          source_commit_sha: source_commit_sha
+          repository_id: repository_id
+          id: id
+          repository_url: repository_url
+          last_error: last_error
+          conditions:
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
+          status: provisioning
+        - subject: subject
+          disabled_at: 2000-01-23T04:56:07.000+00:00
+          description: description
+          created_at: 2000-01-23T04:56:07.000+00:00
+          owners:
+          - user_id: user_id
+            name: name
+            created_at: 2000-01-23T04:56:07.000+00:00
+            email: email
+            username: username
+          - user_id: user_id
+            name: name
+            created_at: 2000-01-23T04:56:07.000+00:00
+            email: email
+            username: username
+          - user_id: user_id
+            name: name
+            created_at: 2000-01-23T04:56:07.000+00:00
+            email: email
+            username: username
+          - user_id: user_id
+            name: name
+            created_at: 2000-01-23T04:56:07.000+00:00
+            email: email
+            username: username
+          - user_id: user_id
+            name: name
+            created_at: 2000-01-23T04:56:07.000+00:00
+            email: email
+            username: username
+          created_by_user_id: created_by_user_id
+          client_id: client_id
+          secret_generated_at: 2000-01-23T04:56:07.000+00:00
+          federated_credentials:
+          - provider: provider
+            subject:
+              ref: ref
+              environment: environment
+              project_path: project_path
+              workflow_ref: workflow_ref
+              ref_protected: true
+              repository: repository
+            name: name
+          - provider: provider
+            subject:
+              ref: ref
+              environment: environment
+              project_path: project_path
+              workflow_ref: workflow_ref
+              ref_protected: true
+              repository: repository
+            name: name
+          - provider: provider
+            subject:
+              ref: ref
+              environment: environment
+              project_path: project_path
+              workflow_ref: workflow_ref
+              ref_protected: true
+              repository: repository
+            name: name
+          - provider: provider
+            subject:
+              ref: ref
+              environment: environment
+              project_path: project_path
+              workflow_ref: workflow_ref
+              ref_protected: true
+              repository: repository
+            name: name
+          - provider: provider
+            subject:
+              ref: ref
+              environment: environment
+              project_path: project_path
+              workflow_ref: workflow_ref
+              ref_protected: true
+              repository: repository
+            name: name
+          updated_at: 2000-01-23T04:56:07.000+00:00
+          cost_center: cost_center
+          user_id: user_id
+          name: name
+          source_commit_sha: source_commit_sha
+          repository_id: repository_id
+          id: id
+          repository_url: repository_url
+          last_error: last_error
+          conditions:
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
+          status: provisioning
+      properties:
+        page:
+          type: integer
+        size:
+          type: integer
+        total:
+          format: int64
+          type: integer
+        items:
+          items:
+            $ref: "#/components/schemas/PlatformServiceAccount"
+          type: array
+      required:
+      - items
+      - page
+      - size
+      - total
+      type: object
+    PlatformServiceAccountOwner:
+      example:
+        user_id: user_id
+        name: name
+        created_at: 2000-01-23T04:56:07.000+00:00
+        email: email
+        username: username
+      properties:
+        user_id:
+          type: string
+        username:
+          type: string
+        name:
+          description: The display name of the owner's user record; null when it has
+            none
+          nullable: true
+          type: string
+        email:
+          description: The email of the owner's user record; null when it has none
+          nullable: true
+          type: string
+        created_at:
+          description: When the user became an owner
+          format: date-time
+          type: string
+      required:
+      - created_at
+      - email
+      - name
+      - user_id
+      - username
+      type: object
+    PlatformServiceAccountOwnerList:
+      example:
+        items:
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/PlatformServiceAccountOwner"
+          type: array
+      required:
+      - items
+      type: object
+    PlatformServiceAccountOwnerAddRequest:
+      additionalProperties: false
+      example:
+        username: username
+      properties:
+        username:
+          description: The realm username of the person to add
+          minLength: 1
+          type: string
+      required:
+      - username
+      type: object
+    PlatformServiceAccountGateway:
+      example:
+        role: owner
+        sole_owner: true
+        name: name
+        id: id
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        role:
+          description: "The account's highest role on the gateway, in the gateway\
+            \ access list vocabulary"
+          enum:
+          - owner
+          - admin
+          - user
+          type: string
+        sole_owner:
+          description: True when the account is the only owner of the gateway
+          type: boolean
+      required:
+      - id
+      - name
+      - role
+      - sole_owner
+      type: object
+    PlatformServiceAccountGatewayList:
+      example:
+        hidden_count: 5
+        total: 1
+        size: 6
+        page: 0
+        items:
+        - role: owner
+          sole_owner: true
+          name: name
+          id: id
+        - role: owner
+          sole_owner: true
+          name: name
+          id: id
+      properties:
+        page:
+          type: integer
+        size:
+          type: integer
+        total:
+          description: Number of visible gateways that match the filter
+          format: int64
+          type: integer
+        hidden_count:
+          description: Number of gateways that match the filter and that the caller
+            cannot access
+          format: int64
+          type: integer
+        items:
+          items:
+            $ref: "#/components/schemas/PlatformServiceAccountGateway"
+          type: array
+      required:
+      - hidden_count
+      - items
+      - page
+      - size
+      - total
+      type: object
+    PlatformServiceAccountSoleGatewayOwnerError:
+      example:
+        reason: reason
+        hidden_count: 0
+        code: code
+        gateway_ids:
+        - gateway_ids
+        - gateway_ids
+      properties:
+        code:
+          type: string
+        reason:
+          type: string
+        gateway_ids:
+          description: "IDs of the solely owned gateways that the caller can access,\
+            \ sorted by ID. Always present when code is service_account_sole_gateway_owner."
+          items:
+            type: string
+          type: array
+        hidden_count:
+          description: Number of solely owned gateways that the caller cannot access.
+            Always present when code is service_account_sole_gateway_owner.
+          format: int64
+          type: integer
+      required:
+      - code
+      - reason
       type: object
     Role:
       allOf:
@@ -6231,12 +8455,20 @@ components:
       type: string
     GatewayAccessGrantRequest:
       additionalProperties: false
+      description: Give exactly one of username and service_account_id.
       example:
         role: owner
+        skip_default_workspace_bootstrap: false
         subject: subject
+        service_account_id: service_account_id
         username: username
       properties:
         username:
+          minLength: 1
+          type: string
+        service_account_id:
+          description: "ID of a PlatformServiceAccount to grant the role to, in place\
+            \ of username"
           minLength: 1
           type: string
         subject:
@@ -6245,9 +8477,13 @@ components:
           type: string
         role:
           $ref: "#/components/schemas/GatewayAccessRole"
+        skip_default_workspace_bootstrap:
+          default: false
+          description: Skip adding an eligible user to the gateway's OpenShell default
+            workspace
+          type: boolean
       required:
       - role
-      - username
       type: object
     GatewayAccessChangeRoleRequest:
       additionalProperties: false
@@ -6265,8 +8501,14 @@ components:
         role: null
         user_id: user_id
         name: name
+        can_view_service_account: true
         role_binding_id: role_binding_id
+        workspaces:
+        - workspaces
+        - workspaces
+        service_account_id: service_account_id
         email: email
+        client_id: client_id
         username: username
       properties:
         role_binding_id:
@@ -6283,15 +8525,33 @@ components:
           type: string
         role:
           $ref: "#/components/schemas/GatewayAccessRole"
+        service_account_id:
+          description: Set when the grant belongs to a PlatformServiceAccount
+          type: string
+        client_id:
+          description: The client ID of the PlatformServiceAccount; absent for people
+          type: string
+        can_view_service_account:
+          description: "True when the caller may read the PlatformServiceAccount (an\
+            \ owner of the account, a platform admin, or the account itself); absent\
+            \ for people"
+          type: boolean
         granted_at:
           format: date-time
           type: string
+        workspaces:
+          description: Gateway-scoped workspace names for user rows; empty for admin
+            rows and when workspace_visibility is unavailable
+          items:
+            type: string
+          type: array
       required:
       - granted_at
       - role
       - role_binding_id
       - user_id
       - username
+      - workspaces
       type: object
     GatewayAccessGrantResponse:
       allOf:
@@ -6301,8 +8561,14 @@ components:
         role: owner
         user_id: user_id
         name: name
+        can_view_service_account: true
         role_binding_id: role_binding_id
+        workspaces:
+        - workspaces
+        - workspaces
+        service_account_id: service_account_id
         email: email
+        client_id: client_id
         username: username
     GatewayAccessCapabilities:
       example:
@@ -6328,21 +8594,40 @@ components:
           can_manage_access: true
           can_manage_owners: true
         size: 6
+        workspace_visibility:
+          code: code
+          message: message
+          status: available
         page: 0
+        workspaces:
+        - workspaces
+        - workspaces
         items:
         - granted_at: 2000-01-23T04:56:07.000+00:00
           role: null
           user_id: user_id
           name: name
+          can_view_service_account: true
           role_binding_id: role_binding_id
+          workspaces:
+          - workspaces
+          - workspaces
+          service_account_id: service_account_id
           email: email
+          client_id: client_id
           username: username
         - granted_at: 2000-01-23T04:56:07.000+00:00
           role: null
           user_id: user_id
           name: name
+          can_view_service_account: true
           role_binding_id: role_binding_id
+          workspaces:
+          - workspaces
+          - workspaces
+          service_account_id: service_account_id
           email: email
+          client_id: client_id
           username: username
       properties:
         page:
@@ -6351,6 +8636,14 @@ components:
           type: integer
         total:
           type: integer
+        workspaces:
+          description: "All workspace names on the gateway, sorted alphabetically;\
+            \ empty when workspace_visibility is unavailable"
+          items:
+            type: string
+          type: array
+        workspace_visibility:
+          $ref: "#/components/schemas/GatewayAccessWorkspaceVisibility"
         capabilities:
           $ref: "#/components/schemas/GatewayAccessCapabilities"
         items:
@@ -6363,6 +8656,68 @@ components:
       - page
       - size
       - total
+      - workspace_visibility
+      - workspaces
+      type: object
+    GatewayAccessWorkspaceVisibility:
+      description: "Whether the per-item workspaces arrays are real data. When status\
+        \ is unavailable, HyperShell could not read workspace memberships from OpenShell;\
+        \ the arrays are empty placeholders and code and message explain why. Retry\
+        \ the request later."
+      example:
+        code: code
+        message: message
+        status: available
+      properties:
+        status:
+          enum:
+          - available
+          - unavailable
+          type: string
+        code:
+          description: "Stable machine-readable reason, present when status is unavailable"
+          type: string
+        message:
+          description: "Human-readable reason, present when status is unavailable"
+          type: string
+      required:
+      - status
+      type: object
+    GatewayAccessServiceAccountLookup:
+      example:
+        role: owner
+        name: name
+        id: id
+        has_access: true
+        status: provisioning
+      properties:
+        id:
+          description: The PlatformServiceAccount ID; the service_account_id of a
+            grant request
+          type: string
+        name:
+          description: The current name of the PlatformServiceAccount
+          type: string
+        status:
+          enum:
+          - provisioning
+          - ready
+          - degraded
+          - disabled
+          - deleting
+          - error
+          type: string
+        has_access:
+          description: True when the account holds a role on this gateway; role is
+            then set
+          type: boolean
+        role:
+          $ref: "#/components/schemas/GatewayAccessRole"
+      required:
+      - has_access
+      - id
+      - name
+      - status
       type: object
     GatewaySandboxEvent:
       example:
@@ -6539,6 +8894,15 @@ components:
           repository_id:
             description: Optional reference to a Repository the runtime scans
             type: string
+          source_commit_sha:
+            description: "The 40-hex commit from which the declarative .hypershell\
+              \ import last created or changed this resource (PLAT-DATA-11, \"Source\
+              \ commit\"). Null for a resource created directly through the REST API\
+              \ or hsctl apply. Set server-side from the import metadata only; read-only\
+              \ in the client contract."
+            nullable: true
+            readOnly: true
+            type: string
           selector:
             description: Labels selecting repository work items to scan (match-any);
               requires repository_id
@@ -6582,6 +8946,7 @@ components:
         cluster_id: cluster_id
         updated_at: 2000-01-23T04:56:07.000+00:00
         name: name
+        source_commit_sha: source_commit_sha
         login_refresh_seconds: 5
         repository_id: repository_id
         selector:
@@ -6621,6 +8986,7 @@ components:
           cluster_id: cluster_id
           updated_at: 2000-01-23T04:56:07.000+00:00
           name: name
+          source_commit_sha: source_commit_sha
           login_refresh_seconds: 5
           repository_id: repository_id
           selector:
@@ -6641,6 +9007,7 @@ components:
           cluster_id: cluster_id
           updated_at: 2000-01-23T04:56:07.000+00:00
           name: name
+          source_commit_sha: source_commit_sha
           login_refresh_seconds: 5
           repository_id: repository_id
           selector:
@@ -6711,6 +9078,15 @@ components:
               REST API or hsctl apply. Set server-side; read-only in the client contract.
             readOnly: true
             type: string
+          source_commit_sha:
+            description: "The 40-hex commit from which the declarative .hypershell\
+              \ import last created or changed this resource (PLAT-DATA-11, \"Source\
+              \ commit\"). Null for a resource created directly through the REST API\
+              \ or hsctl apply. Set server-side from the import metadata only; read-only\
+              \ in the client contract."
+            nullable: true
+            readOnly: true
+            type: string
           status:
             readOnly: true
             type: string
@@ -6724,6 +9100,7 @@ components:
         updated_at: 2000-01-23T04:56:07.000+00:00
         kind: kind
         name: name
+        source_commit_sha: source_commit_sha
         created_at: 2000-01-23T04:56:07.000+00:00
         repository_id: repository_id
         id: id
@@ -6754,6 +9131,7 @@ components:
           updated_at: 2000-01-23T04:56:07.000+00:00
           kind: kind
           name: name
+          source_commit_sha: source_commit_sha
           created_at: 2000-01-23T04:56:07.000+00:00
           repository_id: repository_id
           id: id
@@ -6765,6 +9143,7 @@ components:
           updated_at: 2000-01-23T04:56:07.000+00:00
           kind: kind
           name: name
+          source_commit_sha: source_commit_sha
           created_at: 2000-01-23T04:56:07.000+00:00
           repository_id: repository_id
           id: id
@@ -6812,6 +9191,15 @@ components:
               REST API or hsctl apply. Set server-side; read-only in the client contract.
             readOnly: true
             type: string
+          source_commit_sha:
+            description: "The 40-hex commit from which the declarative .hypershell\
+              \ import last created or changed this resource (PLAT-DATA-11, \"Source\
+              \ commit\"). Null for a resource created directly through the REST API\
+              \ or hsctl apply. Set server-side from the import metadata only; read-only\
+              \ in the client contract."
+            nullable: true
+            readOnly: true
+            type: string
           status:
             readOnly: true
             type: string
@@ -6825,6 +9213,7 @@ components:
         kind: kind
         profile: profile
         name: name
+        source_commit_sha: source_commit_sha
         created_at: 2000-01-23T04:56:07.000+00:00
         repository_id: repository_id
         id: id
@@ -6855,6 +9244,7 @@ components:
           kind: kind
           profile: profile
           name: name
+          source_commit_sha: source_commit_sha
           created_at: 2000-01-23T04:56:07.000+00:00
           repository_id: repository_id
           id: id
@@ -6866,6 +9256,7 @@ components:
           kind: kind
           profile: profile
           name: name
+          source_commit_sha: source_commit_sha
           created_at: 2000-01-23T04:56:07.000+00:00
           repository_id: repository_id
           id: id
@@ -6906,6 +9297,15 @@ components:
               REST API or hsctl apply. Set server-side; read-only in the client contract.
             readOnly: true
             type: string
+          source_commit_sha:
+            description: "The 40-hex commit from which the declarative .hypershell\
+              \ import last created or changed this resource (PLAT-DATA-11, \"Source\
+              \ commit\"). Null for a resource created directly through the REST API\
+              \ or hsctl apply. Set server-side from the import metadata only; read-only\
+              \ in the client contract."
+            nullable: true
+            readOnly: true
+            type: string
           status:
             readOnly: true
             type: string
@@ -6915,17 +9315,18 @@ components:
         - workspace_id
         type: object
       example:
-        workspace_id: workspace_id
         secret_source_id: secret_source_id
-        updated_at: 2000-01-23T04:56:07.000+00:00
         provider_spec_id: provider_spec_id
         kind: kind
-        name: name
         created_at: 2000-01-23T04:56:07.000+00:00
+        refresh_strategy: refresh_strategy
+        workspace_id: workspace_id
+        updated_at: 2000-01-23T04:56:07.000+00:00
+        name: name
+        source_commit_sha: source_commit_sha
         repository_id: repository_id
         id: id
         href: href
-        refresh_strategy: refresh_strategy
         status: status
     ProviderBindingList:
       allOf:
@@ -6946,29 +9347,31 @@ components:
         id: id
         href: href
         items:
-        - workspace_id: workspace_id
-          secret_source_id: secret_source_id
-          updated_at: 2000-01-23T04:56:07.000+00:00
+        - secret_source_id: secret_source_id
           provider_spec_id: provider_spec_id
           kind: kind
-          name: name
           created_at: 2000-01-23T04:56:07.000+00:00
+          refresh_strategy: refresh_strategy
+          workspace_id: workspace_id
+          updated_at: 2000-01-23T04:56:07.000+00:00
+          name: name
+          source_commit_sha: source_commit_sha
           repository_id: repository_id
           id: id
           href: href
-          refresh_strategy: refresh_strategy
           status: status
-        - workspace_id: workspace_id
-          secret_source_id: secret_source_id
-          updated_at: 2000-01-23T04:56:07.000+00:00
+        - secret_source_id: secret_source_id
           provider_spec_id: provider_spec_id
           kind: kind
-          name: name
           created_at: 2000-01-23T04:56:07.000+00:00
+          refresh_strategy: refresh_strategy
+          workspace_id: workspace_id
+          updated_at: 2000-01-23T04:56:07.000+00:00
+          name: name
+          source_commit_sha: source_commit_sha
           repository_id: repository_id
           id: id
           href: href
-          refresh_strategy: refresh_strategy
           status: status
     ProviderBindingPatchRequest:
       example:
@@ -7005,6 +9408,15 @@ components:
               REST API or hsctl apply. Set server-side; read-only in the client contract.
             readOnly: true
             type: string
+          source_commit_sha:
+            description: "The 40-hex commit from which the declarative .hypershell\
+              \ import last created or changed this resource (PLAT-DATA-11, \"Source\
+              \ commit\"). Null for a resource created directly through the REST API\
+              \ or hsctl apply. Set server-side from the import metadata only; read-only\
+              \ in the client contract."
+            nullable: true
+            readOnly: true
+            type: string
         required:
         - model
         - provider_binding_id
@@ -7015,6 +9427,7 @@ components:
         updated_at: 2000-01-23T04:56:07.000+00:00
         kind: kind
         name: name
+        source_commit_sha: source_commit_sha
         created_at: 2000-01-23T04:56:07.000+00:00
         model: model
         repository_id: repository_id
@@ -7044,6 +9457,7 @@ components:
           updated_at: 2000-01-23T04:56:07.000+00:00
           kind: kind
           name: name
+          source_commit_sha: source_commit_sha
           created_at: 2000-01-23T04:56:07.000+00:00
           model: model
           repository_id: repository_id
@@ -7054,6 +9468,7 @@ components:
           updated_at: 2000-01-23T04:56:07.000+00:00
           kind: kind
           name: name
+          source_commit_sha: source_commit_sha
           created_at: 2000-01-23T04:56:07.000+00:00
           model: model
           repository_id: repository_id
@@ -7101,6 +9516,15 @@ components:
               REST API or hsctl apply. Set server-side; read-only in the client contract.
             readOnly: true
             type: string
+          source_commit_sha:
+            description: "The 40-hex commit from which the declarative .hypershell\
+              \ import last created or changed this resource (PLAT-DATA-11, \"Source\
+              \ commit\"). Null for a resource created directly through the REST API\
+              \ or hsctl apply. Set server-side from the import metadata only; read-only\
+              \ in the client contract."
+            nullable: true
+            readOnly: true
+            type: string
         required:
         - agent_runtime_id
         - backend
@@ -7115,6 +9539,7 @@ components:
         path: path
         updated_at: 2000-01-23T04:56:07.000+00:00
         name: name
+        source_commit_sha: source_commit_sha
         backend: backend
         repository_id: repository_id
         id: id
@@ -7147,6 +9572,7 @@ components:
           path: path
           updated_at: 2000-01-23T04:56:07.000+00:00
           name: name
+          source_commit_sha: source_commit_sha
           backend: backend
           repository_id: repository_id
           id: id
@@ -7160,6 +9586,7 @@ components:
           path: path
           updated_at: 2000-01-23T04:56:07.000+00:00
           name: name
+          source_commit_sha: source_commit_sha
           backend: backend
           repository_id: repository_id
           id: id
@@ -7484,6 +9911,92 @@ components:
       required:
       - role
       type: object
+    PlatformServiceAccountFederatedCredential:
+      example:
+        provider: provider
+        subject:
+          ref: ref
+          environment: environment
+          project_path: project_path
+          workflow_ref: workflow_ref
+          ref_protected: true
+          repository: repository
+        name: name
+      properties:
+        name:
+          type: string
+        provider:
+          description: The name of the CIProvider that issues the trusted CI tokens
+          type: string
+        subject:
+          $ref: "#/components/schemas/PlatformServiceAccountFederatedCredentialSubject"
+      required:
+      - name
+      - provider
+      - subject
+      type: object
+    PlatformServiceAccountFederatedCredentialSubject:
+      description: The claim matcher of the provider's forge (PLAT-DATA-25). Only
+        the keys that are set are present.
+      example:
+        ref: ref
+        environment: environment
+        project_path: project_path
+        workflow_ref: workflow_ref
+        ref_protected: true
+        repository: repository
+      properties:
+        repository:
+          type: string
+        project_path:
+          type: string
+        ref:
+          type: string
+        environment:
+          type: string
+        workflow_ref:
+          type: string
+        ref_protected:
+          type: boolean
+      type: object
+    PlatformServiceAccountCondition:
+      example:
+        reason: reason
+        last_transition_time: 2000-01-23T04:56:07.000+00:00
+        type: type
+        message: message
+        observed_generation: 5
+        status: "True"
+      properties:
+        type:
+          description: The condition type; the control plane reports IdentityReady
+          type: string
+        status:
+          enum:
+          - "True"
+          - "False"
+          - Unknown
+          type: string
+        reason:
+          type: string
+        message:
+          type: string
+        last_transition_time:
+          description: The time the status last changed
+          format: date-time
+          type: string
+        observed_generation:
+          description: The account generation the control plane acted on
+          format: int64
+          type: integer
+      required:
+      - last_transition_time
+      - message
+      - observed_generation
+      - reason
+      - status
+      - type
+      type: object
     GatewayEffectivePolicies:
       example:
         schema_version: schema_version
@@ -7508,6 +10021,7 @@ components:
           operation: operation
           gateway_id: gateway_id
           outcome: would_reject
+          gateway_name: gateway_name
           principal_subject: principal_subject
         - occurred_at: 2000-01-23T04:56:07.000+00:00
           bundle_revision: bundle_revision
@@ -7520,6 +10034,7 @@ components:
           operation: operation
           gateway_id: gateway_id
           outcome: would_reject
+          gateway_name: gateway_name
           principal_subject: principal_subject
         policies:
         - built_in: true
@@ -7906,6 +10421,7 @@ components:
         operation: operation
         gateway_id: gateway_id
         outcome: would_reject
+        gateway_name: gateway_name
         principal_subject: principal_subject
       properties:
         id:
@@ -7914,6 +10430,10 @@ components:
           format: date-time
           type: string
         gateway_id:
+          type: string
+        gateway_name:
+          description: Joined on the server in the per-policy findings; omitted when
+            the caller may not read the gateway (SEC-RBAC-30)
           type: string
         policy_names:
           items:
@@ -7968,28 +10488,84 @@ components:
         href: href
         items:
         - secret_source_id: secret_source_id
-          import_path: import_path
+          challenge_id: challenge_id
+          forge_default_branch: forge_default_branch
+          instance_url: instance_url
+          created_at: 2000-01-23T04:56:07.000+00:00
+          owners:
+          - owners
+          - owners
+          forge_full_name: forge_full_name
+          verification_state: verification_state
           updated_at: 2000-01-23T04:56:07.000+00:00
           provider: provider
-          kind: kind
-          name: name
-          created_at: 2000-01-23T04:56:07.000+00:00
-          default_branch: default_branch
+          verified_at: 2000-01-23T04:56:07.000+00:00
+          import_allowed: true
+          forge_repository_id: forge_repository_id
           id: id
           href: href
+          pull_request:
+            number: 5
+            author: author
+            title: title
+            url: url
+          verified_commit_sha: verified_commit_sha
+          pending_expires_at: 2000-01-23T04:56:07.000+00:00
+          kind: kind
+          verification_requested_at: 2000-01-23T04:56:07.000+00:00
           url: url
+          forge_owner_id: forge_owner_id
+          import_path: import_path
+          verification_mode: verification_mode
+          name: name
+          challenge: challenge
+          default_branch: default_branch
+          verification_reason: verification_reason
+          registrant: registrant
+          enforce_would_block:
+          - enforce_would_block
+          - enforce_would_block
+          import_source: import_source
           status: status
         - secret_source_id: secret_source_id
-          import_path: import_path
+          challenge_id: challenge_id
+          forge_default_branch: forge_default_branch
+          instance_url: instance_url
+          created_at: 2000-01-23T04:56:07.000+00:00
+          owners:
+          - owners
+          - owners
+          forge_full_name: forge_full_name
+          verification_state: verification_state
           updated_at: 2000-01-23T04:56:07.000+00:00
           provider: provider
-          kind: kind
-          name: name
-          created_at: 2000-01-23T04:56:07.000+00:00
-          default_branch: default_branch
+          verified_at: 2000-01-23T04:56:07.000+00:00
+          import_allowed: true
+          forge_repository_id: forge_repository_id
           id: id
           href: href
+          pull_request:
+            number: 5
+            author: author
+            title: title
+            url: url
+          verified_commit_sha: verified_commit_sha
+          pending_expires_at: 2000-01-23T04:56:07.000+00:00
+          kind: kind
+          verification_requested_at: 2000-01-23T04:56:07.000+00:00
           url: url
+          forge_owner_id: forge_owner_id
+          import_path: import_path
+          verification_mode: verification_mode
+          name: name
+          challenge: challenge
+          default_branch: default_branch
+          verification_reason: verification_reason
+          registrant: registrant
+          enforce_would_block:
+          - enforce_would_block
+          - enforce_would_block
+          import_source: import_source
           status: status
     Repository:
       allOf:
@@ -8018,6 +10594,97 @@ components:
             description: Registration/import health
             readOnly: true
             type: string
+          forge_repository_id:
+            description: "Immutable forge repository id, recorded once from the forge"
+            readOnly: true
+            type: string
+          forge_owner_id:
+            description: "Immutable forge owner id, recorded once from the forge"
+            readOnly: true
+            type: string
+          forge_full_name:
+            description: Current owner/name that the forge reports
+            readOnly: true
+            type: string
+          forge_default_branch:
+            description: Current default branch that the forge reports
+            readOnly: true
+            type: string
+          registrant:
+            description: Username of the user who created the registration
+            readOnly: true
+            type: string
+          owners:
+            description: Valid owners of the last matching registration file entry
+            items:
+              type: string
+            readOnly: true
+            type: array
+          verification_state:
+            description: "Pending, Verified, Unverified, Superseded, or Expired"
+            readOnly: true
+            type: string
+          verification_reason:
+            description: Reason of the last state change or observation
+            readOnly: true
+            type: string
+          challenge_id:
+            description: Public id of the registration challenge (hsreg-<id>)
+            readOnly: true
+            type: string
+          challenge:
+            description: Secret challenge; present only for the registrant and the
+              owners
+            readOnly: true
+            type: string
+          instance_url:
+            description: Normalized instance URL that a matching registration entry
+              names; empty when unset
+            readOnly: true
+            type: string
+          pending_expires_at:
+            description: Expiry of a Pending registration in mode enforce; null in
+              mode observe
+            format: date-time
+            nullable: true
+            readOnly: true
+            type: string
+          verified_at:
+            description: Time of the last move to Verified
+            format: date-time
+            nullable: true
+            readOnly: true
+            type: string
+          verified_commit_sha:
+            description: Commit of the last matching observation
+            readOnly: true
+            type: string
+          pull_request:
+            $ref: "#/components/schemas/RepositoryPullRequest"
+          import_source:
+            description: "verified_commit, legacy, or none"
+            readOnly: true
+            type: string
+          import_allowed:
+            description: True when import_source is not none
+            readOnly: true
+            type: boolean
+          verification_requested_at:
+            description: Time of the last accepted verification request
+            format: date-time
+            nullable: true
+            readOnly: true
+            type: string
+          verification_mode:
+            description: "Verification mode of the instance, observe or enforce"
+            readOnly: true
+            type: string
+          enforce_would_block:
+            description: What the mode enforce blocks for this registration
+            items:
+              type: string
+            readOnly: true
+            type: array
         required:
         - name
         - provider
@@ -8025,24 +10692,95 @@ components:
         type: object
       example:
         secret_source_id: secret_source_id
-        import_path: import_path
+        challenge_id: challenge_id
+        forge_default_branch: forge_default_branch
+        instance_url: instance_url
+        created_at: 2000-01-23T04:56:07.000+00:00
+        owners:
+        - owners
+        - owners
+        forge_full_name: forge_full_name
+        verification_state: verification_state
         updated_at: 2000-01-23T04:56:07.000+00:00
         provider: provider
-        kind: kind
-        name: name
-        created_at: 2000-01-23T04:56:07.000+00:00
-        default_branch: default_branch
+        verified_at: 2000-01-23T04:56:07.000+00:00
+        import_allowed: true
+        forge_repository_id: forge_repository_id
         id: id
         href: href
+        pull_request:
+          number: 5
+          author: author
+          title: title
+          url: url
+        verified_commit_sha: verified_commit_sha
+        pending_expires_at: 2000-01-23T04:56:07.000+00:00
+        kind: kind
+        verification_requested_at: 2000-01-23T04:56:07.000+00:00
         url: url
+        forge_owner_id: forge_owner_id
+        import_path: import_path
+        verification_mode: verification_mode
+        name: name
+        challenge: challenge
+        default_branch: default_branch
+        verification_reason: verification_reason
+        registrant: registrant
+        enforce_would_block:
+        - enforce_would_block
+        - enforce_would_block
+        import_source: import_source
         status: status
+    RepositoryPullRequest:
+      description: "Open pull request that adds or changes the registration file with\
+        \ an entry for this registration (PLAT-DATA-40, \"Pull request detection\"\
+        ). For display only; it never changes the state. Null when Verified."
+      example:
+        number: 5
+        author: author
+        title: title
+        url: url
+      nullable: true
+      properties:
+        number:
+          format: int64
+          type: integer
+        title:
+          description: "Title of the pull request as the forge reports it. Untrusted\
+            \ plain text from the forge; clients show it as text, never as HTML, Markdown,\
+            \ or other markup."
+          readOnly: true
+          type: string
+        author:
+          description: "Forge login of the pull request author. Untrusted plain text\
+            \ from the forge; clients show it as text, never as HTML, Markdown, or\
+            \ other markup."
+          readOnly: true
+          type: string
+        url:
+          description: "https://github.com/<forge_full_name>/pull/<number>, built\
+            \ by the API server. Clients take the link only from this field."
+          type: string
+      readOnly: true
+      type: object
     RepositoryPatchRequest:
+      description: Only secret_source_id changes after create; the other fields are
+        accepted only with the stored value.
       example:
         secret_source_id: secret_source_id
         import_path: import_path
+        provider: provider
+        name: name
         default_branch: default_branch
+        url: url
       properties:
         secret_source_id:
+          type: string
+        name:
+          type: string
+        url:
+          type: string
+        provider:
           type: string
         default_branch:
           type: string
@@ -8081,6 +10819,17 @@ components:
           jwks_url: jwks_url
           status:
             idp_alias: idp_alias
+            conditions:
+            - reason: reason
+              last_transition_time: 2000-01-23T04:56:07.000+00:00
+              type: type
+              message: message
+              status: "True"
+            - reason: reason
+              last_transition_time: 2000-01-23T04:56:07.000+00:00
+              type: type
+              message: message
+              status: "True"
         - idp_alias: idp_alias
           audience: audience
           updated_at: 2000-01-23T04:56:07.000+00:00
@@ -8094,6 +10843,17 @@ components:
           jwks_url: jwks_url
           status:
             idp_alias: idp_alias
+            conditions:
+            - reason: reason
+              last_transition_time: 2000-01-23T04:56:07.000+00:00
+              type: type
+              message: message
+              status: "True"
+            - reason: reason
+              last_transition_time: 2000-01-23T04:56:07.000+00:00
+              type: type
+              message: message
+              status: "True"
     CIProvider:
       allOf:
       - $ref: "#/components/schemas/ObjectReference"
@@ -8149,6 +10909,53 @@ components:
         jwks_url: jwks_url
         status:
           idp_alias: idp_alias
+          conditions:
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            status: "True"
+    CIProviderCondition:
+      example:
+        reason: reason
+        last_transition_time: 2000-01-23T04:56:07.000+00:00
+        type: type
+        message: message
+        status: "True"
+      properties:
+        type:
+          description: "The condition type, for example BrokerOnlyExchange"
+          type: string
+        status:
+          description: Whether the condition holds
+          enum:
+          - "True"
+          - "False"
+          - Unknown
+          type: string
+        reason:
+          description: "A machine-readable reason, for example Restricted or PublicRequester"
+          type: string
+        message:
+          description: A human-readable description of the condition
+          type: string
+        last_transition_time:
+          description: When the status last changed
+          format: date-time
+          type: string
+      readOnly: true
+      required:
+      - last_transition_time
+      - message
+      - reason
+      - status
+      - type
+      type: object
     CIProviderPatchRequest:
       example:
         idp_alias: idp_alias
@@ -8193,41 +11000,55 @@ components:
         href: href
         items:
         - role: role
-          updated_at: 2000-01-23T04:56:07.000+00:00
           kind: kind
           subject:
             ref: ref
             environment: environment
             project_path: project_path
             ref_protected: true
+            workflow_ref: workflow_ref
             repository: repository
-          name: name
           created_at: 2000-01-23T04:56:07.000+00:00
-          repository_id: repository_id
-          id: id
-          href: href
           gateway_id: gateway_id
           ci_provider_id: ci_provider_id
+          registered_repository_id: registered_repository_id
+          updated_at: 2000-01-23T04:56:07.000+00:00
+          name: name
+          source_commit_sha: source_commit_sha
+          repository_id: repository_id
+          repository_registration: repository_registration
+          id: id
+          href: href
+          enforce_would_block:
+          - enforce_would_block
+          - enforce_would_block
           status:
             workspace: workspace
             workflow_hint: workflow_hint
             exchange_endpoint: exchange_endpoint
         - role: role
-          updated_at: 2000-01-23T04:56:07.000+00:00
           kind: kind
           subject:
             ref: ref
             environment: environment
             project_path: project_path
             ref_protected: true
+            workflow_ref: workflow_ref
             repository: repository
-          name: name
           created_at: 2000-01-23T04:56:07.000+00:00
-          repository_id: repository_id
-          id: id
-          href: href
           gateway_id: gateway_id
           ci_provider_id: ci_provider_id
+          registered_repository_id: registered_repository_id
+          updated_at: 2000-01-23T04:56:07.000+00:00
+          name: name
+          source_commit_sha: source_commit_sha
+          repository_id: repository_id
+          repository_registration: repository_registration
+          id: id
+          href: href
+          enforce_would_block:
+          - enforce_would_block
+          - enforce_would_block
           status:
             workspace: workspace
             workflow_hint: workflow_hint
@@ -8258,6 +11079,33 @@ components:
               API or hsctl apply. Set server-side; read-only in the client contract.
             readOnly: true
             type: string
+          source_commit_sha:
+            description: "The 40-hex commit from which the declarative .hypershell\
+              \ import last created or changed this resource (PLAT-DATA-11, \"Source\
+              \ commit\"). Null for a resource created directly through the REST API\
+              \ or hsctl apply. Set server-side from the import metadata only; read-only\
+              \ in the client contract."
+            nullable: true
+            readOnly: true
+            type: string
+          registered_repository_id:
+            description: "The Repository registration of the repository that the subject\
+              \ names, recorded at create and at a subject or ci_provider_id change\
+              \ (PLAT-DATA-42). Empty when no registration was found."
+            readOnly: true
+            type: string
+          repository_registration:
+            description: "verified, repository_not_verified, or repository_not_registered;\
+              \ computed at read time"
+            readOnly: true
+            type: string
+          enforce_would_block:
+            description: What the verification mode enforce blocks for this CITrust;
+              computed at read time
+            items:
+              type: string
+            readOnly: true
+            type: array
           status:
             $ref: "#/components/schemas/CITrust_allOf_status"
         required:
@@ -8268,21 +11116,28 @@ components:
         type: object
       example:
         role: role
-        updated_at: 2000-01-23T04:56:07.000+00:00
         kind: kind
         subject:
           ref: ref
           environment: environment
           project_path: project_path
           ref_protected: true
+          workflow_ref: workflow_ref
           repository: repository
-        name: name
         created_at: 2000-01-23T04:56:07.000+00:00
-        repository_id: repository_id
-        id: id
-        href: href
         gateway_id: gateway_id
         ci_provider_id: ci_provider_id
+        registered_repository_id: registered_repository_id
+        updated_at: 2000-01-23T04:56:07.000+00:00
+        name: name
+        source_commit_sha: source_commit_sha
+        repository_id: repository_id
+        repository_registration: repository_registration
+        id: id
+        href: href
+        enforce_would_block:
+        - enforce_would_block
+        - enforce_would_block
         status:
           workspace: workspace
           workflow_hint: workflow_hint
@@ -8295,6 +11150,7 @@ components:
           environment: environment
           project_path: project_path
           ref_protected: true
+          workflow_ref: workflow_ref
           repository: repository
       properties:
         subject:
@@ -8380,33 +11236,11 @@ components:
           id: id
           href: href
           status:
-            gateways:
-            - observed_at: observed_at
-              condition: Applied
-              non_compliant_sandboxes:
-              - non_compliant_sandboxes
-              - non_compliant_sandboxes
-              effective_mode: audit
-              message: message
-              would_reject_24h: 2
-              gateway_id: gateway_id
-              applied_revision: applied_revision
-              revision: revision
-            - observed_at: observed_at
-              condition: Applied
-              non_compliant_sandboxes:
-              - non_compliant_sandboxes
-              - non_compliant_sandboxes
-              effective_mode: audit
-              message: message
-              would_reject_24h: 2
-              gateway_id: gateway_id
-              applied_revision: applied_revision
-              revision: revision
             rollout:
-              unsupported: 3
-              applied: 7
-              pending: 9
+              total: 3
+              unsupported: 9
+              applied: 2
+              pending: 7
             validation:
               valid: true
               schema_version: schema_version
@@ -8481,33 +11315,11 @@ components:
           id: id
           href: href
           status:
-            gateways:
-            - observed_at: observed_at
-              condition: Applied
-              non_compliant_sandboxes:
-              - non_compliant_sandboxes
-              - non_compliant_sandboxes
-              effective_mode: audit
-              message: message
-              would_reject_24h: 2
-              gateway_id: gateway_id
-              applied_revision: applied_revision
-              revision: revision
-            - observed_at: observed_at
-              condition: Applied
-              non_compliant_sandboxes:
-              - non_compliant_sandboxes
-              - non_compliant_sandboxes
-              effective_mode: audit
-              message: message
-              would_reject_24h: 2
-              gateway_id: gateway_id
-              applied_revision: applied_revision
-              revision: revision
             rollout:
-              unsupported: 3
-              applied: 7
-              pending: 9
+              total: 3
+              unsupported: 9
+              applied: 2
+              pending: 7
             validation:
               valid: true
               schema_version: schema_version
@@ -8632,33 +11444,11 @@ components:
         id: id
         href: href
         status:
-          gateways:
-          - observed_at: observed_at
-            condition: Applied
-            non_compliant_sandboxes:
-            - non_compliant_sandboxes
-            - non_compliant_sandboxes
-            effective_mode: audit
-            message: message
-            would_reject_24h: 2
-            gateway_id: gateway_id
-            applied_revision: applied_revision
-            revision: revision
-          - observed_at: observed_at
-            condition: Applied
-            non_compliant_sandboxes:
-            - non_compliant_sandboxes
-            - non_compliant_sandboxes
-            effective_mode: audit
-            message: message
-            would_reject_24h: 2
-            gateway_id: gateway_id
-            applied_revision: applied_revision
-            revision: revision
           rollout:
-            unsupported: 3
-            applied: 7
-            pending: 9
+            total: 3
+            unsupported: 9
+            applied: 2
+            pending: 7
           validation:
             valid: true
             schema_version: schema_version
@@ -8676,33 +11466,11 @@ components:
             would_add_defaults: 9
     PlatformGatewayPolicyStatus:
       example:
-        gateways:
-        - observed_at: observed_at
-          condition: Applied
-          non_compliant_sandboxes:
-          - non_compliant_sandboxes
-          - non_compliant_sandboxes
-          effective_mode: audit
-          message: message
-          would_reject_24h: 2
-          gateway_id: gateway_id
-          applied_revision: applied_revision
-          revision: revision
-        - observed_at: observed_at
-          condition: Applied
-          non_compliant_sandboxes:
-          - non_compliant_sandboxes
-          - non_compliant_sandboxes
-          effective_mode: audit
-          message: message
-          would_reject_24h: 2
-          gateway_id: gateway_id
-          applied_revision: applied_revision
-          revision: revision
         rollout:
-          unsupported: 3
-          applied: 7
-          pending: 9
+          total: 3
+          unsupported: 9
+          applied: 2
+          pending: 7
         validation:
           valid: true
           schema_version: schema_version
@@ -8721,10 +11489,6 @@ components:
       properties:
         validation:
           $ref: "#/components/schemas/PlatformGatewayPolicyValidation"
-        gateways:
-          items:
-            $ref: "#/components/schemas/PlatformGatewayPolicyGatewayStatus"
-          type: array
         rollout:
           $ref: "#/components/schemas/PlatformGatewayPolicyStatus_rollout"
         findings_last_24h:
@@ -8772,57 +11536,6 @@ components:
           type: string
         suggestion:
           type: string
-      type: object
-    PlatformGatewayPolicyGatewayStatus:
-      example:
-        observed_at: observed_at
-        condition: Applied
-        non_compliant_sandboxes:
-        - non_compliant_sandboxes
-        - non_compliant_sandboxes
-        effective_mode: audit
-        message: message
-        would_reject_24h: 2
-        gateway_id: gateway_id
-        applied_revision: applied_revision
-        revision: revision
-      properties:
-        gateway_id:
-          type: string
-        condition:
-          enum:
-          - Applied
-          - Pending
-          - Unsupported
-          type: string
-        revision:
-          description: The bundle revision the control plane wrote for the gateway
-          type: string
-        applied_revision:
-          description: The bundle revision the gateway's interceptor last reported
-            as applied
-          type: string
-        effective_mode:
-          enum:
-          - audit
-          - enforce
-          type: string
-        message:
-          type: string
-        non_compliant_sandboxes:
-          description: Running sandboxes on the gateway that an enforced policy would
-            reject (PLAT-PGP-16)
-          items:
-            type: string
-          type: array
-        observed_at:
-          description: RFC 3339 time the control plane last observed this rollout
-            entry
-          type: string
-        would_reject_24h:
-          format: int32
-          readOnly: true
-          type: integer
       type: object
     PlatformGatewayPolicyEvaluation:
       example:
@@ -9041,6 +11754,7 @@ components:
           operation: operation
           gateway_id: gateway_id
           outcome: would_reject
+          gateway_name: gateway_name
           principal_subject: principal_subject
         - occurred_at: 2000-01-23T04:56:07.000+00:00
           bundle_revision: bundle_revision
@@ -9053,7 +11767,227 @@ components:
           operation: operation
           gateway_id: gateway_id
           outcome: would_reject
+          gateway_name: gateway_name
           principal_subject: principal_subject
+    PlatformGatewayPolicyGatewayList:
+      allOf:
+      - $ref: "#/components/schemas/List"
+      - properties:
+          items:
+            items:
+              $ref: "#/components/schemas/PlatformGatewayPolicyGatewayStatus"
+            type: array
+        type: object
+      example:
+        total: 1
+        size: 6
+        updated_at: 2000-01-23T04:56:07.000+00:00
+        kind: kind
+        created_at: 2000-01-23T04:56:07.000+00:00
+        page: 0
+        id: id
+        href: href
+        items:
+        - observed_at: 2000-01-23T04:56:07.000+00:00
+          condition: Applied
+          non_compliant_sandboxes:
+          - non_compliant_sandboxes
+          - non_compliant_sandboxes
+          - non_compliant_sandboxes
+          - non_compliant_sandboxes
+          - non_compliant_sandboxes
+          updated_at: 2000-01-23T04:56:07.000+00:00
+          effective_mode: audit
+          message: message
+          would_reject_24h: 5
+          gateway_id: gateway_id
+          applied_revision: applied_revision
+          gateway_name: gateway_name
+          revision: revision
+          non_compliant_sandbox_count: 5
+        - observed_at: 2000-01-23T04:56:07.000+00:00
+          condition: Applied
+          non_compliant_sandboxes:
+          - non_compliant_sandboxes
+          - non_compliant_sandboxes
+          - non_compliant_sandboxes
+          - non_compliant_sandboxes
+          - non_compliant_sandboxes
+          updated_at: 2000-01-23T04:56:07.000+00:00
+          effective_mode: audit
+          message: message
+          would_reject_24h: 5
+          gateway_id: gateway_id
+          applied_revision: applied_revision
+          gateway_name: gateway_name
+          revision: revision
+          non_compliant_sandbox_count: 5
+    PlatformGatewayPolicyGatewayStatus:
+      description: "One gateway's rollout entry for a policy (PLAT-PGP-22), a row\
+        \ of the policy gateways sub-collection (PLAT-PGP-23)."
+      example:
+        observed_at: 2000-01-23T04:56:07.000+00:00
+        condition: Applied
+        non_compliant_sandboxes:
+        - non_compliant_sandboxes
+        - non_compliant_sandboxes
+        - non_compliant_sandboxes
+        - non_compliant_sandboxes
+        - non_compliant_sandboxes
+        updated_at: 2000-01-23T04:56:07.000+00:00
+        effective_mode: audit
+        message: message
+        would_reject_24h: 5
+        gateway_id: gateway_id
+        applied_revision: applied_revision
+        gateway_name: gateway_name
+        revision: revision
+        non_compliant_sandbox_count: 5
+      properties:
+        gateway_id:
+          type: string
+        gateway_name:
+          description: Joined on the server; omitted when the caller may not read
+            the gateway (SEC-RBAC-30)
+          type: string
+        condition:
+          enum:
+          - Applied
+          - Pending
+          - Unsupported
+          type: string
+        revision:
+          description: The bundle revision the control plane wrote for the gateway
+          type: string
+        applied_revision:
+          description: The bundle revision the gateway's interceptor last reported
+            as applied
+          type: string
+        effective_mode:
+          enum:
+          - audit
+          - enforce
+          type: string
+        message:
+          type: string
+        non_compliant_sandbox_count:
+          description: The true total of running sandboxes on the gateway that an
+            enforced policy would reject (PLAT-PGP-16). Not capped; it can exceed
+            the number of names in non_compliant_sandboxes.
+          format: int32
+          type: integer
+        non_compliant_sandboxes:
+          description: A sorted sample of at most 20 of the non-compliant sandbox
+            names; non_compliant_sandbox_count is the total
+          items:
+            type: string
+          maxItems: 20
+          type: array
+        would_reject_24h:
+          format: int32
+          readOnly: true
+          type: integer
+        observed_at:
+          description: When the control plane last observed this rollout entry
+          format: date-time
+          type: string
+        updated_at:
+          description: When the api-server last changed this rollout entry
+          format: date-time
+          type: string
+      type: object
+    PolicyEnforcementImpact:
+      description: Server-computed impact of an enforcement change over live gateways
+        (PLAT-PGP-24)
+      example:
+        gateways: 0
+        unsupported_gateways: 5
+        top_gateways:
+        - condition: Applied
+          would_reject_24h: 7
+          message: message
+          gateway_id: gateway_id
+          gateway_name: gateway_name
+        - condition: Applied
+          would_reject_24h: 7
+          message: message
+          gateway_id: gateway_id
+          gateway_name: gateway_name
+        - condition: Applied
+          would_reject_24h: 7
+          message: message
+          gateway_id: gateway_id
+          gateway_name: gateway_name
+        - condition: Applied
+          would_reject_24h: 7
+          message: message
+          gateway_id: gateway_id
+          gateway_name: gateway_name
+        - condition: Applied
+          would_reject_24h: 7
+          message: message
+          gateway_id: gateway_id
+          gateway_name: gateway_name
+        would_add_defaults_24h: 2
+        kind: kind
+        pending_gateways: 1
+        affected_gateways: 6
+        would_reject_24h: 5
+      properties:
+        kind:
+          type: string
+        gateways:
+          format: int32
+          type: integer
+        affected_gateways:
+          format: int32
+          type: integer
+        pending_gateways:
+          format: int32
+          type: integer
+        unsupported_gateways:
+          format: int32
+          type: integer
+        would_reject_24h:
+          format: int32
+          type: integer
+        would_add_defaults_24h:
+          format: int32
+          type: integer
+        top_gateways:
+          items:
+            $ref: "#/components/schemas/PolicyImpactGateway"
+          maxItems: 10
+          type: array
+      type: object
+    PolicyImpactGateway:
+      example:
+        condition: Applied
+        would_reject_24h: 7
+        message: message
+        gateway_id: gateway_id
+        gateway_name: gateway_name
+      properties:
+        gateway_id:
+          type: string
+        gateway_name:
+          description: Joined on the server; omitted when the caller may not read
+            the gateway (SEC-RBAC-30)
+          type: string
+        would_reject_24h:
+          format: int32
+          type: integer
+        condition:
+          description: The most severe condition across the policies in scope
+          enum:
+          - Applied
+          - Pending
+          - Unsupported
+          type: string
+        message:
+          description: "The Unsupported message, when there is one"
+          type: string
+      type: object
     PlatformPolicySettings:
       example:
         mode: audit
@@ -9143,10 +12077,28 @@ components:
     CIProvider_allOf_status:
       example:
         idp_alias: idp_alias
+        conditions:
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          status: "True"
       properties:
         idp_alias:
           description: The Keycloak IdP alias the control plane created or adopted
           type: string
+        conditions:
+          description: "Status conditions that the control plane writes, at most one\
+            \ of each type, for example BrokerOnlyExchange (PLAT-DATA-24, PLAT-CITR-21).\
+            \ Read-only; a condition holds no secret or token."
+          items:
+            $ref: "#/components/schemas/CIProviderCondition"
+          type: array
       readOnly: true
       type: object
     CITrust_allOf_subject:
@@ -9157,6 +12109,7 @@ components:
         environment: environment
         project_path: project_path
         ref_protected: true
+        workflow_ref: workflow_ref
         repository: repository
       properties:
         repository:
@@ -9172,8 +12125,12 @@ components:
           description: Optional deployment environment constraint
           type: string
         ref_protected:
-          description: "GitLab: require a protected ref"
+          description: "GitHub/GitLab: require the ref_protected claim to equal this\
+            \ value"
           type: boolean
+        workflow_ref:
+          description: "GitHub: require the job_workflow_ref claim (e.g. owner/repo/.github/workflows/ci.yml@refs/heads/main)"
+          type: string
       type: object
     CITrust_allOf_status:
       example:
@@ -9199,6 +12156,7 @@ components:
         environment: environment
         project_path: project_path
         ref_protected: true
+        workflow_ref: workflow_ref
         repository: repository
       properties:
         repository:
@@ -9211,12 +12169,16 @@ components:
           type: string
         ref_protected:
           type: boolean
+        workflow_ref:
+          type: string
       type: object
     PlatformGatewayPolicyStatus_rollout:
+      description: Rollout counts computed on the server over live gateways (PLAT-PGP-22)
       example:
-        unsupported: 3
-        applied: 7
-        pending: 9
+        total: 3
+        unsupported: 9
+        applied: 2
+        pending: 7
       properties:
         applied:
           format: int32
@@ -9225,6 +12187,9 @@ components:
           format: int32
           type: integer
         unsupported:
+          format: int32
+          type: integer
+        total:
           format: int32
           type: integer
       type: object

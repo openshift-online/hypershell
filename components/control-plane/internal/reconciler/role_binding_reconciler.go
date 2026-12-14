@@ -197,6 +197,20 @@ func (r *RoleBindingReconciler) Handle(ctx context.Context, event watcher.Event[
 		}
 	}
 
+	// A PlatformServiceAccount gets a token for this gateway only through the
+	// gateway scope, linked while it holds a role here (PLAT-PSA-09).
+	if keycloak.IsPlatformServiceAccountUsername(username) {
+		if len(desired) > 0 {
+			if err := r.keycloakClient.LinkGatewayScope(ctx, kcClientID, username); err != nil {
+				reconcileErr = fmt.Errorf("link gateway scope of client %s to service account %s: %w", kcClientID, username, err)
+				return reconcileErr
+			}
+		} else if err := r.keycloakClient.UnlinkGatewayScope(ctx, kcClientID, username); err != nil {
+			reconcileErr = fmt.Errorf("unlink gateway scope of client %s from service account %s: %w", kcClientID, username, err)
+			return reconcileErr
+		}
+	}
+
 	return nil
 }
 

@@ -3,9 +3,8 @@ import * as oidc from "openid-client";
 /**
  * A normalized OAuth token set held server-side by the BFF.
  *
- * The access token and its expiry live in the hot-path identity cookie; the
- * refresh and ID tokens live in the separate `session_tok` cookie so that no
- * single cookie approaches the browser per-cookie size limit.
+ * Token sets live only in the encrypted session store record
+ * (session-store.ts); the browser carries an opaque session ID.
  */
 export interface TokenSet {
   accessToken: string;

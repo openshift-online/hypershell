@@ -12,6 +12,9 @@ import (
 
 	// Register the rbac plugin so UserProvisioningMiddleware is wired for the
 	// HTTP server the helper starts.
+	// The access list joins the platform_service_accounts table, so its
+	// migration must run in this test database.
+	_ "github.com/openshift-online/hypershell/components/api-server/plugins/platformServiceAccounts"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/rbac"
 )
 

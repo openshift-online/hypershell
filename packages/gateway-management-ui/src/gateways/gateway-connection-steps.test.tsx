@@ -219,6 +219,11 @@ describe("GatewayConnectionSteps", () => {
     const providerCommand = await navigator.clipboard.readText();
     expect(providerCommand).toContain("--name acme");
     expect(providerCommand).toContain("openshell provider create");
+    // The macOS CLI wrapper runs OpenShell in a container and forwards only
+    // the variables it is told about, so the key must be named explicitly.
+    expect(providerCommand).toContain(
+      'ANTHROPIC_API_KEY="$ENMAAS_KEY" OPENSHELL_FORWARD_ENV=ANTHROPIC_API_KEY openshell provider create',
+    );
 
     await user.click(getStepToggle("Create a Claude sandbox"));
     fireEvent.change(screen.getByLabelText("Sandbox name"), {

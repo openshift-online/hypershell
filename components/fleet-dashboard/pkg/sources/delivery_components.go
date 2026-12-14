@@ -171,3 +171,27 @@ func partlyShipped(in deliveryInput, pl placement, i int, rebuilt []string, eff 
 	sort.Slice(p.Missing, func(a, b int) bool { return p.Missing[a].Component < p.Missing[b].Component })
 	return first, p, true
 }
+
+// groupPolicyComponent is the last name segment of the policy check Konflux
+// runs on a commit's group Snapshot, the Snapshot a release is cut from.
+const groupPolicyComponent = "pr group"
+
+// finishedGroupPolicy returns the newest finished group policy check among
+// policies (FLT-DLV-05). A run that was cancelled, skipped or stale does not
+// count. ok is false when the commit has none.
+func finishedGroupPolicy(policies []componentCheck) (componentCheck, bool) {
+	var out componentCheck
+	ok := false
+	for _, p := range policies {
+		if p.component != groupPolicyComponent {
+			continue
+		}
+		if st := checkState(p.run); st == StageRunning || st == StageNotNeeded {
+			continue
+		}
+		if !ok || p.run.StartedAt > out.run.StartedAt {
+			out, ok = p, true
+		}
+	}
+	return out, ok
+}

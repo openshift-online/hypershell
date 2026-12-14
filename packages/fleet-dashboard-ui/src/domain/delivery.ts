@@ -106,6 +106,29 @@ export interface DeliveryImageCheck {
   readonly failures: readonly string[];
 }
 
+/** Kinds of row in the Release details popup (FLT-DLV-27). */
+export type DeliveryReleaseStepKind =
+  "build" | "image-policy" | "group-policy" | "managed-release";
+
+/** One row of the Release details popup (FLT-DLV-27). */
+export interface DeliveryReleaseStep {
+  readonly kind: DeliveryReleaseStepKind;
+  /** Short component name of a build or image-policy row. */
+  readonly component: string | null;
+  readonly state: DeliveryStageState;
+  readonly startedAt: string | null;
+  readonly finishedAt: string | null;
+  readonly url: string | null;
+  /** The Konflux release waits for this step. */
+  readonly blocking: boolean;
+  /** The dashboard cannot read this step and infers it. */
+  readonly inferred: boolean;
+  /** The managed release's first bundle. */
+  readonly bundle: DeliveryBundle | null;
+  readonly estimateMs: number | null;
+  readonly slowestMs: number | null;
+}
+
 export interface DeliveryBundle {
   readonly tag: string;
   readonly version: string;
@@ -216,10 +239,12 @@ export interface DeliveryChange {
   } | null;
   readonly environments: readonly DeliveryEnvState[];
   readonly imageCheck: DeliveryImageCheck | null;
+  /** Rows of the Release details popup; empty when there are none. */
+  readonly releaseSteps: readonly DeliveryReleaseStep[];
 }
 
 export type DeliverySourceKey =
-  "upstream" | "registry" | "gitops" | "promotion" | "history";
+  "upstream" | "registry" | "gitops" | "promotion" | "history" | "queue";
 
 export const DELIVERY_SOURCE_KEYS: readonly DeliverySourceKey[] = [
   "upstream",
@@ -227,6 +252,7 @@ export const DELIVERY_SOURCE_KEYS: readonly DeliverySourceKey[] = [
   "gitops",
   "promotion",
   "history",
+  "queue",
 ];
 
 export interface DeliverySourceStatus {
@@ -328,6 +354,30 @@ export interface DeliveryNextEvent {
   readonly at: string | null;
 }
 
+/** A queued pull request's state (FLT-DLV-26). */
+export type DeliveryQueueState =
+  "checking" | "queued" | "waiting" | "dequeued" | "unknown";
+
+/** One pull request waiting to merge into main (FLT-DLV-26). */
+export interface DeliveryQueueEntry {
+  readonly number: number;
+  readonly title: string;
+  readonly url: string | null;
+  readonly author: string | null;
+  readonly state: DeliveryQueueState;
+  /** The merge queue check run's title, unchanged. */
+  readonly detail: string | null;
+  /** When the merge queue check run started. */
+  readonly since: string | null;
+}
+
+/** The merge queue (FLT-DLV-26). */
+export interface DeliveryQueue {
+  readonly entries: readonly DeliveryQueueEntry[];
+  /** Queued pull requests past the listed ones. */
+  readonly omitted: number;
+}
+
 /** The situation at this moment, for the Pipeline now panel (FLT-DLV-23). */
 export interface DeliveryNow {
   readonly appHead: {
@@ -366,6 +416,8 @@ export interface DeliveryNow {
   } | null;
   readonly environments: readonly DeliveryEnvNow[];
   readonly next: readonly DeliveryNextEvent[];
+  /** The merge queue; null when it is not configured (FLT-DLV-26). */
+  readonly queue: DeliveryQueue | null;
 }
 
 /** A Pipeline now with nothing known (FLT-DLV-23). */
@@ -376,6 +428,7 @@ export const EMPTY_NOW: DeliveryNow = {
   bundlePr: null,
   environments: [],
   next: [],
+  queue: null,
 };
 
 export interface DeliveryData {
@@ -401,6 +454,7 @@ export const SOURCE_STAGES: Readonly<
   gitops: ["release", "gitops"],
   promotion: [],
   history: [],
+  queue: [],
 };
 
 /** Severity of a change panel (FLT-DLV-10). */
@@ -441,6 +495,38 @@ export function isOverdue(stage: DeliveryStage, nowMs: number): boolean {
     elapsed !== null &&
     elapsed > stage.slowestMs + OVERDUE_MARGIN_MS
   );
+}
+
+/** Timing of one Release details row (FLT-DLV-27). */
+export interface ReleaseStepTiming {
+  /** Finished rows: from start to finish. */
+  readonly durationMs: number | null;
+  /** Running or waiting rows: from start to now. */
+  readonly elapsedMs: number | null;
+  readonly overdue: boolean;
+}
+
+export function releaseStepTiming(
+  step: DeliveryReleaseStep,
+  nowMs: number,
+): ReleaseStepTiming {
+  const start = parseMs(step.startedAt);
+  const finish = parseMs(step.finishedAt);
+  const inFlight = step.state === "running" || step.state === "waiting";
+  const durationMs =
+    !inFlight && start !== null && finish !== null && finish >= start
+      ? finish - start
+      : null;
+  const elapsed =
+    inFlight && start !== null ? Math.max(0, nowMs - start) : null;
+  return {
+    durationMs,
+    elapsedMs: elapsed,
+    overdue:
+      elapsed !== null &&
+      step.slowestMs !== null &&
+      elapsed > step.slowestMs + OVERDUE_MARGIN_MS,
+  };
 }
 
 /** Whether any stage of the change is Overdue. */
@@ -892,7 +978,12 @@ export function nowUnknown(data: DeliveryData): {
   readonly answers: readonly NowAnswer[];
   readonly sources: readonly DeliverySourceKey[];
 } | null {
+  const answered = new Set(Object.values(ANSWER_SOURCES).flat());
   const down = DELIVERY_SOURCE_KEYS.filter((k) => {
+    if (!answered.has(k)) {
+      // The merge queue section reports its own outage (FLT-DLV-26).
+      return false;
+    }
     const status = data.sources[k];
     return status !== undefined && status.never && !status.loading;
   });

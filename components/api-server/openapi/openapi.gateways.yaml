@@ -401,7 +401,11 @@ components:
             created_by:
               type: string
               readOnly: true
-              description: Username of the user who provisioned this gateway, resolved from RBAC role bindings
+              description: Display name of the gateway creator, computed at read time from the oldest live gateway:owner binding (PLAT-DATA-36). The username for a human creator, or the current PlatformServiceAccount name when the creator is a platform service account. Absent when the gateway has no live owner.
+            created_by_service_account_id:
+              type: string
+              readOnly: true
+              description: ID of the PlatformServiceAccount when the creator is a platform service account (PLAT-DATA-36). Absent for a human creator or when there is no creator.
             generation:
               type: integer
               format: int64
@@ -416,6 +420,11 @@ components:
               type: string
               readOnly: true
               description: Repository that owns this gateway through the control-plane .hypershell import. Null for gateways created directly through the REST API or hsctl apply. Set server-side; read-only in the client contract.
+            source_commit_sha:
+              type: string
+              nullable: true
+              readOnly: true
+              description: The 40-hex commit from which the declarative .hypershell import last created or changed this resource (PLAT-DATA-11, "Source commit"). Null for a resource created directly through the REST API or hsctl apply. Set server-side from the import metadata only; read-only in the client contract.
             can_delete:
               type: boolean
               readOnly: true

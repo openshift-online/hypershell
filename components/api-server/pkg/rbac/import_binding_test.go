@@ -12,7 +12,25 @@ import (
 // fakeImportResolver reports whether a Repository id is in its known set.
 type fakeImportResolver struct {
 	known map[string]bool
-	err   error
+	// notAllowed lists the known Repositories whose import_allowed is false.
+	notAllowed map[string]bool
+	// verified maps a known Repository whose import_source is verified_commit
+	// to its verified_commit_sha. Any other allowed Repository is legacy.
+	verified map[string]string
+	err      error
+}
+
+func (f fakeImportResolver) RepositoryImport(_ context.Context, id string) (RepositoryImportState, error) {
+	if f.err != nil {
+		return RepositoryImportState{}, f.err
+	}
+	if !f.known[id] || f.notAllowed[id] {
+		return RepositoryImportState{Source: ImportSourceNone}, nil
+	}
+	if sha, ok := f.verified[id]; ok {
+		return RepositoryImportState{Source: ImportSourceVerifiedCommit, VerifiedCommitSHA: sha}, nil
+	}
+	return RepositoryImportState{Source: ImportSourceLegacy}, nil
 }
 
 func (f fakeImportResolver) RepositoryExists(_ context.Context, id string) (bool, error) {

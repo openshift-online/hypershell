@@ -43,7 +43,10 @@ import {
   GatewayDetailHeader,
   GatewayEndpointCopy,
 } from "../gateways/gateway-detail-header";
-import { GatewayProvisioningStepper } from "../gateways/gateway-provisioning-stepper";
+import {
+  GatewayProvisioningStepper,
+  userFacingProvisioningConditions,
+} from "../gateways/gateway-provisioning-stepper";
 import {
   deletedGatewayNavigation,
   gatewayNeedsStatusPolling,
@@ -58,6 +61,7 @@ import { GatewayStatus } from "../gateways/gateway-status";
 import { AccessPage } from "../access/access-page";
 import { type ResourceTableStateChangeReason } from "../shared/resource-table";
 import { ServiceAccountsPage } from "../service-accounts/service-accounts-page";
+import { GatewayCreatedBy } from "../shared/service-account-marker";
 import { type ServiceAccountLeaveGuard } from "../service-accounts/service-account-create-dialog";
 import {
   isServiceAccountExpiringSoon,
@@ -291,7 +295,9 @@ export function GatewayPage({
     visibleGateway.id,
     visibleGateway,
   );
-  const conditions = visibleGateway.provisioningConditions ?? [];
+  const conditions = userFacingProvisioningConditions(
+    visibleGateway.provisioningConditions ?? [],
+  );
   const successfullyProvisioned =
     connection.phase?.toLocaleLowerCase() === "running" &&
     gatewayStatusAppearance(connection.status) === "success" &&
@@ -557,11 +563,12 @@ export function GatewayPage({
                               <FormattedMessage {...messages.createdBy} />
                             </DescriptionListTerm>
                             <DescriptionListDescription>
-                              {connection.createdBy?.trim() ? (
-                                connection.createdBy
-                              ) : (
-                                <FormattedMessage {...messages.notAvailable} />
-                              )}
+                              <GatewayCreatedBy
+                                createdBy={connection.createdBy}
+                                createdByServiceAccountId={
+                                  connection.createdByServiceAccountId
+                                }
+                              />
                             </DescriptionListDescription>
                           </DescriptionListGroup>
                         </DescriptionList>

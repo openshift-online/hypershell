@@ -1,0 +1,6 @@
+# Attaches the gateway's google-cloud provider (SDLC-HOST-09). It declares no
+# credentials on purpose: the scheduler creates the provider and its refresh
+# material on the gateway before `fullsend run`, and fullsend's
+# create-or-update must not overwrite them.
+name: hypershell-vertex
+type: google-cloud

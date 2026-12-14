@@ -224,6 +224,18 @@ func runWorkerContext(ctx context.Context, job Job, a Adapter, root string, lock
 		}
 		env["LOCAL_DISPATCH_JIRA_CREDENTIALS_FILE"] = file.Name()
 	}
+	if job.Agent != "ingest" && job.Agent != "reconcile" {
+		// Private per-worker folder for issue images staged by the lifecycle
+		// pre-script (.fullsend/scripts/lib/issue-images.sh) and mounted into
+		// the sandbox via host_files. Concurrent workers must not share it.
+		images, err := os.MkdirTemp("", "fullsend-issue-images-*")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "create issue image directory:", err)
+			return 127
+		}
+		defer os.RemoveAll(images)
+		env["FULLSEND_ISSUE_IMAGES_DIR"] = images
+	}
 	if len(job.Command) == 0 {
 		fmt.Fprintln(os.Stderr, "missing worker command")
 		return 127
@@ -249,6 +261,33 @@ func runWorkerContext(ctx context.Context, job Job, a Adapter, root string, lock
 			command[i+1] = directory
 			break
 		}
+	}
+
+	// Load the gateway-side Vertex provider (refresh material stays on the
+	// gateway; the sandbox sees only a placeholder token). SDLC-LOC-02.
+	for i := 1; i+1 < len(command); i++ {
+		if command[i] != "--fullsend-dir" {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(command[i+1], "providers", "hypershell-vertex.yaml")); err != nil {
+			break
+		}
+		helperEnv := mergeEnv(os.Environ(), env)
+		credentials := ""
+		for _, entry := range helperEnv {
+			if value, ok := strings.CutPrefix(entry, "GOOGLE_APPLICATION_CREDENTIALS="); ok {
+				credentials = value
+			}
+		}
+		helper := exec.CommandContext(ctx, "python3", filepath.Join(filepath.Dir(a.Path), "vertex_provider.py"), "ensure", "--fullsend-dir", command[i+1], "--credentials-file", credentials)
+		helper.Env = helperEnv
+		helper.Stdout = os.Stderr
+		helper.Stderr = os.Stderr
+		if err := helper.Run(); err != nil {
+			fmt.Fprintln(os.Stderr, "prepare Vertex provider:", err)
+			return 127
+		}
+		break
 	}
 
 	for i := 1; i+1 < len(command); i++ {

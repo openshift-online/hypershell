@@ -33,6 +33,15 @@ type Dao interface {
 	CountFindingsByGateway(ctx context.Context, policyName string, since time.Time) (map[string]int32, error)
 	PruneFindings(ctx context.Context, before time.Time) (int64, error)
 	GatewayExists(ctx context.Context, gatewayID string) (bool, error)
+
+	ReplaceWithRollout(ctx context.Context, p *PlatformGatewayPolicy, target Target) (*PlatformGatewayPolicy, error)
+	DeleteWithRollout(ctx context.Context, id string) error
+	UpsertRollout(ctx context.Context, policyID string, entries []GatewayStatus, removed []string) ([]string, error)
+	RolloutCounts(ctx context.Context, policyIDs []string) (map[string]RolloutCounts, error)
+	GatewayRollout(ctx context.Context, gatewayID string) (map[string]GatewayStatus, error)
+	ListRollout(ctx context.Context, policyID, policyName string, since time.Time, q subCollectionQuery, scope GatewayNameScope) ([]GatewayStatus, int64, error)
+	EnforcementImpact(ctx context.Context, s ImpactScope) (EnforcementImpact, error)
+	GatewayNames(ctx context.Context, ids []string, scope GatewayNameScope) (map[string]string, error)
 }
 
 // FindingQuery filters findings. Empty fields do not filter.
@@ -43,6 +52,15 @@ type FindingQuery struct {
 	Since      time.Time
 	Limit      int
 	Offset     int
+	// OldestFirst orders by occurred_at ascending; the default is newest first.
+	OldestFirst bool
+}
+
+func findingOrder(oldestFirst bool) string {
+	if oldestFirst {
+		return "occurred_at ASC, id"
+	}
+	return "occurred_at DESC, id"
 }
 
 var _ Dao = &sqlDao{}
@@ -220,7 +238,7 @@ func (d *sqlDao) ListFindings(ctx context.Context, f FindingQuery) ([]Finding, i
 	}
 	q := applyFindingFilters(g2.Table("policy_audit_findings"), f).
 		Select(`id, occurred_at, gateway_id, array_to_json(policy_names)::text AS policy_names_json, bundle_revision, principal_subject, operation, outcome, request_summary::text AS request_summary`).
-		Order("occurred_at DESC, id")
+		Order(findingOrder(f.OldestFirst))
 	if f.Limit > 0 {
 		q = q.Limit(f.Limit)
 	}

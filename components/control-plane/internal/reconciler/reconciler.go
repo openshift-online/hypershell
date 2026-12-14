@@ -16,6 +16,7 @@ import (
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/gatewayhealth"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/config"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/defaultworkspace"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/exposure"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/gateway"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/helm"
@@ -36,6 +37,11 @@ import (
 type ManagedClusterReconciler struct {
 	mu     sync.Mutex
 	active map[string]struct{}
+}
+
+type BootstrapAdminProvisioner interface {
+	Configured() bool
+	EnsureAdmin(context.Context, defaultworkspace.AdminSpec) error
 }
 
 func NewManagedClusterReconciler() *ManagedClusterReconciler {
@@ -109,6 +115,10 @@ func recordIncompleteFinalizationEvent(ctx context.Context, client kubernetes.In
 }
 
 type GatewayReconciler struct {
+	// mutationAdmissionLimitPerCaller is the fleet-wide OpenShell durable
+	// mutation admission cap rendered into every gateway (OSG-CORE-20); zero
+	// keeps OpenShell's default.
+	mutationAdmissionLimitPerCaller uint32
 	// policyInterceptor, when set, renders the policy interceptor sidecar into
 	// every gateway's Helm values (OSG-CORE-19).
 	policyInterceptor PolicyInterceptorProvider
@@ -155,6 +165,12 @@ type GatewayReconciler struct {
 	// sandboxRuntimeClass is the Kubernetes RuntimeClass name applied to every
 	// sandbox pod (GATEWAY_SANDBOX_RUNTIME_CLASS); empty uses the cluster default.
 	sandboxRuntimeClass string
+	// allowedPodLabels is the deployment-wide set of Pod label keys, or
+	// `<prefix>/*` patterns, a gateway client may set on its sandbox Pods
+	// (GATEWAY_ALLOWED_POD_LABELS). It applies to every workspace mode, so an
+	// integration labeling its own sandbox Pods works on a managed gateway; empty
+	// allows none (the OpenShell driver default).
+	allowedPodLabels []string
 	// operatorNamespaceLabelKey is the administrator-approved label KEY used to
 	// scope operator-mode gateways to their own tenant namespaces
 	// (GATEWAY_OPERATOR_NAMESPACE_LABEL_KEY); empty fails operator gateways closed
@@ -168,6 +184,7 @@ type GatewayReconciler struct {
 	// by the nil-payload delete re-read (CTRL-WDEL-04). Production leaves it nil
 	// and dials grpcConn; tests inject a fake without standing up a gRPC server.
 	gatewayClientOverride pb.GatewayServiceClient
+	bootstrapAdmin        BootstrapAdminProvisioner
 }
 
 // gatewayServiceClient returns the GatewayServiceClient used for direct gRPC
@@ -259,10 +276,12 @@ func NewGatewayReconciler(
 	clusterID string,
 	gatewayResources *corev1.ResourceRequirements,
 	sandboxRuntimeClass string,
+	allowedPodLabels []string,
 	clusterPlatform string,
 	operatorWorkspace *helm.OperatorWorkspaceConfig,
 	operatorNamespaceLabelKey string,
 	operatorSandboxRuntimeClass string,
+	bootstrapAdmin BootstrapAdminProvisioner,
 ) (*GatewayReconciler, error) {
 	if database.AdminCredentialsDir == "" {
 		return nil, fmt.Errorf("gateway database admin credentials directory is required")
@@ -323,9 +342,11 @@ func NewGatewayReconciler(
 		clusterID:                   clusterID,
 		gatewayResources:            gatewayResources,
 		sandboxRuntimeClass:         sandboxRuntimeClass,
+		allowedPodLabels:            allowedPodLabels,
 		operatorWorkspace:           operatorWorkspace,
 		operatorNamespaceLabelKey:   operatorNamespaceLabelKey,
 		operatorSandboxRuntimeClass: operatorSandboxRuntimeClass,
+		bootstrapAdmin:              bootstrapAdmin,
 	}, nil
 }
 
@@ -628,7 +649,17 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 			reconcileErr = fmt.Errorf("reconcile Keycloak client for gateway %q: %w", gw.Name, err)
 			return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(reconcileErr), reason)
 		}
-		if isGatewayKeycloakClientStatus(gw.GetStatus()) {
+		if err := r.ensureBootstrapAdmin(ctx, event.ResourceID, gw, gw.GetNamespace()); err != nil {
+			outcome = cpotel.OutcomeRetryable
+			reason = cpotel.ReasonKeycloakTransient
+			reconcileErr = fmt.Errorf("ensure gateway bootstrap admin for %q: %w", gw.Name, err)
+			return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(reconcileErr), reason)
+		}
+		// The lightweight path must add no update traffic for a converged
+		// gateway: an unconditional write emits a watch event that schedules
+		// this same reconcile again, forming a self-triggered loop.
+		r.markBootstrapAdminReady(ctx, event.ResourceID, gw)
+		if r.keycloakClient != nil && isGatewayKeycloakClientStatus(gw.GetStatus()) {
 			if err := r.updateGatewayStatus(ctx, event.ResourceID, ""); err != nil {
 				outcome = cpotel.OutcomeRetryable
 				reason = cpotel.ReasonGRPCUnavailable
@@ -808,9 +839,12 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		IngressBaseDomain:           r.ingressBaseDomain,
 		GatewayResources:            r.gatewayResources,
 		SandboxRuntimeClass:         r.sandboxRuntimeClass,
+		AllowedPodLabels:            r.allowedPodLabels,
 		OperatorWorkspace:           r.operatorWorkspace,
 		OperatorNamespaceLabelKey:   r.operatorNamespaceLabelKey,
 		OperatorSandboxRuntimeClass: r.operatorSandboxRuntimeClass,
+
+		MutationAdmissionLimitPerCaller: r.mutationAdmissionLimitPerCaller,
 	}
 
 	if r.policyInterceptor != nil {
@@ -847,6 +881,15 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		reconcileErr = fmt.Errorf("reconcile gateway %s: %w", gw.Name, err)
 		return reconcileErr
 	}
+	if err := r.ensureBootstrapAdmin(ctx, event.ResourceID, gw, namespace); err != nil {
+		outcome = cpotel.OutcomeRetryable
+		reason = cpotel.ReasonKeycloakTransient
+		reconcileErr = fmt.Errorf("ensure gateway bootstrap admin for %q: %w", gw.Name, err)
+		return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(reconcileErr), reason)
+	}
+	// Full provisioning reset every condition to Pending above (InitConditions),
+	// so the event snapshot is stale here: always write.
+	r.markBootstrapAdminReady(ctx, event.ResourceID, nil)
 
 	// Step 5: GatewayHealthy
 	gateway.SetCondition(conditions, gateway.ConditionGatewayHealthy, gateway.StatusInProgress, "")
@@ -1566,6 +1609,53 @@ func (r *GatewayReconciler) persistGeneratedOIDC(ctx context.Context, gatewayID 
 	return snapshot, nil
 }
 
+func (r *GatewayReconciler) ensureBootstrapAdmin(ctx context.Context, gatewayID string, gw *pb.Gateway, namespace string) error {
+	if r.bootstrapAdmin == nil || !r.bootstrapAdmin.Configured() {
+		return nil
+	}
+	clientID, err := gatewayKeycloakClientID(gatewayID, gw)
+	if err != nil {
+		return err
+	}
+	var oidcConfig gateway.OIDCConfig
+	if gw.GetOidc() != "" {
+		if err := json.Unmarshal([]byte(gw.GetOidc()), &oidcConfig); err != nil {
+			return fmt.Errorf("parse persisted OIDC config: %w", err)
+		}
+	}
+	return r.bootstrapAdmin.EnsureAdmin(ctx, defaultworkspace.AdminSpec{
+		GatewayID: gatewayID, GatewayNamespace: namespace,
+		Issuer: oidcConfig.Issuer, GatewayClientID: clientID,
+	})
+}
+
+// markBootstrapAdminReady records DefaultWorkspaceBootstrapReady as Complete.
+// When current is non-nil and already reports the condition Complete, it
+// skips the write. The API server merges conditions monotonically within a
+// generation, so a Complete value in a fresh snapshot cannot be stale for the
+// same generation. Pass nil when this pass itself reset the conditions.
+func (r *GatewayReconciler) markBootstrapAdminReady(ctx context.Context, gatewayID string, current *pb.Gateway) {
+	if r.bootstrapAdmin == nil || !r.bootstrapAdmin.Configured() {
+		return
+	}
+	if current != nil && bootstrapReadyComplete(current) {
+		return
+	}
+	r.updateProvisioningConditions(ctx, gatewayID, []gateway.ProvisioningCondition{{
+		Type:            gateway.ConditionDefaultWorkspaceBootstrapReady,
+		ConditionStatus: gateway.StatusComplete,
+	}})
+}
+
+func bootstrapReadyComplete(gw *pb.Gateway) bool {
+	for _, c := range gw.GetProvisioningConditions() {
+		if c.GetType() == gateway.ConditionDefaultWorkspaceBootstrapReady {
+			return c.GetConditionStatus() == pb.ProvisioningConditionStatus_PROVISIONING_CONDITION_STATUS_COMPLETE
+		}
+	}
+	return false
+}
+
 type StubGatewayReconciler struct{}
 
 func NewStubGatewayReconciler() *StubGatewayReconciler {
@@ -1591,4 +1681,12 @@ func lastProvisioningPassFailed(gw *pb.Gateway) bool {
 		}
 	}
 	return false
+}
+
+// SetMutationAdmissionLimitPerCaller sets the fleet-wide OpenShell durable
+// mutation admission cap rendered into every gateway's Helm values
+// (GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER, OSG-CORE-20). Zero keeps
+// OpenShell's default.
+func (r *GatewayReconciler) SetMutationAdmissionLimitPerCaller(limit uint32) {
+	r.mutationAdmissionLimitPerCaller = limit
 }

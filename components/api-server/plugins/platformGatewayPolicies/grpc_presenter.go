@@ -2,7 +2,6 @@ package platformGatewayPolicies
 
 import (
 	"fmt"
-	"sort"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -12,10 +11,6 @@ import (
 
 func policyToProto(p *PlatformGatewayPolicy) (*pb.PlatformGatewayPolicy, error) {
 	target, err := DecodeTarget(p.Target)
-	if err != nil {
-		return nil, err
-	}
-	st, err := DecodeStatus(p.Status)
 	if err != nil {
 		return nil, err
 	}
@@ -36,31 +31,9 @@ func policyToProto(p *PlatformGatewayPolicy) (*pb.PlatformGatewayPolicy, error) 
 		Cedar:            p.Cedar,
 		BuiltIn:          p.BuiltIn,
 	}
-	for _, g := range sortedGatewayStatuses(st) {
-		entry := &pb.PlatformGatewayPolicyGatewayStatus{
-			GatewayId:             g.GatewayID,
-			Condition:             g.Condition,
-			Revision:              g.Revision,
-			AppliedRevision:       g.AppliedRevision,
-			EffectiveMode:         g.EffectiveMode,
-			Message:               g.Message,
-			NonCompliantSandboxes: g.NonCompliantSandboxes,
-		}
-		if g.ObservedAt != nil {
-			entry.ObservedAt = timestamppb.New(*g.ObservedAt)
-		}
-		out.GatewayStatuses = append(out.GatewayStatuses, entry)
-	}
+	// The policy messages carry no rollout entries (PLAT-PGP-01, PLAT-PGP-22,
+	// STD-API-01): gateway_statuses is never populated in get, list, or watch.
 	return out, nil
-}
-
-func sortedGatewayStatuses(st StoredStatus) []GatewayStatus {
-	out := make([]GatewayStatus, 0, len(st.Gateways))
-	for _, g := range st.Gateways {
-		out = append(out, g)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].GatewayID < out[j].GatewayID })
-	return out
 }
 
 // settingsToProto maps the singleton for the control planes, including the

@@ -7,6 +7,7 @@ Name | Type | Description | Notes
 **Page** | **int32** |  |
 **Size** | **int32** |  |
 **Total** | **int32** |  |
+**WorkspaceVisibility** | [**OpenShellGatewayServiceAccountWorkspaceVisibility**](OpenShellGatewayServiceAccountWorkspaceVisibility.md) |  |
 **Capabilities** | [**OpenShellGatewayServiceAccountCapabilities**](OpenShellGatewayServiceAccountCapabilities.md) |  |
 **Items** | [**[]OpenShellGatewayServiceAccountListItem**](OpenShellGatewayServiceAccountListItem.md) |  |
 
@@ -14,7 +15,7 @@ Name | Type | Description | Notes
 
 ### NewOpenShellGatewayServiceAccountList
 
-`func NewOpenShellGatewayServiceAccountList(page int32, size int32, total int32, capabilities OpenShellGatewayServiceAccountCapabilities, items []OpenShellGatewayServiceAccountListItem, ) *OpenShellGatewayServiceAccountList`
+`func NewOpenShellGatewayServiceAccountList(page int32, size int32, total int32, workspaceVisibility OpenShellGatewayServiceAccountWorkspaceVisibility, capabilities OpenShellGatewayServiceAccountCapabilities, items []OpenShellGatewayServiceAccountListItem, ) *OpenShellGatewayServiceAccountList`
 
 NewOpenShellGatewayServiceAccountList instantiates a new OpenShellGatewayServiceAccountList object
 This constructor will assign default values to properties that have it defined,
@@ -87,6 +88,26 @@ and a boolean to check if the value has been set.
 `func (o *OpenShellGatewayServiceAccountList) SetTotal(v int32)`
 
 SetTotal sets Total field to given value.
+
+
+### GetWorkspaceVisibility
+
+`func (o *OpenShellGatewayServiceAccountList) GetWorkspaceVisibility() OpenShellGatewayServiceAccountWorkspaceVisibility`
+
+GetWorkspaceVisibility returns the WorkspaceVisibility field if non-nil, zero value otherwise.
+
+### GetWorkspaceVisibilityOk
+
+`func (o *OpenShellGatewayServiceAccountList) GetWorkspaceVisibilityOk() (*OpenShellGatewayServiceAccountWorkspaceVisibility, bool)`
+
+GetWorkspaceVisibilityOk returns a tuple with the WorkspaceVisibility field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetWorkspaceVisibility
+
+`func (o *OpenShellGatewayServiceAccountList) SetWorkspaceVisibility(v OpenShellGatewayServiceAccountWorkspaceVisibility)`
+
+SetWorkspaceVisibility sets WorkspaceVisibility field to given value.
 
 
 ### GetCapabilities

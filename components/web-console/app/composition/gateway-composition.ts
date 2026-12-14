@@ -5,6 +5,7 @@ import {
   createApiClient,
   createCorrelatedFetch,
   redirectToLogin,
+  type ReauthHandler,
 } from "../adapters/api/api.client";
 import { createPolicyTransport } from "../adapters/api/policy-transport";
 import { createGatewayControlPlaneAdapter } from "../adapters/api/gateway-operations";
@@ -54,16 +55,28 @@ reportDeliveryFailure = (failure) => {
 };
 
 /** Policy endpoints the generated SDK does not model share the same transport
- * behavior: correlation header, trace propagation, and re-authentication. */
-export const createPolicyTransportFor = (correlationId: string) =>
+ * behavior: correlation header, trace propagation, and re-authentication. By
+ * default an expired session navigates to sign-in; pass `null` when the page
+ * offers its own sign-in link instead. */
+export const createPolicyTransportFor = (
+  correlationId: string,
+  onReauthRequired: ReauthHandler | null = redirectToLogin,
+) =>
   createPolicyTransport(
     createCorrelatedFetch(
       correlationId,
       globalThis.fetch,
-      redirectToLogin,
+      onReauthRequired ?? undefined,
       () => tracing.traceParentFor(correlationId),
     ),
   );
+
+/**
+ * The policy transport for public docs pages (WEB-UDOC-03). An expired session
+ * surfaces as a denied request, and the page does not navigate to sign-in.
+ */
+export const createInPagePolicyTransportFor = (correlationId: string) =>
+  createPolicyTransportFor(correlationId, null);
 
 const gatewayControlPlane = createGatewayControlPlaneAdapter(
   (correlationId) =>

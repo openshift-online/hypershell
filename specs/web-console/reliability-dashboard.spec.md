@@ -1,5 +1,7 @@
 # Reliability Dashboard
 
+> **Dashboard-operator access (WEB-OPS-04, SEC-RBAC-37):** wherever this document uses `platform:admin` as the gate for a dashboard page, metric route, fleet-wide aggregate, navigation item, or badge, the gate SHALL admit a dashboard operator: a user with `dashboard:viewer` or `platform:admin` (`platform:admin` implies `dashboard:viewer`). Gateway-administration capabilities outside the dashboard keep requiring `platform:admin`.
+
 **Status:** Active
 **Version:** 0.5.0
 **Created:** 2026-09-23
@@ -10,7 +12,7 @@
 
 Provide a **widgetized reliability dashboard** in the HyperShell web console where administrators can assess API and control-plane reliability at a glance. This specification includes control-plane reconciliation health alongside the existing API reliability metrics.
 
-The approved visual is the shell-free `Parity/Dashboards/Reliability` Storybook story in `specs/web-console/mockups/dashboards/reliability-dashboard.parity.stories.tsx`, sourced from GitHub issue #808 and pull request #816.
+The design reference is the `Mockups/Dashboards/Reliability dashboard` Storybook story in `specs/web-console/mockups/dashboards/reliability-dashboard.stories.tsx`, sourced from GitHub issue #808 and pull request #816 (design intent, not a contract).
 
 The reliability dashboard lives in the same reusable package as the operational dashboard (`@openshift-online/hypershell-operational-dashboard-ui`) to share hexagonal ports, widgetized-dashboard infrastructure, localization patterns, and presentation helpers - while remaining a **separate route and layout** so reliability metrics do not clutter the operational overview.
 
@@ -264,7 +266,7 @@ The default layout SHALL include:
 | `reconciliation-lag`          | Trend graph tile                       |
 | `stale-resource-status-count` | Trend graph tile                       |
 
-Exact column coordinates SHALL follow the approved `Parity/Dashboards/Reliability` story. The default SHALL place all approved metrics without requiring the widget drawer.
+The default SHALL place all listed metrics without requiring the widget drawer.
 
 Users SHALL be able to add widgets from the drawer, drag to rearrange, remove widgets, and reset to the reliability default template. Layout persistence SHALL use the separate `localStorage` key `hypershell.reliability-dashboard.layout.v3` so the approved widget additions invalidate incompatible saved layouts without rewriting the operational dashboard.
 

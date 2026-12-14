@@ -71,11 +71,15 @@ restore_web_console_from_overlay() {
     done
   fi
   rm -rf "${out}"
-  if [[ "${applied}" == "true" ]]; then
-    return 0
+  if [[ "${applied}" != "true" ]]; then
+    warn "Could not render web-console from the deploy/kind overlay; applying the base manifest (no OIDC env)."
+    kube apply -f "${REPO_ROOT}/deploy/base/applications/web-console.yaml"
   fi
-  warn "Could not render web-console from the deploy/kind overlay; applying the base manifest (no OIDC env)."
-  kube apply -f "${REPO_ROOT}/deploy/base/applications/web-console.yaml"
+  # Both manifests mount hypershell-web-console-session-db, but neither carries
+  # the stand-in PostgreSQL hostAliases pin that kind-up adds, so re-pin after
+  # every apply: the BFF reaches its session database with verify-full against
+  # that FQDN (local-development.spec.md, Console Session Database).
+  pin_web_console_session_db_hosts
 }
 
 swap_up() {

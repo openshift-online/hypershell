@@ -58,6 +58,8 @@ assert_eq 'false' "${kind_idp}" "Kind leaves GitHub IdP disabled as JSON boolean
 kind_github_roles="$(python3 -c 'import json,sys; realm=json.load(open(sys.argv[1])); print(",".join(sorted(m["config"]["role"] for m in realm["identityProviderMappers"])))' "${WORKDIR}/kind.json")"
 assert_eq 'gateway:creator,github-identity,platform:admin' \
   "${kind_github_roles}" "Kind omits GitHub Keycloak admin-console impersonation mappers"
+kind_viewer_role="$(python3 -c 'import json,sys; realm=json.load(open(sys.argv[1])); print(any(r["name"]=="dashboard:viewer" and not r.get("composite") for r in realm["roles"]["realm"]))' "${WORKDIR}/kind.json")"
+assert_eq 'True' "${kind_viewer_role}" "Realm defines the dashboard:viewer role (SEC-RBAC-37)"
 kind_e2e="$(python3 -c 'import json,sys; realm=json.load(open(sys.argv[1])); print(any(c.get("clientId")=="hypershell-e2e" for c in realm["clients"]))' "${WORKDIR}/kind.json")"
 assert_eq 'False' "${kind_e2e}" "Kind omits hypershell-e2e from the imported realm"
 kind_e2e_user="$(python3 -c 'import json,sys; realm=json.load(open(sys.argv[1])); print(any(u.get("serviceAccountClientId")=="hypershell-e2e" or u.get("username")=="service-account-hypershell-e2e" for u in realm["users"]))' "${WORKDIR}/kind.json")"

@@ -18,18 +18,39 @@ import (
 // no user login flow is attached.
 //
 // On upsert: ensure the Keycloak IdP exists with the provider's issuer, JWKS
-// URL, and audience, then write back status.idp_alias. On delete: remove the
-// Keycloak IdP.
+// URL, and audience, run the broker-only exchange check (PLAT-CITR-21), then
+// write back status.idp_alias and the BrokerOnlyExchange condition when either
+// changed. On delete: remove the Keycloak IdP.
 type CIProviderReconciler struct {
 	keycloakClient *keycloak.Client
 	ciProviderSvc  pb.CIProviderServiceClient
+
+	// exchangeReader reads the token-exchange permissions for the broker-only
+	// exchange check (PLAT-CITR-21). It is nil only when the reconciler runs
+	// without Keycloak (unit tests); main starts this reconciler only with a
+	// Keycloak client, so production always runs the check.
+	exchangeReader ciExchangeReader
+	// tokenExchangeMode is the configured authorization mode (PLAT-CITR-08,
+	// HYPERSHELL_CI_TOKEN_EXCHANGE_MODE); the check reads that mode's grants.
+	tokenExchangeMode keycloak.TokenExchangeMode
+	// federationClientID is the federation requester client (PLAT-CITR-11), the
+	// only client the check allows to exchange.
+	federationClientID string
 }
 
-func NewCIProviderReconciler(kc *keycloak.Client, conn *grpc.ClientConn) *CIProviderReconciler {
-	return &CIProviderReconciler{
-		keycloakClient: kc,
-		ciProviderSvc:  pb.NewCIProviderServiceClient(conn),
+func NewCIProviderReconciler(kc *keycloak.Client, conn *grpc.ClientConn, tokenExchangeMode keycloak.TokenExchangeMode) *CIProviderReconciler {
+	r := &CIProviderReconciler{
+		keycloakClient:     kc,
+		ciProviderSvc:      pb.NewCIProviderServiceClient(conn),
+		tokenExchangeMode:  tokenExchangeMode,
+		federationClientID: defaultCIFederationClientID,
 	}
+	// A typed-nil *keycloak.Client stored in an interface is non-nil; only wrap
+	// a real client.
+	if kc != nil {
+		r.exchangeReader = kc
+	}
+	return r
 }
 
 // deriveIdpAlias produces a stable, human-readable Keycloak IdP alias from the
@@ -87,20 +108,37 @@ func (r *CIProviderReconciler) handleUpsert(ctx context.Context, id string, prov
 		"idp_alias", alias,
 		"issuer", provider.GetIssuer())
 
+	req := &pb.UpdateCIProviderRequest{Id: id}
+	write := false
+
 	// Write status only when it changed. Every write emits a watch event that
 	// reconciles this provider again, so an unconditional write loops forever
 	// (STD-RCON-02.01). The Keycloak IdP step above still runs on every pass.
-	if provider.GetStatusIdpAlias() == alias {
+	if provider.GetStatusIdpAlias() != alias {
+		statusIdpAlias := alias
+		req.StatusIdpAlias = &statusIdpAlias
+		write = true
+	}
+
+	// Broker-only exchange check (PLAT-CITR-21). It reads the identity provider
+	// that status.idp_alias names after this pass (the alias written above). It
+	// reports only: it never changes Ready or status.idp_alias, never fails the
+	// reconcile, and never removes a permission. The condition is written only
+	// when its status, reason, or message changed.
+	if r.exchangeReader != nil {
+		cond := brokerOnlyExchangeCondition(ctx, r.exchangeReader, r.tokenExchangeMode, r.federationClientID, alias)
+		if conditionChanged(provider.GetConditions(), cond) {
+			req.Conditions = []*pb.CIProviderCondition{cond}
+			write = true
+		}
+	}
+
+	if !write {
 		slog.DebugContext(ctx, "CIProvider status already current", "ci_provider_id", id, "idp_alias", alias)
 		return nil
 	}
 
-	statusIdpAlias := alias
-	_, err := r.ciProviderSvc.UpdateCIProvider(ctx, &pb.UpdateCIProviderRequest{
-		Id:             id,
-		StatusIdpAlias: &statusIdpAlias,
-	})
-	if err != nil {
+	if _, err := r.ciProviderSvc.UpdateCIProvider(ctx, req); err != nil {
 		return fmt.Errorf("updating CI provider %s status: %w", id, err)
 	}
 

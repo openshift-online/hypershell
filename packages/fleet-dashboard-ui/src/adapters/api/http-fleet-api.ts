@@ -18,6 +18,7 @@ import {
   mapSdlc,
   mapSdlcAgents,
   mapTopology,
+  mapVersion,
 } from "./wire";
 import { mapDelivery } from "./delivery-wire";
 
@@ -151,6 +152,7 @@ export function createHttpFleetApi(options: HttpFleetApiOptions): FleetApi {
     getSdlcAgents: (signal) => getPlane("/sdlc-agents", mapSdlcAgents, signal),
     getE2eRuns: (signal) => getPlane("/e2e/runs", mapE2eRuns, signal),
     getDelivery: (signal) => getPlane("/delivery", mapDelivery, signal),
+    getVersion: (signal) => getPlane("/version", mapVersion, signal),
     getE2eRun: (id, signal) =>
       getPlane(`/e2e/runs/${encodeRunId(id)}`, mapE2eRunDetail, signal),
     getE2eDiagnostics: (id, signal) => {

@@ -22,7 +22,7 @@ tests:
       - notExists:
           path: spec.template.spec.topologySpreadConstraints
 
-  # priorityClassName - shared pod template, so both workload shapes
+  # priorityClassName — shared pod template, so both workload shapes
   - it: omits priorityClassName by default on the StatefulSet
     template: templates/statefulset.yaml
     asserts:
@@ -54,7 +54,7 @@ tests:
           path: spec.template.spec.priorityClassName
           value: system-cluster-critical
 
-  # topologySpreadConstraints - shared pod template, so both workload shapes
+  # topologySpreadConstraints — shared pod template, so both workload shapes
   - it: omits topologySpreadConstraints by default on the StatefulSet
     template: templates/statefulset.yaml
     asserts:

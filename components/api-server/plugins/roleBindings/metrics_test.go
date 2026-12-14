@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
+
+	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
 )
 
 type gatewayOwnerUsersDao struct {
@@ -34,7 +36,7 @@ func (d gatewayOwnerUsersDao) FindByIDs(context.Context, []string) (RoleBindingL
 func (d gatewayOwnerUsersDao) FindGatewayIDsByUserID(context.Context, string) ([]string, error) {
 	return nil, nil
 }
-func (d gatewayOwnerUsersDao) FindOwnerUsernamesByGatewayIDs(context.Context, []string) (map[string]string, error) {
+func (d gatewayOwnerUsersDao) FindCreatorsByGatewayIDs(context.Context, []string) (map[string]rbac.GatewayCreator, error) {
 	return nil, nil
 }
 func (d gatewayOwnerUsersDao) All(context.Context) (RoleBindingList, error) {

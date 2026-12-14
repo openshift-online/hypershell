@@ -59,7 +59,8 @@ on:
 # `checks: read` (Konflux build waits) and `pull-requests: write` (access
 # comment) in addition to the shared `contents: read`. Tests / E2E also
 # grants `id-token: write` on the caller job so OpenShift cluster login can
-# use GitHub OIDC. e2e.yml does not declare a workflow-level permissions
+# use GitHub OIDC, and `issues: write` for the opt-in OpenShell upgrade job,
+# which stores its HTML report on an issue. e2e.yml does not declare a workflow-level permissions
 # block; Kind omits id-token, and only deploy/OpenShift request it.
 permissions:
   contents: read
@@ -158,6 +159,7 @@ jobs:
     permissions:
       contents: read
       checks: read
+      issues: write
       pull-requests: write
       id-token: write
     secrets: inherit

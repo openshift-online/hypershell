@@ -626,3 +626,64 @@ func TestHandle_ConfirmingReadExcludesDeletedBinding(t *testing.T) {
 		t.Fatalf("ListRoleBindings calls = %d, want 2 (first + confirming read)", got)
 	}
 }
+
+// PLAT-PSA-09: when a platform service account loses its last role on a
+// gateway, the reconciler also unlinks that gateway's scope from the account
+// client, so the account can no longer get a token for the gateway.
+func TestHandle_DeleteUnlinksGatewayScopeForPlatformServiceAccount(t *testing.T) {
+	conn, gateways, bindings := newRecordingGatewayAndRoleBindingConn(t)
+	gateways.setGateway(&pb.Gateway{
+		Metadata:  &pb.ObjectReference{Id: "gw-1"},
+		Name:      "team-gateway",
+		ClusterId: "cluster-1",
+	})
+	const username = "service-account-hs-psa-abc"
+	var mu sync.Mutex
+	gatewayClientID := ""
+	var unlinked []string
+	base, _ := newRecordingKeycloak(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/clients") && r.URL.Query().Get("search") == "true":
+			_ = json.NewEncoder(w).Encode([]map[string]string{{"id": "account-uuid", "clientId": "hs-psa-AbC"}})
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/clients"):
+			gatewayClientID = r.URL.Query().Get("clientId")
+			_ = json.NewEncoder(w).Encode([]map[string]string{{"id": "uuid-" + gatewayClientID, "clientId": gatewayClientID}})
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/service-account-user"):
+			_ = json.NewEncoder(w).Encode(map[string]string{"id": "user-" + username, "username": username})
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/client-scopes"):
+			_ = json.NewEncoder(w).Encode([]map[string]string{{"id": "scope-uuid", "name": keycloak.GatewayScopeName(gatewayClientID)}})
+		case r.Method == http.MethodDelete && strings.Contains(r.URL.Path, "/optional-client-scopes/"):
+			unlinked = append(unlinked, r.URL.Path[strings.Index(r.URL.Path, "/clients/"):])
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			// Everything else behaves as the plain recording Keycloak.
+			request, _ := http.NewRequestWithContext(r.Context(), r.Method, base.URL+r.URL.RequestURI(), r.Body)
+			response, err := http.DefaultClient.Do(request)
+			if err != nil {
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
+			defer func() { _ = response.Body.Close() }()
+			w.WriteHeader(response.StatusCode)
+			_, _ = io.Copy(w, response.Body)
+		}
+	}))
+	t.Cleanup(server.Close)
+	r := NewRoleBindingReconciler(keycloak.NewClient(server.URL, "hypershell", "id", "secret"), conn, "cluster-1")
+	bindings.setResults(listResult{}, listResult{})
+
+	event := deleteRoleBindingEvent("gw-1", "user-1")
+	event.Resource.Username = username
+	if err := r.Handle(context.Background(), event); err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if want := []string{"/clients/account-uuid/optional-client-scopes/scope-uuid"}; !equalStrings(unlinked, want) {
+		t.Fatalf("unlinked = %v, want %v", unlinked, want)
+	}
+}

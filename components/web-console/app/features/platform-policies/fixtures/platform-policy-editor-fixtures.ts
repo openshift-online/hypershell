@@ -8,7 +8,7 @@ import type {
 
 /*
  * Deterministic Storybook and test fixtures for the platform policy editor.
- * They mirror specs/web-console/mockups/admin/platform-policy-form.tsx, with
+ * They model the platform policy form, with
  * every statement scoped to CreateSandbox (the only action the v1 schema
  * models).
  */

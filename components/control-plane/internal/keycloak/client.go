@@ -206,6 +206,10 @@ func (c *Client) DeleteGatewayClient(ctx context.Context, gatewayName string) er
 		slog.InfoContext(ctx, "Keycloak client not found, nothing to delete", "gateway_name", gatewayName)
 		return nil
 	}
+	// The gateway scope belongs to this gateway only (PLAT-PSA-09).
+	if err := c.DeleteGatewayScope(ctx, gatewayName); err != nil {
+		return err
+	}
 	slog.InfoContext(ctx, "Deleting Keycloak client", "gateway_name", gatewayName, "client_uuid", clientUUID)
 	if err := c.deleteClientByUUID(ctx, clientUUID); err != nil {
 		return err

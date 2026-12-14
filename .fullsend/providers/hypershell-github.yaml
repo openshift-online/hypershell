@@ -1,0 +1,9 @@
+---
+# Hosted Fullsend GitHub provider (SDLC-HOST-07). No credentials here: the
+# workflow creates this provider on the run's gateway with gateway-side
+# github-app-installation refresh (github_provider.py), and fullsend leaves the
+# gateway-held refresh material in place. Hosted runs use it instead of the
+# built-in `github` provider (github_provider.py prepare); local runs keep the
+# built-in one.
+name: hypershell-github
+type: hypershell-github

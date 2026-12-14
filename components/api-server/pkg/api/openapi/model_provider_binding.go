@@ -35,7 +35,9 @@ type ProviderBinding struct {
 	RefreshStrategy *string `json:"refresh_strategy,omitempty"`
 	// Repository that owns this resource through the control-plane .hypershell import. Null for resources created directly through the REST API or hsctl apply. Set server-side; read-only in the client contract.
 	RepositoryId *string `json:"repository_id,omitempty"`
-	Status       *string `json:"status,omitempty"`
+	// The 40-hex commit from which the declarative .hypershell import last created or changed this resource (PLAT-DATA-11, \"Source commit\"). Null for a resource created directly through the REST API or hsctl apply. Set server-side from the import metadata only; read-only in the client contract.
+	SourceCommitSha NullableString `json:"source_commit_sha,omitempty"`
+	Status          *string        `json:"status,omitempty"`
 }
 
 type _ProviderBinding ProviderBinding
@@ -388,6 +390,49 @@ func (o *ProviderBinding) SetRepositoryId(v string) {
 	o.RepositoryId = &v
 }
 
+// GetSourceCommitSha returns the SourceCommitSha field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *ProviderBinding) GetSourceCommitSha() string {
+	if o == nil || IsNil(o.SourceCommitSha.Get()) {
+		var ret string
+		return ret
+	}
+	return *o.SourceCommitSha.Get()
+}
+
+// GetSourceCommitShaOk returns a tuple with the SourceCommitSha field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *ProviderBinding) GetSourceCommitShaOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.SourceCommitSha.Get(), o.SourceCommitSha.IsSet()
+}
+
+// HasSourceCommitSha returns a boolean if a field has been set.
+func (o *ProviderBinding) HasSourceCommitSha() bool {
+	if o != nil && o.SourceCommitSha.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetSourceCommitSha gets a reference to the given NullableString and assigns it to the SourceCommitSha field.
+func (o *ProviderBinding) SetSourceCommitSha(v string) {
+	o.SourceCommitSha.Set(&v)
+}
+
+// SetSourceCommitShaNil sets the value for SourceCommitSha to be an explicit nil
+func (o *ProviderBinding) SetSourceCommitShaNil() {
+	o.SourceCommitSha.Set(nil)
+}
+
+// UnsetSourceCommitSha ensures that no value is present for SourceCommitSha, not even an explicit nil
+func (o *ProviderBinding) UnsetSourceCommitSha() {
+	o.SourceCommitSha.Unset()
+}
+
 // GetStatus returns the Status field value if set, zero value otherwise.
 func (o *ProviderBinding) GetStatus() string {
 	if o == nil || IsNil(o.Status) {
@@ -456,6 +501,9 @@ func (o ProviderBinding) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.RepositoryId) {
 		toSerialize["repository_id"] = o.RepositoryId
+	}
+	if o.SourceCommitSha.IsSet() {
+		toSerialize["source_commit_sha"] = o.SourceCommitSha.Get()
 	}
 	if !IsNil(o.Status) {
 		toSerialize["status"] = o.Status

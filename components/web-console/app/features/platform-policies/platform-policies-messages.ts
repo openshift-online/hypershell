@@ -81,17 +81,12 @@ export const platformPoliciesMessages = defineMessages({
     description:
       "Warning title when a policy cannot be enforced on some gateways.",
   },
-  unsupportedAlertBody: {
-    id: "app.platformPolicies.unsupportedAlertBody",
-    defaultMessage: "{gateway}: {message}",
-    description:
-      "Warning body naming an unsupported gateway and the reason it cannot enforce.",
-  },
-  unsupportedAlertBodyNoReason: {
-    id: "app.platformPolicies.unsupportedAlertBodyNoReason",
+  unsupportedAlertBodyCount: {
+    id: "app.platformPolicies.unsupportedAlertBodyCount",
     defaultMessage:
-      "{gateway} reported that it cannot enforce this policy's rules.",
-    description: "Warning body when an unsupported gateway reported no reason.",
+      "Review the policy's gateways to see which gateways cannot enforce its rules and why.",
+    description:
+      "Warning body when a policy cannot be enforced on some gateways; the counts come from the server.",
   },
   reviewRollout: {
     id: "app.platformPolicies.reviewRollout",
@@ -145,6 +140,18 @@ export const platformPoliciesMessages = defineMessages({
     id: "app.platformPolicies.findings.nothing",
     defaultMessage: "No audit-only policies. Nothing to report.",
     description: "Findings card text when no policy is audit only.",
+  },
+  findingsSummaryLoading: {
+    id: "app.platformPolicies.findings.summaryLoading",
+    defaultMessage: "Loading the audit findings summary",
+    description:
+      "Accessible label while the fleet-wide findings summary loads.",
+  },
+  findingsSummaryError: {
+    id: "app.platformPolicies.findings.summaryError",
+    defaultMessage: "Could not load the audit findings summary.",
+    description:
+      "Text when the fleet-wide findings summary could not be loaded.",
   },
   findingsWouldReject: {
     id: "app.platformPolicies.findings.wouldReject",
@@ -331,6 +338,12 @@ export const platformPoliciesMessages = defineMessages({
       "Enforce every policy on all {count, plural, one {# gateway} other {# gateways}}?",
     description: "Confirmation title when switching platform enforcement on.",
   },
+  dialogEnforceAllTitleUnknown: {
+    id: "app.platformPolicies.dialog.enforceAllTitleUnknown",
+    defaultMessage: "Enforce every policy on all gateways?",
+    description:
+      "Confirmation title when switching platform enforcement on and the gateway count is unavailable.",
+  },
   dialogEnforceAllBody: {
     id: "app.platformPolicies.dialog.enforceAllBody",
     defaultMessage:
@@ -342,6 +355,12 @@ export const platformPoliciesMessages = defineMessages({
     defaultMessage:
       "Enforce on {count, plural, one {# gateway} other {# gateways}}",
     description: "Confirm button when switching platform enforcement on.",
+  },
+  dialogEnforceAllConfirmUnknown: {
+    id: "app.platformPolicies.dialog.enforceAllConfirmUnknown",
+    defaultMessage: "Enforce on all gateways",
+    description:
+      "Confirm button when switching platform enforcement on and the gateway count is unavailable.",
   },
   dialogStartEnforcingTitle: {
     id: "app.platformPolicies.dialog.startEnforcingTitle",
@@ -381,6 +400,30 @@ export const platformPoliciesMessages = defineMessages({
     defaultMessage:
       "No operations in the last 24 hours would have been rejected on these gateways.",
     description: "Text when no gateway has would-reject findings.",
+  },
+  dialogImpactLoading: {
+    id: "app.platformPolicies.dialog.impactLoading",
+    defaultMessage: "Loading the enforcement impact",
+    description: "Accessible label while the enforcement impact summary loads.",
+  },
+  dialogImpactUnavailable: {
+    id: "app.platformPolicies.dialog.impactUnavailable",
+    defaultMessage:
+      "The enforcement impact is unavailable. Review the policy gateways before you confirm.",
+    description:
+      "Alert when the enforcement impact summary could not be loaded.",
+  },
+  dialogImpactAffected: {
+    id: "app.platformPolicies.dialog.impactAffected",
+    defaultMessage:
+      "{affected} of {total, plural, one {# gateway} other {# gateways}} had would-reject findings. {pending} pending, {unsupported} cannot enforce.",
+    description: "Server-computed gateway counts in an enforce confirmation.",
+  },
+  dialogImpactTopCaption: {
+    id: "app.platformPolicies.dialog.impactTopCaption",
+    defaultMessage:
+      "{shown, plural, one {# most affected gateway} other {# most affected gateways}} of {affected} affected",
+    description: "Caption of the table of at most 10 most affected gateways.",
   },
   columnGateway: {
     id: "app.platformPolicies.column.gateway",
@@ -594,6 +637,49 @@ export const platformPoliciesMessages = defineMessages({
     defaultMessage: "This policy does not apply to any gateway yet.",
     description: "Empty text of the per-gateway rollout table.",
   },
+  gatewaysSearchLabel: {
+    id: "app.platformPolicies.detail.gatewaysSearchLabel",
+    defaultMessage: "Search gateways by name or ID",
+    description:
+      "Accessible name of the gateway search on the policy Gateways tab.",
+  },
+  gatewaysSearchPlaceholder: {
+    id: "app.platformPolicies.detail.gatewaysSearchPlaceholder",
+    defaultMessage: "Search by name or ID",
+    description:
+      "Placeholder of the gateway search on the policy Gateways tab.",
+  },
+  gatewaysConditionFilter: {
+    id: "app.platformPolicies.detail.gatewaysConditionFilter",
+    defaultMessage: "Rollout condition",
+    description:
+      "Label of the rollout condition filter on the policy Gateways tab.",
+  },
+  gatewaysAllConditions: {
+    id: "app.platformPolicies.detail.gatewaysAllConditions",
+    defaultMessage: "All conditions",
+    description: "Condition filter option for every rollout condition.",
+  },
+  gatewaysLoading: {
+    id: "app.platformPolicies.detail.gatewaysLoading",
+    defaultMessage: "Loading gateways",
+    description: "Accessible label while the policy gateways load.",
+  },
+  gatewaysError: {
+    id: "app.platformPolicies.detail.gatewaysError",
+    defaultMessage: "Could not load the gateways of this policy.",
+    description: "Text when the policy gateways could not be loaded.",
+  },
+  gatewaysNoMatches: {
+    id: "app.platformPolicies.detail.gatewaysNoMatches",
+    defaultMessage: "No gateways match these filters.",
+    description: "Text when no policy gateway matches the search or filter.",
+  },
+  gatewaysClearFilters: {
+    id: "app.platformPolicies.detail.gatewaysClearFilters",
+    defaultMessage: "Clear filters",
+    description: "Clears the gateway search and condition filter.",
+  },
   findingsTableLabel: {
     id: "app.platformPolicies.detail.findingsTable",
     defaultMessage: "Audit findings for this policy",
@@ -608,6 +694,22 @@ export const platformPoliciesMessages = defineMessages({
     id: "app.platformPolicies.detail.findingsAllGateways",
     defaultMessage: "All gateways",
     description: "Findings gateway filter option for every gateway.",
+  },
+  findingsGatewayOptionsLoading: {
+    id: "app.platformPolicies.detail.findingsGatewayOptionsLoading",
+    defaultMessage: "Loading gateways",
+    description: "Typeahead option while matching gateways load.",
+  },
+  findingsGatewayOptionsNone: {
+    id: "app.platformPolicies.detail.findingsGatewayOptionsNone",
+    defaultMessage: "No gateways match",
+    description: "Typeahead option when no gateway matches the search.",
+  },
+  findingsGatewayClear: {
+    id: "app.platformPolicies.detail.findingsGatewayClear",
+    defaultMessage: "Clear gateway filter",
+    description:
+      "Accessible name of the button that clears the findings gateway filter.",
   },
   findingsOutcomeFilter: {
     id: "app.platformPolicies.detail.findingsOutcomeFilter",

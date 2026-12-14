@@ -83,9 +83,15 @@ COPY --from=ui-build /app/packages/spec-viewer-ui/dist/ web/dist/specs/
 ARG GIT_VERSION
 ARG BUILD_TIME
 ARG TARGETARCH
-RUN CGO_ENABLED=0 GOOS=linux GOARCH="${TARGETARCH}" go build -mod=mod -ldflags="-s -w \
+# Konflux passes no build time, so stamp the compile time (UTC, RFC 3339) unless
+# one was passed in. The UI shows it next to the commit (SDLC-VIS-07).
+RUN build_time="${BUILD_TIME}"; \
+  if [ -z "${build_time}" ] || [ "${build_time}" = "unknown" ]; then \
+    build_time="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; \
+  fi; \
+  CGO_ENABLED=0 GOOS=linux GOARCH="${TARGETARCH}" go build -mod=mod -ldflags="-s -w \
   -X github.com/openshift-online/hypershell/components/fleet-dashboard/pkg/version.Version=${GIT_VERSION} \
-  -X 'github.com/openshift-online/hypershell/components/fleet-dashboard/pkg/version.BuildTime=${BUILD_TIME}'" \
+  -X 'github.com/openshift-online/hypershell/components/fleet-dashboard/pkg/version.BuildTime=${build_time}'" \
   -o fleet-dashboard ./cmd/fleet-dashboard
 
 # ---------------------------------------------------------------------------

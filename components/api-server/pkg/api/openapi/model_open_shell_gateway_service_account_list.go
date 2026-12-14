@@ -21,11 +21,12 @@ var _ MappedNullable = &OpenShellGatewayServiceAccountList{}
 
 // OpenShellGatewayServiceAccountList struct for OpenShellGatewayServiceAccountList
 type OpenShellGatewayServiceAccountList struct {
-	Page         int32                                      `json:"page"`
-	Size         int32                                      `json:"size"`
-	Total        int32                                      `json:"total"`
-	Capabilities OpenShellGatewayServiceAccountCapabilities `json:"capabilities"`
-	Items        []OpenShellGatewayServiceAccountListItem   `json:"items"`
+	Page                int32                                             `json:"page"`
+	Size                int32                                             `json:"size"`
+	Total               int32                                             `json:"total"`
+	WorkspaceVisibility OpenShellGatewayServiceAccountWorkspaceVisibility `json:"workspace_visibility"`
+	Capabilities        OpenShellGatewayServiceAccountCapabilities        `json:"capabilities"`
+	Items               []OpenShellGatewayServiceAccountListItem          `json:"items"`
 }
 
 type _OpenShellGatewayServiceAccountList OpenShellGatewayServiceAccountList
@@ -34,11 +35,12 @@ type _OpenShellGatewayServiceAccountList OpenShellGatewayServiceAccountList
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewOpenShellGatewayServiceAccountList(page int32, size int32, total int32, capabilities OpenShellGatewayServiceAccountCapabilities, items []OpenShellGatewayServiceAccountListItem) *OpenShellGatewayServiceAccountList {
+func NewOpenShellGatewayServiceAccountList(page int32, size int32, total int32, workspaceVisibility OpenShellGatewayServiceAccountWorkspaceVisibility, capabilities OpenShellGatewayServiceAccountCapabilities, items []OpenShellGatewayServiceAccountListItem) *OpenShellGatewayServiceAccountList {
 	this := OpenShellGatewayServiceAccountList{}
 	this.Page = page
 	this.Size = size
 	this.Total = total
+	this.WorkspaceVisibility = workspaceVisibility
 	this.Capabilities = capabilities
 	this.Items = items
 	return &this
@@ -124,6 +126,30 @@ func (o *OpenShellGatewayServiceAccountList) SetTotal(v int32) {
 	o.Total = v
 }
 
+// GetWorkspaceVisibility returns the WorkspaceVisibility field value
+func (o *OpenShellGatewayServiceAccountList) GetWorkspaceVisibility() OpenShellGatewayServiceAccountWorkspaceVisibility {
+	if o == nil {
+		var ret OpenShellGatewayServiceAccountWorkspaceVisibility
+		return ret
+	}
+
+	return o.WorkspaceVisibility
+}
+
+// GetWorkspaceVisibilityOk returns a tuple with the WorkspaceVisibility field value
+// and a boolean to check if the value has been set.
+func (o *OpenShellGatewayServiceAccountList) GetWorkspaceVisibilityOk() (*OpenShellGatewayServiceAccountWorkspaceVisibility, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return &o.WorkspaceVisibility, true
+}
+
+// SetWorkspaceVisibility sets field value
+func (o *OpenShellGatewayServiceAccountList) SetWorkspaceVisibility(v OpenShellGatewayServiceAccountWorkspaceVisibility) {
+	o.WorkspaceVisibility = v
+}
+
 // GetCapabilities returns the Capabilities field value
 func (o *OpenShellGatewayServiceAccountList) GetCapabilities() OpenShellGatewayServiceAccountCapabilities {
 	if o == nil {
@@ -185,6 +211,7 @@ func (o OpenShellGatewayServiceAccountList) ToMap() (map[string]interface{}, err
 	toSerialize["page"] = o.Page
 	toSerialize["size"] = o.Size
 	toSerialize["total"] = o.Total
+	toSerialize["workspace_visibility"] = o.WorkspaceVisibility
 	toSerialize["capabilities"] = o.Capabilities
 	toSerialize["items"] = o.Items
 	return toSerialize, nil
@@ -198,6 +225,7 @@ func (o *OpenShellGatewayServiceAccountList) UnmarshalJSON(data []byte) (err err
 		"page",
 		"size",
 		"total",
+		"workspace_visibility",
 		"capabilities",
 		"items",
 	}

@@ -1,0 +1,115 @@
+HyperShell-local patch to the vendored OpenShell chart: certgen idempotency note.
+
+Adds a comment above the certgen hook that records what generate-certs does when
+the Secrets already exist, checked at OPENSHELL_TAG v0.1.8-rhaiv.0, and adds
+tests/certgen_idempotency_test.yaml, which pins the property the note relies on:
+the hook's Role grants only get and create on Secrets, so a second run cannot
+rewrite the sandbox JWT signing key or the TLS material. This answers the open
+question in #1215 (slice 1); the operator-facing summary lives in
+specs/platform/openshell-gateway-tls.spec.md.
+
+Drop this patch when upstream records the idempotency contract next to the hook
+itself. If a later upstream release does rotate key material on upgrade, the
+note and the spec must change with it; the comment says so.
+
+Applied by `make vendor-openshell-chart` with paths relative to
+charts/openshell/.
+
+diff --git a/templates/certgen.yaml b/templates/certgen.yaml
+index c378916ec..7d7686e7b 100644
+--- a/templates/certgen.yaml
++++ b/templates/certgen.yaml
+@@ -1,6 +1,26 @@
+ # SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ # SPDX-License-Identifier: Apache-2.0
+ 
++{{- /*
++Certgen is idempotent: a pre-upgrade run against an existing secret set writes
++nothing, so an upgrade or restart keeps the sandbox JWT signing key and the TLS
++material byte-identical, and the tokens of running sandboxes keep validating.
++
++Checked at OPENSHELL_TAG v0.1.8-rhaiv.0, crates/openshell-server/src/certgen.rs
++(decide_k8s, decide_local, and the skip branch in run_kubernetes). Every mode
++reads its targets first: all present, logs "PKI secrets already exist,
++skipping" and writes nothing; none present, generates all of them; JWT Secret
++missing while TLS exists, generates only the signing key; any other mix, fails
++the hook with a recovery hint, which blocks the upgrade until an operator
++deletes the Secrets. Deleting the sandbox JWT signing Secret is the destructive
++act: the next run mints a new signing key and every running sandbox token stops
++validating.
++
++The Job's Role below grants only get and create on Secrets, so the hook cannot
++rewrite existing key material even if the generator's behaviour changes;
++tests/certgen_idempotency_test.yaml pins that. Re-check this note, and
++specs/platform/openshell-gateway-tls.spec.md, whenever OPENSHELL_TAG moves.
++*/}}
+ {{- if or .Values.pkiInitJob.enabled .Values.certManager.enabled }}
+ {{- $hookName := printf "%s-certgen" (include "openshell.fullname" .) }}
+ {{- $ns := .Release.Namespace }}
+diff --git a/tests/certgen_idempotency_test.yaml b/tests/certgen_idempotency_test.yaml
+new file mode 100644
+index 000000000..c3dda0c16
+--- /dev/null
++++ b/tests/certgen_idempotency_test.yaml
+@@ -0,0 +1,61 @@
++# SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
++# SPDX-License-Identifier: Apache-2.0
++
++suite: certgen hook cannot rewrite keys that already exist
++templates:
++  - templates/certgen.yaml
++release:
++  name: openshell
++  namespace: my-namespace
++
++tests:
++  - it: grants the hook only get and create on Secrets, so a second run cannot rotate keys
++    template: templates/certgen.yaml
++    asserts:
++      - equal:
++          path: rules
++          value:
++            - apiGroups: [""]
++              resources: ["secrets"]
++              verbs: ["get", "create"]
++        documentIndex: 1
++      - equal:
++          path: metadata.annotations["helm.sh/hook"]
++          value: pre-install,pre-upgrade
++        documentIndex: 3
++
++  - it: keeps the same Secret permissions in cert-manager JWT-only mode
++    template: templates/certgen.yaml
++    set:
++      certManager.enabled: true
++      pkiInitJob.enabled: false
++    asserts:
++      - equal:
++          path: rules
++          value:
++            - apiGroups: [""]
++              resources: ["secrets"]
++              verbs: ["get", "create"]
++        documentIndex: 1
++      - contains:
++          path: spec.template.spec.containers[0].args
++          content: "--jwt-only"
++        documentIndex: 3
++
++  - it: adds no Secret write verb when BackendTLSPolicy is enabled
++    template: templates/certgen.yaml
++    set:
++      grpcRoute.backendTLSPolicy.enabled: true
++    asserts:
++      - equal:
++          path: rules[0].resources
++          value: ["secrets"]
++        documentIndex: 1
++      - equal:
++          path: rules[0].verbs
++          value: ["get", "create"]
++        documentIndex: 1
++      - equal:
++          path: rules[1].resources
++          value: ["configmaps"]
++        documentIndex: 1

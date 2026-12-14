@@ -489,6 +489,21 @@ a retryable warning rather than treating the delete as complete.
 - THEN the API server SHALL return `NOT_FOUND`
 - AND the control plane SHALL treat `NOT_FOUND` as success because another replica may have finalized the delete first
 
+### Requirement: GTW-DEL-11 -- Policy Rollout Entries Are Deleted With Their Gateway
+
+The API server SHALL delete every platform gateway policy rollout entry of a
+Gateway (one per policy, PLAT-DATA-35) in the same transaction that soft-deletes
+the Gateway row. A rollout entry SHALL NOT outlive its Gateway, and a later status
+write-back for that Gateway SHALL NOT create one (PLAT-PGP-22).
+
+#### Scenario: GTW-DEL-11.01 -- Gateway delete removes only that gateway's rollout entries
+
+- GIVEN a Gateway with rollout entries for two policies
+- AND a second Gateway with a rollout entry for one of those policies
+- WHEN the first Gateway is deleted
+- THEN both of its rollout entries SHALL be deleted
+- AND the second Gateway's rollout entry SHALL remain
+
 ## Design Decisions
 
 | Decision | Rationale |

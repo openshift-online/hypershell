@@ -21,7 +21,7 @@ type TransportConfig struct {
 // rather than adding mTLS. See
 // specs/platform/openshell-gateway-service-accounts.spec.md (Internal Provisioner
 // Network Isolation).
-func ListenAndServe(ctx context.Context, config TransportConfig, handler *Server, directory pb.DirectoryServiceServer) error {
+func ListenAndServe(ctx context.Context, config TransportConfig, handler *Server, platform *PlatformServer, directory pb.DirectoryServiceServer) error {
 	if config.Address == "" {
 		return fmt.Errorf("service-account provisioner bind address is required")
 	}
@@ -31,6 +31,11 @@ func ListenAndServe(ctx context.Context, config TransportConfig, handler *Server
 	}
 	grpcServer := grpc.NewServer()
 	pb.RegisterOpenShellGatewayServiceAccountProvisionerServiceServer(grpcServer, handler)
+	// PlatformServiceAccounts (PLAT-PSA-01) use the same channel and the same
+	// Keycloak administrator credential.
+	if platform != nil {
+		pb.RegisterPlatformServiceAccountProvisionerServiceServer(grpcServer, platform)
+	}
 	// The Keycloak realm directory projection (GTW-ACC-09) rides the same private
 	// in-cluster channel; the API server dials this one address for both.
 	if directory != nil {

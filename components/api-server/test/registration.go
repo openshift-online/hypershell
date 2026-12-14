@@ -11,6 +11,11 @@ import (
 	"github.com/openshift-online/hypershell/components/api-server/plugins/platformGatewayPolicies"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/roles"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/environments"
+
+	// Gateway created_by resolution joins platform_service_accounts
+	// (PLAT-DATA-36), so every test server needs that table, as production
+	// has it.
+	_ "github.com/openshift-online/hypershell/components/api-server/plugins/platformServiceAccounts"
 )
 
 func RegisterIntegration(t *testing.T) (*Helper, *openapi.APIClient) {

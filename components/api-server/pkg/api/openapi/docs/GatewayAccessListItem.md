@@ -10,13 +10,17 @@ Name | Type | Description | Notes
 **Name** | Pointer to **NullableString** |  | [optional]
 **Email** | Pointer to **NullableString** |  | [optional]
 **Role** | [**GatewayAccessRole**](GatewayAccessRole.md) |  |
+**ServiceAccountId** | Pointer to **string** | Set when the grant belongs to a PlatformServiceAccount | [optional]
+**ClientId** | Pointer to **string** | The client ID of the PlatformServiceAccount; absent for people | [optional]
+**CanViewServiceAccount** | Pointer to **bool** | True when the caller may read the PlatformServiceAccount (an owner of the account, a platform admin, or the account itself); absent for people | [optional]
 **GrantedAt** | **time.Time** |  |
+**Workspaces** | **[]string** | Gateway-scoped workspace names for user rows; empty for admin rows and when workspace_visibility is unavailable |
 
 ## Methods
 
 ### NewGatewayAccessListItem
 
-`func NewGatewayAccessListItem(roleBindingId string, userId string, username string, role GatewayAccessRole, grantedAt time.Time, ) *GatewayAccessListItem`
+`func NewGatewayAccessListItem(roleBindingId string, userId string, username string, role GatewayAccessRole, grantedAt time.Time, workspaces []string, ) *GatewayAccessListItem`
 
 NewGatewayAccessListItem instantiates a new GatewayAccessListItem object
 This constructor will assign default values to properties that have it defined,
@@ -181,6 +185,81 @@ and a boolean to check if the value has been set.
 SetRole sets Role field to given value.
 
 
+### GetServiceAccountId
+
+`func (o *GatewayAccessListItem) GetServiceAccountId() string`
+
+GetServiceAccountId returns the ServiceAccountId field if non-nil, zero value otherwise.
+
+### GetServiceAccountIdOk
+
+`func (o *GatewayAccessListItem) GetServiceAccountIdOk() (*string, bool)`
+
+GetServiceAccountIdOk returns a tuple with the ServiceAccountId field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetServiceAccountId
+
+`func (o *GatewayAccessListItem) SetServiceAccountId(v string)`
+
+SetServiceAccountId sets ServiceAccountId field to given value.
+
+### HasServiceAccountId
+
+`func (o *GatewayAccessListItem) HasServiceAccountId() bool`
+
+HasServiceAccountId returns a boolean if a field has been set.
+
+### GetClientId
+
+`func (o *GatewayAccessListItem) GetClientId() string`
+
+GetClientId returns the ClientId field if non-nil, zero value otherwise.
+
+### GetClientIdOk
+
+`func (o *GatewayAccessListItem) GetClientIdOk() (*string, bool)`
+
+GetClientIdOk returns a tuple with the ClientId field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetClientId
+
+`func (o *GatewayAccessListItem) SetClientId(v string)`
+
+SetClientId sets ClientId field to given value.
+
+### HasClientId
+
+`func (o *GatewayAccessListItem) HasClientId() bool`
+
+HasClientId returns a boolean if a field has been set.
+
+### GetCanViewServiceAccount
+
+`func (o *GatewayAccessListItem) GetCanViewServiceAccount() bool`
+
+GetCanViewServiceAccount returns the CanViewServiceAccount field if non-nil, zero value otherwise.
+
+### GetCanViewServiceAccountOk
+
+`func (o *GatewayAccessListItem) GetCanViewServiceAccountOk() (*bool, bool)`
+
+GetCanViewServiceAccountOk returns a tuple with the CanViewServiceAccount field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetCanViewServiceAccount
+
+`func (o *GatewayAccessListItem) SetCanViewServiceAccount(v bool)`
+
+SetCanViewServiceAccount sets CanViewServiceAccount field to given value.
+
+### HasCanViewServiceAccount
+
+`func (o *GatewayAccessListItem) HasCanViewServiceAccount() bool`
+
+HasCanViewServiceAccount returns a boolean if a field has been set.
+
 ### GetGrantedAt
 
 `func (o *GatewayAccessListItem) GetGrantedAt() time.Time`
@@ -199,6 +278,26 @@ and a boolean to check if the value has been set.
 `func (o *GatewayAccessListItem) SetGrantedAt(v time.Time)`
 
 SetGrantedAt sets GrantedAt field to given value.
+
+
+### GetWorkspaces
+
+`func (o *GatewayAccessListItem) GetWorkspaces() []string`
+
+GetWorkspaces returns the Workspaces field if non-nil, zero value otherwise.
+
+### GetWorkspacesOk
+
+`func (o *GatewayAccessListItem) GetWorkspacesOk() (*[]string, bool)`
+
+GetWorkspacesOk returns a tuple with the Workspaces field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetWorkspaces
+
+`func (o *GatewayAccessListItem) SetWorkspaces(v []string)`
+
+SetWorkspaces sets Workspaces field to given value.
 
 
 

@@ -15,6 +15,7 @@ import type {
 import type { FleetData } from "../../domain/fleet";
 import type { Plane } from "../../domain/plane";
 import type { PromotionData } from "../../domain/promotion";
+import type { BuildVersion } from "../../domain/version";
 import type { InstancesData, TopologyData } from "../../application/ports";
 import {
   getDelivery,
@@ -27,6 +28,7 @@ import {
   getSdlc,
   getSdlcAgents,
   getTopology,
+  getVersion,
 } from "../../application/use-cases";
 import { useFleetApi } from "./api-context";
 import { useObservability } from "../observability/observability-context";
@@ -125,6 +127,17 @@ export function useDelivery(): UseQueryResult<Plane<DeliveryData>> {
     queryKey: queryKeys.delivery,
     queryFn: ({ signal }) => getDelivery(api, signal),
     refetchInterval: REFETCH_MS.delivery,
+  });
+}
+
+// The server and this page's bundle ship in one image, so the build stamp that
+// matches the page is the one read at load time. It is never refetched.
+export function useVersion(): UseQueryResult<Plane<BuildVersion>> {
+  const api = useFleetApi();
+  return useQuery({
+    queryKey: queryKeys.version,
+    queryFn: ({ signal }) => getVersion(api, signal),
+    staleTime: Infinity,
   });
 }
 

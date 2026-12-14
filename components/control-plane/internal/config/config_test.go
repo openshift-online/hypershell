@@ -1,7 +1,11 @@
 package config
 
 import (
+	"bytes"
+	"context"
+	"log/slog"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -251,6 +255,45 @@ func TestLoadGatewayResources(t *testing.T) {
 	})
 }
 
+// TestLoadMutationAdmissionLimit checks GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER:
+// unset gives HyperShell's default of 50000, a valid value is parsed, and an
+// invalid one fails startup instead of being dropped.
+// Verifies: OSG-CORE-21.02, OSG-CORE-21.03
+func TestLoadMutationAdmissionLimit(t *testing.T) {
+	t.Run("unset", func(t *testing.T) {
+		setRequiredEnv(t)
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error: %v", err)
+		}
+		if cfg.MutationAdmissionLimitPerCaller != 50000 {
+			t.Errorf("MutationAdmissionLimitPerCaller = %d, want 50000", cfg.MutationAdmissionLimitPerCaller)
+		}
+	})
+
+	t.Run("valid", func(t *testing.T) {
+		setRequiredEnv(t)
+		t.Setenv("GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER", "10000")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error: %v", err)
+		}
+		if cfg.MutationAdmissionLimitPerCaller != 10000 {
+			t.Errorf("MutationAdmissionLimitPerCaller = %d, want 10000", cfg.MutationAdmissionLimitPerCaller)
+		}
+	})
+
+	for _, raw := range []string{"0", "2000000", "lots"} {
+		t.Run("invalid "+raw, func(t *testing.T) {
+			setRequiredEnv(t)
+			t.Setenv("GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER", raw)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), "GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER") {
+				t.Fatalf("Load() error = %v, want GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER error", err)
+			}
+		})
+	}
+}
+
 // TestLoadOperatorWorkspaceSettings covers the administrator-owned operator
 // settings (OSG-OPWS-02/03): both default to empty and are read from their env
 // vars. They are control-plane configuration, never caller input.
@@ -320,6 +363,42 @@ func TestLoadCITokenExchangeMode(t *testing.T) {
 		t.Setenv("HYPERSHELL_CI_TOKEN_EXCHANGE_MODE", "v3-magic")
 		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "HYPERSHELL_CI_TOKEN_EXCHANGE_MODE") {
 			t.Fatalf("Load() error = %v, want HYPERSHELL_CI_TOKEN_EXCHANGE_MODE error", err)
+		}
+	})
+}
+
+// Verifies: OSG-CORE-21.01, OSG-CORE-21.03
+func TestLoadAllowedPodLabels(t *testing.T) {
+	t.Run("unset allows nothing", func(t *testing.T) {
+		setRequiredEnv(t)
+		t.Setenv("GATEWAY_ALLOWED_POD_LABELS", "")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error: %v", err)
+		}
+		if len(cfg.AllowedPodLabels) != 0 {
+			t.Fatalf("AllowedPodLabels = %v, want none", cfg.AllowedPodLabels)
+		}
+	})
+
+	t.Run("parses a comma-separated list", func(t *testing.T) {
+		setRequiredEnv(t)
+		t.Setenv("GATEWAY_ALLOWED_POD_LABELS", "openclaw.dev/*, app.kubernetes.io/name,app.kubernetes.io/name")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error: %v", err)
+		}
+		want := []string{"openclaw.dev/*", "app.kubernetes.io/name"}
+		if !slices.Equal(cfg.AllowedPodLabels, want) {
+			t.Fatalf("AllowedPodLabels = %v, want %v", cfg.AllowedPodLabels, want)
+		}
+	})
+
+	t.Run("an invalid pattern fails startup", func(t *testing.T) {
+		setRequiredEnv(t)
+		t.Setenv("GATEWAY_ALLOWED_POD_LABELS", "openclaw.dev/*,*")
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "GATEWAY_ALLOWED_POD_LABELS") {
+			t.Fatalf("Load() error = %v, want GATEWAY_ALLOWED_POD_LABELS error", err)
 		}
 	})
 }
@@ -395,4 +474,57 @@ func TestLoadSelfCheckInterval(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestForgeSettings covers the optional forge settings (CTRL-CORE-06, "Forge
+// settings"): with neither set the control plane starts and logs one line for
+// each; an empty value counts as unset; a base that is not an absolute https or
+// http URL fails startup with an error that names the setting.
+// Verifies: CTRL-CORE-06.23
+func TestForgeSettings(t *testing.T) {
+	captureLog := func(t *testing.T, fn func()) string {
+		t.Helper()
+		var buf bytes.Buffer
+		prev := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+		defer slog.SetDefault(prev)
+		fn()
+		return buf.String()
+	}
+	t.Run("unset settings start and log one line each", func(t *testing.T) {
+		setRequiredEnv(t)
+		t.Setenv(GitHubAPIBaseSetting, "")
+		t.Setenv(GitHubTokenFileSetting, "")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() with no forge settings: %v", err)
+		}
+		out := captureLog(t, func() { cfg.LogUnsetForgeSettings(context.Background()) })
+		lines := strings.Split(strings.TrimSpace(out), "\n")
+		if len(lines) != 2 || !strings.Contains(lines[0], GitHubAPIBaseSetting) ||
+			!strings.Contains(lines[0], DefaultGitHubAPIBase) || !strings.Contains(lines[1], GitHubTokenFileSetting) {
+			t.Fatalf("log = %q, want one line for each unset setting", out)
+		}
+	})
+	t.Run("set settings log nothing", func(t *testing.T) {
+		setRequiredEnv(t)
+		t.Setenv(GitHubAPIBaseSetting, "https://ghe.example.com/api/v3")
+		t.Setenv(GitHubTokenFileSetting, "/var/run/secrets/github/token")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load(): %v", err)
+		}
+		if out := captureLog(t, func() { cfg.LogUnsetForgeSettings(context.Background()) }); out != "" {
+			t.Fatalf("log = %q, want nothing for set settings", out)
+		}
+	})
+	t.Run("a base that is not an absolute URL fails startup", func(t *testing.T) {
+		for _, bad := range []string{"api.github.com", "https://", "github.com/api/v3"} {
+			setRequiredEnv(t)
+			t.Setenv(GitHubAPIBaseSetting, bad)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), GitHubAPIBaseSetting) {
+				t.Fatalf("Load() with %s=%q: err = %v, want an error naming the setting", GitHubAPIBaseSetting, bad, err)
+			}
+		}
+	})
 }

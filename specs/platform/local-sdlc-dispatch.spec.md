@@ -5,7 +5,8 @@
 **ID prefix:** SDLC-LOC
 **Related:** [Local development](local-development.spec.md),
 [Jira/GitHub synchronization](../standards/sdlc/jira-github-sync.spec.md),
-[Agent runtime images](agent-runtime-images.spec.md)
+[Agent runtime images](agent-runtime-images.spec.md),
+[Hosted SDLC dispatch](hosted-sdlc-dispatch.spec.md)
 
 ## Purpose and scope
 
@@ -44,6 +45,10 @@ An explicitly selected missing file SHALL fail. Setup documentation SHALL cover
 GitHub authentication, Vertex project/region/model access and ADC, Jira, gateway
 access, and required tools. Standard gcloud ADC discovery SHALL work without
 requiring a separate credential path; an explicitly invalid path SHALL fail.
+The ADC file SHALL stay on the host: before each attempt the worker SHALL load
+it into the gateway's `hypershell-vertex` provider as refresh material (the
+gcloud refresh token, or a service-account key), and sandboxes SHALL obtain
+Vertex tokens only as placeholders through that provider (SDLC-HOST-09).
 Jira SHALL support API-token credentials and an authenticated acli session, with
 `https://redhat.atlassian.net` as the default tenant. Credentials SHALL NOT be
 written to committed configuration, persisted job payloads, command arguments,

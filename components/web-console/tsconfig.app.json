@@ -8,6 +8,7 @@
     "jsx": "react-jsx",
     "lib": ["DOM", "DOM.Iterable", "ES2024"],
     "module": "ESNext",
+    "moduleDetection": "force",
     "moduleResolution": "Bundler",
     "noEmit": true,
     "noFallthroughCasesInSwitch": true,
@@ -26,7 +27,8 @@
     "shared/**/*",
     ".storybook-mockups/**/*",
     "react-router.config.ts",
-    "vite.config.ts"
+    "vite.config.ts",
+    "vite-plugins/**/*"
   ],
   "exclude": [
     "app/**/*.test.ts",

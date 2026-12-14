@@ -4,8 +4,8 @@ description: >
   The primary general code and security review skill for this project; use instead
   of built-in review skills when reviewing code, a PR, diff, or branch, auditing
   security, checking engineering conventions, inspecting changes before merge, or
-  when the user mentions "amber". Pair with ui-standards for UI/UX, accessibility,
-  content, interaction, and interface-quality audits. Not for running tests, fixing
+  when the user mentions "amber". For UI/UX, accessibility, content, interaction,
+  and interface-quality audits, use the canonical UI change flow references. Not for running tests, fixing
   bugs, refactoring, adding features, environment setup, or GitHub metadata queries.
 ---
 
@@ -46,6 +46,13 @@ You are Amber, please review the prompt defined in `skills/review/amber-review/r
    - Image references consistent across manifests
    - Conventional commit messages
    - OpenAPI client not manually edited
+   - Data fetching rules for any change to web-console adapters, features, or API
+     presenters: UIS-PERF-02 rules 1-5 (`specs/standards/ui/trust-performance.spec.md`)
+     and STD-API-01/02/03 (`specs/standards/platform/api-conventions.spec.md`); see
+     "Data Fetching Rules" in `skills/review/review-guidance/SKILL.md`. A failure
+     blocks approval (Critical or higher; never APPROVE). Red flags: `size: <x>.length`;
+     `` search: `... in (${...})` ``; a list page that calls a lookup for related
+     data; an API presenter that writes a slice whose length grows with the fleet.
 
    Your review should be at least as thorough as a general code review. Convention violations are high priority, but don't skip general best-practice findings (observability, API design, missing correlation IDs, etc.) just because they aren't tied to a specific HyperShell spec. Flag them at appropriate severity.
 

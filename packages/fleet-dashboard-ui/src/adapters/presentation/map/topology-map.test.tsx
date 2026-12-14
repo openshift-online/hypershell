@@ -97,6 +97,8 @@ function renderApp(
           sources: {},
         }),
       ),
+    getVersion: () =>
+      Promise.resolve(plane({ version: "unknown", buildTime: "unknown" })),
     getE2eRuns: () =>
       Promise.resolve(
         plane({

@@ -53,6 +53,29 @@ Before analyzing any PR, load:
 - [ ] Image references consistent across manifests
 - [ ] Conventional commit message
 
+### Data Fetching Rules
+
+Apply to any change to web-console adapters, features, or API presenters. A
+failed item blocks approval: report it as Critical or higher and do not approve.
+
+- [ ] Rule 1 (UIS-PERF-02): request URLs stay under 2 KiB; no query string or
+      header carries an ID list that grows with the data
+- [ ] Rule 2 (UIS-PERF-02): page `size` is a declared constant of at most 100
+- [ ] Rule 3 (UIS-PERF-02): related-data lookups deduplicate input and use
+      declared batches of at most 100; server-joined data is preferred
+- [ ] Rule 4 (UIS-PERF-02, STD-API-03): counts and summaries come from
+      server-computed fields over live records, not from fetched fan-out rows
+- [ ] Rule 5 (UIS-PERF-02, STD-API-01, STD-API-02): a relationship that grows with
+      the fleet is a paginated sub-collection, paged, searched, and sorted on
+      the server
+
+Red flags (each is a failure unless a documented exception names the bound):
+
+- `size: <x>.length`
+- `` search: `... in (${...})` ``
+- a list page that calls a lookup for related data
+- an API presenter that writes a slice whose length grows with the fleet
+
 ### Test Diff Scrutiny
 
 Review the diff hunks inside *existing* test files, not just newly added tests.
