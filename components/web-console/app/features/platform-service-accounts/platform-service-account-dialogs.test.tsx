@@ -155,7 +155,9 @@ describe("create", () => {
     await submitCreate();
 
     expect(
-      await screen.findByRole("heading", { name: "release-bot was created" }),
+      await screen.findByRole("heading", {
+        name: "Platform service account release-bot created",
+      }),
     ).toBeTruthy();
     expect(operations.createPlatformServiceAccount).toHaveBeenCalledWith({
       costCenter: "cc-2000",
@@ -307,7 +309,9 @@ describe("edit, regenerate, and disable", () => {
       "psa-1",
       { costCenter: "" },
     );
-    expect(await screen.findByText("fleet-bot was updated")).toBeTruthy();
+    expect(
+      await screen.findByText("Platform service account fleet-bot updated"),
+    ).toBeTruthy();
   });
 
   it("warns before regenerate and shows the new secret", async () => {
@@ -351,7 +355,7 @@ describe("edit, regenerate, and disable", () => {
   });
 
   it.each([
-    ["applied", "fleet-bot is disabled"],
+    ["applied", "Platform service account fleet-bot disabled"],
     ["accepted", "Disabling fleet-bot was accepted"],
   ] as const)("reports a disable that is %s", async (outcome, text) => {
     operations.disablePlatformServiceAccount.mockResolvedValue({
@@ -458,7 +462,9 @@ describe("delete", () => {
     );
 
     expect(
-      await screen.findByText("nightly-eval-runner was deleted"),
+      await screen.findByText(
+        "Platform service account nightly-eval-runner deleted",
+      ),
     ).toBeTruthy();
     expect(onClose).toHaveBeenCalledWith("deleted");
   });
@@ -490,7 +496,7 @@ describe("delete", () => {
     );
 
     expect(
-      await screen.findByText("release-pipeline cannot be deleted yet"),
+      await screen.findByText("release-pipeline can't be deleted yet"),
     ).toBeTruthy();
     expect(screen.getByText("gw-team")).toBeTruthy();
     expect(screen.getByText("gw-9")).toBeTruthy();
@@ -524,9 +530,7 @@ describe("delete", () => {
     renderDialogs({ account: account(), kind: "delete" });
 
     expect(
-      await screen.findByText(
-        "The gateways of this account could not be checked",
-      ),
+      await screen.findByText("Couldn't check the gateways of this account"),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
     operations.listPlatformServiceAccountGateways.mockResolvedValue(
@@ -579,15 +583,17 @@ describe("repository-managed accounts", () => {
       ),
     ).toBeTruthy();
     expect(
-      within(modal).getByText(
-        /The repository import does not enable it again/u,
-      ),
+      within(modal).getByText(/The repository import doesn't enable it again/u),
     ).toBeTruthy();
     expect(modal.textContent).not.toMatch(/secret/u);
     await userEvent.click(
       within(modal).getByRole("button", { name: "Disable" }),
     );
-    expect(await screen.findByText("fullsend-hosted is disabled")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Platform service account fullsend-hosted disabled",
+      ),
+    ).toBeTruthy();
   });
 
   // Verifies: WEB-PSA-25.06, WEB-PSA-14
@@ -615,7 +621,7 @@ describe("repository-managed accounts", () => {
 
     expect(
       await screen.findByText(
-        /This account is managed by its repository, so this change is not allowed here/u,
+        /This account is managed by its repository, so this change isn't allowed here/u,
       ),
     ).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();

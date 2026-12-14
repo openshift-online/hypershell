@@ -121,7 +121,7 @@ test("requests no runtime asset before the drawer opens, then each at most once"
     await expect(editablePrompt).toBeVisible({ timeout: 60_000 });
   } else {
     await expect(
-      region.getByText("hsctl could not be loaded").or(editablePrompt),
+      region.getByText("Couldn't load hsctl").or(editablePrompt),
     ).toBeVisible();
   }
   await page.waitForLoadState("networkidle");
@@ -221,7 +221,7 @@ test("shows a signed-out reader only the sign-in link and loads no runtime", asy
 
   const region = page.getByRole("region", { name: "hsctl terminal" });
   const signIn = region.getByRole("link", {
-    name: "Sign in to use the hsctl terminal",
+    name: "Log in to use the hsctl terminal",
   });
   await expect(signIn).toBeVisible();
   await expect(signIn).toHaveAttribute(

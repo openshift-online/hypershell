@@ -26,7 +26,7 @@ export const messages = defineMessages({
   adoptionConversionAriaDesc: {
     id: "app.dashboard.adoption.conversion.ariaDesc",
     defaultMessage:
-      "Registered users who have and have not created a first gateway.",
+      "Registered users who have and haven't created a first gateway.",
     description: "Accessible description for the adoption conversion donut.",
   },
   adoptionConversionChartTitle: {
@@ -52,7 +52,7 @@ export const messages = defineMessages({
   adoptionDescription: {
     id: "app.dashboard.adoption.description",
     defaultMessage:
-      "Understand who is using HyperShell, how adoption is changing, and where users drop off.",
+      "Understand who is using HyperShell, how adoption is changing, and where people drop off.",
     description: "Description for the adoption dashboard page.",
   },
   adoptionFirstGatewayConversion: {
@@ -73,7 +73,7 @@ export const messages = defineMessages({
   adoptionLoadErrorBody: {
     id: "app.dashboard.adoption.loadError.body",
     defaultMessage:
-      "An unexpected error occurred while loading adoption metrics.",
+      "Couldn't load adoption metrics. Refresh the page, or try again later.",
     description: "Recovery guidance when adoption metrics cannot be loaded.",
   },
   adoptionLoadErrorTitle: {
@@ -239,13 +239,13 @@ export const messages = defineMessages({
   dashboardHelpStaleResourceStatus: {
     id: "app.dashboard.help.staleResourceStatus",
     defaultMessage:
-      "The current value is the number of resources whose observed status has not caught up with their desired state. A resource is stale when its observed release is different from the release currently desired by the control plane. Each trend point shows the count of stale resources at that sample time.",
+      "The current value is the number of resources whose observed status hasn't caught up with their desired state. A resource is stale when its observed release is different from the release currently desired by the control plane. Each trend point shows the count of stale resources at that sample time.",
     description: "Help text for the stale resource status widget.",
   },
   dashboardHelpUsers: {
     id: "app.dashboard.help.users",
     defaultMessage:
-      "The current Users value is the total number of registered users in HyperShell. It isn't a count of users who are online right now.<br></br>The trend shows the number of distinct registered users who used the API on each UTC calendar day during the last 30 days. A user is counted once per day even if they made multiple API requests.",
+      "The current Users value is the total number of registered users in HyperShell. It isn't a count of people who are online right now.<br></br>The trend shows the number of distinct registered users who used the API on each UTC calendar day during the last 30 days. A person is counted once per day even if they made multiple API requests.",
     description: "Help text for the Users widget.",
   },
   dashboardInventoryDescription: {
@@ -445,7 +445,7 @@ export const messages = defineMessages({
   loadErrorBody: {
     id: "app.dashboard.loadError.body",
     defaultMessage:
-      "An unexpected error occurred while loading dashboard metrics.",
+      "Couldn't load dashboard metrics. Refresh the page, or try again later.",
     description:
       "Recovery guidance when operational dashboard metrics cannot be loaded.",
   },
@@ -502,7 +502,7 @@ export const messages = defineMessages({
   },
   metricCouldNotBeDetermined: {
     id: "app.dashboard.metricCouldNotBeDetermined",
-    defaultMessage: "Metric could not be determined",
+    defaultMessage: "Metric couldn't be determined",
     description:
       "Fallback when a dashboard metric value is non-finite or cannot be shown as a number.",
   },
@@ -514,7 +514,7 @@ export const messages = defineMessages({
   },
   metricUnavailableBody: {
     id: "app.dashboard.metricUnavailable.body",
-    defaultMessage: "This information is not currently available.",
+    defaultMessage: "This information isn't currently available.",
     description:
       "Recovery guidance when an individual dashboard metric is missing.",
   },
@@ -567,7 +567,7 @@ export const messages = defineMessages({
   partialLoadWarningBody: {
     id: "app.dashboard.partialLoadWarning.body",
     defaultMessage:
-      "Some dashboard metrics could not be loaded. Available data is shown below; missing areas may be incomplete.",
+      "Some dashboard metrics couldn't be loaded. Available data is shown below; missing areas may be incomplete.",
     description:
       "Recovery guidance when one or more operational dashboard metric sources fail.",
   },
@@ -926,7 +926,7 @@ export const messages = defineMessages({
   },
   refreshErrorTitle: {
     id: "app.dashboard.refreshError.title",
-    defaultMessage: "Could not refresh dashboard metrics",
+    defaultMessage: "Couldn't refresh dashboard metrics",
     description:
       "Title shown when operational dashboard metrics cannot be refreshed.",
   },
@@ -984,7 +984,7 @@ export const messages = defineMessages({
   reliabilityLoadErrorBody: {
     id: "app.dashboard.reliability.loadError.body",
     defaultMessage:
-      "An unexpected error occurred while loading reliability metrics.",
+      "Couldn't load reliability metrics. Refresh the page, or try again later.",
     description:
       "Recovery guidance when reliability dashboard metrics cannot be loaded.",
   },
@@ -1021,7 +1021,7 @@ export const messages = defineMessages({
   reliabilityPurpose: {
     id: "app.dashboard.reliability.purpose",
     defaultMessage:
-      "Is the platform serving requests reliably? Are reconciliations failing, retrying, or falling behind? Are there incidents or alerts requiring investigation? These platform-wide operational signals are for system admins; production views should scope them to permitted fleets where supported.",
+      "Is the platform serving requests reliably? Are reconciliations failing, retrying, or falling behind? Are there incidents or alerts requiring investigation? These platform-wide operational signals are for platform administrators; production views should scope them to permitted fleets where supported.",
     description: "Question summary explaining the reliability dashboard.",
   },
   reliabilityPurposeHeading: {
@@ -1349,7 +1349,7 @@ export const messages = defineMessages({
   usageLoadErrorBody: {
     id: "app.dashboard.usage.loadError.body",
     defaultMessage:
-      "An unexpected error occurred while loading usage metrics. Try refreshing the dashboard.",
+      "Couldn't load usage metrics. Refresh the page, or try again later.",
     description:
       "Recovery guidance when usage dashboard metrics cannot be loaded.",
   },
@@ -1371,7 +1371,7 @@ export const messages = defineMessages({
   usagePartialDataBody: {
     id: "app.dashboard.usage.partialData.body",
     defaultMessage:
-      "The dashboard shows the data that is currently available. Missing daily points are not treated as zero.",
+      "The dashboard shows the data that is currently available. Missing daily points aren't treated as zero.",
     description: "Guidance shown when usage trend data is incomplete.",
   },
   usagePartialDataLabel: {
@@ -1672,7 +1672,7 @@ export const messages = defineMessages({
   oidcClientSyncHelp: {
     id: "app.dashboard.oidcClientSync.help",
     defaultMessage:
-      "Shows Unknown when expected clients or Keycloak status cannot be determined.",
+      "Shows Unknown when expected clients or Keycloak status can't be determined.",
     description: "Explanatory text for OIDC client sync metrics.",
   },
   accuracy: {

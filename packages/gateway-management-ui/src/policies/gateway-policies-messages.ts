@@ -134,7 +134,7 @@ export const gatewayPoliciesMessages = defineMessages({
   },
   loadErrorTitle: {
     id: "app.gateway.policies.loadErrorTitle",
-    defaultMessage: "Policies could not be loaded",
+    defaultMessage: "Couldn't load policies",
     description: "Error title when the effective policies request fails.",
   },
   loadErrorBody: {
@@ -155,7 +155,7 @@ export const gatewayPoliciesMessages = defineMessages({
   },
   unavailableBody: {
     id: "app.gateway.policies.unavailableBody",
-    defaultMessage: "This console cannot read the policies for this gateway.",
+    defaultMessage: "This console can't read the policies for this gateway.",
     description:
       "Body when the console host does not provide the policies service.",
   },

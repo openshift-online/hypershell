@@ -108,7 +108,7 @@ test("browser and BFF spans join one trace in Jaeger", async ({ page }) => {
   ]);
   await page.goto("/gateways");
   await expect(
-    page.getByRole("heading", { level: 1, name: "OpenShell Gateways" }),
+    page.getByRole("heading", { level: 1, name: "OpenShell gateways" }),
   ).toBeVisible();
 
   // 2. Exercise an explicit refresh to emit another list workflow, then let the

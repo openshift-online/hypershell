@@ -311,14 +311,14 @@ function BulkDeleteConfirmModal({ names }: { names: string[] }) {
     >
       <ModalHeader
         labelId={titleId}
-        title={`Delete ${names.length} gateways?`}
+        title={`Permanently delete ${names.length} gateways?`}
         titleIconVariant="warning"
       />
       <ModalBody>
         <Content>
           Deleting a gateway removes it from the platform and starts
           asynchronous teardown of its workload, database, and routing. This
-          cannot be undone. The following gateways will be deleted:
+          can't be undone. The following gateways will be deleted:
         </Content>
         <List>
           {names.map((name) => (
@@ -327,9 +327,7 @@ function BulkDeleteConfirmModal({ names }: { names: string[] }) {
         </List>
       </ModalBody>
       <ModalFooter>
-        <Button isDanger variant="primary">
-          Delete {names.length} gateways
-        </Button>
+        <Button isDanger variant="primary">Delete</Button>
         <Button variant="link">Cancel</Button>
       </ModalFooter>
     </Modal>
@@ -419,7 +417,7 @@ function LoadedGatewayList({
         showOwnershipFilter
       />
       {bulk === "partial-failure" ? <BulkDeleteResultBanner /> : null}
-      <Table aria-label="OpenShell Gateways" variant="compact">
+      <Table aria-label="OpenShell gateways" variant="compact">
         <Thead>
           <Tr>
             <Th modifier="fitContent" screenReaderText="Row selection" />
@@ -526,8 +524,8 @@ function EmptyGatewayList() {
 function ErrorGatewayList() {
   return (
     <>
-      <Alert isInline title="Unable to load gateways" variant="danger">
-        The gateway list could not be loaded. Try refreshing the page.
+      <Alert isInline title="Couldn't load gateways" variant="danger">
+        Refresh the page, or try again later.
       </Alert>
     </>
   );
@@ -590,7 +588,7 @@ export function GatewayListPageSurface({
             <FlexItem>
               <Content>
                 <Title headingLevel="h1" size="2xl">
-                  OpenShell Gateways
+                  OpenShell gateways
                 </Title>
               </Content>
             </FlexItem>

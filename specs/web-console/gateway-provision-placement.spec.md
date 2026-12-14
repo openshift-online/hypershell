@@ -64,7 +64,7 @@ The client SHALL NOT submit a user-selected `cluster_id`. The backend SHALL reso
 
 ### Requirement: WEB-PLC-02 -- Network Visibility Selection
 
-The provision form SHALL present the question "Does the gateway need to reach GitLab or other internal Red Hat services?" with mutually exclusive choices labeled "No" and "Yes (Requires Red Hat VPN)". The form SHALL require exactly one answer before submission. "No" SHALL map to Public and "Yes" SHALL map to VPN. When both Public and VPN are available and the user has not made a choice, "No" SHALL be selected by default. When only one network is available, the corresponding answer SHALL be selected automatically.
+The provision form SHALL present the question "Does the gateway need to reach GitLab or other internal Red Hat services?" with mutually exclusive choices labeled "No" and "Yes (requires Red Hat VPN)". The form SHALL require exactly one answer before submission. "No" SHALL map to Public and "Yes" SHALL map to VPN. When both Public and VPN are available and the user has not made a choice, "No" SHALL be selected by default. When only one network is available, the corresponding answer SHALL be selected automatically.
 
 #### Scenario: WEB-PLC-02.01 -- Network visibility is required
 
@@ -77,7 +77,7 @@ The provision form SHALL present the question "Does the gateway need to reach Gi
 #### Scenario: WEB-PLC-02.02 -- Internal-services answers are mutually exclusive
 
 - GIVEN "No" is selected
-- WHEN the user selects "Yes (Requires Red Hat VPN)"
+- WHEN the user selects "Yes (requires Red Hat VPN)"
 - THEN "Yes" SHALL become selected
 - AND "No" SHALL become unselected
 
@@ -91,7 +91,7 @@ The provider choices SHALL be labeled "IBM (default)" and "AWS (For workloads th
 - AWS: "For publicly accessible workloads that rely heavily on AWS services or data."
 - Kata: "For workloads that require special security considerations."
 
-The internal-services "Yes" choice SHALL communicate "Requires Red Hat VPN", and the VPN preview SHALL use the feature label "Red Hat VPN required".
+The internal-services "Yes" choice SHALL communicate that it requires Red Hat VPN, and the VPN preview SHALL use the feature label "Red Hat VPN required".
 
 IBM Cloud SHALL be selected by default when Public becomes active when its selector is available. When VPN becomes active, the form SHALL select an available provider. A provider SHALL be disabled only when no connected cluster matches the corresponding provider and network selector.
 
