@@ -30,6 +30,7 @@ docs/FleetDefaults.md
 docs/Gateway.md
 docs/GatewayAccessCapabilities.md
 docs/GatewayAccessChangeRoleRequest.md
+docs/GatewayAccessDefaultWorkspace.md
 docs/GatewayAccessGrantRequest.md
 docs/GatewayAccessGrantResponse.md
 docs/GatewayAccessList.md
@@ -67,6 +68,7 @@ docs/OpenShellGatewayServiceAccountConnection.md
 docs/OpenShellGatewayServiceAccountCreateRequest.md
 docs/OpenShellGatewayServiceAccountCreateResponse.md
 docs/OpenShellGatewayServiceAccountCredential.md
+docs/OpenShellGatewayServiceAccountDefaultWorkspace.md
 docs/OpenShellGatewayServiceAccountExpirationPolicy.md
 docs/OpenShellGatewayServiceAccountGetResponse.md
 docs/OpenShellGatewayServiceAccountList.md
@@ -167,6 +169,7 @@ model_fleet_defaults.go
 model_gateway.go
 model_gateway_access_capabilities.go
 model_gateway_access_change_role_request.go
+model_gateway_access_default_workspace.go
 model_gateway_access_grant_request.go
 model_gateway_access_grant_response.go
 model_gateway_access_list.go
@@ -204,6 +207,7 @@ model_open_shell_gateway_service_account_connection.go
 model_open_shell_gateway_service_account_create_request.go
 model_open_shell_gateway_service_account_create_response.go
 model_open_shell_gateway_service_account_credential.go
+model_open_shell_gateway_service_account_default_workspace.go
 model_open_shell_gateway_service_account_expiration_policy.go
 model_open_shell_gateway_service_account_get_response.go
 model_open_shell_gateway_service_account_list.go

@@ -62,8 +62,8 @@ RUN pnpm --filter @openshift-online/hypershell-spec-viewer-ui run build
 # ---------------------------------------------------------------------------
 # Stage 2 - build the static Go BFF with the UI bundle embedded
 # ---------------------------------------------------------------------------
-FROM registry.access.redhat.com/hi/go:1.26.7@sha256:2a2215ce496fdd33fdc19739eaadde902f7719c8be222f22f92fd7da02c889cb AS go-amd64
-FROM registry.access.redhat.com/hi/go:1.26.7@sha256:ba850dda34c47052bb8db5561c80c43fb08d0f9a729c90fddd755a2d5b46f74b AS go-arm64
+FROM registry.access.redhat.com/hi/go:1.27.5@sha256:e067a7891a37f02ca140589a788a4880a12a5e06491582702d8ab37dbfe0b3e9 AS go-amd64
+FROM registry.access.redhat.com/hi/go:1.27.5@sha256:49f223652a2f4c1f1b53463fe54f4b9311ed8c0c536bbf3d7617c0235a586251 AS go-arm64
 FROM go-${BUILDARCH} AS builder
 
 WORKDIR /workspace

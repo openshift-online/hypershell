@@ -307,7 +307,7 @@ type Gateway struct {
 	SourceCommitSha *string `protobuf:"bytes,35,opt,name=source_commit_sha,json=sourceCommitSha,proto3,oneof" json:"source_commit_sha,omitempty"`
 	// allowed_pod_labels is this gateway's own sandbox Pod label allowlist: the
 	// label keys or "<prefix>/*" patterns a gateway client may set on the sandbox
-	// Pods it creates on THIS gateway (data-model.spec.md PLAT-DATA-45,
+	// Pods it creates on THIS gateway (data-model.spec.md PLAT-DATA-46,
 	// OSG-CORE-21). Platform-admin desired state: accepted only from a
 	// platform:admin REST PATCH, never from UpdateGateway, a user gRPC write, or
 	// the declarative import. Absent (or empty) means "inherit the deployment-wide

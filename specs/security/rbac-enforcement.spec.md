@@ -1605,11 +1605,43 @@ Health, metrics, and version endpoints are already bypassed at the authenticatio
 layer.
 
 The CI token broker, `POST /api/hypershell/v1/ci/token`
-(`platform/ci-trust-ext-api.spec.md`, PLAT-CITR-17), SHALL also be bypassed at the
-authentication layer: its caller has no HyperShell token yet. The CI OIDC token in its
+(`platform/ci-trust-ext-api.spec.md`, PLAT-CITR-17), SHALL also be exempt from
+authentication: its caller has no HyperShell token yet. The CI OIDC token in its
 body is its credential, and the broker's own trust check (a matching `CITrust` or
 PlatformServiceAccount federated credential) is its authorization. No other path SHALL
-share this bypass.
+share this exemption:
+
+- The exemption SHALL be an exact match on both the method `POST` and the path
+  `/api/hypershell/v1/ci/token`, compared with the request path as received, before
+  any path cleaning, and without its query string. A check that HyperShell owns in the
+  API server SHALL make this match.
+- The broker path SHALL NOT be listed in `--auth-bypass-paths` in any environment or
+  deployment overlay, because the framework compares those paths by prefix
+  (`platform/oidc-integration.spec.md`).
+- Every other request SHALL go through normal authentication and authorization,
+  including another method on the broker path and any path that only starts with the
+  broker path.
+- The exempt route SHALL still go through the framework audit capture (SEC-RBAC-12,
+  `security/audit-capture.spec.md` SEC-AUD-01), so that a refused broker request
+  (`400` or higher) is recorded as one `failure` event with the method, path, status,
+  source address, and trace ID. The event SHALL NOT carry the request body, the query
+  string, a header value, or the response, because each can carry a credential. The
+  exempt route SHALL NOT go through the request logger, which can record the response
+  token.
+
+#### Scenario: SEC-RBAC-11.01 -- Only the exact broker route skips authentication
+
+- GIVEN an API server with JWT validation enabled
+- WHEN a caller with no bearer token sends `POST /api/hypershell/v1/ci/token`
+- THEN the request SHALL reach the broker (PLAT-CITR-17)
+- AND each of `POST /api/hypershell/v1/ci/token/x`, `POST /api/hypershell/v1/ci/tokens`, `POST /api/hypershell/v1/ci/token/../x`, and `GET /api/hypershell/v1/ci/token` with no bearer token SHALL NOT reach the broker, and SHALL get `401 Unauthorized` from the normal authentication
+
+#### Scenario: SEC-RBAC-11.02 -- A refused broker request is audited without its token
+
+- GIVEN an API server with audit capture enabled
+- WHEN a caller sends `POST /api/hypershell/v1/ci/token` and the broker refuses it with `403 ci_token_rejected`
+- THEN the audit capture SHALL record exactly one `failure` event with the method `POST`, the path `/api/hypershell/v1/ci/token`, the status `403`, and the source address
+- AND the event SHALL NOT contain the CI token, whether the token was sent in the body, the query string, or a header
 
 ### Requirement: SEC-RBAC-12 -- Audit Logging
 
@@ -2436,7 +2468,7 @@ places by capability selector only.
 
 Only a caller holding `platform:admin` SHALL change a gateway's `target_bundle`
 ([`platform/data-model.spec.md`](../platform/data-model.spec.md), PLAT-DATA-33) or
-its `allowed_pod_labels` (PLAT-DATA-45).
+its `allowed_pod_labels` (PLAT-DATA-46).
 
 - The authorization layer SHALL let a `platform:admin` caller send a REST
   `PATCH` to any gateway. The gateway handler then limits a `platform:admin`

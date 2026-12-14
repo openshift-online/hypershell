@@ -347,6 +347,10 @@ type ReconcileOpts struct {
 	// Empty string uses the cluster default (runc). Set to "kata" or "kata-remote"
 	// to run sandboxes inside lightweight VMs for hardware-enforced isolation.
 	SandboxRuntimeClass string
+	// WorkspaceStorageClass is the StorageClass of every new sandbox workspace
+	// claim (GATEWAY_WORKSPACE_STORAGE_CLASS, OSG-CORE-22). Empty uses the
+	// cluster default StorageClass.
+	WorkspaceStorageClass string
 	// AllowedPodLabels is the deployment-wide set of Pod label keys, or
 	// `<prefix>/*` patterns, a gateway client may set on its sandbox Pods
 	// (GATEWAY_ALLOWED_POD_LABELS, OSG-CORE-21). It is the default for every gateway
@@ -354,7 +358,7 @@ type ReconcileOpts struct {
 	// Empty allows none, the OpenShell driver default.
 	AllowedPodLabels []string
 	// GatewayAllowedPodLabels is this gateway's own allowlist, from its
-	// allowed_pod_labels field (PLAT-DATA-45). When set it replaces the
+	// allowed_pod_labels field (PLAT-DATA-46). When set it replaces the
 	// deployment-wide AllowedPodLabels for this gateway; an operator gateway's
 	// trust-configuration patterns are still unioned on top (OSG-OPWS-08). Empty
 	// means "inherit the deployment-wide setting".

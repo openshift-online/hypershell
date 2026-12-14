@@ -116,6 +116,19 @@ user with `E2EInfraDriver.AcquireGatewayTokenWithRole` and asserting the
 `openshell-user` role lands in it, and by confirming the second user MAY now
 create a sandbox on that gateway (via the openshell CLI as that identity).
 
+A `role_bindings` grant is not a default-workspace bootstrap request
+(`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-03 covers the
+gateway-access grant), so it has no `default_workspace` state to wait for.
+Before the second user's sandbox create, the owner SHALL add the second user's
+OIDC subject to the gateway's `default` workspace with role `user` through the
+openshell CLI. The dedicated gateway is newly created and can answer its first
+calls slowly, so the suite SHALL retry the member add until the gateway accepts
+it or reports the subject is already a member, within the role-grant timeout
+(`E2E_ROLE_GRANT_TIMEOUT`). It SHALL retry the second user's sandbox create
+until the gateway accepts it, reports the sandbox already exists, or lists it,
+within the sandbox timeout (`E2E_SANDBOX_TIMEOUT`). A pod that does not run
+then fails the step with the last create output.
+
 The suite SHALL then revoke access (`RoleBindings().Delete`) as the owner and
 assert the second user loses the grant (a freshly minted per-gateway token no
 longer carries `openshell-user`, and a sandbox create is denied), confirming the
@@ -132,7 +145,7 @@ The suite SHALL clean up any binding and gateway it creates on every exit path.
 - GIVEN the admin owns the phase's dedicated `Running` gateway, the second user's id is resolved from `/users`, and the `gateway:viewer` role id is resolved from `Roles().List`
 - WHEN the owner creates a `role_bindings` entry with `scope = gateway`, the resolved `role_id`, the second user's `user_id`, and the dedicated `gateway_id`
 - THEN `E2EInfraDriver.AcquireGatewayTokenWithRole` for the second user SHALL observe the `openshell-user` role on the per-gateway client within the role-reconcile timeout
-- AND the second user SHALL be able to create a sandbox on that gateway
+- AND after the owner adds the second user to the `default` workspace, retried until the gateway accepts it, the second user SHALL be able to create a sandbox on that gateway
 
 #### Scenario: E2E-COV-02.02 -- Revoking the binding removes access
 

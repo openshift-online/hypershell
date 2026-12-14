@@ -4,34 +4,19 @@ import {
   type DashboardTimeRange,
 } from "@openshift-online/hypershell-operational-dashboard-ui";
 import { useState } from "react";
-import { Navigate } from "react-router";
 
+import { RedirectUnlessDashboardOperator } from "../features/dashboard/require-dashboard-admin";
 import { createPageMeta } from "../lib/page-meta";
-import { hasDashboardViewerRole } from "../lib/session-roles";
-import { useSession } from "../features/shell/use-session";
-import { routePaths } from "../../shared/routes";
 
 export const meta = createPageMeta(
   "app.dashboard.title",
   "app.dashboard.description",
 );
 
-export default function DashboardProvisioningRoute() {
-  const { data: session, isLoading } = useSession();
+/** Mounts only once the gate allows the user, so metrics load only then. */
+function DashboardProvisioningContent() {
   const [timeRange, setTimeRange] = useState<DashboardTimeRange>(7);
   const metricsQuery = useGetMetricsData({ timeRange });
-
-  if (
-    !isLoading &&
-    session?.authenticated &&
-    !hasDashboardViewerRole(session.roles)
-  ) {
-    return <Navigate replace to={routePaths.dashboard} />;
-  }
-
-  if (!isLoading && session?.authEnabled && !session.authenticated) {
-    return <Navigate replace to={routePaths.dashboard} />;
-  }
 
   return (
     <ProvisioningDashboardPage
@@ -45,5 +30,15 @@ export default function DashboardProvisioningRoute() {
       onTimeRangeChange={setTimeRange}
       timeRange={timeRange}
     />
+  );
+}
+
+// FR-002a, FR-002b: a dashboard operator sees the page; everyone else is
+// redirected to /dashboard once the session resolves.
+export default function DashboardProvisioningRoute() {
+  return (
+    <RedirectUnlessDashboardOperator dashboard="provisioning">
+      <DashboardProvisioningContent />
+    </RedirectUnlessDashboardOperator>
   );
 }

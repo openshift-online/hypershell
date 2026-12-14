@@ -650,7 +650,7 @@ func migrationAddTargetAndDeployedBundle() *gormigrate.Migration {
 }
 
 // migrationAddAllowedPodLabels adds the platform-admin desired
-// allowed_pod_labels JSONB column (PLAT-DATA-45): a JSON array of the Pod label
+// allowed_pod_labels JSONB column (PLAT-DATA-46): a JSON array of the Pod label
 // keys, or `<prefix>/*` patterns, a gateway client may set on the sandbox Pods it
 // creates on this gateway. NULL means "inherit the deployment-wide
 // GATEWAY_ALLOWED_POD_LABELS" (OSG-CORE-21), which every existing gateway keeps,

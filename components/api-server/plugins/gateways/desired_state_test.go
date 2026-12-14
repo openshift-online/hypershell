@@ -71,7 +71,7 @@ func TestDesiredStateChangedTargetAndDeployedBundle(t *testing.T) {
 // A gateway that never sets the field is left alone (no generation bump, no
 // re-render), which is what keeps the deployment-wide setting's gateways
 // unchanged when the field is added.
-// Verifies: PLAT-DATA-45.01, PLAT-DATA-45.04
+// Verifies: PLAT-DATA-46.01, PLAT-DATA-46.04
 func TestDesiredStateChangedAllowedPodLabels(t *testing.T) {
 	if !desiredStateChanged(&Gateway{}, &Gateway{AllowedPodLabels: encodeAllowedPodLabels([]string{"openclaw.dev/*"})}) {
 		t.Fatal("first allowed_pod_labels not reported as a desired-state change")

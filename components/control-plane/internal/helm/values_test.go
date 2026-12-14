@@ -550,6 +550,157 @@ func TestBuild_SandboxRuntimeClassRendersInChart(t *testing.T) {
 	}
 }
 
+// TestBuild_WorkspaceStorageClass locks in that the sandbox workspace
+// StorageClass is deployment-wide and mode-independent (OSG-CORE-22): unset
+// renders no server.workspaceStorageClass key so new claims use the cluster
+// default class, a set value renders for a managed, shared and operator gateway
+// alike, and the gateway data StorageClass is never set because the gateway is a
+// Deployment with no data claim (OSG-DBS-06).
+//
+// Verifies: OSG-CORE-22.01, OSG-CORE-22.02
+func TestBuild_WorkspaceStorageClass(t *testing.T) {
+	operatorWorkspace := &OperatorWorkspaceConfig{NamespaceLabelKey: "hypershell.io/gateway"}
+	const class = "ibmc-vpc-block-metro-10iops-tier"
+
+	tests := []struct {
+		name    string
+		builder ValuesBuilder
+		want    string // empty means the key must be absent
+	}{
+		{
+			name:    "managed gateway, setting unset omits the key",
+			builder: ValuesBuilder{Gateway: GatewayConfig{WorkspaceMode: "managed"}},
+		},
+		{
+			name: "operator gateway, setting unset omits the key",
+			builder: ValuesBuilder{
+				Gateway:                     GatewayConfig{WorkspaceMode: "operator"},
+				OperatorWorkspace:           operatorWorkspace,
+				OperatorNamespaceLabelKey:   operatorWorkspace.NamespaceLabelKey,
+				OperatorSandboxRuntimeClass: "kata",
+			},
+		},
+		{
+			name: "managed gateway renders the configured class",
+			builder: ValuesBuilder{
+				Gateway:               GatewayConfig{WorkspaceMode: "managed"},
+				WorkspaceStorageClass: class,
+			},
+			want: class,
+		},
+		{
+			name: "shared gateway renders the configured class",
+			builder: ValuesBuilder{
+				Gateway:               GatewayConfig{WorkspaceMode: "shared"},
+				WorkspaceStorageClass: class,
+			},
+			want: class,
+		},
+		{
+			name: "operator gateway renders the configured class",
+			builder: ValuesBuilder{
+				Gateway:                     GatewayConfig{WorkspaceMode: "operator"},
+				OperatorWorkspace:           operatorWorkspace,
+				OperatorNamespaceLabelKey:   operatorWorkspace.NamespaceLabelKey,
+				OperatorSandboxRuntimeClass: "kata",
+				WorkspaceStorageClass:       class,
+			},
+			want: class,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			builder := tc.builder
+			builder.Namespace = "openshell-deadbeefdeadbeef"
+			values, err := builder.Build()
+			if err != nil {
+				t.Fatalf("Build() returned error: %v", err)
+			}
+			server, _ := values["server"].(map[string]interface{})
+			if server == nil {
+				t.Fatalf("values carry no server block: %v", values)
+			}
+			got, present := server["workspaceStorageClass"]
+			if tc.want == "" {
+				if present {
+					t.Fatalf("server.workspaceStorageClass = %v, want the key omitted", got)
+				}
+			} else if got != tc.want {
+				t.Fatalf("server.workspaceStorageClass = %v, want %q", got, tc.want)
+			}
+			if data, present := server["dataStorageClass"]; present {
+				t.Errorf("server.dataStorageClass = %v, want the key never set", data)
+			}
+		})
+	}
+}
+
+// TestBuild_WorkspaceStorageClassRendersInChart guards the value path
+// end-to-end: the vendored chart must render the configured class as
+// workspace_storage_class in gateway.toml, and omit it when unset, for a
+// managed and an operator gateway. Skipped without a helm binary.
+//
+// Verifies: OSG-CORE-22.01, OSG-CORE-22.02
+func TestBuild_WorkspaceStorageClassRendersInChart(t *testing.T) {
+	helmBin, err := exec.LookPath("helm")
+	if err != nil {
+		t.Skip("helm binary not found on PATH")
+	}
+	chart, err := filepath.Abs(filepath.Join("..", "..", "..", "..", "charts", "openshell"))
+	if err != nil {
+		t.Fatalf("resolve chart path: %v", err)
+	}
+	operatorWorkspace := &OperatorWorkspaceConfig{NamespaceLabelKey: "hypershell.io/gateway"}
+	render := func(t *testing.T, builder ValuesBuilder) string {
+		t.Helper()
+		builder.Namespace = "openshell-deadbeefdeadbeef"
+		builder.Gateway.Image = "quay.io/test/gateway:v1"
+		builder.Gateway.SupervisorImage = "quay.io/test/supervisor:v1"
+		values, err := builder.Build()
+		if err != nil {
+			t.Fatalf("Build() returned error: %v", err)
+		}
+		raw, err := json.Marshal(values)
+		if err != nil {
+			t.Fatalf("marshal values: %v", err)
+		}
+		valuesFile := filepath.Join(t.TempDir(), "values.json")
+		if err := os.WriteFile(valuesFile, raw, 0o600); err != nil {
+			t.Fatalf("write values: %v", err)
+		}
+		out, err := exec.Command(helmBin, "template", "t", chart, "-f", valuesFile,
+			"--set", "agentSandbox.preflight.enabled=false").CombinedOutput()
+		if err != nil {
+			t.Fatalf("helm template: %v\n%s", err, out)
+		}
+		return string(out)
+	}
+
+	const want = `workspace_storage_class = "ibmc-vpc-block-metro-10iops-tier"`
+	for _, tc := range []struct {
+		name    string
+		builder ValuesBuilder
+	}{
+		{name: "managed", builder: ValuesBuilder{Gateway: GatewayConfig{WorkspaceMode: "managed"}}},
+		{name: "operator", builder: ValuesBuilder{
+			Gateway:                     GatewayConfig{WorkspaceMode: "operator"},
+			OperatorWorkspace:           operatorWorkspace,
+			OperatorNamespaceLabelKey:   operatorWorkspace.NamespaceLabelKey,
+			OperatorSandboxRuntimeClass: "kata",
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if out := render(t, tc.builder); strings.Contains(out, "workspace_storage_class") {
+				t.Errorf("unset setting rendered workspace_storage_class")
+			}
+			tc.builder.WorkspaceStorageClass = "ibmc-vpc-block-metro-10iops-tier"
+			if out := render(t, tc.builder); !strings.Contains(out, want) {
+				t.Errorf("rendered chart does not contain %q", want)
+			}
+		})
+	}
+}
+
 // TestBuild_SandboxRuntimeImageRendersInChart guards the value path itself: a
 // key the chart does not read silently no-ops, which leaves the runtime on the
 // moving chart default. It renders the vendored chart with the builder's values
@@ -991,7 +1142,7 @@ func TestBuild_AllowedPodLabels(t *testing.T) {
 // A gateway's own list that reaches the controller without the API server's
 // write-time validation fails the pass closed rather than rendering a label the
 // OpenShell driver would refuse.
-// Verifies: PLAT-DATA-45.02
+// Verifies: PLAT-DATA-46.02
 func TestBuild_RejectsInvalidGatewayAllowedPodLabels(t *testing.T) {
 	builder := ValuesBuilder{
 		Gateway:                 GatewayConfig{WorkspaceMode: "managed"},

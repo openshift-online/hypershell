@@ -239,7 +239,12 @@ All user-visible strings SHALL be declared with `defineMessages` and rendered th
 
 The BFF SHALL recognise `/dashboard` and `/metrics` as valid SPA shell routes (returning `index.html` for direct navigation and refresh) alongside `/`, `/gateways`, `/login`, `/gateways/new`, and `/gateways/:gatewayId`.
 
-When OIDC is enabled, browser navigations to `/metrics` SHALL require dashboard-operator authorization (WEB-OPS-04). Non-admin users SHALL be redirected to `/`. The SPA route module for `/metrics` SHALL wrap `GatewayMetricsDashboard` in the same `RequireDashboardAdmin` guard used by `/dashboard`.
+When OIDC is enabled, browser navigations to `/metrics` SHALL require dashboard-operator authorization (WEB-OPS-04). Non-admin users SHALL be redirected to `/`. The SPA route module for `/metrics` SHALL wrap `GatewayMetricsDashboard` in the shared route permission gate (`web-console/architecture.spec.md` WEB-AUTH-05) with the dashboard-operator access rule. The gate values are:
+
+- **Area:** gateway metrics.
+- **Signed-out explanation:** the same as the dashboard-operator dashboards (REL-DASH-04): the dashboard is available to platform administrators and dashboard viewers.
+- **No-role explanation:** the user doesn't have access to gateway metrics; they are available to platform administrators and dashboard viewers; ask a platform administrator for the `dashboard:viewer` role.
+- **Next action:** a link to the operational dashboard (`/dashboard`).
 
 The `route-contract.json` file SHALL declare `"dashboard": "dashboard"` and `"metrics": "metrics"` so the BFF and SPA share a single source of truth for each path.
 

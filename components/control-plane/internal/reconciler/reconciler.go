@@ -119,6 +119,10 @@ type GatewayReconciler struct {
 	// mutation admission cap rendered into every gateway (OSG-CORE-20); zero
 	// keeps OpenShell's default.
 	mutationAdmissionLimitPerCaller uint32
+	// workspaceStorageClass is the StorageClass of every new sandbox workspace
+	// claim (GATEWAY_WORKSPACE_STORAGE_CLASS, OSG-CORE-22); empty uses the
+	// cluster default StorageClass.
+	workspaceStorageClass string
 	// policyInterceptor, when set, renders the policy interceptor sidecar into
 	// every gateway's Helm values (OSG-CORE-19).
 	policyInterceptor PolicyInterceptorProvider
@@ -171,7 +175,7 @@ type GatewayReconciler struct {
 	// allowed_pod_labels of its own, and it applies to every workspace mode, so an
 	// integration labeling its own sandbox Pods works on a managed gateway; empty
 	// allows none (the OpenShell driver default). A gateway's own
-	// allowed_pod_labels (PLAT-DATA-45) is read from the watched Gateway, not from
+	// allowed_pod_labels (PLAT-DATA-46) is read from the watched Gateway, not from
 	// this deployment setting.
 	allowedPodLabels []string
 	// operatorNamespaceLabelKey is the administrator-approved label KEY used to
@@ -842,6 +846,7 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		IngressBaseDomain:           r.ingressBaseDomain,
 		GatewayResources:            r.gatewayResources,
 		SandboxRuntimeClass:         r.sandboxRuntimeClass,
+		WorkspaceStorageClass:       r.workspaceStorageClass,
 		AllowedPodLabels:            r.allowedPodLabels,
 		GatewayAllowedPodLabels:     gw.GetAllowedPodLabels(),
 		OperatorWorkspace:           r.operatorWorkspace,
@@ -1693,4 +1698,12 @@ func lastProvisioningPassFailed(gw *pb.Gateway) bool {
 // OpenShell's default.
 func (r *GatewayReconciler) SetMutationAdmissionLimitPerCaller(limit uint32) {
 	r.mutationAdmissionLimitPerCaller = limit
+}
+
+// SetWorkspaceStorageClass sets the StorageClass rendered as
+// server.workspaceStorageClass into every gateway's Helm values, in every
+// workspace mode (GATEWAY_WORKSPACE_STORAGE_CLASS, OSG-CORE-22). Empty omits the
+// key, so new sandbox workspace claims use the cluster default StorageClass.
+func (r *GatewayReconciler) SetWorkspaceStorageClass(class string) {
+	r.workspaceStorageClass = class
 }

@@ -410,13 +410,13 @@ func secretFileMount(secret, mountPath string) ([]corev1.Volume, []corev1.Volume
 	// pushes the label past 63 chars.
 	volName := sanitizeDNS1123WithHash("secret-" + secret)
 	return []corev1.Volume{{
-			Name:         volName,
-			VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: secret}},
-		}}, []corev1.VolumeMount{{
-			Name:      volName,
-			MountPath: mountPath,
-			ReadOnly:  true,
-		}}
+		Name:         volName,
+		VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: secret}},
+	}}, []corev1.VolumeMount{{
+		Name:      volName,
+		MountPath: mountPath,
+		ReadOnly:  true,
+	}}
 }
 
 // buildCoordinatorCronJob renders the coordinator CronJob: the schedule from the

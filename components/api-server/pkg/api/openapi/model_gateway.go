@@ -58,7 +58,7 @@ type Gateway struct {
 	DeployedBundle *string `json:"deployed_bundle,omitempty"`
 	// Release bundle a platform administrator wants this gateway to run, \"<bundle>[#<token>]\"; the token only forces a reapply, and \"current\" means the controller's own bundle (PLAT-DATA-33). Set through GatewayPatchRequest by platform:admin only.
 	TargetBundle *string `json:"target_bundle,omitempty"`
-	// Sandbox Pod label allowlist for this gateway: the label keys or \"<prefix>/_*\" patterns a gateway client may set on the sandbox Pods it creates here (PLAT-DATA-45, OSG-CORE-21). Absent means \"inherit the deployment-wide GATEWAY_ALLOWED_POD_LABELS\"; an operator gateway's GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels is still unioned on top. Set through GatewayPatchRequest by platform:admin only.
+	// Sandbox Pod label allowlist for this gateway: the label keys or \"<prefix>/_*\" patterns a gateway client may set on the sandbox Pods it creates here (PLAT-DATA-46, OSG-CORE-21). Absent means \"inherit the deployment-wide GATEWAY_ALLOWED_POD_LABELS\"; an operator gateway's GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels is still unioned on top. Set through GatewayPatchRequest by platform:admin only.
 	AllowedPodLabels []string `json:"allowed_pod_labels,omitempty"`
 	// JSON-encoded OIDC authentication configuration (auto-populated by Keycloak provisioning)
 	Oidc *string `json:"oidc,omitempty"`

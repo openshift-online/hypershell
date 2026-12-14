@@ -460,6 +460,12 @@ describe("AccessPage", () => {
       }),
     );
     await user1.click(await screen.findByText(/Dana Scully/u));
+    // A pointer selection keeps focus in the input (WEB-UIEX-09).
+    expect(document.activeElement).toBe(
+      within(dialog).getByRole("combobox", {
+        name: "Search the identity directory",
+      }),
+    );
 
     // Owner is offered to owner callers.
     expect(within(dialog).getByRole("radio", { name: /Owner/u })).toBeTruthy();
@@ -476,6 +482,148 @@ describe("AccessPage", () => {
     });
   });
 
+  /** Types into the Person picker and waits for the people it lists. */
+  async function searchPeople(user1: ReturnType<typeof userEvent.setup>) {
+    await user1.click(screen.getByRole("button", { name: "Grant access" }));
+    const dialog = screen.getByRole("dialog", { name: "Grant access" });
+    const picker = within(dialog).getByRole("combobox", {
+      name: "Search the identity directory",
+    });
+    await user1.type(picker, "da");
+    await waitFor(
+      () => {
+        expect(mocks.search).toHaveBeenCalledWith(
+          "gateway-1",
+          "da",
+          expect.any(AbortSignal),
+        );
+      },
+      { timeout: 2_000 },
+    );
+    // Found by role, so an option the modal hides from assistive
+    // technologies is not found (WEB-UIEX-09).
+    const dana = await screen.findByRole("option", { name: /Dana Scully/u });
+    return { dana, dialog, picker };
+  }
+
+  // Verifies: WEB-ACC-04.03, WEB-UIEX-09.02
+  it("selects a person with the keyboard without submitting the dialog", async () => {
+    const user1 = userEvent.setup();
+    mocks.search.mockResolvedValue([
+      { name: "Dana Scully", username: "dana" },
+      { name: "Dan Ortiz", username: "dortiz" },
+    ]);
+    renderPage();
+    await screen.findByText("Olivia Owner");
+    const { dana, dialog, picker } = await searchPeople(user1);
+    const dan = screen.getByRole("option", { name: /Dan Ortiz/u });
+    expect(dana.closest('[aria-hidden="true"]')).toBeNull();
+    expect(picker.getAttribute("aria-activedescendant")).toBeNull();
+
+    await user1.keyboard("{ArrowDown}");
+    expect(picker.getAttribute("aria-activedescendant")).toBe(dana.id);
+    expect(dana.textContent).toContain("dana");
+    // Focus wraps at each end.
+    await user1.keyboard("{ArrowUp}");
+    expect(picker.getAttribute("aria-activedescendant")).toBe(dan.id);
+    await user1.keyboard("{ArrowDown}");
+    expect(picker.getAttribute("aria-activedescendant")).toBe(dana.id);
+
+    await user1.keyboard("{Enter}");
+    expect(
+      await within(dialog).findByRole("radio", { name: /Owner/u }),
+    ).toBeTruthy();
+    expect((picker as HTMLInputElement).value).toBe("Dana Scully");
+    expect(document.activeElement).toBe(picker);
+    expect(picker.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("dialog", { name: "Grant access" })).toBe(dialog);
+    expect(mocks.grant).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-UIEX-09.03
+  it("closes the person menu with the first Escape and the dialog with the second", async () => {
+    const user1 = userEvent.setup();
+    mocks.search.mockResolvedValue([{ name: "Dana Scully", username: "dana" }]);
+    renderPage();
+    await screen.findByText("Olivia Owner");
+    const { dialog, picker } = await searchPeople(user1);
+
+    // Enter with no focused option selects nothing and submits nothing.
+    await user1.keyboard("{Enter}");
+    expect(screen.getByRole("option", { name: /Dana Scully/u })).toBeTruthy();
+    expect(within(dialog).queryByRole("radio", { name: /Owner/u })).toBeNull();
+    expect(mocks.grant).not.toHaveBeenCalled();
+
+    await user1.keyboard("{Escape}");
+    expect(picker.getAttribute("aria-expanded")).toBe("false");
+    expect((picker as HTMLInputElement).value).toBe("da");
+    expect(document.activeElement).toBe(picker);
+    expect(screen.getByRole("dialog", { name: "Grant access" })).toBe(dialog);
+
+    await user1.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Grant access" })).toBeNull();
+    });
+  });
+
+  // Verifies: WEB-UIEX-09.06
+  it("closes the person menu with Tab and moves to the next control", async () => {
+    const user1 = userEvent.setup();
+    mocks.search.mockResolvedValue([{ name: "Dana Scully", username: "dana" }]);
+    renderPage();
+    await screen.findByText("Olivia Owner");
+    const { dialog, picker } = await searchPeople(user1);
+    await user1.keyboard("{ArrowDown}");
+    expect(picker.getAttribute("aria-activedescendant")).not.toBeNull();
+
+    await user1.keyboard("{Tab}");
+    expect(picker.getAttribute("aria-expanded")).toBe("false");
+    expect(picker.getAttribute("aria-activedescendant")).toBeNull();
+    expect((picker as HTMLInputElement).value).toBe("da");
+    expect(within(dialog).queryByRole("radio", { name: /Owner/u })).toBeNull();
+    // Focus moves on to a control in the dialog, not into the menu.
+    expect(document.activeElement).not.toBe(picker);
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(screen.getByRole("dialog", { name: "Grant access" })).toBe(dialog);
+    expect(mocks.grant).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-UIEX-09.05
+  it("skips the person loading option and does not submit on Enter", async () => {
+    const user1 = userEvent.setup();
+    renderPage();
+    await screen.findByText("Olivia Owner");
+    mocks.search.mockReturnValue(new Promise(() => undefined));
+    await user1.click(screen.getByRole("button", { name: "Grant access" }));
+    const dialog = screen.getByRole("dialog", { name: "Grant access" });
+    const picker = within(dialog).getByRole("combobox", {
+      name: "Search the identity directory",
+    });
+    await user1.type(picker, "da");
+    await waitFor(
+      () => {
+        expect(mocks.search).toHaveBeenCalledWith(
+          "gateway-1",
+          "da",
+          expect.any(AbortSignal),
+        );
+      },
+      { timeout: 2_000 },
+    );
+    expect(picker.getAttribute("aria-expanded")).toBe("true");
+
+    await user1.keyboard("{ArrowDown}");
+    expect(picker.getAttribute("aria-activedescendant")).toBeNull();
+    await user1.keyboard("{ArrowUp}");
+    expect(picker.getAttribute("aria-activedescendant")).toBeNull();
+    await user1.keyboard("{Enter}");
+    expect(picker.getAttribute("aria-expanded")).toBe("true");
+    expect(within(dialog).queryByRole("radio", { name: /Owner/u })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Grant access" })).toBe(dialog);
+    expect(mocks.grant).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-ACC-05.12
   it("shows the workspace-access command after granting the user role", async () => {
     const user1 = userEvent.setup();
     mocks.search.mockResolvedValue([
@@ -505,12 +653,12 @@ describe("AccessPage", () => {
         username: "dana",
       });
     });
-    // The dialog stays open with the default-workspace result and a collapsed
-    // advanced command for adding the user to another workspace.
+    // The dialog stays open with the result and a collapsed advanced command
+    // for adding the user to another workspace. The grant response tracks no
+    // membership, so the result makes no default-workspace claim.
     const resultDialog = screen.getByRole("dialog", { name: "Access granted" });
-    expect(resultDialog.textContent).toContain(
-      "This user can now use the default workspace.",
-    );
+    expect(within(resultDialog).getByText("Access granted.")).toBeTruthy();
+    expect(resultDialog.textContent).not.toContain("can now use");
     const collapsedCommand = within(resultDialog).getByText(
       /openshell workspace member add/u,
     );
@@ -556,16 +704,64 @@ describe("AccessPage", () => {
     ).toBeTruthy();
   });
 
-  it.each(["before submission", "after a bootstrap failure"])(
-    "allows a user grant to opt out of default-workspace membership %s",
-    async (when) => {
+  // Verifies: WEB-ACC-05.06
+  it("allows a user grant to opt out of default-workspace membership", async () => {
+    const user1 = userEvent.setup();
+    mocks.search.mockResolvedValue([
+      { name: "Dana Scully", subject: "sub-dana", username: "dana" },
+    ]);
+    renderPage();
+    await screen.findByText("Olivia Owner");
+
+    await user1.click(screen.getByRole("button", { name: "Grant access" }));
+    const dialog = screen.getByRole("dialog", { name: "Grant access" });
+    await user1.click(
+      within(dialog).getByRole("combobox", {
+        name: "Search the identity directory",
+      }),
+    );
+    await user1.click(await screen.findByText(/Dana Scully/u));
+    await user1.click(within(dialog).getByRole("radio", { name: /User/u }));
+    const defaultWorkspace = within(dialog).getByRole("checkbox", {
+      name: "Automatically add this user to the default workspace",
+    });
+    expect((defaultWorkspace as HTMLInputElement).checked).toBe(true);
+    await user1.click(defaultWorkspace);
+    await user1.click(
+      within(dialog).getByRole("button", { name: "Grant access" }),
+    );
+
+    await waitFor(() => {
+      expect(mocks.grant).toHaveBeenCalledWith("gateway-1", {
+        role: "user",
+        skipDefaultWorkspaceBootstrap: true,
+        subject: "sub-dana",
+        username: "dana",
+      });
+    });
+    expect(
+      screen.getByText("Access granted without default-workspace access."),
+    ).toBeTruthy();
+  });
+
+  describe("default-workspace membership state", () => {
+    const dana: GatewayAccessGrantRecord = {
+      grantedAt: "2026-12-01T09:00:00Z",
+      name: "Dana Scully",
+      role: "user",
+      roleBindingId: "rb-dana",
+      userId: "u-dana",
+      username: "dana",
+      workspaces: [],
+    };
+
+    async function grantDana() {
       const user1 = userEvent.setup();
       mocks.search.mockResolvedValue([
         { name: "Dana Scully", subject: "sub-dana", username: "dana" },
       ]);
       renderPage();
       await screen.findByText("Olivia Owner");
-
       await user1.click(screen.getByRole("button", { name: "Grant access" }));
       const dialog = screen.getByRole("dialog", { name: "Grant access" });
       await user1.click(
@@ -575,55 +771,234 @@ describe("AccessPage", () => {
       );
       await user1.click(await screen.findByText(/Dana Scully/u));
       await user1.click(within(dialog).getByRole("radio", { name: /User/u }));
-      const defaultWorkspace = within(dialog).getByRole("checkbox", {
-        name: "Automatically add this user to the default workspace",
-      });
-      expect((defaultWorkspace as HTMLInputElement).checked).toBe(true);
-      const grantButton = within(dialog).getByRole("button", {
-        name: "Grant access",
-      });
-      if (when === "after a bootstrap failure") {
-        const detail =
-          "The OpenShell gateway rejected the request to add this identity to the default workspace.";
-        mocks.grant.mockRejectedValueOnce(
-          new GatewayOperationError("unavailable", {
-            code: "default-workspace-bootstrap-failed",
-            detail,
-          }),
-        );
-        await user1.click(grantButton);
-        expect(await within(dialog).findByText(detail)).toBeTruthy();
-        expect(mocks.grant).toHaveBeenCalledWith(
-          "gateway-1",
-          expect.objectContaining({
-            username: "dana",
-            skipDefaultWorkspaceBootstrap: false,
-          }),
-        );
-        await user1.click(
-          within(dialog).getByRole("button", {
-            name: "Retry without adding to the default workspace",
-          }),
-        );
-        expect(mocks.grant).toHaveBeenCalledTimes(2);
-      } else {
-        await user1.click(defaultWorkspace);
-        await user1.click(grantButton);
-      }
+      await user1.click(
+        within(dialog).getByRole("button", { name: "Grant access" }),
+      );
+      return screen.findByRole("dialog", { name: "Access granted" });
+    }
 
-      await waitFor(() => {
-        expect(mocks.grant).toHaveBeenCalledWith("gateway-1", {
-          role: "user",
-          skipDefaultWorkspaceBootstrap: true,
-          subject: "sub-dana",
-          username: "dana",
-        });
-      });
+    // Verifies: WEB-ACC-05.08
+    it("shows each row's default-workspace state", async () => {
+      mocks.list.mockResolvedValue(
+        accessPage(
+          [
+            creator,
+            { ...user, defaultWorkspace: { status: "ready" } },
+            { ...dana, defaultWorkspace: { status: "pending" } },
+            {
+              ...securityScanner,
+              defaultWorkspace: {
+                message: "gateway OIDC client is not ready",
+                reason: "gateway_oidc_not_ready",
+                status: "failed",
+              },
+            },
+            {
+              ...user,
+              defaultWorkspace: { status: "failed" },
+              name: "Fay Fallback",
+              roleBindingId: "rb-fay",
+              userId: "u-fay",
+              username: "fay",
+            },
+          ],
+          ownerCapabilities,
+        ),
+      );
+      renderPage();
+
       expect(
-        screen.getByText("Access granted without default-workspace access."),
+        await screen.findByText("Added to the default workspace"),
       ).toBeTruthy();
-    },
-  );
+      expect(
+        screen.getByText("Adding to the default workspace..."),
+      ).toBeTruthy();
+      expect(
+        screen.getAllByText("Not added to the default workspace"),
+      ).toHaveLength(2);
+      expect(
+        screen.getByText(
+          "gateway OIDC client is not ready. HyperShell retries automatically.",
+        ),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(
+          "The gateway did not accept the request. HyperShell retries automatically.",
+        ),
+      ).toBeTruthy();
+    });
+
+    // Verifies: WEB-ACC-05.09
+    it("refreshes the access list until no row is pending", async () => {
+      mocks.list
+        .mockResolvedValueOnce(
+          accessPage(
+            [creator, { ...dana, defaultWorkspace: { status: "pending" } }],
+            ownerCapabilities,
+          ),
+        )
+        .mockResolvedValue(
+          accessPage(
+            [creator, { ...dana, defaultWorkspace: { status: "ready" } }],
+            ownerCapabilities,
+          ),
+        );
+      renderPage();
+
+      expect(
+        await screen.findByText("Adding to the default workspace..."),
+      ).toBeTruthy();
+      const ready = await screen.findByText(
+        "Added to the default workspace",
+        undefined,
+        { timeout: 8_000 },
+      );
+      expect(ready).toBeTruthy();
+      const calls = mocks.list.mock.calls.length;
+      await new Promise((resolve) => setTimeout(resolve, 3_500));
+      expect(mocks.list.mock.calls.length).toBe(calls);
+    }, 20_000);
+
+    // Verifies: WEB-ACC-05.10
+    it("says the user is being added while the membership is pending, then ready", async () => {
+      let resolveFollow: (page: GatewayAccessPage) => void = () => undefined;
+      mocks.grant.mockResolvedValue({
+        ...dana,
+        defaultWorkspace: { status: "pending" },
+      });
+      mocks.list.mockImplementation(
+        (_gatewayId: string, request: { search: string }) =>
+          request.search === "dana"
+            ? new Promise<GatewayAccessPage>((resolve) => {
+                resolveFollow = resolve;
+              })
+            : Promise.resolve(accessPage([creator], ownerCapabilities)),
+      );
+
+      const result = await grantDana();
+      expect(
+        within(result).getByText(
+          "Access granted. Adding this user to the default workspace... The default workspace is shared with other gateway users.",
+        ),
+      ).toBeTruthy();
+      expect(result.textContent).not.toContain("can now use");
+      await waitFor(() => {
+        expect(mocks.list).toHaveBeenCalledWith(
+          "gateway-1",
+          expect.objectContaining({ search: "dana", size: 10 }),
+          expect.any(AbortSignal),
+        );
+      });
+
+      resolveFollow(
+        accessPage(
+          [{ ...dana, defaultWorkspace: { status: "ready" } }],
+          ownerCapabilities,
+        ),
+      );
+      expect(
+        await within(result).findByText(
+          "Access granted. This user can now use the default workspace. The default workspace is shared with other gateway users.",
+        ),
+      ).toBeTruthy();
+    });
+
+    // Verifies: WEB-ACC-05.11
+    it("explains a failed membership and says HyperShell retries", async () => {
+      mocks.grant.mockResolvedValue({
+        ...dana,
+        defaultWorkspace: { status: "pending" },
+      });
+      mocks.list.mockImplementation(
+        (_gatewayId: string, request: { search: string }) =>
+          Promise.resolve(
+            request.search === "dana"
+              ? accessPage(
+                  [
+                    {
+                      ...dana,
+                      defaultWorkspace: {
+                        message: "The gateway refused the member.",
+                        reason: "default_workspace_bootstrap_failed",
+                        status: "failed",
+                      },
+                    },
+                  ],
+                  ownerCapabilities,
+                )
+              : accessPage([creator], ownerCapabilities),
+          ),
+      );
+
+      const result = await grantDana();
+      expect(
+        await within(result).findByText(
+          "Access granted. HyperShell could not add this user to the default workspace yet. Reason: The gateway refused the member. HyperShell retries automatically.",
+        ),
+      ).toBeTruthy();
+      expect(
+        within(result).queryByRole("button", { name: /Retry/u }),
+      ).toBeNull();
+    });
+
+    // Verifies: WEB-ACC-05.10
+    it.each(["the row is not in the result", "the read fails"])(
+      "stops reading the access list when %s",
+      async (when) => {
+        mocks.grant.mockResolvedValue({
+          ...dana,
+          defaultWorkspace: { status: "pending" },
+        });
+        mocks.list.mockImplementation(
+          (_gatewayId: string, request: { search: string }) => {
+            if (request.search !== "dana") {
+              return Promise.resolve(accessPage([creator], ownerCapabilities));
+            }
+            return when === "the read fails"
+              ? Promise.reject(new GatewayOperationError("unavailable"))
+              : Promise.resolve(accessPage([], ownerCapabilities));
+          },
+        );
+        const isFollow = (call: unknown[]) =>
+          (call[1] as { search: string }).search === "dana";
+        const followCalls = () => mocks.list.mock.calls.filter(isFollow).length;
+
+        const result = await grantDana();
+        await waitFor(() => {
+          expect(followCalls()).toBe(1);
+        });
+        await new Promise((resolve) => setTimeout(resolve, 3_500));
+        expect(followCalls()).toBe(1);
+        // The result keeps the state that the grant answered.
+        expect(
+          within(result).getByText(
+            "Access granted. Adding this user to the default workspace... The default workspace is shared with other gateway users.",
+          ),
+        ).toBeTruthy();
+      },
+      20_000,
+    );
+
+    // Verifies: WEB-ACC-05.10
+    it("shows a ready grant response without reading the list again", async () => {
+      mocks.grant.mockResolvedValue({
+        ...dana,
+        defaultWorkspace: { status: "ready" },
+      });
+
+      const result = await grantDana();
+      expect(
+        within(result).getByText(
+          "Access granted. This user can now use the default workspace. The default workspace is shared with other gateway users.",
+        ),
+      ).toBeTruthy();
+      expect(mocks.list).not.toHaveBeenCalledWith(
+        "gateway-1",
+        expect.objectContaining({ search: "dana" }),
+        expect.any(AbortSignal),
+      );
+    });
+  });
 
   it("re-opens the workspace-access command from a row icon", async () => {
     const user1 = userEvent.setup();
@@ -968,6 +1343,140 @@ describe("AccessPage", () => {
       ).toBeTruthy();
     });
 
+    // Verifies: WEB-ACC-12.07, WEB-UIEX-09.01, WEB-UIEX-09.04
+    it("finds and selects an account with the keyboard", async () => {
+      mocks.findAccounts.mockResolvedValue({ ...ownedAccounts, total: 42 });
+      const { dialog, finder, user1 } = await openAccountChoice();
+
+      // Each typed character renders the dialog again while the menu is open.
+      await user1.type(finder, "rel");
+      await waitFor(
+        () => {
+          expect(mocks.findAccounts).toHaveBeenCalledWith(
+            "rel",
+            expect.any(AbortSignal),
+          );
+        },
+        { timeout: 2_000 },
+      );
+      const ready = await screen.findByRole("option", {
+        name: /release-pipeline/u,
+      });
+      const disabled = screen.getByRole("option", { name: /payments-ci/u });
+      const provisioning = screen.getByRole("option", {
+        name: /docs-preview-bot/u,
+      });
+      for (const option of [ready, disabled, provisioning]) {
+        expect(option.closest('[aria-hidden="true"]')).toBeNull();
+      }
+      expect(
+        screen.getByText(
+          "More accounts match. Refine your search to see them.",
+        ),
+      ).toBeTruthy();
+
+      // Enter with no focused option selects nothing.
+      await user1.keyboard("{Enter}");
+      expect(mocks.lookup).not.toHaveBeenCalled();
+
+      await user1.keyboard("{ArrowDown}");
+      expect(finder.getAttribute("aria-activedescendant")).toBe(ready.id);
+      await user1.keyboard("{ArrowDown}");
+      expect(finder.getAttribute("aria-activedescendant")).toBe(disabled.id);
+      expect(disabled.getAttribute("aria-disabled")).toBe("true");
+      expect(disabled.textContent).toContain(
+        "Disabled - enable it before granting access",
+      );
+      // An unavailable account is reached but Enter does not select it.
+      await user1.keyboard("{Enter}");
+      expect(screen.getByRole("option", { name: /payments-ci/u })).toBe(
+        disabled,
+      );
+      expect(mocks.lookup).not.toHaveBeenCalled();
+
+      // The "more accounts match" status option is skipped in both directions.
+      await user1.keyboard("{ArrowDown}");
+      expect(finder.getAttribute("aria-activedescendant")).toBe(
+        provisioning.id,
+      );
+      await user1.keyboard("{ArrowDown}");
+      expect(finder.getAttribute("aria-activedescendant")).toBe(ready.id);
+      await user1.keyboard("{ArrowUp}");
+      expect(finder.getAttribute("aria-activedescendant")).toBe(
+        provisioning.id,
+      );
+
+      // Enter selects as a pointer selection does: the client ID lookup runs.
+      await user1.keyboard("{ArrowDown}{Enter}");
+      await waitFor(() => {
+        expect(mocks.lookup).toHaveBeenCalledWith(
+          "gateway-1",
+          "hs-psa-Rp1",
+          expect.any(AbortSignal),
+        );
+      });
+      expect((finder as HTMLInputElement).value).toBe("release-pipeline");
+      expect(document.activeElement).toBe(finder);
+      expect(mocks.grant).not.toHaveBeenCalled();
+
+      // The first Escape closes the menu, the second closes the dialog.
+      await user1.keyboard("{ArrowDown}");
+      expect(finder.getAttribute("aria-expanded")).toBe("true");
+      await user1.keyboard("{Escape}");
+      expect(finder.getAttribute("aria-expanded")).toBe("false");
+      expect(screen.getByRole("dialog", { name: "Grant access" })).toBe(dialog);
+      await user1.keyboard("{Escape}");
+      await waitFor(() => {
+        expect(
+          screen.queryByRole("dialog", { name: "Grant access" }),
+        ).toBeNull();
+      });
+    });
+
+    // Verifies: WEB-UIEX-09.06
+    it("closes the account menu with Tab and moves to the next control", async () => {
+      mocks.findAccounts.mockResolvedValue(ownedAccounts);
+      const { dialog, finder, user1 } = await openAccountChoice();
+      await user1.type(finder, "rel");
+      await waitFor(
+        () => {
+          expect(mocks.findAccounts).toHaveBeenCalledWith(
+            "rel",
+            expect.any(AbortSignal),
+          );
+        },
+        { timeout: 2_000 },
+      );
+      await screen.findByRole("option", { name: /release-pipeline/u });
+      await user1.keyboard("{ArrowDown}");
+      expect(finder.getAttribute("aria-activedescendant")).not.toBeNull();
+
+      await user1.keyboard("{Tab}");
+      expect(finder.getAttribute("aria-expanded")).toBe("false");
+      expect(finder.getAttribute("aria-activedescendant")).toBeNull();
+      expect((finder as HTMLInputElement).value).toBe("rel");
+      expect(mocks.lookup).not.toHaveBeenCalled();
+      // Focus moves on to a control in the dialog, not into the menu.
+      expect(document.activeElement).not.toBe(finder);
+      expect(dialog.contains(document.activeElement)).toBe(true);
+      expect(screen.getByRole("dialog", { name: "Grant access" })).toBe(dialog);
+    });
+
+    // Verifies: WEB-ACC-12.02
+    it("keeps the menu closed for a pasted client ID on ArrowDown", async () => {
+      const { finder, user1 } = await openAccountChoice();
+      await user1.click(finder);
+      await user1.paste("hs-psa-Ml9");
+      await user1.keyboard("{ArrowDown}");
+      await user1.keyboard("{ArrowUp}");
+      expect(finder.getAttribute("aria-expanded")).toBe("false");
+      await waitFor(() => {
+        expect(
+          screen.queryByRole("option", { name: /release-pipeline/u }),
+        ).toBeNull();
+      });
+    });
+
     // Verifies: WEB-ACC-12.02
     it("looks up a pasted client ID instead of searching the list", async () => {
       mocks.lookup.mockResolvedValue({
@@ -1136,6 +1645,10 @@ describe("AccessPage", () => {
 
     // Verifies: WEB-ACC-13.01
     it("grants with the looked-up ID and shows the account result", async () => {
+      mocks.grant.mockResolvedValue({
+        ...securityScanner,
+        defaultWorkspace: { status: "ready" },
+      });
       mocks.lookup.mockResolvedValue({
         hasAccess: false,
         id: "psa-8Tr5",
@@ -1174,6 +1687,10 @@ describe("AccessPage", () => {
 
     // Verifies: WEB-ACC-13.01
     it("keeps the account result when the lookup refetches after the grant", async () => {
+      mocks.grant.mockResolvedValue({
+        ...securityScanner,
+        defaultWorkspace: { status: "ready" },
+      });
       mocks.lookup.mockResolvedValue({
         hasAccess: false,
         id: "psa-8Tr5",
@@ -1211,6 +1728,65 @@ describe("AccessPage", () => {
       ).toBeTruthy();
       expect(within(result).queryByText(/This user can now use/u)).toBeNull();
     });
+
+    const accountResults = [
+      {
+        name: "pending",
+        state: { status: "pending" },
+        text: "Access granted. Adding the account ml-training-scheduler to the default workspace... The default workspace is shared with other gateway users.",
+      },
+      {
+        name: "failed",
+        state: {
+          message: "gateway OIDC client is not ready",
+          status: "failed",
+        },
+        text: "Access granted. HyperShell could not add the account ml-training-scheduler to the default workspace yet. Reason: gateway OIDC client is not ready. HyperShell retries automatically.",
+      },
+      {
+        name: "untracked",
+        state: undefined,
+        text: "Access granted to the account ml-training-scheduler.",
+      },
+    ];
+
+    // Verifies: WEB-ACC-13.01
+    it.each(accountResults)(
+      "shows the account result when the membership is $name",
+      async ({ state, text }) => {
+        mocks.lookup.mockResolvedValue({
+          hasAccess: false,
+          id: "psa-8Tr5",
+          name: "ml-training-scheduler",
+          status: "ready",
+        });
+        // The account is not on the access list page, so a pending result
+        // keeps the state of the grant response.
+        mocks.grant.mockResolvedValue({
+          ...securityScanner,
+          clientId: "hs-psa-8Tr5xx",
+          defaultWorkspace: state,
+          name: "ml-training-scheduler",
+          roleBindingId: "rb-ml-training-scheduler",
+          serviceAccountId: "psa-8Tr5",
+          userId: "u-ml-training-scheduler",
+          username: "service-account-hs-psa-8Tr5xx",
+        });
+        const { dialog, finder, user1 } = await openAccountChoice();
+        await user1.click(finder);
+        await user1.paste("hs-psa-8Tr5xx");
+        await within(dialog).findByText("Found ml-training-scheduler");
+        await user1.click(
+          within(dialog).getByRole("button", { name: "Grant access" }),
+        );
+
+        const result = await screen.findByRole("dialog", {
+          name: "Access granted",
+        });
+        expect(within(result).getByText(text)).toBeTruthy();
+        expect(result.textContent).not.toContain("can now use");
+      },
+    );
 
     // Verifies: WEB-ACC-13.02
     it("keeps the selection and explains a 409 grant refusal", async () => {

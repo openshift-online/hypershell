@@ -142,7 +142,7 @@ func TestFieldPolicyTargetBundleNeedsPlatformAdmin(t *testing.T) {
 // allowed_pod_labels takes the same write path as target_bundle: only a request
 // the REST PATCH handler marked as a platform:admin caller may change it, for
 // every writer class, and re-sending the stored value is a no-op.
-// Verifies: PLAT-DATA-45.05, PLAT-DATA-45.06, SEC-RBAC-36.04, SEC-RBAC-36.05
+// Verifies: PLAT-DATA-46.05, PLAT-DATA-46.06, SEC-RBAC-36.04, SEC-RBAC-36.05
 func TestFieldPolicyAllowedPodLabelsNeedsPlatformAdmin(t *testing.T) {
 	stored := &Gateway{Name: "gw", ClusterId: "c1", AllowedPodLabels: encodeAllowedPodLabels([]string{"openclaw.dev/*"})}
 	changed := &Gateway{Name: "gw", ClusterId: "c1", AllowedPodLabels: encodeAllowedPodLabels([]string{"app.kubernetes.io/name"})}

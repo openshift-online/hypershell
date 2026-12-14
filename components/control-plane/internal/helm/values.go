@@ -129,6 +129,11 @@ type ValuesBuilder struct {
 	// Set to "kata" or "kata-remote" to run sandboxes inside lightweight VMs.
 	// For an operator-mode gateway it is overridden by OperatorSandboxRuntimeClass.
 	SandboxRuntimeClass string
+	// WorkspaceStorageClass sets server.workspaceStorageClass, the StorageClass
+	// of every new sandbox workspace PersistentVolumeClaim, for every workspace
+	// mode (GATEWAY_WORKSPACE_STORAGE_CLASS, OSG-CORE-22). Empty omits the key,
+	// so new claims bind through the cluster's default StorageClass.
+	WorkspaceStorageClass string
 	// AllowedPodLabels is the deployment-wide set of Pod label keys, or
 	// `<prefix>/*` patterns, gateway clients may set on their sandbox Pods
 	// (GATEWAY_ALLOWED_POD_LABELS). It is the default for every gateway that does
@@ -139,7 +144,7 @@ type ValuesBuilder struct {
 	// default: no client-settable Pod labels (OSG-CORE-21).
 	AllowedPodLabels []string
 	// GatewayAllowedPodLabels is this gateway's own sandbox Pod label allowlist,
-	// from the Gateway's allowed_pod_labels field (PLAT-DATA-45). When set it
+	// from the Gateway's allowed_pod_labels field (PLAT-DATA-46). When set it
 	// replaces the deployment-wide AllowedPodLabels for this gateway; an operator
 	// gateway's trust-configuration patterns are still unioned on top
 	// (OSG-CORE-21, OSG-OPWS-08). Empty means "inherit the deployment-wide
@@ -263,6 +268,14 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 	if b.SandboxRuntimeClass != "" {
 		setNestedValue(values, b.SandboxRuntimeClass, "server", "defaultRuntimeClassName")
 	}
+	// The workspace StorageClass is deployment-wide and mode-independent
+	// (OSG-CORE-22). It is set only when configured, so an unset setting keeps
+	// the chart's empty default and claims use the cluster default class. The
+	// gateway data StorageClass (server.dataStorageClass) is never set: the
+	// gateway is a Deployment with no data claim (OSG-DBS-06).
+	if b.WorkspaceStorageClass != "" {
+		setNestedValue(values, b.WorkspaceStorageClass, "server", "workspaceStorageClass")
+	}
 
 	// Workspace mode is always passed: every stored gateway carries one, so the
 	// chart default never decides it. Managed mode also pins a per-gateway unique
@@ -315,7 +328,7 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 	if err := validateAllowedPodLabels(b.GatewayAllowedPodLabels); err != nil {
 		// A value that reaches the controller without passing the API server's
 		// write-time validation fails the pass closed rather than rendering a
-		// label the driver would refuse or silently drop (PLAT-DATA-45).
+		// label the driver would refuse or silently drop (PLAT-DATA-46).
 		return fmt.Errorf("gateway allowed_pod_labels: %w", err)
 	}
 	if allowedPodLabels := b.allowedPodLabels(); len(allowedPodLabels) > 0 {
