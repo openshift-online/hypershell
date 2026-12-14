@@ -191,9 +191,19 @@ func refusePlatformServiceAccounts(resources []Resource) error {
 		platformServiceAccountKind, strings.Join(refused, ", "))
 }
 
+// EmptyStdinError, when not nil, is the error 'apply -f -' returns when its
+// standard input holds no resource document, before any request. The browser
+// module sets it, so an empty here-document is not reported as a success
+// (CLI-WASM-04). The native hsctl leaves it nil and applies nothing.
+var EmptyStdinError error
+
 func loadFromFile(path string) ([]Resource, error) {
 	if path == "-" {
-		return parseYAMLStream(os.Stdin)
+		resources, err := parseYAMLStream(os.Stdin)
+		if err == nil && len(resources) == 0 && EmptyStdinError != nil {
+			return nil, EmptyStdinError
+		}
+		return resources, err
 	}
 
 	info, err := os.Stat(path)

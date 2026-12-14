@@ -149,6 +149,10 @@ func TestBridgeRejectsInvalidArgv(t *testing.T) {
 		"two arrays":        {[]any{"list"}, []any{"gateways"}},
 		"null item":         {[]any{"list", nil}},
 		"undefined (empty)": {js.Undefined()},
+		"number stdin":      {[]any{"apply", "-f", "-"}, 42},
+		"null stdin":        {[]any{"apply", "-f", "-"}, nil},
+		"array stdin":       {[]any{"apply", "-f", "-"}, []any{"kind: Repository"}},
+		"three arguments":   {[]any{"apply", "-f", "-"}, "kind: Repository\n", "x"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			res := await(t, call(t, args...))
@@ -168,6 +172,24 @@ func TestBridgeRejectsInvalidArgv(t *testing.T) {
 	}
 	if js.Global().Get("hsctlRun").Type() != js.TypeFunction {
 		t.Error("hsctlRun is not a global function")
+	}
+}
+
+// Verifies: CLI-WASM-02.04, CLI-WASM-06
+func TestNonStringStdinIsAUsageError(t *testing.T) {
+	rec := install(t)
+	res := await(t, call(t, js.ValueOf([]any{"apply", "-f", "-"}), 42))
+	if res.exitCode != 2 || !strings.Contains(res.stderr, "stdin is optional and must be a string") {
+		t.Errorf("hsctlRun with stdin 42 = %+v, want exit code 2 and the usage message", res)
+	}
+	if sent := rec.sent(); len(sent) != 0 {
+		t.Errorf("sent %+v, want no request", sent)
+	}
+
+	// An undefined stdin is the same as no stdin.
+	res = await(t, call(t, js.ValueOf([]any{"list", "gateways"}), js.Undefined()))
+	if res.exitCode != 0 {
+		t.Errorf("list gateways with undefined stdin = %+v, want success", res)
 	}
 }
 
@@ -443,9 +465,8 @@ func TestLocalOnlyCommandsAndFlags(t *testing.T) {
 		{[]string{"update", "gateway", "3f2a", "--body", "gateway.json"}, false},
 		{[]string{"create", "platformGatewayPolicy", "--name", "p", "--cedar-file", "-"}, false},
 		{[]string{"create", "serviceAccount", "--gateway-id", "g1", "--name", "ci", "--output-file", "bundle.json"}, false},
+		{[]string{"apply", "--filename", "./resources/"}, false},
 		// A flag error must not hide the installed-hsctl message.
-		{[]string{"apply", "-f"}, false},
-		{[]string{"apply", "--no-such-flag"}, false},
 		{[]string{"login", "--token-file"}, true},
 	} {
 		t.Run(strings.Join(tc.argv, " "), func(t *testing.T) {
@@ -668,5 +689,212 @@ func TestSessionClientDoesNotFollowRedirects(t *testing.T) {
 	}
 	if got := sent[0].header.Get("js.fetch:redirect"); got != "error" {
 		t.Errorf("js.fetch:redirect = %q, want error", got)
+	}
+}
+
+const repositoryManifest = `apiVersion: hypershell.redhat.io/v1
+kind: Repository
+metadata:
+  name: app
+spec:
+  url: https://github.com/acme/app
+  provider: github
+`
+
+const createdRepository = `{"id":"r1","kind":"Repository","href":"/api/hypershell/ext/repositories/r1","name":"app",` +
+	`"url":"https://github.com/acme/app","provider":"github","instance_url":"https://api.hyp0.infra.hypershell.app",` +
+	`"forge_repository_id":"123456789","forge_owner_id":"42","forge_full_name":"acme/app","forge_default_branch":"main",` +
+	`"challenge_id":"hsreg-r1","challenge":"hsrc_abc","registrant":"user-a","owners":[],"verification_state":"Pending",` +
+	`"verification_reason":"AwaitingProof","verification_mode":"enforce","enforce_would_block":["repository_not_verified"],` +
+	`"pull_request":null,"verified_commit_sha":"","verified_at":null,"pending_expires_at":"2026-12-25T06:00:00Z",` +
+	`"import_source":"none","import_allowed":false,"verification_requested_at":null,"status":""}`
+
+// respondToRepositoryApply answers the lookup and the create of apply for a new
+// Repository.
+func respondToRepositoryApply(req *http.Request) (*http.Response, error) {
+	if req.Method == http.MethodPost {
+		return jsonResponse(req, http.StatusCreated, createdRepository), nil
+	}
+	return jsonResponse(req, http.StatusOK, `{"kind":"RepositoryList","page":1,"size":0,"total":0,"items":[]}`), nil
+}
+
+func runWithStdin(t *testing.T, stdin string, argv ...string) runResult {
+	t.Helper()
+	values := make([]any, len(argv))
+	for i, arg := range argv {
+		values[i] = arg
+	}
+	return await(t, call(t, js.ValueOf(values), stdin))
+}
+
+// Verifies: CLI-WASM-02.03, CLI-WASM-04, CLI-WASM-06
+func TestApplyReadsStdinOnce(t *testing.T) {
+	rec := install(t)
+	rec.respond = respondToRepositoryApply
+	res := runWithStdin(t, repositoryManifest, "apply", "-f", "-")
+	if res.exitCode != 0 || !res.mutated {
+		t.Fatalf("apply -f - = %+v, want success with mutated true", res)
+	}
+	result := strings.Index(res.stdout, "repository/app created\n")
+	if result < 0 || !strings.Contains(res.stdout[result:], "verification state") {
+		t.Errorf("stdout = %q, want the result line followed by the registration guidance (CLI-RVER-01)", res.stdout)
+	}
+	sent := rec.sent()
+	if len(sent) != 2 || sent[1].method != http.MethodPost ||
+		sent[1].url != testOrigin+"/api/hypershell/ext/repositories" {
+		t.Fatalf("sent %+v, want the lookup and one POST of the Repository", sent)
+	}
+
+	// The next call has no stdin; nothing of the first call's input is left.
+	res = run(t, "apply", "-f", "-")
+	if res.exitCode != 1 || !strings.Contains(res.stderr, "give the manifest as a here-document") {
+		t.Errorf("apply -f - without stdin = %+v, want exit code 1 and the here-document message", res)
+	}
+	if res.mutated {
+		t.Error("apply -f - without stdin reports mutated")
+	}
+	if sent := rec.sent(); len(sent) != 2 {
+		t.Errorf("apply -f - without stdin sent %+v, want no request", sent[2:])
+	}
+}
+
+// Verifies: CLI-WASM-04.03, CLI-WASM-04.06, CLI-WASM-04, CLI-WASM-06
+func TestApplyWithNoManifestIsNotASuccess(t *testing.T) {
+	rec := install(t)
+	rec.respond = respondToRepositoryApply
+	for name, stdin := range map[string]*string{
+		"no stdin":       nil,
+		"empty stdin":    ptr(""),
+		"blank lines":    ptr("\n\n"),
+		"comments only":  ptr("# a Repository goes here\n---\n# nothing\n"),
+		"no kind":        ptr("metadata:\n  name: app\n"),
+		"long form flag": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			argv := []string{"apply", "-f", "-"}
+			if name == "long form flag" {
+				argv = []string{"apply", "--filename=-"}
+			}
+			var res runResult
+			if stdin == nil {
+				res = run(t, argv...)
+			} else {
+				res = runWithStdin(t, *stdin, argv...)
+			}
+			if res.exitCode != 1 {
+				t.Errorf("exit code = %d, want 1 (stderr %q)", res.exitCode, res.stderr)
+			}
+			if !strings.Contains(res.stderr, "give the manifest as a here-document") ||
+				!strings.Contains(res.stderr, "hsctl apply -f - <<'EOF'") {
+				t.Errorf("stderr = %q, want the here-document message", res.stderr)
+			}
+			if res.mutated {
+				t.Error("mutated = true, want false")
+			}
+		})
+	}
+	if sent := rec.sent(); len(sent) != 0 {
+		t.Errorf("sent %+v, want no request", sent)
+	}
+}
+
+func ptr(s string) *string { return &s }
+
+// Verifies: CLI-WASM-04.02, CLI-WASM-04.04, CLI-WASM-04, CLI-WASM-06
+func TestStdinIsRefusedOutsideApplyFromStdin(t *testing.T) {
+	rec := install(t)
+	rec.respond = func(req *http.Request) (*http.Response, error) {
+		return jsonResponse(req, http.StatusNoContent, ""), nil
+	}
+	localOnly := [][]string{
+		{"apply", "-f", "repository.yaml"},
+		{"apply", "-k", "overlay"},
+		{"apply", "-f", "-", "-k", "overlay"},
+		{"secret-source", "upload", "s1", "--value-stdin"},
+		{"secret-source", "upload", "s1", "--value-file", "key.pem"},
+		{"login", "--token-file", "/dev/stdin"},
+		{"create", "gateway", "--body", "-"},
+		{"create", "platformGatewayPolicy", "--name", "p", "--cedar-file", "-"},
+	}
+	for _, argv := range localOnly {
+		t.Run(strings.Join(argv, " "), func(t *testing.T) {
+			res := runWithStdin(t, "value\n", argv...)
+			if res.exitCode != 1 || !strings.Contains(res.stderr, "needs the installed hsctl") ||
+				!strings.Contains(res.stderr, "/docs/cli/install-hsctl") {
+				t.Errorf("result = %+v, want exit code 1 and the installed-hsctl message", res)
+			}
+		})
+	}
+	notRead := [][]string{
+		{"delete", "gatewayAccess", "u1", "--gateway-id", "g1"},
+		{"delete", "gateway", "3f2a", "--yes"},
+		{"list", "gateways"},
+		{"apply", "--dry-run"},
+		{"list"},
+		{},
+		{"version"},
+	}
+	for _, argv := range notRead {
+		t.Run(strings.Join(argv, " "), func(t *testing.T) {
+			res := runWithStdin(t, "y\n", argv...)
+			if res.exitCode != 1 || !strings.Contains(res.stderr, "only hsctl apply -f - reads a here-document") {
+				t.Errorf("result = %+v, want exit code 1 and the here-document refusal", res)
+			}
+			if res.mutated {
+				t.Error("mutated = true, want false")
+			}
+		})
+	}
+	if sent := rec.sent(); len(sent) != 0 {
+		t.Errorf("sent %+v, want no request", sent)
+	}
+
+	// The refusal does not carry over: the same command without stdin runs.
+	res := run(t, "delete", "gateway", "3f2a", "--yes")
+	if res.exitCode != 0 || !res.mutated {
+		t.Errorf("delete --yes without stdin = %+v, want success", res)
+	}
+}
+
+// Verifies: CLI-WASM-04.05, CLI-WASM-04, CLI-WASM-06
+func TestApplyFromStdinRefusesPlatformServiceAccounts(t *testing.T) {
+	rec := install(t)
+	rec.respond = respondToRepositoryApply
+	stdin := repositoryManifest + `---
+apiVersion: hypershell.redhat.io/v1
+kind: PlatformServiceAccount
+metadata:
+  name: deployer
+spec:
+  description: CI deployer
+`
+	res := runWithStdin(t, stdin, "apply", "-f", "-")
+	if res.exitCode != 1 || !strings.Contains(res.stderr, "refusing to apply") || !strings.Contains(res.stderr, "deployer") {
+		t.Errorf("apply = %+v, want the PLAT-PSA-26 refusal naming deployer", res)
+	}
+	if res.mutated {
+		t.Error("mutated = true, want false")
+	}
+	if sent := rec.sent(); len(sent) != 0 {
+		t.Errorf("sent %+v, want no request", sent)
+	}
+}
+
+// A large manifest reaches apply whole, across many standard input reads.
+// Verifies: CLI-WASM-02.03
+func TestApplyReadsALargeStdin(t *testing.T) {
+	rec := install(t)
+	rec.respond = respondToRepositoryApply
+	var stdin strings.Builder
+	stdin.WriteString(repositoryManifest)
+	stdin.WriteString("  description: \"")
+	stdin.WriteString(strings.Repeat("x", 200*1024))
+	stdin.WriteString("\"\n")
+	res := runWithStdin(t, stdin.String(), "apply", "-f", "-")
+	if res.exitCode != 0 || !strings.Contains(res.stdout, "repository/app created") {
+		t.Fatalf("apply of a 200 KiB manifest = %+v, want success", res)
+	}
+	if sent := rec.sent(); len(sent) != 2 {
+		t.Errorf("sent %d requests, want the lookup and the POST", len(sent))
 	}
 }

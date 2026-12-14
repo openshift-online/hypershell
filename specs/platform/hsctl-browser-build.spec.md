@@ -147,7 +147,11 @@ reads its manifest from `stdin` (CLI-WASM-02). It then SHALL behave as the nativ
 `Repository` verification guidance (CLI-RVER-01). Any other `-f` value and `-k`
 SHALL stay local-only. When `stdin` is missing or empty, `apply -f -` SHALL fail
 before any request with exit code `1` and a message that says to give the
-manifest as a here-document, for example `hsctl apply -f - <<'EOF'`.
+manifest as a here-document, for example `hsctl apply -f - <<'EOF'`. The same
+SHALL hold when `stdin` is not empty but holds no resource document, for
+example only blank lines, comments, or `---` separators: `apply -f -` SHALL
+fail before any request with the same exit code and message (source: issue #1419
+section 4 and CLI-WASM-04.03, recorded by the issue #1419 spec review).
 
 A here-document body can be kept in the terminal's in-memory history and log
 (WEB-TERM-07), so `stdin` SHALL NOT be a way to give secret material. When
@@ -192,6 +196,13 @@ flag keeps its local-only result whether or not `stdin` is given.
 - GIVEN the browser module
 - WHEN `hsctlRun(["apply", "-f", "-"], stdin)` runs with a stream that holds a `Repository` and a `PlatformServiceAccount` document
 - THEN it SHALL fail with the PLAT-PSA-26 refusal that names the `PlatformServiceAccount` document
+- AND no request SHALL be sent
+
+#### Scenario: CLI-WASM-04.06 -- A here-document with no resource document is not a success
+
+- GIVEN the browser module
+- WHEN `hsctlRun(["apply", "-f", "-"], "\n\n")` runs, or `hsctlRun(["apply", "-f", "-"], "# a Repository goes here\n---\n")` runs
+- THEN it SHALL resolve with exit code `1` and the message of CLI-WASM-04.03 that says to give the manifest as a here-document
 - AND no request SHALL be sent
 
 ### Requirement: CLI-WASM-05 -- Packaging and Delivery

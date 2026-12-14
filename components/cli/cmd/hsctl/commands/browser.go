@@ -9,6 +9,8 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+
+	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/apply"
 )
 
 // InstallPage is the console page that explains how to install hsctl.
@@ -18,6 +20,7 @@ const InstallPage = "/docs/cli/install-hsctl"
 // out, read the saved login or configuration, write shell completion scripts,
 // take over a terminal, or read only local files or standard input (CLI-WASM-04).
 // Paths leave out "hsctl"; a listed command makes its subcommands local-only too.
+// apply runs in the browser only with -f - (see LocalOnlyFlags).
 var LocalOnlyCommands = []string{
 	"login",
 	"logout",
@@ -25,8 +28,6 @@ var LocalOnlyCommands = []string{
 	"config",
 	"completion",
 	"tui",
-	// apply needs -f or -k: a local file, directory, kustomization or stdin.
-	"apply",
 	// upload needs --value-file or --value-stdin (CLI-EXT-05).
 	"secret-source upload",
 	// connect writes openshell gateway files and can start a local command.
@@ -48,7 +49,7 @@ var signInCommands = map[string]bool{"login": true, "logout": true, "whoami": tr
 var LocalOnlyFlags = map[string][]string{
 	"body":        nil,       // create and update: request body file
 	"cedar-file":  nil,       // platform gateway policies: Cedar file or '-' for stdin
-	"filename":    nil,       // apply -f
+	"filename":    {"-"},     // apply -f: a file or directory; '-' reads a here-document (stdin)
 	"kustomize":   nil,       // apply -k
 	"value-file":  nil,       // secret-source upload
 	"value-stdin": nil,       // secret-source upload
@@ -61,6 +62,7 @@ var LocalOnlyFlags = map[string][]string{
 // hsctl (CLI-WASM-04). It changes the shared command singletons, so a process
 // that calls it must not run the native tree afterwards.
 func NewBrowserRoot() *cobra.Command {
+	apply.EmptyStdinError = ErrEmptyApplyInput
 	root := newRootCommand()
 	addSharedCommands(root)
 	root.AddCommand(newTUIStub())
@@ -72,6 +74,40 @@ func NewBrowserRoot() *cobra.Command {
 	rejectUnknownSubcommands(root)
 	applyLocalOnly(root)
 	return root
+}
+
+// ErrEmptyApplyInput is the browser result of 'apply -f -' when the call has no
+// standard input or the input holds no resource document (CLI-WASM-04).
+var ErrEmptyApplyInput = errors.New("hsctl apply -f - got no manifest: in the browser terminal, give the manifest " +
+	"as a here-document, for example: hsctl apply -f - <<'EOF', then the manifest lines, then a line with EOF")
+
+// ErrStdinNotRead is the browser result of a call that has standard input for a
+// command other than 'apply -f -' (CLI-WASM-04). A here-document is kept in the
+// terminal history, so only apply reads one.
+var ErrStdinNotRead = errors.New("only hsctl apply -f - reads a here-document in the browser terminal; " +
+	"run this command without one")
+
+// browserStdinGiven reports whether the current browser call has standard input.
+// The bridge sets it before each call and runs one call at a time.
+var browserStdinGiven bool
+
+// SetBrowserStdin records whether the next browser call has non-empty standard
+// input (CLI-WASM-02).
+func SetBrowserStdin(given bool) { browserStdinGiven = given }
+
+// StdinError reports the refusal for a browser call with standard input, or nil
+// when the command is 'apply -f -' or the call has no standard input. A
+// local-only command or flag is checked first and keeps its own result.
+func StdinError(cmd *cobra.Command) error {
+	if !browserStdinGiven {
+		return nil
+	}
+	if cmd.Runnable() && relativePath(cmd) == "apply" {
+		if f := cmd.Flags().Lookup("filename"); f != nil && f.Changed && f.Value.String() == "-" {
+			return nil
+		}
+	}
+	return ErrStdinNotRead
 }
 
 // ErrShellCompletion answers Cobra's hidden shell completion request in the
@@ -197,6 +233,9 @@ func guardLocalOnlyFlags(cmd *cobra.Command) {
 	cmd.PreRun = nil
 	cmd.PreRunE = func(c *cobra.Command, args []string) error {
 		if err := localOnlyFlagError(c); err != nil {
+			return err
+		}
+		if err := StdinError(c); err != nil {
 			return err
 		}
 		if preE != nil {

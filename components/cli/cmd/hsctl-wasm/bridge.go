@@ -19,8 +19,9 @@ import (
 )
 
 const (
-	usageMessage = "Error: hsctlRun(argv) needs argv to be an array of strings: " +
-		"the hsctl arguments without the program name, for example [\"list\", \"gateways\"]\n"
+	usageMessage = "Error: hsctlRun(argv, stdin) needs argv to be an array of strings: " +
+		"the hsctl arguments without the program name, for example [\"list\", \"gateways\"]; " +
+		"stdin is optional and must be a string\n"
 	busyMessage = "Error: another hsctl command is still running; wait for it to finish or cancel it, then try again\n"
 )
 
@@ -70,7 +71,7 @@ func (b *bridge) jsFunc() js.Func {
 }
 
 func (b *bridge) jsRun(_ js.Value, args []js.Value) any {
-	argv, ok := parseArgv(args)
+	argv, stdin, ok := parseArgs(args)
 	if !ok {
 		return resolved(result{stderr: usageMessage, exitCode: 2})
 	}
@@ -85,7 +86,7 @@ func (b *bridge) jsRun(_ js.Value, args []js.Value) any {
 		// responses, so the command runs on its own goroutine.
 		go func() {
 			defer executor.Release()
-			res := b.execute(argv)
+			res := b.execute(argv, stdin)
 			b.busy.Store(false)
 			resolve.Invoke(res.js())
 		}()
@@ -94,21 +95,31 @@ func (b *bridge) jsRun(_ js.Value, args []js.Value) any {
 	return js.Global().Get("Promise").New(executor)
 }
 
-// parseArgv accepts exactly one argument: an array of strings.
-func parseArgv(args []js.Value) ([]string, bool) {
-	if len(args) != 1 || !js.Global().Get("Array").Call("isArray", args[0]).Bool() {
-		return nil, false
+// parseArgs accepts an array of strings and an optional standard input: a
+// string or undefined (CLI-WASM-02).
+func parseArgs(args []js.Value) (argv []string, stdin string, ok bool) {
+	if len(args) < 1 || len(args) > 2 || !js.Global().Get("Array").Call("isArray", args[0]).Bool() {
+		return nil, "", false
+	}
+	if len(args) == 2 {
+		switch args[1].Type() {
+		case js.TypeString:
+			stdin = args[1].String()
+		case js.TypeUndefined:
+		default:
+			return nil, "", false
+		}
 	}
 	n := args[0].Length()
-	argv := make([]string, 0, n)
+	argv = make([]string, 0, n)
 	for i := 0; i < n; i++ {
 		v := args[0].Index(i)
 		if v.Type() != js.TypeString {
-			return nil, false
+			return nil, "", false
 		}
 		argv = append(argv, v.String())
 	}
-	return argv, true
+	return argv, stdin, true
 }
 
 func resolved(r result) js.Value {
@@ -117,8 +128,8 @@ func resolved(r result) js.Value {
 
 // execute runs one command the way the native main does: "Error: <err>" on
 // standard error and exit code 1 when the command fails.
-func (b *bridge) execute(argv []string) (res result) {
-	out, err := startCapture()
+func (b *bridge) execute(argv []string, stdin string) (res result) {
+	out, err := startCapture(stdin)
 	if err != nil {
 		return result{stderr: fmt.Sprintf("Error: can't capture the command output: %s\n", err), exitCode: 1}
 	}
@@ -156,9 +167,23 @@ func (b *bridge) execute(argv []string) (res result) {
 		res.exitCode = 1
 		return res
 	}
+	// Only apply -f - reads standard input; every other command refuses it
+	// before any request (CLI-WASM-04). Runnable commands check it in their
+	// pre-run guard; a command group would only print its help, so refuse here.
+	if stdin != "" {
+		if cmd, _, err := b.root.Find(argv); err == nil && !cmd.Runnable() {
+			fmt.Fprintf(os.Stderr, "Error: %s\n", commands.ErrStdinNotRead)
+			res.exitCode = 1
+			return res
+		}
+	}
+	commands.SetBrowserStdin(stdin != "")
+	defer commands.SetBrowserStdin(false)
 	b.root.SetArgs(append([]string{}, argv...))
-	// Standard input is empty and not a terminal, so a command that asks for
-	// confirmation needs --yes, as in a script (CLI-WASM-02).
+	// A command's own input reader stays empty and standard input is not a
+	// terminal, so a command that asks for confirmation needs --yes, as in a
+	// script (CLI-WASM-02). apply -f - reads the call's stdin from os.Stdin,
+	// which the capture serves.
 	b.root.SetIn(strings.NewReader(""))
 	if err := b.root.Execute(); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %s\n", err)
