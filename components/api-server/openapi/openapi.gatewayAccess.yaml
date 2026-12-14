@@ -341,6 +341,28 @@ components:
           items:
             type: string
           description: Gateway-scoped workspace names for user rows; empty for admin rows and when workspace_visibility is unavailable
+        default_workspace:
+          $ref: '#/components/schemas/GatewayAccessDefaultWorkspace'
+    GatewayAccessDefaultWorkspace:
+      type: object
+      description: >-
+        The state of the reserved default workspace membership of a user row.
+        A grant or role change to the user tier answers with status pending; a
+        background worker then adds the member and moves the status to ready,
+        or to failed with a reason, and retries a failed membership with
+        backoff. Absent for owner and admin rows, for a grant that skipped the
+        bootstrap, and for a gateway that is not enrolled in the bootstrap.
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [pending, ready, failed]
+        reason:
+          type: string
+          description: Stable machine-readable reason, present when status is failed
+        message:
+          type: string
+          description: Human-readable reason, present when status is failed
     GatewayAccessGrantResponse:
       allOf:
         - $ref: '#/components/schemas/GatewayAccessListItem'

@@ -31,6 +31,16 @@ describe("hsctlCommandPathOf", () => {
     );
   });
 
+  // Verifies: WEB-REPO-09, WEB-TERM-13
+  it("maps the repository verification request", () => {
+    expect(hsctlCommandPathOf(["verify", "repository", "r1"])).toBe(
+      "verify repository",
+    );
+    expect(hsctlCommandPathOf(["verify", "repositories", "r1"])).toBe(
+      "verify repository",
+    );
+  });
+
   // Verifies: WEB-TERM-13
   it("uses the bare verb, root, leaf commands, or other", () => {
     expect(hsctlCommandPathOf([])).toBe("hsctl");

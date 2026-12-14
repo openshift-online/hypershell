@@ -10,7 +10,7 @@ export const meta = createPageMeta(
 
 export default function DashboardReliabilityRoute() {
   return (
-    <RequireDashboardAdmin>
+    <RequireDashboardAdmin dashboard="reliability">
       <ReliabilityDashboardPage />
     </RequireDashboardAdmin>
   );

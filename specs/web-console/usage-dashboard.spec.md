@@ -106,7 +106,7 @@ The usage dashboard SHALL follow the narrow hexagonal UI boundary defined in `st
 
 ### Requirement: WEB-USE-03 -- Authenticated access and resource scope
 
-The `/dashboard/usage` SPA route SHALL be available to every authenticated user. It SHALL use the existing `RequireAuthenticatedDashboard` guard, not `RequireDashboardAdmin`.
+The `/dashboard/usage` SPA route SHALL be available to every authenticated user. It SHALL use the shared route permission gate (WEB-AUTH-05) with the any-signed-in-user access rule, not the dashboard-operator rule. Its area is the Usage dashboard, its signed-out explanation says a HyperShell account is needed to view this dashboard, and it has no No role state.
 
 When OIDC is enabled, the BFF SHALL require an authenticated session for `/dashboard/usage` and every usage metrics route. Unauthenticated callers SHALL receive the standard reauthentication response.
 

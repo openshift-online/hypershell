@@ -90,7 +90,7 @@ The application shell SHALL wrap authenticated routes in `DashboardUiProvider`, 
 
 ### Requirement: WEB-OPS-04 -- Access Control and Resource Scope
 
-Access to the operational dashboard SHALL require an authenticated user with permission to view at least one dashboard resource. The legacy Keycloak realm role `hypershell-admins` SHALL NOT grant access on its own.
+Access to the operational dashboard at `/dashboard` SHALL require a signed-in user. Each signed-in user sees the dashboard over their own authorized resource scope (below); a user with no authorized resources sees zero counts (WEB-OPS-04.04). The legacy Keycloak realm role `hypershell-admins` SHALL NOT grant dashboard-operator access on its own.
 
 The dashboard SHALL apply authorization scope before calculating or returning aggregate metrics. The browser SHALL NOT receive fleet aggregates and filter those aggregates locally.
 
@@ -98,24 +98,34 @@ Users with gateway- or sandbox-scoped access SHALL see only gateways and sandbox
 
 The dashboard SHALL display an `Admin` badge in the resource-summary widget title when the signed-in user is a dashboard operator. The badge SHALL NOT appear for other users.
 
-The SPA route module for `/dashboard` and the dashboard-host root (`/`) SHALL wrap the operational dashboard page in an authorization guard, which:
+The SPA route modules for `/dashboard` and for the dashboard-host root (`/` on a host whose hostname starts with `dashboard.`) SHALL wrap the operational dashboard page in the shared route permission gate (WEB-AUTH-05), with these values:
 
-- Shows a localized access-denied `EmptyState` when OIDC is enabled and the user is unauthenticated
-- Shows a localized access-denied `EmptyState` when the user is authenticated but lacks permission to view dashboard resources
-- Renders children when OIDC is disabled (no-auth dev mode) or when the user has permission to view dashboard resources
+| Route | Access rule | Area | Signed-out explanation | No-role explanation | Next action |
+| --- | --- | --- | --- | --- | --- |
+| `/dashboard` | Any signed-in user | The operational dashboard | A HyperShell account is needed to view this dashboard | Not applicable: every signed-in user is allowed | None |
+| `/` on the dashboard host | Dashboard operator | The operational dashboard | The dashboard is available to platform administrators and dashboard viewers | The dashboard is available to platform administrators and dashboard viewers; ask a platform administrator for the `dashboard:viewer` role | None, because it is the only page on the dashboard host |
 
-The SPA route module for `/dashboard/reliability` SHALL retain the existing `RequireDashboardAdmin` guard.
+When OIDC is disabled (no-auth development mode), both routes SHALL render the operational dashboard. The SPA route module for `/dashboard/reliability` SHALL use the same gate with the dashboard-operator rule (REL-DASH-04).
 
-When OIDC is enabled, the BFF SHALL enforce the same authenticated-access requirement for browser navigations to `/dashboard`, `/dashboard/reliability`, and for `/` on hosts whose hostname starts with `dashboard.`. Users without dashboard resource access SHALL receive the localized access-denied state. Reliability-route details are also specified in REL-OBS-GMD-04 / REL-OBS-GMD-05.
+When OIDC is enabled, the BFF SHALL enforce the same authenticated-access requirement for browser navigations to `/dashboard`, `/dashboard/reliability`, and for `/` on hosts whose hostname starts with `dashboard.`. When the SPA route still mounts for a user who does not meet the route's access rule, the shared route permission gate SHALL show its Signed out or No role state instead of dashboard data (WEB-AUTH-05). Reliability-route details are also specified in REL-OBS-GMD-04 / REL-OBS-GMD-05.
 
 When OIDC is enabled, the BFF SHALL enforce authentication and resource authorization on every `GET /api/metrics/*` route consumed by the operational or reliability dashboard host adapters (`cluster-memory`, `cluster-cpu`, `cluster-pods`, `cluster-nodes`, `gateways`, `gateway-sandboxes`, `gateway-provision-duration`, `gateway-provision-outcomes`, `resource-readiness`, `certificate-health`, `platform-inventory`, `registered-users` per WEB-OPS-08, and `api-reliability` per OBS-REL-03). The BFF SHALL apply the signed-in user's resource scope before returning metrics. Unauthenticated callers SHALL receive HTTP `401` or the standard BFF re-authentication response. Authenticated callers without access to any resource represented by a route SHALL receive HTTP `403` or an empty authorized-scope response according to the route contract. When OIDC is disabled (no-auth dev mode), these routes SHALL remain open to unauthenticated callers, matching page behavior.
 
-#### Scenario: WEB-OPS-04.01 -- User without dashboard resource access is turned away from /dashboard
+#### Scenario: WEB-OPS-04.01 -- Signed-out user is sent to log in from /dashboard
 
-- GIVEN OIDC is enabled and the signed-in user has no permission to view a dashboard resource
+- GIVEN OIDC is enabled and the browser has no signed-in session
 - WHEN the user navigates to `/dashboard`
-- THEN the BFF SHALL redirect away from the dashboard route
-- AND the SPA SHALL render the access-denied empty state if the route still mounts
+- THEN the BFF SHALL redirect the browser to log in
+- AND if the SPA route still mounts without a signed-in session, it SHALL render the gate's Signed out state with a Log in action that returns to `/dashboard` (WEB-AUTH-05)
+- AND it SHALL NOT request dashboard metrics
+
+#### Scenario: WEB-OPS-04.09 -- Dashboard host root without the dashboard-operator role
+
+- GIVEN OIDC is enabled and the signed-in user has neither `dashboard:viewer` nor `platform:admin`
+- WHEN the SPA renders `/` on the dashboard host
+- THEN the gate SHALL show the No role state, which names platform administrators and dashboard viewers and tells the user to ask a platform administrator for the `dashboard:viewer` role
+- AND the No role state SHALL offer no next-action link
+- AND the console SHALL NOT request dashboard metrics
 
 #### Scenario: WEB-OPS-04.02 -- Platform admin can open the dashboard
 

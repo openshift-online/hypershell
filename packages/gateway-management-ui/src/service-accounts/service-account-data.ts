@@ -14,10 +14,38 @@ const transitionalStatuses = new Set([
   "revoking",
 ]);
 
-export function serviceAccountNeedsPolling(
-  account: Pick<OpenShellGatewayServiceAccountRecord, "status">,
+export const serviceAccountDefaultWorkspaceRefreshMilliseconds = 3_000;
+
+/**
+ * Whether HyperShell is still adding an openshell-user account to the default
+ * workspace. It stops at `ready` or `failed` (WEB-GLIS-18, WEB-GLIS-19).
+ */
+export function isServiceAccountDefaultWorkspacePending(
+  account: Pick<
+    OpenShellGatewayServiceAccountRecord,
+    "defaultWorkspace" | "role"
+  >,
 ): boolean {
-  return transitionalStatuses.has(account.status);
+  return (
+    account.role === "openshell-user" &&
+    account.defaultWorkspace?.status === "pending"
+  );
+}
+
+/**
+ * Whether the list should refresh to follow a row: a transitional status, or
+ * a default-workspace membership that is still pending (WEB-GLIS-18).
+ */
+export function serviceAccountNeedsPolling(
+  account: Pick<
+    OpenShellGatewayServiceAccountRecord,
+    "defaultWorkspace" | "role" | "status"
+  >,
+): boolean {
+  return (
+    transitionalStatuses.has(account.status) ||
+    isServiceAccountDefaultWorkspacePending(account)
+  );
 }
 
 export function isServiceAccountExpiringSoon(

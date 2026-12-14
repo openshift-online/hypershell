@@ -36,7 +36,13 @@
 > 4. Delete the `platform:admin` challenge visibility for a registration with no
 >    registrant, and the `legacy` import of a duplicate that is not the import holder,
 >    in the API server. Delete the reference to PLAT-DATT-01 in PLAT-DATA-44.
-> 5. Run `make check`. It fails on every `Verifies:` marker that still names a
+> 5. Delete the signed-in user fallback of PLAT-DATA-45 ("Owners of the entry") and
+>    the Hidden guidance kind for a missing username in
+>    `hsctl-repository-verification.spec.md` (CLI-RVER-01) and
+>    `web-console/repository-registrations.spec.md` (WEB-REPO-06), with their golden
+>    cases in `tests/fixtures/registration-guidance/golden.json` and the code in
+>    `hsctl` and the web console. Only a registration with no registrant needs them.
+> 6. Run `make check`. It fails on every `Verifies:` marker that still names a
 >    `PLAT-DATT` ID. Delete those test cases and the ID from each marker.
 
 ---

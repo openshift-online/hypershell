@@ -42,11 +42,16 @@ import { WorkspaceList } from "../shared/workspace-list";
 import { WorkspaceVisibilityAlert } from "../shared/workspace-visibility-alert";
 import { useDebouncedValue } from "../shared/use-debounced-value";
 import {
+  accessDefaultWorkspaceRefreshMilliseconds,
   accessListQueryKey,
   accessSearchDebounceMilliseconds,
 } from "./access-data";
 import { AccessRemoveAction, AccessRoleControl } from "./access-row-actions";
 import { grantDisplayName, roleLabel, rowDisabledReason } from "./access-role";
+import {
+  DefaultWorkspaceStatus,
+  isDefaultWorkspacePending,
+} from "./default-workspace-status";
 import { GrantAccessDialog } from "./grant-access-dialog";
 import { GrantWorkspaceAccessAction } from "./workspace-access-command";
 
@@ -274,6 +279,13 @@ export function AccessPage({
     queryFn: ({ signal }) =>
       gateways.listGatewayAccess(gatewayId, request, signal),
     queryKey: accessListQueryKey(gatewayId, request),
+    // Follow default-workspace memberships that HyperShell is still adding;
+    // stop when every row on the page is ready, failed, or untracked
+    // (WEB-ACC-05). The query is disabled while the tab is not active.
+    refetchInterval: (query) =>
+      query.state.data?.items.some(isDefaultWorkspacePending)
+        ? accessDefaultWorkspaceRefreshMilliseconds
+        : false,
     retry: (failureCount, error) =>
       failureCount < 1 &&
       (!(error instanceof GatewayOperationError) ||
@@ -389,17 +401,32 @@ export function AccessPage({
     {
       id: "workspaces",
       label: intl.formatMessage(messages.accessWorkspacesColumn),
-      render: (grant) =>
-        grant.role !== "user" ? (
-          intl.formatMessage(messages.adminWorkspaceAccess)
-        ) : page?.workspaceVisibility.status === "unavailable" ? (
-          intl.formatMessage(messages.workspacesUnavailable)
+      render: (grant) => {
+        if (grant.role !== "user") {
+          return intl.formatMessage(messages.adminWorkspaceAccess);
+        }
+        const workspaces =
+          page?.workspaceVisibility.status === "unavailable" ? (
+            intl.formatMessage(messages.workspacesUnavailable)
+          ) : (
+            <WorkspaceList
+              emptyLabel={intl.formatMessage(messages.noWorkspaces)}
+              workspaces={grant.workspaces}
+            />
+          );
+        // The membership state comes from the database, so it shows even
+        // when workspace memberships cannot be read (WEB-ACC-05).
+        return grant.defaultWorkspace ? (
+          <Stack hasGutter>
+            <StackItem>{workspaces}</StackItem>
+            <StackItem>
+              <DefaultWorkspaceStatus state={grant.defaultWorkspace} />
+            </StackItem>
+          </Stack>
         ) : (
-          <WorkspaceList
-            emptyLabel={intl.formatMessage(messages.noWorkspaces)}
-            workspaces={grant.workspaces}
-          />
-        ),
+          workspaces
+        );
+      },
       sortable: false,
       width: 50,
     },

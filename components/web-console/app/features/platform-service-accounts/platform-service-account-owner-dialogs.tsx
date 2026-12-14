@@ -24,7 +24,10 @@ import {
   type MenuToggleElement,
 } from "@patternfly/react-core";
 import { TimesIcon } from "@patternfly/react-icons";
-import { modalMenuAppendTo } from "@openshift-online/hypershell-gateway-management-ui";
+import {
+  useDialogTypeahead,
+  type DialogTypeaheadOption,
+} from "@openshift-online/hypershell-gateway-management-ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useIntl, type IntlShape } from "react-intl";
@@ -57,6 +60,7 @@ import { useForgetPlatformServiceAccount } from "./use-platform-service-account-
 
 const loadingValue = "__loading__";
 const noResultsValue = "__no-results__";
+const personInputId = "platform-service-account-owner-person";
 
 /** The display name of a person: the name, or the username without one. */
 export function platformServiceAccountPersonName(person: {
@@ -157,6 +161,22 @@ function DirectoryTypeahead({
     setIsOpen(false);
   };
 
+  const typeaheadOptions: DialogTypeaheadOption[] = showLoading
+    ? [{ key: loadingValue, kind: "status" }]
+    : showNoResults
+      ? [{ key: noResultsValue, kind: "status" }]
+      : candidates.map((candidate) => ({ key: candidate.username }));
+  // The shared dialog typeahead behavior (WEB-UIEX-09, WEB-PSA-23): keyboard
+  // selection, and the menu rendered next to the dialog, where screen readers
+  // can reach the people it lists and the dialog does not clip them.
+  const typeahead = useDialogTypeahead({
+    inputId: personInputId,
+    isOpen,
+    onChoose: choose,
+    onOpenChange: setIsOpen,
+    options: typeaheadOptions,
+  });
+
   const toggle = (toggleRef: React.Ref<MenuToggleElement>) => (
     <MenuToggle
       aria-label={intl.formatMessage(messages.personLabel)}
@@ -171,8 +191,9 @@ function DirectoryTypeahead({
       <TextInputGroup isPlain>
         <TextInputGroupMain
           aria-label={intl.formatMessage(messages.personLabel)}
-          id="platform-service-account-owner-person"
+          inputId={personInputId}
           inputProps={{
+            ...typeahead.inputProps,
             "aria-autocomplete": "list",
             "aria-busy": isSearchPending || query.isFetching,
             autoComplete: "off",
@@ -217,34 +238,27 @@ function DirectoryTypeahead({
     <Stack hasGutter>
       <StackItem>
         <Select
+          {...typeahead.selectProps}
           id="platform-service-account-owner-select"
           isOpen={isOpen}
           maxMenuHeight="min(20rem, 40vh)"
-          onOpenChange={setIsOpen}
-          onSelect={(_event, value) => {
-            if (typeof value === "string") {
-              choose(value);
-            }
-          }}
-          // Rendered next to the dialog, where screen readers can reach the
-          // people it lists and the dialog does not clip them (WEB-PSA-23).
-          popperProps={{
-            appendTo: modalMenuAppendTo(
-              "platform-service-account-owner-person",
-            ),
-            preventOverflow: true,
-          }}
           selected={selected?.username}
           toggle={toggle}
           variant="typeahead"
         >
-          <SelectList>
+          <SelectList id={typeahead.listId}>
             {showLoading ? (
-              <SelectOption isAriaDisabled key="loading" value={loadingValue}>
+              <SelectOption
+                {...typeahead.optionProps(0)}
+                isAriaDisabled
+                key="loading"
+                value={loadingValue}
+              >
                 {intl.formatMessage(messages.directoryLoading)}
               </SelectOption>
             ) : showNoResults ? (
               <SelectOption
+                {...typeahead.optionProps(0)}
                 isAriaDisabled
                 key="no-results"
                 value={noResultsValue}
@@ -252,8 +266,9 @@ function DirectoryTypeahead({
                 {intl.formatMessage(messages.directoryNoResults)}
               </SelectOption>
             ) : (
-              candidates.map((candidate) => (
+              candidates.map((candidate, index) => (
                 <SelectOption
+                  {...typeahead.optionProps(index)}
                   description={candidate.username}
                   key={candidate.username}
                   value={candidate.username}
@@ -372,7 +387,7 @@ export function AddPlatformServiceAccountOwnerDialog({
           }}
         >
           <FormGroup
-            fieldId="platform-service-account-owner-person"
+            fieldId={personInputId}
             isRequired
             label={intl.formatMessage(messages.personLabel)}
           >

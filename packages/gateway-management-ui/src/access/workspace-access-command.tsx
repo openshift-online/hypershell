@@ -71,20 +71,23 @@ function CommandBlock({ command }: { command: string }) {
 // `openshell workspace member add` command for a resolved subject. subject is
 // undefined while a lookup is pending/failed; the caller passes isPending so this
 // can show a spinner rather than the "unavailable" error during the lookup.
+// result is the grant result text; it can change while the dialog is open as
+// the default-workspace membership state changes, so it is a polite live
+// region (WEB-ACC-05).
 export function WorkspaceAccessCommand({
   availableWorkspaces,
   isCommandAdvanced = true,
-  isDefaultWorkspaceMembershipSkipped,
   isPending = false,
+  result,
   serviceAccountName,
   subject,
 }: {
   availableWorkspaces?: readonly string[];
   isCommandAdvanced?: boolean;
-  isDefaultWorkspaceMembershipSkipped?: boolean;
   isPending?: boolean;
-  /** Set for a platform service account: results say "account" and name it
-   * (WEB-ACC-05). */
+  result?: string;
+  /** Set for a platform service account: the unavailable command alert says
+   * "account" (WEB-ACC-02). */
   serviceAccountName?: string;
   subject: string | undefined;
 }) {
@@ -93,21 +96,6 @@ export function WorkspaceAccessCommand({
     ? buildWorkspaceMembershipCommand(subject, defaultWorkspace)
     : undefined;
   const isServiceAccount = serviceAccountName !== undefined;
-  const result =
-    isDefaultWorkspaceMembershipSkipped === undefined
-      ? undefined
-      : isServiceAccount
-        ? intl.formatMessage(
-            isDefaultWorkspaceMembershipSkipped
-              ? messages.accessGrantWithoutDefaultWorkspaceAccountResult
-              : messages.accessGrantDefaultWorkspaceAccountResult,
-            { name: serviceAccountName },
-          )
-        : intl.formatMessage(
-            isDefaultWorkspaceMembershipSkipped
-              ? messages.accessGrantWithoutDefaultWorkspaceResult
-              : messages.accessGrantDefaultWorkspaceResult,
-          );
 
   if (isPending) {
     return (
@@ -137,7 +125,9 @@ export function WorkspaceAccessCommand({
     ) : (
       <Stack hasGutter>
         <StackItem>
-          <Content component="p">{result}</Content>
+          <Content aria-live="polite" component="p">
+            {result}
+          </Content>
         </StackItem>
         <StackItem>{unavailable}</StackItem>
       </Stack>
@@ -146,9 +136,15 @@ export function WorkspaceAccessCommand({
   return (
     <Stack hasGutter>
       <StackItem>
-        <Content component="p">
-          {result ?? intl.formatMessage(messages.accessWorkspaceGrantIntro)}
-        </Content>
+        {result === undefined ? (
+          <Content component="p">
+            {intl.formatMessage(messages.accessWorkspaceGrantIntro)}
+          </Content>
+        ) : (
+          <Content aria-live="polite" component="p">
+            {result}
+          </Content>
+        )}
       </StackItem>
       {availableWorkspaces?.length ? (
         <StackItem>

@@ -425,8 +425,8 @@ example a per-probe identifier or the route address) to these counters.
 
 ### Requirement: OBS-PRB-08 -- Probe Cadence, Timeouts, and Targets Are Configured
 
-The probe interval, per-probe timeout, the gateway eligibility grace window, and
-the set of production instances SHALL be configuration, not code, so that
+The probe interval, per-probe timeout, the gateway eligibility grace window, the
+set of production instances, and the TLS target list (OBS-PRB-12) SHALL be configuration, not code, so that
 operators change them without a code change (consistent with the project
 "separate configuration from code" convention).
 
@@ -565,10 +565,79 @@ the Non-Goals below).
 - THEN the rendered objects SHALL NOT fix a namespace
 - AND each instance hub's overlay SHALL set the instance namespace
 
+### Requirement: OBS-PRB-12 -- TLS Posture Probe Reports Quantum-Safe Key Exchange
+
+The prober SHALL measure the TLS posture of each public endpoint it is
+configured to watch, so operators can see which endpoints use quantum-safe key
+exchange (Red Hat Product Security Standard PSS.PQC.07.01 and 07.02). Each probe
+cycle SHALL complete one TLS handshake with:
+
+1. each production instance (OBS-PRB-04),
+2. each extra endpoint in the TLS target list (configuration, OBS-PRB-08), and
+3. the gateway ingress of each managed cluster, through one eligible gateway on
+   that cluster (OBS-PRB-02). The prober SHALL choose the eligible gateway with
+   the lowest gateway id, so the choice is stable between cycles.
+
+The handshake SHALL verify the server certificate with the system trust store
+and SHALL use the runtime's default key-exchange groups, cipher suites, and TLS
+versions. It SHALL NOT pin any of them, so a server that supports a
+quantum-safe group can select it. A key exchange is quantum-safe when the
+negotiated group includes ML-KEM (FIPS 203), for example `X25519MLKEM768`.
+
+The prober SHALL export these series on the metrics endpoint (OBS-PRB-07):
+
+| Series | Type | Labels | Meaning |
+|---|---|---|---|
+| `hypershell_probe_tls_handshake_total` | counter | `kind`, `target`, `result` | One increment per handshake; `result` is `success` or `failure`. |
+| `hypershell_probe_tls_quantum_safe` | gauge | `kind`, `target` | `1` when the last handshake negotiated an ML-KEM group, `0` when it negotiated a classical group. |
+| `hypershell_probe_tls_info` | gauge, always `1` | `kind`, `target`, `tls_version`, `key_exchange`, `cert_key` | What the last handshake negotiated. |
+
+`kind` is `api`, `endpoint`, or `gateway`. `target` is the endpoint's
+`host:port`, or the managed cluster name for `gateway`. Cardinality is bounded by
+the configured targets and the managed cluster count. After a failed handshake,
+the prober SHALL remove the target's `quantum_safe` and `info` series, so a stale
+value never outlives a failed measurement. When a managed cluster has no
+eligible gateway, the prober SHALL remove that cluster's series.
+
+#### Scenario: OBS-PRB-12.01 -- Quantum-safe endpoint reports 1
+
+- GIVEN an endpoint whose TLS server supports `X25519MLKEM768`
+- WHEN the TLS posture probe runs
+- THEN `hypershell_probe_tls_quantum_safe` for that target SHALL be `1`
+- AND `hypershell_probe_tls_info` SHALL report `key_exchange="X25519MLKEM768"`
+
+#### Scenario: OBS-PRB-12.02 -- Classical endpoint reports 0
+
+- GIVEN an endpoint whose TLS server supports only classical groups
+- WHEN the TLS posture probe runs
+- THEN `hypershell_probe_tls_quantum_safe` for that target SHALL be `0`
+
+#### Scenario: OBS-PRB-12.03 -- Failed handshake is counted and clears the posture
+
+- GIVEN an endpoint whose certificate does not verify, or that does not answer
+- WHEN the TLS posture probe runs
+- THEN `hypershell_probe_tls_handshake_total` SHALL increment with `result="failure"`
+- AND the target SHALL have no `quantum_safe` or `info` series
+
+#### Scenario: OBS-PRB-12.04 -- Gateway ingress is measured once per managed cluster
+
+- GIVEN two eligible gateways on one managed cluster
+- WHEN the TLS posture probe runs
+- THEN the prober SHALL complete one handshake for that cluster, through the
+  gateway with the lowest gateway id
+- AND the `target` label SHALL be the managed cluster name
+
+#### Scenario: OBS-PRB-12.05 -- A new negotiation replaces the old info series
+
+- GIVEN a target whose last handshake negotiated `X25519`
+- WHEN the next handshake negotiates `X25519MLKEM768`
+- THEN only one `hypershell_probe_tls_info` series SHALL exist for the target
+
 ## Non-Goals
 
 - Service Level Objective recording rules, burn-rate alerts, response-label
-  routing, and the worst-gateways dashboard panel. These live in the platform
+  routing, the worst-gateways dashboard panel, and the quantum readiness
+  dashboard for OBS-PRB-12. These live in the platform
   GitOps repository and consume the counters defined here.
 - A deep gateway probe that checks the gateway database or the gateway Keycloak
   client (explicitly out of scope in the parent initiative).

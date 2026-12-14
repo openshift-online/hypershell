@@ -230,6 +230,8 @@ components:
       $ref: 'openapi.serviceAccounts.yaml#/components/schemas/OpenShellGatewayServiceAccountConnection'
     OpenShellGatewayServiceAccountCredential:
       $ref: 'openapi.serviceAccounts.yaml#/components/schemas/OpenShellGatewayServiceAccountCredential'
+    OpenShellGatewayServiceAccountDefaultWorkspace:
+      $ref: 'openapi.serviceAccounts.yaml#/components/schemas/OpenShellGatewayServiceAccountDefaultWorkspace'
     OpenShellGatewayServiceAccountGetResponse:
       $ref: 'openapi.serviceAccounts.yaml#/components/schemas/OpenShellGatewayServiceAccountGetResponse'
     OpenShellGatewayServiceAccountCreateResponse:
@@ -298,6 +300,8 @@ components:
       $ref: 'openapi.gatewayAccess.yaml#/components/schemas/GatewayAccessList'
     GatewayAccessWorkspaceVisibility:
       $ref: 'openapi.gatewayAccess.yaml#/components/schemas/GatewayAccessWorkspaceVisibility'
+    GatewayAccessDefaultWorkspace:
+      $ref: 'openapi.gatewayAccess.yaml#/components/schemas/GatewayAccessDefaultWorkspace'
     GatewayAccessServiceAccountLookup:
       $ref: 'openapi.gatewayAccess.yaml#/components/schemas/GatewayAccessServiceAccountLookup'
     GatewaySandboxEvent:
