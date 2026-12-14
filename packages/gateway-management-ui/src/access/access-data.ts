@@ -2,6 +2,13 @@ import type { GatewayAccessListRequest } from "../application/gateway-types";
 
 export const accessSearchDebounceMilliseconds = 300;
 
+/**
+ * How often the console reads the access list again while a default-workspace
+ * membership is `pending` (WEB-ACC-05). The server worker looks for due
+ * memberships every 2 seconds (GTW-ACC-19).
+ */
+export const accessDefaultWorkspaceRefreshMilliseconds = 3_000;
+
 export function accessListQueryKey(
   gatewayId: string,
   request: GatewayAccessListRequest,

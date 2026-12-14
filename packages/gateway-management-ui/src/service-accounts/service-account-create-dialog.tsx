@@ -1,7 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   Alert,
-  AlertActionLink,
   Button,
   Checkbox,
   Content,
@@ -24,7 +23,7 @@ import {
   TextArea,
   TextInput,
 } from "@patternfly/react-core";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { useIntl } from "react-intl";
@@ -34,11 +33,17 @@ import {
   GatewayOperationError,
   type OpenShellGatewayServiceAccountCapabilities,
   type OpenShellGatewayServiceAccountCreateResult,
+  type OpenShellGatewayServiceAccountRecord,
   type OpenShellGatewayServiceAccountRole,
 } from "../application/gateway-types";
 import { useGatewayUi } from "../gateway-ui-provider";
 import { messages } from "../messages";
-import { serviceAccountListQueryRoot } from "./service-account-data";
+import {
+  isServiceAccountDefaultWorkspacePending,
+  serviceAccountDefaultWorkspaceRefreshMilliseconds,
+  serviceAccountListQueryRoot,
+  serviceAccountQueryKey,
+} from "./service-account-data";
 import { ServiceAccountSetupView } from "./service-account-setup";
 
 /**
@@ -106,6 +111,44 @@ function FieldError({ id, message }: { id: string; message?: string }) {
   ) : null;
 }
 
+/**
+ * Follows the default-workspace membership of a created openshell-user account
+ * while it is `pending`, so the setup result follows the state (WEB-GLIS-19).
+ * It reads the account every few seconds and stops when the state is `ready`
+ * or `failed`, on a read error, or when the dialog closes. The one-time secret
+ * never enters this query; it stays in the creation handoff.
+ */
+function useCreatedAccount(
+  gatewayId: string,
+  created: OpenShellGatewayServiceAccountRecord | undefined,
+): OpenShellGatewayServiceAccountRecord | undefined {
+  const { gateways } = useGatewayUi();
+  const follow = useQuery({
+    enabled:
+      created !== undefined && isServiceAccountDefaultWorkspacePending(created),
+    queryFn: ({ signal }) =>
+      gateways.getOpenShellGatewayServiceAccount(
+        gatewayId,
+        created?.id ?? "",
+        signal,
+      ),
+    queryKey: serviceAccountQueryKey(gatewayId, created?.id ?? ""),
+    refetchInterval: (query) =>
+      query.state.status === "error" ||
+      (query.state.data !== undefined &&
+        !isServiceAccountDefaultWorkspacePending(
+          query.state.data.serviceAccount,
+        ))
+        ? false
+        : serviceAccountDefaultWorkspaceRefreshMilliseconds,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+  // Until the account is read again, the creation response gives the state.
+  const current = follow.data?.serviceAccount;
+  return created && current?.id === created.id ? current : created;
+}
+
 export function ServiceAccountCreateDialog({
   capabilities,
   gatewayId,
@@ -165,7 +208,7 @@ export function ServiceAccountCreateDialog({
       }),
     [capabilities, options, required],
   );
-  const { control, handleSubmit, setValue } = useForm<
+  const { control, handleSubmit } = useForm<
     ServiceAccountFormValues,
     undefined,
     ServiceAccountFormOutput
@@ -231,6 +274,11 @@ export function ServiceAccountCreateDialog({
     },
     retry: false,
   });
+
+  const createdAccount = useCreatedAccount(
+    gatewayId,
+    isOpen ? handoff?.serviceAccount : undefined,
+  );
 
   // A create request in flight, or a one-time secret that has not been
   // acknowledged, represents work that cannot be recovered once it is
@@ -305,21 +353,12 @@ export function ServiceAccountCreateDialog({
   const submit = handleSubmit((values) => {
     creation.mutate(values);
   });
-  const retryWithoutDefaultWorkspace = handleSubmit((values) => {
-    setValue("addToDefaultWorkspace", false);
-    creation.mutate({ ...values, addToDefaultWorkspace: false });
-  });
   const creationError =
     creation.error instanceof GatewayOperationError
       ? creation.error
       : undefined;
-  const workspaceFailure =
-    creationError?.code === "default-workspace-bootstrap-failed";
-  const workspaceCleanupFailure =
-    creationError?.code === "default-workspace-bootstrap-cleanup-failed";
   const uncertainFailure =
     creation.isError &&
-    !workspaceFailure &&
     (!creationError || ["unavailable", "unknown"].includes(creationError.kind));
   const nameExistsFailure =
     creationError?.code === "service-account-name-exists";
@@ -351,7 +390,7 @@ export function ServiceAccountCreateDialog({
           </Content>
         ) : handoff ? (
           <ServiceAccountSetupView
-            account={handoff.serviceAccount}
+            account={createdAccount ?? handoff.serviceAccount}
             clientSecret={handoff.credential.clientSecret}
             connection={handoff.credential}
             isAcknowledged={isAcknowledged}
@@ -367,41 +406,23 @@ export function ServiceAccountCreateDialog({
               {creation.isError ? (
                 <StackItem>
                   <Alert
-                    actionLinks={
-                      workspaceFailure &&
-                      creation.variables.addToDefaultWorkspace &&
-                      selectedRole === "openshell-user" ? (
-                        <AlertActionLink
-                          onClick={() => void retryWithoutDefaultWorkspace()}
-                          type="button"
-                        >
-                          {intl.formatMessage(
-                            messages.retryWithoutDefaultWorkspace,
-                          )}
-                        </AlertActionLink>
-                      ) : undefined
-                    }
                     isInline
                     title={intl.formatMessage(
-                      workspaceFailure || workspaceCleanupFailure
-                        ? messages.defaultWorkspaceBootstrapError
-                        : uncertainFailure
-                          ? messages.serviceAccountCreateUncertain
-                          : nameExistsFailure
-                            ? messages.serviceAccountNameExists
-                            : messages.serviceAccountCreateError,
+                      uncertainFailure
+                        ? messages.serviceAccountCreateUncertain
+                        : nameExistsFailure
+                          ? messages.serviceAccountNameExists
+                          : messages.serviceAccountCreateError,
                     )}
                     variant={uncertainFailure ? "warning" : "danger"}
                   >
-                    {workspaceFailure || workspaceCleanupFailure
-                      ? creationError.detail
-                      : intl.formatMessage(
-                          uncertainFailure
-                            ? messages.serviceAccountCreateUncertainBody
-                            : nameExistsFailure
-                              ? messages.serviceAccountNameExistsBody
-                              : messages.serviceAccountCreateErrorBody,
-                        )}
+                    {intl.formatMessage(
+                      uncertainFailure
+                        ? messages.serviceAccountCreateUncertainBody
+                        : nameExistsFailure
+                          ? messages.serviceAccountNameExistsBody
+                          : messages.serviceAccountCreateErrorBody,
+                    )}
                   </Alert>
                 </StackItem>
               ) : null}

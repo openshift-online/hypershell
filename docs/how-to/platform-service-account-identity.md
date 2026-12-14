@@ -347,8 +347,10 @@ Kind service-account issuer, then shows that:
 - each of two accounts authenticates as its own client with the token of its
   own ServiceAccount.
 
-`make e2e` runs this target first when `E2E_INFRA_DRIVER=kind`, so the Kind
-E2E job runs it on every pull request. The test fails, and does not skip, when
+The Kind E2E job runs this target on every pull request through
+`make kind-realm-it`, as its own step. That step finishes before the Go and
+console suites start, because the test changes the platform's Keycloak realm
+(E2E-CORE-25.20). `make e2e` does not run it. The test fails, and does not skip, when
 `HYPERSHELL_REQUIRE_PSA_IDENTITY_IT=1` is set and its environment is missing.
 
 ## Leader election

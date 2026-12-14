@@ -161,3 +161,27 @@ func TestRequestDoesNotExposeUnstructuredResponseBody(t *testing.T) {
 		t.Fatalf("error exposed response body: %v", err)
 	}
 }
+
+// Verifies: OSG-SACC-13
+func TestWriteStructuredKeepsDefaultWorkspaceState(t *testing.T) {
+	body := []byte(`{"id":"sa-1","role":"openshell-user","status":"ready",` +
+		`"default_workspace":{"status":"failed","reason":"default_workspace_bootstrap_failed",` +
+		`"message":"HyperShell could not connect to the OpenShell gateway"}}`)
+	var out strings.Builder
+	if err := WriteStructured(&out, "", body); err != nil {
+		t.Fatalf("WriteStructured() error = %v", err)
+	}
+	for _, want := range []string{
+		`"default_workspace": {`,
+		`"status": "failed"`,
+		`"reason": "default_workspace_bootstrap_failed"`,
+		`"message": "HyperShell could not connect to the OpenShell gateway"`,
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("WriteStructured() output lacks %s:\n%s", want, out.String())
+		}
+	}
+	if strings.Contains(out.String(), "workspace_membership_note") {
+		t.Errorf("WriteStructured() adds the membership note to an account with default_workspace:\n%s", out.String())
+	}
+}

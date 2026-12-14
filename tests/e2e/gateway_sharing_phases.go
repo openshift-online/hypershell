@@ -88,20 +88,23 @@ func (s *E2ESuite) p2_8GatewaySharingRoleBindings(t *testing.T) {
 		OIDCClientID:    clientID,
 		GatewayInsecure: gatewayTLSInsecure(s.driver.Name()),
 	}, grantTok.AccessToken)
-	out, err := s.cli(t, ownerLocal, "workspace", "member", "add", "--workspace", "default", "--subject", subject, "--role", "user")
-	if err != nil && !strings.Contains(strings.ToLower(out), "already") && !strings.Contains(strings.ToLower(out), "exists") {
-		s.Require().NoError(err, "owner grants second user workspace membership: %s", out)
-	}
+	// A role_bindings grant is not a default-workspace bootstrap request
+	// (GTW-BOOT-03 covers the gateway-access grant), so it has no
+	// default_workspace state to wait for: the owner adds the member here. The
+	// dedicated gateway was just created and can answer its first AddMember
+	// slowly, so the add and the second user's first sandbox create retry until
+	// the gateway accepts them.
+	s.addWorkspaceMemberUntilAccepted(t, ownerLocal, "default", subject, "user",
+		durationSecondsEnv("E2E_ROLE_GRANT_TIMEOUT", 120*time.Second))
 
 	name := fmt.Sprintf("share-%06d", time.Now().UnixNano()%1000000)
-	if out, err = s.cli(t, developerLocal, "sandbox", "create", "--from", s.sandboxImage, "--name", name); err != nil {
-		s.Logf("second-user sandbox create returned an error (continuing to poll): %v\n%s", err, out)
-	}
+	sandboxTimeout := durationSecondsEnv("E2E_SANDBOX_TIMEOUT", 120*time.Second)
+	createOut := s.createSandboxUntilAccepted(t, developerLocal, name, sandboxTimeout)
 	s.Require().NoError(s.waitPodRunning(ctx,
 		sandboxPodNamespace(running.WorkspaceMode, running.Namespace, "default"),
 		sandboxPodName(running.WorkspaceMode, "default", name),
-		durationSecondsEnv("E2E_SANDBOX_TIMEOUT", 120*time.Second)),
-		"second user may create a sandbox after the grant")
+		sandboxTimeout),
+		"second user may create a sandbox after the grant (last create output: %s)", createOut)
 	s.deleteSandboxAndWaitForCount(t, developerLocal, name, gw.ID, 0)
 
 	// E2E-COV-02.02: revoking the binding removes access.
@@ -139,7 +142,7 @@ func (s *E2ESuite) p2_8GatewaySharingRoleBindings(t *testing.T) {
 		GatewayInsecure: gatewayTLSInsecure(s.driver.Name()),
 	}, postRevokeTok.AccessToken)
 	deniedName := fmt.Sprintf("revoked-%06d", time.Now().UnixNano()%1000000)
-	out, err = s.cli(t, deniedLocal, "sandbox", "create", "--from", s.sandboxImage, "--name", deniedName)
+	out, err := s.cli(t, deniedLocal, "sandbox", "create", "--from", s.sandboxImage, "--name", deniedName)
 	s.Require().Errorf(err, "sandbox create with a revoked (role-less) token must fail (output: %s)", out)
 	s.Assert().Truef(isAuthorizationDenial(out), "the revoked sandbox create must be refused as an authorization error, not a transient failure (output: %s)", out)
 	// Prove nothing slipped through: the gateway's active sandbox count stays zero.

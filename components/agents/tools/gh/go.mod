@@ -7,15 +7,14 @@
 // intentionally isolated from the repository's product modules so gh's dependency
 // pins do not perturb any product module graph.
 //
-// Version note: pinned to gh v2.100.0, the newest release whose `go` directive is
-// still within the repository's go1.26.7 build toolchain (v2.101.0+ require
-// go 1.27). A single shared version is built into all three agent images; see
+// Version note: gh v2.100.0 was selected for compatibility with the previous
+// Go 1.26.7 build toolchain (v2.101.0+ require Go 1.27). A single shared version is built into all three agent images; see
 // specs/platform/konflux-enterprise-contract-conformance.spec.md (CICD-ECC-02).
 module github.com/openshift-online/hypershell/components/agents/tools/gh
 
 go 1.26.0
 
-toolchain go1.26.11
+toolchain go1.27.5
 
 tool github.com/cli/cli/v2/cmd/gh
 
@@ -176,10 +175,10 @@ require (
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/crypto/openpgp v0.1.0-deprecated // indirect
 	golang.org/x/mod v0.42.0 // indirect
-	golang.org/x/net v0.62.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/term v0.48.0 // indirect

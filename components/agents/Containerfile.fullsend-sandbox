@@ -39,15 +39,15 @@ ARG TARGETARCH=amd64
 
 # ---- Stage 0: gh + gitleaks built from source (Hermeto-attributed) ----
 # gh and gitleaks are source-available, so they are built from the pinned tool
-# modules (components/agents/tools/gh at gh v2.100.0 -- the newest release within
-# the go1.26.7 build toolchain; components/agents/tools/gitleaks at gitleaks
+# modules (components/agents/tools/gh at gh v2.100.0 and
+# components/agents/tools/gitleaks at gitleaks
 # v8.30.1) instead of downloading upstream release binaries. The sandbox pipeline
 # prefetch-input attributes their gomod closures through Hermeto (CICD-ECC-02), so
 # they are no longer unattributed baked binaries. `-buildvcs=false` keeps the
 # binaries reproducible. The Go builder base images are digest-pinned per arch,
 # matching the agent runtime images.
-FROM registry.access.redhat.com/hi/go:1.26.7@sha256:2a2215ce496fdd33fdc19739eaadde902f7719c8be222f22f92fd7da02c889cb AS go-tools-amd64
-FROM registry.access.redhat.com/hi/go:1.26.7@sha256:ba850dda34c47052bb8db5561c80c43fb08d0f9a729c90fddd755a2d5b46f74b AS go-tools-arm64
+FROM registry.access.redhat.com/hi/go:1.27.5@sha256:e067a7891a37f02ca140589a788a4880a12a5e06491582702d8ab37dbfe0b3e9 AS go-tools-amd64
+FROM registry.access.redhat.com/hi/go:1.27.5@sha256:49f223652a2f4c1f1b53463fe54f4b9311ed8c0c536bbf3d7617c0235a586251 AS go-tools-arm64
 FROM go-tools-${TARGETARCH} AS go-tools-builder
 ARG TARGETARCH
 WORKDIR /gh-src
@@ -65,14 +65,14 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
 FROM registry.access.redhat.com/ubi9/ubi:9.8@sha256:48393e4261b2544f652c915b3e052256ddf66ee95cd04dc0362191f302c4e94a AS builder
 
 ARG TARGETARCH
-ARG GO_VERSION=1.26.7
+ARG GO_VERSION=1.27.5
 ARG NODE_VERSION=24.21.0
 ARG SHELLCHECK_VERSION=0.10.0
 
 # Per-arch checksums for the release tarballs. Downloads that do not match are
 # rejected. (Go/Node match the gitops implementer sandbox + go.mod toolchain.)
-ARG GO_SHA256_amd64=ffb5f8de10c62550dfddab66b36b57030721e0a44a3218e9e1181d7b59f121ca
-ARG GO_SHA256_arm64=5a4ec883379d51ee9ce1040d5e87f8d35e20387574dd8c947feb01eabc3c1b37
+ARG GO_SHA256_amd64=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
+ARG GO_SHA256_arm64=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb
 ARG NODE_SHA256_amd64=fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
 ARG NODE_SHA256_arm64=6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
 

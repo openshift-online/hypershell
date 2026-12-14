@@ -15,6 +15,7 @@ Name | Type | Description | Notes
 **ClientId** | **string** |  |
 **Subject** | **string** |  |
 **Workspaces** | **[]string** | Gateway-scoped workspace names for openshell-user rows; empty for openshell-admin rows and when workspace_visibility is unavailable |
+**DefaultWorkspace** | Pointer to [**OpenShellGatewayServiceAccountDefaultWorkspace**](OpenShellGatewayServiceAccountDefaultWorkspace.md) |  | [optional]
 **ExpiresAt** | **time.Time** |  |
 **RevokedAt** | Pointer to **NullableTime** |  | [optional]
 **LastError** | Pointer to **NullableString** |  | [optional]
@@ -275,6 +276,31 @@ and a boolean to check if the value has been set.
 
 SetWorkspaces sets Workspaces field to given value.
 
+
+### GetDefaultWorkspace
+
+`func (o *OpenShellGatewayServiceAccountGetResponse) GetDefaultWorkspace() OpenShellGatewayServiceAccountDefaultWorkspace`
+
+GetDefaultWorkspace returns the DefaultWorkspace field if non-nil, zero value otherwise.
+
+### GetDefaultWorkspaceOk
+
+`func (o *OpenShellGatewayServiceAccountGetResponse) GetDefaultWorkspaceOk() (*OpenShellGatewayServiceAccountDefaultWorkspace, bool)`
+
+GetDefaultWorkspaceOk returns a tuple with the DefaultWorkspace field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetDefaultWorkspace
+
+`func (o *OpenShellGatewayServiceAccountGetResponse) SetDefaultWorkspace(v OpenShellGatewayServiceAccountDefaultWorkspace)`
+
+SetDefaultWorkspace sets DefaultWorkspace field to given value.
+
+### HasDefaultWorkspace
+
+`func (o *OpenShellGatewayServiceAccountGetResponse) HasDefaultWorkspace() bool`
+
+HasDefaultWorkspace returns a boolean if a field has been set.
 
 ### GetExpiresAt
 

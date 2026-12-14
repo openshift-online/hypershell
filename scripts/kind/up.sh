@@ -405,6 +405,10 @@ spec:
             - postgres
             - -c
             - ssl=on
+            # The long e2e suite runs multiple gateways concurrently, each
+            # with its own pool on this shared development database server.
+            - -c
+            - max_connections=200
             - -c
             - ssl_cert_file=/tls/tls.crt
             - -c
