@@ -41,7 +41,11 @@ with tempfile.TemporaryDirectory() as directory:
                        ISSUE_URL='https://github.com/test/repo/issues/1',LABEL_SCOPE='agent/scope/test',PR_NUMBER='5')})
     (path/'harness/skip-check.yaml').write_text(json.dumps(harness))
     (path/'config.yaml').write_text(json.dumps(dict(version='1',agents=[dict(name='skip-check',source='harness/skip-check.yaml')])))
-    env = dict(os.environ,PATH=str(path/'bin')+':/usr/bin:/bin',MOCK_CALLS=str(path/'calls'),
+    # A local run, also on a CI runner: inherited GitHub Actions variables make
+    # Fullsend demand Actions Vertex credentials before the pre-script runs.
+    host = {k: v for k, v in os.environ.items()
+            if k not in ('CI', 'GITLAB_CI') and not k.startswith(('GITHUB_', 'RUNNER_', 'ACTIONS_', 'FULLSEND_'))}
+    env = dict(host,PATH=str(path/'bin')+':/usr/bin:/bin',MOCK_CALLS=str(path/'calls'),
                HOME=str(path),NO_COLOR='1',GH_TOKEN='fixture')
     result = subprocess.run([fullsend,'run','skip-check','--fullsend-dir',str(path),
                              '--target-repo',str(path),'--output-dir',str(path/'runs')],
