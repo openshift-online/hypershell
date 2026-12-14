@@ -5,9 +5,11 @@ import {
   RepositoryRegistrationOperationError,
   repositoryRegistrationTslSearch,
   retryAfterSeconds,
+  verifiedRepositoryRegistrationTslSearch,
   type RepositoryPullRequest,
   type RepositoryRegistration,
   type RepositoryRegistrationControlPlane,
+  type RepositoryRegistrationCreateRequest,
   type RepositoryRegistrationFailureKind,
   type RepositoryRegistrationInvocationContext,
   type RepositoryRegistrationListRequest,
@@ -31,9 +33,12 @@ import {
  * strings, so an older API server degrades to empty text), and maps transport
  * failures to typed operation errors: 403 to denied, 404 to not found, 409 to
  * conflicted with the API error code, 429 to rate limited with the
- * `Retry-After` seconds, and 503 to unavailable with the API error code. The
- * API error code is the `reason` prefix (for example
- * `repository_verify_rate_limited`).
+ * `Retry-After` seconds, 503 to unavailable with the API error code, and a
+ * 400 of a register request to invalid with the API error code. The API error
+ * code is the `reason` prefix (for example `repository_verify_rate_limited`);
+ * a register `reason` that starts with `invalid url:` has the code
+ * `invalid_url`, and a register refusal also carries the conflicting or the
+ * canonical URL that its `reason` names.
  */
 
 export const repositoriesPath = "/api/hypershell/ext/repositories";
@@ -85,16 +90,80 @@ function apiErrorCode(error: SDKAPIError): string {
   return match?.[1] ?? error.code;
 }
 
-async function mapFailure<T>(task: () => Promise<T>): Promise<T> {
+const invalidUrlPrefix = "invalid url:";
+const conflictPrefix = "repository_url_conflict: ";
+
+/**
+ * The API error code of a register failure: a `reason` that starts with
+ * `invalid url:` has the code `invalid_url` (WEB-REPO-09).
+ */
+function registerErrorCode(error: SDKAPIError): string {
+  return error.reason.startsWith(invalidUrlPrefix)
+    ? "invalid_url"
+    : apiErrorCode(error);
+}
+
+/** Whether text is an absolute `https` URL with a host and no whitespace. */
+function isAbsoluteHttpsUrl(text: string): boolean {
+  return /^https:\/\/[^/\s?#@]+(?:\/\S*)?$/u.test(text);
+}
+
+/**
+ * The conflicting URL of a `repository_url_conflict` reason: the text after
+ * the prefix, when it is an absolute `https` URL (WEB-REPO-09).
+ */
+export function conflictUrlOfReason(reason: string): string | undefined {
+  if (!reason.startsWith(conflictPrefix)) {
+    return undefined;
+  }
+  const url = reason.slice(conflictPrefix.length).trim();
+  return isAbsoluteHttpsUrl(url) ? url : undefined;
+}
+
+/**
+ * The canonical URL of a `repository_url_not_canonical` reason: its last
+ * whitespace-separated word, when that is an absolute `https` URL with the
+ * host `github.com` and a path of two segments (WEB-REPO-09).
+ */
+export function canonicalUrlOfReason(reason: string): string | undefined {
+  const words = reason.trim().split(/\s+/u);
+  const last = words.at(-1) ?? "";
+  return /^https:\/\/github\.com\/[^/\s?#]+\/[^/\s?#]+$/u.test(last)
+    ? last
+    : undefined;
+}
+
+function registerRefusalDetails(
+  error: SDKAPIError,
+  code: string,
+): { canonicalUrl?: string; conflictUrl?: string } {
+  if (code === "repository_url_conflict") {
+    const conflictUrl = conflictUrlOfReason(error.reason);
+    return conflictUrl === undefined ? {} : { conflictUrl };
+  }
+  if (code === "repository_url_not_canonical") {
+    const canonicalUrl = canonicalUrlOfReason(error.reason);
+    return canonicalUrl === undefined ? {} : { canonicalUrl };
+  }
+  return {};
+}
+
+async function mapFailure<T>(
+  task: () => Promise<T>,
+  options: { register?: boolean } = {},
+): Promise<T> {
   try {
     return await task();
   } catch (error) {
     if (error instanceof SDKAPIError) {
       const kind = repositoryRegistrationFailureKindForStatus(error.statusCode);
-      const code = apiErrorCode(error);
+      const code = options.register
+        ? registerErrorCode(error)
+        : apiErrorCode(error);
       throw new RepositoryRegistrationOperationError(kind, {
         cause: error,
         ...(code ? { code } : {}),
+        ...(options.register ? registerRefusalDetails(error, code) : {}),
         ...(error.operationId ? { operationId: error.operationId } : {}),
         ...(kind === "rate-limited"
           ? {
@@ -243,6 +312,46 @@ export function createRepositoryRegistrationControlPlaneAdapter(
           size: asNumber(record.size) || request.size,
           total: asNumber(record.total),
         };
+      }),
+    createRepository: (request: RepositoryRegistrationCreateRequest, context) =>
+      mapFailure(
+        async () =>
+          toRepositoryRegistration(
+            await transportFor(context.correlationId).request(
+              "POST",
+              repositoriesPath,
+              {
+                // Only these fields, so that the API server and the import
+                // apply their defaults (WEB-REPO-12, PLAT-DATA-10).
+                body: {
+                  name: request.name,
+                  provider: request.provider,
+                  url: request.url,
+                },
+                signal: context.signal,
+              },
+            ),
+          ),
+        { register: true },
+      ),
+    findVerifiedRepository: (url, context) =>
+      mapFailure(async () => {
+        const query = new URLSearchParams({
+          page: "1",
+          search: verifiedRepositoryRegistrationTslSearch(url),
+          size: "1",
+        });
+        const record = asRecord(
+          await read(context, `${repositoriesPath}?${query.toString()}`),
+        );
+        const first = asArray(record.items)[0];
+        if (first === undefined) {
+          return null;
+        }
+        const registration = toRepositoryRegistration(first);
+        return registration.id === ""
+          ? null
+          : { id: registration.id, name: registration.name };
       }),
     requestVerification: (repositoryId, context) =>
       mapFailure(async () => {

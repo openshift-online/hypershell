@@ -11,6 +11,8 @@ import {
 } from "../../application/repository-registrations/repository-registration-types";
 import { createPolicyTransport } from "./policy-transport";
 import {
+  canonicalUrlOfReason,
+  conflictUrlOfReason,
   createRepositoryRegistrationControlPlaneAdapter,
   repositoryListQuery,
   repositoryRegistrationFailureKindForStatus,
@@ -94,7 +96,13 @@ function setup(...responses: (Error | Response)[]) {
       url: typeof input === "string" ? input : "",
     };
   };
-  return { adapter, request };
+  const body = (index = 0): unknown => {
+    const init = fetchImplementation.mock.calls[index]?.[1];
+    return typeof init?.body === "string"
+      ? (JSON.parse(init.body) as unknown)
+      : undefined;
+  };
+  return { adapter, body, request };
 }
 
 async function failure(task: Promise<unknown>) {
@@ -329,5 +337,164 @@ describe("repository registration adapter", () => {
     [418, "unknown"],
   ] as const)("maps status %i to %s", (status, kind) => {
     expect(repositoryRegistrationFailureKindForStatus(status)).toBe(kind);
+  });
+});
+
+describe("register adapter", () => {
+  const createRequest = {
+    name: "acme/app",
+    provider: "github",
+    url: "https://github.com/acme/app",
+  } as const;
+
+  // Verifies: WEB-REPO-12, WEB-REPO-12.04, WEB-REPO-13.01
+  it("posts only the name, the URL, and the provider", async () => {
+    const { adapter, body, request } = setup(json(201, apiRepository));
+    await expect(
+      adapter.createRepository(createRequest, context),
+    ).resolves.toMatchObject({ id: "r1", verificationState: "Pending" });
+    expect(request()).toEqual({ method: "POST", url: base });
+    expect(body()).toEqual({
+      name: "acme/app",
+      provider: "github",
+      url: "https://github.com/acme/app",
+    });
+  });
+
+  // Verifies: WEB-REPO-09, WEB-REPO-13, WEB-REPO-13.02, WEB-REPO-13.03, WEB-REPO-13.04, WEB-REPO-13.05
+  it.each([
+    [
+      400,
+      "repository_not_public: https://github.com/acme/secret",
+      { code: "repository_not_public", kind: "invalid" },
+    ],
+    [
+      400,
+      "repository_url_not_canonical: https://github.com/acme/old: register the canonical url https://github.com/acme/new",
+      {
+        canonicalUrl: "https://github.com/acme/new",
+        code: "repository_url_not_canonical",
+        kind: "invalid",
+      },
+    ],
+    [
+      400,
+      "repository_host_not_supported: gitlab.com",
+      { code: "repository_host_not_supported", kind: "invalid" },
+    ],
+    [
+      400,
+      "invalid url: the url has a query",
+      { code: "invalid_url", kind: "invalid" },
+    ],
+    [
+      409,
+      "repository_url_conflict: https://github.com/acme/tools",
+      {
+        code: "repository_url_conflict",
+        conflictUrl: "https://github.com/acme/tools",
+        kind: "conflicted",
+      },
+    ],
+    [
+      429,
+      "repository_pending_limit: you hold 10 pending registrations; delete one or verify it first",
+      { code: "repository_pending_limit", kind: "rate-limited" },
+    ],
+    [
+      503,
+      "forge_unavailable: github did not answer",
+      { code: "forge_unavailable", kind: "unavailable" },
+    ],
+    [403, "forbidden", { code: "HYPERSHELL-403", kind: "denied" }],
+  ] as const)(
+    "maps a %i register failure: %s",
+    async (status, reason, expected) => {
+      const { adapter } = setup(
+        json(status, { code: `HYPERSHELL-${String(status)}`, reason }),
+      );
+      await expect(
+        failure(adapter.createRepository(createRequest, context)),
+      ).resolves.toMatchObject({ ...expected, statusCode: status });
+    },
+  );
+
+  // Verifies: WEB-REPO-09
+  it("carries no URL when the reason does not name one", async () => {
+    const { adapter } = setup(
+      json(400, {
+        code: "HYPERSHELL-400",
+        reason: "repository_url_not_canonical: moved",
+      }),
+      json(409, {
+        code: "HYPERSHELL-409",
+        reason: "repository_url_conflict: a registration exists",
+      }),
+    );
+    const moved = await failure(adapter.createRepository(createRequest, context));
+    expect(moved).toMatchObject({ code: "repository_url_not_canonical" });
+    expect((moved as RepositoryRegistrationOperationError).canonicalUrl).toBe(
+      undefined,
+    );
+    const conflict = await failure(
+      adapter.createRepository(createRequest, context),
+    );
+    expect(conflict).toMatchObject({ code: "repository_url_conflict" });
+    expect(
+      (conflict as RepositoryRegistrationOperationError).conflictUrl,
+    ).toBe(undefined);
+  });
+
+  // Verifies: WEB-REPO-09
+  it("reads the conflicting and the canonical URL only in their forms", () => {
+    expect(
+      conflictUrlOfReason("repository_url_conflict: https://github.com/a/b"),
+    ).toBe("https://github.com/a/b");
+    expect(
+      conflictUrlOfReason("repository_url_conflict: http://github.com/a/b"),
+    ).toBeUndefined();
+    expect(
+      conflictUrlOfReason("repository_not_public: https://github.com/a/b"),
+    ).toBeUndefined();
+    expect(
+      canonicalUrlOfReason("x: register the canonical url https://github.com/a/b"),
+    ).toBe("https://github.com/a/b");
+    expect(
+      canonicalUrlOfReason("x: register the canonical url https://github.com/a/b/c"),
+    ).toBeUndefined();
+    expect(
+      canonicalUrlOfReason("x: register the canonical url https://gitlab.com/a/b"),
+    ).toBeUndefined();
+    expect(
+      canonicalUrlOfReason("x: register the canonical url https://github.com/a/b?x"),
+    ).toBeUndefined();
+  });
+
+  // Verifies: WEB-REPO-09, WEB-REPO-13.03
+  it("finds the verified registration with one bounded list request", async () => {
+    const { adapter, request } = setup(
+      json(200, { items: [{ ...apiRepository, id: "r-7", name: "tools" }] }),
+      json(200, { items: [] }),
+    );
+    await expect(
+      adapter.findVerifiedRepository("https://github.com/acme/tools", context),
+    ).resolves.toEqual({ id: "r-7", name: "tools" });
+    const url = new URL(request(0).url, "https://console.example");
+    expect(url.pathname).toBe(base);
+    expect(url.searchParams.get("size")).toBe("1");
+    expect(url.searchParams.get("search")).toBe(
+      "url ilike 'https://github.com/acme/tools' and verification_state = 'Verified'",
+    );
+    await expect(
+      adapter.findVerifiedRepository("https://github.com/acme/tools", context),
+    ).resolves.toBeNull();
+  });
+
+  // Verifies: WEB-REPO-13
+  it("maps a register with no response to unavailable", async () => {
+    const { adapter } = setup(new TypeError("Failed to fetch"));
+    await expect(
+      failure(adapter.createRepository(createRequest, context)),
+    ).resolves.toMatchObject({ kind: "unavailable", noResponse: true });
   });
 });

@@ -8,6 +8,8 @@ import {
 } from "./repository-registration-probes";
 import {
   RepositoryRegistrationOperationError,
+  repositoryRegistrationLookupUrlMaxLength,
+  repositoryRegistrationRegisterRefusals,
   type RepositoryRegistrationControlPlane,
   type RepositoryRegistrationFailureKind,
   type RepositoryRegistrationInvocationContext,
@@ -43,20 +45,44 @@ export function repositoryRegistrationFailureKind(
 }
 
 function failureOutcome(
+  action: RepositoryRegistrationAction,
   kind: RepositoryRegistrationFailureKind,
 ): RepositoryRegistrationOutcome {
   if (kind === "cancelled" || kind === "conflicted" || kind === "denied") {
     return kind;
   }
-  if (kind === "rate-limited") {
+  if (kind === "rate-limited" || (action === "register" && kind === "invalid")) {
     return "refused";
   }
   return "failed";
 }
 
+/**
+ * The refusal of a terminal fact (WEB-REPO-09). A register request that the
+ * API answered with an error carries its API error code from the bounded
+ * list, or `other`; it carries no URL, name, or reason text. A register
+ * request with no response or a cancelled one carries none. For the other
+ * actions, a `429` carries `rate_limited`.
+ */
 function refusalOf(
+  action: RepositoryRegistrationAction,
   kind: RepositoryRegistrationFailureKind,
+  error: unknown,
 ): RepositoryRegistrationRefusal | null {
+  if (action === "register") {
+    if (
+      !(error instanceof RepositoryRegistrationOperationError) ||
+      error.statusCode === undefined
+    ) {
+      return null;
+    }
+    const code = error.code ?? "";
+    return (repositoryRegistrationRegisterRefusals as readonly string[]).includes(
+      code,
+    )
+      ? (code as RepositoryRegistrationRefusal)
+      : "other";
+  }
   return kind === "rate-limited" ? "rate_limited" : null;
 }
 
@@ -65,7 +91,8 @@ function refusalOf(
  * case runs through one executor that publishes one started and exactly one
  * terminal workflow fact and a dependency attempt/outcome pair (UIS-OBS-01),
  * with the invocation's correlation ID on the outbound request (UIS-OBS-08).
- * A `429` ends with the outcome `refused` and the refusal `rate_limited`.
+ * A `429` ends with the outcome `refused` and the refusal `rate_limited`; a
+ * refused register request carries its API error code from a bounded list.
  * Results, including the challenge and the pull request, never enter a probe.
  */
 export function createRepositoryRegistrationOperations(
@@ -87,6 +114,7 @@ export function createRepositoryRegistrationOperations(
       outcome: RepositoryRegistrationOutcome,
       failureKind: RepositoryRegistrationFailureKind | null,
       operationId?: string,
+      refusal: RepositoryRegistrationRefusal | null = null,
     ) => {
       const dependency =
         name === "repository-registration.dependency.attempted" ||
@@ -104,7 +132,7 @@ export function createRepositoryRegistrationOperations(
             action,
             failureKind,
             outcome,
-            refusal: failureKind === null ? null : refusalOf(failureKind),
+            refusal,
           },
         ),
       );
@@ -135,7 +163,8 @@ export function createRepositoryRegistrationOperations(
       return result;
     } catch (error) {
       const kind = repositoryRegistrationFailureKind(error);
-      const outcome = failureOutcome(kind);
+      const outcome = failureOutcome(action, kind);
+      const refusal = refusalOf(action, kind, error);
       const operationId =
         error instanceof RepositoryRegistrationOperationError
           ? error.operationId
@@ -145,12 +174,14 @@ export function createRepositoryRegistrationOperations(
         outcome,
         kind,
         operationId,
+        refusal,
       );
       workflow(
         "repository-registration.workflow.completed",
         outcome,
         kind,
         operationId,
+        refusal,
       );
       throw error;
     }
@@ -175,5 +206,22 @@ export function createRepositoryRegistrationOperations(
       execute("request-verification", signal, (context) =>
         controlPlane.requestVerification(repositoryId, context),
       ),
+    registerRepository: (request, signal) =>
+      execute("register", signal, (context) =>
+        controlPlane.createRepository(request, context),
+      ),
+    findVerifiedRepositoryRegistration: (url, signal) => {
+      // No request for a long URL: the request URL stays shorter than 2 KiB
+      // (UIS-PERF-02 rule 1), and WEB-REPO-13 links to the filtered list.
+      if (url === "" || url.length > repositoryRegistrationLookupUrlMaxLength) {
+        return Promise.resolve(null);
+      }
+      return execute(
+        "find-verified",
+        signal,
+        (context) => controlPlane.findVerifiedRepository(url, context),
+        (reference) => (reference === null ? 0 : 1),
+      );
+    },
   };
 }

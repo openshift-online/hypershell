@@ -16,6 +16,7 @@ import {
   RepositoryRegistrationOperationError,
   repositoryRegistrationTslSearch,
   retryAfterSeconds,
+  verifiedRepositoryRegistrationTslSearch,
   type RepositoryRegistration,
   type RepositoryRegistrationControlPlane,
 } from "./repository-registration-types";
@@ -63,6 +64,10 @@ function setup(overrides: Partial<RepositoryRegistrationControlPlane> = {}) {
       }),
     ),
     requestVerification: vi.fn(() => Promise.resolve()),
+    createRepository: vi.fn(() => Promise.resolve(repository)),
+    findVerifiedRepository: vi.fn(() =>
+      Promise.resolve({ id: "r-7", name: "tools" }),
+    ),
     ...overrides,
   };
   const operations = createRepositoryRegistrationOperations({
@@ -166,6 +171,14 @@ describe("repository registration operations", () => {
     });
     await operations.getRepositoryRegistration("r1");
     await operations.requestRepositoryVerification("r1");
+    await operations.registerRepository({
+      name: "acme/app",
+      provider: "github",
+      url: "https://github.com/acme/app",
+    });
+    await operations.findVerifiedRepositoryRegistration(
+      "https://github.com/acme/tools",
+    );
     const names = new Set<string>(
       repositoryRegistrationProbeCatalog.map(({ name }) => name),
     );
@@ -192,6 +205,149 @@ describe("repository registration operations", () => {
   });
 });
 
+describe("register operations", () => {
+  const createRequest = {
+    name: "App repo",
+    provider: "github",
+    url: "https://github.com/acme/app",
+  } as const;
+
+  // Verifies: WEB-REPO-09, WEB-REPO-12
+  it("sends the register request through the executor", async () => {
+    const { controlPlane, operations, published } = setup();
+    await expect(operations.registerRepository(createRequest)).resolves.toBe(
+      repository,
+    );
+    expect(controlPlane.createRepository).toHaveBeenCalledWith(createRequest, {
+      correlationId: "correlation-1",
+    });
+    expect(published.map((probe) => probe.name)).toEqual([
+      "repository-registration.workflow.started",
+      "repository-registration.dependency.attempted",
+      "repository-registration.dependency.completed",
+      "repository-registration.workflow.completed",
+    ]);
+    expect(published.at(-1)?.fields).toEqual({
+      action: "register",
+      failureKind: null,
+      outcome: "succeeded",
+      refusal: null,
+    });
+  });
+
+  // Verifies: WEB-REPO-09, WEB-REPO-09.02
+  it.each([
+    ["invalid", 400, "repository_not_public", "refused", "repository_not_public"],
+    ["invalid", 400, "invalid_url", "refused", "invalid_url"],
+    [
+      "invalid",
+      400,
+      "repository_url_not_canonical",
+      "refused",
+      "repository_url_not_canonical",
+    ],
+    [
+      "invalid",
+      400,
+      "repository_host_not_supported",
+      "refused",
+      "repository_host_not_supported",
+    ],
+    ["invalid", 400, "HYPERSHELL-400", "refused", "other"],
+    [
+      "conflicted",
+      409,
+      "repository_url_conflict",
+      "conflicted",
+      "repository_url_conflict",
+    ],
+    [
+      "rate-limited",
+      429,
+      "repository_pending_limit",
+      "refused",
+      "repository_pending_limit",
+    ],
+    ["unavailable", 503, "forge_unavailable", "failed", "forge_unavailable"],
+    ["unavailable", 503, "session_store_unavailable", "failed", "other"],
+    ["denied", 403, "HYPERSHELL-403", "denied", "other"],
+  ] as const)(
+    "ends a %s %i %s register with a bounded refusal",
+    async (kind, statusCode, code, outcome, refusal) => {
+      const failure = new RepositoryRegistrationOperationError(kind, {
+        canonicalUrl: "https://github.com/acme/new",
+        code,
+        conflictUrl: "https://github.com/acme/tools",
+        statusCode,
+      });
+      const { operations, published } = setup({
+        createRepository: vi.fn(() => Promise.reject(failure)),
+      });
+      await expect(operations.registerRepository(createRequest)).rejects.toBe(
+        failure,
+      );
+      const terminals = published.filter(
+        (probe) => probe.name === "repository-registration.workflow.completed",
+      );
+      expect(terminals).toHaveLength(1);
+      expect(terminals[0]?.fields).toEqual({
+        action: "register",
+        failureKind: kind,
+        outcome,
+        refusal,
+      });
+      const text = JSON.stringify(published);
+      expect(text).not.toContain("acme");
+      expect(text).not.toContain("App repo");
+    },
+  );
+
+  // Verifies: WEB-REPO-09
+  it("gives a register with no response no refusal", async () => {
+    const failure = new RepositoryRegistrationOperationError("unavailable", {
+      noResponse: true,
+    });
+    const { operations, published } = setup({
+      createRepository: vi.fn(() => Promise.reject(failure)),
+    });
+    await expect(operations.registerRepository(createRequest)).rejects.toBe(
+      failure,
+    );
+    expect(published.at(-1)?.fields).toEqual({
+      action: "register",
+      failureKind: "unavailable",
+      outcome: "failed",
+      refusal: null,
+    });
+  });
+
+  // Verifies: WEB-REPO-09, WEB-REPO-13.03
+  it("finds the verified registration of a URL, and skips a long URL", async () => {
+    const { controlPlane, operations, published } = setup();
+    await expect(
+      operations.findVerifiedRepositoryRegistration(
+        "https://github.com/acme/tools",
+      ),
+    ).resolves.toEqual({ id: "r-7", name: "tools" });
+    expect(controlPlane.findVerifiedRepository).toHaveBeenCalledWith(
+      "https://github.com/acme/tools",
+      { correlationId: "correlation-1" },
+    );
+    expect(published.at(-1)?.fields).toMatchObject({
+      action: "find-verified",
+      outcome: "succeeded",
+    });
+    expect(JSON.stringify(published)).not.toContain("tools");
+
+    const long = `https://github.com/acme/${"a".repeat(180)}`;
+    expect(long.length).toBeGreaterThan(200);
+    await expect(
+      operations.findVerifiedRepositoryRegistration(long),
+    ).resolves.toBeNull();
+    expect(controlPlane.findVerifiedRepository).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("repository registration helpers", () => {
   // Verifies: WEB-REPO-07
   it("reads Retry-After as whole seconds, else 60", () => {
@@ -209,6 +365,20 @@ describe("repository registration helpers", () => {
     expect(
       repositoryRegistrationTslSearch({ search: "", state: "Expired" }),
     ).toBe("verification_state = 'Expired'");
+  });
+
+  // Verifies: WEB-REPO-09, WEB-REPO-13.03
+  it("escapes the conflicting URL as a literal for the verified lookup", () => {
+    expect(
+      verifiedRepositoryRegistrationTslSearch("https://github.com/acme/tools"),
+    ).toBe(
+      "url ilike 'https://github.com/acme/tools' and verification_state = 'Verified'",
+    );
+    expect(
+      verifiedRepositoryRegistrationTslSearch("https://github.com/a_b/o'k%"),
+    ).toBe(
+      "url ilike 'https://github.com/a\\_b/o''k\\%' and verification_state = 'Verified'",
+    );
   });
 
   // Verifies: PLAT-DATA-45
