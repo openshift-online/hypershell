@@ -57,11 +57,10 @@ GRANT pg_signal_backend TO hypershell_admin;
   The controller re-reads the mounted file for every operation, so no restart
   is needed. Gateway tenant roles have their own passwords and are unaffected.
 - **CA (`sslrootcert`)**: the controller picks up a new bundle the same way.
-  Gateway pods do not hold a copy: they connect to their own database with
-  `sslmode=require` (not certificate-verified), because the upstream OpenShell
-  Helm chart has no mechanism to mount a CA bundle for this connection. A CA
-  rotation therefore only affects the admin connection and needs no gateway
-  restart.
+  The controller copies it into each gateway namespace as the
+  `openshell-gateway-db-ca` ConfigMap, which gateway pods mount to verify their
+  own database connection (`sslmode=verify-full`). Keep the old and the new CA in
+  the bundle during a rotation; no gateway restart is needed.
 
 ## Manual cleanup after a lost delete
 

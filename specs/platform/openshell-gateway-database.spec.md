@@ -62,9 +62,9 @@ the control plane is deployed:
    Secret. Cloud providers publish their bundles (AWS RDS global bundle, IBM Cloud
    Databases CA). The control plane's own admin connection always verifies the
    server certificate and hostname (`sslmode=verify-full`) and offers no
-   downgrade. The gateway workload's own connection is capped at
-   `sslmode=require` because the Helm chart cannot mount a database CA into the
-   gateway pod (see Requirement: Tenant Credentials Secret).
+   downgrade. The gateway workload's own connection verifies the same way: the
+   control plane mounts the CA into the gateway pod (see Requirement: Tenant
+   Credentials Secret).
 4. **An administrative role** on the server with `CREATEDB`, `CREATEROLE` and
    membership in `pg_signal_backend` (to terminate a gateway's sessions before its
    database is dropped). Full superuser is **not** required; the AWS RDS
@@ -109,8 +109,10 @@ PostgreSQL server:
   ├── ROLE     gw_<gatewayID>  (LOGIN, owns its database)
   └── DATABASE gw_<gatewayID>  (owner gw_<gatewayID>; CONNECT revoked from PUBLIC)
 
-  └── Secret openshell-gateway-db-credentials (tenant namespace)
-        uri (sslmode=require)  →  Helm server.externalDbSecret  →  OPENSHELL_DB_URL
+  ├── Secret    openshell-gateway-db-credentials (tenant namespace)
+  │     uri (sslmode=verify-full)  →  Helm server.externalDbSecret  →  OPENSHELL_DB_URL
+  └── ConfigMap openshell-gateway-db-ca (tenant namespace, key ca.pem)
+        →  Helm server.extraVolumes  →  uri sslrootcert=/etc/openshell-db-ca/ca.pem
 ```
 
 ### DDL execution: in-process, in the control plane
@@ -327,7 +329,7 @@ For each gateway, the reconciler SHALL:
 4. When this pass established new credentials or a new database (the role was
    created, its password was re-synced, or the database was created), verify them by
    opening a short-lived connection **as the gateway role to the gateway database**
-   with the same TLS posture the gateway workload uses (`sslmode=require`) and
+   with the same TLS posture the gateway workload uses (`sslmode=verify-full` against the admin CA) and
    pinging it. DDL returning no error does not prove the role can log in: a wrong
    password, a missing `CONNECT` grant, or a database not yet accepting connections
    surface only on a real login. The probe SHALL retry with exponential backoff to
@@ -433,10 +435,14 @@ After per-gateway DDL, the GatewayReconciler SHALL ensure the tenant-namespace S
 | `dbname` | `gw_<gatewayID>` |
 | `user` | `gw_<gatewayID>` |
 | `password` | generated per-gateway password |
-| `sslmode` | `require` (constant) |
-| `uri` | `postgresql://gw_<gatewayID>:<password>@<host>:<port>/gw_<gatewayID>?sslmode=require` |
+| `sslmode` | `verify-full` (constant) |
+| `uri` | `postgresql://gw_<gatewayID>:<password>@<host>:<port>/gw_<gatewayID>?sslmode=verify-full&sslrootcert=/etc/openshell-db-ca/ca.pem` |
 
-The Secret SHALL NOT carry an `sslrootcert` key.
+The Secret SHALL NOT carry the CA bundle. The control plane SHALL write the
+admin Secret's `sslrootcert` into the ConfigMap `openshell-gateway-db-ca` (key
+`ca.pem`) in the tenant namespace, refreshed on every reconcile, and SHALL mount
+it into the gateway pod at `/etc/openshell-db-ca` with `server.extraVolumes` and
+`server.extraVolumeMounts`.
 
 The gateway workload is deployed through the upstream OpenShell Helm chart. The
 control plane SHALL point the chart at this Secret with
@@ -445,41 +451,40 @@ gateway container as `OPENSHELL_DB_URL` (see
 [`openshell-gateway.spec.md`](./openshell-gateway.spec.md) and
 [`openshell-gateway-helm-adoption.spec.md`](./openshell-gateway-helm-adoption.spec.md)).
 
-The chart reads **only** the `uri` key of this Secret and provides no mechanism to
-mount an additional CA file into the gateway pod for the database connection; its
-`caConfigMapName` values cover the OIDC issuer and the Vault credential driver
-only. The gateway connection is therefore capped at `sslmode=require`: the
-transport is encrypted, but the server certificate and hostname are **not**
-verified by the gateway. This is a deliberate, bounded deviation from the admin
-connection, which reads its CA from a file the control plane mounts itself and
-stays `verify-full`. Raising the gateway connection to `verify-full` requires an
-upstream chart mechanism for a database CA volume.
+The chart reads **only** the `uri` key of this Secret, so the CA reaches the
+gateway as a file: the `uri` carries `sslrootcert=<path>` and the control plane
+mounts the CA ConfigMap at that path through the chart's generic
+`server.extraVolumes` / `server.extraVolumeMounts`. The gateway therefore verifies
+the server certificate chain and hostname exactly as the admin connection does.
 
 The tenant Secret SHALL carry only the gateway's own role and database. Admin
 `user` and `password` SHALL NEVER be written into a tenant namespace. The tenant
 Secret SHALL carry the management label `hypershell.redhat.io/managed: "true"` so
 tenant-namespace cleanup reclaims it.
 
-The `sslmode` in the tenant Secret and in `uri` SHALL always be `require`. There is
-no configuration, annotation or environment variable that lowers it further, and
-none that raises it while the chart cannot mount a database CA.
+The `sslmode` in the tenant Secret and in `uri` SHALL always be `verify-full`.
+There is no configuration, annotation or environment variable that lowers it.
 
 #### Scenario: OSG-DBS-04.01 -- Credentials Secret written
 
 - GIVEN a provisioned role and database for a Gateway
 - WHEN the GatewayReconciler writes the tenant credentials Secret
-- THEN the `uri` SHALL carry `sslmode=require`
-- AND the Secret SHALL have no `sslrootcert` key
+- THEN the `uri` SHALL carry `sslmode=verify-full` and `sslrootcert=/etc/openshell-db-ca/ca.pem`
+- AND the Secret SHALL have no CA bundle
+- AND the ConfigMap `openshell-gateway-db-ca` SHALL carry the admin `sslrootcert`
+  and be mounted into the gateway pod
 - AND the Secret SHALL contain no admin `user` or `password`
 
-#### Scenario: OSG-DBS-04.02 -- Gateway connects over an encrypted connection
+#### Scenario: OSG-DBS-04.02 -- Gateway connects over a verified connection
 
 - GIVEN a gateway workload deployed by the Helm chart for a provisioned Gateway
 - WHEN the gateway pod starts
 - THEN `OPENSHELL_DB_URL` SHALL be sourced from the Secret's `uri` key
-- AND the connection SHALL negotiate TLS because `sslmode=require`
-- AND a server that refuses TLS SHALL make the connection fail rather than fall
-  back to plaintext
+- AND the connection SHALL negotiate TLS and verify the server certificate and
+  hostname against the mounted CA
+- AND a server that refuses TLS, or presents an untrusted, expired or
+  mismatched certificate, SHALL make the connection fail rather than fall
+  back to plaintext or an unverified connection
 
 ---
 
@@ -491,8 +496,9 @@ transition period, then remove the old CA once the server no longer presents the
 old chain.
 
 The control plane re-reads the mounted admin files on every database operation, so
-a rotated bundle takes effect without a controller restart. Because the tenant
-Secret carries no CA bundle, a CA rotation SHALL NOT require rewriting tenant
+a rotated bundle takes effect without a controller restart. The control plane
+refreshes the tenant CA ConfigMap on its next reconcile and the kubelet updates
+the mounted file in place, so a CA rotation SHALL NOT require rewriting tenant
 Secrets, regenerating passwords or restarting gateway Deployments.
 
 #### Scenario: OSG-DBS-05.01 -- Admin bundle updated
@@ -501,6 +507,7 @@ Secrets, regenerating passwords or restarting gateway Deployments.
 - AND the admin Secret's `sslrootcert` now contains the old and the new CA
 - WHEN the GatewayReconciler next performs a database operation
 - THEN it SHALL verify the server against the updated bundle without a restart
+- AND SHALL update the tenant `openshell-gateway-db-ca` ConfigMap
 - AND SHALL leave tenant Secrets, passwords and gateway Deployments untouched
 - AND SHALL NOT alter any role on the server
 
@@ -674,9 +681,8 @@ operation (see Requirement: Admin Credential Mount).
 - The admin connection SHALL use `sslmode=verify-full` with the CA bundle from the
   admin Secret. `require`, `prefer`, `verify-ca` and `disable` are not accepted for
   it: the control plane refuses to start on a weaker admin `sslmode`.
-- The gateway connection SHALL use `sslmode=require` (see OSG-DBS-04). It is always
-  encrypted and never falls back to plaintext, but it does not verify the server
-  certificate.
+- The gateway connection SHALL use `sslmode=verify-full` with the mounted CA (see
+  OSG-DBS-04). It never falls back to plaintext or to an unverified connection.
 - Development and CI stand-in servers therefore serve TLS with a self-signed CA
   generated by the dev scripts rather than running without TLS.
 
@@ -702,7 +708,7 @@ operation (see Requirement: Admin Credential Mount).
 server's admin connection, `sslmode: verify-full` and that CA as `sslrootcert`. The
 control plane and the gateways then exercise exactly the production path
 (admin connection at `verify-full`, per-gateway DDL, tenant Secret at
-`sslmode=require`). No database resource is
+`sslmode=verify-full`). No database resource is
 seeded and no credentials namespace is created. See
 [`local-development.spec.md`](./local-development.spec.md) and
 [`openshift-development.spec.md`](./openshift-development.spec.md).
@@ -714,7 +720,7 @@ seeded and no credentials namespace is created. See
 - THEN the control plane SHALL provision `gw_<gatewayID>` over a `verify-full`
   connection to the stand-in server
 - AND the gateway pod SHALL connect to `gw_<gatewayID>` over TLS with
-  `sslmode=require`
+  `sslmode=verify-full`
 
 ---
 
@@ -829,8 +835,8 @@ stringData:
   dbname: gw_2j5k7m9pqrstvwxyz
   user: gw_2j5k7m9pqrstvwxyz
   password: <32-byte-hex-random>
-  sslmode: require
-  uri: postgresql://gw_2j5k7m9pqrstvwxyz:<password>@mydb.abc123.us-east-1.rds.amazonaws.com:5432/gw_2j5k7m9pqrstvwxyz?sslmode=require
+  sslmode: verify-full
+  uri: postgresql://gw_2j5k7m9pqrstvwxyz:<password>@mydb.abc123.us-east-1.rds.amazonaws.com:5432/gw_2j5k7m9pqrstvwxyz?sslmode=verify-full&sslrootcert=/etc/openshell-db-ca/ca.pem
 ```
 
 Gateway container environment (rendered by the OpenShell Helm chart from

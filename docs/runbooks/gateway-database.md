@@ -24,8 +24,9 @@ self-managed CA change. The spec requirement is OSG-DBS-05.
 - **The control plane verifies the CA.** Its admin connection uses
   `sslmode=verify-full` with the `sslrootcert` bundle from the
   `hypershell-gateway-database-admin` Secret.
-- **Gateways do not verify the CA.** They connect with `sslmode=require`. The
-  connection is encrypted, but the server certificate is not checked (OSG-DBS-04).
+- **Gateways verify the CA too.** They connect with `sslmode=verify-full` against
+  the `openshell-gateway-db-ca` ConfigMap the control plane keeps in each gateway
+  namespace (OSG-DBS-04).
 
 So a CA rotation touches only the admin Secret. You do not need to restart gateways
 or change the tenant Secrets (`openshell-gateway-db-credentials`).
@@ -130,7 +131,7 @@ in-memory and a failed attempt is recorded as an `IncompleteFinalization` Event
 | Gateway `DatabaseReady: Failed`; controller log shows a certificate verification error | The server certificate does not chain to `sslrootcert`, or its hostname does not match `host` | Supply the provider's current CA bundle; connect by the hostname on the certificate, not an IP |
 | Gateway `DatabaseReady: Failed`; controller log shows a permission error on `CREATE DATABASE`/`CREATE ROLE` | Admin role lacks `CREATEDB` or `CREATEROLE` | Grant `rds_superuser` (AWS) / admin role (IBM) or the two privileges |
 | Gateway `DatabaseReady: Failed`; controller log shows `must be member of role` on `CREATE DATABASE` | The `GRANT gw_<id> TO <admin>` step did not run or was revoked | Check for an older controller image; re-reconcile |
-| Gateway pod `CrashLoopBackOff`, log shows a TLS error connecting to PostgreSQL | The server does not accept TLS (the gateway uses `sslmode=require` and never falls back to plaintext) | Enable TLS on the server; the gateway does not verify the CA, so a CA change alone cannot cause this |
+| Gateway pod `CrashLoopBackOff`, log shows a TLS error connecting to PostgreSQL | The server does not accept TLS (the gateway uses `sslmode=verify-full` and never falls back to plaintext), the certificate chain or hostname does not match the CA in `openshell-gateway-db-ca`, or the certificate expired | Enable TLS on the server, or fix the admin Secret `sslrootcert` (keep old and new CA during a rotation) |
 | Gateway delete never completes; `IncompleteFinalization` Event with `PostgreSQLDatabase gw_<id>` | Cleanup cannot reach the server or lacks `pg_signal_backend` to terminate sessions | Restore reachability (the retry completes) or grant `pg_signal_backend`; if the controller restarted, follow [Finding and dropping leftover gateway databases](#finding-and-dropping-leftover-gateway-databases) |
 | `gw_*` database or role left on the server after gateway deletion | Cleanup failed and the controller restarted before a retry succeeded | Follow [Finding and dropping leftover gateway databases](#finding-and-dropping-leftover-gateway-databases) |
 | Admin password changed but the controller still authenticates with the old one | Kubelet has not yet refreshed the mounted Secret, or the Secret was mounted via `subPath` (which is never refreshed) | Wait for the refresh; never mount the admin Secret with `subPath` |

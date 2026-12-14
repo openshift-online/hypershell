@@ -441,7 +441,7 @@ All other resources the control plane manages (per-gateway database provisioning
 
 The chart reads **only** the `uri` key of `server.externalDbSecret` and injects it as `OPENSHELL_DB_URL`. It offers no value for mounting an additional CA bundle into the gateway pod for the database connection: `server.oidc.caConfigMapName` and `server.credentialDrivers.vault.caConfigMapName` cover the OIDC issuer and the Vault driver respectively, and the chart has no generic `extraVolumes` / `extraVolumeMounts` / `extraEnv` escape hatch.
 
-Consequently the gateway workload's database connection is capped at `sslmode=require` (encrypted, not certificate-verified). The control plane's own admin connection is unaffected: it reads its CA from the `hypershell-gateway-database-admin` Secret that the *controller* Deployment mounts, and stays `sslmode=verify-full`. See [`openshell-gateway-database.spec.md`](./openshell-gateway-database.spec.md) for the full contract.
+The gateway workload's database connection is `sslmode=verify-full` too: the `uri` carries `sslrootcert=<path>` and the control plane mounts the CA ConfigMap `openshell-gateway-db-ca` there through `server.extraVolumes`. The control plane's own admin connection reads its CA from the `hypershell-gateway-database-admin` Secret that the *controller* Deployment mounts. See [`openshell-gateway-database.spec.md`](./openshell-gateway-database.spec.md) for the full contract.
 
 Closing this gap requires an upstream chart mechanism for a database CA volume (a `server.externalDbCaConfigMapName` value or equivalent). Until then, `verify-full` for the tenant connection SHALL NOT be claimed anywhere in the specs, code or e2e assertions.
 
