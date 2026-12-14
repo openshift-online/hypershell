@@ -155,6 +155,7 @@ The command SHALL handle each response of PLAT-DATA-43 as follows:
 | `403 Forbidden` | Nothing | A denied operation (`pkg/apierror`): only the registrant, an owner, or a platform admin may request a verification | Non-zero |
 | `404 Not Found` | Nothing | That no `Repository` has the ID | Non-zero |
 | Any other response | Nothing | The status and the API error `reason` | Non-zero |
+| No response (a network failure or a timeout) | Nothing | The error of the `hsctl` transport, and that the registration may have been created and `hsctl list repositories` shows it | Non-zero |
 
 A `409` or `503` whose API error code is not the one in its row, for example a `503`
 from a router while the API server restarts, is "Any other response". Each error
@@ -365,6 +366,14 @@ command SHALL exit `0` for it, and its guidance shows the reason (CLI-RVER-01). 
 failure to write the guidance SHALL NOT change the exit status `0`, because the
 registration was created.
 
+When the create gets no complete response, the command SHALL use the existing `hsctl`
+transport error handling: it writes the error to standard error and nothing to standard
+output, and exits with a non-zero status. Because the API server may have created the
+registration, the message SHALL say that the registration may have been created and
+that `hsctl list repositories` shows it, as the no-response row of WEB-REPO-13 does.
+Source: resolved gap of the spec review of issue #1411, from the "Any other response"
+row of this table, `pkg/apierror`, and WEB-REPO-13.
+
 #### Scenario: CLI-RVER-06.01 -- The registrant registers a repository and gets the guidance
 
 - GIVEN user-a with `gateway:creator`, and the API server returns `201 Created` with the `Pending` `Repository` R1 of PLAT-DATA-45.01
@@ -394,3 +403,10 @@ registration was created.
 - WHEN user-a runs `hsctl register repository https://github.com/acme/tools`, and the API server returns `409` whose `reason` starts with `repository_url_conflict:`
 - THEN standard error SHALL say that the repository already has a verified registration, name `repository_url_conflict`, and name `hsctl list repositories`
 - AND the command SHALL exit with a non-zero status
+
+#### Scenario: CLI-RVER-06.05 -- No response says that the registration may exist
+
+- GIVEN user-a with `gateway:creator`
+- WHEN user-a runs `hsctl register repository https://github.com/acme/app`, and the connection closes before a response comes
+- THEN standard error SHALL say that the registration may have been created, and name `hsctl list repositories`
+- AND standard output SHALL be empty, and the command SHALL exit with a non-zero status

@@ -127,7 +127,7 @@ func RefusalError(id string, status int, retryAfter string, body []byte) error {
 	case http.StatusConflict:
 		if code == codeClosed {
 			return fmt.Errorf("%s: the registration is Superseded or Expired and cannot verify; "+
-				"a new registration of the repository is needed (hsctl apply -f with a Repository manifest)", withCode(codeClosed))
+				"a new registration of the repository is needed (hsctl register repository <url>)", withCode(codeClosed))
 		}
 	case http.StatusServiceUnavailable:
 		if code == codeUnavailable {

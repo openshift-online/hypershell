@@ -99,7 +99,7 @@ const NotRegisteredCode = "repository_not_registered"
 // registrationSteps are the steps of CLI-RVER-03.
 const registrationSteps = "To register and verify the repository:\n" +
 	"  1. hsctl list repositories shows the existing registrations and their state.\n" +
-	"  2. When none exists, hsctl apply -f with a Repository manifest registers the repository.\n" +
+	"  2. When none exists, hsctl register repository <url> registers the repository.\n" +
 	"  3. A maintainer commits the file that hsctl get repository <id> shows.\n" +
 	"  4. hsctl verify repository <id> requests the check.\n" +
 	"  5. Then create the trust again."

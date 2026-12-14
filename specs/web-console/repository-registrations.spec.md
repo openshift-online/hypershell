@@ -778,6 +778,13 @@ error SHALL be shown in a form alert above the fields.
 
 The console SHALL render each API `reason` and URL only as React text, never as markup.
 
+**The canonical URL action.** After the action of the `repository_url_not_canonical` row
+puts the canonical URL in the URL field, focus SHALL stay on the URL field, or move to it
+when it is elsewhere, and the field error SHALL be removed, because the entry changed.
+The action SHALL send no request; the user submits the form again. Source: resolved gap
+of the spec review of issue #1411, from UIS-A11Y-03 (keyboard and focus) and the field
+error behavior of WEB-PSA-09.
+
 **The conflicting registration.** After a `409` `repository_url_conflict` with a
 conflicting URL, the console SHALL call `findVerifiedRepositoryRegistration` once for
 that URL (WEB-REPO-09). When it returns a registration, the link SHALL open that
@@ -813,6 +820,7 @@ succeeds, and the detail page SHALL show the guidance kind Disabled.
 - WHEN the API returns `400` whose `reason` is `repository_url_not_canonical: https://github.com/acme/old: register the canonical url https://github.com/acme/new`
 - THEN the URL field SHALL show that the repository has moved, with the text `https://github.com/acme/new`
 - AND choosing the action SHALL put `https://github.com/acme/new` in the URL field and SHALL send no request
+- AND focus SHALL be on the URL field, and the URL field SHALL show no error
 - AND the entered name SHALL be kept
 
 #### Scenario: WEB-REPO-13.03 -- A verified repository links to its registration

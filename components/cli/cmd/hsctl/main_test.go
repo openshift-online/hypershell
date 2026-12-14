@@ -36,9 +36,10 @@ func TestCommandTree(t *testing.T) {
 		{"regenerate", "platformServiceAccountSecret"}, {"disable", "platformServiceAccount"}, {"enable", "platformServiceAccount"},
 		{"list", "platformServiceAccountOwners"}, {"create", "platformServiceAccountOwner"}, {"delete", "platformServiceAccountOwner"},
 		{"list", "platformServiceAccountGateways"},
-		// Repository: hand-written get and list, and the hand-written verify verb
-		// (CLI-RVER-02, CLI-EXT-01).
-		{"get", "repository"}, {"list", "repositories"}, {"verify", "repository"},
+		// Repository: hand-written get and list, and the hand-written verify and
+		// register verbs
+		// (CLI-RVER-02, CLI-RVER-06, CLI-EXT-01).
+		{"get", "repository"}, {"list", "repositories"}, {"verify", "repository"}, {"register", "repository"},
 	} {
 		cmd := root
 		for _, name := range path {

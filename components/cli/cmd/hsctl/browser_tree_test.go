@@ -57,7 +57,7 @@ func TestBrowserTreeMatchesNativeTree(t *testing.T) {
 	}
 	// Cobra adds help and completion inside Execute. The browser tree has them
 	// before Execute, so the local-only wrapping covers them too.
-	for _, path := range []string{"list gateways", "create gateway", "delete gateway", "secret-source", "verify repository", "help", "completion"} {
+	for _, path := range []string{"list gateways", "create gateway", "delete gateway", "secret-source", "verify repository", "register repository", "help", "completion"} {
 		if _, ok := browser[path]; !ok {
 			t.Errorf("hsctl %s is missing from the browser tree", path)
 		}

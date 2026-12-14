@@ -601,7 +601,7 @@ const observeTrust = `{"kind":"CITrust","id":"t1","name":"app-ci","ci_provider_i
 
 func assertRegistrationSteps(t *testing.T, s string) {
 	t.Helper()
-	for _, want := range []string{"hsctl list repositories", "hsctl apply -f", "hsctl get repository <id>", "hsctl verify repository <id>"} {
+	for _, want := range []string{"hsctl list repositories", "hsctl register repository <url>", "hsctl get repository <id>", "hsctl verify repository <id>"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("missing step %q:\n%s", want, s)
 		}
