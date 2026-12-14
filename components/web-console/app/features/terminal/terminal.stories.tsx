@@ -319,7 +319,7 @@ export const HereDocumentContinuationPrompt: Story = {
   args: {
     hereDocument: {
       argv: ["apply", "-f", "-"],
-      bodyBytes: 54,
+      bodyBytes: 53,
       bodyLines: repositoryManifest.slice(0, 2),
       commandLine: "hsctl apply -f - <<'EOF'",
       delimiter: "EOF",
@@ -339,7 +339,7 @@ export const RecalledHereDocument: Story = {
   args: {
     hereDocument: {
       body: {
-        bodyBytes: 180,
+        bodyBytes: 135,
         bodyLines: repositoryManifest,
         delimiter: "EOF",
       },

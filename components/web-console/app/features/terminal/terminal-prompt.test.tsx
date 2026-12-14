@@ -266,7 +266,7 @@ describe("TerminalPrompt", () => {
     const { input, props } = renderPrompt({
       hereDocument: {
         argv: ["apply", "-f", "-"],
-        bodyBytes: 17,
+        bodyBytes: 29,
         bodyLines: ["kind: Repository", "<b>bold</b>"],
         commandLine: "apply -f - <<EOF",
         delimiter: "EOF",
