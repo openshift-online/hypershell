@@ -40,6 +40,7 @@ func (c *controller) fleet(ctx context.Context, d dynamic.Interface, conn grpc.C
 			list, err := client.ListGateways(call, &pb.ListGatewaysRequest{Page: page, Size: 100, ClusterId: &clusterID})
 			cancel()
 			if err != nil {
+				slog.WarnContext(ctx, "List gateways for service discovery failed", "error", err)
 				break
 			}
 			for _, gw := range list.Items {
@@ -134,9 +135,11 @@ func (c *controller) manage(ctx context.Context, d dynamic.Interface, admin *key
 			}
 			if enabled && !now.Before(prepareAt) {
 				if err := prepare(ctx, c.kube, d, g); err != nil {
+					slog.WarnContext(ctx, "Could not prepare service discovery", "gateway", g.Name, "error", err)
 					continue
 				}
 				if err := c.workspace(ctx, d, g, cfg.SystemNamespace); err != nil {
+					slog.WarnContext(ctx, "Could not prepare the discovery workspace", "gateway", g.Name, "error", err)
 					continue
 				}
 				prepareAt = now.Add(10 * time.Second)

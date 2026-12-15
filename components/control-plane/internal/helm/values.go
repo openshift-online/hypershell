@@ -2,6 +2,7 @@ package helm
 
 import (
 	"fmt"
+	"log/slog"
 	"regexp"
 	"slices"
 	"strings"
@@ -201,10 +202,16 @@ func (b *ValuesBuilder) Build() (map[string]interface{}, error) {
 	}
 
 	b.buildPolicyInterceptorValues(values)
-	if b.Gateway.AppDomain != "" {
-		if b.Gateway.WorkspaceMode != "managed" || !b.HasCertManager {
-			return nil, fmt.Errorf("service discovery requires managed workspaces and cert-manager")
-		}
+	if b.Gateway.AppDomain != "" && b.Gateway.WorkspaceMode != "managed" {
+		return nil, fmt.Errorf("service discovery requires managed workspaces")
+	}
+	// Without cert-manager the service listener cannot be issued its
+	// certificates, so it is not rendered; exposure stays unavailable and
+	// gateway provisioning continues (OSG-SVCX-04.02).
+	if b.Gateway.AppDomain != "" && !b.HasCertManager {
+		slog.Warn("cert-manager not found; gateway service listener not rendered", "namespace", b.Namespace)
+	}
+	if b.Gateway.AppDomain != "" && b.HasCertManager {
 		setNestedValue(values, b.Gateway.DiscoveryName, "gatewayConfig", "openshell.gateway", "name")
 		setNestedValue(values, "hashed", "gatewayConfig", "openshell.gateway", "service_hostname_format")
 		setNestedValue(values, true, "server", "tls", "enableMtls")

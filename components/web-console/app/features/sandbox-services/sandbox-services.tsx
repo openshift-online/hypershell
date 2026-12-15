@@ -401,10 +401,11 @@ export function SandboxServices({
                   ariaLabel={title}
                   columns={columns}
                   getRowKey={(r) => r.host}
-                  itemCount={total ?? rows.length}
+                  itemCount={total ?? 0}
                   rows={rows}
                   state={state}
                   pageSizeOptions={[20, 50, 100]}
+                  searchMaxLength={256}
                   onStateChange={onStateChange}
                   onClearFilters={() => {
                     onStateChange({ ...state, query: "", page: 1 });

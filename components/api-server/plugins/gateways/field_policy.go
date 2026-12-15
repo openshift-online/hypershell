@@ -53,7 +53,10 @@ var gatewayFieldOwnership = map[string]gatewayFieldClass{
 	"dedicated_route": fieldUserWritable, // create-only
 	"workspace_mode":  fieldUserWritable,
 
-	// Gateway owner or administrator desired state, REST PATCH only (SEC-RBAC-40).
+	// Gateway owner or administrator desired state, REST PATCH only
+	// (SEC-RBAC-40). The class keeps it out of generic writes; the handler
+	// checks the per-gateway binding and enforceGatewayFieldPolicyUpdate
+	// preserves it for every other writer.
 	"service_discovery_enabled": fieldPlatformAdmin,
 	"target_bundle":             fieldPlatformAdmin, // create-only, operator value only, gated by gateway:operator-workspace-creator (OSG-OPWS-01); otherwise server-defaulted to managed and immutable
 
@@ -141,9 +144,6 @@ func enforceGatewayFieldPolicyCreate(kind rbac.GatewayWriterKind, incoming *Gate
 // so idempotent clients that resend the whole object still work (PLAT-DATA-23.03). A
 // control-plane internal write retains full access.
 func enforceGatewayFieldPolicyUpdate(ctx context.Context, kind rbac.GatewayWriterKind, current, incoming *Gateway) *errors.ServiceError {
-	// target_bundle is checked before the control-plane bypass: only a
-	// platform:admin REST caller, marked by the handler, may change it
-	// (SEC-RBAC-36). Re-sending the stored value is a no-op.
 	// Every writer except the owner/admin REST PATCH preserves the exposure
 	// setting and its generation counters; the control plane writes exposure
 	// observations only through SyncServices (OSG-SVCX-02).
@@ -159,6 +159,9 @@ func enforceGatewayFieldPolicyUpdate(ctx context.Context, kind rbac.GatewayWrite
 	incoming.ObservedServiceExposureGeneration = current.ObservedServiceExposureGeneration
 	incoming.ServiceExposureState = current.ServiceExposureState
 	incoming.ServiceExposureReason = current.ServiceExposureReason
+	// target_bundle is checked before the control-plane bypass: only a
+	// platform:admin REST caller, marked by the handler, may change it
+	// (SEC-RBAC-36). Re-sending the stored value is a no-op.
 	if !strEq(current.TargetBundle, incoming.TargetBundle) && !targetBundleWriterFromContext(ctx) {
 		return errors.Forbidden("field %q can be changed only by a platform:admin caller", "target_bundle")
 	}

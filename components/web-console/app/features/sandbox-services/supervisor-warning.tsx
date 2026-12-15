@@ -171,6 +171,9 @@ export function SupervisorWarning({
                   onClick={() => {
                     action.reset();
                     select(t);
+                    // Re-read compatibility so a change during review
+                    // withholds the restart (WEB-GLIS-29.07).
+                    void refresh();
                   }}
                 >
                   <FormattedMessage

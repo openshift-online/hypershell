@@ -64,15 +64,20 @@ func exposureObservation(desired *bool, gate string) (string, string) {
 	return "enabling", ReasonRoutesPending
 }
 
-// report keeps every managed gateway on this cluster informed that exposure
-// is unavailable while an ingress gate is unmet. It discovers nothing,
-// creates no Kubernetes or identity-provider resource, and acknowledges each
-// exposure generation it has evaluated.
+// report keeps every managed gateway on this cluster informed of its
+// exposure state: unavailable while an ingress gate is unmet, otherwise
+// pending application routes. It discovers nothing, creates no Kubernetes or
+// identity-provider resource, and acknowledges each exposure generation it
+// has evaluated.
 func report(ctx context.Context, conn grpc.ClientConnInterface, clusterID, gate string) error {
 	client := pb.NewGatewayServiceClient(conn)
 	tick := time.NewTicker(8 * time.Second)
 	defer tick.Stop()
-	slog.InfoContext(ctx, "Sandbox service exposure unavailable", "reason", gate)
+	if gate != "" {
+		slog.InfoContext(ctx, "Sandbox service exposure unavailable", "reason", gate)
+	} else {
+		slog.InfoContext(ctx, "Sandbox service exposure waiting for application routes", "reason", ReasonRoutesPending)
+	}
 	for {
 		for page := int32(1); ctx.Err() == nil; page++ {
 			call, cancel := context.WithTimeout(ctx, 8*time.Second)

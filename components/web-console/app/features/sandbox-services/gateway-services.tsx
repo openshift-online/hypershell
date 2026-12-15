@@ -1,4 +1,6 @@
 import {
+  gatewayListQueryRoot,
+  gatewayQueryKey,
   type ResourceTableState,
   useDebouncedValue,
 } from "@openshift-online/hypershell-gateway-management-ui";
@@ -12,7 +14,12 @@ import {
   ModalFooter,
   ModalHeader,
 } from "@patternfly/react-core";
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { FormattedMessage, useIntl, type IntlShape } from "react-intl";
 import {
@@ -137,11 +144,19 @@ export default function GatewayServices({ gatewayId }: { gatewayId: string }) {
   });
   const intl = useIntl();
   const [confirm, setConfirm] = useState(false);
+  const queryClient = useQueryClient();
   const exposure = useMutation({
     mutationFn: api.setEnabled,
     onSuccess: async () => {
       setConfirm(false);
-      await query.refetch();
+      // The gateway detail and list show the exposure state and count.
+      await Promise.all([
+        query.refetch(),
+        queryClient.invalidateQueries({
+          queryKey: gatewayQueryKey(gatewayId),
+        }),
+        queryClient.invalidateQueries({ queryKey: gatewayListQueryRoot }),
+      ]);
     },
   });
   if (query.isPending) return <Spinner size="lg" />;

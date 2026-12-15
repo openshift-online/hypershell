@@ -24,7 +24,7 @@ func TestRestartRecoveryWindow(t *testing.T) {
 		{"starting", 15 * time.Minute, "", "", "failed", false},
 		{"failed", 61 * time.Second, "", "", "", false},
 	} {
-		prior := restart{supervisor: supervisor{"demo", "id:uid", true}, State: tc.phase, Operation: "op", At: now.Add(-tc.age).Unix()}
+		prior := restart{supervisor: supervisor{Sandbox: "demo", Version: "id:uid", RestartAllowed: true}, State: tc.phase, Operation: "op", At: now.Add(-tc.age).Unix()}
 		data, err := json.Marshal(prior)
 		if err != nil {
 			t.Fatal(err)

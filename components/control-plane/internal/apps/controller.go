@@ -258,6 +258,14 @@ func Run(ctx context.Context, kube kubernetes.Interface, path string, conn grpc.
 		}
 		return report(ctx, conn, clusterID, gate)
 	}
+	// Routes are served only through the application Gateway once its
+	// controls are verified (OSG-SVCX-22 to -25). Until that renderer exists,
+	// a managed cluster with every gate met reports enabling with
+	// application_routes_pending and starts no per-gateway proxy, identity
+	// provider client or authorization runtime.
+	if conn != nil {
+		return report(ctx, conn, clusterID, "")
+	}
 	if !strings.HasPrefix(cfg.Issuer, "https://") || cfg.Domain == "" || len(cfg.Gateways) == 0 && cfg.ProxyImage == "" {
 		return errors.New("apps domain, HTTPS issuer and gateways required")
 	}

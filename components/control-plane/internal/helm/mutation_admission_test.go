@@ -68,7 +68,7 @@ func TestBuild_MutationAdmissionLimit(t *testing.T) {
 			t.Errorf("mutation_admission_limit_per_caller = %v (%T), want 10000", got, got)
 		}
 		if section["enable_gateway_service_routing"] != false {
-			t.Errorf("enable_gateway_service_routing lost: %v", section)
+			t.Errorf("enable_gateway_service_routing must be false for managed gateways (OSG-ROUT-13.04): %v", section)
 		}
 	})
 	t.Run("zero", func(t *testing.T) {

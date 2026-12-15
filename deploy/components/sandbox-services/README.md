@@ -62,6 +62,17 @@ credential and certificate delivery systems.
 | `application_gateway_not_configured` | `GatewayName` is empty. |
 | `tls_enforcement_not_approved` | `TLSEnforcementApproval` is empty. Record the approved Red Hat support exception for the custom EnvoyFilter that enforces TLS 1.3 with X25519MLKEM768 on both connections. |
 
+While a gate is unmet, the controller reports `unavailable` (or
+`not_evaluated` for a gateway with no recorded choice) with the reason code,
+and creates no Kubernetes or identity-provider resource.
+
+When every gate is met, a gateway with exposure on reports `enabling` with
+`application_routes_pending`. The application Gateway route renderer and its
+controls (OSG-SVCX-22 to -25) are not implemented yet, so the controller
+still starts no per-gateway proxy, identity-provider client or authorization
+runtime, and no service URL is served. The `Issuer`, `IssuerCA`, `AdminID`
+and `AdminSecretFile` keys are read only by that future runtime.
+
 ## Operation
 
 Only managed gateways are eligible. A new managed gateway stores

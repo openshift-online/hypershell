@@ -4,7 +4,9 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -17,7 +19,14 @@ type supervisor struct {
 	Sandbox        string `json:"sandbox"`
 	Version        string `json:"version"`
 	RestartAllowed bool   `json:"restart_allowed"`
+	Reason         string `json:"reason,omitempty"`
 }
+
+// Restart rejections carry a stable reason code (OSG-SVCX-17.04).
+var (
+	errRestartPending = errors.New("another sandbox restart is in progress")
+)
+
 type restart struct {
 	supervisor
 	State     string `json:"state"`
@@ -39,10 +48,10 @@ func syncRestarts(row snapshot, req *pb.SyncServicesRequest, active bool, reply 
 	affected := []supervisor{}
 	if active {
 		for _, s := range req.MissingListeners {
-			if s.GetSandbox() == "" || len(s.Sandbox) > 253 || s.Version == "" || len(s.Version) > 128 {
+			if s.GetSandbox() == "" || len(s.Sandbox) > 253 || s.Version == "" || len(s.Version) > 128 || (s.GetReason() != "" && !reasonCode.MatchString(s.GetReason())) {
 				return "", "", errors.New("invalid supervisor")
 			}
-			affected = append(affected, supervisor{s.Sandbox, s.Version, s.RestartAllowed})
+			affected = append(affected, supervisor{s.Sandbox, s.Version, s.RestartAllowed, s.GetReason()})
 		}
 	}
 	age := now.Sub(time.Unix(action.At, 0))
@@ -89,32 +98,34 @@ func syncRestarts(row snapshot, req *pb.SyncServicesRequest, active bool, reply 
 
 func requestRestart(w http.ResponseWriter, r *http.Request, db *gorm.DB, id string) {
 	var in struct {
-		Sandbox        string `json:"sandbox"`
-		Version        string `json:"version"`
-		RestartAllowed bool   `json:"restart_allowed"`
-		Confirm        bool   `json:"confirm"`
+		Sandbox string `json:"sandbox"`
+		Version string `json:"version"`
+		Confirm bool   `json:"confirm"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF || !in.Confirm || in.Sandbox == "" || in.Version == "" {
-		w.WriteHeader(400)
+		serviceError(w, http.StatusBadRequest, "missing_confirmation", "sandbox, version and confirm=true are required")
 		return
 	}
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var row snapshot
 		if err := tx.Table("gateway_services").Clauses(clause.Locking{Strength: "UPDATE"}).Where("gateway_id = ? AND connected AND seen > ? AND EXISTS (SELECT 1 FROM gateways WHERE id = ? AND deleted_at IS NULL AND workspace_mode = 'managed' AND service_discovery_enabled IS NOT FALSE)", id, time.Now().Add(-heartbeatTTL), id).Take(&row).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return errInventoryUnavailable
+			}
 			return err
 		}
 		var affected []supervisor
 		var current restart
 		if json.Unmarshal([]byte(row.Restart), &current) != nil || json.Unmarshal([]byte(row.Supervisors), &affected) != nil {
-			return gorm.ErrRecordNotFound
+			return fmt.Errorf("decode restart state for gateway %s", id)
 		}
 		if current.pending() {
 			if current.Sandbox == in.Sandbox && current.Version == in.Version {
 				return nil
 			}
-			return gorm.ErrRecordNotFound
+			return errRestartPending
 		}
 		for _, s := range affected {
 			if s.RestartAllowed && s.Sandbox == in.Sandbox && s.Version == in.Version {
@@ -122,14 +133,22 @@ func requestRestart(w http.ResponseWriter, r *http.Request, db *gorm.DB, id stri
 				return tx.Table("gateway_services").Where("gateway_id = ?", id).Update("restart", string(state)).Error
 			}
 		}
-		return gorm.ErrRecordNotFound
+		return errStaleVersion
 	})
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		w.WriteHeader(409)
+	switch {
+	case err == nil:
+	case errors.Is(err, errStaleVersion):
+		serviceError(w, http.StatusConflict, "stale_version", "The reviewed supervisor version is no longer current. Refresh and review again.")
 		return
-	}
-	if err != nil {
-		w.WriteHeader(503)
+	case errors.Is(err, errRestartPending):
+		serviceError(w, http.StatusConflict, "restart_pending", "Another sandbox restart is in progress.")
+		return
+	case errors.Is(err, errInventoryUnavailable):
+		serviceError(w, http.StatusServiceUnavailable, "inventory_unavailable", "The gateway service inventory is not connected. Retry later.")
+		return
+	default:
+		slog.ErrorContext(r.Context(), "Record sandbox restart failed", "gateway_id", id, "error", err)
+		serviceError(w, http.StatusServiceUnavailable, "inventory_unavailable", "the gateway service inventory is unavailable")
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)

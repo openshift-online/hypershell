@@ -41,7 +41,7 @@ const snapshot = z.object({
   pending: z.boolean().optional(),
   page: z.number().int().min(1).optional(),
   size: z.number().int().min(0).optional(),
-  total: z.number().int().min(0).optional(),
+  total: z.number().int().min(0),
   items: z.array(
     z.object({
       id: z.string().regex(/^[a-z2-7]{16}$/),
@@ -105,7 +105,6 @@ export function serviceOperations(gatewayId: string) {
       throw new Error("Mismatched service");
     return {
       ...result,
-      total: result.total ?? result.items.length,
       items: result.items.map((r) => ({
         ...r,
         url: "https://" + r.host + "/",

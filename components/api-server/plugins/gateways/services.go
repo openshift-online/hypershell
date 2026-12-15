@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"sort"
@@ -543,7 +544,10 @@ func changePolicy(w http.ResponseWriter, r *http.Request, conn *gorm.DB, id, ser
 	err := conn.Transaction(func(tx *gorm.DB) error {
 		var row snapshot
 		if err := tx.Table("gateway_services").Clauses(clause.Locking{Strength: "UPDATE"}).Where("gateway_id = ? AND connected AND seen > ? AND EXISTS (SELECT 1 FROM gateways WHERE id = ? AND deleted_at IS NULL AND workspace_mode = 'managed' AND service_discovery_enabled IS NOT FALSE)", id, time.Now().Add(-heartbeatTTL), id).Take(&row).Error; err != nil {
-			return errInventoryUnavailable
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return errInventoryUnavailable
+			}
+			return err
 		}
 		var items []serviceItem
 		if err := json.Unmarshal([]byte(row.Items), &items); err != nil {
@@ -577,6 +581,7 @@ func changePolicy(w http.ResponseWriter, r *http.Request, conn *gorm.DB, id, ser
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		serviceError(w, http.StatusNotFound, "service_not_found", "The service is not in the current inventory. Refresh the inventory.")
 	case err != nil:
+		slog.ErrorContext(r.Context(), "Store sandbox service policy failed", "gateway_id", id, "error", err)
 		serviceError(w, http.StatusServiceUnavailable, "inventory_unavailable", "The service inventory could not be updated. Retry later.")
 	default:
 		w.WriteHeader(http.StatusAccepted)
@@ -606,6 +611,8 @@ func (s inventoryStore) serviceCounts(ctx context.Context, page []Gateway, allow
 	}
 	var rows []inventoryRecord
 	if err := (*s.factory).New(ctx).Table("gateways g").Select(inventorySelect).Joins("JOIN gateway_services s ON g.id = s.gateway_id").Where("g.deleted_at IS NULL AND g.id IN ?", ids).Scan(&rows).Error; err != nil {
+		// Counts are optional list data; the list still renders without them.
+		slog.WarnContext(ctx, "Read exposed service counts failed", "error", err)
 		return nil
 	}
 	counts := make(map[string]int32, len(rows))

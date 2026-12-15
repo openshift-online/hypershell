@@ -151,20 +151,31 @@ func (d *sqlGatewayDao) Replace(ctx context.Context, gateway *Gateway) (*Gateway
 	// Omit fields that have dedicated reconciliation writers. Saving these
 	// values here could overwrite a concurrent observation with stale data.
 	// Exposure observations have a dedicated writer (SyncServices).
-	omit := []string{clause.Associations, "ActiveSandboxCount", "GatewayVersion", "ObservedServiceExposureGeneration", "ServiceExposureState", "ServiceExposureReason"}
+	// The exposure generation is advanced only in SQL below.
+	omit := []string{clause.Associations, "ActiveSandboxCount", "GatewayVersion", "ObservedServiceExposureGeneration", "ServiceExposureState", "ServiceExposureReason", "ServiceExposureGeneration"}
 	if ctx.Value(serviceManagerKey{}) != true {
 		// Only the owner/admin exposure PATCH writes the setting, so a
 		// concurrent write from a stale read cannot revert it.
-		omit = append(omit, "ServiceDiscoveryEnabled", "ServiceExposureGeneration")
+		omit = append(omit, "ServiceDiscoveryEnabled")
 	}
 	if err := g2.Omit(omit...).Save(gateway).Error; err != nil {
 		db.MarkForRollback(ctx, err)
 		return nil, err
 	}
-	// Revoke grants in the exposure update transaction, even if exposure is toggled
-	// back on between two controller heartbeats.
-	if ctx.Value(serviceManagerKey{}) == true && gateway.ServiceDiscoveryEnabled != nil && !*gateway.ServiceDiscoveryEnabled {
-		if err := g2.Exec("UPDATE gateway_services SET items='[]', supervisors='[]', connected=false WHERE gateway_id=?", gateway.ID).Error; err != nil {
+	if ctx.Value(serviceManagerKey{}) != true || ctx.Value(exposureChangedKey{}) != true {
+		return gateway, nil
+	}
+	// Advance the exposure generation atomically so concurrent changes are
+	// each counted (OSG-SVCX-03).
+	if err := g2.Raw("UPDATE gateways SET service_exposure_generation = service_exposure_generation + 1 WHERE id = ? RETURNING service_exposure_generation", gateway.ID).Scan(&gateway.ServiceExposureGeneration).Error; err != nil {
+		db.MarkForRollback(ctx, err)
+		return nil, err
+	}
+	// Revoke grants and drop a pending restart in the same transaction when
+	// exposure turns off, even if it is turned back on before the next
+	// controller heartbeat.
+	if gateway.ServiceDiscoveryEnabled != nil && !*gateway.ServiceDiscoveryEnabled {
+		if err := g2.Exec("UPDATE gateway_services SET items='[]', supervisors='[]', restart='{}', connected=false WHERE gateway_id=?", gateway.ID).Error; err != nil {
 			db.MarkForRollback(ctx, err)
 			return nil, err
 		}

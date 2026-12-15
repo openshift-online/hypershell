@@ -378,7 +378,9 @@ func (h gatewayHandler) Patch(w http.ResponseWriter, r *http.Request) {
 				if !boolPtrEq(found.ServiceDiscoveryEnabled, patch.ServiceDiscoveryEnabled) {
 					enabled := *patch.ServiceDiscoveryEnabled
 					found.ServiceDiscoveryEnabled = &enabled
-					found.ServiceExposureGeneration++
+					// The DAO advances service_exposure_generation in SQL so
+					// concurrent changes never lose an increment.
+					ctx = context.WithValue(ctx, exposureChangedKey{}, true)
 				}
 			}
 			if patch.TargetBundle != nil {
@@ -677,6 +679,9 @@ func (h gatewayHandler) MetricsGateways(w http.ResponseWriter, r *http.Request) 
 }
 
 type serviceManagerKey struct{}
+
+// exposureChangedKey marks a PATCH that changes the stored exposure setting.
+type exposureChangedKey struct{}
 
 func (h gatewayHandler) canManageServices(bindings []rbac.BindingSummary, id string) bool {
 	if !h.enforceRBAC {

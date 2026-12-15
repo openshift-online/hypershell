@@ -9,8 +9,10 @@ import (
 
 // Verifies: OSG-SVCX-03.03, OSG-SVCX-02.04
 func TestServiceExposureDriftDoesNotReopenProvisioning(t *testing.T) {
+	// Every ingress gate is met, so the listener is renderable; exposure
+	// drift alone must still not reopen provisioning.
 	config := filepath.Join(t.TempDir(), "apps.json")
-	if err := os.WriteFile(config, []byte(`{"Domain":"apps.example.test"}`), 0o600); err != nil {
+	if err := os.WriteFile(config, []byte(`{"Domain":"apps.example.test","GatewayName":"openshift-default","TLSEnforcementApproval":"SUPPORTEX-1","ProxyImage":"proxy:1"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("HYPERSHELL_APPS_CONFIG", config)
