@@ -634,13 +634,17 @@ function LoadedDetailPage({
     setDeleteEntryPoint(entryPoint);
   };
   const closeDelete = (reason?: RepositoryDeleteCloseReason) => {
-    setDeleteEntryPoint(undefined);
-    // After a delete, the route change focuses the heading of the collection
-    // page. Otherwise focus returns to the opener; when it is gone, to the
-    // page heading (WEB-REPO-10).
+    // After a delete, the modal stays mounted until the route change unmounts
+    // this page with it. The page's detail query observer then unsubscribes
+    // before the modal forgets the deleted registration, so the page does not
+    // read it again (WEB-REPO-08). The route change focuses the heading of the
+    // collection page (WEB-REPO-10).
     if (reason === "deleted") {
       return;
     }
+    setDeleteEntryPoint(undefined);
+    // Focus returns to the opener; when it is gone, to the page heading
+    // (WEB-REPO-10).
     window.setTimeout(() => {
       const opener = openerRef.current;
       if (opener?.isConnected) {

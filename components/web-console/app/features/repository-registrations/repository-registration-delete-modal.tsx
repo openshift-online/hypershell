@@ -393,10 +393,11 @@ export interface RepositoryRegistrationDeleteModalProps {
   onClose: (reason?: RepositoryDeleteCloseReason) => void;
   /**
    * Reports a delete that left the registration gone, with its toast. The
-   * detail page navigates to the collection page with the toast. The modal
-   * forgets the deleted registration when it unmounts, after its caller closes
-   * it or navigates away (WEB-REPO-08). Without it, the modal shows the toast in
-   * the area's toast group.
+   * detail page navigates to the collection page with the toast, and keeps the
+   * modal mounted until that route change unmounts both. The modal forgets the
+   * deleted registration when it unmounts, after every other observer of the
+   * detail query is gone (WEB-REPO-08). Without it, the modal shows the toast
+   * in the area's toast group.
    */
   onDeleted?: (toast: RepositoryRegistrationToast) => Promise<void> | void;
   /** The registration of the list row or the detail. */
@@ -485,9 +486,11 @@ export function RepositoryRegistrationDeleteModal({
   }, [confirmation, entryPoint, operations]);
 
   // After a delete that left the registration gone, the detail query goes
-  // when the modal unmounts: its caller unmounts it on close or navigation. A
-  // forget while the modal still observes the query would let its next render
-  // read the deleted registration again (WEB-REPO-08).
+  // when the modal unmounts. The list page unmounts it on close. The detail
+  // page keeps it mounted until the route change unmounts the page with it:
+  // React runs the page's cleanup, which ends its detail observer, before this
+  // one. A forget while the modal or the page still observes the query would
+  // let the next render read the deleted registration again (WEB-REPO-08).
   useEffect(
     () => () => {
       if (goneRef.current) {
@@ -564,7 +567,9 @@ export function RepositoryRegistrationDeleteModal({
   });
 
   const confirm = async () => {
-    if (isPending || isConfirmDisabled) {
+    // Once a result left the registration gone, the modal waits for its caller
+    // to close it or navigate away, and sends no second delete.
+    if (isPending || isConfirmDisabled || goneRef.current) {
       return;
     }
     setResult(undefined);

@@ -206,9 +206,10 @@ export function useDeleteRepositoryRegistration(repositoryId: string) {
 export interface RepositoryDeleteCache {
   /**
    * After `204` or `404`: removes the detail query and invalidates the list
-   * queries. Call it only when nothing observes the detail query any more,
-   * such as when the delete modal unmounts after its caller closed it or
-   * navigated away.
+   * queries. Call it only when nothing else observes the detail query any
+   * more: the delete modal calls it as it unmounts, after the list page closed
+   * it, or after the route change away from the detail page unmounted that
+   * page and its detail observer.
    */
   forget: (repositoryId: string) => Promise<void>;
   /**
