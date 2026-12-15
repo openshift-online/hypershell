@@ -72,7 +72,7 @@ changes, exposure-setting changes and restart requests with `409 Conflict` and a
 reason that names the unsupported workspace mode. The controller SHALL NOT run
 discovery, publish inventory, create application routes, or create
 authentication resources for such a gateway. The console SHALL show no Services
-tab for it (WEB-GLIS-29.03).
+tab for it (WEB-GLIS-30.03).
 
 #### Scenario: OSG-SVCX-01.01 -- Shared mode is ineligible
 
@@ -1274,6 +1274,6 @@ OSG-SVCX-16 (spec review of #1449, resolved gap 2).
 - [`openshell-gateway-routing.spec.md`](openshell-gateway-routing.spec.md) -- OSG-ROUT-13, OSG-ROUT-18
 - [`data-model.spec.md`](data-model.spec.md) -- PLAT-DATA-06, PLAT-DATA-23
 - [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md) -- SEC-RBAC-40
-- [`../web-console/gateway-list-detail.spec.md`](../web-console/gateway-list-detail.spec.md) -- WEB-GLIS-02.07, WEB-GLIS-29
+- [`../web-console/gateway-list-detail.spec.md`](../web-console/gateway-list-detail.spec.md) -- WEB-GLIS-02.07, WEB-GLIS-30
 - [`../standards/platform/api-conventions.spec.md`](../standards/platform/api-conventions.spec.md) -- STD-API-01, STD-API-02, STD-API-03
 - [`../standards/security/security.spec.md`](../standards/security/security.spec.md) -- SEC-STD-03, SEC-STD-05

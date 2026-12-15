@@ -22,7 +22,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { IntlProvider } from "react-intl";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, spyOn, userEvent, within } from "storybook/test";
 
 const gateway: GatewayRecord = {
   activeSandboxCount: 3,
@@ -773,6 +773,39 @@ export const Connection: Story = {
 
 export const UserAccess: Story = {
   args: { activeTab: "user-access" },
+};
+
+/**
+ * The browser refuses the clipboard write: the command block shows the inline
+ * failure alert and announces it, and never shows Copied (WEB-GLIS-29.02).
+ * This is the canonical copy failure example of the command-output pattern.
+ */
+export const ConnectionCopyFailure: Story = {
+  args: { activeTab: "connection" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", {
+        name: /Install the OpenShell CLI/u,
+      }),
+    );
+    // Spy after the first interaction, which can install the test clipboard.
+    const writeText = spyOn(navigator.clipboard, "writeText").mockRejectedValue(
+      new DOMException("Clipboard write refused", "NotAllowedError"),
+    );
+    await userEvent.click(
+      await canvas.findByRole("button", {
+        name: "Copy command for step 1, Install the OpenShell CLI",
+      }),
+    );
+    await expect(
+      await canvas.findByRole("heading", {
+        name: /Couldn't copy to the clipboard/u,
+      }),
+    ).toBeVisible();
+    await expect(canvas.queryByText("Copied")).toBeNull();
+    await expect(writeText).toHaveBeenCalled();
+  },
 };
 
 export const ServiceAccounts: Story = {

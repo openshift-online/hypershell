@@ -219,7 +219,7 @@ describe("gateway shell pages", () => {
     navigateMock.mockResolvedValue(undefined);
   });
 
-  // Verifies: WEB-GLIS-29.03
+  // Verifies: WEB-GLIS-30.03
   it("mounts the services panel only in its gateway tab", () => {
     const gateway = {
       ...previewGateway,

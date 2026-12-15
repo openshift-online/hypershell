@@ -122,7 +122,7 @@ const accessResult = z.object({
   access: z.enum(["authenticated", "public"]),
   applied: z.boolean(),
 });
-// Server-side collection request (OSG-SVCX-16, WEB-GLIS-29): the API pages,
+// Server-side collection request (OSG-SVCX-16, WEB-GLIS-30): the API pages,
 // searches and orders the inventory; the console never loads it all.
 export interface ServiceListRequest {
   page: number;

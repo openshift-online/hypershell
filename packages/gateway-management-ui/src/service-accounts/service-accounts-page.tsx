@@ -137,10 +137,15 @@ function AccountDetails({
               <StackItem>
                 <ClipboardCopy
                   clickTip={intl.formatMessage(messages.copied)}
-                  copyAriaLabel={`${intl.formatMessage(messages.copy)} ${intl.formatMessage(messages.subject)}`}
+                  copyAriaLabel={intl.formatMessage(messages.copySubjectOf, {
+                    name: account.name,
+                  })}
                   hoverTip={intl.formatMessage(messages.copy)}
                   isCode
                   isReadOnly
+                  textAriaLabel={intl.formatMessage(messages.subjectOf, {
+                    name: account.name,
+                  })}
                 >
                   {account.subject}
                 </ClipboardCopy>

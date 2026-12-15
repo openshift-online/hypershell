@@ -41,7 +41,7 @@ function setup() {
   return userEvent.setup();
 }
 
-// Verifies: WEB-GLIS-29.04, WEB-GLIS-29.05
+// Verifies: WEB-GLIS-30.04, WEB-GLIS-30.05
 it("allows cancellation and confirms shutdown even when the controller is offline", async () => {
   api.list
     .mockResolvedValueOnce({
@@ -74,7 +74,7 @@ it("allows cancellation and confirms shutdown even when the controller is offlin
   expect(api.setEnabled.mock.calls[1]?.[0]).toBe(true);
 });
 
-// Verifies: WEB-GLIS-29.02, SEC-RBAC-40.01
+// Verifies: WEB-GLIS-30.02, SEC-RBAC-40.01
 it("withholds management actions when management permission is lost", async () => {
   api.list.mockRejectedValueOnce(
     Object.assign(new Error("denied"), { statusCode: 403 }),
@@ -86,7 +86,7 @@ it("withholds management actions when management permission is lost", async () =
   ).toBeNull();
 });
 
-// Verifies: WEB-GLIS-29.06
+// Verifies: WEB-GLIS-30.06
 it("reviews downtime and restarts only the confirmed supervisor", async () => {
   const item = {
     sandbox: "docs-site",
@@ -120,7 +120,7 @@ it("reviews downtime and restarts only the confirmed supervisor", async () => {
   expect(api.restart.mock.calls[0]?.[0]).toEqual(item);
 });
 
-// Verifies: WEB-GLIS-29.07
+// Verifies: WEB-GLIS-30.07
 it("withholds restart when image compatibility changes during review", async () => {
   const item = { sandbox: "legacy", version: "old", restart_allowed: true };
   const snapshot = {
@@ -145,7 +145,7 @@ it("withholds restart when image compatibility changes during review", async () 
   expect(confirm.hasAttribute("disabled")).toBe(true);
 }, 10000);
 
-// Verifies: WEB-GLIS-29, OSG-SVCX-16.01
+// Verifies: WEB-GLIS-30, OSG-SVCX-16.01
 it("requests the first server page sorted by service name", async () => {
   api.list.mockResolvedValue({ state: "enabled", items: [], total: 0 });
   setup();
@@ -159,7 +159,7 @@ it("requests the first server page sorted by service name", async () => {
   });
 });
 
-// Verifies: WEB-GLIS-29.02, WEB-GLIS-29.04, OSG-SVCX-21
+// Verifies: WEB-GLIS-30.02, WEB-GLIS-30.04, OSG-SVCX-21
 it("shows why exposure is unavailable with a retry and no inventory", async () => {
   api.list.mockResolvedValue({
     state: "unavailable",
@@ -176,7 +176,7 @@ it("shows why exposure is unavailable with a retry and no inventory", async () =
   ).toBeTruthy();
 });
 
-// Verifies: WEB-GLIS-29.02, OSG-SVCX-04
+// Verifies: WEB-GLIS-30.02, OSG-SVCX-04
 it("guides an unsupported gateway to a new compatible gateway", async () => {
   api.list.mockResolvedValue({ state: "unsupported", items: [] });
   setup();
@@ -186,7 +186,7 @@ it("guides an unsupported gateway to a new compatible gateway", async () => {
   ).toBeNull();
 });
 
-// Verifies: WEB-GLIS-29.05
+// Verifies: WEB-GLIS-30.05
 it("shows a pending opt-out until the inventory reports disabled", async () => {
   api.list.mockResolvedValue({
     state: "disabling",
@@ -201,7 +201,7 @@ it("shows a pending opt-out until the inventory reports disabled", async () => {
   ).toBeNull();
 });
 
-// Verifies: WEB-GLIS-29.04, OSG-SVCX-02.01
+// Verifies: WEB-GLIS-30.04, OSG-SVCX-02.01
 it("offers enable for a gateway whose setting was never recorded", async () => {
   api.list.mockResolvedValue({
     state: "not_evaluated",

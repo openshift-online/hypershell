@@ -152,7 +152,7 @@ Column widths SHALL be rebalanced so long values do not crowd out short values. 
 - AND a gateway for which the API omits the count (unknown, stale, disconnected while enabled, unsupported, ineligible, or the caller cannot manage its services, including a platform administrator without a gateway role) SHALL show the localized not-available value with the same treatment as **Sandboxes**
 - AND the console SHALL take every count from the gateway list response for that page and SHALL NOT request a service collection per row
 - AND the column SHALL be read-only, not sortable, placed immediately after **Sandboxes**, and kept in the same position in stacked rows on narrow screens
-- AND the count SHALL agree with the gateway's Services tab (WEB-GLIS-29) for the same inventory
+- AND the count SHALL agree with the gateway's Services tab (WEB-GLIS-30) for the same inventory
 
 ---
 
@@ -275,7 +275,7 @@ The gateway detail page SHALL show these tabs in order:
 
 1. **Details** (default)
 2. **Connection**
-3. **Services** (WEB-GLIS-29; only when the gateway is `managed` and the caller can manage its services)
+3. **Services** (WEB-GLIS-30; only when the gateway is `managed` and the caller can manage its services)
 4. **User access**
 5. **Gateway service accounts** (WEB-GLIS-28)
 6. **Policies** (WEB-GLIS-26)
@@ -450,6 +450,8 @@ Each command SHALL use the approved multiline `CommandBlock` with its own copy a
 
 Commands SHALL be read-only. The console SHALL regenerate the displayed command from the control values so the copy button and manual text selection both copy exactly what is shown. The console SHALL link the final step to **OpenShell connection documentation**. It SHALL add **Copy all setup commands** for experienced users who want the full sequence at once.
 
+**Copy all setup commands** SHALL keep its existing button and SHALL report its copy result as `command-steps` and `command-output` define. When the clipboard write succeeds, the button SHALL show visible success feedback that clears by itself. When the clipboard write is refused, or the browser offers no clipboard API, the button SHALL show the copy failure state (danger treatment and failure text) until the next attempt, and SHALL NOT show success feedback. A polite live region SHALL announce the success, and the failure with an instruction to copy each command manually or try again. The step command blocks SHALL stay visible so that the user can copy each command manually. Source: the `command-steps` required states ("Copy failure, including clipboard unavailable, as `command-output` defines"), the `command-output` accessibility rule "Announce copy success or failure", and the established failure handling of this action in `gateway-connection-steps.tsx` (spec review of #1358, resolved gap).
+
 The console SHALL keep Claude as the single example for this iteration.
 
 #### Scenario: WEB-GLIS-11.01 -- Connection tab shows seven setup steps
@@ -478,6 +480,21 @@ The console SHALL keep Claude as the single example for this iteration.
 - GIVEN the user activates **Copy all setup commands**
 - WHEN the copy action completes
 - THEN all seven commands SHALL be copied in sequence
+
+#### Scenario: WEB-GLIS-11.06 -- Copy all setup commands announces success
+
+- GIVEN the Connection tab of a running gateway
+- WHEN the user activates **Copy all setup commands** and the clipboard write succeeds
+- THEN the button SHALL show success feedback that clears by itself
+- AND a polite live region SHALL announce the success
+
+#### Scenario: WEB-GLIS-11.07 -- Copy all setup commands reports a failed or unavailable clipboard
+
+- GIVEN the Connection tab of a running gateway, and a clipboard write that is refused or a browser with no clipboard API
+- WHEN the user activates **Copy all setup commands**
+- THEN the button SHALL show the copy failure state and SHALL NOT show success feedback
+- AND a polite live region SHALL announce the failure and tell the user to copy each command manually or try again
+- AND every step command block SHALL stay available for a manual copy
 
 #### Scenario: WEB-GLIS-11.05 -- User-facing explanations are clear
 
@@ -825,7 +842,9 @@ A failed creation SHALL show the existing localized operation error and SHALL NO
 
 The console SHALL collapse **Request an access token** by default because it is an optional automation step. It SHALL explain that the JWT is a short-lived credential used by automation while the client secret remains protected in the caller's secret manager.
 
-For an existing service account, the console SHALL show setup instructions without the one-time client secret. It SHALL show the secret only in the setup modal that appears immediately after account creation. The console SHALL remove the **I saved the client secret** acknowledgement checkbox. It SHALL replace **Finish setup** with **Close**. The modal only presents setup information; it does not verify that the user saved the secret.
+For an existing service account, the console SHALL show setup instructions without the one-time client secret. It SHALL show the secret only in the setup modal that appears immediately after account creation. The setup modal for an existing service account SHALL NOT show the **I saved the client secret** acknowledgement checkbox, and its primary action SHALL be **Close**, not **Finish setup**. That modal only presents setup information; it does not verify that the user saved the secret.
+
+The setup modal that appears immediately after account creation hands over the client secret once and SHALL follow `patterns/one-time-secret.md` and the setup view rules of `platform/openshell-gateway-service-accounts.spec.md`: an acknowledgement checkbox that the user saved the client secret, a **Finish setup** action that is enabled only after that acknowledgement, and one leave confirmation that guards closing the modal, a tab change, an in-app route change, and browser navigation while the secret is unacknowledged.
 
 #### Scenario: WEB-GLIS-19.01 -- Setup modal shows three sections
 
@@ -864,7 +883,7 @@ For an existing service account, the console SHALL show setup instructions witho
 
 #### Scenario: WEB-GLIS-19.06 -- Modal uses Close instead of Finish setup
 
-- GIVEN the setup modal renders
+- GIVEN the setup modal renders for an existing service account
 - WHEN the user inspects the actions
 - THEN the primary action SHALL be **Close**, not **Finish setup**
 - AND no acknowledgement checkbox SHALL be present
@@ -899,6 +918,14 @@ For an existing service account, the console SHALL show setup instructions witho
 - WHEN the setup modal shows the default-workspace result
 - THEN it SHALL state **Service account created. HyperShell couldn't add it to the default workspace yet. Reason: OpenShell is not reachable. HyperShell retries automatically.**
 - AND it SHALL NOT read the account again
+
+#### Scenario: WEB-GLIS-19.13 -- Fresh creation guards the unacknowledged secret
+
+- GIVEN the setup modal is open immediately after creating a service account, and the user has not acknowledged saving the client secret
+- WHEN the user tries to close the modal, change the gateway detail tab, or follow an in-app link
+- THEN the leave confirmation SHALL explain that the secret can't be shown again and that replacement is the only recovery path
+- AND when the user tries to reload or leave the page, the same guard SHALL make the browser ask for confirmation
+- AND **Finish setup** SHALL stay disabled until the user checks the acknowledgement
 
 ---
 
@@ -970,7 +997,7 @@ Tab panels SHALL mount on entry and unmount on exit. **Services**, **User access
 Each tab's refresh button SHALL scope its refresh to that tab's query:
 
 - **Details** and **Connection**: Gateway details
-- **Services**: the gateway's service inventory (WEB-GLIS-29)
+- **Services**: the gateway's service inventory (WEB-GLIS-30)
 - **User access**: access list
 - **Gateway service accounts**: gateway service account list
 - **CI trusts**: CI trust list and CI trust options (WEB-CIT-01)
@@ -1096,6 +1123,7 @@ The gateway management UI package SHALL include unit/component tests (running th
 - Provisioning timeline visibility rules
 - Overview card field rendering and optional fields
 - Connection tab accordion, customizable commands, and copy-all action
+- The shared command block of WEB-GLIS-29: copy success, copy failure, clipboard unavailable, and preserved command text and highlighting; and its use by the workspace access command, the service-account setup commands, and the Policies tab fitting command
 - User access tab availability during provisioning, filter and action separation, and workspace command modal
 - Gateway service accounts tab availability during provisioning, expandable rows, and setup modal
 - The Gateway service accounts naming of WEB-GLIS-28 in the tab label, heading, create action and dialog, intro link, and state messages
@@ -1154,7 +1182,7 @@ read-only: a gateway user never authors, edits, or changes the mode of a policy
 - **Additional rules**: policies the renderer cannot summarize, shown with their
   `userMessage` and Cedar source;
 - a copyable `openshell sandbox create` command that fits the limits (using the fleet
-  defaults, not hard-coded values);
+  defaults, not hard-coded values), shown in the shared command block (WEB-GLIS-29);
 - a policy list with a detail drawer (message, documentation link, rendered rules, and
   why the policy is enforced or audit-only);
 - **audit findings** for this gateway, with a "My operations / All operations" filter
@@ -1272,7 +1300,89 @@ The tab intro SHALL say that gateway service accounts are for automation on this
 - WHEN the user opens it
 - THEN the Gateway service accounts tab SHALL be selected
 
-### Requirement: WEB-GLIS-29 -- Gateway Services Tab
+---
+
+### Requirement: WEB-GLIS-29 -- Copyable Commands Use the Shared Command Block
+
+Every copyable command that the gateway management UI package shows SHALL use the package's shared `CommandBlock` (`patterns/command-output.md`). This covers the gateway connection command modal (WEB-GLIS-05), each Connection tab step (WEB-GLIS-11), the user workspace command (WEB-GLIS-16, WEB-ACC-02), the gateway service account setup commands (WEB-GLIS-19), and the Policies tab fitting sandbox command (WEB-GLIS-26). The package SHALL NOT define a second command component, and SHALL NOT show a command in PatternFly `ClipboardCopy`. Host surfaces that reuse `CommandBlock`, such as the docs pages and the platform service account dialogs, get the same behavior.
+
+`CommandBlock` SHALL follow the `command-output` state contract:
+
+- It SHALL show the command with shell syntax highlighting. Until the highlighting is ready, it SHALL show the same command as plain text. Both forms SHALL contain the same characters and line breaks.
+- Its copy action SHALL copy exactly the command that is shown, with any edited value slots resolved.
+- **Copy success:** the copy action SHALL show visible success feedback, and a polite live region SHALL announce it. The feedback SHALL clear by itself.
+- **Copy failure:** when the clipboard write fails, an inline danger alert SHALL appear below the command and a live region SHALL announce it. The alert SHALL say that the copy failed and tell the user to select and copy the command manually or to try again. The command SHALL stay visible and selectable. The alert SHALL stay until the next copy attempt. A copy that does not succeed SHALL NOT show success feedback.
+- **Clipboard unavailable:** when the browser offers no clipboard API, a copy attempt SHALL show the copy failure state. There is no separate visible state.
+
+The copy action's accessible name SHALL name what it copies and the object it applies to:
+
+| Command | Accessible name names |
+|---------|-----------------------|
+| Gateway connection command | The gateway (WEB-GLIS-05) |
+| Connection tab step command | The step |
+| User workspace command | The workspace access command |
+| Service-account setup command | The command it copies (workspace access, OpenShell setup, or access token exchange) |
+| Policies tab fitting sandbox command | The fitting sandbox command and the gateway |
+
+When a command cannot be built, for example a setup command whose connection values are missing, the surface SHALL keep its existing warning alert in place of the command block and SHALL NOT show an incomplete command.
+
+Copyable values that are not commands, such as the gateway endpoint (WEB-GLIS-05), a client ID, or a principal subject, are identifier copy, not command output, and MAY keep their existing copy controls. A read-only PatternFly `ClipboardCopy` used for such a value SHALL have a localized accessible name for its copy control and for its text that names the value and, when the same view can show that value for more than one object, the object it belongs to.
+
+#### Scenario: WEB-GLIS-29.01 -- Copy success is shown and announced
+
+- GIVEN the connection command modal for `payments-gateway` is open
+- WHEN the user activates the copy action and the clipboard write succeeds
+- THEN the clipboard SHALL hold exactly the shown command
+- AND the copy action SHALL show success feedback
+- AND a polite live region SHALL announce the success
+
+#### Scenario: WEB-GLIS-29.02 -- Copy failure stays visible until the next attempt
+
+- GIVEN a command block whose clipboard write is refused
+- WHEN the user activates the copy action
+- THEN an inline danger alert SHALL say that the copy failed and tell the user to copy the command manually or try again
+- AND a live region SHALL announce the failure
+- AND the copy action SHALL NOT show success feedback
+- AND the command SHALL stay visible and selectable
+- AND when a later copy attempt succeeds, the alert SHALL be removed
+
+#### Scenario: WEB-GLIS-29.03 -- Clipboard unavailable shows the copy failure state
+
+- GIVEN a browser context with no clipboard API
+- WHEN the user activates a command block's copy action
+- THEN the command block SHALL show the same inline danger alert as a copy failure
+- AND it SHALL NOT show success feedback
+
+#### Scenario: WEB-GLIS-29.04 -- Highlighting keeps the command text
+
+- GIVEN a multi-line gateway service account setup command
+- WHEN the command block renders before and after the highlighting is ready
+- THEN both forms SHALL show the same characters and line breaks
+- AND the copy action SHALL copy that same text
+
+#### Scenario: WEB-GLIS-29.05 -- Workspace access command reports failures
+
+- GIVEN the **Add workspace access** modal for a user row is open
+- WHEN the user activates the copy action and the clipboard write is refused
+- THEN the command SHALL be shown in the shared command block
+- AND the copy action SHALL keep its workspace access command accessible name
+- AND the command block SHALL show the copy failure state, not success feedback
+
+#### Scenario: WEB-GLIS-29.06 -- Service-account setup commands use the shared command block
+
+- GIVEN the setup modal of an `openshell-user` gateway service account is open
+- WHEN the workspace access, OpenShell setup, and access token exchange commands render
+- THEN each SHALL be shown in the shared command block with shell highlighting
+- AND each copy action SHALL keep its accessible name that names the command
+
+#### Scenario: WEB-GLIS-29.07 -- Policies tab fitting command names the gateway
+
+- GIVEN the Policies tab for `payments-gateway`
+- WHEN the fitting sandbox command renders
+- THEN it SHALL be shown in the shared command block, not in PatternFly `ClipboardCopy`
+- AND its copy action's accessible name SHALL name the fitting sandbox command and `payments-gateway`
+
+### Requirement: WEB-GLIS-30 -- Gateway Services Tab
 
 The gateway detail page SHALL show a **Services** tab immediately after
 **Connection** (WEB-GLIS-07) when the gateway's `workspace_mode` is `managed`
@@ -1332,11 +1442,11 @@ change based on the older data.
 routing from before service exposure reports the state `legacy_routing`. For
 that state the tab SHALL follow
 `platform/sandbox-service-exposure.transitional.spec.md` (OSG-SVXT-05): it shows
-the cutover panel instead of the enable action of WEB-GLIS-29.04, keeps the
+the cutover panel instead of the enable action of WEB-GLIS-30.04, keeps the
 disable-exposure action in the section heading, and offers no access-policy
 actions.
 
-#### Scenario: WEB-GLIS-29.01 -- Make one service public
+#### Scenario: WEB-GLIS-30.01 -- Make one service public
 
 - GIVEN a gateway owner viewing a service that requires sign-in
 - WHEN the owner chooses the make-public action on its row
@@ -1346,14 +1456,14 @@ actions.
 - AND a `409` stale-version response SHALL tell the user to refresh and SHALL NOT report success
 - AND the row of a public service SHALL offer the require-sign-in action, which restores sign-in without a confirmation
 
-#### Scenario: WEB-GLIS-29.02 -- Inventory states
+#### Scenario: WEB-GLIS-30.02 -- Inventory states
 
 - GIVEN the Services tab
 - WHEN the collection loads, fails, is empty, has no search matches, or the API reports the inventory as unavailable
 - THEN the tab SHALL show the matching state from this requirement in text, with its recovery action
 - AND rows and actions SHALL remain usable by keyboard and at narrow widths
 
-#### Scenario: WEB-GLIS-29.03 -- Gateway scope and visibility
+#### Scenario: WEB-GLIS-30.03 -- Gateway scope and visibility
 
 - GIVEN an authenticated console session
 - WHEN a gateway owner or administrator opens a `managed` gateway
@@ -1362,7 +1472,7 @@ actions.
 - AND a `gateway:viewer`, or a `platform:admin` without a gateway role, SHALL see no Services tab, and a `?tab=services` deep link SHALL show the permission-gate state with no inventory request
 - AND a gateway with any other workspace mode SHALL show no Services tab or service actions
 
-#### Scenario: WEB-GLIS-29.04 -- Enable service exposure
+#### Scenario: WEB-GLIS-30.04 -- Enable service exposure
 
 - GIVEN a `managed` gateway whose exposure is disabled, or whose setting is absent and whose state is not `enabled`
 - WHEN the owner opens the Services tab
@@ -1371,7 +1481,7 @@ actions.
 - AND a failed request, or an `unavailable` or `unsupported` result, SHALL show the reason with a retry action where a retry can help
 - AND a new service exposed with OpenShell SHALL then appear with sign-in required without further configuration
 
-#### Scenario: WEB-GLIS-29.05 -- Disable service exposure
+#### Scenario: WEB-GLIS-30.05 -- Disable service exposure
 
 - GIVEN the owner opens the Services tab while exposure is enabled or enabling
 - WHEN the owner chooses the disable-exposure action in the section heading
@@ -1379,9 +1489,9 @@ actions.
 - AND cancelling SHALL keep the setting and return focus to the action
 - AND confirming SHALL send `service_discovery_enabled: false`, prevent a duplicate submission, and show the change as pending until the inventory reports `disabled`
 - AND a failure SHALL show recovery without reporting success
-- AND the disabled state SHALL offer the enable action of WEB-GLIS-29.04
+- AND the disabled state SHALL offer the enable action of WEB-GLIS-30.04
 
-#### Scenario: WEB-GLIS-29.06 -- Review the restart of a sandbox with an older supervisor
+#### Scenario: WEB-GLIS-30.06 -- Review the restart of a sandbox with an older supervisor
 
 - GIVEN the inventory reports sandboxes whose supervisor lacks the application listener (OSG-SVCX-17)
 - WHEN the owner opens the Services tab
@@ -1393,7 +1503,7 @@ actions.
 - AND success SHALL say that the supervisor is ready without promising that the application is ready
 - AND failure SHALL tell the user to check the sandbox in OpenShell and start it if it is stopped
 
-#### Scenario: WEB-GLIS-29.07 -- Restart not allowed
+#### Scenario: WEB-GLIS-30.07 -- Restart not allowed
 
 - GIVEN a sandbox whose supervisor lacks the listener and whose restart is not allowed because its image cannot be proven identical
 - WHEN the Services tab lists it

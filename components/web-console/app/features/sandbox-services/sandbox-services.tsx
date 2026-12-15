@@ -42,7 +42,7 @@ export interface AccessChange {
 }
 interface Props {
   headingAction?: ReactNode;
-  /** Exposure state shown below the heading (WEB-GLIS-29 States). */
+  /** Exposure state shown below the heading (WEB-GLIS-30 States). */
   status?: ReactNode;
   /** Whether the inventory table is shown; false while exposure is not enabled. */
   showInventory?: boolean;

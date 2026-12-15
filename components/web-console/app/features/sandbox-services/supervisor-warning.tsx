@@ -172,7 +172,7 @@ export function SupervisorWarning({
                     action.reset();
                     select(t);
                     // Re-read compatibility so a change during review
-                    // withholds the restart (WEB-GLIS-29.07).
+                    // withholds the restart (WEB-GLIS-30.07).
                     void refresh();
                   }}
                 >
