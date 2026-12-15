@@ -80,10 +80,10 @@ func newCluster(t *testing.T, objs ...runtime.Object) *cluster {
 		gvr := p.GetResource()
 		ref := map[string]any{"name": "hypershell-apps", "namespace": "openshift-ingress", "sectionName": "https"}
 		if gvr == gvrBackendTLS && c.acceptPolicies {
-			o.Object["status"] = map[string]any{"ancestors": []any{map[string]any{"ancestorRef": ref, "conditions": []any{map[string]any{"type": "Accepted", "status": "True"}}}}}
+			o.Object["status"] = map[string]any{"ancestors": []any{map[string]any{"ancestorRef": ref, "controllerName": "openshift.io/gateway-controller/v1", "conditions": []any{map[string]any{"type": "Accepted", "status": "True"}, map[string]any{"type": "ResolvedRefs", "status": "True"}}}}}
 		}
 		if gvr == gvrHTTPRoute && c.acceptRoutes {
-			o.Object["status"] = map[string]any{"parents": []any{map[string]any{"parentRef": ref, "conditions": []any{map[string]any{"type": "Accepted", "status": "True"}, map[string]any{"type": "ResolvedRefs", "status": "True"}}}}}
+			o.Object["status"] = map[string]any{"parents": []any{map[string]any{"parentRef": ref, "controllerName": "openshift.io/gateway-controller/v1", "conditions": []any{map[string]any{"type": "Accepted", "status": "True"}, map[string]any{"type": "ResolvedRefs", "status": "True"}}}}}
 		}
 		tracker := c.Tracker()
 		if _, err := tracker.Get(gvr, p.GetNamespace(), p.GetName()); apierrors.IsNotFound(err) {
@@ -470,5 +470,44 @@ func TestSiblingControllerWithdrawal(t *testing.T) {
 	}
 	if w := k.writes(); len(w) != 0 {
 		t.Fatalf("sibling changed live objects: %v", w)
+	}
+}
+
+// Verifies: OSG-SVCX-23.02, OSG-SVCX-25.04
+func TestPolicyAcceptanceBeforeAndAfterAttachment(t *testing.T) {
+	g := testGateway()
+	cfg := testConfig()
+	s := testService(g, "api", "10.0.0.7")
+	policy := buildBackendTLSPolicy(g, s)
+	policy.SetGeneration(3)
+	for _, tc := range []struct {
+		name, service string
+		observed      int64
+		gateway       string
+		before, after bool
+	}{
+		{"before attachment", serviceObjectName(s.Host), 3, "", true, false},
+		{"different service", "unrelated", 3, "", false, false},
+		{"stale generation", serviceObjectName(s.Host), 2, "", false, false},
+		{"gateway rejected", serviceObjectName(s.Host), 3, "False", false, false},
+		{"gateway confirmed", serviceObjectName(s.Host), 3, "True", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			conditions := func(accepted string) []any {
+				return []any{
+					map[string]any{"type": "Accepted", "status": accepted, "observedGeneration": tc.observed},
+					map[string]any{"type": "ResolvedRefs", "status": "True", "observedGeneration": tc.observed},
+				}
+			}
+			ancestors := []any{map[string]any{"controllerName": "istio.io/mesh-controller", "ancestorRef": map[string]any{"group": "", "kind": "Service", "name": tc.service}, "conditions": conditions("True")}}
+			if tc.gateway != "" {
+				ancestors = append(ancestors, map[string]any{"controllerName": "openshift.io/gateway-controller/v1", "ancestorRef": map[string]any{"kind": "Gateway", "name": cfg.GatewayName, "namespace": cfg.GatewayNamespace}, "conditions": conditions(tc.gateway)})
+			}
+			policy.Object["status"] = map[string]any{"ancestors": ancestors}
+			in := &ingress{d: newCluster(t, policy), cfg: cfg}
+			if in.policyAccepted(t.Context(), policy, false) != tc.before || in.policyAccepted(t.Context(), policy, true) != tc.after {
+				t.Fatal("incorrect admission decision")
+			}
+		})
 	}
 }

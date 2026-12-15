@@ -166,6 +166,9 @@ func (in *ingress) listOwned(ctx context.Context, gvr schema.GroupVersionResourc
 	if in.cfg.SystemNamespace == "" {
 		return nil, errors.New("missing application controller namespace")
 	}
+	if gvr == gvrEnvoyFilter {
+		ns = in.cfg.GatewayNamespace
+	}
 	selector += "," + labelManagedBy + "=" + appManagedBy + "," + labelController + "=" + in.cfg.SystemNamespace
 	list, err := in.d.Resource(gvr).Namespace(ns).List(ctx, meta.ListOptions{LabelSelector: selector})
 	if err != nil {
@@ -205,16 +208,6 @@ func (in *ingress) removeServiceControls(ctx context.Context, ns, name string) e
 		}
 	}
 	return errors.Join(errs...)
-}
-
-// withdrawService detaches the route of one service, confirms it, and only
-// then removes the service's controls (OSG-SVCX-25.05).
-func (in *ingress) withdrawService(ctx context.Context, g Gateway, host string) error {
-	name := serviceObjectName(host)
-	if err := in.remove(ctx, gvrHTTPRoute, g.GatewayNamespace, name); err != nil {
-		return err
-	}
-	return in.removeServiceControls(ctx, g.GatewayNamespace, name)
 }
 
 // reconcileGateway serves the given verified services of one gateway. A
@@ -338,7 +331,7 @@ func (in *ingress) reconcileGateway(ctx context.Context, g Gateway, services []a
 			errs = append(errs, fmt.Errorf("confirm Envoy configuration: %w", err))
 		}
 	}
-	proxyAccepted := in.policyAccepted(ctx, proxyPolicy)
+	proxyAccepted := in.policyAccepted(ctx, proxyPolicy, false)
 	proxyUpstream := state.Upstreams[upstreamCluster(proxy, g.GatewayNamespace, 4443)]
 	for _, s := range services {
 		if res.Withheld[s.Host] != "" {
@@ -347,7 +340,7 @@ func (in *ingress) reconcileGateway(ctx context.Context, g Gateway, services []a
 		name := serviceObjectName(s.Host)
 		reason := ""
 		switch {
-		case !proxyAccepted || !in.policyAccepted(ctx, policies[s.Host]):
+		case !proxyAccepted || !in.policyAccepted(ctx, policies[s.Host], false):
 			reason = ReasonBackendTLSRejected
 		case !state.Client:
 			reason = ReasonClientTLSUnconfirmed
@@ -371,6 +364,10 @@ func (in *ingress) reconcileGateway(ctx context.Context, g Gateway, services []a
 		}
 		if !in.routeAccepted(ctx, route) {
 			res.Withheld[s.Host] = ReasonRouteNotAccepted
+			continue
+		}
+		if !in.policyAccepted(ctx, proxyPolicy, true) || !in.policyAccepted(ctx, policies[s.Host], true) {
+			res.Withheld[s.Host] = ReasonBackendTLSRejected
 			continue
 		}
 		res.Served[s.Host] = true
@@ -464,24 +461,48 @@ func (in *ingress) withdrawAll(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// policyAccepted reports whether the OpenShift Gateway controller accepted
-// the BackendTLSPolicy for the application Gateway (OSG-SVCX-23).
-func (in *ingress) policyAccepted(ctx context.Context, p *unstructured.Unstructured) bool {
+// Before attachment Istio reports acceptance on the Service only. The
+// active upstream must also be verified before attachment. Once the route
+// is attached, require the application Gateway's own positive decision.
+func (in *ingress) policyAccepted(ctx context.Context, p *unstructured.Unstructured, requireGateway bool) bool {
 	if p == nil {
 		return false
 	}
 	current, err := in.d.Resource(gvrBackendTLS).Namespace(p.GetNamespace()).Get(ctx, p.GetName(), meta.GetOptions{})
-	if err != nil {
+	if err != nil || current.GetUID() != p.GetUID() || current.GetGeneration() != p.GetGeneration() {
+		return false
+	}
+	targets, _, _ := unstructured.NestedSlice(p.Object, "spec", "targetRefs")
+	if len(targets) != 1 {
+		return false
+	}
+	target, _ := targets[0].(map[string]any)
+	if target["kind"] != "Service" || target["group"] != "" {
 		return false
 	}
 	ancestors, _, _ := unstructured.NestedSlice(current.Object, "status", "ancestors")
+	serviceAccepted := false
 	for _, item := range ancestors {
 		a, _ := item.(map[string]any)
-		if in.isApplicationGateway(a["ancestorRef"]) {
-			conditions, _ := a["conditions"].([]any)
-			if hasCondition(conditions, "Accepted") {
-				return true
-			}
+		ref, _ := a["ancestorRef"].(map[string]any)
+		conditions, _ := a["conditions"].([]any)
+		accepted := currentCondition(conditions, "Accepted", p.GetGeneration()) && currentCondition(conditions, "ResolvedRefs", p.GetGeneration())
+		if in.isApplicationGateway(ref) && a["controllerName"] == "openshift.io/gateway-controller/v1" {
+			return accepted
+		}
+		if ref["kind"] == "Service" && ref["group"] == "" && ref["name"] == target["name"] && (ref["namespace"] == nil || ref["namespace"] == p.GetNamespace()) && a["controllerName"] == "istio.io/mesh-controller" {
+			serviceAccepted = accepted
+		}
+	}
+	return !requireGateway && serviceAccepted
+}
+
+func currentCondition(conditions []any, kind string, generation int64) bool {
+	for _, v := range conditions {
+		c, _ := v.(map[string]any)
+		if c["type"] == kind {
+			observed, _ := c["observedGeneration"].(int64)
+			return observed == generation && c["status"] == "True"
 		}
 	}
 	return false
@@ -491,17 +512,17 @@ func (in *ingress) policyAccepted(ctx context.Context, p *unstructured.Unstructu
 // and resolved its backends.
 func (in *ingress) routeAccepted(ctx context.Context, r *unstructured.Unstructured) bool {
 	current, err := in.d.Resource(gvrHTTPRoute).Namespace(r.GetNamespace()).Get(ctx, r.GetName(), meta.GetOptions{})
-	if err != nil {
+	if err != nil || current.GetUID() != r.GetUID() || current.GetGeneration() != r.GetGeneration() {
 		return false
 	}
 	parents, _, _ := unstructured.NestedSlice(current.Object, "status", "parents")
 	for _, item := range parents {
 		p, _ := item.(map[string]any)
-		if !in.isApplicationGateway(p["parentRef"]) {
+		if p["controllerName"] != "openshift.io/gateway-controller/v1" || !in.isApplicationGateway(p["parentRef"]) {
 			continue
 		}
 		conditions, _ := p["conditions"].([]any)
-		if hasCondition(conditions, "Accepted") && hasCondition(conditions, "ResolvedRefs") {
+		if currentCondition(conditions, "Accepted", current.GetGeneration()) && currentCondition(conditions, "ResolvedRefs", current.GetGeneration()) {
 			return true
 		}
 	}
@@ -512,7 +533,7 @@ func (in *ingress) isApplicationGateway(ref any) bool {
 	m, _ := ref.(map[string]any)
 	ns, _ := m["namespace"].(string)
 	section, _ := m["sectionName"].(string)
-	return m["name"] == in.cfg.GatewayName && (ns == "" || ns == in.cfg.GatewayNamespace) && (section == "" || section == in.cfg.ListenerName)
+	return (m["kind"] == nil || m["kind"] == "Gateway") && (m["group"] == nil || m["group"] == "gateway.networking.k8s.io") && m["name"] == in.cfg.GatewayName && ns == in.cfg.GatewayNamespace && (section == "" || section == in.cfg.ListenerName)
 }
 
 // parseEnvoyDump finds the enforcement in a generated Envoy configuration

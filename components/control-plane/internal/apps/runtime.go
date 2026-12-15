@@ -20,6 +20,7 @@ import (
 	"google.golang.org/grpc/credentials"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 )
 
 const (
@@ -313,7 +314,11 @@ func runManaged(ctx context.Context, kube kubernetes.Interface, cfg Config, conn
 	}
 	in.authzCA = ca
 	if in.confirm == nil {
-		in.confirm = istiodConfirmer{kube: kube}
+		config, err := rest.InClusterConfig()
+		if err != nil {
+			return fmt.Errorf("application Gateway API transport: %w", err)
+		}
+		in.confirm = activeConfirmer{kube: kube, config: config}
 	}
 	c, admin, keys, err := newController(ctx, kube, cfg, conn, restart)
 	if err != nil {
@@ -342,13 +347,14 @@ func runManaged(ctx context.Context, kube kubernetes.Interface, cfg Config, conn
 	}
 }
 
-// istiodConfirmer reads the Envoy configuration that the OpenShift Gateway
-// control plane generated for every Envoy pod of the application Gateway.
-type istiodConfirmer struct {
-	kube kubernetes.Interface
+// activeConfirmer inspects each replica's applied configuration, excluding
+// warming and draining resources and any desired but rejected changes.
+type activeConfirmer struct {
+	kube   kubernetes.Interface
+	config *rest.Config
 }
 
-func (i istiodConfirmer) Confirm(ctx context.Context, cfg Config) (EnvoyState, error) {
+func (i activeConfirmer) Confirm(ctx context.Context, cfg Config) (EnvoyState, error) {
 	pods, err := i.kube.CoreV1().Pods(cfg.GatewayNamespace).List(ctx, meta.ListOptions{LabelSelector: labelGatewayName + "=" + cfg.GatewayName})
 	if err != nil {
 		return EnvoyState{}, err
@@ -359,7 +365,8 @@ func (i istiodConfirmer) Confirm(ctx context.Context, cfg Config) (EnvoyState, e
 	var merged EnvoyState
 	for n, p := range pods.Items {
 		call, cancel := context.WithTimeout(ctx, 5*time.Second)
-		raw, err := i.kube.CoreV1().Services(cfg.GatewayNamespace).ProxyGet("http", "istiod-"+istioRevision, "15014", "/debug/config_dump", map[string]string{"proxyID": p.Name + "." + p.Namespace}).DoRaw(call)
+		endpoint := i.kube.CoreV1().RESTClient().Post().Namespace(p.Namespace).Resource("pods").Name(p.Name).SubResource("portforward").URL()
+		raw, err := activeEnvoyConfig(call, i.config, endpoint)
 		cancel()
 		if err != nil {
 			return EnvoyState{}, err
