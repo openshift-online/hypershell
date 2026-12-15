@@ -216,17 +216,9 @@ func (b *ValuesBuilder) Build() (map[string]interface{}, error) {
 		slog.Warn("cert-manager not found; gateway service listener not rendered", "namespace", b.Namespace)
 	}
 	if b.Gateway.AppDomain != "" && b.HasCertManager {
-		setNestedValue(values, b.Gateway.DiscoveryName, "gatewayConfig", "openshell.gateway", "name")
-		setNestedValue(values, "hashed", "gatewayConfig", "openshell.gateway", "service_hostname_format")
-		setNestedValue(values, true, "server", "tls", "enableMtls")
-		setNestedValue(values, false, "certManager", "clientCaFromServerTlsSecret")
-		setNestedValue(values, "hypershell-service-reader", "server", "tls", "clientCaSecretName")
-		setNestedValue(values, false, "gatewayConfig", "openshell.gateway.mtls_auth", "enabled")
-		setNestedValue(values, "/run/discovery/grants.json", "gatewayConfig", "openshell.gateway.auth", "discovery_grants_file")
-		setNestedValue(values, map[string]interface{}{"enabled": true, "port": 9443, "base_url": "https://" + b.Gateway.AppDomain}, "gatewayConfig", "openshell.supervisor.app_listener")
-		setNestedValue(values, "openshell-app-tls", "gatewayConfig", "openshell.drivers.kubernetes.sandbox_runtime.app_listener", "tls_secret_name")
-		appendNestedSlice(values, []interface{}{map[string]interface{}{"name": "service-discovery", "secret": map[string]interface{}{"secretName": "hypershell-service-reader"}}}, "server", "extraVolumes")
-		appendNestedSlice(values, []interface{}{map[string]interface{}{"name": "service-discovery", "mountPath": "/run/discovery", "readOnly": true}}, "server", "extraVolumeMounts")
+		// The same keys the configuration-only exposure change applies to an
+		// existing gateway (OSG-SVCX-03, OSG-SVCX-04).
+		SetServiceExposureValues(values, ServiceExposure{AppDomain: b.Gateway.AppDomain, DiscoveryName: b.Gateway.DiscoveryName})
 	}
 
 	return values, nil

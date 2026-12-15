@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"time"
@@ -16,6 +15,34 @@ import (
 // Settings returns the application domain and discovery name to render for
 // the gateway in namespace, or an error while the ingress is not configured.
 func Settings(path, namespace string) (string, string, error) {
+	domain, name, _, err := IngressSettings(path, namespace)
+	return domain, name, err
+}
+
+// IngressSettings is Settings with the stable exposure reason code of an
+// unmet gate: the gate's code, or application_ingress_not_configured when
+// the document cannot be read or names no ingress for the gateway
+// (OSG-SVCX-21).
+func IngressSettings(path, namespace string) (string, string, string, error) {
+	domain, name, err := settings(path, namespace)
+	if err == nil {
+		return domain, name, "", nil
+	}
+	var gate gateError
+	if errors.As(err, &gate) {
+		return "", "", string(gate), err
+	}
+	return "", "", ReasonIngressNotConfigured, err
+}
+
+// gateError is an unmet OSG-SVCX-21 gate.
+type gateError string
+
+func (g gateError) Error() string {
+	return "application ingress gate not met: " + string(g)
+}
+
+func settings(path, namespace string) (string, string, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return "", "", err
@@ -27,7 +54,7 @@ func Settings(path, namespace string) (string, string, error) {
 	// The gateway's service listener is rendered only once every ingress
 	// gate is met; an unmet gate leaves the gateway unchanged (OSG-SVCX-21).
 	if gate := IngressGate(cfg); gate != "" {
-		return "", "", fmt.Errorf("application ingress gate not met: %s", gate)
+		return "", "", gateError(gate)
 	}
 	for _, g := range cfg.Gateways {
 		if g.GatewayNamespace == namespace && g.Name != "" && cfg.Domain != "" {
@@ -101,9 +128,9 @@ func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g 
 		if err != nil && ctx.Err() == nil {
 			slog.WarnContext(ctx, "Service inventory sync failed", "gateway", g.Name, "error", err)
 		}
-		// Discovery runs only for a stored true; an absent setting waits for
-		// the OSG-SVCX-04 evaluation.
-		enabled := reply.GetServiceDiscoveryEnabled()
+		// Discovery runs for a stored true; an absent setting waits for the
+		// OSG-SVCX-04 evaluation and runs once it activated exposure.
+		enabled := reply.GetServiceDiscoveryEnabled() || (err == nil && reply.ServiceDiscoveryEnabled == nil && activated(g.GatewayNamespace))
 		if err == nil {
 			last = reply
 		}

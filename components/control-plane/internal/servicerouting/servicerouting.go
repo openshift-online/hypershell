@@ -6,6 +6,7 @@ package servicerouting
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"strings"
@@ -47,6 +48,7 @@ const (
 	ReasonImageDigestChanged         = "image_digest_changed"
 	ReasonIngressNotReady            = "application_ingress_not_ready"
 	ReasonRoutingNotConfirmedOff     = "routing_not_confirmed_off"
+	ReasonRoutingValueChanged        = "routing_value_would_change"
 )
 
 // Action is what a values-rendering pass does with a managed gateway's
@@ -149,6 +151,43 @@ var imagePaths = [][]string{{"gateway", "image"}, {"supervisor", "image"}, {"san
 // verbatim with only enable_gateway_service_routing set to false. reason is
 // a stable code when the proof fails; values are then nil.
 func ProveRoutingOff(in ProofInput) (map[string]interface{}, string) {
+	return ProveChange(in, routingOff)
+}
+
+// Change is a configuration-only change the proof admits (OSG-SVCX-03).
+type Change struct {
+	// Apply changes a copy of the deployed release values.
+	Apply func(values map[string]interface{})
+	// Approved are the leaf paths, joined with "/", that may differ.
+	Approved []string
+	// Lists are list paths whose only approved difference is the entry
+	// named ListEntry.
+	Lists     map[string]bool
+	ListEntry string
+	// RoutingMayChange is true only for the cutover and the opt-out
+	// (OSG-SVXT-02, OSG-SVXT-04); every other change keeps the effective
+	// routing value.
+	RoutingMayChange bool
+	// DiffReason is the reason a difference outside the approved keys reports.
+	DiffReason string
+}
+
+var routingPath = strings.Join(helm.GatewayServiceRoutingPath, "/")
+
+// routingOff is the cutover and opt-out change: only the routing value set
+// to false.
+var routingOff = Change{
+	Apply:            func(v map[string]interface{}) { helm.SetValue(v, false, helm.GatewayServiceRoutingPath...) },
+	Approved:         []string{routingPath},
+	RoutingMayChange: true,
+	DiffReason:       ReasonRenderedDiffNotRoutingOnly,
+}
+
+// ProveChange proves that ch is a configuration-only change of the deployed
+// release (OSG-SVCX-03) and returns the values to apply: the deployed release
+// values with only ch applied. reason is a stable code when the proof fails;
+// values are then nil.
+func ProveChange(in ProofInput, ch Change) (map[string]interface{}, string) {
 	if in.Release == nil || in.Reread == nil {
 		return nil, ReasonReleaseUnreadable
 	}
@@ -166,13 +205,21 @@ func ProveRoutingOff(in ProofInput) (map[string]interface{}, string) {
 	if in.ChartName == "" || in.ChartName != in.Release.Chart || in.ChartVersion != in.Release.ChartVersion {
 		return nil, ReasonChartVersionMismatch
 	}
-	values, err := deepCopy(in.Release.Values)
+	values, err := render(in.Release.Values, ch)
 	if err != nil {
 		return nil, ReasonReleaseUnreadable
 	}
-	helm.SetValue(values, false, helm.GatewayServiceRoutingPath...)
-	if diff := diffPaths(in.Release.Values, values, ""); len(diff) > 1 || (len(diff) == 1 && diff[0] != strings.Join(helm.GatewayServiceRoutingPath, "/")) {
-		return nil, ReasonRenderedDiffNotRoutingOnly
+	if !ch.RoutingMayChange {
+		before := helm.EffectiveGatewayServiceRouting(in.Release)
+		after := helm.EffectiveGatewayServiceRouting(&helm.DeployedRelease{ChartVersion: in.Release.ChartVersion, Values: values})
+		if before == helm.RoutingUnknown || before != after {
+			return nil, ReasonRoutingValueChanged
+		}
+	}
+	for _, p := range diffPaths(in.Release.Values, values, "") {
+		if !ch.approved(p, in.Release.Values, values) {
+			return nil, ch.DiffReason
+		}
 	}
 	// The values are reused verbatim, so the effective references are equal
 	// before and after by construction; each must also be an immutable digest.
@@ -207,6 +254,65 @@ func runsDigest(imageIDs []string, digest string) bool {
 		}
 	}
 	return false
+}
+
+// render applies ch to a copy of deployed and normalizes the result to the
+// JSON types Helm reads back, so equal values compare equal.
+func render(deployed map[string]interface{}, ch Change) (map[string]interface{}, error) {
+	values, err := deepCopy(deployed)
+	if err != nil {
+		return nil, err
+	}
+	ch.Apply(values)
+	raw, err := json.Marshal(values)
+	if err != nil {
+		return nil, fmt.Errorf("encode rendered values: %w", err)
+	}
+	out := map[string]interface{}{}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("decode rendered values: %w", err)
+	}
+	return out, nil
+}
+
+// approved reports whether the differing path p is an approved key of ch: an
+// approved leaf or a key below one, a section that did not exist before and
+// holds only approved keys, or an owned list whose other entries are equal.
+func (ch Change) approved(p string, before, after map[string]interface{}) bool {
+	for _, a := range ch.Approved {
+		if p == a || strings.HasPrefix(p, a+"/") {
+			return true
+		}
+	}
+	path := strings.Split(p, "/")
+	if ch.Lists[p] {
+		b, _ := helm.LookupValue(before, path...)
+		a, _ := helm.LookupValue(after, path...)
+		if _, isList := a.([]interface{}); !isList {
+			return false
+		}
+		if b == nil {
+			b = []interface{}{}
+		}
+		return reflect.DeepEqual(helm.WithoutNamedEntry(b, ch.ListEntry), helm.WithoutNamedEntry(a, ch.ListEntry))
+	}
+	if _, existed := helm.LookupValue(before, path...); existed {
+		return false
+	}
+	sub, ok := helm.LookupValue(after, path...)
+	if !ok {
+		return false
+	}
+	leaves := diffPaths(map[string]interface{}{}, sub, p)
+	if len(leaves) == 0 {
+		return false
+	}
+	for _, leaf := range leaves {
+		if leaf == p || !ch.approved(leaf, before, after) {
+			return false
+		}
+	}
+	return true
 }
 
 // imageDigest returns the immutable digest of the effective image at path in
@@ -340,11 +446,7 @@ type Gateway struct {
 // Deps are the effects the cutover needs, bound to one gateway namespace.
 type Deps interface {
 	Report(ctx context.Context, r Report) (Stored, error)
-	Release(ctx context.Context) (*helm.DeployedRelease, error)
-	Chart(ctx context.Context) (name, version string, err error)
-	// GatewayPodImageIDs returns the container imageIDs of each running
-	// gateway pod.
-	GatewayPodImageIDs(ctx context.Context) ([][]string, error)
+	ReleaseReader
 	// IngressUnmet returns the reason code of the first unmet application
 	// ingress gate or cluster-level control, or "" when the replacement path
 	// is ready (OSG-SVXT-02 precondition 3).
@@ -494,18 +596,10 @@ func prove(ctx context.Context, deps Deps) (map[string]interface{}, string, erro
 }
 
 func proveWith(ctx context.Context, deps Deps, rel *helm.DeployedRelease) (map[string]interface{}, string, error) {
-	name, version, err := deps.Chart(ctx)
+	values, reason, err := proveChange(ctx, deps, rel, routingOff)
 	if err != nil {
-		return nil, "", fmt.Errorf("read controller chart: %w", err)
+		// A read failure is retried; it is not a blocked reason (OSG-SVXT-02.02).
+		return nil, "", err
 	}
-	ids, err := deps.GatewayPodImageIDs(ctx)
-	if err != nil {
-		return nil, "", fmt.Errorf("read gateway pod images: %w", err)
-	}
-	reread, err := deps.Release(ctx)
-	if err != nil {
-		return nil, "", fmt.Errorf("reread deployed release: %w", err)
-	}
-	values, reason := ProveRoutingOff(ProofInput{Release: rel, Reread: reread, ChartName: name, ChartVersion: version, GatewayPodImageIDs: ids})
 	return values, reason, nil
 }

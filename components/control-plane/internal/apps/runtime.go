@@ -36,10 +36,13 @@ type routingRecord struct {
 	record  string
 	phase   string
 	desired *bool
+	// activation is the gateway reconciler's evaluation of the
+	// configuration-only exposure change, or nil (OSG-SVCX-03, OSG-SVCX-04).
+	activation *Activation
 }
 
 func recordOf(gw *pb.Gateway) routingRecord {
-	r := routingRecord{phase: gw.GetServiceRoutingCutoverPhase(), desired: gw.ServiceDiscoveryEnabled}
+	r := routingRecord{phase: gw.GetServiceRoutingCutoverPhase(), desired: gw.ServiceDiscoveryEnabled, activation: activationOf(gw.GetNamespace())}
 	if gw.GatewayServiceRouting != nil {
 		r.known, r.record = true, gw.GetGatewayServiceRouting()
 	}
@@ -77,8 +80,29 @@ func observe(r routingRecord, unmet string) (string, string, bool) {
 	if !r.directPath() {
 		return "", "", false
 	}
-	state, reason := exposureObservation(r.desired, unmet)
+	desired := r.desired
+	if a := r.activation; a != nil && (desired == nil || *desired) {
+		switch {
+		case a.State == stateEnabled:
+			// An activated gateway without a recorded choice is wanted
+			// (OSG-SVCX-04); the stored value stays absent.
+			wanted := true
+			desired = &wanted
+		case unmet != "":
+			return "unavailable", unmet, true
+		default:
+			return a.State, a.Reason, true
+		}
+	}
+	state, reason := exposureObservation(desired, unmet)
 	return state, reason, true
+}
+
+// serves reports whether the gateway reconciler's evaluation allows serving
+// application routes: no evaluation (exposure stored on, the configuration
+// rendered by provisioning) or a deployed exposure configuration.
+func (r routingRecord) serves() bool {
+	return r.activation == nil || r.activation.State == stateEnabled
 }
 
 // reportUnmet keeps every managed gateway informed while a gate or a
@@ -225,6 +249,8 @@ func (c *controller) reconcileRoutes(ctx context.Context, in *ingress, g Gateway
 	if !checked {
 		return
 	}
+	// Read the latest evaluation, not the one of the last gateway list.
+	rec.activation = activationOf(g.GatewayNamespace)
 	set := func(state, reason string, ok bool) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -234,7 +260,7 @@ func (c *controller) reconcileRoutes(ctx context.Context, in *ingress, g Gateway
 			delete(c.exposure, g.Name)
 		}
 	}
-	serve := rec.directPath() && enabled && unmet == ""
+	serve := rec.directPath() && enabled && unmet == "" && rec.serves()
 	if !serve {
 		// Legacy gateways, cutovers in progress, disabled exposure and
 		// unmet gates serve no application route.

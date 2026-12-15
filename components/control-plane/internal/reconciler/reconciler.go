@@ -202,6 +202,10 @@ type GatewayReconciler struct {
 	// ingress gate or control, or "" (OSG-SVXT-02 precondition 3). Nil is
 	// never ready.
 	cutoverReadiness func(ctx context.Context, now time.Time) string
+	// exposureReported remembers the last exposure outcome reported per
+	// namespace by the configuration-only exposure change (OSG-SVCX-03,
+	// OSG-SVCX-04), so an unchanged outcome is not reported again.
+	exposureReported sync.Map
 }
 
 // gatewayServiceClient returns the GatewayServiceClient used for direct gRPC
@@ -738,6 +742,14 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 				reason = cpotel.ReasonDependencyNotReady
 				reconcileErr = err
 				return err
+			}
+			// Activate or repair service exposure only through a proven
+			// configuration-only change (OSG-SVCX-03, OSG-SVCX-04).
+			if err := r.reconcileServiceExposureActivation(ctx, gw); err != nil {
+				outcome = cpotel.OutcomeRetryable
+				reason = cpotel.ReasonDependencyNotReady
+				reconcileErr = err
+				return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(err), reason)
 			}
 			if routingErr != nil {
 				outcome = cpotel.OutcomeRetryable
