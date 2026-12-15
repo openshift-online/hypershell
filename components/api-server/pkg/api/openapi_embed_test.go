@@ -56,8 +56,8 @@ func TestGetOpenAPISpecReturnsCompleteContract(t *testing.T) {
 		}
 	}
 	// The 117 operations through PLAT-PSA-21, PLAT-PSA-22, GTW-ACC-16, PLAT-DATA-43
-	// and PLAT-CITR-27 plus the five sandbox service operations below.
-	const expectedCount = 122
+	// and PLAT-CITR-27 plus the six sandbox service operations below.
+	const expectedCount = 123
 	if operationCount != expectedCount {
 		t.Fatalf("embedded operation count = %d, want %d", operationCount, expectedCount)
 	}
@@ -66,6 +66,7 @@ func TestGetOpenAPISpecReturnsCompleteContract(t *testing.T) {
 		"listSandboxServices":   "GET /api/hypershell/v1/services",
 		"getGatewayServices":    "GET " + services,
 		"restartServiceSandbox": "POST " + services + "/restart",
+		"cutoverServiceRouting": "POST " + services + "/cutover",
 		"getSandboxService":     "GET " + services + "/{service_id}",
 		"updateSandboxService":  "PATCH " + services + "/{service_id}",
 	} {
