@@ -72,20 +72,24 @@ var gatewayFieldOwnership = map[string]gatewayFieldClass{
 	"credential_driver": fieldPlatformManaged,
 
 	// Control-plane-observed.
-	"status":                  fieldObserved,
-	"phase":                   fieldObserved,
-	"route_address":           fieldObserved,
-	"console_address":         fieldObserved,
-	"gateway_version":         fieldObserved,
-	"observed_generation":     fieldObserved,
-	"active_sandbox_count":    fieldObserved,
-	"deployed_bundle":         fieldObserved,
-	"provisioning_conditions": fieldObserved,
+	"observed_service_exposure_generation": fieldObserved,
+	"service_exposure_state":               fieldObserved,
+	"service_exposure_reason":              fieldObserved,
+	"status":                               fieldObserved,
+	"phase":                                fieldObserved,
+	"route_address":                        fieldObserved,
+	"console_address":                      fieldObserved,
+	"gateway_version":                      fieldObserved,
+	"observed_generation":                  fieldObserved,
+	"active_sandbox_count":                 fieldObserved,
+	"deployed_bundle":                      fieldObserved,
+	"provisioning_conditions":              fieldObserved,
 
 	// Server-owned (no caller writes).
-	"namespace":     fieldServerOwned,
-	"generation":    fieldServerOwned,
-	"repository_id": fieldServerOwned,
+	"service_exposure_generation": fieldServerOwned,
+	"namespace":                   fieldServerOwned,
+	"generation":                  fieldServerOwned,
+	"repository_id":               fieldServerOwned,
 	// source_commit_sha (PLAT-DATA-11) is set by the import handler from the import
 	// metadata, like repository_id; it is not in gatewayUpdateViolation, so an
 	// import write that records a new commit is not rejected.

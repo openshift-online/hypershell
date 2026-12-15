@@ -91,18 +91,19 @@ it("reviews downtime and restarts only the confirmed supervisor", async () => {
     version: "original",
     restart_allowed: true,
   };
-  api.list
-    .mockResolvedValueOnce({
-      state: "enabled",
-      items: [],
-      missing_listeners: [item],
-    })
-    .mockResolvedValue({
+  api.list.mockResolvedValue({
+    state: "enabled",
+    items: [],
+    missing_listeners: [item],
+  });
+  api.restart.mockImplementationOnce(() => {
+    api.list.mockResolvedValue({
       state: "enabled",
       items: [],
       restart: { ...item, state: "restarting" },
     });
-  api.restart.mockResolvedValue(undefined);
+    return Promise.resolve();
+  });
   const user = setup();
   const review = await screen.findByRole("button", {
     name: "Review restart for docs-site",

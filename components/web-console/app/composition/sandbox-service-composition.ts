@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { createPolicyTransportFor } from "./gateway-composition";
 
+const httpsScheme = "https:";
+
 const target = z.object({
   sandbox: z.string().min(1),
   restart_allowed: z.boolean().optional(),
@@ -107,7 +109,7 @@ export function serviceOperations(gatewayId: string) {
       ...result,
       items: result.items.map((r) => ({
         ...r,
-        url: "https://" + r.host + "/",
+        url: `${httpsScheme}//${r.host}/`,
       })),
     };
   }

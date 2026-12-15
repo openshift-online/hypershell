@@ -1,5 +1,6 @@
 import { Alert } from "@patternfly/react-core";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { FormattedMessage } from "react-intl";
 import { SandboxServices } from "./sandbox-services";
 const meta = {
   title: "Gateways/Sandbox services",
@@ -63,9 +64,21 @@ export const ExposureUnavailable: Story = {
       <Alert
         isInline
         variant="warning"
-        title="Service exposure is unavailable."
+        title={
+          <FormattedMessage
+            id="services.unavailable"
+            description="Service exposure not configured"
+            defaultMessage="Service exposure is unavailable."
+          />
+        }
       >
-        <p>The application gateway is not configured on this cluster.</p>
+        <p>
+          <FormattedMessage
+            id="services.reason.gateway"
+            description="Exposure reason, application gateway missing"
+            defaultMessage="The application gateway is not configured on this cluster."
+          />
+        </p>
       </Alert>
     ),
   },
