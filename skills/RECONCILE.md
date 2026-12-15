@@ -50,6 +50,24 @@ skills/
 
 ## Reconciliation State
 
+### Issue #1447 -- imported PlatformServiceAccount clients keep no default client scope after the last client write (implemented, PR #1450)
+
+Scoped reconciliation of the PLAT-PSA-29 "Default client scopes" amendment and
+the PLAT-PSA-18 "Development realm client scopes" rule in
+`platform/platform-service-accounts.spec.md` (PLAT-PSA-29.22, PLAT-PSA-18.02).
+Keycloak links its built-in `service_account` scope as a default client scope on
+each write of a client with service accounts enabled; the enable write of a new
+imported client came after the scope convergence, so the read-back failed on
+every realm that has the scope (hyp0).
+
+| ID | Status | Evidence |
+|----|--------|----------|
+| PLAT-PSA-29 (Default client scopes, provision and pass) | Present | `components/control-plane/internal/serviceaccountkeycloak/imported_client.go`: `ConvergeImportedClient` converges the scope links again after the enable write of a new client (a pass already converged them after its repair write); `verifyImportedClient` calls `requireNoDefaultScopeLinks`, which removes a remaining default scope once more and reads back again; `remainingDefaultScopesError` returns a `DefaultScopesRemainError` that names each remaining scope (`still has default client scope "service_account"`); `psaidentity/steps.go` puts that text in the `KeycloakClientPending` message, so the provision response (`importedStepError`) carries it too; `removeDefaultScopeLinks` unlinks only, the realm scope stays |
+| PLAT-PSA-29 (Default client scopes, `SetEnabled`) | Present | `platform_client.go` `SetPlatformServiceAccountEnabled`: for a client with the imported origin marker, removes the default links after the enabled-state write and requires none after at most one more removal; a failure keeps the client and the ServiceAccount; `serviceaccountprovisioner/server.go` `providerError` returns the scope-naming text |
+| PLAT-PSA-29.22 (unit) | Present | `serviceaccountkeycloak/imported_client_test.go` with a fake Keycloak that links `service_account` on each client write: `TestConvergeImportedClientRemovesDefaultScopeLinkedOnTheLastWrite` (provision, disable and enable, and a later pass with no write), `TestConvergeImportedClientPassRemovesDefaultScopeLinkedOnRepair`, `TestConvergeImportedClientRemovesARemainingDefaultScopeOnceMore`, `TestConvergeImportedClientFailsNamingADefaultScopeThatRemains` (error names the scope, `ErrImportedClientWrite`, no client left), `TestSetPlatformServiceAccountEnabledFailsNamingADefaultScopeThatRemains`, `TestSetPlatformServiceAccountEnabledRemovesTheLinkThenReadsBack`, `TestRemainingDefaultScopesErrorNamesEachScope`; the provision and repair tests assert that the default link is removed after the last client write and before the read-back. `psaidentity` `TestRemainingDefaultScopeReportsKeycloakClientPendingNamingTheScope`, `serviceaccountprovisioner` `TestImportedProvisionFailures` ("default scope remains") and `TestPlatformServerSetEnabledNamesARemainingDefaultScope` check the condition and response messages. The scope tests fail on the previous order, and each removed step fails a test |
+| PLAT-PSA-29.22 (real Keycloak) | Present | `serviceaccountkeycloak/imported_integration_test.go` requires the three built-in realm scopes, then checks each client is enabled with no default scope and with the management and telemetry optional scopes, after the provision and after a disable, an enable, and a pass with no change (not run locally: no Kind cluster in the sandbox) |
+| PLAT-PSA-18.02 | Present | `deploy/base/keycloak/keycloak.yaml` defines `service_account`, `basic`, and `organization` with the Keycloak 26 mappers and attributes, not in the realm default lists or any client; `deploy/base/keycloak/render-realm-config_test.sh` asserts the scopes, their mappers, and that nothing links them; `scripts/kind/psa-identity-it.sh` checks the live realm scope list and default lists and that the `hypershell-control-plane` and administrator client tokens keep `sub` (and the registrar role) |
+
 ### Issue #1404 -- control plane converges imported clients without reading the kubernetes identity provider (implemented, PR #1405)
 
 Scoped reconciliation of the PLAT-PSA-29 identity-provider amendment in

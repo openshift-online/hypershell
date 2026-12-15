@@ -152,6 +152,11 @@ func TestImportedProvisionFailures(t *testing.T) {
 		{"conflict", true, []runtime.Object{conflict}, nil, codes.FailedPrecondition, "hs-psa-35gty7example", true},
 		{"origin mismatch", true, nil, func(f *fakeImportedKeycloak) { f.convergeErr = serviceaccountkeycloak.ErrOriginMismatch }, codes.FailedPrecondition, "origin", false},
 		{"converge fails", true, nil, func(f *fakeImportedKeycloak) { f.convergeErr = errors.New("down") }, codes.Unavailable, "", false},
+		// The provision error names the remaining scope (PLAT-PSA-29.22).
+		{"default scope remains", true, nil, func(f *fakeImportedKeycloak) {
+			f.convergeErr = errors.Join(serviceaccountkeycloak.ErrImportedClientWrite, fmt.Errorf("read back client hs-psa-35GtY7Example: %w",
+				&serviceaccountkeycloak.DefaultScopesRemainError{Names: []string{"service_account"}}))
+		}, codes.Unavailable, `still has default client scope "service_account"`, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

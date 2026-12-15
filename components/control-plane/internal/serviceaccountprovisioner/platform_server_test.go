@@ -3,6 +3,7 @@ package serviceaccountprovisioner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"strings"
 	"testing"
@@ -130,6 +131,19 @@ func TestPlatformServerMapsProviderErrors(t *testing.T) {
 				t.Errorf("%s: status exposed provider details: %v", name, err)
 			}
 		}
+	}
+}
+
+// SetEnabled returns the error that names a default client scope that remains
+// on an imported client (PLAT-PSA-29, Default client scopes).
+func TestPlatformServerSetEnabledNamesARemainingDefaultScope(t *testing.T) {
+	remain := fmt.Errorf("read back client scopes: %w", &serviceaccountkeycloak.DefaultScopesRemainError{Names: []string{"service_account"}})
+	server := NewPlatformServer(&fakePlatformProvider{configured: true, err: remain})
+	_, err := server.SetEnabled(t.Context(), &pb.PlatformServiceAccountSetEnabledRequest{
+		ClientUuid: "client-uuid", ServiceAccountId: "account-id", Enabled: true,
+	})
+	if status.Code(err) != codes.Internal || !strings.Contains(err.Error(), `still has default client scope "service_account"`) {
+		t.Fatalf("SetEnabled() error = %v, want Internal naming the scope", err)
 	}
 }
 
