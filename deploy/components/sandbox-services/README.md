@@ -1,107 +1,76 @@
-# Direct sandbox services
+# Managed sandbox services
 
-Include this Kustomize component in the platform overlay containing
-`hypershell-controller`. Deploy the matching API server and run its migrations
-first. The component adds an Envoy sidecar and an internal Service on port 443.
-It assumes a single active controller for the cluster. The existing controller
-uses the cluster-bound GatewayService gRPC connection. Neither the browser nor
-hsctl requires access to Kubernetes.
+This Kustomize component gives `hypershell-controller` the application
+ingress configuration for managed sandbox service exposure
+(`specs/platform/sandbox-service-exposure.spec.md`). Include it in the
+platform overlay that contains `hypershell-controller`. Deploy the matching API
+server and run its migrations first.
+
+The component adds no sidecar, no passthrough Service and no ingress rule.
+Sandbox service traffic uses one platform-provided OpenShift application
+Gateway per cluster (OSG-ROUT-18, OSG-SVCX-21). Neither the browser nor
+hsctl needs Kubernetes access.
+
+## Rollout status
+
+Do not deploy this component to production until a human approves the
+coordinated rollout recorded on issue #1435. Managed gateways stop serving
+the gateway-mediated `<sandbox>--<service>.gw-<ns>.<base-domain>` URLs on
+their next full provisioning pass (OSG-ROUT-13). The replacement routes need
+the external prerequisites below.
+
+Until every gate is met, the controller reports service exposure as
+`unavailable` (or `not_evaluated` for a gateway with no recorded choice), with
+the reason code of the unmet gate. It creates no route, Service,
+EndpointSlice, TLS policy, Envoy configuration or identity-provider client.
+The application Gateway route renderer is not in this change. With every
+gate met, the controller reports `enabling` with the reason
+`application_routes_pending` and serves no route.
 
 ## Deployment inputs
 
-Provide these resources in hypershell-system through the existing credential
-and certificate delivery systems.
+Provide these resources in `hypershell-system` through the existing
+credential and certificate delivery systems.
 
-* The Secret `hypershell-service-edge` supplies tls.crt and tls.key for the
-  single wildcard. Route the matching DNS wildcard to a TLS passthrough
-  listener targeting hypershell-services on port 443. The example ingress
-  policy permits openshift-ingress. Adjust its namespace selector to match
-  the actual ingress implementation. Roll Envoy when the mounted key changes.
-* The Secret `hypershell-service-issuer` supplies ca.crt for the broker and
-  client for the controller's Keycloak administration credential. Use a
-  dedicated client with client-management privileges in the target realm.
-  Configure the realm's default browser flow to use RH SSO. The controller
-  creates a confidential authorization-code client per gateway with active services and
-  maintains exact callback URLs. Direct grants are disabled.
-* The ConfigMap `hypershell-services` supplies apps.json. Replace the domain,
-  issuer, namespace and pod CIDR with deployment values. The example uses the
-  OAuth2 Proxy image tested on Kind.
+* The ConfigMap `hypershell-services` supplies `apps.json`:
 
-```json
-{
-  "Domain": "apps.hyp0.infra.hypershell.app",
-  "SystemNamespace": "hypershell-system",
-  "PodCIDR": "10.128.0.0/14",
-  "Issuer": "https://sso.example.com/realms/hypershell",
-  "IssuerCA": "/etc/hypershell-issuer/ca.crt",
-  "AdminID": "hypershell-service-manager",
-  "AdminSecretFile": "/etc/hypershell-issuer/client",
-  "ProxyImage": "quay.io/oauth2-proxy/oauth2-proxy@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048"
-}
-```
+  ```json
+  {
+    "Domain": "apps.hyp0.infra.hypershell.app",
+    "GatewayName": "openshift-default",
+    "GatewayNamespace": "openshift-ingress",
+    "ListenerName": "https",
+    "TLSEnforcementApproval": "",
+    "SystemNamespace": "hypershell-system",
+    "Issuer": "https://sso.example.com/realms/hypershell",
+    "IssuerCA": "/etc/hypershell-issuer/ca.crt",
+    "AdminID": "hypershell-service-manager",
+    "AdminSecretFile": "/etc/hypershell-issuer/client"
+  }
+  ```
 
-Use managed workspaces, cert-manager with the gateway's namespaced issuer,
-a NetworkPolicy-enforcing CNI, and a reachable HTTPS issuer. The controller
-requires hybrid TLS 1.3 key exchange on discovery and Keycloak calls. Validate
-all hops, ingress, proxy builds, supported cryptographic policy and identity
-provider behavior before deploying on OpenShift. The component does not
-change the OpenShift Gateway implementation.
+  `GatewayNamespace` defaults to `openshift-ingress` and `ListenerName` to
+  `https`.
+* The Secret `hypershell-service-issuer` supplies `ca.crt` for the broker and
+  `client` for the controller's Keycloak administration credential.
+
+## Gates (OSG-SVCX-21)
+
+| Reason code | Gate |
+|---|---|
+| `application_ingress_not_configured` | `Domain` is empty. |
+| `application_gateway_not_configured` | `GatewayName` is empty. |
+| `tls_enforcement_not_approved` | `TLSEnforcementApproval` is empty. Record the approved Red Hat support exception for the custom EnvoyFilter that enforces TLS 1.3 with X25519MLKEM768 on both connections. |
 
 ## Operation
 
-Only managed gateways are supported. OpenShell must support the
-`WatchServiceRoutes` discovery API and the supervisor application listener.
-The initial migration enables discovery on existing managed gateways and
-advances their desired generation. New managed gateways start with discovery
-enabled. Later upgrades preserve explicit opt-outs.
+Only managed gateways are eligible. A new managed gateway stores
+`service_discovery_enabled: true`. The migration records no choice for
+existing gateways and changes no other field, `generation` or
+`observed_generation`. An exposure change advances
+`service_exposure_generation`, never `generation`, and never reopens full
+provisioning (OSG-SVCX-03).
 
-Helm configures hashed endpoints and the supervisor listener, disables gateway
-forwarding, and mounts the reader grant. The controller provisions reader and
-listener certificates and copies the listener key to the managed default
-workspace when it exists. A running supervisor started without the listener
-needs recreation to pick up the startup configuration. The controller does
-not recreate existing sandboxes.
-
-The first valid route triggers the gateway-specific OAuth2 Proxy and broker
-client. The controller reclaims them after the last route disappears.
-New OpenShell exposures require sign-in by default. Authorization beyond a successful realm login belongs to
-the application. Public services receive no HyperShell identity headers.
-
-The server stores desired access and the latest snapshot in PostgreSQL.
-A policy applies only to its observed installation. Disappearance, expiration
-or loss of controller continuity invalidates the public override. Recheck
-access after restarts. An HTTP 204 confirms a saved policy. Check the
-`applied` field before relying on enforcement. Existing open WebSockets do
-not repeat authentication until reconnection.
-
-Only a `gateway:owner` or `gateway:admin` binding on the target gateway grants management access.
-In the Services tab, disable exposure to withdraw all routes, including public
-ones, and stop discovery. The CLI equivalent is
+Only a `gateway:owner` or `gateway:admin` binding on the target gateway grants
+management access. The CLI equivalent of the Services tab switch is
 `hsctl update gateway ID --service-discovery-enabled=false`.
-Re-enabling uses `--service-discovery-enabled=true`. New routes require login.
-
-This implementation covers the default workspace. It does not implement
-redundant controller election for the service loop or an OpenShift ingress rollout.
-
-### Existing supervisors
-
-Enabling exposure does not restart sandboxes. A gateway owner or administrator
-can review each affected sandbox in **Services** and confirm a restart. Save
-work first. Running processes and sessions end, and applications may need to
-be started again. The controller calls OpenShell StopSandbox and StartSandbox
-in the managed default workspace. A new ready supervisor with its listener
-enabled confirms the restart. Application readiness is separate.
-
-The API stores the target, operation ID and phase across process restarts.
-An undispatched confirmation expires after 15 seconds. Once dispatched, the
-controller resumes from observed state for up to 15 minutes from confirmation.
-After timeout, check the sandbox identity and status with OpenShell. If the
-original sandbox is stopped, use `openshell sandbox start NAME`.
-
-A configuration-only restart requires an exact match between the running
-supervisor's pod image reference and the gateway's configured Kubernetes
-supervisor image. HyperShell checks both during discovery and before stopping.
-If the references differ or the match cannot be verified, create a new
-compatible gateway with service exposure enabled and run the workload there.
-For immutable image identity, configure digest-pinned images. A mutable tag
-alone cannot guarantee that a future pull retrieves the same bytes.

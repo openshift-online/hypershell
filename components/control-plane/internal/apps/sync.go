@@ -43,8 +43,13 @@ func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g 
 	busy := false
 	var nextRead time.Time
 	var missing []*pb.SupervisorRestart
+	var last *pb.SyncServicesResponse
 	for {
 		req := &pb.SyncServicesRequest{Namespace: g.GatewayNamespace, Domain: c.domain}
+		if last != nil {
+			req.ExposureState, req.ExposureReason = exposureObservation(last.ServiceDiscoveryEnabled, "")
+			req.ObservedExposureGeneration = last.GetServiceExposureGeneration()
+		}
 		c.mu.RLock()
 		req.Connected = c.connected[g.Name]
 		for _, r := range c.index {
@@ -84,10 +89,16 @@ func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g 
 		if err != nil && ctx.Err() == nil {
 			slog.WarnContext(ctx, "Service inventory sync failed", "gateway", g.Name, "error", err)
 		}
+		// Discovery runs only for a stored true; an absent setting waits for
+		// the OSG-SVCX-04 evaluation.
+		enabled := reply.GetServiceDiscoveryEnabled()
+		if err == nil {
+			last = reply
+		}
 		c.mu.Lock()
-		c.enabled[g.Name] = reply.GetEnabled()
-		c.disabled[g.Name] = err == nil && !reply.GetEnabled()
-		if !reply.GetEnabled() {
+		c.enabled[g.Name] = enabled
+		c.disabled[g.Name] = err == nil && !enabled
+		if !enabled {
 			delete(c.views, g.Name)
 			delete(c.connected, g.Name)
 			c.reindexLocked(time.Now())

@@ -141,9 +141,7 @@ func (c *controller) manage(ctx context.Context, d dynamic.Interface, admin *key
 				}
 				prepareAt = now.Add(10 * time.Second)
 				if watchStop == nil {
-					var watchCtx context.Context
-					watchCtx, watchStop = context.WithCancel(ctx)
-					go c.discover(watchCtx, g)
+					watchStop = c.startDiscovery(ctx, g)
 				}
 			}
 			if !enabled && !disabled {
@@ -218,4 +216,12 @@ func discoveryGateway(ns, mode string) (Gateway, bool) {
 		return Gateway{}, false
 	}
 	return Gateway{Name: ns, GatewayNamespace: ns, Workspace: "default", Namespace: ns + "-default", ClientID: "hypershell-services-" + ns, Endpoint: "openshell-gateway." + ns + ".svc:8080"}, true
+}
+
+// startDiscovery runs discovery until the returned function is called; the
+// deferred cleanup in manage stops it on every exit path.
+func (c *controller) startDiscovery(ctx context.Context, g Gateway) context.CancelFunc {
+	watchCtx, stop := context.WithCancel(ctx)
+	go c.discover(watchCtx, g)
+	return stop
 }

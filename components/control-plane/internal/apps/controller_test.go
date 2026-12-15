@@ -105,21 +105,54 @@ func TestExistingGatewayDiscovery(t *testing.T) {
 	if !ok || g.Namespace != ns+"-default" || g.Workspace != "default" {
 		t.Fatal("expected managed default workspace")
 	}
-	cm := &v1.ConfigMap{ObjectMeta: meta.ObjectMeta{Name: "openshell-gateway-config", Namespace: ns}, Data: map[string]string{"gateway.toml": "enable_gateway_service_routing = true"}}
-	cm, err := c.kube.CoreV1().ConfigMaps(ns).Create(t.Context(), cm, meta.CreateOptions{})
-	if err != nil {
-		t.Fatal(err)
+	_ = c
+}
+
+// Verifies: OSG-SVCX-21.01, OSG-SVCX-21.02
+func TestIngressGates(t *testing.T) {
+	full := Config{Domain: "apps.example.test", GatewayName: "openshift-default", TLSEnforcementApproval: "SUPPORTEX-1"}
+	for name, tc := range map[string]struct {
+		edit func(*Config)
+		want string
+	}{
+		"all gates met":           {func(*Config) {}, ""},
+		"ingress not configured":  {func(c *Config) { c.Domain = "" }, ReasonIngressNotConfigured},
+		"gateway not configured":  {func(c *Config) { c.GatewayName = "" }, ReasonGatewayNotConfigured},
+		"no TLS support approval": {func(c *Config) { c.TLSEnforcementApproval = "" }, ReasonTLSNotApproved},
+	} {
+		cfg := full
+		tc.edit(&cfg)
+		if got := IngressGate(cfg); got != tc.want {
+			t.Errorf("%s: got %q, want %q", name, got, tc.want)
+		}
 	}
-	if drift, err := NeedsUpdate(t.Context(), c.kube, ns, true); err != nil || !drift {
-		t.Fatal("legacy workload incorrectly treated as converged")
+	cfg := full
+	cfg.applyIngressDefaults()
+	if cfg.GatewayNamespace != "openshift-ingress" || cfg.ListenerName != "https" {
+		t.Fatalf("defaults: %+v", cfg)
 	}
-	cm.Data["gateway.toml"] = `enable_gateway_service_routing = false
- discovery_grants_file = "/run/discovery/grants.json"
- [openshell.supervisor.app_listener]`
-	if _, err = c.kube.CoreV1().ConfigMaps(ns).Update(t.Context(), cm, meta.UpdateOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	if drift, err := NeedsUpdate(t.Context(), c.kube, ns, true); err != nil || drift {
-		t.Fatal("updated gateway would roll again")
+}
+
+// Verifies: OSG-SVCX-02, OSG-SVCX-21.02, OSG-SVCX-25.04
+func TestExposureObservationFailsClosed(t *testing.T) {
+	on, off := true, false
+	for name, tc := range map[string]struct {
+		desired      *bool
+		gate         string
+		state, cause string
+	}{
+		"absent with gate unmet": {nil, ReasonTLSNotApproved, "not_evaluated", ReasonTLSNotApproved},
+		"absent":                 {nil, "", "not_evaluated", ReasonEvaluationPending},
+		"opted out":              {&off, ReasonTLSNotApproved, "disabled", ""},
+		"wanted with gate unmet": {&on, ReasonTLSNotApproved, "unavailable", ReasonTLSNotApproved},
+		"wanted, routes pending": {&on, "", "enabling", ReasonRoutesPending},
+	} {
+		state, cause := exposureObservation(tc.desired, tc.gate)
+		if state != tc.state || cause != tc.cause {
+			t.Errorf("%s: got %q/%q, want %q/%q", name, state, cause, tc.state, tc.cause)
+		}
+		if state == "enabled" {
+			t.Errorf("%s: reported enabled without verified ingress controls", name)
+		}
 	}
 }

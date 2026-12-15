@@ -693,17 +693,10 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		// converged generation behind a Failed outcome. Re-run provisioning until
 		// a pass succeeds, or the failure is reported forever (OSG-HLTH-03.08).
 		lastPassFailed := lastProvisioningPassFailed(gw)
-		var needsDiscoveryUpdate bool
-		if gw.GetWorkspaceMode() == "managed" && os.Getenv("HYPERSHELL_APPS_CONFIG") != "" {
-			needsDiscoveryUpdate, err = apps.NeedsUpdate(ctx, r.clientset, gw.GetNamespace(), gw.GetServiceDiscoveryEnabled())
-			if err != nil {
-				outcome = cpotel.OutcomeRetryable
-				reason = cpotel.ReasonDependencyNotReady
-				reconcileErr = fmt.Errorf("check gateway service discovery: %w", err)
-				return watcher.WithRetryableReason(reconcileErr, reason)
-			}
-		}
-		if !needsTrustUpdate && !needsDefaultsUpdate && !lastPassFailed && !needsDiscoveryUpdate {
+		// Service exposure drift never reopens full provisioning: a
+		// provisioning pass can carry changed controller defaults or images
+		// into an existing gateway (OSG-SVCX-03.03).
+		if !needsTrustUpdate && !needsDefaultsUpdate && !lastPassFailed {
 			slog.DebugContext(ctx, "Gateway converged, skipping reconciliation", "gateway_id", event.ResourceID, "generation", gw.Generation)
 			outcome = cpotel.OutcomeNoop
 			return nil
@@ -783,13 +776,14 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 	}
 
 	if gw.GetWorkspaceMode() == "managed" && gw.GetServiceDiscoveryEnabled() && os.Getenv("HYPERSHELL_APPS_CONFIG") != "" {
-		domain, name, err := apps.Settings(os.Getenv("HYPERSHELL_APPS_CONFIG"), gw.GetNamespace())
-		if err != nil {
-			reconcileErr = err
-			return reconcileErr
+		// Missing application ingress configuration leaves exposure
+		// unavailable; it never fails gateway provisioning (OSG-SVCX-04.02).
+		if domain, name, err := apps.Settings(os.Getenv("HYPERSHELL_APPS_CONFIG"), gw.GetNamespace()); err != nil {
+			slog.InfoContext(ctx, "Application ingress not configured; service listener not rendered", "gateway_id", gw.GetMetadata().GetId(), "error", err)
+		} else {
+			gwConfig.AppDomain = domain
+			gwConfig.DiscoveryName = name
 		}
-		gwConfig.AppDomain = domain
-		gwConfig.DiscoveryName = name
 	}
 	// Select the direct image or platform default before Helm values are built.
 	image, err := r.selectGatewayImage(gw)

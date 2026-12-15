@@ -22,4 +22,18 @@ func TestServiceVerbs(t *testing.T) {
 	if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "--confirm-public") {
 		t.Fatal("public access must require explicit confirmation before requesting data")
 	}
+	root.SetArgs([]string{"update", "service", "example", "--authentication", "authenticated"})
+	if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "required or public") {
+		t.Fatal("an unknown --authentication value must be rejected before any API call")
+	}
+}
+
+// Verifies: OSG-SVCX-20.03
+func TestSignInValueMapsToAuthenticatedPolicy(t *testing.T) {
+	if accessPolicy("required") != "authenticated" || accessPolicy("public") != "public" {
+		t.Fatal("--authentication required must send the authenticated policy")
+	}
+	if accessLabel("authenticated") != "sign-in required" || accessLabel("public") != "public" {
+		t.Fatal("the authenticated policy must display as sign-in required")
+	}
 }

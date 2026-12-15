@@ -14,31 +14,8 @@ spec:
           volumeMounts:
             - {name: services-config, mountPath: /etc/hypershell-services, readOnly: true}
             - {name: services-issuer, mountPath: /etc/hypershell-issuer, readOnly: true}
-        - name: service-envoy
-          image: envoyproxy/envoy@sha256:c67fb1211ec4e3f0f85a41778ae2d76ffb5c5accd4566b2e101327ac78307f22
-          command: [/usr/local/bin/envoy]
-          args: [-c, /config/envoy.yaml, --concurrency, "2", --log-level, warning]
-          ports:
-            - {name: services, containerPort: 8443}
-          securityContext:
-            runAsNonRoot: true
-            runAsUser: 65532
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities: {drop: [ALL]}
-            seccompProfile: {type: RuntimeDefault}
-          volumeMounts:
-            - {name: services-envoy, mountPath: /config, readOnly: true}
-            - {name: services-edge, mountPath: /edge, readOnly: true}
-            - {name: services-no-token, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
       volumes:
-        - name: services-envoy
-          configMap: {name: hypershell-service-envoy}
         - name: services-config
           configMap: {name: hypershell-services}
         - name: services-issuer
           secret: {secretName: hypershell-service-issuer}
-        - name: services-edge
-          secret: {secretName: hypershell-service-edge}
-        - name: services-no-token
-          emptyDir: {}

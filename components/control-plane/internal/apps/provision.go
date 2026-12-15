@@ -33,6 +33,8 @@ const proxy = "hypershell-service-auth"
 const reader = "hypershell-service-discovery"
 const listener = "hypershell-service-listener"
 
+type object = map[string]any
+
 func apply(ctx context.Context, d dynamic.Interface, ns, group, resource, kind, name string, spec object) error {
 	version := "v1"
 	if group != "" {
@@ -252,20 +254,4 @@ func removeProxy(ctx context.Context, d dynamic.Interface, admin *keycloak.Clien
 		}
 	}
 	return nil
-}
-
-// NeedsUpdate catches a controller upgrade or an ingress component installed
-// after the API migration, even when observed_generation already caught up.
-func NeedsUpdate(ctx context.Context, k kubernetes.Interface, ns string, enabled bool) (bool, error) {
-	cm, err := k.CoreV1().ConfigMaps(ns).Get(ctx, "openshell-gateway-config", meta.GetOptions{})
-	if apierrors.IsNotFound(err) {
-		return true, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	config := cm.Data["gateway.toml"]
-	return strings.Contains(config, "[openshell.supervisor.app_listener]") != enabled ||
-		strings.Contains(config, `discovery_grants_file = "/run/discovery/grants.json"`) != enabled ||
-		!strings.Contains(config, "enable_gateway_service_routing = false"), nil
 }

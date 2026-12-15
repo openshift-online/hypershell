@@ -47,7 +47,7 @@ func wireServices(list, get, update *cobra.Command) {
 			cmd.Args = cobra.NoArgs
 		}
 		if entry.parent == update {
-			cmd.Flags().StringVar(&auth, "authentication", "", "required or public")
+			cmd.Flags().StringVar(&auth, "authentication", "", "required (sign-in required) or public")
 			cmd.Flags().BoolVar(&confirm, "confirm-public", false, "Confirm that anonymous users may access the service")
 		} else {
 			arguments.AddOutputFlag(cmd.Flags(), &format)
@@ -73,18 +73,12 @@ func wireServices(list, get, update *cobra.Command) {
 				return err
 			}
 			defer conn.Close()
-			data, _, err := serviceaccount.Request(conn, "GET", "/api/hypershell/v1/services", nil, nil, 200)
+			items, err := listAllServices(conn, gateway)
 			if err != nil {
 				return err
 			}
-			var result struct {
-				Items []service `json:"items"`
-			}
-			if err := json.Unmarshal(data, &result); err != nil {
-				return err
-			}
 			rows := []service{}
-			for _, s := range result.Items {
+			for _, s := range items {
 				if gateway != "" && gateway != s.Gateway && gateway != s.GatewayID {
 					continue
 				}
@@ -98,15 +92,24 @@ func wireServices(list, get, update *cobra.Command) {
 			}
 			if entry.parent == update {
 				s := rows[0]
-				if auth == "required" {
-					auth = "authenticated"
+				body, _ := json.Marshal(map[string]any{"version": s.Version, "access": accessPolicy(auth), "confirm": confirm})
+				data, _, err := serviceaccount.Request(conn, "PATCH", "/api/hypershell/v1/gateways/"+url.PathEscape(s.GatewayID)+"/services/"+url.PathEscape(s.ID), nil, bytes.NewReader(body), 202)
+				if err != nil {
+					return err
 				}
-				body, _ := json.Marshal(map[string]any{"version": s.Version, "access": auth, "confirm": confirm})
-				_, _, err = serviceaccount.Request(conn, "PATCH", "/api/hypershell/v1/gateways/"+url.PathEscape(s.GatewayID)+"/services/"+url.PathEscape(s.ID), nil, bytes.NewReader(body), 204)
-				if err == nil {
-					cmd.Printf("Service %s authentication update accepted.\n", s.ID)
+				var result struct {
+					Access  string `json:"access"`
+					Applied bool   `json:"applied"`
 				}
-				return err
+				if err := json.Unmarshal(data, &result); err != nil {
+					return err
+				}
+				state := "applied"
+				if !result.Applied {
+					state = "pending"
+				}
+				cmd.Printf("Service %s access set to %s (%s).\n", s.ID, accessLabel(result.Access), state)
+				return nil
 			}
 			sort.Slice(rows, func(i, j int) bool { return rows[i].Host < rows[j].Host })
 			if format == "json" {
@@ -120,6 +123,7 @@ func wireServices(list, get, update *cobra.Command) {
 				fmt.Fprintln(tw, "ID\tGATEWAY\tWORKSPACE\tSANDBOX\tSERVICE\tACCESS\tURL")
 			}
 			for _, s := range rows {
+				s.Access = accessLabel(s.Access)
 				if !s.Applied {
 					s.Access += " (pending)"
 				}
@@ -128,5 +132,49 @@ func wireServices(list, get, update *cobra.Command) {
 			return tw.Flush()
 		}
 		entry.parent.AddCommand(cmd)
+	}
+}
+
+// accessPolicy maps the --authentication value to the API access policy
+// (OSG-SVCX-20.03). Callers validate the value first.
+func accessPolicy(flag string) string {
+	if flag == "required" {
+		return "authenticated"
+	}
+	return flag
+}
+
+// accessLabel shows the API access policy in CLI terms (OSG-SVCX-20.03).
+func accessLabel(policy string) string {
+	if policy == "authenticated" {
+		return "sign-in required"
+	}
+	return policy
+}
+
+// listAllServices reads every page of the caller's authorized services,
+// filtered by gateway on the server (OSG-SVCX-16).
+func listAllServices(conn *connection.Connection, gateway string) ([]service, error) {
+	all := []service{}
+	for page := 1; ; page++ {
+		query := url.Values{"page": {fmt.Sprint(page)}, "size": {"100"}, "orderBy": {"gateway asc,name asc"}}
+		if gateway != "" {
+			query.Set("gateway", gateway)
+		}
+		data, _, err := serviceaccount.Request(conn, "GET", "/api/hypershell/v1/services", query, nil, 200)
+		if err != nil {
+			return nil, err
+		}
+		var result struct {
+			Total int       `json:"total"`
+			Items []service `json:"items"`
+		}
+		if err := json.Unmarshal(data, &result); err != nil {
+			return nil, err
+		}
+		all = append(all, result.Items...)
+		if len(result.Items) == 0 || len(all) >= result.Total || page >= 1000 {
+			return all, nil
+		}
 	}
 }

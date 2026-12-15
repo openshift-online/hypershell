@@ -44,6 +44,11 @@ type Config struct {
 	AdminID, AdminSecretFile                       string
 	Domain, Issuer, IssuerCA                       string
 	Gateways                                       []Gateway
+	// Application Gateway gates (OSG-SVCX-21). TLSEnforcementApproval
+	// records the approved support exception for the custom TLS
+	// enforcement configuration; empty keeps exposure unavailable.
+	GatewayName, GatewayNamespace, ListenerName string
+	TLSEnforcementApproval                      string
 }
 type Gateway struct {
 	InlineCA, AuthName, AuthIP                                         string
@@ -246,6 +251,13 @@ func Run(ctx context.Context, kube kubernetes.Interface, path string, conn grpc.
 	if err = json.Unmarshal(b, &cfg); err != nil {
 		return err
 	}
+	cfg.applyIngressDefaults()
+	if gate := IngressGate(cfg); gate != "" {
+		if conn == nil {
+			return fmt.Errorf("application ingress unavailable: %s", gate)
+		}
+		return report(ctx, conn, clusterID, gate)
+	}
 	if !strings.HasPrefix(cfg.Issuer, "https://") || cfg.Domain == "" || len(cfg.Gateways) == 0 && cfg.ProxyImage == "" {
 		return errors.New("apps domain, HTTPS issuer and gateways required")
 	}
@@ -303,9 +315,7 @@ func Run(ctx context.Context, kube kubernetes.Interface, path string, conn grpc.
 	server := grpc.NewServer()
 	auth.RegisterAuthorizationServer(server, c)
 	defer server.Stop()
-	httpServer := &http.Server{Addr: "127.0.0.1:19002", Handler: http.HandlerFunc(c.xds), ReadHeaderTimeout: 3 * time.Second}
-	defer httpServer.Close()
-	done := make(chan error, 3)
+	done := make(chan error, 2)
 	if conn == nil {
 		go func() { done <- c.serveLocal(ctx) }()
 	}
@@ -325,7 +335,6 @@ func Run(ctx context.Context, kube kubernetes.Interface, path string, conn grpc.
 		}
 	}
 	go func() { done <- server.Serve(l) }()
-	go func() { done <- httpServer.ListenAndServe() }()
 	select {
 	case <-ctx.Done():
 		return nil
