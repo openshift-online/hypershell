@@ -4,7 +4,7 @@
 **Status:** Draft
 **Applies to:** `packages/gateway-management-ui` (gateway list, detail pages, connection guidance, application shell), `components/web-console` (host routes, BFF, composition root)
 **Parent:** `web-console/architecture.spec.md` -- console stack and trust boundaries
-**Related:** [Issue #976](https://github.com/openshift-online/hypershell/issues/976) - default-workspace UI feedback and opt-out; `web-console/gateway-access-management.spec.md` -- user access tab; `web-console/homepage.spec.md` -- attention continuity from homepage; `platform/openshell-gateway.spec.md` -- gateway provisioning states; `platform/openshell-gateway-service-accounts.spec.md` -- gateway service account lifecycle; `platform/platform-service-accounts.spec.md` (PLAT-PSA) and `web-console/platform-service-accounts.spec.md` (WEB-PSA) -- platform service accounts, the automation identities that span gateways; `platform/data-model.spec.md` (PLAT-DATA-36) -- gateway creator fields; `platform/default-workspace-membership-bootstrap.spec.md` -- default-workspace membership and visibility; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`
+**Related:** [Issue #976](https://github.com/openshift-online/hypershell/issues/976) - default-workspace UI feedback and opt-out; `web-console/gateway-access-management.spec.md` -- user access tab; `web-console/gateway-ci-trusts.spec.md` (WEB-CIT) -- CI trusts tab; `web-console/homepage.spec.md` -- attention continuity from homepage; `platform/openshell-gateway.spec.md` -- gateway provisioning states; `platform/openshell-gateway-service-accounts.spec.md` -- gateway service account lifecycle; `platform/platform-service-accounts.spec.md` (PLAT-PSA) and `web-console/platform-service-accounts.spec.md` (WEB-PSA) -- platform service accounts, the automation identities that span gateways; `platform/data-model.spec.md` (PLAT-DATA-36) -- gateway creator fields; `platform/default-workspace-membership-bootstrap.spec.md` -- default-workspace membership and visibility; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`
 **Design reference:** `specs/web-console/mockups/gateways/gateway-list.stories.tsx`, `specs/web-console/mockups/gateways/gateway-detail.stories.tsx` (design intent, not a contract)
 
 The platform service account changes (WEB-GLIS-02, WEB-GLIS-09, WEB-GLIS-12, WEB-GLIS-16, WEB-GLIS-28) are shown in this interactive mockup (design intent, not a contract). It shows whole pages; only the regions those requirements describe are part of this specification:
@@ -265,6 +265,8 @@ The gateway detail page SHALL show these tabs in order:
 2. **Connection**
 3. **User access**
 4. **Gateway service accounts** (WEB-GLIS-28)
+5. **Policies** (WEB-GLIS-26)
+6. **CI trusts** (`web-console/gateway-ci-trusts.spec.md`, WEB-CIT-01)
 
 The **Details** tab SHALL be the first and default tab. Tab navigation SHALL use the existing `?tab=` URL routing. The tab bar and tab content SHALL use white backgrounds. The console SHALL remove the divider between the page header and tabs, using white space to separate the regions and reduce horizontal gray lines.
 
@@ -717,7 +719,7 @@ The console SHALL add a **Workspaces** column after **OpenShell role**. For an `
 
 When the service-account list reports `workspace_visibility.status` `unavailable` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-08.03), the table SHALL still render every row. `openshell-user` rows SHALL show **Unavailable** in the **Workspaces** column, and `openshell-admin` rows SHALL still show **All workspaces**. An inline warning titled **Workspace memberships can't be shown right now** SHALL appear above the table with a **Retry** action. Its body SHALL be the server's `workspace_visibility.message`, or the localized fallback **The list is accurate, but the Workspaces column can't be filled in. Try again in a moment.** when the server gives none. This is the same treatment the User access tab uses (WEB-ACC-02). This state has no approved mockup.
 
-An `openshell-user` row whose service-account representation carries `default_workspace` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-04) SHALL show the membership state under its workspaces in the **Workspaces** column, with the same status treatment and text as the User access tab (WEB-ACC-05): **Adding to the default workspace...** while `pending`, **Added to the default workspace** when `ready`, and **Not added to the default workspace** when `failed`, followed by the server's reason (or the localized fallback) and **HyperShell retries automatically.** The state comes from the database, so it SHALL also show when the column reads **Unavailable**. A row without `default_workspace` SHALL show no membership state. While any row on the page is `pending`, the table SHALL refresh the page at the same interval it uses for transitional statuses, and it SHALL stop when no row is `pending` or transitional. This state has no approved mockup.
+An `openshell-user` row whose service-account representation carries `default_workspace` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-04) SHALL show the membership state under its workspaces in the **Workspaces** column, with the same status treatment and text as the User access tab (WEB-ACC-05): **Adding to the default workspace** while `pending`, **Added to the default workspace** when `ready`, and **Not added to the default workspace** when `failed`, followed by the server's reason (or the localized fallback) and **HyperShell retries automatically.** The state comes from the database, so it SHALL also show when the column reads **Unavailable**. A row without `default_workspace` SHALL show no membership state. While any row on the page is `pending`, the table SHALL refresh the page at the same interval it uses for transitional statuses, and it SHALL stop when no row is `pending` or transitional. This state has no approved mockup.
 
 The console SHALL add a **Setup** column between **Service account name** and **OpenShell role**. Each row SHALL use a code icon that opens that account's setup instructions. The icon SHALL have a tooltip and screen-reader label such as **Open setup instructions for ci-pipeline**.
 
@@ -773,7 +775,7 @@ The console SHALL add a **Setup** column between **Service account name** and **
 
 - GIVEN the service-account list contains `openshell-user` rows whose `default_workspace` is `pending`, `failed` with a message, and absent
 - WHEN the Gateway service accounts table renders
-- THEN the pending row SHALL show **Adding to the default workspace...**
+- THEN the pending row SHALL show **Adding to the default workspace**
 - AND the failed row SHALL show **Not added to the default workspace** and the server's message followed by **HyperShell retries automatically.**
 - AND the row without `default_workspace` SHALL show no membership state
 - AND the table SHALL refresh while a row is `pending` and stop when none is
@@ -796,9 +798,9 @@ HyperShell adds a created `openshell-user` account to the default workspace afte
 
 | State | Result text |
 |-------|-------------|
-| `pending` | **Service account created. Adding it to the default workspace...** and the shared-workspace note |
+| `pending` | **Service account created. Adding it to the default workspace** and the shared-workspace note |
 | `ready` | **Service account created. It can now use the default workspace.** and the shared-workspace note |
-| `failed` | **Service account created. HyperShell could not add it to the default workspace yet. Reason: {reason}. HyperShell retries automatically.** The reason is the server's `default_workspace.message`, or the localized fallback |
+| `failed` | **Service account created. HyperShell couldn't add it to the default workspace yet. Reason: {reason}. HyperShell retries automatically.** The reason is the server's `default_workspace.message`, or the localized fallback |
 | Opted out at creation | **Service account created without default-workspace access.** |
 | Absent (not tracked) | **HyperShell does not track default-workspace access for this service account.** and the advanced-command note |
 
@@ -872,7 +874,7 @@ For an existing service account, the console SHALL show setup instructions witho
 - GIVEN a user creates an `openshell-user` service account with **Automatically add this service account to the default workspace** checked
 - AND creation answers with `default_workspace.status` `pending`
 - WHEN the setup modal opens
-- THEN it SHALL state **Service account created. Adding it to the default workspace...**
+- THEN it SHALL state **Service account created. Adding it to the default workspace**
 - AND it SHALL NOT say that the account can use the default workspace
 - AND it SHALL read the account every 3 seconds
 - AND when a read returns `ready` it SHALL state **Service account created. It can now use the default workspace.** and stop reading
@@ -882,7 +884,7 @@ For an existing service account, the console SHALL show setup instructions witho
 
 - GIVEN a created `openshell-user` service account whose `default_workspace` is `failed` with the message `OpenShell is not reachable.`
 - WHEN the setup modal shows the default-workspace result
-- THEN it SHALL state **Service account created. HyperShell could not add it to the default workspace yet. Reason: OpenShell is not reachable. HyperShell retries automatically.**
+- THEN it SHALL state **Service account created. HyperShell couldn't add it to the default workspace yet. Reason: OpenShell is not reachable. HyperShell retries automatically.**
 - AND it SHALL NOT read the account again
 
 ---
@@ -950,13 +952,14 @@ The console SHALL block changing or removing the final owner before a confirmati
 
 ### Requirement: WEB-GLIS-21 -- Tab Loading and Refresh
 
-Tab panels SHALL mount on entry and unmount on exit. **User access** and **Gateway service accounts** SHALL fetch only while their tab is active. Each list query SHALL have a 5-second stale time. Returning to a tab SHALL show cached data and refetch automatically only if the cache is stale.
+Tab panels SHALL mount on entry and unmount on exit. **User access**, **Gateway service accounts**, and **CI trusts** SHALL fetch only while their tab is active. Each list query SHALL have a 5-second stale time. Returning to a tab SHALL show cached data and refetch automatically only if the cache is stale.
 
 Each tab's refresh button SHALL scope its refresh to that tab's query:
 
 - **Details** and **Connection**: Gateway details
 - **User access**: access list
 - **Gateway service accounts**: gateway service account list
+- **CI trusts**: CI trust list and CI trust options (WEB-CIT-01)
 
 The console SHALL keep the user informed with the dashboard-style last-refreshed treatment where the page already supports it.
 
@@ -1125,8 +1128,8 @@ The production pages SHALL keep their established icon choices, descriptions, ca
 
 ### Requirement: WEB-GLIS-26 -- Read-Only Policies Tab
 
-The gateway detail page SHALL add a fifth tab, **Policies**, after the tabs defined in
-WEB-GLIS-07, readable at every access level (owner, admin, viewer). It SHALL be
+The gateway detail page SHALL add a fifth tab, **Policies**, after the first four tabs
+defined in WEB-GLIS-07, readable at every access level (owner, admin, viewer). It SHALL be
 read-only: a gateway user never authors, edits, or changes the mode of a policy
 (policy authoring lives in the admin console, WEB-PADM). The tab SHALL read `GET
 /gateways/{id}/effective_policies` (PLAT-PGP-19) and SHALL present, from that response:

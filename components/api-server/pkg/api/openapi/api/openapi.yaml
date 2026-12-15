@@ -5052,6 +5052,51 @@ paths:
       security:
       - Bearer: []
       summary: Create a CI trust linking a CI provider to a gateway
+  /api/hypershell/ext/ci_trusts/options:
+    get:
+      description: Returns the facts that a client needs to show and create the CITrust
+        records of one gateway (PLAT-CITR-27). Answered only for a caller who may
+        read the gateway's CITrust records; every other caller and an unknown gateway
+        get 404.
+      operationId: getCITrustOptions
+      parameters:
+      - description: The gateway whose CI trust options are returned
+        in: query
+        name: gateway_id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CITrustOptions"
+          description: CI trust options
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: gateway_id is missing
+        "401":
+          description: Access token is missing or invalid
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: The gateway does not exist or the caller may not read its CI
+            trusts
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unexpected error occurred
+      security:
+      - Bearer: []
+      summary: CI trust options of a gateway
   /api/hypershell/ext/ci_trusts/{id}:
     delete:
       operationId: deleteCITrust
@@ -7379,6 +7424,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         - provider: provider
           subject:
@@ -7388,6 +7436,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         - provider: provider
           subject:
@@ -7397,6 +7448,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         - provider: provider
           subject:
@@ -7406,6 +7460,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         - provider: provider
           subject:
@@ -7415,6 +7472,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         updated_at: 2000-01-23T04:56:07.000+00:00
         cost_center: cost_center
@@ -7698,6 +7758,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         - provider: provider
           subject:
@@ -7707,6 +7770,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         - provider: provider
           subject:
@@ -7716,6 +7782,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         - provider: provider
           subject:
@@ -7725,6 +7794,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         - provider: provider
           subject:
@@ -7734,6 +7806,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         updated_at: 2000-01-23T04:56:07.000+00:00
         cost_center: cost_center
@@ -7835,6 +7910,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         - provider: provider
           subject:
@@ -7844,6 +7922,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         - provider: provider
           subject:
@@ -7853,6 +7934,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         - provider: provider
           subject:
@@ -7862,6 +7946,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         - provider: provider
           subject:
@@ -7871,6 +7958,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         updated_at: 2000-01-23T04:56:07.000+00:00
         credential:
@@ -7969,6 +8059,9 @@ components:
               workflow_ref: workflow_ref
               ref_protected: true
               repository: repository
+              events:
+              - events
+              - events
             name: name
           - provider: provider
             subject:
@@ -7978,6 +8071,9 @@ components:
               workflow_ref: workflow_ref
               ref_protected: true
               repository: repository
+              events:
+              - events
+              - events
             name: name
           - provider: provider
             subject:
@@ -7987,6 +8083,9 @@ components:
               workflow_ref: workflow_ref
               ref_protected: true
               repository: repository
+              events:
+              - events
+              - events
             name: name
           - provider: provider
             subject:
@@ -7996,6 +8095,9 @@ components:
               workflow_ref: workflow_ref
               ref_protected: true
               repository: repository
+              events:
+              - events
+              - events
             name: name
           - provider: provider
             subject:
@@ -8005,6 +8107,9 @@ components:
               workflow_ref: workflow_ref
               ref_protected: true
               repository: repository
+              events:
+              - events
+              - events
             name: name
           updated_at: 2000-01-23T04:56:07.000+00:00
           cost_center: cost_center
@@ -8089,6 +8194,9 @@ components:
               workflow_ref: workflow_ref
               ref_protected: true
               repository: repository
+              events:
+              - events
+              - events
             name: name
           - provider: provider
             subject:
@@ -8098,6 +8206,9 @@ components:
               workflow_ref: workflow_ref
               ref_protected: true
               repository: repository
+              events:
+              - events
+              - events
             name: name
           - provider: provider
             subject:
@@ -8107,6 +8218,9 @@ components:
               workflow_ref: workflow_ref
               ref_protected: true
               repository: repository
+              events:
+              - events
+              - events
             name: name
           - provider: provider
             subject:
@@ -8116,6 +8230,9 @@ components:
               workflow_ref: workflow_ref
               ref_protected: true
               repository: repository
+              events:
+              - events
+              - events
             name: name
           - provider: provider
             subject:
@@ -8125,6 +8242,9 @@ components:
               workflow_ref: workflow_ref
               ref_protected: true
               repository: repository
+              events:
+              - events
+              - events
             name: name
           updated_at: 2000-01-23T04:56:07.000+00:00
           cost_center: cost_center
@@ -10055,6 +10175,9 @@ components:
           workflow_ref: workflow_ref
           ref_protected: true
           repository: repository
+          events:
+          - events
+          - events
         name: name
       properties:
         name:
@@ -10079,6 +10202,9 @@ components:
         workflow_ref: workflow_ref
         ref_protected: true
         repository: repository
+        events:
+        - events
+        - events
       properties:
         repository:
           type: string
@@ -10092,6 +10218,13 @@ components:
           type: string
         ref_protected:
           type: boolean
+        events:
+          description: "GitHub only: the event names whose runs the credential accepts,\
+            \ sorted. When absent, the broker accepts push, schedule, and workflow_dispatch\
+            \ (PLAT-DATA-25, \"Event rule\")."
+          items:
+            type: string
+          type: array
       type: object
     PlatformServiceAccountCondition:
       example:
@@ -10631,10 +10764,12 @@ components:
           - owners
           forge_full_name: forge_full_name
           verification_state: verification_state
+          last_check_message: last_check_message
           updated_at: 2000-01-23T04:56:07.000+00:00
           provider: provider
           verified_at: 2000-01-23T04:56:07.000+00:00
           import_allowed: true
+          last_check_reason: last_check_reason
           forge_repository_id: forge_repository_id
           id: id
           href: href
@@ -10648,6 +10783,7 @@ components:
           kind: kind
           verification_requested_at: 2000-01-23T04:56:07.000+00:00
           url: url
+          last_checked_at: 2000-01-23T04:56:07.000+00:00
           forge_owner_id: forge_owner_id
           import_path: import_path
           verification_mode: verification_mode
@@ -10660,6 +10796,7 @@ components:
           - enforce_would_block
           - enforce_would_block
           import_source: import_source
+          verification_request_answered_at: 2000-01-23T04:56:07.000+00:00
           status: status
         - secret_source_id: secret_source_id
           challenge_id: challenge_id
@@ -10671,10 +10808,12 @@ components:
           - owners
           forge_full_name: forge_full_name
           verification_state: verification_state
+          last_check_message: last_check_message
           updated_at: 2000-01-23T04:56:07.000+00:00
           provider: provider
           verified_at: 2000-01-23T04:56:07.000+00:00
           import_allowed: true
+          last_check_reason: last_check_reason
           forge_repository_id: forge_repository_id
           id: id
           href: href
@@ -10688,6 +10827,7 @@ components:
           kind: kind
           verification_requested_at: 2000-01-23T04:56:07.000+00:00
           url: url
+          last_checked_at: 2000-01-23T04:56:07.000+00:00
           forge_owner_id: forge_owner_id
           import_path: import_path
           verification_mode: verification_mode
@@ -10700,6 +10840,7 @@ components:
           - enforce_would_block
           - enforce_would_block
           import_source: import_source
+          verification_request_answered_at: 2000-01-23T04:56:07.000+00:00
           status: status
     Repository:
       allOf:
@@ -10809,6 +10950,32 @@ components:
             nullable: true
             readOnly: true
             type: string
+          verification_request_answered_at:
+            description: The last_checked_at of the report that answered the verification
+              request of verification_requested_at; null before the first answer.
+              The request is unanswered while it is null or earlier than verification_requested_at
+              (PLAT-DATA-43)
+            format: date-time
+            nullable: true
+            readOnly: true
+            type: string
+          last_checked_at:
+            description: "Time at which the API server accepted the last observation\
+              \ report, whatever its result; null before the first one"
+            format: date-time
+            nullable: true
+            readOnly: true
+            type: string
+          last_check_reason:
+            description: "Outcome of the last accepted report, Observed, ForgeUnavailable,\
+              \ or ForgeCredentialRejected; empty before the first report"
+            readOnly: true
+            type: string
+          last_check_message:
+            description: "For a failed check, one plain-text sentence that names the\
+              \ failed read and its cause; empty otherwise. Show it only as text"
+            readOnly: true
+            type: string
           verification_mode:
             description: "Verification mode of the instance, observe or enforce"
             readOnly: true
@@ -10835,10 +11002,12 @@ components:
         - owners
         forge_full_name: forge_full_name
         verification_state: verification_state
+        last_check_message: last_check_message
         updated_at: 2000-01-23T04:56:07.000+00:00
         provider: provider
         verified_at: 2000-01-23T04:56:07.000+00:00
         import_allowed: true
+        last_check_reason: last_check_reason
         forge_repository_id: forge_repository_id
         id: id
         href: href
@@ -10852,6 +11021,7 @@ components:
         kind: kind
         verification_requested_at: 2000-01-23T04:56:07.000+00:00
         url: url
+        last_checked_at: 2000-01-23T04:56:07.000+00:00
         forge_owner_id: forge_owner_id
         import_path: import_path
         verification_mode: verification_mode
@@ -10864,6 +11034,7 @@ components:
         - enforce_would_block
         - enforce_would_block
         import_source: import_source
+        verification_request_answered_at: 2000-01-23T04:56:07.000+00:00
         status: status
     RepositoryPullRequest:
       description: "Open pull request that adds or changes the registration file with\
@@ -11142,6 +11313,9 @@ components:
             ref_protected: true
             workflow_ref: workflow_ref
             repository: repository
+            events:
+            - events
+            - events
           created_at: 2000-01-23T04:56:07.000+00:00
           gateway_id: gateway_id
           ci_provider_id: ci_provider_id
@@ -11169,6 +11343,9 @@ components:
             ref_protected: true
             workflow_ref: workflow_ref
             repository: repository
+            events:
+            - events
+            - events
           created_at: 2000-01-23T04:56:07.000+00:00
           gateway_id: gateway_id
           ci_provider_id: ci_provider_id
@@ -11258,6 +11435,9 @@ components:
           ref_protected: true
           workflow_ref: workflow_ref
           repository: repository
+          events:
+          - events
+          - events
         created_at: 2000-01-23T04:56:07.000+00:00
         gateway_id: gateway_id
         ci_provider_id: ci_provider_id
@@ -11276,6 +11456,82 @@ components:
           workspace: workspace
           workflow_hint: workflow_hint
           exchange_endpoint: exchange_endpoint
+    CITrustOptions:
+      description: The facts a client needs to show and create the CITrust records
+        of one gateway without the ci-federation:admin role (PLAT-CITR-27).
+      example:
+        providers_total: 0
+        allowed_roles:
+        - allowed_roles
+        - allowed_roles
+        can_manage: true
+        broker_available: true
+        gateway_id: gateway_id
+        providers:
+        - forge: forge
+          ready: true
+          name: name
+          id: id
+        - forge: forge
+          ready: true
+          name: name
+          id: id
+      properties:
+        gateway_id:
+          type: string
+        can_manage:
+          description: True when the caller passes the SEC-RBAC-22 write check for
+            this gateway
+          type: boolean
+        allowed_roles:
+          description: Roles a CITrust the caller creates on this gateway may grant;
+            empty when can_manage is false
+          items:
+            type: string
+          type: array
+        broker_available:
+          description: False when the CI token broker is not configured on this instance
+            (PLAT-CITR-19)
+          type: boolean
+        providers:
+          description: "Non-deleted CIProviders ordered by name, at most 100"
+          items:
+            $ref: "#/components/schemas/CITrustOptionsProvider"
+          type: array
+        providers_total:
+          description: The number of non-deleted CIProvider records
+          format: int32
+          type: integer
+      required:
+      - allowed_roles
+      - broker_available
+      - can_manage
+      - gateway_id
+      - providers
+      - providers_total
+      type: object
+    CITrustOptionsProvider:
+      example:
+        forge: forge
+        ready: true
+        name: name
+        id: id
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        forge:
+          type: string
+        ready:
+          description: True when the provider's status.idp_alias is set
+          type: boolean
+      required:
+      - forge
+      - id
+      - name
+      - ready
+      type: object
     CITrustPatchRequest:
       example:
         role: role
@@ -11286,6 +11542,9 @@ components:
           ref_protected: true
           workflow_ref: workflow_ref
           repository: repository
+          events:
+          - events
+          - events
       properties:
         subject:
           $ref: "#/components/schemas/CITrustPatchRequest_subject"
@@ -12245,6 +12504,9 @@ components:
         ref_protected: true
         workflow_ref: workflow_ref
         repository: repository
+        events:
+        - events
+        - events
       properties:
         repository:
           description: "GitHub/Forgejo: owner/name repository identifier"
@@ -12256,7 +12518,9 @@ components:
           description: Optional git ref constraint (e.g. refs/heads/main)
           type: string
         environment:
-          description: Optional deployment environment constraint
+          description: "Optional GitHub Environment (GitLab: environment) that the\
+            \ CI job must run in; the broker requires the token's environment claim\
+            \ to equal it (PLAT-CITR-26)"
           type: string
         ref_protected:
           description: "GitHub/GitLab: require the ref_protected claim to equal this\
@@ -12265,6 +12529,14 @@ components:
         workflow_ref:
           description: "GitHub: require the job_workflow_ref claim (e.g. owner/repo/.github/workflows/ci.yml@refs/heads/main)"
           type: string
+        events:
+          description: "GitHub only: 1 to 20 distinct GitHub event names whose runs\
+            \ the trust accepts, stored sorted. When absent, the broker accepts push,\
+            \ schedule, and workflow_dispatch. pull_request_target can never be listed\
+            \ (PLAT-DATA-25)."
+          items:
+            type: string
+          type: array
       type: object
     CITrust_allOf_status:
       example:
@@ -12273,7 +12545,7 @@ components:
         exchange_endpoint: exchange_endpoint
       properties:
         exchange_endpoint:
-          description: The cluster Keycloak token endpoint for token exchange
+          description: The CI token broker URL to which CI posts its OIDC token (PLAT-CITR-06)
           type: string
         workspace:
           description: "The derived forge-namespaced workspace (e.g. gh-myorg, gl-mygroup)"
@@ -12292,6 +12564,9 @@ components:
         ref_protected: true
         workflow_ref: workflow_ref
         repository: repository
+        events:
+        - events
+        - events
       properties:
         repository:
           type: string
@@ -12305,6 +12580,12 @@ components:
           type: boolean
         workflow_ref:
           type: string
+        events:
+          description: Replaces the stored event list. Omit to keep it. JSON null
+            is refused with 400 (PLAT-DATA-25).
+          items:
+            type: string
+          type: array
       type: object
     PlatformGatewayPolicyStatus_rollout:
       description: Rollout counts computed on the server over live gateways (PLAT-PGP-22)

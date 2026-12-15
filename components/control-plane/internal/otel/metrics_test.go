@@ -47,6 +47,7 @@ func testMetricsReader(t *testing.T) *sdkmetric.ManualReader {
 	previousReconcileFailed := reconcileFailed
 	previousCapabilityInfo := capabilityInfo
 	previousControlPlaneInfo := controlPlaneInfo
+	previousForgeReadFailures := forgeReadFailures
 
 	reader := sdkmetric.NewManualReader()
 	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
@@ -93,6 +94,7 @@ func testMetricsReader(t *testing.T) *sdkmetric.ManualReader {
 	reconcileFailed = nil
 	capabilityInfo = nil
 	controlPlaneInfo = nil
+	forgeReadFailures = nil
 	t.Cleanup(func() {
 		otel.SetMeterProvider(previousProvider)
 		reconcileDuration = previousReconcileDuration
@@ -127,6 +129,7 @@ func testMetricsReader(t *testing.T) *sdkmetric.ManualReader {
 		reconcileFailed = previousReconcileFailed
 		capabilityInfo = previousCapabilityInfo
 		controlPlaneInfo = previousControlPlaneInfo
+		forgeReadFailures = previousForgeReadFailures
 		_ = provider.Shutdown(context.Background())
 	})
 
@@ -321,5 +324,43 @@ func TestCIBrokerOnlyExchangeGauge(t *testing.T) {
 	RemoveCIBrokerOnlyExchange("gitlab")
 	if got := collect(); !reflect.DeepEqual(got, map[string]int64{"github-actions": 0}) {
 		t.Fatalf("gauge after change and delete = %v", got)
+	}
+}
+
+// Each failed forge read increments hypershell_forge_read_failures_total with
+// the one bounded attribute reason; an unknown reason is dropped.
+// Verifies: CTRL-CORE-06.32
+func TestRecordForgeReadFailure(t *testing.T) {
+	reader := testMetricsReader(t)
+	for i := 0; i < 30; i++ {
+		RecordForgeReadFailure(t.Context(), "CREDENTIAL_REJECTED")
+	}
+	RecordForgeReadFailure(t.Context(), "RATE_LIMITED")
+	RecordForgeReadFailure(t.Context(), "SERVER_ERROR")
+	RecordForgeReadFailure(t.Context(), "TIMEOUT")
+	RecordForgeReadFailure(t.Context(), "INVALID_RESPONSE")
+	RecordForgeReadFailure(t.Context(), "https://github.com/acme/app")
+
+	var collected metricdata.ResourceMetrics
+	if err := reader.Collect(t.Context(), &collected); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int64{}
+	for _, scope := range collected.ScopeMetrics {
+		for _, item := range scope.Metrics {
+			if item.Name != "hypershell.forge.read.failures" {
+				continue
+			}
+			for _, dp := range item.Data.(metricdata.Sum[int64]).DataPoints {
+				if dp.Attributes.Len() != 1 {
+					t.Fatalf("attributes = %v, want only reason", dp.Attributes)
+				}
+				got[attributeString(t, dp.Attributes, "reason")] = dp.Value
+			}
+		}
+	}
+	want := map[string]int64{"credential_rejected": 30, "rate_limited": 1, "server_error": 1, "timeout": 1, "invalid_response": 1}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("counter = %v, want %v", got, want)
 	}
 }

@@ -23,7 +23,7 @@ export const platformServiceAccountDetailMessages = defineMessages({
   notFoundBody: {
     id: "app.platformServiceAccounts.detail.notFoundBody",
     defaultMessage:
-      "The account may have been deleted, or you may not be one of its owners. Only owners and platform admins can see a platform service account.",
+      "The account may have been deleted, or you may not be one of its owners. Only owners and platform administrators can see a platform service account.",
     description: "Body of the not found state of the detail page.",
   },
   backToList: {
@@ -33,12 +33,12 @@ export const platformServiceAccountDetailMessages = defineMessages({
   },
   loadErrorTitle: {
     id: "app.platformServiceAccounts.detail.loadErrorTitle",
-    defaultMessage: "Could not load the platform service account",
+    defaultMessage: "Couldn't load the platform service account",
     description: "Title of the inline alert when the account fails to load.",
   },
   refreshErrorTitle: {
     id: "app.platformServiceAccounts.detail.refreshErrorTitle",
-    defaultMessage: "Could not refresh the platform service account",
+    defaultMessage: "Couldn't refresh the platform service account",
     description:
       "Title of the inline alert when a refresh of an already loaded account fails.",
   },
@@ -51,7 +51,7 @@ export const platformServiceAccountDetailMessages = defineMessages({
   },
   deniedTitle: {
     id: "app.platformServiceAccounts.detail.deniedTitle",
-    defaultMessage: "You cannot view this platform service account",
+    defaultMessage: "You can't view this platform service account",
     description: "Title of the detail page when the API refuses with 403.",
   },
   retry: {
@@ -128,13 +128,13 @@ export const platformServiceAccountDetailMessages = defineMessages({
   alertDisabledBody: {
     id: "app.platformServiceAccounts.detail.alertDisabledBody",
     defaultMessage:
-      "It cannot get new tokens. Its gateway access, owners, and client secret are kept, so enabling it needs no new secret.",
+      "It can't get new tokens. Its gateway access, owners, and client secret are kept, so enabling it needs no new secret.",
     description: "Body of the info alert of a disabled account.",
   },
   alertDisabledRepositoryBody: {
     id: "app.platformServiceAccounts.detail.alertDisabledRepositoryBody",
     defaultMessage:
-      "It cannot get new tokens. Its gateway access, owners, and federated credentials are kept. The repository import does not enable it again, so only an owner or a platform admin can enable it.",
+      "It can't get new tokens. Its gateway access, owners, and federated credentials are kept. The repository import doesn't enable it again, so only an owner or a platform administrator can enable it.",
     description:
       "Body of the info alert of a disabled repository-managed account.",
   },
@@ -164,14 +164,14 @@ export const platformServiceAccountDetailMessages = defineMessages({
   repositoryAlertBody: {
     id: "app.platformServiceAccounts.detail.repositoryAlertBody",
     defaultMessage:
-      "The account is declared in the repository {repository} and is changed there. Its owners come from that declaration, and it has no client secret. Its owners and platform admins can still disable and enable it.",
+      "The account is declared in the repository {repository} and is changed there. Its owners come from that declaration, and it has no client secret. Its owners and platform administrators can still disable and enable it.",
     description:
       "Body of the repository alert. {repository} is a link to the repository.",
   },
   repositoryAlertUnknownBody: {
     id: "app.platformServiceAccounts.detail.repositoryAlertUnknownBody",
     defaultMessage:
-      "The account is declared in a repository and is changed there, but the repository is unknown. Its owners come from that declaration, and it has no client secret. Its owners and platform admins can still disable and enable it.",
+      "The account is declared in a repository and is changed there, but the repository is unknown. Its owners come from that declaration, and it has no client secret. Its owners and platform administrators can still disable and enable it.",
     description:
       "Body of the repository alert when the repository URL is unknown.",
   },
@@ -225,7 +225,7 @@ export const platformServiceAccountDetailMessages = defineMessages({
   },
   deletedToastTitle: {
     id: "app.platformServiceAccounts.detail.deletedToastTitle",
-    defaultMessage: "{accountName} deleted",
+    defaultMessage: "Platform service account {accountName} deleted",
     description: "Success toast title after the account is deleted.",
   },
   deletedToastBody: {
@@ -303,8 +303,9 @@ export const platformServiceAccountDetailMessages = defineMessages({
   federatedIntro: {
     id: "app.platformServiceAccounts.detail.federatedIntro",
     defaultMessage:
-      "CI runs of the declaring repository whose tokens match one of these credentials get short-lived tokens for this account from the HyperShell CI token broker. No client secret exists.",
-    description: "Introduction of the Federated credentials section.",
+      "CI runs of the declaring repository whose tokens match one of these credentials get short-lived tokens for this account from the HyperShell CI token broker. No client secret exists. A GitHub credential with no event list accepts only push, scheduled, and manually dispatched runs (push, schedule, workflow_dispatch). pull_request_target runs never get a token.",
+    description:
+      "Introduction of the Federated credentials section. Event names are literal and not translated.",
   },
   federatedTableLabel: {
     id: "app.platformServiceAccounts.detail.federatedTableLabel",
@@ -337,59 +338,6 @@ export const platformServiceAccountDetailMessages = defineMessages({
     defaultMessage:
       "No CI run can act as this account until the repository declaration lists a federated credential.",
     description: "Body of the empty Federated credentials section.",
-  },
-  subjectRepository: {
-    id: "app.platformServiceAccounts.detail.subjectRepository",
-    defaultMessage: "Repository",
-    description:
-      "Claim label of the federated credential subject key repository.",
-  },
-  subjectProjectPath: {
-    id: "app.platformServiceAccounts.detail.subjectProjectPath",
-    defaultMessage: "Project path",
-    description:
-      "Claim label of the federated credential subject key project_path.",
-  },
-  subjectRef: {
-    id: "app.platformServiceAccounts.detail.subjectRef",
-    defaultMessage: "Ref",
-    description: "Claim label of the federated credential subject key ref.",
-  },
-  subjectEnvironment: {
-    id: "app.platformServiceAccounts.detail.subjectEnvironment",
-    defaultMessage: "Environment",
-    description:
-      "Claim label of the federated credential subject key environment.",
-  },
-  subjectWorkflowRef: {
-    id: "app.platformServiceAccounts.detail.subjectWorkflowRef",
-    defaultMessage: "Workflow ref",
-    description:
-      "Claim label of the federated credential subject key workflow_ref.",
-  },
-  subjectRefProtected: {
-    id: "app.platformServiceAccounts.detail.subjectRefProtected",
-    defaultMessage: "Protected ref",
-    description:
-      "Claim label of the federated credential subject key ref_protected.",
-  },
-  subjectYes: {
-    id: "app.platformServiceAccounts.detail.subjectYes",
-    defaultMessage: "Yes",
-    description:
-      "Value of a true boolean subject claim, such as Protected ref.",
-  },
-  subjectNo: {
-    id: "app.platformServiceAccounts.detail.subjectNo",
-    defaultMessage: "No",
-    description:
-      "Value of a false boolean subject claim, such as Protected ref.",
-  },
-  subjectEntry: {
-    id: "app.platformServiceAccounts.detail.subjectEntry",
-    defaultMessage: "{label}: {value}",
-    description:
-      "One line of the Subject cell: a claim label and the value it must match.",
   },
   connectionTitle: {
     id: "app.platformServiceAccounts.detail.connectionTitle",
@@ -501,7 +449,7 @@ export const platformServiceAccountGatewaysMessages = defineMessages({
   },
   loadError: {
     id: "app.platformServiceAccounts.gateways.loadError",
-    defaultMessage: "Could not load the gateways",
+    defaultMessage: "Couldn't load the gateways",
     description: "Title of the inline alert when gateways fail to load.",
   },
   tableLabel: {
@@ -552,13 +500,13 @@ export const platformServiceAccountGatewaysMessages = defineMessages({
   hiddenCount: {
     id: "app.platformServiceAccounts.gateways.hiddenCount",
     defaultMessage:
-      "{count, plural, one {This account also has access to # other gateway that you cannot view.} other {This account also has access to # other gateways that you cannot view.}} A platform admin can give details.",
+      "{count, plural, one {This account also has access to # other gateway that you can't view.} other {This account also has access to # other gateways that you can't view.}} A platform administrator can give details.",
     description: "Statement below the table about gateways you cannot view.",
   },
   hiddenOnly: {
     id: "app.platformServiceAccounts.gateways.hiddenOnly",
     defaultMessage:
-      "{count, plural, one {This account has access to # gateway that you cannot view.} other {This account has access to # gateways that you cannot view.}} A platform admin can give details.",
+      "{count, plural, one {This account has access to # gateway that you can't view.} other {This account has access to # gateways that you can't view.}} A platform administrator can give details.",
     description: "Statement when every gateway of the account is hidden.",
   },
   soleOwnerTitle: {
@@ -570,27 +518,27 @@ export const platformServiceAccountGatewaysMessages = defineMessages({
   soleOwnerLoadError: {
     id: "app.platformServiceAccounts.gateways.soleOwnerLoadError",
     defaultMessage:
-      "Could not check whether {accountName} is the only owner of a gateway",
+      "Couldn't check whether {accountName} is the only owner of a gateway",
     description:
       "Title of the inline warning when the sole-owner gateway check fails.",
   },
   soleOwnerLoadErrorBody: {
     id: "app.platformServiceAccounts.gateways.soleOwnerLoadErrorBody",
     defaultMessage:
-      "Retry to see whether any gateway depends on this account as its only owner. Delete runs this check again and does not continue until it succeeds.",
+      "Retry to see whether any gateway depends on this account as its only owner. Delete runs this check again and doesn't continue until it succeeds.",
     description:
       "Body of the inline warning when the sole-owner gateway check fails.",
   },
   soleOwnerBody: {
     id: "app.platformServiceAccounts.gateways.soleOwnerBody",
     defaultMessage:
-      "It cannot be deleted until each of these gateways has another owner or is deleted.",
+      "It can't be deleted until each of these gateways has another owner or is deleted.",
     description: "Body of the info alert about sole gateway ownership.",
   },
   soleOwnerHidden: {
     id: "app.platformServiceAccounts.gateways.soleOwnerHidden",
     defaultMessage:
-      "{count, plural, one {You cannot view # of these gateways.} other {You cannot view # of these gateways.}}",
+      "{count, plural, one {You can't view # of these gateways.} other {You can't view # of these gateways.}}",
     description: "Number of solely owned gateways the user cannot view.",
   },
   emptyTitle: {

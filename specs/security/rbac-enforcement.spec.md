@@ -552,7 +552,11 @@ For a caller that is not a control-plane identity, the rules mirror HTTP:
 - Platform-wide ext kinds (`RepositoryService`, `SandboxTemplateService`, `ProviderSpecService`,
   `ProviderBindingService`, `InferenceRouteService`, `SecretSourceService`): list, watch,
   and get for `platform:admin`; all writes (create/update/delete) denied for user callers.
-  These kinds are platform-wide, so a user caller never writes them over gRPC. For the
+  These kinds are platform-wide, so a user caller never writes them over gRPC. A
+  `RepositoryService` read by a user caller other than a `platform:admin` SHALL return
+  `PermissionDenied`: the gRPC list and watch are not filtered by caller, so this is how
+  gRPC keeps the `Repository` visibility of `platform/data-model.spec.md` (PLAT-DATA-41,
+  "Visible registrations"). For the
   import-write kinds among them (all except `RepositoryService`), declarative-import writes
   are authorized only for the control-plane identity (see below); `RepositoryService` is NOT
   on the import-write path because the import never upserts `Repository` resources. The
@@ -941,8 +945,13 @@ their own gateways:
 - The `SecretSource` secret-store write SHALL happen only after the tenancy
   check passes; a rejected submission SHALL leave the store and the database
   unchanged.
-- `Repository` create SHALL be allowed for every caller that passes the gate, and the
-  caller becomes the registrant. `Repository` `PATCH` SHALL require an owner of the
+- `Repository` create SHALL require `gateway:creator` or `platform:admin` (the gate
+  above): a caller with neither role SHALL get `403 Forbidden`, and nothing SHALL be
+  written. The caller becomes the registrant. `Repository` list and get keep the gate,
+  and SHALL show a caller only the registrations visible to that caller: those where
+  the caller is the registrant or an owner, and every registration for a
+  `platform:admin`. A get of a registration that is not visible SHALL return `404`
+  (SEC-RBAC-10). `Repository` `PATCH` SHALL require an owner of the
   registration (a username in its `owners`, which come from the repository's
   registration file) or `platform:admin`, and SHALL change only `secret_source_id`.
   A `Repository` verification request SHALL require an owner, the registrant, or
@@ -1012,6 +1021,14 @@ writes its own paths over gRPC and is unaffected by this rule.
 - THEN the middleware gate SHALL pass the request and the handler SHALL authorize it
 - AND `GET`, `PATCH`, and `POST .../verify` for R1 by maint-1 SHALL return `403 Forbidden` at the gate
 - AND `DELETE` of R1 by an authenticated user who is not an owner, not the registrant, and not a `platform:admin` SHALL return `403 Forbidden` from the handler
+
+#### Scenario: SEC-RBAC-19.07 -- A Repository create needs gateway:creator or platform:admin
+
+- GIVEN user-n is authenticated and holds neither `gateway:creator` nor `platform:admin`, because the realm default role is not assigned to user-n
+- WHEN user-n sends `POST /api/hypershell/ext/repositories` with a valid `Repository`
+- THEN the response SHALL be `403 Forbidden`
+- AND no `Repository` SHALL be written
+- AND `GET /api/hypershell/ext/repositories` by user-n SHALL return `403 Forbidden` at the gate
 
 ### Requirement: SEC-RBAC-20 -- Gateway Dedicated Route Creator Role
 
@@ -1230,7 +1247,10 @@ collection request without the role SHALL be rejected with 403, and a request
 to a specific `ci_providers/{id}` MAY be masked as 404 per the not-found-masking
 convention (SEC-RBAC-10). `gateway:creator` alone SHALL NOT authorize
 `ci_providers`; the generic ext creator gate does not apply to this kind
-(SEC-RBAC-19).
+(SEC-RBAC-19). The CI trust options of a gateway
+(`platform/ci-trust-ext-api.spec.md`, PLAT-CITR-27) are not a `ci_providers` method:
+they give the readers of a gateway's `CITrust` records (SEC-RBAC-22) only the `id`,
+`name`, `forge`, and readiness of each `CIProvider`.
 
 **Assignment (API-assignable, platform-admin-granted).** Unlike
 `gateway:creator`, `gateway:dedicated-route-creator`, and `platform:admin`, this
@@ -1324,7 +1344,12 @@ only to a different gateway SHALL NOT manage another gateway's trusts.
 **Reads.** A `gateway:owner`, `gateway:admin`, or `gateway:viewer` on the
 referenced gateway (or `platform:admin`) MAY read that gateway's `CITrust`
 records; a caller with no binding on the referenced gateway SHALL NOT, and a
-request to a specific `ci_trusts/{id}` MAY be masked as 404 per SEC-RBAC-10.
+request to a specific `ci_trusts/{id}` MAY be masked as 404 per SEC-RBAC-10. The
+same read rule authorizes the CI trust options of a gateway
+(`platform/ci-trust-ext-api.spec.md`, PLAT-CITR-27), and a caller who may not read
+them SHALL get `404`. The options report, as `can_manage`, the result of the write
+check above for the caller, so that a client shows management controls from the API
+server's decision and not from session roles.
 
 #### Scenario: SEC-RBAC-22.01 -- Gateway owner creates a trust on their own gateway
 
@@ -1357,6 +1382,14 @@ request to a specific `ci_trusts/{id}` MAY be masked as 404 per SEC-RBAC-10.
 - WHEN caller R reads the `CITrust` records for gw-1
 - THEN the read SHALL be authorized
 - AND a caller with no binding on gw-1 SHALL NOT read them
+
+#### Scenario: SEC-RBAC-22.06 -- CI trust options follow the read and write checks
+
+- GIVEN caller R holds `gateway:viewer` on gw-1, caller A holds `gateway:admin` on gw-1, and caller X has no binding on gw-1
+- WHEN each requests the CI trust options of gw-1 (PLAT-CITR-27)
+- THEN caller R SHALL get `can_manage` `false`, and caller A SHALL get `can_manage` `true`
+- AND caller X SHALL get `404`
+- AND no response SHALL contain a `CIProvider` `issuer`, `jwks_url`, or `audience`
 
 ### Requirement: SEC-RBAC-25 -- Low-Level RoleBinding Write Authorization
 
@@ -1526,7 +1559,7 @@ any authenticated caller, including a user whose JWT carries only `hypershell-us
 and who has no `gateway:creator`, `platform:admin`, or per-gateway RoleBinding.
 The list handler then returns the empty collection.
 Denying that list with 403 is a product bug: the web console treats it as
-"Gateways could not be loaded".
+"Couldn't load gateways".
 
 #### Scenario: SEC-RBAC-10.01 -- Developer with no gateway bindings lists gateways
 
@@ -1556,7 +1589,8 @@ A caller-supplied list filter (`search`) SHALL NOT widen what the caller can see
 server SHALL check the caller's `search` value on its own before combining it with the
 visibility restriction, and SHALL reject a value that is not a complete, valid
 expression by itself with 400. This covers every list that combines `search` with a
-visibility restriction, including `GET /gateways` and `GET /role_bindings`.
+visibility restriction, including `GET /gateways`, `GET /role_bindings`, and
+`GET /api/hypershell/ext/repositories` (`platform/data-model.spec.md`, PLAT-DATA-41).
 
 #### Scenario: SEC-RBAC-10.02 -- Gateway member sees that gateway's bindings only
 
@@ -2676,8 +2710,8 @@ NOT regenerate a secret, manage owners over REST, or write an account that is no
 import-marked. The only disabled-state change it MAY make is the disable after a
 refused prune (PLAT-PSA-27).
 
-**Repository status write.** The import reports each refusal on the `Repository`
-`status` (PLAT-PSA-27, "Reporting" and "Status format"), and reports what it reads of
+**Repository status write.** The import reports each refusal and each import error on the `Repository`
+`status` (PLAT-PSA-27, "Reporting", "Import errors", and "Status format"), and reports what it reads of
 the repository and its registration file with `ReportRepositoryObservation`
 (`platform/data-model.spec.md`, PLAT-DATA-40). The API server SHALL authorize
 `ReportRepositoryObservation` for a registered control-plane identity only when the

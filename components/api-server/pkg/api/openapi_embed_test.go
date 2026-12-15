@@ -55,11 +55,15 @@ func TestGetOpenAPISpecReturnsCompleteContract(t *testing.T) {
 			operationIDs[operation.OperationID] = method + " " + path
 		}
 	}
-	// 116 includes the owner directory search, add owner by username
-	// (PLAT-PSA-21, PLAT-PSA-22), the client ID lookup (GTW-ACC-16), and the
-	// Repository verification request (PLAT-DATA-43).
-	if operationCount != 116 {
-		t.Fatalf("embedded operation count = %d, want 116", operationCount)
+	// 117 includes the owner directory search, add owner by username
+	// (PLAT-PSA-21, PLAT-PSA-22), the client ID lookup (GTW-ACC-16), the
+	// Repository verification request (PLAT-DATA-43), and the CI trust options
+	// of a gateway (PLAT-CITR-27).
+	if operationCount != 117 {
+		t.Fatalf("embedded operation count = %d, want 117", operationCount)
+	}
+	if operation := spec.Paths["/api/hypershell/ext/ci_trusts/options"].Get; operation == nil {
+		t.Fatal("embedded specification is missing the CI trust options endpoint")
 	}
 	if operation := spec.Paths["/api/hypershell/v1/gateways/{gateway_id}/sandbox_events"].Get; operation == nil || operation.OperationID != "listGatewaySandboxEvents" {
 		t.Fatal("embedded specification is missing the sandbox events endpoint")

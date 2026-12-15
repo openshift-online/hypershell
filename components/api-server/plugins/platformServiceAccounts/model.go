@@ -111,18 +111,21 @@ type Owner struct {
 // (PLAT-PSA-24). It holds no CI token and no secret. Only the import write
 // path (PLAT-PSA-28) writes it, and its rows are deleted with the account.
 type FederatedCredential struct {
-	ID                  string    `json:"id" gorm:"primaryKey"`
-	ServiceAccountID    string    `json:"service_account_id" gorm:"not null;index"`
-	Name                string    `json:"name" gorm:"not null"`
-	CIProviderID        string    `json:"ci_provider_id" gorm:"column:ci_provider_id;not null;index"`
-	SubjectRepository   *string   `json:"subject_repository" gorm:"column:subject_repository"`
-	SubjectProjectPath  *string   `json:"subject_project_path" gorm:"column:subject_project_path"`
-	SubjectRef          *string   `json:"subject_ref" gorm:"column:subject_ref"`
-	SubjectEnvironment  *string   `json:"subject_environment" gorm:"column:subject_environment"`
-	SubjectWorkflowRef  *string   `json:"subject_workflow_ref" gorm:"column:subject_workflow_ref"`
-	SubjectRefProtected *bool     `json:"subject_ref_protected" gorm:"column:subject_ref_protected"`
-	CreatedAt           time.Time `json:"created_at"`
-	UpdatedAt           time.Time `json:"updated_at"`
+	ID                  string  `json:"id" gorm:"primaryKey"`
+	ServiceAccountID    string  `json:"service_account_id" gorm:"not null;index"`
+	Name                string  `json:"name" gorm:"not null"`
+	CIProviderID        string  `json:"ci_provider_id" gorm:"column:ci_provider_id;not null;index"`
+	SubjectRepository   *string `json:"subject_repository" gorm:"column:subject_repository"`
+	SubjectProjectPath  *string `json:"subject_project_path" gorm:"column:subject_project_path"`
+	SubjectRef          *string `json:"subject_ref" gorm:"column:subject_ref"`
+	SubjectEnvironment  *string `json:"subject_environment" gorm:"column:subject_environment"`
+	SubjectWorkflowRef  *string `json:"subject_workflow_ref" gorm:"column:subject_workflow_ref"`
+	SubjectRefProtected *bool   `json:"subject_ref_protected" gorm:"column:subject_ref_protected"`
+	// SubjectEvents is the GitHub event allowlist (PLAT-DATA-25), stored
+	// sorted as a JSON array; NULL means not set.
+	SubjectEvents *[]string `json:"subject_events" gorm:"column:subject_events;serializer:json;type:jsonb"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 	// ProviderName is not stored. Readers fill it from ci_providers so the
 	// REST representation can show the CIProvider name (PLAT-PSA-24).
 	ProviderName string `json:"-" gorm:"-"`

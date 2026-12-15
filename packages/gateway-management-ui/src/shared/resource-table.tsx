@@ -108,6 +108,12 @@ interface ResourceTableProps<Row> {
    * layouts where only top pagination is desired.
    */
   showBottomPagination?: boolean;
+  /**
+   * Whether to show the search input. Defaults to true. A collection with no
+   * search, such as the CI trusts of one gateway (WEB-CIT-02), sets it to
+   * false.
+   */
+  showSearch?: boolean;
   state: ResourceTableState;
 }
 
@@ -134,6 +140,7 @@ export function ResourceTable<Row>({
   secondaryFilterControls,
   selectionColumnLabel,
   showBottomPagination = true,
+  showSearch = true,
   state,
 }: ResourceTableProps<Row>) {
   const activeSortIndex = Math.max(
@@ -208,34 +215,36 @@ export function ResourceTable<Row>({
       <Toolbar id={`${id}-toolbar`}>
         <ToolbarContent rowWrap={{ default: "wrap", md: "nowrap" }}>
           {bulkSelect ? <ToolbarItem>{bulkSelect}</ToolbarItem> : null}
-          <ToolbarItem>
-            <SearchInput
-              aria-label={labels.searchAriaLabel}
-              inputProps={
-                searchMaxLength === undefined
-                  ? undefined
-                  : { maxLength: searchMaxLength }
-              }
-              onChange={(_event, value) => {
-                onStateChange(
-                  {
-                    ...state,
-                    page: 1,
-                    query:
-                      searchMaxLength === undefined
-                        ? value
-                        : value.slice(0, searchMaxLength),
-                  },
-                  "filter",
-                );
-              }}
-              onClear={clearFilter}
-              placeholder={labels.searchPlaceholder}
-              resultsCount={hasFilter ? itemCount : undefined}
-              resultsCountContext={labels.resultsCountContext}
-              value={state.query}
-            />
-          </ToolbarItem>
+          {showSearch ? (
+            <ToolbarItem>
+              <SearchInput
+                aria-label={labels.searchAriaLabel}
+                inputProps={
+                  searchMaxLength === undefined
+                    ? undefined
+                    : { maxLength: searchMaxLength }
+                }
+                onChange={(_event, value) => {
+                  onStateChange(
+                    {
+                      ...state,
+                      page: 1,
+                      query:
+                        searchMaxLength === undefined
+                          ? value
+                          : value.slice(0, searchMaxLength),
+                    },
+                    "filter",
+                  );
+                }}
+                onClear={clearFilter}
+                placeholder={labels.searchPlaceholder}
+                resultsCount={hasFilter ? itemCount : undefined}
+                resultsCountContext={labels.resultsCountContext}
+                value={state.query}
+              />
+            </ToolbarItem>
+          ) : null}
           {filterControls ? <ToolbarItem>{filterControls}</ToolbarItem> : null}
           {bulkActions ? <ToolbarGroup>{bulkActions}</ToolbarGroup> : null}
           {primaryAction ? <ToolbarItem>{primaryAction}</ToolbarItem> : null}

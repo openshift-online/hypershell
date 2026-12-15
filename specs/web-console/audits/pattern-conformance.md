@@ -74,17 +74,26 @@ rows and only that group's foundation and pattern IDs as columns.
 
 | Surface | `page-layout` | `status-vocabulary` | `icon-status-tokens` | `state-coverage` | `responsive-behavior` | `content-and-data` | `terminology` | `voice-and-tone` |
 |---|---|---|---|---|---|---|---|---|
-| shell |  |  |  |  |  |  |  |  |
-| homepage |  |  |  |  |  |  |  |  |
-| gateways |  |  |  |  |  |  |  |  |
-| dashboard |  |  |  |  |  |  |  |  |
-| platform policies |  |  |  |  |  |  |  |  |
-| platform service accounts |  |  |  |  |  |  |  |  |
-| terminal |  |  |  |  |  |  |  |  |
-| docs |  |  |  |  |  |  |  |  |
-| `packages/gateway-management-ui` |  |  |  |  |  |  |  |  |
-| `packages/operational-dashboard-ui` |  |  |  |  |  |  |  |  |
-| mockups |  |  |  |  |  |  |  |  |
+| shell |  |  |  |  |  |  |  | match |
+| homepage |  |  |  |  |  |  |  | match |
+| gateways |  |  |  |  |  |  |  | match |
+| dashboard |  |  |  |  |  |  |  | match |
+| platform policies |  |  |  |  |  |  |  | match |
+| platform service accounts |  |  |  |  |  |  |  | match |
+| terminal |  |  |  |  |  |  |  | match |
+| docs |  |  |  |  |  |  |  | match |
+| `packages/gateway-management-ui` |  |  |  |  |  |  |  | match |
+| `packages/operational-dashboard-ui` |  |  |  |  |  |  |  | match |
+| mockups |  |  |  |  |  |  |  | exception [^voice-mockups] |
+
+[^voice-mockups]: **Exception.** The delivery-pipeline mockup keeps
+    `Refreshing...` because it is the design reference for the fleet dashboard,
+    which is outside this audit's scope, and FLT-DLV-01.03 requires that exact
+    header text. Evidence:
+    `specs/web-console/mockups/dashboards/delivery-pipeline/delivery-pipeline-surface.tsx:1077`.
+    Rule: `voice-and-tone` HyperShell override banning trailing ellipses.
+    Exception recorded in
+    [`fleet-dashboard-delivery-pipeline.spec.md` FLT-DLV-01.03](../../platform/fleet-dashboard-delivery-pipeline.spec.md).
 
 ### Collections and actions
 

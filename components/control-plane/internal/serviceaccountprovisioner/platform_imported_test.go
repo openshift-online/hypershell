@@ -3,6 +3,7 @@ package serviceaccountprovisioner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -21,8 +22,6 @@ const importedNamespace = "hypershell-psa"
 
 type fakeImportedKeycloak struct {
 	calls       []string
-	idpExists   bool
-	idpErr      error
 	convergeErr error
 	deleteErr   error
 	imported    bool
@@ -33,11 +32,7 @@ type fakeImportedKeycloak struct {
 
 var _ serviceaccountkeycloak.ImportedIdentityKeycloak = (*fakeImportedKeycloak)(nil)
 
-func (f *fakeImportedKeycloak) Configured() bool { return true }
-func (f *fakeImportedKeycloak) KubernetesIdentityProviderExists(context.Context) (bool, error) {
-	f.calls = append(f.calls, "idp")
-	return f.idpExists, f.idpErr
-}
+func (f *fakeImportedKeycloak) Configured() bool                           { return true }
 func (f *fakeImportedKeycloak) EnsureTelemetryScope(context.Context) error { return nil }
 func (f *fakeImportedKeycloak) ListImportedClients(context.Context) ([]serviceaccountkeycloak.ImportedClient, error) {
 	return nil, nil
@@ -71,7 +66,7 @@ func importedServer(t *testing.T, withNamespace bool, objects ...runtime.Object)
 		objects = append(objects, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: importedNamespace}})
 	}
 	kube := fake.NewClientset(objects...)
-	kc := &fakeImportedKeycloak{idpExists: true, kube: kube}
+	kc := &fakeImportedKeycloak{kube: kube}
 	provider := &fakePlatformProvider{configured: true}
 	identity := &psaidentity.Identity{ServiceAccounts: &psaidentity.ServiceAccounts{Kube: kube, Namespace: importedNamespace}, Keycloak: kc}
 	return NewPlatformServer(provider, WithImportedIdentity(identity)), provider, kc, kube
@@ -150,8 +145,9 @@ func TestImportedProvisionFailures(t *testing.T) {
 		contains  string
 		noConvert bool
 	}{
-		{"identity provider missing", true, nil, func(f *fakeImportedKeycloak) { f.idpExists = false }, codes.FailedPrecondition, "kubernetes identity provider", true},
-		{"identity provider read fails", true, nil, func(f *fakeImportedKeycloak) { f.idpErr = errors.New("down") }, codes.Unavailable, "", true},
+		{"identity provider refused", true, nil, func(f *fakeImportedKeycloak) {
+			f.convergeErr = fmt.Errorf("create client hs-psa-35GtY7Example: %w", serviceaccountkeycloak.ErrIdentityProviderMissing)
+		}, codes.FailedPrecondition, `identity provider "kubernetes"`, false},
 		{"namespace missing", false, nil, nil, codes.FailedPrecondition, importedNamespace, true},
 		{"conflict", true, []runtime.Object{conflict}, nil, codes.FailedPrecondition, "hs-psa-35gty7example", true},
 		{"origin mismatch", true, nil, func(f *fakeImportedKeycloak) { f.convergeErr = serviceaccountkeycloak.ErrOriginMismatch }, codes.FailedPrecondition, "origin", false},

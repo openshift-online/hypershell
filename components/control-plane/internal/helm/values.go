@@ -10,6 +10,11 @@ import (
 	corev1 "k8s.io/api/core/v1"
 )
 
+// internalServiceRoutingSAN covers OpenShell's internal sandbox-service routing
+// domain (DEFAULT_SERVICE_ROUTING_DOMAIN, openshell.localhost) in the gateway
+// server certificate.
+const internalServiceRoutingSAN = "*.openshell.localhost"
+
 // gatewayNamespacePattern matches API-assigned gateway namespaces
 // (openshell-{16-hex}, the hex encoding of the first eight bytes of the
 // gateway ksuid payload, assigned at create time).
@@ -337,9 +342,14 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 
 	// Server DNS names for TLS certificate SANs
 	dnsNames := b.Gateway.ServerDnsNames
-	// Operator clients reach sandbox services through OpenShell's internal routing domain.
-	if b.Gateway.WorkspaceMode == "operator" && !slices.Contains(dnsNames, "*.openshell.localhost") {
-		dnsNames = append(slices.Clone(dnsNames), "*.openshell.localhost")
+	// Gateway service routing is on in every workspace mode, and in-cluster
+	// clients (OCE, for example) reach sandbox services through OpenShell's
+	// internal routing domain on the gateway's TLS port, so the server
+	// certificate must cover it. OpenShell already appends that domain after
+	// the wildcard SANs, so adding it last leaves the advertised service
+	// domain unchanged.
+	if !slices.Contains(dnsNames, internalServiceRoutingSAN) {
+		dnsNames = append(slices.Clone(dnsNames), internalServiceRoutingSAN)
 	}
 	if len(dnsNames) > 0 {
 		setNestedValue(values, dnsNames, "pkiInitJob", "serverDnsNames")

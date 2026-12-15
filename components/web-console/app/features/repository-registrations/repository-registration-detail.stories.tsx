@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { MemoryRouter } from "react-router";
-import { userEvent, within } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
 
 import type { BrowserSession } from "../../adapters/session/session-adapter";
 import {
@@ -19,6 +19,8 @@ import {
 import { RepositoryRegistrationOperationsContext } from "./use-repository-registrations";
 
 interface Scenario {
+  /** Signs in a `platform:admin` who is not the registrant. */
+  isPlatformAdmin?: boolean;
   notFound?: boolean;
   repository?: RepositoryRegistration;
   /** The Verify now response. */
@@ -30,6 +32,12 @@ const registrantSession: BrowserSession = {
   authenticated: true,
   roles: ["gateway:creator"],
   user: { name: "Sam Rivera", preferredUsername: "srivera" },
+};
+
+const platformAdminSession: BrowserSession = {
+  ...registrantSession,
+  roles: ["platform:admin"],
+  user: { name: "Grace Hopper", preferredUsername: "ghopper" },
 };
 
 const pending = () => new Promise<never>(() => undefined);
@@ -48,7 +56,9 @@ function fakeOperations(scenario: Scenario): RepositoryRegistrationOperations {
         ? Promise.resolve(scenario.repository)
         : pending();
     },
+    findVerifiedRepositoryRegistration: pending,
     listRepositoryRegistrations: pending,
+    registerRepository: pending,
     requestRepositoryVerification: () =>
       scenario.verify === "rate-limited"
         ? Promise.reject(
@@ -57,7 +67,11 @@ function fakeOperations(scenario: Scenario): RepositoryRegistrationOperations {
               statusCode: 429,
             }),
           )
-        : Promise.resolve(),
+        : Promise.resolve({
+            verificationRequestedAt:
+              scenario.repository?.verificationRequestedAt ??
+              "2026-12-01T09:40:00.123456Z",
+          }),
   };
 }
 
@@ -69,7 +83,10 @@ function DetailPreview(scenario: Scenario) {
         queries: { retry: false },
       },
     });
-    client.setQueryData(sessionQueryKey, registrantSession);
+    client.setQueryData(
+      sessionQueryKey,
+      scenario.isPlatformAdmin ? platformAdminSession : registrantSession,
+    );
     return client;
   });
   const [operations] = useState(() => fakeOperations(scenario));
@@ -170,8 +187,22 @@ export const PullRequestOpen: Story = {
 };
 
 export const Hidden: Story = {
+  // Only a platform admin sees a registration that the admin neither
+  // registered nor owns; the API sends no challenge (WEB-REPO-06.04).
   args: {
+    isPlatformAdmin: true,
     repository: { ...base, challenge: undefined, registrant: "alovelace" },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText(
+        "Only the registrant and the owners see the file content of this registration.",
+      ),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Verify now" }),
+    ).toBeVisible();
   },
 };
 
@@ -240,6 +271,87 @@ export const RateLimited: Story = {
   },
 };
 
+/** A registration that the control plane has not reported on yet. */
+function notCheckedRepository(): RepositoryRegistration {
+  const repository: RepositoryRegistration = { ...base, lastCheckReason: "" };
+  delete repository.lastCheckedAt;
+  return repository;
+}
+
+export const NotCheckedYet: Story = {
+  args: { repository: notCheckedRepository() },
+  name: "Not checked yet",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const notChecked = await canvas.findAllByText(
+      "HyperShell hasn't checked the repository yet.",
+    );
+    await expect(notChecked[0]).toBeVisible();
+  },
+};
+
+export const LastCheckFailed: Story = {
+  // A failed check keeps the state and the reason of the last check that read
+  // the repository (WEB-REPO-05).
+  args: {
+    repository: {
+      ...base,
+      lastCheckedAt: "2026-12-01T10:15:00Z",
+      lastCheckMessage:
+        "HyperShell could not read the default branch commit: the forge answered with a server error.",
+      lastCheckReason: "ForgeUnavailable",
+    },
+  },
+  name: "Last check failed",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText(
+        "HyperShell couldn't read the repository from the forge.",
+      ),
+    ).toBeVisible();
+  },
+};
+
+export const ForgeCredentialRejected: Story = {
+  args: {
+    repository: {
+      ...base,
+      lastCheckedAt: "2026-12-01T10:15:00Z",
+      lastCheckMessage:
+        "The forge rejected the credential that HyperShell uses to read this repository.",
+      lastCheckReason: "ForgeCredentialRejected",
+    },
+  },
+  name: "Forge credential rejected",
+};
+
+export const RequestNotAnsweredYet: Story = {
+  // The request is accepted and the registration never answers it. The
+  // success message shows while the page refetches; when the one-minute
+  // refetch limit passes, the page says that HyperShell has not answered the
+  // request yet (WEB-REPO-07.06).
+  args: {
+    repository: {
+      ...base,
+      verificationRequestAnsweredAt: "2026-12-01T09:31:12Z",
+    },
+    verify: "accepted",
+  },
+  name: "Request not answered yet",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Verify now" }),
+    );
+    await expect(
+      await canvas.findByText(
+        "Verification requested. The result appears on this page within seconds.",
+      ),
+    ).toBeVisible();
+  },
+};
+
 export const Loading: Story = {
   args: {},
 };
@@ -247,4 +359,15 @@ export const Loading: Story = {
 export const NotFound: Story = {
   args: { notFound: true },
   name: "Not found",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText(
+        "The registration doesn't exist, was deleted, or isn't visible to you. Only its registrant, its owners, and platform administrators see a registration.",
+      ),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("link", { name: "Go to repositories" }),
+    ).toBeVisible();
+  },
 };

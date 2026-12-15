@@ -138,11 +138,11 @@ export async function openAccessTab(page: Page, id: string) {
   const tab = page.getByRole("tab", { name: "User access" });
   // Fail at once, with the reason, when the page could not load the gateway,
   // instead of waiting out the test timeout for a tab that never appears.
-  const loadError = page.getByText("Gateways could not be loaded");
+  const loadError = page.getByText("Couldn't load gateways");
   await expect(tab.or(loadError)).toBeVisible({ timeout: pageTimeout });
   if (await loadError.isVisible()) {
     throw new Error(
-      `The page of gateway ${id} showed "Gateways could not be loaded": the console could not get the gateway from the API server`,
+      `The page of gateway ${id} showed "Couldn't load gateways": the console could not get the gateway from the API server`,
     );
   }
   await tab.click();

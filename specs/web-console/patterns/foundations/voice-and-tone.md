@@ -68,7 +68,7 @@ Voice stays constant. Tone shifts with the user's situation.
 | --- | --- | --- |
 | Getting started and empty states | Welcoming, supportive, no exclamation marks | `Provision your first gateway` |
 | Informational | Neutral, informative | `Changes apply to new sessions only.` |
-| Success | Confirmatory and brief, never `successfully` | `Gateway deleted` |
+| Success | Confirmatory and brief, never `successfully` | `Gateway payments-gateway deleted` |
 | Warning | Cautious, specific about the risk | `This gateway has active sessions.` |
 | Error and failure | Professional, calm, actionable | See Errors below |
 | Destructive confirmation | Serious, explicit about permanence | `Permanently delete payments-gateway?` |
@@ -91,6 +91,7 @@ Sources: [Capitalization](https://www.patternfly.org/content-design/grammar/capi
   without one.
 - Use the Oxford comma. Write `and`, not `&`.
 - Use exclamation marks rarely, and only on short phrases.
+- Don't end text with an ellipsis. See Ellipsis in the HyperShell overrides.
 - Refer to UI labels in bold, not quotation marks: `Click **Provision
   gateway**`.
 - Keep list items parallel: same part of speech, same structure.
@@ -143,7 +144,7 @@ Source: [Terminology](https://www.patternfly.org/content-design/grammar/terminol
 | --- | --- | --- |
 | Button | Verb or verb phrase, 1 to 3 words, no articles (`Add source`), no punctuation, understandable out of context. Never `Submit`; name the outcome (`Create service account`). | [Button](https://www.patternfly.org/components/button/design-guidelines) |
 | Modal | Title states the purpose, usually as a question, with consequence words such as `permanently`. Body is 3 lines or fewer. The confirming button reuses the title's verb: `Permanently delete database?` with `Delete` and `Cancel`. | [Modal](https://www.patternfly.org/components/modal/design-guidelines) |
-| Alert and toast | Toasts use fragments: `Gateway deleted`, not `Your gateway has been successfully deleted.` Inline errors say what happened and what to do. Order multiple errors by severity. Toast links say where they go. | [Alert](https://www.patternfly.org/components/alert/design-guidelines) |
+| Alert and toast | Toasts use fragments that name the object type and name: `Gateway payments-gateway deleted`, not `Your gateway has been successfully deleted.` Inline errors say what happened and what to do. Order multiple errors by severity. Toast links say where they go. | [Alert](https://www.patternfly.org/components/alert/design-guidelines) |
 | Empty state | Heading says what to do, not what is missing: `Provision a gateway`, not `You haven't provisioned any gateways`. Body explains why it's empty and the next step. Primary action is specific: `Provision gateway`, not `OK`. | [Empty state](https://www.patternfly.org/components/empty-state/design-guidelines) |
 | Form | Labels under 5 words and unique. Placeholders show format: `Example, payments-gateway`. Critical format rules go in helper text because placeholders disappear. Empty required field error: `Required`. Other errors name the fix: `Name must be 63 characters or fewer`. | [Form](https://www.patternfly.org/components/forms/form/design-guidelines) |
 | Tooltip | Icon tooltips are 1 to 2 words from the standard set: `Settings`, `Delete`, `Copy`, `Edit`, `Download`, `More options`. No critical information. Use a popover, not a tooltip, on help icons. | [Tooltips](https://www.patternfly.org/content-design/writing-guides/tooltips) |
@@ -188,9 +189,11 @@ PatternFly) or an addition (PatternFly has no opinion).
 
 PatternFly recommends common contractions. HyperShell uses them in all UI copy.
 
-- Use: `can't`, `don't`, `doesn't`, `isn't`, `aren't`, `won't`, `wasn't`,
-  `weren't`, `didn't`, `it's`, `you're`, `you'll`, `you've`, `that's`,
-  `there's`.
+- Use: `can't`, `couldn't`, `don't`, `doesn't`, `isn't`, `aren't`, `won't`,
+  `wasn't`, `weren't`, `didn't`, `haven't`, `hasn't`, `shouldn't`,
+  `wouldn't`, `it's`, `you're`, `you'll`, `you've`, `that's`, `there's`.
+- Write `couldn't`, not `could not`, in titles, body text, and values:
+  `Couldn't load gateways`, `Metric couldn't be determined`.
 - Don't use contractions that are hard to read or translate: `'d`, `could've`,
   `should've`, `would've`, `ain't`, or noun contractions such as `the
   gateway's ready` (where `'s` means `is`).
@@ -211,6 +214,21 @@ hyphens.
 - Write ranges with `to`: `10 to 75 seconds`, `1 to 3 words`. Don't use an en
   dash.
 - Use hyphens for compound modifiers: `up-to-date status`, `read-only field`.
+
+### Ellipsis (override)
+
+HyperShell doesn't end UI text with an ellipsis anywhere. This rule wins over
+any PatternFly guidance or example that uses a trailing ellipsis, for example
+on a menu item that opens a dialog, a placeholder, or progress text.
+
+- Menu items and buttons that open a dialog: `Switch to Enforced`, not `Switch
+  to Enforced...`. The dialog itself asks for confirmation.
+- Placeholders: `Find people`, not `Find people...`.
+- Loading and progress text: `Loading gateways`, not `Loading gateways...`.
+  The spinner already shows activity.
+- This rule covers the three-dot ellipsis (`...`) and the single ellipsis
+  character (U+2026). It doesn't cover truncation, which uses the PatternFly
+  `Truncate` component.
 
 ### First person and the product (addition)
 
@@ -233,20 +251,38 @@ generic `users` reads like the role.
   and `User`, in pickers, table cells, and badges. In sentences, write them
   lowercase with their scope: `gateway owner`, `gateway admin`, `gateway user`.
 - Write `platform administrator` in full for the platform-level role. Don't
-  write `platform admin`, `sysadmin`, or `superuser`.
+  write `platform admin`, `system admin`, `sysadmin`, `superuser`, or
+  `HyperShell administrator`.
+- Don't invent a role name for a narrower platform role. Name
+  `platform-policy:admin` by its role ID, or describe it as platform
+  administrator access: `Ask a platform administrator for the
+  platform-policy:admin role`. Don't write `platform policy administrator`.
 - Use `service account` for non-human identities. Don't call them users.
+- Standard metric names are exempt from the `people` and `members` rule. Keep
+  `Active users`, `Daily active users`, `Weekly active users`, and `Monthly
+  active users` as metric labels. In prose around them, follow the rules
+  above.
 
 ### Errors from APIs and infrastructure (addition)
 
 This extends the PatternFly error structure for the `error-recovery` pattern.
 
-- Write the alert title as the user-facing outcome: `Gateway not deleted`,
-  `Couldn't load gateways`.
+- Write the alert title as the user-facing outcome. For a failed action on
+  one object, name the object and the result: `Gateway not deleted`. For
+  other failures, start with `Couldn't` and the action: `Couldn't load
+  gateways`. Don't write `Gateways could not be loaded` or `Could not load
+  gateways`.
+- Don't use a generic message such as `An unexpected error occurred`. Name
+  what failed and give a next step: `Couldn't load cost metrics. Refresh the
+  page, or try again later.`
 - Put raw API messages, request IDs, and status codes in an expandable details
   area, never in the title.
 - For partial failure, state the count and what is incomplete: `2 of 5
   gateways weren't deleted`.
-- For permission errors, say which role is needed and who can grant it.
+- For permission errors, say which role is needed and who can grant it:
+  `Ask a gateway owner to make you a gateway admin`.
+- Write the next step as an instruction, not an obligation: `Log in to run
+  this step`, not `You must log in to run this step`.
 
 ### Destructive actions (addition)
 
@@ -256,13 +292,25 @@ This extends the `destructive-action` pattern.
   `Delete <object-name>?` when the object can be recovered.
 - Body: name what else is lost (sessions, credentials, access) in 3 lines or
   fewer.
-- Confirming button: the title's verb only, `Delete`. Safe action: `Cancel`.
-- Success toast: `<Object type> deleted`, for example `Gateway deleted`.
+- Confirming button: the title's verb only, `Delete` or `Revoke`, without
+  the object name. Safe action: `Cancel`.
+- Success toast: `<Object type> <object-name> deleted`, for example `Gateway
+  payments-gateway deleted`.
+
+### Success toasts (addition)
+
+- A success toast is a fragment that names the object type and the object
+  name, then the result: `Gateway payments-gateway deleted`, `Platform service
+  account payments-ci created`, `Platform service account payments-ci
+  updated`.
+- Use the object type that the page shows for the object, in sentence case.
+- Don't show the name alone (`payments-ci deleted`) or the type alone
+  (`Gateway deleted`) when the name is known.
 
 ### Loading and progress (addition)
 
-- Loading text names the object: `Loading gateways`. Don't end it with an
-  ellipsis; the spinner already shows activity.
+- Loading text names the object: `Loading gateways`, not `Loading`. Don't
+  end it with an ellipsis (see Ellipsis); the spinner already shows activity.
 - Long-running operations use present progressive and name the object:
   `Provisioning payments-gateway`.
 
@@ -294,7 +342,8 @@ This extends the `destructive-action` pattern.
 
 - Use `please`, `successfully`, `Submit`, `Click here`, `e.g.`, `i.e.`, or
   `etc.`
-- Use em dashes, en dashes, or `&` in UI copy.
+- Use em dashes, en dashes, `&`, or `+` for `and` in UI copy.
+- End UI text with an ellipsis.
 - Blame the user in errors, or show raw backend errors as the main message.
 - Use `we` for the product or team.
 - Use `users` for people when it could be confused with the `User` role.

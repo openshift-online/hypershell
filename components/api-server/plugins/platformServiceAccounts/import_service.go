@@ -265,7 +265,7 @@ func checkDeclaration(create bool, decl *importDeclaration, repo *importReposito
 				"platform service account %q: federated credential %q references a CI provider that does not exist", account, credential.Name)
 		}
 		if err := cisubject.Validate(forge, subjectOf(credential)); err != nil {
-			return refuse(codes.InvalidArgument, ReasonInvalidContent,
+			return refuse(codes.InvalidArgument, subjectReason(err),
 				"platform service account %q: federated credential %q: %s", account, credential.Name, err.Error())
 		}
 	}
@@ -288,10 +288,21 @@ func checkDeclaration(create bool, decl *importDeclaration, repo *importReposito
 	return nil
 }
 
+// subjectReason is the reason code of a subject validation failure
+// (PLAT-PSA-28, step 5): the code PLAT-DATA-25 names for the failure, or
+// invalid_content for every other failure.
+func subjectReason(err error) string {
+	if code := cisubject.Code(err); code != cisubject.CodeInvalid {
+		return code
+	}
+	return ReasonInvalidContent
+}
+
 func subjectOf(c FederatedCredential) cisubject.Subject {
 	return cisubject.Subject{
 		Repository: c.SubjectRepository, ProjectPath: c.SubjectProjectPath, Ref: c.SubjectRef,
 		Environment: c.SubjectEnvironment, WorkflowRef: c.SubjectWorkflowRef, RefProtected: c.SubjectRefProtected,
+		Events: c.SubjectEvents,
 	}
 }
 
@@ -595,14 +606,11 @@ func declarationEqual(current *PlatformServiceAccount, decl importDeclaration, o
 		byName[credential.Name] = credential
 	}
 	for _, credential := range decl.FederatedCredentials {
+		// Subject.Equal compares the event lists as sets, so the same
+		// events in another order change nothing (PLAT-PSA-24.06).
 		stored, ok := byName[credential.Name]
 		if !ok || stored.CIProviderID != credential.CIProviderID ||
-			!equalOptional(stored.SubjectRepository, credential.SubjectRepository) ||
-			!equalOptional(stored.SubjectProjectPath, credential.SubjectProjectPath) ||
-			!equalOptional(stored.SubjectRef, credential.SubjectRef) ||
-			!equalOptional(stored.SubjectEnvironment, credential.SubjectEnvironment) ||
-			!equalOptional(stored.SubjectWorkflowRef, credential.SubjectWorkflowRef) ||
-			!equalOptionalBool(stored.SubjectRefProtected, credential.SubjectRefProtected) {
+			!subjectOf(stored).Equal(subjectOf(credential)) {
 			return false
 		}
 	}
@@ -610,13 +618,6 @@ func declarationEqual(current *PlatformServiceAccount, decl importDeclaration, o
 }
 
 func equalOptional(a, b *string) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	return *a == *b
-}
-
-func equalOptionalBool(a, b *bool) bool {
 	if a == nil || b == nil {
 		return a == b
 	}

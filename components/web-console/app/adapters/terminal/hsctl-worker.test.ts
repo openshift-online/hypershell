@@ -4,7 +4,9 @@ import type { HsctlWorkerResponse } from "./terminal-worker-protocol";
 
 const posted: HsctlWorkerResponse[] = [];
 const fetchMock = vi.fn();
-let bridge: (argv: string[]) => unknown = (argv) =>
+type BridgeArgs = [argv: string[], stdin?: string];
+
+let bridge: (...args: BridgeArgs) => unknown = (argv) =>
   Promise.resolve({
     exitCode: 0,
     mutated: false,
@@ -15,8 +17,8 @@ let bridge: (argv: string[]) => unknown = (argv) =>
 class FakeGo {
   readonly importObject = {};
   run() {
-    (globalThis as { hsctlRun?: unknown }).hsctlRun = (argv: string[]) =>
-      bridge(argv);
+    (globalThis as { hsctlRun?: unknown }).hsctlRun = (...args: BridgeArgs) =>
+      bridge(...args);
     return new Promise<void>(() => undefined);
   }
 }
@@ -119,5 +121,35 @@ describe("hsctl worker", () => {
       ),
     );
     expect(posted.at(-1)).toEqual({ id: 3, type: "run-failed" });
+  });
+
+  // Verifies: CLI-WASM-02, WEB-TERM-15.01
+  it("passes a string standard input to the bridge and nothing else", async () => {
+    const calls: unknown[][] = [];
+    bridge = (...args) => {
+      calls.push(args);
+      return Promise.resolve({
+        exitCode: 0,
+        mutated: false,
+        stderr: "",
+        stdout: "",
+      });
+    };
+    const isNewResult = (message: HsctlWorkerResponse) =>
+      message.type === "result" && message.id >= 10;
+    const results = () => posted.filter(isNewResult).length;
+
+    send({ argv: ["apply", "-f", "-"], id: 10, stdin: "a: 1\n", type: "run" });
+    await waitFor(() => results() === 1);
+    send({ argv: ["version"], id: 11, type: "run" });
+    await waitFor(() => results() === 2);
+    send({ argv: ["version"], id: 12, stdin: 5, type: "run" });
+    await waitFor(() => results() === 3);
+
+    expect(calls).toEqual([
+      [["apply", "-f", "-"], "a: 1\n"],
+      [["version"]],
+      [["version"]],
+    ]);
   });
 });

@@ -80,7 +80,7 @@ function rolloutStatus(policy: Policy) {
   ).length;
   const pending = rollout.filter(({ state }) => state === "pending").length;
   const problems = [
-    unsupported ? `${unsupported} cannot enforce` : undefined,
+    unsupported ? `${unsupported} can't enforce` : undefined,
     pending ? `${pending} pending` : undefined,
   ].filter(Boolean);
   return (
@@ -122,7 +122,7 @@ function PoliciesTable({
   const actions = (policy: Policy): IAction[] => [
     policy.mode === "enforce"
       ? {
-          title: "Return to audit only...",
+          title: "Return to audit only",
           isAriaDisabled: mode === "enforce",
           description:
             mode === "enforce"
@@ -131,7 +131,7 @@ function PoliciesTable({
           onClick: () => onModal("start-enforcing"),
         }
       : {
-          title: "Start enforcing...",
+          title: "Start enforcing",
           isAriaDisabled: mode === "enforce",
           description:
             mode === "enforce"
@@ -212,14 +212,14 @@ function PlatformPoliciesDialog({
     return (
       <Modal isOpen onClose={onClose} variant={ModalVariant.small}>
         <ModalHeader
-          title="Delete sandbox-resource-baseline?"
+          title="Permanently delete sandbox-resource-baseline?"
           titleIconVariant="warning"
         />
         <ModalBody>
           The policy is removed from 4 gateways. This action cannot be undone.
         </ModalBody>
         <ModalFooter>
-          <Button variant="danger">Delete policy</Button>
+          <Button variant="danger">Delete</Button>
           <Button onClick={onClose} variant="link">
             Cancel
           </Button>
@@ -235,7 +235,7 @@ function PlatformPoliciesDialog({
           titleIconVariant="warning"
         />
         <ModalBody>
-          Policies that are not enforced by their own setting stop rejecting
+          Policies that aren't enforced by their own setting stop rejecting
           operations on 14 gateways. HyperShell records them as audit findings
           instead.
         </ModalBody>
@@ -299,7 +299,7 @@ function PlatformPoliciesDialog({
                   <Td dataLabel="Gateway">edge-lab-gateway</Td>
                   <Td dataLabel="Would reject">0</Td>
                   <Td dataLabel="Note">
-                    Cannot enforce. The VM driver ignores CPU and memory.
+                    Can't enforce. The VM driver ignores CPU and memory.
                   </Td>
                 </Tr>
               </Tbody>
@@ -347,8 +347,8 @@ export function PlatformPoliciesPageSurface({
               Platform policies
             </Title>
             <Content component="p">
-              Set sandbox rules for many gateways. Gateway users see these rules
-              and their audit findings on each gateway.
+              Set sandbox rules for many gateways. Gateway members see these
+              rules and their audit findings on each gateway.
             </Content>
           </FlexItem>
           {isEmpty ? null : (
@@ -383,7 +383,7 @@ export function PlatformPoliciesPageSurface({
                   </AlertActionLink>
                 }
                 isInline
-                title="sandbox-resource-baseline cannot be enforced on 1 gateway"
+                title="sandbox-resource-baseline can't be enforced on 1 gateway"
                 variant="warning"
               >
                 edge-lab-gateway uses the VM compute driver, which ignores
@@ -450,8 +450,8 @@ export function PlatformPoliciesPageSurface({
                   variant="secondary"
                 >
                   {mode === "enforce"
-                    ? "Switch to Audit only..."
-                    : "Switch to Enforced..."}
+                    ? "Switch to Audit only"
+                    : "Switch to Enforced"}
                 </Button>
               </CardFooter>
             </Card>

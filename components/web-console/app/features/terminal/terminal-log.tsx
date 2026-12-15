@@ -26,6 +26,16 @@ const staggerStepMilliseconds = 20;
 const bottomTolerancePixels = 4;
 /** Shell prompt symbol; a symbol, not translatable text. */
 const promptSymbol = "$";
+/** Shell continuation prompt symbol (WEB-TERM-15); not translatable text. */
+const continuationSymbol = ">";
+/** Here-document operators named in notices; shell syntax, not translatable. */
+const hereDocumentForms = {
+  dash: "<<-",
+  doubleQuoted: '<<"EOF"',
+  hereString: "<<<",
+  singleQuoted: "<<'EOF'",
+  unquoted: "<<EOF",
+} as const;
 
 function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -63,6 +73,22 @@ function NoticeText({
           values={{ exitCode: notice.exitCode }}
         />
       );
+    case "here-document-expansion":
+      return (
+        <FormattedMessage
+          {...terminalMessages.hereDocumentExpansion}
+          values={{ example: hereDocumentForms.singleQuoted }}
+        />
+      );
+    case "here-document-forms":
+      return (
+        <FormattedMessage
+          {...terminalMessages.hereDocumentForms}
+          values={hereDocumentForms}
+        />
+      );
+    case "here-document-too-large":
+      return <FormattedMessage {...terminalMessages.hereDocumentTooLarge} />;
     case "incomplete-line":
       return <FormattedMessage {...terminalMessages.incompleteLine} />;
     case "interrupted":
@@ -74,6 +100,8 @@ function NoticeText({
           values={{ program: notice.program }}
         />
       );
+    case "paste-multiple-commands":
+      return <FormattedMessage {...terminalMessages.pasteMultipleCommands} />;
     case "runtime-error":
       return <FormattedMessage {...terminalMessages.runtimeError} />;
     case "session-expired":
@@ -113,6 +141,16 @@ function LineContent({
             {intl.formatMessage(terminalMessages.runbookTag)}
           </span>
         ) : null}
+        {line.text}
+      </>
+    );
+  }
+  if (line.kind === "here-document") {
+    return (
+      <>
+        <span aria-hidden="true" className={styles.prompt}>
+          {continuationSymbol}
+        </span>
         {line.text}
       </>
     );

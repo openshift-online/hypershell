@@ -65,7 +65,7 @@ describe("PlatformPoliciesPage", () => {
     const row = within(baseline as HTMLElement);
     expect(row.getByText("Audit only")).toBeTruthy();
     expect(row.getByText("Applied on 2 of 4 gateways")).toBeTruthy();
-    expect(row.getByText("1 cannot enforce and 1 pending")).toBeTruthy();
+    expect(row.getByText("1 can't enforce and 1 pending")).toBeTruthy();
     expect(row.getByText("12")).toBeTruthy();
     expect(row.getByText("All gateways")).toBeTruthy();
     expect(row.getByText("CPU request")).toBeTruthy();
@@ -95,7 +95,7 @@ describe("PlatformPoliciesPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Policy" }));
     expect(props.onSortDirectionChange).toHaveBeenCalledWith("desc");
     await userEvent.click(
-      screen.getByRole("button", { name: "Switch to Enforced..." }),
+      screen.getByRole("button", { name: "Switch to Enforced" }),
     );
     expect(props.onDialogChange).toHaveBeenCalledWith({
       kind: "global-mode",
@@ -103,7 +103,7 @@ describe("PlatformPoliciesPage", () => {
     });
     expect(
       screen.getByText(
-        "sandbox-resource-baseline cannot be enforced on 1 gateway",
+        "sandbox-resource-baseline can't be enforced on 1 gateway",
       ),
     ).toBeTruthy();
   });
@@ -140,7 +140,7 @@ describe("PlatformPoliciesPage", () => {
     expect(within(impact).getByText("Revision pending")).toBeTruthy();
     expect(
       within(impact).getByText(
-        "Cannot enforce. The VM compute driver ignores per-sandbox CPU and memory.",
+        "Can't enforce. The VM compute driver ignores per-sandbox CPU and memory.",
       ),
     ).toBeTruthy();
     expect(props.onConfirmDialog).not.toHaveBeenCalled();
@@ -182,7 +182,9 @@ describe("PlatformPoliciesPage", () => {
       ),
     ).toBeTruthy();
     await userEvent.click(
-      screen.getByRole("button", { name: "Delete policy" }),
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Delete",
+      }),
     );
     expect(props.onConfirmDialog).toHaveBeenCalledWith({
       kind: "delete",
@@ -194,7 +196,7 @@ describe("PlatformPoliciesPage", () => {
   it("presents a 403 write as a denied operation without a retry action", async () => {
     const props = renderPage({ writeFailure: "denied" });
     expect(
-      screen.getByText("You are not allowed to make this change"),
+      screen.getByText("You don't have permission to change platform policies"),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Close" }));
@@ -240,7 +242,7 @@ describe("PlatformPoliciesPage", () => {
       globalImpact: { isError: true, isLoading: false },
     });
     expect(
-      screen.getByText("Could not load the audit findings summary."),
+      screen.getByText("Couldn't load the audit findings summary."),
     ).toBeTruthy();
     expect(screen.getByRole("link", { name: "gpu-sandbox-cap" })).toBeTruthy();
   });
