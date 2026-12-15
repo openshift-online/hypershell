@@ -4,7 +4,7 @@
 
 ## What ran
 
-- A disposable Linux Kind cluster with the Red Hat proxy 1.36.10 and Istiod 1.28.10 builds. The application Gateway used an external IP on the Kind node. It reported Accepted and Programmed. The Gateway listener selected managed namespaces. This cluster used Kind networking and did not demonstrate NetworkPolicy enforcement.
+- A disposable Linux Kind cluster with the Red Hat proxy 1.36.10 and Istiod 1.28.10 builds. The application Gateway used an external IP on the Kind node. It reported Accepted and Programmed. The Gateway listener selected managed namespaces. The initial test used Kind networking. A second run installed the Kubernetes SIG Network policy controller and verified denial from the neighboring namespace.
 - OpenShell CLI, gateway and supervisor v0.1.11-rhaiv.1, Agent Sandbox v0.5.6 and cert-manager v1.21.1. The gateway ran in managed workspace mode, used hashed names and disabled gateway service forwarding. The lab enabled local CLI mTLS authentication separately from discovery. Production CLI login through RH SSO was outside the test.
 - The controller's Helm exposure values, reader certificate, default workspace setup, service discovery watch, proxy provisioning, client provisioning, exact callback registration, policy and route reconciliation, active proxy checks and authorization handler. Test harnesses called these functions. A separate in-cluster authorization harness used live discovery, treated discovered routes as served after the external reconciliation check and used the service DNS name to connect to OAuth2 Proxy. This was not a full fleet reconciliation or API authorization test.
 - OAuth2 Proxy v7.15.6, a disposable Keycloak 26.7.2 realm and a synthetic user. The Java 21 server used an in-pod TLS 1.3 hybrid frontend to a loopback HTTP port. Browser tests used Chromium with DNS overrides and test certificate pins.
@@ -19,6 +19,10 @@
 
 [Sign-in](real-signin.png) · [Authenticated application](real-backend.png)
 
+## Network isolation follow-up
+
+The [policy controller](https://github.com/kubernetes-sigs/kube-network-policies/tree/f2b341915cb8a0f1fc40be9368c0afe19eaf62c2) ran on the same disposable Kind node. A sibling gateway pod could reach its own gateway on 8080. Direct TCP connections to the test supervisor on 9443, the OAuth2 Proxy pod on 4443 and the authorization service on 19001 failed. Packet verdicts showed denied traffic. With the baseline controller grant to supervisor listeners removed, Chromium still completed login, credential checks and the authenticated WebSocket test.
+
 ## Remaining qualification
 
-Test a continuously running production controller with actual API and UI state, enforcing CNI, RH SSO, public opt-out, isolation across gateways, rejection and replacement of enforcement resources, rotation, lease expiry, controlled cutover and rollback. Confirm each physical cluster independently. No production traffic was moved.
+Test a continuously running production controller with actual API and UI state, the target CNI on each cluster, RH SSO, public opt-out, isolation across gateways, rejection and replacement of enforcement resources, rotation, lease expiry, controlled cutover and rollback. Confirm each physical cluster independently. No production traffic was moved.

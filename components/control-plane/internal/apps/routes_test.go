@@ -523,3 +523,20 @@ func TestWaitForAppliedWithdrawal(t *testing.T) {
 		t.Fatal("did not resume filter release")
 	}
 }
+
+// Verifies: OSG-SVCX-09.01
+func TestSupervisorHasNoImplicitControllerGrant(t *testing.T) {
+	k := newCluster(t)
+	ns := testGateway().Namespace
+	if err := isolateSupervisor(t.Context(), k, ns); err != nil {
+		t.Fatal(err)
+	}
+	obj, err := k.Tracker().Get(gvrNetworkPolicy, ns, "hypershell-services")
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := obj.(*unstructured.Unstructured).Object["spec"]
+	if nested(spec, "podSelector", "matchLabels", "openshell.ai/boundary-role") != "supervisor" || only(spec, "policyTypes") != "Ingress" || len(entries(spec, "ingress")) != 0 {
+		t.Fatal("workspace setup must isolate supervisors before adding the Envoy policy")
+	}
+}
