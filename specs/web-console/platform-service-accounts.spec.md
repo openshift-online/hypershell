@@ -518,7 +518,7 @@ After a successful create (WEB-PSA-09) or regenerate (WEB-PSA-13), the console S
 
 - The title SHALL name the account and say that it was created, or that this is its new client secret.
 - An info alert SHALL say to save the client secret before closing the dialog, that this is the only time HyperShell shows it, and that it is used with the client ID to log in. After a regenerate, the alert SHALL also say that the previous secret has stopped working and that anything still using it must be updated.
-- The client ID SHALL be a read-only copyable value with a localized copy name and visible copy feedback.
+- The client ID SHALL be a read-only copyable value with visible copy feedback. It is an identifier, not a command, so it SHALL use PatternFly `ClipboardCopy` (identifier copy in `patterns/command-output.md`). Its copy control and its text SHALL each have a localized accessible name that names the account, for example "Copy client ID for fleet-bot" and "Client ID for fleet-bot".
 - The client secret SHALL be hidden by default, SHALL have a named control to reveal and hide it, and SHALL have a named copy control. Copy success and copy failure SHALL be announced through a live region. A revealed secret SHALL NOT be truncated.
 - An expandable section, expanded by default, SHALL show how to log in with `hsctl`: save the secret to a file only the user can read, then run `hsctl login --url <API URL> --client-id <client ID> --client-secret-file <file>` (PLAT-PSA-16). It SHALL state that `hsctl` refuses a secret on the command line.
 - An expandable section, collapsed by default, SHALL show how to use the account in a CI job: set `HSCTL_URL`, `HSCTL_CLIENT_ID`, and `HSCTL_CLIENT_SECRET` from the CI secret store, then run `hsctl` commands (PLAT-PSA-16).
@@ -556,6 +556,13 @@ The secret SHALL exist only in the dialog's local component state (WEB-UIEX-05).
 - WHEN the secret dialog opens
 - THEN its title SHALL say that this is the new client secret for `fleet-bot`
 - AND its alert SHALL say that the previous secret has stopped working
+
+#### Scenario: WEB-PSA-11.05 -- Client ID copy names the account
+
+- GIVEN the secret dialog is open after creating `fleet-bot`
+- WHEN assistive technology reads the client ID
+- THEN the client ID text SHALL have an accessible name that names the client ID and `fleet-bot`
+- AND its copy control SHALL have an accessible name that names copying the client ID of `fleet-bot`
 
 ---
 
