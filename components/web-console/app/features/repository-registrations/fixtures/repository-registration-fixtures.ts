@@ -104,11 +104,17 @@ export const someImportedResources: RepositoryImportedResources = {
   total: 18,
 };
 
+/**
+ * The reason of a refused delete of `payments`. The API gives the same text
+ * as the read-time `delete_refusal` and as the `409` reason (PLAT-DATA-46.08).
+ */
+export const repositoryInUseReason =
+  "payments is referenced by agent runtimes reviewer (ar-1) of gateway team-gw.";
+
 /** A registration whose delete the API refuses before confirm. */
 export const refusedImportedResources: RepositoryImportedResources = {
   ...someImportedResources,
-  deleteRefusal:
-    "payments is referenced by agent runtimes reviewer (ar-1) of gateway team-gw.",
+  deleteRefusal: repositoryInUseReason,
 };
 
 /** The `Verified` registration `payments` with its delete impact. */

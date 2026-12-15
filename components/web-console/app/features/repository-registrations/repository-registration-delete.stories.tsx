@@ -18,6 +18,7 @@ import {
   noImportedResources,
   pendingRepositoryRegistration,
   refusedImportedResources,
+  repositoryInUseReason,
   someImportedResources,
 } from "./fixtures/repository-registration-fixtures";
 import { RepositoryRegistrationDeleteModal } from "./repository-registration-delete-modal";
@@ -27,7 +28,8 @@ import { RepositoryRegistrationOperationsContext } from "./use-repository-regist
 
 /*
  * The "Delete" state vocabulary of WEB-REPO-09 to WEB-REPO-16. Values are
- * synthetic. Reason text includes markup to show that it renders as text.
+ * synthetic and realistic. The unit tests of the modal prove that API reason
+ * text with markup renders as text (WEB-REPO-16.06).
  */
 
 type ImpactScenario = "error" | "loading" | RepositoryImportedResources | null;
@@ -86,8 +88,7 @@ function deleteResponse(deletion: DeleteScenario | undefined): Promise<void> {
       return Promise.reject(
         new RepositoryRegistrationOperationError("conflicted", {
           code: "repository_in_use",
-          detail:
-            "<b>payments</b> is referenced by agent runtimes reviewer (ar-1) of gateway team-gw.",
+          detail: repositoryInUseReason,
           statusCode: 409,
         }),
       );
@@ -309,7 +310,11 @@ export const Deleting: Story = {
 export const InUse: Story = {
   args: { ...single, deletion: "in-use" },
   name: "In use",
-  play: confirmDelete,
+  play: async (context) => {
+    await confirmDelete(context);
+    const screen = screenOf(context.canvasElement);
+    await expect(await screen.findByText(repositoryInUseReason)).toBeVisible();
+  },
 };
 
 export const Denied: Story = {
