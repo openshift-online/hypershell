@@ -86,10 +86,25 @@ func (c *controller) Check(ctx context.Context, in *auth.CheckRequest) (*auth.Ch
 	req := in.GetAttributes().GetRequest().GetHttp()
 	host := strings.TrimSuffix(req.GetHost(), ":443")
 	r, ok, public := c.lookup(host)
-	if !ok || in.Attributes.ContextExtensions["installation"] != r.Version {
+	if !ok {
 		return deny(tp.StatusCode_NotFound), nil
 	}
 	h := req.Headers
+	if c.appGateway {
+		// The application Gateway checks every request on the service
+		// filter chain. The TLS SNI must name the requested host
+		// (OSG-SVCX-08), and the host must have a served route.
+		if in.GetAttributes().GetTlsSession().GetSni() != host || !c.isServed(host) {
+			return deny(tp.StatusCode_NotFound), nil
+		}
+		// The OAuth2 Proxy serves the sign-in and callback paths of the
+		// host; it needs the session cookies but no identity header.
+		if strings.HasPrefix(req.GetPath(), "/oauth2/") {
+			return &auth.CheckResponse{Status: &status.Status{}, HttpResponse: &auth.CheckResponse_OkResponse{OkResponse: &auth.OkHttpResponse{HeadersToRemove: []string{"authorization", "proxy-authorization", "x-hypershell-user-id", "x-hypershell-name", "x-hypershell-email"}}}}, nil
+		}
+	} else if in.Attributes.ContextExtensions["installation"] != r.Version {
+		return deny(tp.StatusCode_NotFound), nil
+	}
 	if origin := h["origin"]; origin != "" && origin != "https://"+host {
 		return deny(tp.StatusCode_Forbidden), nil
 	}
@@ -122,4 +137,10 @@ func (c *controller) Check(ctx context.Context, in *auth.CheckRequest) (*auth.Ch
 		return deny(tp.StatusCode_NotFound), nil
 	}
 	return &auth.CheckResponse{Status: &status.Status{}, HttpResponse: &auth.CheckResponse_OkResponse{OkResponse: allow}}, nil
+}
+
+func (c *controller) isServed(host string) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.served[host]
 }

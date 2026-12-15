@@ -1,14 +1,5 @@
 package apps
 
-import (
-	"context"
-	"log/slog"
-	"time"
-
-	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
-	"google.golang.org/grpc"
-)
-
 // Stable exposure reason codes (OSG-SVCX-02, OSG-SVCX-21).
 const (
 	ReasonIngressNotConfigured  = "application_ingress_not_configured"
@@ -47,9 +38,9 @@ func (cfg *Config) applyIngressDefaults() {
 }
 
 // exposureObservation is the state the controller reports for one gateway
-// given the stored setting and the unmet gate, if any. It never reports
-// enabled: routes are served only through the application Gateway once its
-// controls are verified (OSG-SVCX-25).
+// on the direct path given the stored setting and the unmet gate or control,
+// if any. It never reports enabled: the route reconcile reports enabled only
+// after the application Gateway controls are confirmed (OSG-SVCX-25).
 func exposureObservation(desired *bool, gate string) (string, string) {
 	switch {
 	case desired == nil && gate != "":
@@ -62,55 +53,4 @@ func exposureObservation(desired *bool, gate string) (string, string) {
 		return "unavailable", gate
 	}
 	return "enabling", ReasonRoutesPending
-}
-
-// report keeps every managed gateway on this cluster informed of its
-// exposure state: unavailable while an ingress gate is unmet, otherwise
-// pending application routes. It discovers nothing, creates no Kubernetes or
-// identity-provider resource, and acknowledges each exposure generation it
-// has evaluated.
-func report(ctx context.Context, conn grpc.ClientConnInterface, clusterID, gate string) error {
-	client := pb.NewGatewayServiceClient(conn)
-	tick := time.NewTicker(8 * time.Second)
-	defer tick.Stop()
-	if gate != "" {
-		slog.InfoContext(ctx, "Sandbox service exposure unavailable", "reason", gate)
-	} else {
-		slog.InfoContext(ctx, "Sandbox service exposure waiting for application routes", "reason", ReasonRoutesPending)
-	}
-	for {
-		for page := int32(1); ctx.Err() == nil; page++ {
-			call, cancel := context.WithTimeout(ctx, 8*time.Second)
-			list, err := client.ListGateways(call, &pb.ListGatewaysRequest{Page: page, Size: 100, ClusterId: &clusterID})
-			cancel()
-			if err != nil {
-				slog.WarnContext(ctx, "List gateways for service exposure failed", "error", err)
-				break
-			}
-			for _, gw := range list.Items {
-				if gw.GetClusterId() != clusterID || gw.GetWorkspaceMode() != "managed" {
-					continue
-				}
-				// The API server latches the acknowledged generation, so a
-				// list read that is older than a concurrent change only
-				// leaves that change pending.
-				req := &pb.SyncServicesRequest{Namespace: gw.GetNamespace(), ObservedExposureGeneration: gw.GetServiceExposureGeneration()}
-				req.ExposureState, req.ExposureReason = exposureObservation(gw.ServiceDiscoveryEnabled, gate)
-				call, cancel := context.WithTimeout(ctx, 4*time.Second)
-				_, err := client.SyncServices(call, req)
-				cancel()
-				if err != nil {
-					slog.WarnContext(ctx, "Service exposure report failed", "namespace", gw.GetNamespace(), "error", err)
-				}
-			}
-			if len(list.Items) < 100 {
-				break
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-tick.C:
-		}
-	}
 }

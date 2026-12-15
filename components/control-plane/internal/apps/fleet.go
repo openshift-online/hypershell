@@ -22,7 +22,7 @@ func (c *controller) isEnabled(name string) bool {
 
 var gatewayNamespace = regexp.MustCompile("^openshell-[0-9a-f]{16}$")
 
-func (c *controller) fleet(ctx context.Context, d dynamic.Interface, conn grpc.ClientConnInterface, clusterID string, admin *keycloak.Client, cfg Config, keys oidc.KeySet) {
+func (c *controller) fleet(ctx context.Context, d dynamic.Interface, conn grpc.ClientConnInterface, clusterID string, admin *keycloak.Client, cfg Config, keys oidc.KeySet, in *ingress) {
 	client := pb.NewGatewayServiceClient(conn)
 	children := map[string]context.CancelFunc{}
 	pendingDelete := map[string]bool{}
@@ -53,6 +53,11 @@ func (c *controller) fleet(ctx context.Context, d dynamic.Interface, conn grpc.C
 					continue
 				}
 				live[ns] = true
+				c.mu.Lock()
+				if c.records != nil {
+					c.records[g.Name] = recordOf(gw)
+				}
+				c.mu.Unlock()
 				if children[ns] != nil {
 					continue
 				}
@@ -60,6 +65,9 @@ func (c *controller) fleet(ctx context.Context, d dynamic.Interface, conn grpc.C
 				children[ns] = stop
 				go c.sync(child, conn, g)
 				go c.manage(child, d, admin, cfg, g, keys)
+				if in != nil {
+					go c.routes(child, in, g)
+				}
 			}
 			if len(list.Items) < 100 {
 				complete = true
@@ -72,6 +80,13 @@ func (c *controller) fleet(ctx context.Context, d dynamic.Interface, conn grpc.C
 					stop()
 					delete(children, ns)
 					pendingDelete[ns] = true
+				}
+			}
+			// Withdraw the application Gateway objects of deleted gateways,
+			// routes first, only after a complete list (OSG-SVCX-18).
+			if in != nil {
+				if err := in.cleanup(ctx, live); err != nil {
+					slog.WarnContext(ctx, "Could not clean up application routes", "error", err)
 				}
 			}
 			for ns := range pendingDelete {
@@ -111,6 +126,7 @@ func (c *controller) manage(ctx context.Context, d dynamic.Interface, admin *key
 		delete(c.connected, g.Name)
 		delete(c.disabled, g.Name)
 		delete(c.proxies, g.Name)
+		delete(c.records, g.Name)
 		c.reindexLocked(time.Now())
 	}()
 	for {

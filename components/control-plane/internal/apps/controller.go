@@ -49,6 +49,11 @@ type Config struct {
 	// enforcement configuration; empty keeps exposure unavailable.
 	GatewayName, GatewayNamespace, ListenerName string
 	TLSEnforcementApproval                      string
+	// AuthorizationTLSDir holds tls.crt, tls.key and ca.crt of the
+	// controller's authorization listener that the application Gateway
+	// calls for every request (OSG-SVCX-24). Defaults to
+	// /etc/hypershell-service-authz.
+	AuthorizationTLSDir string
 }
 type Gateway struct {
 	InlineCA, AuthName, AuthIP                                         string
@@ -79,6 +84,14 @@ type controller struct {
 	verifiers map[string]*oidc.IDTokenVerifier
 	domain    string
 	kube      kubernetes.Interface
+	// Application Gateway runtime (OSG-SVCX-21 to OSG-SVCX-25).
+	appGateway     bool
+	clusterChecked bool
+	clusterReason  string
+	records        map[string]routingRecord
+	exposure       map[string][2]string
+	served         map[string]bool
+	servedBy       map[string]string
 }
 
 func roots(path string) (*x509.CertPool, error) {
@@ -252,19 +265,11 @@ func Run(ctx context.Context, kube kubernetes.Interface, path string, conn grpc.
 		return err
 	}
 	cfg.applyIngressDefaults()
-	if gate := IngressGate(cfg); gate != "" {
-		if conn == nil {
-			return fmt.Errorf("application ingress unavailable: %s", gate)
-		}
-		return report(ctx, conn, clusterID, gate)
-	}
-	// Routes are served only through the application Gateway once its
-	// controls are verified (OSG-SVCX-22 to -25). Until that renderer exists,
-	// a managed cluster with every gate met reports enabling with
-	// application_routes_pending and starts no per-gateway proxy, identity
-	// provider client or authorization runtime.
 	if conn != nil {
-		return report(ctx, conn, clusterID, "")
+		return runManaged(ctx, kube, cfg, conn, &ingress{cfg: cfg, d: d}, clusterID, restart)
+	}
+	if gate := IngressGate(cfg); gate != "" {
+		return fmt.Errorf("application ingress unavailable: %s", gate)
 	}
 	if !strings.HasPrefix(cfg.Issuer, "https://") || cfg.Domain == "" || len(cfg.Gateways) == 0 && cfg.ProxyImage == "" {
 		return errors.New("apps domain, HTTPS issuer and gateways required")
@@ -339,7 +344,7 @@ func Run(ctx context.Context, kube kubernetes.Interface, path string, conn grpc.
 		admin := keycloak.NewAppsClient(serverURL, realm, cfg.AdminID, strings.TrimSpace(string(secret)), client)
 		go c.callbacks(ctx, admin, cfg.Gateways)
 		if cfg.ProxyImage != "" && conn != nil && d != nil && clusterID != "" {
-			go c.fleet(ctx, d, conn, clusterID, admin, cfg, keys)
+			go c.fleet(ctx, d, conn, clusterID, admin, cfg, keys, nil)
 		}
 	}
 	go func() { done <- server.Serve(l) }()
@@ -372,4 +377,26 @@ func (c *controller) supervisorIPs(ctx context.Context, ns string) (map[string]b
 	}
 
 	return allowed, nil
+}
+
+// newController builds the managed runtime: the identity-provider client,
+// the key set for token verification and the controller state.
+func newController(ctx context.Context, kube kubernetes.Interface, cfg Config, conn grpc.ClientConnInterface, restart RestartSandbox) (*controller, *keycloak.Client, oidc.KeySet, error) {
+	ca, err := roots(cfg.IssuerCA)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: ca, MinVersion: tls.VersionTLS13, VerifyConnection: hybridtls.Verify}}}
+	keys := oidc.NewRemoteKeySet(oidc.ClientContext(ctx, client), strings.TrimSuffix(cfg.Issuer, "/")+"/protocol/openid-connect/certs")
+	secret, err := os.ReadFile(cfg.AdminSecretFile)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	serverURL, realm, ok := strings.Cut(cfg.Issuer, "/realms/")
+	if !ok || realm == "" || strings.Contains(realm, "/") {
+		return nil, nil, nil, errors.New("invalid Keycloak issuer")
+	}
+	admin := keycloak.NewAppsClient(serverURL, realm, cfg.AdminID, strings.TrimSpace(string(secret)), client)
+	c := &controller{restart: restart, managed: conn != nil, proxies: map[string]Gateway{}, disabled: map[string]bool{}, connected: map[string]bool{}, enabled: map[string]bool{}, public: map[string]string{}, kube: kube, domain: cfg.Domain, views: map[string][]route{}, verifiers: map[string]*oidc.IDTokenVerifier{}, records: map[string]routingRecord{}, exposure: map[string][2]string{}, served: map[string]bool{}, servedBy: map[string]string{}}
+	return c, admin, keys, nil
 }

@@ -1,0 +1,352 @@
+package apps
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/openshift-online/hypershell/components/control-plane/internal/hybridtls"
+
+	auth "github.com/envoyproxy/go-control-plane/envoy/service/auth/v3"
+	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+)
+
+const (
+	defaultAuthorizationTLSDir = "/etc/hypershell-service-authz"
+	stateLegacyRouting         = "legacy_routing"
+	routingLegacy              = "legacy"
+	routingDisabled            = "disabled"
+)
+
+// routingRecord is the transitional routing record and cutover phase of a
+// managed gateway (OSG-SVXT-01, OSG-SVXT-02).
+type routingRecord struct {
+	known   bool
+	record  string
+	phase   string
+	desired *bool
+}
+
+func recordOf(gw *pb.Gateway) routingRecord {
+	r := routingRecord{phase: gw.GetServiceRoutingCutoverPhase(), desired: gw.ServiceDiscoveryEnabled}
+	if gw.GatewayServiceRouting != nil {
+		r.known, r.record = true, gw.GetGatewayServiceRouting()
+	}
+	return r
+}
+
+// directPath reports whether the gateway serves its services through the
+// application Gateway: the record is disabled and no cutover step is in
+// progress (OSG-SVXT-02).
+func (r routingRecord) directPath() bool {
+	return r.known && r.record == routingDisabled && r.phase != "requested" && r.phase != "switching"
+}
+
+// legacyObservation is the state of a legacy gateway: no application route,
+// and cutover_available only when the replacement path is ready
+// (OSG-SVXT-01, OSG-SVXT-02 precondition 3).
+func legacyObservation(r routingRecord, unmet string) (string, string, bool) {
+	if !r.known || r.record != routingLegacy || r.phase == "requested" || r.phase == "switching" {
+		return "", "", false
+	}
+	if unmet != "" {
+		return stateLegacyRouting, unmet, true
+	}
+	return stateLegacyRouting, ReasonCutoverAvailable, true
+}
+
+// observe returns the exposure state the controller reports for a gateway
+// given its record and the first unmet cluster gate or control. ok is false
+// when the controller has nothing new to report: the record is absent (the
+// gateway reconciler establishes it first) or a cutover step owns the state.
+func observe(r routingRecord, unmet string) (string, string, bool) {
+	if state, reason, ok := legacyObservation(r, unmet); ok {
+		return state, reason, true
+	}
+	if !r.directPath() {
+		return "", "", false
+	}
+	state, reason := exposureObservation(r.desired, unmet)
+	return state, reason, true
+}
+
+// reportUnmet keeps every managed gateway informed while a gate or a
+// cluster-level control is unmet, and withdraws every application route and
+// control on the cluster, routes first (OSG-SVCX-21, OSG-SVCX-25).
+func reportUnmet(ctx context.Context, conn grpc.ClientConnInterface, in *ingress, clusterID, unmet string) error {
+	client := pb.NewGatewayServiceClient(conn)
+	tick := time.NewTicker(8 * time.Second)
+	defer tick.Stop()
+	slog.InfoContext(ctx, "Sandbox service exposure unavailable", "reason", unmet)
+	for {
+		if err := in.withdrawAll(ctx); err != nil {
+			slog.WarnContext(ctx, "Could not withdraw application routes", "error", err)
+		}
+		forEachManaged(ctx, client, clusterID, func(gw *pb.Gateway) {
+			state, reason, ok := observe(recordOf(gw), unmet)
+			if !ok {
+				return
+			}
+			req := &pb.SyncServicesRequest{Namespace: gw.GetNamespace(), ObservedExposureGeneration: gw.GetServiceExposureGeneration(), ExposureState: state, ExposureReason: reason}
+			call, cancel := context.WithTimeout(ctx, 4*time.Second)
+			_, err := client.SyncServices(call, req)
+			cancel()
+			if err != nil {
+				slog.WarnContext(ctx, "Service exposure report failed", "namespace", gw.GetNamespace(), "error", err)
+			}
+		})
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-tick.C:
+		}
+	}
+}
+
+// forEachManaged pages through the managed gateways of this cluster. It
+// returns false when a page could not be read.
+func forEachManaged(ctx context.Context, client pb.GatewayServiceClient, clusterID string, fn func(*pb.Gateway)) bool {
+	for page := int32(1); ctx.Err() == nil; page++ {
+		call, cancel := context.WithTimeout(ctx, 8*time.Second)
+		list, err := client.ListGateways(call, &pb.ListGatewaysRequest{Page: page, Size: 100, ClusterId: &clusterID})
+		cancel()
+		if err != nil {
+			slog.WarnContext(ctx, "List gateways for service exposure failed", "error", err)
+			return false
+		}
+		for _, gw := range list.Items {
+			if gw.GetClusterId() == clusterID && gw.GetWorkspaceMode() == "managed" {
+				fn(gw)
+			}
+		}
+		if len(list.Items) < 100 {
+			return true
+		}
+	}
+	return false
+}
+
+// authorizationTLS loads the serving certificate of the controller's
+// authorization listener. Go code leaves curves and ciphers unset and
+// verifies the hybrid key exchange (SEC-STD-05).
+func authorizationTLS(dir string) (*tls.Config, string, error) {
+	if dir == "" {
+		dir = defaultAuthorizationTLSDir
+	}
+	cert, err := tls.LoadX509KeyPair(filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key"))
+	if err != nil {
+		return nil, "", err
+	}
+	ca, err := os.ReadFile(filepath.Join(dir, "ca.crt"))
+	if err != nil {
+		return nil, "", err
+	}
+	return &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}, VerifyConnection: hybridtls.Verify}, string(ca), nil
+}
+
+// clusterLoop evaluates the cluster gates and the cluster-level controls
+// before each change and on each resync. While one is unmet it detaches
+// every application route (OSG-SVCX-21, OSG-SVCX-25).
+func (c *controller) clusterLoop(ctx context.Context, in *ingress) {
+	for {
+		unmet := clusterGate(ctx, in.d, in.cfg, time.Now())
+		if unmet == "" {
+			reason, err := in.ensureCluster(ctx)
+			if err != nil {
+				slog.WarnContext(ctx, "Could not confirm application ingress controls", "reason", reason, "error", err)
+			}
+			unmet = reason
+		}
+		if unmet != "" {
+			if _, err := in.detachRoutes(ctx, labelAppIngress+"=true", nil); err != nil {
+				slog.WarnContext(ctx, "Could not detach application routes", "error", err)
+			}
+		}
+		c.mu.Lock()
+		changed := c.clusterReason != unmet || !c.clusterChecked
+		c.clusterReason, c.clusterChecked = unmet, true
+		c.mu.Unlock()
+		if changed {
+			slog.InfoContext(ctx, "Application ingress evaluated", "reason", unmet)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(5 * time.Second):
+		}
+	}
+}
+
+// routes reconciles the application Gateway objects of one gateway and
+// records the exposure state that sync reports for it.
+func (c *controller) routes(ctx context.Context, in *ingress, g Gateway) {
+	defer func() {
+		c.mu.Lock()
+		delete(c.exposure, g.Name)
+		c.mu.Unlock()
+	}()
+	for {
+		c.reconcileRoutes(ctx, in, g, time.Now())
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(3 * time.Second):
+		}
+	}
+}
+
+func (c *controller) reconcileRoutes(ctx context.Context, in *ingress, g Gateway, now time.Time) {
+	c.mu.RLock()
+	rec, checked, unmet := c.records[g.Name], c.clusterChecked, c.clusterReason
+	enabled := c.enabled[g.Name]
+	_, authReady := c.proxies[g.Name]
+	var services []appService
+	for _, r := range c.index {
+		if r.Gateway.Name == g.Name && now.Before(r.Until) {
+			services = append(services, appService{Host: r.Host, IP: r.IP})
+		}
+	}
+	c.mu.RUnlock()
+	if !checked {
+		return
+	}
+	set := func(state, reason string, ok bool) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if ok {
+			c.exposure[g.Name] = [2]string{state, reason}
+		} else {
+			delete(c.exposure, g.Name)
+		}
+	}
+	serve := rec.directPath() && enabled && unmet == ""
+	if !serve {
+		// Legacy gateways, cutovers in progress, disabled exposure and
+		// unmet gates serve no application route.
+		if _, err := in.reconcileGateway(ctx, g, nil, false); err != nil {
+			slog.WarnContext(ctx, "Could not withdraw application routes", "gateway", g.Name, "error", err)
+		}
+		set(observe(rec, unmet))
+		return
+	}
+	res, err := in.reconcileGateway(ctx, g, services, authReady)
+	if err != nil {
+		slog.WarnContext(ctx, "Application route reconcile incomplete", "gateway", g.Name, "error", err)
+	}
+	c.mu.Lock()
+	for host := range c.served {
+		if c.index[host].Gateway.Name == g.Name || c.servedBy[host] == g.Name {
+			delete(c.served, host)
+		}
+	}
+	for host := range res.Served {
+		c.served[host] = true
+		c.servedBy[host] = g.Name
+	}
+	c.mu.Unlock()
+	set("enabled", res.reason(), true)
+}
+
+// observation is the state sync reports for a gateway; ok is false while
+// nothing new is known.
+func (c *controller) observation(name string) (string, string, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	o, ok := c.exposure[name]
+	return o[0], o[1], ok
+}
+
+// runManaged runs service exposure for a managed cluster: discovery, lazy
+// authentication resources, the authorization listener and the application
+// Gateway route renderer.
+func runManaged(ctx context.Context, kube kubernetes.Interface, cfg Config, conn grpc.ClientConnInterface, in *ingress, clusterID string, restart RestartSandbox) error {
+	if gate := IngressGate(cfg); gate != "" {
+		return reportUnmet(ctx, conn, in, clusterID, gate)
+	}
+	tc, ca, err := authorizationTLS(cfg.AuthorizationTLSDir)
+	if err != nil || cfg.ProxyImage == "" || cfg.AdminID == "" || !strings.HasPrefix(cfg.Issuer, "https://") || kube == nil || in.d == nil || clusterID == "" {
+		if err != nil {
+			slog.WarnContext(ctx, "Authorization listener not configured", "error", err)
+		}
+		return reportUnmet(ctx, conn, in, clusterID, ReasonAuthorizationUnavailable)
+	}
+	in.authzCA = ca
+	if in.confirm == nil {
+		in.confirm = istiodConfirmer{kube: kube}
+	}
+	c, admin, keys, err := newController(ctx, kube, cfg, conn, restart)
+	if err != nil {
+		return err
+	}
+	c.appGateway = true
+	go c.clusterLoop(ctx, in)
+	go c.fleet(ctx, in.d, conn, clusterID, admin, cfg, keys, in)
+	l, err := net.Listen("tcp", fmt.Sprintf(":%d", authzPort))
+	if err != nil {
+		return err
+	}
+	server := grpc.NewServer(grpc.Creds(credentials.NewTLS(tc)))
+	auth.RegisterAuthorizationServer(server, c)
+	defer server.Stop()
+	done := make(chan error, 1)
+	go func() { done <- server.Serve(l) }()
+	select {
+	case <-ctx.Done():
+		return nil
+	case err := <-done:
+		if errors.Is(err, grpc.ErrServerStopped) {
+			return nil
+		}
+		return err
+	}
+}
+
+// istiodConfirmer reads the Envoy configuration that the OpenShift Gateway
+// control plane generated for every Envoy pod of the application Gateway.
+type istiodConfirmer struct {
+	kube kubernetes.Interface
+}
+
+func (i istiodConfirmer) Confirm(ctx context.Context, cfg Config) (EnvoyState, error) {
+	pods, err := i.kube.CoreV1().Pods(cfg.GatewayNamespace).List(ctx, meta.ListOptions{LabelSelector: labelGatewayName + "=" + cfg.GatewayName})
+	if err != nil {
+		return EnvoyState{}, err
+	}
+	if len(pods.Items) == 0 {
+		return EnvoyState{}, errors.New("no Envoy pod for the application Gateway")
+	}
+	var merged EnvoyState
+	for n, p := range pods.Items {
+		call, cancel := context.WithTimeout(ctx, 5*time.Second)
+		raw, err := i.kube.CoreV1().Services(cfg.GatewayNamespace).ProxyGet("http", "istiod-"+istioRevision, "15014", "/debug/config_dump", map[string]string{"proxyID": p.Name + "." + p.Namespace}).DoRaw(call)
+		cancel()
+		if err != nil {
+			return EnvoyState{}, err
+		}
+		state, err := parseEnvoyDump(raw, cfg.Domain)
+		if err != nil {
+			return EnvoyState{}, err
+		}
+		// Every replica must carry the enforcement.
+		if n == 0 {
+			merged = state
+			continue
+		}
+		merged.Client = merged.Client && state.Client
+		for k := range merged.Upstreams {
+			merged.Upstreams[k] = merged.Upstreams[k] && state.Upstreams[k]
+		}
+	}
+	return merged, nil
+}

@@ -55,8 +55,12 @@ func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g 
 	for {
 		req := &pb.SyncServicesRequest{Namespace: g.GatewayNamespace, Domain: c.domain}
 		if last != nil {
-			req.ExposureState, req.ExposureReason = exposureObservation(last.ServiceDiscoveryEnabled, "")
-			req.ObservedExposureGeneration = last.GetServiceExposureGeneration()
+			// The application Gateway runtime reports the state its route
+			// reconcile observed; nothing is reported before it has one.
+			if state, reason, ok := c.observation(g.Name); ok {
+				req.ExposureState, req.ExposureReason = state, reason
+				req.ObservedExposureGeneration = last.GetServiceExposureGeneration()
+			}
 		}
 		c.mu.RLock()
 		req.Connected = c.connected[g.Name]

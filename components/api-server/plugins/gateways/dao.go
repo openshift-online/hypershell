@@ -153,6 +153,9 @@ func (d *sqlGatewayDao) Replace(ctx context.Context, gateway *Gateway) (*Gateway
 	// Exposure observations have a dedicated writer (SyncServices).
 	// The exposure generation is advanced only in SQL below.
 	omit := []string{clause.Associations, "ActiveSandboxCount", "GatewayVersion", "ObservedServiceExposureGeneration", "ServiceExposureState", "ServiceExposureReason", "ServiceExposureGeneration"}
+	// The routing record and the cutover have dedicated writers
+	// (changeServiceRouting, ReportServiceRouting, the cutover request).
+	omit = append(omit, serviceRoutingColumns...)
 	if ctx.Value(serviceManagerKey{}) != true {
 		// Only the owner/admin exposure PATCH writes the setting, so a
 		// concurrent write from a stale read cannot revert it.
@@ -179,6 +182,20 @@ func (d *sqlGatewayDao) Replace(ctx context.Context, gateway *Gateway) (*Gateway
 			db.MarkForRollback(ctx, err)
 			return nil, err
 		}
+		// Opting out ends gateway-mediated routing and a cutover that has not
+		// started switching, in the same write (OSG-SVXT-04).
+		if err := optOutServiceRouting(g2, gateway.ID); err != nil {
+			db.MarkForRollback(ctx, err)
+			return nil, err
+		}
+		var stored Gateway
+		if err := g2.Select("gateway_service_routing", "service_routing_cutover_phase", "service_routing_cutover_reason").Where("id = ?", gateway.ID).Take(&stored).Error; err != nil {
+			db.MarkForRollback(ctx, err)
+			return nil, fmt.Errorf("read service routing of gateway %s: %w", gateway.ID, err)
+		}
+		gateway.GatewayServiceRouting = stored.GatewayServiceRouting
+		gateway.ServiceRoutingCutoverPhase = stored.ServiceRoutingCutoverPhase
+		gateway.ServiceRoutingCutoverReason = stored.ServiceRoutingCutoverReason
 	}
 	return gateway, nil
 }

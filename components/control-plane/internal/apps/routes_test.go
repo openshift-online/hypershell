@@ -1,0 +1,393 @@
+package apps
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"math/big"
+	"strings"
+	"testing"
+	"time"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	k8stesting "k8s.io/client-go/testing"
+)
+
+const testDomain = "apps.example.test"
+
+func testConfig() Config {
+	cfg := Config{Domain: testDomain, GatewayName: "hypershell-apps", TLSEnforcementApproval: "SUPPORTEX-1", SystemNamespace: "hypershell-system"}
+	cfg.applyIngressDefaults()
+	return cfg
+}
+
+func testGateway() Gateway {
+	g, _ := discoveryGateway("openshell-0123456789abcdef", "managed")
+	return g
+}
+
+// cluster is a fake dynamic client that implements server-side apply as
+// create-or-replace and lets a test stamp the controller status of applied
+// policies and routes.
+type cluster struct {
+	*dynamicfake.FakeDynamicClient
+	acceptPolicies, acceptRoutes bool
+	fail                         func(resource, name string) bool
+}
+
+var listKinds = map[schema.GroupVersionResource]string{
+	gvrHTTPRoute: "HTTPRouteList", gvrBackendTLS: "BackendTLSPolicyList", gvrGateway: "GatewayList", gvrEnvoyFilter: "EnvoyFilterList",
+	gvrService: "ServiceList", gvrConfigMap: "ConfigMapList", gvrSecret: "SecretList", gvrEndpointSlice: "EndpointSliceList",
+	gvrNetworkPolicy: "NetworkPolicyList", gvrDeployment: "DeploymentList",
+}
+
+func newCluster(t *testing.T, objs ...runtime.Object) *cluster {
+	t.Helper()
+	c := &cluster{FakeDynamicClient: dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), listKinds, objs...), acceptPolicies: true, acceptRoutes: true}
+	c.PrependReactor("patch", "*", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		p := action.(k8stesting.PatchAction)
+		if c.fail != nil && c.fail(p.GetResource().Resource, p.GetName()) {
+			return true, nil, errors.New("injected apply failure")
+		}
+		var o unstructured.Unstructured
+		if err := json.Unmarshal(p.GetPatch(), &o.Object); err != nil {
+			return true, nil, err
+		}
+		gvr := p.GetResource()
+		ref := map[string]any{"name": "hypershell-apps", "namespace": "openshift-ingress", "sectionName": "https"}
+		if gvr == gvrBackendTLS && c.acceptPolicies {
+			o.Object["status"] = map[string]any{"ancestors": []any{map[string]any{"ancestorRef": ref, "conditions": []any{map[string]any{"type": "Accepted", "status": "True"}}}}}
+		}
+		if gvr == gvrHTTPRoute && c.acceptRoutes {
+			o.Object["status"] = map[string]any{"parents": []any{map[string]any{"parentRef": ref, "conditions": []any{map[string]any{"type": "Accepted", "status": "True"}, map[string]any{"type": "ResolvedRefs", "status": "True"}}}}}
+		}
+		tracker := c.Tracker()
+		if _, err := tracker.Get(gvr, p.GetNamespace(), p.GetName()); apierrors.IsNotFound(err) {
+			return true, &o, tracker.Create(gvr, &o, p.GetNamespace())
+		}
+		return true, &o, tracker.Update(gvr, &o, p.GetNamespace())
+	})
+	return c
+}
+
+// writes lists the patch and delete actions in order as "verb resource/name".
+func (c *cluster) writes() []string {
+	var out []string
+	for _, a := range c.Actions() {
+		switch a := a.(type) {
+		case k8stesting.PatchAction:
+			out = append(out, "apply "+a.GetResource().Resource+"/"+a.GetName())
+		case k8stesting.DeleteAction:
+			out = append(out, "delete "+a.GetResource().Resource+"/"+a.GetName())
+		}
+	}
+	return out
+}
+
+func indexOf(list []string, item string) int {
+	for i, v := range list {
+		if v == item {
+			return i
+		}
+	}
+	return -1
+}
+
+type fakeConfirmer struct {
+	state EnvoyState
+	err   error
+}
+
+func (f *fakeConfirmer) Confirm(context.Context, Config) (EnvoyState, error) { return f.state, f.err }
+
+func confirmedFor(g Gateway, services ...appService) *fakeConfirmer {
+	f := &fakeConfirmer{state: EnvoyState{Client: true, Upstreams: map[string]bool{upstreamCluster(proxy, g.GatewayNamespace, 4443): true}}}
+	for _, s := range services {
+		f.state.Upstreams[upstreamCluster(serviceObjectName(s.Host), g.GatewayNamespace, supervisorPort)] = true
+	}
+	return f
+}
+
+func trustSecret(g Gateway) *unstructured.Unstructured {
+	return &unstructured.Unstructured{Object: map[string]any{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]any{"name": listener, "namespace": g.GatewayNamespace}, "data": map[string]any{"ca.crt": base64.StdEncoding.EncodeToString([]byte("-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n"))}}}
+}
+
+func testService(g Gateway, name, ip string) appService {
+	return appService{Host: hostname(g.Name, "default", "demo", name, testDomain), IP: ip}
+}
+
+// Verifies: OSG-SVCX-22.05, OSG-SVCX-23.02, OSG-SVCX-24.02, OSG-SVCX-25.04
+func TestRouteAttachedOnlyAfterControlsAreConfirmed(t *testing.T) {
+	g := testGateway()
+	s := testService(g, "web", "10.0.0.2")
+	k := newCluster(t, trustSecret(g))
+	in := &ingress{cfg: testConfig(), d: k, confirm: confirmedFor(g, s), authzCA: "ca"}
+	res, err := in.reconcileGateway(t.Context(), g, []appService{s}, true)
+	if err != nil || !res.Served[s.Host] || len(res.Withheld) != 0 {
+		t.Fatalf("served %v withheld %v err %v", res.Served, res.Withheld, err)
+	}
+	w := k.writes()
+	route := indexOf(w, "apply httproutes/"+serviceObjectName(s.Host))
+	if route < 0 {
+		t.Fatalf("route not attached: %v", w)
+	}
+	for _, control := range []string{"apply networkpolicies/" + appNetworkPolicy, "apply configmaps/" + appCAConfigMap, "apply backendtlspolicies/" + proxyPolicyName, "apply services/" + serviceObjectName(s.Host), "apply endpointslices/" + serviceObjectName(s.Host), "apply backendtlspolicies/" + serviceObjectName(s.Host), "apply envoyfilters/" + gatewayFilterName(g.GatewayNamespace)} {
+		if i := indexOf(w, control); i < 0 || i > route {
+			t.Errorf("%s not applied before the route: %v", control, w)
+		}
+	}
+	if indexOf(w, "apply configmaps/"+appCAConfigMap) > indexOf(w, "apply backendtlspolicies/"+serviceObjectName(s.Host)) {
+		t.Error("trust material written after the backend policy")
+	}
+
+	for name, tc := range map[string]struct {
+		edit   func(*cluster, *fakeConfirmer)
+		auth   bool
+		reason string
+	}{
+		"backend policy not accepted": {func(k *cluster, _ *fakeConfirmer) { k.acceptPolicies = false }, true, ReasonBackendTLSRejected},
+		"client enforcement missing":  {func(_ *cluster, f *fakeConfirmer) { f.state.Client = false }, true, ReasonClientTLSUnconfirmed},
+		"upstream enforcement missing": {func(_ *cluster, f *fakeConfirmer) {
+			delete(f.state.Upstreams, upstreamCluster(serviceObjectName(s.Host), g.GatewayNamespace, supervisorPort))
+		}, true, ReasonUpstreamTLSMissing},
+		"authorization not ready": {func(*cluster, *fakeConfirmer) {}, false, ReasonAuthorizationPending},
+		"route not accepted":      {func(k *cluster, _ *fakeConfirmer) { k.acceptRoutes = false }, true, ReasonRouteNotAccepted},
+	} {
+		k := newCluster(t, trustSecret(g))
+		f := confirmedFor(g, s)
+		tc.edit(k, f)
+		in := &ingress{cfg: testConfig(), d: k, confirm: f, authzCA: "ca"}
+		res, _ := in.reconcileGateway(t.Context(), g, []appService{s}, tc.auth)
+		if res.Served[s.Host] || res.Withheld[s.Host] != tc.reason {
+			t.Errorf("%s: served %v withheld %v", name, res.Served, res.Withheld)
+		}
+		attached := indexOf(k.writes(), "apply httproutes/"+serviceObjectName(s.Host)) >= 0
+		if attached != (tc.reason == ReasonRouteNotAccepted) {
+			t.Errorf("%s: route attached=%v: %v", name, attached, k.writes())
+		}
+	}
+}
+
+// Verifies: OSG-SVCX-25.05, OSG-SVCX-05.01
+func TestWithdrawalDetachesRouteBeforeControls(t *testing.T) {
+	g := testGateway()
+	s := testService(g, "web", "10.0.0.2")
+	k := newCluster(t, trustSecret(g))
+	in := &ingress{cfg: testConfig(), d: k, confirm: confirmedFor(g, s), authzCA: "ca"}
+	if res, err := in.reconcileGateway(t.Context(), g, []appService{s}, true); err != nil || !res.Served[s.Host] {
+		t.Fatalf("setup: %v %v", res, err)
+	}
+	k.ClearActions()
+	if _, err := in.reconcileGateway(t.Context(), g, nil, false); err != nil {
+		t.Fatalf("withdraw: %v", err)
+	}
+	w := k.writes()
+	route := indexOf(w, "delete httproutes/"+serviceObjectName(s.Host))
+	if route < 0 {
+		t.Fatalf("route not detached: %v", w)
+	}
+	for _, control := range []string{"delete backendtlspolicies/" + serviceObjectName(s.Host), "delete endpointslices/" + serviceObjectName(s.Host), "delete services/" + serviceObjectName(s.Host), "delete envoyfilters/" + gatewayFilterName(g.GatewayNamespace), "delete backendtlspolicies/" + proxyPolicyName, "delete configmaps/" + appCAConfigMap, "delete networkpolicies/" + appNetworkPolicy} {
+		if i := indexOf(w, control); i < route {
+			t.Errorf("%s not removed after the route: %v", control, w)
+		}
+	}
+	// Orphans of a deleted gateway are removed by label, routes first.
+	k = newCluster(t, trustSecret(g))
+	in.d = k
+	if _, err := in.reconcileGateway(t.Context(), g, []appService{s}, true); err != nil {
+		t.Fatal(err)
+	}
+	k.ClearActions()
+	if err := in.cleanup(t.Context(), map[string]bool{}); err != nil {
+		t.Fatalf("cleanup: %v", err)
+	}
+	w = k.writes()
+	if indexOf(w, "delete httproutes/"+serviceObjectName(s.Host)) != 0 || indexOf(w, "delete services/"+serviceObjectName(s.Host)) < 0 {
+		t.Fatalf("orphan cleanup order: %v", w)
+	}
+}
+
+// Verifies: OSG-SVCX-25
+func TestPartialFailureWithholdsOnlyTheAffectedService(t *testing.T) {
+	g := testGateway()
+	good, bad := testService(g, "web", "10.0.0.2"), testService(g, "api", "10.0.0.3")
+	k := newCluster(t, trustSecret(g))
+	k.fail = func(resource, name string) bool { return resource == "endpointslices" && name == serviceObjectName(bad.Host) }
+	in := &ingress{cfg: testConfig(), d: k, confirm: confirmedFor(g, good, bad), authzCA: "ca"}
+	res, err := in.reconcileGateway(t.Context(), g, []appService{good, bad}, true)
+	if err == nil || !strings.Contains(err.Error(), "injected apply failure") {
+		t.Fatalf("partial failure not reported: %v", err)
+	}
+	if !res.Served[good.Host] || res.Withheld[bad.Host] != ReasonBackendApplyFailed {
+		t.Fatalf("served %v withheld %v", res.Served, res.Withheld)
+	}
+	if indexOf(k.writes(), "apply httproutes/"+serviceObjectName(bad.Host)) >= 0 {
+		t.Fatal("route attached for a service with a failed control")
+	}
+}
+
+func testCertificate(t *testing.T, dns string, notAfter time.Time) []byte {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{dns}, NotBefore: notAfter.Add(-48 * time.Hour), NotAfter: notAfter}
+	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+}
+
+func applicationGateway(from string) *unstructured.Unstructured {
+	return &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "gateway.networking.k8s.io/v1", "kind": "Gateway",
+		"metadata": map[string]any{"name": "hypershell-apps", "namespace": "openshift-ingress"},
+		"spec": map[string]any{"gatewayClassName": "openshift-default", "listeners": []any{map[string]any{
+			"name": "https", "port": int64(443), "protocol": "HTTPS", "hostname": "*." + testDomain,
+			"tls":           map[string]any{"mode": "Terminate", "certificateRefs": []any{map[string]any{"kind": "Secret", "name": "apps-wildcard"}}},
+			"allowedRoutes": map[string]any{"namespaces": map[string]any{"from": from}},
+		}}},
+		"status": map[string]any{"conditions": []any{map[string]any{"type": "Accepted", "status": "True"}, map[string]any{"type": "Programmed", "status": "True"}}},
+	}}
+}
+
+func wildcardSecret(cert []byte) *unstructured.Unstructured {
+	return &unstructured.Unstructured{Object: map[string]any{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]any{"name": "apps-wildcard", "namespace": "openshift-ingress"}, "data": map[string]any{"tls.crt": base64.StdEncoding.EncodeToString(cert)}}}
+}
+
+func envoyDeployment(rev string) *unstructured.Unstructured {
+	return &unstructured.Unstructured{Object: map[string]any{"apiVersion": "apps/v1", "kind": "Deployment", "metadata": map[string]any{"name": "hypershell-apps-openshift-default", "namespace": "openshift-ingress", "labels": map[string]any{labelGatewayName: "hypershell-apps", labelIstioRev: rev}}}}
+}
+
+// Verifies: OSG-SVCX-21.03, OSG-SVCX-21.04
+func TestClusterGates(t *testing.T) {
+	now := time.Now()
+	valid := testCertificate(t, "*."+testDomain, now.Add(24*time.Hour))
+	for name, tc := range map[string]struct {
+		objs []runtime.Object
+		want string
+	}{
+		"all gates met":           {[]runtime.Object{applicationGateway("Selector"), wildcardSecret(valid), envoyDeployment(istioRevision)}, ""},
+		"no gateway":              {nil, ReasonGatewayNotFound},
+		"admits every namespace":  {[]runtime.Object{applicationGateway("All"), wildcardSecret(valid), envoyDeployment(istioRevision)}, ReasonListenerRouteAdmission},
+		"expired certificate":     {[]runtime.Object{applicationGateway("Selector"), wildcardSecret(testCertificate(t, "*."+testDomain, now.Add(-time.Hour))), envoyDeployment(istioRevision)}, ReasonCertificateInvalid},
+		"certificate for a host":  {[]runtime.Object{applicationGateway("Selector"), wildcardSecret(testCertificate(t, "other."+testDomain, now.Add(time.Hour))), envoyDeployment(istioRevision)}, ReasonCertificateInvalid},
+		"other Istio revision":    {[]runtime.Object{applicationGateway("Selector"), wildcardSecret(valid), envoyDeployment("default")}, ReasonGatewayRevision},
+		"no Envoy deployment yet": {[]runtime.Object{applicationGateway("Selector"), wildcardSecret(valid)}, ReasonGatewayRevision},
+	} {
+		k := newCluster(t, tc.objs...)
+		if got := clusterGate(t.Context(), k, testConfig(), now); got != tc.want {
+			t.Errorf("%s: got %q, want %q", name, got, tc.want)
+		}
+		if w := k.writes(); len(w) != 0 {
+			t.Errorf("%s: gate evaluation wrote %v", name, w)
+		}
+	}
+	if clusterGate(t.Context(), nil, testConfig(), now) != ReasonGatewayUnverified {
+		t.Fatal("no cluster client must leave the gate unmet")
+	}
+}
+
+// Verifies: OSG-SVCX-22.01, OSG-SVCX-22.04, OSG-SVCX-23.01, OSG-SVCX-24.04
+func TestBuilders(t *testing.T) {
+	cfg, g := testConfig(), testGateway()
+	s := testService(g, "web", "10.0.0.2")
+	name := serviceObjectName(s.Host)
+
+	route := buildHTTPRoute(cfg, g, s)
+	hosts, _, _ := unstructured.NestedStringSlice(route.Object, "spec", "hostnames")
+	parents, _, _ := unstructured.NestedSlice(route.Object, "spec", "parentRefs")
+	parent := parents[0].(map[string]any)
+	if len(hosts) != 1 || hosts[0] != s.Host || parent["name"] != cfg.GatewayName || parent["namespace"] != "openshift-ingress" || parent["sectionName"] != "https" || route.GetNamespace() != g.GatewayNamespace {
+		t.Fatalf("route: %v", route.Object)
+	}
+	if route.GetLabels()[labelAppGateway] != g.GatewayNamespace || route.GetLabels()[labelAppHost] != hostLabel(s.Host) || route.GetLabels()[labelManagedBy] != appManagedBy {
+		t.Fatalf("route labels: %v", route.GetLabels())
+	}
+
+	policy := buildBackendTLSPolicy(g, s)
+	sans, _, _ := unstructured.NestedSlice(policy.Object, "spec", "validation", "subjectAltNames")
+	host, _, _ := unstructured.NestedString(policy.Object, "spec", "validation", "hostname")
+	cas, _, _ := unstructured.NestedSlice(policy.Object, "spec", "validation", "caCertificateRefs")
+	if host != s.Host || len(sans) != 1 || sans[0].(map[string]any)["type"] != "Hostname" || sans[0].(map[string]any)["hostname"] != s.Host || len(cas) != 1 || cas[0].(map[string]any)["name"] != appCAConfigMap {
+		t.Fatalf("backend policy: %v", policy.Object)
+	}
+	if _, wk, _ := unstructured.NestedFieldNoCopy(policy.Object, "spec", "validation", "wellKnownCACertificates"); wk {
+		t.Fatal("backend policy trusts a system store")
+	}
+
+	svc := buildService(g, s)
+	if _, found, _ := unstructured.NestedFieldNoCopy(svc.Object, "spec", "selector"); found {
+		t.Fatal("service has a selector")
+	}
+	slice := buildEndpointSlice(g, s)
+	eps, _, _ := unstructured.NestedSlice(slice.Object, "endpoints")
+	ports, _, _ := unstructured.NestedSlice(slice.Object, "ports")
+	if slice.GetLabels()["kubernetes.io/service-name"] != name || eps[0].(map[string]any)["addresses"].([]any)[0] != "10.0.0.2" || ports[0].(map[string]any)["port"] != int64(9443) {
+		t.Fatalf("endpoint slice: %v", slice.Object)
+	}
+
+	np := buildNetworkPolicy(cfg, g)
+	if np.GetNamespace() != g.Namespace || !strings.Contains(mustJSON(t, np.Object), `"gateway.networking.k8s.io/gateway-name":"hypershell-apps"`) || !strings.Contains(mustJSON(t, np.Object), `"port":9443`) {
+		t.Fatalf("network policy: %v", np.Object)
+	}
+
+	for _, f := range []*unstructured.Unstructured{buildClusterEnvoyFilter(cfg), buildGatewayEnvoyFilter(cfg, g, []appService{s})} {
+		sel, _, _ := unstructured.NestedStringMap(f.Object, "spec", "workloadSelector", "labels")
+		if f.GetNamespace() != "openshift-ingress" || f.GetLabels()[labelIstioRev] != istioRevision || len(sel) != 1 || sel[labelGatewayName] != cfg.GatewayName {
+			t.Fatalf("envoy filter scope: %v", f.Object)
+		}
+		raw := mustJSON(t, f.Object)
+		if !strings.Contains(raw, `"tls_minimum_protocol_version":"TLSv1_3"`) || !strings.Contains(raw, `"ecdh_curves":["X25519MLKEM768"]`) {
+			t.Fatalf("envoy filter TLS parameters: %s", raw)
+		}
+	}
+	client := mustJSON(t, buildClusterEnvoyFilter(cfg).Object)
+	if !strings.Contains(client, `"sni":"*.`+testDomain+`"`) || !strings.Contains(client, `"failure_mode_allow":false`) || !strings.Contains(client, `"portNumber":443`) {
+		t.Fatalf("client filter: %s", client)
+	}
+	upstream := mustJSON(t, buildGatewayEnvoyFilter(cfg, g, []appService{s}).Object)
+	if !strings.Contains(upstream, `"service":"`+fqdn(name, g.GatewayNamespace)+`"`) || !strings.Contains(upstream, `"portNumber":9443`) || strings.Contains(upstream, "validation_context") {
+		t.Fatalf("upstream filter must merge only TLS parameters for the exact backend: %s", upstream)
+	}
+}
+
+func mustJSON(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// Verifies: OSG-SVCX-22.05, OSG-SVCX-24.02
+func TestParseEnvoyDump(t *testing.T) {
+	g := testGateway()
+	cluster := upstreamCluster("hsapp-x", g.GatewayNamespace, 9443)
+	dump := `{"configs":[{"dynamicActiveListeners":[{"activeState":{"listener":{"filterChains":[{"filterChainMatch":{"serverNames":["*.` + testDomain + `"]},
+	"filters":[{"typedConfig":{"httpFilters":[{"typedConfig":{"@type":"type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthz","failureModeAllow":false}}]}}],
+	"transportSocket":{"typedConfig":{"commonTlsContext":{"tlsParams":{"tlsMinimumProtocolVersion":"TLSv1_3","ecdhCurves":["X25519MLKEM768"]}}}}}]}}}]},
+	{"dynamicActiveClusters":[{"cluster":{"name":"` + cluster + `","transportSocket":{"typedConfig":{"commonTlsContext":{"tlsParams":{"tlsMinimumProtocolVersion":"TLSv1_3","ecdhCurves":["X25519MLKEM768"]}}}}}},
+	{"cluster":{"name":"outbound|9443||classical.svc.cluster.local","transportSocket":{"typedConfig":{"commonTlsContext":{"tlsParams":{"tlsMinimumProtocolVersion":"TLSv1_3","ecdhCurves":["X25519"]}}}}}}]}]}`
+	state, err := parseEnvoyDump([]byte(dump), testDomain)
+	if err != nil || !state.Client || !state.Upstreams[cluster] || state.Upstreams["outbound|9443||classical.svc.cluster.local"] {
+		t.Fatalf("state %+v err %v", state, err)
+	}
+	open := strings.Replace(dump, `"failureModeAllow":false`, `"failureModeAllow":true`, 1)
+	if state, _ := parseEnvoyDump([]byte(open), testDomain); state.Client {
+		t.Fatal("fail-open authorization confirmed as a control")
+	}
+}

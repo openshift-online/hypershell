@@ -695,3 +695,37 @@ func migrationSupervisorRestart() *gormigrate.Migration {
 		return tx.Exec("ALTER TABLE gateway_services DROP COLUMN IF EXISTS staged, DROP COLUMN IF EXISTS snapshot_id, DROP COLUMN IF EXISTS restart, DROP COLUMN IF EXISTS supervisors").Error
 	}}
 }
+
+// migrationServiceRouting adds the transitional routing record and the
+// cutover columns (OSG-SVXT-01, OSG-SVXT-02). Every existing row keeps them
+// absent, and no other field, generation or observed_generation changes. The
+// trigger enforces the one-way record transitions for every writer, a later
+// migration included: absent to legacy or disabled, legacy to disabled.
+func migrationServiceRouting() *gormigrate.Migration {
+	return &gormigrate.Migration{ID: "2026121518000001", Migrate: func(tx *gorm.DB) error {
+		return tx.Exec(`ALTER TABLE gateways
+ ADD COLUMN IF NOT EXISTS gateway_service_routing TEXT CHECK (gateway_service_routing IN ('legacy','disabled')),
+ ADD COLUMN IF NOT EXISTS service_routing_cutover_phase TEXT CHECK (service_routing_cutover_phase IN ('requested','blocked','switching','completed')),
+ ADD COLUMN IF NOT EXISTS service_routing_cutover_reason TEXT,
+ ADD COLUMN IF NOT EXISTS service_routing_cutover_requested_by TEXT,
+ ADD COLUMN IF NOT EXISTS service_routing_cutover_requested_at TIMESTAMPTZ;
+CREATE OR REPLACE FUNCTION gateways_service_routing_one_way() RETURNS trigger AS $$
+BEGIN
+  IF OLD.gateway_service_routing IS NOT NULL AND NEW.gateway_service_routing IS DISTINCT FROM OLD.gateway_service_routing
+     AND NOT (OLD.gateway_service_routing = 'legacy' AND NEW.gateway_service_routing = 'disabled') THEN
+    RAISE EXCEPTION 'gateway_service_routing cannot change from % to %', OLD.gateway_service_routing, COALESCE(NEW.gateway_service_routing, 'absent')
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS gateways_service_routing_one_way ON gateways;
+CREATE TRIGGER gateways_service_routing_one_way BEFORE UPDATE OF gateway_service_routing ON gateways
+ FOR EACH ROW EXECUTE FUNCTION gateways_service_routing_one_way()`).Error
+	}, Rollback: func(tx *gorm.DB) error {
+		return tx.Exec(`DROP TRIGGER IF EXISTS gateways_service_routing_one_way ON gateways;
+DROP FUNCTION IF EXISTS gateways_service_routing_one_way();
+ALTER TABLE gateways DROP COLUMN IF EXISTS service_routing_cutover_requested_at,
+ DROP COLUMN IF EXISTS service_routing_cutover_requested_by, DROP COLUMN IF EXISTS service_routing_cutover_reason,
+ DROP COLUMN IF EXISTS service_routing_cutover_phase, DROP COLUMN IF EXISTS gateway_service_routing`).Error
+	}}
+}

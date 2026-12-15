@@ -94,6 +94,15 @@ var gatewayFieldOwnership = map[string]gatewayFieldClass{
 	// metadata, like repository_id; it is not in gatewayUpdateViolation, so an
 	// import write that records a new commit is not rejected.
 	"source_commit_sha": fieldServerOwned,
+	// The transitional routing record and cutover (OSG-SVXT-01, OSG-SVXT-02)
+	// are never written through the Replace funnel: every writer there keeps
+	// the stored values, and only the dedicated, locked writers change them
+	// (changeServiceRouting, the cutover request, ReportServiceRouting).
+	"gateway_service_routing":              fieldServerOwned,
+	"service_routing_cutover_phase":        fieldServerOwned,
+	"service_routing_cutover_reason":       fieldServerOwned,
+	"service_routing_cutover_requested_by": fieldServerOwned,
+	"service_routing_cutover_requested_at": fieldServerOwned,
 }
 
 // createWorkloadFields are the platform-managed workload fields that are never set by
@@ -163,6 +172,7 @@ func enforceGatewayFieldPolicyUpdate(ctx context.Context, kind rbac.GatewayWrite
 	incoming.ObservedServiceExposureGeneration = current.ObservedServiceExposureGeneration
 	incoming.ServiceExposureState = current.ServiceExposureState
 	incoming.ServiceExposureReason = current.ServiceExposureReason
+	preserveServiceRouting(current, incoming)
 	// target_bundle is checked before the control-plane bypass: only a
 	// platform:admin REST caller, marked by the handler, may change it
 	// (SEC-RBAC-36). Re-sending the stored value is a no-op.

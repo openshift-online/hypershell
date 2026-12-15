@@ -490,6 +490,7 @@ func init() {
 		routes.Resource(apiRouter, "gateways").HandleFunc("/services", gatewayHandler.services).Methods(http.MethodGet)
 		gatewaysRouter.HandleFunc("/{id}/services", gatewayHandler.services).Methods(http.MethodGet)
 		gatewaysRouter.HandleFunc("/{id}/services/restart", gatewayHandler.services).Methods(http.MethodPost)
+		gatewaysRouter.HandleFunc("/{id}/services/cutover", gatewayHandler.services).Methods(http.MethodPost)
 		gatewaysRouter.HandleFunc("/{id}/services/{service_id}", gatewayHandler.services).Methods(http.MethodGet, http.MethodPatch)
 		gatewaysRouter.HandleFunc("", gatewayHandler.List).Methods(http.MethodGet)
 		gatewaysRouter.HandleFunc("/placement-availability", gatewayHandler.GetPlacementAvailability).Methods(http.MethodPost)
@@ -591,6 +592,7 @@ func init() {
 	db.RegisterMigration(migrationAddSourceCommit())
 	db.RegisterMigration(migrationGatewayServices())
 	db.RegisterMigration(migrationSupervisorRestart())
+	db.RegisterMigration(migrationServiceRouting())
 }
 
 // gatewayGRPCResources declares every GatewayService method for authorization.
@@ -609,6 +611,7 @@ func gatewayGRPCResources() authz.GRPCResources {
 	// control-plane identity its own-cluster-tombstone finalization.
 	resources[method("FinalizeGatewayDeletion")] = authz.GRPCResource{Kind: "gateways", Action: authz.ActionUpdate}
 	resources[method("SyncServices")] = authz.GRPCResource{Kind: "gateways", Action: authz.ActionUpdate}
+	resources[method("ReportServiceRouting")] = authz.GRPCResource{Kind: "gateways", Action: authz.ActionUpdate}
 	resources[method("ReportSandboxEvents")] = authz.GRPCResource{Kind: "sandbox_events", Action: authz.ActionCreate}
 	return resources
 }

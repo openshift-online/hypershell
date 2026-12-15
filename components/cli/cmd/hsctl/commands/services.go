@@ -27,6 +27,32 @@ type service struct {
 	Access    string `json:"access"`
 	Version   string `json:"version"`
 	Applied   bool   `json:"applied"`
+	// LegacyURL is the gateway-mediated URL a legacy gateway serves for the
+	// service until its cutover (OSG-SVXT-02).
+	LegacyURL string `json:"legacy_url,omitempty"`
+}
+
+// serviceStatus is the STATUS column: a service on a legacy gateway is served
+// through its gateway URL (OSG-SVXT-06), otherwise the access policy is
+// applied or still applying (OSG-SVCX-20).
+func serviceStatus(s service) string {
+	switch {
+	case s.LegacyURL != "":
+		return "legacy routing"
+	case !s.Applied:
+		return "applying"
+	default:
+		return "active"
+	}
+}
+
+// serviceURL is the address that answers now: the gateway URL on a legacy
+// gateway, otherwise the application host.
+func serviceURL(s service) string {
+	if s.LegacyURL != "" {
+		return s.LegacyURL
+	}
+	return "https" + "://" + s.Host + "/"
 }
 
 func wireServices(list, get, update *cobra.Command) {
@@ -120,14 +146,10 @@ func wireServices(list, get, update *cobra.Command) {
 			}
 			tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
 			if !noHeaders {
-				fmt.Fprintln(tw, "ID\tGATEWAY\tWORKSPACE\tSANDBOX\tSERVICE\tACCESS\tURL")
+				fmt.Fprintln(tw, "ID\tGATEWAY\tWORKSPACE\tSANDBOX\tSERVICE\tACCESS\tSTATUS\tURL")
 			}
 			for _, s := range rows {
-				s.Access = accessLabel(s.Access)
-				if !s.Applied {
-					s.Access += " (pending)"
-				}
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\thttps://%s/\n", s.ID, s.Gateway, s.Workspace, s.Sandbox, s.Name, s.Access, s.Host)
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.ID, s.Gateway, s.Workspace, s.Sandbox, s.Name, accessLabel(s.Access), serviceStatus(s), serviceURL(s))
 			}
 			return tw.Flush()
 		}

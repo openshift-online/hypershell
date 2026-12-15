@@ -3,6 +3,7 @@ package gateways
 import (
 	"encoding/hex"
 	"fmt"
+	"time"
 
 	hypershellapi "github.com/openshift-online/hypershell/components/api-server/pkg/api"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
@@ -94,6 +95,19 @@ type Gateway struct {
 	// provisioning pass (PLAT-DATA-34). Control-plane-observed; never advances
 	// generation.
 	DeployedBundle *string `json:"deployed_bundle"`
+	// GatewayServiceRouting is the transitional routing record of a managed
+	// gateway (OSG-SVXT-01): "legacy", "disabled", or nil while the control
+	// plane has not established the deployed value (and for every other
+	// workspace mode). Read-only for every caller; it changes only through
+	// changeServiceRouting along the one-way transitions.
+	GatewayServiceRouting *string `json:"gateway_service_routing"`
+	// The explicit cutover (OSG-SVXT-02): phase, stable reason code, and who
+	// requested it when. Written only by the cutover request, the
+	// ReportServiceRouting path and the opt-out.
+	ServiceRoutingCutoverPhase       *string    `json:"service_routing_cutover_phase"`
+	ServiceRoutingCutoverReason      *string    `json:"service_routing_cutover_reason"`
+	ServiceRoutingCutoverRequestedBy *string    `json:"service_routing_cutover_requested_by"`
+	ServiceRoutingCutoverRequestedAt *time.Time `json:"service_routing_cutover_requested_at"`
 }
 
 type GatewayList []*Gateway

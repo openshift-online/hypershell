@@ -46,6 +46,9 @@ type serviceItem struct {
 	Access    string `json:"access"`
 	Expires   int64  `json:"expires_unix"`
 	Applied   bool   `json:"applied"`
+	// LegacyURL is the gateway-mediated URL of the service while the
+	// gateway's routing record is legacy (OSG-SVXT-01).
+	LegacyURL string `json:"legacy_url,omitempty"`
 }
 
 const (
@@ -60,6 +63,8 @@ const (
 var exposureStates = map[string]bool{
 	"not_evaluated": true, "enabling": true, "enabled": true, "disabling": true,
 	"disabled": true, "unavailable": true, "unsupported": true, "ineligible": true,
+	// A legacy managed gateway keeps its gateway-mediated routes (OSG-SVXT-01).
+	exposureLegacyRouting: true,
 }
 
 var (
@@ -153,7 +158,10 @@ func (h *gatewayGRPCHandler) SyncServices(ctx context.Context, req *pb.SyncServi
 		// is recorded and the controller activated it after the OSG-SVCX-04
 		// evaluation.
 		wanted := (gw.ServiceDiscoveryEnabled != nil && *gw.ServiceDiscoveryEnabled) ||
-			(gw.ServiceDiscoveryEnabled == nil && req.GetExposureState() == "enabled")
+			(gw.ServiceDiscoveryEnabled == nil && (req.GetExposureState() == "enabled" || req.GetExposureState() == exposureLegacyRouting))
+		// A legacy gateway reports its gateway-mediated URLs and gets no
+		// application routes (OSG-SVXT-01).
+		legacy := derefString(gw.GatewayServiceRouting) == serviceRoutingLegacy
 		active := wanted && req.Connected
 		if err := tx.Exec("INSERT INTO gateway_services (gateway_id,seen) VALUES (?,now()) ON CONFLICT DO NOTHING", gw.ID).Error; err != nil {
 			return err
@@ -188,7 +196,7 @@ func (h *gatewayGRPCHandler) SyncServices(ctx context.Context, req *pb.SyncServi
 		}
 		if active {
 			for _, r := range req.Services {
-				if r == nil || len(r.Host) > 253 || !serviceHost.MatchString(r.Host) || !strings.HasSuffix(r.Host, "."+req.Domain) || r.Version == "" || seen[r.Host] {
+				if r == nil || len(r.Host) > 253 || !serviceHost.MatchString(r.Host) || !strings.HasSuffix(r.Host, "."+req.Domain) || r.Version == "" || seen[r.Host] || !validLegacyURL(r.GetLegacyUrl()) {
 					return status.Error(codes.InvalidArgument, "invalid service")
 				}
 				if r.ExpiresUnix <= now.Unix() {
@@ -204,8 +212,10 @@ func (h *gatewayGRPCHandler) SyncServices(ctx context.Context, req *pb.SyncServi
 				if protocol == "" {
 					protocol = "http"
 				}
-				staged = append(staged, serviceItem{ID: strings.SplitN(r.Host, ".", 2)[0], GatewayID: gw.ID, Gateway: gw.Name, Host: r.Host, Workspace: r.Workspace, Sandbox: r.Sandbox, Name: r.Name, Protocol: protocol, Version: r.Version, Access: mode, Expires: r.ExpiresUnix, Applied: r.PublicAccess == public})
-				reply.Services = append(reply.Services, &pb.SandboxService{Host: r.Host, Version: r.Version, PublicAccess: public, Protocol: protocol})
+				staged = append(staged, serviceItem{ID: strings.SplitN(r.Host, ".", 2)[0], GatewayID: gw.ID, Gateway: gw.Name, Host: r.Host, Workspace: r.Workspace, Sandbox: r.Sandbox, Name: r.Name, Protocol: protocol, Version: r.Version, Access: mode, Expires: r.ExpiresUnix, Applied: r.PublicAccess == public, LegacyURL: r.GetLegacyUrl()})
+				if !legacy {
+					reply.Services = append(reply.Services, &pb.SandboxService{Host: r.Host, Version: r.Version, PublicAccess: public, Protocol: protocol})
+				}
 			}
 		}
 		data, err := json.Marshal(staged)
@@ -357,6 +367,12 @@ type inventoryRecord struct {
 	Seen                 *time.Time
 	Connected            *bool
 	Items                *string
+	// Routing record, cutover and deployed configuration (OSG-SVXT-01, 02).
+	Routing                   *string
+	CutoverPhase              *string
+	CutoverReason             *string
+	GatewayObservedGeneration int64
+	DeployedBundle            *string
 }
 
 func (rec inventoryRecord) gateway() Gateway {
@@ -368,10 +384,13 @@ func (rec inventoryRecord) fresh() bool {
 	return rec.Seen != nil && time.Since(*rec.Seen) <= heartbeatTTL && rec.Connected != nil && *rec.Connected
 }
 
-// liveItems returns unexpired services from a fresh, enabled inventory.
+// liveItems returns unexpired services from a fresh, enabled inventory, or
+// from a legacy gateway's gateway-mediated routes. legacy_url leaves the API
+// only while the routing record is legacy (OSG-SVXT-01).
 func (rec inventoryRecord) liveItems() ([]serviceItem, error) {
 	g := rec.gateway()
-	if !rec.fresh() || g.exposureState() != "enabled" || rec.Items == nil {
+	state := g.exposureState()
+	if !rec.fresh() || (state != "enabled" && state != exposureLegacyRouting) || rec.Items == nil {
 		return nil, nil
 	}
 	var items []serviceItem
@@ -380,15 +399,19 @@ func (rec inventoryRecord) liveItems() ([]serviceItem, error) {
 	}
 	now := time.Now().Unix()
 	live := items[:0]
+	legacy := derefString(rec.Routing) == serviceRoutingLegacy
 	for _, item := range items {
 		if item.Expires > now {
+			if !legacy {
+				item.LegacyURL = ""
+			}
 			live = append(live, item)
 		}
 	}
 	return live, nil
 }
 
-const inventorySelect = "g.id, g.name, g.workspace_mode AS mode, g.service_discovery_enabled AS enabled, g.service_exposure_state AS state, g.service_exposure_reason AS reason, g.service_exposure_generation AS exposure_generation, g.observed_service_exposure_generation AS observed_generation, s.seen, s.connected, s.items, COALESCE(s.supervisors,'[]') AS supervisors, COALESCE(s.restart,'{}') AS restart"
+const inventorySelect = "g.id, g.name, g.workspace_mode AS mode, g.service_discovery_enabled AS enabled, g.service_exposure_state AS state, g.service_exposure_reason AS reason, g.service_exposure_generation AS exposure_generation, g.observed_service_exposure_generation AS observed_generation, s.seen, s.connected, s.items, COALESCE(s.supervisors,'[]') AS supervisors, COALESCE(s.restart,'{}') AS restart, g.gateway_service_routing AS routing, g.service_routing_cutover_phase AS cutover_phase, g.service_routing_cutover_reason AS cutover_reason, g.observed_generation AS gateway_observed_generation, g.deployed_bundle"
 
 func (h *gatewayHandler) services(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -421,6 +444,10 @@ func (h *gatewayHandler) services(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodPost:
+		if strings.HasSuffix(r.URL.Path, "/services/cutover") {
+			requestCutover(w, r, conn, id)
+			return
+		}
 		requestRestart(w, r, conn, id)
 		return
 	case http.MethodPatch:
@@ -450,23 +477,33 @@ func (h *gatewayHandler) services(w http.ResponseWriter, r *http.Request) {
 	g := rec.gateway()
 	state := g.exposureState()
 	reason := derefString(g.ServiceExposureReason)
-	if state == "enabled" && !rec.fresh() {
+	if (state == "enabled" || state == exposureLegacyRouting) && !rec.fresh() {
 		state, reason = "unavailable", "controller_disconnected"
 	}
 	page, total := paging.apply(items)
 	result := struct {
-		ExposureEnabled *bool         `json:"exposure_enabled"`
-		State           string        `json:"state"`
-		Reason          string        `json:"reason,omitempty"`
-		Pending         bool          `json:"pending"`
-		Missing         []supervisor  `json:"missing_listeners,omitempty"`
-		Restart         *restart      `json:"restart,omitempty"`
-		Page            int           `json:"page"`
-		Size            int           `json:"size"`
-		Total           int           `json:"total"`
-		Items           []serviceItem `json:"items"`
+		ExposureEnabled *bool          `json:"exposure_enabled"`
+		State           string         `json:"state"`
+		Reason          string         `json:"reason,omitempty"`
+		Pending         bool           `json:"pending"`
+		Missing         []supervisor   `json:"missing_listeners,omitempty"`
+		Restart         *restart       `json:"restart,omitempty"`
+		Page            int            `json:"page"`
+		Size            int            `json:"size"`
+		Total           int            `json:"total"`
+		Items           []serviceItem  `json:"items"`
+		Cutover         *cutoverReview `json:"cutover,omitempty"`
 	}{ExposureEnabled: rec.Enabled, State: state, Reason: reason, Pending: g.exposurePending(), Page: paging.page, Size: len(page), Total: total, Items: page}
-	if state == "enabled" {
+	if rec.hasCutoverReview() {
+		all, missing, err := rec.reviewItems()
+		if err != nil {
+			serviceError(w, http.StatusServiceUnavailable, "inventory_unavailable", "The service inventory could not be read. Retry later.")
+			return
+		}
+		review := rec.cutoverReview(all, missing)
+		result.Cutover = &review
+	}
+	if state == "enabled" || state == exposureLegacyRouting {
 		var action restart
 		if json.Unmarshal([]byte(rec.Supervisors), &result.Missing) != nil || json.Unmarshal([]byte(rec.Restart), &action) != nil {
 			serviceError(w, http.StatusServiceUnavailable, "inventory_unavailable", "The service inventory could not be read. Retry later.")
@@ -621,7 +658,7 @@ func (s inventoryStore) serviceCounts(ctx context.Context, page []Gateway, allow
 		switch {
 		case g.exposureState() == "disabled":
 			counts[rec.ID] = 0
-		case g.exposureState() == "enabled" && rec.fresh():
+		case (g.exposureState() == "enabled" || g.exposureState() == exposureLegacyRouting) && rec.fresh():
 			items, err := rec.liveItems()
 			if err == nil {
 				counts[rec.ID] = int32(len(items))

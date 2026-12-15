@@ -191,10 +191,20 @@ func (s *sqlGatewayService) Create(ctx context.Context, gateway *Gateway) (*Gate
 	gateway.ObservedServiceExposureGeneration = 0
 	gateway.ServiceExposureState = nil
 	gateway.ServiceExposureReason = nil
+	// A gateway created with service exposure never has gateway-mediated
+	// service routing: a new managed gateway stores the routing record
+	// disabled, and every other mode leaves it absent (OSG-SVXT-01).
+	gateway.GatewayServiceRouting = nil
+	gateway.ServiceRoutingCutoverPhase = nil
+	gateway.ServiceRoutingCutoverReason = nil
+	gateway.ServiceRoutingCutoverRequestedBy = nil
+	gateway.ServiceRoutingCutoverRequestedAt = nil
 	if gateway.supportsServices() {
 		enabled := true
 		gateway.ServiceDiscoveryEnabled = &enabled
 		gateway.ServiceExposureGeneration = 1
+		disabled := serviceRoutingDisabled
+		gateway.GatewayServiceRouting = &disabled
 	}
 	gateway.CaptureTraceContext(ctx)
 	gateway, err := s.gatewayDao.Create(ctx, gateway)

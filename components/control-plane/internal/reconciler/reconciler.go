@@ -190,6 +190,14 @@ type GatewayReconciler struct {
 	// and dials grpcConn; tests inject a fake without standing up a gRPC server.
 	gatewayClientOverride pb.GatewayServiceClient
 	bootstrapAdmin        BootstrapAdminProvisioner
+	// serviceRoutingHelmOverride, when non-nil, replaces helmClient for the
+	// service routing record and cutover (OSG-SVXT-01, OSG-SVXT-02); tests
+	// inject a fake.
+	serviceRoutingHelmOverride serviceRoutingHelm
+	// routingConfirmedOff remembers namespaces whose deployed routing value
+	// was confirmed off after the record became disabled, so the opt-out
+	// check (OSG-SVXT-04) reads each release once per controller run.
+	routingConfirmedOff sync.Map
 }
 
 // gatewayServiceClient returns the GatewayServiceClient used for direct gRPC
@@ -302,6 +310,11 @@ func NewGatewayReconciler(
 	// dependencies (cert-manager, Gateway API) are evaluated per reconcile through
 	// the shared dependency discovery (CTRL-CORE-18).
 	isOpenShift := clusterPlatform == config.ClusterPlatformOpenShift
+	// No managed gateway's routing value is rendered from a default: every
+	// apply needs the reconciler's OSG-SVXT-01 decision.
+	if helmClient != nil {
+		helmClient.RequireServiceRoutingDecisions()
+	}
 	deps := gateway.NewDependencyDiscovery(clientset.Discovery())
 
 	// Keycloak is mandatory: every gateway gets a generated OIDC configuration
@@ -598,6 +611,15 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		"namespace", gw.Namespace,
 		"event_type", event.Type)
 
+	// The explicit cutover and the opt-out change run on every reconcile of a
+	// managed gateway, also at an equal generation, and never advance
+	// observed_generation (OSG-SVXT-02, OSG-SVXT-04). A pending desired change
+	// still provisions; it renders false once the record is disabled.
+	routingErr := r.reconcileServiceRoutingCutover(ctx, gw)
+	if routingErr != nil {
+		slog.InfoContext(ctx, "Gateway service routing change not complete; retrying", "gateway_id", event.ResourceID, "error", routingErr)
+	}
+
 	// The convergence gate prevents redundant re-provisioning: skip re-applying
 	// manifests only when the Gateway is converged (observed_generation ==
 	// generation). A desired-spec change advances generation past
@@ -697,6 +719,20 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		// provisioning pass can carry changed controller defaults or images
 		// into an existing gateway (OSG-SVCX-03.03).
 		if !needsTrustUpdate && !needsDefaultsUpdate && !lastPassFailed {
+			// Establish the routing record of an existing managed gateway
+			// without rendering anything (OSG-SVXT-01).
+			if err := r.establishServiceRouting(ctx, event.ResourceID, gw, gw.GetNamespace()); err != nil {
+				outcome = cpotel.OutcomeRetryable
+				reason = cpotel.ReasonDependencyNotReady
+				reconcileErr = err
+				return err
+			}
+			if routingErr != nil {
+				outcome = cpotel.OutcomeRetryable
+				reason = cpotel.ReasonDependencyNotReady
+				reconcileErr = routingErr
+				return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(routingErr), reason)
+			}
 			slog.DebugContext(ctx, "Gateway converged, skipping reconciliation", "gateway_id", event.ResourceID, "generation", gw.Generation)
 			outcome = cpotel.OutcomeNoop
 			return nil
@@ -722,6 +758,24 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		}
 		outcome = cpotel.OutcomeNoop
 		return nil
+	}
+
+	// Decide the managed gateway's routing value immediately before the pass
+	// renders values (OSG-SVXT-01). An unknown deployed value defers the whole
+	// change: nothing is written or applied and observed_generation stays.
+	if gw.GetWorkspaceMode() == managedWorkspaceMode && gw.GetNamespace() != "" {
+		render, err := r.resolveServiceRouting(ctx, gw, gw.GetNamespace())
+		if err != nil {
+			outcome = cpotel.OutcomeRetryable
+			reason = cpotel.ReasonDependencyNotReady
+			reconcileErr = r.deferServiceRouting(ctx, event.ResourceID, gw, gw.GetNamespace(), err)
+			return reconcileErr
+		}
+		if h := r.routingHelm(); h != nil {
+			routingNamespace := gw.GetNamespace()
+			h.SetServiceRoutingDecision(routingNamespace, render)
+			defer h.ClearServiceRoutingDecision(routingNamespace)
+		}
 	}
 
 	gatewayClientID, err := gatewayKeycloakClientID(event.ResourceID, gw)

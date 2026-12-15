@@ -140,6 +140,34 @@ func runStream(t *testing.T, resolver RegisteredClusterResolver, lookup RoleBind
 
 var enforcedWithAllowlist = AuthzConfig{EnforceRBAC: true, ServiceAccounts: []string{hubSA}}
 
+// A control plane reports the service inventory and the routing observation
+// only for gateways on its own cluster. A report for another cluster's gateway
+// is denied before the handler runs, so the stored inventory and routing
+// record stay unchanged.
+// Verifies: OSG-SVCX-07.01, OSG-SVXT-01
+func TestServiceReportsAreBoundToTheCallerCluster(t *testing.T) {
+	ctx := grpcCallerContext(t, spokeUsername, spokeSub)
+	tests := []struct {
+		name   string
+		method string
+		req    interface{}
+		want   codes.Code
+	}{
+		{"inventory for own namespace", gatewaySvc("SyncServices"), &pb.SyncServicesRequest{Namespace: "ns-own"}, codes.OK},
+		{"inventory for foreign namespace", gatewaySvc("SyncServices"), &pb.SyncServicesRequest{Namespace: "ns-foreign"}, codes.PermissionDenied},
+		{"routing for own namespace", gatewaySvc("ReportServiceRouting"), &pb.ReportServiceRoutingRequest{Namespace: "ns-own"}, codes.OK},
+		{"routing for foreign namespace", gatewaySvc("ReportServiceRouting"), &pb.ReportServiceRoutingRequest{Namespace: "ns-foreign"}, codes.PermissionDenied},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			called, err := runUnary(t, registeredSpokes(), fakeLookup{}, nil, enforcedWithAllowlist, ctx, tt.method, tt.req)
+			if got := status.Code(err); got != tt.want || called != (tt.want == codes.OK) {
+				t.Fatalf("handler=%v code=%s, want %s", called, got, tt.want)
+			}
+		})
+	}
+}
+
 // A registered control plane needs no role bindings. Its GetGateway is a
 // fleet-wide read (any cluster's gateway, no NOT_FOUND), while its gateway
 // writes, status writes, and record deletion stay scoped to its own cluster.

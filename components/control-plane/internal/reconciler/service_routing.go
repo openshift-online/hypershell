@@ -1,0 +1,294 @@
+package reconciler
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+
+	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/gateway"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/helm"
+	cpotel "github.com/openshift-online/hypershell/components/control-plane/internal/otel"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/servicerouting"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/watcher"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+)
+
+const managedWorkspaceMode = "managed"
+
+// serviceRoutingHelm is the Helm surface the routing record and cutover use
+// (OSG-SVXT-01, OSG-SVXT-02). *helm.ShellClient implements it.
+type serviceRoutingHelm interface {
+	GetDeployedRelease(ctx context.Context, namespace string) (*helm.DeployedRelease, error)
+	ChartMetadata(ctx context.Context) (string, string, error)
+	Upgrade(ctx context.Context, namespace string, values map[string]interface{}) error
+	SetServiceRoutingDecision(namespace string, render bool)
+	ClearServiceRoutingDecision(namespace string)
+}
+
+// errServiceRoutingUnknown marks a change deferred because the effective
+// deployed routing value could not be established (OSG-SVXT-01.03).
+var errServiceRoutingUnknown = errors.New("gateway service routing state unknown; change deferred")
+
+// serviceRoutingUnknownMessage is the condition message of a deferred change.
+const serviceRoutingUnknownMessage = "Gateway service routing state is unknown: the deployed Helm release could not be read. The change is deferred and retried."
+
+func (r *GatewayReconciler) routingHelm() serviceRoutingHelm {
+	if r.serviceRoutingHelmOverride != nil {
+		return r.serviceRoutingHelmOverride
+	}
+	if r.helmClient == nil {
+		return nil
+	}
+	return r.helmClient
+}
+
+func (r *GatewayReconciler) routingKube() kubernetes.Interface {
+	if r.policyKubeOverride != nil {
+		return r.policyKubeOverride
+	}
+	if r.clientset == nil {
+		return nil
+	}
+	return r.clientset
+}
+
+// readDeployedRouting reads the deployed release and its effective routing
+// value. A missing or unreadable release is unknown.
+func (r *GatewayReconciler) readDeployedRouting(ctx context.Context, namespace string) (*helm.DeployedRelease, helm.RoutingSetting) {
+	h := r.routingHelm()
+	if h == nil {
+		return nil, helm.RoutingUnknown
+	}
+	rel, err := h.GetDeployedRelease(ctx, namespace)
+	if err != nil {
+		slog.WarnContext(ctx, "Gateway service routing: deployed release unreadable", "namespace", namespace, "error", err)
+		return nil, helm.RoutingUnknown
+	}
+	return rel, helm.EffectiveGatewayServiceRouting(rel)
+}
+
+func (r *GatewayReconciler) reportServiceRouting(ctx context.Context, namespace string, rep servicerouting.Report) (servicerouting.Stored, error) {
+	resp, err := r.gatewayServiceClient().ReportServiceRouting(ctx, &pb.ReportServiceRoutingRequest{
+		Namespace:             namespace,
+		GatewayServiceRouting: rep.GatewayServiceRouting,
+		CutoverPhase:          rep.CutoverPhase,
+		CutoverReason:         rep.CutoverReason,
+		ExposureState:         rep.ExposureState,
+		ExposureReason:        rep.ExposureReason,
+	})
+	if err != nil {
+		return servicerouting.Stored{}, fmt.Errorf("report service routing for %s: %w", namespace, err)
+	}
+	return servicerouting.Stored{
+		GatewayServiceRouting: resp.GatewayServiceRouting,
+		CutoverPhase:          resp.GetCutoverPhase(),
+		CutoverReason:         resp.GetCutoverReason(),
+	}, nil
+}
+
+// resolveServiceRouting applies the OSG-SVXT-01 rendering table to a managed
+// gateway immediately before a pass that renders its values. It returns the
+// value to render, or errServiceRoutingUnknown when the change must be
+// deferred. It never substitutes a default for an unknown deployed value.
+func (r *GatewayReconciler) resolveServiceRouting(ctx context.Context, gw *pb.Gateway, namespace string) (bool, error) {
+	record := gw.GatewayServiceRouting
+	if !servicerouting.NeedsDeployedValue(record) {
+		return false, nil
+	}
+	_, deployed := r.readDeployedRouting(ctx, namespace)
+	d := servicerouting.Decide(record, deployed)
+	switch d.Action {
+	case servicerouting.ActionRender:
+		if d.Report != "" {
+			// A legacy record whose deployed value is off: never turn it on.
+			if _, err := r.reportServiceRouting(ctx, namespace, servicerouting.Report{GatewayServiceRouting: d.Report}); err != nil {
+				slog.WarnContext(ctx, "Gateway service routing: report disabled failed; rendering false", "namespace", namespace, "error", err)
+			}
+		}
+		return d.Render, nil
+	case servicerouting.ActionEstablish:
+		stored, err := r.reportServiceRouting(ctx, namespace, servicerouting.Report{GatewayServiceRouting: d.Report})
+		if err != nil {
+			return false, errors.Join(errServiceRoutingUnknown, err)
+		}
+		gw.GatewayServiceRouting = stored.GatewayServiceRouting
+		render, ok := servicerouting.RenderForRecord(stored.GatewayServiceRouting, deployed)
+		if !ok {
+			return false, errServiceRoutingUnknown
+		}
+		return render, nil
+	default:
+		return false, errServiceRoutingUnknown
+	}
+}
+
+// deferServiceRouting reports a deferred change: exposure unavailable with
+// service_routing_state_unknown and a gateway condition. The caller returns
+// the retryable error so the queue retries with bounded, jittered backoff;
+// nothing is applied and observed_generation is not advanced.
+func (r *GatewayReconciler) deferServiceRouting(ctx context.Context, gatewayID string, gw *pb.Gateway, namespace string, cause error) error {
+	if _, err := r.reportServiceRouting(ctx, namespace, servicerouting.Report{
+		ExposureState:  servicerouting.ExposureUnavailable,
+		ExposureReason: servicerouting.ReasonStateUnknown,
+	}); err != nil {
+		cause = errors.Join(cause, err)
+	}
+	if !conditionMatches(gw, gateway.ConditionGatewayDeployed, conditionStatusToProto(gateway.StatusPending), serviceRoutingUnknownMessage) {
+		conditions := gateway.InitConditions()
+		gateway.SetCondition(conditions, gateway.ConditionGatewayDeployed, gateway.StatusPending, serviceRoutingUnknownMessage)
+		r.updateProvisioningConditions(ctx, gatewayID, conditions)
+	}
+	slog.InfoContext(ctx, "Gateway service routing unknown; deferring the change", "gateway_id", gatewayID, "namespace", namespace)
+	return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(fmt.Errorf("gateway %s: %w", gatewayID, cause)), cpotel.ReasonDependencyNotReady)
+}
+
+// establishServiceRouting reports the routing record of a converged managed
+// gateway whose record is absent, or legacy with routing already off, without
+// rendering anything (OSG-SVXT-01 "Establishing the record").
+func (r *GatewayReconciler) establishServiceRouting(ctx context.Context, gatewayID string, gw *pb.Gateway, namespace string) error {
+	record := gw.GatewayServiceRouting
+	if gw.GetWorkspaceMode() != managedWorkspaceMode || !servicerouting.NeedsDeployedValue(record) || servicerouting.Active(cutoverState(gw)) {
+		return nil
+	}
+	if _, err := r.resolveServiceRouting(ctx, gw, namespace); err != nil {
+		return r.deferServiceRouting(ctx, gatewayID, gw, namespace, err)
+	}
+	return nil
+}
+
+func cutoverState(gw *pb.Gateway) servicerouting.Gateway {
+	return servicerouting.Gateway{
+		Record:         gw.GatewayServiceRouting,
+		Phase:          gw.GetServiceRoutingCutoverPhase(),
+		ExposureReason: gw.GetServiceExposureReason(),
+	}
+}
+
+// reconcileServiceRoutingCutover runs the explicit cutover (OSG-SVXT-02) or
+// the opt-out change (OSG-SVXT-04) of a managed gateway. It runs on every
+// reconcile, also at an equal generation, and never touches
+// observed_generation. A non-nil error asks for a retry with backoff.
+func (r *GatewayReconciler) reconcileServiceRoutingCutover(ctx context.Context, gw *pb.Gateway) error {
+	if gw.GetWorkspaceMode() != managedWorkspaceMode || gw.GetNamespace() == "" || r.routingHelm() == nil {
+		return nil
+	}
+	namespace := gw.GetNamespace()
+	deps := &routingDeps{r: r, namespace: namespace}
+	state := cutoverState(gw)
+	if servicerouting.Active(state) {
+		out, err := servicerouting.Step(ctx, state, deps)
+		if deps.committedDisabled {
+			disabled := servicerouting.RecordDisabled
+			gw.GatewayServiceRouting = &disabled
+		}
+		if out.Done && out.Applied {
+			r.routingConfirmedOff.Store(namespace, struct{}{})
+		}
+		if err != nil || out.Retry {
+			return errors.Join(fmt.Errorf("gateway service routing cutover of %s not complete (%s)", namespace, out.Reason), err)
+		}
+		return nil
+	}
+	record := gw.GatewayServiceRouting
+	if record == nil || *record != servicerouting.RecordDisabled {
+		return nil
+	}
+	if _, ok := r.routingConfirmedOff.Load(namespace); ok {
+		return nil
+	}
+	rel, deployed := r.readDeployedRouting(ctx, namespace)
+	switch {
+	case deployed == helm.RoutingOff:
+		r.routingConfirmedOff.Store(namespace, struct{}{})
+		return nil
+	case rel == nil:
+		// Not deployed yet (a new gateway's first install renders false) or
+		// unreadable: nothing to turn off now.
+		return nil
+	case deployed == helm.RoutingUnknown:
+		return fmt.Errorf("gateway service routing of %s unknown after opt-out", namespace)
+	}
+	out, err := servicerouting.OptOut(ctx, deps)
+	if out.Done {
+		r.routingConfirmedOff.Store(namespace, struct{}{})
+	}
+	if err != nil || out.Retry {
+		return errors.Join(fmt.Errorf("legacy forwarding of %s still active (%s)", namespace, out.Reason), err)
+	}
+	return nil
+}
+
+// routingDeps binds servicerouting.Deps to one gateway namespace.
+type routingDeps struct {
+	r                 *GatewayReconciler
+	namespace         string
+	committedDisabled bool
+}
+
+func (d *routingDeps) Report(ctx context.Context, rep servicerouting.Report) (servicerouting.Stored, error) {
+	stored, err := d.r.reportServiceRouting(ctx, d.namespace, rep)
+	if err == nil && stored.GatewayServiceRouting != nil && *stored.GatewayServiceRouting == servicerouting.RecordDisabled {
+		d.committedDisabled = true
+	}
+	return stored, err
+}
+
+func (d *routingDeps) Release(ctx context.Context) (*helm.DeployedRelease, error) {
+	h := d.r.routingHelm()
+	if h == nil {
+		return nil, fmt.Errorf("helm client not configured")
+	}
+	return h.GetDeployedRelease(ctx, d.namespace)
+}
+
+func (d *routingDeps) Chart(ctx context.Context) (string, string, error) {
+	h := d.r.routingHelm()
+	if h == nil {
+		return "", "", fmt.Errorf("helm client not configured")
+	}
+	return h.ChartMetadata(ctx)
+}
+
+// GatewayImageIDs returns the imageIDs of the running gateway pods' containers.
+func (d *routingDeps) GatewayImageIDs(ctx context.Context) ([]string, error) {
+	kube := d.r.routingKube()
+	if kube == nil {
+		return nil, fmt.Errorf("kubernetes client not configured")
+	}
+	dep, err := kube.AppsV1().Deployments(d.namespace).Get(ctx, helm.ReleaseName, metav1.GetOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("get gateway deployment: %w", err)
+	}
+	selector, err := metav1.LabelSelectorAsSelector(dep.Spec.Selector)
+	if err != nil || selector.Empty() {
+		return nil, fmt.Errorf("gateway deployment selector unusable: %v", err)
+	}
+	pods, err := kube.CoreV1().Pods(d.namespace).List(ctx, metav1.ListOptions{LabelSelector: selector.String()})
+	if err != nil {
+		return nil, fmt.Errorf("list gateway pods: %w", err)
+	}
+	var ids []string
+	for _, pod := range pods.Items {
+		for _, cs := range pod.Status.ContainerStatuses {
+			if cs.ImageID != "" {
+				ids = append(ids, cs.ImageID)
+			}
+		}
+	}
+	return ids, nil
+}
+
+// ApplyRoutingOff applies the configuration-only change: the deployed values
+// with only the routing value set to false, through the deployed chart.
+func (d *routingDeps) ApplyRoutingOff(ctx context.Context, values map[string]interface{}) error {
+	h := d.r.routingHelm()
+	if h == nil {
+		return fmt.Errorf("helm client not configured")
+	}
+	h.SetServiceRoutingDecision(d.namespace, false)
+	defer h.ClearServiceRoutingDecision(d.namespace)
+	return h.Upgrade(ctx, d.namespace, values)
+}

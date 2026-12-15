@@ -187,7 +187,13 @@ func (c *controller) proxy(ctx context.Context, d dynamic.Interface, admin *keyc
 	g.AuthName = host
 	g.AuthPort = 4443
 	g.AuthClient = &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: ca, ServerName: host, VerifyConnection: hybridtls.Verify}}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	if err = apply(ctx, d, ns, "networking.k8s.io", "networkpolicies", "NetworkPolicy", proxy, object{"podSelector": match("app", proxy), "policyTypes": []string{"Ingress"}, "ingress": []object{{"ports": []object{{"port": 4443}}, "from": []object{{"namespaceSelector": match("kubernetes.io/metadata.name", cfg.SystemNamespace), "podSelector": match("app", "hypershell-controller")}}}}}); err != nil {
+	from := []object{{"namespaceSelector": match("kubernetes.io/metadata.name", cfg.SystemNamespace), "podSelector": match("app", "hypershell-controller")}}
+	if cfg.GatewayName != "" {
+		// The application Gateway forwards the sign-in and callback paths
+		// of each host to the proxy (OSG-SVCX-24).
+		from = append(from, object{"namespaceSelector": match("kubernetes.io/metadata.name", cfg.GatewayNamespace), "podSelector": match(labelGatewayName, cfg.GatewayName)})
+	}
+	if err = apply(ctx, d, ns, "networking.k8s.io", "networkpolicies", "NetworkPolicy", proxy, object{"podSelector": match("app", proxy), "policyTypes": []string{"Ingress"}, "ingress": []object{{"ports": []object{{"port": 4443}}, "from": from}}}); err != nil {
 		return err
 	}
 	issuer := cfg.Issuer
