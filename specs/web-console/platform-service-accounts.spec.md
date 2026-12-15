@@ -65,8 +65,9 @@ The work item author approved these departures from the issue text and the patte
 | The secret dialog uses an info alert. It has no acknowledgement checkbox and no leave confirmation. | `patterns/one-time-secret.md` (acknowledgement and leave guard) | WEB-PSA-11 |
 | The API status `degraded` shows as a progress status labeled as a change being applied, not as a warning. | `foundations/status-vocabulary.md` (`degraded` is a warning) | WEB-PSA-07 |
 | The API status `error` is not offered as a filter value. | Issue status list | WEB-PSA-05, WEB-PSA-07 |
-| `disabled` uses the inactive status treatment. This extends the bounded mapping in `foundations/icon-status-tokens.md`. | `foundations/icon-status-tokens.md` | WEB-PSA-07 |
 | Cost center and Owners columns are not sortable, because the API sorts only by name, status, and creation time. | `patterns/collection-table.md` (sort every column) | WEB-PSA-05 |
+| The Gateways tab columns are not sortable, because the API returns the account's gateways in one fixed order (gateway name, ascending) and accepts no sort parameter (PLAT-PSA-19). | `patterns/collection-table.md` (sort every column) | WEB-PSA-20 |
+| The Owners tab keeps its sort in local component state, not in the URL. The owners list is loaded whole and is bounded by the owner maximum of 20 (PLAT-PSA-05), so the sort sends no request and a default order is enough for a shared link. | `patterns/url-state-persistence.md` (sort is encoded in the URL) | WEB-PSA-18 |
 | Delete opens an explanatory dialog when the account solely owns a gateway, instead of a disabled menu item, because a menu item cannot show the list of gateways. | Issue text ("disabled up front"), `patterns/destructive-action.md` | WEB-PSA-15 |
 | A failed Enable is reported with a danger toast, because Enable is a one-click row action with no dialog or inline result area. | `patterns/operation-result.md` and `patterns/error-recovery.md` (an operation that failed uses an inline alert, not a toast) | WEB-PSA-14 |
 
@@ -152,7 +153,17 @@ The collection page SHALL keep its table state in validated URL search parameter
 
 The console SHALL omit parameters that equal their default. It SHALL replace an invalid value with the default. A `cost_center` outside the cost center format can never match an account, so it is invalid. These limits keep every request URL that the collection sends shorter than 2 KiB (UIS-PERF-02 rule 1). Typing in a text filter SHALL replace the history entry rather than add one per keystroke. A change to search or a filter SHALL return to page 1.
 
-The detail page SHALL keep the selected tab in the validated `tab` search parameter with the values `details`, `owners`, and `gateways`. A missing or invalid value SHALL select Details. Refresh and browser Back and Forward SHALL restore the selection.
+The collection page and the detail page SHALL read and write their URL state through the shared URL-state module (`architecture.spec.md`, WEB-DATA-05).
+
+The detail page SHALL keep its selected tab and the Gateways tab paging in validated URL search parameters. The Gateways tab parameters SHALL use the `gateways-` prefix:
+
+| Parameter | Accepted values | Default |
+| --- | --- | --- |
+| `tab` | `details`, `owners`, `gateways` | `details` |
+| `gateways-page` | Integer from 1 to 999999999 | `1` |
+| `gateways-size` | `10`, `20`, `50`, `100` | `20` |
+
+A missing or invalid value SHALL select the default. Refresh and browser Back and Forward SHALL restore the selected tab and the Gateways tab page. A change of tab, page, or page size SHALL add a history entry (WEB-DATA-05).
 
 The detail page breadcrumb SHALL have the collection page as its parent and the account name as the current item. While the account loads, and when it is not found, the current item SHALL name that state instead. When the account fails to load for any other reason, the current item SHALL be the generic "Platform service account" label, never the loading text.
 
@@ -181,6 +192,15 @@ The detail page breadcrumb SHALL have the collection page as its parent and the 
 - WHEN the collection page loads
 - THEN the console SHALL request the list with no search, no cost center filter, and page 1
 - AND a `search` of 128 characters and a 64-character `cost_center` in the cost center format SHALL be kept
+
+#### Scenario: WEB-PSA-02.05 -- Gateways tab page is addressable
+
+- GIVEN `fleet-bot` holds roles on 45 gateways the user can view
+- WHEN the user opens the Gateways tab, sets 10 rows per page, and opens page 3
+- THEN the URL SHALL contain `tab=gateways`, `gateways-size=10`, and `gateways-page=3`
+- AND reloading the page SHALL show page 3 with 10 rows per page
+- AND browser Back SHALL show page 1 of the tab
+- AND `gateways-size=7` SHALL show 20 rows per page
 
 ---
 
@@ -337,7 +357,7 @@ When a page after the last page returns no rows and `total` is greater than 0 (f
 
 ### Requirement: WEB-PSA-07 -- Status Presentation
 
-The console SHALL show an account status with the shared production status component (`foundations/icon-status-tokens.md`), as an icon or spinner with adjacent visible text. It SHALL map the API status in one place:
+The console SHALL show an account status with the shared production status component and its bounded status mapping (`patterns/inline-status.md`, `foundations/icon-status-tokens.md`), as an icon or spinner with adjacent visible text. The shared mapping SHALL give the appearance of every status word except `degraded`, which the console overrides to `progress` through the shared component's appearance override. The console SHALL NOT keep a second mapping for the other words. The console supplies the localized label of each status. The resulting appearances are:
 
 | API status | Appearance | Meaning shown to the user |
 | --- | --- | --- |
@@ -353,7 +373,7 @@ For a platform service account, `degraded` only means that a requested disable o
 
 The API sets `error` only on a failed create and deletes the record at once, so the console does not normally receive it. When it does, the console SHALL show the danger appearance and SHALL NOT show the account as ready or unknown.
 
-The status mapping of other resources SHALL NOT change: `degraded` stays a warning for gateways. The `disabled` to `inactive` mapping is an extension of the shared mapping (`foundations/icon-status-tokens.md`).
+The status mapping of other resources SHALL NOT change: `degraded` stays a warning for gateways. The shared mapping gives `disabled` the `inactive` appearance for every resource.
 
 While a page, tab, or table shows an account in `provisioning`, `degraded`, or `deleting`, the console SHALL refetch that query every 5 seconds while the document is visible, and SHALL stop when no shown account is in one of those statuses. This matches the gateway service account list.
 
@@ -866,7 +886,7 @@ When the account is not `provisioning` and the client ID is present, the section
 
 The Owners tab SHALL have a section header with a description and a refresh control scoped to the owners query. The description SHALL say that owners can edit, regenerate the secret, disable, and delete the account; that owning it gives no access to its gateways; and that an account always keeps at least one owner. For a repository-managed account (WEB-PSA-25), the description SHALL instead say that the owners come from the repository declaration and change only there, that owners can disable and enable the account, and that owning it gives no access to its gateways.
 
-The tab SHALL show the owners from `GET .../owners` in the shared resource table with these columns: Name (`name`, or `username` when `name` is `null`), User ID (`username`), Added (`created_at` as a localized date), and a row action menu. The row of the signed-in user, recognized by matching `username` to the session's preferred username, SHALL mark the name as the user's own. The owners list is bounded by the owner maximum (PLAT-PSA-05), so the table SHALL show it without paging and MAY sort it in the browser by Name, User ID, and Added. The default order SHALL be Name, ascending.
+The tab SHALL show the owners from `GET .../owners` in the shared resource table with these columns: Name (`name`, or `username` when `name` is `null`), User ID (`username`), Added (`created_at` as a localized date), and a row action menu. The row of the signed-in user, recognized by matching `username` to the session's preferred username, SHALL mark the name as the user's own. The owners list is bounded by the owner maximum (PLAT-PSA-05), so the table SHALL show every owner with no pagination controls, and SHALL sort in the browser by Name, User ID, and Added, the only data columns. The default order SHALL be Name, ascending. The sort SHALL stay in local component state and SHALL NOT be written to the URL (see Approved Departures).
 
 The toolbar SHALL have an Add owner action (WEB-PSA-19). Each row menu SHALL have a Remove owner action (WEB-PSA-19).
 
@@ -966,7 +986,7 @@ The tab SHALL show one page of `GET .../gateways` (PLAT-PSA-19) in the shared re
 | Role | `items[].role`, as Owner, Admin, or User |
 | Ownership | Only owner when `items[].sole_owner` is true; shared with other owners when the role is `owner` and `sole_owner` is false; not an owner otherwise |
 
-The columns SHALL NOT be sortable, because the API does not sort this list. Pagination controls SHALL appear above and below the table, with page sizes 10, 20, 50, and 100 and a default of 20. When a response has no rows but a `total` above 0 (the selected page is now past the end, for example after roles were removed and the user refreshed), the tab SHALL show loading and move to the last page, as the collection page does (source: WEB-PSA-06.05).
+The columns SHALL NOT be sortable, because the API does not sort this list (see Approved Departures). Pagination controls SHALL appear above and below the table, with page sizes 10, 20, 50, and 100 and a default of 20. The page and the page size SHALL be kept in the `gateways-page` and `gateways-size` URL parameters (WEB-PSA-02). When a response has no rows but a `total` above 0 (the selected page is now past the end, for example after roles were removed and the user refreshed), the tab SHALL show loading and replace the URL state with the last page, as the collection page does (source: WEB-PSA-06.05).
 
 When `hidden_count` is greater than 0, the tab SHALL state below the table how many other gateways the account has access to that the user cannot view, and that a platform admin can give details. The text SHALL disclose nothing else about those gateways.
 

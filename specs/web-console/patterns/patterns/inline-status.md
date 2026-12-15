@@ -30,11 +30,22 @@ The shared bounded mapping recognizes:
 
 - success: active, available, healthy, ready, running, succeeded;
 - warning: degraded, warning;
-- inactive: expired, revoked;
+- inactive: disabled, expired, revoked;
 - pending: pending;
 - progress: provisioning, reconciling, revoking, deleting, updating;
 - danger: error, failed;
 - unknown: every other value.
+
+A resource whose status word means something other than the shared meaning
+passes an appearance override for that one word to the shared status
+component, and its owning spec records the override. It keeps the shared
+mapping for every other word. For example, a platform service account
+`degraded` means a change is still being applied, so it overrides that word to
+progress (`web-console/platform-service-accounts.spec.md`, WEB-PSA-07).
+
+A value that classifies a resource, such as a policy mode or a finding outcome,
+is not a lifecycle status and does not use this pattern. The owning spec
+records how it is shown.
 
 ## Canonical example
 
@@ -70,7 +81,8 @@ The shared bounded mapping recognizes:
 
 ## Don't
 
-- Create a route-local status mapper.
+- Create a route-local status mapper, or re-map words the shared mapping
+  already covers.
 - Show an unrecognized value as healthy.
 - Add a chip or custom colored dot around the inline treatment.
 

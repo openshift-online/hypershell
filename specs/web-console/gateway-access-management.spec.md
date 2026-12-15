@@ -129,7 +129,9 @@ When the access list reports `workspace_visibility.status` `unavailable` (`defau
 
 The table toolbar SHALL provide a search input, a **gateway role** filter (All, Owner, Admin, User), a **subject type** filter, and a workspace filter when the gateway has more than one workspace. The search input's placeholder and accessible name SHALL say that it finds people or service accounts. The subject type filter SHALL be a PatternFly single `Select` placed in the filter group after the search input and the role filter and before the workspace filter. It SHALL offer All types (the default), People, and Platform service accounts, which map to omitting `type`, `type=user`, and `type=service_account` (GTW-ACC-03).
 
-Search SHALL be debounced, SHALL cancel superseded in-flight requests, SHALL treat the entered text as a literal, and SHALL issue a bounded number of requests. Search, the gateway-role filter, the subject type filter, and the workspace filter SHALL be applied server-side via the access list query (GTW-ACC-03), so `total` and paging count only matching rows. Search SHALL match a name, a user ID, or a platform service account client ID, as the server defines. A change to search or a filter SHALL return to the first page. Filtering by a workspace SHALL include owner and admin rows because those gateway roles have gateway-wide access. A localized no-results state SHALL offer clearing the filters, and clearing SHALL reset the subject type filter to All types.
+Search SHALL be debounced, SHALL cancel superseded in-flight requests, SHALL treat the entered text as a literal, and SHALL issue a bounded number of requests. Search, the gateway-role filter, the subject type filter, and the workspace filter SHALL be applied server-side via the access list query (GTW-ACC-03), so `total` and paging count only matching rows. Search SHALL match a name, a user ID, or a platform service account client ID, as the server defines. A change to search or a filter SHALL return to the first page. Filtering by a workspace SHALL include owner and admin rows because those gateway roles have gateway-wide access. A localized no-results state SHALL offer clearing the filters, and clearing SHALL reset the subject type filter to All types. The search input SHALL accept at most 128 characters.
+
+The search text, the filters, the sort, the page, and the page size SHALL be kept in the `access-` prefixed URL search parameters of the gateway detail page (`gateway-list-detail.spec.md`, WEB-GLIS-33), through the shared URL-state module (`architecture.spec.md`, WEB-DATA-05), so a shared URL, a refresh, and browser Back and Forward restore the table state.
 
 #### Scenario: WEB-ACC-03.01 -- Filtering narrows the list
 
@@ -216,7 +218,7 @@ While the state is `pending`, the dialog SHALL read the access list again every 
 
 Changing an existing grant's role SHALL use the inline role control in that row (WEB-ACC-02), offering the same role set the caller may assign. Selecting a different role SHALL change the user's access (GTW-ACC-05). The change SHALL reflect in the row on success.
 
-When the caller changes **their own** role (the row's user is the signed-in user), the console SHALL require a confirmation modal before applying the change, warning that it alters the caller's own access, because self-demotion is easy to do by accident. Changing another user's role SHALL NOT require this confirmation. Self-recognition is a client-side convenience (the host supplies the caller's identity); the server remains authoritative for the change itself.
+When the caller changes **their own** role (the row's user is the signed-in user), the console SHALL require a confirmation modal before applying the change, warning that it alters the caller's own access, because self-demotion is easy to do by accident. The confirming button SHALL use the PatternFly `danger` variant, and the title SHALL have no warning icon (WEB-GLIS-20). Changing another user's role SHALL NOT require this confirmation. Self-recognition is a client-side convenience (the host supplies the caller's identity); the server remains authoritative for the change itself.
 
 Role submissions SHALL disable their confirm/select control while in flight and SHALL surface a localized error (keeping the user's selection) on failure.
 
@@ -281,6 +283,7 @@ Role submissions SHALL disable their confirm/select control while in flight and 
 - GIVEN an owner is viewing the access list and there is more than one owner
 - WHEN that owner selects a different role on their own row
 - THEN a confirmation modal SHALL appear and the change SHALL NOT be applied until confirmed
+- AND its confirming button SHALL use the `danger` variant
 - AND confirming SHALL apply the change; cancelling SHALL leave the role unchanged
 
 #### Scenario: WEB-ACC-05.04 -- Changing another user's role does not require confirmation
@@ -299,14 +302,16 @@ Role submissions SHALL disable their confirm/select control while in flight and 
 
 ### Requirement: WEB-ACC-06 -- Remove Access
 
-Each row the caller may manage SHALL offer a **Remove access** action that opens a confirmation modal (reusing the lifecycle-dialog pattern) and, on confirm, revokes the grant (GTW-ACC-06), then closes and refreshes the list. The action SHALL be disabled per WEB-ACC-07 (owner rows for non-owners) and WEB-ACC-08 (last owner). The confirm button SHALL use the danger treatment without a warning icon in the title (WEB-GLIS-20).
+Each row the caller may manage SHALL offer a **Remove access** action that opens a confirmation modal (reusing the lifecycle-dialog pattern) and, on confirm, revokes the grant (GTW-ACC-06), then closes and refreshes the list. The action SHALL be disabled per WEB-ACC-07 (owner rows for non-owners) and WEB-ACC-08 (last owner). The confirmation SHALL follow the destructive-action pattern (`patterns/destructive-action.md`, WEB-GLIS-20): a warning icon beside the title from the shared `AlertModalHeader`, and a confirming button with the PatternFly `danger` variant, because the subject loses access at once.
 
 The confirmation SHALL name the person or platform service account being removed. For a platform service account row, the confirmation SHALL say that the subject is a platform service account, that automation that uses it will no longer be able to manage or use this gateway, and that the account itself is not changed and keeps its access to other gateways. Revocation uses the row's `user_id`, the account user, as for a person (GTW-ACC-06, PLAT-PSA-09). Removing one's own access SHALL be permitted unless the caller is the last remaining owner (WEB-ACC-08). Removing an owner SHALL be offered only to owners.
 
 #### Scenario: WEB-ACC-06.01 -- Remove a user's access with confirmation
 
 - GIVEN `dana` has User access to the gateway
-- WHEN an administrator removes `dana` and confirms
+- WHEN an administrator chooses **Remove access** on the `dana` row
+- THEN the confirmation SHALL show a warning icon beside its title and a `danger` confirming button
+- WHEN the administrator confirms
 - THEN `dana`'s access SHALL be revoked
 - AND the access list SHALL no longer include `dana`
 
