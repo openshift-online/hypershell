@@ -30,6 +30,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import { Link, useNavigate } from "react-router";
 
+import { repositoryRegistrationPath } from "../../application/repository-registrations/repository-registration-delete";
 import {
   repositoryRegistrationPageSizes,
   repositoryRegistrationSearchMaxLength,
@@ -48,7 +49,15 @@ import {
   repositoryVerificationStateLabel,
 } from "./repository-registration-status";
 import { hasActiveRepositoryRegistrationFilters } from "./repository-registration-url-state";
-import { useRepositoryRegistrationAccess } from "./use-repository-registration-access";
+import {
+  RepositoryRegistrationDeleteModal,
+  type RepositoryDeleteCloseReason,
+} from "./repository-registration-delete-modal";
+import { RepositoryRegistrationRowActions } from "./repository-registration-row-actions";
+import {
+  useRepositoryDeleteRule,
+  useRepositoryRegistrationAccess,
+} from "./use-repository-registration-access";
 import { useRepositoryRegistrationList } from "./use-repository-registrations";
 
 const allStates = "all";
@@ -68,14 +77,7 @@ export interface RepositoryRegistrationsPageProps {
 export function repositoryDisplayName(
   repository: Pick<RepositoryRegistration, "forgeFullName" | "url">,
 ): string {
-  if (repository.forgeFullName !== "") {
-    return repository.forgeFullName;
-  }
-  try {
-    return new URL(repository.url).pathname.replace(/^\//u, "");
-  } catch {
-    return repository.url;
-  }
+  return repositoryRegistrationPath(repository);
 }
 
 function StateFilter({
@@ -142,6 +144,12 @@ export function RepositoryRegistrationsPage({
   const listQuery = useRepositoryRegistrationList(listState);
   const list = listQuery.query;
   const focusCheckAfterClearRef = useRef(false);
+  const mayDelete = useRepositoryDeleteRule();
+  const [deleting, setDeleting] = useState<RepositoryRegistration>();
+  const openerRef = useRef<HTMLElement | null>(null);
+  // The registration whose delete closed the modal; its row leaves the table
+  // only when the list refetch completes (WEB-REPO-10).
+  const deletedIdRef = useRef<string | undefined>(undefined);
   const navigate = useNavigate();
   const [isRegisterOpen, setIsRegisterOpen] = useState(false);
   const registerOpenerRef = useRef<HTMLElement | null>(null);
@@ -181,6 +189,50 @@ export function RepositoryRegistrationsPage({
       document.getElementById(headingId)?.focus();
     }
   }, [headingId, list.isFetching]);
+  // After a row delete, the row and its menu toggle (the opener) leave the
+  // DOM when the list refetch removes the row, which drops focus to the
+  // document body. Then focus moves to the page heading (WEB-REPO-10).
+  useEffect(() => {
+    const deletedId = deletedIdRef.current;
+    if (
+      deletedId === undefined ||
+      list.isFetching ||
+      list.data?.items.some((repository) => repository.id === deletedId)
+    ) {
+      return;
+    }
+    deletedIdRef.current = undefined;
+    const active = document.activeElement;
+    if (active === null || active === document.body || !active.isConnected) {
+      document.getElementById(headingId)?.focus();
+    }
+  }, [headingId, list.data, list.isFetching]);
+
+  const openDelete = (
+    repository: RepositoryRegistration,
+    opener: HTMLElement | null,
+  ) => {
+    // The menu item that had focus unmounts when the menu closes, so the
+    // opener is the row's menu toggle (WEB-REPO-10).
+    openerRef.current = opener;
+    setDeleting(repository);
+  };
+  const closeDelete = (reason?: RepositoryDeleteCloseReason) => {
+    if (reason === "deleted" && deleting !== undefined) {
+      deletedIdRef.current = deleting.id;
+    }
+    setDeleting(undefined);
+    // Return focus to the opener; when the opener is gone, focus the page
+    // heading (WEB-REPO-10).
+    window.setTimeout(() => {
+      const opener = openerRef.current;
+      if (opener?.isConnected) {
+        opener.focus();
+      } else {
+        document.getElementById(headingId)?.focus();
+      }
+    }, 0);
+  };
 
   const changeFilters = (
     changes: Partial<RepositoryRegistrationListRequest>,
@@ -450,6 +502,15 @@ export function RepositoryRegistrationsPage({
           onStateChange={changeTableState}
           pageSizeOptions={repositoryRegistrationPageSizes}
           primaryAction={registerButton}
+          renderRowAction={(repository) =>
+            mayDelete(repository) ? (
+              <RepositoryRegistrationRowActions
+                name={repository.name}
+                onRequest={openDelete}
+                repository={repository}
+              />
+            ) : null
+          }
           rows={list.data.items}
           searchMaxLength={repositoryRegistrationSearchMaxLength}
           state={tableState}
@@ -483,6 +544,14 @@ export function RepositoryRegistrationsPage({
       <PageSection isFilled variant="secondary">
         {body}
       </PageSection>
+      {deleting === undefined ? null : (
+        <RepositoryRegistrationDeleteModal
+          entryPoint="row"
+          key={deleting.id}
+          onClose={closeDelete}
+          repository={deleting}
+        />
+      )}
       {isRegisterOpen ? (
         <RepositoryRegisterDialog
           detailHref={detailHref}

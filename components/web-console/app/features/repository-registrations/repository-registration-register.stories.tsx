@@ -130,6 +130,7 @@ function fakeOperations(
   scenario: RegisterScenario | undefined,
 ): RepositoryRegistrationOperations {
   return {
+    deleteRepositoryRegistration: pending,
     // The lookup finds only a registration that is visible to the user
     // (PLAT-DATA-41).
     findVerifiedRepositoryRegistration: () =>
@@ -146,6 +147,7 @@ function fakeOperations(
         size: request.size,
         total: registrations.length,
       }),
+    recordRepositoryDeleteRequested: () => undefined,
     registerRepository: () => register(scenario),
     requestRepositoryVerification: () => Promise.resolve({}),
   };

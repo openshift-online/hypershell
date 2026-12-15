@@ -1,0 +1,18 @@
+id: hypershell-quay-tags
+display_name: HyperShell Quay image tags
+description: Read public OpenShell image tag metadata from Quay
+category: data
+endpoints:
+  - host: quay.io
+    port: 443
+    protocol: rest
+    enforcement: enforce
+    rules:
+      - allow:
+          method: GET
+          path: /api/v1/repository/opendatahub/odh-openshell-*/tag/
+      - allow:
+          method: GET
+          path: /api/v1/repository/ai-openshell/console/tag/
+binaries:
+  - "**/curl"

@@ -325,6 +325,7 @@ Class | Method | HTTP request | Description
  - [ProviderSpecList](docs/ProviderSpecList.md)
  - [ProviderSpecPatchRequest](docs/ProviderSpecPatchRequest.md)
  - [Repository](docs/Repository.md)
+ - [RepositoryImportedResources](docs/RepositoryImportedResources.md)
  - [RepositoryList](docs/RepositoryList.md)
  - [RepositoryPatchRequest](docs/RepositoryPatchRequest.md)
  - [RepositoryPullRequest](docs/RepositoryPullRequest.md)

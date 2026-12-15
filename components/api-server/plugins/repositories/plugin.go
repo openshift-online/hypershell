@@ -29,6 +29,7 @@ func NewServiceLocator(env *environments.Env) ServiceLocator {
 	dao := NewRepositoryDao(sessionFactory)
 	var once sync.Once
 	var owners ownerChecker
+	remover := newEnvRemover(env)
 	return func() RepositoryService {
 		once.Do(func() {
 			resolver := ownerResolverOverride
@@ -37,7 +38,7 @@ func NewServiceLocator(env *environments.Env) ServiceLocator {
 			}
 			owners = directoryOwnerChecker{resolver: resolver, isAccount: accountUsernameLookupFrom(sessionFactory)}
 		})
-		return NewRepositoryServiceWithOwners(dao, events.Service(&env.Services), owners)
+		return newRepositoryService(dao, events.Service(&env.Services), owners, remover)
 	}
 }
 

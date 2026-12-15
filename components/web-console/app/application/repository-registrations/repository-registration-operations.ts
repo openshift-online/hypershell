@@ -1,12 +1,15 @@
 import {
   freezeRepositoryRegistrationProbe,
   type RepositoryRegistrationAction,
+  type RepositoryRegistrationDeleteRequestedProbe,
   type RepositoryRegistrationLoadedProbe,
   type RepositoryRegistrationOutcome,
   type RepositoryRegistrationProbePublisher,
   type RepositoryRegistrationWorkflowProbe,
 } from "./repository-registration-probes";
 import {
+  repositoryDeleteIncompleteCode,
+  repositoryInUseCode,
   RepositoryRegistrationOperationError,
   repositoryRegistrationLookupUrlMaxLength,
   repositoryRegistrationRegisterRefusals,
@@ -61,31 +64,54 @@ function failureOutcome(
 }
 
 /**
- * The refusal of a terminal fact (WEB-REPO-09). A register request that the
+ * The typed refusal of a failure (WEB-REPO-09). A register request that the
  * API answered with an error carries its API error code from the bounded
  * list, or `other`; it carries no URL, name, or reason text. A register
  * request with no response or a cancelled one carries none. For the other
- * actions, a `429` carries `rate_limited`.
+ * actions, a `429` carries `rate_limited`, and a delete carries `in_use`
+ * (`409` `repository_in_use`), `denied` (`403`), `already_deleted` (`404`),
+ * or `delete_incomplete` (`503` `repository_delete_incomplete`). Only the
+ * bounded code is read, never the reason text.
  */
-function refusalOf(
+export function repositoryRegistrationRefusal(
   action: RepositoryRegistrationAction,
-  kind: RepositoryRegistrationFailureKind,
   error: unknown,
 ): RepositoryRegistrationRefusal | null {
+  const kind = repositoryRegistrationFailureKind(error);
+  const typed =
+    error instanceof RepositoryRegistrationOperationError ? error : undefined;
   if (action === "register") {
-    if (
-      !(error instanceof RepositoryRegistrationOperationError) ||
-      error.statusCode === undefined
-    ) {
+    if (typed?.statusCode === undefined) {
       return null;
     }
-    const code = error.code ?? "";
+    const code = typed.code ?? "";
     const refusals: readonly string[] = repositoryRegistrationRegisterRefusals;
     return refusals.includes(code)
       ? (code as RepositoryRegistrationRefusal)
       : "other";
   }
-  return kind === "rate-limited" ? "rate_limited" : null;
+  if (kind === "rate-limited") {
+    return "rate_limited";
+  }
+  if (action !== "delete") {
+    return null;
+  }
+  if (kind === "conflicted" && typed?.code === repositoryInUseCode) {
+    return "in_use";
+  }
+  if (kind === "denied") {
+    return "denied";
+  }
+  if (kind === "not-found") {
+    return "already_deleted";
+  }
+  if (
+    kind === "unavailable" &&
+    typed?.code === repositoryDeleteIncompleteCode
+  ) {
+    return "delete_incomplete";
+  }
+  return null;
 }
 
 /**
@@ -94,8 +120,10 @@ function refusalOf(
  * terminal workflow fact and a dependency attempt/outcome pair (UIS-OBS-01),
  * with the invocation's correlation ID on the outbound request (UIS-OBS-08).
  * A `429` ends with the outcome `refused` and the refusal `rate_limited`; a
- * refused register request carries its API error code from a bounded list.
- * Results, including the challenge and the pull request, never enter a probe.
+ * refused register request carries its API error code from a bounded list;
+ * a delete refusal of WEB-REPO-09 ends with the outcome `refused` and its
+ * typed refusal. Results, including the challenge and the pull request, never
+ * enter a probe.
  */
 export function createRepositoryRegistrationOperations(
   dependencies: RepositoryRegistrationOperationDependencies,
@@ -165,8 +193,11 @@ export function createRepositoryRegistrationOperations(
       return result;
     } catch (error) {
       const kind = repositoryRegistrationFailureKind(error);
-      const outcome = failureOutcome(action, kind);
-      const refusal = refusalOf(action, kind, error);
+      const refusal = repositoryRegistrationRefusal(action, error);
+      const outcome =
+        action === "delete" && refusal !== null
+          ? "refused"
+          : failureOutcome(action, kind);
       const operationId =
         error instanceof RepositoryRegistrationOperationError
           ? error.operationId
@@ -190,6 +221,10 @@ export function createRepositoryRegistrationOperations(
   }
 
   return {
+    deleteRepositoryRegistration: (repositoryId, signal) =>
+      execute("delete", signal, (context) =>
+        controlPlane.deleteRepository(repositoryId, context),
+      ),
     getRepositoryRegistration: (repositoryId, signal) =>
       execute(
         "get",
@@ -204,6 +239,19 @@ export function createRepositoryRegistrationOperations(
         (context) => controlPlane.listRepositories(request, context),
         (page) => page.items.length,
       ),
+    recordRepositoryDeleteRequested: (entryPoint, confirmation) => {
+      probes.publish(
+        freezeRepositoryRegistrationProbe<RepositoryRegistrationDeleteRequestedProbe>(
+          "repository-registration.delete-requested",
+          {
+            correlationId: runtime.createCorrelationId(),
+            traceId: runtime.createTraceId(),
+          },
+          runtime.now(),
+          { confirmation, entryPoint },
+        ),
+      );
+    },
     requestRepositoryVerification: (repositoryId, signal) =>
       execute("request-verification", signal, (context) =>
         controlPlane.requestVerification(repositoryId, context),

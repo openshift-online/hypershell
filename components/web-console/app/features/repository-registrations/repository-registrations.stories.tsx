@@ -40,6 +40,7 @@ const pending = () => new Promise<never>(() => undefined);
 
 function fakeOperations(list: ListScenario): RepositoryRegistrationOperations {
   return {
+    deleteRepositoryRegistration: pending,
     findVerifiedRepositoryRegistration: pending,
     getRepositoryRegistration: pending,
     listRepositoryRegistrations: (request) => {
@@ -71,6 +72,7 @@ function fakeOperations(list: ListScenario): RepositoryRegistrationOperations {
         total: matching.length,
       });
     },
+    recordRepositoryDeleteRequested: () => undefined,
     registerRepository: pending,
     requestRepositoryVerification: pending,
   };

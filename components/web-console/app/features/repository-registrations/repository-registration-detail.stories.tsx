@@ -44,6 +44,7 @@ const pending = () => new Promise<never>(() => undefined);
 
 function fakeOperations(scenario: Scenario): RepositoryRegistrationOperations {
   return {
+    deleteRepositoryRegistration: pending,
     getRepositoryRegistration: () => {
       if (scenario.notFound) {
         return Promise.reject(
@@ -58,6 +59,7 @@ function fakeOperations(scenario: Scenario): RepositoryRegistrationOperations {
     },
     findVerifiedRepositoryRegistration: pending,
     listRepositoryRegistrations: pending,
+    recordRepositoryDeleteRequested: () => undefined,
     registerRepository: pending,
     requestRepositoryVerification: () =>
       scenario.verify === "rate-limited"

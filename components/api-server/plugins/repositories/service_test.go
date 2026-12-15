@@ -49,7 +49,7 @@ type fakeRepositoryDao struct {
 	replaced            *repositories.Repository
 	uniqueWrites        int
 	secretSourceExists  bool
-	referencingRuntimes []string
+	referencingRuntimes []repositories.NamedResource
 	// stored is the current record returned by Get (nil means an empty record).
 	stored *repositories.Repository
 	// otherURLs are the stored urls of the other live repositories the
@@ -71,6 +71,10 @@ func (f *fakeRepositoryDao) UpdateStatus(ctx context.Context, id string, status 
 	cp := *f.stored
 	cp.Status = status
 	return &cp, nil
+}
+
+func (f *fakeRepositoryDao) GetForUpdate(ctx context.Context, id string) (*repositories.Repository, error) {
+	return f.Get(ctx, id)
 }
 
 func (f *fakeRepositoryDao) Get(ctx context.Context, id string) (*repositories.Repository, error) {
@@ -170,9 +174,29 @@ func (f *fakeRepositoryDao) SecretSourceExists(ctx context.Context, id string) (
 	return f.secretSourceExists, nil
 }
 
-func (f *fakeRepositoryDao) ReferencingAgentRuntimeIDs(ctx context.Context, id string) ([]string, error) {
+func (f *fakeRepositoryDao) ReferencingAgentRuntimes(ctx context.Context, id string) ([]repositories.NamedResource, error) {
 	return f.referencingRuntimes, nil
 }
+
+func (f *fakeRepositoryDao) ImportedResources(ctx context.Context, id string) ([]repositories.ImportedResource, error) {
+	return nil, nil
+}
+
+func (f *fakeRepositoryDao) SoleGatewayOwners(ctx context.Context, id string) ([]repositories.SoleOwnerAccount, error) {
+	return nil, nil
+}
+
+func (f *fakeRepositoryDao) RegisteredCITrustCount(ctx context.Context, id string) (int64, error) {
+	return 0, nil
+}
+
+func (f *fakeRepositoryDao) DeleteImpactSummary(ctx context.Context, id string) (*repositories.DeleteImpact, error) {
+	return repositories.NewDeleteImpact(nil, f.referencingRuntimes, nil, 0), nil
+}
+
+func (f *fakeRepositoryDao) LockForDelete(ctx context.Context, id string) error { return nil }
+
+func (f *fakeRepositoryDao) LockForImportWrite(ctx context.Context, id string) error { return nil }
 
 func validRepo() *repositories.Repository {
 	return &repositories.Repository{
@@ -247,14 +271,22 @@ func TestCreate_DefaultsImportPath(t *testing.T) {
 	}
 }
 
+// Verifies: PLAT-DATA-10.04, PLAT-DATA-46.02
 func TestDelete_BlockedByReferencingAgentRuntime(t *testing.T) {
-	svc := repositories.NewRepositoryService(&fakeRepositoryDao{referencingRuntimes: []string{"ar-1"}}, &fakeEventService{})
+	dao := &fakeRepositoryDao{
+		stored:              &repositories.Repository{Name: "R1"},
+		referencingRuntimes: []repositories.NamedResource{{ID: "ar-1", Name: "reviewer"}},
+	}
+	svc := repositories.NewRepositoryService(dao, &fakeEventService{})
 	err := svc.Delete(context.Background(), "repo-1")
 	if err == nil || err.Code != errors.ErrorConflict {
 		t.Fatalf("expected 409 conflict, got %v", err)
 	}
 	if err.HttpCode != http.StatusConflict {
 		t.Fatalf("expected HTTP 409, got %d", err.HttpCode)
+	}
+	if !strings.HasPrefix(err.Reason, "repository_in_use: ") || !strings.Contains(err.Reason, "reviewer (ar-1)") {
+		t.Fatalf("expected a repository_in_use reason naming reviewer (ar-1), got %q", err.Reason)
 	}
 }
 
