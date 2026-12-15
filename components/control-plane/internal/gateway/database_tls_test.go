@@ -8,7 +8,9 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/binary"
 	"encoding/pem"
+	"io"
 	"math/big"
 	"net"
 	"strings"
@@ -73,11 +75,16 @@ func (p *testPKI) serverCert(t *testing.T, ip string, notBefore, notAfter time.T
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
 }
 
-// startFakeTLSPostgres listens on 127.0.0.1 and answers the PostgreSQL SSLRequest
-// with 'S', then performs a TLS handshake with cert. It speaks no further
-// protocol, so a client that verifies the certificate gets past the handshake
-// and then fails on the missing server; one that rejects it fails in the
-// handshake. That difference is all these tests need.
+// fakePostgresMarker is the message of the ErrorResponse the fake server sends
+// after a successful TLS handshake. A client error carrying it proves the
+// handshake was accepted and the client spoke PostgreSQL over the TLS session.
+const fakePostgresMarker = "fake postgres reached over verified TLS"
+
+// startFakeTLSPostgres listens on 127.0.0.1, answers the PostgreSQL SSLRequest
+// with 'S' and performs a TLS handshake with cert. On success it reads the
+// client's startup message and answers with a FATAL ErrorResponse carrying
+// fakePostgresMarker, so a client that accepts the certificate fails with that
+// marker and one that rejects it fails in the handshake without it.
 func startFakeTLSPostgres(t *testing.T, cert tls.Certificate) (host, port string) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -94,13 +101,26 @@ func startFakeTLSPostgres(t *testing.T, cert tls.Certificate) (host, port string
 			go func() {
 				defer func() { _ = conn.Close() }()
 				buf := make([]byte, 8) // SSLRequest
-				if _, err := conn.Read(buf); err != nil {
+				if _, err := io.ReadFull(conn, buf); err != nil {
 					return
 				}
 				if _, err := conn.Write([]byte("S")); err != nil {
 					return
 				}
-				_ = tls.Server(conn, &tls.Config{Certificates: []tls.Certificate{cert}}).Handshake()
+				tconn := tls.Server(conn, &tls.Config{Certificates: []tls.Certificate{cert}})
+				if err := tconn.Handshake(); err != nil {
+					return
+				}
+				// Startup message: int32 length (including itself), then the body.
+				if _, err := io.ReadFull(tconn, buf[:4]); err != nil {
+					return
+				}
+				if _, err := io.CopyN(io.Discard, tconn, int64(binary.BigEndian.Uint32(buf[:4]))-4); err != nil {
+					return
+				}
+				fields := "SFATAL\x00VFATAL\x00CXX000\x00M" + fakePostgresMarker + "\x00\x00"
+				msg := append([]byte{'E'}, binary.BigEndian.AppendUint32(nil, uint32(4+len(fields)))...)
+				_, _ = tconn.Write(append(msg, fields...))
 			}()
 		}
 	}()
@@ -145,6 +165,7 @@ func TestDatabaseServerCertificateFailsClosed(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel() // the failing cases wait out the probe's retry backoff
 			host, port := startFakeTLSPostgres(t, tc.cert)
 			creds := adminCredsFor(t, host, port, tc.bundle)
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -163,12 +184,15 @@ func TestDatabaseServerCertificateFailsClosed(t *testing.T) {
 					t.Fatalf("%s connection to a fake server unexpectedly succeeded", label)
 				}
 				if tc.wantFail == "" {
-					// The handshake was accepted; the fake server then drops the
-					// connection, which must not be reported as a TLS failure.
-					if strings.Contains(strings.ToLower(err.Error()), "certificate") {
-						t.Errorf("%s: valid certificate rejected: %v", label, err)
+					// The handshake was accepted and the client reached the fake
+					// server's PostgreSQL response.
+					if !strings.Contains(err.Error(), fakePostgresMarker) {
+						t.Errorf("%s: did not get past TLS to the server: %v", label, err)
 					}
 					continue
+				}
+				if strings.Contains(err.Error(), fakePostgresMarker) {
+					t.Errorf("%s: invalid certificate accepted: %v", label, err)
 				}
 				if got := connErrorCategory(err); got != connErrorTLSFailed {
 					t.Errorf("%s: category = %q, want %q (err: %v)", label, got, connErrorTLSFailed, err)
@@ -181,6 +205,11 @@ func TestDatabaseServerCertificateFailsClosed(t *testing.T) {
 				msg := wrapAdminConnError(adminErr).Error()
 				if !strings.Contains(msg, connErrorTLSFailed) || !strings.Contains(msg, tc.wantFail) {
 					t.Errorf("wrapped admin error is not actionable: %q", msg)
+				}
+				// The readiness probe's final, redacted error must stay actionable too.
+				final := verifyTenantConn(ctx, creds, "abc", "gw_abc", "pw")
+				if final == nil || !strings.Contains(final.Error(), connErrorTLSFailed) || !strings.Contains(final.Error(), tc.wantFail) {
+					t.Errorf("final probe error is not actionable: %v", final)
 				}
 			}
 		})

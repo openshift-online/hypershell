@@ -347,7 +347,8 @@ For each gateway, the reconciler SHALL:
    wall-clock cap so a black-holed database host cannot pin the reconcile worker. A
    probe that never succeeds is a retryable provisioning failure handled like any connection
    failure below; the probe error SHALL be categorized (`unreachable` / `tls_failed`
-   / `auth_failed`) and SHALL NOT contain the password or DSN. A steady-state
+   / `auth_failed`), SHALL carry the redacted driver detail of the last attempt,
+   and SHALL NOT contain the password or DSN. A steady-state
    reconcile that changes nothing SHALL NOT perform this login, so an
    already-provisioned gateway is not re-verified on every reconcile.
 5. Write/refresh the tenant-namespace Secret `openshell-gateway-db-uri` (see
@@ -528,16 +529,24 @@ bundle change (see the CA rotation runbook).
 #### Scenario: OSG-DBS-05.02 -- Invalid server certificate fails closed
 
 - GIVEN the server presents an expired certificate, a certificate whose name does
-  not match the admin `host`, or a certificate signed by a CA that is not in the
-  bundle
+  not match the admin `host`, or a certificate signed by a CA the connection does
+  not trust
 - WHEN the control plane opens the admin connection or the gateway readiness probe
 - THEN the connection SHALL fail rather than fall back to an unverified one
-- AND the error SHALL carry the `tls_failed` category and the certificate
-  problem (expired, name mismatch, unknown authority) with credentials redacted
+- AND the admin connection error and the readiness probe's final error SHALL
+  each carry the `tls_failed` category and the certificate problem (expired,
+  name mismatch, unknown authority) with credentials redacted
 
-The driver checks the chain, validity period and name only. It does not check
-certificate revocation (CRL or OCSP), so a revoked-but-valid certificate is
-caught by replacing the CA bundle, not by the connection.
+The two connections trust different root sets. The admin connection trusts only
+the admin `sslrootcert` bundle. The readiness probe trusts the bundle plus the
+system roots, matching the gateway workload (see the TLS prerequisite). So a
+certificate whose CA is missing from the bundle but chains to a system root fails
+the admin connection and passes the probe and the gateway.
+
+The connections check the chain, validity period and name only. They do not check
+certificate revocation (CRL or OCSP). Removing a CA from the bundle stops the
+admin connection from trusting that chain. The probe and the gateway stop trusting
+it only if it also does not chain to a system root.
 
 ---
 

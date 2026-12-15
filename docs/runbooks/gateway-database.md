@@ -110,19 +110,71 @@ verifies against the bundle. Only a change of CA needs the steps above. What tha
 looks like per provider in this deployment (confirm dates and CA names in the
 provider's announcements before acting):
 
-- **AWS RDS.** The CA bundle lives in the `rds-ca` ConfigMap, built from
-  `bases/postgres/rds-ca` in hypershell-gitops (a regional bundle, which holds
-  several CAs), and the `sslrootcert` of `<cluster>/gateways-db` in Secrets
-  Manager. Instances pin their CA with `ca_cert_identifier` (currently
-  `rds-ca-rsa2048-g1`). To move to a new RDS CA: refresh the bundle file so it holds
-  the old and the new CA, deploy it, then change `ca_cert_identifier` and apply
-  (RDS restarts the instance if the change is not applied online), then drop the
-  old CA from the bundle.
-- **IBM Cloud Databases.** The CA comes from the `ibm-postgres` module output
-  `ca_certificate_base64`, is stored in Secrets Manager and reaches workloads as
-  `ca.pem` / `sslrootcert`. On a CA change, put old and new CA in that value, let
-  External Secrets sync it, and `rollout restart` the api-server (it reads its CA
-  once at start; a CA it cannot verify is fatal, not a plaintext fallback).
+- **AWS RDS.** The controller and the gateways get the CA from the
+  `sslrootcert` field of `<cluster>/gateways-db` in Secrets Manager, which External
+  Secrets syncs into `hypershell-gateway-database-admin`. Other workloads mount the
+  `rds-ca` ConfigMap, built from `bases/postgres/rds-ca` in hypershell-gitops (a
+  regional bundle, which holds several CAs). Instances pin their CA with
+  `ca_cert_identifier` (currently `rds-ca-rsa2048-g1`).
+
+  Terraform writes `<cluster>/gateways-db` as a write-only value, and only when
+  its version input changes. Bumping that version also generates a new password.
+  So deploying a new bundle file does **not** update `<cluster>/gateways-db`, and
+  the gateways stay on the old CA. To move to a new RDS CA:
+
+  1. Refresh the bundle file so it holds the old and the new CA, and deploy it
+     (this updates the `rds-ca` ConfigMap).
+  2. Write the same bundle into `sslrootcert` of `<cluster>/gateways-db`, keeping
+     the login fields as they are:
+     ```sh
+     aws secretsmanager get-secret-value --secret-id <cluster>/gateways-db \
+       --query SecretString --output text \
+       | jq --rawfile ca bundle.pem '.sslrootcert = $ca' > gateways-db.json
+     aws secretsmanager put-secret-value --secret-id <cluster>/gateways-db \
+       --secret-string file://gateways-db.json
+     shred -u gateways-db.json
+     ```
+  3. Wait for External Secrets to sync. The `sslrootcert` key of
+     `hypershell-gateway-database-admin` must match `bundle.pem`. Then finish step 3
+     of the procedure above: restart the controller, check that every gateway pod
+     mounts the bundle, and wait for every gateway rollout to finish.
+  4. Only then change `ca_cert_identifier` and apply (step 4). RDS restarts the
+     instance if the change is not applied online.
+  5. Keep both CAs until the server presents the new chain and gateway provisioning
+     works (step 5). To see the chain the server presents:
+     ```sh
+     openssl s_client -starttls postgres -connect <host>:5432 -showcerts </dev/null
+     ```
+  6. Remove the old CA (step 6). Repeat steps 1 to 3 here with a bundle that holds
+     only the new CA.
+- **IBM Cloud Databases.** Terraform writes `hypershell-gateway-database-admin`
+  directly as a plain Secret in every unit namespace (hub and spokes). Its
+  `sslrootcert` is the `ibm-postgres` module output `ca_certificate_base64`. External
+  Secrets does not touch this Secret, and restarting the api-server does not
+  change it. To move to a new CA:
+
+  1. Build the old-plus-new bundle and patch it into
+     `hypershell-gateway-database-admin` in **every** unit namespace, as in step 2:
+     ```sh
+     for ns in <unit-namespaces>; do
+       kubectl -n "$ns" patch secret hypershell-gateway-database-admin --type merge \
+         -p "{\"data\":{\"sslrootcert\":\"$(base64 < bundle.pem | tr -d '\n')\"}}"
+     done
+     ```
+     A `terraform apply` of `2-db-and-secrets` rewrites these Secrets from the
+     module output. Do not apply that unit during the rotation unless its output
+     already holds both CAs.
+  2. In every unit, do step 3: restart that unit's controller, check that every
+     gateway pod mounts the bundle, and roll out every gateway.
+  3. Cut the server over to the new CA (step 4), and check provisioning (step 5).
+  4. Remove the old CA (step 6). Patch a bundle that holds only the new CA, or
+     apply Terraform once its output holds only the new CA. Then repeat the
+     per-unit step 3.
+
+  The api-server reads its own copy of the CA from Secrets Manager through External
+  Secrets. Update it with the same bundle and `rollout restart` the api-server. It
+  reads the CA once at start, and a CA it cannot verify is fatal, not a plaintext
+  fallback.
 
 ### What an invalid certificate looks like
 
@@ -132,8 +184,11 @@ All of these fail closed. There is no plaintext or unverified fallback.
 |---|---|---|
 | Expired | `tls_failed`, `x509: certificate has expired` | `CrashLoopBackOff`, same x509 error |
 | Name does not match `host` | `tls_failed`, `x509: certificate is valid for ..., not ...` | same |
-| CA missing from the bundle | `tls_failed`, `x509: certificate signed by unknown authority` | same |
-| Revoked, otherwise valid | Not detected: the driver does not check CRL or OCSP | Connects; replace the CA bundle to cut it off |
+| CA missing from the bundle | `tls_failed`, `x509: certificate signed by unknown authority` (the readiness probe accepts a CA that is a system root) | same, unless the CA is a system root |
+| Revoked, otherwise valid | Not detected: the driver does not check CRL or OCSP | Connects. Removing the CA from the bundle cuts it off only if the chain does not reach a system root |
+
+The admin connection trusts only the bundle. The readiness probe and the gateway
+trust the bundle plus the system roots (OSG-DBS-05.02).
 
 Fix by supplying the correct bundle (keeping old and new CA during a rotation) or
 by renewing the server certificate. Gateways recover on the next reconcile (the CA
