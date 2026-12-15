@@ -393,9 +393,10 @@ export interface RepositoryRegistrationDeleteModalProps {
   onClose: (reason?: RepositoryDeleteCloseReason) => void;
   /**
    * Reports a delete that left the registration gone, with its toast. The
-   * detail page navigates to the collection page with the toast; the modal
-   * settles the cache only after it resolves (WEB-REPO-08). Without it, the
-   * modal shows the toast in the area's toast group.
+   * detail page navigates to the collection page with the toast. The modal
+   * forgets the deleted registration when it unmounts, after its caller closes
+   * it or navigates away (WEB-REPO-08). Without it, the modal shows the toast in
+   * the area's toast group.
    */
   onDeleted?: (toast: RepositoryRegistrationToast) => Promise<void> | void;
   /** The registration of the list row or the detail. */

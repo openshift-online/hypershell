@@ -327,6 +327,8 @@ describe("RepositoryRegistrationDeleteModal results", () => {
     const dialog = await openDialog();
     const field = await within(dialog).findByRole("textbox");
     await userEvent.type(field, "acme/payments");
+    const readsBeforeDelete =
+      operations.getRepositoryRegistration.mock.calls.length;
     await userEvent.click(confirmButton(dialog));
 
     await waitFor(() => {
@@ -345,6 +347,10 @@ describe("RepositoryRegistrationDeleteModal results", () => {
         ),
       ).toBeUndefined();
     });
+    // The deleted registration is not read again (WEB-REPO-08).
+    expect(operations.getRepositoryRegistration.mock.calls.length).toBe(
+      readsBeforeDelete,
+    );
   });
 
   // Verifies: WEB-REPO-16
@@ -384,7 +390,11 @@ describe("RepositoryRegistrationDeleteModal results", () => {
       size: 20,
       total: 1,
     });
-    await confirmSingle();
+    const dialog = await openDialog();
+    await within(dialog).findByText(/removes only the registration/u);
+    const readsBeforeDelete =
+      operations.getRepositoryRegistration.mock.calls.length;
+    await userEvent.click(confirmButton(dialog));
     expect(
       await screen.findByText("Registration payments was already deleted"),
     ).toBeTruthy();
@@ -392,6 +402,17 @@ describe("RepositoryRegistrationDeleteModal results", () => {
     await waitFor(() => {
       expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
     });
+    await waitFor(() => {
+      expect(
+        queryClient.getQueryState(
+          repositoryRegistrationQueryKeys.detail(repository.id),
+        ),
+      ).toBeUndefined();
+    });
+    // The deleted registration is not read again (WEB-REPO-08).
+    expect(operations.getRepositoryRegistration.mock.calls.length).toBe(
+      readsBeforeDelete,
+    );
   });
 
   // Verifies: WEB-REPO-16
