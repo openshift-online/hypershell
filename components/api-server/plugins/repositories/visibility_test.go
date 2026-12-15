@@ -249,7 +249,7 @@ func TestEscapeLike(t *testing.T) {
 // Verifies: PLAT-DATA-10.11
 func TestVisibilityURLConflictShowsNothing(t *testing.T) {
 	vfSettings(t, repoverify.ModeEnforce, vfInstance)
-	vfUseForge(t, nil)
+	vfUseForge(t, map[string]repoverify.ForgeResult{"acme/app": vfPublic("123", "456", "acme/app")})
 	f := newVFFixture(vfValid("maint-1"))
 	verifiedAt := time.Now().UTC().Add(-time.Hour)
 	r1 := f.dao.seed(&Repository{
