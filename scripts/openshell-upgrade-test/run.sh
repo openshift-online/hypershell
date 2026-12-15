@@ -622,8 +622,11 @@ cmd_after() {
   allow_egress s-new
   egress_checks after s-new "new sandbox"
   # The route exposed before the upgrade, served by the old supervisor through
-  # the upgraded gateway.
+  # the upgraded gateway, and a route exposed after it on the same gateway.
+  # Verifies: OSG-ROUT-13.05
   route_check after s-web "pre-upgrade sandbox service"
+  route_serve s-new
+  route_check after s-new "post-upgrade sandbox service"
 
   out=$(CLI_TAG="${OLD_TAG}" osh "${GW_MAIN}" sandbox list 2>&1 | quiet)
   check after "old CLI still works against the new gateway" "$(grep -q '^s-run' <<<"${out}"; echo $?)" \
@@ -834,7 +837,8 @@ compares. Then it uses the fixtures the way a user would after an upgrade:
   the policy still decides; it does not fail open.
 - It lists sandboxes with the old CLI version.
 - It fetches the service exposed before the upgrade, which the old supervisor
-  still serves, through the upgraded gateway.
+  still serves, through the upgraded gateway. Then it exposes a service in the
+  new sandbox and fetches that one through the same gateway.
 
 $(checks_table after)
 
