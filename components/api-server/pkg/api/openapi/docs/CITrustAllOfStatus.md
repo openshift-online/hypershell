@@ -4,7 +4,7 @@
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**ExchangeEndpoint** | Pointer to **string** | The cluster Keycloak token endpoint for token exchange | [optional]
+**ExchangeEndpoint** | Pointer to **string** | The CI token broker URL to which CI posts its OIDC token (PLAT-CITR-06) | [optional]
 **Workspace** | Pointer to **string** | The derived forge-namespaced workspace (e.g. gh-myorg, gl-mygroup) | [optional]
 **WorkflowHint** | Pointer to **string** | A runnable CI snippet the tenant pastes to mint and exchange the token | [optional]
 

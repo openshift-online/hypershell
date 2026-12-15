@@ -70,10 +70,13 @@ type Op<K extends keyof RepositoryRegistrationOperations> =
 
 const operations = {
   deleteRepositoryRegistration: vi.fn<Op<"deleteRepositoryRegistration">>(),
+  findVerifiedRepositoryRegistration:
+    vi.fn<Op<"findVerifiedRepositoryRegistration">>(),
   getRepositoryRegistration: vi.fn<Op<"getRepositoryRegistration">>(),
   listRepositoryRegistrations: vi.fn<Op<"listRepositoryRegistrations">>(),
   recordRepositoryDeleteRequested:
     vi.fn<Op<"recordRepositoryDeleteRequested">>(),
+  registerRepository: vi.fn<Op<"registerRepository">>(),
   requestRepositoryVerification: vi.fn<Op<"requestRepositoryVerification">>(),
 };
 

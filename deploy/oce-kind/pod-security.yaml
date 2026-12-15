@@ -14,5 +14,5 @@ plugins:
         warn-version: latest
       exemptions:
         usernames: []
-        runtimeClasses: [openshell-sandbox]
+        runtimeClasses: []
         namespaces: []

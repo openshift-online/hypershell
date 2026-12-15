@@ -303,8 +303,9 @@ export const platformServiceAccountDetailMessages = defineMessages({
   federatedIntro: {
     id: "app.platformServiceAccounts.detail.federatedIntro",
     defaultMessage:
-      "CI runs of the declaring repository whose tokens match one of these credentials get short-lived tokens for this account from the HyperShell CI token broker. No client secret exists.",
-    description: "Introduction of the Federated credentials section.",
+      "CI runs of the declaring repository whose tokens match one of these credentials get short-lived tokens for this account from the HyperShell CI token broker. No client secret exists. A GitHub credential with no event list accepts only push, scheduled, and manually dispatched runs (push, schedule, workflow_dispatch). pull_request_target runs never get a token.",
+    description:
+      "Introduction of the Federated credentials section. Event names are literal and not translated.",
   },
   federatedTableLabel: {
     id: "app.platformServiceAccounts.detail.federatedTableLabel",
@@ -337,59 +338,6 @@ export const platformServiceAccountDetailMessages = defineMessages({
     defaultMessage:
       "No CI run can act as this account until the repository declaration lists a federated credential.",
     description: "Body of the empty Federated credentials section.",
-  },
-  subjectRepository: {
-    id: "app.platformServiceAccounts.detail.subjectRepository",
-    defaultMessage: "Repository",
-    description:
-      "Claim label of the federated credential subject key repository.",
-  },
-  subjectProjectPath: {
-    id: "app.platformServiceAccounts.detail.subjectProjectPath",
-    defaultMessage: "Project path",
-    description:
-      "Claim label of the federated credential subject key project_path.",
-  },
-  subjectRef: {
-    id: "app.platformServiceAccounts.detail.subjectRef",
-    defaultMessage: "Ref",
-    description: "Claim label of the federated credential subject key ref.",
-  },
-  subjectEnvironment: {
-    id: "app.platformServiceAccounts.detail.subjectEnvironment",
-    defaultMessage: "Environment",
-    description:
-      "Claim label of the federated credential subject key environment.",
-  },
-  subjectWorkflowRef: {
-    id: "app.platformServiceAccounts.detail.subjectWorkflowRef",
-    defaultMessage: "Workflow ref",
-    description:
-      "Claim label of the federated credential subject key workflow_ref.",
-  },
-  subjectRefProtected: {
-    id: "app.platformServiceAccounts.detail.subjectRefProtected",
-    defaultMessage: "Protected ref",
-    description:
-      "Claim label of the federated credential subject key ref_protected.",
-  },
-  subjectYes: {
-    id: "app.platformServiceAccounts.detail.subjectYes",
-    defaultMessage: "Yes",
-    description:
-      "Value of a true boolean subject claim, such as Protected ref.",
-  },
-  subjectNo: {
-    id: "app.platformServiceAccounts.detail.subjectNo",
-    defaultMessage: "No",
-    description:
-      "Value of a false boolean subject claim, such as Protected ref.",
-  },
-  subjectEntry: {
-    id: "app.platformServiceAccounts.detail.subjectEntry",
-    defaultMessage: "{label}: {value}",
-    description:
-      "One line of the Subject cell: a claim label and the value it must match.",
   },
   connectionTitle: {
     id: "app.platformServiceAccounts.detail.connectionTitle",

@@ -10,6 +10,7 @@ import (
 	"github.com/openshift-online/hypershell/components/cli/pkg/config"
 	"github.com/openshift-online/hypershell/components/cli/pkg/connection"
 	"github.com/openshift-online/hypershell/components/cli/pkg/dump"
+	"github.com/openshift-online/hypershell/components/cli/pkg/requiredenvironment"
 	"github.com/openshift-online/hypershell/components/cli/pkg/urls"
 )
 
@@ -51,5 +52,13 @@ func run(cmd *cobra.Command, argv []string) error {
 		return fmt.Errorf("API returned %d: %s", resp.StatusCode, string(body))
 	}
 
-	return dump.Pretty(os.Stdout, body)
+	if err := dump.Pretty(os.Stdout, body); err != nil {
+		return err
+	}
+	// The required-environment line goes to standard error and does not change
+	// the exit status (PLAT-CITR-26).
+	if err := requiredenvironment.WriteCITrust(cmd.ErrOrStderr(), body); err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "The required environment of the CI trust is not available: %v\n", err)
+	}
+	return nil
 }

@@ -66,7 +66,7 @@ export const repositoryRegistrationMessages = defineMessages({
   accessDeniedBody: {
     id: "app.repositories.access.deniedBody",
     defaultMessage:
-      "Gateway creators and platform admins can see repository registrations. Ask a platform admin for access.",
+      "Gateway creators and platform admins can see and register repositories. Ask a platform admin for access.",
     description:
       "Body of the access-denied state of the repository registrations area.",
   },
@@ -78,7 +78,7 @@ export const repositoryRegistrationMessages = defineMessages({
   intro: {
     id: "app.repositories.list.intro",
     defaultMessage:
-      "A registration connects a repository to HyperShell. The repository proves that it controls the registration by committing a registration file. Registrations are created with hsctl apply. This list shows the registrations that you registered or own, and a platform administrator sees every registration.",
+      "A registration connects a repository to HyperShell. The repository proves that it controls the registration by committing a registration file. Register a repository here or with hsctl register repository. This list shows the registrations that you registered or own, and a platform administrator sees every registration.",
     description:
       "Intro text of the repository registrations collection page. It also says which registrations the list shows (PLAT-DATA-41).",
   },
@@ -182,7 +182,7 @@ export const repositoryRegistrationMessages = defineMessages({
   emptyBody: {
     id: "app.repositories.list.emptyBody",
     defaultMessage:
-      "A registration is created with hsctl apply and a Repository manifest.",
+      "Register a public GitHub repository to connect it to HyperShell. You can also register one with hsctl register repository.",
     description:
       "Body of the empty collection state for a platform administrator and in no-auth development mode.",
   },
@@ -195,7 +195,7 @@ export const repositoryRegistrationMessages = defineMessages({
   emptyOwnBody: {
     id: "app.repositories.list.emptyOwnBody",
     defaultMessage:
-      "Registrations of other people aren't listed. A registration is created with hsctl apply and a Repository manifest.",
+      "Registrations of other people aren't listed. Register a public GitHub repository to connect it to HyperShell. You can also register one with hsctl register repository.",
     description:
       "Body of the empty collection state for a user without platform:admin.",
   },

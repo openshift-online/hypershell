@@ -130,6 +130,26 @@ export const terminalMessages = defineMessages({
     description:
       "Accessible description of the terminal command input while the hsctl runtime is loading or could not be loaded.",
   },
+  hereDocumentHelp: {
+    id: "app.terminal.input.hereDocumentHelp",
+    defaultMessage:
+      "Enter here-document lines. A line with only {delimiter} ends them and runs the command. Press Ctrl+C to cancel.",
+    description:
+      "Accessible description of the terminal input while it collects here-document lines. delimiter is the word that ends them, for example EOF.",
+  },
+  recalledHereDocumentHelp: {
+    id: "app.terminal.input.recalledHereDocumentHelp",
+    defaultMessage:
+      "Recalled command with here-document lines that end with {delimiter}. Press Enter to run it with these lines, or Ctrl+C to discard them.",
+    description:
+      "Accessible description of the terminal input after recalling a command that had here-document lines. delimiter is the word that ends them, for example EOF.",
+  },
+  pendingBlockLabel: {
+    id: "app.terminal.pendingBlock.label",
+    defaultMessage: "Here-document lines",
+    description:
+      "Accessible name of the block above the terminal input that shows the here-document lines of the current command.",
+  },
   inputHelp: {
     id: "app.terminal.input.help",
     defaultMessage:
@@ -181,6 +201,34 @@ export const terminalMessages = defineMessages({
     defaultMessage: "^C",
     description:
       "Shown after an unfinished input line when the user presses Ctrl+C with no running command. Keep as ^C.",
+  },
+  hereDocumentForms: {
+    id: "app.terminal.notice.hereDocumentForms",
+    defaultMessage:
+      "This here-document form isn't supported. Use one here-document per command, written as {singleQuoted}, {doubleQuoted}, or {unquoted}. {dash}, {hereString}, and a second here-document only work in a local terminal.",
+    description:
+      "Shown when an input line has an unsupported here-document operator. The values are shell operators shown as written: singleQuoted, doubleQuoted, and unquoted are the supported forms with the example delimiter EOF; dash and hereString are unsupported operators.",
+  },
+  hereDocumentExpansion: {
+    id: "app.terminal.notice.hereDocumentExpansion",
+    defaultMessage:
+      "This here-document holds $, a backtick, or a backslash, which a shell would expand. Quote the delimiter, for example {example}, to send the lines as written.",
+    description:
+      "Shown when a here-document with an unquoted delimiter has characters a shell expands. The command does not run. example is a quoted here-document operator shown as written.",
+  },
+  hereDocumentTooLarge: {
+    id: "app.terminal.notice.hereDocumentTooLarge",
+    defaultMessage:
+      "The here-document is larger than 256 KiB and was discarded. Use the installed hsctl for a larger manifest.",
+    description:
+      "Shown when here-document lines grow past the size limit. The lines are discarded and the command does not run. hsctl is the HyperShell CLI and is not translated.",
+  },
+  pasteMultipleCommands: {
+    id: "app.terminal.notice.pasteMultipleCommands",
+    defaultMessage:
+      "The paste wasn't added: a paste holds at most one command. Paste each command on its own.",
+    description:
+      "Shown when pasted text holds a second command, for example after the end of a here-document. The input stays as it was.",
   },
   shellOperators: {
     id: "app.terminal.notice.shellOperators",

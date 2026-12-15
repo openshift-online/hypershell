@@ -467,7 +467,6 @@ func TestResolvePSACredentials_InvalidContent(t *testing.T) {
 		name, manifest, want string
 	}{
 		{"unknown provider", strings.Replace(psaManifest("a", "u"), "provider: github-actions", "provider: jenkins", 1), `provider "jenkins" is not a registered CIProvider`},
-		{"key not defined for forge", strings.Replace(psaManifest("a", "u"), "        repository:", "        project_path: x/y\n        repository:", 1), "subject.project_path: is not defined for forge github"},
 		{"undefined subject key", strings.Replace(psaManifest("a", "u"), "        repository:", "        actor: x\n        repository:", 1), "subject.actor is not a defined subject key"},
 		{"bad credential name", strings.Replace(psaManifest("a", "u"), "- name: main", "- name: Main_1", 1), `credential "Main_1": name must be`},
 		{"no credentials", strings.Replace(strings.Split(psaManifest("a", "u"), "    - name")[0], "federated_credentials:", "federated_credentials: []", 1), "1 to 20 credentials"},

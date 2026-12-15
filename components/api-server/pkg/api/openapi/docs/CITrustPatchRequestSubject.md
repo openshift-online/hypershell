@@ -10,6 +10,7 @@ Name | Type | Description | Notes
 **Environment** | Pointer to **string** |  | [optional]
 **RefProtected** | Pointer to **bool** |  | [optional]
 **WorkflowRef** | Pointer to **string** |  | [optional]
+**Events** | Pointer to **[]string** | Replaces the stored event list. Omit to keep it. JSON null is refused with 400 (PLAT-DATA-25). | [optional]
 
 ## Methods
 
@@ -179,6 +180,31 @@ SetWorkflowRef sets WorkflowRef field to given value.
 `func (o *CITrustPatchRequestSubject) HasWorkflowRef() bool`
 
 HasWorkflowRef returns a boolean if a field has been set.
+
+### GetEvents
+
+`func (o *CITrustPatchRequestSubject) GetEvents() []string`
+
+GetEvents returns the Events field if non-nil, zero value otherwise.
+
+### GetEventsOk
+
+`func (o *CITrustPatchRequestSubject) GetEventsOk() (*[]string, bool)`
+
+GetEventsOk returns a tuple with the Events field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetEvents
+
+`func (o *CITrustPatchRequestSubject) SetEvents(v []string)`
+
+SetEvents sets Events field to given value.
+
+### HasEvents
+
+`func (o *CITrustPatchRequestSubject) HasEvents() bool`
+
+HasEvents returns a boolean if a field has been set.
 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)

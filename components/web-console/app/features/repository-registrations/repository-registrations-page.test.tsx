@@ -47,10 +47,13 @@ type Op<K extends keyof RepositoryRegistrationOperations> =
 
 const operations = {
   deleteRepositoryRegistration: vi.fn<Op<"deleteRepositoryRegistration">>(),
+  findVerifiedRepositoryRegistration:
+    vi.fn<Op<"findVerifiedRepositoryRegistration">>(),
   getRepositoryRegistration: vi.fn<Op<"getRepositoryRegistration">>(),
   listRepositoryRegistrations: vi.fn<Op<"listRepositoryRegistrations">>(),
   recordRepositoryDeleteRequested:
     vi.fn<Op<"recordRepositoryDeleteRequested">>(),
+  registerRepository: vi.fn<Op<"registerRepository">>(),
   requestRepositoryVerification: vi.fn<Op<"requestRepositoryVerification">>(),
 };
 
@@ -107,10 +110,10 @@ function renderPage(initial = defaultRepositoryRegistrationListRequest) {
 
 const ownEmptyTitle = "No registrations that you registered or own";
 const ownEmptyBody =
-  "Registrations of other people aren't listed. A registration is created with hsctl apply and a Repository manifest.";
+  "Registrations of other people aren't listed. Register a public GitHub repository to connect it to HyperShell. You can also register one with hsctl register repository.";
 const allEmptyTitle = "No repository is registered";
 const allEmptyBody =
-  "A registration is created with hsctl apply and a Repository manifest.";
+  "Register a public GitHub repository to connect it to HyperShell. You can also register one with hsctl register repository.";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -192,7 +195,7 @@ describe("RepositoryRegistrationsPage", () => {
     await screen.findByRole("grid", { name: "Repository registrations" });
     expect(
       screen.getByText(
-        /Registrations are created with hsctl apply\. This list shows the registrations that you registered or own, and a platform administrator sees every registration\./u,
+        /Register a repository here or with hsctl register repository\. This list shows the registrations that you registered or own, and a platform administrator sees every registration\./u,
       ),
     ).toBeTruthy();
   });

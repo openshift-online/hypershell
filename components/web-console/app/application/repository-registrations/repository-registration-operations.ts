@@ -11,6 +11,8 @@ import {
   repositoryDeleteIncompleteCode,
   repositoryInUseCode,
   RepositoryRegistrationOperationError,
+  repositoryRegistrationLookupUrlMaxLength,
+  repositoryRegistrationRegisterRefusals,
   type RepositoryRegistrationControlPlane,
   type RepositoryRegistrationFailureKind,
   type RepositoryRegistrationInvocationContext,
@@ -46,40 +48,55 @@ export function repositoryRegistrationFailureKind(
 }
 
 function failureOutcome(
+  action: RepositoryRegistrationAction,
   kind: RepositoryRegistrationFailureKind,
 ): RepositoryRegistrationOutcome {
   if (kind === "cancelled" || kind === "conflicted" || kind === "denied") {
     return kind;
   }
-  if (kind === "rate-limited") {
+  if (
+    kind === "rate-limited" ||
+    (action === "register" && kind === "invalid")
+  ) {
     return "refused";
   }
   return "failed";
 }
 
 /**
- * The typed refusal of a failure (WEB-REPO-09): `rate_limited` for a `429`, and
- * for a delete `in_use` (`409` `repository_in_use`), `denied` (`403`),
- * `already_deleted` (`404`), or `delete_incomplete` (`503`
- * `repository_delete_incomplete`). Only the bounded code is read, never the
- * reason text.
+ * The typed refusal of a failure (WEB-REPO-09). A register request that the
+ * API answered with an error carries its API error code from the bounded
+ * list, or `other`; it carries no URL, name, or reason text. A register
+ * request with no response or a cancelled one carries none. For the other
+ * actions, a `429` carries `rate_limited`, and a delete carries `in_use`
+ * (`409` `repository_in_use`), `denied` (`403`), `already_deleted` (`404`),
+ * or `delete_incomplete` (`503` `repository_delete_incomplete`). Only the
+ * bounded code is read, never the reason text.
  */
 export function repositoryRegistrationRefusal(
   action: RepositoryRegistrationAction,
   error: unknown,
 ): RepositoryRegistrationRefusal | null {
   const kind = repositoryRegistrationFailureKind(error);
+  const typed =
+    error instanceof RepositoryRegistrationOperationError ? error : undefined;
+  if (action === "register") {
+    if (typed === undefined || typed.statusCode === undefined) {
+      return null;
+    }
+    const code = typed.code ?? "";
+    const refusals: readonly string[] = repositoryRegistrationRegisterRefusals;
+    return refusals.includes(code)
+      ? (code as RepositoryRegistrationRefusal)
+      : "other";
+  }
   if (kind === "rate-limited") {
     return "rate_limited";
   }
   if (action !== "delete") {
     return null;
   }
-  const code =
-    error instanceof RepositoryRegistrationOperationError
-      ? error.code
-      : undefined;
-  if (kind === "conflicted" && code === repositoryInUseCode) {
+  if (kind === "conflicted" && typed?.code === repositoryInUseCode) {
     return "in_use";
   }
   if (kind === "denied") {
@@ -88,7 +105,10 @@ export function repositoryRegistrationRefusal(
   if (kind === "not-found") {
     return "already_deleted";
   }
-  if (kind === "unavailable" && code === repositoryDeleteIncompleteCode) {
+  if (
+    kind === "unavailable" &&
+    typed?.code === repositoryDeleteIncompleteCode
+  ) {
     return "delete_incomplete";
   }
   return null;
@@ -100,8 +120,10 @@ export function repositoryRegistrationRefusal(
  * terminal workflow fact and a dependency attempt/outcome pair (UIS-OBS-01),
  * with the invocation's correlation ID on the outbound request (UIS-OBS-08).
  * A `429` ends with the outcome `refused` and the refusal `rate_limited`; a
- * delete refusal of WEB-REPO-09 ends with the outcome `refused` and its typed
- * refusal. Results, including the challenge and the pull request, never enter a probe.
+ * refused register request carries its API error code from a bounded list;
+ * a delete refusal of WEB-REPO-09 ends with the outcome `refused` and its
+ * typed refusal. Results, including the challenge and the pull request, never
+ * enter a probe.
  */
 export function createRepositoryRegistrationOperations(
   dependencies: RepositoryRegistrationOperationDependencies,
@@ -121,8 +143,8 @@ export function createRepositoryRegistrationOperations(
       name: RepositoryRegistrationWorkflowProbe["name"],
       outcome: RepositoryRegistrationOutcome,
       failureKind: RepositoryRegistrationFailureKind | null,
-      refusal: RepositoryRegistrationRefusal | null,
       operationId?: string,
+      refusal: RepositoryRegistrationRefusal | null = null,
     ) => {
       const dependency =
         name === "repository-registration.dependency.attempted" ||
@@ -145,13 +167,8 @@ export function createRepositoryRegistrationOperations(
         ),
       );
     };
-    workflow("repository-registration.workflow.started", "started", null, null);
-    workflow(
-      "repository-registration.dependency.attempted",
-      "started",
-      null,
-      null,
-    );
+    workflow("repository-registration.workflow.started", "started", null);
+    workflow("repository-registration.dependency.attempted", "started", null);
     try {
       const result = await task({
         correlationId,
@@ -160,7 +177,6 @@ export function createRepositoryRegistrationOperations(
       workflow(
         "repository-registration.dependency.completed",
         "succeeded",
-        null,
         null,
       );
       if (loadedCount !== undefined) {
@@ -173,17 +189,15 @@ export function createRepositoryRegistrationOperations(
           ),
         );
       }
-      workflow(
-        "repository-registration.workflow.completed",
-        "succeeded",
-        null,
-        null,
-      );
+      workflow("repository-registration.workflow.completed", "succeeded", null);
       return result;
     } catch (error) {
       const kind = repositoryRegistrationFailureKind(error);
       const refusal = repositoryRegistrationRefusal(action, error);
-      const outcome = refusal === null ? failureOutcome(kind) : "refused";
+      const outcome =
+        action === "delete" && refusal !== null
+          ? "refused"
+          : failureOutcome(action, kind);
       const operationId =
         error instanceof RepositoryRegistrationOperationError
           ? error.operationId
@@ -192,15 +206,15 @@ export function createRepositoryRegistrationOperations(
         "repository-registration.dependency.completed",
         outcome,
         kind,
-        refusal,
         operationId,
+        refusal,
       );
       workflow(
         "repository-registration.workflow.completed",
         outcome,
         kind,
-        refusal,
         operationId,
+        refusal,
       );
       throw error;
     }
@@ -242,5 +256,22 @@ export function createRepositoryRegistrationOperations(
       execute("request-verification", signal, (context) =>
         controlPlane.requestVerification(repositoryId, context),
       ),
+    registerRepository: (request, signal) =>
+      execute("register", signal, (context) =>
+        controlPlane.createRepository(request, context),
+      ),
+    findVerifiedRepositoryRegistration: (url, signal) => {
+      // No request for a long URL: the request URL stays shorter than 2 KiB
+      // (UIS-PERF-02 rule 1), and WEB-REPO-13 links to the filtered list.
+      if (url === "" || url.length > repositoryRegistrationLookupUrlMaxLength) {
+        return Promise.resolve(null);
+      }
+      return execute(
+        "find-verified",
+        signal,
+        (context) => controlPlane.findVerifiedRepository(url, context),
+        (reference) => (reference === null ? 0 : 1),
+      );
+    },
   };
 }

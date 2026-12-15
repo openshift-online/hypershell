@@ -134,6 +134,7 @@ function fakeOperations(scenario: Scenario): RepositoryRegistrationOperations {
   const repository = repositoryOf(scenario);
   return {
     deleteRepositoryRegistration: () => deleteResponse(scenario.deletion),
+    findVerifiedRepositoryRegistration: pending,
     getRepositoryRegistration: () => {
       if (scenario.impact === "loading") {
         return pending();
@@ -155,6 +156,7 @@ function fakeOperations(scenario: Scenario): RepositoryRegistrationOperations {
         total: 2,
       }),
     recordRepositoryDeleteRequested: () => undefined,
+    registerRepository: pending,
     requestRepositoryVerification: pending,
   };
 }

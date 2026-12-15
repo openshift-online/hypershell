@@ -19,6 +19,50 @@
     "defaultMessage": "Breadcrumb",
     "description": "Accessible label for the application breadcrumb navigation."
   },
+  "app.ciSubject.entry": {
+    "defaultMessage": "{label}: {value}",
+    "description": "One CI subject line: the claim label and its value. The value is data and is not translated."
+  },
+  "app.ciSubject.environment": {
+    "defaultMessage": "Environment",
+    "description": "Claim label of the CI subject key environment."
+  },
+  "app.ciSubject.events": {
+    "defaultMessage": "Events",
+    "description": "Claim label of the CI subject key events."
+  },
+  "app.ciSubject.no": {
+    "defaultMessage": "No",
+    "description": "Value of a false boolean CI subject key."
+  },
+  "app.ciSubject.projectPath": {
+    "defaultMessage": "Project path",
+    "description": "Claim label of the CI subject key project_path."
+  },
+  "app.ciSubject.ref": {
+    "defaultMessage": "Ref",
+    "description": "Claim label of the CI subject key ref."
+  },
+  "app.ciSubject.refProtected": {
+    "defaultMessage": "Protected ref",
+    "description": "Claim label of the CI subject key ref_protected."
+  },
+  "app.ciSubject.repository": {
+    "defaultMessage": "Repository",
+    "description": "Claim label of the CI subject key repository."
+  },
+  "app.ciSubject.requiresEnvironment": {
+    "defaultMessage": "Requires environment {environment}",
+    "description": "CI subject line for the environment key: the CI job must run in the named environment. environment is data and is not translated."
+  },
+  "app.ciSubject.workflowRef": {
+    "defaultMessage": "Workflow",
+    "description": "Claim label of the CI subject key workflow_ref."
+  },
+  "app.ciSubject.yes": {
+    "defaultMessage": "Yes",
+    "description": "Value of a true boolean CI subject key."
+  },
   "app.clipboard.copied": {
     "defaultMessage": "Copied",
     "description": "Confirmation shown after text is copied to the clipboard."
@@ -2734,6 +2778,422 @@
   "app.gateway.bulkSelect.selectedCount": {
     "defaultMessage": "{count, number} selected",
     "description": "Count of selected gateways shown on the header bulk-selection control."
+  },
+  "app.gateway.ciTrusts.brokerUnavailable": {
+    "defaultMessage": "The CI token broker is not available on this HyperShell instance, so CI trusts cannot be created here.",
+    "description": "Broker unavailable alert and disabled create reason."
+  },
+  "app.gateway.ciTrusts.closeAlert": {
+    "defaultMessage": "Close",
+    "description": "Accessible name of the close button of a result alert."
+  },
+  "app.gateway.ciTrusts.columnName": {
+    "defaultMessage": "Name",
+    "description": "Column header: CI trust name."
+  },
+  "app.gateway.ciTrusts.columnProvider": {
+    "defaultMessage": "Provider",
+    "description": "Column header: CI provider of the trust."
+  },
+  "app.gateway.ciTrusts.columnRole": {
+    "defaultMessage": "Role",
+    "description": "Column header: the OpenShell role the trust grants."
+  },
+  "app.gateway.ciTrusts.columnSource": {
+    "defaultMessage": "Source",
+    "description": "Column header: whether a repository manages the trust."
+  },
+  "app.gateway.ciTrusts.columnStatus": {
+    "defaultMessage": "Status",
+    "description": "Column header: CI trust status."
+  },
+  "app.gateway.ciTrusts.columnSubject": {
+    "defaultMessage": "Subject",
+    "description": "Column header: the claim matcher of the trust."
+  },
+  "app.gateway.ciTrusts.copyWorkflowSnippet": {
+    "defaultMessage": "Copy the workflow snippet of {trustName}",
+    "description": "Accessible name of the workflow snippet copy action."
+  },
+  "app.gateway.ciTrusts.create": {
+    "defaultMessage": "Create CI trust",
+    "description": "Action that opens the create CI trust form."
+  },
+  "app.gateway.ciTrusts.createSuccess": {
+    "defaultMessage": "CI trust {trustName} created",
+    "description": "Title of the create success alert. trustName is data."
+  },
+  "app.gateway.ciTrusts.createSuccessBody": {
+    "defaultMessage": "CI can use the trust when it is ready. Expand its row to see the workflow snippet.",
+    "description": "Body of the create success alert."
+  },
+  "app.gateway.ciTrusts.createTitle": {
+    "defaultMessage": "Create CI trust",
+    "description": "Title of the create CI trust modal."
+  },
+  "app.gateway.ciTrusts.creating": {
+    "defaultMessage": "Creating CI trust",
+    "description": "Progress text of the create submit action."
+  },
+  "app.gateway.ciTrusts.defaultEventsDescription": {
+    "defaultMessage": "A GitHub trust with no event list accepts only push, scheduled, and manually dispatched runs (push, schedule, workflow_dispatch). pull_request_target runs never get a token.",
+    "description": "Second part of the CI trusts tab description: the default GitHub events. Event names are literal and not translated."
+  },
+  "app.gateway.ciTrusts.delete": {
+    "defaultMessage": "Delete",
+    "description": "Row action that deletes a CI trust."
+  },
+  "app.gateway.ciTrusts.deleteBody": {
+    "defaultMessage": "CI runs that match this trust stop getting tokens for this gateway.",
+    "description": "Body of the delete CI trust modal."
+  },
+  "app.gateway.ciTrusts.deleteConfirm": {
+    "defaultMessage": "Delete CI trust",
+    "description": "Confirming action of the delete CI trust modal."
+  },
+  "app.gateway.ciTrusts.deleteDenied": {
+    "defaultMessage": "You can no longer delete CI trusts on this gateway.",
+    "description": "Alert of a 403 delete refusal."
+  },
+  "app.gateway.ciTrusts.deleteFailed": {
+    "defaultMessage": "The CI trust could not be deleted. Try again.",
+    "description": "Alert of another delete failure."
+  },
+  "app.gateway.ciTrusts.deleteSuccess": {
+    "defaultMessage": "CI trust {trustName} deleted",
+    "description": "Title of the delete success alert. trustName is data."
+  },
+  "app.gateway.ciTrusts.deleteTitle": {
+    "defaultMessage": "Delete CI trust {trustName}?",
+    "description": "Title of the delete CI trust modal. trustName is data."
+  },
+  "app.gateway.ciTrusts.deleting": {
+    "defaultMessage": "Deleting CI trust",
+    "description": "Progress text of the delete action."
+  },
+  "app.gateway.ciTrusts.description": {
+    "defaultMessage": "CI runs of a repository whose OIDC token matches a CI trust get short-lived tokens for this gateway from the CI token broker, with no stored secret.",
+    "description": "First sentence of the CI trusts tab description."
+  },
+  "app.gateway.ciTrusts.details": {
+    "defaultMessage": "Details of {trustName}",
+    "description": "Toggle that expands the details of one CI trust. trustName is data."
+  },
+  "app.gateway.ciTrusts.emptyBody": {
+    "defaultMessage": "No CI trusts exist for this gateway. A CI trust lets CI runs of one repository get short-lived tokens for this gateway, with no stored secret.",
+    "description": "Body of the empty CI trusts state."
+  },
+  "app.gateway.ciTrusts.emptyTitle": {
+    "defaultMessage": "No CI trusts",
+    "description": "Title of the empty CI trusts state."
+  },
+  "app.gateway.ciTrusts.errorCreateDenied": {
+    "defaultMessage": "You can no longer create CI trusts on this gateway, or you cannot grant the selected role.",
+    "description": "Form alert of a 403 create refusal."
+  },
+  "app.gateway.ciTrusts.errorCreateFailed": {
+    "defaultMessage": "The CI trust could not be created. Try again.",
+    "description": "Form alert of another create failure."
+  },
+  "app.gateway.ciTrusts.errorDefaultNameInUse": {
+    "defaultMessage": "The name is already in use: the default name for this provider and role is in use, so enter a name.",
+    "description": "Inline Name error after a 409 conflict with an empty Name."
+  },
+  "app.gateway.ciTrusts.errorEventsDuplicate": {
+    "defaultMessage": "The event {event} is listed twice.",
+    "description": "Inline error of a duplicate event. event is data."
+  },
+  "app.gateway.ciTrusts.errorEventsEmpty": {
+    "defaultMessage": "Add at least one event, or choose Default events.",
+    "description": "Inline error of an empty chosen event list."
+  },
+  "app.gateway.ciTrusts.errorEventsInvalid": {
+    "defaultMessage": "The event {event} is not valid. Use 1 to 64 lowercase letters, digits, and underscores, starting with a letter.",
+    "description": "Inline error of a malformed event name. event is data."
+  },
+  "app.gateway.ciTrusts.errorEventsPullRequestTarget": {
+    "defaultMessage": "pull_request_target runs can never get a token.",
+    "description": "Inline error when pull_request_target is chosen. The event name is literal."
+  },
+  "app.gateway.ciTrusts.errorEventsTooMany": {
+    "defaultMessage": "Choose at most 20 events.",
+    "description": "Inline error of more than 20 events."
+  },
+  "app.gateway.ciTrusts.errorFieldNotSupported": {
+    "defaultMessage": "The CI provider does not support the subject key {key}.",
+    "description": "Form alert of a field_not_supported_by_provider refusal."
+  },
+  "app.gateway.ciTrusts.errorInvalid": {
+    "defaultMessage": "The CI trust was refused: {reason}",
+    "description": "Form alert of another 400 refusal. reason is data."
+  },
+  "app.gateway.ciTrusts.errorNameInUse": {
+    "defaultMessage": "This name is already in use.",
+    "description": "Inline Name error after a 409 conflict."
+  },
+  "app.gateway.ciTrusts.errorProviderRequired": {
+    "defaultMessage": "Select a CI provider.",
+    "description": "Inline error when no CI provider is selected."
+  },
+  "app.gateway.ciTrusts.errorRepositoryNotRegistered": {
+    "defaultMessage": "The repository must have a verified registration before a CI trust can name it. <link>View repository registrations</link>",
+    "description": "Form alert of a repository_not_registered refusal."
+  },
+  "app.gateway.ciTrusts.errorRequired": {
+    "defaultMessage": "Enter a value.",
+    "description": "Inline error of an empty required field."
+  },
+  "app.gateway.ciTrusts.eventAdded": {
+    "defaultMessage": "Added event {event}",
+    "description": "Live announcement after an event is added."
+  },
+  "app.gateway.ciTrusts.eventRemoved": {
+    "defaultMessage": "Removed event {event}",
+    "description": "Live announcement after an event is removed."
+  },
+  "app.gateway.ciTrusts.eventsChoose": {
+    "defaultMessage": "Choose events",
+    "description": "Accepted events choice: the user lists the events."
+  },
+  "app.gateway.ciTrusts.eventsDefault": {
+    "defaultMessage": "Default events (push, schedule, workflow_dispatch)",
+    "description": "Accepted events choice: the default list. Event names are literal."
+  },
+  "app.gateway.ciTrusts.eventsInput": {
+    "defaultMessage": "Event name",
+    "description": "Accessible name of the event name text input."
+  },
+  "app.gateway.ciTrusts.eventsInputHelp": {
+    "defaultMessage": "Type a GitHub event name and press Enter or type a comma to add it.",
+    "description": "Helper text of the event name input."
+  },
+  "app.gateway.ciTrusts.eventsListLabel": {
+    "defaultMessage": "Chosen events",
+    "description": "Accessible name of the chosen events label group."
+  },
+  "app.gateway.ciTrusts.exchangeEndpoint": {
+    "defaultMessage": "Exchange endpoint",
+    "description": "Expanded row label: the token exchange endpoint."
+  },
+  "app.gateway.ciTrusts.fieldEnvironment": {
+    "defaultMessage": "Required environment",
+    "description": "Create form field: required CI environment."
+  },
+  "app.gateway.ciTrusts.fieldEnvironmentHelp": {
+    "defaultMessage": "Optional. The broker gives a token only to a job that runs in this environment. A GitHub Environment with required reviewers makes each run wait for approval.",
+    "description": "Helper text of the Required environment field."
+  },
+  "app.gateway.ciTrusts.fieldEvents": {
+    "defaultMessage": "Accepted events",
+    "description": "Create form field group: accepted GitHub events."
+  },
+  "app.gateway.ciTrusts.fieldName": {
+    "defaultMessage": "Name",
+    "description": "Create form field: trust name."
+  },
+  "app.gateway.ciTrusts.fieldNameHelp": {
+    "defaultMessage": "Optional. When empty, HyperShell derives a name.",
+    "description": "Helper text of the Name field."
+  },
+  "app.gateway.ciTrusts.fieldProjectPath": {
+    "defaultMessage": "Project path",
+    "description": "Create form field: GitLab project path."
+  },
+  "app.gateway.ciTrusts.fieldProjectPathHelp": {
+    "defaultMessage": "In the form group/project.",
+    "description": "Helper text of the Project path field."
+  },
+  "app.gateway.ciTrusts.fieldProvider": {
+    "defaultMessage": "CI provider",
+    "description": "Create form field: CI provider."
+  },
+  "app.gateway.ciTrusts.fieldProviderNotReady": {
+    "defaultMessage": "The trust is not ready until a platform administrator finishes the setup of this CI provider.",
+    "description": "Helper text when the chosen provider is not ready."
+  },
+  "app.gateway.ciTrusts.fieldProviderPlaceholder": {
+    "defaultMessage": "Select a CI provider",
+    "description": "Placeholder choice of the CI provider field."
+  },
+  "app.gateway.ciTrusts.fieldRef": {
+    "defaultMessage": "Ref",
+    "description": "Create form field: git ref."
+  },
+  "app.gateway.ciTrusts.fieldRefHelp": {
+    "defaultMessage": "Optional, for example refs/heads/main.",
+    "description": "Helper text of the Ref field."
+  },
+  "app.gateway.ciTrusts.fieldRefProtected": {
+    "defaultMessage": "Require a protected ref",
+    "description": "Create form check box: require a protected ref."
+  },
+  "app.gateway.ciTrusts.fieldRepository": {
+    "defaultMessage": "Repository",
+    "description": "Create form field: repository."
+  },
+  "app.gateway.ciTrusts.fieldRepositoryHelp": {
+    "defaultMessage": "In the form owner/name.",
+    "description": "Helper text of the Repository field."
+  },
+  "app.gateway.ciTrusts.fieldRole": {
+    "defaultMessage": "Role",
+    "description": "Create form field group: OpenShell role."
+  },
+  "app.gateway.ciTrusts.fieldWorkflow": {
+    "defaultMessage": "Workflow",
+    "description": "Create form field: GitHub job_workflow_ref."
+  },
+  "app.gateway.ciTrusts.fieldWorkflowHelp": {
+    "defaultMessage": "Optional, the full job_workflow_ref value.",
+    "description": "Helper text of the Workflow field."
+  },
+  "app.gateway.ciTrusts.forgeForgejo": {
+    "defaultMessage": "Forgejo",
+    "description": "Forge label of a Forgejo CI provider."
+  },
+  "app.gateway.ciTrusts.forgeGithub": {
+    "defaultMessage": "GitHub",
+    "description": "Forge label of a GitHub CI provider."
+  },
+  "app.gateway.ciTrusts.forgeGitlab": {
+    "defaultMessage": "GitLab",
+    "description": "Forge label of a GitLab CI provider."
+  },
+  "app.gateway.ciTrusts.formErrorTitle": {
+    "defaultMessage": "The CI trust was not created",
+    "description": "Title of the create form alert."
+  },
+  "app.gateway.ciTrusts.heading": {
+    "defaultMessage": "CI trusts",
+    "description": "Heading of the CI trusts tab."
+  },
+  "app.gateway.ciTrusts.loadError": {
+    "defaultMessage": "CI trusts could not be loaded",
+    "description": "Title of the CI trusts load error alert."
+  },
+  "app.gateway.ciTrusts.loadErrorBody": {
+    "defaultMessage": "Try again. If the problem continues, refresh the page.",
+    "description": "Body of the CI trusts load error alert."
+  },
+  "app.gateway.ciTrusts.loading": {
+    "defaultMessage": "Loading CI trusts",
+    "description": "Accessible name of the CI trusts loading indicator."
+  },
+  "app.gateway.ciTrusts.noAccess": {
+    "defaultMessage": "You cannot view the CI trusts of this gateway",
+    "description": "Title of the CI trusts no access alert."
+  },
+  "app.gateway.ciTrusts.noAccessBody": {
+    "defaultMessage": "Gateway owners, admins, and viewers can view CI trusts.",
+    "description": "Body of the CI trusts no access alert."
+  },
+  "app.gateway.ciTrusts.noProviders": {
+    "defaultMessage": "No CI provider is registered on this instance. A platform administrator registers CI providers.",
+    "description": "Disabled create reason when no CI provider exists."
+  },
+  "app.gateway.ciTrusts.providerOption": {
+    "defaultMessage": "{name} ({forge})",
+    "description": "One CI provider choice: provider name (data) and forge label."
+  },
+  "app.gateway.ciTrusts.readOnly": {
+    "defaultMessage": "Gateway owners and admins create and delete CI trusts.",
+    "description": "Read-only alert and disabled create reason."
+  },
+  "app.gateway.ciTrusts.refresh": {
+    "defaultMessage": "Refresh CI trusts",
+    "description": "Accessible name of the CI trusts tab refresh button."
+  },
+  "app.gateway.ciTrusts.registrationBody": {
+    "defaultMessage": "On an instance that enforces repository verification, the CI token broker refuses this trust until the repository's registration is verified. <link>View the registration</link>",
+    "description": "Expanded row explanation of an unverified or unregistered repository, with a link."
+  },
+  "app.gateway.ciTrusts.registrationNotRegistered": {
+    "defaultMessage": "Repository not registered",
+    "description": "Registration line: the repository is not registered."
+  },
+  "app.gateway.ciTrusts.registrationNotVerified": {
+    "defaultMessage": "Repository not verified",
+    "description": "Registration line: the repository is not verified."
+  },
+  "app.gateway.ciTrusts.removeEvent": {
+    "defaultMessage": "Remove event {event}",
+    "description": "Accessible name of an event label remove control."
+  },
+  "app.gateway.ciTrusts.repositoryManagedBody": {
+    "defaultMessage": "The .hypershell declaration of its repository manages this trust. Make changes in that declaration: the next import replaces a change made elsewhere.",
+    "description": "Expanded row explanation of a repository-managed trust."
+  },
+  "app.gateway.ciTrusts.roleAdminDescription": {
+    "defaultMessage": "CI runs act as an OpenShell admin of this gateway.",
+    "description": "Description of the openshell-admin role choice."
+  },
+  "app.gateway.ciTrusts.roleUserDescription": {
+    "defaultMessage": "CI runs act as an OpenShell user of this gateway.",
+    "description": "Description of the openshell-user role choice."
+  },
+  "app.gateway.ciTrusts.rowActions": {
+    "defaultMessage": "Actions for {trustName}",
+    "description": "Accessible name of a CI trust row actions menu."
+  },
+  "app.gateway.ciTrusts.sourceDirect": {
+    "defaultMessage": "Created directly",
+    "description": "Source of a trust that a user created."
+  },
+  "app.gateway.ciTrusts.sourceRepository": {
+    "defaultMessage": "Repository-managed",
+    "description": "Source of a trust that a repository import wrote."
+  },
+  "app.gateway.ciTrusts.statusDetail": {
+    "defaultMessage": "Status",
+    "description": "Expanded row label: explanation of the status."
+  },
+  "app.gateway.ciTrusts.statusProviderNotReady": {
+    "defaultMessage": "Provider not ready",
+    "description": "CI trust status: its CI provider is not ready."
+  },
+  "app.gateway.ciTrusts.statusProviderNotReadyBody": {
+    "defaultMessage": "A platform administrator must finish the setup of the CI provider before CI can use this trust.",
+    "description": "Explanation of the Provider not ready status."
+  },
+  "app.gateway.ciTrusts.statusReady": {
+    "defaultMessage": "Ready",
+    "description": "CI trust status: CI can use it."
+  },
+  "app.gateway.ciTrusts.statusSettingUp": {
+    "defaultMessage": "Setting up",
+    "description": "CI trust status: HyperShell is setting it up."
+  },
+  "app.gateway.ciTrusts.statusSettingUpBody": {
+    "defaultMessage": "HyperShell is setting up this trust. CI cannot use it yet.",
+    "description": "Explanation of the Setting up status."
+  },
+  "app.gateway.ciTrusts.statusUnknown": {
+    "defaultMessage": "Unknown",
+    "description": "CI trust status: the console cannot read the provider."
+  },
+  "app.gateway.ciTrusts.statusUnknownBody": {
+    "defaultMessage": "The console cannot read the state of the CI provider.",
+    "description": "Explanation of the Unknown status."
+  },
+  "app.gateway.ciTrusts.tab": {
+    "defaultMessage": "CI trusts",
+    "description": "Title of the gateway detail CI trusts tab."
+  },
+  "app.gateway.ciTrusts.tableLabel": {
+    "defaultMessage": "CI trusts",
+    "description": "Accessible name of the CI trusts table."
+  },
+  "app.gateway.ciTrusts.workflowSnippet": {
+    "defaultMessage": "Workflow snippet",
+    "description": "Expanded row label: the CI snippet for the workflow."
+  },
+  "app.gateway.ciTrusts.workflowSnippetPending": {
+    "defaultMessage": "The workflow snippet appears when the trust is ready.",
+    "description": "Expanded row text when the workflow hint is not set."
+  },
+  "app.gateway.ciTrusts.workspace": {
+    "defaultMessage": "Workspace",
+    "description": "Expanded row label: the OpenShell workspace of the trust."
   },
   "app.gateway.cliConnection": {
     "defaultMessage": "CLI connection",
@@ -5968,8 +6428,8 @@
     "description": "Title of the empty Federated credentials section."
   },
   "app.platformServiceAccounts.detail.federatedIntro": {
-    "defaultMessage": "CI runs of the declaring repository whose tokens match one of these credentials get short-lived tokens for this account from the HyperShell CI token broker. No client secret exists.",
-    "description": "Introduction of the Federated credentials section."
+    "defaultMessage": "CI runs of the declaring repository whose tokens match one of these credentials get short-lived tokens for this account from the HyperShell CI token broker. No client secret exists. A GitHub credential with no event list accepts only push, scheduled, and manually dispatched runs (push, schedule, workflow_dispatch). pull_request_target runs never get a token.",
+    "description": "Introduction of the Federated credentials section. Event names are literal and not translated."
   },
   "app.platformServiceAccounts.detail.federatedTableLabel": {
     "defaultMessage": "Federated credentials of {accountName}",
@@ -6082,42 +6542,6 @@
   "app.platformServiceAccounts.detail.status": {
     "defaultMessage": "Status",
     "description": "Term for the account status."
-  },
-  "app.platformServiceAccounts.detail.subjectEntry": {
-    "defaultMessage": "{label}: {value}",
-    "description": "One line of the Subject cell: a claim label and the value it must match."
-  },
-  "app.platformServiceAccounts.detail.subjectEnvironment": {
-    "defaultMessage": "Environment",
-    "description": "Claim label of the federated credential subject key environment."
-  },
-  "app.platformServiceAccounts.detail.subjectNo": {
-    "defaultMessage": "No",
-    "description": "Value of a false boolean subject claim, such as Protected ref."
-  },
-  "app.platformServiceAccounts.detail.subjectProjectPath": {
-    "defaultMessage": "Project path",
-    "description": "Claim label of the federated credential subject key project_path."
-  },
-  "app.platformServiceAccounts.detail.subjectRef": {
-    "defaultMessage": "Ref",
-    "description": "Claim label of the federated credential subject key ref."
-  },
-  "app.platformServiceAccounts.detail.subjectRefProtected": {
-    "defaultMessage": "Protected ref",
-    "description": "Claim label of the federated credential subject key ref_protected."
-  },
-  "app.platformServiceAccounts.detail.subjectRepository": {
-    "defaultMessage": "Repository",
-    "description": "Claim label of the federated credential subject key repository."
-  },
-  "app.platformServiceAccounts.detail.subjectWorkflowRef": {
-    "defaultMessage": "Workflow ref",
-    "description": "Claim label of the federated credential subject key workflow_ref."
-  },
-  "app.platformServiceAccounts.detail.subjectYes": {
-    "defaultMessage": "Yes",
-    "description": "Value of a true boolean subject claim, such as Protected ref."
   },
   "app.platformServiceAccounts.detail.tabDetails": {
     "defaultMessage": "Details",
@@ -7288,7 +7712,7 @@
     "description": "Accessible name of the spinner while the session loads."
   },
   "app.repositories.access.deniedBody": {
-    "defaultMessage": "Gateway creators and platform admins can see repository registrations. Ask a platform admin for access.",
+    "defaultMessage": "Gateway creators and platform admins can see and register repositories. Ask a platform admin for access.",
     "description": "Body of the access-denied state of the repository registrations area."
   },
   "app.repositories.access.deniedGatewaysLink": {
@@ -7888,11 +8312,11 @@
     "description": "Registrations table column header."
   },
   "app.repositories.list.emptyBody": {
-    "defaultMessage": "A registration is created with hsctl apply and a Repository manifest.",
+    "defaultMessage": "Register a public GitHub repository to connect it to HyperShell. You can also register one with hsctl register repository.",
     "description": "Body of the empty collection state for a platform administrator and in no-auth development mode."
   },
   "app.repositories.list.emptyOwnBody": {
-    "defaultMessage": "Registrations of other people aren't listed. A registration is created with hsctl apply and a Repository manifest.",
+    "defaultMessage": "Registrations of other people aren't listed. Register a public GitHub repository to connect it to HyperShell. You can also register one with hsctl register repository.",
     "description": "Body of the empty collection state for a user without platform:admin."
   },
   "app.repositories.list.emptyOwnTitle": {
@@ -7904,7 +8328,7 @@
     "description": "Title of the empty collection state for a platform administrator and in no-auth development mode, who see every registration."
   },
   "app.repositories.list.intro": {
-    "defaultMessage": "A registration connects a repository to HyperShell. The repository proves that it controls the registration by committing a registration file. Registrations are created with hsctl apply. This list shows the registrations that you registered or own, and a platform administrator sees every registration.",
+    "defaultMessage": "A registration connects a repository to HyperShell. The repository proves that it controls the registration by committing a registration file. Register a repository here or with hsctl register repository. This list shows the registrations that you registered or own, and a platform administrator sees every registration.",
     "description": "Intro text of the repository registrations collection page. It also says which registrations the list shows (PLAT-DATA-41)."
   },
   "app.repositories.list.loadErrorBody": {
@@ -8103,6 +8527,154 @@
     "defaultMessage": "Verified",
     "description": "Short label of the verification reason Verified."
   },
+  "app.repositories.register.action": {
+    "defaultMessage": "Register repository",
+    "description": "Primary action of the repository registrations collection page that opens the register form."
+  },
+  "app.repositories.register.cancel": {
+    "defaultMessage": "Cancel",
+    "description": "Cancel action of the register form; it sends nothing."
+  },
+  "app.repositories.register.conflictBody": {
+    "defaultMessage": "It cannot be registered again, so no registration was created.",
+    "description": "Body of the form alert after a 409 repository_url_conflict."
+  },
+  "app.repositories.register.conflictFallbackLink": {
+    "defaultMessage": "See the verified registrations",
+    "description": "Link to the collection page filtered to Verified when the verified registration is not known."
+  },
+  "app.repositories.register.conflictNotVisibleBody": {
+    "defaultMessage": "It cannot be registered again, so no registration was created. Only the registrant, the owners, and platform administrators see a registration, so it might not be listed for you.",
+    "description": "Body of the form alert after a 409 repository_url_conflict when the verified registration is not visible to the user or not known (PLAT-DATA-41)."
+  },
+  "app.repositories.register.conflictTitle": {
+    "defaultMessage": "The repository already has a verified registration",
+    "description": "Title of the form alert after a 409 repository_url_conflict."
+  },
+  "app.repositories.register.deniedBody": {
+    "defaultMessage": "Gateway creators and platform admins register repositories. No registration was created.",
+    "description": "Body of the form alert after a 403 response."
+  },
+  "app.repositories.register.deniedTitle": {
+    "defaultMessage": "You cannot register repositories",
+    "description": "Title of the form alert after a 403 response."
+  },
+  "app.repositories.register.description": {
+    "defaultMessage": "A registration connects the repository to HyperShell. A maintainer of the repository then verifies it by committing a registration file, which the next page explains. Only a public repository on github.com can verify.",
+    "description": "Description of the register form modal."
+  },
+  "app.repositories.register.errorSummaryEntry": {
+    "defaultMessage": "{field}: {error}",
+    "description": "One entry of the form error summary: the field label and its error. The entry links to the field."
+  },
+  "app.repositories.register.errorSummaryTitle": {
+    "defaultMessage": "{count, plural, one {Fix # field} other {Fix # fields}} before you continue",
+    "description": "Title of the danger alert that lists the invalid fields."
+  },
+  "app.repositories.register.failedBody": {
+    "defaultMessage": "Try again. No registration was created.",
+    "description": "Body of the danger alert after a server error without its own message."
+  },
+  "app.repositories.register.failedTitle": {
+    "defaultMessage": "The registration request failed",
+    "description": "Title of the danger alert after a server error without its own message."
+  },
+  "app.repositories.register.forgeUnavailableBody": {
+    "defaultMessage": "GitHub did not answer the check that the repository is public. Try again later. No registration was created.",
+    "description": "Body of the danger alert after a 503 forge_unavailable."
+  },
+  "app.repositories.register.forgeUnavailableTitle": {
+    "defaultMessage": "GitHub did not answer",
+    "description": "Title of the danger alert after a 503 forge_unavailable."
+  },
+  "app.repositories.register.hostNotSupported": {
+    "defaultMessage": "Only repositories on github.com can be registered on this instance. No registration was created.",
+    "description": "Error of the repository URL field after a 400 repository_host_not_supported response."
+  },
+  "app.repositories.register.nameHelp": {
+    "defaultMessage": "A name for the registration in HyperShell. When it is empty, the name is the repository path, for example acme/app.",
+    "description": "Helper text of the registration name field."
+  },
+  "app.repositories.register.nameLabel": {
+    "defaultMessage": "Name",
+    "description": "Label of the optional registration name field."
+  },
+  "app.repositories.register.noResponseBody": {
+    "defaultMessage": "The API server did not answer. Check the repository registrations before you register again.",
+    "description": "Body of the warning after the register request got no response."
+  },
+  "app.repositories.register.noResponseLink": {
+    "defaultMessage": "Check the repository registrations",
+    "description": "Link to the collection page after no response."
+  },
+  "app.repositories.register.noResponseTitle": {
+    "defaultMessage": "The registration may have been created",
+    "description": "Title of the warning after the register request got no response."
+  },
+  "app.repositories.register.notCanonical": {
+    "defaultMessage": "The repository has moved. Its current URL is {url}. No registration was created.",
+    "description": "Error of the repository URL field after a 400 repository_url_not_canonical response. {url} is the canonical URL."
+  },
+  "app.repositories.register.notCanonicalWithoutUrl": {
+    "defaultMessage": "The repository has moved. Register its current URL. No registration was created.",
+    "description": "Error of the repository URL field after a 400 repository_url_not_canonical response that names no URL."
+  },
+  "app.repositories.register.notPublic": {
+    "defaultMessage": "The repository is not public on GitHub, or it cannot be read without signing in. Only a public repository can be registered on this instance. No registration was created.",
+    "description": "Error of the repository URL field after a 400 repository_not_public response."
+  },
+  "app.repositories.register.pendingLimitBody": {
+    "defaultMessage": "Delete a pending registration or verify it before you register another repository. No registration was created.",
+    "description": "Body of the form alert after a 429 repository_pending_limit."
+  },
+  "app.repositories.register.pendingLimitLink": {
+    "defaultMessage": "See your pending registrations",
+    "description": "Link to the collection page filtered to Pending."
+  },
+  "app.repositories.register.pendingLimitTitle": {
+    "defaultMessage": "You hold the most pending registrations that are allowed",
+    "description": "Title of the form alert after a 429 repository_pending_limit."
+  },
+  "app.repositories.register.refusedTitle": {
+    "defaultMessage": "No registration was created",
+    "description": "Title of the form alert after another 400 response; the body is the API reason."
+  },
+  "app.repositories.register.retry": {
+    "defaultMessage": "Try again",
+    "description": "Submit action of the register form after a failure that can be retried."
+  },
+  "app.repositories.register.submit": {
+    "defaultMessage": "Register",
+    "description": "Submit action of the register form."
+  },
+  "app.repositories.register.submitting": {
+    "defaultMessage": "Registering the repository",
+    "description": "Accessible text of the submit action's progress while the request is in flight."
+  },
+  "app.repositories.register.title": {
+    "defaultMessage": "Register repository",
+    "description": "Title of the register form modal."
+  },
+  "app.repositories.register.urlHelp": {
+    "defaultMessage": "The URL of a public GitHub repository on github.com, for example https://github.com/acme/app. The Git form git@github.com:acme/app.git is also accepted.",
+    "description": "Helper text of the repository URL field."
+  },
+  "app.repositories.register.urlInvalid": {
+    "defaultMessage": "Enter the repository URL as https://github.com/owner/repository or git@github.com:owner/repository.git.",
+    "description": "Error of the repository URL field when the entry is not an accepted URL form."
+  },
+  "app.repositories.register.urlInvalidRefused": {
+    "defaultMessage": "Enter the repository URL as https://github.com/owner/repository or git@github.com:owner/repository.git. No registration was created.",
+    "description": "Error of the repository URL field when the API server refuses the URL form."
+  },
+  "app.repositories.register.urlLabel": {
+    "defaultMessage": "Repository URL",
+    "description": "Label of the repository URL field."
+  },
+  "app.repositories.register.useCanonicalUrl": {
+    "defaultMessage": "Use the current URL",
+    "description": "Action that puts the canonical URL in the repository URL field and sends nothing."
+  },
   "app.repositories.retry": {
     "defaultMessage": "Try again",
     "description": "Retry action of a load error."
@@ -8267,6 +8839,10 @@
     "defaultMessage": "Enter an hsctl command, for example hsctl list gateways. Type clear to clear the log.",
     "description": "Accessible description of the terminal command input."
   },
+  "app.terminal.input.hereDocumentHelp": {
+    "defaultMessage": "Enter here-document lines. A line with only {delimiter} ends them and runs the command. Press Ctrl+C to cancel.",
+    "description": "Accessible description of the terminal input while it collects here-document lines. delimiter is the word that ends them, for example EOF."
+  },
   "app.terminal.input.label": {
     "defaultMessage": "hsctl command",
     "description": "Accessible name of the terminal command input."
@@ -8274,6 +8850,10 @@
   "app.terminal.input.notReady": {
     "defaultMessage": "hsctl isn't ready to run commands.",
     "description": "Accessible description of the terminal command input while the hsctl runtime is loading or could not be loaded."
+  },
+  "app.terminal.input.recalledHereDocumentHelp": {
+    "defaultMessage": "Recalled command with here-document lines that end with {delimiter}. Press Enter to run it with these lines, or Ctrl+C to discard them.",
+    "description": "Accessible description of the terminal input after recalling a command that had here-document lines. delimiter is the word that ends them, for example EOF."
   },
   "app.terminal.log.droppedLines": {
     "defaultMessage": "{count, plural, one {# older line was} other {# older lines were}} removed. The log keeps the latest {limit, number} lines.",
@@ -8303,6 +8883,18 @@
     "defaultMessage": "Exit code {exitCode, number}",
     "description": "Shown after the output of a command that failed."
   },
+  "app.terminal.notice.hereDocumentExpansion": {
+    "defaultMessage": "This here-document holds $, a backtick, or a backslash, which a shell would expand. Quote the delimiter, for example {example}, to send the lines as written.",
+    "description": "Shown when a here-document with an unquoted delimiter has characters a shell expands. The command does not run. example is a quoted here-document operator shown as written."
+  },
+  "app.terminal.notice.hereDocumentForms": {
+    "defaultMessage": "This here-document form isn't supported. Use one here-document per command, written as {singleQuoted}, {doubleQuoted}, or {unquoted}. {dash}, {hereString}, and a second here-document only work in a local terminal.",
+    "description": "Shown when an input line has an unsupported here-document operator. The values are shell operators shown as written: singleQuoted, doubleQuoted, and unquoted are the supported forms with the example delimiter EOF; dash and hereString are unsupported operators."
+  },
+  "app.terminal.notice.hereDocumentTooLarge": {
+    "defaultMessage": "The here-document is larger than 256 KiB and was discarded. Use the installed hsctl for a larger manifest.",
+    "description": "Shown when here-document lines grow past the size limit. The lines are discarded and the command does not run. hsctl is the HyperShell CLI and is not translated."
+  },
   "app.terminal.notice.incompleteLine": {
     "defaultMessage": "The command has an unclosed quote or a trailing backslash.",
     "description": "Shown when an input line cannot be split into words."
@@ -8314,6 +8906,10 @@
   "app.terminal.notice.notHsctl": {
     "defaultMessage": "Only hsctl commands run here. Run {program} and other programs, such as openshell or kubectl, in a local terminal.",
     "description": "Shown when the first word of a line is not hsctl or an hsctl command. program is the word the user typed."
+  },
+  "app.terminal.notice.pasteMultipleCommands": {
+    "defaultMessage": "The paste wasn't added: a paste holds at most one command. Paste each command on its own.",
+    "description": "Shown when pasted text holds a second command, for example after the end of a here-document. The input stays as it was."
   },
   "app.terminal.notice.runtimeError": {
     "defaultMessage": "hsctl stopped unexpectedly. Run the command again.",
@@ -8330,6 +8926,10 @@
   "app.terminal.panel.close": {
     "defaultMessage": "Close terminal",
     "description": "Accessible name of the close button inside the drawer."
+  },
+  "app.terminal.pendingBlock.label": {
+    "defaultMessage": "Here-document lines",
+    "description": "Accessible name of the block above the terminal input that shows the here-document lines of the current command."
   },
   "app.terminal.region.label": {
     "defaultMessage": "hsctl terminal",

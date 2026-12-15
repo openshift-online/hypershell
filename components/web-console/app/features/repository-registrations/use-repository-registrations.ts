@@ -21,6 +21,7 @@ import {
   repositoryVerificationAnswer,
   type AcceptedRepositoryVerification,
   type RepositoryRegistration,
+  type RepositoryRegistrationCreateRequest,
   type RepositoryRegistrationListRequest,
   type RepositoryRegistrationOperations,
   type RepositoryVerificationAnswer,
@@ -396,4 +397,40 @@ export function useVerifyNow(
     waitSeconds,
     waitStartSeconds,
   };
+}
+
+/**
+ * The register request (WEB-REPO-12, WEB-REPO-13). It is never retried
+ * automatically. A `201` puts the created registration in the detail query,
+ * so that its detail page shows it at once, and refreshes the lists.
+ */
+export function useRegisterRepository() {
+  const operations = useRepositoryRegistrationOperations();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: RepositoryRegistrationCreateRequest) =>
+      operations.registerRepository(request),
+    onSuccess: (repository) => {
+      queryClient.setQueryData(
+        repositoryRegistrationQueryKeys.detail(repository.id),
+        repository,
+      );
+      void queryClient.invalidateQueries({
+        queryKey: repositoryRegistrationQueryKeys.lists(),
+      });
+    },
+    retry: false,
+  });
+}
+
+/** Refreshes the registration lists, for example after an unknown outcome. */
+export function useInvalidateRepositoryRegistrationLists() {
+  const queryClient = useQueryClient();
+  return useCallback(
+    () =>
+      queryClient.invalidateQueries({
+        queryKey: repositoryRegistrationQueryKeys.lists(),
+      }),
+    [queryClient],
+  );
 }

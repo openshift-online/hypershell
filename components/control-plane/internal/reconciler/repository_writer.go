@@ -3,6 +3,7 @@ package reconciler
 import (
 	"context"
 	"fmt"
+	"sort"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"google.golang.org/grpc"
@@ -930,6 +931,10 @@ func (w *grpcImportWriter) upsertCITrust(ctx context.Context, repoID string, res
 	subjectEnvironment := specStringPtr(subject, "environment")
 	subjectRefProtected := specBoolPtr(subject, "ref_protected")
 	subjectWorkflowRef := specStringPtr(subject, "workflow_ref")
+	subjectEvents, err := specSubjectEvents(subject)
+	if err != nil {
+		return fmt.Errorf("CI trust %s: %w", res.Name, err)
+	}
 
 	// Resolve the immutable foreign keys by name up front. They are needed both to
 	// create a trust and to detect a changed FK on an existing one (FINDING 2). A name
@@ -966,9 +971,13 @@ func (w *grpcImportWriter) upsertCITrust(ctx context.Context, repoID string, res
 			stringPtrEqual(existing.SubjectRef, subjectRef) &&
 			stringPtrEqual(existing.SubjectEnvironment, subjectEnvironment) &&
 			stringPtrEqual(existing.SubjectWorkflowRef, subjectWorkflowRef) &&
-			boolPtrEqual(existing.SubjectRefProtected, subjectRefProtected) {
+			boolPtrEqual(existing.SubjectRefProtected, subjectRefProtected) &&
+			subjectEventsEqual(existing.GetSubjectEvents(), subjectEvents) {
 			return nil
 		}
+		// The import update replaces the whole subject (PLAT-CITR-10). The event list
+		// is a field with presence, so an unset field keeps the stored list; a manifest
+		// that omits events clears it explicitly.
 		_, err := w.ciTrusts.UpdateCITrust(withImportWrite(ctx, repoID), &pb.UpdateCITrustRequest{
 			Id:                  existing.GetMetadata().GetId(),
 			Role:                &role,
@@ -978,6 +987,8 @@ func (w *grpcImportWriter) upsertCITrust(ctx context.Context, repoID string, res
 			SubjectEnvironment:  subjectEnvironment,
 			SubjectRefProtected: subjectRefProtected,
 			SubjectWorkflowRef:  subjectWorkflowRef,
+			SubjectEvents:       subjectEvents,
+			ClearSubjectEvents:  subjectEvents == nil,
 		})
 		return err
 	}
@@ -1003,8 +1014,56 @@ func (w *grpcImportWriter) upsertCITrust(ctx context.Context, repoID string, res
 		SubjectEnvironment:  subjectEnvironment,
 		SubjectRefProtected: subjectRefProtected,
 		SubjectWorkflowRef:  subjectWorkflowRef,
+		SubjectEvents:       subjectEvents,
 	})
 	return err
+}
+
+// specSubjectEvents reads the optional GitHub event list `events` of a subject
+// (PLAT-DATA-25). It returns nil when the key is absent, so an absent key and an
+// empty list stay different values: the API server refuses an empty list. A value
+// that is not a list of strings is an error, never silently dropped.
+func specSubjectEvents(subject map[string]interface{}) (*pb.CISubjectEvents, error) {
+	raw, ok := subject["events"]
+	if !ok || raw == nil {
+		return nil, nil
+	}
+	items, ok := raw.([]interface{})
+	if !ok {
+		return nil, fmt.Errorf("subject.events must be a list of event names")
+	}
+	names := make([]string, 0, len(items))
+	for i, it := range items {
+		name, ok := it.(string)
+		if !ok {
+			return nil, fmt.Errorf("subject.events[%d] must be a string", i)
+		}
+		names = append(names, name)
+	}
+	return &pb.CISubjectEvents{Names: names}, nil
+}
+
+// subjectEventsEqual compares two optional event lists as the API server stores
+// them: unset equals only unset, and two set lists are equal when they hold the
+// same names in any order (the server stores them sorted), so re-importing the
+// same set in another order makes no write.
+func subjectEventsEqual(a, b *pb.CISubjectEvents) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	x := append([]string(nil), a.GetNames()...)
+	y := append([]string(nil), b.GetNames()...)
+	if len(x) != len(y) {
+		return false
+	}
+	sort.Strings(x)
+	sort.Strings(y)
+	for i := range x {
+		if x[i] != y[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // specStringPtr reads an optional string field, returning nil when absent or

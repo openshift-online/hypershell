@@ -7,9 +7,10 @@ Name | Type | Description | Notes
 **Repository** | Pointer to **string** | GitHub/Forgejo: owner/name repository identifier | [optional]
 **ProjectPath** | Pointer to **string** | GitLab: group/project path identifier | [optional]
 **Ref** | Pointer to **string** | Optional git ref constraint (e.g. refs/heads/main) | [optional]
-**Environment** | Pointer to **string** | Optional deployment environment constraint | [optional]
+**Environment** | Pointer to **string** | Optional GitHub Environment (GitLab: environment) that the CI job must run in; the broker requires the token&#39;s environment claim to equal it (PLAT-CITR-26) | [optional]
 **RefProtected** | Pointer to **bool** | GitHub/GitLab: require the ref_protected claim to equal this value | [optional]
 **WorkflowRef** | Pointer to **string** | GitHub: require the job_workflow_ref claim (e.g. owner/repo/.github/workflows/ci.yml@refs/heads/main) | [optional]
+**Events** | Pointer to **[]string** | GitHub only: 1 to 20 distinct GitHub event names whose runs the trust accepts, stored sorted. When absent, the broker accepts push, schedule, and workflow_dispatch. pull_request_target can never be listed (PLAT-DATA-25). | [optional]
 
 ## Methods
 
@@ -179,6 +180,31 @@ SetWorkflowRef sets WorkflowRef field to given value.
 `func (o *CITrustAllOfSubject) HasWorkflowRef() bool`
 
 HasWorkflowRef returns a boolean if a field has been set.
+
+### GetEvents
+
+`func (o *CITrustAllOfSubject) GetEvents() []string`
+
+GetEvents returns the Events field if non-nil, zero value otherwise.
+
+### GetEventsOk
+
+`func (o *CITrustAllOfSubject) GetEventsOk() (*[]string, bool)`
+
+GetEventsOk returns a tuple with the Events field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetEvents
+
+`func (o *CITrustAllOfSubject) SetEvents(v []string)`
+
+SetEvents sets Events field to given value.
+
+### HasEvents
+
+`func (o *CITrustAllOfSubject) HasEvents() bool`
+
+HasEvents returns a boolean if a field has been set.
 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)
