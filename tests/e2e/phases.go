@@ -345,7 +345,7 @@ func (s *E2ESuite) assertGatewayInfraDetails(t *testing.T, ns string) {
 		return nil
 	})
 	g.Go(func() error {
-		secret, err := s.clients.Kube.CoreV1().Secrets(ns).Get(ctx, "openshell-gateway-db-credentials", metav1.GetOptions{})
+		secret, err := s.clients.Kube.CoreV1().Secrets(ns).Get(ctx, "openshell-gateway-db-uri", metav1.GetOptions{})
 		if err != nil {
 			return fmt.Errorf("get gateway database credentials: %w", err)
 		}
@@ -399,11 +399,12 @@ func (s *E2ESuite) assertGatewayInfraDetails(t *testing.T, ns string) {
 }
 
 func validateGatewayDatabaseSecret(data map[string][]byte) error {
-	if string(data["sslmode"]) != "require" {
-		return fmt.Errorf("sslmode is %q, want require", string(data["sslmode"]))
+	if string(data["sslmode"]) != "verify-full" {
+		return fmt.Errorf("sslmode is %q, want verify-full", string(data["sslmode"]))
 	}
-	if !strings.Contains(string(data["uri"]), "sslmode=require") {
-		return fmt.Errorf("database URI does not request sslmode=require")
+	uri := string(data["uri"])
+	if !strings.Contains(uri, "sslmode=verify-full") || !strings.Contains(uri, "sslrootcert=") {
+		return fmt.Errorf("database URI does not request sslmode=verify-full with an sslrootcert")
 	}
 	if len(data["sslrootcert"]) > 0 {
 		return fmt.Errorf("database credentials unexpectedly contain sslrootcert")

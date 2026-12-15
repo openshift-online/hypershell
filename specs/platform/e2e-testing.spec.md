@@ -2288,7 +2288,7 @@ Service, and the Deployment are functional), and exercise a sandbox through the 
 (`sandbox create` then `exec id -u`, whose success proves the runtime). Long mode
 SHALL add every direct kube-level internal-posture assertion -- gateway
 Deployment/Service inspection, TLS secrets, the database credential's
-`sslmode=require`, cert-manager Certificates `Ready`, NetworkPolicy posture, vault
+`sslmode=verify-full`, cert-manager Certificates `Ready`, NetworkPolicy posture, vault
 wiring and no-KEK, the orphan reaper, the control-plane gRPC-auth controller-log
 check, the platform-dependency API groups and deployments, and sandbox pod-level
 waits -- which assert the platform is built correctly and run on the hub or Kind.
@@ -2313,7 +2313,7 @@ Short mode SHALL stay fast enough to run after every scale-up batch. The table b
 | P0.1 Authentication | acquire the admin token via `AcquireOIDCToken`; 401 on an unauthenticated call; the admin token is accepted | BFF PKCE/session contract and the control-plane gRPC-auth check (no `Unauthenticated` controller log lines) |
 | P0.2 Environment readiness | resolve the seeded cluster id | platform-dependency API groups served (Gateway API, cert-manager, agent-sandbox), baseline platform NetworkPolicies, API server and controller Deployments available |
 | P1.1 Provisioning | reuse-or-create the gateway, wait `Running`, confirm the API reports a `route_address` | n/a (both modes need a running gateway) |
-| P1.2 Infrastructure verification | n/a (kube-free; the user-facing route reachability of P1.5 and sandbox `exec` of P2.1 functionally prove Deployment, Service, and route) | gateway Deployment and Service present and healthy, server TLS secret populated, cert-manager CA and server Certificates `Ready`, database credentials pin `sslmode=require`, gateway config ConfigMap present, no managed gateway NetworkPolicies |
+| P1.2 Infrastructure verification | n/a (kube-free; the user-facing route reachability of P1.5 and sandbox `exec` of P2.1 functionally prove Deployment, Service, and route) | gateway Deployment and Service present and healthy, server TLS secret populated, cert-manager CA and server Certificates `Ready`, database credentials pin `sslmode=verify-full`, gateway config ConfigMap present, no managed gateway NetworkPolicies |
 | P1.3 Token + CA trust | fetch the per-gateway token (the driver's, or with `E2E_GATEWAY_AUTH=service_account` a gateway service account's) and CA bundle, establish trusted TLS | per-gateway OAuth device authorization with PKCE (Kind only) |
 | P1.4 Route discovery + CLI registration | discover the endpoint, register the openshell CLI | n/a |
 | P1.5 Connectivity | one route reachability check | n/a |
