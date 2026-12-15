@@ -46,12 +46,10 @@ func TestGatewayPostDefaultsWorkspaceModeToManaged(t *testing.T) {
 	Expect(*retrieved.WorkspaceMode).To(Equal("managed"))
 }
 
-// TestGatewayPostRejectsNonOperatorWorkspaceMode proves only "operator" is
-// caller-settable (OSG-OPWS-01.04): a user create declaring shared or managed is
-// rejected with a 403 naming the field by the service funnel, and nothing is
-// persisted. ("operator" itself is accepted for an entitled caller; see the
-// operator-workspace entitlement tests.)
-func TestGatewayPostRejectsNonOperatorWorkspaceMode(t *testing.T) {
+// TestGatewayPostRejectsWorkspaceMode proves workspace_mode is platform-managed
+// (PLAT-DATA-23): the strict create contract rejects a body that declares it,
+// naming the field, and nothing is persisted.
+func TestGatewayPostRejectsWorkspaceMode(t *testing.T) {
 	h, client := test.RegisterIntegration(t)
 
 	account := h.NewRandAccount()
@@ -59,7 +57,7 @@ func TestGatewayPostRejectsNonOperatorWorkspaceMode(t *testing.T) {
 	registerTestCluster(t)
 	jwToken := ctx.Value(openapi.ContextAccessToken)
 
-	for _, mode := range []string{"shared", "managed"} {
+	for _, mode := range []string{"shared", "managed", "operator"} {
 		name := "ws-mode-create-" + mode
 		resp, err := resty.R().
 			SetHeader("Content-Type", "application/json").
@@ -67,7 +65,7 @@ func TestGatewayPostRejectsNonOperatorWorkspaceMode(t *testing.T) {
 			SetBody(fmt.Sprintf(`{"name":%q,"placement":{"selector":["network/public","provider/aws"]},"workspace_mode":%q}`, name, mode)).
 			Post(h.RestURL("/gateways"))
 		Expect(err).NotTo(HaveOccurred())
-		Expect(resp.StatusCode()).To(Equal(http.StatusForbidden), "workspace_mode=%s must be rejected", mode)
+		Expect(resp.StatusCode()).To(Equal(http.StatusBadRequest), "workspace_mode=%s must be rejected", mode)
 		Expect(string(resp.Body())).To(ContainSubstring("workspace_mode"))
 		expectNoGatewayNamed(ctx, client, name)
 	}
