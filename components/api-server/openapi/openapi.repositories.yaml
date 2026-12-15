@@ -419,6 +419,11 @@ components:
           items:
             type: string
           description: Names of the imported PlatformServiceAccounts, ascending, at most 10
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/RepositoryImportedResourceSource'
+          description: One object for each name in gateways and in platform_service_accounts, in the same order, gateways first, at most 20. Each object gives the source_path and source_commit_sha of that resource (PLAT-DATA-11, "Source path"), so that a client can link each listed resource to its declaration (PLAT-DATA-11, "Source links").
         registered_ci_trusts:
           type: integer
           format: int32
@@ -426,6 +431,31 @@ components:
         delete_refusal:
           type: string
           description: Present only when a delete would be refused at read time. The text of the reason of that 409 after the repository_in_use prefix.
+    RepositoryImportedResourceSource:
+      type: object
+      readOnly: true
+      description: The declaration of one imported resource that imported_resources names (PLAT-DATA-46).
+      required:
+        - kind
+        - name
+      properties:
+        kind:
+          type: string
+          enum:
+            - Gateway
+            - PlatformServiceAccount
+          description: The Kind of the resource
+        name:
+          type: string
+          description: The name of the resource, as listed in gateways or platform_service_accounts
+        source_path:
+          type: string
+          nullable: true
+          description: The repository-relative path of the file that declared the resource at source_commit_sha (PLAT-DATA-11, "Source path"). Empty or null when no file of the repository declares it.
+        source_commit_sha:
+          type: string
+          nullable: true
+          description: The commit of the import that last created or changed the resource (PLAT-DATA-11, "Source commit")
     RepositoryPullRequest:
       type: object
       nullable: true

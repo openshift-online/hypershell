@@ -8,6 +8,7 @@ Name | Type | Description | Notes
 **Counts** | **map[string]int32** | That number for each Kind, keyed by Kind name. A Kind with no such resource is absent. |
 **Gateways** | **[]string** | Names of the imported Gateways, ascending, at most 10 |
 **PlatformServiceAccounts** | **[]string** | Names of the imported PlatformServiceAccounts, ascending, at most 10 |
+**Sources** | Pointer to [**[]RepositoryImportedResourceSource**](RepositoryImportedResourceSource.md) | One object for each name in gateways and in platform_service_accounts, in the same order, gateways first, at most 20. Each object gives the source_path and source_commit_sha of that resource (PLAT-DATA-11, \&quot;Source path\&quot;), so that a client can link each listed resource to its declaration (PLAT-DATA-11, \&quot;Source links\&quot;). | [optional]
 **RegisteredCiTrusts** | **int32** | Number of non-deleted CITrusts that the repository did not import and whose registered_repository_id names it |
 **DeleteRefusal** | Pointer to **string** | Present only when a delete would be refused at read time. The text of the reason of that 409 after the repository_in_use prefix. | [optional]
 
@@ -109,6 +110,31 @@ and a boolean to check if the value has been set.
 
 SetPlatformServiceAccounts sets PlatformServiceAccounts field to given value.
 
+
+### GetSources
+
+`func (o *RepositoryImportedResources) GetSources() []RepositoryImportedResourceSource`
+
+GetSources returns the Sources field if non-nil, zero value otherwise.
+
+### GetSourcesOk
+
+`func (o *RepositoryImportedResources) GetSourcesOk() (*[]RepositoryImportedResourceSource, bool)`
+
+GetSourcesOk returns a tuple with the Sources field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetSources
+
+`func (o *RepositoryImportedResources) SetSources(v []RepositoryImportedResourceSource)`
+
+SetSources sets Sources field to given value.
+
+### HasSources
+
+`func (o *RepositoryImportedResources) HasSources() bool`
+
+HasSources returns a boolean if a field has been set.
 
 ### GetRegisteredCiTrusts
 
