@@ -285,7 +285,7 @@ type Gateway struct {
 	// from the x-hypershell-import-repository-id binding, never from a client body.
 	RepositoryId *string `protobuf:"bytes,30,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
 	// workspace_mode selects how the OpenShell Kubernetes driver maps workspaces
-	// to namespaces: shared, managed, or operator. Defaults to managed at create;
+	// to namespaces: shared or managed. Defaults to managed at create;
 	// always present and immutable once stored. See openshell-gateway.spec.md,
 	// "Gateway Workspace Mode".
 	WorkspaceMode *string `protobuf:"bytes,31,opt,name=workspace_mode,json=workspaceMode,proto3,oneof" json:"workspace_mode,omitempty"`
@@ -641,7 +641,8 @@ type CreateGatewayRequest struct {
 	Route            *string                 `protobuf:"bytes,15,opt,name=route,proto3,oneof" json:"route,omitempty"`
 	CredentialDriver *string                 `protobuf:"bytes,17,opt,name=credential_driver,json=credentialDriver,proto3,oneof" json:"credential_driver,omitempty"`
 	Placement        *GatewayPlacementIntent `protobuf:"bytes,18,opt,name=placement,proto3" json:"placement,omitempty"`
-	// workspace_mode: shared, managed, or operator. Omitted defaults to managed.
+	// workspace_mode is platform-managed: shared or managed, settable only by the
+	// control plane. Omitted defaults to managed.
 	WorkspaceMode *string `protobuf:"bytes,19,opt,name=workspace_mode,json=workspaceMode,proto3,oneof" json:"workspace_mode,omitempty"`
 	// dedicated_route requests the dedicated route and per-gateway wildcard certificate path.
 	DedicatedRoute *bool `protobuf:"varint,20,opt,name=dedicated_route,json=dedicatedRoute,proto3,oneof" json:"dedicated_route,omitempty"`

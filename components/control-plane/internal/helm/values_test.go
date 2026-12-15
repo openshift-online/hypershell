@@ -554,13 +554,11 @@ func TestBuild_SandboxRuntimeClassRendersInChart(t *testing.T) {
 // TestBuild_WorkspaceStorageClass locks in that the sandbox workspace
 // StorageClass is deployment-wide and mode-independent (OSG-CORE-22): unset
 // renders no server.workspaceStorageClass key so new claims use the cluster
-// default class, a set value renders for a managed, shared and operator gateway
-// alike, and the gateway data StorageClass is never set because the gateway is a
+// default class, a set value renders for a managed and a shared gateway alike, and the gateway data StorageClass is never set because the gateway is a
 // Deployment with no data claim (OSG-DBS-06).
 //
 // Verifies: OSG-CORE-22.01, OSG-CORE-22.02
 func TestBuild_WorkspaceStorageClass(t *testing.T) {
-	operatorWorkspace := &OperatorWorkspaceConfig{NamespaceLabelKey: "hypershell.io/gateway"}
 	const class = "ibmc-vpc-block-metro-10iops-tier"
 
 	tests := []struct {
@@ -573,13 +571,8 @@ func TestBuild_WorkspaceStorageClass(t *testing.T) {
 			builder: ValuesBuilder{Gateway: GatewayConfig{WorkspaceMode: "managed"}},
 		},
 		{
-			name: "operator gateway, setting unset omits the key",
-			builder: ValuesBuilder{
-				Gateway:                     GatewayConfig{WorkspaceMode: "operator"},
-				OperatorWorkspace:           operatorWorkspace,
-				OperatorNamespaceLabelKey:   operatorWorkspace.NamespaceLabelKey,
-				OperatorSandboxRuntimeClass: "kata",
-			},
+			name:    "shared gateway, setting unset omits the key",
+			builder: ValuesBuilder{Gateway: GatewayConfig{WorkspaceMode: "shared"}},
 		},
 		{
 			name: "managed gateway renders the configured class",
@@ -594,17 +587,6 @@ func TestBuild_WorkspaceStorageClass(t *testing.T) {
 			builder: ValuesBuilder{
 				Gateway:               GatewayConfig{WorkspaceMode: "shared"},
 				WorkspaceStorageClass: class,
-			},
-			want: class,
-		},
-		{
-			name: "operator gateway renders the configured class",
-			builder: ValuesBuilder{
-				Gateway:                     GatewayConfig{WorkspaceMode: "operator"},
-				OperatorWorkspace:           operatorWorkspace,
-				OperatorNamespaceLabelKey:   operatorWorkspace.NamespaceLabelKey,
-				OperatorSandboxRuntimeClass: "kata",
-				WorkspaceStorageClass:       class,
 			},
 			want: class,
 		},
@@ -639,7 +621,7 @@ func TestBuild_WorkspaceStorageClass(t *testing.T) {
 // TestBuild_WorkspaceStorageClassRendersInChart guards the value path
 // end-to-end: the vendored chart must render the configured class as
 // workspace_storage_class in gateway.toml, and omit it when unset, for a
-// managed and an operator gateway. Skipped without a helm binary.
+// managed and a shared gateway. Skipped without a helm binary.
 //
 // Verifies: OSG-CORE-22.01, OSG-CORE-22.02
 func TestBuild_WorkspaceStorageClassRendersInChart(t *testing.T) {
@@ -651,7 +633,6 @@ func TestBuild_WorkspaceStorageClassRendersInChart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve chart path: %v", err)
 	}
-	operatorWorkspace := &OperatorWorkspaceConfig{NamespaceLabelKey: "hypershell.io/gateway"}
 	render := func(t *testing.T, builder ValuesBuilder) string {
 		t.Helper()
 		builder.Namespace = "openshell-deadbeefdeadbeef"
@@ -683,12 +664,7 @@ func TestBuild_WorkspaceStorageClassRendersInChart(t *testing.T) {
 		builder ValuesBuilder
 	}{
 		{name: "managed", builder: ValuesBuilder{Gateway: GatewayConfig{WorkspaceMode: "managed"}}},
-		{name: "operator", builder: ValuesBuilder{
-			Gateway:                     GatewayConfig{WorkspaceMode: "operator"},
-			OperatorWorkspace:           operatorWorkspace,
-			OperatorNamespaceLabelKey:   operatorWorkspace.NamespaceLabelKey,
-			OperatorSandboxRuntimeClass: "kata",
-		}},
+		{name: "shared", builder: ValuesBuilder{Gateway: GatewayConfig{WorkspaceMode: "shared"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if out := render(t, tc.builder); strings.Contains(out, "workspace_storage_class") {
@@ -978,62 +954,12 @@ func TestBuild_WorkspaceMode(t *testing.T) {
 	}
 }
 
-// TestBuild_OperatorWorkspaceMode locks in the operator-mode wiring
-// (OSG-OPWS-02/03): operator mode emits the namespace selector
-// server.drivers.kubernetes.operatorNamespaceLabel as <key>=<namespace>, applies
-// the administrator-approved operator sandbox RuntimeClass to
-// server.defaultRuntimeClassName overriding any cluster-wide SandboxRuntimeClass,
-// and deliberately emits NO managed sandboxJwt.gatewayId block.
-func TestBuild_OperatorWorkspaceMode(t *testing.T) {
-	nested := func(m map[string]interface{}, path ...string) interface{} {
-		var cur interface{} = m
-		for _, k := range path {
-			mm, ok := cur.(map[string]interface{})
-			if !ok {
-				return nil
-			}
-			cur = mm[k]
-		}
-		return cur
-	}
-
-	builder := ValuesBuilder{
-		Gateway:   GatewayConfig{WorkspaceMode: "operator", Image: "quay.io/test/gateway:v1"},
-		Namespace: "openshell-deadbeefdeadbeef",
-		// A cluster-wide sandbox runtime class must NOT win for an operator gateway.
-		SandboxRuntimeClass:         "runc",
-		OperatorWorkspace:           &OperatorWorkspaceConfig{NamespaceLabelKey: "oce.example.com/tenant", AllowedPodLabels: []string{"openclaw.dev/*"}},
-		OperatorNamespaceLabelKey:   "oce.example.com/tenant",
-		OperatorSandboxRuntimeClass: "kata",
-	}
-	values, err := builder.Build()
-	if err != nil {
-		t.Fatalf("Build() returned error: %v", err)
-	}
-
-	if got := nested(values, "server", "drivers", "kubernetes", "workspaceMode"); got != "operator" {
-		t.Errorf("server.drivers.kubernetes.workspaceMode = %v, want %q", got, "operator")
-	}
-	wantSelector := "oce.example.com/tenant=openshell-deadbeefdeadbeef"
-	if got := nested(values, "server", "drivers", "kubernetes", "operatorNamespaceLabel"); got != wantSelector {
-		t.Errorf("server.drivers.kubernetes.operatorNamespaceLabel = %v, want %q", got, wantSelector)
-	}
-	if got := nested(values, "server", "defaultRuntimeClassName"); got != "kata" {
-		t.Errorf("server.defaultRuntimeClassName = %v, want operator class %q", got, "kata")
-	}
-	if got := nested(values, "server", "sandboxJwt", "gatewayId"); got != nil {
-		t.Errorf("operator gateway must not carry the managed sandboxJwt.gatewayId: %v", got)
-	}
-}
-
 // TestBuild_AllowedPodLabels locks in that the allowed sandbox Pod label set is
 // deployment-wide and mode-independent (OSG-CORE-21): a `managed` gateway -
 // the default, and the mode OCE runs on - renders GATEWAY_ALLOWED_POD_LABELS just
-// as an operator gateway does, an operator gateway also keeps its
-// GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels (OSG-OPWS-08), and unset everywhere
-// renders nothing so the driver default (no client-settable Pod labels) applies.
+// as a `shared` gateway does, and unset everywhere renders nothing so the driver default (no client-settable Pod labels) applies.
 //
-// Verifies: OSG-CORE-21.01, OSG-CORE-21.02, OSG-CORE-21.04
+// Verifies: OSG-CORE-21.01, OSG-CORE-21.02
 func TestBuild_AllowedPodLabels(t *testing.T) {
 	allowed := func(t *testing.T, builder ValuesBuilder) interface{} {
 		t.Helper()
@@ -1053,11 +979,6 @@ func TestBuild_AllowedPodLabels(t *testing.T) {
 			return nil
 		}
 		return driver["allowed_pod_labels"]
-	}
-
-	operatorWorkspace := &OperatorWorkspaceConfig{
-		NamespaceLabelKey: "hypershell.io/gateway",
-		AllowedPodLabels:  []string{"openclaw.dev/*"},
 	}
 
 	tests := []struct {
@@ -1087,23 +1008,6 @@ func TestBuild_AllowedPodLabels(t *testing.T) {
 			},
 			want: []string{"app"},
 		},
-		{
-			name: "operator gateway keeps its operator workspace labels",
-			builder: ValuesBuilder{
-				Gateway:           GatewayConfig{WorkspaceMode: "operator"},
-				OperatorWorkspace: operatorWorkspace,
-			},
-			want: []string{"openclaw.dev/*"},
-		},
-		{
-			name: "operator gateway unions both administrator settings",
-			builder: ValuesBuilder{
-				Gateway:           GatewayConfig{WorkspaceMode: "operator"},
-				OperatorWorkspace: operatorWorkspace,
-				AllowedPodLabels:  []string{"app.kubernetes.io/name", "openclaw.dev/*"},
-			},
-			want: []string{"app.kubernetes.io/name", "openclaw.dev/*"},
-		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1130,7 +1034,7 @@ func TestBuild_AllowedPodLabels(t *testing.T) {
 // workspace_mode = "managed" and the derived gateway_id must land in both the
 // gateway JWT identity and the Kubernetes driver section. Skipped without helm.
 // Managed gateways must never enable gateway forwarding.
-// Verifies: OSG-OPWS-08.01, OSG-OPWS-08.03, OSG-ROUT-13.04, OSG-SVCX-06.04, OSG-SVXT-07.02
+// Verifies: OSG-ROUT-13.04, OSG-SVCX-06.04, OSG-SVXT-07.02
 func TestBuild_WorkspaceModeRendersInChart(t *testing.T) {
 	helmBin, err := exec.LookPath("helm")
 	if err != nil {
@@ -1141,14 +1045,11 @@ func TestBuild_WorkspaceModeRendersInChart(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		name  string
-		mode  string
-		optIn bool
+		name string
+		mode string
 	}{
 		{name: "managed", mode: "managed"},
 		{name: "shared", mode: "shared"},
-		{name: "operator defaults", mode: "operator"},
-		{name: "operator opt-in", mode: "operator", optIn: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mode := tc.mode
@@ -1161,18 +1062,9 @@ func TestBuild_WorkspaceModeRendersInChart(t *testing.T) {
 					WorkspaceMode:       mode,
 					ServerDnsNames:      []string{"gateway.example.com"},
 				},
-				Namespace:                   "openshell-deadbeefdeadbeef",
-				HasCertManager:              true,
-				AllowedPodLabels:            []string{"app.kubernetes.io/name"},
-				OperatorNamespaceLabelKey:   "hypershell.io/gateway",
-				OperatorSandboxRuntimeClass: "openshell-sandbox",
-				OperatorWorkspace: &OperatorWorkspaceConfig{
-					NamespaceLabelKey:        "hypershell.io/gateway",
-					AllowDriverConfig:        tc.optIn,
-					DisableResourceAdmission: tc.optIn,
-					MTLSAuth:                 tc.optIn,
-					AllowedPodLabels:         []string{"openclaw.dev/*"},
-				},
+				Namespace:        "openshell-deadbeefdeadbeef",
+				HasCertManager:   true,
+				AllowedPodLabels: []string{"app.kubernetes.io/name"},
 			}
 			builder.Gateway.AppDomain = "apps.example.test"
 			builder.Gateway.DiscoveryName = "openshell-deadbeefdeadbeef"
@@ -1200,12 +1092,8 @@ func TestBuild_WorkspaceModeRendersInChart(t *testing.T) {
 			if err != nil {
 				t.Fatalf("helm template: %v\n%s", err, out)
 			}
-			// Deployment-wide allowed Pod labels reach every workspace mode; an
-			// operator gateway adds its own operator-workspace patterns on top.
+			// Deployment-wide allowed Pod labels reach every workspace mode.
 			allowedPodLabels := `allowed_pod_labels = ["app.kubernetes.io/name"]`
-			if mode == "operator" {
-				allowedPodLabels = `allowed_pod_labels = ["app.kubernetes.io/name", "openclaw.dev/*"]`
-			}
 			want := []string{
 				`workspace_mode = "` + mode + `"`,
 				"quay.io/test/gateway@" + digest,
@@ -1214,7 +1102,7 @@ func TestBuild_WorkspaceModeRendersInChart(t *testing.T) {
 
 				allowedPodLabels,
 
-				// Shared and operator gateways keep gateway-mediated service
+				// Shared gateways keep gateway-mediated service
 				// routing; managed gateways never use it (OSG-ROUT-13.04).
 				fmt.Sprintf("enable_gateway_service_routing = %t", mode != "managed"),
 
@@ -1233,10 +1121,6 @@ func TestBuild_WorkspaceModeRendersInChart(t *testing.T) {
 				}
 
 				want = append(want, `gateway_id = "deadbeefdeadbeef"`)
-			}
-			if mode == "operator" {
-				want = append(want, `operator_namespace_label = "hypershell.io/gateway=openshell-deadbeefdeadbeef"`, fmt.Sprintf("allow_driver_config = %t", tc.optIn))
-				want = append(want, fmt.Sprintf("[openshell.drivers.kubernetes.resource_admission]\n    enabled = %t", !tc.optIn), fmt.Sprintf("[openshell.gateway.mtls_auth]\n    enabled = %t", tc.optIn))
 			}
 			for _, expected := range want {
 				if !strings.Contains(string(out), expected) {

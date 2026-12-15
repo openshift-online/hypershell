@@ -111,7 +111,7 @@ func TestHybrid(t *testing.T) {
 func TestExistingGatewayDiscovery(t *testing.T) {
 	const ns = "openshell-deadbeefdeadbeef"
 	c := &controller{kube: fake.NewSimpleClientset()}
-	for _, mode := range []string{"operator", "shared", "", "unknown"} {
+	for _, mode := range []string{"shared", "", "unknown"} {
 		if _, ok := discoveryGateway(ns, mode); ok {
 			t.Fatalf("discovery admitted %q mode", mode)
 		}

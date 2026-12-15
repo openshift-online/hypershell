@@ -168,10 +168,10 @@ func (s *E2ESuite) assertPlatformDependencies(t *testing.T) {
 // --- Phase P1: primary gateway up and reachable ---
 
 // gatewayWorkspaceModes is the workspace-mode vocabulary the API server accepts
-// (shared, managed, operator; see field_policy.go gatewayWorkspaceModes, with
+// (shared, managed; see field_policy.go gatewayWorkspaceModes, with
 // managed the create-time default). P1.1 asserts the primary gateway reports one
 // of these.
-var gatewayWorkspaceModes = []string{"shared", "managed", "operator"}
+var gatewayWorkspaceModes = []string{"shared", "managed"}
 
 // ensurePrimaryGateway provisions the shared primary gateway exactly once and
 // records its artifacts on the suite (or step clone), so every step that reads the
@@ -1629,10 +1629,10 @@ func sandboxPodNamespace(mode, gatewayNamespace, workspace string) string {
 
 // sandboxPodName returns the sandbox pod name a gateway creates for a sandbox,
 // derived from the gateway's workspace mode: shared mode prefixes the pod name
-// with the workspace ({workspace}--{name}); managed and operator modes use the
+// with the workspace ({workspace}--{name}); managed mode uses the
 // plain sandbox name inside the workspace's own namespace.
 func sandboxPodName(mode, workspace, name string) string {
-	if mode == "managed" || mode == "operator" {
+	if mode == "managed" {
 		return name
 	}
 	return workspace + "--" + name

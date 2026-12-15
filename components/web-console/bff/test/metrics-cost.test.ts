@@ -212,11 +212,10 @@ describe("cost calculations", () => {
 
   // "Gateway namespaces"
   // Verifies: WEB-COST-04
-  it("matches managed workspace namespaces but not operator ones", () => {
+  it("matches managed workspace namespaces but not shared ones", () => {
     const regex = gatewayNamespaceRegex([
       gateway("a"),
-      gateway("b", "operator"),
-      gateway("c", "shared"),
+      gateway("b", "shared"),
     ]);
     const matches = (namespace: string) =>
       new RegExp(`^(?:${regex})$`, "u").test(namespace);

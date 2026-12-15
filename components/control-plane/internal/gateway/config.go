@@ -358,17 +358,6 @@ type ReconcileOpts struct {
 	// (GATEWAY_ALLOWED_POD_LABELS, OSG-CORE-21). It applies to every workspace mode.
 	// Empty allows none, the OpenShell driver default.
 	AllowedPodLabels []string
-	// OperatorNamespaceLabelKey is the administrator-approved label KEY used to
-	// scope an operator-mode gateway to its own tenant namespaces, via the selector
-	// <key>=<gateway-namespace> (GATEWAY_OPERATOR_NAMESPACE_LABEL_KEY, OSG-OPWS-02).
-	// Empty fails an operator gateway closed at reconcile (OSG-OPWS-04).
-	OperatorWorkspace         *helm.OperatorWorkspaceConfig
-	OperatorNamespaceLabelKey string
-	// OperatorSandboxRuntimeClass is the administrator-approved sandbox RuntimeClass
-	// applied to operator-mode gateways ONLY (GATEWAY_OPERATOR_SANDBOX_RUNTIME_CLASS,
-	// OSG-OPWS-03). Empty fails an operator gateway closed at reconcile, and a named
-	// class absent on the cluster also fails closed (OSG-OPWS-04).
-	OperatorSandboxRuntimeClass string
 	// MutationAdmissionLimitPerCaller is the fleet-wide durable mutation
 	// admission cap (GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER, OSG-CORE-20).
 	// Zero leaves OpenShell's default.
