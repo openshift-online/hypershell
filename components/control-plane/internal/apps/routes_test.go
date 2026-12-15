@@ -407,3 +407,68 @@ func TestParseEnvoyDump(t *testing.T) {
 		t.Fatal("fail-open authorization confirmed as a control")
 	}
 }
+
+// Verifies: OSG-SVCX-21.03, OSG-SVCX-21.04
+func TestOpenShiftGatewayRevisionAnnotation(t *testing.T) {
+	now := time.Now()
+	cert := wildcardSecret(testCertificate(t, "*."+testDomain, now.Add(time.Hour)))
+	for _, tc := range []struct{ name, label, annotation, want string }{
+		{"operator pod annotation", "", "openshift-gateway", ""},
+		{"absent", "", "", ReasonGatewayRevision},
+		{"conflicting declaration", "openshift-gateway", "other", ReasonGatewayRevision},
+		{"wrong revision", "", "default", ReasonGatewayRevision},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dep := envoyDeployment(tc.label)
+			if tc.label == "" {
+				dep.SetLabels(map[string]string{labelGatewayName: testConfig().GatewayName})
+			}
+			if tc.annotation != "" {
+				if err := unstructured.SetNestedStringMap(dep.Object, map[string]string{labelIstioRev: tc.annotation}, "spec", "template", "metadata", "annotations"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			k := newCluster(t, applicationGateway("Selector"), cert, dep)
+			if got := clusterGate(t.Context(), k, testConfig(), now); got != tc.want {
+				t.Fatalf("gate=%q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// Verifies: OSG-SVCX-25.05, OSG-SVCX-05.01
+func TestSiblingControllerWithdrawal(t *testing.T) {
+	ctx := t.Context()
+	g := testGateway()
+	s := testService(g, "web", "10.0.0.2")
+	k := newCluster(t, trustSecret(g))
+	hub := &ingress{cfg: testConfig(), d: k, confirm: confirmedFor(g, s), authzCA: "hub-ca"}
+	if res, err := hub.reconcileGateway(ctx, g, []appService{s}, true); err != nil || !res.Served[s.Host] {
+		t.Fatalf("setup: %v %v", res, err)
+	}
+	peer := &ingress{cfg: testConfig(), d: k}
+	peer.cfg.SystemNamespace = "sibling"
+	peer.cfg.Domain = "apps.sibling.example.test"
+	if reason, err := hub.ensureCluster(ctx); err != nil || reason != "" {
+		t.Fatalf("initialize hub filters: %s, %v", reason, err)
+	}
+	if authzCASecret(hub.cfg) == authzCASecret(peer.cfg) || clusterFilterName(hub.cfg) == clusterFilterName(peer.cfg) {
+		t.Fatal("colliding authorization resources")
+	}
+	if _, err := peer.apply(ctx, gvrHTTPRoute, buildHTTPRoute(peer.cfg, g, s)); err == nil {
+		t.Fatal("sibling adopted another controller's route")
+	}
+	if err := peer.remove(ctx, gvrHTTPRoute, g.GatewayNamespace, serviceObjectName(s.Host)); err == nil {
+		t.Fatal("sibling could delete another controller's route")
+	}
+	k.ClearActions()
+	if err := peer.cleanup(ctx, map[string]bool{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := peer.withdrawAll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if w := k.writes(); len(w) != 0 {
+		t.Fatalf("sibling changed live objects: %v", w)
+	}
+}
