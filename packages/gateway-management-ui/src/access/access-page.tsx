@@ -342,8 +342,7 @@ export function AccessPage({
     1,
     Math.ceil((page?.total ?? 0) / currentState.size),
   );
-  const isPastLastPage =
-    page !== undefined && page.items.length === 0 && page.total > 0;
+  const isPastLastPage = page?.items.length === 0 && page.total > 0;
   const pageExceedsResults =
     isPastLastPage &&
     !access.isFetching &&
