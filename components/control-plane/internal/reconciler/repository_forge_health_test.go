@@ -1,13 +1,11 @@
 package reconciler
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -49,16 +47,6 @@ func (o *recordingObserver) count(reason string) int {
 		}
 	}
 	return n
-}
-
-// captureLogs sends the default logger to a buffer for the test.
-func captureLogs(t *testing.T) *bytes.Buffer {
-	t.Helper()
-	var buf bytes.Buffer
-	prior := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
-	t.Cleanup(func() { slog.SetDefault(prior) })
-	return &buf
 }
 
 // httpHarness is a RepositoryReconciler that reads the forge through the real
