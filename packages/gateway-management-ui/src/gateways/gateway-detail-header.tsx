@@ -50,6 +50,9 @@ export function GatewayEndpointCopy({
       hoverTip={intl.formatMessage(messages.copy)}
       isCode
       isReadOnly
+      textAriaLabel={intl.formatMessage(messages.gatewayEndpointFor, {
+        gatewayName: gateway.name,
+      })}
     >
       {gateway.endpoint}
     </ClipboardCopy>

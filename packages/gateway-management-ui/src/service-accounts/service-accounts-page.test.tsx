@@ -175,8 +175,16 @@ describe("ServiceAccountsPage", () => {
     expect(screen.getByText("Deploys the documentation site")).toBeTruthy();
     expect(screen.getByDisplayValue("service-account-subject")).toBeTruthy();
     expect(screen.getByText("Service account subject")).toBeTruthy();
+    // Identifier copy names the value and the account (WEB-GLIS-29).
     expect(
-      screen.getByRole("button", { name: "Copy Service account subject" }),
+      screen.getByRole("textbox", {
+        name: "Service account subject of deploy-bot",
+      }),
+    ).toHaveProperty("value", "service-account-subject");
+    expect(
+      screen.getByRole("button", {
+        name: "Copy service account subject of deploy-bot",
+      }),
     ).toBeTruthy();
 
     expect(

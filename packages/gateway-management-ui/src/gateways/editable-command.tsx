@@ -227,7 +227,11 @@ export function CommandBlock({
         setCopyResult(undefined);
       }, copySuccessDuration);
     } catch {
-      setCopyResult("failed");
+      // Report the failure in a later task, so it replaces the cleared result
+      // even when the write throws at once (no clipboard API).
+      copyResetTimer.current = window.setTimeout(() => {
+        setCopyResult("failed");
+      }, 0);
     }
   };
 

@@ -185,7 +185,7 @@ rows and only that group's foundation and pattern IDs as columns.
 |---|---|---|---|---|
 | shell | n/a | n/a | n/a | n/a |
 | homepage | n/a | n/a | n/a | n/a |
-| gateways | match | match | match | match |
+| gateways | match | match | mismatch [^ots-pkg] | mismatch [^pp-pkg] |
 | dashboard | n/a | n/a | n/a | n/a |
 | platform policies | n/a | n/a | n/a | n/a |
 | platform service accounts | mismatch [^co-psa] | n/a | exception [^ots-psa] | mismatch [^pp-psa] |
@@ -196,17 +196,23 @@ rows and only that group's foundation and pattern IDs as columns.
 | mockups | mismatch [^co-mockups] | mismatch [^cs-mockups] | mismatch [^ots-mockups] | mismatch [^pp-mockups] |
 
 The `gateways` row composes the package pages (`GatewayPage` in
-`components/web-console/app/routes/gateway.tsx`), so its command cells follow
-the package. Its route adds the `useBlocker` leave guard of the service account
-secret handoff and passes the provisioning session state to the stepper.
+`components/web-console/app/routes/gateway.tsx`), so its cells follow the
+package and share its footnotes. Its route adds the `useBlocker` leave guard of
+the service account secret handoff and passes the provisioning session state to
+the stepper, and both match.
+
 Platform policies show policy source and evaluation results, which are not
 commands to run. Docs runbook articles are outside `command-steps` by its
 `not_when` entry. The package's `command-output` and `command-steps` cells match
-after [#1436](https://github.com/openshift-online/hypershell/pull/1436): every command uses the shared `CommandBlock`, which reports
-copy failure, and the duplicate command components are gone.
+after [#1436](https://github.com/openshift-online/hypershell/pull/1436):
+every command uses the shared `CommandBlock`, which reports copy failure, the
+duplicate command components are gone, and the endpoint and subject identifier
+copies name their value and object.
 
 [^co-psa]: **Mismatch.** The secret dialog's client ID copy now names the
-    account ([#1436](https://github.com/openshift-online/hypershell/pull/1436), WEB-PSA-11.05). The details tab does not: its
+    account
+    ([#1436](https://github.com/openshift-online/hypershell/pull/1436),
+    WEB-PSA-11.05). The details tab does not: its
     `CopyableValue` sets `toggleAriaLabel`, which a non-expandable
     `ClipboardCopy` ignores, and no `copyAriaLabel`. The hsctl login and CI job
     command copy names don't name the account. Evidence:

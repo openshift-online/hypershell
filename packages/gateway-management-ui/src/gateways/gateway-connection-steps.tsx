@@ -303,7 +303,11 @@ export function GatewayConnectionSteps({
         setAllCommandsResult(undefined);
       }, 1500);
     } catch {
-      setAllCommandsResult("error");
+      // Report the failure in a later task, so it replaces the cleared result
+      // even when the write throws at once (no clipboard API).
+      copyResetTimer.current = window.setTimeout(() => {
+        setAllCommandsResult("error");
+      }, 0);
     }
   };
 
@@ -379,9 +383,7 @@ export function GatewayConnectionSteps({
               {allCommandsResult === "copied"
                 ? intl.formatMessage(messages.copied)
                 : allCommandsResult === "error"
-                  ? intl.formatMessage(
-                      messages.copyAllConnectionCommandsFailed,
-                    )
+                  ? intl.formatMessage(messages.copyAllConnectionCommandsFailed)
                   : ""}
             </span>
           </FlexItem>

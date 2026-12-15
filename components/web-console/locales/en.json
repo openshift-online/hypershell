@@ -3619,6 +3619,10 @@
     "defaultMessage": "Couldn't copy the endpoint for {gatewayName}",
     "description": "Error shown when copying a gateway endpoint fails."
   },
+  "app.gateway.endpoint.for": {
+    "defaultMessage": "Gateway endpoint for {gatewayName}",
+    "description": "Accessible name of the read-only endpoint value of the named gateway."
+  },
   "app.gateway.load.error.body": {
     "defaultMessage": "Refresh the page to try again.",
     "description": "Recovery guidance when gateway data cannot be loaded."
@@ -3975,6 +3979,10 @@
     "defaultMessage": "Couldn't copy to the clipboard. Copy the value manually or try again.",
     "description": "Recovery guidance when copying service-account setup data fails."
   },
+  "app.gateway.serviceAccounts.copySubjectOf": {
+    "defaultMessage": "Copy service account subject of {name}",
+    "description": "Accessible name of the control that copies the subject of the named service account."
+  },
   "app.gateway.serviceAccounts.create": {
     "defaultMessage": "Create gateway service account",
     "description": "Action and dialog title that create a gateway service account."
@@ -4318,6 +4326,10 @@
   "app.gateway.serviceAccounts.subjectHelp": {
     "defaultMessage": "This stable ID is the JWT subject (sub). Gateway admins use it to grant workspace access.",
     "description": "Explains the service-account subject identifier."
+  },
+  "app.gateway.serviceAccounts.subjectOf": {
+    "defaultMessage": "Service account subject of {name}",
+    "description": "Accessible name of the read-only subject value of the named service account."
   },
   "app.gateway.serviceAccounts.tab": {
     "defaultMessage": "Gateway service accounts",
