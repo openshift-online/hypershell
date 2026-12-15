@@ -358,6 +358,12 @@ message ReportServiceRoutingRequest {
   string cutover_phase = 3;
   // Stable reason code for blocked or a stalled switching phase.
   string cutover_reason = 4;
+  // Exposure state and reason the controller observed while establishing or
+  // applying the routing record, for example unavailable with
+  // service_routing_state_unknown when the deployed value cannot be read.
+  // Empty leaves the stored exposure state unchanged.
+  string exposure_state = 5;
+  string exposure_reason = 6;
 }
 message ReportServiceRoutingResponse {
   // Stored record after the write; absent when not established.

@@ -2493,8 +2493,14 @@ type ReportServiceRoutingRequest struct {
 	CutoverPhase string `protobuf:"bytes,3,opt,name=cutover_phase,json=cutoverPhase,proto3" json:"cutover_phase,omitempty"`
 	// Stable reason code for blocked or a stalled switching phase.
 	CutoverReason string `protobuf:"bytes,4,opt,name=cutover_reason,json=cutoverReason,proto3" json:"cutover_reason,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Exposure state and reason the controller observed while establishing or
+	// applying the routing record, for example unavailable with
+	// service_routing_state_unknown when the deployed value cannot be read.
+	// Empty leaves the stored exposure state unchanged.
+	ExposureState  string `protobuf:"bytes,5,opt,name=exposure_state,json=exposureState,proto3" json:"exposure_state,omitempty"`
+	ExposureReason string `protobuf:"bytes,6,opt,name=exposure_reason,json=exposureReason,proto3" json:"exposure_reason,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ReportServiceRoutingRequest) Reset() {
@@ -2551,6 +2557,20 @@ func (x *ReportServiceRoutingRequest) GetCutoverPhase() string {
 func (x *ReportServiceRoutingRequest) GetCutoverReason() string {
 	if x != nil {
 		return x.CutoverReason
+	}
+	return ""
+}
+
+func (x *ReportServiceRoutingRequest) GetExposureState() string {
+	if x != nil {
+		return x.ExposureState
+	}
+	return ""
+}
+
+func (x *ReportServiceRoutingRequest) GetExposureReason() string {
+	if x != nil {
+		return x.ExposureReason
 	}
 	return ""
 }
@@ -2873,12 +2893,14 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\bservices\x18\x02 \x03(\v2\x1d.hypershell.v1.SandboxServiceR\bservices\x12:\n" +
 	"\arestart\x18\x03 \x01(\v2 .hypershell.v1.SupervisorRestartR\arestart\x12>\n" +
 	"\x1bservice_exposure_generation\x18\x04 \x01(\x03R\x19serviceExposureGenerationB\x1c\n" +
-	"\x1a_service_discovery_enabled\"\xbf\x01\n" +
+	"\x1a_service_discovery_enabled\"\x8f\x02\n" +
 	"\x1bReportServiceRoutingRequest\x12\x1c\n" +
 	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x126\n" +
 	"\x17gateway_service_routing\x18\x02 \x01(\tR\x15gatewayServiceRouting\x12#\n" +
 	"\rcutover_phase\x18\x03 \x01(\tR\fcutoverPhase\x12%\n" +
-	"\x0ecutover_reason\x18\x04 \x01(\tR\rcutoverReason\"\xc3\x01\n" +
+	"\x0ecutover_reason\x18\x04 \x01(\tR\rcutoverReason\x12%\n" +
+	"\x0eexposure_state\x18\x05 \x01(\tR\rexposureState\x12'\n" +
+	"\x0fexposure_reason\x18\x06 \x01(\tR\x0eexposureReason\"\xc3\x01\n" +
 	"\x1cReportServiceRoutingResponse\x12;\n" +
 	"\x17gateway_service_routing\x18\x01 \x01(\tH\x00R\x15gatewayServiceRouting\x88\x01\x01\x12#\n" +
 	"\rcutover_phase\x18\x02 \x01(\tR\fcutoverPhase\x12%\n" +
