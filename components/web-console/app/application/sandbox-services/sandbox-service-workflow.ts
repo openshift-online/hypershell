@@ -27,7 +27,7 @@ export interface SandboxServiceRuntime {
 
 export interface SandboxServiceWorkflowDependencies {
   /** Driven port: classifies an API failure without exposing its type. */
-  classifyFailure(error: unknown): SandboxServiceFailure;
+  classifyFailure: (error: unknown) => SandboxServiceFailure;
   probes: SandboxServiceProbePublisher;
   runtime: SandboxServiceRuntime;
 }

@@ -63,7 +63,7 @@ export function freezeSandboxServiceProbe(
     name,
     occurredAt,
     schemaVersion: 1,
-  }) as SandboxServiceProbe;
+  });
 }
 
 const consumers = [

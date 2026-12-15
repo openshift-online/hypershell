@@ -345,13 +345,11 @@ export function LegacyRoutingPanel({
     onSettled: refresh,
   });
   const active = isCutoverActive(review.phase);
-  useEffect(() => {
-    // A cutover started elsewhere closes an open review.
-    if (active && reviewed !== undefined && !action.isPending) {
-      setReviewed(undefined);
-      setFocusPanel(true);
-    }
-  }, [active, reviewed, action.isPending]);
+  // Discard the open review before rendering a cutover started elsewhere.
+  if (active && reviewed !== undefined && !action.isPending) {
+    setReviewed(undefined);
+    setFocusPanel(true);
+  }
   useEffect(() => {
     if (!focusPanel || reviewed !== undefined) return undefined;
     // After the dialog's own focus return, like close() below.
@@ -591,7 +589,12 @@ export function LegacyRoutingPanel({
                   <ul>
                     {addresses.map((r) => (
                       <li key={r.host} style={{ overflowWrap: "anywhere" }}>
-                        {r.name}: {r.legacy_url}
+                        <FormattedMessage
+                          id="services.cutover.currentAddress"
+                          description="Service name and current address in the cutover confirmation"
+                          defaultMessage="{name}: {address}"
+                          values={{ name: r.name, address: r.legacy_url }}
+                        />
                       </li>
                     ))}
                   </ul>

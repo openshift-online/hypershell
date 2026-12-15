@@ -9291,6 +9291,10 @@
     "defaultMessage": "Cut over",
     "description": "Confirm the cutover"
   },
+  "services.cutover.currentAddress": {
+    "defaultMessage": "{name}: {address}",
+    "description": "Service name and current address in the cutover confirmation"
+  },
   "services.cutover.dialogTitle": {
     "defaultMessage": "Cut over gateway {gateway}?",
     "description": "Cutover confirmation title naming the gateway"
