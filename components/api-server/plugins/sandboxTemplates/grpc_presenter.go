@@ -23,6 +23,7 @@ func sandboxTemplateToProto(st *SandboxTemplate) *pb.SandboxTemplate {
 		Policy:          st.Policy,
 		RepositoryId:    st.RepositoryId,
 		SourceCommitSha: st.SourceCommitSha,
+		SourcePath:      st.SourcePath,
 		Status:          st.Status,
 	}
 }

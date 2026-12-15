@@ -62,6 +62,11 @@ type RenderedResource struct {
 	Name string
 	Spec map[string]interface{}
 	Doc  map[string]interface{}
+	// SourcePath is the repository-relative path of the file that declared the
+	// resource, or empty when no file of the repository declared it. Every import
+	// create and update sends it (data-model.spec.md, PLAT-DATA-11, "Source
+	// path").
+	SourcePath string
 }
 
 // ResourceRef identifies a Repository-owned resource already persisted in the API,
@@ -775,7 +780,7 @@ func (r *RepositoryReconciler) importContent(ctx context.Context, repo *pb.Repos
 		return false, fmt.Errorf("fetch import subtree: %w", err)
 	}
 
-	rendered, err := renderImportables(fSys, root)
+	rendered, err := renderImportables(fSys, root, importSubtreeRoot(repo, src.atCommit))
 	if err != nil {
 		return false, fmt.Errorf("render import subtree: %w", err)
 	}
@@ -1079,14 +1084,32 @@ func (r *RepositoryReconciler) forget(repoID string) {
 // whose Kind is importable. It rejects Repository (to prevent recursive import)
 // and the platform-admin Kinds by simply not including them; a declaration with
 // no metadata.name is an error because it cannot be owned or pruned.
-func renderImportables(fSys filesys.FileSystem, root string) ([]RenderedResource, error) {
-	resMap, err := kustomize.Build(fSys, root)
+//
+// The render enables the kustomize origin annotations, so that each resource
+// gets the source path of the file that declared it, relative to the repository
+// root; subtreeRoot is the repository-relative directory that the import read.
+// The annotation is removed from each object before anything reads it, so the
+// compared and written content is the content of a render without the option
+// (data-model.spec.md, PLAT-DATA-11, "Source path"; CTRL-CORE-06 step 3).
+func renderImportables(fSys filesys.FileSystem, root, subtreeRoot string) ([]RenderedResource, error) {
+	resMap, err := kustomize.Build(fSys, root, kustomize.WithOriginAnnotations())
 	if err != nil {
 		return nil, err
 	}
 
 	var out []RenderedResource
 	for _, res := range resMap.Resources() {
+		origin, err := res.GetOrigin()
+		if err != nil {
+			return nil, fmt.Errorf("%s/%s: read the kustomize origin annotation: %w", res.GetKind(), res.GetName(), err)
+		}
+		if err := res.SetOrigin(nil); err != nil {
+			return nil, fmt.Errorf("%s/%s: remove the kustomize origin annotation: %w", res.GetKind(), res.GetName(), err)
+		}
+		var sourcePath string
+		if origin != nil {
+			sourcePath = sourcePathFromOrigin(subtreeRoot, true, origin.Path, origin.Repo)
+		}
 		kind := res.GetKind()
 		if !isImportableKind(kind) {
 			// Repository, ManagedCluster, Role, RoleBinding, and anything else are
@@ -1104,7 +1127,7 @@ func renderImportables(fSys filesys.FileSystem, root string) ([]RenderedResource
 			if res.GetName() == "" {
 				return nil, fmt.Errorf("importable %s declaration has no metadata.name", kind)
 			}
-			out = append(out, RenderedResource{Kind: kind, Name: res.GetName(), Doc: doc})
+			out = append(out, RenderedResource{Kind: kind, Name: res.GetName(), Doc: doc, SourcePath: sourcePath})
 			continue
 		}
 		spec, err := extractSpec(doc)
@@ -1115,7 +1138,7 @@ func renderImportables(fSys filesys.FileSystem, root string) ([]RenderedResource
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, RenderedResource{Kind: kind, Name: identity, Spec: spec})
+		out = append(out, RenderedResource{Kind: kind, Name: identity, Spec: spec, SourcePath: sourcePath})
 	}
 
 	// Order by dependency precedence (not alphabetically) so a kind that owns a

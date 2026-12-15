@@ -81,7 +81,7 @@ func init() {
 		"subject_repository", "subject_project_path", "subject_ref",
 		"subject_environment", "subject_ref_protected", "subject_workflow_ref", "subject_events",
 		"role", "repository_id", "status_exchange_endpoint", "status_workspace",
-		"status_workflow_hint", "registered_repository_id", "source_commit_sha",
+		"status_workflow_hint", "registered_repository_id", "source_commit_sha", "source_path",
 	); err != nil {
 		slog.Error("Could not register CITrust searchable fields; every search and orderBy field will be refused", "error", err)
 	}
@@ -93,5 +93,6 @@ func init() {
 	db.RegisterMigration(migrationAddSubjectWorkflowRef())
 	db.RegisterMigration(migrationAddRegisteredRepository())
 	db.RegisterMigration(migrationAddSourceCommit())
+	db.RegisterMigration(migrationAddSourcePath())
 	db.RegisterMigration(migrationAddSubjectEvents())
 }

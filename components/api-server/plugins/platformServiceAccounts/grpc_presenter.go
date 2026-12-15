@@ -18,6 +18,7 @@ func accountToProto(account *PlatformServiceAccount) *pb.PlatformServiceAccount 
 		Id: account.ID, Name: account.Name, Description: account.Description, CostCenter: account.CostCenter,
 		Status: account.Status, RepositoryId: account.RepositoryID,
 		SourceCommitSha:      account.SourceCommitSha,
+		SourcePath:           account.SourcePath,
 		Owners:               make([]string, 0, len(account.Owners)),
 		FederatedCredentials: make([]*pb.PlatformServiceAccountFederatedCredential, 0, len(account.FederatedCredentials)),
 		DisabledAt:           timestampOf(account.DisabledAt),

@@ -1,3 +1,7 @@
+// Package gateway: cmd.go is hand-maintained: it is listed in HAND_MAINTAINED in
+// scripts/generate-cli.sh. Its standard output is the same as the generated get
+// command's; after it, it writes the source lines of an imported gateway to
+// standard error (hsctl-extension-commands.spec.md, CLI-EXT-07).
 package gateway
 
 import (
@@ -10,6 +14,7 @@ import (
 	"github.com/openshift-online/hypershell/components/cli/pkg/config"
 	"github.com/openshift-online/hypershell/components/cli/pkg/connection"
 	"github.com/openshift-online/hypershell/components/cli/pkg/dump"
+	"github.com/openshift-online/hypershell/components/cli/pkg/sourcelink"
 	"github.com/openshift-online/hypershell/components/cli/pkg/urls"
 )
 
@@ -51,5 +56,11 @@ func run(cmd *cobra.Command, argv []string) error {
 		return fmt.Errorf("API returned %d: %s", resp.StatusCode, string(body))
 	}
 
-	return dump.Pretty(os.Stdout, body)
+	if err := dump.Pretty(os.Stdout, body); err != nil {
+		return err
+	}
+	// The source lines of an imported resource go to standard error and do not
+	// change standard output or the exit status (CLI-EXT-07).
+	sourcelink.WriteForConnection(cmd.ErrOrStderr(), conn, body)
+	return nil
 }

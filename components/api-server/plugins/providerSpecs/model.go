@@ -23,7 +23,13 @@ type ProviderSpec struct {
 	// (x-hypershell-import-commit-sha), never from a client body, and nil for a
 	// resource created directly through the REST API or hsctl apply.
 	SourceCommitSha *string `json:"source_commit_sha"`
-	Status          *string `json:"status"`
+	// SourcePath is the repository-relative path of the file that declared this
+	// resource at SourceCommitSha (PLAT-DATA-11, "Source path"). It is read-only:
+	// set server-side only from the source_path of an import write, never from a
+	// client body; empty when no file of the repository declared it, and nil for a
+	// resource created directly through the REST API or hsctl apply.
+	SourcePath *string `json:"source_path"`
+	Status     *string `json:"status"`
 }
 
 type ProviderSpecList []*ProviderSpec

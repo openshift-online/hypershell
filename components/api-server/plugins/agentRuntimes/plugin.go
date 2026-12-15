@@ -141,7 +141,7 @@ func init() {
 		"id", "created_at", "updated_at", "name", "cluster_id", "gateway_id",
 		"sandbox_template_id", "repository_id", "selector", "description", "cron",
 		"coordinator_image", "concurrency_policy", "login_refresh_seconds",
-		"parameters", "status", "source_commit_sha",
+		"parameters", "status", "source_commit_sha", "source_path",
 	); err != nil {
 		slog.Error("Could not register AgentRuntime searchable fields; every search and orderBy field will be refused", "error", err)
 	}
@@ -150,4 +150,5 @@ func init() {
 	db.RegisterMigration(migrationAddRepositorySelector())
 	db.RegisterMigration(migrationAddStatusMessage())
 	db.RegisterMigration(migrationAddSourceCommit())
+	db.RegisterMigration(migrationAddSourcePath())
 }
