@@ -361,10 +361,10 @@ or the default list of PLAT-DATA-25 when `events` is not set). When the trust se
 `environment`, the `workflow_hint` SHALL state that the trust requires that environment
 and SHALL show the job's `environment:` setting with that name, because the CI token
 carries the `environment` claim only for a job that declares it (PLAT-CITR-26).
-Only the CI token broker applies the event list. While a `workflow_hint` still names the
-direct Keycloak exchange (PLAT-CITT-03), it SHALL say that the broker accepts the named
-events and that the direct exchange does not check the event, and it SHALL NOT say that
-every run of another event gets no token.
+The `workflow_hint` SHALL NOT contain a Keycloak token endpoint or the token-exchange
+grant type: the broker is the only exchange it shows (PLAT-CITR-22). During the move to
+the broker, the hint also follows PLAT-CITT-01 of
+[`ci-trust-ext-api.transitional.spec.md`](./ci-trust-ext-api.transitional.spec.md).
 
 A `CITrust` SHALL be **Ready** when all of these hold:
 
@@ -393,13 +393,13 @@ only a Ready `CITrust` (PLAT-CITR-17).
 - THEN the broker SHALL return `403 Forbidden` with `ci_token_rejected`
 - AND it SHALL NOT call Keycloak
 
-#### Scenario: PLAT-CITR-06.03 -- The hint does not promise an event check on the direct exchange
+#### Scenario: PLAT-CITR-06.03 -- The hint sends the token to the broker and names the accepted events
 
-- GIVEN a Ready `CITrust` of a `github` provider with `events: [issues, workflow_run]` whose `workflow_hint` names the direct Keycloak exchange
+- GIVEN a Ready `CITrust` of a `github` provider with `events: [issues, workflow_run]`
 - WHEN the control plane writes its `workflow_hint`
-- THEN the hint SHALL name `issues, workflow_run` as the events that the CI token broker accepts
-- AND it SHALL say that the direct Keycloak token exchange does not check the event
-- AND it SHALL NOT say that a run of any other event gets no token
+- THEN the hint SHALL post the CI token to the trust's `status.exchange_endpoint` with the trust's gateway ID as `audience`
+- AND it SHALL name `issues, workflow_run` as the events that the CI token broker accepts
+- AND it SHALL NOT contain a Keycloak token endpoint or the token-exchange grant type
 
 ---
 
@@ -1348,7 +1348,10 @@ A repository policy check that `make check` runs SHALL fail, and name each file,
 file under `.github/`, `.hypershell/`, or `scripts/` both gets a CI OIDC token (for
 example it reads `ACTIONS_ID_TOKEN_REQUEST_URL` or `ACTIONS_ID_TOKEN_REQUEST_TOKEN`,
 calls `getIDToken`, or declares GitLab `id_tokens`) and sends the token-exchange grant
-type `urn:ietf:params:oauth:grant-type:token-exchange`. A unit test of each forge's
+type. The check SHALL match the grant type in its literal form
+`urn:ietf:params:oauth:grant-type:token-exchange` and in its URL-encoded form
+`urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange`, with the percent-encoded
+hex digits in either case. A unit test of each forge's
 `workflow_hint` SHALL fail when the snippet contains a Keycloak token endpoint or a
 token-exchange grant instead of the broker URL. The broker implementation in the API
 server is the only code that sends a CI OIDC token to Keycloak.
@@ -1364,6 +1367,18 @@ server is the only code that sends a CI OIDC token to Keycloak.
 - GIVEN a script under `scripts/` that sends a token-exchange grant for a Keycloak test user and reads no CI OIDC token
 - WHEN `make check` runs
 - THEN the check SHALL NOT report that script
+
+#### Scenario: PLAT-CITR-22.03 -- A URL-encoded grant type fails the check
+
+- GIVEN a script under `.hypershell/` that reads `ACTIONS_ID_TOKEN_REQUEST_URL` and posts a form whose `grant_type` is `urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange`
+- WHEN `make check` runs
+- THEN the check SHALL fail and name that script
+
+#### Scenario: PLAT-CITR-22.04 -- A workflow hint with a direct exchange fails its unit test
+
+- GIVEN a `workflow_hint` renderer that writes a Keycloak token endpoint or the token-exchange grant type into the snippet of any forge
+- WHEN the control-plane unit tests run
+- THEN the `workflow_hint` test of that forge SHALL fail
 
 ---
 
@@ -1561,8 +1576,8 @@ exchange at the broker (PLAT-CITR-17) and, for CI authors:
 - how to retry a `502` or `503` answer: mint a new CI token for each attempt, wait
   between attempts, and never retry a `403`; and
 - a working shell example for GitHub Actions that mints the CI token, posts it to the
-  broker, and repeats the exchange in a long job, in the pattern of
-  `keyless-exchange.sh`.
+  broker, and repeats the exchange in a long job, in the pattern of the hosted Fullsend
+  workflow's broker exchange (SDLC-HOST-08).
 
 #### Scenario: PLAT-CITR-24.01 -- A replayed token is refused
 
