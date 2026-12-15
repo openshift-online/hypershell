@@ -623,6 +623,9 @@ cmd_after() {
   egress_checks after s-new "new sandbox"
   # The route exposed before the upgrade, served by the old supervisor through
   # the upgraded gateway, and a route exposed after it on the same gateway.
+  # route_probe calls the gateway Service's http port from inside the gateway
+  # namespace: it covers the gateway's service routing, which an OpenShell bump
+  # can change, but not the Route or Gateway listener in front of it (see Limits).
   # Verifies: OSG-ROUT-13.05
   route_check after s-web "pre-upgrade sandbox service"
   route_serve s-new
