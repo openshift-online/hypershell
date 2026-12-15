@@ -939,6 +939,44 @@ describe("ServiceAccountsPage", () => {
     ).toBeTruthy();
   });
 
+  // Verifies: WEB-GLIS-31.04
+  it("offers Create in the empty state only to a caller who can create", async () => {
+    const user = userEvent.setup();
+    mocks.list.mockResolvedValue(page([]));
+    const { unmount } = renderPage();
+
+    expect(await screen.findByText("No gateway service accounts")).toBeTruthy();
+    const createButtons = screen.getAllByRole<HTMLButtonElement>("button", {
+      name: "Create gateway service account",
+    });
+    expect(createButtons).toHaveLength(2);
+    expect(createButtons.every((button) => !button.disabled)).toBe(true);
+    const emptyStateCreate = createButtons[1];
+    if (!emptyStateCreate) {
+      throw new Error("The empty state has no Create action.");
+    }
+    await user.click(emptyStateCreate);
+    expect(
+      screen.getByRole("dialog", { name: "Create gateway service account" }),
+    ).toBeTruthy();
+    unmount();
+
+    mocks.list.mockResolvedValue({
+      ...page([]),
+      capabilities: { ...capabilities, canCreate: false },
+    });
+    renderPage();
+
+    expect(await screen.findByText("No gateway service accounts")).toBeTruthy();
+    const toolbarCreate = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Create gateway service account",
+    });
+    expect(toolbarCreate.disabled).toBe(true);
+    expect(toolbarCreate.getAttribute("aria-describedby")).toBe(
+      "service-account-create-denied",
+    );
+  });
+
   it("arms the browser leave prompt until the secret is acknowledged", async () => {
     const addSpy = vi.spyOn(window, "addEventListener");
     const removeSpy = vi.spyOn(window, "removeEventListener");

@@ -148,14 +148,16 @@ describe("CostDashboardPage", () => {
     });
   });
 
-  // Verifies: WEB-COST-03.01
+  // Verifies: WEB-COST-03.01, WEB-COST-06.01
   it("shows the not-configured state in every widget and never $0", () => {
     renderPage({
       isAdmin: true,
       metrics: mockCostDashboardNotConfiguredMetrics,
     });
 
-    expect(screen.getAllByText("Cost model not configured")).toHaveLength(8);
+    expect(screen.getAllByText("This metric isn't configured.")).toHaveLength(
+      8,
+    );
     expect(screen.queryByText(/\$0/u)).toBeNull();
   });
 
@@ -182,8 +184,88 @@ describe("CostDashboardPage", () => {
         platform: { breakdown: mockCostDashboardMetrics.platform?.breakdown },
       },
     });
-    expect(screen.getAllByText("Unavailable").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("No data is available yet.")).toHaveLength(4);
     expect(screen.queryByText("$0.00 / month")).toBeNull();
+  });
+
+  // Verifies: WEB-COST-06.01
+  it("uses load-failed for widgets whose route failed", () => {
+    renderPage({
+      isAdmin: true,
+      metrics: {
+        ...mockCostDashboardMetrics,
+        failedSources: ["cost-summary"],
+        platform: { breakdown: mockCostDashboardMetrics.platform?.breakdown },
+      },
+    });
+
+    // Summary, idle, and per-user widgets read the failed cost-summary route.
+    expect(
+      screen.getAllByText("This metric couldn't be loaded."),
+    ).toHaveLength(3);
+    // Top gateways has no data, but its route did not fail.
+    expect(screen.getAllByText("No data is available yet.")).toHaveLength(1);
+    expect(screen.queryByText("This metric isn't configured.")).toBeNull();
+  });
+
+  // Verifies: WEB-OPS-35
+  it("retries a total load failure from the danger alert", async () => {
+    let calls = 0;
+    const pending: {
+      resolve?: (metrics: CostDashboardMetrics) => void;
+    } = {};
+    renderPage({
+      isAdmin: true,
+      load: () => {
+        calls += 1;
+        if (calls === 1) {
+          return Promise.reject(new Error("cost metrics unavailable"));
+        }
+        return new Promise((resolve) => {
+          pending.resolve = resolve;
+        });
+      },
+    });
+
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    expect(screen.getByText("Cost metrics are unavailable")).toBeTruthy();
+    expect(
+      screen.getByText("The cost metrics couldn't be loaded. Try again."),
+    ).toBeTruthy();
+    expect((retry as HTMLButtonElement).disabled).toBe(false);
+
+    fireEvent.click(retry);
+
+    await waitFor(() => {
+      expect(
+        (screen.getByRole("button", { name: "Retry" }) as HTMLButtonElement)
+          .disabled,
+      ).toBe(true);
+    });
+    expect(calls).toBe(2);
+
+    pending.resolve?.(mockCostDashboardMetrics);
+
+    expect(await screen.findByText("$18,420 / month")).toBeTruthy();
+    expect(screen.queryByText("Cost metrics are unavailable")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  // Verifies: WEB-OPS-35
+  it("keeps exactly one Retry on the partial-load warning", async () => {
+    renderPage({
+      isAdmin: true,
+      load: () =>
+        Promise.resolve({
+          ...mockCostDashboardMetrics,
+          failedSources: ["cost-gateways"],
+        }),
+    });
+
+    expect(
+      await screen.findAllByRole("button", { name: "Refresh all data now" }),
+    ).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
   it("shows the partial coverage notice", () => {

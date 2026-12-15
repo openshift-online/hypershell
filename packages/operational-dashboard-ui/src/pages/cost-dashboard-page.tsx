@@ -41,6 +41,7 @@ import { FormattedMessage, useIntl, type IntlShape } from "react-intl";
 import type {
   CostDashboardMetrics,
   CostDashboardView,
+  CostMetricSourceId,
   CostTrendPoint,
   MyCostGatewayRow,
 } from "../application/cost-dashboard-types";
@@ -72,6 +73,7 @@ import { useDashboardUi } from "../dashboard-ui-provider";
 import { messages } from "../messages";
 import { DashboardPurpose } from "./dashboard-purpose";
 import { dashboardResizeWidgetConfig } from "./dashboard-resize-handle";
+import { DashboardMetricUnavailable } from "./dashboard-widget";
 import "./dashboard-widget.css";
 import "./cost-dashboard-page.css";
 import { useGetCostMetricsData } from "./get-cost-metrics-data";
@@ -172,27 +174,27 @@ function sumTrends(
   });
 }
 
-function Unavailable() {
-  return (
-    <Content component="small">
-      <FormattedMessage {...costMessages.costUnavailable} />
-    </Content>
-  );
-}
-
-function NotConfigured() {
-  const intl = useIntl();
-  return (
-    <EmptyState
-      headingLevel="h3"
-      titleText={intl.formatMessage(costMessages.costNotConfiguredTitle)}
-      variant="xs"
-    >
-      <EmptyStateBody>
-        <FormattedMessage {...costMessages.costNotConfiguredBody} />
-      </EmptyStateBody>
-    </EmptyState>
-  );
+/**
+ * Renders a cost widget body, or the shared WEB-OPS-08 unavailable state:
+ * `not-configured` when no cost model is configured, `load-failed` when the
+ * widget's route failed, otherwise `no-data`.
+ */
+function costWidgetBody(
+  metrics: CostDashboardMetrics,
+  sourceId: CostMetricSourceId,
+  available: boolean,
+  content: () => ReactNode,
+): ReactNode {
+  if (metrics.status === "not-configured") {
+    return <DashboardMetricUnavailable reason="not-configured" />;
+  }
+  if (available) {
+    return content();
+  }
+  if (metrics.failedSources?.includes(sourceId)) {
+    return <DashboardMetricUnavailable reason="load-failed" />;
+  }
+  return <DashboardMetricUnavailable reason="no-data" />;
 }
 
 function roleMessage(role: MyCostGatewayRow["role"]) {
@@ -209,9 +211,11 @@ function platformWidgets(
   const summary = metrics.platform?.summary;
   const breakdown = metrics.platform?.breakdown;
   const gateways = metrics.platform?.topGateways;
-  const notConfigured = metrics.status === "not-configured";
-  const body = (available: boolean, content: () => ReactNode) =>
-    notConfigured ? <NotConfigured /> : available ? content() : <Unavailable />;
+  const body = (
+    sourceId: CostMetricSourceId,
+    available: boolean,
+    content: () => ReactNode,
+  ) => costWidgetBody(metrics, sourceId, available, content);
   const envLabel = (key: string) =>
     key === "" ? intl.formatMessage(costMessages.costEnvironmentUnknown) : key;
 
@@ -222,7 +226,7 @@ function platformWidgets(
       isSystem
       title={intl.formatMessage(costMessages.costWidgetSummary)}
     >
-      {body(summary !== undefined, () => (
+      {body("cost-summary", summary !== undefined, () => (
         <>
           <Headline value={money(summary?.monthlyTotal)} />
           <div className="hypershell-cost-rows">
@@ -252,7 +256,7 @@ function platformWidgets(
       isSystem
       title={intl.formatMessage(costMessages.costWidgetIdle)}
     >
-      {body(summary !== undefined, () => (
+      {body("cost-summary", summary !== undefined, () => (
         <>
           <Title headingLevel="h3" size="lg">
             {money(summary?.idleMonthly)}
@@ -281,7 +285,7 @@ function platformWidgets(
       isSystem
       title={intl.formatMessage(costMessages.costWidgetPerUser)}
     >
-      {body(summary?.perActiveUser !== undefined, () => (
+      {body("cost-summary", summary?.perActiveUser !== undefined, () => (
         <>
           <Title headingLevel="h3" size="lg">
             {money(summary?.perActiveUser)}
@@ -298,7 +302,7 @@ function platformWidgets(
       isSystem
       title={intl.formatMessage(costMessages.costWidgetByEnvironment)}
     >
-      {body(breakdown !== undefined, () => (
+      {body("cost-breakdown", breakdown !== undefined, () => (
         <>
           <Content component="small">
             <FormattedMessage {...costMessages.costEstimatedMonthly} />
@@ -326,7 +330,7 @@ function platformWidgets(
       isSystem
       title={intl.formatMessage(costMessages.costWidgetByCluster)}
     >
-      {body(breakdown !== undefined, () => (
+      {body("cost-breakdown", breakdown !== undefined, () => (
         <>
           <Content component="small">
             <FormattedMessage {...costMessages.costEstimatedMonthly} />
@@ -350,7 +354,7 @@ function platformWidgets(
       isSystem
       title={intl.formatMessage(costMessages.costWidgetByResourceClass)}
     >
-      {body(breakdown !== undefined, () => (
+      {body("cost-breakdown", breakdown !== undefined, () => (
         <>
           <Content component="small">
             <FormattedMessage {...costMessages.costEstimatedMonthly} />
@@ -380,7 +384,7 @@ function platformWidgets(
       isSystem
       title={intl.formatMessage(costMessages.costWidgetTopGateways)}
     >
-      {body(gateways !== undefined, () => (
+      {body("cost-gateways", gateways !== undefined, () => (
         <Table
           aria-label={intl.formatMessage(costMessages.costWidgetTopGateways)}
           variant="compact"
@@ -435,7 +439,7 @@ function platformWidgets(
       isSystem
       title={intl.formatMessage(costMessages.costWidgetByBillingOwner)}
     >
-      {body(breakdown?.byBillingOwner !== undefined, () => (
+      {body("cost-breakdown", breakdown?.byBillingOwner !== undefined, () => (
         <Table
           aria-label={intl.formatMessage(costMessages.costWidgetByBillingOwner)}
           variant="compact"
@@ -486,10 +490,11 @@ function myCostWidgets(
   const summary = metrics.mine?.summary;
   const gateways = metrics.mine?.gateways;
   const workspaces = metrics.mine?.workspaces;
-  const notConfigured = metrics.status === "not-configured";
-
-  const body = (available: boolean, content: () => ReactNode) =>
-    notConfigured ? <NotConfigured /> : available ? content() : <Unavailable />;
+  const body = (
+    sourceId: CostMetricSourceId,
+    available: boolean,
+    content: () => ReactNode,
+  ) => costWidgetBody(metrics, sourceId, available, content);
   const noRows = (
     <Content component="small">
       <FormattedMessage {...costMessages.costNoRows} />
@@ -502,7 +507,7 @@ function myCostWidgets(
       widgetId="my-cost-charged"
       title={intl.formatMessage(costMessages.costWidgetCharged)}
     >
-      {body(summary !== undefined, () => (
+      {body("my-cost-summary", summary !== undefined, () => (
         <>
           <Headline value={money(summary?.chargedMonthly)} />
           <Content component="small">
@@ -519,7 +524,7 @@ function myCostWidgets(
       widgetId="my-cost-shared"
       title={intl.formatMessage(costMessages.costWidgetShared)}
     >
-      {body(summary !== undefined, () => (
+      {body("my-cost-summary", summary !== undefined, () => (
         <>
           <Headline value={money(summary?.sharedMonthly)} />
           <Content component="small">
@@ -536,7 +541,7 @@ function myCostWidgets(
       widgetId="my-cost-trend"
       title={intl.formatMessage(costMessages.costWidgetTrend)}
     >
-      {body(summary !== undefined, () => (
+      {body("my-cost-summary", summary !== undefined, () => (
         <Sparkline
           money={money}
           points={summary?.trend}
@@ -549,7 +554,7 @@ function myCostWidgets(
       widgetId="my-cost-by-gateway"
       title={intl.formatMessage(costMessages.costWidgetByGateway)}
     >
-      {body(gateways !== undefined, () =>
+      {body("my-cost-gateways", gateways !== undefined, () =>
         gateways?.length === 0 ? (
           noRows
         ) : (
@@ -629,7 +634,7 @@ function myCostWidgets(
       widgetId="my-cost-by-workspace"
       title={intl.formatMessage(costMessages.costWidgetByWorkspace)}
     >
-      {body(workspaces !== undefined, () =>
+      {body("my-cost-gateways", workspaces !== undefined, () =>
         workspaces?.length === 0 ? (
           noRows
         ) : (
@@ -1112,6 +1117,16 @@ export function CostDashboardPage({
         ) : null}
         {showTotalError ? (
           <Alert
+            actionLinks={
+              <AlertActionLink
+                isDisabled={metricsQuery.isFetching}
+                onClick={() => {
+                  void metricsQuery.refetch();
+                }}
+              >
+                <FormattedMessage {...messages.loadErrorRetryAction} />
+              </AlertActionLink>
+            }
             title={intl.formatMessage(costMessages.costLoadErrorTitle)}
             variant="danger"
           >

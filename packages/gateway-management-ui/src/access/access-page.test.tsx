@@ -1106,6 +1106,35 @@ describe("AccessPage", () => {
     expect(within(dialog).getByRole("radio", { name: /User/u })).toBeTruthy();
   });
 
+  // Verifies: WEB-GLIS-31.03
+  it("offers Grant access in the empty state only to a manager", async () => {
+    const user1 = userEvent.setup();
+    mocks.list.mockResolvedValue(accessPage([], ownerCapabilities));
+    const { unmount } = renderPage();
+
+    expect(await screen.findByText("No access grants")).toBeTruthy();
+    const grantButtons = screen.getAllByRole("button", {
+      name: "Grant access",
+    });
+    expect(grantButtons).toHaveLength(2);
+    const emptyStateGrant = grantButtons[1];
+    if (!emptyStateGrant) {
+      throw new Error("The empty state has no Grant access action.");
+    }
+    await user1.click(emptyStateGrant);
+    expect(screen.getByRole("dialog", { name: "Grant access" })).toBeTruthy();
+    unmount();
+
+    mocks.list.mockResolvedValue(accessPage([], viewerCapabilities));
+    renderPage();
+
+    expect(await screen.findByText("No access grants")).toBeTruthy();
+    expect(
+      screen.getByText("No one has access to this gateway yet."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Grant access" })).toBeNull();
+  });
+
   // Verifies: WEB-ACC-07.01
   it("shows viewers a read-only list", async () => {
     mocks.list.mockResolvedValue(

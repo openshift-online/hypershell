@@ -1,7 +1,9 @@
 import {
   Button,
   EmptyState,
+  EmptyStateActions,
   EmptyStateBody,
+  EmptyStateFooter,
   EmptyStateVariant,
   Pagination,
   SearchInput,
@@ -66,6 +68,12 @@ interface ResourceTableProps<Row> {
   bulkSelect?: React.ReactNode;
   columns: readonly ResourceTableColumn<Row>[];
   /**
+   * The next step for a list with no items yet, for example a create action
+   * (WEB-GLIS-31). Shown in the empty state only when no search or filter is
+   * active; a filtered empty result offers Clear all filters instead.
+   */
+  emptyAction?: React.ReactNode;
+  /**
    * Controls rendered inline on the first toolbar row, alongside the search
    * input and the primary action (for example an additional list filter).
    */
@@ -115,6 +123,13 @@ interface ResourceTableProps<Row> {
    */
   showSearch?: boolean;
   state: ResourceTableState;
+  /**
+   * Content that replaces the table region (the table, its pagination, and the
+   * empty state) while the rows are not available, for example a loading or
+   * load failure state (WEB-GLIS-30). The toolbar and the banner stay
+   * rendered, so the page keeps its primary action.
+   */
+  statusContent?: React.ReactNode;
 }
 
 export function ResourceTable<Row>({
@@ -123,6 +138,7 @@ export function ResourceTable<Row>({
   bulkActions,
   bulkSelect,
   columns,
+  emptyAction,
   filterControls,
   getRowKey,
   hasActiveFilters,
@@ -142,6 +158,7 @@ export function ResourceTable<Row>({
   showBottomPagination = true,
   showSearch = true,
   state,
+  statusContent,
 }: ResourceTableProps<Row>) {
   const activeSortIndex = Math.max(
     0,
@@ -266,7 +283,9 @@ export function ResourceTable<Row>({
 
       {banner}
 
-      {rows.length > 0 ? (
+      {statusContent ? (
+        statusContent
+      ) : rows.length > 0 ? (
         <>
           <Table aria-label={ariaLabel} variant="compact">
             <Thead>
@@ -360,6 +379,10 @@ export function ResourceTable<Row>({
             <Button onClick={clearFilter} variant="link">
               {labels.clearFilters}
             </Button>
+          ) : emptyAction ? (
+            <EmptyStateFooter>
+              <EmptyStateActions>{emptyAction}</EmptyStateActions>
+            </EmptyStateFooter>
           ) : null}
         </EmptyState>
       )}

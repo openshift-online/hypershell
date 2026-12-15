@@ -578,15 +578,6 @@
   text-align: right;
 }
 
-.hypershell-adoption-dashboard__unavailable {
-  color: var(--pf-t--global--text--color--subtle);
-  display: grid;
-  font-weight: 400;
-  gap: 2px;
-  justify-items: end;
-  text-align: right;
-}
-
 .hypershell-adoption-dashboard__trends {
   display: grid;
   gap: 16px;

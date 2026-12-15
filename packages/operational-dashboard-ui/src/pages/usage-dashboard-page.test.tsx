@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { IntlProvider } from "react-intl";
@@ -78,6 +78,47 @@ function renderPage({
           }}
         >
           <UsageDashboardPage metrics={metricsOverride} />
+        </DashboardUiProvider>
+      </QueryClientProvider>
+    </IntlProvider>,
+  );
+}
+
+function renderQueryPage(
+  getUsageMetrics: () => Promise<UsageDashboardMetrics>,
+) {
+  const dashboard = createDashboardOperations({
+    controlPlane: {
+      getOperationalMetrics: () => Promise.resolve(metrics),
+      getReliabilityMetrics: () => Promise.resolve(metrics),
+      getAdoptionMetrics: () => Promise.resolve(metrics),
+      getUsageMetrics,
+    },
+  });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  window.localStorage.clear();
+
+  render(
+    <IntlProvider locale="en" messages={messageCatalog}>
+      <QueryClientProvider client={queryClient}>
+        <DashboardUiProvider
+          dashboard={dashboard}
+          isAdmin
+          navigation={{
+            adoptionHref: "/dashboard/adoption",
+            collectionHref: "/",
+            dashboardHref: "/dashboard",
+            inventoryHref: "/dashboard/inventory",
+            provisioningHref: "/dashboard/provisioning",
+            reliabilityHref: "/dashboard/reliability",
+            usageHref: "/dashboard/usage",
+            navigate: () => undefined,
+          }}
+        >
+          <UsageDashboardPage />
         </DashboardUiProvider>
       </QueryClientProvider>
     </IntlProvider>,
@@ -170,6 +211,78 @@ describe("UsageDashboardPage", () => {
     expect(
       screen.getAllByText("Metric unavailable").length,
     ).toBeGreaterThanOrEqual(5);
+    expect(screen.getAllByText("No data is available yet.")).toHaveLength(5);
+  });
+
+  // Verifies: WEB-OPS-08
+  it("uses the load-failed reason for widgets whose source failed", () => {
+    renderPage({
+      metricsOverride: {
+        ...metrics,
+        failedSources: ["usage-sandbox-lifetime"],
+        metrics: metrics.metrics.filter(
+          (metric) => metric.id !== "sandbox-lifetime",
+        ),
+      },
+    });
+
+    expect(
+      screen.getAllByText("This metric couldn't be loaded."),
+    ).toHaveLength(1);
+    expect(screen.queryByText("No data is available yet.")).toBeNull();
+  });
+
+  // Verifies: WEB-OPS-35
+  it("retries a total load failure from the danger alert", async () => {
+    let calls = 0;
+    const pending: {
+      resolve?: (metrics: UsageDashboardMetrics) => void;
+    } = {};
+    renderQueryPage(() => {
+      calls += 1;
+      if (calls === 1) {
+        return Promise.reject(new Error("usage metrics unavailable"));
+      }
+      return new Promise((resolve) => {
+        pending.resolve = resolve;
+      });
+    });
+
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    expect(
+      screen.getByText("The usage metrics couldn't be loaded. Try again."),
+    ).toBeTruthy();
+    expect((retry as HTMLButtonElement).disabled).toBe(false);
+
+    fireEvent.click(retry);
+
+    await waitFor(() => {
+      expect(
+        (screen.getByRole("button", { name: "Retry" }) as HTMLButtonElement)
+          .disabled,
+      ).toBe(true);
+    });
+    expect(calls).toBe(2);
+
+    pending.resolve?.(metrics);
+
+    expect(await screen.findByText("Gateway request volume")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  // Verifies: WEB-OPS-35
+  it("keeps exactly one Retry on the partial-load warning", async () => {
+    renderQueryPage(() =>
+      Promise.resolve({
+        ...metrics,
+        failedSources: ["usage-sandbox-lifetime"],
+      }),
+    );
+
+    expect(
+      await screen.findAllByRole("button", { name: "Refresh all data now" }),
+    ).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
   it("supports changing between 7-day and 30-day ranges", () => {

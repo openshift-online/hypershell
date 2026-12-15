@@ -11,6 +11,52 @@ interface TestRow {
 const rows: readonly TestRow[] = [{ id: "row-1", name: "Test row" }];
 const actionLabel = "Open actions";
 const selectionLabel = "Select row";
+const createLabel = "Create resource";
+const statusLabel = "Resources are loading";
+
+function renderTable({
+  query = "",
+  tableRows = [],
+  ...props
+}: {
+  emptyAction?: React.ReactNode;
+  query?: string;
+  statusContent?: React.ReactNode;
+  tableRows?: readonly TestRow[];
+}) {
+  return render(
+    <ResourceTable
+      ariaLabel="Test resources"
+      columns={[{ id: "name", label: "Name", render: ({ name }) => name }]}
+      getRowKey={({ id }) => id}
+      id="test-resources"
+      itemCount={tableRows.length}
+      labels={{
+        actions: "Actions",
+        clearFilters: "Clear filters",
+        emptyBody: "Resources you create appear here.",
+        emptyTitle: "No resources",
+        noResultsBody: "No resources match the filter.",
+        noResultsTitle: "No matching resources",
+        resultsCountContext: "results",
+        searchAriaLabel: "Filter resources",
+        searchPlaceholder: "Filter resources",
+      }}
+      onStateChange={() => undefined}
+      pageSizeOptions={[10]}
+      primaryAction={<button type="button">{createLabel}</button>}
+      rows={tableRows}
+      state={{
+        page: 1,
+        pageSize: 10,
+        query,
+        sortColumnId: "name",
+        sortDirection: "asc",
+      }}
+      {...props}
+    />,
+  );
+}
 
 describe("ResourceTable", () => {
   it("fits selection and action columns to their controls", () => {
@@ -120,5 +166,62 @@ describe("ResourceTable", () => {
       expect.objectContaining({ page: 1, query: "x".repeat(8) }),
       "filter",
     );
+  });
+
+  // Verifies: WEB-GLIS-31.01
+  it("shows the empty-state action with the toolbar action when no filter is applied", () => {
+    renderTable({
+      emptyAction: <button type="button">{createLabel}</button>,
+    });
+
+    expect(
+      screen.getByRole("heading", { level: 2, name: "No resources" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Resources you create appear here.")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: createLabel })).toHaveLength(
+      2,
+    );
+  });
+
+  // Verifies: WEB-GLIS-31.02
+  it("offers only clear filters when a filtered result is empty", () => {
+    renderTable({
+      emptyAction: <button type="button">{createLabel}</button>,
+      query: "zzz",
+    });
+
+    expect(
+      screen.getByRole("heading", { level: 2, name: "No matching resources" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: createLabel })).toHaveLength(
+      1,
+    );
+  });
+
+  it("shows no empty-state action when none is given", () => {
+    renderTable({});
+
+    expect(screen.getByText("Resources you create appear here.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: createLabel })).toHaveLength(
+      1,
+    );
+  });
+
+  it("replaces only the table region with status content", () => {
+    renderTable({
+      statusContent: <p>{statusLabel}</p>,
+      tableRows: rows,
+    });
+
+    expect(screen.getByText(statusLabel)).toBeTruthy();
+    expect(screen.queryByLabelText("Test resources")).toBeNull();
+    expect(screen.queryByText("Test row")).toBeNull();
+    expect(screen.queryByText("No resources")).toBeNull();
+    expect(
+      screen.getByRole("textbox", { name: "Filter resources" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: createLabel })).toBeTruthy();
   });
 });

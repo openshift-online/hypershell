@@ -29,9 +29,14 @@ import { FormattedMessage, useIntl, type IntlShape } from "react-intl";
 import type {
   DashboardTimeRange,
   UsageDashboardMetrics,
+  UsageMetricId,
 } from "../application/dashboard-types";
 import type { DashboardProbe } from "../application/dashboard-probes";
 import { noopDashboardProbePublisher } from "../application/dashboard-probes";
+import {
+  getMissingMetricReason,
+  USAGE_METRIC_SOURCE_METRIC_IDS,
+} from "../dashboard/dashboard-metric-sources";
 import {
   DashboardFilterToolbar,
   DashboardNavigation,
@@ -141,6 +146,12 @@ function createWidgetMapping(
   const metricById = new Map(
     metrics.metrics.map((metric) => [metric.id, metric]),
   );
+  const missingMetricReason = (metricId: UsageMetricId) =>
+    getMissingMetricReason(
+      metricId,
+      metrics.failedSources,
+      USAGE_METRIC_SOURCE_METRIC_IDS,
+    );
   const widgetClassName = isAdmin
     ? "hypershell-usage-widget hypershell-usage-widget--system"
     : "hypershell-usage-widget";
@@ -184,6 +195,7 @@ function createWidgetMapping(
         <UsageTrendCard
           metric={metricById.get("gateway-request-volume")}
           title={intl.formatMessage(messages.usageWidgetGatewayRequestVolume)}
+          unavailableReason={missingMetricReason("gateway-request-volume")}
         />
       ),
     },
@@ -202,6 +214,7 @@ function createWidgetMapping(
         <UsageTrendCard
           metric={metricById.get("gateway-error-rate")}
           title={intl.formatMessage(messages.usageWidgetGatewayErrorRate)}
+          unavailableReason={missingMetricReason("gateway-error-rate")}
         />
       ),
     },
@@ -217,7 +230,10 @@ function createWidgetMapping(
         w: 1,
       },
       renderWidget: () => (
-        <UsageGatewayActivityCard metric={metricById.get("active-gateways")} />
+        <UsageGatewayActivityCard
+          metric={metricById.get("active-gateways")}
+          unavailableReason={missingMetricReason("active-gateways")}
+        />
       ),
     },
     "unused-gateways": {
@@ -232,7 +248,10 @@ function createWidgetMapping(
         w: 1,
       },
       renderWidget: () => (
-        <UsageGatewayActivityCard metric={metricById.get("unused-gateways")} />
+        <UsageGatewayActivityCard
+          metric={metricById.get("unused-gateways")}
+          unavailableReason={missingMetricReason("unused-gateways")}
+        />
       ),
     },
     "sandbox-utilization": {
@@ -246,6 +265,7 @@ function createWidgetMapping(
       renderWidget: () => (
         <UsageSandboxUtilizationCard
           metric={metricById.get("sandbox-utilization")}
+          unavailableReason={missingMetricReason("sandbox-utilization")}
         />
       ),
     },
@@ -261,7 +281,10 @@ function createWidgetMapping(
         w: 2,
       },
       renderWidget: () => (
-        <UsageSandboxLifetimeCard metric={metricById.get("sandbox-lifetime")} />
+        <UsageSandboxLifetimeCard
+          metric={metricById.get("sandbox-lifetime")}
+          unavailableReason={missingMetricReason("sandbox-lifetime")}
+        />
       ),
     },
   };
@@ -531,6 +554,16 @@ export function UsageDashboardPage({
         ) : null}
         {showTotalInitialLoadError ? (
           <Alert
+            actionLinks={
+              <AlertActionLink
+                isDisabled={metricsQuery.isFetching}
+                onClick={() => {
+                  void metricsQuery.refetch();
+                }}
+              >
+                <FormattedMessage {...messages.loadErrorRetryAction} />
+              </AlertActionLink>
+            }
             title={intl.formatMessage(messages.usageLoadErrorTitle)}
             variant="danger"
           >

@@ -78,8 +78,11 @@ function HomepagePreview({
       <HomepagePageSurface
         announcement={announcement}
         isAdmin={isAdmin}
+        onRetryPlatformOverview={() => undefined}
+        onRetrySummary={() => undefined}
         platformOverview={platformOverview}
         platformOverviewIsLoading={false}
+        platformOverviewIsRetrying={false}
         quickCreate={() => {
           setQuickCreateOpen(false);
         }}
@@ -90,6 +93,7 @@ function HomepagePreview({
         setQuickCreateOpen={setQuickCreateOpen}
         summary={summary}
         summaryIsLoading={false}
+        summaryIsRetrying={false}
       />
     </MemoryRouter>
   );
@@ -122,12 +126,15 @@ export const PartialPlatformData: Story = {
     <MemoryRouter>
       <HomepagePageSurface
         isAdmin
+        onRetryPlatformOverview={() => undefined}
+        onRetrySummary={() => undefined}
         platformOverview={{
           clusters: platformOverview.clusters,
           gatewayStatuses: platformOverview.gatewayStatuses,
           sandboxStatuses: { available: false },
         }}
         platformOverviewIsLoading={false}
+        platformOverviewIsRetrying={false}
         quickCreate={() => undefined}
         quickCreateError={false}
         quickCreateIsPending={false}
@@ -136,6 +143,7 @@ export const PartialPlatformData: Story = {
         setQuickCreateOpen={() => undefined}
         summary={summary}
         summaryIsLoading={false}
+        summaryIsRetrying={false}
       />
     </MemoryRouter>
   ),

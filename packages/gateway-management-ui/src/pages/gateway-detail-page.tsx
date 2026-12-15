@@ -56,7 +56,10 @@ import {
   gatewayStatusPollMilliseconds,
   toGatewayConnection,
 } from "../gateways/gateway-data";
-import { GatewayLoadState } from "../gateways/gateway-load-state";
+import {
+  gatewayLoadFailureStatus,
+  GatewayLoadState,
+} from "../gateways/gateway-load-state";
 import { GatewayStatus } from "../gateways/gateway-status";
 import { AccessPage } from "../access/access-page";
 import { type ResourceTableStateChangeReason } from "../shared/resource-table";
@@ -285,14 +288,25 @@ export function GatewayPage({
   });
   const visibleGateway = gateway ?? gatewayQuery.data;
 
-  if (!visibleGateway && gatewayQuery.isPending) {
-    return <GatewayLoadState />;
-  }
-  if (!visibleGateway && gatewayQuery.isError) {
-    return <GatewayLoadState isError />;
-  }
+  // Without the gateway record the page shows only the load state and a link
+  // back to the gateway list: no heading, tabs, or actions (WEB-GLIS-30).
   if (!visibleGateway) {
-    return <GatewayLoadState isError />;
+    return (
+      <PageSection hasBodyWrapper={false} isFilled variant="secondary">
+        <GatewayLoadState
+          isRetrying={gatewayQuery.isFetching}
+          onRetry={() => gatewayQuery.refetch()}
+          page="detail"
+          status={
+            gatewayQuery.isError
+              ? gatewayLoadFailureStatus("detail", gatewayQuery.error)
+              : gatewayQuery.isPending
+                ? "loading"
+                : "not-found"
+          }
+        />
+      </PageSection>
+    );
   }
 
   const connection = toGatewayConnection(visibleGateway);

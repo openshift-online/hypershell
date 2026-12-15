@@ -35,7 +35,11 @@ import {
   gatewayStatusPollMilliseconds,
   toGatewayConnection,
 } from "../gateways/gateway-data";
-import { GatewayLoadState } from "../gateways/gateway-load-state";
+import {
+  gatewayLoadFailureStatus,
+  GatewayLoadState,
+  type GatewayLoadStatus,
+} from "../gateways/gateway-load-state";
 import { GatewayRowActions } from "../gateways/gateway-row-actions";
 import { GatewayStatus } from "../gateways/gateway-status";
 import {
@@ -384,12 +388,24 @@ export function GatewaysPage({
         ]
       : baseColumns;
 
-  if (!visiblePage && gatewayQuery.isPending) {
-    return <GatewayLoadState />;
-  }
+  // Until the first page arrives, only the table region shows the load state;
+  // the header and the toolbar with Provision gateway stay (WEB-GLIS-30).
+  let listLoadStatus: GatewayLoadStatus | undefined;
   if (!visiblePage && gatewayQuery.isError) {
-    return <GatewayLoadState isError />;
+    listLoadStatus = gatewayLoadFailureStatus("list", gatewayQuery.error);
+  } else if (!visiblePage && gatewayQuery.isPending) {
+    listLoadStatus = "loading";
   }
+  const provisionGatewayLink = (
+    <Button
+      component="a"
+      style={primaryLinkStyle}
+      variant="primary"
+      {...createLink}
+    >
+      <FormattedMessage {...messages.provisionGateway} />
+    </Button>
+  );
 
   return (
     <>
@@ -502,6 +518,7 @@ export function GatewaysPage({
             ) : undefined
           }
           columns={columns}
+          emptyAction={provisionGatewayLink}
           getRowKey={({ id }) => id}
           hasActiveFilters={
             onlyMine || currentCollectionState.search.trim().length > 0
@@ -546,16 +563,7 @@ export function GatewaysPage({
               "filter",
             );
           }}
-          primaryAction={
-            <Button
-              component="a"
-              style={primaryLinkStyle}
-              variant="primary"
-              {...createLink}
-            >
-              <FormattedMessage {...messages.provisionGateway} />
-            </Button>
-          }
+          primaryAction={provisionGatewayLink}
           onStateChange={changeTableState}
           pageSizeOptions={gatewayListPageSizes}
           renderRowAction={(gateway) => (
@@ -601,6 +609,16 @@ export function GatewaysPage({
           }
           selectionColumnLabel={intl.formatMessage(messages.selectionColumn)}
           state={tableState}
+          statusContent={
+            listLoadStatus ? (
+              <GatewayLoadState
+                isRetrying={gatewayQuery.isFetching}
+                onRetry={() => gatewayQuery.refetch()}
+                page="list"
+                status={listLoadStatus}
+              />
+            ) : undefined
+          }
         />
         {bulkDelete.isConfirmOpen ? (
           <GatewayBulkDeleteConfirmModal

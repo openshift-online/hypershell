@@ -11,6 +11,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { IntlProvider } from "react-intl";
 import { afterEach, beforeEach, vi } from "vitest";
 
+import { GatewayOperationError } from "../application/gateway-types";
 import { GatewayUiProvider } from "../gateway-ui-provider";
 import type { GatewayConnection } from "../gateways/gateway-connections";
 import { GatewayPage, GatewaysPage, toGatewayDetailTab } from "./gateway-pages";
@@ -181,6 +182,18 @@ function renderPage(
   );
 }
 
+// An empty service-account list offers Create both in the toolbar and in the
+// empty state (WEB-GLIS-31); the toolbar action comes first.
+async function findToolbarServiceAccountCreate() {
+  const [toolbarCreate] = await screen.findAllByRole("button", {
+    name: "Create gateway service account",
+  });
+  if (!toolbarCreate) {
+    throw new Error("The Create gateway service account action is missing.");
+  }
+  return toolbarCreate;
+}
+
 function openConnectionTab() {
   fireEvent.click(screen.getByRole("tab", { name: "Connection" }));
 }
@@ -339,6 +352,12 @@ describe("gateway shell pages", () => {
         name: "Warning alert:Permanently delete Team gateway?",
       }),
     ).toBeNull();
+    // WEB-GLIS-32.02: the list shows the delete toast from navigation state.
+    await waitFor(() => {
+      expect(navigateMock).toHaveBeenCalledWith("/", {
+        state: { deletedGatewayName: "Team gateway" },
+      });
+    });
   });
 
   it("renders a connection command without OIDC flags when OIDC is not configured", () => {
@@ -714,11 +733,7 @@ describe("gateway shell pages", () => {
     await user.click(
       screen.getByRole("tab", { name: "Gateway service accounts" }),
     );
-    await user.click(
-      await screen.findByRole("button", {
-        name: "Create gateway service account",
-      }),
-    );
+    await user.click(await findToolbarServiceAccountCreate());
     await user.type(
       screen.getByRole("textbox", { name: "Service account name" }),
       "release-bot",
@@ -767,11 +782,7 @@ describe("gateway shell pages", () => {
     await user.click(
       screen.getByRole("tab", { name: "Gateway service accounts" }),
     );
-    await user.click(
-      await screen.findByRole("button", {
-        name: "Create gateway service account",
-      }),
-    );
+    await user.click(await findToolbarServiceAccountCreate());
     await user.type(
       screen.getByRole("textbox", { name: "Service account name" }),
       "release-bot",
@@ -818,11 +829,7 @@ describe("gateway shell pages", () => {
     await user.click(
       screen.getByRole("tab", { name: "Gateway service accounts" }),
     );
-    await user.click(
-      await screen.findByRole("button", {
-        name: "Create gateway service account",
-      }),
-    );
+    await user.click(await findToolbarServiceAccountCreate());
     await user.type(
       screen.getByRole("textbox", { name: "Service account name" }),
       "release-bot",
@@ -1034,6 +1041,7 @@ describe("gateway shell pages", () => {
     expect(getGatewayPlacementMock).toHaveBeenCalledTimes(2);
   });
 
+  // Verifies: WEB-GLIS-31.01
   it("shows an empty state when there are no gateways", () => {
     renderPage(() => <GatewaysPage gateways={[]} />);
 
@@ -1043,19 +1051,66 @@ describe("gateway shell pages", () => {
         name: "No gateways",
       }),
     ).toBeTruthy();
+    expect(
+      screen.getByText("Provisioned gateways will appear here."),
+    ).toBeTruthy();
+    const provisionLinks = screen.getAllByRole("link", {
+      name: "Provision gateway",
+    });
+    // The toolbar action and the empty-state action.
+    expect(provisionLinks).toHaveLength(2);
+    expect(provisionLinks.map((link) => link.getAttribute("href"))).toEqual([
+      "/gateways/new",
+      "/gateways/new",
+    ]);
   });
 
+  // Verifies: WEB-GLIS-31.02
+  it("offers only clear filters when no gateway matches the search", () => {
+    renderPage(() => (
+      <GatewaysPage
+        collectionState={{
+          page: 1,
+          search: "zzz",
+          size: 20,
+          sortDirection: "asc",
+          sortField: "name",
+        }}
+        gateways={[]}
+      />
+    ));
+
+    expect(
+      screen.getByRole("heading", { level: 2, name: "No matching gateways" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
+    expect(
+      screen.getAllByRole("link", { name: "Provision gateway" }),
+    ).toHaveLength(1);
+  });
+
+  // Verifies: WEB-GLIS-32.01, WEB-GLIS-32.02, WEB-GLIS-32.03
   it("shows and dismisses a deletion receipt after detail navigation", async () => {
     const user = userEvent.setup();
+    const onDismissDeletedGateway = vi.fn();
     renderPage(() => (
-      <GatewaysPage deletedGatewayName="Team gateway" gateways={[]} />
+      <GatewaysPage
+        deletedGatewayName="Team gateway"
+        gateways={[]}
+        onDismissDeletedGateway={onDismissDeletedGateway}
+      />
     ));
 
     expect(
       await screen.findByText("Gateway Team gateway deleted"),
     ).toBeTruthy();
+    expect(
+      screen.getByText(/being torn down in the background\.$/u),
+    ).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByText("Gateway Team gateway deleted")).toBeNull();
+    // The host clears the delete result from the navigation state.
+    expect(onDismissDeletedGateway).toHaveBeenCalledOnce();
   });
 
   it("loads the gateway list from the API", async () => {
@@ -1290,12 +1345,230 @@ describe("gateway shell pages", () => {
     expect(listGatewaysMock).toHaveBeenCalledOnce();
   });
 
-  it("shows gateway API failures", async () => {
-    listGatewaysMock.mockRejectedValue(new Error("unavailable"));
+  // Verifies: WEB-GLIS-30.01
+  it("keeps the page header when the gateway list fails to load", async () => {
+    listGatewaysMock.mockRejectedValue(
+      new GatewayOperationError("unavailable"),
+    );
 
     renderPage(GatewaysPage);
 
-    expect(await screen.findByText("Couldn't load gateways")).toBeTruthy();
+    const alert = await screen.findByRole("alert");
+    expect(alert.classList.contains("pf-m-danger")).toBe(true);
+    expect(alert.classList.contains("pf-m-inline")).toBe(true);
+    expect(within(alert).getByText("Couldn't load gateways")).toBeTruthy();
+    expect(
+      within(alert).getByText("The gateways couldn't be loaded. Try again."),
+    ).toBeTruthy();
+    const retry = within(alert).getByRole<HTMLButtonElement>("button", {
+      name: "Retry",
+    });
+    expect(retry.disabled).toBe(false);
+    expect(
+      screen.getByRole("heading", { level: 1, name: "OpenShell gateways" }),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Provision gateway" })
+        .getAttribute("href"),
+    ).toBe("/gateways/new");
+    expect(screen.queryByText("No gateways")).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  // Verifies: WEB-GLIS-30.02
+  it("disables Retry and shows progress until the gateway list loads", async () => {
+    const user = userEvent.setup();
+    let resolveRetry: (value: unknown) => void = () => undefined;
+    listGatewaysMock
+      .mockRejectedValueOnce(new GatewayOperationError("unavailable"))
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveRetry = resolve;
+        }),
+      );
+
+    renderPage(GatewaysPage);
+
+    const alert = await screen.findByRole("alert");
+    const retry = within(alert).getByRole<HTMLButtonElement>("button", {
+      name: "Retry",
+    });
+    await user.click(retry);
+
+    await waitFor(() => {
+      expect(retry.disabled).toBe(true);
+    });
+    expect(within(retry).getByRole("progressbar")).toBeTruthy();
+    expect(listGatewaysMock).toHaveBeenCalledTimes(2);
+
+    resolveRetry({
+      items: [gatewayResponse("gateway-1", "Team gateway")],
+      page: 1,
+      size: 20,
+      total: 1,
+    });
+
+    expect(
+      await screen.findByRole("link", { name: "Team gateway" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Couldn't load gateways")).toBeNull();
+  });
+
+  // Verifies: WEB-GLIS-30.03
+  it("keeps the recoverable error when a gateway list retry fails", async () => {
+    const user = userEvent.setup();
+    let rejectRetry: (reason: Error) => void = () => undefined;
+    listGatewaysMock
+      .mockRejectedValueOnce(new GatewayOperationError("unavailable"))
+      .mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          rejectRetry = reject;
+        }),
+      );
+
+    renderPage(GatewaysPage);
+
+    const alert = await screen.findByRole("alert");
+    const retry = within(alert).getByRole<HTMLButtonElement>("button", {
+      name: "Retry",
+    });
+    await user.click(retry);
+    await waitFor(() => {
+      expect(retry.disabled).toBe(true);
+    });
+
+    rejectRetry(new GatewayOperationError("unavailable"));
+
+    await waitFor(() => {
+      expect(retry.disabled).toBe(false);
+    });
+    expect(listGatewaysMock).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Couldn't load gateways")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry" })).toBe(retry);
+  });
+
+  // Verifies: WEB-GLIS-30.04
+  it("offers no retry when the gateway list is denied", async () => {
+    listGatewaysMock.mockRejectedValue(new GatewayOperationError("denied"));
+
+    renderPage(GatewaysPage);
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("You can't view gateways")).toBeTruthy();
+    expect(
+      within(alert).getByText(
+        "You do not have permission to do this. Ask a platform admin for help.",
+      ),
+    ).toBeTruthy();
+    expect(within(alert).queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "OpenShell gateways" }),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-GLIS-30.01
+  it("treats a not-found gateway list failure as recoverable", async () => {
+    listGatewaysMock.mockRejectedValue(new GatewayOperationError("not-found"));
+
+    renderPage(GatewaysPage);
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Couldn't load gateways")).toBeTruthy();
+    expect(within(alert).getByRole("button", { name: "Retry" })).toBeTruthy();
+  });
+
+  // Verifies: WEB-GLIS-30.07
+  it("shows a labelled spinner in place of the table while the list loads", () => {
+    listGatewaysMock.mockReturnValue(new Promise(() => undefined));
+
+    renderPage(GatewaysPage);
+
+    expect(screen.getByLabelText("Loading gateways")).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "OpenShell gateways" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Provision gateway" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("No gateways")).toBeNull();
+  });
+
+  // Verifies: WEB-GLIS-30.05
+  it("offers retry and a way back when a gateway fails to load", async () => {
+    const user = userEvent.setup();
+    gatewayOperations.getGateway
+      .mockRejectedValueOnce(new GatewayOperationError("unknown"))
+      .mockResolvedValueOnce(gatewayResponse("gw-1", "Team gateway"));
+
+    renderPage(() => <GatewayPage gatewayId="gw-1" />);
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Couldn't load the gateway")).toBeTruthy();
+    expect(
+      within(alert).getByText("The gateway couldn't be loaded. Try again."),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Go to gateways" }).getAttribute("href"),
+    ).toBe("/");
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Actions" })).toBeNull();
+
+    await user.click(within(alert).getByRole("button", { name: "Retry" }));
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Team gateway" }),
+    ).toBeTruthy();
+    expect(gatewayOperations.getGateway).toHaveBeenCalledTimes(2);
+  });
+
+  // Verifies: WEB-GLIS-30.06
+  it("distinguishes a denied gateway from a missing one", async () => {
+    gatewayOperations.getGateway.mockRejectedValue(
+      new GatewayOperationError("denied"),
+    );
+    const { unmount } = renderPage(() => <GatewayPage gatewayId="gw-1" />);
+
+    let alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("You can't view this gateway")).toBeTruthy();
+    expect(
+      within(alert).getByText(
+        "You do not have permission to do this. Ask a platform admin for help.",
+      ),
+    ).toBeTruthy();
+    expect(within(alert).queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Go to gateways" }).getAttribute("href"),
+    ).toBe("/");
+    unmount();
+
+    gatewayOperations.getGateway.mockRejectedValue(
+      new GatewayOperationError("not-found"),
+    );
+    renderPage(() => <GatewayPage gatewayId="gw-2" />);
+
+    alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Gateway not found")).toBeTruthy();
+    expect(
+      within(alert).getByText(
+        "The gateway may have been deleted, or you may no longer have access to it.",
+      ),
+    ).toBeTruthy();
+    expect(within(alert).queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Go to gateways" }).getAttribute("href"),
+    ).toBe("/");
+  });
+
+  // Verifies: WEB-GLIS-30.07
+  it("shows a labelled spinner while a gateway loads", () => {
+    gatewayOperations.getGateway.mockReturnValue(new Promise(() => undefined));
+
+    renderPage(() => <GatewayPage gatewayId="gw-1" />);
+
+    expect(screen.getByLabelText("Loading the gateway")).toBeTruthy();
+    expect(screen.queryByRole("tab")).toBeNull();
   });
 
   it("delegates authoritative sort and filter state to its host", async () => {
@@ -1796,6 +2069,13 @@ describe("gateway shell pages", () => {
     });
     expect(
       await screen.findByText("Gateway openshell-gateway-test deleted"),
+    ).toBeTruthy();
+    // WEB-GLIS-32.01: the toast reports an accepted delete whose teardown
+    // continues in the background.
+    expect(
+      screen.getByText(
+        "The gateway is being removed from the platform. Its workload, database, and routing are being torn down in the background.",
+      ),
     ).toBeTruthy();
   });
 
@@ -2564,11 +2844,7 @@ describe("gateway shell pages", () => {
     expect(screen.getByText(/work only with this gateway/u)).toBeTruthy();
     const link = screen.getByRole("link", { name: "platform service account" });
     expect(link.getAttribute("href")).toBe("/platform-service-accounts");
-    expect(
-      await screen.findByRole("button", {
-        name: "Create gateway service account",
-      }),
-    ).toBeTruthy();
+    expect(await findToolbarServiceAccountCreate()).toBeTruthy();
     expect(await screen.findByText("No gateway service accounts")).toBeTruthy();
   });
 

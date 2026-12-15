@@ -8,9 +8,6 @@ import {
   CardHeader,
   CardTitle,
   Content,
-  EmptyState,
-  EmptyStateBody,
-  EmptyStateVariant,
   PageSection,
   PageSectionTypes,
   Spinner,
@@ -82,6 +79,10 @@ import {
   sanitizeDashboardTemplate,
   stripRemovedWidgetTypes,
 } from "../dashboard/dashboard-layout-persistence";
+import {
+  DASHBOARD_METRIC_SOURCE_METRIC_IDS,
+  getMissingMetricReason,
+} from "../dashboard/dashboard-metric-sources";
 import {
   DashboardFilterToolbar,
   DashboardNavigation,
@@ -230,6 +231,12 @@ function createWidgetMapping(
   const metricById = new Map(
     metrics.metrics.map((metric) => [metric.id, metric]),
   );
+  const missingMetricReason = (metricId: string) =>
+    getMissingMetricReason(
+      metricId,
+      metrics.failedSources,
+      DASHBOARD_METRIC_SOURCE_METRIC_IDS,
+    );
 
   const renderMetric = (
     metricId: string,
@@ -255,16 +262,7 @@ function createWidgetMapping(
 
     if (!metric) {
       return (
-        <Bullseye>
-          <EmptyState headingLevel="h3" variant={EmptyStateVariant.sm}>
-            <Title headingLevel="h3">
-              <FormattedMessage {...messages.metricUnavailableTitle} />
-            </Title>
-            <EmptyStateBody>
-              <FormattedMessage {...messages.metricUnavailableBody} />
-            </EmptyStateBody>
-          </EmptyState>
-        </Bullseye>
+        <DashboardMetricUnavailable reason={missingMetricReason(metricId)} />
       );
     }
 
@@ -550,7 +548,9 @@ function createWidgetMapping(
         return metric ? (
           <ResourceReadinessCard metric={metric} />
         ) : (
-          <DashboardMetricUnavailable />
+          <DashboardMetricUnavailable
+            reason={missingMetricReason("pod-and-sandbox-readiness")}
+          />
         );
       },
     },
@@ -570,7 +570,9 @@ function createWidgetMapping(
         return metric ? (
           <CertificateHealthCard metric={metric} />
         ) : (
-          <DashboardMetricUnavailable />
+          <DashboardMetricUnavailable
+            reason={missingMetricReason("certificate-health")}
+          />
         );
       },
     },
@@ -969,6 +971,16 @@ export function OperationalDashboardPage({
         ) : null}
         {showTotalInitialLoadError ? (
           <Alert
+            actionLinks={
+              <AlertActionLink
+                isDisabled={metricsQuery.isFetching}
+                onClick={() => {
+                  void metricsQuery.refetch();
+                }}
+              >
+                <FormattedMessage {...messages.loadErrorRetryAction} />
+              </AlertActionLink>
+            }
             className="hypershell-dashboard-data-alert"
             title={intl.formatMessage(messages.loadErrorTitle)}
             variant="danger"
@@ -978,6 +990,18 @@ export function OperationalDashboardPage({
         ) : null}
         {showPartialLoadWarning ? (
           <Alert
+            actionLinks={
+              <AlertActionLink
+                isDisabled={metricsQuery.isFetching}
+                onClick={() => {
+                  void metricsQuery.refetch();
+                }}
+              >
+                <FormattedMessage
+                  {...messages.partialLoadWarningRefreshAction}
+                />
+              </AlertActionLink>
+            }
             className="hypershell-dashboard-data-alert"
             title={intl.formatMessage(messages.partialLoadWarningTitle)}
             variant="warning"

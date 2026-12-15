@@ -247,6 +247,8 @@ Every unavailable state SHALL keep its inline warning alert and SHALL offer a **
 
 One platform-overview refetch reloads every platform-overview section. When the refetch succeeds, each section whose data is now available SHALL render it. When it fails, the unavailable state SHALL stay. The platform-overview query is disabled for a user without `platform:admin` (WEB-HOME-05.02), so that user sees no platform-overview Retry and Retry never requests the route for that user.
 
+The warning severity is an approved departure from the danger alert that `patterns/error-recovery.md` uses for API errors. One unavailable homepage section does not stop the user's task: the rest of the homepage stays usable, and each section summarizes data that the user can also open on its own page. Issue #1356 (implementation clarification 5) keeps the existing warning treatment for this reason.
+
 #### Scenario: WEB-HOME-10.01 -- Independent source failures
 
 - GIVEN the summary route succeeds and the platform-overview route fails

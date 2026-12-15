@@ -85,6 +85,7 @@ describe("usage dashboard widgets", () => {
       <UsageTrendCard
         metric={requestVolumeMetric}
         title={gatewayRequestVolumeTitle}
+        unavailableReason="no-data"
       />,
     );
 
@@ -95,7 +96,10 @@ describe("usage dashboard widgets", () => {
 
   it("renders active gateway inventory details", () => {
     const { container } = renderWithIntl(
-      <UsageGatewayActivityCard metric={activeGatewaysMetric} />,
+      <UsageGatewayActivityCard
+        metric={activeGatewaysMetric}
+        unavailableReason="no-data"
+      />,
     );
 
     expect(screen.getByText("72 gateways")).toBeTruthy();
@@ -107,7 +111,10 @@ describe("usage dashboard widgets", () => {
 
   it("renders sandbox utilization counts", () => {
     const { container } = renderWithIntl(
-      <UsageSandboxUtilizationCard metric={sandboxUtilizationMetric} />,
+      <UsageSandboxUtilizationCard
+        metric={sandboxUtilizationMetric}
+        unavailableReason="no-data"
+      />,
     );
 
     expect(screen.getByText("Active sandboxes")).toBeTruthy();
@@ -124,7 +131,10 @@ describe("usage dashboard widgets", () => {
 
   it("renders sandbox lifetime percentiles", () => {
     const { container } = renderWithIntl(
-      <UsageSandboxLifetimeCard metric={sandboxLifetimeMetric} />,
+      <UsageSandboxLifetimeCard
+        metric={sandboxLifetimeMetric}
+        unavailableReason="no-data"
+      />,
     );
 
     expect(screen.getAllByText("18h 42m").length).toBeGreaterThan(0);
@@ -143,6 +153,7 @@ describe("usage dashboard widgets", () => {
           sandboxLifetime: { p50: "100", p95: "300" },
           value: "NaN",
         }}
+        unavailableReason="no-data"
       />,
     );
 
@@ -151,16 +162,38 @@ describe("usage dashboard widgets", () => {
     expect(screen.getByText("5m 00s")).toBeTruthy();
   });
 
+  // Verifies: WEB-OPS-08
   it("renders unavailable states when metrics are omitted", () => {
     renderWithIntl(
-      <UsageTrendCard metric={undefined} title={gatewayErrorRateTitle} />,
+      <UsageTrendCard
+        metric={undefined}
+        title={gatewayErrorRateTitle}
+        unavailableReason="load-failed"
+      />,
     );
-    renderWithIntl(<UsageGatewayActivityCard metric={undefined} />);
-    renderWithIntl(<UsageSandboxUtilizationCard metric={undefined} />);
-    renderWithIntl(<UsageSandboxLifetimeCard metric={undefined} />);
+    renderWithIntl(
+      <UsageGatewayActivityCard
+        metric={undefined}
+        unavailableReason="load-failed"
+      />,
+    );
+    renderWithIntl(
+      <UsageSandboxUtilizationCard
+        metric={undefined}
+        unavailableReason="no-data"
+      />,
+    );
+    renderWithIntl(
+      <UsageSandboxLifetimeCard
+        metric={undefined}
+        unavailableReason="no-data"
+      />,
+    );
 
+    expect(screen.getAllByText("Metric unavailable")).toHaveLength(4);
     expect(
-      screen.getAllByText("Metric unavailable").length,
-    ).toBeGreaterThanOrEqual(4);
+      screen.getAllByText("This metric couldn't be loaded."),
+    ).toHaveLength(2);
+    expect(screen.getAllByText("No data is available yet.")).toHaveLength(2);
   });
 });
