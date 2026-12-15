@@ -3583,7 +3583,11 @@ An import write whose `source_path` is longer than 1024 bytes, starts with `/`, 
 segment SHALL get `InvalidArgument` and SHALL change nothing. The import SHALL update a
 resource whose computed source path differs from its stored `source_path`, also when
 its rendered content did not change, because the file to change has moved; that update
-carries the commit metadata as every import update does. A change of `source_path` or
+carries the commit metadata as every import update does. An `InferenceRoute` is the
+exception: it is immutable and has no update, so its create carries the source path and
+the import SHALL NOT delete and create a live route only to change it; a route whose
+tuple is unchanged keeps the source path of its create, and its source links fall back
+to the import root when that path is empty. A change of `source_path` or
 `source_commit_sha` alone SHALL NOT advance the `generation` of a Kind that has one.
 
 **Source links.** A client that points a user at the declaration of an imported

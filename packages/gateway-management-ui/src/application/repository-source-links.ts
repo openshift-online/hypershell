@@ -42,13 +42,14 @@ export interface RepositoryResourceSource {
 /** The links of an imported resource (PLAT-DATA-11, "Source links"). */
 export type RepositorySourceLinks =
   | {
-      /** The view link at the imported commit, or null. */
+      /** The edit link on the default branch, or null. */
       editUrl: string | null;
       /** The last segment of `path`, for accessible names. */
       fileName: string;
       kind: "file";
       /** The repository-relative path, shown as text. */
       path: string;
+      /** The view link at the imported commit, or null. */
       viewUrl: string | null;
     }
   | {
@@ -245,7 +246,9 @@ function editUrlOf(base: ForgeBase, branch: string, path: string): string {
 }
 
 /** The import root of PLAT-DATA-11 ("Source links"). */
-export function repositoryImportRoot(repository: RepositoryLinkContext): string {
+export function repositoryImportRoot(
+  repository: RepositoryLinkContext,
+): string {
   return repository.importSource === "legacy"
     ? repository.importPath
     : verifiedImportRoot;
@@ -267,7 +270,9 @@ export function buildRepositorySourceLinks(
   const ref = viewRefOf(source.sourceCommitSha, repository);
   if (source.sourcePath !== "") {
     const viewUrl =
-      ref === null ? null : safeUrl(viewUrlOf(base, ref, source.sourcePath), base.host);
+      ref === null
+        ? null
+        : safeUrl(viewUrlOf(base, ref, source.sourcePath), base.host);
     const editUrl =
       repository.forgeDefaultBranch === ""
         ? null

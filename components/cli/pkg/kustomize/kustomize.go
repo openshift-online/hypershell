@@ -144,7 +144,7 @@ func (v *originView) isRootKustomization(path string) bool {
 	if v.roots[path] {
 		return true
 	}
-	dir, file, err := v.FileSystem.CleanedAbs(path)
+	dir, file, err := v.CleanedAbs(path)
 	if err != nil || file == "" {
 		return false
 	}

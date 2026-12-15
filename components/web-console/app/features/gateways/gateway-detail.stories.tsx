@@ -12,6 +12,7 @@ import type {
   GatewayUiNavigation,
   OpenShellGatewayServiceAccountRecord,
   PolicyMode,
+  RepositoryLinkContext,
 } from "@openshift-online/hypershell-gateway-management-ui";
 import {
   GatewayOperationError,
@@ -565,6 +566,8 @@ const ciTrustRecords: readonly CiTrustRecord[] = [
     repositoryId: "repo-fullsend",
     repositoryRegistration: "repository_not_verified",
     role: "openshell-admin",
+    sourceCommitSha: "4f2c9e1b7a3d5c6e8f9a0b1c2d3e4f5a6b7c8d9e",
+    sourcePath: ".hypershell/platform/fullsend-main-ci-trust.yaml",
     status: {},
     subject: [
       { key: "repository", value: "acme/fullsend" },
@@ -592,6 +595,38 @@ const ciTrustRecords: readonly CiTrustRecord[] = [
 ];
 
 type CiTrustStoryState = "broker-unavailable" | "empty" | "manage" | "view";
+
+/**
+ * What the read of the `Repository` of a repository-managed trust answers
+ * (WEB-CIT-06, WEB-UIEX-10): its link context, or `403`.
+ */
+type RepositoryLinkStoryState = "denied" | "linked";
+
+const fullsendLinkContext: RepositoryLinkContext = {
+  forgeDefaultBranch: "main",
+  forgeFullName: "acme/fullsend",
+  importPath: "",
+  importSource: "verified_commit",
+  provider: "github",
+  url: "https://github.com/acme/fullsend",
+  verifiedCommitSha: "4f2c9e1b7a3d5c6e8f9a0b1c2d3e4f5a6b7c8d9e",
+};
+
+function withRepositoryLinks(
+  operations: GatewayOperations,
+  state: RepositoryLinkStoryState | undefined,
+): GatewayOperations {
+  if (state === undefined) {
+    return operations;
+  }
+  return {
+    ...operations,
+    getRepositoryLinkContext: () =>
+      state === "linked"
+        ? Promise.resolve(fullsendLinkContext)
+        : Promise.reject(new GatewayOperationError("denied")),
+  };
+}
 
 function ciTrustOptions(state: CiTrustStoryState): CiTrustOptions {
   return {
@@ -679,6 +714,7 @@ function GatewayDetailProductionPreview({
   defaultWorkspace,
   globalMode = "audit",
   initialPolicyName,
+  repositoryLinks,
   serviceAccountDefaultWorkspace,
 }: {
   activeTab:
@@ -695,6 +731,8 @@ function GatewayDetailProductionPreview({
   defaultWorkspace?: GatewayAccessDefaultWorkspace["status"];
   globalMode?: PolicyMode;
   initialPolicyName?: string;
+  /** What the read of the `Repository` of a managed trust answers. */
+  repositoryLinks?: RepositoryLinkStoryState;
   /**
    * The default-workspace state of the created service account release-bot
    * after its creation answers `pending`.
@@ -711,13 +749,16 @@ function GatewayDetailProductionPreview({
       }),
   );
   const operations = useMemo(() => {
-    const base = withCiTrusts(
-      {
-        ...gatewayOperations,
-        getGatewayEffectivePolicies: () =>
-          Promise.resolve(effectivePolicies(globalMode)),
-      },
-      ciTrusts,
+    const base = withRepositoryLinks(
+      withCiTrusts(
+        {
+          ...gatewayOperations,
+          getGatewayEffectivePolicies: () =>
+            Promise.resolve(effectivePolicies(globalMode)),
+        },
+        ciTrusts,
+      ),
+      repositoryLinks,
     );
     const granted =
       defaultWorkspace === undefined
@@ -726,7 +767,13 @@ function GatewayDetailProductionPreview({
     return serviceAccountDefaultWorkspace === undefined
       ? granted
       : withReleaseBot(granted, serviceAccountDefaultWorkspace);
-  }, [ciTrusts, defaultWorkspace, globalMode, serviceAccountDefaultWorkspace]);
+  }, [
+    ciTrusts,
+    defaultWorkspace,
+    globalMode,
+    repositoryLinks,
+    serviceAccountDefaultWorkspace,
+  ]);
   return (
     <IntlProvider locale="en">
       <QueryClientProvider client={queryClient}>
@@ -839,6 +886,60 @@ export const CiTrusts: Story = {
     await expect(
       canvas.getByText("Events: push, workflow_dispatch"),
     ).toBeInTheDocument();
+  },
+};
+
+/**
+ * An expanded repository-managed trust names its declaring file and links to
+ * it at the imported commit and on the default branch (WEB-CIT-06,
+ * WEB-UIEX-10).
+ */
+export const CiTrustRepositoryManagedSourceFile: Story = {
+  args: { activeTab: "ci-trusts", repositoryLinks: "linked" },
+  name: "Repository-managed source file",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Details of fullsend-main" }),
+    );
+    await expect(
+      await canvas.findByRole("link", {
+        name: "View file fullsend-main-ci-trust.yaml in the repository (opens in a new tab)",
+      }),
+    ).toHaveAttribute(
+      "href",
+      `${fullsendLinkContext.url}/blob/${fullsendLinkContext.verifiedCommitSha}/.hypershell/platform/fullsend-main-ci-trust.yaml`,
+    );
+    await expect(
+      canvas.getByRole("link", {
+        name: "Edit file fullsend-main-ci-trust.yaml in the repository (opens in a new tab)",
+      }),
+    ).toHaveAttribute(
+      "href",
+      `${fullsendLinkContext.url}/edit/main/.hypershell/platform/fullsend-main-ci-trust.yaml`,
+    );
+  },
+};
+
+/**
+ * The viewer cannot read the `Repository` (`403`): the expanded trust keeps
+ * its repository-managed message and shows no source file (WEB-CIT-06).
+ */
+export const CiTrustRepositoryManagedWithoutRepositoryAccess: Story = {
+  args: { activeTab: "ci-trusts", repositoryLinks: "denied" },
+  name: "Repository-managed without repository access",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Details of fullsend-main" }),
+    );
+    await expect(
+      await canvas.findByText(
+        /The \.hypershell declaration of its repository manages this trust/u,
+      ),
+    ).toBeInTheDocument();
+    await expect(canvas.queryByText(/Declared in/u)).toBeNull();
+    await expect(canvas.queryByRole("link", { name: /View file/u })).toBeNull();
   },
 };
 

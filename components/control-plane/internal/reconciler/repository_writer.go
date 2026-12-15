@@ -556,12 +556,11 @@ func (w *grpcImportWriter) ownedInferenceRoutes(ctx context.Context, repoID stri
 // upsertInferenceRoute creates the route when its (workspace_id,
 // provider_binding_id, model) tuple is not already owned. InferenceRoute is
 // immutable (no Update RPC): a field change is a new tuple, realized as a create
-// here plus a prune of the old tuple by the reconciler. A route whose stored
-// source_path differs from the computed one is replaced the same way, as a
-// delete of the stored route and a create of the route with the new path,
-// because no RPC changes a route in place (data-model.spec.md, PLAT-DATA-11,
-// "Source path"). The delete comes first: the name of a live route is unique,
-// and the name of a route defaults to its tuple.
+// here plus a prune of the old tuple by the reconciler. The create carries the
+// source path (data-model.spec.md PLAT-DATA-11, "Source path"). A route whose
+// tuple is unchanged keeps the source path of its create: with no Update RPC, a
+// path-only change would need a delete and a create of a live route, which
+// would interrupt its traffic and change its ID, so the import makes no write.
 func (w *grpcImportWriter) upsertInferenceRoute(ctx context.Context, repoID string, res RenderedResource) error {
 	owned, err := w.ownedInferenceRoutes(ctx, repoID)
 	if err != nil {
@@ -573,16 +572,9 @@ func (w *grpcImportWriter) upsertInferenceRoute(ctx context.Context, repoID stri
 	identity := inferenceRouteIdentity(workspaceID, providerBindingID, model)
 
 	for _, existing := range owned {
-		if inferenceRouteIdentity(existing.GetWorkspaceId(), existing.GetProviderBindingId(), existing.GetModel()) != identity {
-			continue
-		}
-		if sourcePathUnchanged(existing.SourcePath, res) {
+		if inferenceRouteIdentity(existing.GetWorkspaceId(), existing.GetProviderBindingId(), existing.GetModel()) == identity {
 			return nil
 		}
-		if _, err := w.inferenceRoutes.DeleteInferenceRoute(withOwnership(ctx, repoID), &pb.DeleteInferenceRouteRequest{Id: existing.GetMetadata().GetId()}); err != nil {
-			return fmt.Errorf("replace inference route for its new source path: delete: %w", err)
-		}
-		break
 	}
 	_, err = w.inferenceRoutes.CreateInferenceRoute(withImportWrite(ctx, repoID), &pb.CreateInferenceRouteRequest{
 		WorkspaceId:       workspaceID,

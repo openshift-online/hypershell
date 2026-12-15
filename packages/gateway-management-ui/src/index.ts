@@ -71,6 +71,14 @@ export type {
   RepositorySourceLinks,
 } from "./application/repository-source-links";
 export {
+  RepositorySourceFile,
+  type RepositorySourceFileProps,
+} from "./shared/repository-source-file";
+export {
+  repositoryLinkContextQueryKey,
+  repositoryLinkContextStaleMilliseconds,
+} from "./ci-trusts/ci-trust-data";
+export {
   kataRuntimeSelector,
   kindPlacementSelector,
   defaultGatewayAccessListRequest,

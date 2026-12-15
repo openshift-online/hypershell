@@ -545,7 +545,8 @@ func sourcePathKindCases() []sourcePathKindCase {
 // Every import create and update of each ext Kind carries the source path; a
 // resource whose content and source path did not change gets no write; a
 // resource whose declaring file moved is updated also when its content did not
-// change (an InferenceRoute, which has no update, is replaced); and an empty
+// change (an InferenceRoute, which has no update, keeps the path of its
+// create and gets no write); and an empty
 // source path equals an unset stored one.
 // Verifies: PLAT-DATA-11.09, CTRL-CORE-06.37
 func TestImportWriter_SourcePathEveryKind(t *testing.T) {
@@ -556,21 +557,22 @@ func TestImportWriter_SourcePathEveryKind(t *testing.T) {
 		stored   *string
 		computed string
 		want     sourceWrites
-		// wantReplace is the result for an InferenceRoute, which has no update.
-		wantReplace sourceWrites
+		// wantImmutable is the result for an InferenceRoute, which has no
+		// update: only a create carries the path.
+		wantImmutable sourceWrites
 	}{
 		{name: "create carries the path", computed: newPath,
-			want: sourceWrites{creates: []string{newPath}}, wantReplace: sourceWrites{creates: []string{newPath}}},
+			want: sourceWrites{creates: []string{newPath}}, wantImmutable: sourceWrites{creates: []string{newPath}}},
 		{name: "create without a file carries an empty path", computed: "",
-			want: sourceWrites{creates: []string{""}}, wantReplace: sourceWrites{creates: []string{""}}},
+			want: sourceWrites{creates: []string{""}}, wantImmutable: sourceWrites{creates: []string{""}}},
 		{name: "same content and path makes no write", existing: true, stored: proto.String(newPath), computed: newPath},
 		{name: "unset stored path equals an empty one", existing: true, computed: ""},
 		{name: "moved file updates", existing: true, stored: proto.String(".hypershell/base/main.yaml"), computed: newPath,
-			want: sourceWrites{updates: []string{newPath}}, wantReplace: sourceWrites{creates: []string{newPath}, deletes: []string{"ir-1"}}},
+			want: sourceWrites{updates: []string{newPath}}},
 		{name: "first import write since the field was added", existing: true, computed: newPath,
-			want: sourceWrites{updates: []string{newPath}}, wantReplace: sourceWrites{creates: []string{newPath}, deletes: []string{"ir-1"}}},
+			want: sourceWrites{updates: []string{newPath}}},
 		{name: "path removed clears it", existing: true, stored: proto.String(newPath), computed: "",
-			want: sourceWrites{updates: []string{""}}, wantReplace: sourceWrites{creates: []string{""}, deletes: []string{"ir-1"}}},
+			want: sourceWrites{updates: []string{""}}},
 	}
 	for _, kc := range sourcePathKindCases() {
 		for _, sc := range scenarios {
@@ -583,7 +585,7 @@ func TestImportWriter_SourcePathEveryKind(t *testing.T) {
 				}
 				want := sc.want
 				if kc.kind == "InferenceRoute" {
-					want = sc.wantReplace
+					want = sc.wantImmutable
 				}
 				if got := writes(); !reflect.DeepEqual(got, want) {
 					t.Errorf("writes = %+v, want %+v", got, want)
@@ -619,7 +621,7 @@ func TestPSAImport_SourcePath(t *testing.T) {
 	}
 
 	h.fetcher.fsys = inMemFS(t, map[string]string{
-		"/kustomization.yaml":         "resources:\n  - platform/fullsend-hosted.yaml\n",
+		"/kustomization.yaml":            "resources:\n  - platform/fullsend-hosted.yaml\n",
 		"/platform/fullsend-hosted.yaml": psaManifest("fullsend-hosted", "maint-1"),
 	})
 	h.fetcher.revision = "sha-3"

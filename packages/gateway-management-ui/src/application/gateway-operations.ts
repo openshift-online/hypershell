@@ -288,6 +288,15 @@ export function createGatewayOperations({
           ? controlPlane.deleteCiTrust(ciTrustId, context)
           : ciTrustsUnavailable(),
       ),
+    getRepositoryLinkContext: (repositoryId, signal) =>
+      execute("get-repository-link-context", signal, (context) => {
+        if (!controlPlane.getRepositoryLinkContext) {
+          throw new GatewayOperationError("unknown", {
+            cause: new Error("repository link context is unavailable"),
+          });
+        }
+        return controlPlane.getRepositoryLinkContext(repositoryId, context);
+      }),
     grantGatewayAccess: (gatewayId, input, signal) =>
       execute("grant-access", signal, (context) =>
         controlPlane.grantGatewayAccess(gatewayId, input, context),

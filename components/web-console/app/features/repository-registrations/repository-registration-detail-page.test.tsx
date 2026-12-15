@@ -52,6 +52,7 @@ function registration(
     forgeRepositoryId: "123456789",
     id: "r1",
     importAllowed: false,
+    importPath: "",
     importSource: "none",
     instanceUrl: "https://api.hyp0.infra.hypershell.app",
     lastCheckedAt: "2026-12-01T00:00:05Z",

@@ -19,6 +19,7 @@ const noImports: RepositoryImportedResources = {
   gateways: [],
   platformServiceAccounts: [],
   registeredCiTrusts: 0,
+  sources: [],
   total: 0,
 };
 

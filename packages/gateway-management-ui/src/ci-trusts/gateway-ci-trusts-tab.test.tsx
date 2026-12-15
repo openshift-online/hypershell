@@ -14,6 +14,7 @@ import {
   GatewayOperationError,
   type GatewayOperations,
 } from "../application/gateway-types";
+import type { RepositoryLinkContext } from "../application/repository-source-links";
 import { GatewayUiProvider } from "../gateway-ui-provider";
 import { GatewayCiTrustsTab } from "./gateway-ci-trusts-tab";
 
@@ -52,6 +53,27 @@ const repositoryTrust: CiTrustRecord = {
   updatedAt: "2026-12-01T11:00:00Z",
 };
 
+const sourceCommit = "0123456789abcdef0123456789abcdef01234567";
+
+const sourceTrust: CiTrustRecord = {
+  ...repositoryTrust,
+  id: "cit-3",
+  name: "ci-main",
+  repositoryId: "repo-1",
+  sourceCommitSha: sourceCommit,
+  sourcePath: ".hypershell/base/platform/ci-trust.yaml",
+};
+
+const linkContext: RepositoryLinkContext = {
+  forgeDefaultBranch: "main",
+  forgeFullName: "openshift-online/hypershell",
+  importPath: "",
+  importSource: "verified_commit",
+  provider: "github",
+  url: "https://github.com/openshift-online/hypershell",
+  verifiedCommitSha: sourceCommit,
+};
+
 function page(items: readonly CiTrustRecord[]): CiTrustPage {
   return { items, page: 1, size: 20, total: items.length };
 }
@@ -82,8 +104,10 @@ function renderTab({
   getOptions = vi.fn(() => Promise.resolve(trustOptions())),
   list = vi.fn(() => Promise.resolve(page([directTrust, repositoryTrust]))),
   remove = vi.fn(() => Promise.resolve()),
+  getLinkContext = vi.fn(() => Promise.resolve(linkContext)),
 }: {
   create?: NonNullable<GatewayOperations["createCiTrust"]>;
+  getLinkContext?: NonNullable<GatewayOperations["getRepositoryLinkContext"]>;
   getOptions?: NonNullable<GatewayOperations["getCiTrustOptions"]>;
   list?: NonNullable<GatewayOperations["listCiTrusts"]>;
   remove?: NonNullable<GatewayOperations["deleteCiTrust"]>;
@@ -95,6 +119,7 @@ function renderTab({
     createCiTrust: create,
     deleteCiTrust: remove,
     getCiTrustOptions: getOptions,
+    getRepositoryLinkContext: getLinkContext,
     listCiTrusts: list,
   } as unknown as GatewayOperations;
   render(
@@ -115,7 +140,7 @@ function renderTab({
       </QueryClientProvider>
     </IntlProvider>,
   );
-  return { create, getOptions, list, remove };
+  return { create, getLinkContext, getOptions, list, remove };
 }
 
 function rowOf(trustName: string): HTMLElement {
@@ -424,5 +449,111 @@ describe("GatewayCiTrustsTab", () => {
     await waitFor(() => {
       expect(list).toHaveBeenCalledTimes(2);
     });
+  });
+
+  // Verifies: WEB-CIT-06.02, WEB-UIEX-10.01, WEB-UIEX-10.05
+  it("reads the repository only for an expanded row, once for its rows", async () => {
+    const { getLinkContext } = renderTab({
+      list: vi.fn(() =>
+        Promise.resolve(
+          page([
+            sourceTrust,
+            { ...sourceTrust, id: "cit-4", name: "ci-release" },
+            { ...sourceTrust, id: "cit-5", name: "ci-nightly" },
+          ]),
+        ),
+      ),
+    });
+
+    await screen.findByRole("grid", { name: "CI trusts" });
+    expect(getLinkContext).not.toHaveBeenCalled();
+    expect(screen.queryByRole("link", { name: /^View file/u })).toBeNull();
+
+    for (const trustName of ["ci-main", "ci-release", "ci-nightly"]) {
+      await userEvent.click(
+        screen.getByRole("button", { name: `Details of ${trustName}` }),
+      );
+    }
+
+    const viewLinks = await screen.findAllByRole("link", {
+      name: "View file ci-trust.yaml in the repository (opens in a new tab)",
+    });
+    expect(viewLinks).toHaveLength(3);
+    expect(viewLinks[0]?.getAttribute("href")).toBe(
+      `https://github.com/openshift-online/hypershell/blob/${sourceCommit}/.hypershell/base/platform/ci-trust.yaml`,
+    );
+    const editLinks = screen.getAllByRole("link", {
+      name: "Edit file ci-trust.yaml in the repository (opens in a new tab)",
+    });
+    expect(editLinks[0]?.getAttribute("href")).toBe(
+      "https://github.com/openshift-online/hypershell/edit/main/.hypershell/base/platform/ci-trust.yaml",
+    );
+    const row = rowOf("ci-main");
+    expect(
+      within(row).getByText(
+        "The .hypershell declaration of its repository manages this trust. Make changes in that declaration: the next import replaces a change made elsewhere.",
+      ),
+    ).toBeTruthy();
+    expect(row.querySelector("code")?.textContent).toBe(
+      ".hypershell/base/platform/ci-trust.yaml",
+    );
+    expect(getLinkContext).toHaveBeenCalledTimes(1);
+    expect(getLinkContext).toHaveBeenCalledWith("repo-1", expect.anything());
+  });
+
+  // Verifies: WEB-CIT-06.02, WEB-UIEX-10.02
+  it("links the import root of an expanded row without a source path", async () => {
+    renderTab({
+      list: vi.fn(() =>
+        Promise.resolve(page([{ ...sourceTrust, sourcePath: undefined }])),
+      ),
+    });
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Details of ci-main" }),
+    );
+
+    expect(
+      await screen.findByRole("link", {
+        name: "View import root .hypershell in the repository (opens in a new tab)",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "No file of the repository declares this resource, for example because a remote base or a generator produces it.",
+      ),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-CIT-06.02, WEB-UIEX-10.03
+  it("shows the message only and does not retry when the repository is not found", async () => {
+    const { getLinkContext } = renderTab({
+      getLinkContext: vi.fn(() =>
+        Promise.reject(new GatewayOperationError("not-found")),
+      ),
+      list: vi.fn(() => Promise.resolve(page([sourceTrust]))),
+    });
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Details of ci-main" }),
+    );
+
+    await waitFor(() => {
+      expect(getLinkContext).toHaveBeenCalledTimes(1);
+    });
+    const row = rowOf("ci-main");
+    expect(
+      within(row).getByText(
+        "The .hypershell declaration of its repository manages this trust. Make changes in that declaration: the next import replaces a change made elsewhere.",
+      ),
+    ).toBeTruthy();
+    expect(row.querySelector("code")).toBeNull();
+    expect(
+      within(row).queryByRole("link", { name: /in the repository/u }),
+    ).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    // The query retries once for other failures, never after 404.
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
+    expect(getLinkContext).toHaveBeenCalledTimes(1);
   });
 });
