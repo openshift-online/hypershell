@@ -18,6 +18,7 @@ import (
 
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/metadata"
 	"k8s.io/client-go/rest"
 
 	provisionerpb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/provisioner/v1"
@@ -289,6 +290,7 @@ func main() {
 
 	var clientset *kubernetes.Clientset
 	var dynamicClient dynamic.Interface
+	var metadataClient metadata.Interface
 
 	if k8sConfig != nil {
 		clientset, err = kubernetes.NewForConfig(k8sConfig)
@@ -299,6 +301,14 @@ func main() {
 		dynamicClient, err = dynamic.NewForConfig(k8sConfig)
 		if err != nil {
 			fatal("Failed to create dynamic client", "error", err)
+		}
+
+		// The metadata client requests PartialObjectMetadataList, so the
+		// registry pull secret check of an account ServiceAccount reads no
+		// Secret data (PLAT-PSA-29, Metadata-only Secret check).
+		metadataClient, err = metadata.NewForConfig(k8sConfig)
+		if err != nil {
+			fatal("Failed to create metadata client", "error", err)
 		}
 	}
 
@@ -416,9 +426,11 @@ func main() {
 		identityAPI := pb.NewPlatformServiceAccountIdentityServiceClient(conn)
 		if serviceAccountProvider != nil && cfg.PlatformServiceAccountNamespace != "" && clientset != nil {
 			identity := &psaidentity.Identity{
-				ServiceAccounts: &psaidentity.ServiceAccounts{Kube: clientset, Namespace: cfg.PlatformServiceAccountNamespace},
-				Keycloak:        identityKeycloak,
-				ExpectedIssuer:  cfg.OIDCIssuer,
+				ServiceAccounts: &psaidentity.ServiceAccounts{
+					Kube: clientset, Metadata: metadataClient, Namespace: cfg.PlatformServiceAccountNamespace,
+				},
+				Keycloak:       identityKeycloak,
+				ExpectedIssuer: cfg.OIDCIssuer,
 			}
 			platformOptions = append(platformOptions, serviceaccountprovisioner.WithImportedIdentity(identity))
 			// The namespace self-check (#1294 Decision 24) runs at the start of

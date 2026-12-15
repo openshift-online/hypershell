@@ -47,6 +47,7 @@ func neededRules() []authorizationv1.ResourceRule {
 		{APIGroups: []string{""}, Resources: []string{"serviceaccounts"}, Verbs: []string{"get", "list", "watch", "create", "patch", "delete"}},
 		{APIGroups: []string{""}, Resources: []string{"resourcequotas"}, Verbs: []string{"get"}, ResourceNames: []string{ResourceQuotaName}},
 		{APIGroups: []string{"networking.k8s.io"}, Resources: []string{"networkpolicies"}, Verbs: []string{"get"}},
+		{APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"list"}},
 		{APIGroups: []string{"authorization.k8s.io"}, Resources: []string{"selfsubjectrulesreviews", "selfsubjectaccessreviews"}, Verbs: []string{"create"}},
 	}
 }
@@ -340,7 +341,12 @@ func TestNamespaceCheckDetectsDriftAndRecovers(t *testing.T) {
 			ruleDrift: []authorizationv1.ResourceRule{neededRules()[0], neededRules()[2],
 				{APIGroups: []string{""}, Resources: []string{"resourcequotas"}, Verbs: []string{"get"}, ResourceNames: []string{"other"}}}},
 		{name: "missing network policy right", check: CheckSelfRules, reason: ReasonRBACDrift, detail: "get networkpolicies.networking.k8s.io",
-			ruleDrift: []authorizationv1.ResourceRule{neededRules()[0], neededRules()[1]}},
+			ruleDrift: []authorizationv1.ResourceRule{neededRules()[0], neededRules()[1], neededRules()[3]}},
+		// PLAT-PSA-29.27: the metadata-only check of a registry pull secret
+		// needs list on secrets; get or watch does not replace it.
+		{name: "missing secrets list right", check: CheckSelfRules, reason: ReasonRBACDrift, detail: "the control plane is missing list secrets",
+			ruleDrift: []authorizationv1.ResourceRule{neededRules()[0], neededRules()[1], neededRules()[2],
+				{APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"get", "watch"}}}},
 		{name: "rules review forbidden", check: CheckSelfRules, reason: ReasonRBACDrift, detail: "SelfSubjectRulesReview is forbidden",
 			drift:   func(_ *testing.T, _ *fake.Clientset, s *rbacState) { s.rulesErr = forbiddenErr },
 			restore: func(_ *testing.T, _ *fake.Clientset, s *rbacState) { s.rulesErr = nil }},
@@ -670,7 +676,10 @@ func TestEvaluateRulesWildcards(t *testing.T) {
 		want  string
 	}{
 		{"wildcard everything", []authorizationv1.ResourceRule{{APIGroups: []string{"*"}, Resources: []string{"*"}, Verbs: []string{"*"}}}, ""},
-		{"wildcard verb on serviceaccounts", []authorizationv1.ResourceRule{sa, neededRules()[1], neededRules()[2]}, ""},
+		{"wildcard verb on serviceaccounts", []authorizationv1.ResourceRule{sa, neededRules()[1], neededRules()[2], neededRules()[3]}, ""},
+		{"no secrets list right", []authorizationv1.ResourceRule{sa, neededRules()[1], neededRules()[2]}, "list secrets"},
+		{"secrets list right limited to one name", []authorizationv1.ResourceRule{sa, neededRules()[1], neededRules()[2],
+			{APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"list"}, ResourceNames: []string{"one"}}}, "list secrets"},
 		{"wildcard verb, no quota", []authorizationv1.ResourceRule{sa, neededRules()[2]}, "get resourcequotas"},
 		{"subresource wildcard is not the parent", []authorizationv1.ResourceRule{
 			{APIGroups: []string{""}, Resources: []string{"serviceaccounts/*"}, Verbs: []string{"*"}}, neededRules()[1], neededRules()[2]}, "get serviceaccounts"},
