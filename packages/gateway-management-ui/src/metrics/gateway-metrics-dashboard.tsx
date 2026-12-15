@@ -1,9 +1,13 @@
 import {
+  Button,
   Card,
   CardBody,
   CardTitle,
   EmptyState,
+  EmptyStateActions,
   EmptyStateBody,
+  EmptyStateFooter,
+  EmptyStateVariant,
   Gallery,
   PageSection,
   Spinner,
@@ -32,14 +36,24 @@ const messages = defineMessages({
   },
   loadErrorBody: {
     id: "app.metrics.dashboard.loadErrorBody",
-    defaultMessage:
-      "Check that Prometheus is running and reachable, then refresh.",
+    defaultMessage: "The metrics couldn't be loaded. Try again.",
     description: "Recovery guidance shown below the metrics load error title.",
   },
   loadingAriaLabel: {
     id: "app.metrics.dashboard.loading",
     defaultMessage: "Loading metrics",
     description: "Accessible label for the metrics loading spinner.",
+  },
+  retry: {
+    id: "app.metrics.dashboard.retry",
+    defaultMessage: "Retry",
+    description: "Button that loads the gateway metrics again after an error.",
+  },
+  retrying: {
+    id: "app.metrics.dashboard.retrying",
+    defaultMessage: "Retrying",
+    description:
+      "Accessible progress text for the metrics Retry button while it loads.",
   },
   phasePending: {
     id: "app.metrics.phase.pending",
@@ -116,13 +130,17 @@ function PhaseCard({
 
 export function GatewayMetricsDashboard() {
   const intl = useIntl();
-  const { data, isLoading, isError } = useQuery({
-    queryKey: gatewayMetricsQueryKey,
-    queryFn: ({ signal }) => fetchGatewayMetrics(signal),
-    refetchInterval: 30_000,
-  });
+  const { data, errorUpdateCount, isError, isFetching, isLoading, refetch } =
+    useQuery({
+      queryKey: gatewayMetricsQueryKey,
+      queryFn: ({ signal }) => fetchGatewayMetrics(signal),
+      refetchInterval: 30_000,
+    });
 
-  if (isLoading) {
+  // Only the first request shows the spinner. A refetch after a failure resets
+  // a query that has no data to pending, so the error state stays on screen,
+  // with Retry disabled, until the refetch settles (OBS-GMD-06).
+  if (isLoading && errorUpdateCount === 0) {
     return (
       <PageSection>
         <Spinner aria-label={intl.formatMessage(messages.loadingAriaLabel)} />
@@ -133,15 +151,30 @@ export function GatewayMetricsDashboard() {
   if (isError || !data) {
     return (
       <PageSection>
-        <EmptyState>
+        <EmptyState
+          headingLevel="h2"
+          status="danger"
+          titleText={intl.formatMessage(messages.loadError)}
+          variant={EmptyStateVariant.sm}
+        >
           <EmptyStateBody>
-            <Title headingLevel="h2" size="lg">
-              <FormattedMessage {...messages.loadError} />
-            </Title>
-            <p>
-              <FormattedMessage {...messages.loadErrorBody} />
-            </p>
+            {intl.formatMessage(messages.loadErrorBody)}
           </EmptyStateBody>
+          <EmptyStateFooter>
+            <EmptyStateActions>
+              {/* Retry is disabled and shows progress while the request is in
+                  flight (OBS-GMD-06). */}
+              <Button
+                isDisabled={isFetching}
+                onClick={() => void refetch()}
+                spinnerAriaValueText={intl.formatMessage(messages.retrying)}
+                variant="primary"
+                {...(isFetching ? { isLoading: true } : {})}
+              >
+                {intl.formatMessage(messages.retry)}
+              </Button>
+            </EmptyStateActions>
+          </EmptyStateFooter>
         </EmptyState>
       </PageSection>
     );

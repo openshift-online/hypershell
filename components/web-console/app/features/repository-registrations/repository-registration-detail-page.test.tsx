@@ -2,7 +2,12 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { IntlProvider } from "react-intl";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import {
+  createMemoryRouter,
+  RouterProvider,
+  useLocation,
+  useParams,
+} from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -11,7 +16,10 @@ import {
   type RepositoryRegistrationOperations,
 } from "../../application/repository-registrations/repository-registration-types";
 import { englishMessages } from "../../i18n/catalog";
+import { noImportedResources } from "./fixtures/repository-registration-fixtures";
 import { RepositoryRegistrationDetailPage } from "./repository-registration-detail-page";
+import { repositoryRegistrationQueryKeys } from "./repository-registration-query-keys";
+import { repositoryToastFromNavigationState } from "./repository-registration-toasts";
 import { RepositoryRegistrationOperationsContext } from "./use-repository-registrations";
 
 const { session } = vi.hoisted(() => ({
@@ -67,10 +75,13 @@ type Op<K extends keyof RepositoryRegistrationOperations> =
   RepositoryRegistrationOperations[K];
 
 const operations = {
+  deleteRepositoryRegistration: vi.fn<Op<"deleteRepositoryRegistration">>(),
   findVerifiedRepositoryRegistration:
     vi.fn<Op<"findVerifiedRepositoryRegistration">>(),
   getRepositoryRegistration: vi.fn<Op<"getRepositoryRegistration">>(),
   listRepositoryRegistrations: vi.fn<Op<"listRepositoryRegistrations">>(),
+  recordRepositoryDeleteRequested:
+    vi.fn<Op<"recordRepositoryDeleteRequested">>(),
   registerRepository: vi.fn<Op<"registerRepository">>(),
   requestRepositoryVerification: vi.fn<Op<"requestRepositoryVerification">>(),
 };
@@ -91,7 +102,7 @@ function renderPage() {
         ),
         path: "/repositories/:repositoryId",
       },
-      { element: <h1>{collectionHeading}</h1>, path: "/repositories" },
+      { element: <CollectionStub />, path: "/repositories" },
     ],
     { initialEntries: ["/repositories/r1"] },
   );
@@ -104,7 +115,89 @@ function renderPage() {
       </QueryClientProvider>
     </IntlProvider>,
   );
-  return { queryClient };
+  return { queryClient, router };
+}
+
+/** The detail page that takes its ID from the route, as the app route does. */
+function RoutedDetailPage() {
+  const { repositoryId = "" } = useParams();
+  return (
+    <RepositoryRegistrationDetailPage
+      collectionHref="/repositories"
+      gatewaysHref="/gateways"
+      repositoryId={repositoryId}
+    />
+  );
+}
+
+function renderRoutedPage() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const router = createMemoryRouter(
+    [{ element: <RoutedDetailPage />, path: "/repositories/:repositoryId" }],
+    { initialEntries: ["/repositories/r1"] },
+  );
+  render(
+    <IntlProvider locale="en" messages={englishMessages}>
+      <QueryClientProvider client={queryClient}>
+        <RepositoryRegistrationOperationsContext.Provider value={operations}>
+          <RouterProvider router={router} />
+        </RepositoryRegistrationOperationsContext.Provider>
+      </QueryClientProvider>
+    </IntlProvider>,
+  );
+  return { queryClient, router };
+}
+
+/** The file content of PLAT-DATA-45.01 for `registration()`. */
+const fileContent = [
+  "apiVersion: hypershell.redhat.io/v1",
+  "kind: RepositoryRegistration",
+  "spec:",
+  "  registrations:",
+  '    - instance: "https://api.hyp0.infra.hypershell.app"',
+  "      repository_id: 123456789",
+  '      challenge: "hsrc_abc"',
+  '      owners: ["user-a"]',
+  "",
+].join("\n");
+
+const ownersNote =
+  "The users that the entry lists become the owners of this registration. Before you commit it, you can change the list to 1 to 20 HyperShell usernames.";
+
+function newFileLink(): HTMLElement {
+  return screen.getByRole("link", {
+    name: "Create the file on GitHub (opens in a new tab)",
+  });
+}
+
+/** The two Add the file steps, in order. */
+function guidanceSteps(): [HTMLElement, HTMLElement] {
+  const steps = newFileLink().closest("ol");
+  if (steps === null) {
+    throw new Error("the guidance steps are not an ordered list");
+  }
+  const items = within(steps).getAllByRole("listitem");
+  expect(items).toHaveLength(2);
+  return items as [HTMLElement, HTMLElement];
+}
+
+/**
+ * The first node of a list item below inline wrappers such as the text span
+ * of PatternFly `ListItem`. A block or flex container here would put the list
+ * marker on an empty line (WEB-REPO-06, "Steps").
+ */
+function firstStepNode(item: HTMLElement): ChildNode | null {
+  let node = item.firstChild;
+  while (node instanceof HTMLSpanElement) {
+    node = node.firstChild;
+  }
+  return node;
+}
+
+function manualToggle(): HTMLElement {
+  return screen.getByRole("button", { name: "Add the file manually" });
 }
 
 afterEach(() => {
@@ -153,6 +246,18 @@ async function advance(milliseconds: number) {
   }
 }
 
+/** The collection route, which shows a toast handed over in state. */
+function CollectionStub() {
+  const location = useLocation();
+  const toast = repositoryToastFromNavigationState(location.state);
+  return (
+    <>
+      <h1>{collectionHeading}</h1>
+      {toast === undefined ? null : <p>{toast.title}</p>}
+    </>
+  );
+}
+
 /** Enabled and focusable: neither `disabled` nor `aria-disabled`. */
 function isEnabled(button: HTMLElement): boolean {
   return (
@@ -166,25 +271,127 @@ function isVerifyNowEnabled(): boolean {
 }
 
 describe("RepositoryRegistrationDetailPage", () => {
-  // Verifies: WEB-REPO-06, WEB-REPO-10
-  it("shows the Add the file steps with new-tab links", async () => {
+  // Verifies: WEB-REPO-06, WEB-REPO-06.01, WEB-REPO-10, WEB-REPO-11
+  it("shows the Add the file steps with the new-file link first", async () => {
     renderPage();
     expect(
       await screen.findByRole("heading", { level: 1, name: "app" }),
     ).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "Copy the file content" }),
-    ).toBeTruthy();
-    const link = screen.getByRole("link", {
-      name: "Create the file on GitHub (opens in a new tab)",
-    });
+    const link = newFileLink();
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
     expect(link.getAttribute("href")).toMatch(
       /^https:\/\/github\.com\/acme\/app\/new\/main\?filename=/u,
     );
-    expect(isVerifyNowEnabled()).toBe(true);
+    expect(link.classList.contains("pf-m-primary")).toBe(true);
+
+    const items = guidanceSteps();
+    // Each step starts with its title as text, so that the list marker aligns
+    // with the first line of the step (WEB-REPO-06, "Steps").
+    const titles = items.map((item) => {
+      const first = firstStepNode(item);
+      expect(first?.nodeType).toBe(Node.TEXT_NODE);
+      return first?.textContent;
+    });
+    expect(titles).toEqual([
+      "Create the registration file on GitHub.",
+      "Request a verification.",
+    ]);
+    const [createStep, verifyStep] = items;
+    expect(within(createStep).getByRole("link")).toBe(link);
+    expect(
+      within(createStep).getByText(
+        "GitHub opens a new .hypershell/registration.yaml on the default branch with the file content filled in. Commit the file.",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(createStep).getByText(
+        "If you cannot push to the repository, GitHub proposes the change as a pull request from your fork. It verifies the registration only when it is merged.",
+      ),
+    ).toBeTruthy();
+    expect(within(createStep).getByText(ownersNote)).toBeTruthy();
+    const verifyNow = within(verifyStep).getByRole("button", {
+      name: "Verify now",
+    });
+    expect(isEnabled(verifyNow)).toBe(true);
+
+    // The manual alternative and the existing-file section start collapsed.
+    expect(manualToggle().getAttribute("aria-expanded")).toBe("false");
+    expect(
+      screen.queryByRole("button", { name: "Copy the file content" }),
+    ).toBeNull();
+    expect(
+      screen
+        .getByRole("button", {
+          name: "The repository already has a registration file",
+        })
+        .getAttribute("aria-expanded"),
+    ).toBe("false");
     expect(screen.getByText("This registration is not Verified")).toBeTruthy();
+  });
+
+  // Verifies: WEB-REPO-06.06, WEB-REPO-10, WEB-REPO-10.01, WEB-REPO-11
+  it("holds the file content in the manual alternative", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("heading", { level: 1, name: "app" });
+    manualToggle().focus();
+    await user.keyboard("{Enter}");
+    expect(manualToggle().getAttribute("aria-expanded")).toBe("true");
+    const copy = screen.getByRole("button", { name: "Copy the file content" });
+    const section = copy.closest(".pf-v6-c-expandable-section");
+    if (!(section instanceof HTMLElement)) {
+      throw new Error("the file content is outside the manual alternative");
+    }
+    expect(within(section).getByText(ownersNote)).toBeTruthy();
+    await user.click(copy);
+    expect(await navigator.clipboard.readText()).toBe(fileContent);
+
+    // The steps keep their order and the new-file link stays primary.
+    const [createStep, verifyStep] = guidanceSteps();
+    expect(within(createStep).getByRole("link")).toBe(newFileLink());
+    expect(newFileLink().classList.contains("pf-m-primary")).toBe(true);
+    expect(
+      within(verifyStep).getByRole("button", { name: "Verify now" }),
+    ).toBeTruthy();
+
+    // A refetch of the same registration keeps the section expanded.
+    await user.click(
+      screen.getByRole("button", { name: "Refresh registration app" }),
+    );
+    await waitFor(() => {
+      expect(operations.getRepositoryRegistration).toHaveBeenCalledTimes(2);
+    });
+    expect(manualToggle().getAttribute("aria-expanded")).toBe("true");
+  });
+
+  // Verifies: WEB-REPO-06.07, WEB-REPO-11
+  it("starts the sections collapsed for another registration", async () => {
+    const second = registration({ id: "r2", name: "web" });
+    operations.getRepositoryRegistration.mockImplementation((repositoryId) =>
+      Promise.resolve(repositoryId === "r2" ? second : registration()),
+    );
+    const user = userEvent.setup();
+    const { queryClient, router } = renderRoutedPage();
+    await screen.findByRole("heading", { level: 1, name: "app" });
+    await user.click(manualToggle());
+    expect(manualToggle().getAttribute("aria-expanded")).toBe("true");
+
+    // R2 is already cached, so the page shows it without a loading state.
+    queryClient.setQueryData(
+      repositoryRegistrationQueryKeys.detail("r2"),
+      second,
+    );
+    await act(async () => {
+      await router.navigate("/repositories/r2");
+    });
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "web" }),
+    ).toBeTruthy();
+    expect(manualToggle().getAttribute("aria-expanded")).toBe("false");
+    expect(
+      screen.queryByRole("button", { name: "Copy the file content" }),
+    ).toBeNull();
   });
 
   // Verifies: WEB-REPO-06
@@ -453,6 +660,7 @@ describe("RepositoryRegistrationDetailPage", () => {
     expect(editLink.getAttribute("href")).toBe(
       "https://github.com/acme/app/edit/main/.hypershell/registration.yaml",
     );
+    expect(editLink.classList.contains("pf-m-secondary")).toBe(true);
     const example = screen.getByRole("button", {
       name: "Example of a valid file",
     });
@@ -733,12 +941,11 @@ describe("RepositoryRegistrationDetailPage", () => {
     expect(
       screen.getByText("Verification is not enforced on this instance."),
     ).toBeTruthy();
-    expect(document.querySelector(".pf-m-danger")).toBeNull();
+    expect(document.querySelector(".pf-v6-c-alert.pf-m-danger")).toBeNull();
     expect(document.querySelector(".pf-m-warning")).not.toBeNull();
     // The guidance kind still comes from verification_reason: Add the file.
-    expect(
-      screen.getByRole("button", { name: "Copy the file content" }),
-    ).toBeTruthy();
+    expect(newFileLink()).toBeTruthy();
+    expect(manualToggle().getAttribute("aria-expanded")).toBe("false");
     expect(screen.getByText("File missing")).toBeTruthy();
     // Details: Last check with the time and the outcome.
     expect(screen.getAllByText("Last check")).toHaveLength(2);
@@ -769,7 +976,7 @@ describe("RepositoryRegistrationDetailPage", () => {
     ).toBeTruthy();
     expect(screen.getByText(/^.+ \(Repository read\)$/u)).toBeTruthy();
     expect(screen.queryByText(stateSource)).toBeNull();
-    expect(document.querySelector(".pf-m-danger")).toBeNull();
+    expect(document.querySelector(".pf-v6-c-alert.pf-m-danger")).toBeNull();
   });
 
   // Verifies: WEB-REPO-05, WEB-REPO-06
@@ -789,7 +996,7 @@ describe("RepositoryRegistrationDetailPage", () => {
     expect(screen.queryByText(/^HyperShell read the repository/u)).toBeNull();
     expect(screen.queryByText("Repository read")).toBeNull();
     expect(screen.queryByText("Not shown")).toBeNull();
-    expect(document.querySelector(".pf-m-danger")).toBeNull();
+    expect(document.querySelector(".pf-v6-c-alert.pf-m-danger")).toBeNull();
   });
 
   // Verifies: WEB-REPO-06
@@ -856,7 +1063,7 @@ describe("RepositoryRegistrationDetailPage", () => {
     expect(screen.getByText(stateSource)).toBeTruthy();
     expect(screen.getByText("File missing")).toBeTruthy();
     expect(screen.queryByText(/Verification requested/u)).toBeNull();
-    expect(document.querySelector(".pf-m-danger")).toBeNull();
+    expect(document.querySelector(".pf-v6-c-alert.pf-m-danger")).toBeNull();
     // The refetch stops.
     const calls = operations.getRepositoryRegistration.mock.calls.length;
     await advance(15_000);
@@ -931,5 +1138,148 @@ describe("RepositoryRegistrationDetailPage", () => {
     ).toBeGreaterThanOrEqual(4);
     await advance(46_000);
     expect(await screen.findByText(notAnswered)).toBeTruthy();
+  });
+});
+
+describe("RepositoryRegistrationDetailPage delete entry points", () => {
+  // Verifies: WEB-REPO-14.01, WEB-REPO-14.03
+  it("shows the delete button to the registrant of an unowned registration", async () => {
+    renderPage();
+    expect(await screen.findByRole("button", { name: "Delete" })).toBeTruthy();
+  });
+
+  // Verifies: WEB-REPO-14.03, WEB-REPO-14.04
+  it("hides the delete button from a user who may not delete", async () => {
+    operations.getRepositoryRegistration.mockResolvedValue(
+      registration({ owners: ["maint-1"] }),
+    );
+    renderPage();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "app" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+  });
+
+  // Verifies: WEB-REPO-14.02
+  it("shows the delete button to a platform admin who is not an owner", async () => {
+    session.roles = ["platform:admin"];
+    session.user = { preferredUsername: "user-p" };
+    operations.getRepositoryRegistration.mockResolvedValue(
+      registration({ owners: ["maint-1"] }),
+    );
+    renderPage();
+    expect(await screen.findByRole("button", { name: "Delete" })).toBeTruthy();
+  });
+
+  // Verifies: WEB-REPO-14.05
+  it("offers the delete action in the RepositoryNotFound next step", async () => {
+    session.user = { preferredUsername: "maint-1" };
+    operations.getRepositoryRegistration.mockResolvedValue(
+      registration({
+        owners: ["maint-1"],
+        verificationReason: "RepositoryNotFound",
+        verificationState: "Unverified",
+      }),
+    );
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Delete this registration" }),
+    );
+    expect(
+      await screen.findByRole("dialog", {
+        name: /Permanently delete registration app\?/u,
+      }),
+    ).toBeTruthy();
+    expect(operations.recordRepositoryDeleteRequested).toHaveBeenCalledWith(
+      "guidance",
+      expect.any(String),
+    );
+  });
+
+  // Verifies: WEB-REPO-14.05
+  it("shows the RepositoryNotFound next step as text to another user", async () => {
+    session.user = { preferredUsername: "user-b" };
+    operations.getRepositoryRegistration.mockResolvedValue(
+      registration({
+        owners: ["maint-1"],
+        verificationReason: "RepositoryNotFound",
+        verificationState: "Unverified",
+      }),
+    );
+    renderPage();
+    expect(
+      await screen.findByText(/Delete this registration, and register/u),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Delete this registration" }),
+    ).toBeNull();
+  });
+
+  // Verifies: WEB-REPO-08, WEB-REPO-10, WEB-REPO-16.01, WEB-REPO-16.02
+  it("moves to the collection page with the toast after a delete", async () => {
+    operations.getRepositoryRegistration.mockResolvedValue(
+      registration({ importedResources: noImportedResources }),
+    );
+    operations.deleteRepositoryRegistration.mockResolvedValue(undefined);
+    const { queryClient, router } = renderPage();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Delete" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText(/removes only the registration/u);
+    const readsBeforeDelete =
+      operations.getRepositoryRegistration.mock.calls.length;
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Delete" }),
+    );
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: collectionHeading }),
+    ).toBeTruthy();
+    expect(screen.getByText("Registration app deleted")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => {
+      expect(
+        queryClient.getQueryState(["repository-registrations", "detail", "r1"]),
+      ).toBeUndefined();
+    });
+    expect(router.state.location.pathname).toBe("/repositories");
+    // The deleted registration is not read again (WEB-REPO-08).
+    expect(operations.getRepositoryRegistration.mock.calls.length).toBe(
+      readsBeforeDelete,
+    );
+  });
+
+  // Verifies: WEB-REPO-16
+  it("keeps the modal through a 404 refetch after 403 and shows already deleted", async () => {
+    operations.getRepositoryRegistration.mockResolvedValue(
+      registration({ importedResources: noImportedResources }),
+    );
+    operations.deleteRepositoryRegistration.mockRejectedValue(
+      new RepositoryRegistrationOperationError("denied", { statusCode: 403 }),
+    );
+    const { router } = renderPage();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Delete" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText(/removes only the registration/u);
+    operations.getRepositoryRegistration.mockRejectedValue(
+      new RepositoryRegistrationOperationError("not-found", {
+        statusCode: 404,
+      }),
+    );
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Delete" }),
+    );
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: collectionHeading }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("Registration app was already deleted"),
+    ).toBeTruthy();
+    expect(router.state.location.pathname).toBe("/repositories");
+    expect(screen.queryByText(/doesn't exist, was deleted/u)).toBeNull();
   });
 });

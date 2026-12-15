@@ -121,7 +121,7 @@ Role        ||--o{ RoleBinding : "granted_by"
 | `gateway:cluster-targeting` | global | Keycloak JWT | Entitlement to choose a gateway's cluster at create: pin by `cluster_id`, the `managed-cluster/<name>` selector, or a required `purpose/` label. `platform:admin` includes it. Grants nothing else by itself. See "Requirement: Gateway Cluster Targeting Role" (SEC-RBAC-34) |
 | `ci-federation:admin` | global | DB (RoleBinding API, granted by platform:admin or ci-federation:grantor) | Authorizes the `ci_providers` extension kind (register/read/update/delete a CI OIDC forge, PLAT-DATA-24) and nothing else. Granted through the RoleBinding API (not JWT-synced): HyperShell owns the authorization decision rather than delegating it to a Keycloak realm role. The gitops CI-federation seeder holds only this role instead of `platform:admin`. It confers no gateway, platform, or other ext-kind authority. See "Requirement: CI Federation Admin Role" (SEC-RBAC-21) |
 | `ci-federation:grantor` | global | Keycloak JWT | Narrow bootstrap role: authorizes creating/deleting a global `ci-federation:admin` RoleBinding and nothing else. Held by a gitops bootstrap identity so the seeder's `ci_providers` authorization can be granted declaratively without `platform:admin`. Confers no `ci_providers`, gateway, or platform authority and cannot grant any other role. See "Requirement: CI Federation Grantor Role" (SEC-RBAC-23) |
-| `fleet:reader` | global | Keycloak JWT | Narrow read-only fleet role: authorizes listing all gateways and reading any gateway (the same read surface as `platform:admin` view) and nothing else. Grants no delete, no access management, no create, no configuration modify, no ManagedCluster access, no gateway login, and no sandbox-events read. Held by the outside availability prober's workload identity (`platform/outside-prober.spec.md` OBS-PRB-06) and any read-only fleet observer that needs fleet-wide gateway visibility without `platform:admin`. See "Requirement: Fleet Reader Role" (SEC-RBAC-29) |
+| `fleet:reader` | global | Keycloak JWT | Narrow read-only fleet role: authorizes listing all gateways and reading any gateway (the same read surface as `platform:admin` view) and nothing else. Grants no delete, no access management, no create, no configuration modify, ManagedCluster read only (no ManagedCluster write), no gateway login, and no sandbox-events read. Held by the outside availability prober's workload identity (`platform/outside-prober.spec.md` OBS-PRB-06) and any read-only fleet observer that needs fleet-wide gateway visibility without `platform:admin`. See "Requirement: Fleet Reader Role" (SEC-RBAC-29) |
 | `dashboard:viewer` | global | Keycloak JWT | Narrow operational-dashboard role: opens the platform-wide operational dashboard in the web console (`web-console/operational-dashboard.spec.md` WEB-OPS-04) and authorizes only the API reads its panels need - listing all gateways, reading any gateway, listing any gateway's access grants, and reading ManagedClusters. Grants no create, modify, delete, access management, gateway login, sandbox-events read, or gRPC list/watch. `platform:admin` implies it. See "Requirement: Dashboard Viewer Role" (SEC-RBAC-37) |
 | `platform-policy:admin` | global | DB (RoleBinding API, granted by platform:admin) | Authorizes the `platform_gateway_policies` extension kind and the `platform_policy_settings` toggle (create/read/update/delete policies, change policy enforcement modes, and move the global toggle, PLAT-DATA-28/29) and nothing else. Granted through the RoleBinding API (not JWT-synced), so an IT or security group can receive it without Keycloak changes. `platform:admin` implies it. Confers no gateway, ManagedCluster, or other ext-kind authority. See "Requirement: Platform Policy Admin Role" (SEC-RBAC-30) |
 
@@ -140,7 +140,7 @@ Role        ||--o{ RoleBinding : "granted_by"
 | `gateway:cluster-targeting` | none by itself (marker for choosing a gateway's cluster on create) | none (does not create or own gateways without `gateway:creator`) | none | none | none | none |
 | `ci-federation:admin` | none | none | none | none | none | none (authorizes only the `ci_providers` ext kind; see SEC-RBAC-21) |
 | `ci-federation:grantor` | none | none | create/delete a `ci-federation:admin` binding only | none | none | none (bootstrap grantor; see SEC-RBAC-23) |
-| `fleet:reader` | view all (read only) | view all, no writes (no delete) | none | None (no gateway login) | none | none (authorizes only fleet-wide gateway read; see SEC-RBAC-29) |
+| `fleet:reader` | view all (read only) | view all, no writes (no delete) | none | None (no gateway login) | none | none (authorizes only fleet-wide gateway and ManagedCluster read; see SEC-RBAC-29) |
 | `platform-policy:admin` | none | none | none | None (no gateway login) | none | none (authorizes only `platform_gateway_policies` and the enforcement toggle; see SEC-RBAC-30) |
 | `dashboard:viewer` | view all (read only) | view all, no writes (no delete); read any gateway's access grants | none | None (no gateway login) | none | View all records; no writes (see SEC-RBAC-37) |
 
@@ -957,9 +957,13 @@ their own gateways:
   A `Repository` verification request SHALL require an owner, the registrant, or
   `platform:admin`. `Repository` delete SHALL require an owner or `platform:admin`,
   or the registrant for a registration that has no owners, and SHALL NOT require
-  `gateway:creator` (see the gate above). The registration challenge SHALL be shown
-  only to the registrant and the owners. The full contract is in
-  `platform/data-model.spec.md` (PLAT-DATA-41, PLAT-DATA-43).
+  `gateway:creator` (see the gate above). A permitted delete also removes the resources that
+  the registration imported, on the authority of the `Repository` delete and not of
+  the REST rule of each imported Kind (PLAT-DATA-46). The registration challenge SHALL be shown
+  only to the registrant and the owners. What a delete removes (`imported_resources`,
+  with the names of imported gateways, platform service accounts, and blocking agent
+  runtimes) SHALL be shown only to a caller who may delete the registration. The full contract is in
+  `platform/data-model.spec.md` (PLAT-DATA-41, PLAT-DATA-43, PLAT-DATA-46).
 - `CITrust` create, update, and delete SHALL require `gateway:owner` or
   `gateway:admin` on the referenced gateway, or `platform:admin`, through the
   same `CanManageGatewayResources` check the other gateway-scoped kinds use.
@@ -2142,7 +2146,8 @@ denied by SEC-RBAC-09 regardless of which fields it changes.
 ### Requirement: SEC-RBAC-29 -- Fleet Reader Role
 
 The `fleet:reader` role SHALL grant read-only, fleet-wide visibility of gateways
-and nothing else. A caller holding `fleet:reader` SHALL be able to:
+and of the ManagedCluster inventory, and nothing else. A caller holding
+`fleet:reader` SHALL be able to:
 
 - List all gateways across the platform (`GET /api/hypershell/v1/gateways`
   returns all gateways, the same unfiltered read surface `platform:admin` has
@@ -2150,13 +2155,18 @@ and nothing else. A caller holding `fleet:reader` SHALL be able to:
   receives under SEC-RBAC-10)
 - View any specific gateway (`GET /api/hypershell/v1/gateways/{id}` succeeds for
   any ID)
+- List and view ManagedClusters (`GET /api/hypershell/v1/managed_clusters` and
+  `GET /api/hypershell/v1/managed_clusters/{id}`), so the outside prober can
+  attribute each gateway to its managed cluster (`platform/outside-prober.spec.md`
+  OBS-PRB-02). This is the same ManagedCluster read surface `dashboard:viewer`
+  has (SEC-RBAC-37).
 
 A caller holding only `fleet:reader` SHALL NOT be able to:
 
 - Create, modify (PATCH/PUT), or delete any gateway
 - Manage any gateway's access through the access facade, or create or delete
   `RoleBinding` records
-- View or modify ManagedClusters
+- Create, modify, or delete ManagedClusters
 - Obtain `openshell` CLI gateway login (the role maps to no OpenShell client
   role; see "OpenShell Role Bridge")
 - Read sandbox Events through
@@ -2209,6 +2219,14 @@ authorize the gRPC `ListGateways` or `WatchGateways` streams, which remain
 - WHEN the control plane reconciles OpenShell client roles for user A
 - THEN user A SHALL receive no `openshell-admin` or `openshell-user` client role
   from the `fleet:reader` role
+
+#### Scenario: SEC-RBAC-29.06 -- Fleet reader reads but cannot change ManagedClusters
+
+- GIVEN user A has only `fleet:reader`
+- WHEN user A calls `GET /api/hypershell/v1/managed_clusters`
+- THEN the response SHALL list the registered ManagedClusters
+- AND a `POST`, `PATCH`, `PUT`, or `DELETE` on ManagedClusters by user A SHALL be
+  rejected as unauthorized
 
 ### Requirement: SEC-RBAC-30 -- Platform Policy Admin Role
 
@@ -2502,7 +2520,7 @@ places by capability selector only.
 
 Only a caller holding `platform:admin` SHALL change a gateway's `target_bundle`
 ([`platform/data-model.spec.md`](../platform/data-model.spec.md), PLAT-DATA-33) or
-its `allowed_pod_labels` (PLAT-DATA-46).
+its `allowed_pod_labels` (PLAT-DATA-47).
 
 - The authorization layer SHALL let a `platform:admin` caller send a REST
   `PATCH` to any gateway. The gateway handler then limits a `platform:admin`

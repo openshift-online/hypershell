@@ -24,7 +24,7 @@ import (
 // the AgentRuntime repository selector through the full HTTP server stack
 // (the /api/hypershell/ext prefixed-router path), which the service-level unit
 // tests do not cover.
-// Verifies: PLAT-DATA-10.01, PLAT-DATA-10.02, PLAT-DATA-10.03, PLAT-DATA-09.02
+// Verifies: PLAT-DATA-10.01, PLAT-DATA-10.02, PLAT-DATA-10.03, PLAT-DATA-09.02, PLAT-DATA-46.02
 func TestRepositoryCreateAndSelectorContract(t *testing.T) {
 	h, client := test.RegisterIntegration(t)
 	account := h.NewRandAccount()
@@ -89,7 +89,7 @@ func TestRepositoryCreateAndSelectorContract(t *testing.T) {
 	Expect(resp.StatusCode).To(Equal(http.StatusUnprocessableEntity))
 
 	// AgentRuntime WITH repository_id + selector -> 201.
-	_, resp, err = client.DefaultAPI.CreateAgentRuntime(ctx).AgentRuntime(openapi.AgentRuntime{
+	reviewer, resp, err := client.DefaultAPI.CreateAgentRuntime(ctx).AgentRuntime(openapi.AgentRuntime{
 		Name:         "reviewer",
 		GatewayId:    "g1",
 		RepositoryId: repo.Id,
@@ -98,10 +98,91 @@ func TestRepositoryCreateAndSelectorContract(t *testing.T) {
 	Expect(err).NotTo(HaveOccurred(), "create agent runtime with repository: %v", err)
 	Expect(resp.StatusCode).To(Equal(http.StatusCreated))
 
-	// Deleting a Repository still referenced by an AgentRuntime -> 409.
+	// Deleting a Repository still referenced by an AgentRuntime -> 409 whose
+	// reason is repository_in_use: and names the AgentRuntime as name (id);
+	// nothing changes (PLAT-DATA-46.02).
 	resp, err = client.DefaultAPI.DeleteRepository(ctx, *repo.Id).Execute()
 	Expect(err).To(HaveOccurred())
 	Expect(resp.StatusCode).To(Equal(http.StatusConflict))
+	reason := test.APIErrorReason(err)
+	Expect(reason).To(HavePrefix("repository_in_use: "))
+	Expect(reason).To(ContainSubstring("reviewer (" + *reviewer.Id + ")"))
+	_, resp, err = client.DefaultAPI.GetRepository(ctx, *repo.Id).Execute()
+	Expect(err).NotTo(HaveOccurred(), "get refused repository: %v", err)
+	Expect(resp.StatusCode).To(Equal(http.StatusOK))
+	var liveRuntimes int64
+	Expect(environments.Environment().Database.SessionFactory.New(context.Background()).
+		Raw("SELECT count(*) FROM agent_runtimes WHERE id = ? AND deleted_at IS NULL", *reviewer.Id).
+		Scan(&liveRuntimes).Error).To(Succeed())
+	Expect(liveRuntimes).To(Equal(int64(1)), "a refused delete changes nothing")
+}
+
+// TestRepositoryDeleteRemovesImportedResources exercises PLAT-DATA-46 through
+// the full HTTP stack: a get by ID by a caller who may delete the
+// registration carries imported_resources with the counts by Kind, the list
+// omits it, and a delete removes the imported resource with the registration.
+// Verifies: PLAT-DATA-46.01, PLAT-DATA-46.06
+func TestRepositoryDeleteRemovesImportedResources(t *testing.T) {
+	h, client := test.RegisterIntegration(t)
+	account := h.NewRandAccount()
+	ctx := h.NewAuthenticatedContext(account)
+
+	owner := "acme-" + strings.ToLower(api.NewID())[:10]
+	repo, resp, err := client.DefaultAPI.CreateRepository(ctx).Repository(openapi.Repository{
+		Name:     "imported",
+		Url:      "https://github.com/" + owner + "/imported",
+		Provider: "github",
+	}).Execute()
+	Expect(err).NotTo(HaveOccurred(), "create repository: %v", err)
+	Expect(resp.StatusCode).To(Equal(http.StatusCreated))
+
+	ss, resp, err := client.DefaultAPI.CreateSecretSource(ctx).SecretSource(openapi.SecretSource{
+		Name:           "imported-cred",
+		AgentRuntimeId: "ar-repositories-import-test",
+		Purpose:        "source_control",
+		Backend:        "kubernetes",
+	}).Execute()
+	Expect(err).NotTo(HaveOccurred(), "create secret source: %v", err)
+	Expect(resp.StatusCode).To(Equal(http.StatusCreated))
+
+	// Mark the SecretSource as imported from the Repository, as the control
+	// plane's import does.
+	session := environments.Environment().Database.SessionFactory.New(context.Background())
+	Expect(session.Exec("UPDATE secret_sources SET repository_id = ? WHERE id = ?", *repo.Id, *ss.Id).Error).To(Succeed())
+
+	// The registrant of a Pending registration with no owners may delete it,
+	// so the get by ID carries what a delete removes.
+	got, resp, err := client.DefaultAPI.GetRepository(ctx, *repo.Id).Execute()
+	Expect(err).NotTo(HaveOccurred(), "get repository: %v", err)
+	Expect(resp.StatusCode).To(Equal(http.StatusOK))
+	Expect(got.ImportedResources).NotTo(BeNil(), "get by ID should carry imported_resources")
+	Expect(got.ImportedResources.Total).To(Equal(int32(1)))
+	Expect(got.ImportedResources.Counts).To(HaveKeyWithValue("SecretSource", int32(1)))
+	Expect(got.ImportedResources.DeleteRefusal).To(BeNil())
+
+	// The list never carries imported_resources.
+	list, _, err := client.DefaultAPI.ListRepositories(ctx).Size(1000).Execute()
+	Expect(err).NotTo(HaveOccurred(), "list repositories: %v", err)
+	found := false
+	for _, r := range list.Items {
+		if r.Id != nil && *r.Id == *repo.Id {
+			found = true
+			Expect(r.ImportedResources).To(BeNil(), "the list should omit imported_resources")
+		}
+	}
+	Expect(found).To(BeTrue(), "the list should include the repository")
+
+	// A delete removes the imported SecretSource and the registration.
+	resp, err = client.DefaultAPI.DeleteRepository(ctx, *repo.Id).Execute()
+	Expect(err).NotTo(HaveOccurred(), "delete repository: %v", err)
+	Expect(resp.StatusCode).To(Equal(http.StatusNoContent))
+
+	var live int64
+	Expect(session.Raw("SELECT count(*) FROM secret_sources WHERE id = ? AND deleted_at IS NULL", *ss.Id).Scan(&live).Error).To(Succeed())
+	Expect(live).To(BeZero(), "the imported SecretSource should be removed")
+	_, resp, err = client.DefaultAPI.GetRepository(ctx, *repo.Id).Execute()
+	Expect(err).To(HaveOccurred())
+	Expect(resp.StatusCode).To(Equal(http.StatusNotFound))
 }
 
 // TestRepositoryURLNormalizedAndUnique exercises the PLAT-DATA-10 url rules

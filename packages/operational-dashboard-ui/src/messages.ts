@@ -72,8 +72,7 @@ export const messages = defineMessages({
   },
   adoptionLoadErrorBody: {
     id: "app.dashboard.adoption.loadError.body",
-    defaultMessage:
-      "Couldn't load adoption metrics. Refresh the page, or try again later.",
+    defaultMessage: "The adoption metrics couldn't be loaded. Try again.",
     description: "Recovery guidance when adoption metrics cannot be loaded.",
   },
   adoptionLoadErrorTitle: {
@@ -444,10 +443,15 @@ export const messages = defineMessages({
   },
   loadErrorBody: {
     id: "app.dashboard.loadError.body",
-    defaultMessage:
-      "Couldn't load dashboard metrics. Refresh the page, or try again later.",
+    defaultMessage: "The dashboard metrics couldn't be loaded. Try again.",
     description:
       "Recovery guidance when operational dashboard metrics cannot be loaded.",
+  },
+  loadErrorRetryAction: {
+    id: "app.dashboard.loadError.retryAction",
+    defaultMessage: "Retry",
+    description:
+      "Action link on a dashboard total-load error alert that refetches the dashboard metrics.",
   },
   loadErrorTitle: {
     id: "app.dashboard.loadError.title",
@@ -512,11 +516,23 @@ export const messages = defineMessages({
     description:
       "Label for the gateway release distribution metric source in partial-load warnings.",
   },
-  metricUnavailableBody: {
-    id: "app.dashboard.metricUnavailable.body",
-    defaultMessage: "This information isn't currently available.",
+  metricUnavailableLoadFailedBody: {
+    id: "app.dashboard.metricUnavailable.loadFailed.body",
+    defaultMessage: "This metric couldn't be loaded.",
     description:
-      "Recovery guidance when an individual dashboard metric is missing.",
+      "Body shown when an individual dashboard metric is missing because its metric source failed to load.",
+  },
+  metricUnavailableNoDataBody: {
+    id: "app.dashboard.metricUnavailable.noData.body",
+    defaultMessage: "No data is available yet.",
+    description:
+      "Body shown when an individual dashboard metric loaded but has no usable data yet.",
+  },
+  metricUnavailableNotConfiguredBody: {
+    id: "app.dashboard.metricUnavailable.notConfigured.body",
+    defaultMessage: "This metric isn't configured.",
+    description:
+      "Body shown when an individual dashboard metric is missing because its metric source is not configured.",
   },
   metricUnavailableTitle: {
     id: "app.dashboard.metricUnavailable.title",
@@ -683,6 +699,12 @@ export const messages = defineMessages({
     id: "app.dashboard.provisioning.inProgress",
     defaultMessage: "In progress",
     description: "Label for gateways currently provisioning.",
+  },
+  provisioningLoadErrorTitle: {
+    id: "app.dashboard.provisioning.loadError.title",
+    defaultMessage: "Provisioning dashboard metrics are unavailable",
+    description:
+      "Title shown when provisioning dashboard metrics cannot be loaded.",
   },
   provisioningManagedClusters: {
     id: "app.dashboard.provisioning.managedClusters",
@@ -983,8 +1005,7 @@ export const messages = defineMessages({
   },
   reliabilityLoadErrorBody: {
     id: "app.dashboard.reliability.loadError.body",
-    defaultMessage:
-      "Couldn't load reliability metrics. Refresh the page, or try again later.",
+    defaultMessage: "The reliability metrics couldn't be loaded. Try again.",
     description:
       "Recovery guidance when reliability dashboard metrics cannot be loaded.",
   },
@@ -1348,8 +1369,7 @@ export const messages = defineMessages({
   },
   usageLoadErrorBody: {
     id: "app.dashboard.usage.loadError.body",
-    defaultMessage:
-      "Couldn't load usage metrics. Refresh the page, or try again later.",
+    defaultMessage: "The usage metrics couldn't be loaded. Try again.",
     description:
       "Recovery guidance when usage dashboard metrics cannot be loaded.",
   },

@@ -149,7 +149,7 @@ type ValuesBuilder struct {
 	// default: no client-settable Pod labels (OSG-CORE-21).
 	AllowedPodLabels []string
 	// GatewayAllowedPodLabels is this gateway's own sandbox Pod label allowlist,
-	// from the Gateway's allowed_pod_labels field (PLAT-DATA-46). When set it
+	// from the Gateway's allowed_pod_labels field (PLAT-DATA-47). When set it
 	// replaces the deployment-wide AllowedPodLabels for this gateway; an operator
 	// gateway's trust-configuration patterns are still unioned on top
 	// (OSG-CORE-21, OSG-OPWS-08). Empty means "inherit the deployment-wide
@@ -333,7 +333,7 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 	if err := validateAllowedPodLabels(b.GatewayAllowedPodLabels); err != nil {
 		// A value that reaches the controller without passing the API server's
 		// write-time validation fails the pass closed rather than rendering a
-		// label the driver would refuse or silently drop (PLAT-DATA-46).
+		// label the driver would refuse or silently drop (PLAT-DATA-47).
 		return fmt.Errorf("gateway allowed_pod_labels: %w", err)
 	}
 	if allowedPodLabels := b.allowedPodLabels(); len(allowedPodLabels) > 0 {
@@ -393,7 +393,16 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 	setNestedValue(values, b.HasCertManager, "certManager", "enabled")
 
 	// Database configuration
-	setNestedValue(values, "openshell-gateway-db-credentials", "server", "externalDbSecret")
+	setNestedValue(values, DatabaseURISecretName, "server", "externalDbSecret")
+	// The tenant uri carries sslrootcert=DatabaseCAPath: mount the CA ConfigMap the
+	// database reconciler wrote so the gateway can verify the server (verify-full).
+	appendNestedSlice(values, []interface{}{map[string]interface{}{
+		"name":      "gateway-db-ca",
+		"configMap": map[string]interface{}{"name": DatabaseCAConfigMapName},
+	}}, "server", "extraVolumes")
+	appendNestedSlice(values, []interface{}{map[string]interface{}{
+		"name": "gateway-db-ca", "mountPath": DatabaseCAMountDir, "readOnly": true,
+	}}, "server", "extraVolumeMounts")
 
 	// Trusted CA ConfigMap - only set when OIDC is configured and the ConfigMap was actually copied
 	if b.HasTrustedCA && b.Gateway.OIDC.Issuer != "" {
@@ -667,3 +676,17 @@ func setNestedValue(m map[string]interface{}, value interface{}, path ...string)
 
 	current[path[len(path)-1]] = value
 }
+
+// The per-gateway database CA: written into the tenant namespace by the database
+// reconciler and mounted into the gateway pod, where the tenant uri's
+// sslrootcert points at it.
+const (
+	// DatabaseURISecretName is the Secret holding the verify-full uri. It is
+	// separate from the legacy credentials Secret so a pod's URI and CA mount
+	// change together in one Deployment update (see gateway.ReconcileGatewayDatabase).
+	DatabaseURISecretName   = "openshell-gateway-db-uri"
+	DatabaseCAConfigMapName = "openshell-gateway-db-ca"
+	DatabaseCAKey           = "ca.pem"
+	DatabaseCAMountDir      = "/etc/openshell-db-ca"
+	DatabaseCAPath          = DatabaseCAMountDir + "/" + DatabaseCAKey
+)

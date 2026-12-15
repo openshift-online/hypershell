@@ -55,7 +55,10 @@ function visibleMessage(
  * focusable (`isAriaDisabled`) and the countdown is its accessible
  * description; the live region announces only the start and the end of the
  * wait. The message region stays mounted so that a new message is announced,
- * also the not-answered message of an accepted request (WEB-REPO-07).
+ * also the not-answered message of an accepted request (WEB-REPO-07); it is
+ * outside the flex layout, so that while it is empty it adds no gap above the
+ * button. The button, the countdown, and the note keep the left edge of the
+ * text above them at every width (WEB-REPO-06, "Steps").
  */
 export function RepositoryVerifyNow({
   request,
@@ -77,53 +80,59 @@ export function RepositoryVerifyNow({
     announcement = intl.formatMessage(messages.verifyAvailable);
   }
   return (
-    <Flex direction={{ default: "column" }} gap={{ default: "gapSm" }}>
-      <FlexItem aria-live="polite">
+    <div>
+      <div aria-live="polite">
         {message === undefined ? null : (
           <Alert
+            className="pf-v6-u-mb-sm"
             isInline
             isPlain
             title={intl.formatMessage(messageText[message])}
             variant={messageVariants[message]}
           />
         )}
-      </FlexItem>
-      <FlexItem>
-        <Flex
-          alignItems={{ default: "alignItemsCenter" }}
-          direction={{ default: "column", md: "row" }}
-          gap={{ default: "gapMd" }}
-        >
-          <FlexItem>
-            <Button
-              {...(isWaiting ? { "aria-describedby": waitId } : {})}
-              isAriaDisabled={isWaiting || verify.isPending}
-              isLoading={verify.isPending}
-              onClick={verify.request}
-              variant="secondary"
-            >
-              {intl.formatMessage(messages.verifyNow)}
-            </Button>
-          </FlexItem>
-          {isWaiting ? (
+      </div>
+      <Flex direction={{ default: "column" }} gap={{ default: "gapSm" }}>
+        <FlexItem>
+          <Flex
+            alignItems={{
+              default: "alignItemsFlexStart",
+              md: "alignItemsCenter",
+            }}
+            direction={{ default: "column", md: "row" }}
+            gap={{ default: "gapMd" }}
+          >
             <FlexItem>
-              <span id={waitId}>
-                {intl.formatMessage(messages.verifyWait, {
-                  seconds: verify.waitSeconds,
-                })}
-              </span>
+              <Button
+                {...(isWaiting ? { "aria-describedby": waitId } : {})}
+                isAriaDisabled={isWaiting || verify.isPending}
+                isLoading={verify.isPending}
+                onClick={verify.request}
+                variant="secondary"
+              >
+                {intl.formatMessage(messages.verifyNow)}
+              </Button>
             </FlexItem>
-          ) : null}
-        </Flex>
-      </FlexItem>
-      <FlexItem>
-        <Content component="small">
-          {intl.formatMessage(messages.verifyHourNote)}
-        </Content>
-      </FlexItem>
+            {isWaiting ? (
+              <FlexItem>
+                <span id={waitId}>
+                  {intl.formatMessage(messages.verifyWait, {
+                    seconds: verify.waitSeconds,
+                  })}
+                </span>
+              </FlexItem>
+            ) : null}
+          </Flex>
+        </FlexItem>
+        <FlexItem>
+          <Content component="small">
+            {intl.formatMessage(messages.verifyHourNote)}
+          </Content>
+        </FlexItem>
+      </Flex>
       <div aria-live="polite" className="pf-v6-screen-reader" role="status">
         {announcement}
       </div>
-    </Flex>
+    </div>
   );
 }

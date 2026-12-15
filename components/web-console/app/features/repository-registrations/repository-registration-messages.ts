@@ -762,21 +762,33 @@ export const repositoryRegistrationMessages = defineMessages({
       "It stayed Pending for 14 days. A new registration starts again.",
     description: "Body of the Expired alert.",
   },
-  stepAddFile: {
-    id: "app.repositories.guidance.stepAddFile",
-    defaultMessage: "Copy the file content.",
-    description: "Step 1 of the add-the-file guidance.",
+  stepCreateFile: {
+    id: "app.repositories.guidance.stepCreateFile",
+    defaultMessage: "Create the registration file on GitHub.",
+    description: "Title of step 1 of the add-the-file guidance.",
   },
-  stepOpenNewFile: {
-    id: "app.repositories.guidance.stepOpenNewFile",
+  prefilledNote: {
+    id: "app.repositories.guidance.prefilledNote",
     defaultMessage:
-      "Create .hypershell/registration.yaml on the default branch with this content, and commit it.",
-    description: "Step 2 of the add-the-file guidance.",
+      "GitHub opens a new .hypershell/registration.yaml on the default branch with the file content filled in. Commit the file.",
+    description: "Helper text of the new-file link in step 1.",
   },
   stepVerify: {
     id: "app.repositories.guidance.stepVerify",
     defaultMessage: "Request a verification.",
-    description: "Step 3 of the add-the-file guidance.",
+    description: "Title of step 2 of the add-the-file guidance.",
+  },
+  manualToggle: {
+    id: "app.repositories.guidance.manualToggle",
+    defaultMessage: "Add the file manually",
+    description:
+      "Toggle of the expandable section with the file content to copy by hand.",
+  },
+  manualText: {
+    id: "app.repositories.guidance.manualText",
+    defaultMessage:
+      "Create .hypershell/registration.yaml on the default branch with this content, and commit it.",
+    description: "Text of the manual alternative of the add-the-file guidance.",
   },
   openNewFile: {
     id: "app.repositories.guidance.openNewFile",
@@ -986,6 +998,293 @@ export const repositoryRegistrationMessages = defineMessages({
     id: "app.repositories.verify.failed",
     defaultMessage: "The verification request failed. Try again.",
     description: "Message after another failure.",
+  },
+  deleteAction: {
+    id: "app.repositories.delete.action",
+    defaultMessage: "Delete",
+    description:
+      "Delete action of a registration in the row menu and the detail page header.",
+  },
+  deleteGuidanceAction: {
+    id: "app.repositories.delete.guidanceAction",
+    defaultMessage: "Delete this registration",
+    description:
+      "Link-styled delete action in the next step for RepositoryNotFound.",
+  },
+  deleteRowActions: {
+    id: "app.repositories.delete.rowActions",
+    defaultMessage: "Actions for {name}",
+    description: "Accessible name of a row action menu toggle.",
+  },
+  deleteTitle: {
+    id: "app.repositories.delete.title",
+    defaultMessage: "Permanently delete registration {name}?",
+    description:
+      "Title of the delete confirmation. {name} is the registration.",
+  },
+  deleteRepository: {
+    id: "app.repositories.delete.repository",
+    defaultMessage: "Repository",
+    description: "Term for the repository path in the delete confirmation.",
+  },
+  deleteState: {
+    id: "app.repositories.delete.state",
+    defaultMessage: "State",
+    description: "Term for the verification state in the delete confirmation.",
+  },
+  deletePermanent: {
+    id: "app.repositories.delete.permanent",
+    defaultMessage:
+      "The delete cannot be undone. To use the repository again, register it again, and verify the new registration from the repository.",
+    description: "What a delete means, in the delete confirmation.",
+  },
+  deleteImpactTitle: {
+    id: "app.repositories.delete.impactTitle",
+    defaultMessage: "What the delete removes",
+    description: "Heading of the impact list in the delete confirmation.",
+  },
+  deleteImpactLoading: {
+    id: "app.repositories.delete.impactLoading",
+    defaultMessage: "Loading what the delete removes",
+    description: "Accessible name of the spinner while the impact loads.",
+  },
+  deleteImpactError: {
+    id: "app.repositories.delete.impactError",
+    defaultMessage: "Could not load what the delete removes",
+    description: "Alert title when the detail request of the impact fails.",
+  },
+  deleteImpactUnknown: {
+    id: "app.repositories.delete.impactUnknown",
+    defaultMessage:
+      "The console cannot tell which imported resources the delete removes.",
+    description: "Impact text when imported_resources is absent.",
+  },
+  deleteImpactNone: {
+    id: "app.repositories.delete.impactNone",
+    defaultMessage:
+      "No resource was imported from this repository, so the delete removes only the registration.",
+    description: "Impact text when no resource was imported.",
+  },
+  deleteImpactTotal: {
+    id: "app.repositories.delete.impactTotal",
+    defaultMessage:
+      "{total, plural, one {The # resource imported from this repository is removed:} other {The # resources imported from this repository are removed:}}",
+    description: "Impact text with the number of imported resources.",
+  },
+  deleteKindAgentRuntime: {
+    id: "app.repositories.delete.kind.agentRuntime",
+    defaultMessage:
+      "{count, plural, one {# agent runtime} other {# agent runtimes}}",
+    description: "Count of imported AgentRuntime resources.",
+  },
+  deleteKindCiTrust: {
+    id: "app.repositories.delete.kind.ciTrust",
+    defaultMessage: "{count, plural, one {# CI trust} other {# CI trusts}}",
+    description: "Count of imported CITrust resources.",
+  },
+  deleteKindGateway: {
+    id: "app.repositories.delete.kind.gateway",
+    defaultMessage: "{count, plural, one {# gateway} other {# gateways}}",
+    description: "Count of imported Gateway resources.",
+  },
+  deleteKindInferenceRoute: {
+    id: "app.repositories.delete.kind.inferenceRoute",
+    defaultMessage:
+      "{count, plural, one {# inference route} other {# inference routes}}",
+    description: "Count of imported InferenceRoute resources.",
+  },
+  deleteKindPlatformServiceAccount: {
+    id: "app.repositories.delete.kind.platformServiceAccount",
+    defaultMessage:
+      "{count, plural, one {# platform service account} other {# platform service accounts}}",
+    description: "Count of imported PlatformServiceAccount resources.",
+  },
+  deleteKindProviderBinding: {
+    id: "app.repositories.delete.kind.providerBinding",
+    defaultMessage:
+      "{count, plural, one {# provider binding} other {# provider bindings}}",
+    description: "Count of imported ProviderBinding resources.",
+  },
+  deleteKindProviderSpec: {
+    id: "app.repositories.delete.kind.providerSpec",
+    defaultMessage:
+      "{count, plural, one {# provider spec} other {# provider specs}}",
+    description: "Count of imported ProviderSpec resources.",
+  },
+  deleteKindSandboxTemplate: {
+    id: "app.repositories.delete.kind.sandboxTemplate",
+    defaultMessage:
+      "{count, plural, one {# sandbox template} other {# sandbox templates}}",
+    description: "Count of imported SandboxTemplate resources.",
+  },
+  deleteKindSecretSource: {
+    id: "app.repositories.delete.kind.secretSource",
+    defaultMessage:
+      "{count, plural, one {# secret source} other {# secret sources}}",
+    description: "Count of imported SecretSource resources.",
+  },
+  deleteKindOther: {
+    id: "app.repositories.delete.kind.other",
+    defaultMessage: "{kind}: {count, number}",
+    description: "Count of imported resources of a Kind without a label.",
+  },
+  deleteGateways: {
+    id: "app.repositories.delete.gateways",
+    defaultMessage:
+      "{count, plural, one {This gateway is removed from its cluster with its sandboxes:} other {These gateways are removed from their clusters with their sandboxes:}}",
+    description: "Text before the names of the imported gateways.",
+  },
+  deleteGatewaysMore: {
+    id: "app.repositories.delete.gatewaysMore",
+    defaultMessage:
+      "{count, plural, one {and # more gateway} other {and # more gateways}}",
+    description: "Number of imported gateways that are not named.",
+  },
+  deletePlatformServiceAccounts: {
+    id: "app.repositories.delete.platformServiceAccounts",
+    defaultMessage:
+      "{count, plural, one {CI jobs that use this platform service account stop working:} other {CI jobs that use these platform service accounts stop working:}}",
+    description:
+      "Text before the names of the imported platform service accounts.",
+  },
+  deletePlatformServiceAccountsMore: {
+    id: "app.repositories.delete.platformServiceAccountsMore",
+    defaultMessage:
+      "{count, plural, one {and # more platform service account} other {and # more platform service accounts}}",
+    description:
+      "Number of imported platform service accounts that are not named.",
+  },
+  deleteCiTrustsEnforce: {
+    id: "app.repositories.delete.ciTrustsEnforce",
+    defaultMessage:
+      "{count, plural, one {# CI trust is linked to this registration. It is refused and stops working.} other {# CI trusts are linked to this registration. They are refused and stop working.}}",
+    description: "Linked CI trusts in the mode enforce.",
+  },
+  deleteCiTrustsObserve: {
+    id: "app.repositories.delete.ciTrustsObserve",
+    defaultMessage:
+      "{count, plural, one {# CI trust is linked to this registration. It keeps working now, and the mode enforce would refuse it.} other {# CI trusts are linked to this registration. They keep working now, and the mode enforce would refuse them.}}",
+    description: "Linked CI trusts in the mode observe.",
+  },
+  deleteTypedLabel: {
+    id: "app.repositories.delete.typedLabel",
+    defaultMessage: "Type the repository path to confirm",
+    description: "Visible label of the typed confirmation field.",
+  },
+  deleteTypedHelp: {
+    id: "app.repositories.delete.typedHelp",
+    defaultMessage: "Type {path} exactly, letter case included.",
+    description:
+      "Help text under the typed confirmation field. {path} is the repository path.",
+  },
+  deleteConfirm: {
+    id: "app.repositories.delete.confirm",
+    defaultMessage: "Delete",
+    description: "Confirm action of the delete confirmation.",
+  },
+  deleteRetry: {
+    id: "app.repositories.delete.retry",
+    defaultMessage: "Try again",
+    description: "Confirm action after a failed delete.",
+  },
+  deleting: {
+    id: "app.repositories.delete.deleting",
+    defaultMessage: "Deleting the registration",
+    description: "Accessible text of the confirm action while it submits.",
+  },
+  deleteCancel: {
+    id: "app.repositories.delete.cancel",
+    defaultMessage: "Cancel",
+    description: "Safe action of the delete confirmation.",
+  },
+  deleteRefusedTitle: {
+    id: "app.repositories.delete.refusedTitle",
+    defaultMessage: "{name} cannot be deleted now because it is in use",
+    description: "Warning title when delete_refusal is present.",
+  },
+  deleteInUseTitle: {
+    id: "app.repositories.delete.inUseTitle",
+    defaultMessage: "{name} was not deleted because it is in use",
+    description: "Warning title after a 409 repository_in_use.",
+  },
+  deleteInUseNothingChanged: {
+    id: "app.repositories.delete.inUseNothingChanged",
+    defaultMessage: "Nothing changed.",
+    description: "Text after a 409 repository_in_use.",
+  },
+  deleteInUseGuidance: {
+    id: "app.repositories.delete.inUseGuidance",
+    defaultMessage:
+      "Remove those agent runtimes, or give those gateways another owner, first.",
+    description: "What to do about a registration that is in use.",
+  },
+  deleteDeniedTitle: {
+    id: "app.repositories.delete.deniedTitle",
+    defaultMessage: "{name} was not deleted",
+    description: "Danger title after a 403.",
+  },
+  deleteDeniedBody: {
+    id: "app.repositories.delete.deniedBody",
+    defaultMessage:
+      "The owners of the registration and platform admins can delete it, and its registrant while it has no owners. Nothing changed.",
+    description: "Danger text after a 403.",
+  },
+  deleteIncompleteTitle: {
+    id: "app.repositories.delete.incompleteTitle",
+    defaultMessage: "{name} was not deleted",
+    description: "Danger title after a 503 repository_delete_incomplete.",
+  },
+  deleteIncompleteBody: {
+    id: "app.repositories.delete.incompleteBody",
+    defaultMessage:
+      "The delete possibly removed some of its imported resources. Try again.",
+    description: "Danger text after a 503 repository_delete_incomplete.",
+  },
+  deleteFailedTitle: {
+    id: "app.repositories.delete.failedTitle",
+    defaultMessage: "The delete request failed",
+    description: "Danger title after any other delete failure.",
+  },
+  deleteFailedBody: {
+    id: "app.repositories.delete.failedBody",
+    defaultMessage: "{name} was not deleted. Try again.",
+    description: "Danger text after any other delete failure.",
+  },
+  deleteUnknownTitle: {
+    id: "app.repositories.delete.unknownTitle",
+    defaultMessage: "The outcome is unknown",
+    description: "Warning title when the delete got no response.",
+  },
+  deleteUnknownBody: {
+    id: "app.repositories.delete.unknownBody",
+    defaultMessage:
+      "{name} may have been deleted. Delete again to check: a registration that is gone shows as already deleted.",
+    description: "Warning text when the delete got no response.",
+  },
+  deletedToastTitle: {
+    id: "app.repositories.delete.deletedToastTitle",
+    defaultMessage: "Registration {name} deleted",
+    description: "Success toast after a delete.",
+  },
+  deletedToastImportsBody: {
+    id: "app.repositories.delete.deletedToastImportsBody",
+    defaultMessage: "Its imported resources were removed.",
+    description: "Success toast text when imported resources were removed.",
+  },
+  alreadyDeletedToastTitle: {
+    id: "app.repositories.delete.alreadyDeletedToastTitle",
+    defaultMessage: "Registration {name} was already deleted",
+    description: "Info toast after a 404 delete.",
+  },
+  notifications: {
+    id: "app.repositories.toast.region",
+    defaultMessage: "Repository registration notifications",
+    description: "Accessible name of the toast notification region.",
+  },
+  closeNotification: {
+    id: "app.repositories.toast.close",
+    defaultMessage: "Close notification",
+    description: "Accessible name of the control that closes a toast.",
   },
   verifyNotAnswered: {
     id: "app.repositories.verify.notAnswered",

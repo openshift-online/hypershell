@@ -10,6 +10,7 @@ providers:
   - vertex-ai
   - github
   - package-registries
+  - providers/hypershell-quay-tags.yaml
   - providers/hypershell-vertex.yaml
 host_files:
   # Authorized issue images staged by scripts/lib/issue-images.sh (pre-script).
@@ -113,3 +114,4 @@ trigger: |
 openshell:
   profiles:
     - profiles/google-cloud.yaml
+    - profiles/hypershell-quay-tags.yaml

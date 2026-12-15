@@ -440,7 +440,7 @@ All gateway resources SHALL use fixed names (one gateway per namespace):
 Additionally, the reconciler creates these resources based on gateway configuration:
 - cert-manager Issuer and Certificate resources (see [TLS spec](./openshell-gateway-tls.spec.md))
 - JWT key generation Job: `openshell-gateway-certgen` (see certgen details below)
-- The per-gateway PostgreSQL database and role on the gateway database server, and the `openshell-gateway-db-credentials` Secret (see [database spec](./openshell-gateway-database.spec.md))
+- The per-gateway PostgreSQL database and role on the gateway database server, and the `openshell-gateway-db-uri` Secret (see [database spec](./openshell-gateway-database.spec.md))
 - GRPCRoute and BackendTLSPolicy when `route` is configured (see [routing spec](./openshell-gateway-routing.spec.md))
 
 All gateway resources SHALL carry the following labels:
@@ -463,7 +463,7 @@ The gateway Deployment SHALL specify:
   - Liveness: `GET /healthz` on `health` port (period 5s, failureThreshold 3)
   - Readiness: `GET /readyz` on `health` port (period 2s, failureThreshold 3)
 - **Env vars:**
-  - `OPENSHELL_DB_URL` from Secret `openshell-gateway-db-credentials` key `uri` (carries `sslmode=require`; the chart cannot mount a database CA, see [`openshell-gateway-database.spec.md`](./openshell-gateway-database.spec.md))
+  - `OPENSHELL_DB_URL` from Secret `openshell-gateway-db-uri` key `uri` (carries `sslmode=verify-full` and `sslrootcert=/etc/openshell-db-ca/ca.pem`, see [`openshell-gateway-database.spec.md`](./openshell-gateway-database.spec.md))
   - `OPENSHELL_GATEWAY_CREDENTIAL_KEY_ENCRYPTION_KEY` from Secret `openshell-gateway-credential-kek` key `key-encryption-key` - **only** when the credential driver is `kek-db`. New gateways default to the Vault driver, which uses a projected `audience: vault` ServiceAccount token instead of a KEK (see [`openshell-gateway-credentials.spec.md`](./openshell-gateway-credentials.spec.md))
 - **Volume mounts:**
   - `/etc/openshell` - ConfigMap `openshell-gateway-config` (readOnly)
@@ -587,7 +587,7 @@ The upstream Helm chart's `networkPolicy.enabled` is set to `false`.
 
 #### Database Access
 
-Gateway databases are provisioned on the externally provisioned PostgreSQL server whose admin credentials are mounted into the control plane, outside the cluster. Network reachability from the cluster to that server is a platform prerequisite. The control plane's admin connection verifies the server certificate and hostname against the mounted CA bundle; the gateway workload's own connection is encrypted but not certificate-verified (`sslmode=require`), because the Helm chart cannot mount a database CA into the gateway pod. See [`openshell-gateway-database.spec.md`](./openshell-gateway-database.spec.md).
+Gateway databases are provisioned on the externally provisioned PostgreSQL server whose admin credentials are mounted into the control plane, outside the cluster. Network reachability from the cluster to that server is a platform prerequisite. The control plane's admin connection verifies the server certificate and hostname against the mounted CA bundle; the gateway workload's own connection verifies it the same way (`sslmode=verify-full`), against a CA ConfigMap the control plane mounts into the gateway pod. See [`openshell-gateway-database.spec.md`](./openshell-gateway-database.spec.md).
 
 ---
 
@@ -617,7 +617,7 @@ rendered ConfigMap.
 | `server.oidc.*` | Gateway `oidc` fields (see [`openshell-gateway-oidc.spec.md`](./openshell-gateway-oidc.spec.md)) | `[openshell.gateway.oidc]` section |
 | `server.oidc.caConfigMapName` | `gateway-trusted-ca`, only when the ConfigMap was copied (see OSG-CORE-06) | OIDC CA trust |
 | `server.credentialDrivers.*` | Gateway credential driver (see [`openshell-gateway-credentials.spec.md`](./openshell-gateway-credentials.spec.md)) | Credential driver sections, or the KEK credential store for `kek-db` |
-| `server.externalDbSecret` | `openshell-gateway-db-credentials` | `OPENSHELL_DB_URL` from that Secret |
+| `server.externalDbSecret` | `openshell-gateway-db-uri` | `OPENSHELL_DB_URL` from that Secret |
 
 The listener addresses, TLS file paths, gateway JWT key paths, sandbox
 ServiceAccount name, and other process settings come from the chart defaults.
@@ -957,7 +957,7 @@ Which Pod labels a gateway client may set on its own sandbox Pods is a
 trust decision in every workspace mode: it is never a tenant caller's input,
 and it is not gated on `workspace_mode`. The allowlist has two administrator-owned sources: a
 per-Gateway `allowed_pod_labels` field, writable by `platform:admin` only
-([`data-model.spec.md`](./data-model.spec.md), PLAT-DATA-46), and the
+([`data-model.spec.md`](./data-model.spec.md), PLAT-DATA-47), and the
 deployment-wide `GATEWAY_ALLOWED_POD_LABELS` setting - a comma-separated list of
 Kubernetes label keys or `<prefix>/*` patterns - which is the default for
 Gateways that do not set the field. The control plane SHALL resolve the effective
@@ -994,7 +994,7 @@ Pod labels. The setting SHALL NOT grant any other driver permission, and it
 does not change which Pods the gateway discovers or where it places them.
 
 A change of a Gateway's own `allowed_pod_labels` is desired state: it advances
-that Gateway's `generation` (PLAT-DATA-06, PLAT-DATA-46), so the next pass
+that Gateway's `generation` (PLAT-DATA-06, PLAT-DATA-47), so the next pass
 re-renders only that Gateway and rolls only that Gateway's pod. A change of the
 deployment-wide setting is deployment configuration and is not persisted per
 Gateway: an already-converged Gateway picks it up when it is next re-rendered by
@@ -1009,7 +1009,7 @@ another change of its own.
 - AND only a `platform:admin` REST `PATCH` of that Gateway's `allowed_pod_labels`
   SHALL change the list for that Gateway; no gRPC user write, `.hypershell`
   import, or deployment setting SHALL let any other caller set or widen it
-  (PLAT-DATA-46, SEC-RBAC-36)
+  (PLAT-DATA-47, SEC-RBAC-36)
 
 #### Scenario: OSG-CORE-21.02 -- Unset allows nothing
 
@@ -1231,7 +1231,7 @@ HyperShell gateway. The control plane SHALL NOT expose a setting for it.
 | `GATEWAY_SUPERVISOR_IMAGE` | *(required)* | Supervisor sidecar container image reference with digest (e.g., `quay.io/opendatahub/odh-openshell-supervisor:v0.1.11-rhaiv.1@sha256:...`). Sets the default when a Gateway resource does not specify `supervisor_image`. |
 | `GATEWAY_SANDBOX_RUNTIME_CLASS` | *(unset - cluster default RuntimeClass)* | Kubernetes `RuntimeClass` name applied to every sandbox pod on the cluster (e.g. `kata`, `kata-remote`). Passed to the chart as `server.defaultRuntimeClassName`. Omitted from chart values when unset, so sandbox pods carry no `runtimeClassName` field and the cluster default (runc) is used. Requires the named `RuntimeClass` to exist on the cluster. |
 | `GATEWAY_WORKSPACE_STORAGE_CLASS` | *(unset - cluster default StorageClass)* | Kubernetes StorageClass name, a DNS-1123 subdomain, for the workspace PVC of every new sandbox on the cluster, e.g. a `WaitForFirstConsumer` class such as `ibmc-vpc-block-metro-10iops-tier`. Passed to the chart as `server.workspaceStorageClass` for every gateway in every workspace mode. Omitted from chart values when unset, so new workspace claims use the cluster default StorageClass. An invalid value fails controller startup. Reaches a gateway at its next Helm install or upgrade; existing workspace claims keep their StorageClass (OSG-CORE-22). |
-| `GATEWAY_ALLOWED_POD_LABELS` | *(unset - no client-settable Pod labels)* | Comma-separated Pod label keys or `<prefix>/*` patterns a gateway client may set on its sandbox Pods, e.g. `openclaw.dev/*,app.kubernetes.io/name`. The default for every Gateway that does not set its own `allowed_pod_labels` field (PLAT-DATA-46); a Gateway that sets the field replaces it. Passed to the chart as `gatewayConfig."openshell.drivers.kubernetes".allowed_pod_labels` for every workspace mode, so an integration that labels its own sandbox Pods (OCE's Harness labels) works on a `managed` gateway; an operator gateway also renders `GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels`, and those are unioned with the resolved value. Omitted from chart values when no source supplies a pattern, leaving the OpenShell driver default. An invalid entry fails controller startup. Resolved on each provisioning pass: an already-converged gateway picks up a change when it is next re-rendered (OSG-CORE-21). |
+| `GATEWAY_ALLOWED_POD_LABELS` | *(unset - no client-settable Pod labels)* | Comma-separated Pod label keys or `<prefix>/*` patterns a gateway client may set on its sandbox Pods, e.g. `openclaw.dev/*,app.kubernetes.io/name`. The default for every Gateway that does not set its own `allowed_pod_labels` field (PLAT-DATA-47); a Gateway that sets the field replaces it. Passed to the chart as `gatewayConfig."openshell.drivers.kubernetes".allowed_pod_labels` for every workspace mode, so an integration that labels its own sandbox Pods (OCE's Harness labels) works on a `managed` gateway; an operator gateway also renders `GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels`, and those are unioned with the resolved value. Omitted from chart values when no source supplies a pattern, leaving the OpenShell driver default. An invalid entry fails controller startup. Resolved on each provisioning pass: an already-converged gateway picks up a change when it is next re-rendered (OSG-CORE-21). |
 | `GATEWAY_RESOURCES` | *(unset - requests `cpu: 100m`, `memory: 512Mi`; limits `cpu: 500m`, `memory: 1Gi`)* | Gateway container requests and limits as a JSON Kubernetes `ResourceRequirements` object, e.g. `{"requests":{"cpu":"100m","memory":"512Mi"},"limits":{"cpu":"500m","memory":"1Gi"}}`. Replaces the defaults entirely (not merged). MUST set `limits.memory`; no request may exceed its limit; `claims` is not supported. An invalid value fails controller startup. Applied to every gateway on the cluster on its next reconcile (Helm upgrade, which restarts the gateway pod). The Kind overlay (`deploy/kind`) sets lower requests (`cpu: 50m`, `memory: 128Mi`) with the default limits, so more gateways fit on the single Kind node. |
 | `GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER` | `50000` | Durable mutation admission records one caller can hold on each gateway, 1 through 1000000. Passed to the chart as `gatewayConfig."openshell.gateway".mutation_admission_limit_per_caller` on every gateway; `1000` restores OpenShell's default. An invalid value fails controller startup. Reaches a gateway at its next Helm install or upgrade (OSG-CORE-20). |
 | `GATEWAY_ADDITIONAL_CA_CONFIGMAP_NAME` | *(unset)* | Operator-owned public destination CA ConfigMap in the controller namespace, with `ca.crt` or `ca-bundle.crt`. Passed to sandbox supervisor trust independently of gateway mTLS, OIDC, and Vault (OSG-TLS-07). |
@@ -1338,7 +1338,7 @@ Each row names a chart value and the HyperShell input that sets it:
 | `podSecurityContext.fsGroup=null` | When `HYPERSHELL_CLUSTER_PLATFORM=openshift` (not from discovery): set to null so the SCC assigns `fsGroup` | `internal/helm/values.go` (`buildOpenShiftValues`) |
 | `securityContext.runAsUser=null` | When `HYPERSHELL_CLUSTER_PLATFORM=openshift` (not from discovery): set to null so the SCC assigns `runAsUser` | `internal/helm/values.go` (`buildOpenShiftValues`) |
 | `server.disableTls=true` | **NOT used.** BackendTLSPolicy re-encrypts traffic from the networking Gateway to the pod, requiring the gateway to serve TLS. TLS remains enabled on all clusters | N/A |
-| `server.externalDbSecret` | `openshell-gateway-db-credentials`, provisioned by the control plane; the chart injects the Secret's `uri` key as `OPENSHELL_DB_URL`. The chart reads no other key and cannot mount a database CA, so the `uri` uses `sslmode=require` | `internal/gateway/database.go`, `internal/helm/values.go` |
+| `server.externalDbSecret` | `openshell-gateway-db-uri`, provisioned by the control plane; the chart injects the Secret's `uri` key as `OPENSHELL_DB_URL`. The chart reads no other key; the database CA is mounted through `server.extraVolumes` and the `uri` uses `sslmode=verify-full` with `sslrootcert` pointing at it | `internal/gateway/database.go`, `internal/helm/values.go` |
 | `workload.kind=deployment` | Always Deployment - PostgreSQL is the sole backend | `internal/helm/values.go` |
 | `server.dataStorageClass` | **NOT used.** The gateway is a Deployment with no data PVC (OSG-DBS-06), so the chart ignores this value. No control-plane setting exists for it (OSG-CORE-22) | N/A |
 | `server.oidc.*` | `oidc` field on the Gateway resource, set as `server.oidc.*` chart values; the chart renders them into `gateway.toml` | `internal/helm/values.go` |

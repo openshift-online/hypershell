@@ -175,8 +175,16 @@ describe("ServiceAccountsPage", () => {
     expect(screen.getByText("Deploys the documentation site")).toBeTruthy();
     expect(screen.getByDisplayValue("service-account-subject")).toBeTruthy();
     expect(screen.getByText("Service account subject")).toBeTruthy();
+    // Identifier copy names the value and the account (WEB-GLIS-29).
     expect(
-      screen.getByRole("button", { name: "Copy Service account subject" }),
+      screen.getByRole("textbox", {
+        name: "Service account subject of deploy-bot",
+      }),
+    ).toHaveProperty("value", "service-account-subject");
+    expect(
+      screen.getByRole("button", {
+        name: "Copy service account subject of deploy-bot",
+      }),
     ).toBeTruthy();
 
     expect(
@@ -622,6 +630,7 @@ describe("ServiceAccountsPage", () => {
     });
   });
 
+  // Verifies: WEB-GLIS-29.02
   it("shows recovery guidance when credential copy fails", async () => {
     const user = userEvent.setup();
     vi.spyOn(window.navigator.clipboard, "writeText").mockRejectedValue(
@@ -658,11 +667,13 @@ describe("ServiceAccountsPage", () => {
         name: "Copy OpenShell CLI setup commands",
       }),
     );
+    // The shared command block shows its inline alert and announces it.
     expect(
-      within(setupDialog).getAllByText(
-        "Couldn't copy to the clipboard. Copy the value manually or try again.",
+      await within(setupDialog).findAllByText(
+        "Couldn't copy to the clipboard. Select the command and copy it manually, or try again.",
       ),
     ).toHaveLength(2);
+    expect(within(setupDialog).queryByText("Copied")).toBeNull();
   });
 
   it("keeps form input and explains an uncertain create result", async () => {
@@ -797,7 +808,7 @@ describe("ServiceAccountsPage", () => {
     expect(screen.queryByRole("menuitem", { name: "Edit role" })).toBeNull();
   });
 
-  // Verifies: OSG-SACC-11.04
+  // Verifies: OSG-SACC-11.04, WEB-GLIS-29.06
   it("loads repeatable setup and confirms revoke and delete separately", async () => {
     const user = userEvent.setup();
     const userAccount: OpenShellGatewayServiceAccountRecord = {
@@ -825,6 +836,20 @@ describe("ServiceAccountsPage", () => {
       name: "Set up deploy-bot",
     });
     expect(within(setupDialog).getByText(/no longer available/u)).toBeTruthy();
+    // Each setup command is in the shared, highlighted command block, and
+    // its copy action names the command.
+    for (const name of [
+      "Copy workspace access command",
+      "Copy OpenShell CLI setup commands",
+      "Copy JWT exchange commands",
+    ]) {
+      expect(
+        within(setupDialog).getByRole("button", { hidden: true, name }),
+      ).toBeTruthy();
+    }
+    await waitFor(() => {
+      expect(setupDialog.querySelectorAll(".shiki")).toHaveLength(3);
+    });
     expect(
       within(setupDialog).getByText("Service account subject"),
     ).toBeTruthy();
@@ -912,6 +937,44 @@ describe("ServiceAccountsPage", () => {
         "This list contains only gateway service accounts that you created.",
       ),
     ).toBeTruthy();
+  });
+
+  // Verifies: WEB-GLIS-31.04
+  it("offers Create in the empty state only to a caller who can create", async () => {
+    const user = userEvent.setup();
+    mocks.list.mockResolvedValue(page([]));
+    const { unmount } = renderPage();
+
+    expect(await screen.findByText("No gateway service accounts")).toBeTruthy();
+    const createButtons = screen.getAllByRole<HTMLButtonElement>("button", {
+      name: "Create gateway service account",
+    });
+    expect(createButtons).toHaveLength(2);
+    expect(createButtons.every((button) => !button.disabled)).toBe(true);
+    const emptyStateCreate = createButtons[1];
+    if (!emptyStateCreate) {
+      throw new Error("The empty state has no Create action.");
+    }
+    await user.click(emptyStateCreate);
+    expect(
+      screen.getByRole("dialog", { name: "Create gateway service account" }),
+    ).toBeTruthy();
+    unmount();
+
+    mocks.list.mockResolvedValue({
+      ...page([]),
+      capabilities: { ...capabilities, canCreate: false },
+    });
+    renderPage();
+
+    expect(await screen.findByText("No gateway service accounts")).toBeTruthy();
+    const toolbarCreate = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Create gateway service account",
+    });
+    expect(toolbarCreate.disabled).toBe(true);
+    expect(toolbarCreate.getAttribute("aria-describedby")).toBe(
+      "service-account-create-denied",
+    );
   });
 
   it("arms the browser leave prompt until the secret is acknowledged", async () => {

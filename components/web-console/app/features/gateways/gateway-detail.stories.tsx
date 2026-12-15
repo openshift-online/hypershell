@@ -22,7 +22,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { IntlProvider } from "react-intl";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, spyOn, userEvent, within } from "storybook/test";
 
 const gateway: GatewayRecord = {
   activeSandboxCount: 3,
@@ -775,6 +775,39 @@ export const UserAccess: Story = {
   args: { activeTab: "user-access" },
 };
 
+/**
+ * The browser refuses the clipboard write: the command block shows the inline
+ * failure alert and announces it, and never shows Copied (WEB-GLIS-29.02).
+ * This is the canonical copy failure example of the command-output pattern.
+ */
+export const ConnectionCopyFailure: Story = {
+  args: { activeTab: "connection" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", {
+        name: /Install the OpenShell CLI/u,
+      }),
+    );
+    // Spy after the first interaction, which can install the test clipboard.
+    const writeText = spyOn(navigator.clipboard, "writeText").mockRejectedValue(
+      new DOMException("Clipboard write refused", "NotAllowedError"),
+    );
+    await userEvent.click(
+      await canvas.findByRole("button", {
+        name: "Copy command for step 1, Install the OpenShell CLI",
+      }),
+    );
+    await expect(
+      await canvas.findByRole("heading", {
+        name: /Couldn't copy to the clipboard/u,
+      }),
+    ).toBeVisible();
+    await expect(canvas.queryByText("Copied")).toBeNull();
+    await expect(writeText).toHaveBeenCalled();
+  },
+};
+
 export const ServiceAccounts: Story = {
   args: { activeTab: "service-accounts" },
 };
@@ -1098,4 +1131,64 @@ export const RemoveServiceAccountAccess: Story = {
       await body.findByRole("dialog", { name: "Remove access for fleet-bot?" }),
     ).toBeVisible();
   },
+};
+
+// The gateway request fails with the given kind, so the page shows only its
+// load state and a link back to the gateway list (WEB-GLIS-30).
+function GatewayDetailLoadFailurePreview({
+  kind,
+}: {
+  kind: "denied" | "not-found" | "unavailable";
+}) {
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: { refetchOnWindowFocus: false, retry: false },
+        },
+      }),
+  );
+  const operations = useMemo(
+    () => ({
+      ...gatewayOperations,
+      getGateway: () => Promise.reject(new GatewayOperationError(kind)),
+    }),
+    [kind],
+  );
+  return (
+    <IntlProvider locale="en">
+      <QueryClientProvider client={queryClient}>
+        <GatewayUiProvider
+          currentUser={currentUser}
+          gateways={operations}
+          navigation={navigation}
+        >
+          <GatewayPage gatewayId="payments-gateway" />
+        </GatewayUiProvider>
+      </QueryClientProvider>
+    </IntlProvider>
+  );
+}
+
+// Recoverable load failure: an inline danger alert with Retry (WEB-GLIS-30).
+export const LoadError: Story = {
+  name: "Load error",
+  // The custom render ignores args; meta requires activeTab on every story.
+  args: { activeTab: "details" },
+  render: () => <GatewayDetailLoadFailurePreview kind="unavailable" />,
+};
+
+// Denied: no Retry, because repeating the request cannot change the result.
+export const Denied: Story = {
+  // The custom render ignores args; meta requires activeTab on every story.
+  args: { activeTab: "details" },
+  render: () => <GatewayDetailLoadFailurePreview kind="denied" />,
+};
+
+// Not found: no Retry, and Go to gateways leads back to the list.
+export const NotFound: Story = {
+  name: "Not found",
+  // The custom render ignores args; meta requires activeTab on every story.
+  args: { activeTab: "details" },
+  render: () => <GatewayDetailLoadFailurePreview kind="not-found" />,
 };

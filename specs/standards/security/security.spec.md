@@ -144,9 +144,7 @@ Development and CI stand-in PostgreSQL servers simulate those external servers a
 are not HyperShell components. The control plane's admin connection to the gateway
 database server always uses `sslmode=verify-full` with an operator-supplied CA
 bundle; there is no TLS downgrade setting for it. Gateway workloads connect to their
-own database with `sslmode=require` instead, because the upstream OpenShell Helm
-chart has no mechanism to mount a CA bundle into the gateway pod for this connection
-(see
+own database the same way, with the CA mounted into the gateway pod (see
 [`openshell-gateway-database.spec.md`](../../platform/openshell-gateway-database.spec.md)).
 
 ### Requirement: SEC-STD-04 -- Gateway Access Isolation
@@ -193,10 +191,7 @@ SHALL NOT set a maximum TLS version.
 **4. Verify certificates**
 
 A TLS client SHALL verify the server certificate, unless a setting whose name
-contains `insecure` turns verification off. Exception: gateway workloads connect
-to their own database with `sslmode=require`
-([`openshell-gateway-database.spec.md`](../../platform/openshell-gateway-database.spec.md),
-OSG-DBS-04).
+contains `insecure` turns verification off.
 
 **5. Generate secrets with a secure random generator**
 

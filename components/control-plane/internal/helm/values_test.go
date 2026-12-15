@@ -822,10 +822,11 @@ func TestBuild_VaultCredentialDriver(t *testing.T) {
 
 		// Projected vault-audience token via extraVolumes.
 		extraVolumes, _ := server["extraVolumes"].([]interface{})
-		if len(extraVolumes) != 1 {
-			t.Fatalf("hasCA=%v: expected 1 extraVolume, got %d", hasCA, len(extraVolumes))
+		// Index 0 is the database CA mount every gateway gets.
+		if len(extraVolumes) != 2 {
+			t.Fatalf("hasCA=%v: expected 2 extraVolumes (database CA, vault token), got %d", hasCA, len(extraVolumes))
 		}
-		vol, _ := extraVolumes[0].(map[string]interface{})
+		vol, _ := extraVolumes[1].(map[string]interface{})
 		if vol["name"] != "vault-sa-token" {
 			t.Errorf("extraVolume name = %v, want vault-sa-token", vol["name"])
 		}
@@ -844,10 +845,10 @@ func TestBuild_VaultCredentialDriver(t *testing.T) {
 		}
 
 		mounts, _ := server["extraVolumeMounts"].([]interface{})
-		if len(mounts) != 1 {
-			t.Fatalf("expected 1 extraVolumeMount, got %d", len(mounts))
+		if len(mounts) != 2 {
+			t.Fatalf("expected 2 extraVolumeMounts (database CA, vault token), got %d", len(mounts))
 		}
-		mount, _ := mounts[0].(map[string]interface{})
+		mount, _ := mounts[1].(map[string]interface{})
 		if mount["mountPath"] != "/var/run/secrets/vault" || mount["name"] != "vault-sa-token" {
 			t.Errorf("extraVolumeMount = %v, want name=vault-sa-token mountPath=/var/run/secrets/vault", mount)
 		}
@@ -880,8 +881,35 @@ func TestBuild_KekDbCredentialDriver(t *testing.T) {
 	if ks == nil || ks["enabled"] != false {
 		t.Errorf("kek-db: kubernetesSecrets.enabled should be false, got %v", ks)
 	}
-	if server["extraVolumes"] != nil {
-		t.Errorf("kek-db: no extraVolumes expected, got %v", server["extraVolumes"])
+	if vols, _ := server["extraVolumes"].([]interface{}); len(vols) != 1 {
+		t.Errorf("kek-db: only the database CA volume expected, got %v", server["extraVolumes"])
+	}
+}
+
+// TestBuild_DatabaseCAMount checks the gateway pod mounts the CA ConfigMap that
+// the tenant database uri's sslrootcert points into.
+// Verifies: OSG-DBS-04.01
+func TestBuild_DatabaseCAMount(t *testing.T) {
+	builder := ValuesBuilder{
+		Gateway:   GatewayConfig{WorkspaceMode: "shared", Image: "quay.io/test/gateway:latest"},
+		Namespace: "test-ns",
+	}
+	values, err := builder.Build()
+	if err != nil {
+		t.Fatalf("Build() returned error: %v", err)
+	}
+	server, _ := values["server"].(map[string]interface{})
+	vols, _ := server["extraVolumes"].([]interface{})
+	mounts, _ := server["extraVolumeMounts"].([]interface{})
+	if len(vols) != 1 || len(mounts) != 1 {
+		t.Fatalf("want one CA volume and mount, got %v / %v", vols, mounts)
+	}
+	cm, _ := vols[0].(map[string]interface{})["configMap"].(map[string]interface{})
+	if cm["name"] != DatabaseCAConfigMapName {
+		t.Errorf("volume ConfigMap = %v, want %s", cm["name"], DatabaseCAConfigMapName)
+	}
+	if mounts[0].(map[string]interface{})["mountPath"] != DatabaseCAMountDir {
+		t.Errorf("mountPath = %v, want %s", mounts[0], DatabaseCAMountDir)
 	}
 }
 
@@ -1143,7 +1171,7 @@ func TestBuild_AllowedPodLabels(t *testing.T) {
 // A gateway's own list that reaches the controller without the API server's
 // write-time validation fails the pass closed rather than rendering a label the
 // OpenShell driver would refuse.
-// Verifies: PLAT-DATA-46.02
+// Verifies: PLAT-DATA-47.02
 func TestBuild_RejectsInvalidGatewayAllowedPodLabels(t *testing.T) {
 	builder := ValuesBuilder{
 		Gateway:                 GatewayConfig{WorkspaceMode: "managed"},

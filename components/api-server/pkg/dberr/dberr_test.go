@@ -38,6 +38,32 @@ func TestIsUniqueViolation(t *testing.T) {
 	}
 }
 
+// TestIsLockNotAvailable pins SQLSTATE 55P03 detection across both driver
+// error types, so a NOWAIT row lock that fails maps to a retryable answer under
+// production (pgx) as well as the test session (lib/pq).
+func TestIsLockNotAvailable(t *testing.T) {
+	cases := map[string]struct {
+		err  error
+		want bool
+	}{
+		"nil":                  {err: nil, want: false},
+		"plain error":          {err: stderrors.New("could not obtain lock on row"), want: false},
+		"pgx lock unavailable": {err: &pgconn.PgError{Code: "55P03"}, want: true},
+		"pgx wrapped":          {err: fmt.Errorf("read: %w", &pgconn.PgError{Code: "55P03"}), want: true},
+		"pgx unique violation": {err: &pgconn.PgError{Code: "23505"}, want: false},
+		"pq lock unavailable":  {err: &pq.Error{Code: "55P03"}, want: true},
+		"pq wrapped":           {err: fmt.Errorf("read: %w", &pq.Error{Code: "55P03"}), want: true},
+		"pq unique violation":  {err: &pq.Error{Code: "23505"}, want: false},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			if got := IsLockNotAvailable(tc.err); got != tc.want {
+				t.Fatalf("IsLockNotAvailable(%v) = %v, want %v", tc.err, got, tc.want)
+			}
+		})
+	}
+}
+
 // TestConstraintName pins constraint-name attribution across BOTH driver error
 // types, so a multi-index kind (ci_providers: name vs issuer) attributes the right
 // field under production (pgx) as well as the test session (lib/pq).

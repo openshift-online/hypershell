@@ -77,25 +77,13 @@ export const costMessages = defineMessages({
   },
   costLoadErrorBody: {
     id: "app.dashboard.cost.loadError.body",
-    defaultMessage: "Try refreshing the dashboard in a few minutes.",
+    defaultMessage: "The cost metrics couldn't be loaded. Try again.",
     description: "Body shown when every cost metric source failed.",
-  },
-  costNotConfiguredTitle: {
-    id: "app.dashboard.cost.notConfigured.title",
-    defaultMessage: "Cost model not configured",
-    description:
-      "Shown in each cost widget when the deployment has no rate card.",
-  },
-  costNotConfiguredBody: {
-    id: "app.dashboard.cost.notConfigured.body",
-    defaultMessage:
-      "This deployment has no rate card, so no cost can be estimated.",
-    description: "Body for the cost model not configured state.",
   },
   costUnavailable: {
     id: "app.dashboard.cost.unavailable",
     defaultMessage: "Unavailable",
-    description: "Shown in a cost widget whose metric source failed.",
+    description: "Shown in place of a single cost value that is not available.",
   },
   costPartialDataTitle: {
     id: "app.dashboard.cost.partialData.title",

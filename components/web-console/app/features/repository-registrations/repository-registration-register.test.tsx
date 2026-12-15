@@ -64,10 +64,13 @@ type Op<K extends keyof RepositoryRegistrationOperations> =
   RepositoryRegistrationOperations[K];
 
 const operations = {
+  deleteRepositoryRegistration: vi.fn<Op<"deleteRepositoryRegistration">>(),
   findVerifiedRepositoryRegistration:
     vi.fn<Op<"findVerifiedRepositoryRegistration">>(),
   getRepositoryRegistration: vi.fn<Op<"getRepositoryRegistration">>(),
   listRepositoryRegistrations: vi.fn<Op<"listRepositoryRegistrations">>(),
+  recordRepositoryDeleteRequested:
+    vi.fn<Op<"recordRepositoryDeleteRequested">>(),
   registerRepository: vi.fn<Op<"registerRepository">>(),
   requestRepositoryVerification: vi.fn<Op<"requestRepositoryVerification">>(),
 };
@@ -413,7 +416,7 @@ describe("register result", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  // Verifies: WEB-REPO-13.01, WEB-REPO-08.02, WEB-REPO-10
+  // Verifies: WEB-REPO-13.01, WEB-REPO-08.02, WEB-REPO-06.01, WEB-REPO-10
   it("opens the enforce guidance from the 201 response and focuses its heading", async () => {
     const created = createdRegistration({ id: "r9", registrant: "user-a" });
     operations.registerRepository.mockResolvedValue(created);
@@ -437,9 +440,13 @@ describe("register result", () => {
     expect(
       screen.getByText(/^A Pending registration expires at /u),
     ).toBeTruthy();
+    const manual = screen.getByRole("button", {
+      name: "Add the file manually",
+    });
+    expect(manual.getAttribute("aria-expanded")).toBe("false");
     expect(
-      screen.getByRole("button", { name: "Copy the file content" }),
-    ).toBeTruthy();
+      screen.queryByRole("button", { name: "Copy the file content" }),
+    ).toBeNull();
     expect(
       screen.getAllByText("HyperShell hasn't checked the repository yet."),
     ).not.toHaveLength(0);

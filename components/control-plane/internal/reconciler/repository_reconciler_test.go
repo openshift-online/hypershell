@@ -29,6 +29,27 @@ type fakeRepoClient struct {
 	statusWrites []*pb.UpdateRepositoryRequest
 	statusOwners []string
 	updateErr    error
+	// getErr is the error of GetRepository; gets counts its calls.
+	getErr error
+	gets   int
+}
+
+func (f *fakeRepoClient) GetRepository(ctx context.Context, in *pb.GetRepositoryRequest, opts ...grpc.CallOption) (*pb.GetRepositoryResponse, error) {
+	f.gets++
+	if f.getErr != nil {
+		return nil, f.getErr
+	}
+	// A fake with a set list serves only the Repositories in it; a fake with
+	// no list (nil) finds every Repository.
+	if f.repos != nil {
+		for _, rp := range f.repos {
+			if rp.GetMetadata().GetId() == in.GetId() {
+				return &pb.GetRepositoryResponse{}, nil
+			}
+		}
+		return nil, status.Error(codes.NotFound, "not found")
+	}
+	return &pb.GetRepositoryResponse{}, nil
 }
 
 func (f *fakeRepoClient) UpdateRepository(ctx context.Context, in *pb.UpdateRepositoryRequest, opts ...grpc.CallOption) (*pb.UpdateRepositoryResponse, error) {

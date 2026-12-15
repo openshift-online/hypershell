@@ -68,6 +68,7 @@ The work item author approved these departures from the issue text and the patte
 | `disabled` uses the inactive status treatment. This extends the bounded mapping in `foundations/icon-status-tokens.md`. | `foundations/icon-status-tokens.md` | WEB-PSA-07 |
 | Cost center and Owners columns are not sortable, because the API sorts only by name, status, and creation time. | `patterns/collection-table.md` (sort every column) | WEB-PSA-05 |
 | Delete opens an explanatory dialog when the account solely owns a gateway, instead of a disabled menu item, because a menu item cannot show the list of gateways. | Issue text ("disabled up front"), `patterns/destructive-action.md` | WEB-PSA-15 |
+| A failed Enable is reported with a danger toast, because Enable is a one-click row action with no dialog or inline result area. | `patterns/operation-result.md` and `patterns/error-recovery.md` (an operation that failed uses an inline alert, not a toast) | WEB-PSA-14 |
 
 ## Requirements
 
@@ -518,7 +519,7 @@ After a successful create (WEB-PSA-09) or regenerate (WEB-PSA-13), the console S
 
 - The title SHALL name the account and say that it was created, or that this is its new client secret.
 - An info alert SHALL say to save the client secret before closing the dialog, that this is the only time HyperShell shows it, and that it is used with the client ID to log in. After a regenerate, the alert SHALL also say that the previous secret has stopped working and that anything still using it must be updated.
-- The client ID SHALL be a read-only copyable value with a localized copy name and visible copy feedback.
+- The client ID SHALL be a read-only copyable value with visible copy feedback. It is an identifier, not a command, so it SHALL use PatternFly `ClipboardCopy` (identifier copy in `patterns/command-output.md`). Its copy control and its text SHALL each have a localized accessible name that names the account, for example "Copy client ID for fleet-bot" and "Client ID for fleet-bot".
 - The client secret SHALL be hidden by default, SHALL have a named control to reveal and hide it, and SHALL have a named copy control. Copy success and copy failure SHALL be announced through a live region. A revealed secret SHALL NOT be truncated.
 - An expandable section, expanded by default, SHALL show how to log in with `hsctl`: save the secret to a file only the user can read, then run `hsctl login --url <API URL> --client-id <client ID> --client-secret-file <file>` (PLAT-PSA-16). It SHALL state that `hsctl` refuses a secret on the command line.
 - An expandable section, collapsed by default, SHALL show how to use the account in a CI job: set `HSCTL_URL`, `HSCTL_CLIENT_ID`, and `HSCTL_CLIENT_SECRET` from the CI secret store, then run `hsctl` commands (PLAT-PSA-16).
@@ -556,6 +557,13 @@ The secret SHALL exist only in the dialog's local component state (WEB-UIEX-05).
 - WHEN the secret dialog opens
 - THEN its title SHALL say that this is the new client secret for `fleet-bot`
 - AND its alert SHALL say that the previous secret has stopped working
+
+#### Scenario: WEB-PSA-11.05 -- Client ID copy names the account
+
+- GIVEN the secret dialog is open after creating `fleet-bot`
+- WHEN assistive technology reads the client ID
+- THEN the client ID text SHALL have an accessible name that names the client ID and `fleet-bot`
+- AND its copy control SHALL have an accessible name that names copying the client ID of `fleet-bot`
 
 ---
 
@@ -630,6 +638,13 @@ For both operations, the console SHALL map responses as follows:
 
 The confirm control SHALL show progress and SHALL be disabled while the request is in flight.
 
+The console SHALL present a failed change as follows:
+
+- **Disable.** The failure message (the same messages) SHALL be an inline danger alert in the Disable modal, which stays open so the user can try again or cancel (`patterns/error-recovery.md`).
+- **Enable (approved exception).** Enable is a one-click row action with no dialog and no inline result area next to the row. A failed Enable SHALL be reported with a danger toast, so the user gets immediate feedback and stays in the context of the row. The toast SHALL name the account and the operation in its title, SHALL carry the failure message as recovery guidance (the message the table above gives for the response, or a message to try again in a moment for any other failure), SHALL have a named close action, and SHALL close automatically after the same timeout as the other toasts of the area. It SHALL use the area's live toast group and SHALL NOT take focus (WEB-PSA-23).
+
+This exception applies only to the result of a failed Enable. It does not allow a danger toast for a load error, a toast for a failure that a dialog can show, or a success toast for a failed or partial operation.
+
 #### Scenario: WEB-PSA-14.01 -- Disable is accepted but still converging
 
 - GIVEN a ready account `analytics-sync`
@@ -651,6 +666,21 @@ The confirm control SHALL show progress and SHALL be disabled while the request 
 - WHEN the user confirms and the API returns `404`
 - THEN the console SHALL show that the account no longer exists
 - AND the account list SHALL be refreshed
+
+#### Scenario: WEB-PSA-14.04 -- Failed Enable is reported with a danger toast
+
+- GIVEN a disabled account `payments-ci`
+- WHEN the user chooses Enable in its row action menu and the API returns `500`
+- THEN a danger toast SHALL say that `payments-ci` was not enabled and tell the user to try again
+- AND the toast SHALL have a named close action and SHALL close after its timeout
+- AND focus SHALL stay on the page, not move to the toast
+
+#### Scenario: WEB-PSA-14.05 -- Failed Disable stays in the modal
+
+- GIVEN the Disable confirmation for `analytics-sync` is open
+- WHEN the user confirms and the API returns `500`
+- THEN the modal SHALL stay open with an inline danger alert that tells the user to try again
+- AND no toast SHALL be shown
 
 ---
 

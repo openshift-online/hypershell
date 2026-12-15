@@ -358,7 +358,7 @@ type ReconcileOpts struct {
 	// Empty allows none, the OpenShell driver default.
 	AllowedPodLabels []string
 	// GatewayAllowedPodLabels is this gateway's own allowlist, from its
-	// allowed_pod_labels field (PLAT-DATA-46). When set it replaces the
+	// allowed_pod_labels field (PLAT-DATA-47). When set it replaces the
 	// deployment-wide AllowedPodLabels for this gateway; an operator gateway's
 	// trust-configuration patterns are still unioned on top (OSG-OPWS-08). Empty
 	// means "inherit the deployment-wide setting".

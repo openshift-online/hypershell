@@ -2,8 +2,10 @@ package rbac
 
 import (
 	"context"
+	"errors"
 	"testing"
 
+	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
@@ -167,5 +169,57 @@ func TestIsImportExtKindWrite(t *testing.T) {
 		if got := IsImportExtKindWrite(method); got != want {
 			t.Fatalf("IsImportExtKindWrite(%s) = %v, want %v", method, got, want)
 		}
+	}
+}
+
+// lockingImportResolver is a fakeImportResolver that takes the import write
+// lock, failing with lockErr.
+type lockingImportResolver struct {
+	fakeImportResolver
+	lockErr error
+	locks   *[]string
+}
+
+func (f lockingImportResolver) LockForImportWrite(_ context.Context, id string) error {
+	*f.locks = append(*f.locks, id)
+	return f.lockErr
+}
+
+// An import write takes the import write lock of its Repository, and is
+// Unavailable (retryable) while a delete holds it; an import-scoped read takes
+// no lock (data-model.spec.md PLAT-DATA-46, "Import writes").
+func TestAuthorizeImportWrite_ImportLock(t *testing.T) {
+	var locks []string
+	imports := lockingImportResolver{fakeImportResolver: fakeImportResolver{known: map[string]bool{"repo-1": true}}, locks: &locks}
+	if err := authorizeImportWrite(importCtx("repo-1"), imports); err != nil {
+		t.Fatalf("import write with a free lock = %v, want allowed", err)
+	}
+	if len(locks) != 1 || locks[0] != "repo-1" {
+		t.Fatalf("locks = %v, want [repo-1]", locks)
+	}
+
+	imports.lockErr = errors.New("a delete of the repository is in progress")
+	if err := authorizeImportWrite(importCtx("repo-1"), imports); status.Code(err) != codes.Unavailable {
+		t.Fatalf("import write with a busy lock = %v, want Unavailable", err)
+	}
+
+	// A PlatformServiceAccount read is import-scoped too: it checks the
+	// binding and takes no lock, so a delete in progress does not refuse it.
+	locks = nil
+	if err := authorizeImportBinding(importCtx("repo-1"), imports); err != nil {
+		t.Fatalf("import-scoped binding read with a busy lock = %v, want allowed", err)
+	}
+	if len(locks) != 0 {
+		t.Fatalf("binding read took locks %v, want none", locks)
+	}
+
+	locks = nil
+	repoID := "repo-1"
+	req := &pb.ListGatewaysRequest{RepositoryId: &repoID}
+	if _, err := importScopedReadExempt(importCtx("repo-1"), listGatewaysMethod, req, imports); err != nil {
+		t.Fatalf("import-scoped read = %v", err)
+	}
+	if len(locks) != 0 {
+		t.Fatalf("an import-scoped read took the import lock: %v", locks)
 	}
 }

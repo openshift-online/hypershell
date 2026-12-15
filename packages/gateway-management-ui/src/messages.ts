@@ -201,6 +201,13 @@ export const messages = defineMessages({
     description:
       "Heading for the gateway cluster type column showing the derived placement category.",
   },
+  commandCopyFailed: {
+    id: "app.command.copyFailed",
+    defaultMessage:
+      "Couldn't copy to the clipboard. Select the command and copy it manually, or try again.",
+    description:
+      "Inline error and live announcement when a command could not be copied to the clipboard.",
+  },
   connect: {
     id: "app.gateway.column.connect",
     defaultMessage: "Connect",
@@ -415,6 +422,13 @@ export const messages = defineMessages({
     defaultMessage: "Copy all commands",
     description: "Action that copies every visible connection command.",
   },
+  copyAllConnectionCommandsFailed: {
+    id: "app.gateway.connection.copyAllFailed",
+    defaultMessage:
+      "Couldn't copy to the clipboard. Copy each command manually, or try again.",
+    description:
+      "Live announcement when the full connection command sequence could not be copied.",
+  },
   copyCliConnectionCommand: {
     id: "app.gateway.copyCliConnectionCommand",
     defaultMessage: "Copy CLI connection command",
@@ -584,6 +598,13 @@ export const messages = defineMessages({
     defaultMessage: "Gateway {gatewayName} deleted",
     description: "Success notification after deleting a gateway.",
   },
+  gatewayDeletedBody: {
+    id: "app.gateway.deleted.body",
+    defaultMessage:
+      "The gateway is being removed from the platform. Its workload, database, and routing are being torn down in the background.",
+    description:
+      "Body of the gateway delete notification. The delete is accepted and teardown continues in the background.",
+  },
   gatewayDeleteError: {
     id: "app.gateway.delete.error.title",
     defaultMessage: "Gateway not deleted",
@@ -598,6 +619,34 @@ export const messages = defineMessages({
     id: "app.page.gateway.description",
     defaultMessage: "Connect to this gateway and review its configuration.",
     description: "Metadata description for the gateway detail page.",
+  },
+  gatewayDetailDenied: {
+    id: "app.gateway.detail.denied.title",
+    defaultMessage: "You can't view this gateway",
+    description:
+      "Title shown when the caller lacks permission to read a gateway record.",
+  },
+  gatewayDetailLoadError: {
+    id: "app.gateway.detail.load.error.title",
+    defaultMessage: "Couldn't load the gateway",
+    description: "Title shown when a gateway record cannot be loaded.",
+  },
+  gatewayDetailLoadErrorBody: {
+    id: "app.gateway.detail.load.error.body",
+    defaultMessage: "The gateway couldn't be loaded. Try again.",
+    description:
+      "Body shown with a Retry action when a gateway record cannot be loaded.",
+  },
+  gatewayDetailNotFound: {
+    id: "app.gateway.detail.notFound.title",
+    defaultMessage: "Gateway not found",
+    description: "Title shown when the requested gateway does not exist.",
+  },
+  gatewayDetailNotFoundBody: {
+    id: "app.gateway.detail.notFound.body",
+    defaultMessage:
+      "The gateway may have been deleted, or you may no longer have access to it.",
+    description: "Body shown when the requested gateway does not exist.",
   },
   gatewayDetailsTitle: {
     id: "app.page.gatewayDetails.title",
@@ -619,15 +668,28 @@ export const messages = defineMessages({
     defaultMessage: "Couldn't copy the endpoint for {gatewayName}",
     description: "Error shown when copying a gateway endpoint fails.",
   },
-  gatewayLoadError: {
-    id: "app.gateway.load.error.title",
-    defaultMessage: "Couldn't load gateways",
-    description: "Title shown when gateway data cannot be loaded from the API.",
+  gatewayEndpointFor: {
+    id: "app.gateway.endpoint.for",
+    defaultMessage: "Gateway endpoint for {gatewayName}",
+    description:
+      "Accessible name of the read-only endpoint value of the named gateway.",
   },
-  gatewayLoadErrorBody: {
-    id: "app.gateway.load.error.body",
-    defaultMessage: "Refresh the page to try again.",
-    description: "Recovery guidance when gateway data cannot be loaded.",
+  gatewayListDenied: {
+    id: "app.gateway.list.denied.title",
+    defaultMessage: "You can't view gateways",
+    description:
+      "Title shown when the caller lacks permission to read the gateway list.",
+  },
+  gatewayListLoadError: {
+    id: "app.gateway.list.load.error.title",
+    defaultMessage: "Couldn't load gateways",
+    description: "Title shown when the gateway list cannot be loaded.",
+  },
+  gatewayListLoadErrorBody: {
+    id: "app.gateway.list.load.error.body",
+    defaultMessage: "The gateways couldn't be loaded. Try again.",
+    description:
+      "Body shown with a Retry action when the gateway list cannot be loaded.",
   },
   gatewayName: {
     id: "app.gateway.name",
@@ -685,6 +747,19 @@ export const messages = defineMessages({
     defaultMessage: "No gateways",
     description: "Heading when the gateway list is empty.",
   },
+  gatewayViewDeniedBody: {
+    id: "app.gateway.view.denied.body",
+    defaultMessage:
+      "You do not have permission to do this. Ask a platform admin for help.",
+    description:
+      "Body shown when the caller lacks permission to read the gateway list or a gateway record.",
+  },
+  goToGateways: {
+    id: "app.gateway.goToGateways",
+    defaultMessage: "Go to gateways",
+    description:
+      "Link from a gateway that could not be shown back to the gateway list.",
+  },
   loadingClusterName: {
     id: "app.gateway.cluster.loadingName",
     defaultMessage: "Loading cluster name",
@@ -695,6 +770,11 @@ export const messages = defineMessages({
     id: "app.gateway.cluster.loading",
     defaultMessage: "Loading managed clusters",
     description: "Status shown while remote gateway placements are loading.",
+  },
+  loadingGateway: {
+    id: "app.gateway.loadingOne",
+    defaultMessage: "Loading the gateway",
+    description: "Accessible label shown while a gateway record is loading.",
   },
   loadingGateways: {
     id: "app.gateway.loading",
@@ -1011,6 +1091,11 @@ export const messages = defineMessages({
     defaultMessage: "Retry",
     description: "Action that repeats a failed request.",
   },
+  retrying: {
+    id: "app.action.retrying",
+    defaultMessage: "Retrying",
+    description: "Accessible progress text while a failed request is repeated.",
+  },
   selectCluster: {
     id: "app.gateway.cluster.select",
     defaultMessage: "Select a cluster",
@@ -1326,6 +1411,18 @@ export const messages = defineMessages({
     id: "app.gateway.serviceAccounts.subject",
     defaultMessage: "Service account subject",
     description: "Label for the stable OIDC subject of a service account.",
+  },
+  subjectOf: {
+    id: "app.gateway.serviceAccounts.subjectOf",
+    defaultMessage: "Service account subject of {name}",
+    description:
+      "Accessible name of the read-only subject value of the named service account.",
+  },
+  copySubjectOf: {
+    id: "app.gateway.serviceAccounts.copySubjectOf",
+    defaultMessage: "Copy service account subject of {name}",
+    description:
+      "Accessible name of the control that copies the subject of the named service account.",
   },
   subjectHelp: {
     id: "app.gateway.serviceAccounts.subjectHelp",

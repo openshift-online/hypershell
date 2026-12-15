@@ -542,7 +542,7 @@ The 409 body SHALL use the same split between visible and hidden gateways as the
 
 The `reason` text SHALL name no gateway that the caller cannot access. A client SHALL be able to show the refusal from `gateway_ids` and `hidden_count` alone, without parsing `reason`.
 
-A REST delete of an imported account SHALL return `409 Conflict` with `service_account_managed_by_repository`; the import prunes it when its declaration is removed (PLAT-PSA-27). The prune SHALL apply the sole-ownership refusal above: an imported account that is the only owner of a gateway SHALL stay in place, disabled, and the import SHALL report the refusal for that account.
+A REST delete of an imported account SHALL return `409 Conflict` with `service_account_managed_by_repository`; the import prunes it when its declaration is removed (PLAT-PSA-27). The prune SHALL apply the sole-ownership refusal above: an imported account that is the only owner of a gateway SHALL stay in place, disabled, and the import SHALL report the refusal for that account. The delete of the importing `Repository` SHALL delete each of its imported accounts under this requirement (`data-model.spec.md`, PLAT-DATA-46). For that delete the sole-ownership refusal above refuses the `Repository` delete with `409 Conflict` before anything is removed, and the account stays as it is.
 
 An accepted deletion SHALL disable the service-account client, remove every RoleBinding of the account user, delete the service-account client and its service-account user, and soft-delete the PlatformServiceAccount record. For an imported account, it SHALL delete the account ServiceAccount only after the client is absent (PLAT-PSA-29). HyperShell SHALL keep the account user record so that audit records and historical billing attribution stay resolvable. The API SHALL return `204` after it observes that the client is absent, or `202 Accepted` with status `deleting` while removal is pending.
 
@@ -1497,10 +1497,17 @@ The control plane SHALL converge both objects from any starting state, and SHALL
 | Attributes `hypershell.platform-service-account` and `hypershell.platform-service-account-id` | `true` and the account ID, as for every PlatformServiceAccount client |
 | `enabled` | `false` when the account is disabled (`disabled_at` is set), else `true` |
 | Attribute `access.token.lifespan` | `180`. A token issued to the client is valid for 3 minutes (#1294 Decision 23). |
-| Default client scopes | None |
+| Default client scopes | None (Default client scopes, below) |
 | Optional client scopes | The management scope, the telemetry scope, and the gateway scope of each gateway on which the account user holds a role (PLAT-PSA-09) |
 
 The client SHALL stay confidential (`publicClient` `false`), with service accounts enabled. A client without the origin marker SHALL NOT get the telemetry scope. This reconciler SHALL NOT change the gateway scope links or the role mappings of a client. The role-binding reconciliation owns them (PLAT-PSA-09).
+
+**Default client scopes.** Keycloak can link a realm client scope to a client as a default client scope when it accepts a write of the client representation with service accounts enabled. Keycloak's built-in `service_account` client scope is linked this way on every realm that has it, and a realm that Keycloak upgrades migrated has it. The control plane SHALL therefore converge the default client scopes of an imported client after its last write of the client representation:
+
+- In each convergence of a client (provision, pass, and `SetEnabled`), the control plane SHALL remove every default client scope after the last write of the client representation, including the write that enables a new client, and before it reads the client back.
+- When the read-back still finds a default client scope, the control plane SHALL remove the default client scopes once more and read the client back again.
+- When a default client scope remains after that second read-back, the convergence SHALL fail. The error SHALL name each remaining scope, for example `still has default client scope "service_account"`. A provision then fails and deletes the client it created (Provisioner, below); a pass reports `KeycloakClientPending` with that error as the message. A `SetEnabled` returns that error, and does not delete the client or the ServiceAccount; the next pass converges the default client scopes again, and reports `KeycloakClientPending` with that error when a default client scope still remains.
+- Removing a default client scope from the client SHALL NOT delete or change the realm client scope itself, because other clients use it.
 
 **No client secret.** For an imported account the control plane SHALL NOT read, generate, regenerate, or return a client secret, and SHALL NOT send a Client Credentials grant with a secret. Keycloak can store a secret value for any confidential client. This value SHALL be unusable, because the `federated-jwt` authenticator accepts only a client assertion. Keycloak SHALL refuse a Client Credentials grant for the client when:
 
@@ -1603,14 +1610,14 @@ For `ReportPlatformServiceAccountIdentity`, the API server SHALL:
 
 - **Provision with `imported` set:**
   1. Apply the ServiceAccount. When the namespace is unavailable (`NotFound` or `Forbidden`), or an object of that name names another account ID, return `FailedPrecondition` with a message that names the namespace or the object. When the write fails, return `Unavailable`.
-  2. Create or converge the client. When Keycloak refuses the client write with the identity-provider error of "Kubernetes identity provider" (above), return `FailedPrecondition` with a message that names the `kubernetes` identity provider.
-  3. Read the client and its scope links back. Report success only when the read-back matches this requirement. Do not request a token, because only the account ServiceAccount can authenticate as the client.
+  2. Create or converge the client, and enable it when the account is enabled. When Keycloak refuses the client write with the identity-provider error of "Kubernetes identity provider" (above), return `FailedPrecondition` with a message that names the `kubernetes` identity provider. After the last write of the client representation, remove the default client scopes ("Default client scopes", above).
+  3. Read the client and its scope links back. Report success only when the read-back matches this requirement, after at most one more removal of the default client scopes ("Default client scopes", above). Do not request a token, because only the account ServiceAccount can authenticate as the client.
   4. Return the client UUID, the subject, and the service-account username, with an empty `client_secret`.
 
   The provisioner SHALL make no request to an identity-provider endpoint of the Keycloak admin API. When a step after step 1 fails, the provisioner SHALL delete the client that it created, so that no partial Keycloak object stays (PLAT-PSA-03.02). The reconciler deletes the ServiceAccount as an orphan after the API server removes the account record.
 - When a provision with `imported` set finds an existing client without the origin marker, it SHALL return `FailedPrecondition` and SHALL change nothing. A provision with `imported` unset that finds a client with the origin marker SHALL do the same. No operation converts an account to the other origin (PLAT-PSA-23).
 - `RegenerateSecret` for a client with the origin marker SHALL return `FailedPrecondition` and SHALL make no Keycloak write.
-- `SetEnabled` for a client with the origin marker SHALL change only the enabled state of the client, and SHALL keep the ServiceAccount.
+- `SetEnabled` for a client with the origin marker SHALL change only the enabled state of the client, and SHALL keep the ServiceAccount. When its write links a default client scope, it SHALL remove that link ("Default client scopes", above), so that the client keeps no default client scope.
 - `Delete` for a client with the origin marker SHALL delete the client, confirm that it is absent, and then delete the ServiceAccount. It SHALL report success only when both are absent. A second `Delete` SHALL succeed.
 
 **Leader election (recorded exception).** Only the leader replica of the hub control plane SHALL run this reconciler. This is a recorded exception (STD-RCON-12) to the single-replica model of STD-RCON-11. A rolling update of the hub control plane runs two replicas for a short time. Two writers that each collect orphans could delete the objects that the other writer just created.
@@ -1806,6 +1813,20 @@ For `ReportPlatformServiceAccountIdentity`, the API server SHALL:
 - THEN the provision SHALL succeed, and `IdentityReady` of `acme-ci` SHALL be `True` with reason `Ready`
 - AND the control plane SHALL have sent no request to an identity-provider endpoint of the Keycloak admin API
 - AND a Client Credentials grant with a token of the ServiceAccount of `acme-ci` SHALL return a token whose `sub` is the subject of `acme-ci`
+
+#### Scenario: PLAT-PSA-29.22 -- Keycloak links the built-in service_account scope on a client write
+
+- GIVEN the realm has Keycloak's built-in client scopes `service_account`, `basic`, and `organization`
+- AND Keycloak links `service_account` as a default client scope of a client each time it accepts a write of the client representation with service accounts enabled
+- WHEN the API server provisions the enabled imported account `fullsend-hosted`
+- THEN the provision SHALL succeed, and the API server SHALL create the account
+- AND the client `hs-psa-<account ID>` SHALL be enabled, SHALL have no default client scope, and SHALL have the management scope and the telemetry scope as optional client scopes
+- AND the realm client scope `service_account` SHALL still exist
+- WHEN an owner disables and then enables `fullsend-hosted`, and the control plane runs a pass
+- THEN the client SHALL again have no default client scope, and `IdentityReady` of `fullsend-hosted` SHALL be `True` with reason `Ready`
+- WHEN instead Keycloak links `service_account` again after each removal, so that it remains after the second read-back
+- THEN the provision SHALL fail with an error that contains `still has default client scope "service_account"`
+- AND no client SHALL remain for the account, and the API server SHALL NOT create the account
 
 ### Requirement: PLAT-PSA-30 -- Request Cost of an Account Caller
 
@@ -2010,9 +2031,11 @@ The control-plane tests SHALL cover PLAT-PSA-29 against a real Kubernetes API (e
 
 - **Table tests for each transition:** create, disable, enable, delete, and an account whose `name` differs from its ID, which shows that only the ID selects the objects (PLAT-PSA-29.01, PLAT-PSA-29.05, PLAT-PSA-29.06). Each test SHALL check the ServiceAccount, the client configuration (no secret, the `federated-jwt` authenticator, the issuer and the subject, the scopes), the order of the writes, and the `IdentityReady` condition with its `observed_generation`.
 - **Fault tests:** a ServiceAccount deleted out of band, a client deleted out of band, an injected orphan ServiceAccount and an injected orphan client, a stop after each step of a create and of a delete, a missing namespace, a ServiceAccount whose label names another account, a failed Keycloak read, and two control-plane replicas of which only the leader acts (PLAT-PSA-29.07 to PLAT-PSA-29.14).
-- **A Keycloak integration test** whose `kubernetes` identity provider trusts the test cluster's service-account issuer, with a control-plane administrator client that has no identity-provider role. It SHALL show PLAT-PSA-29.02, PLAT-PSA-29.03, and PLAT-PSA-29.21: a Client Credentials grant with a client secret fails, a grant with the token of another ServiceAccount, including the API server's own, fails, and each of two accounts authenticates as its own client with the token of its own ServiceAccount.
-- **Unit tests** of the telemetry scope mappers, the refusal to convert a client of the other origin, the `RegenerateSecret` refusal, the client write that Keycloak refuses with the identity-provider error (and another refused write, which reports `KeycloakClientPending`), a recording Keycloak that receives no request to an identity-provider endpoint in any path of the reconciler or the provisioner, the settings and their start failures, and the pass that repairs a changed client and then makes no write (PLAT-PSA-29.04, PLAT-PSA-29.15 to PLAT-PSA-29.18).
+- **A Keycloak integration test** whose `kubernetes` identity provider trusts the test cluster's service-account issuer, with a control-plane administrator client that has no identity-provider role. It SHALL show PLAT-PSA-29.02, PLAT-PSA-29.03, and PLAT-PSA-29.21: a Client Credentials grant with a client secret fails, a grant with the token of another ServiceAccount, including the API server's own, fails, and each of two accounts authenticates as its own client with the token of its own ServiceAccount. It SHALL run against a realm that has Keycloak's built-in client scopes `service_account`, `basic`, and `organization` (Development realm client scopes, below). It SHALL also show PLAT-PSA-29.22 on that realm: it provisions an imported account, and then checks that the client is enabled, has no default client scope, and has the management scope and the telemetry scope as optional client scopes.
+- **Unit tests** of the telemetry scope mappers, the refusal to convert a client of the other origin, the `RegenerateSecret` refusal, the client write that Keycloak refuses with the identity-provider error (and another refused write, which reports `KeycloakClientPending`), a recording Keycloak that receives no request to an identity-provider endpoint in any path of the reconciler or the provisioner, the settings and their start failures, and the pass that repairs a changed client and then makes no write (PLAT-PSA-29.04, PLAT-PSA-29.15 to PLAT-PSA-29.18). They SHALL include a fake Keycloak that links a default client scope each time it accepts a write of the client representation with `serviceAccountsEnabled` `true` (PLAT-PSA-29.22). With it, a provision and a `SetEnabled` SHALL leave the client with no default client scope. A variant that links the scope again after each removal SHALL make the provision fail with an error that names the scope, and SHALL leave no client.
 - **Namespace self-check tests:** a missing right of the control plane, an API server that lacks the token right or has each forbidden right, a broad group grant (including `create` `secrets`), a grant limited to the name of one account ServiceAccount (and a named grant on another ServiceAccount, which is not drift), a forbidden review, a missing or changed quota or network policy, and a missing, fail-open, audit-only, mis-bound, excluding, or narrowed admission policy or binding. A test SHALL show that extra control-plane rights are not drift, that drift does not disable a client, and that `NotFound` or `Forbidden` on the namespace or on the account ServiceAccount reports `NamespaceUnavailable` (PLAT-PSA-29.11). Each SHALL fail closed with its reason and recover after the fix, and a failed read SHALL keep the last result (PLAT-PSA-29.19). A test SHALL show that without the namespace setting imported accounts report `NotConfigured` and a recording Keycloak receives no call (PLAT-PSA-29.20).
+
+**Development realm client scopes.** The realm import of this repository (`deploy/base/keycloak/keycloak.yaml`) SHALL define Keycloak's built-in client scopes `service_account`, `basic`, and `organization` with the protocol mappers and attributes that Keycloak gives them in a new realm of the Keycloak version that the deployment runs. A realm that Keycloak upgrades migrated has these scopes, so the Kind tests then run against the client scopes of the deployed realms. The realm import SHALL NOT add them to the realm's default client scope lists (`defaultDefaultClientScopes` and `defaultOptionalClientScopes`), and SHALL NOT list them in the scopes of its other clients. The tokens of the other clients of the realm SHALL keep every claim that the platform and the tests read from them, for example `sub`, `preferred_username`, `realm_access.roles`, and the audiences. The Kind realm tests (`scripts/kind/render-realm-config_test.sh`, `make kind-realm-it`) and the Kind e2e suites, including the console suite, SHALL pass with them.
 
 The API server tests SHALL cover `PlatformServiceAccountIdentityService`: the `PermissionDenied` refusal for a user caller and for a `platform:admin`, a list and a watch that return only imported accounts, the delete event, the `observed_generation` range check, the update of `keycloak_client_uuid` and `subject` after a recreate, and the report that makes no write when it equals the stored state.
 
@@ -2026,3 +2049,12 @@ CI SHALL exercise, against a real Keycloak and a real OpenShell gateway: account
 - WHEN the suite completes
 - THEN it SHALL have called the management API with a management token
 - AND it SHALL have run an OpenShell CLI command with a gateway token obtained through `hsctl connect gateway`
+
+#### Scenario: PLAT-PSA-18.02 -- Development realm has the built-in client scopes of a deployed realm
+
+- GIVEN the Kind cluster runs Keycloak with the realm import of `deploy/base/keycloak/keycloak.yaml`
+- WHEN a test lists the client scopes of the `hypershell` realm
+- THEN the list SHALL contain `service_account`, `basic`, and `organization`
+- AND the realm's default client scope lists SHALL NOT contain them
+- AND a token of each client that the realm import defines SHALL carry the claims that the platform reads from it
+- AND `make kind-realm-it` SHALL import a PlatformServiceAccount whose client has no default client scope and has the management scope and the telemetry scope as optional client scopes

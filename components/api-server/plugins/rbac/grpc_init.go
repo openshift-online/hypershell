@@ -164,6 +164,21 @@ func (r repositoryImportResolver) RepositoryExists(ctx context.Context, reposito
 	return true, nil
 }
 
+// LockForImportWrite takes the shared import lock of the Repository for the
+// transaction of an import write, so the write is serialized with a delete of
+// the Repository (PLAT-DATA-46, "Import writes"). It does not wait: while a
+// delete runs it fails, and the import write is refused as Unavailable.
+func (r repositoryImportResolver) LockForImportWrite(ctx context.Context, repositoryID string) error {
+	svc := repositories.Service(r.envServices)
+	if svc == nil {
+		return fmt.Errorf("repository service is not available")
+	}
+	if err := svc.LockForImportWrite(ctx, repositoryID); err != nil {
+		return fmt.Errorf("lock repository %s for an import write: %w", repositoryID, err)
+	}
+	return nil
+}
+
 // RepositoryImport reports the computed import_source and the
 // verified_commit_sha of a Repository (PLAT-DATA-38, PLAT-DATA-44, PLAT-DATA-11
 // "Source commit"). import_source is computed as the Repository presenter

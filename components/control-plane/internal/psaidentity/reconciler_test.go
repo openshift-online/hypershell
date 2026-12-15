@@ -3,6 +3,7 @@ package psaidentity
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -619,6 +620,20 @@ func TestFailedClientWriteReportsKeycloakClientPending(t *testing.T) {
 	h.pass()
 	if lastCondition(t, h.api, testID).GetReason() != ReasonKeycloakClientPending {
 		t.Fatal("want KeycloakClientPending")
+	}
+}
+
+// A default client scope that remains after the second read-back reports
+// KeycloakClientPending with a message that names the scope.
+// Verifies: PLAT-PSA-29.22
+func TestRemainingDefaultScopeReportsKeycloakClientPendingNamingTheScope(t *testing.T) {
+	h := newHarness(t, true, nil, account(testID, 1))
+	h.kc.convErr = errors.Join(serviceaccountkeycloak.ErrImportedClientWrite, fmt.Errorf("read back client: %w",
+		&serviceaccountkeycloak.DefaultScopesRemainError{Names: []string{"service_account"}}))
+	h.pass()
+	c := lastCondition(t, h.api, testID)
+	if c.GetReason() != ReasonKeycloakClientPending || !strings.Contains(c.GetMessage(), `still has default client scope "service_account"`) {
+		t.Fatalf("condition = %s: %q, want KeycloakClientPending naming the scope", c.GetReason(), c.GetMessage())
 	}
 }
 

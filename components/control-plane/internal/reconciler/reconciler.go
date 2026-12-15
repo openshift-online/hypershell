@@ -175,7 +175,7 @@ type GatewayReconciler struct {
 	// allowed_pod_labels of its own, and it applies to every workspace mode, so an
 	// integration labeling its own sandbox Pods works on a managed gateway; empty
 	// allows none (the OpenShell driver default). A gateway's own
-	// allowed_pod_labels (PLAT-DATA-46) is read from the watched Gateway, not from
+	// allowed_pod_labels (PLAT-DATA-47) is read from the watched Gateway, not from
 	// this deployment setting.
 	allowedPodLabels []string
 	// operatorNamespaceLabelKey is the administrator-approved label KEY used to
@@ -681,6 +681,22 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 			reconcileErr = fmt.Errorf("check destination TLS trust: %w", err)
 			return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(reconcileErr), reason)
 		}
+		// A gateway provisioned before verify-full has no verified uri Secret:
+		// re-provision it without a spec change. A rotated database CA is copied
+		// to the mounted ConfigMap here, with no Helm rollout.
+		var needsDBMigration bool
+		if r.database.AdminCredentialsDir != "" {
+			needsDBMigration, err = gateway.TenantDatabaseNeedsMigration(ctx, r.clientset, gw.GetNamespace())
+			if err == nil && !needsDBMigration {
+				err = gateway.RefreshDatabaseCA(ctx, r.clientset, gw.GetNamespace(), r.database)
+			}
+		}
+		if err != nil {
+			outcome = cpotel.OutcomeRetryable
+			reason = cpotel.ReasonDependencyNotReady
+			reconcileErr = fmt.Errorf("check gateway database migration: %w", err)
+			return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(reconcileErr), reason)
+		}
 		// A fleet-defaults change rolls gateway pods so the sidecar env matches
 		// the bundle (PLAT-PGP-08.04, CTRL-CORE-22.05).
 		needsDefaultsUpdate, err := r.policyDefaultsNeedUpdate(ctx, gw.GetNamespace())
@@ -695,13 +711,16 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		// converged generation behind a Failed outcome. Re-run provisioning until
 		// a pass succeeds, or the failure is reported forever (OSG-HLTH-03.08).
 		lastPassFailed := lastProvisioningPassFailed(gw)
-		if !needsTrustUpdate && !needsDefaultsUpdate && !lastPassFailed {
+		if !needsTrustUpdate && !needsDefaultsUpdate && !needsDBMigration && !lastPassFailed {
 			slog.DebugContext(ctx, "Gateway converged, skipping reconciliation", "gateway_id", event.ResourceID, "generation", gw.Generation)
 			outcome = cpotel.OutcomeNoop
 			return nil
 		}
 		if needsDefaultsUpdate {
 			slog.InfoContext(ctx, "Fleet policy defaults changed; re-rendering converged gateway", "gateway_id", event.ResourceID)
+		}
+		if needsDBMigration {
+			slog.InfoContext(ctx, "Gateway database uses the legacy connection; migrating to verify-full", "gateway_id", event.ResourceID)
 		}
 		if lastPassFailed {
 			slog.InfoContext(ctx, "Last provisioning pass failed; re-provisioning converged gateway", "gateway_id", event.ResourceID, "phase", gw.GetPhase())
