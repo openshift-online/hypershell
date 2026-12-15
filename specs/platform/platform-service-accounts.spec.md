@@ -1120,9 +1120,22 @@ A refused declaration SHALL NOT stop the import of the other declarations. When 
 
 **Reporting.** The import SHALL write each refusal of this requirement, and each refused prune, to the `Repository` `status` field (PLAT-DATA-10), which `hsctl get repository` shows (CLI-EXT-03). The import SHALL check the manifest against PLAT-PSA-26 before it calls the API server, and SHALL report `invalid_manifest` for a break without a write. When the API server refuses a write, the import SHALL take the reason code from the refusal (PLAT-PSA-28). The API server uses the same reason codes, so one error has one code on both paths. Each report SHALL name the declared account and one reason code: `invalid_manifest`, `foreign_repository`, `invalid_owner`, `name_taken`, `repository_not_verified`, `invalid_content`, `not_default_branch_root`, or `prune_refused`. For `not_default_branch_root`, the report SHALL also name the branch and the path that the import read and the forge default branch, or say that the forge default branch could not be read. A report SHALL contain no secret and no token. The import SHALL remove a report when its cause no longer holds.
 
-**Status format.** The `RepositoryReconciler` SHALL be the only writer of the `Repository` `status`. The value SHALL hold one line for each report, in the form `PlatformServiceAccount/<name>: <reason>: <detail>`, ordered by account name and then by reason code. `<detail>` SHALL be on one line and SHALL name the item that failed, as PLAT-PSA-28 ("Refusals") defines for the API server message. When there is no report, the value SHALL be the empty string. The import SHALL write the value through the status-only `Repository` write of SEC-RBAC-38, and only when the new value differs from the stored value, so a pass over unchanged repository state makes no write. A pass that cannot read or render the content of the `Repository` SHALL leave the value unchanged.
+**Import errors.** An import error is a failure of the PlatformServiceAccount phase of a pass that is not a refusal: a call to the API server that fails without a reason of PLAT-PSA-28 (for example `Unavailable` at step 1, or `Unavailable` when the realm directory is not available at step 7), or a failure in the control plane before the call. The import SHALL write each import error of a pass to the `Repository` `status` with the reason category `import_error`, so that the `status` names the failure that stops the import and keeps no reason that the pass did not find. `import_error` is not an `ErrorInfo` reason: the API server never returns it, and only the import writes it.
 
-**Re-evaluation.** A pass that ends with at least one report SHALL NOT count as a successful import for the conditional fetch (`control-plane.spec.md`, CTRL-CORE-06). The next pass SHALL read the content again and check each refused declaration again, because the cause can go away without a commit: for example, an owner joins the realm directory, a conflicting account is deleted, or the sole-owned gateway gets another owner.
+- **Account line.** An import error of one declared or owned account SHALL be the line `PlatformServiceAccount/<name>: import_error: <operation> failed (<code>)`, followed by `: <message>` when `<message>` is not empty. `<operation>` is the API server call that failed: `create`, `update`, `delete`, or `disable`.
+- **Phase line.** An import error that is not tied to one account SHALL be the line `PlatformServiceAccount: import_error: <operation> failed (<code>)`, followed by `: <message>` when `<message>` is not empty. `<operation>` is `list owned accounts` when the import cannot list the accounts of the `Repository` (`ListPlatformServiceAccounts`), and `list CI providers` when it cannot read the `CIProvider` registry that resolves each credential's `provider`. A pass SHALL write at most one phase line for each operation, also when the failure stops more than one declaration. When the import cannot list the accounts of the `Repository`, it SHALL create, change, prune, and disable no account in that pass, and the phase line SHALL be the only line. When it cannot read the `CIProvider` registry, it SHALL still report each refusal that it can find without the registry, for example `invalid_manifest`.
+- **Code.** `<code>` SHALL be the canonical name of the gRPC status code of the error, for example `Unavailable` or `DeadlineExceeded`. It SHALL be `Unknown` when the error carries no gRPC status.
+- **Message.** `<message>` SHALL be the gRPC status message of the error, not the chain of wrapped errors, after these steps in this order:
+  1. Make it one line, as for `<detail>` ("Status format").
+  2. Replace each of these with `[redacted]`: a URL (`<scheme>://` up to the next white space); an IPv4 or IPv6 address, with its port when present; a host name with a port (`<host>:<port>`); a dotted host name whose last label is `svc`, `local`, or `internal`; the credential that follows `Bearer ` or `Basic `; a JSON Web Token (three base64url segments joined by `.`, the first starting with `eyJ`); the value of a `<key>=<value>` or `<key>: <value>` pair whose key contains, ASCII case-insensitively, `token`, `secret`, `password`, `credential`, `authorization`, `apikey`, or `api_key`; and each run of 32 or more characters from `A`-`Z`, `a`-`z`, `0`-`9`, `+`, `/`, `=`, and `_`.
+  3. Cut the result to at most 300 characters (Unicode code points). A cut message SHALL end with `...`, inside the 300 characters.
+
+  Thus `<message>` contains no token, no secret value, and no internal host name, and its length is at most 300 characters. The import SHALL remove an import error line when a later pass no longer finds that import error.
+- **Logs.** The import SHALL log each import error once per pass, with `repository_id`, the account name (none for a phase line), `<operation>`, and `<code>`. The log entry follows the secret rules of `standards/security/security.spec.md` (SEC-STD-01).
+
+**Status format.** The `RepositoryReconciler` SHALL be the only writer of the `Repository` `status`. The value SHALL hold one line for each report, in the form `PlatformServiceAccount/<name>: <reason>: <detail>`, and one line for each import error, in the form of "Import errors". The phase lines SHALL come first, ordered by `<operation>`. The account lines SHALL follow, ordered by account name and then by reason code, where `import_error` sorts with the reason codes. `<detail>` SHALL be on one line and SHALL name the item that failed, as PLAT-PSA-28 ("Refusals") defines for the API server message. When there is no report and no import error, the value SHALL be the empty string. The value SHALL describe only the pass that writes it: it SHALL keep no line of an earlier pass. A pass that runs the PlatformServiceAccount phase SHALL write the value also when that phase has import errors. The import SHALL write the value through the status-only `Repository` write of SEC-RBAC-38, and only when the new value differs from the stored value, so a pass over unchanged repository state, or a pass that finds the same import errors again, makes no write. A pass that cannot read or render the content of the `Repository` SHALL leave the value unchanged.
+
+**Re-evaluation.** A pass that ends with at least one report or import error SHALL NOT count as a successful import for the conditional fetch (`control-plane.spec.md`, CTRL-CORE-06). The next pass SHALL read the content again and check each refused or failed declaration again, because the cause can go away without a commit: for example, an owner joins the realm directory, a conflicting account is deleted, the sole-owned gateway gets another owner, or the API server is available again. A later pass that imports the declaration SHALL replace its `import_error` line, as it replaces a report.
 
 **Owners.** The owners of an imported account SHALL be the users that its manifest lists in `spec.owners`. Each import pass SHALL converge the account's owners to that list. The owner maximum and the human-owner rule of PLAT-PSA-05 apply. The user who registered the `Repository` SHALL get no right on the account from the registration.
 
@@ -1251,6 +1264,43 @@ A refused declaration SHALL NOT stop the import of the other declarations. When 
 - THEN the import SHALL try the delete again and SHALL NOT call the disable again
 - AND after `fs-123` gets another owner, the next pass SHALL delete `fullsend-hosted` and remove the `prune_refused` report
 
+#### Scenario: PLAT-PSA-27.17 -- Failed create replaces an earlier reason
+
+- GIVEN the `status` of R1 is `PlatformServiceAccount/fullsend-hosted: invalid_owner: <detail>` from an earlier pass
+- AND the manifest of `fullsend-hosted` is fixed at a new commit
+- WHEN the next pass calls `CreatePlatformServiceAccount` for `fullsend-hosted` and the call fails with `Unavailable` and no reason
+- THEN the `status` of R1 SHALL be the one line `PlatformServiceAccount/fullsend-hosted: import_error: create failed (Unavailable)`, followed by `: <message>` when the sanitized message is not empty
+- AND the `status` SHALL NOT contain `invalid_owner`
+- AND the import SHALL log the error once, with `repository_id` R1, `fullsend-hosted`, `create`, and `Unavailable`
+
+#### Scenario: PLAT-PSA-27.18 -- CIProvider registry cannot be read
+
+- GIVEN R1's `.hypershell` root declares `fullsend-hosted` and `ci-bot`, and the manifest of `ci-bot` has no `spec.owners`
+- WHEN the import cannot read the `CIProvider` registry, and the call fails with `DeadlineExceeded`
+- THEN the `status` of R1 SHALL be the two lines `PlatformServiceAccount: import_error: list CI providers failed (DeadlineExceeded)` and `PlatformServiceAccount/ci-bot: invalid_manifest: <detail>`, in this order, with `: <message>` after the first line when the sanitized message is not empty
+- AND the import SHALL create and change no account for `fullsend-hosted` in that pass
+
+#### Scenario: PLAT-PSA-27.19 -- Same import error is written once and removed when it goes away
+
+- GIVEN a pass wrote `PlatformServiceAccount/fullsend-hosted: import_error: create failed (Unavailable)` to the `status` of R1
+- WHEN the next pass fails with the same error and the same sanitized message
+- THEN the import SHALL NOT write the `status` of R1
+- AND when a later pass creates `fullsend-hosted` and finds no report, it SHALL set the `status` of R1 to the empty string
+
+#### Scenario: PLAT-PSA-27.20 -- Import error message holds no secret and is bounded
+
+- GIVEN a create of `fullsend-hosted` fails with `Internal` and the message `token=s3cr3t-value Bearer abc.def dial tcp 10.0.0.5:9000 hypershell-api.hypershell.svc`, followed by 1000 more characters of words separated by spaces
+- WHEN the import writes the `status` of R1
+- THEN the `import_error` line of `fullsend-hosted` SHALL contain none of `s3cr3t-value`, `abc.def`, `10.0.0.5`, `9000`, or `hypershell-api.hypershell.svc`
+- AND its `<message>` SHALL be at most 300 characters and end with `...`
+
+#### Scenario: PLAT-PSA-27.21 -- Refusals keep their reason codes
+
+- GIVEN R1's `.hypershell` root declares `fullsend-hosted` with `spec.owners` `[ghost]`, and the realm directory has no user `ghost`
+- WHEN the API server refuses the create with `InvalidArgument` and the reason `invalid_owner`
+- THEN the `status` of R1 SHALL be the one line `PlatformServiceAccount/fullsend-hosted: invalid_owner: <detail>`
+- AND it SHALL contain no `import_error` line
+
 ### Requirement: PLAT-PSA-28 -- Import Write Path
 
 The API server SHALL serve the gRPC service `hypershell.v1.PlatformServiceAccountService`. It is the only path that creates an imported account, changes it, or sets federated credentials (PLAT-PSA-24, PLAT-PSA-27).
@@ -1294,7 +1344,7 @@ Each response SHALL carry the account with the fields of the REST representation
 | 6 | Self-trust (PLAT-PSA-27, refusal 2) | `PermissionDenied` | `foreign_repository` |
 | 7 | Owners: each username is resolved as PLAT-PSA-22 steps 1, 2, and 4 define. A refusal at step 1 or step 2 refuses the write. | `InvalidArgument` | `invalid_owner` |
 
-At step 7, the API server SHALL complete PLAT-PSA-22 steps 1 and 2 for every username before it creates any user record under PLAT-PSA-22 step 4. Thus a request with one valid owner and one unknown owner creates no user record. When the realm directory is not available at step 7, the API server SHALL return `Unavailable` with no reason. The import then keeps the last imported state and tries again on a later pass.
+At step 7, the API server SHALL complete PLAT-PSA-22 steps 1 and 2 for every username before it creates any user record under PLAT-PSA-22 step 4. Thus a request with one valid owner and one unknown owner creates no user record. When the realm directory is not available at step 7, the API server SHALL return `Unavailable` with no reason. The import then keeps the last imported state, writes an import error for the account (PLAT-PSA-27, "Import errors"), and tries again on a later pass.
 
 An update, delete, or disable of an account ID that does not exist or is deleted SHALL return `NotFound` with no reason. A delete or disable of an account whose `repository_id` is not the metadata `Repository` SHALL return `PermissionDenied` with the reason `name_taken`. A delete that PLAT-PSA-13 refuses because of sole gateway ownership SHALL return `FailedPrecondition` with the reason `prune_refused`.
 
