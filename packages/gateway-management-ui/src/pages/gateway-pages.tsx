@@ -45,6 +45,7 @@ import { GatewayRowActions } from "../gateways/gateway-row-actions";
 import { GatewayStatus } from "../gateways/gateway-status";
 import {
   ResourceTable,
+  type GatewayCollectionStateChangeReason,
   type ResourceTableColumn,
   type ResourceTableState,
   type ResourceTableStateChangeReason,
@@ -68,7 +69,7 @@ export interface GatewaysPageProps {
   gateways?: readonly GatewayConnection[];
   onCollectionStateChange?: (
     collectionState: GatewayListRequest,
-    reason: ResourceTableStateChangeReason,
+    reason: GatewayCollectionStateChangeReason,
   ) => void;
   onDismissDeletedGateway?: () => void;
   onRefresh?: () => unknown;
@@ -221,7 +222,7 @@ export function GatewaysPage({
     if (pageExceedsResults && onCollectionStateChange) {
       onCollectionStateChange(
         { ...currentCollectionState, page: lastGatewayPage },
-        "page",
+        "page-correction",
       );
     }
   }, [
