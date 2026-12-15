@@ -14,7 +14,7 @@ import (
 // An import write that the API server refuses because the Repository was
 // deleted while the pass ran ends the pass: no error (so no retry and no
 // import-failure log), no status write, and no recorded revision.
-// Verifies: CTRL-CORE-06.34
+// Verifies: CTRL-CORE-06.35
 func TestReconcileRepository_DeletedDuringPassEndsPass(t *testing.T) {
 	writer := newFakeImportWriter()
 	writer.failKinds = map[string]error{"SandboxTemplate": status.Error(codes.PermissionDenied, "forbidden")}
@@ -44,7 +44,7 @@ func TestReconcileRepository_DeletedDuringPassEndsPass(t *testing.T) {
 
 // An import write that is Unavailable because the delete held the import lock,
 // followed by a read that finds the Repository gone, ends the pass too.
-// Verifies: CTRL-CORE-06.34
+// Verifies: CTRL-CORE-06.35
 func TestReconcileRepository_LockedWriteThenDeletedEndsPass(t *testing.T) {
 	writer := newFakeImportWriter()
 	writer.failKinds = map[string]error{"SandboxTemplate": status.Error(codes.Unavailable, "locked by a delete in progress")}
@@ -60,7 +60,7 @@ func TestReconcileRepository_LockedWriteThenDeletedEndsPass(t *testing.T) {
 
 // A PermissionDenied import write for a Repository that still exists is an
 // import failure, reported as before.
-// Verifies: CTRL-CORE-06.34
+// Verifies: CTRL-CORE-06.35
 func TestReconcileRepository_RefusedWriteForLiveRepositoryFails(t *testing.T) {
 	writer := newFakeImportWriter()
 	writer.failKinds = map[string]error{"SandboxTemplate": status.Error(codes.PermissionDenied, "forbidden")}
@@ -97,7 +97,7 @@ func TestReconcileRepository_NoRefusalNoRepositoryRead(t *testing.T) {
 // After the delete event, and when the drift re-check no longer lists the
 // Repository, the reconciler drops its state and makes no read and no write
 // for it.
-// Verifies: CTRL-CORE-06.34
+// Verifies: CTRL-CORE-06.35
 func TestRepositoryReconciler_DeletedRepositoryGetsNoWrite(t *testing.T) {
 	writer := newFakeImportWriter()
 	fetcher := &fakeFetcher{fsys: twoResourceFS(t), root: "/"}
@@ -137,7 +137,7 @@ func TestRepositoryReconciler_DeletedRepositoryGetsNoWrite(t *testing.T) {
 // A legacy pass whose import write is refused because the Repository was
 // deleted ends before the verification read: no forge read for the
 // verification, no pull request search, and no report.
-// Verifies: CTRL-CORE-06.34
+// Verifies: CTRL-CORE-06.35
 func TestReconcileRepository_LegacyDeletedDuringImportSkipsVerification(t *testing.T) {
 	h := newVerifyHarness(t)
 	h.publicRepo(commitC1)
@@ -161,7 +161,7 @@ func TestReconcileRepository_LegacyDeletedDuringImportSkipsVerification(t *testi
 
 // A report that the API server refuses because the Repository was deleted
 // while the verification read ran ends the pass with no error.
-// Verifies: CTRL-CORE-06.34
+// Verifies: CTRL-CORE-06.35
 func TestReconcileRepository_ReportRefusedForDeletedRepositoryEndsPass(t *testing.T) {
 	h := newVerifyHarness(t)
 	h.publicRepo(commitC1)
@@ -187,7 +187,7 @@ func TestReconcileRepository_ReportRefusedForDeletedRepositoryEndsPass(t *testin
 
 // A status write that fails because the delete committed after the import
 // writes ends the pass with no error and records no revision.
-// Verifies: CTRL-CORE-06.34
+// Verifies: CTRL-CORE-06.35
 func TestReconcileRepository_StatusWriteAfterDeleteEndsPass(t *testing.T) {
 	writer := newFakeImportWriter()
 	repos := &fakeRepoClient{updateErr: status.Error(codes.NotFound, "not found"), getErr: status.Error(codes.NotFound, "not found")}
@@ -214,7 +214,7 @@ func TestReconcileRepository_StatusWriteAfterDeleteEndsPass(t *testing.T) {
 // A held Repository that one drift listing misses (a delete between two page
 // reads moved it past a page boundary) keeps its state while a read still
 // finds it.
-// Verifies: CTRL-CORE-06.35
+// Verifies: CTRL-CORE-06.36
 func TestRepositoryReconciler_DriftListMissKeepsLiveRepository(t *testing.T) {
 	fetcher := &fakeFetcher{fsys: twoResourceFS(t), root: "/"}
 	r1 := repo("r1")

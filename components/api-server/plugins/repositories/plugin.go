@@ -127,6 +127,8 @@ func init() {
 		"registrant", "verification_state", "verification_reason",
 		"forge_repository_id", "forge_owner_id", "forge_full_name", "forge_default_branch",
 		"verified_at", "verified_commit_sha", "verification_requested_at",
+		"last_checked_at", "last_check_reason", "last_check_message",
+		"verification_request_answered_at",
 	); err != nil {
 		slog.Error("Could not register Repository searchable fields; every search and orderBy field will be refused", "error", err)
 	}
@@ -134,6 +136,7 @@ func init() {
 	db.RegisterMigration(migration())
 	db.RegisterMigration(verificationMigration())
 	db.RegisterMigration(pullRequestDisplayMigration())
+	db.RegisterMigration(lastCheckMigration())
 }
 
 // repositoryGRPCResources declares every RepositoryService method: the

@@ -122,6 +122,10 @@ func PresentRepository(r *Repository, v view, withChallenge bool) openapi.Reposi
 	out.PendingExpiresAt = *expires
 	out.VerifiedAt = *openapi.NewNullableTime(r.VerifiedAt)
 	out.VerificationRequestedAt = *openapi.NewNullableTime(r.VerificationRequestedAt)
+	out.VerificationRequestAnsweredAt = *openapi.NewNullableTime(r.VerificationRequestAnsweredAt)
+	out.LastCheckedAt = *openapi.NewNullableTime(r.LastCheckedAt)
+	out.LastCheckReason = openapi.PtrString(r.LastCheckReason)
+	out.LastCheckMessage = openapi.PtrString(r.LastCheckMessage)
 	if r.PullRequestNumber != nil && r.PullRequestUrl != nil && v.stateOf(r) != repoverify.StateVerified {
 		// title and author are untrusted plain text from the forge
 		// (PLAT-DATA-40, "Pull request detection").

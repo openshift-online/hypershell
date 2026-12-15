@@ -207,6 +207,7 @@ The control plane SHALL export OpenTelemetry metrics for reconciliation and watc
 | `gateway.sandbox.idle` | Gauge | `{sandbox}` | Cluster-local idle active sandbox count |
 | `reconcile.errors` | Counter | `{error}` | Count of failed reconciliations |
 | `watch.reconnects` | Counter | `{reconnect}` | Count of watch stream reconnections |
+| `hypershell.forge.read.failures` | Counter | `{read}` | Failed forge reads of the `Repository` verification, the pull request search, and the import, with the one attribute `reason` (`credential_rejected`, `rate_limited`, `server_error`, `timeout`, `invalid_response`); exported to Prometheus as `hypershell_forge_read_failures_total` ([`control-plane.spec.md`](./control-plane.spec.md) CTRL-CORE-06, "Forge read health") |
 
 The queue metrics SHALL have a `resource.kind` attribute. They SHALL NOT have a
 resource identifier attribute. Queue depth SHALL include only keys in the ready

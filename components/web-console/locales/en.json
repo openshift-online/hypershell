@@ -7787,6 +7787,66 @@
     "defaultMessage": "The repository verified this registration.",
     "description": "Guidance text of the Verified kind."
   },
+  "app.repositories.lastCheck.detailsValue": {
+    "defaultMessage": "{time} ({label})",
+    "description": "Value of the Last check item in the Details list. {time} is the localized date and time of the check, {label} the short label of its outcome."
+  },
+  "app.repositories.lastCheck.forgeCredentialRejected.explanation": {
+    "defaultMessage": "The forge rejected the HyperShell forge credential, HyperShell couldn't read the repository without it, and a platform operator needs to replace the credential.",
+    "description": "One-sentence explanation of the last check reason ForgeCredentialRejected."
+  },
+  "app.repositories.lastCheck.forgeCredentialRejected.label": {
+    "defaultMessage": "Forge credential rejected",
+    "description": "Short label of the last check reason ForgeCredentialRejected."
+  },
+  "app.repositories.lastCheck.forgeUnavailable.explanation": {
+    "defaultMessage": "HyperShell couldn't read the repository from the forge.",
+    "description": "One-sentence explanation of the last check reason ForgeUnavailable."
+  },
+  "app.repositories.lastCheck.forgeUnavailable.label": {
+    "defaultMessage": "Forge unavailable",
+    "description": "Short label of the last check reason ForgeUnavailable."
+  },
+  "app.repositories.lastCheck.none.label": {
+    "defaultMessage": "Unknown",
+    "description": "Label of a last check that reports no reason."
+  },
+  "app.repositories.lastCheck.notYet": {
+    "defaultMessage": "HyperShell hasn't checked the repository yet.",
+    "description": "Last check before HyperShell has checked the repository for the first time."
+  },
+  "app.repositories.lastCheck.observed.explanation": {
+    "defaultMessage": "HyperShell read the repository.",
+    "description": "One-sentence explanation of the last check reason Observed."
+  },
+  "app.repositories.lastCheck.observed.label": {
+    "defaultMessage": "Repository read",
+    "description": "Short label of the last check reason Observed."
+  },
+  "app.repositories.lastCheck.observedText": {
+    "defaultMessage": "HyperShell read the repository at {time}.",
+    "description": "Last check that read the repository. {time} is the localized date and time of the check."
+  },
+  "app.repositories.lastCheck.retry": {
+    "defaultMessage": "HyperShell tries again at the next check: a verification request, the hourly re-check, or the end of a forge rate-limit wait.",
+    "description": "When HyperShell checks the repository again after a failed check."
+  },
+  "app.repositories.lastCheck.stateSource": {
+    "defaultMessage": "The state and the reason on this page come from the last check that read the repository.",
+    "description": "Says that a failed check did not change the state and the reason of the registration."
+  },
+  "app.repositories.lastCheck.status": {
+    "defaultMessage": "{label} at {time}",
+    "description": "Status text of a last check that did not read the repository. {label} is the short label of the outcome, {time} the localized date and time of the check."
+  },
+  "app.repositories.lastCheck.title": {
+    "defaultMessage": "Last check",
+    "description": "Label of the last check at the top of the Verification section and in the Details list."
+  },
+  "app.repositories.lastCheck.unknown.explanation": {
+    "defaultMessage": "The console doesn't know the outcome of this check.",
+    "description": "Explanation of a last check reason that the console does not know."
+  },
   "app.repositories.list.activeFilters": {
     "defaultMessage": "Active filters",
     "description": "Accessible name of the active filter chips group."
@@ -8103,6 +8163,22 @@
     "defaultMessage": "Verify now",
     "description": "Verify now button."
   },
+  "app.repositories.verify.answer.notVerified": {
+    "defaultMessage": "HyperShell read the repository. The registration isn't Verified yet: {reason}.",
+    "description": "Announcement when the answer to a verification request read the repository and did not verify it. {reason} is the short label of the verification reason."
+  },
+  "app.repositories.verify.answer.readFailed": {
+    "defaultMessage": "HyperShell couldn't read the repository: {reason}.",
+    "description": "Announcement when the answer to a verification request is a failed check. {reason} is the short label of the last check reason."
+  },
+  "app.repositories.verify.answer.unknown": {
+    "defaultMessage": "HyperShell answered the verification request. The console doesn't know the outcome of the check: {reason}.",
+    "description": "Announcement when the answer to a verification request has a last check reason that the console does not know. {reason} is the raw value."
+  },
+  "app.repositories.verify.answer.verified": {
+    "defaultMessage": "HyperShell checked the repository. The registration is Verified.",
+    "description": "Announcement when the answer to a verification request is a Verified registration."
+  },
   "app.repositories.verify.available": {
     "defaultMessage": "You can request a verification again.",
     "description": "Live announcement when Verify now is available again."
@@ -8122,6 +8198,10 @@
   "app.repositories.verify.hourNote": {
     "defaultMessage": "Without a request, verification can take up to one hour after the file is committed.",
     "description": "Note next to Verify now."
+  },
+  "app.repositories.verify.notAnswered": {
+    "defaultMessage": "HyperShell hasn't answered the verification request yet. This page shows the result when it arrives.",
+    "description": "Shown when the page stopped waiting for the answer to a verification request."
   },
   "app.repositories.verify.unavailable": {
     "defaultMessage": "Verification is disabled on this instance.",

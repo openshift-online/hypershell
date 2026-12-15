@@ -45,7 +45,8 @@ var repositoryCmd = &cobra.Command{
 	Short:   "Request a verification of a repository registration now",
 	Long: "Ask HyperShell to read the registration file of the repository now, instead of at the hourly check.\n\n" +
 		"The registrant, an owner, or a platform admin may request a verification, once a minute for each\n" +
-		"repository. The result appears in the repository within seconds: run hsctl get repository ID.\n" +
+		"repository. The result appears in the repository within seconds, also when HyperShell cannot read the\n" +
+		"repository (the last check shows the failed read): run hsctl get repository ID.\n" +
 		"Standard output is the JSON object of the repository.",
 	Args: cobra.ExactArgs(1),
 	RunE: runRepository,
@@ -97,7 +98,8 @@ func runRepository(cmd *cobra.Command, argv []string) error {
 // AcceptedMessage is the standard error of a 202 Accepted (CLI-RVER-02).
 func AcceptedMessage(id string) string {
 	id = registrationguidance.Plain(id)
-	return "The verification of repository " + id + " was requested. The result appears in the repository within seconds:\n" +
+	return "The verification of repository " + id + " was requested. The result appears in the repository within seconds, " +
+		"also when HyperShell cannot read the repository (the last check shows the failed read):\n" +
 		"  hsctl get repository " + id + "\n" +
 		"Without a request, verification can take up to one hour after the file is committed.\n"
 }

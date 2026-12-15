@@ -67,7 +67,11 @@ function fakeOperations(scenario: Scenario): RepositoryRegistrationOperations {
               statusCode: 429,
             }),
           )
-        : Promise.resolve(),
+        : Promise.resolve({
+            verificationRequestedAt:
+              scenario.repository?.verificationRequestedAt ??
+              "2026-12-01T09:40:00.123456Z",
+          }),
   };
 }
 
@@ -264,6 +268,87 @@ export const RateLimited: Story = {
     await userEvent.click(
       await canvas.findByRole("button", { name: "Verify now" }),
     );
+  },
+};
+
+/** A registration that the control plane has not reported on yet. */
+function notCheckedRepository(): RepositoryRegistration {
+  const repository: RepositoryRegistration = { ...base, lastCheckReason: "" };
+  delete repository.lastCheckedAt;
+  return repository;
+}
+
+export const NotCheckedYet: Story = {
+  args: { repository: notCheckedRepository() },
+  name: "Not checked yet",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const notChecked = await canvas.findAllByText(
+      "HyperShell hasn't checked the repository yet.",
+    );
+    await expect(notChecked[0]).toBeVisible();
+  },
+};
+
+export const LastCheckFailed: Story = {
+  // A failed check keeps the state and the reason of the last check that read
+  // the repository (WEB-REPO-05).
+  args: {
+    repository: {
+      ...base,
+      lastCheckedAt: "2026-12-01T10:15:00Z",
+      lastCheckMessage:
+        "HyperShell could not read the default branch commit: the forge answered with a server error.",
+      lastCheckReason: "ForgeUnavailable",
+    },
+  },
+  name: "Last check failed",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText(
+        "HyperShell couldn't read the repository from the forge.",
+      ),
+    ).toBeVisible();
+  },
+};
+
+export const ForgeCredentialRejected: Story = {
+  args: {
+    repository: {
+      ...base,
+      lastCheckedAt: "2026-12-01T10:15:00Z",
+      lastCheckMessage:
+        "The forge rejected the credential that HyperShell uses to read this repository.",
+      lastCheckReason: "ForgeCredentialRejected",
+    },
+  },
+  name: "Forge credential rejected",
+};
+
+export const RequestNotAnsweredYet: Story = {
+  // The request is accepted and the registration never answers it. The
+  // success message shows while the page refetches; when the one-minute
+  // refetch limit passes, the page says that HyperShell has not answered the
+  // request yet (WEB-REPO-07.06).
+  args: {
+    repository: {
+      ...base,
+      verificationRequestAnsweredAt: "2026-12-01T09:31:12Z",
+    },
+    verify: "accepted",
+  },
+  name: "Request not answered yet",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Verify now" }),
+    );
+    await expect(
+      await canvas.findByText(
+        "Verification requested. The result appears on this page within seconds.",
+      ),
+    ).toBeVisible();
   },
 };
 

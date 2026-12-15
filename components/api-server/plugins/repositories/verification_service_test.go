@@ -937,9 +937,10 @@ func TestVerificationRepositoryBecomesPrivate(t *testing.T) {
 	}
 }
 
-// The same matching report a second time writes nothing and emits no event.
+// The same matching report a second time changes only last_checked_at and
+// emits one update event.
 // Verifies: PLAT-DATA-40.06
-func TestVerificationUnchangedReportWritesNothing(t *testing.T) {
+func TestVerificationUnchangedReportChangesOnlyTheCheckTime(t *testing.T) {
 	vfSettings(t, repoverify.ModeEnforce, vfInstance)
 	vfUseForge(t, nil)
 	f := newVFFixture(vfValid("maint-1"))
@@ -951,19 +952,158 @@ func TestVerificationUnchangedReportWritesNothing(t *testing.T) {
 		t.Fatalf("first report: err %v", err)
 	}
 	before := f.dao.stored(r1.ID)
-	writes, events := f.dao.writeCount(), f.events.total()
+	if before.LastCheckedAt == nil || before.LastCheckReason != CheckReasonObserved || before.LastCheckMessage != "" {
+		t.Fatalf("check fields after the first report = %v/%q/%q, want a time/Observed/empty", before.LastCheckedAt, before.LastCheckReason, before.LastCheckMessage)
+	}
+	events := f.events.total()
 
 	if _, err := f.svc.ReportObservation(context.Background(), r1.ID, report()); err != nil {
 		t.Fatalf("second report: %v", err)
 	}
-	if f.dao.writeCount() != writes {
-		t.Fatalf("writes = %d, want %d", f.dao.writeCount(), writes)
+	after := f.dao.stored(r1.ID)
+	if !sameVerification(before, after) || after.Challenge != before.Challenge ||
+		!timeEqual(after.VerificationRequestedAt, before.VerificationRequestedAt) || after.LastCheckReason != CheckReasonObserved {
+		t.Fatal("the unchanged report changed a field other than last_checked_at")
 	}
-	if f.events.total() != events {
-		t.Fatalf("events = %d, want %d", f.events.total(), events)
+	if after.LastCheckedAt == nil || after.LastCheckedAt.Before(*before.LastCheckedAt) {
+		t.Fatalf("last_checked_at = %v, want the time of the second report", after.LastCheckedAt)
 	}
-	if !vfSameStored(before, f.dao.stored(r1.ID)) {
-		t.Fatal("the unchanged report changed the stored registration")
+	if n := f.events.of(r1.ID, api.UpdateEventType); f.events.total() != events+1 || n < 1 {
+		t.Fatalf("events = %d, want %d (one update event)", f.events.total(), events+1)
+	}
+}
+
+// vfReadFailed is a failed check with the given cause and read.
+func vfReadFailed(readFailure, failedRead string) *Observation {
+	return &Observation{Result: ResultReadFailed, ReadFailure: readFailure, FailedRead: failedRead, PullRequestSearch: PullRequestSearchSkipped}
+}
+
+// A failed check keeps the state, the reason, and the pull request, and shows
+// the cause in the check fields; a later FOUND report shows Observed. A
+// Verified registration in enforce stays Verified and keeps its import.
+// Verifies: PLAT-DATA-40.11
+func TestVerificationFailedCheckKeepsTheState(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f := newVFFixture(vfValid("maint-1"))
+	r1 := f.vfPending(t, "https://github.com/acme/app", "user-a", "123", "456")
+	o := vfFound("123", "456", "acme/app", vfShaC1, nil)
+	o.PullRequestSearch = PullRequestSearchDone
+	o.PullRequestCandidates = []PullRequestCandidate{
+		vfCandidate(42, "Register hsreg-r1", "contrib-1", vfFile(vfEntry(vfInstance, "123", r1.Challenge, "maint-1"))),
+	}
+	if _, err := f.svc.ReportObservation(context.Background(), r1.ID, o); err != nil {
+		t.Fatalf("report with the pull request: %v", err)
+	}
+	f.dao.mutate(r1.ID, func(r *Repository) { r.LastCheckedAt, r.LastCheckReason = nil, "" })
+	before := f.dao.stored(r1.ID)
+	events := f.events.total()
+
+	start := time.Now().UTC()
+	got, err := f.svc.ReportObservation(context.Background(), r1.ID, vfReadFailed(ReadFailureServerError, FailedReadDefaultBranchCommit))
+	if err != nil {
+		t.Fatalf("failed check: %v", err)
+	}
+	if got.VerificationState != repoverify.StatePending || got.VerificationReason != repoverify.ReasonRegistrationFileMissing {
+		t.Fatalf("state/reason = %s/%s, want Pending/RegistrationFileMissing", got.VerificationState, got.VerificationReason)
+	}
+	if !sameVerification(before, got) {
+		t.Fatal("a failed check changed a verification field, the forge identity, or the pull request")
+	}
+	if got.PullRequestNumber == nil || *got.PullRequestNumber != 42 {
+		t.Fatal("a failed check cleared the pull request")
+	}
+	if got.LastCheckedAt == nil || got.LastCheckedAt.Before(start) {
+		t.Fatalf("last_checked_at = %v, want the time of the report", got.LastCheckedAt)
+	}
+	if got.LastCheckReason != CheckReasonForgeUnavailable {
+		t.Fatalf("last_check_reason = %q, want ForgeUnavailable", got.LastCheckReason)
+	}
+	msg := got.LastCheckMessage
+	if !strings.Contains(msg, "default-branch commit") || !strings.Contains(msg, "server error") ||
+		strings.Contains(msg, "http") || strings.Contains(msg, "github.com") {
+		t.Fatalf("last_check_message = %q, want the read of the default-branch commit and a server error, with no URL", msg)
+	}
+	if f.events.total() != events+1 || f.events.of(r1.ID, api.UpdateEventType) < 1 {
+		t.Fatalf("events = %d, want one more update event", f.events.total())
+	}
+	shown := vfRepresentation(t, f.do(t, "get", "user-a", r1.ID, ""))
+	if shown.GetLastCheckReason() != CheckReasonForgeUnavailable || shown.GetLastCheckMessage() != msg || shown.GetLastCheckedAt().IsZero() {
+		t.Fatal("the representation does not show the check fields")
+	}
+
+	if got, err = f.svc.ReportObservation(context.Background(), r1.ID, vfFound("123", "456", "acme/app", vfShaC1, nil)); err != nil {
+		t.Fatalf("later FOUND report: %v", err)
+	}
+	if got.LastCheckReason != CheckReasonObserved || got.LastCheckMessage != "" {
+		t.Fatalf("after FOUND: last_check_reason/message = %q/%q, want Observed/empty", got.LastCheckReason, got.LastCheckMessage)
+	}
+
+	r2 := f.vfVerified(t, "https://github.com/acme/lib", "user-a", "789", "456", "maint-1")
+	got, err = f.svc.ReportObservation(context.Background(), r2.ID, vfReadFailed(ReadFailureCredentialRejected, FailedReadRepository))
+	if err != nil {
+		t.Fatalf("failed check of R2: %v", err)
+	}
+	if got.VerificationState != repoverify.StateVerified || got.LastCheckReason != CheckReasonForgeCredentialRejected {
+		t.Fatalf("R2 state/last_check_reason = %s/%s, want Verified/ForgeCredentialRejected", got.VerificationState, got.LastCheckReason)
+	}
+	if r2Shown := vfRepresentation(t, f.do(t, "get", "user-a", r2.ID, "")); !r2Shown.GetImportAllowed() {
+		t.Fatal("a failed check removed import_allowed of a Verified registration")
+	}
+}
+
+// A failed check without read_failure, with a commit_sha, or with
+// pull_request_search DONE is refused and changes nothing.
+// Verifies: PLAT-DATA-40.12
+func TestVerificationMalformedFailedCheckRefused(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f := newVFFixture(vfValid("maint-1"))
+	r1 := f.vfPending(t, "https://github.com/acme/app", "user-a", "123", "456")
+	before := f.dao.stored(r1.ID)
+
+	noCause := vfReadFailed("", FailedReadRepository)
+	withCommit := vfReadFailed(ReadFailureTimeout, FailedReadRepository)
+	withCommit.CommitSha = vfShaC1
+	searched := vfReadFailed(ReadFailureTimeout, FailedReadRepository)
+	searched.PullRequestSearch = PullRequestSearchDone
+	noRead := vfReadFailed(ReadFailureTimeout, "")
+	withFile := vfReadFailed(ReadFailureTimeout, FailedReadRegistrationFile)
+	withFile.RegistrationFile = []byte("x")
+	causeOnFound := vfFound("123", "456", "acme/app", vfShaC1, nil)
+	causeOnFound.ReadFailure = ReadFailureTimeout
+	for name, o := range map[string]*Observation{
+		"no read_failure": noCause, "commit_sha": withCommit, "search DONE": searched,
+		"no failed_read": noRead, "registration_file": withFile, "read_failure on FOUND": causeOnFound,
+	} {
+		_, err := f.svc.ReportObservation(context.Background(), r1.ID, o)
+		if status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("%s: err = %v, want InvalidArgument", name, err)
+		}
+	}
+	after := f.dao.stored(r1.ID)
+	if !vfSameStored(before, after) || after.LastCheckedAt != nil || f.events.total() != 0 {
+		t.Fatal("a refused failed check changed R1 or emitted an event")
+	}
+}
+
+// Each pair of read_failure and failed_read gives one fixed sentence with no
+// URL, no token, and no text from the forge.
+// Verifies: PLAT-DATA-40.11
+func TestFailedCheckMessages(t *testing.T) {
+	for cause := range readFailureCauses {
+		for read := range failedReadNames {
+			msg := checkMessage(cause, read)
+			if msg == "" || strings.Contains(msg, "%") || strings.Contains(msg, "http") || !strings.HasSuffix(msg, ".") {
+				t.Fatalf("checkMessage(%s, %s) = %q", cause, read, msg)
+			}
+		}
+	}
+	if got := checkMessage(ReadFailureRateLimited, FailedReadRegistrationFile); got != "The forge rate limit stopped the read of the registration file." {
+		t.Fatalf("rate-limited registration file message = %q", got)
+	}
+	if got := checkMessage(ReadFailureCredentialRejected, FailedReadRepository); got != "The forge rejected the HyperShell forge credential, and the read of the repository without it failed." {
+		t.Fatalf("credential-rejected repository message = %q", got)
 	}
 }
 
