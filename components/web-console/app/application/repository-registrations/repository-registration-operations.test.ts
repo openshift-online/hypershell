@@ -59,6 +59,7 @@ const repository: RepositoryRegistration = {
 function setup(overrides: Partial<RepositoryRegistrationControlPlane> = {}) {
   const published: RepositoryRegistrationProbe[] = [];
   const controlPlane: RepositoryRegistrationControlPlane = {
+    deleteRepository: vi.fn(() => Promise.resolve()),
     getRepository: vi.fn(() => Promise.resolve(repository)),
     listRepositories: vi.fn(() =>
       Promise.resolve({
@@ -186,15 +187,151 @@ describe("repository registration operations", () => {
     await operations.findVerifiedRepositoryRegistration(
       "https://github.com/acme/tools",
     );
+    await operations.deleteRepositoryRegistration("r1");
+    operations.recordRepositoryDeleteRequested("row", "single");
     const names = new Set<string>(
       repositoryRegistrationProbeCatalog.map(({ name }) => name),
     );
     for (const probe of published) {
       expect(names.has(probe.name)).toBe(true);
     }
-    expect(new Set(published.map((probe) => probe.fields.action))).toEqual(
-      new Set(repositoryRegistrationActions),
-    );
+    expect(names.size).toBe(new Set(published.map(({ name }) => name)).size);
+    expect(
+      new Set(
+        published.flatMap((probe) =>
+          "action" in probe.fields ? [probe.fields.action] : [],
+        ),
+      ),
+    ).toEqual(new Set(repositoryRegistrationActions));
+  });
+
+  // Verifies: WEB-REPO-09, WEB-REPO-16
+  it("publishes one started and one succeeded fact for a delete", async () => {
+    const { controlPlane, operations, published } = setup();
+    await operations.deleteRepositoryRegistration("r1");
+    expect(controlPlane.deleteRepository).toHaveBeenCalledWith("r1", {
+      correlationId: "correlation-1",
+    });
+    expect(published.map((probe) => probe.name)).toEqual([
+      "repository-registration.workflow.started",
+      "repository-registration.dependency.attempted",
+      "repository-registration.dependency.completed",
+      "repository-registration.workflow.completed",
+    ]);
+    expect(published.at(-1)?.fields).toEqual({
+      action: "delete",
+      failureKind: null,
+      outcome: "succeeded",
+      refusal: null,
+    });
+  });
+
+  // Verifies: WEB-REPO-09, WEB-REPO-16
+  it.each([
+    [
+      "in_use",
+      new RepositoryRegistrationOperationError("conflicted", {
+        code: "repository_in_use",
+        detail: "R1 is referenced by agent runtimes reviewer (ar-1).",
+        statusCode: 409,
+      }),
+    ],
+    [
+      "denied",
+      new RepositoryRegistrationOperationError("denied", { statusCode: 403 }),
+    ],
+    [
+      "already_deleted",
+      new RepositoryRegistrationOperationError("not-found", {
+        statusCode: 404,
+      }),
+    ],
+    [
+      "delete_incomplete",
+      new RepositoryRegistrationOperationError("unavailable", {
+        code: "repository_delete_incomplete",
+        detail: "Gateway gw-a remains.",
+        statusCode: 503,
+      }),
+    ],
+  ] as const)(
+    "ends a delete with the refusal %s and no reason text",
+    async (refusal, error) => {
+      const { operations, published } = setup({
+        deleteRepository: vi.fn(() => Promise.reject(error)),
+      });
+      await expect(operations.deleteRepositoryRegistration("r1")).rejects.toBe(
+        error,
+      );
+      const terminals = published.filter(
+        (probe) => probe.name === "repository-registration.workflow.completed",
+      );
+      expect(terminals).toHaveLength(1);
+      expect(terminals[0]?.fields).toMatchObject({
+        action: "delete",
+        outcome: "refused",
+        refusal,
+      });
+      const text = JSON.stringify(published);
+      expect(text).not.toContain("reviewer");
+      expect(text).not.toContain("gw-a");
+      expect(text).not.toContain("r1");
+    },
+  );
+
+  // Verifies: WEB-REPO-09, WEB-REPO-16.05
+  it.each([
+    [
+      new RepositoryRegistrationOperationError("unavailable", {
+        code: "session_store_unavailable",
+        statusCode: 503,
+      }),
+      "unavailable",
+    ],
+    [
+      new RepositoryRegistrationOperationError("conflicted", {
+        code: "HYPERSHELL-409",
+        statusCode: 409,
+      }),
+      "conflicted",
+    ],
+    [
+      new RepositoryRegistrationOperationError("unavailable", {
+        noResponse: true,
+      }),
+      "unavailable",
+    ],
+  ] as const)(
+    "ends any other delete failure without a refusal",
+    async (error, failureKind) => {
+      const { operations, published } = setup({
+        deleteRepository: vi.fn(() => Promise.reject(error)),
+      });
+      await expect(operations.deleteRepositoryRegistration("r1")).rejects.toBe(
+        error,
+      );
+      expect(published.at(-1)?.fields).toMatchObject({
+        action: "delete",
+        failureKind,
+        refusal: null,
+      });
+      expect(published.at(-1)?.fields).not.toMatchObject({
+        outcome: "succeeded",
+      });
+    },
+  );
+
+  // Verifies: WEB-REPO-09
+  it("records an opened delete confirmation with bounded fields only", () => {
+    const { operations, published } = setup();
+    operations.recordRepositoryDeleteRequested("guidance", "typed");
+    expect(published).toHaveLength(1);
+    expect(published[0]?.name).toBe("repository-registration.delete-requested");
+    expect(published[0]?.fields).toEqual({
+      confirmation: "typed",
+      entryPoint: "guidance",
+    });
+    expect(Object.isFrozen(published[0])).toBe(true);
   });
 
   it("passes the invocation context to the control plane", async () => {

@@ -1,4 +1,9 @@
 import {
+  canDeleteRepositoryRegistration,
+  type RepositoryDeleteRequester,
+} from "../../application/repository-registrations/repository-registration-delete";
+import type { RepositoryRegistration } from "../../application/repository-registrations/repository-registration-types";
+import {
   hasPlatformAdminRole,
   hasRepositoryRegistrationAccess,
 } from "../../lib/session-roles";
@@ -38,4 +43,20 @@ export function useRepositoryRegistrationAccess(): RepositoryRegistrationAccess 
     isPlatformAdmin: hasPlatformAdminRole(roles),
     username: isAuthDisabled ? "" : (session?.user?.preferredUsername ?? ""),
   };
+}
+
+/**
+ * The delete rule of WEB-REPO-14 with the session facts of the access port.
+ * Components ask this function and never compute the rule themselves.
+ */
+export function useRepositoryDeleteRule(): (
+  repository: Pick<RepositoryRegistration, "owners" | "registrant">,
+) => boolean {
+  const access = useRepositoryRegistrationAccess();
+  const requester: RepositoryDeleteRequester = {
+    isAuthDisabled: access.isAuthDisabled,
+    isPlatformAdmin: access.isPlatformAdmin,
+    username: access.username,
+  };
+  return (repository) => canDeleteRepositoryRegistration(repository, requester);
 }

@@ -110,6 +110,20 @@ type vfDao struct {
 	last    time.Time
 	writes  int
 	deletes int
+	// runtimes, imported, soleOwners, and registeredTrusts are the delete
+	// impact of each Repository id (PLAT-DATA-46).
+	runtimes         map[string][]NamedResource
+	imported         map[string][]ImportedResource
+	soleOwners       map[string][]SoleOwnerAccount
+	registeredTrusts map[string]int64
+	// impactErr, when set, fails DeleteImpactSummary.
+	impactErr error
+	// deleteLockErr, when set, fails LockForDelete.
+	deleteLockErr error
+	// locks records each import lock, as "delete:<id>" or "import:<id>".
+	locks []string
+	// getForUpdateHook runs at the start of GetForUpdate.
+	getForUpdateHook func(id string)
 }
 
 func newVFDao() *vfDao {
@@ -193,6 +207,15 @@ func (d *vfDao) sortedIDs() []string {
 	return ids
 }
 
+// GetForUpdate is Get; getForUpdateHook, when set, runs first, so a test can
+// change the Repository between the handler check and the locked read.
+func (d *vfDao) GetForUpdate(ctx context.Context, id string) (*Repository, error) {
+	if d.getForUpdateHook != nil {
+		d.getForUpdateHook(id)
+	}
+	return d.Get(ctx, id)
+}
+
 func (d *vfDao) Get(_ context.Context, id string) (*Repository, error) {
 	if r := d.stored(id); r != nil {
 		return r, nil
@@ -259,8 +282,54 @@ func (d *vfDao) SecretSourceExists(_ context.Context, id string) (bool, error) {
 	return id == "ss-1" || id == "ss-2", nil
 }
 
-func (d *vfDao) ReferencingAgentRuntimeIDs(context.Context, string) ([]string, error) {
-	return nil, nil
+func (d *vfDao) ReferencingAgentRuntimes(_ context.Context, id string) ([]NamedResource, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]NamedResource(nil), d.runtimes[id]...), nil
+}
+
+func (d *vfDao) ImportedResources(_ context.Context, id string) ([]ImportedResource, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]ImportedResource(nil), d.imported[id]...), nil
+}
+
+func (d *vfDao) SoleGatewayOwners(_ context.Context, id string) ([]SoleOwnerAccount, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]SoleOwnerAccount(nil), d.soleOwners[id]...), nil
+}
+
+func (d *vfDao) RegisteredCITrustCount(_ context.Context, id string) (int64, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.registeredTrusts[id], nil
+}
+
+func (d *vfDao) DeleteImpactSummary(_ context.Context, id string) (*DeleteImpact, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.impactErr != nil {
+		return nil, d.impactErr
+	}
+	return NewDeleteImpact(d.imported[id], d.runtimes[id], d.soleOwners[id], d.registeredTrusts[id]), nil
+}
+
+func (d *vfDao) LockForDelete(_ context.Context, id string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.deleteLockErr != nil {
+		return d.deleteLockErr
+	}
+	d.locks = append(d.locks, "delete:"+id)
+	return nil
+}
+
+func (d *vfDao) LockForImportWrite(_ context.Context, id string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.locks = append(d.locks, "import:"+id)
+	return nil
 }
 
 func (d *vfDao) CreateWithUniqueURL(_ context.Context, r *Repository) (*Repository, error) {

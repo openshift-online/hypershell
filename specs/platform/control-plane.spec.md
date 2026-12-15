@@ -584,7 +584,8 @@ server computes `import_source` from the verification mode of the instance
 `import_path` say (PLAT-DATA-10, "Import source"). For `legacy` it SHALL read the
 `import_path` subtree at `default_branch`, as before verification. From a `Repository`
 whose `import_allowed` is `false` it SHALL create, change, and prune nothing; only the
-delete of the `Repository` prunes its resources. The API server computes
+delete of the `Repository` prunes its resources, and the API server removes them as
+part of that delete ([`data-model.spec.md`](./data-model.spec.md), PLAT-DATA-46). The API server computes
 `import_source` at read time, so it can change with no `Repository` event, for example
 after the API server restarts in another mode or when the import holder of a
 repository is deleted. The reconciler SHALL take the current `import_source` from the
@@ -929,6 +930,25 @@ cases, which name the API-server outcome that the fake returns:
   and
 - the first pass of a `Repository` with an unanswered request answers it
   (CTRL-CORE-06.34).
+
+**Deleted Repository.** The API server removes the resources that a `Repository`
+imported as part of its delete ([`data-model.spec.md`](./data-model.spec.md),
+PLAT-DATA-46), so the reconciler SHALL NOT prune for a deleted `Repository`. On the
+delete event of a `Repository`, and when a watch re-seed or a periodic drift re-check no
+longer lists it, the reconciler SHALL drop its state for that `Repository`, and SHALL
+make no forge read, no report, and no API write for it. The paged listing of a periodic
+drift re-check can miss a live `Repository` when another delete moves it past a page
+boundary between two page reads, so before it drops the state of a `Repository` that
+this listing no longer shows, the reconciler SHALL read that `Repository` by its ID and SHALL drop the state only when the
+read returns `NotFound`; when the read finds the `Repository` or fails, it SHALL keep the
+state. A pass that was in progress when the delete started can have an import write
+refused, because the API server serializes the delete with the import writes
+(PLAT-DATA-46, "Import writes"). The reconciler SHALL end that pass without a retry and
+without a `status` write, and SHALL NOT log the refusal as an import failure. The same
+applies when the verification report or the `status` write of the pass is refused
+(`NotFound`, `PermissionDenied`, or `Unavailable`) and a read of the `Repository` by its
+ID returns `NotFound`: the pass ends with no error. A refused write for a `Repository`
+that a read still finds is reported as a failure.
 
 Reconciliation SHALL converge, not create-and-skip, and SHALL be idempotent
 against unchanged repository state: a re-run over an unchanged `Repository` SHALL
@@ -1306,6 +1326,20 @@ The authorization contract is specified in
 - THEN the reconciler SHALL make a verification pass that skips the cached pull request search
 - AND its report SHALL carry `verification_requested_at` 20:53:27Z, so that the API server records the answer
 - AND a `Repository` whose `verification_request_answered_at` is not earlier than its `verification_requested_at` SHALL get a report without `verification_requested_at`
+
+#### Scenario: CTRL-CORE-06.35 -- A deleted Repository gets no control-plane write
+
+- GIVEN the `Verified` `Repository` R1, which imported the `SandboxTemplate` `st-1`, and an import pass of R1 is in progress
+- WHEN an owner deletes R1, and the API server removes `st-1` and R1 (PLAT-DATA-46)
+- THEN the control plane SHALL make no prune, no import write, no report, and no forge read for R1 after the delete event
+- AND an import write of the pass in progress that the API server refuses because R1 was deleted SHALL end the pass without a retry and without a `status` write
+
+#### Scenario: CTRL-CORE-06.36 -- A drift listing that misses a live Repository keeps its state
+
+- GIVEN the `Repository` R1, which the reconciler has seen
+- WHEN a periodic drift re-check lists no R1, and a read of R1 by its ID finds it
+- THEN the reconciler SHALL keep its state for R1
+- AND it SHALL drop that state only after a read of R1 returns `NotFound`
 
 ### Requirement: CTRL-CORE-14 -- Import Writer Maps Gateway Placement
 
