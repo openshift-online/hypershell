@@ -55,7 +55,7 @@ func TestTLSDialerVerifiesAgainstPool(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	go func() {
 		for {
 			c, err := ln.Accept()
@@ -63,7 +63,7 @@ func TestTLSDialerVerifiesAgainstPool(t *testing.T) {
 				return
 			}
 			go func() {
-				defer c.Close()
+				defer func() { _ = c.Close() }()
 				if _, err := io.ReadFull(c, make([]byte, 8)); err != nil {
 					return
 				}
@@ -80,11 +80,11 @@ func TestTLSDialerVerifiesAgainstPool(t *testing.T) {
 	if err != nil {
 		t.Fatalf("trusted CA: %v", err)
 	}
-	conn.Close()
+	_ = conn.Close()
 
 	bad := tlsDialer{&tls.Config{RootCAs: x509.NewCertPool(), ServerName: "example.com"}}
 	if conn, err := bad.Dial("tcp", ln.Addr().String()); err == nil {
-		conn.Close()
+		_ = conn.Close()
 		t.Fatal("untrusted CA: dial succeeded, want a verification error")
 	}
 }
