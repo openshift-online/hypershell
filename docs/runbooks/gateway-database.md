@@ -83,6 +83,23 @@ refresh.
    ```
    Repeat for every gateway namespace. Do not continue until all rollouts finish.
 
+   > **Why a restart is needed (verified 2026-12-15).** Since sqlx 0.9.1, which
+   > OpenShell `v0.1.11-rhaiv.1` pins, `PgConnectOptions` holds a
+   > `cached_connector` (`OnceLock<TlsConnector>`). The first TLS connection
+   > builds the connector, and its root store, from `sslrootcert`. Every later
+   > connection, including the pool's reconnects, reuses it and never reads the
+   > file again. (sqlx 0.9.0 rebuilt the connector, and re-read the file, on each
+   > connection, so do not rely on older source when re-checking this.) We
+   > checked this against the real gateway image:
+   > - A running gateway, after its mounted CA file was swapped to an unrelated
+   >   CA and its database sessions were killed, opened new TLS connections
+   >   without errors. It was still trusting the original CA.
+   > - A fresh gateway started with the swapped file failed with
+   >   `invalid peer certificate: UnknownIssuer`.
+   >
+   > Re-check this behavior when bumping OpenShell, since a different sqlx version
+   > could change it.
+
    > **Possible automation (not implemented).** The controller could do the restart
    > itself: stamp a hash of the admin CA bundle on the gateway pod template as an
    > annotation, compare it with the deployed Deployment on the converged path, and
