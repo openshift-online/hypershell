@@ -248,7 +248,7 @@ func buildClusterEnvoyFilter(cfg Config) *unstructured.Unstructured {
 				"connect_timeout": "1s",
 				"typed_extension_protocol_options": map[string]any{"envoy.extensions.upstreams.http.v3.HttpProtocolOptions": map[string]any{
 					"@type":                "type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions",
-					"explicit_http_config": map[string]any{"http2_protocol_options": map[string]any{}},
+					"explicit_http_config": object{"http2_protocol_options": object{"connection_keepalive": streamKeepalive()}},
 				}},
 				"load_assignment": map[string]any{"cluster_name": authzCluster, "endpoints": []any{map[string]any{"lb_endpoints": []any{map[string]any{"endpoint": map[string]any{"address": map[string]any{"socket_address": map[string]any{"address": fqdn(authzService, cfg.SystemNamespace), "port_value": int64(authzPort)}}}}}}}},
 				"transport_socket": map[string]any{
@@ -285,6 +285,7 @@ func buildClusterEnvoyFilter(cfg Config) *unstructured.Unstructured {
 				},
 			}},
 		},
+		streamPatch(sni, authzCluster),
 	}
 	return envoyFilter(cfg, clusterFilterName(cfg), appLabels("", ""), patches)
 }

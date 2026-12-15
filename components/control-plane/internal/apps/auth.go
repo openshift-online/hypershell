@@ -83,8 +83,8 @@ func (c *controller) authenticate(ctx context.Context, r route, headers map[stri
 
 // Only successful authorization emits request-local metadata for the
 // independent Gateway RBAC check. A client header cannot provide it.
-func permit(ok *auth.OkHttpResponse) *auth.CheckResponse {
-	return &auth.CheckResponse{Status: &status.Status{}, HttpResponse: &auth.CheckResponse_OkResponse{OkResponse: ok}, DynamicMetadata: &structpb.Struct{Fields: map[string]*structpb.Value{"authorized": structpb.NewStringValue("yes")}}}
+func permit(r route, public bool, ok *auth.OkHttpResponse) *auth.CheckResponse {
+	return &auth.CheckResponse{Status: &status.Status{}, HttpResponse: &auth.CheckResponse_OkResponse{OkResponse: ok}, DynamicMetadata: &structpb.Struct{Fields: map[string]*structpb.Value{"authorized": structpb.NewStringValue("yes"), "host": structpb.NewStringValue(r.Host), "decision": structpb.NewStringValue(streamDecision(r, public))}}}
 }
 
 // Check receives only request metadata from Envoy. OAuth endpoints
@@ -107,7 +107,7 @@ func (c *controller) Check(ctx context.Context, in *auth.CheckRequest) (*auth.Ch
 		// The OAuth2 Proxy serves the sign-in and callback paths of the
 		// host; it needs the session cookies but no identity header.
 		if strings.HasPrefix(req.GetPath(), "/oauth2/") {
-			return permit(&auth.OkHttpResponse{HeadersToRemove: []string{"authorization", "proxy-authorization", "x-hypershell-user-id", "x-hypershell-name", "x-hypershell-email"}}), nil
+			return permit(r, public, &auth.OkHttpResponse{HeadersToRemove: []string{"authorization", "proxy-authorization", "x-hypershell-user-id", "x-hypershell-name", "x-hypershell-email"}}), nil
 		}
 	} else if in.Attributes.ContextExtensions["installation"] != r.Version {
 		return deny(tp.StatusCode_NotFound), nil
@@ -145,7 +145,7 @@ func (c *controller) Check(ctx context.Context, in *auth.CheckRequest) (*auth.Ch
 	if !live || current.Version != r.Version || stillPublic != public || (c.appGateway && !c.isServed(host)) {
 		return deny(tp.StatusCode_NotFound), nil
 	}
-	return permit(allow), nil
+	return permit(r, public, allow), nil
 }
 
 func (c *controller) isServed(host string) bool {

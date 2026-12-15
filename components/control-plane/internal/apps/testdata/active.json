@@ -50,6 +50,38 @@
                     }
                   },
                   {
+                    "name": "envoy.filters.http.ext_proc",
+                    "typed_config": {
+                      "@type": "type.googleapis.com/envoy.extensions.filters.http.ext_proc.v3.ExternalProcessor",
+                      "forward_rules": {
+                        "allowed_headers": {
+                          "patterns": [
+                            {
+                              "exact": ":authority"
+                            }
+                          ]
+                        }
+                      },
+                      "grpc_service": {
+                        "envoy_grpc": {
+                          "cluster_name": "hypershell-service-authz.hyp0"
+                        }
+                      },
+                      "message_timeout": "2s",
+                      "metadata_options": {
+                        "forwarding_namespaces": {
+                          "untyped": [
+                            "envoy.filters.http.ext_authz"
+                          ]
+                        }
+                      },
+                      "processing_mode": {
+                        "request_header_mode": "SEND",
+                        "response_header_mode": "SKIP"
+                      }
+                    }
+                  },
+                  {
                     "name": "istio.metadata_exchange",
                     "typed_config": {
                       "@type": "type.googleapis.com/udpa.type.v1.TypedStruct",
@@ -157,6 +189,18 @@
             }
           },
           "sni": "hypershell-service-authz.hyp0.svc.cluster.local"
+        }
+      },
+      "typed_extension_protocol_options": {
+        "envoy.extensions.upstreams.http.v3.HttpProtocolOptions": {
+          "explicit_http_config": {
+            "http2_protocol_options": {
+              "connection_keepalive": {
+                "interval": "4s",
+                "timeout": "3s"
+              }
+            }
+          }
         }
       }
     },

@@ -388,6 +388,24 @@ SHALL restore eligible routes with sign-in required.
 - THEN the service SHALL be restored with sign-in required
 - AND the earlier public grant SHALL NOT be restored
 
+#### Scenario: OSG-SVCX-05.04 -- Withdraw an established stream
+
+- GIVEN an HTTP response or WebSocket that outlives an initial route lease
+- WHEN the supervisor renews the lease and access stays valid
+- THEN the stream SHALL continue without a fixed session lifetime
+- WHEN exposure is disabled, the service disappears, the installation or endpoint changes, public access is revoked, the lease expires or the controller stops responding
+- THEN Envoy SHALL end the affected stream within the lease bound, even if OpenShell continues advertising the service
+- AND other gateways SHALL continue serving authorized requests
+
+The controller SHALL configure Envoy's external processing filter after
+authorization on the application listener. Each request SHALL keep a
+header-only RPC to the controller. Only the authority and trusted authorization
+metadata may reach this processor. It SHALL recheck the installation, access
+decision, active route and lease while the stream is open. It SHALL reset the
+stream on revocation. The connection SHALL use bounded HTTP/2 keepalive so a
+silent controller cannot leave a stream active indefinitely. The controller
+SHALL verify this filter and keepalive on every replica before serving routes.
+
 ### Requirement: OSG-SVCX-06 -- Service Discovery
 
 For each gateway with exposure enabled, the controller SHALL read the service

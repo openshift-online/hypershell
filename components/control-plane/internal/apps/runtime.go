@@ -15,9 +15,11 @@ import (
 	"github.com/openshift-online/hypershell/components/control-plane/internal/hybridtls"
 
 	auth "github.com/envoyproxy/go-control-plane/envoy/service/auth/v3"
+	ep "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/keepalive"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -340,8 +342,9 @@ func runManaged(ctx context.Context, kube kubernetes.Interface, cfg Config, conn
 	if err != nil {
 		return err
 	}
-	server := grpc.NewServer(grpc.Creds(credentials.NewTLS(tc)))
+	server := grpc.NewServer(grpc.Creds(credentials.NewTLS(tc)), grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 2 * time.Second, PermitWithoutStream: true}))
 	auth.RegisterAuthorizationServer(server, c)
+	ep.RegisterExternalProcessorServer(server, streamMonitor{c: c})
 	defer server.Stop()
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(l) }()

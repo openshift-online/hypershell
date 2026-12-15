@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -155,7 +156,8 @@ func parseEnvoyDump(raw []byte, cfg Config) (EnvoyState, error) {
 			continue
 		}
 		if name == authz {
-			checked = trustedSocket(obj, fqdn(authzService, cfg.SystemNamespace), "kubernetes://"+authzCASecret(cfg), true)
+			ping := nested(obj, "typed_extension_protocol_options", upstreamHTTPOptions, "explicit_http_config", "http2_protocol_options", "connection_keepalive")
+			checked = nested(ping, "interval") == "4s" && nested(ping, "timeout") == "3s" && trustedSocket(obj, fqdn(authzService, cfg.SystemNamespace), "kubernetes://"+authzCASecret(cfg), true)
 			continue
 		}
 		sni, _ := nested(obj, "transport_socket", "typed_config", "sni").(string)
@@ -229,7 +231,11 @@ func trustedSocket(obj any, sni, ca string, typed bool) bool {
 
 func guarded(chain any, cfg Config, authz string) bool {
 	filters := entries(only(chain, "filters"), "typed_config", "http_filters")
-	if len(filters) > 1 && nested(filters[1], "name") == "istio.metadata_exchange" {
+	if len(filters) < 4 || nested(filters[1], "name") != streamFilter || nested(filters[1], "disabled") == true || !reflect.DeepEqual(nested(filters[1], "typed_config"), streamConfig(authz)) {
+		return false
+	}
+	filters = append([]any{filters[0]}, filters[2:]...)
+	if nested(filters[1], "name") == "istio.metadata_exchange" {
 		filters = append([]any{filters[0]}, filters[2:]...)
 	}
 	if len(filters) < 3 || nested(filters[0], "name") != "envoy.filters.http.ext_authz" || nested(filters[1], "name") != "envoy.filters.http.rbac" || nested(filters[len(filters)-1], "name") != "envoy.filters.http.router" {
