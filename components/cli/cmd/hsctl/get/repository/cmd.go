@@ -3,6 +3,7 @@ package repository
 import (
 	"fmt"
 	"io"
+	"net/http"
 
 	"github.com/spf13/cobra"
 
@@ -50,6 +51,13 @@ func run(cmd *cobra.Command, argv []string) error {
 		return fmt.Errorf("can't read response: %w", err)
 	}
 
+	if resp.StatusCode == http.StatusNotFound {
+		// The API server returns the same 404 for an ID that names no
+		// Repository and for a registration that is not visible to the caller
+		// (PLAT-DATA-41), so the error is the same for both and does not say
+		// that the registration exists. No output and no guidance (CLI-RVER-01).
+		return fmt.Errorf("repository registration %s was not found", id)
+	}
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("API returned %d: %s", resp.StatusCode, string(body))
 	}

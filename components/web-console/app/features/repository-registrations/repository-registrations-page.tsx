@@ -44,6 +44,7 @@ import {
   repositoryVerificationStateLabel,
 } from "./repository-registration-status";
 import { hasActiveRepositoryRegistrationFilters } from "./repository-registration-url-state";
+import { useRepositoryRegistrationAccess } from "./use-repository-registration-access";
 import { useRepositoryRegistrationList } from "./use-repository-registrations";
 
 const allStates = "all";
@@ -122,7 +123,9 @@ function StateFilter({
 /**
  * The repository registrations collection page (WEB-REPO-03). Search, the
  * state filter, sort, and paging run on the server through the URL state that
- * the route owns. Collection states follow WEB-PSA-06.
+ * the route owns. Collection states follow WEB-PSA-06. The rows and the total
+ * are those of the API response, which has only the registrations visible to
+ * the user (PLAT-DATA-41); the page never hides or counts rows itself.
  */
 export function RepositoryRegistrationsPage({
   detailHref,
@@ -131,6 +134,7 @@ export function RepositoryRegistrationsPage({
 }: RepositoryRegistrationsPageProps) {
   const intl = useIntl();
   const headingId = useId();
+  const access = useRepositoryRegistrationAccess();
   const listQuery = useRepositoryRegistrationList(listState);
   const list = listQuery.query;
   const focusCheckAfterClearRef = useRef(false);
@@ -187,6 +191,17 @@ export function RepositoryRegistrationsPage({
       document.querySelector<HTMLElement>(searchInputSelector)?.focus();
     }, 0);
   };
+
+  // A platform admin, and no-auth development mode, see every registration;
+  // any other user sees only the registrations that the user registered or
+  // owns, so the Empty state says so (WEB-REPO-03, WEB-REPO-03.04).
+  const seesEveryRegistration = access.isPlatformAdmin || access.isAuthDisabled;
+  const emptyTitle = intl.formatMessage(
+    seesEveryRegistration ? messages.emptyTitle : messages.emptyOwnTitle,
+  );
+  const emptyBody = intl.formatMessage(
+    seesEveryRegistration ? messages.emptyBody : messages.emptyOwnBody,
+  );
 
   const unknown = intl.formatMessage(messages.unknownValue);
   const columns: ResourceTableColumn<RepositoryRegistration>[] = [
@@ -347,14 +362,8 @@ export function RepositoryRegistrationsPage({
     body = (
       <>
         {loadError}
-        <EmptyState
-          headingLevel="h2"
-          titleText={intl.formatMessage(messages.emptyTitle)}
-          variant="sm"
-        >
-          <EmptyStateBody>
-            {intl.formatMessage(messages.emptyBody)}
-          </EmptyStateBody>
+        <EmptyState headingLevel="h2" titleText={emptyTitle} variant="sm">
+          <EmptyStateBody>{emptyBody}</EmptyStateBody>
         </EmptyState>
       </>
     );
@@ -384,8 +393,8 @@ export function RepositoryRegistrationsPage({
           labels={{
             actions: intl.formatMessage(messages.columnActions),
             clearFilters: intl.formatMessage(messages.clearAllFilters),
-            emptyBody: intl.formatMessage(messages.emptyBody),
-            emptyTitle: intl.formatMessage(messages.emptyTitle),
+            emptyBody,
+            emptyTitle,
             noResultsBody: intl.formatMessage(messages.noResultsBody),
             noResultsTitle: intl.formatMessage(messages.noResultsTitle),
             resultsCountContext: intl.formatMessage(
