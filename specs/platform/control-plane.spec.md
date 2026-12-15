@@ -927,9 +927,11 @@ cases, which name the API-server outcome that the fake returns:
   retry is rate limited is (CTRL-CORE-06.31);
 - the counter and the warning of a rejected credential (CTRL-CORE-06.32);
 - an event that changes only the check fields causes no forge read (CTRL-CORE-06.33);
-  and
 - the first pass of a `Repository` with an unanswered request answers it
-  (CTRL-CORE-06.34).
+  (CTRL-CORE-06.34); and
+- a failed read or render of the content writes the content line of PLAT-PSA-27 once
+  for a `Repository` whose import is allowed, and no line for a refused import
+  (CTRL-CORE-06.37).
 
 **Deleted Repository.** The API server removes the resources that a `Repository`
 imported as part of its delete ([`data-model.spec.md`](./data-model.spec.md),
@@ -1005,7 +1007,12 @@ forge-reported default branch, whatever the `Repository`'s `default_branch` and
 (PLAT-PSA-27). When a write or a read of the `PlatformServiceAccount` phase fails
 without a refusal reason, the writer SHALL write that failure to the `Repository`
 `status` as an `import_error` line with the gRPC code and a sanitized message, in
-place of the reason of an earlier pass (PLAT-PSA-27, "Import errors"). It SHALL
+place of the reason of an earlier pass (PLAT-PSA-27, "Import errors"). When the
+reconciler cannot read or render the content of a `Repository` whose `import_allowed`
+is `true` (steps 2 and 3 above), it SHALL write the content line of PLAT-PSA-27
+("Import errors", "Content line") in place of the value of an earlier pass; for a
+`Repository` whose `import_allowed` is `false` it SHALL leave the value unchanged
+(PLAT-PSA-27, "Refused import"). It SHALL
 write `status` in the format of PLAT-PSA-27 ("Status format"),
 through the status-only `UpdateRepository` of
 [`security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md)
@@ -1340,6 +1347,15 @@ The authorization contract is specified in
 - WHEN a periodic drift re-check lists no R1, and a read of R1 by its ID finds it
 - THEN the reconciler SHALL keep its state for R1
 - AND it SHALL drop that state only after a read of R1 returns `NotFound`
+
+#### Scenario: CTRL-CORE-06.37 -- A failed content read is written to the status once
+
+- GIVEN the `Repository` R1 has `import_allowed` `true`, and the forge returns no file under the path that its `import_source` selects
+- WHEN the reconciler runs a pass for R1
+- THEN it SHALL write the `status` of R1 once, through the status-only `UpdateRepository` of SEC-RBAC-38, as the one content line of PLAT-PSA-27 (`Repository: import_error: fetch failed ...`), and SHALL make no other API write
+- AND it SHALL NOT record the pass as a successful import, so the next pass reads the content again (PLAT-PSA-27, "Re-evaluation")
+- AND a next pass that fails in the same way SHALL NOT write the `status` of R1
+- AND a pass for which a forge rate limit postpones the read SHALL NOT write the `status` of R1
 
 ### Requirement: CTRL-CORE-14 -- Import Writer Maps Gateway Placement
 
