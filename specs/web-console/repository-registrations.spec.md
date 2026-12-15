@@ -911,9 +911,10 @@ succeeds, and the detail page SHALL show the guidance kind Disabled.
 #### Scenario: WEB-REPO-13.01 -- A gateway creator registers and lands on the guidance
 
 - GIVEN an instance in the mode `enforce`, the signed-in user user-a with `gateway:creator`, and the public repository `acme/app`
-- WHEN user-a registers `https://github.com/acme/app` from the register form, and the API returns `201 Created` with the `Pending` registration R1 with `verification_reason` `AwaitingProof`
+- WHEN user-a registers `https://github.com/acme/app` from the register form, and the API returns `201 Created` with the `Pending` registration R1 with `verification_reason` `AwaitingProof` and `last_checked_at` `null`
 - THEN the console SHALL open the detail page of R1, and focus SHALL move to its heading
 - AND the page SHALL show the `warning` alert with the expiry time, and the guidance kind Add the file with the file content and the new-file link of R1 (WEB-REPO-06)
+- AND the last check SHALL say that HyperShell has not checked the repository yet (WEB-REPO-06, "Last check")
 
 #### Scenario: WEB-REPO-13.02 -- A moved repository offers its current URL
 

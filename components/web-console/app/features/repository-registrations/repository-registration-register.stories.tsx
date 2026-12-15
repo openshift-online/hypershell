@@ -45,16 +45,20 @@ const creatorSession: BrowserSession = {
   user: { name: "Sam Rivera", preferredUsername: "srivera" },
 };
 
+// A `201` registration has no check yet: `last_checked_at` is absent and
+// `last_check_reason` is empty (PLAT-DATA-38).
 const created: RepositoryRegistration = {
   ...pendingRepositoryRegistration,
   forgeFullName: "acme/app",
   id: "r-new",
+  lastCheckReason: "",
   name: "acme/app",
   registrant: "srivera",
   url: "https://github.com/acme/app",
   verificationReason: "AwaitingProof",
   verificationState: "Pending",
 };
+delete created.lastCheckedAt;
 
 const pending = () => new Promise<never>(() => undefined);
 
@@ -367,5 +371,9 @@ export const Success: Story = {
     await expect(
       await body.findByRole("heading", { level: 1, name: "acme/app" }),
     ).toBeVisible();
+    const notChecked = await body.findAllByText(
+      "HyperShell hasn't checked the repository yet.",
+    );
+    await expect(notChecked[0]).toBeVisible();
   },
 };

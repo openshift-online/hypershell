@@ -28,6 +28,22 @@ import { RepositoryRegistrationsPage } from "./repository-registrations-page";
 import { RequireRepositoryRegistrationAccess } from "./require-repository-registration-access";
 import { RepositoryRegistrationOperationsContext } from "./use-repository-registrations";
 
+/**
+ * A `201` registration: the control plane has not checked it yet, so
+ * `last_checked_at` is absent and `last_check_reason` is empty (PLAT-DATA-38).
+ */
+function createdRegistration(
+  overrides: Partial<RepositoryRegistration>,
+): RepositoryRegistration {
+  const repository: RepositoryRegistration = {
+    ...pendingRepositoryRegistration,
+    lastCheckReason: "",
+    ...overrides,
+  };
+  delete repository.lastCheckedAt;
+  return repository;
+}
+
 const { session } = vi.hoisted(() => ({
   session: {
     authEnabled: true,
@@ -380,7 +396,7 @@ describe("register form", () => {
 describe("register result", () => {
   // Verifies: WEB-REPO-13
   it("caches the new registration and opens its detail page", async () => {
-    const created = { ...pendingRepositoryRegistration, id: "r9" };
+    const created = createdRegistration({ id: "r9" });
     operations.registerRepository.mockResolvedValue(created);
     const { queryClient, router } = renderPage();
     await openForm();
@@ -399,11 +415,7 @@ describe("register result", () => {
 
   // Verifies: WEB-REPO-13.01, WEB-REPO-08.02, WEB-REPO-10
   it("opens the enforce guidance from the 201 response and focuses its heading", async () => {
-    const created: RepositoryRegistration = {
-      ...pendingRepositoryRegistration,
-      id: "r9",
-      registrant: "user-a",
-    };
+    const created = createdRegistration({ id: "r9", registrant: "user-a" });
     operations.registerRepository.mockResolvedValue(created);
     const { queryClient } = renderPage("page");
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
@@ -428,6 +440,9 @@ describe("register result", () => {
     expect(
       screen.getByRole("button", { name: "Copy the file content" }),
     ).toBeTruthy();
+    expect(
+      screen.getAllByText("HyperShell hasn't checked the repository yet."),
+    ).not.toHaveLength(0);
     const link = screen.getByRole("link", {
       name: "Create the file on GitHub (opens in a new tab)",
     });
@@ -442,16 +457,17 @@ describe("register result", () => {
 
   // Verifies: WEB-REPO-13.06
   it("opens the observe alert and the repository problem guidance", async () => {
-    operations.registerRepository.mockResolvedValue({
-      ...pendingRepositoryRegistration,
-      forgeFullName: "acme/secret",
-      id: "r8",
-      name: "secret",
-      registrant: "user-a",
-      url: "https://github.com/acme/secret",
-      verificationMode: "observe",
-      verificationReason: "RepositoryNotPublic",
-    });
+    operations.registerRepository.mockResolvedValue(
+      createdRegistration({
+        forgeFullName: "acme/secret",
+        id: "r8",
+        name: "secret",
+        registrant: "user-a",
+        url: "https://github.com/acme/secret",
+        verificationMode: "observe",
+        verificationReason: "RepositoryNotPublic",
+      }),
+    );
     renderPage("page");
     await openForm();
 
@@ -740,7 +756,7 @@ describe("register result", () => {
       .mockRejectedValueOnce(
         failure("unavailable", { code: "forge_unavailable", statusCode: 503 }),
       )
-      .mockResolvedValueOnce({ ...pendingRepositoryRegistration, id: "r3" });
+      .mockResolvedValueOnce(createdRegistration({ id: "r3" }));
     const { router } = renderPage();
     await openForm();
     await fillAndSubmit("https://github.com/acme/app");
