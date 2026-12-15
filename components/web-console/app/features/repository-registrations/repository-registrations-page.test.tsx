@@ -291,7 +291,7 @@ describe("RepositoryRegistrationsPage", () => {
   });
 
   // Verifies: WEB-REPO-03, WEB-REPO-03.04
-  it.each([
+  it.each<[string, boolean, string[]]>([
     ["a platform admin", true, ["platform:admin"]],
     ["no-auth development mode", false, []],
   ])(
