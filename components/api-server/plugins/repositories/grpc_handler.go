@@ -140,6 +140,37 @@ func (h *repositoryGRPCHandler) ReportRepositoryObservation(ctx context.Context,
 		o.Result = ResultNotFound
 	case pb.RepositoryObservationResult_REPOSITORY_OBSERVATION_RESULT_NOT_PUBLIC:
 		o.Result = ResultNotPublic
+	case pb.RepositoryObservationResult_REPOSITORY_OBSERVATION_RESULT_READ_FAILED:
+		o.Result = ResultReadFailed
+	}
+	switch req.GetReadFailure() {
+	case pb.RepositoryReadFailure_REPOSITORY_READ_FAILURE_RATE_LIMITED:
+		o.ReadFailure = ReadFailureRateLimited
+	case pb.RepositoryReadFailure_REPOSITORY_READ_FAILURE_SERVER_ERROR:
+		o.ReadFailure = ReadFailureServerError
+	case pb.RepositoryReadFailure_REPOSITORY_READ_FAILURE_TIMEOUT:
+		o.ReadFailure = ReadFailureTimeout
+	case pb.RepositoryReadFailure_REPOSITORY_READ_FAILURE_INVALID_RESPONSE:
+		o.ReadFailure = ReadFailureInvalidResponse
+	case pb.RepositoryReadFailure_REPOSITORY_READ_FAILURE_CREDENTIAL_REJECTED:
+		o.ReadFailure = ReadFailureCredentialRejected
+	}
+	switch req.GetFailedRead() {
+	case pb.RepositoryFailedRead_REPOSITORY_FAILED_READ_REPOSITORY:
+		o.FailedRead = FailedReadRepository
+	case pb.RepositoryFailedRead_REPOSITORY_FAILED_READ_DEFAULT_BRANCH_COMMIT:
+		o.FailedRead = FailedReadDefaultBranchCommit
+	case pb.RepositoryFailedRead_REPOSITORY_FAILED_READ_REGISTRATION_FILE:
+		o.FailedRead = FailedReadRegistrationFile
+	case pb.RepositoryFailedRead_REPOSITORY_FAILED_READ_NONE:
+		o.FailedRead = FailedReadNone
+	}
+	if req.GetVerificationRequestedAt() != nil {
+		if err := req.GetVerificationRequestedAt().CheckValid(); err != nil {
+			return nil, status.Error(codes.InvalidArgument, "verification_requested_at is not a valid timestamp")
+		}
+		t := req.GetVerificationRequestedAt().AsTime()
+		o.VerificationRequestedAt = &t
 	}
 	switch req.GetPullRequestSearch() {
 	case pb.RepositoryPullRequestSearch_REPOSITORY_PULL_REQUEST_SEARCH_DONE:

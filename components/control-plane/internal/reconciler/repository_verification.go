@@ -60,6 +60,9 @@ type passOptions struct {
 	// freshSearch skips the cached pull request search (a verification
 	// request, PLAT-DATA-43).
 	freshSearch bool
+	// skip makes no pass: an update event that changed only the check fields
+	// (CTRL-CORE-06.33).
+	skip bool
 }
 
 func (o passOptions) merge(other passOptions) passOptions {
@@ -213,48 +216,68 @@ type verificationResult struct {
 	// that the read returned (FOUND only).
 	forgeID     string
 	forgeBranch string
+	// readFailed is true when a read failed and the report, if any, was
+	// READ_FAILED: the pass imports nothing at a new verified commit.
+	readFailed bool
 	// postponed is true when a core rate limit stopped the read; the pass is
-	// postponed and sends no report.
+	// postponed and runs again when the backoff ends.
 	postponed bool
 }
 
+// failedRead is a verification read that failed: which read, and the error.
+type failedRead struct {
+	read pb.RepositoryFailedRead
+	err  error
+}
+
+func (e *failedRead) Error() string { return e.err.Error() }
+func (e *failedRead) Unwrap() error { return e.err }
+
 // verify makes the verification read of repo and reports it. A forge read that
-// fails sends no report and changes no verification state (CTRL-CORE-06.18).
-// A refusal of the report by the API server with Unavailable or
-// FailedPrecondition is logged and leaves reported false.
+// fails sends a READ_FAILED report and changes no verification state
+// (CTRL-CORE-06, "Failed reads"; CTRL-CORE-06.18). A refusal of the report by
+// the API server with Unavailable or FailedPrecondition, or with
+// InvalidArgument for a READ_FAILED report (an API server that predates
+// READ_FAILED), is logged and leaves reported false.
 func (r *RepositoryReconciler) verify(ctx context.Context, repo *pb.Repository, token string, opts passOptions) (verificationResult, error) {
 	repoID := repo.GetMetadata().GetId()
+	ctx = withForgeReadScope(ctx, forgeReadKindVerification, true, credentialSource(repo.GetSecretSourceId()))
 	req, read, err := r.readObservation(ctx, repo, token)
 	if err != nil {
-		if isCoreRateLimited(err) {
-			return verificationResult{postponed: true}, nil
-		}
-		slog.WarnContext(ctx, "Repository verification: the forge could not be read, no report sent",
-			"name", repo.GetName(),
-			"repository_id", repoID,
-			"error", err)
-		return verificationResult{}, nil
-	}
-	req.PullRequestSearch, req.PullRequestCandidates = r.searchPullRequests(ctx, repo, req, read, token, opts.freshSearch)
-
-	resp, err := r.repos.ReportRepositoryObservation(withOwnership(ctx, repoID), req)
-	if err != nil {
-		switch status.Code(err) {
-		case codes.Unavailable, codes.FailedPrecondition:
-			slog.InfoContext(ctx, "Repository verification: the API server refused the report",
+		var fr *failedRead
+		if !errors.As(err, &fr) {
+			// The url names no forge repository: no forge read was made.
+			slog.WarnContext(ctx, "Repository verification: the repository url cannot be read, no report sent",
 				"name", repo.GetName(),
 				"repository_id", repoID,
-				"code", status.Code(err).String(),
 				"error", err)
 			return verificationResult{}, nil
 		}
-		return verificationResult{}, fmt.Errorf("report repository observation: %w", err)
+		reason := r.limits.classifyReadFailure(fr.err, token)
+		if reason == forgeReadFailureInvalidResponse && !countedByRequest(fr.err, false) {
+			r.limits.readFailed(ctx, forgeReadKindVerification, reason)
+		}
+		slog.WarnContext(ctx, "Repository verification: the forge could not be read, sending a failed check",
+			"name", repo.GetName(),
+			"repository_id", repoID,
+			"failed_read", fr.read.String(),
+			"read_failure", reason,
+			"error", fr.err)
+		res, rerr := r.reportReadFailed(ctx, repo, reason, fr.read, opts)
+		res.postponed = isCoreRateLimited(fr.err)
+		return res, rerr
 	}
-	out := verificationResult{reported: true, repo: resp.GetRepository(), commit: req.GetCommitSha(),
+	req.PullRequestSearch, req.PullRequestCandidates = r.searchPullRequests(ctx, repo, req, read, token, opts.freshSearch)
+	if opts.freshSearch {
+		req.VerificationRequestedAt = repo.GetVerificationRequestedAt()
+	}
+
+	resp, ok, err := r.report(ctx, repo, req)
+	if !ok || err != nil {
+		return verificationResult{}, err
+	}
+	out := verificationResult{reported: true, repo: resp, commit: req.GetCommitSha(),
 		forgeID: req.GetForgeRepositoryId(), forgeBranch: req.GetForgeDefaultBranch()}
-	if out.repo == nil {
-		return verificationResult{}, fmt.Errorf("report repository observation: the response carries no Repository")
-	}
 	slog.InfoContext(ctx, "Repository verification: report sent",
 		"name", repo.GetName(),
 		"repository_id", repoID,
@@ -268,12 +291,118 @@ func (r *RepositoryReconciler) verify(ctx context.Context, repo *pb.Repository, 
 	return out, nil
 }
 
+// reportReadFailed sends the READ_FAILED report of a pass whose read failed, or
+// that started in a core backoff (failed_read NONE). It carries the
+// verification_requested_at of a pass that a verification request started, so
+// the report answers the request (PLAT-DATA-40, "Answer to a verification
+// request").
+func (r *RepositoryReconciler) reportReadFailed(ctx context.Context, repo *pb.Repository, reason string, read pb.RepositoryFailedRead, opts passOptions) (verificationResult, error) {
+	req := &pb.ReportRepositoryObservationRequest{
+		Id:                repo.GetMetadata().GetId(),
+		Result:            pb.RepositoryObservationResult_REPOSITORY_OBSERVATION_RESULT_READ_FAILED,
+		ReadFailure:       readFailureProto(reason),
+		FailedRead:        read,
+		PullRequestSearch: pb.RepositoryPullRequestSearch_REPOSITORY_PULL_REQUEST_SEARCH_SKIPPED,
+	}
+	if opts.freshSearch {
+		req.VerificationRequestedAt = repo.GetVerificationRequestedAt()
+	}
+	resp, ok, err := r.report(ctx, repo, req)
+	if !ok || err != nil {
+		return verificationResult{readFailed: true}, err
+	}
+	slog.InfoContext(ctx, "Repository verification: failed check sent",
+		"name", repo.GetName(),
+		"repository_id", repo.GetMetadata().GetId(),
+		"read_failure", req.GetReadFailure().String(),
+		"failed_read", req.GetFailedRead().String(),
+		"last_check_reason", resp.GetLastCheckReason())
+	return verificationResult{reported: true, readFailed: true, repo: resp}, nil
+}
+
+// reportInBackoff answers a verification pass that starts in a core rate-limit
+// backoff with a READ_FAILED report with failed_read NONE and no forge read
+// (CTRL-CORE-06, "Forge rate limits"). The read_failure is CREDENTIAL_REJECTED
+// while the credential of the pass counts as rejected.
+func (r *RepositoryReconciler) reportInBackoff(ctx context.Context, repo *pb.Repository, opts passOptions) {
+	token, err := r.creds.Resolve(ctx, repo)
+	if err != nil {
+		// The failed check still answers the pass; the credential state of a
+		// credential that cannot be resolved is unknown.
+		slog.WarnContext(ctx, "Repository verification: the credential of a postponed pass could not be resolved, reporting the rate limit",
+			"name", repo.GetName(),
+			"repository_id", repo.GetMetadata().GetId(),
+			"error", err)
+		token = ""
+	}
+	reason := forgeReadFailureRateLimited
+	if r.limits.credentialIsRejected(token) {
+		reason = forgeReadFailureCredentialRejected
+	}
+	res, err := r.reportReadFailed(ctx, repo, reason, pb.RepositoryFailedRead_REPOSITORY_FAILED_READ_NONE, opts)
+	if err != nil {
+		slog.WarnContext(ctx, "Repository verification: the failed check of a postponed pass was not sent",
+			"name", repo.GetName(),
+			"repository_id", repo.GetMetadata().GetId(),
+			"error", err)
+		return
+	}
+	if res.reported {
+		r.markReported(repo.GetMetadata().GetId(), res.repo, repo)
+	}
+}
+
+// report sends one observation report. ok is false when the API server refused
+// it with a code that is not a failure of the pass (Unavailable,
+// FailedPrecondition, or InvalidArgument for a READ_FAILED report), which is
+// logged.
+func (r *RepositoryReconciler) report(ctx context.Context, repo *pb.Repository, req *pb.ReportRepositoryObservationRequest) (*pb.Repository, bool, error) {
+	repoID := repo.GetMetadata().GetId()
+	resp, err := r.repos.ReportRepositoryObservation(withOwnership(ctx, repoID), req)
+	if err != nil {
+		code := status.Code(err)
+		// An API server that predates READ_FAILED refuses that result with
+		// InvalidArgument. Any other refused result is a failure of the pass.
+		readFailedRefused := code == codes.InvalidArgument &&
+			req.GetResult() == pb.RepositoryObservationResult_REPOSITORY_OBSERVATION_RESULT_READ_FAILED
+		if code == codes.Unavailable || code == codes.FailedPrecondition || readFailedRefused {
+			slog.InfoContext(ctx, "Repository verification: the API server refused the report",
+				"name", repo.GetName(),
+				"repository_id", repoID,
+				"result", req.GetResult().String(),
+				"code", status.Code(err).String(),
+				"error", err)
+			return nil, false, nil
+		}
+		return nil, false, fmt.Errorf("report repository observation: %w", err)
+	}
+	if resp.GetRepository() == nil {
+		return nil, false, fmt.Errorf("report repository observation: the response carries no Repository")
+	}
+	return resp.GetRepository(), true, nil
+}
+
+// readFailureProto maps a read_failure value to its proto enum.
+func readFailureProto(reason string) pb.RepositoryReadFailure {
+	switch reason {
+	case forgeReadFailureCredentialRejected:
+		return pb.RepositoryReadFailure_REPOSITORY_READ_FAILURE_CREDENTIAL_REJECTED
+	case forgeReadFailureRateLimited:
+		return pb.RepositoryReadFailure_REPOSITORY_READ_FAILURE_RATE_LIMITED
+	case forgeReadFailureServerError:
+		return pb.RepositoryReadFailure_REPOSITORY_READ_FAILURE_SERVER_ERROR
+	case forgeReadFailureTimeout:
+		return pb.RepositoryReadFailure_REPOSITORY_READ_FAILURE_TIMEOUT
+	}
+	return pb.RepositoryReadFailure_REPOSITORY_READ_FAILURE_INVALID_RESPONSE
+}
+
 // readObservation reads the repository by its forge repository ID (by the path
 // of its url while it has no recorded forge identity), resolves the forge
 // default branch to one commit, and reads the registration file at that commit
 // (PLAT-DATA-40, "What the control plane reads"). It returns the report without
-// the pull request fields, and the repository read. An error means that the
-// forge could not be read and no report is sent.
+// the pull request fields, and the repository read. A *failedRead error names
+// the read that failed; the pass then sends a READ_FAILED report.
 func (r *RepositoryReconciler) readObservation(ctx context.Context, repo *pb.Repository, token string) (*pb.ReportRepositoryObservationRequest, forgeRepository, error) {
 	req := &pb.ReportRepositoryObservationRequest{Id: repo.GetMetadata().GetId()}
 	var (
@@ -296,7 +425,7 @@ func (r *RepositoryReconciler) readObservation(ctx context.Context, repo *pb.Rep
 			req.Result = pb.RepositoryObservationResult_REPOSITORY_OBSERVATION_RESULT_NOT_FOUND
 			return req, forgeRepository{}, nil
 		}
-		return nil, forgeRepository{}, err
+		return nil, forgeRepository{}, &failedRead{read: pb.RepositoryFailedRead_REPOSITORY_FAILED_READ_REPOSITORY, err: err}
 	}
 	if !read.Public {
 		req.Result = pb.RepositoryObservationResult_REPOSITORY_OBSERVATION_RESULT_NOT_PUBLIC
@@ -310,7 +439,7 @@ func (r *RepositoryReconciler) readObservation(ctx context.Context, repo *pb.Rep
 
 	sha, err := r.forge.BranchCommit(ctx, read.ID, read.DefaultBranch, token)
 	if err != nil {
-		return nil, forgeRepository{}, err
+		return nil, forgeRepository{}, &failedRead{read: pb.RepositoryFailedRead_REPOSITORY_FAILED_READ_DEFAULT_BRANCH_COMMIT, err: err}
 	}
 	req.CommitSha = sha
 	file, err := r.forge.RegistrationFile(ctx, read.ID, sha, token, true)
@@ -321,7 +450,7 @@ func (r *RepositoryReconciler) readObservation(ctx context.Context, repo *pb.Rep
 		// InvalidRegistrationFile.
 		req.RegistrationFile = []byte{}
 	case err != nil:
-		return nil, forgeRepository{}, err
+		return nil, forgeRepository{}, &failedRead{read: pb.RepositoryFailedRead_REPOSITORY_FAILED_READ_REGISTRATION_FILE, err: err}
 	case file != nil:
 		req.RegistrationFile = file
 	}
@@ -343,6 +472,7 @@ func (r *RepositoryReconciler) searchPullRequests(ctx context.Context, repo *pb.
 		return skipped, nil
 	}
 	repoID := repo.GetMetadata().GetId()
+	ctx = withForgeReadScope(ctx, forgeReadKindPullRequestSearch, true, credentialSource(repo.GetSecretSourceId()))
 	now := r.clock()
 	cached := func() ([]*pb.RepositoryPullRequestCandidate, bool) {
 		r.mu.Lock()
@@ -362,6 +492,9 @@ func (r *RepositoryReconciler) searchPullRequests(ctx context.Context, repo *pb.
 	}
 	candidates, err := r.findCandidates(ctx, repo.GetChallengeId(), read, token)
 	if err != nil {
+		if !countedByRequest(err, false) && r.limits.classifyReadFailure(err, token) == forgeReadFailureInvalidResponse {
+			r.limits.readFailed(ctx, forgeReadKindPullRequestSearch, forgeReadFailureInvalidResponse)
+		}
 		if _, searchBlocked := r.limits.blocked(rateLimitClassSearch); searchBlocked {
 			if candidates, ok := cached(); ok {
 				return done, candidates

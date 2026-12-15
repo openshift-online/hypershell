@@ -35,6 +35,13 @@ type Repository struct {
 	PullRequestTitle        *string    `json:"-"`
 	PullRequestAuthor       *string    `json:"-"`
 	VerificationRequestedAt *time.Time `json:"verification_requested_at"`
+
+	// Check fields (PLAT-DATA-38, PLAT-DATA-40 "Check fields"): the last
+	// accepted observation report, whatever its result.
+	VerificationRequestAnsweredAt *time.Time `json:"verification_request_answered_at"`
+	LastCheckedAt                 *time.Time `json:"last_checked_at"`
+	LastCheckReason               string     `json:"last_check_reason"`
+	LastCheckMessage              string     `json:"last_check_message"`
 }
 
 type RepositoryList []*Repository

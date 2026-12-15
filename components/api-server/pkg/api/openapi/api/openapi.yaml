@@ -10725,10 +10725,12 @@ components:
           - owners
           forge_full_name: forge_full_name
           verification_state: verification_state
+          last_check_message: last_check_message
           updated_at: 2000-01-23T04:56:07.000+00:00
           provider: provider
           verified_at: 2000-01-23T04:56:07.000+00:00
           import_allowed: true
+          last_check_reason: last_check_reason
           forge_repository_id: forge_repository_id
           id: id
           href: href
@@ -10742,6 +10744,7 @@ components:
           kind: kind
           verification_requested_at: 2000-01-23T04:56:07.000+00:00
           url: url
+          last_checked_at: 2000-01-23T04:56:07.000+00:00
           forge_owner_id: forge_owner_id
           import_path: import_path
           verification_mode: verification_mode
@@ -10754,6 +10757,7 @@ components:
           - enforce_would_block
           - enforce_would_block
           import_source: import_source
+          verification_request_answered_at: 2000-01-23T04:56:07.000+00:00
           status: status
         - secret_source_id: secret_source_id
           challenge_id: challenge_id
@@ -10765,10 +10769,12 @@ components:
           - owners
           forge_full_name: forge_full_name
           verification_state: verification_state
+          last_check_message: last_check_message
           updated_at: 2000-01-23T04:56:07.000+00:00
           provider: provider
           verified_at: 2000-01-23T04:56:07.000+00:00
           import_allowed: true
+          last_check_reason: last_check_reason
           forge_repository_id: forge_repository_id
           id: id
           href: href
@@ -10782,6 +10788,7 @@ components:
           kind: kind
           verification_requested_at: 2000-01-23T04:56:07.000+00:00
           url: url
+          last_checked_at: 2000-01-23T04:56:07.000+00:00
           forge_owner_id: forge_owner_id
           import_path: import_path
           verification_mode: verification_mode
@@ -10794,6 +10801,7 @@ components:
           - enforce_would_block
           - enforce_would_block
           import_source: import_source
+          verification_request_answered_at: 2000-01-23T04:56:07.000+00:00
           status: status
     Repository:
       allOf:
@@ -10903,6 +10911,32 @@ components:
             nullable: true
             readOnly: true
             type: string
+          verification_request_answered_at:
+            description: The last_checked_at of the report that answered the verification
+              request of verification_requested_at; null before the first answer.
+              The request is unanswered while it is null or earlier than verification_requested_at
+              (PLAT-DATA-43)
+            format: date-time
+            nullable: true
+            readOnly: true
+            type: string
+          last_checked_at:
+            description: "Time at which the API server accepted the last observation\
+              \ report, whatever its result; null before the first one"
+            format: date-time
+            nullable: true
+            readOnly: true
+            type: string
+          last_check_reason:
+            description: "Outcome of the last accepted report, Observed, ForgeUnavailable,\
+              \ or ForgeCredentialRejected; empty before the first report"
+            readOnly: true
+            type: string
+          last_check_message:
+            description: "For a failed check, one plain-text sentence that names the\
+              \ failed read and its cause; empty otherwise. Show it only as text"
+            readOnly: true
+            type: string
           verification_mode:
             description: "Verification mode of the instance, observe or enforce"
             readOnly: true
@@ -10929,10 +10963,12 @@ components:
         - owners
         forge_full_name: forge_full_name
         verification_state: verification_state
+        last_check_message: last_check_message
         updated_at: 2000-01-23T04:56:07.000+00:00
         provider: provider
         verified_at: 2000-01-23T04:56:07.000+00:00
         import_allowed: true
+        last_check_reason: last_check_reason
         forge_repository_id: forge_repository_id
         id: id
         href: href
@@ -10946,6 +10982,7 @@ components:
         kind: kind
         verification_requested_at: 2000-01-23T04:56:07.000+00:00
         url: url
+        last_checked_at: 2000-01-23T04:56:07.000+00:00
         forge_owner_id: forge_owner_id
         import_path: import_path
         verification_mode: verification_mode
@@ -10958,6 +10995,7 @@ components:
         - enforce_would_block
         - enforce_would_block
         import_source: import_source
+        verification_request_answered_at: 2000-01-23T04:56:07.000+00:00
         status: status
     RepositoryPullRequest:
       description: "Open pull request that adds or changes the registration file with\
