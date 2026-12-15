@@ -148,3 +148,30 @@ func PresentRepository(r *Repository, v view, withChallenge bool) openapi.Reposi
 func ImportSourceOf(r *Repository, statuses map[string]repoverify.Status, c repoverify.Context) string {
 	return viewOf(r, statuses, c).importSource()
 }
+
+// PresentImportedResources renders imported_resources (PLAT-DATA-46, "What a
+// delete removes"). counts, gateways, and platform_service_accounts are always
+// present, also when empty.
+func PresentImportedResources(impact *DeleteImpact, repositoryName string) *openapi.RepositoryImportedResources {
+	out := &openapi.RepositoryImportedResources{
+		Counts:                  map[string]int32{},
+		Gateways:                []string{},
+		PlatformServiceAccounts: []string{},
+	}
+	if impact == nil {
+		return out
+	}
+	for kind, n := range impact.Counts {
+		if n > 0 {
+			out.Counts[kind] = int32(n)
+		}
+	}
+	out.Total = int32(impact.Total)
+	out.Gateways = firstNames(impact.Gateways)
+	out.PlatformServiceAccounts = firstNames(impact.PlatformServiceAccounts)
+	out.RegisteredCiTrusts = int32(impact.RegisteredCITrusts)
+	if refusal := impact.Refusal(repositoryName); refusal != "" {
+		out.DeleteRefusal = openapi.PtrString(refusal)
+	}
+	return out
+}

@@ -1203,7 +1203,7 @@ the first verdict is reported.
 
 An `AgentRuntime` SHALL NOT embed gateway-backend-specific fields such as provider driver names or credential environment variable names. Those are translation concerns of the controller.
 
-`repository_id` SHALL be nullable. When set, it SHALL reference an existing `Repository`. Deleting a `Repository` that is still referenced by an `AgentRuntime` SHALL be rejected with 409.
+`repository_id` SHALL be nullable. When set, it SHALL reference an existing `Repository`. Deleting a `Repository` that is still referenced by an `AgentRuntime` SHALL be rejected with 409, also when the `Repository` imported the `AgentRuntime` (PLAT-DATA-46).
 
 #### Scenario: PLAT-DATA-08.01 -- Create AgentRuntime
 
@@ -1292,6 +1292,7 @@ Read-only fields:
 | `forge_repository_id`, `forge_owner_id`, `forge_full_name`, `forge_default_branch` | string | The forge identity and metadata (PLAT-DATA-37) |
 | `registrant`, `owners`, `verification_state`, `verification_reason`, `challenge_id`, `challenge`, `instance_url`, `pending_expires_at`, `verified_at`, `verified_commit_sha`, `pull_request`, `import_source`, `import_allowed`, `verification_requested_at` | see PLAT-DATA-38, PLAT-DATA-43, and PLAT-DATA-44 | The verification state, the proof, its owners, the import source, and the last verification request |
 | `verification_mode`, `enforce_would_block` | see PLAT-DATA-44 | The verification mode of the instance, and what the mode `enforce` blocks for this registration |
+| `imported_resources` | object, see PLAT-DATA-46 | What a delete of the registration removes, and whether a delete would be refused. Only in the response of a get by ID, and only to a caller who may delete the registration (PLAT-DATA-46, "Visibility of what a delete removes") |
 
 The API server SHALL take each read-only field only from its own source (the forge
 response, the observation report of PLAT-DATA-40, the verification request of
@@ -1414,8 +1415,8 @@ needs no credential.
 
 - GIVEN a `Repository` referenced by an `AgentRuntime` via `repository_id`
 - WHEN an owner of the `Repository` makes a DELETE request for it
-- THEN the API server SHALL reject the request with 409
-- AND the response SHALL identify the blocking `AgentRuntime`
+- THEN the API server SHALL reject the request with 409 whose `reason` starts with `repository_in_use:` (PLAT-DATA-46)
+- AND the response SHALL identify the blocking `AgentRuntime` by its `name` and its ID
 
 #### Scenario: PLAT-DATA-10.05 -- A verified repository can be registered once
 
@@ -1763,7 +1764,7 @@ reason of the last report that read the repository, and the check fields below s
 that a later check could not read it.
 
 A delete (PLAT-DATA-41) removes a registration in any state. Only the delete of a
-`Repository` prunes the resources that it imported.
+`Repository` prunes the resources that it imported, as PLAT-DATA-46 defines.
 
 The API server SHALL make a move to `Verified`, the uniqueness check of PLAT-DATA-10,
 and the moves of the other `Pending` registrations of that repository to `Superseded`
@@ -2296,7 +2297,7 @@ The REST API SHALL authorize `Repository` requests as follows:
 | Create | Yes | Every caller that passes the gate, and no other caller. The caller becomes the `registrant`. |
 | `PATCH` | Yes | An owner of the registration, or a `platform:admin`. The `PATCH` changes only `secret_source_id` (PLAT-DATA-10, "Writable after create"). |
 | Verification request (PLAT-DATA-43) | Yes | An owner of the registration, the `registrant`, or a `platform:admin` |
-| Delete | No | An owner of the registration, or a `platform:admin`. The `registrant` MAY also delete a registration that has no owners (a `Pending`, `Superseded`, or `Expired` registration that never verified). |
+| Delete | No | An owner of the registration, or a `platform:admin`. The `registrant` MAY also delete a registration that has no owners (a `Pending`, `Superseded`, or `Expired` registration that never verified). The delete also removes the resources that the registration imported (PLAT-DATA-46). |
 
 A caller that the table does not allow SHALL get `403 Forbidden`, and the request
 SHALL change nothing, except for a get, which returns `404 Not Found` (see "Visible
@@ -2373,8 +2374,8 @@ nothing about a registration beyond the rows that the caller can already see.
 The owners come from the registration file, not from HyperShell roles, so an owner who
 does not hold `gateway:creator` can still remove the registration of the repository.
 The delete keeps every other check: the caller is authenticated, the table above
-allows the caller, and the delete refusal of PLAT-DATA-10 (a referencing
-`AgentRuntime`) applies. Every other `Repository` request keeps the SEC-RBAC-19 gate.
+allows the caller, and the delete refusals of PLAT-DATA-46 (a referencing
+`AgentRuntime`, or an imported account that is the only owner of a gateway) apply. Every other `Repository` request keeps the SEC-RBAC-19 gate.
 
 A `platform:admin` keeps owner-equivalent rights on a registration, as on a gateway
 (`gateway-access-management.spec.md`, GTW-ACC-08), so that an operator can remove an
@@ -2387,6 +2388,10 @@ the caller is the `registrant` or an owner. For every other caller, including a
 (PLAT-DATT-01) defines. The challenge SHALL NOT be in a gRPC message other than the
 `registration_file` of an observation report (PLAT-DATA-40), an event, a log, an error
 message, a metric label, or a trace attribute.
+
+**Delete impact visibility.** The get by ID SHALL carry `imported_resources` only for a
+caller whom the Delete row above allows, as PLAT-DATA-46 ("Visibility of what a delete
+removes") defines.
 
 **No search or sort by the challenge.** A list request on REST or gRPC whose `search`
 or `orderBy` names the `challenge` column SHALL return `400 Bad Request` (gRPC
@@ -2664,7 +2669,7 @@ imports nothing.
 
 **A change of import holder.** The import SHALL NOT prune the resources that a
 registration imported when its `import_source` becomes `none`; only the delete of the
-`Repository` prunes them (PLAT-DATA-38). The import never takes over a resource that
+`Repository` prunes them (PLAT-DATA-38, PLAT-DATA-46). The import never takes over a resource that
 another `Repository` owns (PLAT-DATA-11, SEC-RBAC-09). Thus when a new registration
 becomes the import holder, for example when it verifies and the earlier holder becomes
 `Superseded`, its import writes for a name that the earlier holder still owns are
@@ -3060,6 +3065,229 @@ and each row of the table "Guidance kind".
 
 ---
 
+### Requirement: PLAT-DATA-46 -- Repository Delete and Imported Resources
+
+A delete of a `Repository` that PLAT-DATA-41 allows SHALL remove the registration and
+every resource that it imported. A resource is imported by a `Repository` when its
+`repository_id` ownership mark names that `Repository` (PLAT-DATA-11). The rule is the
+same in every verification state and in both verification modes, and does not depend on
+`import_allowed` or `import_source`: a registration that no longer imports still owns
+the resources that it imported earlier (PLAT-DATA-38, PLAT-DATA-44, "A change of import
+holder"). No other change of a registration removes them.
+
+**Refusals.** Before it removes anything, the API server SHALL check these refusals.
+When one of them applies, it SHALL return `409 Conflict` with the ext API `Error`
+object, and SHALL change nothing:
+
+| Refusal | Condition |
+| --- | --- |
+| Referenced by an `AgentRuntime` | A non-deleted `AgentRuntime` has a `repository_id` that names the `Repository` (PLAT-DATA-08), including an `AgentRuntime` that the `Repository` imported. |
+| Sole gateway owner | An imported `PlatformServiceAccount` of the `Repository` is the only `gateway:owner` of one or more gateways (`platform-service-accounts.spec.md`, PLAT-PSA-13). |
+
+The `reason` SHALL start with `repository_in_use:`, followed by one sentence for each
+refusal that applies:
+
+- for the `AgentRuntime` refusal, the sentence names each such `AgentRuntime` as
+  `<name> (<id>)`, in ascending order of `name`, at most 10, followed by `and <n> more`
+  when there are more;
+- for the sole gateway owner refusal, the sentence names each such account by `name`,
+  in ascending order, at most 10, each with the number of gateways that it solely owns.
+  It SHALL name no gateway, so that the `reason` shows no gateway that the caller cannot
+  access (PLAT-PSA-13).
+
+A client SHALL be able to show the text after the prefix as the detail of the refusal.
+
+An `AgentRuntime` is a refusal, not a removal, because its `repository_id` is both the
+repository that a scanner reads (PLAT-DATA-09) and the ownership mark of the import
+(PLAT-DATA-11). The API server cannot tell a scanner that a user created from one that
+the import created, so a delete of the `Repository` SHALL NOT stop a running agent. The
+user removes the `AgentRuntime` first: with its own delete, or by removing its
+declaration from the repository so that the import prunes it (PLAT-DATA-11.02). An
+imported account that is the only owner of a gateway is a refusal for the same reason
+as in the import prune (PLAT-PSA-13): a gateway is never left without an owner.
+
+**Removal.** After the checks pass, the API server SHALL remove each imported resource
+with the delete of its Kind, so that the cleanup of that Kind runs as for every other
+delete of it:
+
+| Kind | Result |
+| --- | --- |
+| `CITrust` | Deleted. The CI token broker no longer matches it (PLAT-DATA-25), so a CI run that used it gets no token. |
+| `PlatformServiceAccount` | Deleted under PLAT-PSA-13: its service-account client is disabled and deleted in Keycloak, every RoleBinding of its account user is removed, and its account ServiceAccount is deleted after the client is absent (PLAT-PSA-29). The account user record stays for audit. CI jobs that act as the account stop working. An account whose delete is still pending (PLAT-PSA-13 `202 Accepted`, status `deleting`) is not removed yet: the broker refuses it, and the `Repository` delete is incomplete (see "Incomplete delete"). |
+| `Gateway` | Deleted with the Gateway delete, including its role bindings and its service-account cleanup. The control plane then removes the gateway from its cluster, with its sandboxes. |
+| `SandboxTemplate`, `ProviderSpec`, `ProviderBinding`, `InferenceRoute`, `SecretSource` | Deleted with the delete of the Kind. |
+
+The API server SHALL remove a resource before every resource that it references, and
+SHALL delete the `Repository` record last. Each removal SHALL emit the delete event of
+its Kind.
+
+**Authority.** The removal is part of the `Repository` delete. The caller needs only the
+right of PLAT-DATA-41 to delete the registration, and needs no right on the imported
+resources (PLAT-DATA-10, "No rights from registration"). Thus the registrant of a
+registration that never verified, who may delete it, also removes what it imported as
+before verification (PLAT-DATA-44, "Import source").
+
+**Incomplete delete.** When the removal of an imported resource fails after the checks,
+for example because Keycloak or the gateway cleanup is not available, the API server
+SHALL stop, SHALL keep the `Repository` and every imported resource that it has not
+removed yet, and SHALL return `503 Service Unavailable` with the ext API `Error` object
+whose `reason` starts with `repository_delete_incomplete:` and names the Kind and the
+`name` of the resource that failed. It SHALL NOT report success for a partial removal.
+A refusal of a Kind delete that appears only during the removal, because a resource
+changed after the checks, SHALL stop the delete in the same way. A
+`PlatformServiceAccount` whose delete is pending SHALL stop the delete in the same way,
+with a `reason` that says that its removal is pending: the `Repository` stays, and keeps
+the `deleting` account as an imported resource until PLAT-PSA-13 completes its removal.
+A repeated delete SHALL check the refusals again and continue with the resources that
+remain. It SHALL return `204 No Content` only when every imported resource is removed.
+Until then the `Repository` exists and keeps its import (CTRL-CORE-06), so the import
+can write again a resource that the incomplete delete removed; a repeated delete removes
+it again.
+
+**Import writes.** The API server SHALL serialize the delete of a `Repository` with the
+import writes for it (`security/rbac-enforcement.spec.md`, SEC-RBAC-09): no import write
+for the `Repository` SHALL commit while its delete runs, and an import write for a
+deleted `Repository` SHALL be refused. Thus a completed delete leaves no resource whose
+`repository_id` names the deleted `Repository`. A delete SHALL NOT wait long for another
+delete of the same `Repository`, or for an import write for it, that is still running:
+when it cannot start within a few seconds, it SHALL return `503 Service Unavailable` with
+a `reason` that starts with `repository_delete_incomplete:` and says that the
+registration is busy, and SHALL change nothing. A repeated delete starts again.
+An `AgentRuntime` create or update whose `repository_id` names a `Repository` that a delete
+is changing SHALL NOT wait for that delete either: it SHALL return
+`503 Service Unavailable` at once, change nothing, and can be repeated; after the delete
+completes, the write is refused because the `Repository` no longer exists (PLAT-DATA-08).
+
+**Other effects.** The delete SHALL NOT change a resource that the `Repository` did not
+import. A `CITrust` that the import did not write and whose `registered_repository_id`
+names the deleted `Repository` keeps that ID; it reads with `enforce_would_block`
+`[repository_not_registered]`, and in the mode `enforce` the broker refuses it
+(PLAT-DATA-42). When the deleted registration was the import holder of its repository,
+another registration of that repository can become the import holder (PLAT-DATA-44), and
+its import writes for the names that the deleted registration owned are no longer
+refused.
+
+**What a delete removes.** The REST response of `GET /api/hypershell/ext/repositories/{id}`
+SHALL carry the read-only object `imported_resources`, which the API server computes at
+read time, so that a client can state what a delete removes, or why the API server would
+refuse it, before the user confirms it. Every other response, and the gRPC
+representation, SHALL omit it. The API server SHALL compute it with bounded reads: the
+counts, and at most the listed number of names of each list. When that computation
+fails, the API server SHALL log the failure and SHALL return the registration without
+`imported_resources` instead of failing the read; a client SHALL then treat the impact
+as unknown.
+
+**Visibility of what a delete removes.** The response SHALL carry `imported_resources`
+only when the API server would allow the caller to delete the registration (the Delete
+row of PLAT-DATA-41): an owner of the registration, a `platform:admin`, or the
+`registrant` of a registration that has no owners. For every other caller, including a
+`registrant` who is not an owner of a registration that has owners, it SHALL omit the
+field, as it omits `challenge`. The field names gateways, platform service accounts, and
+agent runtimes that the declarations of the repository created. A caller who may delete
+the registration removes those resources with it, so that caller can see what the delete
+removes. Every other caller gets no name from it, because the access rules of those
+Kinds do not show those names to that caller (PLAT-PSA-06, PLAT-PSA-19).
+
+| Field | Type | Value |
+| --- | --- | --- |
+| `total` | integer | The number of non-deleted resources that a delete of the `Repository` removes: the resources of the importable Kinds other than `AgentRuntime` whose `repository_id` names the `Repository` |
+| `counts` | object | That number for each Kind, with the Kind name as the key. A Kind with no such resource is absent. |
+| `gateways` | array of strings | The `name` of each such `Gateway`, in ascending order, at most 10 |
+| `platform_service_accounts` | array of strings | The `name` of each such `PlatformServiceAccount`, in ascending order, at most 10 |
+| `registered_ci_trusts` | integer | The number of non-deleted `CITrust` resources that the `Repository` did not import and whose `registered_repository_id` names the `Repository` (see "Other effects") |
+| `delete_refusal` | string | Present only when a refusal of "Refusals" applies at read time. The text that the `reason` of that `409` would carry after the `repository_in_use:` prefix, with the same sentences, names, order, and limits. Absent when no refusal applies. |
+
+`delete_refusal` comes from the read, and the state can change before the delete. The
+delete SHALL check the refusals again, and a client SHALL handle the `409` of the delete
+even when the read had no `delete_refusal`.
+
+#### Scenario: PLAT-DATA-46.01 -- A delete removes the imported resources
+
+- GIVEN an instance in the verification mode `enforce`, and the `Verified` `Repository` R1 with `owners` `[maint-1]`, which imported the `PlatformServiceAccount` `fullsend-hosted`, the `CITrust` `ci-main`, and the `SandboxTemplate` `st-1`, and no `AgentRuntime` names R1
+- AND `fullsend-hosted` is not the only owner of any gateway
+- WHEN maint-1 deletes R1
+- THEN the API server SHALL return `204 No Content`
+- AND `ci-main` and `st-1` SHALL be deleted, and `fullsend-hosted` SHALL be deleted under PLAT-PSA-13, with its service-account client and its account ServiceAccount
+- AND a CI token exchange that used `ci-main` or `fullsend-hosted` SHALL be refused
+- AND no resource SHALL have a `repository_id` that names R1
+
+#### Scenario: PLAT-DATA-46.02 -- An AgentRuntime reference refuses the delete and changes nothing
+
+- GIVEN the `Repository` R1, which imported the `SandboxTemplate` `st-1`, and the `AgentRuntime` `reviewer` with the ID `ar-1` whose `repository_id` names R1
+- WHEN an owner of R1 deletes R1
+- THEN the API server SHALL return `409 Conflict` whose `reason` starts with `repository_in_use:` and contains `reviewer (ar-1)`
+- AND R1 and `st-1` SHALL be unchanged
+
+#### Scenario: PLAT-DATA-46.03 -- A sole gateway owner refuses the delete
+
+- GIVEN the `Repository` R1, which imported the `PlatformServiceAccount` `fullsend-hosted`, and `fullsend-hosted` is the only owner of the gateway `fs-123`
+- WHEN a `platform:admin` deletes R1
+- THEN the API server SHALL return `409 Conflict` whose `reason` starts with `repository_in_use:` and names `fullsend-hosted` with 1 gateway
+- AND the `reason` SHALL NOT contain `fs-123` or its ID
+- AND R1 and `fullsend-hosted` SHALL be unchanged
+
+#### Scenario: PLAT-DATA-46.04 -- An unavailable cleanup stops the delete, and a retry finishes it
+
+- GIVEN the `Repository` R1, which imported the `CITrust` `ci-main` and the `PlatformServiceAccount` `fullsend-hosted`, and the Keycloak administrator API is not available
+- WHEN an owner of R1 deletes R1, and the delete of `fullsend-hosted` stays pending with status `deleting`
+- THEN the API server SHALL return `503 Service Unavailable` whose `reason` starts with `repository_delete_incomplete:` and names `PlatformServiceAccount` `fullsend-hosted`
+- AND R1 SHALL still exist and own every imported resource that was not removed, including `fullsend-hosted` while it is `deleting`
+- AND a CI token exchange that uses `fullsend-hosted` SHALL be refused
+- AND when Keycloak is available again and the removal of `fullsend-hosted` is complete, a repeated delete of R1 SHALL return `204 No Content` and remove the rest
+
+#### Scenario: PLAT-DATA-46.05 -- The registrant withdraws a pending registration with no imported resources
+
+- GIVEN the `Pending` `Repository` R1 with `registrant` `user-a`, no `owners`, and no imported resource
+- WHEN user-a reads R1, and then deletes it
+- THEN the read SHALL carry `imported_resources` with `total` `0`, empty `counts`, `gateways`, and `platform_service_accounts`, and `registered_ci_trusts` `0`
+- AND the delete SHALL return `204 No Content`
+
+#### Scenario: PLAT-DATA-46.06 -- A read states what a delete removes
+
+- GIVEN the `Verified` `Repository` R1, which imported the `Gateway` `gw-a`, the `CITrust` `ci-main`, and the `PlatformServiceAccount` `fullsend-hosted`, and the `CITrust` `ci-other`, created over REST, whose `registered_repository_id` names R1
+- WHEN an owner of R1 reads R1 by its ID
+- THEN `imported_resources` SHALL have `total` `3`, `counts` `{"CITrust": 1, "Gateway": 1, "PlatformServiceAccount": 1}`, `gateways` `["gw-a"]`, `platform_service_accounts` `["fullsend-hosted"]`, and `registered_ci_trusts` `1`
+- AND the list response that contains R1 SHALL NOT carry `imported_resources`
+- AND after R1 is deleted, `ci-other` SHALL still exist and SHALL read with `enforce_would_block` `[repository_not_registered]`
+
+#### Scenario: PLAT-DATA-46.07 -- Only a caller who may delete sees what a delete removes
+
+- GIVEN the `Verified` `Repository` R1 with `registrant` `user-a` and `owners` `[maint-1]`, which imported the `Gateway` `gw-a` and the `PlatformServiceAccount` `fullsend-hosted`
+- WHEN maint-1, a `platform:admin` who is not an owner, user-a, and user-b (a `gateway:creator` who is neither the registrant nor an owner) each get R1 by its ID
+- THEN the responses to maint-1 and to the `platform:admin` SHALL carry `imported_resources`
+- AND the response to user-a SHALL be `200` with no `imported_resources`, and SHALL NOT contain `gw-a` or `fullsend-hosted` in any field
+- AND the response to user-b SHALL be the `404` of a hidden registration (PLAT-DATA-41, "Visible registrations"), and SHALL NOT contain `gw-a` or `fullsend-hosted` in any field
+- AND for the `Pending` `Repository` R2 with `registrant` `user-a` and no `owners`, the response to user-a SHALL carry `imported_resources`, and the response to user-b SHALL be `404`
+
+#### Scenario: PLAT-DATA-46.08 -- A read states that a delete would be refused
+
+- GIVEN the `Repository` R1, which imported the `SandboxTemplate` `st-1`, and the `AgentRuntime` `reviewer` with the ID `ar-1` whose `repository_id` names R1
+- WHEN an owner of R1 gets R1 by its ID
+- THEN `imported_resources` SHALL have `total` `1` and a `delete_refusal` that contains `reviewer (ar-1)`, equal to the text after the prefix of the `reason` of the `409` that a delete of R1 returns
+- AND after `reviewer` is deleted, a read of R1 SHALL carry no `delete_refusal`
+
+#### Scenario: PLAT-DATA-46.09 -- A delete while another delete runs is busy
+
+- GIVEN the `Repository` R1, whose delete by its owner is still removing imported resources
+- WHEN the owner deletes R1 again, and the first delete does not end within a few seconds
+- THEN the API server SHALL return `503 Service Unavailable` with a `reason` that starts with `repository_delete_incomplete:` and says that the registration is busy
+- AND the second delete SHALL change nothing
+
+#### Scenario: PLAT-DATA-46.10 -- A failed impact read omits the field
+
+- GIVEN the `Repository` R1, and the computation of `imported_resources` fails
+- WHEN an owner of R1 gets R1 by its ID
+- THEN the API server SHALL return `200 OK` with R1 and without `imported_resources`, and SHALL log the failure
+
+#### Scenario: PLAT-DATA-46.11 -- An AgentRuntime write during a delete does not wait
+
+- GIVEN the `Repository` R1, whose delete by its owner is still running
+- WHEN a user creates an `AgentRuntime` whose `repository_id` names R1
+- THEN the API server SHALL return `503 Service Unavailable` at once and SHALL create nothing
+- AND after the delete completes, the same create SHALL be refused because R1 does not exist
+
+---
+
 ### Requirement: PLAT-DATA-11 -- Declarative `.hypershell` Import
 
 The declarative import SHALL be performed by a single component, the
@@ -3259,6 +3487,8 @@ is created, a changed resource is updated, and a resource removed from
 SHALL be idempotent. The pruning of imported resources SHALL be scoped to the
 owning `Repository`, so one Repository's import SHALL NOT delete resources owned
 by another Repository or created directly through the REST API or `hsctl apply`.
+The import does not remove the resources of a deleted `Repository`: the API server
+removes them as part of the `Repository` delete (PLAT-DATA-46).
 
 **Source commit.** Every importable Kind (`AgentRuntime`, `SandboxTemplate`,
 `ProviderSpec`, `ProviderBinding`, `InferenceRoute`, `SecretSource`, `Gateway`,
