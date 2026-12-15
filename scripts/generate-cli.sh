@@ -39,6 +39,11 @@ HAND_MAINTAINED=(
   # credential that sets environment to standard error (PLAT-CITR-26,
   # platform-service-accounts.spec.md "Imported accounts.").
   cmd/hsctl/get/platformServiceAccount/cmd.go
+  # The generator's default list columns are name, id, then the first four
+  # other fields in alphabetical order, then created_at. can_manage_services
+  # (OSG-SVCX-17) would push cluster_id out of the gateway list, so the list
+  # keeps its columns by hand until the generator accepts a column override.
+  cmd/hsctl/list/gateways/cmd.go
 )
 
 # Resource commands that live beside the generated ones but are written by hand:
