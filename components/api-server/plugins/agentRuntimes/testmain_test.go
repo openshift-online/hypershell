@@ -9,6 +9,8 @@ import (
 
 	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/agentRuntimes"
+	// The Repository row lock test (PLAT-DATA-46.11) needs the repositories table.
+	_ "github.com/openshift-online/hypershell/components/api-server/plugins/repositories"
 	"github.com/openshift-online/hypershell/components/api-server/test"
 )
 

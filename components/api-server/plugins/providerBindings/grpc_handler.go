@@ -53,7 +53,8 @@ func (h *providerBindingGRPCHandler) CreateProviderBinding(ctx context.Context, 
 		WorkspaceId:     req.WorkspaceId,
 		ProviderSpecId:  req.ProviderSpecId,
 		RefreshStrategy: req.RefreshStrategy,
-		RepositoryId:    pkgrbac.ImportOwnershipMark(ctx), // import ownership set server-side; a client-supplied repository_id is ignored
+		RepositoryId:    pkgrbac.ImportOwnershipMark(ctx),     // import ownership set server-side; a client-supplied repository_id is ignored
+		SourceCommitSha: pkgrbac.ImportSourceCommit(ctx, nil), // PLAT-DATA-11 source commit, from the import metadata only
 	}
 	if req.SecretSourceId != nil {
 		item.SecretSourceId = *req.SecretSourceId
@@ -76,6 +77,9 @@ func (h *providerBindingGRPCHandler) UpdateProviderBinding(ctx context.Context, 
 	if err := pkgrbac.EnforceImportOwnership(ctx, found.RepositoryId); err != nil {
 		return nil, err
 	}
+	// PLAT-DATA-11 source commit: an import write stores its metadata commit (nil
+	// for a legacy import); a non-import write keeps the stored value.
+	found.SourceCommitSha = pkgrbac.ImportSourceCommit(ctx, found.SourceCommitSha)
 	if req.Name != nil {
 		found.Name = *req.Name
 	}

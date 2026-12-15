@@ -14,6 +14,7 @@ Name | Type | Description | Notes
 **NamePrefix** | Pointer to **string** | Prefix applied to sandbox pod names | [optional]
 **Policy** | Pointer to **string** | JSON-encoded filesystem, network, and process policy for sandboxes | [optional]
 **RepositoryId** | Pointer to **string** | Repository that owns this resource through the control-plane .hypershell import. Null for resources created directly through the REST API or hsctl apply. Set server-side; read-only in the client contract. | [optional] [readonly]
+**SourceCommitSha** | Pointer to **NullableString** | The 40-hex commit from which the declarative .hypershell import last created or changed this resource (PLAT-DATA-11, \&quot;Source commit\&quot;). Null for a resource created directly through the REST API or hsctl apply. Set server-side from the import metadata only; read-only in the client contract. | [optional] [readonly]
 **Status** | Pointer to **string** |  | [optional] [readonly]
 
 ## Methods
@@ -275,6 +276,41 @@ SetRepositoryId sets RepositoryId field to given value.
 
 HasRepositoryId returns a boolean if a field has been set.
 
+### GetSourceCommitSha
+
+`func (o *SandboxTemplate) GetSourceCommitSha() string`
+
+GetSourceCommitSha returns the SourceCommitSha field if non-nil, zero value otherwise.
+
+### GetSourceCommitShaOk
+
+`func (o *SandboxTemplate) GetSourceCommitShaOk() (*string, bool)`
+
+GetSourceCommitShaOk returns a tuple with the SourceCommitSha field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetSourceCommitSha
+
+`func (o *SandboxTemplate) SetSourceCommitSha(v string)`
+
+SetSourceCommitSha sets SourceCommitSha field to given value.
+
+### HasSourceCommitSha
+
+`func (o *SandboxTemplate) HasSourceCommitSha() bool`
+
+HasSourceCommitSha returns a boolean if a field has been set.
+
+### SetSourceCommitShaNil
+
+`func (o *SandboxTemplate) SetSourceCommitShaNil(b bool)`
+
+ SetSourceCommitShaNil sets the value for SourceCommitSha to be an explicit nil
+
+### UnsetSourceCommitSha
+`func (o *SandboxTemplate) UnsetSourceCommitSha()`
+
+UnsetSourceCommitSha ensures that no value is present for SourceCommitSha, not even an explicit nil
 ### GetStatus
 
 `func (o *SandboxTemplate) GetStatus() string`

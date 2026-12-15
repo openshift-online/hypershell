@@ -54,13 +54,13 @@ export const terminalMessages = defineMessages({
   },
   signIn: {
     id: "app.terminal.signIn",
-    defaultMessage: "Sign in to use the hsctl terminal",
+    defaultMessage: "Log in to use the hsctl terminal",
     description:
       "Link shown in the terminal drawer to a signed-out reader. It opens the console sign-in page and returns here.",
   },
   sessionUnavailableTitle: {
     id: "app.terminal.session.unavailable.title",
-    defaultMessage: "Your console session cannot be checked right now",
+    defaultMessage: "Your console session can't be checked right now",
     description:
       "Title shown in the terminal drawer while the console session store is temporarily unavailable.",
   },
@@ -96,7 +96,7 @@ export const terminalMessages = defineMessages({
   },
   loadFailedTitle: {
     id: "app.terminal.runtime.loadFailed.title",
-    defaultMessage: "hsctl could not be loaded",
+    defaultMessage: "Couldn't load hsctl",
     description:
       "Title of the error shown when the hsctl runtime fails to load.",
   },
@@ -110,7 +110,7 @@ export const terminalMessages = defineMessages({
   unavailableBody: {
     id: "app.terminal.runtime.unavailable.body",
     defaultMessage:
-      "This console build does not include the browser hsctl runtime. Use hsctl in a local terminal.",
+      "This console build doesn't include the browser hsctl runtime. Use hsctl in a local terminal.",
     description:
       "Body of the error shown when the console was built without the hsctl runtime.",
   },
@@ -126,9 +126,29 @@ export const terminalMessages = defineMessages({
   },
   inputNotReady: {
     id: "app.terminal.input.notReady",
-    defaultMessage: "hsctl is not ready to run commands.",
+    defaultMessage: "hsctl isn't ready to run commands.",
     description:
       "Accessible description of the terminal command input while the hsctl runtime is loading or could not be loaded.",
+  },
+  hereDocumentHelp: {
+    id: "app.terminal.input.hereDocumentHelp",
+    defaultMessage:
+      "Enter here-document lines. A line with only {delimiter} ends them and runs the command. Press Ctrl+C to cancel.",
+    description:
+      "Accessible description of the terminal input while it collects here-document lines. delimiter is the word that ends them, for example EOF.",
+  },
+  recalledHereDocumentHelp: {
+    id: "app.terminal.input.recalledHereDocumentHelp",
+    defaultMessage:
+      "Recalled command with here-document lines that end with {delimiter}. Press Enter to run it with these lines, or Ctrl+C to discard them.",
+    description:
+      "Accessible description of the terminal input after recalling a command that had here-document lines. delimiter is the word that ends them, for example EOF.",
+  },
+  pendingBlockLabel: {
+    id: "app.terminal.pendingBlock.label",
+    defaultMessage: "Here-document lines",
+    description:
+      "Accessible name of the block above the terminal input that shows the here-document lines of the current command.",
   },
   inputHelp: {
     id: "app.terminal.input.help",
@@ -182,10 +202,38 @@ export const terminalMessages = defineMessages({
     description:
       "Shown after an unfinished input line when the user presses Ctrl+C with no running command. Keep as ^C.",
   },
+  hereDocumentForms: {
+    id: "app.terminal.notice.hereDocumentForms",
+    defaultMessage:
+      "This here-document form isn't supported. Use one here-document per command, written as {singleQuoted}, {doubleQuoted}, or {unquoted}. {dash}, {hereString}, and a second here-document only work in a local terminal.",
+    description:
+      "Shown when an input line has an unsupported here-document operator. The values are shell operators shown as written: singleQuoted, doubleQuoted, and unquoted are the supported forms with the example delimiter EOF; dash and hereString are unsupported operators.",
+  },
+  hereDocumentExpansion: {
+    id: "app.terminal.notice.hereDocumentExpansion",
+    defaultMessage:
+      "This here-document holds $, a backtick, or a backslash, which a shell would expand. Quote the delimiter, for example {example}, to send the lines as written.",
+    description:
+      "Shown when a here-document with an unquoted delimiter has characters a shell expands. The command does not run. example is a quoted here-document operator shown as written.",
+  },
+  hereDocumentTooLarge: {
+    id: "app.terminal.notice.hereDocumentTooLarge",
+    defaultMessage:
+      "The here-document is larger than 256 KiB and was discarded. Use the installed hsctl for a larger manifest.",
+    description:
+      "Shown when here-document lines grow past the size limit. The lines are discarded and the command does not run. hsctl is the HyperShell CLI and is not translated.",
+  },
+  pasteMultipleCommands: {
+    id: "app.terminal.notice.pasteMultipleCommands",
+    defaultMessage:
+      "The paste wasn't added: a paste holds at most one command. Paste each command on its own.",
+    description:
+      "Shown when pasted text holds a second command, for example after the end of a here-document. The input stays as it was.",
+  },
   shellOperators: {
     id: "app.terminal.notice.shellOperators",
     defaultMessage:
-      "Shell operators are not supported. Pipes, redirection, ;, &, $( and backticks only work in a local terminal.",
+      "Shell operators aren't supported. Pipes, redirection, ;, &, $( and backticks only work in a local terminal.",
     description:
       "Shown when an input line contains shell operators, which the browser terminal never runs.",
   },
@@ -209,7 +257,7 @@ export const terminalMessages = defineMessages({
   },
   sessionExpired: {
     id: "app.terminal.notice.sessionExpired",
-    defaultMessage: "Your console session expired. <link>Sign in again</link>.",
+    defaultMessage: "Your console session expired. <link>Log in again</link>.",
     description:
       "Shown after a terminal command fails because the console session expired. The link opens sign-in and returns to this page.",
   },

@@ -2,7 +2,7 @@
 
 **ID prefix:** STD-RCON
 **Status:** Active
-**Related:** `platform/control-plane.spec.md` (CTRL-CORE), `platform/data-model.spec.md` (PLAT-DATA-06), `platform/openshell-gateway-health.spec.md` (OSG-HLTH-03), `platform/gateway-reconcile-concurrency.spec.md` (GTW-CONC), `platform/gateway-deletion-finalization.spec.md` (GTW-DEL), `platform/watch-delete-events.spec.md` (CTRL-WDEL), `standards/control-plane/conventions.spec.md` (STD-CTRL, the development quick reference)
+**Related:** `platform/control-plane.spec.md` (CTRL-CORE), `platform/data-model.spec.md` (PLAT-DATA-06), `platform/openshell-gateway-health.spec.md` (OSG-HLTH-03), `platform/gateway-reconcile-concurrency.spec.md` (GTW-CONC), `platform/gateway-deletion-finalization.spec.md` (GTW-DEL), `platform/watch-delete-events.spec.md` (CTRL-WDEL), `standards/control-plane/conventions.spec.md` (STD-CTRL, the development quick reference), `platform/platform-service-accounts.spec.md` (PLAT-PSA-29, the leader-election exception)
 
 ## Purpose
 
@@ -29,7 +29,9 @@ The contract describes the real model, not an idealized one. In particular:
   convergence-latch range check. It does **not** use a per-write resource-version
   token (STD-RCON-06).
 - The control plane runs as a single replica per managed cluster. Cross-process
-  locking and leader election are an explicit non-goal (STD-RCON-11).
+  locking and leader election are an explicit non-goal (STD-RCON-11). The one
+  recorded exception is the PlatformServiceAccount identity reconciler, which runs
+  only in the Lease leader (STD-RCON-12).
 
 ## Domain Vocabulary
 
@@ -319,7 +321,8 @@ locking and leader election are an explicit non-goal today; a reconciler SHALL
 NOT assume multi-replica safety and SHALL NOT be written to depend on a leader
 lease or a distributed lock. Making two replicas safe to reconcile the same key
 (for example via a PostgreSQL advisory lock keyed by resource id) is a separate
-high-availability decision outside this contract.
+high-availability decision outside this contract. A reconciler that needs a leader
+lease SHALL record it as an exception under STD-RCON-12.
 
 **Verification:** Inspection -- a stated architectural non-goal, consistent with
 GTW-CONC and `control-plane.spec.md`; no test asserts a non-goal.
@@ -340,9 +343,15 @@ currently recorded exception is the declarative `.hypershell` import: the
 `RepositoryReconciler` runs inline on its watch-stream goroutine rather than
 through the per-key reconcile queue, and recovers upstream drift through an hourly
 conditional pass rather than a continuous resync (`control-plane.spec.md`,
-CTRL-CORE-06).
+CTRL-CORE-06). The second recorded exception is the PlatformServiceAccount
+identity reconciler: it runs only in the replica that holds a Kubernetes Lease,
+because a rolling update of the hub control plane runs two replicas for a short
+time, and two writers that each collect orphans could delete the ServiceAccount
+and the Keycloak client that the other writer just created
+(`platform/platform-service-accounts.spec.md`, PLAT-PSA-29).
 
-**Verification:** Inspection -- the exception is cross-referenced to CTRL-CORE-06.
+**Verification:** Inspection -- the exceptions are cross-referenced to CTRL-CORE-06
+and PLAT-PSA-29.
 
 #### Scenario: STD-RCON-12.01 -- A new deviation is recorded where the reconciler is specified
 
@@ -379,8 +388,8 @@ carries this checkpoint.
 | Describe the real model | The system uses no Kubernetes finalizer, per-write resource-version token, or leader election. A contract must match what is built or it misleads the author it exists to guide. |
 | Soft-delete plus tombstone, not a finalizer | The resource's source of truth is PostgreSQL, not a Kubernetes object, so there is no object to carry a finalizer or `deletionTimestamp`. Durability comes from the soft-deleted row, the delete event snapshot, and the queue's bounded-backoff retry with an anti-resurrection tombstone (STD-RCON-07, GTW-DEL). |
 | `generation` / `observed_generation` latch, not a resource-version token | Convergence is a monotonic range check the API server enforces on write-back, which both detects drift and rejects stale or reordered updates without a separate optimistic-concurrency token (STD-RCON-06, PLAT-DATA-06). |
-| Single replica; leader election out of scope | The in-process queue already serializes per key within one process, and the deployment runs one replica. Cross-replica exclusion is a separate HA decision, kept an explicit non-goal so no reconciler is written to assume a leader lease (STD-RCON-11, GTW-CONC). |
-| Record known exceptions | Recording each deviation, such as the Repository-import exception, keeps a divergence a recorded decision rather than a surprise found later in review (STD-RCON-12). |
+| Single replica; leader election out of scope | The in-process queue already serializes per key within one process, and the deployment runs one replica. Cross-replica exclusion is a separate HA decision, kept an explicit non-goal so no reconciler is written to assume a leader lease (STD-RCON-11, GTW-CONC). The PlatformServiceAccount identity reconciler is the one recorded exception (STD-RCON-12, PLAT-PSA-29). |
+| Record known exceptions | Recording each deviation, such as the Repository-import exception and the leader election of the PlatformServiceAccount identity reconciler, keeps a divergence a recorded decision rather than a surprise found later in review (STD-RCON-12). |
 
 ## References
 

@@ -278,7 +278,7 @@ func TestIsAuthorized_NoBindingsCanListGateways(t *testing.T) {
 	// syncs no RoleBindings. Collection GET must still be allowed: the list
 	// handler returns 200 with an empty items array (rbac-enforcement Error
 	// Response Opacity). Denying the list is 403 and the web console shows
-	// "Gateways could not be loaded".
+	// "Couldn't load gateways".
 	bindings := []BindingSummary{}
 
 	if !isAuthorized(http.MethodGet, "gateways", "", "", bindings, nil, false) {
@@ -470,15 +470,29 @@ func TestIsAuthorized_FleetReaderCannotManageGatewayAccess(t *testing.T) {
 	}
 }
 
-// fleet:reader is a gateway-only read role (SEC-RBAC-29): it grants no
-// ManagedCluster visibility, so even a read of the cluster inventory is denied.
-func TestIsAuthorized_FleetReaderCannotViewManagedClusters(t *testing.T) {
+// Verifies: SEC-RBAC-29.06
+// fleet:reader may read the ManagedCluster inventory so the outside prober can
+// attribute each gateway to its managed cluster (SEC-RBAC-29, OBS-PRB-02). It
+// gains no ManagedCluster write.
+func TestIsAuthorized_FleetReaderCanReadButNotWriteManagedClusters(t *testing.T) {
 	bindings := []BindingSummary{
 		{RoleName: "fleet:reader", Scope: "global"},
 	}
 
-	if isAuthorized(http.MethodGet, "managed_clusters", "", "", bindings, []string{"fleet:reader"}, false) {
-		t.Error("fleet:reader must not be authorized to view ManagedClusters")
+	if !isAuthorized(http.MethodGet, "managed_clusters", "", "", bindings, []string{"fleet:reader"}, false) {
+		t.Error("fleet:reader must be authorized to list ManagedClusters")
+	}
+	if !isAuthorized(http.MethodGet, "managed_clusters", "cluster-1", "", bindings, []string{"fleet:reader"}, false) {
+		t.Error("fleet:reader must be authorized to read a ManagedCluster")
+	}
+	for _, method := range []string{http.MethodPost, http.MethodPatch, http.MethodPut, http.MethodDelete} {
+		id := "cluster-1"
+		if method == http.MethodPost {
+			id = ""
+		}
+		if isAuthorized(method, "managed_clusters", id, "", bindings, []string{"fleet:reader"}, false) {
+			t.Errorf("fleet:reader must not be authorized to %s ManagedClusters", method)
+		}
 	}
 }
 
@@ -1236,5 +1250,56 @@ func TestIsAuthorized_PlatformAdminMayPatchForTargetBundle(t *testing.T) {
 	bindings := []BindingSummary{{RoleName: "platform:admin", Scope: "global"}}
 	if !isAuthorized(http.MethodPatch, "gateways", "gw-1", "gw-1", bindings, nil, false) {
 		t.Error("platform:admin must reach the PATCH handler to set target_bundle")
+	}
+}
+
+// TestAuthorizeApiAdmitsCITrustOptions covers the PLAT-CITR-27 route: the CI
+// trust options resolve to the ci_trusts kind (not an unknown "options" kind,
+// which fails closed) and are admitted for every authenticated caller, so the
+// handler can answer a caller who may not read the gateway with the same 404 as
+// for an unknown gateway (SEC-RBAC-10). A trust read by id keeps the gate.
+func TestAuthorizeApiAdmitsCITrustOptions(t *testing.T) {
+	middleware := NewRBACAuthzMiddleware(authorizationLookup{}, AuthzConfig{EnforceRBAC: true}, nil, nil)
+
+	router := mux.NewRouter()
+	sub := router.PathPrefix("/api/hypershell/ext/ci_trusts").Subrouter()
+	reached := ""
+	handler := func(name string) http.Handler {
+		return middleware.AuthorizeApi(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			reached = name
+			w.WriteHeader(http.StatusOK)
+		}))
+	}
+	sub.Handle("/options", handler("options")).Methods(http.MethodGet)
+	sub.Handle("/{id}", handler("get")).Methods(http.MethodGet)
+
+	serve := func(path string) int {
+		reached = ""
+		request := httptest.NewRequest(http.MethodGet, path, nil)
+		token := &jwt.Token{Claims: jwt.MapClaims{"preferred_username": "stranger"}}
+		ctx := context.WithValue(request.Context(), auth.ContextAuthKey, token)
+		ctx = context.WithValue(ctx, ContextUserIDKey, "user-id")
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, request.WithContext(ctx))
+		return recorder.Code
+	}
+
+	if code := serve("/api/hypershell/ext/ci_trusts/options?gateway_id=gw-1"); code != http.StatusOK || reached != "options" {
+		t.Errorf("options: status = %d reached = %q, want 200 at the options handler", code, reached)
+	}
+	if code := serve("/api/hypershell/ext/ci_trusts/ct-1"); code == http.StatusOK || reached != "" {
+		t.Errorf("trust read by an unbound caller: status = %d reached = %q, want it denied at the gate", code, reached)
+	}
+}
+
+// TestIsAuthorized_CITrustOptionsOnlyGet: the options exemption covers GET only.
+func TestIsAuthorized_CITrustOptionsOnlyGet(t *testing.T) {
+	if !isAuthorized(http.MethodGet, "ci_trusts", "options", "", nil, nil, true) {
+		t.Error("GET ci_trusts options must be admitted at the gate")
+	}
+	for _, method := range []string{http.MethodPost, http.MethodPatch, http.MethodDelete} {
+		if isAuthorized(method, "ci_trusts", "options", "", nil, nil, true) {
+			t.Errorf("%s ci_trusts options must not be admitted for an unbound caller", method)
+		}
 	}
 }

@@ -27,13 +27,13 @@ const ImportErrorDomain = "hypershell.platform-service-accounts"
 // Reason codes of the import write path. The import writes the same codes to
 // the Repository status (PLAT-PSA-27).
 const (
-	ReasonInvalidManifest        = "invalid_manifest"
-	ReasonForeignRepository      = "foreign_repository"
-	ReasonInvalidOwner           = "invalid_owner"
-	ReasonNameTaken              = "name_taken"
-	ReasonRepositoryURLNotUnique = "repository_url_not_unique"
-	ReasonInvalidContent         = "invalid_content"
-	ReasonPruneRefused           = "prune_refused"
+	ReasonInvalidManifest       = "invalid_manifest"
+	ReasonForeignRepository     = "foreign_repository"
+	ReasonInvalidOwner          = "invalid_owner"
+	ReasonNameTaken             = "name_taken"
+	ReasonRepositoryNotVerified = "repository_not_verified"
+	ReasonInvalidContent        = "invalid_content"
+	ReasonPruneRefused          = "prune_refused"
 )
 
 var federatedCredentialNamePattern = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -105,7 +105,7 @@ func newImportService(svc Service) (*importService, error) {
 	if !ok || dao == nil {
 		return nil, errors.New("platform service-account store is not SQL backed")
 	}
-	return &importService{svc: concrete, data: importDao{sessionFactory: dao.sessionFactory}}, nil
+	return &importService{svc: concrete, data: importDao{sessionFactory: dao.sessionFactory, events: dao.events}}, nil
 }
 
 // repositoryFor is step 1: the metadata names an existing Repository. The
@@ -202,17 +202,14 @@ func (s *importService) Get(ctx context.Context, id string) (*PlatformServiceAcc
 
 // checkDeclaration runs steps 3 to 6 of PLAT-PSA-28 on the declaration. It
 // is pure so the order of checks can be tested without a database.
-// otherURLs are the stored URLs of every other Repository, and forges maps
-// each existing CIProvider ID to its forge.
-func checkDeclaration(create bool, decl *importDeclaration, repo *importRepository, otherURLs []string, forges map[string]string) *importError {
+// importAllowed is the computed import status of the Repository, and forges
+// maps each existing CIProvider ID to its forge.
+func checkDeclaration(create bool, decl *importDeclaration, repo *importRepository, importAllowed bool, forges map[string]string) *importError {
 	account := decl.Name
-	// Step 3: unique repository (PLAT-DATA-10).
-	key := repourl.Key(repo.URL)
-	for _, other := range otherURLs {
-		if repourl.Key(other) == key {
-			return refuse(codes.FailedPrecondition, ReasonRepositoryURLNotUnique,
-				"platform service account %q: another repository has the same url as this repository", account)
-		}
+	// Step 3: import allowed (PLAT-DATA-38, PLAT-DATA-44).
+	if !importAllowed {
+		return refuse(codes.FailedPrecondition, ReasonRepositoryNotVerified,
+			"platform service account %q: the import of this repository is not allowed until it is verified, or another registration of the repository holds the import", account)
 	}
 	// Step 4: manifest shape (PLAT-PSA-26).
 	if create && strings.TrimSpace(decl.Name) == "" {
@@ -268,7 +265,7 @@ func checkDeclaration(create bool, decl *importDeclaration, repo *importReposito
 				"platform service account %q: federated credential %q references a CI provider that does not exist", account, credential.Name)
 		}
 		if err := cisubject.Validate(forge, subjectOf(credential)); err != nil {
-			return refuse(codes.InvalidArgument, ReasonInvalidContent,
+			return refuse(codes.InvalidArgument, subjectReason(err),
 				"platform service account %q: federated credential %q: %s", account, credential.Name, err.Error())
 		}
 	}
@@ -291,18 +288,29 @@ func checkDeclaration(create bool, decl *importDeclaration, repo *importReposito
 	return nil
 }
 
+// subjectReason is the reason code of a subject validation failure
+// (PLAT-PSA-28, step 5): the code PLAT-DATA-25 names for the failure, or
+// invalid_content for every other failure.
+func subjectReason(err error) string {
+	if code := cisubject.Code(err); code != cisubject.CodeInvalid {
+		return code
+	}
+	return ReasonInvalidContent
+}
+
 func subjectOf(c FederatedCredential) cisubject.Subject {
 	return cisubject.Subject{
 		Repository: c.SubjectRepository, ProjectPath: c.SubjectProjectPath, Ref: c.SubjectRef,
 		Environment: c.SubjectEnvironment, WorkflowRef: c.SubjectWorkflowRef, RefProtected: c.SubjectRefProtected,
+		Events: c.SubjectEvents,
 	}
 }
 
 // validate runs steps 3 to 6 with the data they need.
 func (s *importService) validate(ctx context.Context, create bool, decl *importDeclaration, repo *importRepository) *importError {
-	others, err := s.data.otherRepositoryURLs(ctx, repo.ID)
+	allowed, err := s.data.importAllowed(ctx, repo.ID)
 	if err != nil {
-		slog.ErrorContext(ctx, "repository URL lookup failed", "repository_id", repo.ID, "error", err)
+		slog.ErrorContext(ctx, "repository import status lookup failed", "repository_id", repo.ID, "error", err)
 		return importInternal()
 	}
 	ids := make([]string, 0, len(decl.FederatedCredentials))
@@ -314,7 +322,7 @@ func (s *importService) validate(ctx context.Context, create bool, decl *importD
 		slog.ErrorContext(ctx, "CI provider lookup failed", "repository_id", repo.ID, "error", err)
 		return importInternal()
 	}
-	return checkDeclaration(create, decl, repo, others, forges)
+	return checkDeclaration(create, decl, repo, allowed, forges)
 }
 
 // resolvedOwner is a username that passed PLAT-PSA-22 steps 1 and 2.
@@ -407,6 +415,8 @@ func (s *importService) Create(ctx context.Context, decl importDeclaration) (*Pl
 	account := &PlatformServiceAccount{
 		Name: decl.Name, Description: decl.Description, CostCenter: decl.CostCenter,
 		Status: StatusProvisioning, RepositoryID: &repositoryID,
+		// PLAT-DATA-11 source commit, from the import metadata only.
+		SourceCommitSha: rbac.ImportSourceCommit(ctx, nil),
 	}
 	account.ID = api.NewID()
 	account.KeycloakClientID = "hs-psa-" + account.ID
@@ -540,8 +550,20 @@ func (s *importService) Update(ctx context.Context, id string, decl importDeclar
 	if problem != nil {
 		return nil, problem
 	}
+	// PLAT-DATA-11 source commit: an import write stores its metadata commit
+	// (nil for a legacy import). It is not a declared field, so it is kept out
+	// of declarationEqual and a change of it alone does not increment the
+	// generation (PLAT-PSA-29).
+	commit := rbac.ImportSourceCommit(ctx, account.SourceCommitSha)
 	if declarationEqual(current, decl, owners) {
-		return current, nil
+		if equalOptional(account.SourceCommitSha, commit) {
+			return current, nil
+		}
+		if err := s.data.setSourceCommit(ctx, account, commit); err != nil {
+			slog.ErrorContext(ctx, "imported account source commit could not be updated", "service_account_id", account.ID, "error", err)
+			return nil, importInternal()
+		}
+		return s.reload(ctx, account.ID)
 	}
 	ownerIDs, problem := s.ownerUserIDs(ctx, owners)
 	if problem != nil {
@@ -549,6 +571,7 @@ func (s *importService) Update(ctx context.Context, id string, decl importDeclar
 	}
 	account.Description = decl.Description
 	account.CostCenter = decl.CostCenter
+	account.SourceCommitSha = commit
 	if err := s.data.replaceDeclared(ctx, account, ownerIDs, decl.FederatedCredentials); err != nil {
 		slog.ErrorContext(ctx, "imported account could not be updated", "service_account_id", account.ID, "error", err)
 		return nil, importInternal()
@@ -583,14 +606,11 @@ func declarationEqual(current *PlatformServiceAccount, decl importDeclaration, o
 		byName[credential.Name] = credential
 	}
 	for _, credential := range decl.FederatedCredentials {
+		// Subject.Equal compares the event lists as sets, so the same
+		// events in another order change nothing (PLAT-PSA-24.06).
 		stored, ok := byName[credential.Name]
 		if !ok || stored.CIProviderID != credential.CIProviderID ||
-			!equalOptional(stored.SubjectRepository, credential.SubjectRepository) ||
-			!equalOptional(stored.SubjectProjectPath, credential.SubjectProjectPath) ||
-			!equalOptional(stored.SubjectRef, credential.SubjectRef) ||
-			!equalOptional(stored.SubjectEnvironment, credential.SubjectEnvironment) ||
-			!equalOptional(stored.SubjectWorkflowRef, credential.SubjectWorkflowRef) ||
-			!equalOptionalBool(stored.SubjectRefProtected, credential.SubjectRefProtected) {
+			!subjectOf(stored).Equal(subjectOf(credential)) {
 			return false
 		}
 	}
@@ -598,13 +618,6 @@ func declarationEqual(current *PlatformServiceAccount, decl importDeclaration, o
 }
 
 func equalOptional(a, b *string) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	return *a == *b
-}
-
-func equalOptionalBool(a, b *bool) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
@@ -695,6 +708,8 @@ func (s *importService) Disable(ctx context.Context, id string) (*PlatformServic
 	if account.DisabledAt == nil {
 		now := s.svc.now().UTC()
 		account.DisabledAt = &now
+		// A change of disabled_at is a new generation (PLAT-PSA-29).
+		account.Generation++
 	}
 	// Persist the request before calling Keycloak, so reconciliation can
 	// finish it if this call fails (PLAT-PSA-12).

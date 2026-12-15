@@ -64,6 +64,7 @@ func TestEnforceGatewayFieldPolicyCreate(t *testing.T) {
 func TestEnforceGatewayFieldPolicyUpdate(t *testing.T) {
 	imgA, imgB := "img:a", "img:b"
 	stored := &Gateway{Name: "gw", ClusterId: "c1", Image: &imgA}
+	commit := strings.Repeat("c2", 20)
 	optedIn := &Gateway{Name: "gw", ClusterId: "c1", Image: &imgA, DedicatedRoute: boolPtr(true)}
 
 	tests := []struct {
@@ -86,6 +87,10 @@ func TestEnforceGatewayFieldPolicyUpdate(t *testing.T) {
 		{"import changing image rejected", rbac.GatewayWriterImport, nil, &Gateway{Name: "gw", ClusterId: "c1", Image: &imgB}, "image"},
 		{"import adding dedicated_route rejected", rbac.GatewayWriterImport, nil, &Gateway{Name: "gw", ClusterId: "c1", Image: &imgA, DedicatedRoute: boolPtr(true)}, "dedicated_route"},
 		{"control-plane changing image accepted", rbac.GatewayWriterControlPlane, nil, &Gateway{Name: "gw", ClusterId: "c1", Image: &imgB}, ""},
+		// source_commit_sha is server-owned and set by the handler from the import
+		// metadata; the field policy never rejects it (PLAT-DATA-11.08).
+		{"import changing only source_commit_sha accepted", rbac.GatewayWriterImport, nil, &Gateway{Name: "gw", ClusterId: "c1", Image: &imgA, SourceCommitSha: &commit}, ""},
+		{"user write with a server-set source_commit_sha accepted", rbac.GatewayWriterUser, nil, &Gateway{Name: "gw", ClusterId: "c1", Image: &imgA, SourceCommitSha: &commit}, ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

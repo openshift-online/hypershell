@@ -458,7 +458,7 @@ CONSOLE_URL="https://$(oc -n "$NS" get httproute openshell-console -o jsonpath='
 curl -sk -o /dev/null -w '%{http_code}' "$CONSOLE_URL/auth/login"   # 302 -> keycloak
 
 # Verify the gateway database credentials were written into the tenant namespace
-oc -n "$NS" get secret openshell-gateway-db-credentials \
+oc -n "$NS" get secret openshell-gateway-db-uri \
   -o jsonpath='{.data.dbname}' | base64 -d   # gw_<gateway-id>
 ```
 
@@ -548,5 +548,5 @@ directly on the PostgreSQL server named by the `hypershell-gateway-database-admi
 Secret mounted into it, using a short-lived `verify-full` admin connection whose
 files are re-read on every operation. No database workload and no operator run in
 the cluster, and nothing in the API refers to databases; the gateway namespace
-receives only the `openshell-gateway-db-credentials` Secret (its own role, database,
+receives only the `openshell-gateway-db-uri` Secret (its own role, database,
 `uri` and the server CA as `sslrootcert`).

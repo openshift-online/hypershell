@@ -139,3 +139,70 @@ func migrationAddSubjectWorkflowRef() *gormigrate.Migration {
 		},
 	}
 }
+
+// migrationAddRegisteredRepository adds registered_repository_id, the Verified
+// Repository of a CITrust (PLAT-DATA-42). Existing rows get an empty value and
+// are linked when their Repository verifies ("Link on verification").
+func migrationAddRegisteredRepository() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "2026121100000002",
+		Migrate: func(tx *gorm.DB) error {
+			return tx.Exec(`
+				ALTER TABLE ci_trusts
+					ADD COLUMN IF NOT EXISTS registered_repository_id TEXT NOT NULL DEFAULT ''
+			`).Error
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Exec(`
+				ALTER TABLE ci_trusts
+					DROP COLUMN IF EXISTS registered_repository_id
+			`).Error
+		},
+	}
+}
+
+// migrationAddSourceCommit adds the nullable source_commit_sha column (PLAT-DATA-11,
+// "Source commit"): the 40-hex commit from which the declarative .hypershell import
+// last created or changed the resource. It is NULL for a resource created directly
+// through the REST API or hsctl apply, and for a legacy import that carried no
+// commit. Raw ALTER TABLE is used instead of AutoMigrate, as for repository_id.
+func migrationAddSourceCommit() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "2026121112000003",
+		Migrate: func(tx *gorm.DB) error {
+			return tx.Exec(`
+				ALTER TABLE ci_trusts
+					ADD COLUMN IF NOT EXISTS source_commit_sha text
+			`).Error
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Exec(`
+				ALTER TABLE ci_trusts
+					DROP COLUMN IF EXISTS source_commit_sha
+			`).Error
+		},
+	}
+}
+
+// migrationAddSubjectEvents adds the nullable subject_events column: the GitHub
+// event allowlist of the subject (PLAT-DATA-25, "Event rule"), stored as a
+// sorted JSON array. It is additive: existing rows keep NULL, so the broker
+// applies the default list to them. Raw ALTER TABLE is used instead of
+// AutoMigrate (SDLC-CONF-02).
+func migrationAddSubjectEvents() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "2026121410000002",
+		Migrate: func(tx *gorm.DB) error {
+			return tx.Exec(`
+				ALTER TABLE ci_trusts
+					ADD COLUMN IF NOT EXISTS subject_events jsonb
+			`).Error
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Exec(`
+				ALTER TABLE ci_trusts
+					DROP COLUMN IF EXISTS subject_events
+			`).Error
+		},
+	}
+}

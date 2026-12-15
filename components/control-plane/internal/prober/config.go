@@ -105,6 +105,11 @@ type Config struct {
 	// APIReadPath is the database-backed read path used by OBS-PRB-04/05.
 	APIReadPath string
 
+	// TLSTargets is the list of extra public endpoints (URLs or host[:port]) the
+	// TLS posture probe measures, in addition to the production instances and
+	// one gateway per managed cluster (OBS-PRB-12).
+	TLSTargets []string
+
 	// AuthMode selects the keyless authentication mechanism (OBS-PRB-06):
 	// AuthModeClientAssertion (default) or AuthModeTokenExchange. It is
 	// configuration, not code, so the mechanism changes without a code change.
@@ -197,6 +202,7 @@ func Load() *Config {
 		GatewayAPIURL:       getEnv("HYPERSHELL_PROBE_GATEWAY_API_URL", getEnv("HYPERSHELL_API_SERVER_URL", "")),
 		ProductionInstances: parseList(getEnv("HYPERSHELL_PROBE_API_INSTANCES", "")),
 		APIReadPath:         getEnv("HYPERSHELL_PROBE_API_READ_PATH", DefaultAPIReadPath),
+		TLSTargets:          parseList(getEnv("HYPERSHELL_PROBE_TLS_TARGETS", "")),
 		AuthMode:            loadAuthMode(),
 		ClientAssertion: ClientAssertionConfig{
 			TokenEndpoint: getEnv("HYPERSHELL_PROBE_TOKEN_ENDPOINT", ""),
@@ -355,7 +361,7 @@ func getEnvDuration(key string, fallback time.Duration) time.Duration {
 // configuration for the startup log. It never includes a token or secret.
 func (c *Config) Summary() string {
 	return fmt.Sprintf(
-		"interval=%s timeout=%s grace_window=%s workers=%d gateway_api=%q production_instances=%d auth_mode=%s auth_configured=%t",
-		c.Interval, c.Timeout, c.GraceWindow, c.Workers, c.GatewayAPIURL, len(c.ProductionInstances), c.AuthMode, c.authConfigured(),
+		"interval=%s timeout=%s grace_window=%s workers=%d gateway_api=%q production_instances=%d tls_targets=%d auth_mode=%s auth_configured=%t",
+		c.Interval, c.Timeout, c.GraceWindow, c.Workers, c.GatewayAPIURL, len(c.ProductionInstances), len(c.TLSTargets), c.AuthMode, c.authConfigured(),
 	)
 }

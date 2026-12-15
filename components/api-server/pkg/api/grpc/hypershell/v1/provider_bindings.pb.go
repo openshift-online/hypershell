@@ -35,10 +35,16 @@ type ProviderBinding struct {
 	RefreshStrategy *string                `protobuf:"bytes,6,opt,name=refresh_strategy,json=refreshStrategy,proto3,oneof" json:"refresh_strategy,omitempty"`
 	// repository_id is the control-plane import ownership mark; read-only, set
 	// server-side, never by a client.
-	RepositoryId  *string `protobuf:"bytes,7,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
-	Status        *string `protobuf:"bytes,8,opt,name=status,proto3,oneof" json:"status,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	RepositoryId *string `protobuf:"bytes,7,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
+	Status       *string `protobuf:"bytes,8,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	// source_commit_sha is the 40-hex commit from which the declarative import last
+	// created or changed the resource (data-model.spec.md PLAT-DATA-11, "Source
+	// commit"). Read-only: the API server sets it only from the
+	// x-hypershell-import-commit-sha metadata of an import write, never from a
+	// request body. Empty for a resource created through the REST API.
+	SourceCommitSha *string `protobuf:"bytes,9,opt,name=source_commit_sha,json=sourceCommitSha,proto3,oneof" json:"source_commit_sha,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ProviderBinding) Reset() {
@@ -123,6 +129,13 @@ func (x *ProviderBinding) GetRepositoryId() string {
 func (x *ProviderBinding) GetStatus() string {
 	if x != nil && x.Status != nil {
 		return *x.Status
+	}
+	return ""
+}
+
+func (x *ProviderBinding) GetSourceCommitSha() string {
+	if x != nil && x.SourceCommitSha != nil {
+		return *x.SourceCommitSha
 	}
 	return ""
 }
@@ -739,7 +752,7 @@ var File_hypershell_v1_provider_bindings_proto protoreflect.FileDescriptor
 
 const file_hypershell_v1_provider_bindings_proto_rawDesc = "" +
 	"\n" +
-	"%hypershell/v1/provider_bindings.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\x9b\x03\n" +
+	"%hypershell/v1/provider_bindings.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\xe2\x03\n" +
 	"\x0fProviderBinding\x12:\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12!\n" +
@@ -748,11 +761,13 @@ const file_hypershell_v1_provider_bindings_proto_rawDesc = "" +
 	"\x10secret_source_id\x18\x05 \x01(\tH\x00R\x0esecretSourceId\x88\x01\x01\x12.\n" +
 	"\x10refresh_strategy\x18\x06 \x01(\tH\x01R\x0frefreshStrategy\x88\x01\x01\x12(\n" +
 	"\rrepository_id\x18\a \x01(\tH\x02R\frepositoryId\x88\x01\x01\x12\x1b\n" +
-	"\x06status\x18\b \x01(\tH\x03R\x06status\x88\x01\x01B\x13\n" +
+	"\x06status\x18\b \x01(\tH\x03R\x06status\x88\x01\x01\x12/\n" +
+	"\x11source_commit_sha\x18\t \x01(\tH\x04R\x0fsourceCommitSha\x88\x01\x01B\x13\n" +
 	"\x11_secret_source_idB\x13\n" +
 	"\x11_refresh_strategyB\x10\n" +
 	"\x0e_repository_idB\t\n" +
-	"\a_status\"+\n" +
+	"\a_statusB\x14\n" +
+	"\x12_source_commit_sha\"+\n" +
 	"\x19GetProviderBindingRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"g\n" +
 	"\x1aGetProviderBindingResponse\x12I\n" +

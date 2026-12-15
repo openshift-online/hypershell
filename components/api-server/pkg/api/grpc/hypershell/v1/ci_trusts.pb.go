@@ -48,8 +48,22 @@ type CITrust struct {
 	RepositoryId *string `protobuf:"bytes,15,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
 	// subject_workflow_ref matches the GitHub job_workflow_ref claim (PLAT-DATA-25).
 	SubjectWorkflowRef *string `protobuf:"bytes,16,opt,name=subject_workflow_ref,json=subjectWorkflowRef,proto3,oneof" json:"subject_workflow_ref,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// Read-only repository registration fields (data-model.spec.md
+	// PLAT-DATA-42, PLAT-DATA-44).
+	RegisteredRepositoryId string   `protobuf:"bytes,17,opt,name=registered_repository_id,json=registeredRepositoryId,proto3" json:"registered_repository_id,omitempty"`
+	RepositoryRegistration string   `protobuf:"bytes,18,opt,name=repository_registration,json=repositoryRegistration,proto3" json:"repository_registration,omitempty"`
+	EnforceWouldBlock      []string `protobuf:"bytes,19,rep,name=enforce_would_block,json=enforceWouldBlock,proto3" json:"enforce_would_block,omitempty"`
+	// source_commit_sha is the 40-hex commit from which the declarative import last
+	// created or changed the resource (data-model.spec.md PLAT-DATA-11, "Source
+	// commit"). Read-only: the API server sets it only from the
+	// x-hypershell-import-commit-sha metadata of an import write, never from a
+	// request body. Empty for a resource created through the REST API.
+	SourceCommitSha *string `protobuf:"bytes,20,opt,name=source_commit_sha,json=sourceCommitSha,proto3,oneof" json:"source_commit_sha,omitempty"`
+	// subject_events is the GitHub event list (data-model.spec.md PLAT-DATA-25);
+	// unset means the broker's default list (push, schedule, workflow_dispatch).
+	SubjectEvents *CISubjectEvents `protobuf:"bytes,21,opt,name=subject_events,json=subjectEvents,proto3" json:"subject_events,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CITrust) Reset() {
@@ -194,6 +208,41 @@ func (x *CITrust) GetSubjectWorkflowRef() string {
 	return ""
 }
 
+func (x *CITrust) GetRegisteredRepositoryId() string {
+	if x != nil {
+		return x.RegisteredRepositoryId
+	}
+	return ""
+}
+
+func (x *CITrust) GetRepositoryRegistration() string {
+	if x != nil {
+		return x.RepositoryRegistration
+	}
+	return ""
+}
+
+func (x *CITrust) GetEnforceWouldBlock() []string {
+	if x != nil {
+		return x.EnforceWouldBlock
+	}
+	return nil
+}
+
+func (x *CITrust) GetSourceCommitSha() string {
+	if x != nil && x.SourceCommitSha != nil {
+		return *x.SourceCommitSha
+	}
+	return ""
+}
+
+func (x *CITrust) GetSubjectEvents() *CISubjectEvents {
+	if x != nil {
+		return x.SubjectEvents
+	}
+	return nil
+}
+
 type GetCITrustRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -301,8 +350,10 @@ type CreateCITrustRequest struct {
 	RepositoryId *string `protobuf:"bytes,10,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
 	// subject_workflow_ref matches the GitHub job_workflow_ref claim (PLAT-DATA-25).
 	SubjectWorkflowRef *string `protobuf:"bytes,11,opt,name=subject_workflow_ref,json=subjectWorkflowRef,proto3,oneof" json:"subject_workflow_ref,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// subject_events is the GitHub event list (PLAT-DATA-25); unset sets no list.
+	SubjectEvents *CISubjectEvents `protobuf:"bytes,12,opt,name=subject_events,json=subjectEvents,proto3" json:"subject_events,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateCITrustRequest) Reset() {
@@ -412,6 +463,13 @@ func (x *CreateCITrustRequest) GetSubjectWorkflowRef() string {
 	return ""
 }
 
+func (x *CreateCITrustRequest) GetSubjectEvents() *CISubjectEvents {
+	if x != nil {
+		return x.SubjectEvents
+	}
+	return nil
+}
+
 type CreateCITrustResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	CiTrust       *CITrust               `protobuf:"bytes,1,opt,name=ci_trust,json=ciTrust,proto3" json:"ci_trust,omitempty"`
@@ -475,6 +533,13 @@ type UpdateCITrustRequest struct {
 	SubjectProjectPath *string `protobuf:"bytes,11,opt,name=subject_project_path,json=subjectProjectPath,proto3,oneof" json:"subject_project_path,omitempty"`
 	// subject_workflow_ref matches the GitHub job_workflow_ref claim (PLAT-DATA-25).
 	SubjectWorkflowRef *string `protobuf:"bytes,12,opt,name=subject_workflow_ref,json=subjectWorkflowRef,proto3,oneof" json:"subject_workflow_ref,omitempty"`
+	// subject_events replaces the stored GitHub event list when set (PLAT-DATA-25).
+	SubjectEvents *CISubjectEvents `protobuf:"bytes,13,opt,name=subject_events,json=subjectEvents,proto3" json:"subject_events,omitempty"`
+	// clear_subject_events removes the stored event list. Only the declarative
+	// import sets it, because an import update replaces the whole subject and a
+	// manifest that omits events clears the list (PLAT-CITR-10). It is refused
+	// together with subject_events.
+	ClearSubjectEvents bool `protobuf:"varint,14,opt,name=clear_subject_events,json=clearSubjectEvents,proto3" json:"clear_subject_events,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -591,6 +656,20 @@ func (x *UpdateCITrustRequest) GetSubjectWorkflowRef() string {
 		return *x.SubjectWorkflowRef
 	}
 	return ""
+}
+
+func (x *UpdateCITrustRequest) GetSubjectEvents() *CISubjectEvents {
+	if x != nil {
+		return x.SubjectEvents
+	}
+	return nil
+}
+
+func (x *UpdateCITrustRequest) GetClearSubjectEvents() bool {
+	if x != nil {
+		return x.ClearSubjectEvents
+	}
+	return false
 }
 
 type UpdateCITrustResponse struct {
@@ -921,7 +1000,7 @@ var File_hypershell_v1_ci_trusts_proto protoreflect.FileDescriptor
 
 const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"\n" +
-	"\x1dhypershell/v1/ci_trusts.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\xc9\a\n" +
+	"\x1dhypershell/v1/ci_trusts.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\xfa\t\n" +
 	"\aCITrust\x12:\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12$\n" +
 	"\x0eci_provider_id\x18\x02 \x01(\tR\fciProviderId\x12\x1d\n" +
@@ -942,7 +1021,12 @@ const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"\x04name\x18\x0e \x01(\tR\x04name\x12(\n" +
 	"\rrepository_id\x18\x0f \x01(\tH\tR\frepositoryId\x88\x01\x01\x125\n" +
 	"\x14subject_workflow_ref\x18\x10 \x01(\tH\n" +
-	"R\x12subjectWorkflowRef\x88\x01\x01B\x15\n" +
+	"R\x12subjectWorkflowRef\x88\x01\x01\x128\n" +
+	"\x18registered_repository_id\x18\x11 \x01(\tR\x16registeredRepositoryId\x127\n" +
+	"\x17repository_registration\x18\x12 \x01(\tR\x16repositoryRegistration\x12.\n" +
+	"\x13enforce_would_block\x18\x13 \x03(\tR\x11enforceWouldBlock\x12/\n" +
+	"\x11source_commit_sha\x18\x14 \x01(\tH\vR\x0fsourceCommitSha\x88\x01\x01\x12E\n" +
+	"\x0esubject_events\x18\x15 \x01(\v2\x1e.hypershell.v1.CISubjectEventsR\rsubjectEventsB\x15\n" +
 	"\x13_subject_repositoryB\x17\n" +
 	"\x15_subject_project_pathB\x0e\n" +
 	"\f_subject_refB\x16\n" +
@@ -953,11 +1037,12 @@ const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"\x11_status_workspaceB\x17\n" +
 	"\x15_status_workflow_hintB\x10\n" +
 	"\x0e_repository_idB\x17\n" +
-	"\x15_subject_workflow_ref\"#\n" +
+	"\x15_subject_workflow_refB\x14\n" +
+	"\x12_source_commit_sha\"#\n" +
 	"\x11GetCITrustRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"G\n" +
 	"\x12GetCITrustResponse\x121\n" +
-	"\bci_trust\x18\x01 \x01(\v2\x16.hypershell.v1.CITrustR\aciTrust\"\x8f\x05\n" +
+	"\bci_trust\x18\x01 \x01(\v2\x16.hypershell.v1.CITrustR\aciTrust\"\xd6\x05\n" +
 	"\x14CreateCITrustRequest\x12$\n" +
 	"\x0eci_provider_id\x18\x01 \x01(\tR\fciProviderId\x12\x1d\n" +
 	"\n" +
@@ -972,7 +1057,8 @@ const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"\x04name\x18\t \x01(\tH\x05R\x04name\x88\x01\x01\x12(\n" +
 	"\rrepository_id\x18\n" +
 	" \x01(\tH\x06R\frepositoryId\x88\x01\x01\x125\n" +
-	"\x14subject_workflow_ref\x18\v \x01(\tH\aR\x12subjectWorkflowRef\x88\x01\x01B\x15\n" +
+	"\x14subject_workflow_ref\x18\v \x01(\tH\aR\x12subjectWorkflowRef\x88\x01\x01\x12E\n" +
+	"\x0esubject_events\x18\f \x01(\v2\x1e.hypershell.v1.CISubjectEventsR\rsubjectEventsB\x15\n" +
 	"\x13_subject_repositoryB\x17\n" +
 	"\x15_subject_project_pathB\x0e\n" +
 	"\f_subject_refB\x16\n" +
@@ -982,7 +1068,7 @@ const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"\x0e_repository_idB\x17\n" +
 	"\x15_subject_workflow_ref\"J\n" +
 	"\x15CreateCITrustResponse\x121\n" +
-	"\bci_trust\x18\x01 \x01(\v2\x16.hypershell.v1.CITrustR\aciTrust\"\xa3\x06\n" +
+	"\bci_trust\x18\x01 \x01(\v2\x16.hypershell.v1.CITrustR\aciTrust\"\x9c\a\n" +
 	"\x14UpdateCITrustRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12$\n" +
 	"\vsubject_ref\x18\x02 \x01(\tH\x00R\n" +
@@ -998,7 +1084,9 @@ const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	" \x01(\tH\bR\x11subjectRepository\x88\x01\x01\x125\n" +
 	"\x14subject_project_path\x18\v \x01(\tH\tR\x12subjectProjectPath\x88\x01\x01\x125\n" +
 	"\x14subject_workflow_ref\x18\f \x01(\tH\n" +
-	"R\x12subjectWorkflowRef\x88\x01\x01B\x0e\n" +
+	"R\x12subjectWorkflowRef\x88\x01\x01\x12E\n" +
+	"\x0esubject_events\x18\r \x01(\v2\x1e.hypershell.v1.CISubjectEventsR\rsubjectEvents\x120\n" +
+	"\x14clear_subject_events\x18\x0e \x01(\bR\x12clearSubjectEventsB\x0e\n" +
 	"\f_subject_refB\x16\n" +
 	"\x14_subject_environmentB\x18\n" +
 	"\x16_subject_ref_protectedB\a\n" +
@@ -1064,35 +1152,39 @@ var file_hypershell_v1_ci_trusts_proto_goTypes = []any{
 	(*WatchCITrustsRequest)(nil),  // 11: hypershell.v1.WatchCITrustsRequest
 	(*WatchCITrustsResponse)(nil), // 12: hypershell.v1.WatchCITrustsResponse
 	(*ObjectReference)(nil),       // 13: hypershell.v1.ObjectReference
-	(*ListMeta)(nil),              // 14: hypershell.v1.ListMeta
-	(EventType)(0),                // 15: hypershell.v1.EventType
+	(*CISubjectEvents)(nil),       // 14: hypershell.v1.CISubjectEvents
+	(*ListMeta)(nil),              // 15: hypershell.v1.ListMeta
+	(EventType)(0),                // 16: hypershell.v1.EventType
 }
 var file_hypershell_v1_ci_trusts_proto_depIdxs = []int32{
 	13, // 0: hypershell.v1.CITrust.metadata:type_name -> hypershell.v1.ObjectReference
-	0,  // 1: hypershell.v1.GetCITrustResponse.ci_trust:type_name -> hypershell.v1.CITrust
-	0,  // 2: hypershell.v1.CreateCITrustResponse.ci_trust:type_name -> hypershell.v1.CITrust
-	0,  // 3: hypershell.v1.UpdateCITrustResponse.ci_trust:type_name -> hypershell.v1.CITrust
-	0,  // 4: hypershell.v1.ListCITrustsResponse.items:type_name -> hypershell.v1.CITrust
-	14, // 5: hypershell.v1.ListCITrustsResponse.metadata:type_name -> hypershell.v1.ListMeta
-	15, // 6: hypershell.v1.WatchCITrustsResponse.type:type_name -> hypershell.v1.EventType
-	0,  // 7: hypershell.v1.WatchCITrustsResponse.ci_trust:type_name -> hypershell.v1.CITrust
-	1,  // 8: hypershell.v1.CITrustService.GetCITrust:input_type -> hypershell.v1.GetCITrustRequest
-	3,  // 9: hypershell.v1.CITrustService.CreateCITrust:input_type -> hypershell.v1.CreateCITrustRequest
-	5,  // 10: hypershell.v1.CITrustService.UpdateCITrust:input_type -> hypershell.v1.UpdateCITrustRequest
-	7,  // 11: hypershell.v1.CITrustService.DeleteCITrust:input_type -> hypershell.v1.DeleteCITrustRequest
-	9,  // 12: hypershell.v1.CITrustService.ListCITrusts:input_type -> hypershell.v1.ListCITrustsRequest
-	11, // 13: hypershell.v1.CITrustService.WatchCITrusts:input_type -> hypershell.v1.WatchCITrustsRequest
-	2,  // 14: hypershell.v1.CITrustService.GetCITrust:output_type -> hypershell.v1.GetCITrustResponse
-	4,  // 15: hypershell.v1.CITrustService.CreateCITrust:output_type -> hypershell.v1.CreateCITrustResponse
-	6,  // 16: hypershell.v1.CITrustService.UpdateCITrust:output_type -> hypershell.v1.UpdateCITrustResponse
-	8,  // 17: hypershell.v1.CITrustService.DeleteCITrust:output_type -> hypershell.v1.DeleteCITrustResponse
-	10, // 18: hypershell.v1.CITrustService.ListCITrusts:output_type -> hypershell.v1.ListCITrustsResponse
-	12, // 19: hypershell.v1.CITrustService.WatchCITrusts:output_type -> hypershell.v1.WatchCITrustsResponse
-	14, // [14:20] is the sub-list for method output_type
-	8,  // [8:14] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	14, // 1: hypershell.v1.CITrust.subject_events:type_name -> hypershell.v1.CISubjectEvents
+	0,  // 2: hypershell.v1.GetCITrustResponse.ci_trust:type_name -> hypershell.v1.CITrust
+	14, // 3: hypershell.v1.CreateCITrustRequest.subject_events:type_name -> hypershell.v1.CISubjectEvents
+	0,  // 4: hypershell.v1.CreateCITrustResponse.ci_trust:type_name -> hypershell.v1.CITrust
+	14, // 5: hypershell.v1.UpdateCITrustRequest.subject_events:type_name -> hypershell.v1.CISubjectEvents
+	0,  // 6: hypershell.v1.UpdateCITrustResponse.ci_trust:type_name -> hypershell.v1.CITrust
+	0,  // 7: hypershell.v1.ListCITrustsResponse.items:type_name -> hypershell.v1.CITrust
+	15, // 8: hypershell.v1.ListCITrustsResponse.metadata:type_name -> hypershell.v1.ListMeta
+	16, // 9: hypershell.v1.WatchCITrustsResponse.type:type_name -> hypershell.v1.EventType
+	0,  // 10: hypershell.v1.WatchCITrustsResponse.ci_trust:type_name -> hypershell.v1.CITrust
+	1,  // 11: hypershell.v1.CITrustService.GetCITrust:input_type -> hypershell.v1.GetCITrustRequest
+	3,  // 12: hypershell.v1.CITrustService.CreateCITrust:input_type -> hypershell.v1.CreateCITrustRequest
+	5,  // 13: hypershell.v1.CITrustService.UpdateCITrust:input_type -> hypershell.v1.UpdateCITrustRequest
+	7,  // 14: hypershell.v1.CITrustService.DeleteCITrust:input_type -> hypershell.v1.DeleteCITrustRequest
+	9,  // 15: hypershell.v1.CITrustService.ListCITrusts:input_type -> hypershell.v1.ListCITrustsRequest
+	11, // 16: hypershell.v1.CITrustService.WatchCITrusts:input_type -> hypershell.v1.WatchCITrustsRequest
+	2,  // 17: hypershell.v1.CITrustService.GetCITrust:output_type -> hypershell.v1.GetCITrustResponse
+	4,  // 18: hypershell.v1.CITrustService.CreateCITrust:output_type -> hypershell.v1.CreateCITrustResponse
+	6,  // 19: hypershell.v1.CITrustService.UpdateCITrust:output_type -> hypershell.v1.UpdateCITrustResponse
+	8,  // 20: hypershell.v1.CITrustService.DeleteCITrust:output_type -> hypershell.v1.DeleteCITrustResponse
+	10, // 21: hypershell.v1.CITrustService.ListCITrusts:output_type -> hypershell.v1.ListCITrustsResponse
+	12, // 22: hypershell.v1.CITrustService.WatchCITrusts:output_type -> hypershell.v1.WatchCITrustsResponse
+	17, // [17:23] is the sub-list for method output_type
+	11, // [11:17] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_hypershell_v1_ci_trusts_proto_init() }

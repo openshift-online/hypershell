@@ -21,6 +21,7 @@ const account: PlatformServiceAccount = {
   clientId: "psa-fleet-bot",
   createdAt: "2026-11-01T00:00:00Z",
   createdByUserId: "user-1",
+  federatedCredentials: [],
   id: "psa-1",
   name: "fleet-bot",
   owners: [],

@@ -122,6 +122,7 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**GetAgentWorkspace**](docs/DefaultAPI.md#getagentworkspace) | **Get** /api/hypershell/ext/agent_workspaces/{id} | Get an agent workspace by ID
 *DefaultAPI* | [**GetCIProvider**](docs/DefaultAPI.md#getciprovider) | **Get** /api/hypershell/ext/ci_providers/{id} | Get a CI provider by ID
 *DefaultAPI* | [**GetCITrust**](docs/DefaultAPI.md#getcitrust) | **Get** /api/hypershell/ext/ci_trusts/{id} | Get a CI trust by ID
+*DefaultAPI* | [**GetCITrustOptions**](docs/DefaultAPI.md#getcitrustoptions) | **Get** /api/hypershell/ext/ci_trusts/options | CI trust options of a gateway
 *DefaultAPI* | [**GetGateway**](docs/DefaultAPI.md#getgateway) | **Get** /api/hypershell/v1/gateways/{id} | Get an gateway by id
 *DefaultAPI* | [**GetGatewayEffectivePolicies**](docs/DefaultAPI.md#getgatewayeffectivepolicies) | **Get** /api/hypershell/v1/gateways/{gateway_id}/effective_policies | Read the platform policies, fleet defaults, global mode, and audit findings for one gateway
 *DefaultAPI* | [**GetGatewayPlacementAvailability**](docs/DefaultAPI.md#getgatewayplacementavailability) | **Post** /api/hypershell/v1/gateways/placement-availability | Returns current placement eligibility for a batch of selectors
@@ -194,6 +195,7 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**UpdateSecretSource**](docs/DefaultAPI.md#updatesecretsource) | **Patch** /api/hypershell/ext/secret_sources/{id} | Update a secret source
 *DefaultAPI* | [**UpdateWorkspaceMembership**](docs/DefaultAPI.md#updateworkspacemembership) | **Patch** /api/hypershell/ext/workspace_memberships/{id} | Update a workspace membership
 *DefaultAPI* | [**UploadSecretSourceMaterial**](docs/DefaultAPI.md#uploadsecretsourcematerial) | **Post** /api/hypershell/ext/secret_sources/{id}/material | Upload the durable material for an existing secret source
+*DefaultAPI* | [**VerifyRepository**](docs/DefaultAPI.md#verifyrepository) | **Post** /api/hypershell/ext/repositories/{id}/verify | Request a verification of a repository registration
 
 
 ## Documentation For Models
@@ -206,12 +208,15 @@ Class | Method | HTTP request | Description
  - [AgentWorkspacePatchRequest](docs/AgentWorkspacePatchRequest.md)
  - [CIProvider](docs/CIProvider.md)
  - [CIProviderAllOfStatus](docs/CIProviderAllOfStatus.md)
+ - [CIProviderCondition](docs/CIProviderCondition.md)
  - [CIProviderList](docs/CIProviderList.md)
  - [CIProviderPatchRequest](docs/CIProviderPatchRequest.md)
  - [CITrust](docs/CITrust.md)
  - [CITrustAllOfStatus](docs/CITrustAllOfStatus.md)
  - [CITrustAllOfSubject](docs/CITrustAllOfSubject.md)
  - [CITrustList](docs/CITrustList.md)
+ - [CITrustOptions](docs/CITrustOptions.md)
+ - [CITrustOptionsProvider](docs/CITrustOptionsProvider.md)
  - [CITrustPatchRequest](docs/CITrustPatchRequest.md)
  - [CITrustPatchRequestSubject](docs/CITrustPatchRequestSubject.md)
  - [EffectivePolicy](docs/EffectivePolicy.md)
@@ -220,6 +225,7 @@ Class | Method | HTTP request | Description
  - [Gateway](docs/Gateway.md)
  - [GatewayAccessCapabilities](docs/GatewayAccessCapabilities.md)
  - [GatewayAccessChangeRoleRequest](docs/GatewayAccessChangeRoleRequest.md)
+ - [GatewayAccessDefaultWorkspace](docs/GatewayAccessDefaultWorkspace.md)
  - [GatewayAccessGrantRequest](docs/GatewayAccessGrantRequest.md)
  - [GatewayAccessGrantResponse](docs/GatewayAccessGrantResponse.md)
  - [GatewayAccessList](docs/GatewayAccessList.md)
@@ -257,6 +263,7 @@ Class | Method | HTTP request | Description
  - [OpenShellGatewayServiceAccountCreateRequest](docs/OpenShellGatewayServiceAccountCreateRequest.md)
  - [OpenShellGatewayServiceAccountCreateResponse](docs/OpenShellGatewayServiceAccountCreateResponse.md)
  - [OpenShellGatewayServiceAccountCredential](docs/OpenShellGatewayServiceAccountCredential.md)
+ - [OpenShellGatewayServiceAccountDefaultWorkspace](docs/OpenShellGatewayServiceAccountDefaultWorkspace.md)
  - [OpenShellGatewayServiceAccountExpirationPolicy](docs/OpenShellGatewayServiceAccountExpirationPolicy.md)
  - [OpenShellGatewayServiceAccountGetResponse](docs/OpenShellGatewayServiceAccountGetResponse.md)
  - [OpenShellGatewayServiceAccountList](docs/OpenShellGatewayServiceAccountList.md)
@@ -280,6 +287,7 @@ Class | Method | HTTP request | Description
  - [PlatformPolicySettingsDefaults](docs/PlatformPolicySettingsDefaults.md)
  - [PlatformPolicySettingsPatchRequest](docs/PlatformPolicySettingsPatchRequest.md)
  - [PlatformServiceAccount](docs/PlatformServiceAccount.md)
+ - [PlatformServiceAccountCondition](docs/PlatformServiceAccountCondition.md)
  - [PlatformServiceAccountConnection](docs/PlatformServiceAccountConnection.md)
  - [PlatformServiceAccountCreateRequest](docs/PlatformServiceAccountCreateRequest.md)
  - [PlatformServiceAccountCredential](docs/PlatformServiceAccountCredential.md)
@@ -311,8 +319,10 @@ Class | Method | HTTP request | Description
  - [ProviderSpecList](docs/ProviderSpecList.md)
  - [ProviderSpecPatchRequest](docs/ProviderSpecPatchRequest.md)
  - [Repository](docs/Repository.md)
+ - [RepositoryImportedResources](docs/RepositoryImportedResources.md)
  - [RepositoryList](docs/RepositoryList.md)
  - [RepositoryPatchRequest](docs/RepositoryPatchRequest.md)
+ - [RepositoryPullRequest](docs/RepositoryPullRequest.md)
  - [Role](docs/Role.md)
  - [RoleBinding](docs/RoleBinding.md)
  - [RoleBindingList](docs/RoleBindingList.md)

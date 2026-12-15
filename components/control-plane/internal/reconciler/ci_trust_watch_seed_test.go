@@ -194,7 +194,7 @@ func TestWatchCITrusts_StartupSeedsPreExistingTrust(t *testing.T) {
 
 	cancel()
 	select {
-	case <-done:
+	case <-done: //nolint:errcheck // Only shutdown timing is under test after cancellation.
 	case <-time.After(10 * time.Second):
 		t.Fatal("WatchCITrusts did not return after cancel")
 	}
@@ -240,7 +240,7 @@ func TestWatchCITrusts_SeedSkipsForeignClusterTrust(t *testing.T) {
 
 	cancel()
 	select {
-	case <-done:
+	case <-done: //nolint:errcheck // Only shutdown timing is under test after cancellation.
 	case <-time.After(10 * time.Second):
 		t.Fatal("WatchCITrusts did not return after cancel")
 	}

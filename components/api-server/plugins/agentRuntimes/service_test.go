@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/openshift-online/hypershell/components/api-server/plugins/agentRuntimes"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/errors"
@@ -43,6 +45,8 @@ func (f *fakeEventService) FindBySourceAndType(ctx context.Context, source strin
 // fakeAgentRuntimeDao is an in-memory AgentRuntimeDao for validation tests.
 type fakeAgentRuntimeDao struct {
 	repositoryExists bool
+	// repositoryExistsErr, when set, is returned by RepositoryExists.
+	repositoryExistsErr error
 	// getResult, when set, is returned by Get so a test can seed the current row;
 	// nil returns an empty AgentRuntime (the default for validation tests).
 	getResult *agentRuntimes.AgentRuntime
@@ -99,10 +103,30 @@ func (f *fakeAgentRuntimeDao) All(ctx context.Context) (agentRuntimes.AgentRunti
 }
 
 func (f *fakeAgentRuntimeDao) RepositoryExists(ctx context.Context, id string) (bool, error) {
-	return f.repositoryExists, nil
+	return f.repositoryExists, f.repositoryExistsErr
 }
 
 func strPtr(s string) *string { return &s }
+
+// TestCreate_RepositoryLockedByDelete_503 pins the answer to an AgentRuntime
+// write that names a Repository whose delete holds its row lock: the NOWAIT
+// read fails with lock_not_available and the write answers a retryable 503
+// instead of waiting for the delete (PLAT-DATA-46).
+// Verifies: PLAT-DATA-46.11
+func TestCreate_RepositoryLockedByDelete_503(t *testing.T) {
+	dao := &fakeAgentRuntimeDao{repositoryExistsErr: &pgconn.PgError{Code: "55P03"}}
+	svc := agentRuntimes.NewAgentRuntimeService(dao, &fakeEventService{}, gatewayOn("c-1"))
+	ar := &agentRuntimes.AgentRuntime{
+		Name:         "reviewer",
+		ClusterId:    "c-1",
+		GatewayId:    "g-1",
+		RepositoryId: strPtr("repo-1"),
+	}
+	_, err := svc.Create(context.Background(), ar)
+	if err == nil || err.HttpCode != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 while the repository is locked, got %v", err)
+	}
+}
 
 // Verifies: PLAT-DATA-09.02
 func TestCreate_SelectorWithoutRepository_422(t *testing.T) {

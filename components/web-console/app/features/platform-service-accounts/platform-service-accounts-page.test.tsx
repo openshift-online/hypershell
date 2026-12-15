@@ -51,6 +51,7 @@ function account(
     costCenter: "cc-1042",
     createdAt: "2026-11-02T10:00:00Z",
     createdByUserId: "user-a",
+    federatedCredentials: [],
     id,
     name: "fleet-bot",
     owners: [
@@ -446,7 +447,7 @@ describe("PlatformServiceAccountsPage", () => {
 
     expect(
       await screen.findByText(
-        "Platform service accounts could not be loaded",
+        "Couldn't load platform service accounts",
         undefined,
         { timeout: 4000 },
       ),
@@ -499,7 +500,9 @@ describe("PlatformServiceAccountsPage", () => {
     expect(operations.enablePlatformServiceAccount).toHaveBeenCalledWith(
       "psa-1",
     );
-    expect(await screen.findByText("payments-ci is enabled")).toBeTruthy();
+    expect(
+      await screen.findByText("Platform service account payments-ci enabled"),
+    ).toBeTruthy();
     expect(
       screen.getByText(
         "It can get tokens again with its existing client secret.",
@@ -532,13 +535,17 @@ describe("PlatformServiceAccountsPage", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: /^Enable/u }));
     await openRowMenu("release-bot");
     await userEvent.click(screen.getByRole("menuitem", { name: /^Enable/u }));
-    expect(await screen.findByText("release-bot is enabled")).toBeTruthy();
+    expect(
+      await screen.findByText("Platform service account release-bot enabled"),
+    ).toBeTruthy();
 
     resolveFirst({
       account: account({ name: "payments-ci" }),
       outcome: "applied",
     });
-    expect(await screen.findByText("payments-ci is enabled")).toBeTruthy();
+    expect(
+      await screen.findByText("Platform service account payments-ci enabled"),
+    ).toBeTruthy();
   });
 
   // Verifies: WEB-PSA-05.04, UIS-PERF-02
@@ -693,5 +700,116 @@ describe("PlatformServiceAccountsPage", () => {
       request.search,
     );
     expect(new TextEncoder().encode(url).length).toBeLessThan(2048);
+  });
+});
+
+describe("PlatformServiceAccountsPage repository-managed accounts", () => {
+  const repositoryAccount = (
+    overrides: Partial<PlatformServiceAccount> = {},
+  ): PlatformServiceAccount =>
+    account({
+      federatedCredentials: [
+        {
+          name: "fullsend-main",
+          provider: "github-actions",
+          subject: [
+            { key: "repository", value: "openshift-online/hypershell" },
+          ],
+        },
+      ],
+      name: "fullsend-hosted",
+      repositoryId: "repo-1",
+      repositoryUrl: "https://github.com/openshift-online/hypershell",
+      ...overrides,
+    });
+
+  // Verifies: WEB-PSA-25.01, WEB-PSA-08
+  it("disables Edit, Regenerate secret, and Delete with repository reasons", async () => {
+    operations.listPlatformServiceAccounts.mockResolvedValue(
+      page([repositoryAccount()]),
+    );
+    renderPage();
+
+    await openRowMenu("fullsend-hosted");
+
+    const edit = screen.getByRole("menuitem", { name: /^Edit/u });
+    const regenerate = screen.getByRole("menuitem", {
+      name: /Regenerate secret/u,
+    });
+    const remove = screen.getByRole("menuitem", { name: /^Delete/u });
+    for (const item of [edit, regenerate, remove]) {
+      expect(item.getAttribute("aria-disabled")).toBe("true");
+      // A disabled item stays focusable (WEB-PSA-08).
+      expect(item.hasAttribute("disabled")).toBe(false);
+    }
+    expect(
+      screen.getAllByText(
+        "Managed by its repository. Change the account in the repository declaration.",
+      ),
+    ).toHaveLength(2);
+    expect(
+      screen.getByText(
+        "This account has no client secret. CI uses its federated credentials.",
+      ),
+    ).toBeTruthy();
+    const disable = screen.getByRole("menuitem", { name: /^Disable/u });
+    expect(disable.getAttribute("aria-disabled")).not.toBe("true");
+    const manageOwners = screen.getByRole("menuitem", {
+      name: /Manage owners/u,
+    });
+    expect(manageOwners.getAttribute("aria-disabled")).not.toBe("true");
+    await userEvent.click(edit);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  // Verifies: WEB-PSA-25.06
+  it("keeps the existing actions of a REST-created account", async () => {
+    operations.listPlatformServiceAccounts.mockResolvedValue(page([account()]));
+    renderPage();
+
+    await openRowMenu("fleet-bot");
+
+    for (const name of [/^Edit/u, /Regenerate secret/u, /^Delete/u]) {
+      expect(
+        screen.getByRole("menuitem", { name }).getAttribute("aria-disabled"),
+      ).not.toBe("true");
+    }
+    expect(screen.queryByText(/Managed by its repository/u)).toBeNull();
+  });
+
+  // Verifies: WEB-PSA-25.07, WEB-PSA-14
+  it("reports an Enable of a repository-managed account without a secret", async () => {
+    operations.listPlatformServiceAccounts.mockResolvedValue(
+      page([
+        repositoryAccount({
+          disabledAt: "2026-11-05T00:00:00Z",
+          status: "disabled",
+        }),
+      ]),
+    );
+    operations.enablePlatformServiceAccount.mockResolvedValue({
+      account: repositoryAccount(),
+      outcome: "applied",
+    });
+    renderPage();
+
+    await openRowMenu("fullsend-hosted");
+    await userEvent.click(screen.getByRole("menuitem", { name: /^Enable/u }));
+
+    expect(
+      await screen.findByText(
+        "Platform service account fullsend-hosted enabled",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "CI runs that match its federated credentials can get tokens again.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(
+        "It can get tokens again with its existing client secret.",
+      ),
+    ).toBeNull();
   });
 });

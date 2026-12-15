@@ -1,5 +1,13 @@
 import type {
+  CiForge,
+  CiSubjectEntry,
+  CiTrustCreateInput,
+  CiTrustListRequest,
+  CiTrustOptions,
+  CiTrustPage,
+  CiTrustRecord,
   GatewayAccessCapabilities,
+  GatewayAccessDefaultWorkspace,
   GatewayAccessGrantRecord,
   GatewayAccessPage,
   GatewayAccessRole,
@@ -50,6 +58,7 @@ import {
   asArray,
   asBoolean,
   asNumber,
+  asOptionalString,
   asRecord,
   asString,
   toGatewayEffectivePolicies,
@@ -283,9 +292,39 @@ type ApiServiceAccountRecord =
   | OpenShellGatewayServiceAccountGetResponse
   | OpenShellGatewayServiceAccountListItem;
 
+/**
+ * Maps the tracked default-workspace membership of a grant (GTW-ACC-19) or a
+ * service account (GTW-BOOT-04). An unrecognized status is left out, so the
+ * console never presents it as ready.
+ */
+function toAccessDefaultWorkspace(
+  value:
+    | ApiGatewayAccessListItem["default_workspace"]
+    | ApiServiceAccountRecord["default_workspace"],
+): GatewayAccessDefaultWorkspace | undefined {
+  switch (value?.status) {
+    case "pending":
+      return { status: "pending" };
+    case "ready":
+      return { status: "ready" };
+    case "failed": {
+      const message = optionalString(value.message);
+      const reason = optionalString(value.reason);
+      return {
+        ...(message ? { message } : {}),
+        ...(reason ? { reason } : {}),
+        status: "failed",
+      };
+    }
+    default:
+      return undefined;
+  }
+}
+
 function toAccessGrantRecord(
   item: ApiGatewayAccessListItem,
 ): GatewayAccessGrantRecord {
+  const defaultWorkspace = toAccessDefaultWorkspace(item.default_workspace);
   const email = optionalString(item.email);
   const name = optionalString(item.name);
   const serviceAccountId = optionalString(item.service_account_id);
@@ -300,6 +339,7 @@ function toAccessGrantRecord(
           serviceAccountId,
         }
       : {}),
+    ...(defaultWorkspace ? { defaultWorkspace } : {}),
     ...(email ? { email } : {}),
     grantedAt: item.granted_at,
     ...(name ? { name } : {}),
@@ -389,6 +429,7 @@ function toDirectoryUser(user: ApiGatewayDirectoryUser): GatewayDirectoryUser {
 function toServiceAccountRecord(
   account: ApiServiceAccountRecord,
 ): OpenShellGatewayServiceAccountRecord {
+  const defaultWorkspace = toAccessDefaultWorkspace(account.default_workspace);
   const description = optionalString(account.description);
   const lastError = optionalString(account.last_error);
   const revokedAt = optionalString(account.revoked_at);
@@ -396,6 +437,7 @@ function toServiceAccountRecord(
     clientId: account.client_id,
     createdAt: account.created_at,
     createdByUserId: account.created_by_user_id,
+    ...(defaultWorkspace ? { defaultWorkspace } : {}),
     ...(description ? { description } : {}),
     expiresAt: account.expires_at,
     gatewayId: account.gateway_id,
@@ -489,15 +531,6 @@ function gatewayFailureKind(statusCode: number): GatewayFailureKind {
 }
 
 function gatewayFailureCode(code: string): GatewayFailureCode | undefined {
-  if (
-    code === "default_workspace_bootstrap_failed" ||
-    code === "default_workspace_bootstrap_unavailable"
-  ) {
-    return "default-workspace-bootstrap-failed";
-  }
-  if (code === "default_workspace_bootstrap_cleanup_failed") {
-    return "default-workspace-bootstrap-cleanup-failed";
-  }
   if (code === "service_account_name_exists") {
     return "service-account-name-exists";
   }
@@ -516,11 +549,131 @@ async function mapFailure<T>(task: () => Promise<T>): Promise<T> {
       throw new GatewayOperationError(gatewayFailureKind(error.statusCode), {
         cause: error,
         code,
-        detail:
-          code === "default-workspace-bootstrap-failed" ||
-          code === "default-workspace-bootstrap-cleanup-failed"
-            ? error.reason
-            : undefined,
+        operationId: error.operationId || undefined,
+      });
+    }
+    throw error;
+  }
+}
+
+function toCiForge(value: unknown): CiForge | undefined {
+  return value === "github" || value === "gitlab" || value === "forgejo"
+    ? value
+    : undefined;
+}
+
+/**
+ * Keeps every subject key the API sends, including a key this console does
+ * not know, in API order (WEB-CIT-03). A string array (the GitHub `events`
+ * list) keeps its order.
+ */
+function toCiSubject(value: unknown): CiSubjectEntry[] {
+  const entries: CiSubjectEntry[] = [];
+  for (const [key, raw] of Object.entries(asRecord(value))) {
+    if (typeof raw === "boolean") {
+      entries.push({ key, value: raw });
+    } else if (typeof raw === "string" && raw !== "") {
+      entries.push({ key, value: raw });
+    } else if (Array.isArray(raw)) {
+      const values = raw.filter(
+        (item): item is string => typeof item === "string" && item !== "",
+      );
+      if (values.length > 0) {
+        entries.push({ key, value: values });
+      }
+    }
+  }
+  return entries;
+}
+
+function toCiTrust(value: unknown): CiTrustRecord {
+  const record = asRecord(value);
+  const status = asRecord(record.status);
+  const exchangeEndpoint = asOptionalString(status.exchange_endpoint);
+  const workflowHint = asOptionalString(status.workflow_hint);
+  const workspace = asOptionalString(status.workspace);
+  const registeredRepositoryId = asOptionalString(
+    record.registered_repository_id,
+  );
+  const repositoryId = asOptionalString(record.repository_id);
+  const repositoryRegistration = asOptionalString(
+    record.repository_registration,
+  );
+  return {
+    ciProviderId: asString(record.ci_provider_id),
+    createdAt: asString(record.created_at),
+    gatewayId: asString(record.gateway_id),
+    id: asString(record.id),
+    name: asString(record.name),
+    ...(registeredRepositoryId ? { registeredRepositoryId } : {}),
+    ...(repositoryId ? { repositoryId } : {}),
+    ...(repositoryRegistration ? { repositoryRegistration } : {}),
+    role: asString(record.role),
+    status: {
+      ...(exchangeEndpoint ? { exchangeEndpoint } : {}),
+      ...(workflowHint ? { workflowHint } : {}),
+      ...(workspace ? { workspace } : {}),
+    },
+    subject: toCiSubject(record.subject),
+    updatedAt: asString(record.updated_at),
+  };
+}
+
+function toCiTrustPage(value: unknown): CiTrustPage {
+  const record = asRecord(value);
+  return {
+    items: asArray(record.items).map(toCiTrust),
+    page: asNumber(record.page),
+    size: asNumber(record.size),
+    total: asNumber(record.total),
+  };
+}
+
+function toCiTrustOptions(value: unknown): CiTrustOptions {
+  const record = asRecord(value);
+  return {
+    allowedRoles: asArray(record.allowed_roles).filter(
+      (role): role is string => typeof role === "string" && role !== "",
+    ),
+    brokerAvailable: asBoolean(record.broker_available),
+    canManage: asBoolean(record.can_manage),
+    gatewayId: asString(record.gateway_id),
+    providers: asArray(record.providers).map((item) => {
+      const provider = asRecord(item);
+      const forge = toCiForge(provider.forge);
+      return {
+        ...(forge ? { forge } : {}),
+        id: asString(provider.id),
+        name: asString(provider.name),
+        ready: asBoolean(provider.ready),
+      };
+    }),
+    providersTotal: asNumber(record.providers_total),
+  };
+}
+
+function toCiTrustCreateBody(input: CiTrustCreateInput) {
+  return {
+    ci_provider_id: input.ciProviderId,
+    gateway_id: input.gatewayId,
+    ...(input.name ? { name: input.name } : {}),
+    role: input.role,
+    subject: input.subject,
+  };
+}
+
+/**
+ * Like `mapFailure`, and a `400` maps to `invalid` with the API reason, whose
+ * reason code the CI trust form presents (WEB-CIT-08).
+ */
+async function mapCiTrustFailure<T>(task: () => Promise<T>): Promise<T> {
+  try {
+    return await task();
+  } catch (error) {
+    if (error instanceof SDKAPIError && error.statusCode === 400) {
+      throw new GatewayOperationError("invalid", {
+        cause: error,
+        detail: error.reason,
         operationId: error.operationId || undefined,
       });
     }
@@ -601,6 +754,75 @@ export function createGatewayControlPlaneAdapter(
                   `/api/hypershell/v1/gateways/${encodeURIComponent(gatewayId)}/access/service_account?${query.toString()}`,
                   { signal: context.signal },
                 ),
+              );
+            });
+          },
+          // The CI trusts of one gateway (WEB-CIT-02): one server page,
+          // ordered by name (UIS-PERF-02).
+          async listCiTrusts(
+            gatewayId: string,
+            request: CiTrustListRequest,
+            context: GatewayInvocationContext,
+          ) {
+            return mapFailure(async () => {
+              const query = new URLSearchParams({
+                orderBy: "name asc",
+                page: String(request.page),
+                search: `gateway_id = '${escapeSearchLiteral(gatewayId)}'`,
+                size: String(request.size),
+              });
+              return toCiTrustPage(
+                await policyTransportFactory(context.correlationId).request(
+                  "GET",
+                  `/api/hypershell/ext/ci_trusts?${query.toString()}`,
+                  { signal: context.signal },
+                ),
+              );
+            });
+          },
+          async getCiTrustOptions(
+            gatewayId: string,
+            context: GatewayInvocationContext,
+          ) {
+            return mapFailure(async () => {
+              const query = new URLSearchParams({ gateway_id: gatewayId });
+              return toCiTrustOptions(
+                await policyTransportFactory(context.correlationId).request(
+                  "GET",
+                  `/api/hypershell/ext/ci_trusts/options?${query.toString()}`,
+                  { signal: context.signal },
+                ),
+              );
+            });
+          },
+          async createCiTrust(
+            input: CiTrustCreateInput,
+            context: GatewayInvocationContext,
+          ) {
+            return mapFailure(() =>
+              mapCiTrustFailure(async () =>
+                toCiTrust(
+                  await policyTransportFactory(context.correlationId).request(
+                    "POST",
+                    "/api/hypershell/ext/ci_trusts",
+                    {
+                      body: toCiTrustCreateBody(input),
+                      signal: context.signal,
+                    },
+                  ),
+                ),
+              ),
+            );
+          },
+          async deleteCiTrust(
+            ciTrustId: string,
+            context: GatewayInvocationContext,
+          ) {
+            return mapFailure(async () => {
+              await policyTransportFactory(context.correlationId).request(
+                "DELETE",
+                `/api/hypershell/ext/ci_trusts/${encodeURIComponent(ciTrustId)}`,
+                { signal: context.signal },
               );
             });
           },

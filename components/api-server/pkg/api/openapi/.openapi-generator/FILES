@@ -14,12 +14,15 @@ docs/AgentWorkspaceList.md
 docs/AgentWorkspacePatchRequest.md
 docs/CIProvider.md
 docs/CIProviderAllOfStatus.md
+docs/CIProviderCondition.md
 docs/CIProviderList.md
 docs/CIProviderPatchRequest.md
 docs/CITrust.md
 docs/CITrustAllOfStatus.md
 docs/CITrustAllOfSubject.md
 docs/CITrustList.md
+docs/CITrustOptions.md
+docs/CITrustOptionsProvider.md
 docs/CITrustPatchRequest.md
 docs/CITrustPatchRequestSubject.md
 docs/DefaultAPI.md
@@ -29,6 +32,7 @@ docs/FleetDefaults.md
 docs/Gateway.md
 docs/GatewayAccessCapabilities.md
 docs/GatewayAccessChangeRoleRequest.md
+docs/GatewayAccessDefaultWorkspace.md
 docs/GatewayAccessGrantRequest.md
 docs/GatewayAccessGrantResponse.md
 docs/GatewayAccessList.md
@@ -66,6 +70,7 @@ docs/OpenShellGatewayServiceAccountConnection.md
 docs/OpenShellGatewayServiceAccountCreateRequest.md
 docs/OpenShellGatewayServiceAccountCreateResponse.md
 docs/OpenShellGatewayServiceAccountCredential.md
+docs/OpenShellGatewayServiceAccountDefaultWorkspace.md
 docs/OpenShellGatewayServiceAccountExpirationPolicy.md
 docs/OpenShellGatewayServiceAccountGetResponse.md
 docs/OpenShellGatewayServiceAccountList.md
@@ -89,6 +94,7 @@ docs/PlatformPolicySettings.md
 docs/PlatformPolicySettingsDefaults.md
 docs/PlatformPolicySettingsPatchRequest.md
 docs/PlatformServiceAccount.md
+docs/PlatformServiceAccountCondition.md
 docs/PlatformServiceAccountConnection.md
 docs/PlatformServiceAccountCreateRequest.md
 docs/PlatformServiceAccountCredential.md
@@ -120,8 +126,10 @@ docs/ProviderSpec.md
 docs/ProviderSpecList.md
 docs/ProviderSpecPatchRequest.md
 docs/Repository.md
+docs/RepositoryImportedResources.md
 docs/RepositoryList.md
 docs/RepositoryPatchRequest.md
+docs/RepositoryPullRequest.md
 docs/Role.md
 docs/RoleBinding.md
 docs/RoleBindingList.md
@@ -149,12 +157,15 @@ model_agent_workspace_list.go
 model_agent_workspace_patch_request.go
 model_ci_provider.go
 model_ci_provider_all_of_status.go
+model_ci_provider_condition.go
 model_ci_provider_list.go
 model_ci_provider_patch_request.go
 model_ci_trust.go
 model_ci_trust_all_of_status.go
 model_ci_trust_all_of_subject.go
 model_ci_trust_list.go
+model_ci_trust_options.go
+model_ci_trust_options_provider.go
 model_ci_trust_patch_request.go
 model_ci_trust_patch_request_subject.go
 model_effective_policy.go
@@ -163,6 +174,7 @@ model_fleet_defaults.go
 model_gateway.go
 model_gateway_access_capabilities.go
 model_gateway_access_change_role_request.go
+model_gateway_access_default_workspace.go
 model_gateway_access_grant_request.go
 model_gateway_access_grant_response.go
 model_gateway_access_list.go
@@ -200,6 +212,7 @@ model_open_shell_gateway_service_account_connection.go
 model_open_shell_gateway_service_account_create_request.go
 model_open_shell_gateway_service_account_create_response.go
 model_open_shell_gateway_service_account_credential.go
+model_open_shell_gateway_service_account_default_workspace.go
 model_open_shell_gateway_service_account_expiration_policy.go
 model_open_shell_gateway_service_account_get_response.go
 model_open_shell_gateway_service_account_list.go
@@ -223,6 +236,7 @@ model_platform_policy_settings.go
 model_platform_policy_settings_defaults.go
 model_platform_policy_settings_patch_request.go
 model_platform_service_account.go
+model_platform_service_account_condition.go
 model_platform_service_account_connection.go
 model_platform_service_account_create_request.go
 model_platform_service_account_credential.go
@@ -254,8 +268,10 @@ model_provider_spec.go
 model_provider_spec_list.go
 model_provider_spec_patch_request.go
 model_repository.go
+model_repository_imported_resources.go
 model_repository_list.go
 model_repository_patch_request.go
+model_repository_pull_request.go
 model_role.go
 model_role_binding.go
 model_role_binding_list.go

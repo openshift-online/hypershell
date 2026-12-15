@@ -6,12 +6,15 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/openshift-online/hypershell/components/cli/pkg/config"
 	"github.com/openshift-online/hypershell/components/cli/pkg/connection"
 	"github.com/openshift-online/hypershell/components/cli/pkg/dump"
+	"github.com/openshift-online/hypershell/components/cli/pkg/repoverify"
+	"github.com/openshift-online/hypershell/components/cli/pkg/requiredenvironment"
 	"github.com/openshift-online/hypershell/components/cli/pkg/urls"
 )
 
@@ -23,6 +26,7 @@ var args struct {
 	projectPath  string
 	ref          string
 	environment  string
+	events       []string
 	refProtected bool
 	bodyFile     string
 }
@@ -33,6 +37,7 @@ var Cmd = &cobra.Command{
 	Long: "Create a CI trust (enable CI federation on a gateway you own).\n\n" +
 		"Examples:\n" +
 		"  hsctl create ciTrust --ci-provider-id <id> --gateway-id <id> --role openshell-user --repository myorg/myrepo\n" +
+		"  hsctl create ciTrust --ci-provider-id <id> --gateway-id <id> --role openshell-user --repository myorg/myrepo --events issues,push --environment prod\n" +
 		"  hsctl create ciTrust --body request.json",
 	Args: cobra.NoArgs,
 	RunE: run,
@@ -46,7 +51,9 @@ func init() {
 	fs.StringVar(&args.repository, "repository", "", "GitHub repository (owner/name) or Forgejo repository to match.")
 	fs.StringVar(&args.projectPath, "project-path", "", "GitLab project path (group/project) to match.")
 	fs.StringVar(&args.ref, "ref", "", "Optional ref constraint (e.g. refs/heads/main).")
-	fs.StringVar(&args.environment, "environment", "", "Optional environment constraint.")
+	fs.StringVar(&args.environment, "environment", "", "Optional environment that the CI job must run in (GitHub Environment, GitLab environment).")
+	fs.StringSliceVar(&args.events, "events", nil, "GitHub only: comma-separated event names whose runs the CI token broker accepts for this trust; may be repeated. "+
+		"Without it the broker accepts push, schedule, workflow_dispatch. The direct Keycloak exchange does not check events. pull_request_target cannot be listed.")
 	fs.BoolVar(&args.refProtected, "ref-protected", false, "Require protected ref (GitLab only).")
 	fs.StringVar(&args.bodyFile, "body", "", "File containing the request body as JSON.")
 }
@@ -95,6 +102,9 @@ func run(cmd *cobra.Command, argv []string) error {
 		if args.environment != "" {
 			subject["environment"] = args.environment
 		}
+		if cmd.Flags().Changed("events") {
+			subject["events"] = eventNames(args.events)
+		}
 		if cmd.Flags().Changed("ref-protected") {
 			subject["ref_protected"] = args.refProtected
 		}
@@ -120,8 +130,41 @@ func run(cmd *cobra.Command, argv []string) error {
 	}
 
 	if resp.StatusCode != 201 && resp.StatusCode != 200 {
+		// In the mode enforce a trust needs a Verified Repository registration
+		// of its repository; say how to register and verify it (CLI-RVER-03).
+		if explained := repoverify.ExplainCITrustWrite(resp.StatusCode, respBody, body); explained != nil {
+			return explained
+		}
 		return fmt.Errorf("API returned %d: %s", resp.StatusCode, string(respBody))
 	}
 
-	return dump.Pretty(os.Stdout, respBody)
+	if err := dump.Pretty(cmd.OutOrStdout(), respBody); err != nil {
+		return err
+	}
+	// The required-environment line goes to standard error and does not change
+	// the exit status of a successful write (PLAT-CITR-26).
+	if err := requiredenvironment.WriteCITrust(cmd.ErrOrStderr(), respBody); err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "The required environment of the CI trust is not available: %v\n", err)
+	}
+	// In the mode observe the write succeeds; the advisory says what enforce
+	// would block, and is not an error (CLI-RVER-03).
+	// A failure to write the advisory does not change the exit status of a
+	// successful write.
+	if err := repoverify.WriteCITrustAdvisory(cmd.ErrOrStderr(), respBody, true, repoverify.ConnectionModeLookup(conn)); err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "The CI trust advisory is not available: %v\n", err)
+	}
+	return nil
+}
+
+// eventNames trims each --events entry and drops empty entries, so
+// `--events "issues, push"` sends ["issues","push"] and not " push". An empty
+// result is sent as an empty list, which the API refuses with a clear reason.
+func eventNames(raw []string) []string {
+	names := make([]string, 0, len(raw))
+	for _, name := range raw {
+		if trimmed := strings.TrimSpace(name); trimmed != "" {
+			names = append(names, trimmed)
+		}
+	}
+	return names
 }

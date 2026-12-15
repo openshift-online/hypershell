@@ -36,13 +36,19 @@ elif name == 'occ':
     assert args[:2] == ['installation', 'install']
     (state / 'install-receipt').mkdir()
     (state / 'install-receipt/intent.json').write_text('original receipt')
+    inputs = state / 'occ-inputs'
+    inputs.mkdir()
+    (inputs / 'initial-admin-password').write_text('generated-password')
+    if not os.environ.get('TEST_READER_FAIL'):
+        (inputs / 'bootstrap-client-key.json').write_text('{"data":{"key":"generated-key"}}')
+    (state / 'install-receipt/bootstrap-secret.json').write_text(json.dumps({'inputDirectory': str(inputs)}))
     (state / 'release').touch()
 elif name == 'python3':
     if args == ['-']:
         os.execv(sys.executable, [sys.executable, '-'])
     assert args[0].endswith('/render-oce.py')
     for filename in ('installation.json', 'values.json', 'management-policy.json',
-                     'gateway-ingress.json', 'runtime-admission.yaml'):
+                     'gateway-ingress.json'):
         (state / filename).write_text('{}\n')
     (state / 'gateway-namespace').write_text('openshell-0123456789abcdef\n')
 elif name == 'kubectl':
@@ -53,21 +59,21 @@ elif name == 'kubectl':
         print(os.environ.get('TEST_CLUSTER_UID', 'cluster-one'))
     elif args[:3] == ['get', 'secret', 'postgres-tls']:
         print('{"data":{"ca.crt":"dGVzdA=="}}')
+    elif args[:3] == ['get', 'secret', 'openshell-server-tls']:
+        print('{"data":{"ca.crt":"Z2F0ZXdheS1jYQo="}}')
+    elif args[:3] == ['get', 'configmap', 'gateway-trusted-ca']:
+        print('{"data":{"ca.crt":"keycloak-ca"}}')
     elif args[:2] == ['get', 'secret']: print('{"data":{}}')
     elif args[:1] == ['exec']:
         if 'deployment/postgres' in args:
             sys.stdin.read()
             sys.exit(int(os.environ.get('TEST_DATABASE_EXIT', '0')))
-        assert 'oce-owner-bootstrap-reader' in args
-        if args[-1].endswith('service-key.json') and os.environ.get('TEST_READER_FAIL'):
-            print('partial credential')
-            sys.exit(42)
-        print('credential-from-pvc-' + Path(args[-1]).name)
+        sys.exit(99)
     elif args[:1] in (['apply'], ['create']):
         if args[-2:] == ['-f', '-']: sys.stdin.read()
         if 'create' in args and '-o' in args: print('{}')
     elif args[:1] not in (['wait'], ['delete'], ['rollout']): sys.exit(99)
-elif name != 'prepare-bootstrap-volume': sys.exit(99)
+else: sys.exit(99)
 '''
 
 
@@ -84,12 +90,8 @@ class InstallRetryTest(unittest.TestCase):
         for name in ('helm', 'kubectl', 'python3'):
             (bins / name).symlink_to(stub)
         (self.state / 'occ').symlink_to(stub)
-        (self.state / 'scripts').mkdir()
-        (self.state / 'scripts/prepare-bootstrap-volume').symlink_to(stub)
-        assets = self.state / 'docs/snippets/openshell-quickstart/kubernetes'
-        assets.mkdir(parents=True)
-        (assets / 'bootstrap-reader.jq').write_text('{}')
         (self.state / 'images.json').write_text('{"controller":"example.com/controller@sha256:abc"}')
+        (self.state / 'gateway-service-account.json').write_text('{"credential":{"client_secret":"sa-secret"}}')
         self.env = dict(os.environ, PATH=str(bins) + os.pathsep + os.environ['PATH'],
                         OCE_KIND_STATE=str(self.state), OCE_REPO=str(self.state))
 
@@ -106,9 +108,20 @@ class InstallRetryTest(unittest.TestCase):
         self.assertEqual((self.state / 'cluster-uid').read_text(), 'cluster-one\n')
 
     def assert_no_initialization(self):
-        self.assertFalse(any(call[0] in ('python3', 'prepare-bootstrap-volume') for call in self.calls))
+        self.assertFalse(any(call[0] == 'python3' for call in self.calls))
         self.assertNotIn(['occ', 'installation', 'install'], [call[:3] for call in self.calls])
         self.assertFalse(any('deployment/postgres' in call for call in self.calls))
+
+    def test_gateway_credentials_are_mounted_from_files(self):
+        self.successful_install()
+        created = [call for call in self.calls if call[0] == 'kubectl' and 'generic' in call]
+        names = [call[call.index('generic') + 1] for call in created]
+        self.assertIn('occ-openshell-oidc', names)
+        self.assertIn('occ-openshell-ca', names)
+        self.assertEqual((self.state / 'secrets/openshell-client-secret').read_text(), 'sa-secret')
+        self.assertEqual((self.state / 'secrets/openshell-ca.crt').read_text(), 'gateway-ca\nkeycloak-ca\n')
+        self.assertFalse(any('sa-secret' in arg for call in self.calls for arg in call))
+        self.assertFalse(any('Certificate' in arg or 'openshell-client-tls' in arg for call in self.calls for arg in call))
 
     def test_repeat_preserves_activated_configuration_credentials_and_receipt(self):
         self.successful_install()
@@ -125,18 +138,20 @@ class InstallRetryTest(unittest.TestCase):
         self.assertFalse(any(call[0] == 'occ' or 'exec' in call for call in self.calls))
         self.assertEqual(before, {name: (self.state / name).read_bytes() for name in files})
 
-    def test_interrupted_credential_read_recovers_only_missing_file(self):
+    def test_interrupted_credential_copy_recovers_only_missing_file(self):
         result = self.install(TEST_READER_FAIL='1')
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.state / 'initial-admin-service-key.json').exists())
-        password = (self.state / 'initial-admin-password').read_bytes()
+        self.assertFalse((self.state / 'initial-admin-service-key.json.tmp').exists())
+        self.assertEqual((self.state / 'initial-admin-password').read_text(), 'generated-password')
+        (self.state / 'occ-inputs/initial-admin-password').write_text('must not be recopied')
+        (self.state / 'occ-inputs/bootstrap-client-key.json').write_text('{"data":{"key":"generated-key"}}')
         result = self.install()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assert_no_initialization()
-        reads = [call[-1] for call in self.calls if 'exec' in call]
-        self.assertEqual(reads, ['/bootstrap/initial-admin-service-key.json'])
-        self.assertEqual((self.state / 'initial-admin-password').read_bytes(), password)
-        self.assertNotIn('partial', (self.state / 'initial-admin-service-key.json').read_text())
+        self.assertEqual((self.state / 'initial-admin-password').read_text(), 'generated-password')
+        self.assertEqual(json.loads((self.state / 'initial-admin-service-key.json').read_text()),
+                         {'data': {'key': 'generated-key'}})
 
     def test_wrong_cluster_and_unhealthy_releases_stop_before_mutations(self):
         self.successful_install()
@@ -203,7 +218,7 @@ class ActivationRetryTest(unittest.TestCase):
             state = Path(directory)
             assets = state / 'docs/snippets/openshell-quickstart'
             (assets / 'kubernetes').mkdir(parents=True)
-            (assets / 'request.mjs').touch()
+            (assets / 'request.mts').touch()
             (assets / 'kubernetes/trusted-envoy-peers.sh').write_text('echo \'["10.0.0.1/32"]\'\n')
             (state / 'gateway-namespace').write_text('openshell-0123456789abcdef\n')
             (assets / 'kubernetes/service-policies.py').write_text('''

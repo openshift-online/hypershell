@@ -46,11 +46,12 @@ func (h *providerSpecGRPCHandler) CreateProviderSpec(ctx context.Context, req *p
 		return nil, err
 	}
 	item := &ProviderSpec{
-		Name:         req.Name,
-		Category:     req.Category,
-		Capability:   req.Capability,
-		Profile:      req.Profile,
-		RepositoryId: pkgrbac.ImportOwnershipMark(ctx), // import ownership set server-side; a client-supplied repository_id is ignored
+		Name:            req.Name,
+		Category:        req.Category,
+		Capability:      req.Capability,
+		Profile:         req.Profile,
+		RepositoryId:    pkgrbac.ImportOwnershipMark(ctx),     // import ownership set server-side; a client-supplied repository_id is ignored
+		SourceCommitSha: pkgrbac.ImportSourceCommit(ctx, nil), // PLAT-DATA-11 source commit, from the import metadata only
 	}
 	created, svcErr := h.service.Create(ctx, item)
 	if svcErr != nil {
@@ -70,6 +71,9 @@ func (h *providerSpecGRPCHandler) UpdateProviderSpec(ctx context.Context, req *p
 	if err := pkgrbac.EnforceImportOwnership(ctx, found.RepositoryId); err != nil {
 		return nil, err
 	}
+	// PLAT-DATA-11 source commit: an import write stores its metadata commit (nil
+	// for a legacy import); a non-import write keeps the stored value.
+	found.SourceCommitSha = pkgrbac.ImportSourceCommit(ctx, found.SourceCommitSha)
 	if req.Name != nil {
 		found.Name = *req.Name
 	}

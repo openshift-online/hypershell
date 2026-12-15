@@ -272,6 +272,91 @@ The React application SHALL distinguish unauthenticated, expired, forbidden, una
 
 **Verification:** Exercise initial load and mid-task expiry for read, edit, create, and destructive flows. Confirm correct recovery without disclosing protected content from a previous session.
 
+### Requirement: WEB-AUTH-05 -- Route Permission Gate
+
+Every SPA route that needs a signed-in user or a role before its content loads SHALL use one shared route permission gate, which implements the `permission-gate` pattern (`specs/web-console/patterns/patterns/permission-gate.md`). The gate SHALL own the states and their presentation. Each route SHALL supply only its access rule, the name of the protected area, its signed-out explanation, its no-role explanation, and an optional next-action destination. The owning feature spec of each route defines these values; the table below lists the routes and their owning requirements. A route SHALL keep its access rule when it moves to the shared gate.
+
+| Routes | Access rule | Owning requirement |
+| --- | --- | --- |
+| `/dashboard`, `/dashboard/cost`, `/dashboard/usage` | Any signed-in user | WEB-OPS-04, WEB-COST-02, WEB-USE-03 |
+| `/dashboard/reliability`, `/dashboard/adoption`, `/metrics`, and `/` on the dashboard host | Dashboard operator: `dashboard:viewer` or `platform:admin` (WEB-OPS-04) | REL-DASH-04, ADO-DASH-01, OBS-GMD-07, WEB-OPS-04 |
+| `/dashboard/provisioning`, `/dashboard/inventory` | Dashboard operator | FR-002a in `provisioning-dashboard.spec.md`, PLAT-INV-06 (gate exception: redirect instead of the no-role state) |
+| `/admin/platform-policies` and every route under it | `platform-policy:admin` or `platform:admin`, answered by the policy access check | WEB-PADM-01 |
+| `/platform-service-accounts` and every route under it | `gateway:creator` or `platform:admin` | WEB-PSA-01 |
+
+The gate SHALL present exactly one of these states. Every state except Allowed SHALL render inside a filled page section as a full-size empty state with a level-1 heading:
+
+| State | Condition | Presentation |
+| --- | --- | --- |
+| Checking | The session, or the route's own access check, has not resolved | A spinner whose accessible name says that access to the area is being checked |
+| Access check failed | The session request, or the route's own access check, failed | A title that says the console couldn't check the user's access, a body that names the area and tells the user to try again or refresh the page, and a primary Try again action that repeats the failed request |
+| Signed out | Authentication is enabled and the session is not authenticated | A title that asks the user to log in to view the area, the route's signed-out explanation, and a primary Log in action that opens the BFF login and returns the user to the current path and query |
+| No role | The user is signed in and does not meet the route's access rule | A lock icon, a title that says the user doesn't have access to the area, the route's no-role explanation, and the route's next-action link when it has one |
+| Allowed | The user meets the route's access rule, or the console runs in no-auth development mode (WEB-AUTH-04) and the route's rule admits that mode | The route content |
+
+The gate SHALL fail closed. It SHALL render the route content only after the access decision resolves to Allowed. A pending, failed, or unknown decision SHALL NOT render the route content. The Signed out state SHALL apply only when the session reports that authentication is enabled; in no-auth development mode the gate SHALL NOT offer a login. While the session store is unavailable (SEC-OIDC-16, SEC-OIDC-16.02), the application shell's session-unavailable state replaces the route, and the gate SHALL NOT render the route content or offer a login.
+
+A gated route SHALL NOT request its protected data before the gate resolves to Allowed. The route content, and every query that loads it, SHALL start only in the Allowed state.
+
+The gate's text SHALL use the localized message catalogs and the `voice-and-tone` foundation. The action that starts sign-in SHALL use the "Log in" wording, not "Sign in". The `permission-gate` pattern records the approved wording of the shared states.
+
+#### Scenario: WEB-AUTH-05.01 -- Session check in progress
+
+- GIVEN a user opens a gated route
+- AND the session request has not returned
+- WHEN the route renders
+- THEN the gate SHALL show the Checking state with a spinner whose accessible name names the area
+- AND the route content SHALL NOT render
+- AND the route SHALL NOT request its protected data
+
+#### Scenario: WEB-AUTH-05.02 -- Session request fails
+
+- GIVEN a user opens a gated route
+- WHEN the session request fails
+- THEN the gate SHALL show the Access check failed state
+- AND the route content SHALL NOT render
+- WHEN the user selects Try again
+- THEN the console SHALL request the session again
+- AND the gate SHALL show the state that matches the new result
+
+#### Scenario: WEB-AUTH-05.03 -- Route access check fails
+
+- GIVEN a signed-in user opens a platform policy route
+- WHEN the policy access check fails with an error that is not a denial
+- THEN the gate SHALL show the Access check failed state
+- AND Try again SHALL repeat the policy access check
+
+#### Scenario: WEB-AUTH-05.04 -- Signed-out user gets a login action
+
+- GIVEN authentication is enabled and the session is not authenticated
+- WHEN the user opens `/dashboard/usage?range=30`
+- THEN the gate SHALL show the Signed out state
+- AND the Log in action SHALL link to the BFF login with `return_to` set to `/dashboard/usage?range=30`
+
+#### Scenario: WEB-AUTH-05.05 -- Signed-in user without the role
+
+- GIVEN a signed-in user without `platform-policy:admin` or `platform:admin`
+- WHEN the user opens `/admin/platform-policies`
+- THEN the gate SHALL show the No role state with a lock icon and a level-1 heading
+- AND the route content SHALL NOT render
+- AND the console SHALL NOT request the policy list
+
+#### Scenario: WEB-AUTH-05.06 -- Allowed user sees the route content
+
+- GIVEN a signed-in user who meets the route's access rule
+- WHEN the gate resolves
+- THEN the route content SHALL render
+- AND the route SHALL then request its data
+
+#### Scenario: WEB-AUTH-05.07 -- No-auth development mode
+
+- GIVEN the console runs in no-auth development mode
+- WHEN the user opens `/dashboard/reliability` or `/platform-service-accounts`
+- THEN the gate SHALL NOT show the Signed out state
+- AND the route content SHALL render
+
+**Verification:** Unit-test the shared gate in every state, including a failed session request that leaves the route content unrendered. For each gated route, test that no protected data request starts before the gate resolves to Allowed. Review the canonical `permission-gate` Storybook story for each state.
+
 ### Requirement: WEB-BFF-01 -- Same-Origin Static and API Service
 
 The BFF SHALL use Node.js LTS and Fastify to provide:
@@ -773,6 +858,112 @@ On macOS, `scripts/install-openshell.sh` installs downstream OpenShell builds as
 - THEN the command SHALL set `OPENSHELL_FORWARD_ENV` to the name of each credential variable the provider reads (for EnMaaS, `ANTHROPIC_API_KEY`) on the same `openshell provider create` invocation
 - AND the command SHALL NOT place the credential value in `OPENSHELL_FORWARD_ENV` or in any command argument
 - AND the same command SHALL work unchanged with the native CLI and with the macOS wrapper
+
+### Requirement: WEB-UIEX-09 -- Typeahead Pickers in Dialogs
+
+A dialog typeahead picker is a form field inside a PatternFly `Modal` where the user types text, the console searches a server-backed list, and the user picks one option. These pickers are the Person picker and the platform service account finder of the Grant access dialog (`gateway-access-management.spec.md` WEB-ACC-04, WEB-ACC-12) and the Person field of the Add owner dialog (`platform-service-accounts.spec.md` WEB-PSA-19). Each picker SHALL meet this requirement, and so SHALL every typeahead picker that is added to a dialog later.
+
+**Component.** Each picker SHALL use the PatternFly 6 `Select` typeahead: a `MenuToggle` with the `typeahead` variant and a text input, and a `Select` with `SelectList` and `SelectOption` children. The keyboard and focus behavior below SHALL follow the PatternFly typeahead example, which implements the WAI-ARIA combobox pattern. The pickers SHALL get this behavior from one shared hook or component that `packages/gateway-management-ui` exports (WEB-PKG-04). The web console host SHALL import it and SHALL NOT keep a copy.
+
+**Menu placement.** While the modal is open, the options menu SHALL render next to the dialog element, inside the modal's focus trap (the parent element of the element with the `dialog` role). The pickers SHALL do this with `modalMenuAppendTo`, which the gateway management UI package exports, given the id of the picker's input. The result SHALL be:
+
+- the options stay exposed to assistive technologies the whole time the menu is open, including after the dialog renders again because the user typed, results arrived, or other dialog state changed;
+- the menu is not cut off by the modal's scrolling content; and
+- focus can move into the menu.
+
+**Semantics.** The text input SHALL have the `combobox` role, `aria-autocomplete="list"`, `aria-expanded` that matches the menu state, and `aria-controls` that names the options list. The options list SHALL have the `listbox` role and each option the `option` role. The input SHALL keep its visible label as its accessible name and SHALL keep the helper text that its owning requirement associates with it. While an option is focused, the input's `aria-activedescendant` SHALL name that option. While no option is focused, the input SHALL have no `aria-activedescendant`. DOM focus SHALL stay in the input while the user moves through the options, so the user can continue to type.
+
+**Keyboard.** With focus in the input:
+
+| Key | Menu closed | Menu open |
+| --- | --- | --- |
+| ArrowDown | Opens the menu | Moves focus to the next focusable option, from the last to the first |
+| ArrowUp | Opens the menu | Moves focus to the previous focusable option, from the first to the last |
+| Enter | Opens the menu | Selects the focused option when it is selectable, closes the menu, and shows the selected option's label in the input. With no focused option, or with an unavailable option focused, it selects nothing and the menu stays open |
+| Escape | The modal closes, as for any other control in the modal | Closes the menu, keeps the entered text, keeps focus in the input, and keeps the modal open |
+| Tab | Moves focus to the next control | Closes the menu without a selection change and moves focus to the next control |
+
+Enter in the input SHALL NOT submit the dialog. A selection made with Enter SHALL have the same effect as a selection made with the pointer, for example the client ID lookup of WEB-ACC-12. A selection SHALL keep focus in the input.
+
+The Enter and Tab behavior follows the PatternFly 6 `Select` typeahead example (`SelectTypeahead.tsx` in `@patternfly/react-core` 6.6.1) and the WAI-ARIA Authoring Practices combobox pattern: Enter in the input acts only on the picker, and Tab leaves the picker without a selection change.
+
+**Focused option.** The focused option SHALL have the PatternFly focused treatment, which does not rely on color alone, and SHALL scroll into view inside the menu. A screen reader SHALL announce its label and its description (a username, a client ID, or an unavailable reason) when it gets focus. When the options change, for example when new results arrive, no option SHALL be focused until the user presses ArrowUp or ArrowDown again.
+
+**Option types.** A picker shows three types of option:
+
+| Type | Examples | Keyboard focus | Enter |
+| --- | --- | --- | --- |
+| Selectable option | A person; a `ready` or `degraded` platform service account | Reachable | Selects it |
+| Unavailable option | A platform service account that cannot get a grant, with its reason as the description (WEB-ACC-12) | Reachable, and announced as disabled (`aria-disabled`) with its reason | Selects nothing |
+| Status option | Loading, no results, more results match | Skipped | Not applicable |
+
+Status options and unavailable options SHALL use `aria-disabled`, so they stay visible and readable. This follows the focusable disabled item of WEB-PSA-08, so the user can find out why an option is not available. When no option can get focus, ArrowUp and ArrowDown SHALL leave no option focused.
+
+**Search.** Each picker SHALL keep the search behavior of its owning requirement: the 250 millisecond debounce, cancellation of superseded requests, literal search text, a bounded number of requests (`standards/ui/trust-performance.spec.md`), and its loading, no results, more results, and error with retry states.
+
+**Verification:** Each picker SHALL have component tests that type into the picker, wait for the options, and use the keyboard to:
+
+- move focus with ArrowDown and ArrowUp, including the wrap at each end, and check `aria-activedescendant`;
+- select an option with Enter;
+- skip status options and reach an unavailable option without selecting it;
+- close the menu with Escape and keep the modal open, and close the modal with a second Escape;
+- close the menu with Tab without a selection change, and move focus to the next control in the modal; and
+- press Enter with no option focused, with no dialog submission.
+
+The tests SHALL also check that the options have no ancestor with `aria-hidden="true"` after the dialog renders again while the menu is open. Each test SHALL fail without the behavior it checks. The Grant access and Add owner dialogs SHALL pass the checks of `standards/ui/accessibility.spec.md` for a typeahead in a modal, including keyboard-only completion (UIS-A11Y-03) and screen-reader announcement of the focused option (UIS-A11Y-02).
+
+#### Scenario: WEB-UIEX-09.01 -- Options stay exposed after the dialog renders again
+
+- GIVEN the Grant access dialog is open with **Platform service account** selected
+- WHEN the user types `rel` in the finder, the finder lists `release-pipeline`, and the dialog renders again
+- THEN `release-pipeline` SHALL be exposed to assistive technologies as an option
+- AND no ancestor of the option SHALL have `aria-hidden="true"`
+- AND the menu SHALL NOT be cut off by the modal's scrolling content
+
+#### Scenario: WEB-UIEX-09.02 -- Choose an option with the keyboard
+
+- GIVEN the Add owner dialog is open and the Person field lists `Dana Diaz` and `Dan Ortiz`
+- WHEN the user presses ArrowDown
+- THEN `Dana Diaz` SHALL be the focused option, and the input's `aria-activedescendant` SHALL name it
+- AND a screen reader SHALL announce `Dana Diaz` with the username
+- WHEN the user presses ArrowDown and then Enter
+- THEN `Dan Ortiz` SHALL be selected, the menu SHALL close, and the input SHALL show `Dan Ortiz`
+- AND focus SHALL stay in the input and the dialog SHALL stay open
+
+#### Scenario: WEB-UIEX-09.03 -- The first Escape closes only the menu
+
+- GIVEN the Grant access dialog is open and the Person picker menu is open
+- WHEN the user presses Escape
+- THEN the menu SHALL close, the entered text SHALL stay, and focus SHALL stay in the input
+- AND the dialog SHALL stay open
+- WHEN the user presses Escape again
+- THEN the dialog SHALL close
+
+#### Scenario: WEB-UIEX-09.04 -- Status options are skipped and unavailable options are announced
+
+- GIVEN the finder lists `release-pipeline` (ready), `payments-ci` (disabled), and `docs-preview-bot` (provisioning), followed by a status option that says more accounts match
+- WHEN the user presses ArrowDown twice
+- THEN `payments-ci` SHALL be focused and announced as disabled with its unavailable reason
+- WHEN the user presses Enter
+- THEN no account SHALL be selected and the menu SHALL stay open
+- WHEN the user presses ArrowDown twice
+- THEN focus SHALL move to `docs-preview-bot` and then back to `release-pipeline`, and SHALL skip the status option
+
+#### Scenario: WEB-UIEX-09.05 -- No option can get focus while results load
+
+- GIVEN the user typed in the Person field of Add owner and the only option is the loading status option
+- WHEN the user presses ArrowDown
+- THEN no option SHALL be focused and the input SHALL have no `aria-activedescendant`
+- AND when the user presses Enter, the dialog SHALL NOT be submitted
+
+#### Scenario: WEB-UIEX-09.06 -- Tab closes the menu and moves on
+
+- GIVEN the Grant access dialog is open with **Person** selected, the user typed `da`, and the Person picker menu lists `Dana Scully`
+- WHEN the user presses Tab
+- THEN the menu SHALL close and no person SHALL be selected
+- AND the input SHALL keep the entered text `da`
+- AND focus SHALL move to the next control in the dialog, not into the menu
+- AND the dialog SHALL stay open
 
 ### Requirement: WEB-I18N-01 -- Localization from First Implementation
 

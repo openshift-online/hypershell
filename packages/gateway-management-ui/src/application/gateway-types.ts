@@ -1,3 +1,10 @@
+import type {
+  CiTrustCreateInput,
+  CiTrustListRequest,
+  CiTrustOptions,
+  CiTrustPage,
+  CiTrustRecord,
+} from "./ci-trust-types";
 import type { GatewayEffectivePolicies } from "./policy-types";
 
 export type ProvisioningConditionStatus =
@@ -159,6 +166,14 @@ export interface OpenShellGatewayServiceAccountRecord {
   clientId: string;
   createdAt: string;
   createdByUserId: string;
+  /**
+   * The default-workspace membership state of an openshell-user account,
+   * which HyperShell adds after the account is created (GTW-BOOT-04). Absent
+   * when HyperShell does not track it: openshell-admin accounts, an account
+   * created without the default workspace, an account on a gateway without
+   * the bootstrap, or an account created before HyperShell tracked it.
+   */
+  defaultWorkspace?: GatewayAccessDefaultWorkspace;
   description?: string;
   expiresAt: string;
   gatewayId: string;
@@ -267,6 +282,17 @@ export const defaultOpenShellGatewayServiceAccountListRequest: Readonly<OpenShel
 
 export type GatewayAccessRole = "admin" | "owner" | "user";
 
+/**
+ * The state of a default-workspace membership, which HyperShell adds after a
+ * user grant commits (GTW-ACC-19) or an openshell-user service account is
+ * created (GTW-BOOT-04). `failed` carries the server's reason; HyperShell
+ * retries it.
+ */
+export type GatewayAccessDefaultWorkspace =
+  | { status: "pending" }
+  | { status: "ready" }
+  | { message?: string; reason?: string; status: "failed" };
+
 export interface GatewayAccessGrantRecord {
   /**
    * Whether the caller may open the platform service account (an owner, a
@@ -276,6 +302,12 @@ export interface GatewayAccessGrantRecord {
   canViewServiceAccount?: boolean;
   /** The platform service account's client ID; absent for people. */
   clientId?: string;
+  /**
+   * The default-workspace membership state of a `user` row. Absent when
+   * HyperShell does not track it: owner and admin rows, a grant that skipped
+   * the default workspace, or a gateway without the bootstrap (GTW-ACC-03).
+   */
+  defaultWorkspace?: GatewayAccessDefaultWorkspace;
   email?: string;
   grantedAt: string;
   name?: string;
@@ -390,13 +422,16 @@ export const defaultGatewayAccessListRequest: Readonly<GatewayAccessListRequest>
   });
 
 export type GatewayFailureKind =
-  "cancelled" | "conflict" | "denied" | "not-found" | "unavailable" | "unknown";
+  | "cancelled"
+  | "conflict"
+  | "denied"
+  | "invalid"
+  | "not-found"
+  | "unavailable"
+  | "unknown";
 
 export type GatewayFailureCode =
-  | "default-workspace-bootstrap-failed"
-  | "default-workspace-bootstrap-cleanup-failed"
-  | "role-not-allowed"
-  | "service-account-name-exists";
+  "role-not-allowed" | "service-account-name-exists";
 
 export class GatewayOperationError extends Error {
   readonly code?: GatewayFailureCode;
@@ -503,6 +538,25 @@ export interface GatewayControlPlane {
     gatewayId: string,
     context: GatewayInvocationContext,
   ): Promise<GatewayEffectivePolicies>;
+  /** Lists one page of a gateway's CI trusts, by name (WEB-CIT-02). */
+  listCiTrusts?(
+    gatewayId: string,
+    request: CiTrustListRequest,
+    context: GatewayInvocationContext,
+  ): Promise<CiTrustPage>;
+  /** Reads the CI trust options of a gateway (PLAT-CITR-27). */
+  getCiTrustOptions?(
+    gatewayId: string,
+    context: GatewayInvocationContext,
+  ): Promise<CiTrustOptions>;
+  createCiTrust?(
+    input: CiTrustCreateInput,
+    context: GatewayInvocationContext,
+  ): Promise<CiTrustRecord>;
+  deleteCiTrust?(
+    ciTrustId: string,
+    context: GatewayInvocationContext,
+  ): Promise<void>;
   getOpenShellGatewayServiceAccount(
     gatewayId: string,
     serviceAccountId: string,
@@ -615,6 +669,20 @@ export interface GatewayOperations {
     gatewayId: string,
     signal?: AbortSignal,
   ): Promise<GatewayEffectivePolicies>;
+  listCiTrusts?(
+    gatewayId: string,
+    request: CiTrustListRequest,
+    signal?: AbortSignal,
+  ): Promise<CiTrustPage>;
+  getCiTrustOptions?(
+    gatewayId: string,
+    signal?: AbortSignal,
+  ): Promise<CiTrustOptions>;
+  createCiTrust?(
+    input: CiTrustCreateInput,
+    signal?: AbortSignal,
+  ): Promise<CiTrustRecord>;
+  deleteCiTrust?(ciTrustId: string, signal?: AbortSignal): Promise<void>;
   getOpenShellGatewayServiceAccount(
     gatewayId: string,
     serviceAccountId: string,

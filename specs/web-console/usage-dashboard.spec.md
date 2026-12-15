@@ -106,7 +106,7 @@ The usage dashboard SHALL follow the narrow hexagonal UI boundary defined in `st
 
 ### Requirement: WEB-USE-03 -- Authenticated access and resource scope
 
-The `/dashboard/usage` SPA route SHALL be available to every authenticated user. It SHALL use the existing `RequireAuthenticatedDashboard` guard, not `RequireDashboardAdmin`.
+The `/dashboard/usage` SPA route SHALL be available to every authenticated user. It SHALL use the shared route permission gate (WEB-AUTH-05) with the any-signed-in-user access rule, not the dashboard-operator rule. Its area is the Usage dashboard, its signed-out explanation says a HyperShell account is needed to view this dashboard, and it has no No role state.
 
 When OIDC is enabled, the BFF SHALL require an authenticated session for `/dashboard/usage` and every usage metrics route. Unauthenticated callers SHALL receive the standard reauthentication response.
 
@@ -209,7 +209,10 @@ The default layout SHALL contain:
 | Sandbox lifetime                | `sandbox-lifetime`       |
 
 The page SHALL follow the operational dashboard's shared navigation, time-range,
-refresh, stale-value preservation, and localized unavailable-state behavior.
+refresh, stale-value preservation, and localized unavailable-state behavior,
+including the unavailable reasons of WEB-OPS-08 and the load-error Retry actions
+of WEB-OPS-35: the total initial-load error gets a Retry action, and the
+partial-source warning keeps its existing one.
 
 The design reference (design intent, not a contract) is:
 

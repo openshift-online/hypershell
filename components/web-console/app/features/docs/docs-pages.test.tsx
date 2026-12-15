@@ -110,8 +110,12 @@ describe("docs pages", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: "Documentation" }),
     ).toBeTruthy();
-    const github = screen.getByRole("link", { name: "GitHub + Jira sandbox" });
-    const gitlab = screen.getByRole("link", { name: "GitLab + Jira sandbox" });
+    const github = screen.getByRole("link", {
+      name: "GitHub and Jira sandbox",
+    });
+    const gitlab = screen.getByRole("link", {
+      name: "GitLab and Jira sandbox",
+    });
     expect(github.getAttribute("href")).toBe("/docs/runbooks/github-jira");
     expect(gitlab.getAttribute("href")).toBe("/docs/runbooks/gitlab-jira");
     expect(
@@ -260,7 +264,7 @@ describe("docs pages", () => {
       "Rule: sandbox-cpu-limit",
       "Gateway: team-a",
       "I need: [CPU and memory values]",
-      "Because: [why the defaults are not enough]",
+      "Because: [why the defaults aren't enough]",
     ].join("\n");
     await user.click(copyButton);
     expect(await navigator.clipboard.readText()).toBe(expectedMessage);

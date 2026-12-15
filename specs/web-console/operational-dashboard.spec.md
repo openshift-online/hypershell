@@ -90,7 +90,7 @@ The application shell SHALL wrap authenticated routes in `DashboardUiProvider`, 
 
 ### Requirement: WEB-OPS-04 -- Access Control and Resource Scope
 
-Access to the operational dashboard SHALL require an authenticated user with permission to view at least one dashboard resource. The legacy Keycloak realm role `hypershell-admins` SHALL NOT grant access on its own.
+Access to the operational dashboard at `/dashboard` SHALL require a signed-in user. Each signed-in user sees the dashboard over their own authorized resource scope (below); a user with no authorized resources sees zero counts (WEB-OPS-04.04). The legacy Keycloak realm role `hypershell-admins` SHALL NOT grant dashboard-operator access on its own.
 
 The dashboard SHALL apply authorization scope before calculating or returning aggregate metrics. The browser SHALL NOT receive fleet aggregates and filter those aggregates locally.
 
@@ -98,24 +98,34 @@ Users with gateway- or sandbox-scoped access SHALL see only gateways and sandbox
 
 The dashboard SHALL display an `Admin` badge in the resource-summary widget title when the signed-in user is a dashboard operator. The badge SHALL NOT appear for other users.
 
-The SPA route module for `/dashboard` and the dashboard-host root (`/`) SHALL wrap the operational dashboard page in an authorization guard, which:
+The SPA route modules for `/dashboard` and for the dashboard-host root (`/` on a host whose hostname starts with `dashboard.`) SHALL wrap the operational dashboard page in the shared route permission gate (WEB-AUTH-05), with these values:
 
-- Shows a localized access-denied `EmptyState` when OIDC is enabled and the user is unauthenticated
-- Shows a localized access-denied `EmptyState` when the user is authenticated but lacks permission to view dashboard resources
-- Renders children when OIDC is disabled (no-auth dev mode) or when the user has permission to view dashboard resources
+| Route | Access rule | Area | Signed-out explanation | No-role explanation | Next action |
+| --- | --- | --- | --- | --- | --- |
+| `/dashboard` | Any signed-in user | The operational dashboard | A HyperShell account is needed to view this dashboard | Not applicable: every signed-in user is allowed | None |
+| `/` on the dashboard host | Dashboard operator | The operational dashboard | The dashboard is available to platform administrators and dashboard viewers | The dashboard is available to platform administrators and dashboard viewers; ask a platform administrator for the `dashboard:viewer` role | None, because it is the only page on the dashboard host |
 
-The SPA route module for `/dashboard/reliability` SHALL retain the existing `RequireDashboardAdmin` guard.
+When OIDC is disabled (no-auth development mode), both routes SHALL render the operational dashboard. The SPA route module for `/dashboard/reliability` SHALL use the same gate with the dashboard-operator rule (REL-DASH-04).
 
-When OIDC is enabled, the BFF SHALL enforce the same authenticated-access requirement for browser navigations to `/dashboard`, `/dashboard/reliability`, and for `/` on hosts whose hostname starts with `dashboard.`. Users without dashboard resource access SHALL receive the localized access-denied state. Reliability-route details are also specified in REL-OBS-GMD-04 / REL-OBS-GMD-05.
+When OIDC is enabled, the BFF SHALL enforce the same authenticated-access requirement for browser navigations to `/dashboard`, `/dashboard/reliability`, and for `/` on hosts whose hostname starts with `dashboard.`. When the SPA route still mounts for a user who does not meet the route's access rule, the shared route permission gate SHALL show its Signed out or No role state instead of dashboard data (WEB-AUTH-05). Reliability-route details are also specified in REL-OBS-GMD-04 / REL-OBS-GMD-05.
 
 When OIDC is enabled, the BFF SHALL enforce authentication and resource authorization on every `GET /api/metrics/*` route consumed by the operational or reliability dashboard host adapters (`cluster-memory`, `cluster-cpu`, `cluster-pods`, `cluster-nodes`, `gateways`, `gateway-sandboxes`, `gateway-provision-duration`, `gateway-provision-outcomes`, `resource-readiness`, `certificate-health`, `platform-inventory`, `registered-users` per WEB-OPS-08, and `api-reliability` per OBS-REL-03). The BFF SHALL apply the signed-in user's resource scope before returning metrics. Unauthenticated callers SHALL receive HTTP `401` or the standard BFF re-authentication response. Authenticated callers without access to any resource represented by a route SHALL receive HTTP `403` or an empty authorized-scope response according to the route contract. When OIDC is disabled (no-auth dev mode), these routes SHALL remain open to unauthenticated callers, matching page behavior.
 
-#### Scenario: WEB-OPS-04.01 -- User without dashboard resource access is turned away from /dashboard
+#### Scenario: WEB-OPS-04.01 -- Signed-out user is sent to log in from /dashboard
 
-- GIVEN OIDC is enabled and the signed-in user has no permission to view a dashboard resource
+- GIVEN OIDC is enabled and the browser has no signed-in session
 - WHEN the user navigates to `/dashboard`
-- THEN the BFF SHALL redirect away from the dashboard route
-- AND the SPA SHALL render the access-denied empty state if the route still mounts
+- THEN the BFF SHALL redirect the browser to log in
+- AND if the SPA route still mounts without a signed-in session, it SHALL render the gate's Signed out state with a Log in action that returns to `/dashboard` (WEB-AUTH-05)
+- AND it SHALL NOT request dashboard metrics
+
+#### Scenario: WEB-OPS-04.09 -- Dashboard host root without the dashboard-operator role
+
+- GIVEN OIDC is enabled and the signed-in user has neither `dashboard:viewer` nor `platform:admin`
+- WHEN the SPA renders `/` on the dashboard host
+- THEN the gate SHALL show the No role state, which names platform administrators and dashboard viewers and tells the user to ask a platform administrator for the `dashboard:viewer` role
+- AND the No role state SHALL offer no next-action link
+- AND the console SHALL NOT request dashboard metrics
 
 #### Scenario: WEB-OPS-04.02 -- Platform admin can open the dashboard
 
@@ -356,6 +366,16 @@ of failing the entire dashboard.
 
 Summary rows that reference a missing metric SHALL render a dash in place of the value instead of omitting the row or showing a blank cell. Whole-widget unavailable states SHALL continue to render the localized metric-unavailable empty state.
 
+The package SHALL provide one shared whole-widget unavailable state, `DashboardMetricUnavailable`, and every dashboard page in the package SHALL use it rather than a local copy (`patterns/metric-unavailable.md`). It SHALL take a required `reason` that says why the metric is missing, and the page SHALL choose the reason from what it knows about the metric's source:
+
+| `reason` | When | Body |
+| --- | --- | --- |
+| `no-data` | The metric's source loaded, but the metric has no value yet | No data is available yet. |
+| `not-configured` | The metric's source reports that the metric is not configured | This metric isn't configured. |
+| `load-failed` | The metric's source failed (it is in the result's failed sources, WEB-OPS-19) while other dashboard data is still available | This metric couldn't be loaded. |
+
+A metric that is missing from a successful source, with no failure reported for that source, SHALL use `no-data`. The state SHALL keep the widget title visible, SHALL stay a small centered EmptyState with a heading inside the widget, and SHALL NOT offer its own retry: retry stays at dashboard level, because one refresh reloads the source (WEB-OPS-35). A zero value is data and SHALL render as zero, not as unavailable.
+
 The package SHALL maintain `DATA_SOURCES.md` documenting connected metrics,
 source ownership, missing-value behavior, and the adapter update procedure.
 
@@ -365,6 +385,25 @@ source ownership, missing-value behavior, and the adapter update procedure.
 - WHEN the Gateway releases widget renders
 - THEN it SHALL render the localized metric-unavailable empty state
 - AND the rest of the dashboard SHALL remain interactive
+
+#### Scenario: WEB-OPS-08.02 -- Failed source names a load failure
+
+- GIVEN the result lists the `gateway-release-distribution` source as failed and other sources succeeded
+- WHEN the Gateway releases widget renders
+- THEN its unavailable state SHALL use the `load-failed` reason and say that the metric couldn't be loaded
+- AND the widget title SHALL stay visible
+
+#### Scenario: WEB-OPS-08.03 -- Loaded source without a value shows no data
+
+- GIVEN every source succeeded and the result omits `certificate-health`
+- WHEN the Certificate health widget renders
+- THEN its unavailable state SHALL use the `no-data` reason and say that no data is available yet
+
+#### Scenario: WEB-OPS-08.04 -- Unconfigured metric says so
+
+- GIVEN a metric's source reports that the metric is not configured
+- WHEN the widget for that metric renders
+- THEN its unavailable state SHALL use the `not-configured` reason and say that the metric isn't configured
 
 ---
 
@@ -542,6 +581,62 @@ The page SHALL expose a manual refresh control that calls `refetch()` on the que
 - WHEN a subsequent refetch fails for every metric source
 - THEN a warning `Alert` SHALL be shown
 - AND the widget grid SHALL continue displaying the last successful metrics from the prior fetch
+
+---
+
+### Requirement: WEB-OPS-35 -- Dashboard Load Error Recovery
+
+Every dashboard page in `packages/operational-dashboard-ui` SHALL offer recovery from a load failure (`patterns/error-recovery.md`, `patterns/metric-unavailable.md`):
+
+- The **total initial-load error** (no data has ever loaded and every source failed, WEB-OPS-09.01) SHALL be a danger `Alert` whose title names that page's dashboard, with a **Retry** `AlertActionLink`.
+- The **partial initial-load warning** (some sources failed on the first load, WEB-OPS-09.02) SHALL be a warning `Alert` with a **Retry** `AlertActionLink`.
+
+On the partial initial-load warning, the retry action SHALL keep the label **Refresh all data now** that the adoption, reliability, usage, and cost pages already use for this warning, so the same warning has the same action on every dashboard. In the table below, "Retry" names the retry action, not its label.
+
+Retry SHALL call the page's metrics query `refetch`, which reloads every source of the page. While the query is fetching, Retry SHALL be disabled. When the refetch succeeds, the alert SHALL go away and the grid SHALL render the loaded metrics. When it fails, the page SHALL show the state that the new result selects (WEB-OPS-09). Each alert SHALL have one Retry action; a page that already has one SHALL NOT get a second.
+
+This applies to these pages and alerts:
+
+| Page | Total initial-load error | Partial initial-load warning |
+| --- | --- | --- |
+| Operational (this spec) | Retry | Retry |
+| Provisioning (`provisioning-dashboard.spec.md`, FR-020) | Retry; the title names the provisioning dashboard, not the operational dashboard | Not shown by this page |
+| Adoption (`adoption-dashboard.spec.md`, ADO-DASH-08) | Retry | Retry (existing) |
+| Reliability (`reliability-dashboard.spec.md`, REL-DASH-09) | Retry | Retry (existing) |
+| Usage (`usage-dashboard.spec.md`, WEB-USE-05) | Retry | Retry on the partial-source warning (existing) |
+| Cost (`cost-dashboard.spec.md`, WEB-COST-06) | Retry | Retry on the partial-source warning (existing) |
+
+The platform inventory page's error state is out of this requirement (`platform/platform-inventory.spec.md`). The refresh-error warning that follows an earlier successful load (WEB-OPS-09.03, WEB-OPS-09.04) keeps the page's refresh control as its recovery.
+
+#### Scenario: WEB-OPS-35.01 -- Total initial-load error offers retry
+
+- GIVEN no operational metrics have loaded
+- WHEN every metric source fails on the first fetch
+- THEN a danger `Alert` titled for the operational dashboard SHALL be shown with an enabled **Retry** action
+- AND activating **Retry** SHALL refetch the metrics query
+- AND **Retry** SHALL be disabled while the refetch is in flight
+
+#### Scenario: WEB-OPS-35.02 -- Retry after a total failure renders the grid
+
+- GIVEN the operational dashboard shows the total initial-load error
+- WHEN the user activates **Retry** and every source succeeds
+- THEN the danger alert SHALL go away
+- AND the widget grid SHALL render the loaded metrics
+
+#### Scenario: WEB-OPS-35.03 -- Partial initial-load warning offers retry
+
+- GIVEN no operational metrics have loaded
+- WHEN at least one source succeeds and at least one fails on the first fetch
+- THEN the partial-load warning `Alert` SHALL offer a **Retry** action
+- AND the widgets for the failed sources SHALL show the `load-failed` unavailable state (WEB-OPS-08)
+
+#### Scenario: WEB-OPS-35.04 -- Each dashboard names itself and has one retry
+
+- GIVEN the provisioning, adoption, reliability, usage, and cost dashboards each fail every source on the first fetch
+- WHEN each page renders
+- THEN each danger `Alert` title SHALL name that page's dashboard
+- AND each SHALL offer exactly one **Retry** action
+- AND a page whose partial-load warning already had a Retry action SHALL still show exactly one Retry action on it
 
 ---
 
@@ -814,7 +909,7 @@ Loading states SHALL use a `Spinner` with a localized `aria-label` on the initia
 
 The dashboard SHALL never render the literal strings `NaN`, `Infinity`, or `-Infinity` to users.
 
-When an `OperationalMetric.value` (or utilization `total`) is not a finite decimal string - including when numeric coercion yields `NaN` or another non-finite number - presentation widgets SHALL display the localized message **Metric could not be determined** instead of the raw value.
+When an `OperationalMetric.value` (or utilization `total`) is not a finite decimal string - including when numeric coercion yields `NaN` or another non-finite number - presentation widgets SHALL display the localized message **Metric couldn't be determined** instead of the raw value.
 
 This rule SHALL apply to metric cards, summary rows, utilization widgets, and status-donut center titles. Widgets that normally combine a value with a label or unit (for example `{value} {label}` or `{value} {unit}`) SHALL show only the fallback message when the value is non-displayable; they SHALL NOT append the metric label or unit after the fallback.
 
@@ -826,14 +921,14 @@ The fallback message SHALL be declared in the operational-dashboard-ui `messages
 
 - GIVEN the `provisioned-sandboxes` metric has `value: "NaN"`
 - WHEN the Active sandboxes widget or Resource summary row renders
-- THEN the user SHALL see the localized **Metric could not be determined** message
+- THEN the user SHALL see the localized **Metric couldn't be determined** message
 - AND the user SHALL NOT see `NaN`
 
 #### Scenario: WEB-OPS-18.02 -- Utilization row omits percentage for non-displayable capacity
 
 - GIVEN the `memory` metric has `value: "4"`, `unit: "GiB"`, and `total: "NaN"`
 - WHEN the Provisioning dashboard System summary memory row renders
-- THEN the user SHALL see the localized **Metric could not be determined** message
+- THEN the user SHALL see the localized **Metric couldn't be determined** message
 - AND no utilization status icon SHALL appear
 
 ---

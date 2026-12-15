@@ -52,7 +52,8 @@ func (h *inferenceRouteGRPCHandler) CreateInferenceRoute(ctx context.Context, re
 		WorkspaceId:       req.WorkspaceId,
 		ProviderBindingId: req.ProviderBindingId,
 		Model:             req.Model,
-		RepositoryId:      pkgrbac.ImportOwnershipMark(ctx), // import ownership set server-side; a client-supplied repository_id is ignored
+		RepositoryId:      pkgrbac.ImportOwnershipMark(ctx),     // import ownership set server-side; a client-supplied repository_id is ignored
+		SourceCommitSha:   pkgrbac.ImportSourceCommit(ctx, nil), // PLAT-DATA-11 source commit, from the import metadata only
 	}
 	created, svcErr := h.service.Create(ctx, item)
 	if svcErr != nil {

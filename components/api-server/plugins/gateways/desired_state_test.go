@@ -1,6 +1,9 @@
 package gateways
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func strPtr(s string) *string { return &s }
 
@@ -60,5 +63,18 @@ func TestDesiredStateChangedTargetAndDeployedBundle(t *testing.T) {
 	}
 	if desiredStateChanged(&Gateway{}, &Gateway{DeployedBundle: strPtr("bundle-1")}) {
 		t.Fatal("deployed_bundle reported as a desired-state change")
+	}
+}
+
+// source_commit_sha is server-owned import metadata, not desired state: a change
+// of it alone never advances generation.
+// Verifies: PLAT-DATA-11.08, PLAT-DATA-23
+func TestDesiredStateChangedIgnoresSourceCommit(t *testing.T) {
+	c1, c2 := strings.Repeat("c1", 20), strings.Repeat("c2", 20)
+	if desiredStateChanged(&Gateway{}, &Gateway{SourceCommitSha: &c1}) {
+		t.Fatal("first source_commit_sha reported as a desired-state change")
+	}
+	if desiredStateChanged(&Gateway{SourceCommitSha: &c1}, &Gateway{SourceCommitSha: &c2}) {
+		t.Fatal("changed source_commit_sha reported as a desired-state change")
 	}
 }

@@ -28,6 +28,18 @@ Render a small centered empty state inside the affected widget. Keep the widget
 title and surrounding dashboard available. Distinguish unavailable data from a
 zero value.
 
+Use the shared `DashboardMetricUnavailable` component, never a page-local copy.
+It takes a required reason, and its body says why the metric is missing:
+
+- `no-data`: the source loaded, but the metric has no value yet.
+- `not-configured`: the source reports that the metric is not configured.
+- `load-failed`: the metric's source failed while other dashboard data is still
+  available.
+
+Choose the reason from what the page knows about the source. A metric missing
+from a source that reported no failure is `no-data`. The owning contract is
+`specs/web-console/operational-dashboard.spec.md` (WEB-OPS-08).
+
 ## Canonical example
 
 `Production/Dashboards/Operational`
@@ -54,7 +66,8 @@ zero value.
 ## Do
 
 - Scope the message to the failed metric.
-- Explain whether the metric is unavailable or has no data.
+- Explain whether the metric has no data, is not configured, or could not be
+  loaded.
 - Keep retry at dashboard level when one refresh covers the source.
 
 ## Don't

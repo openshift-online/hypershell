@@ -2,7 +2,7 @@ import type {
   PolicyFindingOutcome,
   PolicyRolloutCondition,
 } from "@openshift-online/hypershell-gateway-management-ui";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 
 import { platformPolicyFailureKind } from "../application/platform-policies/platform-policy-operations";
@@ -10,6 +10,7 @@ import type {
   PlatformPolicyGatewaySortDirection,
   PlatformPolicyGatewaySortField,
 } from "../application/platform-policies/platform-policy-types";
+import type { PlatformPolicyDeleteNavigationState } from "../features/platform-policies/platform-policy-delete-toast";
 import {
   PlatformPolicyDetailPage,
   toPlatformPolicyDetailTab,
@@ -141,13 +142,20 @@ function PlatformPolicyRouteContent() {
   const policyImpactQuery = usePlatformPolicyImpact(policyId, enforcing);
   const [writeFailure, setWriteFailure] =
     useState<PlatformPolicyWriteFailure>();
+  // The delete removes the policy from the cache before it settles, so the
+  // name for the list toast is captured when the delete is confirmed.
+  const deletingPolicyName = useRef<string | undefined>(undefined);
   const writes = usePlatformPolicyWrites({
     globalMode: settingsQuery.data?.mode ?? "audit",
     onSettled: (settled, failure) => {
       setDialog(undefined);
       setWriteFailure(failure);
       if (!failure && settled.kind === "delete") {
-        void navigate(routePaths.adminPlatformPolicies);
+        // The list shows the delete result as a toast (WEB-PADM-14).
+        const state: PlatformPolicyDeleteNavigationState = {
+          deletedPolicyName: deletingPolicyName.current,
+        };
+        void navigate(routePaths.adminPlatformPolicies, { state });
       }
     },
   });
@@ -219,6 +227,9 @@ function PlatformPolicyRouteContent() {
       }}
       onConfirmDialog={(confirmed) => {
         setWriteFailure(undefined);
+        if (confirmed.kind === "delete") {
+          deletingPolicyName.current = policyQuery.data?.name;
+        }
         writes.write(confirmed);
       }}
       onDialogChange={setDialog}

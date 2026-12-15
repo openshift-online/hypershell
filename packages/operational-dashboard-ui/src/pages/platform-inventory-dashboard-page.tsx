@@ -22,6 +22,10 @@ import type {
   OperationalMetric,
 } from "../application/dashboard-types";
 import {
+  DASHBOARD_METRIC_SOURCE_METRIC_IDS,
+  getMissingMetricReason,
+} from "../dashboard/dashboard-metric-sources";
+import {
   DashboardFilterToolbar,
   DashboardNavigation,
 } from "../dashboard/dashboard-toolbar";
@@ -153,6 +157,11 @@ export function PlatformInventoryDashboardPage({
   const metric = metrics?.metrics.find(
     (candidate) => candidate.id === "managed-clusters",
   );
+  const unavailableReason = getMissingMetricReason(
+    "managed-clusters",
+    metrics?.failedSources,
+    DASHBOARD_METRIC_SOURCE_METRIC_IDS,
+  );
   const activeWidgetTypes = useMemo(
     () => getActiveWidgetTypes(layout),
     [layout],
@@ -171,7 +180,7 @@ export function PlatformInventoryDashboardPage({
       : undefined;
     const unavailable = (
       <DashboardWidgetContent>
-        <DashboardMetricUnavailable />
+        <DashboardMetricUnavailable reason={unavailableReason} />
       </DashboardWidgetContent>
     );
 
@@ -304,7 +313,7 @@ export function PlatformInventoryDashboardPage({
           metric ? <ManagedClusterRegionsCard metric={metric} /> : unavailable,
       },
     };
-  }, [intl, metric, timeRange]);
+  }, [intl, metric, timeRange, unavailableReason]);
 
   const handleTemplateChange = (next: ExtendedTemplateConfig) => {
     const addedTypes = getAddedWidgetTypes(layout, next);

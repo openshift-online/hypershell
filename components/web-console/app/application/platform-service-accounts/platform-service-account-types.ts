@@ -116,6 +116,29 @@ export interface PlatformServiceAccountOwner {
   username: string;
 }
 
+/**
+ * One subject matcher entry: the API key and its text, boolean, or list of
+ * names (`events`) value. The API may return keys that the console does not
+ * know; they are kept so the view can show every part of the matcher. The
+ * shared subject presentation of the gateway management package orders the
+ * keys (PLAT-DATA-25, WEB-PSA-25).
+ */
+export interface PlatformServiceAccountFederatedSubjectEntry {
+  key: string;
+  value: boolean | string | readonly string[];
+}
+
+/**
+ * A federated credential of a repository-managed account (WEB-PSA-25). The
+ * console only reads it; no input type carries it (PLAT-PSA-24).
+ */
+export interface PlatformServiceAccountFederatedCredential {
+  name: string;
+  provider: string;
+  /** The keys that `subject` sets, in API order. */
+  subject: readonly PlatformServiceAccountFederatedSubjectEntry[];
+}
+
 export interface PlatformServiceAccount {
   clientId: string;
   costCenter?: string;
@@ -124,15 +147,31 @@ export interface PlatformServiceAccount {
   description?: string;
   /** Set while disabled or while a disable is pending (WEB-PSA-07). */
   disabledAt?: string;
+  /** Read-only; empty for a REST-created account (WEB-PSA-25). */
+  federatedCredentials: readonly PlatformServiceAccountFederatedCredential[];
   id: string;
   name: string;
   /** Present on list items and on the single-account response. */
   owners: readonly PlatformServiceAccountOwner[];
+  /** Set when a registered repository declared the account (WEB-PSA-25). */
+  repositoryId?: string;
+  /** Web URL of the declaring repository; absent when unknown. */
+  repositoryUrl?: string;
   secretGeneratedAt?: string;
   /** Raw API status; an unknown value is kept so the view can show Unknown. */
   status: string;
   subject: string;
   updatedAt: string;
+}
+
+/**
+ * True when a repository declared the account (WEB-PSA-25). The console
+ * decides this from `repository_id` only.
+ */
+export function isRepositoryManagedPlatformServiceAccount(
+  account: Pick<PlatformServiceAccount, "repositoryId">,
+): boolean {
+  return account.repositoryId !== undefined;
 }
 
 export interface PlatformServiceAccountConnection {

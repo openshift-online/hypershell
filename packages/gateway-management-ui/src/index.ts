@@ -6,6 +6,7 @@ export {
 } from "./gateway-ui-provider";
 export type {
   GatewayAccessCapabilities,
+  GatewayAccessDefaultWorkspace,
   GatewayAccessGrantInput,
   GatewayAccessServiceAccountLookup,
   GatewayAccessSubjectType,
@@ -208,6 +209,12 @@ export {
 } from "./shared/resource-table";
 export { ResourceRefreshButton } from "./shared/resource-refresh-button";
 export { AlertModalHeader } from "./shared/alert-modal-header";
+export { modalMenuAppendTo } from "./shared/modal-menu";
+export {
+  useDialogTypeahead,
+  type DialogTypeaheadOption,
+  type DialogTypeaheadOptionKind,
+} from "./shared/dialog-typeahead";
 export { useDebouncedValue } from "./shared/use-debounced-value";
 export { SecretValueField } from "./shared/secret-value-field";
 
@@ -232,3 +239,33 @@ export {
   useConsoleWaitTracker,
   type ConsoleWaitTracker,
 } from "./gateways/console-wait-tracker";
+export type {
+  CiForge,
+  CiSubjectEntry,
+  CiSubjectKey,
+  CiSubjectValue,
+  CiTrustCreateInput,
+  CiTrustListRequest,
+  CiTrustOptions,
+  CiTrustPage,
+  CiTrustProvider,
+  CiTrustRecord,
+  CiTrustStatusFields,
+  CiTrustSubjectInput,
+} from "./application/ci-trust-types";
+export {
+  ciSubjectKeys,
+  ciTrustPageSizes,
+  defaultCiTrustListRequest,
+} from "./application/ci-trust-types";
+export {
+  CiSubjectPresentation,
+  ciSubjectLines,
+  ciSubjectMessages,
+  type CiSubjectLine,
+} from "./ci-trusts/ci-subject-presentation";
+export {
+  GatewayCiTrustsTab,
+  type GatewayCiTrustsTabProps,
+} from "./ci-trusts/gateway-ci-trusts-tab";
+export { ciTrustMessages } from "./ci-trusts/ci-trust-messages";

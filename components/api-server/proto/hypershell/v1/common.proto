@@ -27,6 +27,14 @@ message ListMeta {
   int32 total = 3;
 }
 
+// CISubjectEvents is the GitHub event list of a CI subject (data-model.spec.md
+// PLAT-DATA-25, subject key events). It is a message so that the field that
+// holds it has presence: an absent field means the key is not set, and an
+// empty names list is a set key with no names (which the API server refuses).
+message CISubjectEvents {
+  repeated string names = 1;
+}
+
 message Error {
   string id = 1;
   string kind = 2;

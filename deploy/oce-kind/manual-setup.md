@@ -75,9 +75,9 @@ Create a fresh cluster with this configuration. Existing clusters created with
 a different networking plugin must be recreated to use this setup.
 
 Precreate kind so the CNI is ready before `make kind-up` waits for infrastructure.
-The Pod Security configuration exempts only the named OpenShell RuntimeClass;
-OCE still applies restricted Pod Security to its tenant namespaces. Treat
-Kubernetes administrator access and OpenShell operator credentials as privileged.
+The Pod Security configuration keeps the cluster default; OCE still applies
+restricted Pod Security to its tenant namespaces. Treat Kubernetes administrator
+access and the OCE gateway service account credentials as privileged.
 
 ```bash
 if bash -euo pipefail <<'CREATE_CLUSTER'
@@ -106,73 +106,49 @@ fi
 ```
 
 Expect healthy HyperShell API, controller, Console, Keycloak, PostgreSQL and
-Vault workloads. Seeding is deferred because a gateway's workspace mode is
-immutable. Do not create the first gateway until the next section is complete.
+Vault workloads. Seeding is deferred until the controller carries OCE's sandbox
+Pod label allowlist, in the next section.
 
 ## Configure the HyperShell-owned gateway
 
-`hsctl create gateway --operator-workspaces` selects operator mode at creation
-using [PR #1016](https://github.com/openshift-online/hypershell/pull/1016).
-The caller must hold `gateway:operator-workspace-creator` or `platform:admin`;
-the local `admin` account qualifies. The controller [loads operator settings](../../components/control-plane/internal/config/config.go)
-and carries them through the reconciler into the [Helm values builder](../../components/control-plane/internal/helm/values.go).
-The remaining controller settings are administrator-owned:
+`dev-gateway` is an ordinary `managed` gateway, the API default: OpenShell
+creates each OCE Harness Workspace itself. OCE's current OpenShell integration
+supports only this mode (its legacy operator integration was removed upstream in
+openclaw/openclaw-enterprise#7824). One controller setting is administrator-owned:
 
-| Setting                          | Owner      | Effect                                                                                                                             |
-| -------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `GATEWAY_OPERATOR_NAMESPACE_LABEL_KEY` | Controller | Scopes tenant namespace discovery to this gateway. |
-| `GATEWAY_OPERATOR_SANDBOX_RUNTIME_CLASS` | Controller | Selects the operator sandbox RuntimeClass, which must exist before provisioning. |
-| `GATEWAY_OPERATOR_WORKSPACE` | Controller | OCE trust settings: namespace label, allowed Pod labels, and explicit driver, resource-admission, and mTLS-auth permissions. |
-| `GATEWAY_ALLOWED_POD_LABELS` | Controller | Every workspace mode: comma-separated Pod label keys or `prefix/*` patterns a gateway client may set on its sandbox Pods. An operator gateway renders this list in addition to the operator JSON's `allowedPodLabels`; a managed gateway renders it alone. This installation sets it in [`hypershell-operator.yaml`](hypershell-operator.yaml) to the same three patterns the operator JSON carries, because the `dev-gateway` above is not the only gateway the environment can host: a managed gateway created here to check the allowlist takes the labels from this setting and would otherwise render none (OSG-CORE-21). Another environment opts in with [`deploy/components/oce-sandbox-pod-labels`](../../deploy/components/oce-sandbox-pod-labels/README.md); [`docs/runbooks/oce-gateway.md`](../../docs/runbooks/oce-gateway.md) covers both OCE integration modes. |
+| Setting | Owner | Effect |
+| --- | --- | --- |
+| `GATEWAY_ALLOWED_POD_LABELS` | Controller | Comma-separated Pod label keys or `prefix/*` patterns a gateway client may set on its sandbox Pods (OSG-CORE-21). This installation sets OCE's three patterns in [`hypershell-controller.yaml`](hypershell-controller.yaml). Another environment opts in with [`deploy/components/oce-sandbox-pod-labels`](../../deploy/components/oce-sandbox-pod-labels/README.md); [`docs/runbooks/oce-gateway.md`](../../docs/runbooks/oce-gateway.md) covers the rest. |
 
-The controller combines the configured label key with each gateway's own
-namespace as the value. For this installation, OCE labels each tenant namespace
-`hypershell.io/gateway=<gateway namespace>`. Other gateways cannot discover it
-through their operator selector. The OCE overlay explicitly enables external driver
-configuration, disables resource-approval labels for this trusted operator, and
-preserves mTLS authentication alongside OIDC. Give this gateway only trusted
-operator accounts: it can attach resources in the selected namespaces.
-Operator-mode certificates also cover `*.openshell.localhost`, the internal
-domain OpenShell advertises for sandbox services. This keeps Codex WebSocket
-connections subject to hostname verification.
+OCE creates its Workspaces through the gateway API, which only the
+`openshell-admin` tier may do gateway-wide. Give OCE its own gateway service
+account with that role. Its client secret is returned once; keep the saved
+bundle in the private state directory.
 
-Prepare the RuntimeClass and OCE infrastructure, apply the controller trust
-settings, then create `dev-gateway` through the authenticated `hsctl` flow.
-Ordinary gateways keep the API's `managed` default.
+Prepare the OCE infrastructure, apply the controller setting, create
+`dev-gateway`, then create OCE's service account.
 
 ```bash
 if bash -euo pipefail <<'CONFIGURE_GATEWAY'
-# The controller checks the operator RuntimeClass before provisioning the gateway.
 bash deploy/oce-kind/prepare-oce.sh
 
-# Configure namespace discovery, OCE's allowed Pod labels, and the operator-only
-# openshell-sandbox RuntimeClass. Keep mTLS and external resource attachments enabled.
+# Merge the controller patch, preserving other container settings.
 python3 - <<'PY'
 import subprocess, yaml
 from pathlib import Path
-
-# Merge the controller and API server patches (the API server patch enables the
-# operator workspace_mode feature flag), preserving other container settings.
-for resource in yaml.safe_load_all(Path('deploy/oce-kind/hypershell-operator.yaml').read_text()):
+for resource in yaml.safe_load_all(Path('deploy/oce-kind/hypershell-controller.yaml').read_text()):
     subprocess.run(['kubectl','-n','hypershell-system','patch','deployment',
                     resource['metadata']['name'],'--type=strategic','--patch',yaml.safe_dump(resource)], check=True)
 PY
-
-# Wait for the controller and API server to run with the new settings before
-# seeding; an old API server Pod would reject the operator workspace_mode.
-# OpenShell images retain HyperShell's normal release defaults.
 kubectl -n hypershell-system rollout status deployment/hypershell-controller --timeout=5m
-kubectl -n hypershell-system rollout status deployment/hypershell-api-server --timeout=5m
 
 # Read this cluster's configured Keycloak hostname for authenticated seeding.
 # Strip the URL scheme because kind-seed expects a hostname.
 keycloak_host=$(kubectl -n keycloak get deployment keycloak -o json |
   jq -er '.spec.template.spec.containers[].env[]|select(.name=="KC_HOSTNAME")|.value|ltrimstr("https://")')
 
-# Reuse authenticated seeding to build hsctl and create dev-gateway with:
-#   hsctl create gateway --name dev-gateway --placement-selector provider/kind --operator-workspaces
-# An existing operator gateway is reused; another mode is immutable and rejected.
-make kind-seed SEED_OPERATOR_WORKSPACES=true SEED_STRICT=true KEYCLOAK_HOSTNAME="$keycloak_host"
+# Create dev-gateway (managed by default); an existing one is reused.
+make kind-seed SEED_STRICT=true KEYCLOAK_HOSTNAME="$keycloak_host"
 
 # The controller provisions the gateway asynchronously and assigns its namespace.
 # Poll every two seconds for exactly one gateway Deployment; never guess its namespace.
@@ -190,6 +166,11 @@ done
 kubectl -n "$GATEWAY_NAMESPACE" rollout status deployment/openshell-gateway --timeout=5m
 printf '%s\n' "$GATEWAY_NAMESPACE" > "$OCE_KIND_STATE/gateway-namespace"
 printf '%s\n' "$keycloak_host" > "$OCE_KIND_STATE/keycloak-host"
+
+# Create the oce service account (openshell-admin) once and save its credential
+# bundle as $OCE_KIND_STATE/gateway-service-account.json, mode 0600. It retries
+# while the gateway is not ready, and rejects a gateway in another workspace mode.
+bash deploy/oce-kind/gateway-identity.sh
 CONFIGURE_GATEWAY
 then
   # Export the child shell's results into this interactive session.
@@ -213,15 +194,8 @@ HyperShell reconciles it with `--reset-values` and would overwrite those edits.
 
 ## Verify the Pod label allowlist on a managed gateway
 
-`dev-gateway` is operator mode because this environment exercises OCE's
-`legacy` integration, and an operator gateway takes its sandbox Pod labels from
-the operator JSON. Operator mode is not a requirement of the current OCE, so a
-managed gateway is a legitimate second check, and it is the one that proves the
-deployment-wide allowlist reaches a gateway with no operator JSON of its own.
-Create one with `hsctl create gateway --name <name> --placement-selector
-provider/kind` (no `--operator-workspaces`), wait for it to reach Running, and
-run the block below. It reads the configuration the control plane rendered into
-the gateway's own namespace, which `hsctl get gateway <id>` shows.
+The block below reads the configuration the control plane rendered into the
+gateway's own namespace, which `hsctl get gateway <id>` shows.
 
 ```bash
 if bash -euo pipefail <<'VERIFY_POD_LABELS'
@@ -320,20 +294,19 @@ fi
 ```
 
 `prepare-oce.sh` verifies and installs Envoy Gateway 1.6.7 while preserving
-HyperShell's Gateway API CRDs. It creates GatewayClass `eg`, namespace
-`oce-system`, and RuntimeClass `openshell-sandbox`, and labels the control node.
+HyperShell's Gateway API CRDs. It creates GatewayClass `eg` and namespace
+`oce-system`, and labels the control node.
 
 `install-oce.sh` creates the separate
 `openclaw_oce_kind` database on HyperShell's development PostgreSQL server, with
-distinct limited application and migrator roles and verified TLS. It issues a
-dedicated OpenShell client certificate with `CN=oce-controller` and
-`OU=openshell-admin`, mounts only the leaf credentials in OCC,
-renders OCE's existing OpenShell templates, prepares protected bootstrap storage,
-and runs `occ installation install` with a durable receipt. On subsequent runs,
+distinct limited application and migrator roles and verified TLS. It mounts
+the `oce` service account's client secret (`occ-openshell-oidc`) and one CA
+bundle (`occ-openshell-ca`) that trusts both the gateway's server certificate
+and the Keycloak token endpoint, renders OCE's existing OpenShell templates, and runs `occ installation install` with a durable receipt. On subsequent runs,
 it verifies the cluster's identity and requires the existing Helm release to be
 `deployed`. It preserves credentials, `installation.json`, and `values.json`,
-including changes made by activation, and retrieves any missing bootstrap
-credentials before continuing. Initialization is never replayed automatically.
+including changes made by activation, and copies any missing bootstrap
+credentials from the installer's recovery directory before continuing. Initialization is never replayed automatically.
 A failed or pending Helm release, interrupted database setup, an existing
 release without its receipt, or a mismatched cluster stops the helper for
 diagnosis. Older state without a `cluster-uid` checkpoint must pass
@@ -345,8 +318,9 @@ in `kind-hypershell-oce` and records its namespace in
 `$OCE_KIND_STATE/gateway-namespace`. Discovery fails when there are zero or
 multiple gateways; set `GATEWAY_NAMESPACE` explicitly to select among multiple
 gateways. A saved namespace from an older cluster is not used for discovery.
-The renderer reads the gateway's configured sandbox ServiceAccount name and
-uses it for the tenant ServiceAccount.
+The renderer sets OCE's OpenShell Backend to OIDC client credentials for the
+`oce` service account, and allows OCE's API and worker to reach only the gateway
+and the Keycloak token endpoint.
 
 The generated `installation.json` points at
 `https://openshell-gateway.<gateway namespace>.svc:8080`. No second OpenShell
@@ -356,21 +330,12 @@ gateway is installed by OCE. Keep `installation.json`, `values.json`,
 `activate-oce.sh` pins the Envoy proxy, records its ready Pod addresses as
 trusted peers, enables the OCE worker through the existing Installation update
 flow, and grants OCE its tenant-local roles. It waits for the default Namespace
-to become `ready`. This requires OCE to register its operator Workspace through
-the HyperShell-created gateway with mTLS.
+to become `ready`. OpenShell creates each Agent's Harness Workspace on the
+managed gateway when OCE deploys it.
 
-The RuntimeClass admission policy permits the Agent Sandbox controller to create
-workloads and the owning OpenShell gateway to update them to release scheduling
-gates. Workloads must use this gateway's labeled namespaces, the pinned OCE
-runtime, and the OpenShell supervisor image from the gateway's configuration.
-The bootstrap init container must use its configured OpenShell sandbox runtime
-image. The renderer reads these image references from `openshell-gateway-config`,
-so the allowlist follows HyperShell's selected release. After changing those
-images, rerun `render-oce.py` and apply the generated
-`$OCE_KIND_STATE/runtime-admission.yaml` before starting new Agent workloads.
-The policy rejects privileged containers,
-host namespaces and hostPath volumes. Kubernetes administrator credentials
-remain privileged.
+HyperShell's managed gateway applies its own sandbox controls; OCE needs no
+cluster admission policy of its own. Kubernetes administrator credentials and
+the saved service account bundle remain privileged.
 
 ## Access and verification
 
@@ -642,8 +607,10 @@ per-Agent network grants below using its current Agent ID from the Console URL.
 Activation's tenant-level grants do not replace this step. An Agent can have
 Ready pods and a successful deployment while its chat connection is blocked.
 The OCE helper's `--openshell-namespace` option selects the HyperShell gateway.
-No OCE image rebuild is needed when applying this helper fix to an existing
-installation.
+Run it through [`service-policies.py`](service-policies.py), which activation
+installs in the state directory: OCE's helper assumes its own quickstart
+gateway's ID, and the wrapper rewrites its Workspace namespace selectors to this
+gateway's ID so sandbox supervisors can reach the gateway.
 
 ```bash
 if bash -euo pipefail <<'GRANT_AGENT_NETWORK'
@@ -653,7 +620,7 @@ namespace=$(cat "$OCE_KIND_STATE/namespace-id")
 agent='<Current Agent ID from the Console URL, starting with agt_>'
 tenant=$(kubectl get namespace -l "openclaw.dev/namespace=$namespace" -o json |
   jq -er '.items|select(length==1)|first.metadata.name')
-python3 "$OCE_REPO/docs/snippets/openshell-quickstart/kubernetes/service-policies.py" \
+python3 "$OCE_KIND_STATE/kubernetes/service-policies.py" \
   --tenant "$tenant" --namespace-id "$namespace" --agent-id "$agent" \
   --openshell-namespace "$GATEWAY_NAMESPACE" > "$OCE_KIND_STATE/agent-service-peers.json"
 kubectl apply -f "$OCE_KIND_STATE/agent-service-peers.json"
@@ -757,7 +724,7 @@ If it reports a failed or uncertain initialization, inspect the receipt with
 
 A replacement cluster can have the same name but a different gateway namespace,
 database, and credentials. Its predecessor's `install-receipt`, `database-ready`,
-`bootstrap-volume-ready`, and `cluster-uid` files are not evidence that setup ran
+and `cluster-uid` files are not evidence that setup ran
 on the new cluster. Do not delete those files to bypass the installer's checks.
 
 The error `Kubernetes connection does not match the recorded installation target`
@@ -818,10 +785,11 @@ else
 fi
 ```
 
-The OpenShell client certificate copied into `oce-system` is not synchronized
-automatically. Before its 30-day expiry, wait for cert-manager renewal, copy the
-renewed leaf Secret using the command in `install-oce.sh`, and restart OCE API
-and worker. Preserve the gateway CA, database and signing keys across restarts.
+The `oce` service account expires (see `expires_at` in
+`$OCE_KIND_STATE/gateway-service-account.json`). Before then, create a new one
+with `hsctl create serviceAccount`, replace the `occ-openshell-oidc` Secret and
+the client ID in the Installation, and restart OCE API and worker. Preserve the
+gateway CA, database and signing keys across restarts.
 
 ### Remove the installation
 

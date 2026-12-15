@@ -4,7 +4,7 @@
 
 **Date:** 2026-12-08
 **Status:** Draft
-**Applies to:** `components/web-console` (host routes, primary navigation, the platform service accounts feature, API adapter, composition root, BFF runtime configuration), `packages/gateway-management-ui` (shared resource table, status, command, and secret components that this area reuses through the package's public exports)
+**Applies to:** `components/web-console` (host routes, primary navigation, the platform service accounts feature, API adapter, composition root, BFF runtime configuration), `packages/gateway-management-ui` (shared resource table, status, command, secret, and dialog typeahead components that this area reuses through the package's public exports)
 **Parent:** `web-console/architecture.spec.md` -- console stack, routing, BFF, and SDK boundary
 **Related:** `platform/platform-service-accounts.spec.md` (PLAT-PSA) -- the PlatformServiceAccount API, owners, gateways, delete refusal, and cost center rules this surface consumes; `platform/openshell-gateway-service-accounts.spec.md` -- gateway-scoped service accounts, the comparison point for this area; `web-console/gateway-list-detail.spec.md` (WEB-GLIS-01 primary navigation, WEB-GLIS-21 tab loading); `web-console/gateway-access-management.spec.md` (WEB-ACC directory picker and self-change confirmation precedents); `web-console/architecture.spec.md` (WEB-UIEX-05 one-time credential handling, WEB-DATA-02 validated search parameters, WEB-DPLY-02 runtime configuration); `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/trust-performance.spec.md` (UIS-PERF-02), `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/patternfly.spec.md`; pattern library `specs/web-console/patterns/`
 **Design reference:** interactive mockup (design intent, not a contract). The story names below are the state vocabulary for this area.
@@ -17,7 +17,8 @@ Mockup source: kdoberst/hypershell branch mockups/platform-service-accounts
 
 - **Collection:** Default, Platform admin, Empty, Filtered empty, Loading, Load error, No access, Create, Create validation error, Create API error, Secret after create, Edit, Edit validation error, Regenerate secret, Regenerated secret, Disable, Enabled, Delete, Delete with gateway access, Delete blocked, Deleted.
 - **Detail:** Details, Owners, Gateways, Last owner, Add owner, Remove owner, Gateways empty, Disabled, Provisioning, Applying change, Loading, Not found, Delete blocked.
-- **Detail, added without a mockup (WEB-PSA-25):** Repository-managed. This state reuses the patterns of the existing detail states; no mockup is required for it.
+- **Detail, added without a mockup (WEB-PSA-25):** Repository-managed, Repository-managed disabled, Repository-managed unknown repository. These states reuse the patterns of the existing detail states; no mockup is required for them.
+- **Collection, added without a mockup (WEB-PSA-25):** Repository-managed row actions.
 
 ---
 
@@ -67,6 +68,7 @@ The work item author approved these departures from the issue text and the patte
 | `disabled` uses the inactive status treatment. This extends the bounded mapping in `foundations/icon-status-tokens.md`. | `foundations/icon-status-tokens.md` | WEB-PSA-07 |
 | Cost center and Owners columns are not sortable, because the API sorts only by name, status, and creation time. | `patterns/collection-table.md` (sort every column) | WEB-PSA-05 |
 | Delete opens an explanatory dialog when the account solely owns a gateway, instead of a disabled menu item, because a menu item cannot show the list of gateways. | Issue text ("disabled up front"), `patterns/destructive-action.md` | WEB-PSA-15 |
+| A failed Enable is reported with a danger toast, because Enable is a one-click row action with no dialog or inline result area. | `patterns/operation-result.md` and `patterns/error-recovery.md` (an operation that failed uses an inline alert, not a toast) | WEB-PSA-14 |
 
 ## Requirements
 
@@ -74,9 +76,17 @@ The work item author approved these departures from the issue text and the patte
 
 The primary navigation SHALL show a Platform service accounts entry to a signed-in user whose session realm roles include `gateway:creator` or `platform:admin`. The entry SHALL appear in the primary navigation list directly after the gateway destinations and before Dashboard (WEB-GLIS-01). It SHALL link to `/platform-service-accounts` and SHALL be marked current on every route under `/platform-service-accounts`.
 
-For a user with neither role, the entry SHALL be hidden, and a direct navigation to any route under `/platform-service-accounts` SHALL render the full-page access-denied state of the permission gate pattern (`patterns/permission-gate.md`) in place of account data. The access-denied state SHALL explain who can use platform service accounts, SHALL point to a platform admin for help, SHALL point to gateway service accounts for automation on one gateway, and SHALL offer a link to the gateway list. While the session is loading, the route SHALL show the permission gate's loading state.
+For a user with neither role, the entry SHALL be hidden. Every route under `/platform-service-accounts` SHALL use the shared route permission gate (`web-console/architecture.spec.md` WEB-AUTH-05, `patterns/permission-gate.md`) in place of account data, with these values:
 
-In no-auth development mode the console has no session roles and needs no sign-in, so the entry SHALL appear and the routes SHALL render, as the dashboard access gate does (`features/dashboard/require-dashboard-admin.tsx`, `features/docs/use-docs-session.ts`). The API server decides what the caller may do.
+- **Access rule:** a signed-in user whose session realm roles include `gateway:creator` or `platform:admin`.
+- **Area:** platform service accounts.
+- **Signed-out explanation:** platform service accounts are available to gateway creators and platform administrators.
+- **No-role explanation:** the user doesn't have access to platform service accounts; they are available to gateway creators and platform administrators; ask a platform administrator for access; for automation on one gateway, use that gateway's service accounts.
+- **Next action:** a link to the gateway list.
+
+While the session is loading, the route SHALL show the gate's Checking state. When the session request fails, the route SHALL show the gate's Access check failed state and SHALL NOT render account data.
+
+In no-auth development mode the console has no session roles and needs no sign-in, so the entry SHALL appear and the routes SHALL render, as the dashboard routes do (WEB-AUTH-05, `features/docs/use-docs-session.ts`). The API server decides what the caller may do.
 
 Hiding the entry SHALL NOT be the authorization boundary. The API server SHALL remain the enforcement point (PLAT-PSA-06), and the console SHALL treat a `403` as a denied operation (WEB-PSA-22).
 
@@ -98,7 +108,7 @@ Hiding the entry SHALL NOT be the authorization boundary. The API server SHALL r
 - GIVEN a signed-in user whose session roles include neither `gateway:creator` nor `platform:admin`
 - WHEN the console renders the primary navigation
 - THEN the Platform service accounts entry SHALL NOT appear
-- AND a direct navigation to `/platform-service-accounts` SHALL render the access-denied state with a link to the gateway list
+- AND a direct navigation to `/platform-service-accounts` SHALL render the gate's No role state with a link to the gateway list
 - AND the console SHALL NOT request the account list
 
 #### Scenario: WEB-PSA-01.04 -- No-auth development mode
@@ -107,6 +117,13 @@ Hiding the entry SHALL NOT be the authorization boundary. The API server SHALL r
 - WHEN the console renders the primary navigation
 - THEN the Platform service accounts entry SHALL appear
 - AND `/platform-service-accounts` SHALL render the collection page
+
+#### Scenario: WEB-PSA-01.05 -- Session request fails
+
+- GIVEN a user opens `/platform-service-accounts`
+- WHEN the session request fails
+- THEN the gate SHALL show the Access check failed state with a Try again action
+- AND the console SHALL NOT render the collection page or request the account list
 
 ---
 
@@ -275,7 +292,7 @@ The collection page SHALL present these states (`foundations/state-coverage.md`,
 | Empty | The list is empty and no search or filter is active | A small empty state that explains when to create a platform service account (automation such as CI that provisions gateways or works across gateways, and keeps working when people change teams), with the create action |
 | Filtered empty | The list is empty and a search or filter is active | A small empty state that says no accounts match, notes that the cost center matches the exact value, and offers to clear all filters; the toolbar stays visible |
 | Load error | The list request failed | An inline danger alert that says the accounts could not be loaded and that the accounts are not affected, with a retry action; the header stays visible |
-| Access denied | WEB-PSA-01 | The permission gate's access-denied state |
+| Access gate | WEB-PSA-01 | The shared route permission gate's Checking, Access check failed, Signed out, or No role state (WEB-AUTH-05) |
 
 Empty states SHALL use the small variant without an icon, to match the shared resource table. Retained rows SHALL stay visible while a later page, sort, or filter request is in flight.
 
@@ -502,7 +519,7 @@ After a successful create (WEB-PSA-09) or regenerate (WEB-PSA-13), the console S
 
 - The title SHALL name the account and say that it was created, or that this is its new client secret.
 - An info alert SHALL say to save the client secret before closing the dialog, that this is the only time HyperShell shows it, and that it is used with the client ID to log in. After a regenerate, the alert SHALL also say that the previous secret has stopped working and that anything still using it must be updated.
-- The client ID SHALL be a read-only copyable value with a localized copy name and visible copy feedback.
+- The client ID SHALL be a read-only copyable value with visible copy feedback. It is an identifier, not a command, so it SHALL use PatternFly `ClipboardCopy` (identifier copy in `patterns/command-output.md`). Its copy control and its text SHALL each have a localized accessible name that names the account, for example "Copy client ID for fleet-bot" and "Client ID for fleet-bot".
 - The client secret SHALL be hidden by default, SHALL have a named control to reveal and hide it, and SHALL have a named copy control. Copy success and copy failure SHALL be announced through a live region. A revealed secret SHALL NOT be truncated.
 - An expandable section, expanded by default, SHALL show how to log in with `hsctl`: save the secret to a file only the user can read, then run `hsctl login --url <API URL> --client-id <client ID> --client-secret-file <file>` (PLAT-PSA-16). It SHALL state that `hsctl` refuses a secret on the command line.
 - An expandable section, collapsed by default, SHALL show how to use the account in a CI job: set `HSCTL_URL`, `HSCTL_CLIENT_ID`, and `HSCTL_CLIENT_SECRET` from the CI secret store, then run `hsctl` commands (PLAT-PSA-16).
@@ -540,6 +557,13 @@ The secret SHALL exist only in the dialog's local component state (WEB-UIEX-05).
 - WHEN the secret dialog opens
 - THEN its title SHALL say that this is the new client secret for `fleet-bot`
 - AND its alert SHALL say that the previous secret has stopped working
+
+#### Scenario: WEB-PSA-11.05 -- Client ID copy names the account
+
+- GIVEN the secret dialog is open after creating `fleet-bot`
+- WHEN assistive technology reads the client ID
+- THEN the client ID text SHALL have an accessible name that names the client ID and `fleet-bot`
+- AND its copy control SHALL have an accessible name that names copying the client ID of `fleet-bot`
 
 ---
 
@@ -598,19 +622,28 @@ The confirm action SHALL use the danger treatment and SHALL name the action. Can
 
 Disable SHALL open a small confirmation modal that names the account. It SHALL state that a disabled account cannot get new tokens, that tokens issued earlier keep working on gateways until they expire, that its gateways keep running, and that its owners, gateway access, and client secret stay unchanged so it can be enabled again without a new secret (PLAT-PSA-12). Disable is reversible, so the confirm action SHALL use the primary treatment, not the danger treatment, and SHALL name the action.
 
+For a repository-managed account (WEB-PSA-25), the Disable modal SHALL replace the client secret statement: it SHALL state that CI runs of the declaring repository get no new tokens for the account, that its owners, gateway access, and federated credentials stay unchanged, and that the repository import does not enable it again, so only an owner or a platform admin can enable it (PLAT-PSA-12, PLAT-PSA-27).
+
 Enable SHALL run without a confirmation. Each Enable SHALL report its own result, also when the user enables a second account before the first request completes.
 
 For both operations, the console SHALL map responses as follows:
 
 | Response | Result |
 | --- | --- |
-| `200` | A success toast that names the account and the result (disabled, or enabled with its existing client secret); refresh the list and detail queries |
+| `200` | A success toast that names the account and the result (disabled, or enabled with its existing client secret; for a repository-managed account, enabled so that CI runs that match its federated credentials can get tokens again); refresh the list and detail queries |
 | `202 Accepted` | An info toast that the change was accepted and is still being applied; refresh the queries, which then show the change-being-applied status (WEB-PSA-07) and poll until it converges |
 | `409 service_account_not_mutable` | A message that the account's current status does not allow the change; refresh the account |
 | `403` | The denied-operation message |
 | `404` | A message that the account no longer exists; refresh the list (source: the `404` handling of WEB-PSA-12 and WEB-PSA-15) |
 
 The confirm control SHALL show progress and SHALL be disabled while the request is in flight.
+
+The console SHALL present a failed change as follows:
+
+- **Disable.** The failure message (the same messages) SHALL be an inline danger alert in the Disable modal, which stays open so the user can try again or cancel (`patterns/error-recovery.md`).
+- **Enable (approved exception).** Enable is a one-click row action with no dialog and no inline result area next to the row. A failed Enable SHALL be reported with a danger toast, so the user gets immediate feedback and stays in the context of the row. The toast SHALL name the account and the operation in its title, SHALL carry the failure message as recovery guidance (the message the table above gives for the response, or a message to try again in a moment for any other failure), SHALL have a named close action, and SHALL close automatically after the same timeout as the other toasts of the area. It SHALL use the area's live toast group and SHALL NOT take focus (WEB-PSA-23).
+
+This exception applies only to the result of a failed Enable. It does not allow a danger toast for a load error, a toast for a failure that a dialog can show, or a success toast for a failed or partial operation.
 
 #### Scenario: WEB-PSA-14.01 -- Disable is accepted but still converging
 
@@ -633,6 +666,21 @@ The confirm control SHALL show progress and SHALL be disabled while the request 
 - WHEN the user confirms and the API returns `404`
 - THEN the console SHALL show that the account no longer exists
 - AND the account list SHALL be refreshed
+
+#### Scenario: WEB-PSA-14.04 -- Failed Enable is reported with a danger toast
+
+- GIVEN a disabled account `payments-ci`
+- WHEN the user chooses Enable in its row action menu and the API returns `500`
+- THEN a danger toast SHALL say that `payments-ci` was not enabled and tell the user to try again
+- AND the toast SHALL have a named close action and SHALL close after its timeout
+- AND focus SHALL stay on the page, not move to the toast
+
+#### Scenario: WEB-PSA-14.05 -- Failed Disable stays in the modal
+
+- GIVEN the Disable confirmation for `analytics-sync` is open
+- WHEN the user confirms and the API returns `500`
+- THEN the modal SHALL stay open with an inline danger alert that tells the user to try again
+- AND no toast SHALL be shown
 
 ---
 
@@ -712,8 +760,8 @@ Below the header and above the tabs, the page SHALL show an inline info alert fo
 
 | Status | Alert content |
 | --- | --- |
-| `disabled` | The account is disabled and cannot get new tokens; its gateway access, owners, and client secret are kept, so enabling it needs no new secret. The alert SHALL offer Enable as an action |
-| `provisioning` | HyperShell is setting up the account's identity, and connection details appear when it is ready |
+| `disabled` | The account is disabled and cannot get new tokens; its gateway access, owners, and client secret are kept, so enabling it needs no new secret. For a repository-managed account, the alert SHALL instead say that its gateway access, owners, and federated credentials are kept, and that the repository import does not enable it again. The alert SHALL offer Enable as an action |
+| `provisioning` | HyperShell is setting up the account's identity, and connection details appear when it is ready. For a repository-managed account, the alert SHALL instead say that HyperShell is setting up the account's identity, and that CI runs that match its federated credentials can get tokens when it is ready; it SHALL NOT mention connection details or a client secret |
 | `degraded` with a pending disable | The disable was accepted and is still being applied; until then the account may still get new tokens |
 | `degraded` with a pending enable | The enable was accepted and is still being applied; until then the account may not get new tokens |
 
@@ -729,7 +777,7 @@ The page SHALL present these states:
 | Not found | The account request returns `404` | A full-page empty state that says the account may have been deleted or the user may not be one of its owners, that only owners and platform admins can see a platform service account, and that offers a link back to the collection page |
 | Denied | The account request returns `403` | A full-page state with the denied-operation message (WEB-PSA-22) and a link back to the collection page; no retry, because a `403` is not retried |
 | Load error | The account request fails otherwise | An inline danger alert with a retry action |
-| Access denied | WEB-PSA-01 | The permission gate's access-denied state |
+| Access gate | WEB-PSA-01 | The shared route permission gate's Checking, Access check failed, Signed out, or No role state (WEB-AUTH-05) |
 
 These full-page states apply only while no account data is loaded. When a background refetch fails after the account has loaded (for example the refetch after a regenerate, or the 5-second poll of a transitional account), the page SHALL keep the loaded account, its tabs, and any open dialog, and SHALL show an inline warning alert above the tabs: the not found text for a `404`, the denied-operation message without a retry for a `403`, or a retry action for any other failure. An open one-time secret dialog SHALL NOT close because of a refetch failure (WEB-PSA-11).
 
@@ -816,7 +864,7 @@ When the account is not `provisioning` and the client ID is present, the section
 
 ### Requirement: WEB-PSA-18 -- Owners Tab
 
-The Owners tab SHALL have a section header with a description and a refresh control scoped to the owners query. The description SHALL say that owners can edit, regenerate the secret, disable, and delete the account; that owning it gives no access to its gateways; and that an account always keeps at least one owner.
+The Owners tab SHALL have a section header with a description and a refresh control scoped to the owners query. The description SHALL say that owners can edit, regenerate the secret, disable, and delete the account; that owning it gives no access to its gateways; and that an account always keeps at least one owner. For a repository-managed account (WEB-PSA-25), the description SHALL instead say that the owners come from the repository declaration and change only there, that owners can disable and enable the account, and that owning it gives no access to its gateways.
 
 The tab SHALL show the owners from `GET .../owners` in the shared resource table with these columns: Name (`name`, or `username` when `name` is `null`), User ID (`username`), Added (`created_at` as a localized date), and a row action menu. The row of the signed-in user, recognized by matching `username` to the session's preferred username, SHALL mark the name as the user's own. The owners list is bounded by the owner maximum (PLAT-PSA-05), so the table SHALL show it without paging and MAY sort it in the browser by Name, User ID, and Added. The default order SHALL be Name, ascending.
 
@@ -852,7 +900,7 @@ The tab SHALL show loading, load error with retry, and refresh states like the o
 
 ### Requirement: WEB-PSA-19 -- Add and Remove Owners
 
-**Add owner** SHALL open a small modal titled with the account name. The modal SHALL have a required Person field: a PatternFly typeahead over the owner directory (`GET .../owners/directory?search=`, PLAT-PSA-21), modeled on the Add users picker (WEB-ACC-04). The typeahead SHALL debounce input by 250 milliseconds, cancel superseded requests, send the text as a literal, and show loading, no results, and error with retry states. It SHALL accept at most 128 characters, and the API adapter SHALL apply the same limit, so the directory request URL is shorter than 2 KiB (UIS-PERF-02 rule 1). It SHALL list candidates by name and username, including people who never signed in. Helper text SHALL say what owners can do, that owning gives no access to the gateways, and that service accounts cannot be owners. The submit action SHALL be disabled until a person is selected.
+**Add owner** SHALL open a small modal titled with the account name. The modal SHALL have a required Person field: a PatternFly typeahead over the owner directory (`GET .../owners/directory?search=`, PLAT-PSA-21), modeled on the Add users picker (WEB-ACC-04). The typeahead SHALL debounce input by 250 milliseconds, cancel superseded requests, send the text as a literal, and show loading, no results, and error with retry states. It SHALL accept at most 128 characters, and the API adapter SHALL apply the same limit, so the directory request URL is shorter than 2 KiB (UIS-PERF-02 rule 1). It SHALL list candidates by name and username, including people who never signed in. The Person field is a dialog typeahead picker and SHALL meet `web-console/architecture.spec.md` WEB-UIEX-09, using the shared picker behavior of the gateway management UI package (WEB-PSA-23). Helper text SHALL say what owners can do, that owning gives no access to the gateways, and that service accounts cannot be owners. The submit action SHALL be disabled until a person is selected.
 
 On submit, the console SHALL send `POST .../owners` with `{"username": "<selected username>"}` (PLAT-PSA-22) and map the response:
 
@@ -999,7 +1047,7 @@ The area SHALL load server state through the console's shared TanStack Query cli
 
 The area's workflows SHALL be application-owned operations on an application port named in domain language, for example `listPlatformServiceAccounts`, `getPlatformServiceAccount`, `createPlatformServiceAccount`, `updatePlatformServiceAccount`, `regeneratePlatformServiceAccountSecret`, `disablePlatformServiceAccount`, `enablePlatformServiceAccount`, `deletePlatformServiceAccount`, `listPlatformServiceAccountGateways`, `listPlatformServiceAccountOwners`, `searchPlatformServiceAccountOwnerDirectory`, `addPlatformServiceAccountOwner`, and `removePlatformServiceAccountOwner`. React, TanStack Query, routing, the generated SDK, and the BFF SHALL stay outside the application core (`standards/ui/hexagonal-architecture.spec.md`).
 
-The host API adapter SHALL map the PlatformServiceAccount endpoints to domain types. It SHALL map transport errors to typed operation errors: `403` to denied, `404` to not found, `409` to conflicted with the API error code, and `400` to invalid with the API message. It SHALL map the `409 service_account_sole_gateway_owner` body to a typed value with the visible gateway IDs and the hidden count.
+The host API adapter SHALL map the PlatformServiceAccount endpoints to domain types. It SHALL map transport errors to typed operation errors: `403` to denied, `404` to not found, `409` to conflicted with the API error code, and `400` to invalid with the API message. It SHALL map the `409 service_account_sole_gateway_owner` body to a typed value with the visible gateway IDs and the hidden count. It SHALL map `repository_id`, `repository_url`, and `federated_credentials` of each account, with every subject key including the list `events`, into the domain account type (WEB-PSA-25). The domain create and update inputs SHALL have no federated credential field, and the adapter SHALL never put `federated_credentials` into a request body, so no console path can send it (PLAT-PSA-24).
 
 Every operation SHALL run through the shared use-case executor, so that each invocation publishes exactly one started fact and one terminal fact (succeeded, failed, cancelled, denied, or conflicted), and each API attempt publishes its dependency facts, through the fan-out probe port (`standards/ui/domain-observability.spec.md`). New action values SHALL be added to the action catalog and kept in agreement with the probe schema. No probe, log, or error SHALL contain a client secret. No `console.*` call or vendor telemetry SHALL appear in production code.
 
@@ -1024,6 +1072,7 @@ The area SHALL meet the accessibility baseline (`standards/ui/accessibility.spec
 - Status SHALL never be shown by color or icon alone.
 - Toasts SHALL use a live region and SHALL NOT take focus.
 - Form errors SHALL be associated with their fields, and the error summary SHALL link to the invalid fields.
+- A typeahead inside a modal, such as the Person field of Add owner (WEB-PSA-19), SHALL meet the dialog typeahead picker behavior of `web-console/architecture.spec.md` WEB-UIEX-09. Its options SHALL stay reachable by assistive technologies and SHALL NOT be cut off while the modal is open and changes. The user SHALL be able to move through the options with ArrowUp and ArrowDown, select one with Enter, and close the menu with Escape without closing the modal, and a screen reader SHALL announce the focused option. The area SHALL use the shared picker hook or component and `modalMenuAppendTo` that the gateway management UI package exports.
 
 At narrow widths, the tables SHALL use the responsive table treatment with each row's action menu kept available, and commands and copyable values SHALL remain usable without page-level horizontal overflow (`foundations/responsive-behavior.md`).
 
@@ -1040,6 +1089,24 @@ At narrow widths, the tables SHALL use the responsive table treatment with each 
 - THEN focus SHALL move to the page heading
 - AND focus SHALL NOT be left on the document body
 
+#### Scenario: WEB-PSA-23.03 -- Owner candidates are reachable by assistive technologies
+
+- GIVEN the Add owner modal of `fleet-bot` is open
+- WHEN the user searches the Person field for `da` and the directory returns `Dana Diaz`
+- THEN `Dana Diaz` SHALL be exposed to assistive technologies as an option
+- AND a screen reader SHALL be able to reach and select it
+
+#### Scenario: WEB-PSA-23.04 -- Add an owner with the keyboard only
+
+- GIVEN the Add owner modal of `fleet-bot` is open and focus is in the Person field
+- WHEN the user types `da`, the directory returns `Dana Diaz`, and the user presses ArrowDown
+- THEN `Dana Diaz` SHALL be the focused option and SHALL be announced with the username
+- WHEN the user presses Enter
+- THEN `Dana Diaz` SHALL be selected, the menu SHALL close, and the submit action SHALL be enabled
+- AND the modal SHALL stay open, with no `POST .../owners` request sent
+- WHEN the user opens the menu again and presses Escape
+- THEN the menu SHALL close and the modal SHALL stay open with `Dana Diaz` selected
+
 ---
 
 ### Requirement: WEB-PSA-25 -- Repository-Managed Accounts
@@ -1051,15 +1118,18 @@ For a repository-managed account the console SHALL show:
 - **Repository alert.** Below the header and any status alert, the detail page SHALL show an inline info alert. It SHALL say that the account is declared in a repository and is changed there, that its owners come from that declaration, that it has no client secret, and that its owners and platform admins can still disable and enable it. The alert SHALL show `repository_url` as an external link that opens in a new tab, with an accessible name that names the repository. When `repository_url` is `null`, the alert SHALL say that the repository is unknown and show no link (`foundations/content-and-data.md`).
 - **Actions.** Edit, Delete, and Regenerate secret SHALL be disabled and focusable in the row and detail menus (WEB-PSA-08). Edit and Delete SHALL give the reason that the account is managed by its repository. Regenerate secret SHALL give the reason that the account has no client secret and CI uses its federated credentials. Add owner and Remove owner SHALL be disabled and focusable in the same way, with the reason that the owners come from the repository declaration (WEB-PSA-18). Disable, Enable, and Manage owners SHALL stay available.
 - **Secret generated.** The Details tab SHALL show "Secret generated" as a statement that the account has no client secret, not as Unknown (WEB-PSA-17).
-- **Federated credentials section.** The Details tab SHALL show a Federated credentials section in place of the Connection section. The section description SHALL say that CI runs of the declaring repository whose tokens match one of these credentials get short-lived tokens for the account from the HyperShell CI token broker, and that no client secret exists. The section SHALL list `federated_credentials` in the shared resource table, without paging and in API order, with these columns: Name (`name`), Provider (`provider`), and Subject (each key that `subject` sets, shown as its localized claim label and its value, one per line). Values SHALL be text that the user can select; they SHALL NOT be links. The section SHALL NOT show the `hsctl login` command.
+- **Federated credentials section.** The Details tab SHALL show a Federated credentials section in place of the Connection section. The section description SHALL say that CI runs of the declaring repository whose tokens match one of these credentials get short-lived tokens for the account from the HyperShell CI token broker, and that no client secret exists. It SHALL also say that a GitHub credential with no event list accepts only push, scheduled, and manually dispatched runs (`push`, `schedule`, `workflow_dispatch`), and that `pull_request_target` runs never get a token (`platform/data-model.spec.md`, PLAT-DATA-25 "Event rule"). The section SHALL list `federated_credentials` in the shared resource table, without paging and in API order, with these columns: Name (`name`), Provider (`provider`), and Subject (each key that `subject` sets, shown as its localized claim label and its value, one per line). The Subject keys are `repository`, `project_path`, `ref`, `environment`, `workflow_ref`, `ref_protected`, and `events` (`platform/data-model.spec.md`, PLAT-DATA-25), and the column SHALL show them in that order. The boolean `ref_protected` SHALL show as a localized yes or no value, never as the raw `true` or `false`. The `environment` line SHALL state, in localized text, that the credential requires the named environment, with the name as literal text (for example: requires environment `fullsend`), because the broker gives a token only to a job that runs in that environment (`platform/ci-trust-ext-api.spec.md`, PLAT-CITR-26). The `events` line SHALL show its localized claim label and the event names as literal text in API order, joined with the localized list separator. Event names SHALL NOT be translated. A key that `subject` does not set SHALL NOT appear. A key that the console does not know SHALL show with the key name as its label and its value as text, so that no part of the matcher is hidden. Values SHALL be text that the user can select; they SHALL NOT be links. The Subject column SHALL use the shared subject presentation component that the CI trusts tab of a gateway also uses (`web-console/gateway-ci-trusts.spec.md`, WEB-CIT-03). The section SHALL NOT show the `hsctl login` command.
 - **No credentials.** The API returns 1 to 20 federated credentials for a repository-managed account. When the list is still empty, the section SHALL show an empty state that says no CI run can act as the account until the repository declaration lists a federated credential (`patterns/empty-state.md`).
+- **Disable and enable.** The Disable modal, the Enable success toast, and the disabled status alert SHALL use the repository-managed content of WEB-PSA-14 and WEB-PSA-16. They SHALL NOT mention a client secret.
+- **Provisioning alert.** The `provisioning` status alert SHALL use the repository-managed content of WEB-PSA-16. It SHALL NOT mention connection details or a client secret, because a repository-managed account has no Connection section.
+- **Owners tab description.** The Owners tab SHALL use the repository-managed description of WEB-PSA-18.
 - **API refusals.** When an Edit, Delete, or owner change still returns `409 service_account_managed_by_repository`, or a regenerate returns `409 service_account_federation_only`, the open dialog SHALL say that the account is managed by its repository and has no client secret, as applicable, and the console SHALL refresh the account.
 
 The console SHALL NOT create, edit, or remove federated credentials, and SHALL offer no control that sends `federated_credentials` to the API (PLAT-PSA-24). The create form SHALL keep creating REST-created accounts with a client secret (WEB-PSA-09).
 
 All new text SHALL follow WEB-PSA-23. Each disabled action SHALL keep the focusable disabled item behavior of WEB-PSA-08.
 
-Sources for the states that the work item does not show: the disabled menu item with a visible reason (WEB-PSA-08, `patterns/collection-table.md`), the inline info alert of WEB-PSA-16 (`patterns/inline-status.md`), the bounded owners table of WEB-PSA-18, the empty state pattern (`patterns/empty-state.md`), and the missing-value rule (`foundations/content-and-data.md`).
+Sources for the states that the work item does not show: the disabled menu item with a visible reason (WEB-PSA-08, `patterns/collection-table.md`), the inline info alert of WEB-PSA-16 (`patterns/inline-status.md`), the bounded owners table of WEB-PSA-18, the empty state pattern (`patterns/empty-state.md`), the missing-value rule (`foundations/content-and-data.md`), the disable and import rules of PLAT-PSA-12 and PLAT-PSA-27 for the Disable, Enable, and disabled alert content, the provisioning of an imported account as PLAT-PSA-01 defines (PLAT-PSA-27) and the Federated credentials section of this requirement for the provisioning alert content (WEB-PSA-17), and the subject keys of PLAT-DATA-25 and the required environment of PLAT-CITR-26 for the Subject column.
 
 #### Scenario: WEB-PSA-25.01 -- Repository-managed account offers no secret action
 
@@ -1104,6 +1174,37 @@ Sources for the states that the work item does not show: the disabled menu item 
 - THEN the page SHALL show the Connection section and no repository alert
 - AND Edit, Delete, Regenerate secret, Add owner, and Remove owner SHALL follow their existing rules
 
+#### Scenario: WEB-PSA-25.07 -- Disable and enable a repository-managed account
+
+- GIVEN the ready repository-managed account `fullsend-hosted`
+- WHEN its owner chooses Disable
+- THEN the confirmation SHALL say that CI runs of the repository get no new tokens, that its federated credentials are kept, and that the repository import does not enable it again
+- AND the confirmation SHALL NOT mention a client secret
+- AND after the account becomes `disabled`, the detail page status alert SHALL say that its federated credentials are kept and SHALL offer Enable
+- AND when the owner chooses Enable and the API returns `200`, the success toast SHALL say that matching CI runs can get tokens again and SHALL NOT mention a client secret
+
+#### Scenario: WEB-PSA-25.08 -- Subject values of a federated credential
+
+- GIVEN `fullsend-hosted` has the credential `gl-main` whose `subject` sets `project_path` `acme/app` and `ref_protected` `true`
+- WHEN the user opens the Details tab
+- THEN the Subject cell of `gl-main` SHALL show the project path `acme/app` and a localized yes value for the protected ref
+- AND it SHALL show no line for `repository`, `ref`, `environment`, `workflow_ref`, or `events`
+
+#### Scenario: WEB-PSA-25.09 -- Provisioning alert of a repository-managed account
+
+- GIVEN the repository-managed account `fullsend-hosted` has the status `provisioning`
+- WHEN the user opens its detail page
+- THEN the status alert SHALL say that HyperShell is setting up the account's identity and that CI runs that match its federated credentials can get tokens when it is ready
+- AND the alert SHALL NOT mention connection details or a client secret
+
+#### Scenario: WEB-PSA-25.10 -- Required environment and listed events
+
+- GIVEN `fullsend-hosted` has the credential `fullsend-main` whose `subject` sets `repository` `openshift-online/hypershell`, `environment` `fullsend`, and `events` `[issues, push, schedule, workflow_dispatch, workflow_run]`
+- WHEN the user opens the Details tab
+- THEN the Subject cell of `fullsend-main` SHALL show a line that says the credential requires the environment `fullsend`
+- AND it SHALL show the events line with `issues`, `push`, `schedule`, `workflow_dispatch`, and `workflow_run` in that order, untranslated
+- AND the console SHALL offer no control that changes either value
+
 ---
 
 ### Requirement: WEB-PSA-24 -- Verification
@@ -1117,8 +1218,9 @@ The area SHALL have component and use-case tests, run against fake adapters, for
 - the cost center lookup link with and without `cost_center_lookup_url`;
 - the secret dialog, including reveal, copy success and failure, regenerated text, and the absence of the secret from the query cache, URL, and probes;
 - edit, regenerate, disable and enable with `200` and `202`, and the three delete outcomes with the `409 service_account_sole_gateway_owner` backstop;
-- repository-managed accounts (WEB-PSA-25): action availability, the Federated credentials section with and without credentials, the repository alert with and without `repository_url`, a REST-created account without change, the absence of any control that sends `federated_credentials`, and the `409 service_account_federation_only` and `409 service_account_managed_by_repository` responses;
-- the detail page states and status alerts, the Details tab during provisioning, the Owners tab with the last owner, the owner maximum, add, and self-removal, and the Gateways tab with a hidden count, sole ownership, and no gateways; and
+- repository-managed accounts (WEB-PSA-25): action availability, the Federated credentials section with and without credentials, the Subject presentation including `ref_protected`, the required-environment line, the `events` list, the event list sentence of the section description, and an unknown key, the repository alert with and without `repository_url`, the repository-managed Disable modal, Enable toast, disabled and provisioning alerts, and Owners tab description, a REST-created account without change, the absence of any control that sends `federated_credentials`, and the `409 service_account_federation_only` and `409 service_account_managed_by_repository` responses;
+- the detail page states and status alerts, the Details tab during provisioning, the Owners tab with the last owner, the owner maximum, add, and self-removal, and the Gateways tab with a hidden count, sole ownership, and no gateways;
+- the Person field of Add owner as WEB-UIEX-09 requires: options that stay exposed to assistive technologies after the modal renders again with the menu open, ArrowUp and ArrowDown with `aria-activedescendant`, selection with Enter, skipped status options, Escape that closes the menu before the modal, Tab that closes the menu without a selection change, and Enter that never submits the modal; and
 - probe emission: one started and one terminal fact per operation, including denied and conflicted.
 
 The host API adapter SHALL have contract tests for every endpoint and error code in this specification. The BFF SHALL have configuration tests for `COST_CENTER_LOOKUP_URL` (unset, valid, and invalid values).

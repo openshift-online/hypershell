@@ -17,11 +17,12 @@ func sandboxTemplateToProto(st *SandboxTemplate) *pb.SandboxTemplate {
 			Kind:      "SandboxTemplate",
 			Href:      "/api/hypershell/ext/sandbox_templates/" + st.ID,
 		},
-		Name:         st.Name,
-		Image:        st.Image,
-		NamePrefix:   st.NamePrefix,
-		Policy:       st.Policy,
-		RepositoryId: st.RepositoryId,
-		Status:       st.Status,
+		Name:            st.Name,
+		Image:           st.Image,
+		NamePrefix:      st.NamePrefix,
+		Policy:          st.Policy,
+		RepositoryId:    st.RepositoryId,
+		SourceCommitSha: st.SourceCommitSha,
+		Status:          st.Status,
 	}
 }

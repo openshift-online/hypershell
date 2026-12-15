@@ -13,6 +13,13 @@ export const platformServiceAccountOwnerMessages = defineMessages({
       "Owners can edit the account, regenerate its secret, disable it, and delete it. Owning an account gives no access to its gateways. An account always keeps at least one owner.",
     description: "Description of the Owners tab section.",
   },
+  repositoryDescription: {
+    id: "app.platformServiceAccounts.owners.repositoryDescription",
+    defaultMessage:
+      "The owners come from the repository declaration and change only there. Owners can disable and enable the account. Owning an account gives no access to its gateways.",
+    description:
+      "Description of the Owners tab section for a repository-managed account.",
+  },
   refresh: {
     id: "app.platformServiceAccounts.owners.refresh",
     defaultMessage: "Refresh owners",
@@ -25,7 +32,7 @@ export const platformServiceAccountOwnerMessages = defineMessages({
   },
   loadError: {
     id: "app.platformServiceAccounts.owners.loadError",
-    defaultMessage: "Could not load the owners",
+    defaultMessage: "Couldn't load the owners",
     description: "Title of the inline alert when owners fail to load.",
   },
   retry: {
@@ -116,7 +123,7 @@ export const platformServiceAccountOwnerMessages = defineMessages({
   personHelp: {
     id: "app.platformServiceAccounts.owners.personHelp",
     defaultMessage:
-      "Owners can edit the account, regenerate its secret, disable it, and delete it. Owning it gives no access to its gateways. Service accounts cannot be owners.",
+      "Owners can edit the account, regenerate its secret, disable it, and delete it. Owning it gives no access to its gateways. Service accounts can't be owners.",
     description: "Helper text of the person field.",
   },
   directoryLoading: {
@@ -131,7 +138,7 @@ export const platformServiceAccountOwnerMessages = defineMessages({
   },
   directoryError: {
     id: "app.platformServiceAccounts.owners.directoryError",
-    defaultMessage: "Could not search the directory",
+    defaultMessage: "Couldn't search the directory",
     description: "Alert title when the directory search fails.",
   },
   directoryClear: {
@@ -166,7 +173,7 @@ export const platformServiceAccountOwnerMessages = defineMessages({
   },
   serviceAccountCannotOwn: {
     id: "app.platformServiceAccounts.owners.serviceAccountCannotOwn",
-    defaultMessage: "Service accounts cannot be owners.",
+    defaultMessage: "Service accounts can't be owners.",
     description: "Error when the selected person is a service account.",
   },
   userNotFound: {
@@ -181,12 +188,12 @@ export const platformServiceAccountOwnerMessages = defineMessages({
   },
   directoryUnavailable: {
     id: "app.platformServiceAccounts.owners.directoryUnavailable",
-    defaultMessage: "The directory is not available. Try again later.",
+    defaultMessage: "The directory isn't available. Try again later.",
     description: "Error when the directory service is not available.",
   },
   addError: {
     id: "app.platformServiceAccounts.owners.addError",
-    defaultMessage: "Could not add the owner. Try again.",
+    defaultMessage: "Couldn't add the owner. Try again.",
     description: "Error for any other Add owner failure.",
   },
   removeTitle: {
@@ -197,7 +204,7 @@ export const platformServiceAccountOwnerMessages = defineMessages({
   removeBody: {
     id: "app.platformServiceAccounts.owners.removeBody",
     defaultMessage:
-      "{personName} will no longer be able to manage {accountName}. The account itself and its gateway access do not change.",
+      "{personName} will no longer be able to manage {accountName}. The account itself and its gateway access don't change.",
     description: "Body of the Remove owner confirmation.",
   },
   removeSelfTitle: {
@@ -208,7 +215,7 @@ export const platformServiceAccountOwnerMessages = defineMessages({
   removeSelfBody: {
     id: "app.platformServiceAccounts.owners.removeSelfBody",
     defaultMessage:
-      "You are removing your own ability to manage {accountName}. The account itself and its gateway access do not change.",
+      "You are removing your own ability to manage {accountName}. The account itself and its gateway access don't change.",
     description: "Warning of the Remove owner confirmation for oneself.",
   },
   removeSelfLeavesList: {
@@ -239,7 +246,7 @@ export const platformServiceAccountOwnerMessages = defineMessages({
   },
   removeError: {
     id: "app.platformServiceAccounts.owners.removeError",
-    defaultMessage: "Could not remove the owner. Try again.",
+    defaultMessage: "Couldn't remove the owner. Try again.",
     description: "Error for any other Remove owner failure.",
   },
 });

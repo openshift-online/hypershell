@@ -10,6 +10,7 @@ Name | Type | Description | Notes
 **Environment** | Pointer to **string** |  | [optional]
 **WorkflowRef** | Pointer to **string** |  | [optional]
 **RefProtected** | Pointer to **bool** |  | [optional]
+**Events** | Pointer to **[]string** | GitHub only: the event names whose runs the credential accepts, sorted. When absent, the broker accepts push, schedule, and workflow_dispatch (PLAT-DATA-25, \&quot;Event rule\&quot;). | [optional]
 
 ## Methods
 
@@ -179,6 +180,31 @@ SetRefProtected sets RefProtected field to given value.
 `func (o *PlatformServiceAccountFederatedCredentialSubject) HasRefProtected() bool`
 
 HasRefProtected returns a boolean if a field has been set.
+
+### GetEvents
+
+`func (o *PlatformServiceAccountFederatedCredentialSubject) GetEvents() []string`
+
+GetEvents returns the Events field if non-nil, zero value otherwise.
+
+### GetEventsOk
+
+`func (o *PlatformServiceAccountFederatedCredentialSubject) GetEventsOk() (*[]string, bool)`
+
+GetEventsOk returns a tuple with the Events field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetEvents
+
+`func (o *PlatformServiceAccountFederatedCredentialSubject) SetEvents(v []string)`
+
+SetEvents sets Events field to given value.
+
+### HasEvents
+
+`func (o *PlatformServiceAccountFederatedCredentialSubject) HasEvents() bool`
+
+HasEvents returns a boolean if a field has been set.
 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)

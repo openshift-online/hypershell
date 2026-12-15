@@ -17,9 +17,12 @@ import (
 // checks if the RepositoryPatchRequest type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &RepositoryPatchRequest{}
 
-// RepositoryPatchRequest struct for RepositoryPatchRequest
+// RepositoryPatchRequest Only secret_source_id changes after create; the other fields are accepted only with the stored value.
 type RepositoryPatchRequest struct {
 	SecretSourceId *string `json:"secret_source_id,omitempty"`
+	Name           *string `json:"name,omitempty"`
+	Url            *string `json:"url,omitempty"`
+	Provider       *string `json:"provider,omitempty"`
 	DefaultBranch  *string `json:"default_branch,omitempty"`
 	ImportPath     *string `json:"import_path,omitempty"`
 }
@@ -71,6 +74,102 @@ func (o *RepositoryPatchRequest) HasSecretSourceId() bool {
 // SetSecretSourceId gets a reference to the given string and assigns it to the SecretSourceId field.
 func (o *RepositoryPatchRequest) SetSecretSourceId(v string) {
 	o.SecretSourceId = &v
+}
+
+// GetName returns the Name field value if set, zero value otherwise.
+func (o *RepositoryPatchRequest) GetName() string {
+	if o == nil || IsNil(o.Name) {
+		var ret string
+		return ret
+	}
+	return *o.Name
+}
+
+// GetNameOk returns a tuple with the Name field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *RepositoryPatchRequest) GetNameOk() (*string, bool) {
+	if o == nil || IsNil(o.Name) {
+		return nil, false
+	}
+	return o.Name, true
+}
+
+// HasName returns a boolean if a field has been set.
+func (o *RepositoryPatchRequest) HasName() bool {
+	if o != nil && !IsNil(o.Name) {
+		return true
+	}
+
+	return false
+}
+
+// SetName gets a reference to the given string and assigns it to the Name field.
+func (o *RepositoryPatchRequest) SetName(v string) {
+	o.Name = &v
+}
+
+// GetUrl returns the Url field value if set, zero value otherwise.
+func (o *RepositoryPatchRequest) GetUrl() string {
+	if o == nil || IsNil(o.Url) {
+		var ret string
+		return ret
+	}
+	return *o.Url
+}
+
+// GetUrlOk returns a tuple with the Url field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *RepositoryPatchRequest) GetUrlOk() (*string, bool) {
+	if o == nil || IsNil(o.Url) {
+		return nil, false
+	}
+	return o.Url, true
+}
+
+// HasUrl returns a boolean if a field has been set.
+func (o *RepositoryPatchRequest) HasUrl() bool {
+	if o != nil && !IsNil(o.Url) {
+		return true
+	}
+
+	return false
+}
+
+// SetUrl gets a reference to the given string and assigns it to the Url field.
+func (o *RepositoryPatchRequest) SetUrl(v string) {
+	o.Url = &v
+}
+
+// GetProvider returns the Provider field value if set, zero value otherwise.
+func (o *RepositoryPatchRequest) GetProvider() string {
+	if o == nil || IsNil(o.Provider) {
+		var ret string
+		return ret
+	}
+	return *o.Provider
+}
+
+// GetProviderOk returns a tuple with the Provider field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *RepositoryPatchRequest) GetProviderOk() (*string, bool) {
+	if o == nil || IsNil(o.Provider) {
+		return nil, false
+	}
+	return o.Provider, true
+}
+
+// HasProvider returns a boolean if a field has been set.
+func (o *RepositoryPatchRequest) HasProvider() bool {
+	if o != nil && !IsNil(o.Provider) {
+		return true
+	}
+
+	return false
+}
+
+// SetProvider gets a reference to the given string and assigns it to the Provider field.
+func (o *RepositoryPatchRequest) SetProvider(v string) {
+	o.Provider = &v
 }
 
 // GetDefaultBranch returns the DefaultBranch field value if set, zero value otherwise.
@@ -149,6 +248,15 @@ func (o RepositoryPatchRequest) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	if !IsNil(o.SecretSourceId) {
 		toSerialize["secret_source_id"] = o.SecretSourceId
+	}
+	if !IsNil(o.Name) {
+		toSerialize["name"] = o.Name
+	}
+	if !IsNil(o.Url) {
+		toSerialize["url"] = o.Url
+	}
+	if !IsNil(o.Provider) {
+		toSerialize["provider"] = o.Provider
 	}
 	if !IsNil(o.DefaultBranch) {
 		toSerialize["default_branch"] = o.DefaultBranch

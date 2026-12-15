@@ -268,6 +268,9 @@ func CanRequestGatewayOperatorWorkspace(bindings []BindingSummary) bool {
 	return hasPlatformAdmin(bindings) || hasGatewayOperatorWorkspaceCreator(bindings)
 }
 
+// IsPlatformAdmin reports whether bindings hold platform:admin.
+func IsPlatformAdmin(bindings []BindingSummary) bool { return hasPlatformAdmin(bindings) }
+
 func hasPlatformAdmin(bindings []BindingSummary) bool {
 	for _, b := range bindings {
 		if b.RoleName == "platform:admin" {
@@ -462,6 +465,14 @@ func ExtKinds() []string {
 	return kinds
 }
 
+// IsExtKind reports whether kind is a registered Extension API kind plural
+// name (an extKinds allow-list key). The shared list search path uses it to
+// fail closed on an ext Kind that has no searchable-field registration
+// (STD-API-04).
+func IsExtKind(kind string) bool {
+	return extKinds[kind]
+}
+
 // extRequestSurface reports whether the request path targets the Extension
 // API (/api/hypershell/ext/...), whose kinds follow the ext authorization
 // rules instead of the /v1 resource rules.
@@ -564,6 +575,11 @@ func extractResourceInfoFromRoute(r *http.Request) (resource string, resourceID 
 		// The global enforcement impact summary is a platform_gateway_policies
 		// read (PLAT-PGP-24, SEC-RBAC-30/31), not a kind of its own.
 		return "platform_gateway_policies", "enforcement_impact"
+	}
+	if strings.HasSuffix(pathTemplate, "/ci_trusts/options") {
+		// The CI trust options of a gateway are a ci_trusts read (PLAT-CITR-27),
+		// not a kind of its own.
+		return "ci_trusts", "options"
 	}
 	if strings.HasSuffix(pathTemplate, "/gateways/placement-availability") {
 		return "gateway_placement_availability", ""
@@ -739,7 +755,26 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 			// per-gateway read access on reads. A bare gateway:creator with no
 			// binding on the referenced gateway is admitted here but rejected
 			// in-handler.
+			//
+			// The CI trust options of a gateway (PLAT-CITR-27) are admitted for
+			// every authenticated caller: the handler answers a caller who may not
+			// read the gateway with the same 404 as for an unknown gateway
+			// (SEC-RBAC-10), which a 403 here would break.
+			if method == http.MethodGet && resourceID == "options" {
+				return true
+			}
 			return hasAnyGatewayBinding(bindings) || hasGatewayCreator(bindings) || hasPlatformAdmin(bindings)
+		case "repositories":
+			// A Repository delete does not require gateway:creator: the owners
+			// come from the registration file, not from HyperShell roles, so an
+			// owner without a role can remove the registration. The handler
+			// allows only an owner, the registrant of a registration with no
+			// owners, or platform:admin (PLAT-DATA-41, SEC-RBAC-19). Every other
+			// Repository request keeps the gateway:creator gate.
+			if method == http.MethodDelete {
+				return true
+			}
+			return hasDashboardInventoryAccess(bindings, jwtRoles)
 		default:
 			// Every method requires gateway:creator or platform:admin at this gate
 			// (the authoring posture of "these kinds are authored over HTTP",
@@ -761,7 +796,10 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 		if method == http.MethodGet {
 			// dashboard:viewer reads ManagedClusters for the dashboard's
 			// platform overview (SEC-RBAC-37); it gains no write.
-			return hasDashboardInventoryAccess(bindings, jwtRoles) || hasDashboardViewer(bindings)
+			// fleet:reader reads them so the outside prober can attribute each
+			// gateway to its managed cluster (SEC-RBAC-29, OBS-PRB-02); it gains
+			// no write.
+			return hasDashboardInventoryAccess(bindings, jwtRoles) || hasDashboardViewer(bindings) || hasFleetReader(bindings)
 		}
 		return hasPlatformAdmin(bindings)
 	}
@@ -787,7 +825,7 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 		// items array when there are none. Requiring a RoleBinding here
 		// 403s any caller without gateway:creator or a per-gateway binding
 		// (for example a developer whose Keycloak roles grant neither), and
-		// the web console shows "Gateways could not be loaded".
+		// the web console shows "Couldn't load gateways".
 		if method == http.MethodGet {
 			return true
 		}

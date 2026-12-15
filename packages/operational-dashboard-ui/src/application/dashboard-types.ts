@@ -80,6 +80,16 @@ export interface OperationalMetricProvisionOutcomes {
   successRateTrend?: OperationalMetricTrend;
 }
 
+/**
+ * Why a dashboard metric has no value to show (WEB-OPS-08).
+ *
+ * - `no-data`: the metric source loaded but returned no usable value.
+ * - `not-configured`: the metric source reports that it is not configured.
+ * - `load-failed`: the metric source failed to load.
+ */
+export type DashboardMetricUnavailableReason =
+  "no-data" | "not-configured" | "load-failed";
+
 export interface OperationalMetric {
   createdLast7Days?: string;
   createdLast30Days?: string;

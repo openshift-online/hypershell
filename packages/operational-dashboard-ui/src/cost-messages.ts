@@ -15,7 +15,7 @@ export const costMessages = defineMessages({
   costDescription: {
     id: "app.dashboard.cost.description",
     defaultMessage:
-      "Directional operational estimates for capacity planning. This view is not billing-grade reporting.",
+      "Directional operational estimates for capacity planning. This view isn't billing-grade reporting.",
     description: "Lead paragraph under the cost dashboard heading.",
   },
   costPurposeHeading: {
@@ -26,7 +26,7 @@ export const costMessages = defineMessages({
   costPurposePlatform: {
     id: "app.dashboard.cost.purpose.platform",
     defaultMessage:
-      "What is the directional operating cost of the platform, where is it concentrated, and how much may be tied to idle resources? It is restricted to system admins and is not billing-grade reporting.",
+      "What is the directional operating cost of the platform, where is it concentrated, and how much may be tied to idle resources? It's restricted to platform administrators and isn't billing-grade reporting.",
     description: "Purpose statement for the platform cost view.",
   },
   costPurposeMine: {
@@ -77,25 +77,13 @@ export const costMessages = defineMessages({
   },
   costLoadErrorBody: {
     id: "app.dashboard.cost.loadError.body",
-    defaultMessage: "Try refreshing the dashboard in a few minutes.",
+    defaultMessage: "The cost metrics couldn't be loaded. Try again.",
     description: "Body shown when every cost metric source failed.",
-  },
-  costNotConfiguredTitle: {
-    id: "app.dashboard.cost.notConfigured.title",
-    defaultMessage: "Cost model not configured",
-    description:
-      "Shown in each cost widget when the deployment has no rate card.",
-  },
-  costNotConfiguredBody: {
-    id: "app.dashboard.cost.notConfigured.body",
-    defaultMessage:
-      "This deployment has no rate card, so no cost can be estimated.",
-    description: "Body for the cost model not configured state.",
   },
   costUnavailable: {
     id: "app.dashboard.cost.unavailable",
     defaultMessage: "Unavailable",
-    description: "Shown in a cost widget whose metric source failed.",
+    description: "Shown in place of a single cost value that is not available.",
   },
   costPartialDataTitle: {
     id: "app.dashboard.cost.partialData.title",
@@ -367,7 +355,7 @@ export const costMessages = defineMessages({
   costAboutNotBilling: {
     id: "app.dashboard.cost.about.notBilling",
     defaultMessage:
-      "These values are directional estimates for capacity planning. They are not billing-grade and are not reconciled with a cloud invoice.",
+      "These values are directional estimates for capacity planning. They aren't billing-grade and aren't reconciled with a cloud invoice.",
     description: "States the estimates are not billing-grade.",
   },
 });

@@ -81,3 +81,45 @@ func TestVaultConventionContract(t *testing.T) {
 		}
 	}
 }
+
+// TestNewValuesBuilder_WorkspaceStorageClass guards the wiring from the
+// reconcile options to the chart values: GATEWAY_WORKSPACE_STORAGE_CLASS reaches
+// server.workspaceStorageClass when set and is omitted when unset, so a dropped
+// field cannot silently ignore the administrator's class (OSG-CORE-22).
+//
+// Verifies: OSG-CORE-22.01, OSG-CORE-22.02
+func TestNewValuesBuilder_WorkspaceStorageClass(t *testing.T) {
+	nsConfig := NamespaceConfig{
+		Name:    "openshell-deadbeefdeadbeef",
+		Gateway: GatewayConfig{WorkspaceMode: "managed"},
+	}
+	for _, tc := range []struct {
+		name  string
+		class string
+	}{
+		{name: "unset omits the key"},
+		{name: "set renders the class", class: "ibmc-vpc-block-metro-10iops-tier"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			builder := newValuesBuilder(nsConfig, ReconcileOpts{WorkspaceStorageClass: tc.class}, false, false, "")
+			if builder.WorkspaceStorageClass != tc.class {
+				t.Fatalf("ValuesBuilder.WorkspaceStorageClass = %q, want %q", builder.WorkspaceStorageClass, tc.class)
+			}
+			values, err := builder.Build()
+			if err != nil {
+				t.Fatalf("Build() returned error: %v", err)
+			}
+			server, _ := values["server"].(map[string]interface{})
+			got, present := server["workspaceStorageClass"]
+			if tc.class == "" {
+				if present {
+					t.Fatalf("server.workspaceStorageClass = %v, want the key omitted", got)
+				}
+				return
+			}
+			if got != tc.class {
+				t.Fatalf("server.workspaceStorageClass = %v, want %q", got, tc.class)
+			}
+		})
+	}
+}
