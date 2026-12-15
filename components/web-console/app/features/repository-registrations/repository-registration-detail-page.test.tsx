@@ -922,9 +922,8 @@ describe("RepositoryRegistrationDetailPage", () => {
     expect(document.querySelector(".pf-m-danger")).toBeNull();
     expect(document.querySelector(".pf-m-warning")).not.toBeNull();
     // The guidance kind still comes from verification_reason: Add the file.
-    expect(
-      screen.getByRole("button", { name: "Copy the file content" }),
-    ).toBeTruthy();
+    expect(newFileLink()).toBeTruthy();
+    expect(manualToggle().getAttribute("aria-expanded")).toBe("false");
     expect(screen.getByText("File missing")).toBeTruthy();
     // Details: Last check with the time and the outcome.
     expect(screen.getAllByText("Last check")).toHaveLength(2);
