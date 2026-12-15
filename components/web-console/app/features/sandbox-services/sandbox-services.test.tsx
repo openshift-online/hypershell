@@ -66,7 +66,7 @@ function setup() {
   };
 }
 const button = (name: string) => screen.getByRole("button", { name });
-// Verifies: WEB-GLIS-30.01
+// Verifies: WEB-GLIS-33.01
 it("requires confirmation for the observed service and restores login directly", async () => {
   const { user, change, update } = setup();
   await user.click(button("Make public"));
@@ -85,7 +85,7 @@ it("requires confirmation for the observed service and restores login directly",
   await user.click(button("Require sign-in"));
   expect(change).toHaveBeenLastCalledWith(open);
 });
-// Verifies: WEB-GLIS-30.02
+// Verifies: WEB-GLIS-33.02
 it("disables an open confirmation if a route is replaced or inventory fails", async () => {
   const { user, change, update } = setup();
   await user.click(button("Make public"));
@@ -114,7 +114,7 @@ it("distinguishes inventory states and does not infer protocol from a service na
   await user.click(button("Copy address"));
   expect(copy).toHaveBeenCalledWith(service.url);
 });
-// Verifies: WEB-GLIS-30.01
+// Verifies: WEB-GLIS-33.01
 it("reports a stale version without claiming success", async () => {
   const { user, change } = setup();
   change.mockRejectedValueOnce(
@@ -133,7 +133,7 @@ it("reports a stale version without claiming success", async () => {
   expect(status).toBeTruthy();
   expect(screen.queryByText(/Public access enabled/)).toBeNull();
 });
-// Verifies: WEB-GLIS-30
+// Verifies: WEB-GLIS-33
 it("shows an accepted change as applying and keeps the server page", async () => {
   const { user, change, update } = setup();
   change.mockResolvedValueOnce({ applied: false });

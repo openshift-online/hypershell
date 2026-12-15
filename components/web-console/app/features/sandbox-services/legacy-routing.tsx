@@ -455,7 +455,7 @@ export function LegacyRoutingPanel({
     ? undefined
     : cutoverReasonText(intl, unavailableCode, describeReason);
   const rejected = rejectionCode(action.error);
-  // The review changed while the dialog was open (WEB-GLIS-30.07 pattern).
+  // The review changed while the dialog was open (WEB-GLIS-33.07 pattern).
   const stale =
     reviewed !== undefined && (reviewed !== review.version || !review.allowed);
   const failureCode = rejected ?? (stale ? "cutover_review_stale" : undefined);

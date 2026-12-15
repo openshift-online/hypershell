@@ -1,9 +1,10 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { IntlProvider } from "react-intl";
 
 import { createDashboardOperations } from "../application/dashboard-operations";
+import type { OperationalDashboardMetrics } from "../application/dashboard-types";
 import {
   mockAdoptionDashboardMetrics,
   mockAdoptionDashboardUnavailableMetrics,
@@ -23,14 +24,26 @@ function renderPage(
   metrics = mockAdoptionDashboardMetrics,
   isAdmin = true,
 ): ReturnType<typeof render> {
+  return renderDashboard({ isAdmin, metrics });
+}
+
+function renderDashboard({
+  getAdoptionMetrics = () =>
+    Promise.resolve({ lastSuccessfulRefresh: new Date(), metrics: [] }),
+  isAdmin = true,
+  metrics,
+}: {
+  getAdoptionMetrics?: () => Promise<OperationalDashboardMetrics>;
+  isAdmin?: boolean;
+  metrics?: OperationalDashboardMetrics;
+}): ReturnType<typeof render> {
   const dashboard = createDashboardOperations({
     controlPlane: {
       getOperationalMetrics: () =>
         Promise.resolve({ lastSuccessfulRefresh: new Date(), metrics: [] }),
       getReliabilityMetrics: () =>
         Promise.resolve({ lastSuccessfulRefresh: new Date(), metrics: [] }),
-      getAdoptionMetrics: () =>
-        Promise.resolve({ lastSuccessfulRefresh: new Date(), metrics: [] }),
+      getAdoptionMetrics,
     },
   });
 
@@ -135,15 +148,98 @@ describe("AdoptionDashboardPage", () => {
     ).toHaveLength(2);
   });
 
+  // Verifies: WEB-OPS-08
   it("renders localized unavailable states for omitted fields", () => {
     renderPage(mockAdoptionDashboardUnavailableMetrics);
 
     expect(
       screen.getByRole("heading", { name: /450 registered users/u }),
     ).toBeTruthy();
-    expect(screen.getAllByText("Metric unavailable").length).toBeGreaterThan(1);
+    expect(screen.getAllByText("Metric unavailable")).toHaveLength(3);
+    expect(screen.getAllByText("No data is available yet.")).toHaveLength(3);
+  });
+
+  // Verifies: WEB-OPS-08
+  it("names a load failure when the adoption source failed", () => {
+    renderPage({
+      failedSources: ["adoption"],
+      lastSuccessfulRefresh: new Date(),
+      metrics: [],
+    });
+
+    expect(screen.getAllByText("This metric couldn't be loaded.")).toHaveLength(
+      3,
+    );
+    expect(screen.queryByText("No data is available yet.")).toBeNull();
+  });
+
+  // Verifies: WEB-OPS-08
+  it("shows no data when the adoption source loaded without the metric", () => {
+    renderPage({ lastSuccessfulRefresh: new Date(), metrics: [] });
+
+    expect(screen.getAllByText("No data is available yet.")).toHaveLength(3);
+    expect(screen.queryByText("This metric couldn't be loaded.")).toBeNull();
+  });
+
+  // Verifies: WEB-OPS-35
+  it("retries a total load failure from the danger alert", async () => {
+    let calls = 0;
+    const pending: {
+      resolve?: (metrics: OperationalDashboardMetrics) => void;
+    } = {};
+    renderDashboard({
+      getAdoptionMetrics: () => {
+        calls += 1;
+        if (calls === 1) {
+          return Promise.reject(new Error("adoption metrics unavailable"));
+        }
+        return new Promise((resolve) => {
+          pending.resolve = resolve;
+        });
+      },
+    });
+
+    const retry = await screen.findByRole("button", { name: "Retry" });
     expect(
-      screen.getAllByText("This information isn't currently available.").length,
-    ).toBeGreaterThan(1);
+      screen.getByText("Adoption dashboard metrics are unavailable"),
+    ).toBeTruthy();
+    expect((retry as HTMLButtonElement).disabled).toBe(false);
+    expect(
+      screen.queryAllByRole("button", { name: "Refresh all data now" }),
+    ).toHaveLength(0);
+
+    fireEvent.click(retry);
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole<HTMLButtonElement>("button", { name: "Retry" })
+          .disabled,
+      ).toBe(true);
+    });
+    expect(calls).toBe(2);
+
+    pending.resolve?.(mockAdoptionDashboardMetrics);
+
+    expect(
+      await screen.findByRole("heading", { name: /450 registered users/u }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("Adoption dashboard metrics are unavailable"),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  // Verifies: WEB-OPS-35
+  it("keeps exactly one Retry on the partial-load warning", () => {
+    renderPage({
+      failedSources: ["adoption"],
+      lastSuccessfulRefresh: new Date(),
+      metrics: [],
+    });
+
+    expect(
+      screen.getAllByRole("button", { name: "Refresh all data now" }),
+    ).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 });

@@ -20,9 +20,13 @@ function DashboardProvisioningContent() {
 
   return (
     <ProvisioningDashboardPage
-      isLoading={metricsQuery.isPending}
+      // A Retry refetch resets a query without data to pending, so the load
+      // error stays, with Retry disabled, until the refetch settles (FR-020).
+      isLoading={metricsQuery.isPending && metricsQuery.errorUpdateCount === 0}
       isRefreshing={metricsQuery.isFetching}
-      hasInitialLoadError={metricsQuery.isError}
+      hasInitialLoadError={
+        metricsQuery.data === undefined && metricsQuery.errorUpdateCount > 0
+      }
       metrics={metricsQuery.data}
       onRefresh={() => {
         void metricsQuery.refetch();

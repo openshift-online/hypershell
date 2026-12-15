@@ -209,7 +209,10 @@ The default layout SHALL contain:
 | Sandbox lifetime                | `sandbox-lifetime`       |
 
 The page SHALL follow the operational dashboard's shared navigation, time-range,
-refresh, stale-value preservation, and localized unavailable-state behavior.
+refresh, stale-value preservation, and localized unavailable-state behavior,
+including the unavailable reasons of WEB-OPS-08 and the load-error Retry actions
+of WEB-OPS-35: the total initial-load error gets a Retry action, and the
+partial-source warning keeps its existing one.
 
 The design reference (design intent, not a contract) is:
 

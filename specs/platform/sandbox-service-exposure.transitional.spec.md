@@ -5,7 +5,7 @@
 **Amends:** `sandbox-service-exposure.spec.md` (OSG-SVCX-02, -03, -04, -05, -06,
 -16, -20, -21), `openshell-gateway-routing.spec.md` (OSG-ROUT-13),
 `data-model.spec.md` (Gateway fields), `../security/rbac-enforcement.spec.md`
-(SEC-RBAC-40) and `../web-console/gateway-list-detail.spec.md` (WEB-GLIS-30)
+(SEC-RBAC-40) and `../web-console/gateway-list-detail.spec.md` (WEB-GLIS-33)
 
 > **Transitional.** Before managed sandbox service exposure (issue #1435), the
 > control plane turned on gateway-mediated service routing
@@ -37,7 +37,7 @@
 > 3. Delete the one-line `OSG-SVXT` notes in `sandbox-service-exposure.spec.md`,
 >    `openshell-gateway-routing.spec.md` (OSG-ROUT-13), `data-model.spec.md`,
 >    `../security/rbac-enforcement.spec.md` (SEC-RBAC-40) and
->    `../web-console/gateway-list-detail.spec.md` (WEB-GLIS-30).
+>    `../web-console/gateway-list-detail.spec.md` (WEB-GLIS-33).
 > 4. Delete the `legacy_routing` exposure state, the `POST
 >    /api/hypershell/v1/gateways/{id}/services/cutover` endpoint, the cutover
 >    review in `GET /gateways/{id}/services`, the `legacy_url` service field, the
@@ -442,7 +442,7 @@ gateway SHALL complete without waiting for this change.
 
 ### Legacy compatibility: OSG-SVXT-05 -- Console Cutover
 
-The Services tab (WEB-GLIS-30) of a gateway whose `service_exposure_state` is
+The Services tab (WEB-GLIS-33) of a gateway whose `service_exposure_state` is
 `legacy_routing` SHALL show, above the service table, an inline panel with the
 `inline-status` pattern. The panel SHALL say that the gateway still serves its
 services through its current gateway addresses, and SHALL summarize the cutover
@@ -468,11 +468,11 @@ the user to review again. Progress SHALL come from the API, survive a page
 reload, and announce the result to assistive technology. A blocked or failed
 cutover SHALL show the reason and the recovery step without reporting success.
 
-On a `legacy` gateway, the disable-exposure confirmation (WEB-GLIS-30.05) SHALL
+On a `legacy` gateway, the disable-exposure confirmation (WEB-GLIS-33.05) SHALL
 also say that the gateway's current addresses stop working permanently and that
 a later re-enable uses the application domain with sign-in required.
 
-The panel and actions SHALL follow the visibility rules of WEB-GLIS-30.03: a
+The panel and actions SHALL follow the visibility rules of WEB-GLIS-33.03: a
 `gateway:viewer`, or a `platform:admin` without a gateway role, SHALL NOT see
 them.
 
@@ -520,4 +520,4 @@ error that the gateway's current gateway URLs stop working permanently.
 - [`openshell-gateway-routing.spec.md`](openshell-gateway-routing.spec.md) -- OSG-ROUT-13, OSG-ROUT-18
 - [`data-model.spec.md`](data-model.spec.md) -- Gateway fields, PLAT-DATA-06
 - [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md) -- SEC-RBAC-40
-- [`../web-console/gateway-list-detail.spec.md`](../web-console/gateway-list-detail.spec.md) -- WEB-GLIS-30
+- [`../web-console/gateway-list-detail.spec.md`](../web-console/gateway-list-detail.spec.md) -- WEB-GLIS-33

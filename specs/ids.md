@@ -237,12 +237,12 @@ the rest of `WEB` here for lookup convenience.
 | `WEB-DATA` | `web-console/architecture.spec.md` | 4 |
 | `WEB-DOCS` | `platform/openshell-install-docs-link.spec.md` | 2 |
 | `WEB-DPLY` | `web-console/architecture.spec.md` | 2 |
-| `WEB-GLIS` | `web-console/gateway-list-detail.spec.md` | 30 |
+| `WEB-GLIS` | `web-console/gateway-list-detail.spec.md` | 33 |
 | `WEB-HOME` | `web-console/homepage.spec.md` | 16 |
 | `WEB-I18N` | `web-console/architecture.spec.md` | 1 |
 | `WEB-OBS` | `web-console/architecture.spec.md` | 2 |
-| `WEB-OPS` | `web-console/operational-dashboard.spec.md` | 29 |
-| `WEB-PADM` | `web-console/platform-policy-admin.spec.md` | 13 |
+| `WEB-OPS` | `web-console/operational-dashboard.spec.md` | 30 |
+| `WEB-PADM` | `web-console/platform-policy-admin.spec.md` | 14 |
 | `WEB-PKG` | `web-console/architecture.spec.md` | 4 |
 | `WEB-PLC` | `web-console/gateway-provision-placement.spec.md` | 9 |
 | `WEB-PSA` | `web-console/platform-service-accounts.spec.md` | 25 |

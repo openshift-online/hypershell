@@ -558,7 +558,9 @@ test("provisions a gateway on an existing managed cluster", async ({
   });
 
   await page.goto("/gateways");
-  await page.getByRole("link", { name: "Provision gateway" }).click();
+  // An empty gateway list also offers Provision gateway in its empty state
+  // (WEB-GLIS-31); the toolbar action comes first.
+  await page.getByRole("link", { name: "Provision gateway" }).first().click();
   await expect(
     page.getByRole("heading", { level: 1, name: "Provision gateway" }),
   ).toBeFocused();

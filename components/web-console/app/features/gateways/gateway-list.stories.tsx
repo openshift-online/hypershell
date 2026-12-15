@@ -4,6 +4,7 @@ import type {
   GatewayUiNavigation,
 } from "@openshift-online/hypershell-gateway-management-ui";
 import {
+  GatewayOperationError,
   GatewaysPage,
   GatewayUiProvider,
 } from "@openshift-online/hypershell-gateway-management-ui";
@@ -109,6 +110,64 @@ export const NonAdmin: Story = {
         navigation={navigation}
       >
         <GatewaysPage gateways={gateways} onRefresh={() => undefined} />
+      </GatewayUiProvider>
+    </IntlProvider>
+  ),
+};
+
+// The list request fails with the given kind, so the page shows its load
+// state in place of the table (WEB-GLIS-30).
+function failingGatewayOperations(
+  kind: "denied" | "unavailable",
+): GatewayOperations {
+  return {
+    listGateways: () => Promise.reject(new GatewayOperationError(kind)),
+  } as unknown as GatewayOperations;
+}
+
+// Initial empty list: the empty state offers Provision gateway (WEB-GLIS-31).
+export const Empty: Story = {
+  render: () => (
+    <IntlProvider locale="en">
+      <GatewayUiProvider
+        currentUser={{ isPlatformAdmin: true }}
+        gateways={gatewayOperations}
+        navigation={navigation}
+      >
+        <GatewaysPage gateways={[]} onRefresh={() => undefined} />
+      </GatewayUiProvider>
+    </IntlProvider>
+  ),
+};
+
+// Recoverable load failure: the header and toolbar stay, and an inline danger
+// alert with Retry takes the place of the table (WEB-GLIS-30.01).
+export const LoadError: Story = {
+  name: "Load error",
+  render: () => (
+    <IntlProvider locale="en">
+      <GatewayUiProvider
+        currentUser={{ isPlatformAdmin: true }}
+        gateways={failingGatewayOperations("unavailable")}
+        navigation={navigation}
+      >
+        <GatewaysPage onRefresh={() => undefined} />
+      </GatewayUiProvider>
+    </IntlProvider>
+  ),
+};
+
+// Denied: the alert offers no Retry, because repeating the request cannot
+// change the result (WEB-GLIS-30).
+export const Denied: Story = {
+  render: () => (
+    <IntlProvider locale="en">
+      <GatewayUiProvider
+        currentUser={{ isPlatformAdmin: false }}
+        gateways={failingGatewayOperations("denied")}
+        navigation={navigation}
+      >
+        <GatewaysPage onRefresh={() => undefined} />
       </GatewayUiProvider>
     </IntlProvider>
   ),

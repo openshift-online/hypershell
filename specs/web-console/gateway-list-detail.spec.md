@@ -152,7 +152,7 @@ Column widths SHALL be rebalanced so long values do not crowd out short values. 
 - AND a gateway for which the API omits the count (unknown, stale, disconnected while enabled, unsupported, ineligible, or the caller cannot manage its services, including a platform administrator without a gateway role) SHALL show the localized not-available value with the same treatment as **Sandboxes**
 - AND the console SHALL take every count from the gateway list response for that page and SHALL NOT request a service collection per row
 - AND the column SHALL be read-only, not sortable, placed immediately after **Sandboxes**, and kept in the same position in stacked rows on narrow screens
-- AND the count SHALL agree with the gateway's Services tab (WEB-GLIS-30) for the same inventory
+- AND the count SHALL agree with the gateway's Services tab (WEB-GLIS-33) for the same inventory
 
 ---
 
@@ -275,7 +275,7 @@ The gateway detail page SHALL show these tabs in order:
 
 1. **Details** (default)
 2. **Connection**
-3. **Services** (WEB-GLIS-30; only when the gateway is `managed` and the caller can manage its services)
+3. **Services** (WEB-GLIS-33; only when the gateway is `managed` and the caller can manage its services)
 4. **User access**
 5. **Gateway service accounts** (WEB-GLIS-28)
 6. **Policies** (WEB-GLIS-26)
@@ -997,7 +997,7 @@ Tab panels SHALL mount on entry and unmount on exit. **Services**, **User access
 Each tab's refresh button SHALL scope its refresh to that tab's query:
 
 - **Details** and **Connection**: Gateway details
-- **Services**: the gateway's service inventory (WEB-GLIS-30)
+- **Services**: the gateway's service inventory (WEB-GLIS-33)
 - **User access**: access list
 - **Gateway service accounts**: gateway service account list
 - **CI trusts**: CI trust list and CI trust options (WEB-CIT-01)
@@ -1131,6 +1131,9 @@ The gateway management UI package SHALL include unit/component tests (running th
 - Attention alerts and role-aware sandbox links
 - Gateway service account **Workspaces** column rendering and the default-workspace opt-out checkbox
 - Dialog treatments (danger vs. primary styling)
+- Gateway list and detail load states (WEB-GLIS-30): loading, recoverable error, Retry, retry in progress, retry success, retry failure, denied, not found, and the detail back link
+- Initial-empty and filtered-empty table states with the permission-dependent empty-state actions (WEB-GLIS-31)
+- The gateway delete result toast and its asynchronous-teardown body (WEB-GLIS-32)
 - Tab loading, refresh scoping, and stale cache behavior
 - Probe emission (one started + one terminal per operation)
 
@@ -1381,8 +1384,180 @@ Copyable values that are not commands, such as the gateway endpoint (WEB-GLIS-05
 - WHEN the fitting sandbox command renders
 - THEN it SHALL be shown in the shared command block, not in PatternFly `ClipboardCopy`
 - AND its copy action's accessible name SHALL name the fitting sandbox command and `payments-gateway`
+---
 
-### Requirement: WEB-GLIS-30 -- Gateway Services Tab
+### Requirement: WEB-GLIS-30 -- Gateway List and Detail Load States
+
+The gateway list page and the gateway detail page SHALL follow `patterns/error-recovery.md` when the gateway list or the gateway record is not available. Both pages SHALL share one load-state component. The component SHALL choose its state from the typed `GatewayOperationError.kind` that the adapter maps (WEB-GLIS-22), never from the transport status or the error text. The states are:
+
+| State | When | Presentation |
+| --- | --- | --- |
+| Loading | The first request for the list or record has not settled | A centered spinner with a localized accessible label |
+| Recoverable error | The request failed with a kind other than `denied` and `not-found`. On the list page, `not-found` is also recoverable | An inline danger alert with a **Retry** action |
+| Denied | The request failed with kind `denied` (`403`) | An inline danger alert with no retry |
+| Not found | Detail page only: the request failed with kind `not-found` (`404`), or it succeeded without a gateway | An inline danger alert with no retry |
+
+The approved copy for these states is:
+
+| Page | State | Title | Body |
+| --- | --- | --- | --- |
+| List | Recoverable error | Couldn't load gateways | The gateways couldn't be loaded. Try again. |
+| Detail | Recoverable error | Couldn't load the gateway | The gateway couldn't be loaded. Try again. |
+| List | Denied | You can't view gateways | You do not have permission to do this. Ask a platform admin for help. |
+| Detail | Denied | You can't view this gateway | You do not have permission to do this. Ask a platform admin for help. |
+| Detail | Not found | Gateway not found | The gateway may have been deleted, or you may no longer have access to it. |
+
+The **Retry** action SHALL call the failed query's `refetch`. While the refetch is in flight, Retry SHALL be disabled and SHALL show progress. When the refetch succeeds, the page SHALL render its loaded content. When it fails, the page SHALL stay in the state that the new failure selects. Denied and not found SHALL NOT be treated as recoverable load failures and SHALL NOT offer Retry, because repeating the request cannot change the result (`patterns/error-recovery.md`, distinguish temporary failure from permanent denial).
+
+The load state SHALL replace only the region that could not load:
+
+- On the list page, the page heading, its description, and the primary **Provision gateway** action SHALL stay visible in every load state. The alert SHALL take the place of the table.
+- On the detail page, a **Go to gateways** link to `/gateways` SHALL be shown with the alert in the recoverable error, denied, and not found states, so the user can leave the state. The gateway name is unknown in these states, so the page SHALL NOT show a gateway heading, tabs, or gateway actions.
+
+The alert SHALL use the alert role, and focus SHALL NOT move to it (`patterns/error-recovery.md`, Accessibility).
+
+#### Scenario: WEB-GLIS-30.01 -- List load failure keeps the page header
+
+- GIVEN the gateway list request fails with kind `unavailable`
+- WHEN the gateway list page renders
+- THEN the page heading and the **Provision gateway** action SHALL be visible
+- AND an inline danger alert titled "Couldn't load gateways" SHALL take the place of the table
+- AND the alert SHALL offer an enabled **Retry** action
+
+#### Scenario: WEB-GLIS-30.02 -- Retry in progress, then success
+
+- GIVEN the gateway list page shows the recoverable error
+- WHEN the user activates **Retry**
+- THEN the gateway list query SHALL be refetched
+- AND **Retry** SHALL be disabled and show progress until the refetch settles
+- AND when the refetch succeeds, the gateway table SHALL replace the alert
+
+#### Scenario: WEB-GLIS-30.03 -- Retry failure stays in the error state
+
+- GIVEN the gateway list page shows the recoverable error
+- WHEN the user activates **Retry** and the refetch fails with kind `unavailable` again
+- THEN the recoverable error alert SHALL stay visible with an enabled **Retry** action
+
+#### Scenario: WEB-GLIS-30.04 -- Denied list has no retry
+
+- GIVEN the gateway list request fails with kind `denied`
+- WHEN the gateway list page renders
+- THEN an inline danger alert titled "You can't view gateways" SHALL be shown
+- AND no **Retry** action SHALL be offered
+
+#### Scenario: WEB-GLIS-30.05 -- Detail load failure offers retry and a way back
+
+- GIVEN the gateway record request for `gw-1` fails with kind `unknown`
+- WHEN the gateway detail page renders
+- THEN an inline danger alert titled "Couldn't load the gateway" SHALL be shown with an enabled **Retry** action
+- AND a **Go to gateways** link to `/gateways` SHALL be shown
+
+#### Scenario: WEB-GLIS-30.06 -- Detail distinguishes denied from not found
+
+- GIVEN the gateway record request for `gw-1` fails with kind `denied`
+- WHEN the gateway detail page renders
+- THEN an inline danger alert titled "You can't view this gateway" SHALL be shown with no **Retry** action
+
+- GIVEN the gateway record request for `gw-2` fails with kind `not-found`
+- WHEN the gateway detail page renders
+- THEN an inline danger alert titled "Gateway not found" SHALL be shown with no **Retry** action
+- AND in both cases a **Go to gateways** link to `/gateways` SHALL be shown
+
+#### Scenario: WEB-GLIS-30.07 -- Loading shows a labelled spinner
+
+- GIVEN the first gateway list request has not settled
+- WHEN the gateway list page renders
+- THEN a spinner with a localized accessible label SHALL be shown in place of the table
+- AND the page heading and the **Provision gateway** action SHALL be visible
+
+---
+
+### Requirement: WEB-GLIS-31 -- Gateway Collection Empty States
+
+The shared gateway resource table SHALL follow `patterns/empty-state.md`. It SHALL accept an optional empty-state action and SHALL render it only in the initial empty state: no rows, and no search or filter applied. The filtered empty state (no rows match the applied search or filters) SHALL show only the clear-filters action. The empty-state action SHALL be in addition to the table's toolbar primary action, not a replacement for it.
+
+An empty-state action SHALL be shown only when the user can perform it (`patterns/empty-state.md`, Do and Don't). The tables in this package use it as follows:
+
+| Table | Empty-state action | Shown when |
+| --- | --- | --- |
+| Gateway list | **Provision gateway**, the same link as the toolbar action, to `/gateways/new` | Always, as the toolbar action is |
+| User access (WEB-GLIS-16) | **Grant access**, which opens the Grant access dialog | The access capabilities report `canManageAccess` |
+| Gateway service accounts (WEB-GLIS-28) | **Create gateway service account**, which opens the create dialog | The service-account capabilities report `canCreate` and the toolbar create action is enabled (WEB-GLIS-17) |
+
+Each table keeps its existing empty-state title and explanation. The gateway list's explanation says that provisioned gateways appear there.
+
+When the user cannot perform the action, the initial empty state SHALL show its explanation with no action. The toolbar keeps its own treatment: a create action the user cannot use stays disabled with its explanation (`platform/openshell-gateway-service-accounts.spec.md`, OSG-SACC-11).
+
+#### Scenario: WEB-GLIS-31.01 -- Empty gateway list offers to provision
+
+- GIVEN a user with no gateways opens the gateway list with no search applied
+- WHEN the table renders
+- THEN the empty state SHALL explain that provisioned gateways appear there
+- AND it SHALL offer a **Provision gateway** primary action that goes to `/gateways/new`
+- AND the toolbar **Provision gateway** action SHALL still be visible
+
+#### Scenario: WEB-GLIS-31.02 -- Filtered empty result offers only clear filters
+
+- GIVEN the gateway list has gateways but none match the search `zzz`
+- WHEN the table renders
+- THEN the empty state SHALL say that no gateways match
+- AND it SHALL offer a clear-filters action
+- AND it SHALL NOT offer the **Provision gateway** empty-state action
+
+#### Scenario: WEB-GLIS-31.03 -- Access empty state follows the manage capability
+
+- GIVEN the User access list of `gw-1` is empty with no filter applied
+- WHEN a user whose capabilities report `canManageAccess` views the tab
+- THEN the empty state SHALL offer **Grant access**
+
+- GIVEN the same empty list
+- WHEN a user without `canManageAccess` views the tab
+- THEN the empty state SHALL show its explanation with no action
+
+#### Scenario: WEB-GLIS-31.04 -- Service account empty state follows the create capability
+
+- GIVEN the Gateway service accounts list of a running gateway is empty with no filter applied
+- WHEN a user whose capabilities report `canCreate` views the tab
+- THEN the empty state SHALL offer **Create gateway service account**
+
+- GIVEN the same empty list
+- WHEN a user whose capabilities do not report `canCreate` views the tab
+- THEN the empty state SHALL show its explanation with no action
+- AND the toolbar create action SHALL stay disabled with its explanation
+
+---
+
+### Requirement: WEB-GLIS-32 -- Gateway Delete Result
+
+A successful single-gateway delete SHALL be reported with the operation-result toast (`patterns/operation-result.md`). Gateway deletion is accepted at once and its teardown runs in the background (`platform/gateway-deletion-finalization.spec.md`), so the toast SHALL report an accepted asynchronous delete, not finished cleanup:
+
+- **Title**: Gateway {name} deleted
+- **Body**: The gateway is being removed from the platform. Its workload, database, and routing are being torn down in the background.
+
+The toast SHALL name the gateway by the name the user confirmed. It SHALL be in a live alert group, SHALL NOT take focus, SHALL have a named close action, and SHALL close automatically after its timeout. A delete started from the detail page SHALL go to the gateway list and show the toast there. After the toast is closed, by the user or by its timeout, the console SHALL clear the delete result from the navigation state, so that browser history does not show it again.
+
+The bulk-delete result banner (partial failure) is a separate pattern and is unchanged.
+
+#### Scenario: WEB-GLIS-32.01 -- Delete toast says that teardown continues
+
+- GIVEN a user deletes `gw-alpha` from the gateway list and the API accepts the delete
+- WHEN the result is shown
+- THEN a success toast titled "Gateway gw-alpha deleted" SHALL be shown
+- AND its body SHALL say that the workload, database, and routing are being torn down in the background
+
+#### Scenario: WEB-GLIS-32.02 -- Delete from detail shows the toast on the list
+
+- GIVEN a user deletes `gw-alpha` from its detail page and the API accepts the delete
+- WHEN the console goes to the gateway list
+- THEN the delete toast for `gw-alpha` SHALL be shown on the gateway list
+
+#### Scenario: WEB-GLIS-32.03 -- A closed toast is not replayed
+
+- GIVEN the delete toast for `gw-alpha` is shown on the gateway list after a delete from the detail page
+- WHEN the user closes the toast, or it times out, and then goes back and forward in browser history to the gateway list
+- THEN the delete toast SHALL NOT be shown again
+
+### Requirement: WEB-GLIS-33 -- Gateway Services Tab
 
 The gateway detail page SHALL show a **Services** tab immediately after
 **Connection** (WEB-GLIS-07) when the gateway's `workspace_mode` is `managed`
@@ -1442,11 +1617,11 @@ change based on the older data.
 routing from before service exposure reports the state `legacy_routing`. For
 that state the tab SHALL follow
 `platform/sandbox-service-exposure.transitional.spec.md` (OSG-SVXT-05): it shows
-the cutover panel instead of the enable action of WEB-GLIS-30.04, keeps the
+the cutover panel instead of the enable action of WEB-GLIS-33.04, keeps the
 disable-exposure action in the section heading, and offers no access-policy
 actions.
 
-#### Scenario: WEB-GLIS-30.01 -- Make one service public
+#### Scenario: WEB-GLIS-33.01 -- Make one service public
 
 - GIVEN a gateway owner viewing a service that requires sign-in
 - WHEN the owner chooses the make-public action on its row
@@ -1456,14 +1631,14 @@ actions.
 - AND a `409` stale-version response SHALL tell the user to refresh and SHALL NOT report success
 - AND the row of a public service SHALL offer the require-sign-in action, which restores sign-in without a confirmation
 
-#### Scenario: WEB-GLIS-30.02 -- Inventory states
+#### Scenario: WEB-GLIS-33.02 -- Inventory states
 
 - GIVEN the Services tab
 - WHEN the collection loads, fails, is empty, has no search matches, or the API reports the inventory as unavailable
 - THEN the tab SHALL show the matching state from this requirement in text, with its recovery action
 - AND rows and actions SHALL remain usable by keyboard and at narrow widths
 
-#### Scenario: WEB-GLIS-30.03 -- Gateway scope and visibility
+#### Scenario: WEB-GLIS-33.03 -- Gateway scope and visibility
 
 - GIVEN an authenticated console session
 - WHEN a gateway owner or administrator opens a `managed` gateway
@@ -1472,7 +1647,7 @@ actions.
 - AND a `gateway:viewer`, or a `platform:admin` without a gateway role, SHALL see no Services tab, and a `?tab=services` deep link SHALL show the permission-gate state with no inventory request
 - AND a gateway with any other workspace mode SHALL show no Services tab or service actions
 
-#### Scenario: WEB-GLIS-30.04 -- Enable service exposure
+#### Scenario: WEB-GLIS-33.04 -- Enable service exposure
 
 - GIVEN a `managed` gateway whose exposure is disabled, or whose setting is absent and whose state is not `enabled`
 - WHEN the owner opens the Services tab
@@ -1481,7 +1656,7 @@ actions.
 - AND a failed request, or an `unavailable` or `unsupported` result, SHALL show the reason with a retry action where a retry can help
 - AND a new service exposed with OpenShell SHALL then appear with sign-in required without further configuration
 
-#### Scenario: WEB-GLIS-30.05 -- Disable service exposure
+#### Scenario: WEB-GLIS-33.05 -- Disable service exposure
 
 - GIVEN the owner opens the Services tab while exposure is enabled or enabling
 - WHEN the owner chooses the disable-exposure action in the section heading
@@ -1489,9 +1664,9 @@ actions.
 - AND cancelling SHALL keep the setting and return focus to the action
 - AND confirming SHALL send `service_discovery_enabled: false`, prevent a duplicate submission, and show the change as pending until the inventory reports `disabled`
 - AND a failure SHALL show recovery without reporting success
-- AND the disabled state SHALL offer the enable action of WEB-GLIS-30.04
+- AND the disabled state SHALL offer the enable action of WEB-GLIS-33.04
 
-#### Scenario: WEB-GLIS-30.06 -- Review the restart of a sandbox with an older supervisor
+#### Scenario: WEB-GLIS-33.06 -- Review the restart of a sandbox with an older supervisor
 
 - GIVEN the inventory reports sandboxes whose supervisor lacks the application listener (OSG-SVCX-17)
 - WHEN the owner opens the Services tab
@@ -1503,7 +1678,7 @@ actions.
 - AND success SHALL say that the supervisor is ready without promising that the application is ready
 - AND failure SHALL tell the user to check the sandbox in OpenShell and start it if it is stopped
 
-#### Scenario: WEB-GLIS-30.07 -- Restart not allowed
+#### Scenario: WEB-GLIS-33.07 -- Restart not allowed
 
 - GIVEN a sandbox whose supervisor lacks the listener and whose restart is not allowed because its image cannot be proven identical
 - WHEN the Services tab lists it

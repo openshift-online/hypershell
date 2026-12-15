@@ -60,10 +60,20 @@ export const ConnectionCommand: Story = {
   },
 };
 
+// Initial empty: the empty state names the next action, Provision gateway.
 export const Empty: Story = {
   args: { state: "empty" },
 };
 
+// Load error: the header and toolbar stay, and an inline danger alert with
+// Retry takes the place of the table.
 export const Error: Story = {
   args: { state: "error" },
+};
+
+// Retry in progress: Retry is disabled and shows a spinner until the list
+// load finishes.
+export const ErrorRetrying: Story = {
+  name: "Error retrying",
+  args: { state: "error-retrying" },
 };
