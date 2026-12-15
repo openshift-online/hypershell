@@ -8020,7 +8020,7 @@
     "description": "Shown when a here-document with an unquoted delimiter has characters a shell expands. The command does not run. example is a quoted here-document operator shown as written."
   },
   "app.terminal.notice.hereDocumentForms": {
-    "defaultMessage": "This here-document form is not supported. Use one here-document per command, written as {singleQuoted}, {doubleQuoted}, or {unquoted}. {dash}, {hereString}, and a second here-document only work in a local terminal.",
+    "defaultMessage": "This here-document form isn't supported. Use one here-document per command, written as {singleQuoted}, {doubleQuoted}, or {unquoted}. {dash}, {hereString}, and a second here-document only work in a local terminal.",
     "description": "Shown when an input line has an unsupported here-document operator. The values are shell operators shown as written: singleQuoted, doubleQuoted, and unquoted are the supported forms with the example delimiter EOF; dash and hereString are unsupported operators."
   },
   "app.terminal.notice.hereDocumentTooLarge": {
@@ -8040,7 +8040,7 @@
     "description": "Shown when the first word of a line is not hsctl or an hsctl command. program is the word the user typed."
   },
   "app.terminal.notice.pasteMultipleCommands": {
-    "defaultMessage": "The paste was not added: a paste holds at most one command. Paste each command on its own.",
+    "defaultMessage": "The paste wasn't added: a paste holds at most one command. Paste each command on its own.",
     "description": "Shown when pasted text holds a second command, for example after the end of a here-document. The input stays as it was."
   },
   "app.terminal.notice.runtimeError": {

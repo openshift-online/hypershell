@@ -205,7 +205,7 @@ export const terminalMessages = defineMessages({
   hereDocumentForms: {
     id: "app.terminal.notice.hereDocumentForms",
     defaultMessage:
-      "This here-document form is not supported. Use one here-document per command, written as {singleQuoted}, {doubleQuoted}, or {unquoted}. {dash}, {hereString}, and a second here-document only work in a local terminal.",
+      "This here-document form isn't supported. Use one here-document per command, written as {singleQuoted}, {doubleQuoted}, or {unquoted}. {dash}, {hereString}, and a second here-document only work in a local terminal.",
     description:
       "Shown when an input line has an unsupported here-document operator. The values are shell operators shown as written: singleQuoted, doubleQuoted, and unquoted are the supported forms with the example delimiter EOF; dash and hereString are unsupported operators.",
   },
@@ -226,7 +226,7 @@ export const terminalMessages = defineMessages({
   pasteMultipleCommands: {
     id: "app.terminal.notice.pasteMultipleCommands",
     defaultMessage:
-      "The paste was not added: a paste holds at most one command. Paste each command on its own.",
+      "The paste wasn't added: a paste holds at most one command. Paste each command on its own.",
     description:
       "Shown when pasted text holds a second command, for example after the end of a here-document. The input stays as it was.",
   },
