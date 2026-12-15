@@ -28,7 +28,7 @@ graph LR
 graph LR
   G[Gateway create] --> P[Re-read mounted admin files]
   P --> DDL[CREATE ROLE + GRANT to admin<br/>CREATE DATABASE gw_gatewayID]
-  DDL --> TSEC[Gateway namespace<br/>openshell-gateway-db-credentials]
+  DDL --> TSEC[Gateway namespace<br/>openshell-gateway-db-uri]
   TSEC --> W[Gateway workload<br/>--db-url, sslmode=verify-full]
   D[Gateway delete] --> DROP[terminate backends<br/>DROP DATABASE WITH FORCE + DROP ROLE]
   DROP -->|failure| EV[retry + IncompleteFinalization Event<br/>PostgreSQLDatabase gw_gatewayID]

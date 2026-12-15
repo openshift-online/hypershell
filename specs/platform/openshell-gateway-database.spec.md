@@ -38,7 +38,7 @@ PostgreSQL is the only supported database backend for HyperShell gateways.
 - **`GATEWAY_DATABASE_ADMIN_DIR`** - the only environment variable the control plane
   reads for gateway databases: the directory the admin Secret is mounted at (default
   `/etc/hypershell/gateway-database`).
-- **`openshell-gateway-db-credentials`** - the Secret in the gateway's tenant
+- **`openshell-gateway-db-uri`** - the Secret in the gateway's tenant
   namespace whose `uri` key the upstream OpenShell Helm chart injects into the
   gateway workload as `OPENSHELL_DB_URL` (`server.externalDbSecret`).
 
@@ -64,7 +64,9 @@ the control plane is deployed:
    server certificate and hostname (`sslmode=verify-full`) and offers no
    downgrade. The gateway workload's own connection verifies the same way: the
    control plane mounts the CA into the gateway pod (see Requirement: Tenant
-   Credentials Secret).
+   Credentials Secret). The pinned OpenShell build also trusts the native system
+   roots in addition to the mounted bundle, so the readiness probe's root pool is
+   the bundle plus the system roots, to accept exactly what the gateway accepts.
 4. **An administrative role** on the server with `CREATEDB`, `CREATEROLE` and
    membership in `pg_signal_backend` (to terminate a gateway's sessions before its
    database is dropped). Full superuser is **not** required; the AWS RDS
@@ -109,7 +111,7 @@ PostgreSQL server:
   ├── ROLE     gw_<gatewayID>  (LOGIN, owns its database)
   └── DATABASE gw_<gatewayID>  (owner gw_<gatewayID>; CONNECT revoked from PUBLIC)
 
-  ├── Secret    openshell-gateway-db-credentials (tenant namespace)
+  ├── Secret    openshell-gateway-db-uri (tenant namespace)
   │     uri (sslmode=verify-full)  →  Helm server.externalDbSecret  →  OPENSHELL_DB_URL
   └── ConfigMap openshell-gateway-db-ca (tenant namespace, key ca.pem)
         →  Helm server.extraVolumes  →  uri sslrootcert=/etc/openshell-db-ca/ca.pem
@@ -286,10 +288,17 @@ For each gateway, the reconciler SHALL:
 
 1. Re-read the admin credential files (see Requirement: Admin Credential Mount).
 2. Determine the per-gateway password: if the tenant-namespace Secret
-   `openshell-gateway-db-credentials` already exists with a `password`, **reuse it**
+   `openshell-gateway-db-uri` already exists with a `password`, **reuse it**
    (do not regenerate on re-reconciliation); otherwise generate a 32-byte
    cryptographically random hex password (`crypto/rand`) and treat it as
-   authoritative, forcing it onto the role in step 3.
+   authoritative, forcing it onto the role in step 3. A gateway provisioned before
+   `verify-full` keeps its legacy Secret `openshell-gateway-db-credentials`
+   (`sslmode=require`, never rewritten); when `openshell-gateway-db-uri` is absent
+   the password is read from it. A converged gateway without
+   `openshell-gateway-db-uri` is re-provisioned without a spec change, and the
+   Secret reference and CA mount change in one Deployment update, so a pod never
+   receives the verified `uri` without the CA file. A converged gateway's CA
+   ConfigMap is refreshed on every reconcile, with no Helm rollout.
 3. Open a short-lived admin connection and reconcile, idempotently:
    - **Role:** if `gw_<gatewayID>` is absent (`SELECT 1 FROM pg_roles ...`), create it
      with `LOGIN` and the password. If the role is present **and** the password was
@@ -341,7 +350,7 @@ For each gateway, the reconciler SHALL:
    / `auth_failed`) and SHALL NOT contain the password or DSN. A steady-state
    reconcile that changes nothing SHALL NOT perform this login, so an
    already-provisioned gateway is not re-verified on every reconcile.
-5. Write/refresh the tenant-namespace Secret `openshell-gateway-db-credentials` (see
+5. Write/refresh the tenant-namespace Secret `openshell-gateway-db-uri` (see
    Requirement: Gateway Credentials Secret). The reconciler SHALL verify (step 4)
    before writing the Secret so `DatabaseReady` is never reported for credentials
    that cannot connect.
@@ -370,7 +379,7 @@ and return the error to the reconcile queue.
 - AND grant `gw_<gatewayID>` to the admin user before creating the database
 - AND revoke `CONNECT` from `PUBLIC` on that database and grant it to `gw_<gatewayID>`
 - AND verify the gateway role can connect to the gateway database before writing the Secret
-- AND write `openshell-gateway-db-credentials` into the tenant namespace
+- AND write `openshell-gateway-db-uri` into the tenant namespace
 - AND proceed to deploy the gateway workload
 
 #### Scenario: OSG-DBS-03.02 -- Re-reconcile an already-provisioned gateway
@@ -383,7 +392,7 @@ and return the error to the reconcile queue.
 #### Scenario: OSG-DBS-03.03 -- Tenant credentials Secret lost while the role still exists
 
 - GIVEN a Gateway whose role `gw_<gatewayID>` exists on the server
-- AND whose tenant-namespace `openshell-gateway-db-credentials` Secret is absent (for
+- AND whose tenant-namespace `openshell-gateway-db-uri` Secret is absent (for
   example after tenant-namespace garbage collection or a cluster rebuild)
 - WHEN the GatewayReconciler processes the event
 - THEN it SHALL generate a new password, apply it to the existing role with
@@ -426,7 +435,7 @@ and return the error to the reconcile queue.
 ### Requirement: OSG-DBS-04 -- Gateway Credentials Secret
 
 After per-gateway DDL, the GatewayReconciler SHALL ensure the tenant-namespace Secret
-`openshell-gateway-db-credentials` exists with exactly these keys:
+`openshell-gateway-db-uri` exists with exactly these keys:
 
 | Key | Value |
 |---|---|
@@ -551,7 +560,7 @@ Cleanup SHALL be idempotent: an already-absent database or role counts as succes
 cleanup, so replaying a delete is safe.
 
 Resources in the gateway's tenant namespace (including
-`openshell-gateway-db-credentials`) are removed by the existing label-based tenant
+`openshell-gateway-db-uri`) are removed by the existing label-based tenant
 namespace cleanup (`hypershell.redhat.io/managed: "true"`).
 
 #### Failure handling: retry plus a durable signal
@@ -658,7 +667,7 @@ operation (see Requirement: Admin Credential Mount).
 - WHEN the GatewayReconciler processes any update event for the Gateway
 - THEN it SHALL NOT generate a new password
 - AND SHALL NOT alter the role on the server
-- AND the tenant-namespace `openshell-gateway-db-credentials` Secret's `password`
+- AND the tenant-namespace `openshell-gateway-db-uri` Secret's `password`
   SHALL be unchanged
 
 ---
@@ -824,7 +833,7 @@ Gateway credentials Secret (tenant namespace):
 apiVersion: v1
 kind: Secret
 metadata:
-  name: openshell-gateway-db-credentials
+  name: openshell-gateway-db-uri
   namespace: openshell-a1b2c3d4e5f67890
   labels:
     hypershell.redhat.io/managed: "true"
@@ -847,7 +856,7 @@ env:
   - name: OPENSHELL_DB_URL
     valueFrom:
       secretKeyRef:
-        name: openshell-gateway-db-credentials
+        name: openshell-gateway-db-uri
         key: uri
 ```
 

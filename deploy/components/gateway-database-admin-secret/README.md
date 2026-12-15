@@ -36,7 +36,7 @@ Every top-level field becomes a Secret key.
 | `dbname` | no | Maintenance database for the admin session. Defaults to `postgres`. |
 | `sslmode` | no | If present it must be `verify-full`. The component pins it to `verify-full` via `template.data` regardless. |
 
-Do not put the `openshell-gateway-db-credentials` tenant values here; the
+Do not put the `openshell-gateway-db-uri` tenant values here; the
 controller derives them per gateway.
 
 ## Required PostgreSQL privileges

@@ -119,7 +119,7 @@ ECHO_SECRET=upgrade-secret-123
 : "${SANDBOX_IMAGE_B:=registry.access.redhat.com/ubi9/ubi:latest}"
 : "${ECHO_IMAGE:=registry.access.redhat.com/ubi9/python-312:latest}"
 CONTROLLER_MANIFEST=deploy/base/platform-resources/controller.yaml
-DB_SECRET=openshell-gateway-db-credentials
+DB_SECRET=openshell-gateway-db-uri
 
 WORK="${UPGRADE_TEST_DIR}/work"
 RESULTS="${UPGRADE_TEST_DIR}/results.tsv"

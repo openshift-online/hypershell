@@ -345,7 +345,7 @@ func (s *E2ESuite) assertGatewayInfraDetails(t *testing.T, ns string) {
 		return nil
 	})
 	g.Go(func() error {
-		secret, err := s.clients.Kube.CoreV1().Secrets(ns).Get(ctx, "openshell-gateway-db-credentials", metav1.GetOptions{})
+		secret, err := s.clients.Kube.CoreV1().Secrets(ns).Get(ctx, "openshell-gateway-db-uri", metav1.GetOptions{})
 		if err != nil {
 			return fmt.Errorf("get gateway database credentials: %w", err)
 		}

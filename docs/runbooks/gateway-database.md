@@ -29,7 +29,7 @@ self-managed CA change. The spec requirement is OSG-DBS-05.
   namespace (OSG-DBS-04).
 
 So a CA rotation touches only the admin Secret. You do not need to restart gateways
-or change the tenant Secrets (`openshell-gateway-db-credentials`).
+or change the tenant Secrets (`openshell-gateway-db-uri`).
 
 The control plane re-reads the mounted admin files on every database operation. You
 do not need to restart the controller either.
@@ -56,6 +56,20 @@ do not need to restart the controller either.
 
 3. **Wait for the kubelet to refresh the mounted file.** This usually takes under a
    minute. The controller uses the new bundle on its next database operation.
+   The controller copies the bundle into every converged gateway's
+   `openshell-gateway-db-ca` ConfigMap on its next reconcile of that gateway (no
+   Helm rollout).
+
+   **Verify propagation before the switch.** For every gateway namespace, the
+   ConfigMap must contain the new CA:
+   ```sh
+   for ns in $(kubectl get cm -A -l app.kubernetes.io/component=database \
+       -o jsonpath='{range .items[?(@.metadata.name=="openshell-gateway-db-ca")]}{.metadata.namespace}{"\n"}{end}'); do
+     kubectl -n "$ns" get cm openshell-gateway-db-ca -o jsonpath='{.data.ca\.pem}' | cmp -s - bundle.pem \
+       && echo "$ns ok" || echo "$ns STALE"
+   done
+   ```
+   Do not continue while any namespace reports `STALE`.
 
 4. **Switch the server to the new certificate chain.**
 
@@ -113,7 +127,7 @@ in-memory and a failed attempt is recorded as an `IncompleteFinalization` Event
    DROP ROLE "gw_<id>";
    ```
 
-5. **Tenant Secret** - `openshell-gateway-db-credentials` in the gateway's tenant
+5. **Tenant Secret** - `openshell-gateway-db-uri` in the gateway's tenant
    namespace is removed by the platform's label-based namespace cleanup when the
    gateway namespace is reclaimed. If the namespace was already deleted, the Secret is
    gone. If it persists, delete it manually.

@@ -226,7 +226,7 @@ The GatewayReconciler SHALL translate Gateway resource fields and cluster-derive
 | `true` | `sandboxServiceAccount.create` | Chart creates sandbox SA |
 | `false` | `networkPolicy.enabled` | Disabled -- see NetworkPolicy Decision below |
 | cert-manager present | `certManager.enabled` | Resolved through the shared, refreshable dependency discovery (CTRL-CORE-18); TLS-dependent work is gated per OSG-TLS-01 |
-| DB credentials Secret name | `server.externalDbSecret` | `openshell-gateway-db-credentials` |
+| DB credentials Secret name | `server.externalDbSecret` | `openshell-gateway-db-uri` |
 | Trusted CA ConfigMap name | `server.oidc.caConfigMapName` | `gateway-trusted-ca` (when present) |
 
 #### OIDC Values (conditional)
@@ -472,7 +472,7 @@ Resources have ordering dependencies that the reconciler must respect:
 ```
 
 The key constraints:
-- The DB credentials Secret (`openshell-gateway-db-credentials`) must be created before the Helm install because the chart's Deployment references it via `server.externalDbSecret`. The reconciler ensures this by resolving and provisioning database resources (step 2) before invoking Helm (step 5). If for any reason the Secret is missing at install time, Kubernetes will eventually start the pod once the Secret appears, but the Helm install may report a timeout.
+- The DB credentials Secret (`openshell-gateway-db-uri`) must be created before the Helm install because the chart's Deployment references it via `server.externalDbSecret`. The reconciler ensures this by resolving and provisioning database resources (step 2) before invoking Helm (step 5). If for any reason the Secret is missing at install time, Kubernetes will eventually start the pod once the Secret appears, but the Helm install may report a timeout.
 - The OpenShift SCC binding must be created before the Helm install so that sandbox pods can schedule when the chart creates the Deployment.
 
 ---

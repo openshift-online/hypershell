@@ -3,11 +3,14 @@ package gateway
 import (
 	"context"
 	cryptoRand "crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/url"
@@ -364,7 +367,15 @@ func gatewayDBName(gatewayID string) string {
 // the uri points sslrootcert at helm.DatabaseCAPath, a ConfigMap mounted through
 // server.extraVolumes (see reconcileTenantDatabaseCA), so a CA rotation never
 // rewrites this Secret.
+//
+// This legacy Secret only remains as the password source for gateways
+// provisioned before verify-full: its uri is sslmode=require and is never
+// rewritten. The verified uri goes to tenantGatewayDBURISecretName, which only
+// the updated pod template references, so a pod never sees the new uri without
+// the CA mount.
 const tenantGatewayDBSecretName = "openshell-gateway-db-credentials"
+
+const tenantGatewayDBURISecretName = helm.DatabaseURISecretName
 
 // tenantSSLMode is the TLS mode written into the tenant Secret and the uri the
 // gateway workload consumes: the same as the admin connection.
@@ -417,6 +428,77 @@ func tenantProbeDSN(creds *adminCredentials, pgName, password string) string {
 	return u.String()
 }
 
+// tenantProbeConnector connects like the gateway: the OpenShell build trusts
+// the supplied CA bundle plus the native system roots (SQLx), so the probe's
+// root pool is both. lib/pq replaces the system roots when sslrootcert is
+// set, so TLS is negotiated here (Postgres SSLRequest, then a verified
+// handshake against the host name) and pq speaks over the ready connection
+// with sslmode=disable.
+func tenantProbeConnector(creds *adminCredentials, pgName, password string) (driver.Connector, error) {
+	pool, err := x509.SystemCertPool()
+	if err != nil || pool == nil {
+		pool = x509.NewCertPool()
+	}
+	if !pool.AppendCertsFromPEM([]byte(creds.sslrootcert)) {
+		return nil, fmt.Errorf("admin CA bundle contains no certificates")
+	}
+	u, err := url.Parse(tenantProbeDSN(creds, pgName, password))
+	if err != nil {
+		return nil, fmt.Errorf("parse tenant probe DSN: %w", err)
+	}
+	q := u.Query()
+	q.Set("sslmode", "disable")
+	q.Del("sslrootcert")
+	u.RawQuery = q.Encode()
+	return &tlsConnector{dsn: u.String(), cfg: &tls.Config{RootCAs: pool, ServerName: creds.host, MinVersion: tls.VersionTLS12}}, nil
+}
+
+// tlsConnector is a driver.Connector whose pq dialer upgrades the TCP
+// connection to verified TLS before the Postgres startup message.
+type tlsConnector struct {
+	dsn string
+	cfg *tls.Config
+}
+
+func (c *tlsConnector) Driver() driver.Driver { return &pq.Driver{} }
+
+func (c *tlsConnector) Connect(context.Context) (driver.Conn, error) {
+	return pq.DialOpen(tlsDialer{c.cfg}, c.dsn)
+}
+
+type tlsDialer struct{ cfg *tls.Config }
+
+func (d tlsDialer) Dial(network, address string) (net.Conn, error) {
+	return d.DialTimeout(network, address, 0)
+}
+
+func (d tlsDialer) DialTimeout(network, address string, timeout time.Duration) (net.Conn, error) {
+	conn, err := net.DialTimeout(network, address, timeout)
+	if err != nil {
+		return nil, err
+	}
+	if timeout > 0 {
+		_ = conn.SetDeadline(time.Now().Add(timeout))
+	}
+	// Postgres SSLRequest: length 8, code 80877103. The server answers 'S'.
+	reply := make([]byte, 1)
+	_, err = conn.Write([]byte{0, 0, 0, 8, 4, 210, 22, 47})
+	if err == nil {
+		_, err = io.ReadFull(conn, reply)
+	}
+	if err != nil || reply[0] != 'S' {
+		_ = conn.Close()
+		return nil, fmt.Errorf("tls: server refused SSL (%v)", err)
+	}
+	tconn := tls.Client(conn, d.cfg)
+	if err := tconn.Handshake(); err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("tls: %w", err)
+	}
+	_ = tconn.SetDeadline(time.Time{})
+	return tconn, nil
+}
+
 // tenantProbeMaxAttempts and tenantProbeBaseDelay bound the readiness probe's
 // exponential backoff. The delay doubles from the base, so six attempts wait
 // 200ms, 400ms, 800ms, 1.6s and 3.2s between tries (~6.2s of backoff). That
@@ -456,7 +538,10 @@ func verifyTenantConn(ctx context.Context, creds *adminCredentials, gatewayID, p
 	ctx, cancel := context.WithTimeout(ctx, tenantProbeMaxWait)
 	defer cancel()
 
-	dsn := tenantProbeDSN(creds, pgName, password)
+	connector, err := tenantProbeConnector(creds, pgName, password)
+	if err != nil {
+		return fmt.Errorf("verify tenant connection for gateway %s: %w", gatewayID, err)
+	}
 	var last error
 	for attempt := 0; attempt < tenantProbeMaxAttempts; attempt++ {
 		if attempt > 0 {
@@ -468,7 +553,7 @@ func verifyTenantConn(ctx context.Context, creds *adminCredentials, gatewayID, p
 			case <-time.After(delay):
 			}
 		}
-		last = pingTenant(ctx, dsn)
+		last = pingTenant(ctx, connector)
 		if last == nil {
 			slog.InfoContext(ctx, "Verified tenant database connection", "gateway_id", gatewayID)
 			return nil
@@ -483,11 +568,8 @@ func verifyTenantConn(ctx context.Context, creds *adminCredentials, gatewayID, p
 // pingTenant opens a short-lived tenant connection and pings it, always closing
 // the connection before returning. The ping error is returned unwrapped so
 // verifyTenantConn can classify it with connErrorCategory.
-func pingTenant(ctx context.Context, dsn string) error {
-	db, err := sql.Open("postgres", dsn)
-	if err != nil {
-		return fmt.Errorf("open tenant connection: %w", err)
-	}
+func pingTenant(ctx context.Context, connector driver.Connector) error {
+	db := sql.OpenDB(connector)
 	db.SetMaxOpenConns(1)
 	defer func() {
 		if cerr := db.Close(); cerr != nil {
@@ -685,13 +767,21 @@ func ReconcileGatewayDatabase(
 
 	// Password: reuse the one in the existing tenant Secret, or generate a new one.
 	password := ""
-	existingSecret, secretErr := clientset.CoreV1().Secrets(tenantNamespace).Get(ctx, tenantGatewayDBSecretName, metav1.GetOptions{})
+	existingSecret, secretErr := clientset.CoreV1().Secrets(tenantNamespace).Get(ctx, tenantGatewayDBURISecretName, metav1.GetOptions{})
 	if secretErr != nil && !k8serrors.IsNotFound(secretErr) {
-		return fmt.Errorf("get gateway credentials secret %s/%s: %w", tenantNamespace, tenantGatewayDBSecretName, secretErr)
+		return fmt.Errorf("get gateway credentials secret %s/%s: %w", tenantNamespace, tenantGatewayDBURISecretName, secretErr)
 	}
 	secretExists := secretErr == nil
 	if secretExists {
 		password = string(existingSecret.Data["password"])
+	} else {
+		legacy, err := clientset.CoreV1().Secrets(tenantNamespace).Get(ctx, tenantGatewayDBSecretName, metav1.GetOptions{})
+		if err != nil && !k8serrors.IsNotFound(err) {
+			return fmt.Errorf("get gateway credentials secret %s/%s: %w", tenantNamespace, tenantGatewayDBSecretName, err)
+		}
+		if err == nil {
+			password = string(legacy.Data["password"])
+		}
 	}
 
 	freshPassword := password == ""
@@ -754,7 +844,7 @@ func ReconcileGatewayDatabase(
 	if !secretExists {
 		secret := &corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{
-				Name:      tenantGatewayDBSecretName,
+				Name:      tenantGatewayDBURISecretName,
 				Namespace: tenantNamespace,
 				Labels:    desiredLabels,
 			},
@@ -762,9 +852,9 @@ func ReconcileGatewayDatabase(
 			Data: desiredData,
 		}
 		if _, err := clientset.CoreV1().Secrets(tenantNamespace).Create(ctx, secret, metav1.CreateOptions{}); err != nil {
-			return fmt.Errorf("create gateway credentials secret %s/%s: %w", tenantNamespace, tenantGatewayDBSecretName, err)
+			return fmt.Errorf("create gateway credentials secret %s/%s: %w", tenantNamespace, tenantGatewayDBURISecretName, err)
 		}
-		slog.InfoContext(ctx, "Created gateway credentials secret", "secret", tenantGatewayDBSecretName, "namespace", tenantNamespace)
+		slog.InfoContext(ctx, "Created gateway credentials secret", "secret", tenantGatewayDBURISecretName, "namespace", tenantNamespace)
 	} else {
 		updated := existingSecret.DeepCopy()
 		if updated.Labels == nil {
@@ -776,13 +866,39 @@ func ReconcileGatewayDatabase(
 		updated.Data = desiredData
 		if !reflect.DeepEqual(existingSecret.Data, updated.Data) || !reflect.DeepEqual(existingSecret.Labels, updated.Labels) {
 			if _, err := clientset.CoreV1().Secrets(tenantNamespace).Update(ctx, updated, metav1.UpdateOptions{}); err != nil {
-				return fmt.Errorf("update gateway credentials secret %s/%s: %w", tenantNamespace, tenantGatewayDBSecretName, err)
+				return fmt.Errorf("update gateway credentials secret %s/%s: %w", tenantNamespace, tenantGatewayDBURISecretName, err)
 			}
 		}
 	}
 
 	slog.InfoContext(ctx, "Database provisioning complete", "gateway_id", gatewayID, "namespace", tenantNamespace)
 	return nil
+}
+
+// TenantDatabaseNeedsMigration reports whether the gateway still lacks the
+// verify-full uri Secret, so a converged gateway provisioned before
+// verify-full is re-provisioned without a spec change.
+func TenantDatabaseNeedsMigration(ctx context.Context, clientset kubernetes.Interface, namespace string) (bool, error) {
+	_, err := clientset.CoreV1().Secrets(namespace).Get(ctx, tenantGatewayDBURISecretName, metav1.GetOptions{})
+	if k8serrors.IsNotFound(err) {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("get gateway credentials secret %s/%s: %w", namespace, tenantGatewayDBURISecretName, err)
+	}
+	return false, nil
+}
+
+// RefreshDatabaseCA copies the current admin CA bundle into the tenant CA
+// ConfigMap. The converged-gateway path calls it so a CA rotation reaches the
+// mounted file without a Helm rollout; kubelet propagates ConfigMap updates to
+// running pods.
+func RefreshDatabaseCA(ctx context.Context, clientset kubernetes.Interface, namespace string, cfg DatabaseConfig) error {
+	creds, err := readAdminCredentials(cfg.AdminCredentialsDir)
+	if err != nil {
+		return fmt.Errorf("read admin credentials: %w", err)
+	}
+	return reconcileTenantDatabaseCA(ctx, clientset, namespace, creds.sslrootcert)
 }
 
 // reconcileTenantDatabaseCA creates or updates the tenant-namespace ConfigMap
