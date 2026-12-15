@@ -55,6 +55,14 @@ spec:
 A non-protected ref correctly receives the exchange but **no role** - scope working
 as designed, not a bug.
 
+For a `github` provider the subject keys are `repository` (required), `ref`,
+`ref_protected`, `environment`, `workflow_ref`, and `events`. `events` lists the
+GitHub events (the `event_name` claim) whose runs may use the trust. When the
+subject does not set `events`, the CI token broker accepts only `push`, `schedule`,
+and `workflow_dispatch` runs (PLAT-DATA-25, "Event rule"). `gitlab` and `forgejo`
+providers have no `events` key. To require a GitHub Environment or to allow other
+events, see [Require a GitHub Environment](#require-a-github-environment).
+
 ## Step 2 - Find your gateway's audience
 
 The token-exchange `audience` is the gateway's Keycloak client id, which is the
@@ -285,6 +293,132 @@ for _ in 1 2 3 4 5; do
 done
 ```
 
+## Require a GitHub Environment
+
+A trust that matches only the repository lets every job of that repository get a
+token, including a job that a pull request changed. To put a human approval and a
+branch rule in front of the token, require a GitHub Environment (PLAT-CITR-26). The
+same steps apply to a `CITrust` and to a federated credential of an imported
+PlatformServiceAccount.
+
+### 1. Create the Environment in the repository
+
+In the repository, open **Settings > Environments > New environment** and create the
+Environment, for example `deploy-ci`. Then set:
+
+- **Required reviewers**: the people or teams who must approve each job that uses
+  the Environment.
+- **Deployment branches and tags**: choose **Selected branches and tags** and add
+  only the protected branches that may use the trust, for example `main`.
+
+A repository admin can do the same with the GitHub API:
+
+```shell
+gh api -X PUT repos/<owner>/<repo>/environments/deploy-ci --input - <<'EOF'
+{
+  "reviewers": [{"type": "Team", "id": <team id>}],
+  "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}
+}
+EOF
+gh api -X POST repos/<owner>/<repo>/environments/deploy-ci/deployment-branch-policies \
+  -f name=main -f type=branch
+```
+
+### 2. Declare the Environment on the job
+
+Declare `environment: <name>` on the job that requests the token. GitHub then puts
+the Environment name in the job's OIDC token as the `environment` claim, after the
+reviewers approve the job:
+
+```yaml
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: deploy-ci
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Mint the OIDC token and exchange it
+        run: ...   # as in Step 3 or the broker example above
+```
+
+### 3. Set `environment` on the trust
+
+Set the same name on the `CITrust` or on the federated credential.
+
+With `hsctl`:
+
+```shell
+hsctl create ciTrust --ci-provider-id <provider id> --gateway-id <gateway id> \
+  --role openshell-user --repository <owner>/<repo> --environment deploy-ci
+```
+
+`hsctl get ciTrust` then prints `subject.environment` and writes a line to standard
+error that says the trust requires that environment.
+
+In a `CITrust` manifest, set `spec.subject.environment`:
+
+```yaml
+spec:
+  ci_provider_id: github-actions
+  gateway_id: agents-gateway
+  subject:
+    repository: <owner>/<repo>
+    environment: deploy-ci
+  role: openshell-user
+```
+
+For an imported PlatformServiceAccount, set
+`spec.federated_credentials[].subject.environment` in its `.hypershell` manifest. See
+[`.hypershell/base/platform/fullsend-hosted-psa.yaml`](../../.hypershell/base/platform/fullsend-hosted-psa.yaml).
+Only the import can set federated credentials; no `hsctl` command sets them.
+
+### 4. Set `events` when the workflow runs on other events
+
+By default the broker accepts only `push`, `schedule`, and `workflow_dispatch` runs.
+If the workflow that requests the token also runs on other events, list every event
+that may use the trust in `events`. The list replaces the default, so also list the
+default events that you still need. For example, for a workflow that runs on
+`issues` and `workflow_run` as well as the default events:
+
+```shell
+hsctl create ciTrust --ci-provider-id <provider id> --gateway-id <gateway id> \
+  --role openshell-user --repository <owner>/<repo> --environment deploy-ci \
+  --events issues,workflow_run,push,schedule,workflow_dispatch
+```
+
+`--events` takes a comma-separated list and can be repeated. In a manifest:
+
+```yaml
+  subject:
+    repository: <owner>/<repo>
+    environment: deploy-ci
+    events: [issues, workflow_run, push, schedule, workflow_dispatch]
+```
+
+The same `events` key applies under `spec.federated_credentials[].subject`. An event
+name is lowercase letters, digits, and `_`; a list has 1 to 20 distinct names.
+
+### What is refused
+
+- A job that declares no environment, a job that runs in another environment, and a
+  run of an event that the trust does not list all get the same
+  `403 ci_token_rejected` from the broker, with the same body as a token that no
+  trust matches. Do not retry it; fix the workflow or the trust.
+- `pull_request_target` never gets a token. The broker refuses it for every trust,
+  and you cannot list it: the API server refuses a `CITrust` write or a
+  `.hypershell` import with `event_not_allowed` (`hsctl` prints that reason and
+  exits non-zero).
+
+### Keep the protection rules in place
+
+HyperShell trusts the signed `environment` claim in the CI token. It cannot see or
+check the Environment's protection rules. If someone removes the required reviewers
+or widens the deployment-branch policy, a job in that Environment still gets a
+token. The repository must keep the reviewers and the branch policy in place, and
+should limit who can change them (repository admins only).
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
@@ -292,6 +426,8 @@ done
 | Exchange returns `invalid_token` / wrong audience | `audience` is the gateway name, not its id; or wrong gateway | Use the gateway's resource id (Step 2). |
 | Exchange succeeds but `hypershell.roles` is null | Ref is not protected, or claims do not match the `CITrust` subject | Run on a protected ref; check `subject.repository`/`ref_protected`. |
 | Exchange succeeds, role present, but nothing realized in Keycloak | The gateway's assigned cluster has CI federation disabled | Enable CI on that cluster, or re-home the gateway (PLAT-CITR-13/14). |
+| Broker returns `403 ci_token_rejected` for an `issues`, `pull_request`, or `workflow_run` run but works for `push` | The trust does not list that event; without `events` only `push`, `schedule`, and `workflow_dispatch` are accepted | Add the event to `subject.events` ([Require a GitHub Environment](#require-a-github-environment), step 4). `pull_request_target` can never be added. |
+| Broker returns `403 ci_token_rejected` after `environment` was set on the trust | The job does not declare that Environment, or runs in another one | Add `environment: <name>` to the job that requests the token. |
 | Sandbox RPCs return `UNIMPLEMENTED` | Gateway build too old | Roll the gateway to v0.1.8+ (control-plane `GATEWAY_IMAGE` default). |
 | `User already exists` / `invalid_token` on a second protected ref | Keycloak IdP first-broker-login links federated identity per subject | Known multi-ref limitation; delete the brokered `gh:<repo>` user, or use main-only CI for now. |
 

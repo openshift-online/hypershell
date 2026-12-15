@@ -312,6 +312,48 @@
       "source": {}
     },
     {
+      "id": "collection:/api/hypershell/ext/ci_trusts/options:#/schemas/CITrustOptions",
+      "kind": "collection",
+      "schemaRef": "#/schemas/CITrustOptions",
+      "label": "CITrustOptions",
+      "defaultSort": "broker_available",
+      "columns": [
+        {
+          "property": "broker_available",
+          "label": "BROKER AVAILABLE",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "can_manage",
+          "label": "CAN MANAGE",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "gateway_id",
+          "label": "GATEWAY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "providers_total",
+          "label": "PROVIDERS TOTAL",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        }
+      ],
+      "operationIds": [
+        "getCITrustOptions"
+      ],
+      "capabilities": [
+        "get"
+      ],
+      "getOperationId": "getCITrustOptions",
+      "source": {}
+    },
+    {
       "id": "collection:/api/hypershell/ext/ci_trusts:#/schemas/CITrust",
       "kind": "collection",
       "schemaRef": "#/schemas/CITrust",
@@ -9354,6 +9396,55 @@
         "get"
       ],
       "summary": "Get a CI trust by ID",
+      "presentation": {}
+    },
+    {
+      "id": "getCITrustOptions",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/ext/ci_trusts/options"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "gateway_id",
+          "in": "query",
+          "required": true,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "The gateway whose CI trust options are returned"
+        }
+      ],
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "get"
+      ],
+      "summary": "CI trust options of a gateway",
       "presentation": {}
     },
     {

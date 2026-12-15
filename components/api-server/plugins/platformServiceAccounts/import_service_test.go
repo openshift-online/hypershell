@@ -79,7 +79,8 @@ func TestCheckDeclaration_OrderAndReasons(t *testing.T) {
 			d.FederatedCredentials = append(d.FederatedCredentials, d.FederatedCredentials[0])
 		}, codes.InvalidArgument, ReasonInvalidContent, `"main"`},
 		{"unknown provider", true, false, func(d *importDeclaration) { d.FederatedCredentials[0].CIProviderID = "missing" }, codes.InvalidArgument, ReasonInvalidContent, `"main"`},
-		{"subject invalid for forge", true, false, func(d *importDeclaration) { d.FederatedCredentials[0].SubjectProjectPath = ptr("acme/app") }, codes.InvalidArgument, ReasonInvalidContent, "project_path"},
+		{"subject key the forge does not define", true, false, func(d *importDeclaration) { d.FederatedCredentials[0].SubjectProjectPath = ptr("acme/app") }, codes.InvalidArgument, "field_not_supported_by_provider", "project_path"},
+		{"subject lacks the required key", true, false, func(d *importDeclaration) { d.FederatedCredentials[0].SubjectRepository = nil }, codes.InvalidArgument, ReasonInvalidContent, "repository"},
 		{"content break wins over foreign repository", true, false, func(d *importDeclaration) {
 			d.FederatedCredentials[0].SubjectRepository = ptr("acme/other")
 			d.CostCenter = ptr("bad value")

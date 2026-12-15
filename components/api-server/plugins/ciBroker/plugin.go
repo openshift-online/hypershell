@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/openshift-online/hypershell/components/api-server/pkg/apiserver"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/cibrokerstatus"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/environments"
 	"github.com/prometheus/client_golang/prometheus"
@@ -92,6 +93,8 @@ func Configure(env *environments.Env) error {
 		slog.Info("CI token broker uses the public federation client (" + EnvPublicClient + ")")
 	}
 	configured = &cfg
+	// The CI trust options report broker_available from this (PLAT-CITR-27).
+	cibrokerstatus.SetAvailable(cfg.Enabled())
 	return nil
 }
 

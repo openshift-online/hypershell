@@ -128,3 +128,20 @@ func migrationAddSourceCommit() *gormigrate.Migration {
 		},
 	}
 }
+
+// migrationAddSubjectEvents adds the nullable subject_events column of a
+// federated credential: the GitHub event allowlist (PLAT-DATA-25, PLAT-PSA-24),
+// stored as a sorted JSON array. It is additive: existing rows keep NULL, so
+// the broker applies the default list to them.
+func migrationAddSubjectEvents() *gormigrate.Migration {
+	const creds = "platform_service_account_federated_credentials"
+	return &gormigrate.Migration{
+		ID: "2026121410000001",
+		Migrate: func(tx *gorm.DB) error {
+			return tx.Exec("ALTER TABLE " + creds + " ADD COLUMN IF NOT EXISTS subject_events jsonb").Error
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Exec("ALTER TABLE " + creds + " DROP COLUMN IF EXISTS subject_events").Error
+		},
+	}
+}

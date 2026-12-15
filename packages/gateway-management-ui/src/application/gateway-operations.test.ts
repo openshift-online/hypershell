@@ -93,6 +93,10 @@ function setup() {
     findGrantablePlatformServiceAccounts,
     getPlatformServiceAccountSubject: vi.fn().mockResolvedValue("sub-1"),
     lookupGatewayAccessServiceAccount,
+    createCiTrust: vi.fn().mockResolvedValue({ id: "cit-1" }),
+    deleteCiTrust: vi.fn().mockResolvedValue(undefined),
+    getCiTrustOptions: vi.fn().mockResolvedValue({ providers: [] }),
+    listCiTrusts: vi.fn().mockResolvedValue({ items: [], total: 0 }),
   };
   const operations = createGatewayOperations({
     controlPlane,
@@ -271,6 +275,31 @@ describe("gateway application operations", () => {
       "lookup-access-service-account",
       (operations: ReturnType<typeof setup>["operations"]) =>
         operations.lookupGatewayAccessServiceAccount("gateway-1", " hs-psa-1 "),
+    ],
+    [
+      "list-ci-trusts",
+      (operations: ReturnType<typeof setup>["operations"]) =>
+        operations.listCiTrusts?.("gateway-1", { page: 1, size: 20 }),
+    ],
+    [
+      "get-ci-trust-options",
+      (operations: ReturnType<typeof setup>["operations"]) =>
+        operations.getCiTrustOptions?.("gateway-1"),
+    ],
+    [
+      "create-ci-trust",
+      (operations: ReturnType<typeof setup>["operations"]) =>
+        operations.createCiTrust?.({
+          ciProviderId: "prov-1",
+          gatewayId: "gateway-1",
+          role: "openshell-user",
+          subject: { events: ["push"], repository: "acme/app" },
+        }),
+    ],
+    [
+      "delete-ci-trust",
+      (operations: ReturnType<typeof setup>["operations"]) =>
+        operations.deleteCiTrust?.("cit-1"),
     ],
   ] as const)(
     "publishes one successful %s workflow and dependency outcome",
@@ -456,5 +485,66 @@ describe("gateway application operations", () => {
         allowedConsumers.includes("trace"),
       ),
     ).toBe(true);
+  });
+});
+
+describe("CI trust application operations", () => {
+  // Verifies: WEB-CIT-12
+  it("never puts a subject value, an event name, or the workflow hint in a probe", async () => {
+    const { operations, received } = setup();
+
+    await operations.createCiTrust?.({
+      ciProviderId: "prov-1",
+      gatewayId: "gateway-1",
+      name: "acme-app-ci",
+      role: "openshell-user",
+      subject: {
+        environment: "production",
+        events: ["push", "release"],
+        repository: "acme/app",
+      },
+    });
+
+    const serialized = JSON.stringify(received);
+    for (const value of [
+      "acme/app",
+      "production",
+      "release",
+      "acme-app-ci",
+      "prov-1",
+    ]) {
+      expect(serialized).not.toContain(value);
+    }
+  });
+
+  // Verifies: WEB-CIT-12
+  it("fails the CI trust operations when the host lacks them", async () => {
+    const { controlPlane, operations, received } = setup();
+    delete controlPlane.listCiTrusts;
+    delete controlPlane.getCiTrustOptions;
+    delete controlPlane.createCiTrust;
+    delete controlPlane.deleteCiTrust;
+
+    await expect(
+      operations.listCiTrusts?.("gateway-1", { page: 1, size: 20 }),
+    ).rejects.toMatchObject({ kind: "unknown" });
+    await expect(operations.getCiTrustOptions?.("gateway-1")).rejects.toThrow(
+      GatewayOperationError,
+    );
+    await expect(operations.deleteCiTrust?.("cit-1")).rejects.toThrow(
+      GatewayOperationError,
+    );
+    await expect(
+      operations.createCiTrust?.({
+        ciProviderId: "prov-1",
+        gatewayId: "gateway-1",
+        role: "openshell-user",
+        subject: {},
+      }),
+    ).rejects.toThrow(GatewayOperationError);
+    expect(received.at(-1)?.fields).toMatchObject({
+      action: "create-ci-trust",
+      outcome: "failed",
+    });
   });
 });

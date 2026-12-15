@@ -43,6 +43,9 @@ message CITrust {
   // x-hypershell-import-commit-sha metadata of an import write, never from a
   // request body. Empty for a resource created through the REST API.
   optional string source_commit_sha = 20;
+  // subject_events is the GitHub event list (data-model.spec.md PLAT-DATA-25);
+  // unset means the broker's default list (push, schedule, workflow_dispatch).
+  CISubjectEvents subject_events = 21;
 }
 
 message GetCITrustRequest {
@@ -71,6 +74,8 @@ message CreateCITrustRequest {
   optional string repository_id = 10;
   // subject_workflow_ref matches the GitHub job_workflow_ref claim (PLAT-DATA-25).
   optional string subject_workflow_ref = 11;
+  // subject_events is the GitHub event list (PLAT-DATA-25); unset sets no list.
+  CISubjectEvents subject_events = 12;
 }
 
 message CreateCITrustResponse {
@@ -95,6 +100,13 @@ message UpdateCITrustRequest {
   optional string subject_project_path = 11;
   // subject_workflow_ref matches the GitHub job_workflow_ref claim (PLAT-DATA-25).
   optional string subject_workflow_ref = 12;
+  // subject_events replaces the stored GitHub event list when set (PLAT-DATA-25).
+  CISubjectEvents subject_events = 13;
+  // clear_subject_events removes the stored event list. Only the declarative
+  // import sets it, because an import update replaces the whole subject and a
+  // manifest that omits events clears the list (PLAT-CITR-10). It is refused
+  // together with subject_events.
+  bool clear_subject_events = 14;
 }
 
 message UpdateCITrustResponse {

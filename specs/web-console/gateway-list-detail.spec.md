@@ -4,7 +4,7 @@
 **Status:** Draft
 **Applies to:** `packages/gateway-management-ui` (gateway list, detail pages, connection guidance, application shell), `components/web-console` (host routes, BFF, composition root)
 **Parent:** `web-console/architecture.spec.md` -- console stack and trust boundaries
-**Related:** [Issue #976](https://github.com/openshift-online/hypershell/issues/976) - default-workspace UI feedback and opt-out; `web-console/gateway-access-management.spec.md` -- user access tab; `web-console/homepage.spec.md` -- attention continuity from homepage; `platform/openshell-gateway.spec.md` -- gateway provisioning states; `platform/openshell-gateway-service-accounts.spec.md` -- gateway service account lifecycle; `platform/platform-service-accounts.spec.md` (PLAT-PSA) and `web-console/platform-service-accounts.spec.md` (WEB-PSA) -- platform service accounts, the automation identities that span gateways; `platform/data-model.spec.md` (PLAT-DATA-36) -- gateway creator fields; `platform/default-workspace-membership-bootstrap.spec.md` -- default-workspace membership and visibility; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`
+**Related:** [Issue #976](https://github.com/openshift-online/hypershell/issues/976) - default-workspace UI feedback and opt-out; `web-console/gateway-access-management.spec.md` -- user access tab; `web-console/gateway-ci-trusts.spec.md` (WEB-CIT) -- CI trusts tab; `web-console/homepage.spec.md` -- attention continuity from homepage; `platform/openshell-gateway.spec.md` -- gateway provisioning states; `platform/openshell-gateway-service-accounts.spec.md` -- gateway service account lifecycle; `platform/platform-service-accounts.spec.md` (PLAT-PSA) and `web-console/platform-service-accounts.spec.md` (WEB-PSA) -- platform service accounts, the automation identities that span gateways; `platform/data-model.spec.md` (PLAT-DATA-36) -- gateway creator fields; `platform/default-workspace-membership-bootstrap.spec.md` -- default-workspace membership and visibility; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`
 **Design reference:** `specs/web-console/mockups/gateways/gateway-list.stories.tsx`, `specs/web-console/mockups/gateways/gateway-detail.stories.tsx` (design intent, not a contract)
 
 The platform service account changes (WEB-GLIS-02, WEB-GLIS-09, WEB-GLIS-12, WEB-GLIS-16, WEB-GLIS-28) are shown in this interactive mockup (design intent, not a contract). It shows whole pages; only the regions those requirements describe are part of this specification:
@@ -265,6 +265,8 @@ The gateway detail page SHALL show these tabs in order:
 2. **Connection**
 3. **User access**
 4. **Gateway service accounts** (WEB-GLIS-28)
+5. **Policies** (WEB-GLIS-26)
+6. **CI trusts** (`web-console/gateway-ci-trusts.spec.md`, WEB-CIT-01)
 
 The **Details** tab SHALL be the first and default tab. Tab navigation SHALL use the existing `?tab=` URL routing. The tab bar and tab content SHALL use white backgrounds. The console SHALL remove the divider between the page header and tabs, using white space to separate the regions and reduce horizontal gray lines.
 
@@ -950,13 +952,14 @@ The console SHALL block changing or removing the final owner before a confirmati
 
 ### Requirement: WEB-GLIS-21 -- Tab Loading and Refresh
 
-Tab panels SHALL mount on entry and unmount on exit. **User access** and **Gateway service accounts** SHALL fetch only while their tab is active. Each list query SHALL have a 5-second stale time. Returning to a tab SHALL show cached data and refetch automatically only if the cache is stale.
+Tab panels SHALL mount on entry and unmount on exit. **User access**, **Gateway service accounts**, and **CI trusts** SHALL fetch only while their tab is active. Each list query SHALL have a 5-second stale time. Returning to a tab SHALL show cached data and refetch automatically only if the cache is stale.
 
 Each tab's refresh button SHALL scope its refresh to that tab's query:
 
 - **Details** and **Connection**: Gateway details
 - **User access**: access list
 - **Gateway service accounts**: gateway service account list
+- **CI trusts**: CI trust list and CI trust options (WEB-CIT-01)
 
 The console SHALL keep the user informed with the dashboard-style last-refreshed treatment where the page already supports it.
 
@@ -1125,8 +1128,8 @@ The production pages SHALL keep their established icon choices, descriptions, ca
 
 ### Requirement: WEB-GLIS-26 -- Read-Only Policies Tab
 
-The gateway detail page SHALL add a fifth tab, **Policies**, after the tabs defined in
-WEB-GLIS-07, readable at every access level (owner, admin, viewer). It SHALL be
+The gateway detail page SHALL add a fifth tab, **Policies**, after the first four tabs
+defined in WEB-GLIS-07, readable at every access level (owner, admin, viewer). It SHALL be
 read-only: a gateway user never authors, edits, or changes the mode of a policy
 (policy authoring lives in the admin console, WEB-PADM). The tab SHALL read `GET
 /gateways/{id}/effective_policies` (PLAT-PGP-19) and SHALL present, from that response:

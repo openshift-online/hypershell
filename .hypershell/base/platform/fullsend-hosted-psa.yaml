@@ -9,8 +9,11 @@
 # imported account may only trust its own Repository). Owners come from this
 # manifest; they can see and disable the account, and git is the source of truth.
 #
-# Until the importer supports PlatformServiceAccount, the RepositoryReconciler
-# logs "ignoring non-importable kind" and skips this file.
+# events lists every trigger of fullsend.yml. The broker accepts only the listed
+# events, and without the key only push, schedule, and workflow_dispatch
+# (PLAT-DATA-25 "Event rule", SDLC-HOST-08). Keep it in step with the workflow's
+# on: block. pull_request_target can never be listed (event_not_allowed).
+
 apiVersion: hypershell.redhat.io/v1
 kind: PlatformServiceAccount
 metadata:
@@ -26,3 +29,4 @@ spec:
         repository: openshift-online/hypershell
         environment: fullsend
         workflow_ref: openshift-online/hypershell/.github/workflows/fullsend.yml@refs/heads/main
+        events: [issues, workflow_run, push, schedule, workflow_dispatch]

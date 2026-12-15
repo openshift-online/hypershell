@@ -2,6 +2,7 @@ package cisubject
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -105,7 +106,21 @@ func TestMatches(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := Matches(tc.subject, tc.claims); got != tc.want {
+			// These cases exercise the key comparisons; the event rule has
+			// its own test, so a github token carries a default event.
+			forge := ForgeGitHub
+			if tc.subject.ProjectPath != nil {
+				forge = ForgeGitLab
+			}
+			claims := tc.claims
+			if claims != nil && forge == ForgeGitHub {
+				claims = make(map[string]any, len(tc.claims)+1)
+				for k, v := range tc.claims {
+					claims[k] = v
+				}
+				claims["event_name"] = "push"
+			}
+			if got := Matches(forge, tc.subject, claims); got != tc.want {
 				t.Errorf("Matches() = %v, want %v", got, tc.want)
 			}
 		})
@@ -130,5 +145,150 @@ func TestSubjectEqual(t *testing.T) {
 		if base.Equal(other) || other.Equal(base) {
 			t.Errorf("%s: different subjects compare equal", name)
 		}
+	}
+}
+
+func evs(names ...string) *[]string { return &names }
+
+// Verifies: PLAT-DATA-25.07, PLAT-DATA-25.08, PLAT-DATA-25.09, PLAT-DATA-25.10
+func TestValidateEvents(t *testing.T) {
+	many := make([]string, 21)
+	for i := range many {
+		many[i] = "e" + string(rune('a'+i))
+	}
+	tests := []struct {
+		name     string
+		forge    string
+		subject  Subject
+		wantErr  bool
+		wantCode string
+		wantKey  string
+	}{
+		{"github events accepted", ForgeGitHub, Subject{Repository: str("o/r"), Events: evs("workflow_run", "issues", "push")}, false, "", ""},
+		{"merge_group accepted without a HyperShell list", ForgeGitHub, Subject{Repository: str("o/r"), Events: evs("merge_group")}, false, "", ""},
+		{"20 names accepted", ForgeGitHub, Subject{Repository: str("o/r"), Events: evs(many[:20]...)}, false, "", ""},
+		{"64 character name accepted", ForgeGitHub, Subject{Repository: str("o/r"), Events: evs("a" + strings.Repeat("b", 63))}, false, "", ""},
+		{"pull_request_target refused", ForgeGitHub, Subject{Repository: str("o/r"), Events: evs("push", "pull_request_target")}, true, CodeEventNotAllowed, KeyEvents},
+		{"gitlab events not supported", ForgeGitLab, Subject{ProjectPath: str("g/p"), Events: evs("push")}, true, CodeFieldNotSupported, KeyEvents},
+		{"forgejo events not supported", ForgeForgejo, Subject{Repository: str("o/r"), Events: evs("push")}, true, CodeFieldNotSupported, KeyEvents},
+		{"gitlab empty events still not supported", ForgeGitLab, Subject{ProjectPath: str("g/p"), Events: evs()}, true, CodeFieldNotSupported, KeyEvents},
+		{"empty list", ForgeGitHub, Subject{Repository: str("o/r"), Events: evs()}, true, CodeInvalid, KeyEvents},
+		{"21 names", ForgeGitHub, Subject{Repository: str("o/r"), Events: evs(many...)}, true, CodeInvalid, KeyEvents},
+		{"duplicate", ForgeGitHub, Subject{Repository: str("o/r"), Events: evs("push", "push")}, true, CodeInvalid, KeyEvents},
+		{"upper case", ForgeGitHub, Subject{Repository: str("o/r"), Events: evs("Push")}, true, CodeInvalid, KeyEvents},
+		{"hyphen", ForgeGitHub, Subject{Repository: str("o/r"), Events: evs("pull-request")}, true, CodeInvalid, KeyEvents},
+		{"leading digit", ForgeGitHub, Subject{Repository: str("o/r"), Events: evs("1push")}, true, CodeInvalid, KeyEvents},
+		{"65 characters", ForgeGitHub, Subject{Repository: str("o/r"), Events: evs("a" + strings.Repeat("b", 64))}, true, CodeInvalid, KeyEvents},
+		{"empty name", ForgeGitHub, Subject{Repository: str("o/r"), Events: evs("")}, true, CodeInvalid, KeyEvents},
+		// Order: unsupported key before pull_request_target before invalid.
+		{"unsupported key wins over pull_request_target", ForgeGitHub, Subject{Repository: str("o/r"), ProjectPath: str("g/p"), Events: evs("pull_request_target")}, true, CodeFieldNotSupported, KeyProjectPath},
+		{"pull_request_target wins over missing required key", ForgeGitHub, Subject{Events: evs("pull_request_target", "Bad", "Bad")}, true, CodeEventNotAllowed, KeyEvents},
+		{"unsupported key wins over empty value", ForgeGitLab, Subject{ProjectPath: str(""), WorkflowRef: str("w")}, true, CodeFieldNotSupported, KeyWorkflowRef},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := Validate(tc.forge, tc.subject)
+			if !tc.wantErr {
+				if err != nil {
+					t.Fatalf("Validate() = %v, want nil", err)
+				}
+				return
+			}
+			var verr *ValidationError
+			if !errors.As(err, &verr) {
+				t.Fatalf("Validate() = %v (%T), want *ValidationError", err, err)
+			}
+			if verr.Code != tc.wantCode || Code(err) != tc.wantCode {
+				t.Errorf("Code = %q, want %q (error %q)", verr.Code, tc.wantCode, err)
+			}
+			if verr.Key != tc.wantKey {
+				t.Errorf("Key = %q, want %q", verr.Key, tc.wantKey)
+			}
+			if tc.wantCode != "" && !strings.HasPrefix(err.Error(), tc.wantCode+": ") {
+				t.Errorf("Error() = %q, want prefix %q", err.Error(), tc.wantCode+": ")
+			}
+			if tc.wantCode == CodeFieldNotSupported && !strings.Contains(err.Error(), tc.wantKey) {
+				t.Errorf("Error() = %q, want it to name %q", err.Error(), tc.wantKey)
+			}
+		})
+	}
+}
+
+// Verifies: PLAT-DATA-25.11
+func TestMatchEventRule(t *testing.T) {
+	const repo = "acme/app"
+	listed := Subject{Repository: str(repo), Events: evs("issues")}
+	unset := Subject{Repository: str(repo)}
+	tok := func(event any) map[string]any {
+		c := map[string]any{"repository": repo}
+		if event != nil {
+			c["event_name"] = event
+		}
+		return c
+	}
+	tests := []struct {
+		name    string
+		forge   string
+		subject Subject
+		claims  map[string]any
+		want    MatchResult
+	}{
+		{"listed issues accepts issues", ForgeGitHub, listed, tok("issues"), Matched},
+		{"listed issues refuses push", ForgeGitHub, listed, tok("push"), EventNotListed},
+		{"listed refuses missing event_name", ForgeGitHub, listed, tok(nil), EventNotListed},
+		{"default accepts push", ForgeGitHub, unset, tok("push"), Matched},
+		{"default accepts schedule", ForgeGitHub, unset, tok("schedule"), Matched},
+		{"default accepts workflow_dispatch", ForgeGitHub, unset, tok("workflow_dispatch"), Matched},
+		{"default refuses issues", ForgeGitHub, unset, tok("issues"), EventNotListed},
+		{"default refuses issue_comment", ForgeGitHub, unset, tok("issue_comment"), EventNotListed},
+		{"default refuses pull_request", ForgeGitHub, unset, tok("pull_request"), EventNotListed},
+		{"default refuses workflow_run", ForgeGitHub, unset, tok("workflow_run"), EventNotListed},
+		{"default refuses missing event_name", ForgeGitHub, unset, tok(nil), EventNotListed},
+		{"non-string event_name", ForgeGitHub, unset, tok(1), EventNotListed},
+		{"case-sensitive event", ForgeGitHub, unset, tok("Push"), EventNotListed},
+		{"forge is case-insensitive", "GitHub", unset, tok("issues"), EventNotListed},
+		{"other key mismatch is NoMatch", ForgeGitHub, listed, map[string]any{"repository": "acme/other", "event_name": "issues"}, NoMatch},
+		{"environment required and missing is NoMatch", ForgeGitHub, Subject{Repository: str(repo), Environment: str("prod")}, tok("push"), NoMatch},
+		{"environment prod accepts prod", ForgeGitHub, Subject{Repository: str(repo), Environment: str("prod")}, map[string]any{"repository": repo, "environment": "prod", "event_name": "push"}, Matched},
+		{"gitlab has no event rule", ForgeGitLab, Subject{ProjectPath: str("g/p")}, map[string]any{"project_path": "g/p"}, Matched},
+		{"forgejo has no event rule", ForgeForgejo, Subject{Repository: str(repo)}, tok(nil), Matched},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := Match(tc.forge, tc.subject, tc.claims); got != tc.want {
+				t.Errorf("Match() = %v, want %v", got, tc.want)
+			}
+			if got := Matches(tc.forge, tc.subject, tc.claims); got != (tc.want == Matched) {
+				t.Errorf("Matches() = %v", got)
+			}
+		})
+	}
+}
+
+func TestEventsNormalizeAndEqual(t *testing.T) {
+	got := NormalizeEvents([]string{"workflow_run", "issues", "push"})
+	if strings.Join(got, ",") != "issues,push,workflow_run" {
+		t.Fatalf("NormalizeEvents = %v", got)
+	}
+	a := Subject{Repository: str("o/r"), Events: evs("push", "issues")}
+	b := Subject{Repository: str("o/r"), Events: evs("issues", "push")}
+	if !a.Equal(b) {
+		t.Error("same events in another order compare unequal")
+	}
+	for name, o := range map[string]Subject{
+		"unset":   {Repository: str("o/r")},
+		"empty":   {Repository: str("o/r"), Events: evs()},
+		"subset":  {Repository: str("o/r"), Events: evs("push")},
+		"another": {Repository: str("o/r"), Events: evs("push", "schedule")},
+	} {
+		if a.Equal(o) || o.Equal(a) {
+			t.Errorf("%s: different events compare equal", name)
+		}
+	}
+	if n := (Subject{Events: evs()}).Normalized(); n.Events == nil || len(*n.Events) != 0 {
+		t.Error("Normalized lost a set empty list")
+	}
+	if n := (Subject{}).Normalized(); n.Events != nil {
+		t.Error("Normalized set an unset list")
 	}
 }
