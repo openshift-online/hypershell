@@ -137,3 +137,48 @@ export function repositoryVerificationReasonExplanation(
     ? intl.formatMessage(messages.reasonUnknownExplanation)
     : intl.formatMessage(text[1]);
 }
+
+const lastCheckText: Readonly<
+  Record<string, readonly [MessageDescriptor, MessageDescriptor]>
+> = {
+  ForgeCredentialRejected: [
+    messages.lastCheckForgeCredentialRejectedLabel,
+    messages.lastCheckForgeCredentialRejectedExplanation,
+  ],
+  ForgeUnavailable: [
+    messages.lastCheckForgeUnavailableLabel,
+    messages.lastCheckForgeUnavailableExplanation,
+  ],
+  Observed: [
+    messages.lastCheckObservedLabel,
+    messages.lastCheckObservedExplanation,
+  ],
+};
+
+/**
+ * The localized short label of a `last_check_reason` (WEB-REPO-05); an
+ * unknown reason shows its raw value and is never labeled as a read.
+ */
+export function repositoryLastCheckReasonLabel(
+  intl: IntlShape,
+  reason: string,
+): string {
+  const text = lastCheckText[reason];
+  if (text !== undefined) {
+    return intl.formatMessage(text[0]);
+  }
+  return reason === ""
+    ? intl.formatMessage(messages.lastCheckNoneLabel)
+    : reason;
+}
+
+/** The one-sentence explanation of a `last_check_reason` (WEB-REPO-05). */
+export function repositoryLastCheckReasonExplanation(
+  intl: IntlShape,
+  reason: string,
+): string {
+  const text = lastCheckText[reason];
+  return text === undefined
+    ? intl.formatMessage(messages.lastCheckUnknownExplanation)
+    : intl.formatMessage(text[1]);
+}

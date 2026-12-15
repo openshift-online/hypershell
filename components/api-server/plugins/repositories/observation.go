@@ -25,6 +25,33 @@ const (
 	ResultFound     = "FOUND"
 	ResultNotFound  = "NOT_FOUND"
 	ResultNotPublic = "NOT_PUBLIC"
+	// ResultReadFailed is a failed check: the control plane could not read
+	// the repository (PLAT-DATA-40, "Failed check").
+	ResultReadFailed = "READ_FAILED"
+)
+
+// Values of read_failure (PLAT-DATA-40, "Request").
+const (
+	ReadFailureRateLimited        = "RATE_LIMITED"
+	ReadFailureServerError        = "SERVER_ERROR"
+	ReadFailureTimeout            = "TIMEOUT"
+	ReadFailureInvalidResponse    = "INVALID_RESPONSE"
+	ReadFailureCredentialRejected = "CREDENTIAL_REJECTED"
+)
+
+// Values of failed_read (PLAT-DATA-40, "Request").
+const (
+	FailedReadRepository          = "REPOSITORY"
+	FailedReadDefaultBranchCommit = "DEFAULT_BRANCH_COMMIT"
+	FailedReadRegistrationFile    = "REGISTRATION_FILE"
+	FailedReadNone                = "NONE"
+)
+
+// Values of last_check_reason (PLAT-DATA-38, "Fields").
+const (
+	CheckReasonObserved                = "Observed"
+	CheckReasonForgeUnavailable        = "ForgeUnavailable"
+	CheckReasonForgeCredentialRejected = "ForgeCredentialRejected"
 )
 
 // MaxRegistrationFileBytes is the largest registration_file a report carries.
@@ -45,6 +72,13 @@ type Observation struct {
 	// PullRequestCandidates are the open pull requests that the search found;
 	// only when PullRequestSearch is PullRequestSearchDone.
 	PullRequestCandidates []PullRequestCandidate
+	// ReadFailure and FailedRead are set only when Result is ResultReadFailed.
+	ReadFailure string
+	FailedRead  string
+	// VerificationRequestedAt is the verification_requested_at of the
+	// registration whose update event started the pass, or nil
+	// (PLAT-DATA-40, "Answer to a verification request").
+	VerificationRequestedAt *time.Time
 }
 
 // PullRequestCandidate is one open pull request of a report (PLAT-DATA-40,
@@ -136,8 +170,15 @@ func (o *Observation) Validate() error {
 			return status.Error(codes.InvalidArgument, "commit_sha must be a 40-hex commit when result is FOUND")
 		}
 	case ResultNotFound, ResultNotPublic:
+	case ResultReadFailed:
+		if err := o.validateReadFailed(); err != nil {
+			return err
+		}
 	default:
-		return status.Error(codes.InvalidArgument, "result must be FOUND, NOT_FOUND, or NOT_PUBLIC")
+		return status.Error(codes.InvalidArgument, "result must be FOUND, NOT_FOUND, NOT_PUBLIC, or READ_FAILED")
+	}
+	if o.Result != ResultReadFailed && (o.ReadFailure != "" || o.FailedRead != "") {
+		return status.Error(codes.InvalidArgument, "read_failure and failed_read are allowed only when result is READ_FAILED")
 	}
 	if len(o.RegistrationFile) > MaxRegistrationFileBytes {
 		return status.Error(codes.InvalidArgument, "registration_file is larger than 64 KiB")
@@ -155,6 +196,66 @@ func (o *Observation) Validate() error {
 		return status.Errorf(codes.InvalidArgument, "pull_request_candidates must have at most %d items", MaxPullRequestCandidates)
 	}
 	return nil
+}
+
+// validateReadFailed checks the fields of a failed check (PLAT-DATA-40,
+// "Request"): it carries why and which read failed, and nothing that a read
+// would have returned.
+func (o *Observation) validateReadFailed() error {
+	if _, ok := readFailureCauses[o.ReadFailure]; !ok {
+		return status.Error(codes.InvalidArgument, "read_failure must be RATE_LIMITED, SERVER_ERROR, TIMEOUT, INVALID_RESPONSE, or CREDENTIAL_REJECTED when result is READ_FAILED")
+	}
+	if _, ok := failedReadNames[o.FailedRead]; !ok {
+		return status.Error(codes.InvalidArgument, "failed_read must be REPOSITORY, DEFAULT_BRANCH_COMMIT, REGISTRATION_FILE, or NONE when result is READ_FAILED")
+	}
+	if o.CommitSha != "" || o.ForgeRepositoryID != "" || o.ForgeOwnerID != "" || o.ForgeFullName != "" || o.ForgeDefaultBranch != "" {
+		return status.Error(codes.InvalidArgument, "commit_sha and the forge fields are not allowed when result is READ_FAILED")
+	}
+	if o.RegistrationFile != nil {
+		return status.Error(codes.InvalidArgument, "registration_file is not allowed when result is READ_FAILED")
+	}
+	if o.PullRequestSearch != PullRequestSearchSkipped {
+		return status.Error(codes.InvalidArgument, "pull_request_search must be SKIPPED when result is READ_FAILED")
+	}
+	return nil
+}
+
+// readFailureCauses and failedReadNames are the fixed texts of
+// last_check_message (PLAT-DATA-40, "Failed check"). The message never holds a
+// token, a URL, or text from a forge response.
+var readFailureCauses = map[string]string{
+	ReadFailureRateLimited:        "The forge rate limit stopped %s.",
+	ReadFailureServerError:        "The forge returned a server error for %s.",
+	ReadFailureTimeout:            "The forge did not answer %s in time.",
+	ReadFailureInvalidResponse:    "The forge returned an unexpected response for %s.",
+	ReadFailureCredentialRejected: "The forge rejected the HyperShell forge credential, and %s without it failed.",
+}
+
+var failedReadNames = map[string]string{
+	FailedReadRepository:          "the read of the repository",
+	FailedReadDefaultBranchCommit: "the read of the default-branch commit",
+	FailedReadRegistrationFile:    "the read of the registration file",
+	FailedReadNone:                "every read of this check",
+}
+
+// checkMessage is last_check_message for a failed check.
+func checkMessage(readFailure, failedRead string) string {
+	if failedRead == FailedReadNone {
+		// The pass started in a rate-limit backoff and made no read.
+		if readFailure == ReadFailureCredentialRejected {
+			return "The forge rejected the HyperShell forge credential at an earlier check, and the forge rate limit stopped every read of this check."
+		}
+		return "The forge rate limit stopped every read of this check."
+	}
+	return fmt.Sprintf(readFailureCauses[readFailure], failedReadNames[failedRead])
+}
+
+// checkReason is last_check_reason for a failed check.
+func checkReason(readFailure string) string {
+	if readFailure == ReadFailureCredentialRejected {
+		return CheckReasonForgeCredentialRejected
+	}
+	return CheckReasonForgeUnavailable
 }
 
 // valid reports whether the candidate meets the request table (PLAT-DATA-40,
@@ -273,11 +374,17 @@ type decision struct {
 	capture bool
 	// owners is the valid owners of a matching entry.
 	owners []string
+	// failedCheck is true for a READ_FAILED report: the steps 4 to 16 do not
+	// apply (PLAT-DATA-40, "Failed check").
+	failedCheck bool
 }
 
 // decide runs the steps 4 to 16 of PLAT-DATA-40 for the stored registration
 // r. It makes no write. A returned error is a refused report.
 func decide(ctx context.Context, r *Repository, o *Observation, mode repoverify.Mode, instanceURL string, owners ownerChecker) (decision, error) {
+	if o.Result == ResultReadFailed {
+		return decision{failedCheck: true}, nil
+	}
 	if !repoverify.HostSupported(r.Provider, r.Url) {
 		return decision{reason: repoverify.ReasonRepositoryHostNotSupported}, nil
 	}
@@ -331,10 +438,46 @@ func decide(ctx context.Context, r *Repository, o *Observation, mode repoverify.
 	return d, nil
 }
 
-// applyDecision returns the registration to store for the decision d, or nil
-// when it changes no field (PLAT-DATA-38, "Events"). others is every other
-// live registration, read in the write transaction.
+// applyDecision returns the registration to store for the decision d. Every
+// accepted report writes the check fields, so it always returns a registration
+// (PLAT-DATA-40, "Check fields"). others is every other live registration,
+// read in the write transaction.
 func applyDecision(current *Repository, others []*Repository, o *Observation, d decision, now time.Time) (*Repository, error) {
+	if d.failedCheck {
+		// A failed check changes no verification field (PLAT-DATA-38,
+		// "Transitions"); a closed registration still refuses it.
+		if repoverify.Closed(current.VerificationState) {
+			return nil, status.Error(codes.FailedPrecondition, reasonRegistrationClosed)
+		}
+		next := *current
+		setCheck(&next, o, now, checkReason(o.ReadFailure), checkMessage(o.ReadFailure, o.FailedRead))
+		return &next, nil
+	}
+	next, err := applyObservation(current, others, o, d, now)
+	if err != nil {
+		return nil, err
+	}
+	setCheck(next, o, now, CheckReasonObserved, "")
+	return next, nil
+}
+
+// setCheck sets the check fields of an accepted report (PLAT-DATA-40, "Check
+// fields" and "Answer to a verification request").
+func setCheck(next *Repository, o *Observation, now time.Time, reason, message string) {
+	t := now
+	next.LastCheckedAt = &t
+	next.LastCheckReason = reason
+	next.LastCheckMessage = message
+	if o.VerificationRequestedAt != nil && next.VerificationRequestedAt != nil &&
+		o.VerificationRequestedAt.Truncate(time.Microsecond).Equal(next.VerificationRequestedAt.Truncate(time.Microsecond)) {
+		answered := now
+		next.VerificationRequestAnsweredAt = &answered
+	}
+}
+
+// applyObservation applies the steps 4 to 16 of a report that read the
+// repository.
+func applyObservation(current *Repository, others []*Repository, o *Observation, d decision, now time.Time) (*Repository, error) {
 	next := *current
 	if d.capture {
 		next.ForgeRepositoryID = o.ForgeRepositoryID
@@ -372,9 +515,6 @@ func applyDecision(current *Repository, others []*Repository, o *Observation, d 
 		}
 	}
 	setPullRequest(&next, o, to)
-	if sameVerification(current, &next) {
-		return nil, nil
-	}
 	return &next, nil
 }
 
@@ -383,8 +523,10 @@ func applyDecision(current *Repository, others []*Repository, o *Observation, d 
 // changes the state, the reason, the owners, or verified_commit_sha.
 func setPullRequest(next *Repository, o *Observation, to string) {
 	switch {
-	case to == repoverify.StateVerified || o.Result != ResultFound:
+	case to == repoverify.StateVerified || o.Result == ResultNotFound || o.Result == ResultNotPublic:
 		clearPullRequest(next)
+	case o.Result != ResultFound:
+		// A failed check keeps the stored pull_request ("Failed check").
 	case o.PullRequestSearch == PullRequestSearchSkipped:
 		// Keep the stored pull_request.
 	default:
