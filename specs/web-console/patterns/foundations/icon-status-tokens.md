@@ -137,10 +137,11 @@ mean `Save`, and `ExclamationTriangleIcon` does not mean `Cancel`.
 
 ## Resource-specific status words
 
-A resource API can use a shared status word with a different meaning. Map it
-to the right appearance in that resource's single status mapping before it
-reaches the shared component, and record the mapping in the owning spec. For
-example, a platform service account's `degraded` only means that a disable or
+A resource API can use a shared status word with a different meaning. Pass an
+appearance override for that one word to the shared status component, keep the
+shared mapping for every other word, and record the override in the owning
+spec. Do not add a second status mapping for the resource
+(`patterns/inline-status.md`). For example, a platform service account's `degraded` only means that a disable or
 enable is still being applied, so it uses the `progress` appearance
 (`web-console/platform-service-accounts.spec.md`, WEB-PSA-07). Gateway
 `degraded` keeps the `warning` appearance.

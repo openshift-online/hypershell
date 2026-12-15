@@ -83,7 +83,9 @@ The admin panel SHALL list every `PlatformGatewayPolicy` with, per row: name, ta
 (all gateways or a summarized selector), effective mode (**Enforced** or **Audit
 only**), rollout status across targeted gateways (for example "Applied on 7 of 13"),
 and a findings summary for the last 24 hours. The list SHALL open a policy's
-detail view from its row.
+detail view from its row. The effective mode SHALL show its reason in visible text
+next to it: **By platform enforcement** while the global enforcement setting
+(WEB-PADM-03) is `enforce`, and **Policy setting** otherwise.
 
 The list SHALL use the shared `ResourceTable` (`patterns/collection-table.md`): the
 compact table, a search input that matches the policy name, the result count while a
@@ -257,6 +259,13 @@ URL search parameters, read and written through the shared URL-state module
 A change to a search or a filter SHALL replace the current history entry. A change of
 tab, sort, page, or page size SHALL add a history entry (WEB-DATA-05).
 
+When the `gateways-page` or `findings-page` value is past the last page of its tab,
+for example from a shared URL with a large page or after the matching rows change,
+that tab SHALL show its loading state and then replace the URL state with the last
+page, without adding a history entry. This is the page-past-end rule of the policies
+list (WEB-PADM-02) and of the platform service accounts list
+(`platform-service-accounts.spec.md`, WEB-PSA-06.05, WEB-PSA-20).
+
 #### Scenario: WEB-PADM-04.01 -- Detail Shows Rendered Rules, Source, and Per-Gateway Rollout
 
 - GIVEN an enforced policy targeting several gateways, one of which is `Unsupported`
@@ -293,6 +302,14 @@ tab, sort, page, or page size SHALL add a history entry (WEB-DATA-05).
 - THEN the tab SHALL show page 1
 - WHEN the admin types a gateway search
 - THEN the URL SHALL contain `gateways-search` and the browser history SHALL contain no new entry
+
+#### Scenario: WEB-PADM-04.06 -- A page past the end moves to the last page
+
+- GIVEN a policy targets 45 gateways and the admin opens a shared URL with `tab=gateways` and `gateways-page=40`
+- WHEN the gateways sub-collection response has no rows and a total of 45
+- THEN the **Gateways** tab SHALL show its loading state
+- AND the URL SHALL be replaced with `gateways-page=3`, with no new history entry
+- AND the same SHALL hold for a `findings-page` past the last page of the **Audit findings** tab
 
 ---
 

@@ -133,6 +133,10 @@ Search SHALL be debounced, SHALL cancel superseded in-flight requests, SHALL tre
 
 The search text, the filters, the sort, the page, and the page size SHALL be kept in the `access-` prefixed URL search parameters of the gateway detail page (`gateway-list-detail.spec.md`, WEB-GLIS-33), through the shared URL-state module (`architecture.spec.md`, WEB-DATA-05), so a shared URL, a refresh, and browser Back and Forward restore the table state.
 
+The **Name**, **User ID**, and **Role** columns SHALL be sortable on the server through the access list `sort` values `name`, `username`, and `role` (GTW-ACC-03). The **Workspaces** column SHALL NOT be sortable, because the access list query has no sort for it. The default order, newest grant first (`granted_at`, descending), is not a column, so no column header shows an active sort until the user sorts one.
+
+When the `access-page` value is past the last page of the matching rows, for example from a shared URL with a large `access-page` or after rows are removed, the table SHALL show its loading state and then replace the URL state with the last page, without adding a history entry. This follows the page-past-end rule of the platform service accounts list (`platform-service-accounts.spec.md`, WEB-PSA-06.05) for every collection of the shared URL-state module (WEB-DATA-05).
+
 #### Scenario: WEB-ACC-03.01 -- Filtering narrows the list
 
 - GIVEN the gateway has several grants
@@ -155,6 +159,22 @@ The search text, the filters, the sort, the page, and the page size SHALL be kep
 - WHEN the user enters `hs-psa-35GtY7` in the search input
 - THEN the access list request SHALL send that text as `search`
 - AND the table SHALL show the `fleet-bot` row
+
+#### Scenario: WEB-ACC-03.04 -- Sorting runs on the server
+
+- GIVEN the User access tab of gw-1 shows the default order
+- WHEN the user sorts the **Name** column ascending
+- THEN the access list request SHALL send `sort=name` and `order=asc`
+- AND the URL SHALL contain `access-sort=name` and `access-order=asc`
+- AND the **Workspaces** column header SHALL NOT offer a sort control
+
+#### Scenario: WEB-ACC-03.05 -- A page past the end moves to the last page
+
+- GIVEN gw-1 has 25 grants and a user opens a shared URL with `tab=user-access` and `access-page=9`
+- WHEN the access list response has no rows and a total of 25
+- THEN the table SHALL show its loading state
+- AND the URL SHALL be replaced with `access-page=2`, with no new history entry
+- AND the table SHALL show the last 5 grants
 
 ---
 

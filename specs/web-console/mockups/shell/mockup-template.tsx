@@ -39,19 +39,15 @@ import styles from "./mockup-template.module.css";
 export type MockupNavigationSection =
   | "overview"
   | "gateways"
-  | "gateway-compare"
   | "dashboard"
+  | "documentation"
   | "platform-policies";
 
 const primaryNavigation = [
   { href: "/", label: "Overview", section: "overview" },
   { href: "/gateways", label: "Gateways", section: "gateways" },
-  {
-    href: "/gateways/compare",
-    label: "Gateway compare",
-    section: "gateway-compare",
-  },
   { href: "/dashboard", label: "Dashboard", section: "dashboard" },
+  { href: "/docs", label: "Documentation", section: "documentation" },
 ] as const;
 
 export type MockupTemplateProps = {
@@ -201,7 +197,7 @@ export function MockupTemplate({
   title,
 }: MockupTemplateProps) {
   const breadcrumb = breadcrumbs.length ? (
-    <Breadcrumb>
+    <Breadcrumb aria-label="Breadcrumb">
       {breadcrumbs.map((item, index) => (
         <BreadcrumbItem
           key={item}

@@ -231,22 +231,14 @@ function GatewayToolbar({
             style={{ width: "22rem" }}
           />
         </ToolbarItem>
-        {showBulkControls ? (
+        {showBulkControls && selectedCount > 0 ? (
           <ToolbarGroup>
             <ToolbarItem>
-              <Button
-                isDanger
-                isDisabled={selectedCount === 0}
-                variant="secondary"
-              >
-                Delete
-              </Button>
+              <Button isDanger variant="secondary">Delete</Button>
             </ToolbarItem>
-            {selectedCount > 0 ? (
-              <ToolbarItem>
-                <Button variant="link">Clear selection</Button>
-              </ToolbarItem>
-            ) : null}
+            <ToolbarItem>
+              <Button variant="link">Clear selection</Button>
+            </ToolbarItem>
           </ToolbarGroup>
         ) : null}
         <ToolbarItem>
@@ -329,7 +321,7 @@ function BulkDeleteConfirmModal({ names }: { names: string[] }) {
         </List>
       </ModalBody>
       <ModalFooter>
-        <Button isDanger variant="primary">Delete</Button>
+        <Button variant="danger">Delete</Button>
         <Button variant="link">Cancel</Button>
       </ModalFooter>
     </Modal>

@@ -99,17 +99,106 @@ rows and only that group's foundation and pattern IDs as columns.
 
 | Surface | `collection-table` | `filter-toolbar` | `destructive-action` | `url-state-persistence` | `inline-status` | `application-shell` | `landing-card-grid` |
 |---|---|---|---|---|---|---|---|
-| shell |  |  |  |  |  |  |  |
-| homepage |  |  |  |  |  |  |  |
-| gateways |  |  |  |  |  |  |  |
-| dashboard |  |  |  |  |  |  |  |
-| platform policies |  |  |  |  |  |  |  |
-| platform service accounts |  |  |  |  |  |  |  |
-| terminal |  |  |  |  |  |  |  |
-| docs |  |  |  |  |  |  |  |
-| `packages/gateway-management-ui` |  |  |  |  |  |  |  |
-| `packages/operational-dashboard-ui` |  |  |  |  |  |  |  |
-| mockups |  |  |  |  |  |  |  |
+| shell | n/a | n/a | n/a | n/a | n/a | match | n/a |
+| homepage | n/a | n/a | n/a | n/a | mismatch [^is-homepage] | n/a | match |
+| gateways | match | match | match | match | exception [^is-policy-labels] | n/a | n/a |
+| dashboard | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| platform policies | exception [^ct-policies] | match | match | match | exception [^is-policy-labels] | n/a | n/a |
+| platform service accounts | exception [^ct-psa] | match | match | exception [^us-psa] | match | n/a | n/a |
+| terminal | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| docs | n/a | n/a | n/a | match | n/a | n/a | n/a |
+| `packages/gateway-management-ui` | match | match | match | match | exception [^is-policy-labels] | n/a | n/a |
+| `packages/operational-dashboard-ui` | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| mockups | match | match | match | n/a | match | match | match |
+
+These columns were audited for #1354. The cells show the result after the #1354
+pull request, which makes these changes:
+
+- `collection-table`: the platform policies list and the policy Gateways and
+  Audit findings tabs, and the platform service account Owners and Gateways
+  tabs, use the shared `ResourceTable`. The policies mockup has sortable
+  columns and pagination.
+- `filter-toolbar`: the gateway list shows bulk Delete and Clear selection only
+  while a gateway is selected, in production and in the canonical mockup
+  (WEB-UIEX-08.10). The header selection control stays visible.
+- `destructive-action`: Revoke and Delete service account and Remove access use
+  `AlertModalHeader` with the warning icon and a `danger` button. Self role
+  change and the canonical mockup's bulk Delete use `variant="danger"`.
+- `url-state-persistence`: every route reads and writes its collection and tab
+  state through the shared typed module
+  `components/web-console/app/lib/url-state.ts` (WEB-DATA-05). This adds the
+  User access table (`access-` parameters), the platform service account
+  Gateways tab (`gateways-page`, `gateways-size`), and the policy list and
+  detail parameters, and limits every search text.
+- `inline-status`: the platform service account status passes only the
+  `degraded` override to the shared `GatewayStatus`; the override is recorded
+  in WEB-PSA-07, as `patterns/inline-status.md` requires.
+- `application-shell`: the mockup shell has no Gateway compare entry, lists
+  Documentation, and names its breadcrumb.
+
+The dashboard, terminal, and `packages/operational-dashboard-ui` surfaces have
+no resource collection, destructive action, URL state, or lifecycle status
+outside the dashboard patterns (`dashboard-section`, `status-summary`,
+`status-chart`), so these columns do not apply. The homepage gateway list is a
+short list without columns to compare. The docs home task cards are an article
+index inside the docs article layout, not a landing page; the docs install page
+keeps its OS tab in the shared module, and the runbook `name` value only
+prefills a form. Pages other than the shell own no shell regions; the mockups
+row covers `MockupShell`. The mockups have no routing, so their URL state does
+not apply.
+
+[^is-homepage]: **Mismatch.** The homepage gateway summary uses its own status
+    mapper and icon instead of the shared status component. Evidence:
+    `components/web-console/app/features/homepage/homepage.tsx:108`
+    (`statusTone`) and `:119` (`StatusIcon`); story `Production/Homepage`.
+    Rule: `inline-status` (no route-local status mapper). Fix:
+    [#1353](https://github.com/openshift-online/hypershell/issues/1353).
+
+[^is-policy-labels]: **Exception.** The effective policy mode (**Enforced**,
+    **Audit only**) and the finding outcome (**Would reject**, **Would add
+    defaults**) show as compact labels from the shared policy presentation, not
+    as inline status, because they classify a policy or a finding and are not a
+    lifecycle status. The rollout condition keeps the inline status treatment.
+    Evidence:
+    `packages/gateway-management-ui/src/policies/policy-presentation.tsx`
+    (mode and outcome labels), used by the gateway Policies tab and the admin
+    panel; stories `Production/Gateways/Gateway detail` and
+    `Production/Administration/Platform policies`. Rule: `inline-status` (no
+    chip around a status). Exception recorded in
+    [`platform-policy-admin.spec.md` WEB-PADM-15](../platform-policy-admin.spec.md)
+    and its Approved Departures.
+
+[^ct-policies]: **Exception.** The policies list does not sort **Applies to**
+    and **Rules**, which have no scalar order. The policy Gateways tab does not
+    sort **Revision**, **Enforcement**, and **Detail**, and the Audit findings
+    tab sorts only **Time**, because the sub-collections order only by the
+    fields PLAT-PGP-23 and PLAT-PGP-21 declare. Evidence:
+    `components/web-console/app/features/platform-policies/platform-policies-page.tsx`
+    and `platform-policy-detail-page.tsx` (`sortable: false` columns); stories
+    `Production/Administration/Platform policies` and
+    `Production/Administration/Platform policy detail`.
+    Rule: `collection-table` (sort every column). Exception recorded in
+    [`platform-policy-admin.spec.md` WEB-PADM-02 and WEB-PADM-04](../platform-policy-admin.spec.md)
+    and its Approved Departures.
+
+[^ct-psa]: **Exception.** The Gateways tab columns do not sort, because the
+    gateways list of a platform service account has a fixed order
+    (PLAT-PSA-19). The Owners tab is unpaged, because an account has at most 20
+    owners, and sorts in the browser. Evidence:
+    `components/web-console/app/features/platform-service-accounts/platform-service-account-gateways-tab.tsx`
+    and `platform-service-account-owners-tab.tsx`; story
+    `Production/Platform service accounts/Detail`. Rule: `collection-table`
+    (sort every column; pagination above and below). Exception recorded in
+    [`platform-service-accounts.spec.md` WEB-PSA-18 and WEB-PSA-20](../platform-service-accounts.spec.md).
+
+[^us-psa]: **Exception.** The Owners tab keeps its sort in component state, not
+    in the URL, because the list is bounded and unpaged. The Gateways tab keeps
+    its page and page size in the `gateways-page` and `gateways-size`
+    parameters. Evidence:
+    `components/web-console/app/features/platform-service-accounts/platform-service-account-owners-tab.tsx`;
+    story `Production/Platform service accounts/Detail`. Rule:
+    `url-state-persistence` (sort in the URL). Exception recorded in
+    [`platform-service-accounts.spec.md` WEB-PSA-18](../platform-service-accounts.spec.md).
 
 ### Detail pages and forms
 

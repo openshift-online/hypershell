@@ -132,8 +132,9 @@ The detail page SHALL show a breadcrumb with Repositories, which links to the co
 page, and the registration `name`. While the registration loads, or when it is not
 found, the last breadcrumb item SHALL be a localized placeholder.
 
-The collection page SHALL keep its table state in validated URL search parameters
-(WEB-DATA-02, `patterns/url-state-persistence.md`):
+The collection page SHALL keep its table state in validated URL search parameters,
+read and written through the shared URL-state module (`architecture.spec.md`,
+WEB-DATA-05; WEB-DATA-02, `patterns/url-state-persistence.md`):
 
 | Parameter | Accepted values | Default |
 | --- | --- | --- |
