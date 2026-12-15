@@ -638,6 +638,7 @@ describe("RepositoryRegistrationDetailPage", () => {
     expect(editLink.getAttribute("href")).toBe(
       "https://github.com/acme/app/edit/main/.hypershell/registration.yaml",
     );
+    expect(editLink.classList.contains("pf-m-secondary")).toBe(true);
     const example = screen.getByRole("button", {
       name: "Example of a valid file",
     });
