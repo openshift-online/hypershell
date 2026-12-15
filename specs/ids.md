@@ -147,6 +147,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `OSG-SBX` | `platform/openshell-gateway-sandbox-count.spec.md` | 7 |
 | `OSG-SEVT` | `platform/gateway-sandbox-events.spec.md` | 6 |
 | `OSG-SVCX` | `platform/sandbox-service-exposure.spec.md` | 25 |
+| `OSG-SVXT` | `platform/sandbox-service-exposure.transitional.spec.md` | 6 |
 | `OSG-TLS` | `platform/openshell-gateway-tls.spec.md` | 5 |
 
 ### PLAT

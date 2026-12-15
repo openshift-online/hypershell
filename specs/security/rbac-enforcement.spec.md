@@ -2814,8 +2814,11 @@ NOT add a platform role to such an identity.
 Only a caller with an explicit `gateway:owner` or `gateway:admin` binding on the
 target `managed` gateway SHALL list or read its sandbox services, change a
 service's access policy, change the gateway's `service_discovery_enabled`
-setting, or request a service restart
-(`platform/sandbox-service-exposure.spec.md`, OSG-SVCX-16 and OSG-SVCX-17).
+setting, request a service restart
+(`platform/sandbox-service-exposure.spec.md`, OSG-SVCX-16 and OSG-SVCX-17), or
+request the cutover of a gateway that still has gateway-mediated routing from
+before service exposure
+(`platform/sandbox-service-exposure.transitional.spec.md`, OSG-SVXT-02).
 `gateway:viewer`, `platform:admin`, and every other platform role SHALL NOT grant
 these actions on their own. The API SHALL enforce this in the backend for every
 caller path, including REST `PATCH` requests that combine fields: each field in a
@@ -2830,8 +2833,9 @@ gateway, and `403` when the caller can read it but not manage services. The
 read-only `can_manage_services` capability on the Gateway representation SHALL
 reflect this check.
 
-The control plane SHALL report service inventory (`SyncServices`) and receive
-restart work only for gateways assigned to its own cluster. The API server SHALL
+The control plane SHALL report service inventory (`SyncServices`), routing
+records and cutover progress, and receive restart and cutover work, only for
+gateways assigned to its own cluster. The API server SHALL
 reject a report or acknowledgement for any other gateway. The controller SHALL
 perform restarts with its own managed-workspace identity and SHALL NOT disclose
 that identity, discovery credentials or operation IDs to browsers or CLIs.

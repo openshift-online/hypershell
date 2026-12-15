@@ -14,14 +14,56 @@ hsctl needs Kubernetes access.
 ## Rollout status
 
 Do not deploy this component to production until a human approves the
-coordinated rollout recorded on issue #1435. Managed gateways stop serving
-the gateway-mediated `<sandbox>--<service>.gw-<ns>.<base-domain>` URLs on
-their next full provisioning pass (OSG-ROUT-13). The replacement routes need
-the external prerequisites below.
+coordinated rollout recorded on issue #1435. The replacement routes need the
+external prerequisites below.
+
+## Gateway-mediated routing (OSG-ROUT-13, OSG-SVXT)
+
+* **New managed gateways** render `enable_gateway_service_routing = false`
+  from their first provisioning pass. They never serve gateway-mediated URLs
+  (`<sandbox>--<service>.gw-<ns>.<base-domain>` or in-cluster
+  `<workspace>--<sandbox>.openshell.localhost`). Their services use only the
+  application Gateway. When application ingress is missing, their services
+  are not reachable; there is no fallback through the OpenShell gateway.
+* **Existing managed gateways** keep their effective deployed value until an
+  owner or administrator confirms a cutover, or turns exposure off
+  (`specs/platform/sandbox-service-exposure.transitional.spec.md`). The
+  controller records the value in `gateway_service_routing` (`legacy` or
+  `disabled`) and keeps it through full provisioning, retries, controller
+  restarts, drift repair and upgrades. It never turns an off value on. When it
+  cannot read the deployed value, it defers the change and reports
+  `service_routing_state_unknown`.
+* Discovery, a stored exposure setting and application ingress becoming ready
+  do not start a cutover. A cutover needs the owner's confirmation of the
+  reviewed impact (console Services tab, `POST
+  /api/hypershell/v1/gateways/{id}/services/cutover`, or
+  `hsctl update gateway ID --service-routing=direct --confirm-cutover`).
+* After a cutover or an opt-out, `gateway_service_routing` is `disabled` and no
+  path renders `true` again.
+
+### Order of deployment
+
+Deploy so that no new managed gateway is provisioned by a control plane that
+predates this change, because an older control plane renders `true` for every
+gateway. For example, pause gateway creation on the cluster until the new
+control plane runs, or deploy the API server and the control plane together.
+
+### Rollback
+
+Rollback must not turn gateway-mediated routing on again (OSG-SVXT-03). To
+stop application traffic, deny it at the application Gateway controls
+(OSG-SVCX-05) or turn exposure off per gateway. After any gateway on a cluster
+has `gateway_service_routing: disabled` from a cutover or an opt-out, do not
+deploy a control-plane build that predates the routing record on that cluster:
+it would render `true` on the next provisioning pass. Rolling back the API
+server keeps the added columns unless the migration's down step runs; running
+it loses stored exposure choices and routing records, so do not run it after a
+cutover.
 
 Until every gate is met, the controller reports service exposure as
-`unavailable` (or `not_evaluated` for a gateway with no recorded choice), with
-the reason code of the unmet gate. It creates no route, Service,
+`unavailable` (or `not_evaluated` for a gateway with no recorded choice, or
+`legacy_routing` for an existing gateway that keeps gateway-mediated routing),
+with the reason code of the unmet gate. It creates no route, Service,
 EndpointSlice, TLS policy, Envoy configuration or identity-provider client.
 The application Gateway route renderer is not in this change. With every
 gate met, the controller reports `enabling` with the reason

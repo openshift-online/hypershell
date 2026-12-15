@@ -1,0 +1,469 @@
+# Managed Sandbox Service Exposure Transitional Specification
+
+**ID prefix:** OSG-SVXT
+**Status:** Transitional
+**Amends:** `sandbox-service-exposure.spec.md` (OSG-SVCX-02, -03, -04, -05, -06,
+-16, -20, -21), `openshell-gateway-routing.spec.md` (OSG-ROUT-13),
+`data-model.spec.md` (Gateway fields), `../security/rbac-enforcement.spec.md`
+(SEC-RBAC-40) and `../web-console/gateway-list-detail.spec.md` (WEB-GLIS-29)
+
+> **Transitional.** Before managed sandbox service exposure (issue #1435), the
+> control plane turned on gateway-mediated service routing
+> (`enable_gateway_service_routing = true`) for every gateway. Managed gateways
+> that exist when service exposure is deployed can still serve their sandbox
+> services through gateway-mediated URLs. This file keeps that routing on those
+> gateways, unchanged, until an owner or administrator of the gateway confirms
+> an explicit cutover to the application Gateway, or turns service exposure
+> off. Gateways that are created after the change never have this routing
+> (OSG-ROUT-13), so this is not part of the desired end state.
+>
+> **Remove when:** on every long-lived hub API database, no non-deleted
+> `managed` Gateway has a `gateway_service_routing` value other than
+> `disabled`.
+>
+> **Check:** on every long-lived hub API database, this query returns `0`:
+>
+> ```sql
+> SELECT count(*) FROM gateways
+> WHERE deleted_at IS NULL
+>   AND workspace_mode = 'managed'
+>   AND gateway_service_routing IS DISTINCT FROM 'disabled';
+> ```
+>
+> **On removal:**
+>
+> 1. Delete this file and its `OSG-SVXT` row in `specs/ids.md`.
+> 2. Add its IDs to the Retired IDs table in `specs/id-rename-map.md`.
+> 3. Delete the one-line `OSG-SVXT` notes in `sandbox-service-exposure.spec.md`,
+>    `openshell-gateway-routing.spec.md` (OSG-ROUT-13), `data-model.spec.md`,
+>    `../security/rbac-enforcement.spec.md` (SEC-RBAC-40) and
+>    `../web-console/gateway-list-detail.spec.md` (WEB-GLIS-29).
+> 4. Delete the `legacy_routing` exposure state, the `POST
+>    /api/hypershell/v1/gateways/{id}/services/cutover` endpoint, the cutover
+>    review in `GET /gateways/{id}/services`, the `legacy_url` service field, the
+>    `hsctl update gateway --service-routing` flag and the console cutover panel.
+>    Drop the `gateway_service_routing` and `service_routing_cutover_*` columns
+>    with a database migration.
+> 5. Delete the code that renders `enable_gateway_service_routing = true` for a
+>    managed gateway in `components/control-plane/internal/helm/values.go`.
+> 6. Run `make check`. It fails on every `Verifies:` marker that still names an
+>    `OSG-SVXT` ID. Delete those test cases and the ID from each marker.
+
+---
+
+## Purpose
+
+A managed gateway that predates service exposure may serve its sandbox services
+through gateway-mediated forwarding: OpenShell virtual-hosts each request by its
+Host header and forwards it to the sandbox, for example at
+`<sandbox>--<service>.gw-<ns>.<base-domain>` or, for in-cluster clients, at
+`<workspace>--<sandbox>.openshell.localhost` (OSG-ROUT-13). Users and
+integrations may depend on those URLs. This file keeps the deployed routing of
+each such gateway until a person who is responsible for the gateway reviews the
+effect and confirms the change. It also makes sure that once the routing is off,
+nothing turns it on again.
+
+Discovery stays automatic on eligible gateways. Discovery, an eligibility
+evaluation, a recorded exposure setting, and application ingress becoming ready
+do not change the routing of a gateway. Only the explicit cutover
+(OSG-SVXT-02) or an explicit opt-out (OSG-SVXT-04) turns it off.
+
+## Terminology
+
+| Term | Meaning |
+|------|---------|
+| **Legacy routing** | Gateway-mediated service routing (`enable_gateway_service_routing = true`) on a `managed` gateway. |
+| **Effective deployed routing value** | The value of `enable_gateway_service_routing` that the deployed gateway uses. It is the explicit value in the deployed Helm release values when the release sets it. When the release does not set it, it is the default of the deployed chart version: on before OpenShell gateway 0.1.10, and off from 0.1.10 for Kubernetes (OSG-ROUT-13). |
+| **Routing record** | The persisted Gateway field `gateway_service_routing` (OSG-SVXT-01). |
+| **Cutover** | The explicit, confirmed change of a legacy gateway from legacy routing to direct routing through the application Gateway (OSG-SVXT-02). |
+
+## Requirements
+
+### Legacy compatibility: OSG-SVXT-01 -- Keep the Deployed Routing of Existing Managed Gateways
+
+Each `managed` Gateway SHALL carry the read-only field
+`gateway_service_routing`:
+
+| Value | Meaning |
+|---|---|
+| `legacy` | The gateway predates service exposure, and its effective deployed routing value was observed as on. Legacy routing is kept until cutover (OSG-SVXT-02) or opt-out (OSG-SVXT-04). |
+| `disabled` | Gateway-mediated service routing is off, now and for the rest of the gateway's life (OSG-SVXT-03). |
+| absent (`null`) | The gateway predates service exposure and the control plane has not yet established its effective deployed routing value. |
+
+The API server SHALL store `disabled` when it creates a `managed` Gateway. The
+schema migration that adds the field SHALL leave it absent on every existing row
+and SHALL NOT change any other field, `generation`, or `observed_generation`.
+For a Gateway of any other workspace mode the field SHALL stay absent; those
+gateways follow OSG-ROUT-13 and this file does not apply to them.
+
+**Establishing the record.** For a `managed` Gateway whose record is absent, the
+controller SHALL read the effective deployed routing value and report it to the
+API server through the authenticated, cluster-bound gRPC status path
+(SEC-RBAC-40): `legacy` when it is on, and `disabled` when it is off. The API
+server SHALL accept only these changes of the record, under the same per-row
+lock that guards `generation`: absent to `legacy`, absent to `disabled`, and
+`legacy` to `disabled`. It SHALL reject a change from `disabled` to any other
+value and a change to absent, from every writer, including REST, gRPC, an
+import, a status replacement and a migration. No REST caller SHALL write the
+field directly. When the controller reports `legacy` for a gateway whose
+`service_discovery_enabled` is `false`, the API server SHALL store `disabled`,
+and the opt-out of OSG-SVXT-04 applies.
+
+**Rendering.** Every pass that renders gateway values for a `managed` gateway
+SHALL render `enable_gateway_service_routing` as follows. This covers a full
+provisioning pass for any desired change (including an image or
+`target_bundle` change, a trust or defaults update, and a retry), drift repair,
+a reconcile after a controller restart or reconnect, and the
+configuration-only exposure change of OSG-SVCX-03:
+
+| Routing record | Effective deployed routing value, read immediately before the change | Rendered value |
+|---|---|---|
+| `disabled` | any | `false` |
+| `legacy` | on | `true` |
+| `legacy` | off | `false`. The controller SHALL also report `disabled` (a disabled setting is never turned on). |
+| `legacy` | cannot be read | none: the controller SHALL defer the change |
+| absent | on or off | The controller SHALL first report the value (`legacy` or `disabled`), then render as for the record that the API server stores |
+| absent | cannot be read | none: the controller SHALL defer the change |
+
+A deferred change SHALL apply nothing to the gateway. The controller SHALL NOT
+advance `observed_generation` or `observed_service_exposure_generation` for it,
+SHALL report a gateway condition and `service_exposure_state` `unavailable` with
+the reason `service_routing_state_unknown`, and SHALL retry with bounded,
+jittered backoff. The controller SHALL NOT replace an unknown value with a
+default, with the controller's own configuration, or with the value for new
+gateways.
+
+**Upgrades.** When a provisioning pass changes the chart version or the release
+bundle of a `legacy` gateway, the controller SHALL render the routing value
+explicitly as `true`, so a different chart default cannot change it.
+
+**Discovery and evaluation.** Discovery SHALL stay automatic on an eligible
+`legacy` gateway. Its activation is the configuration-only change of
+OSG-SVCX-03, and on a `legacy` gateway the rendered difference SHALL NOT change
+the routing value, the gateway's server DNS names, the setting that makes the
+gateway issue service hosts under the application domain (OSG-SVCX-08), or any
+other value that determines how the gateway issues or serves gateway-mediated
+service URLs. The
+application Gateway SHALL serve no application route for a `legacy` gateway.
+These events SHALL NOT change the routing record or start a cutover: the
+evaluation of OSG-SVCX-04, discovery, a stored or changed `true` value of
+`service_discovery_enabled`, an absent value of that field, and application
+ingress becoming configured or meeting its gates (OSG-SVCX-21).
+
+While the record is `legacy` and no cutover has started, the gateway SHALL
+report `service_exposure_state` `legacy_routing`. Its `service_exposure_reason`
+SHALL be `cutover_available` when OSG-SVXT-02 allows a cutover, and otherwise
+SHALL name the first unmet cutover precondition. While the record is absent,
+the state SHALL be `not_evaluated` or `unavailable` as OSG-SVCX-02 defines.
+
+#### Scenario: OSG-SVXT-01.01 -- Unrelated full provisioning keeps legacy routing
+
+- GIVEN a `managed` gateway created before service exposure, with routing record `legacy`, a deployed gateway configuration that contains `enable_gateway_service_routing = true`, and no cutover
+- WHEN a platform administrator changes `target_bundle`, and the resulting full provisioning pass renders values with a newer controller whose default for the setting is `false`
+- THEN the rendered gateway configuration SHALL contain `enable_gateway_service_routing = true`
+- AND a gateway-mediated service URL that answered before the pass SHALL answer after it
+- AND the routing record SHALL remain `legacy`
+
+#### Scenario: OSG-SVXT-01.02 -- An existing disabled setting is never turned on
+
+- GIVEN a `managed` gateway created before service exposure whose effective deployed routing value is off
+- WHEN the controller establishes its routing record and later runs a full provisioning pass, a retry, drift repair, and a reconcile after a controller restart
+- THEN the routing record SHALL be `disabled`
+- AND every rendered gateway configuration SHALL contain `enable_gateway_service_routing = false`
+
+#### Scenario: OSG-SVXT-01.03 -- Unknown deployed value defers the change
+
+- GIVEN a `managed` gateway with routing record absent, whose deployed Helm release cannot be read
+- WHEN a full provisioning pass for a pending desired change, or an exposure change, is due
+- THEN the controller SHALL apply nothing to the gateway
+- AND `observed_generation` SHALL stay unchanged
+- AND `service_exposure_state` SHALL be `unavailable` with the reason `service_routing_state_unknown`
+- AND the controller SHALL apply the change after a later read establishes the value
+
+#### Scenario: OSG-SVXT-01.04 -- Discovery and ingress readiness do not cut over
+
+- GIVEN a compatible `legacy` gateway on a cluster where application ingress becomes configured and meets every gate
+- WHEN the controller activates discovery, and an owner sets `service_discovery_enabled` to `true`
+- THEN the rendered difference SHALL NOT contain the routing value or the gateway's server DNS names
+- AND the routing record SHALL remain `legacy`
+- AND the application Gateway SHALL serve no route for the gateway
+- AND `service_exposure_state` SHALL be `legacy_routing` with the reason `cutover_available`
+
+#### Scenario: OSG-SVXT-01.05 -- Chart upgrade keeps an implicit legacy value
+
+- GIVEN a `legacy` gateway whose deployed release does not set the routing value and whose deployed chart predates OpenShell gateway 0.1.10
+- WHEN a provisioning pass changes the gateway to a newer chart whose default is off
+- THEN the rendered values SHALL set `enable_gateway_service_routing` to `true` explicitly
+
+#### Scenario: OSG-SVXT-01.06 -- Record cannot move back
+
+- GIVEN a gateway with routing record `disabled`
+- WHEN a controller report, an import, a status replacement or a migration sets the record to `legacy` or absent
+- THEN the API server SHALL reject the change
+- AND the record SHALL remain `disabled`
+
+### Legacy compatibility: OSG-SVXT-02 -- Explicit Cutover
+
+An owner or administrator of a `legacy` gateway (SEC-RBAC-40) MAY request a
+cutover. The cutover SHALL be the only path, other than the opt-out of
+OSG-SVXT-04, that changes a `legacy` gateway's routing.
+
+**Review.** While the record is `legacy`, `GET
+/api/hypershell/v1/gateways/{id}/services` SHALL include a cutover review:
+
+- whether a cutover is allowed now and, when not, a stable reason code and the
+  recovery step;
+- an opaque `version` that binds the routing record, the inventory snapshot and
+  the deployed gateway configuration that the review describes;
+- the number of discovered services that the cutover affects;
+- for each service row, `legacy_url`: the gateway-mediated URL that the gateway
+  serves for it now, as the controller reports it.
+
+The review SHALL state that the cutover turns off every gateway-mediated URL of
+the gateway permanently, including in-cluster `*.openshell.localhost` URLs,
+that services then get hosts under the application domain with sign-in
+required, and that the gateway workload restarts once.
+
+**Request.** `POST /api/hypershell/v1/gateways/{id}/services/cutover` SHALL take
+the reviewed `version` and `confirm: true`. The API SHALL:
+
+- respond `400` when the confirmation is missing;
+- respond `409` with a reason code when the version is stale, the routing record
+  is not `legacy`, `service_discovery_enabled` is `false`, the inventory is
+  stale, or a precondition below is known to be unmet;
+- respond `202` for an accepted request, and `202` again for a repeated request
+  for the same pending cutover;
+- record the intent durably, separate from `service_discovery_enabled`:
+  `service_routing_cutover_phase` `requested`, the requesting user in
+  `service_routing_cutover_requested_by`, and the time in
+  `service_routing_cutover_requested_at`;
+- advance `service_exposure_generation` and SHALL NOT advance `generation`.
+
+**Preconditions.** Before it changes the gateway, the controller SHALL confirm
+all of these. It SHALL check them again immediately before each mutation:
+
+1. The gateway is compatible (OSG-SVCX-01).
+2. The OSG-SVCX-03 proof succeeds: the deployed release, chart, bundle and
+   effective image digests are read and stay unchanged, and the rendered
+   difference is limited to the approved keys of OSG-SVCX-03 plus
+   `enable_gateway_service_routing = false`.
+3. The replacement path is ready: application ingress is configured and meets
+   every gate (OSG-SVCX-21), and the cluster-level ingress controls are
+   confirmed (OSG-SVCX-22 for the client filter chain, OSG-SVCX-25).
+
+**Phases.** The cutover SHALL use these phases, each committed in the API
+server before the controller acts on it:
+
+| Phase | Meaning |
+|---|---|
+| `requested` | Intent recorded. Legacy routing still runs. |
+| `blocked` | A precondition failed before any change. Nothing changed. Legacy routing still runs. The reason names the precondition and the recovery step. The owner MAY request a cutover again after a new review. |
+| `switching` | The routing record is `disabled`. The controller applies the configuration-only change. |
+| `completed` | The deployed routing value is confirmed off and the gateway serves services only through the application Gateway. |
+
+The controller SHALL commit the routing record `disabled` and the phase
+`switching` together, in one write, before it dispatches the change to the
+gateway. From then on every path renders `false` (OSG-SVXT-03). The cutover
+SHALL be idempotent and resumable: after a lost reply, a controller restart, an
+API restart, or a closed browser, the controller SHALL continue from the
+committed phase and SHALL NOT repeat a completed step. When a precondition
+fails during `switching`, the controller SHALL stay in `switching`, report the
+reason, retry with backoff, and SHALL NOT start a Helm upgrade or render `true`.
+
+While the phase is `requested` or `switching`, `service_exposure_state` SHALL be
+`enabling` with a reason that names the cutover step. When the cutover
+completes, exposure follows OSG-SVCX-02 to OSG-SVCX-25 like a gateway created
+with service exposure. Running sandboxes SHALL NOT be restarted by the cutover.
+
+#### Scenario: OSG-SVXT-02.01 -- Confirmed cutover
+
+- GIVEN a compatible `legacy` gateway with two discovered services, on a cluster whose application ingress meets every gate
+- WHEN its owner reads the review and confirms the cutover with the reviewed version
+- THEN the API SHALL respond `202` and record the phase `requested`
+- AND the controller SHALL commit the record `disabled` with the phase `switching` before it changes the gateway
+- AND the deployed gateway configuration SHALL then contain `enable_gateway_service_routing = false`
+- AND the Helm release name, chart, chart version, bundle, effective image digests, access bindings and running sandbox pods SHALL equal their values before the cutover
+- AND the services SHALL be served only through the application Gateway with sign-in required, and the phase SHALL become `completed`
+
+#### Scenario: OSG-SVXT-02.02 -- Missing prerequisite blocks the cutover
+
+- GIVEN a `legacy` gateway on a cluster whose application ingress is not configured
+- WHEN its owner requests a cutover
+- THEN the API SHALL respond `409` with a reason that names application ingress, or the controller SHALL end the cutover `blocked` with that reason
+- AND the routing record SHALL remain `legacy`
+- AND gateway-mediated URLs SHALL keep working
+
+#### Scenario: OSG-SVXT-02.03 -- Stale review
+
+- GIVEN an owner who read the cutover review
+- WHEN a service is added or the deployed configuration changes before the owner confirms
+- THEN the API SHALL respond `409` with a reason that tells the owner to review again
+- AND nothing SHALL be recorded
+
+#### Scenario: OSG-SVXT-02.04 -- Interrupted cutover resumes
+
+- GIVEN a cutover in phase `switching`
+- WHEN the controller restarts before the configuration change is confirmed
+- THEN the restarted controller SHALL continue the cutover from `switching`
+- AND it SHALL render `enable_gateway_service_routing = false`
+- AND no rendered configuration SHALL contain `true` for the gateway
+
+#### Scenario: OSG-SVXT-02.05 -- Failed proof after the switch started
+
+- GIVEN a cutover in phase `switching`
+- WHEN the configuration-only proof fails at the recheck before the mutation, because an image digest changed
+- THEN the controller SHALL apply nothing, stay in `switching` and report the reason
+- AND no Helm upgrade SHALL be started
+- AND the routing record SHALL remain `disabled`
+
+#### Scenario: OSG-SVXT-02.06 -- Repeated confirmation
+
+- GIVEN a cutover in phase `requested`
+- WHEN the owner sends the same confirmation again
+- THEN the API SHALL respond `202`
+- AND only one cutover SHALL be recorded and applied
+
+#### Scenario: OSG-SVXT-02.07 -- Cutover requires a gateway role
+
+- GIVEN a `legacy` gateway and a caller with only `platform:admin`, or with only `gateway:viewer`
+- WHEN the caller requests `POST /api/hypershell/v1/gateways/{id}/services/cutover`
+- THEN the API SHALL deny the request (SEC-RBAC-40)
+- AND no cutover SHALL be recorded and the routing record SHALL remain `legacy`
+
+### Legacy compatibility: OSG-SVXT-03 -- No Return to Legacy Routing
+
+When a gateway's routing record is `disabled`, no path SHALL render, apply or
+restore `enable_gateway_service_routing = true` for it. This covers full
+provisioning, drift repair, retries, controller restarts and reconnects, a
+failed, blocked or interrupted cutover, an opt-out or re-enable, an import, a
+status replacement, an outage or a missing gate of application ingress, and a
+change of the controller's defaults. An outage of the application Gateway SHALL
+NOT start a fallback through the OpenShell gateway (OSG-ROUT-18.04).
+
+The deployment documentation SHALL NOT describe a rollback that turns legacy
+routing on again. Once any gateway on a cluster has the record `disabled` after
+a cutover or opt-out, the documented rollback procedure SHALL NOT deploy a
+control-plane build that predates the routing record. It SHALL instead deny new
+application access through the application Gateway controls (OSG-SVCX-05).
+
+#### Scenario: OSG-SVXT-03.01 -- No downgrade after cutover
+
+- GIVEN a gateway whose cutover completed
+- WHEN the application Gateway becomes unavailable, a full provisioning pass runs for a `target_bundle` change, and the controller restarts
+- THEN every rendered gateway configuration SHALL contain `enable_gateway_service_routing = false`
+- AND requests for the gateway's service hosts SHALL fail during the outage without being forwarded through the OpenShell gateway
+
+#### Scenario: OSG-SVXT-03.02 -- Re-enable after opt-out uses direct routing
+
+- GIVEN a gateway whose legacy routing was turned off by an opt-out
+- WHEN its owner sets `service_discovery_enabled` to `true`
+- THEN the routing record SHALL remain `disabled`
+- AND services SHALL be served only through the application Gateway once exposure is `enabled`
+
+### Legacy compatibility: OSG-SVXT-04 -- Opt-Out on a Legacy Gateway
+
+When an owner or administrator sets `service_discovery_enabled` to `false` on a
+gateway whose routing record is `legacy`, the opt-out SHALL withdraw
+gateway-mediated forwarding as well as discovery. The API server SHALL change
+the routing record to `disabled` in the same write that stores the setting, and
+SHALL end a cutover that is `requested` or `blocked`.
+
+The controller SHALL then turn legacy routing off through a configuration-only
+change (OSG-SVCX-03) whose rendered difference is limited to
+`enable_gateway_service_routing = false` and the removal of the approved
+exposure keys. When the proof fails, the controller SHALL NOT start a Helm
+upgrade. It SHALL report `service_exposure_state` `disabling` with the reason
+`legacy_forwarding_active`, retry the proof with backoff, and render `false` in
+every later provisioning pass. The steps of OSG-SVCX-05 that do not change the
+gateway SHALL complete without waiting for this change.
+
+#### Scenario: OSG-SVXT-04.01 -- Opt-out turns legacy routing off
+
+- GIVEN a compatible `legacy` gateway with discovered services
+- WHEN its owner disables service exposure
+- THEN the routing record SHALL become `disabled`
+- AND the deployed gateway configuration SHALL contain `enable_gateway_service_routing = false` after a configuration-only change
+- AND its gateway-mediated URLs SHALL stop answering, and `service_exposure_state` SHALL become `disabled`
+
+#### Scenario: OSG-SVXT-04.02 -- Opt-out when the proof fails
+
+- GIVEN a `legacy` gateway whose image equivalence cannot be verified
+- WHEN its owner disables service exposure
+- THEN no Helm upgrade SHALL be started
+- AND `service_exposure_state` SHALL be `disabling` with the reason `legacy_forwarding_active`
+- AND the next full provisioning pass for another desired change SHALL render `enable_gateway_service_routing = false`
+
+### Legacy compatibility: OSG-SVXT-05 -- Console Cutover
+
+The Services tab (WEB-GLIS-29) of a gateway whose `service_exposure_state` is
+`legacy_routing` SHALL show, above the service table, an inline panel with the
+`inline-status` pattern. The panel SHALL say that the gateway still serves its
+services through its current gateway addresses, and SHALL summarize the cutover
+review of OSG-SVXT-02. It SHALL offer the review-cutover action only when the
+review allows a cutover; otherwise it SHALL show the reason and the recovery
+step. The service table SHALL show each service's current gateway address
+(`legacy_url`) and SHALL NOT offer access-policy actions before the cutover
+completes.
+
+The review-cutover action SHALL open a modal confirmation with the
+`destructive-action` pattern. It SHALL name the gateway and the number of
+affected services, list or link to their current addresses, and explain that
+those addresses stop working permanently (including in-cluster addresses),
+that services move to new addresses under the application domain with sign-in
+required, that the gateway restarts once, and that the change cannot be undone.
+Cancelling SHALL send no request and return focus to the action. Confirming
+SHALL send the reviewed version with the confirmation and prevent a duplicate
+submission. A `409` stale-version response SHALL disable confirmation and ask
+the user to review again. Progress SHALL come from the API, survive a page
+reload, and announce the result to assistive technology. A blocked or failed
+cutover SHALL show the reason and the recovery step without reporting success.
+
+On a `legacy` gateway, the disable-exposure confirmation (WEB-GLIS-29.05) SHALL
+also say that the gateway's current addresses stop working permanently and that
+a later re-enable uses the application domain with sign-in required.
+
+The panel and actions SHALL follow the visibility rules of WEB-GLIS-29.03: a
+`gateway:viewer`, or a `platform:admin` without a gateway role, SHALL NOT see
+them.
+
+#### Scenario: OSG-SVXT-05.01 -- Review and confirm the cutover
+
+- GIVEN a gateway owner on the Services tab of a `legacy_routing` gateway whose review allows a cutover
+- WHEN the owner opens the review and confirms
+- THEN the dialog SHALL state the number of affected services, the permanent loss of their current addresses, the new sign-in-protected addresses and the gateway restart
+- AND the console SHALL send the reviewed version with the confirmation and show the cutover as in progress until the API reports it completed
+
+#### Scenario: OSG-SVXT-05.02 -- Cutover not available
+
+- GIVEN a `legacy_routing` gateway on a cluster whose application ingress is not configured
+- WHEN the owner opens the Services tab
+- THEN the panel SHALL show the reason that names application ingress and no review-cutover action
+- AND the services SHALL be listed with their current gateway addresses and no access-policy actions
+
+### Legacy compatibility: OSG-SVXT-06 -- CLI Cutover
+
+`hsctl update gateway GATEWAY_ID --service-routing=direct --confirm-cutover`
+SHALL request the cutover. Without `--confirm-cutover`, the CLI SHALL exit
+non-zero without calling the API and SHALL print the cutover review: the
+affected services with their current gateway URLs and the effect of the
+cutover. With `--confirm-cutover`, the CLI SHALL read the review, send its
+`version` with the confirmation, and report a `409` with its reason and recovery
+step. The CLI SHALL reject any other `--service-routing` value without calling
+the API. `hsctl get gateway` SHALL show `gateway_service_routing` and the
+cutover phase, and `hsctl list services` SHALL show the status `legacy routing`
+for services on a `legacy` gateway.
+
+#### Scenario: OSG-SVXT-06.01 -- Cutover without confirmation
+
+- GIVEN a `legacy` gateway
+- WHEN the user runs `hsctl update gateway GATEWAY_ID --service-routing=direct`
+- THEN the CLI SHALL exit non-zero without sending a cutover request
+- AND it SHALL print the affected services and tell the user to add `--confirm-cutover`
+
+## Related Specs
+
+- [`sandbox-service-exposure.spec.md`](sandbox-service-exposure.spec.md) -- OSG-SVCX-02 to OSG-SVCX-06, OSG-SVCX-16, OSG-SVCX-20, OSG-SVCX-21
+- [`openshell-gateway-routing.spec.md`](openshell-gateway-routing.spec.md) -- OSG-ROUT-13, OSG-ROUT-18
+- [`data-model.spec.md`](data-model.spec.md) -- Gateway fields, PLAT-DATA-06
+- [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md) -- SEC-RBAC-40
+- [`../web-console/gateway-list-detail.spec.md`](../web-console/gateway-list-detail.spec.md) -- WEB-GLIS-29

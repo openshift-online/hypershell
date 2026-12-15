@@ -4,6 +4,7 @@
 **Status:** Active
 
 **ID prefix:** OSG-SVCX
+**Transitional:** [`sandbox-service-exposure.transitional.spec.md`](./sandbox-service-exposure.transitional.spec.md) (OSG-SVXT: managed gateways that still have gateway-mediated service routing from before this feature, and their explicit cutover)
 
 ## Purpose
 
@@ -30,6 +31,12 @@ Service exposure SHALL never upgrade an OpenShell gateway, supervisor, sandbox
 runtime or OpenShell release bundle. Enabling exposure on an existing gateway is
 a configuration-only change that is proven safe before it is applied
 (OSG-SVCX-03).
+
+A managed gateway serves sandbox services only through the application Gateway.
+Its gateway-mediated service routing is off (OSG-ROUT-13). A managed gateway
+that predates this feature keeps its deployed gateway-mediated routing until an
+owner or administrator confirms an explicit cutover; see
+[`sandbox-service-exposure.transitional.spec.md`](./sandbox-service-exposure.transitional.spec.md).
 
 ## Terminology
 
@@ -122,6 +129,10 @@ The absent value is permanent behavior, not a transition: a gateway that no
 owner or administrator has changed keeps the absent value for its lifetime, and
 the controller evaluates it under OSG-SVCX-04.
 
+A gateway that still has gateway-mediated routing from before this feature
+reports the additional state `legacy_routing`
+(`sandbox-service-exposure.transitional.spec.md`, OSG-SVXT-01).
+
 The REST representation SHALL report `service_discovery_enabled` as stored,
 including absent. Changing `service_discovery_enabled` SHALL NOT advance
 `generation` (PLAT-DATA-06). The API server SHALL instead advance a separate
@@ -184,8 +195,14 @@ configuration-only change:
 4. It SHALL compare the full rendered result with the deployed result. The
    difference SHALL be limited to these approved keys: the supervisor
    application listener settings, the discovery reader grant and its mount, the
-   gateway-service-routing setting (`enable_gateway_service_routing = false`,
-   OSG-ROUT-13), and the application trust material for the gateway.
+   setting that makes the gateway issue service hosts under the application
+   domain (OSG-SVCX-08), and the application trust material for the gateway.
+   The difference SHALL NOT change the effective gateway-service-routing value
+   (`enable_gateway_service_routing`, OSG-ROUT-13). It MAY state an effective
+   `false` value explicitly. On a gateway that still has gateway-mediated
+   routing from before this feature, only the cutover and the opt-out of
+   `sandbox-service-exposure.transitional.spec.md` (OSG-SVXT-02, OSG-SVXT-04)
+   change that value.
 5. It SHALL NOT pin, unpin or rewrite a user's image settings, and SHALL NOT
    change access bindings, workspace mode, gateway identity, or any other
    configuration.
@@ -216,6 +233,7 @@ of the gateway workload.
 - THEN the rendered change SHALL use the deployed image references and digests
 - AND after the change the Helm release name, chart, chart version, bundle, effective image references, resolved digests and access bindings SHALL equal their values before the change
 - AND only the approved keys SHALL differ in the rendered values
+- AND the effective `enable_gateway_service_routing` value SHALL be unchanged
 
 #### Scenario: OSG-SVCX-03.02 -- Equal tag with a different digest blocks activation
 
@@ -265,11 +283,19 @@ outcome through `service_exposure_state`:
 | Confirmed incompatible or image equivalence not verifiable | Apply nothing. State `unsupported`. |
 | Application ingress not configured or a gate not met (OSG-SVCX-21), gateway disconnected, or a read failed | Apply nothing. State `unavailable` with the dependency named. Retry with backoff. |
 
+The evaluation SHALL NOT change the gateway's effective gateway-service-routing
+value. A gateway that still has gateway-mediated routing from before this
+feature is evaluated under OSG-SVXT-01 instead: discovery is activated
+automatically, and application routes need the explicit cutover of OSG-SVXT-02
+(`sandbox-service-exposure.transitional.spec.md`).
+
 A new managed gateway (stored `true`) SHALL receive the exposure configuration
 in its initial provisioning, so its first provisioning pass needs no later
-configuration change. When application ingress is installed on the cluster
-after the gateway was provisioned, the controller SHALL activate exposure only
-through the OSG-SVCX-03 proof.
+configuration change. Its gateway-service-routing value SHALL be `false` from
+its first provisioning pass (OSG-ROUT-13), whether or not application ingress is
+configured. When application ingress is installed on the cluster after the
+gateway was provisioned, the controller SHALL activate exposure only through the
+OSG-SVCX-03 proof.
 
 #### Scenario: OSG-SVCX-04.01 -- Compatible older gateway activates without upgrade
 
@@ -294,6 +320,15 @@ through the OSG-SVCX-03 proof.
 - THEN the controller SHALL apply nothing
 - AND the API SHALL reject a later restart request with `409` and the `unsupported` reason
 - AND the console and CLI SHALL tell the user to create a new compatible gateway with service exposure enabled
+
+#### Scenario: OSG-SVCX-04.04 -- New gateway without application ingress has no fallback
+
+- GIVEN a cluster whose application ingress is not configured
+- WHEN a user creates a managed gateway and exposes a service in one of its sandboxes
+- THEN the rendered gateway configuration SHALL contain `enable_gateway_service_routing = false` from the first provisioning pass
+- AND `service_exposure_state` SHALL be `unavailable` with a reason that names application ingress
+- AND no request for the service SHALL be forwarded through the OpenShell gateway
+- AND when application ingress is configured later, the service SHALL be served only through the application Gateway after a fresh OSG-SVCX-03 proof
 
 ### Requirement: OSG-SVCX-05 -- Safe Withdrawal
 
@@ -320,7 +355,11 @@ application ingress SHALL fail closed for the gateway's hosts once its
 authoritative state is older than the route lease (OSG-SVCX-06), so stale access
 is bounded by that lease. The controller SHALL define how established streams
 end: it SHALL close established connections for withdrawn routes within the
-same bound. Gateway-mediated forwarding SHALL remain disabled after withdrawal.
+same bound. Gateway-mediated forwarding SHALL remain disabled after withdrawal;
+neither withdrawal nor a failed withdrawal SHALL turn it on. On a gateway that
+still has gateway-mediated routing from before this feature, turning exposure
+off also turns that routing off (`sandbox-service-exposure.transitional.spec.md`,
+OSG-SVXT-04).
 
 Re-enabling SHALL require a compatible gateway and a fresh OSG-SVCX-03 proof, and
 SHALL restore eligible routes with sign-in required.
@@ -369,10 +408,14 @@ SHALL:
   and a bounded inventory mirror for management. A database row SHALL NOT
   authorize traffic.
 
-The gateway's own service routing SHALL stay disabled
-(`enable_gateway_service_routing = false`). The controller SHALL NOT route
-application traffic through the OpenShell gateway, including during an outage
-of the application ingress.
+Discovery SHALL NOT require, cause or depend on a change of the gateway's own
+service routing (`enable_gateway_service_routing`, OSG-ROUT-13). Where that
+routing is off, discovery SHALL keep it off. The controller
+SHALL NOT route application traffic through the OpenShell gateway, including
+during an outage of the application ingress. On a gateway that still has
+gateway-mediated routing from before this feature, discovery runs without
+changing that routing (`sandbox-service-exposure.transitional.spec.md`,
+OSG-SVXT-01).
 
 #### Scenario: OSG-SVCX-06.01 -- Reader cannot administer the gateway
 
@@ -721,6 +764,13 @@ gateway, and SHALL retry with backoff. Discovery MAY continue on a gateway that
 already has the exposure configuration, so that its inventory stays current. The controller SHALL NOT create, change or delete a
 Gateway or the default IngressController to meet a gate.
 
+The gates govern only the application Gateway. A gate that becomes met or unmet,
+and an outage of application ingress, SHALL NOT change any gateway's
+gateway-service-routing value (OSG-ROUT-13). In particular, meeting every gate
+does not authorize the cutover of a gateway that still has gateway-mediated
+routing from before this feature (`sandbox-service-exposure.transitional.spec.md`,
+OSG-SVXT-01 and OSG-SVXT-02).
+
 #### Scenario: OSG-SVCX-21.01 -- Application ingress not configured
 
 - GIVEN a cluster whose service-exposure configuration has no `Domain`
@@ -981,6 +1031,11 @@ explicit `gateway:owner` or `gateway:admin` binding on the target gateway
 | `PATCH /gateways/{id}` with `service_discovery_enabled` | Change the exposure setting. |
 | `POST /gateways/{id}/services/restart` | Request a sandbox restart (OSG-SVCX-17). |
 
+While a gateway still has gateway-mediated routing from before this feature, the
+API also returns a cutover review in `GET /gateways/{id}/services` and accepts
+`POST /gateways/{id}/services/cutover`, with the same authorization
+(`sandbox-service-exposure.transitional.spec.md`, OSG-SVXT-02).
+
 The service collections SHALL follow STD-API-02: `page`, `size` (1 to 100,
 default 20), `orderBy`, and `search`, with a stable order that appends the
 service identifier as the final tiebreak. Searchable fields SHALL be service
@@ -1184,7 +1239,9 @@ unknown ID. `--authentication public` SHALL require `--confirm-public`.
 without calling the API. The CLI
 SHALL send the version of the service it resolved and SHALL report a `409` as a
 stale version with the recovery step. `hsctl update gateway` SHALL send
-`service_discovery_enabled` only when the flag is given.
+`service_discovery_enabled` only when the flag is given. The cutover command
+for a gateway that still has gateway-mediated routing from before this feature
+is defined in `sandbox-service-exposure.transitional.spec.md` (OSG-SVXT-06).
 
 #### Scenario: OSG-SVCX-20.01 -- Public without confirmation
 
@@ -1212,6 +1269,7 @@ OSG-SVCX-16 (spec review of #1449, resolved gap 2).
 
 ## Related Specs
 
+- [`sandbox-service-exposure.transitional.spec.md`](sandbox-service-exposure.transitional.spec.md) -- OSG-SVXT-01 to OSG-SVXT-06
 - [`openshell-gateway-routing.spec.md`](openshell-gateway-routing.spec.md) -- OSG-ROUT-13, OSG-ROUT-18
 - [`data-model.spec.md`](data-model.spec.md) -- PLAT-DATA-06, PLAT-DATA-23
 - [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md) -- SEC-RBAC-40

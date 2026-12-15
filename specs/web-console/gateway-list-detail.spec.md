@@ -1328,6 +1328,14 @@ the `permission-gate` pattern when a deep link reaches the tab without
 `can_manage_services`. After a failed refresh the console SHALL NOT allow a
 change based on the older data.
 
+**Gateways with legacy routing.** A gateway that still has gateway-mediated
+routing from before service exposure reports the state `legacy_routing`. For
+that state the tab SHALL follow
+`platform/sandbox-service-exposure.transitional.spec.md` (OSG-SVXT-05): it shows
+the cutover panel instead of the enable action of WEB-GLIS-29.04, keeps the
+disable-exposure action in the section heading, and offers no access-policy
+actions.
+
 #### Scenario: WEB-GLIS-29.01 -- Make one service public
 
 - GIVEN a gateway owner viewing a service that requires sign-in

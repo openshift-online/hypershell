@@ -571,6 +571,10 @@ selected per sandbox through OpenShell; they are not Gateway resource fields.
 | `observed_service_exposure_generation` | integer | Control-plane-owned latch for `service_exposure_generation`, written over gRPC under the PLAT-DATA-06 monotonic rules. See OSG-SVCX-02 |
 | `service_exposure_state` | text | Read-only, control-plane-owned exposure state: `not_evaluated`, `enabling`, `enabled`, `disabling`, `disabled`, `unavailable`, `unsupported`, or `ineligible`. See OSG-SVCX-02 |
 | `service_exposure_reason` | text | Read-only, control-plane-owned stable reason code for the current `service_exposure_state`; absent when no reason applies. See OSG-SVCX-02 |
+| `gateway_service_routing` | text | Transitional. Read-only routing record of a `managed` Gateway: `legacy` (gateway-mediated routing from before service exposure, kept until cutover), `disabled`, or absent (not yet established, or not a `managed` Gateway). The API server stores `disabled` when it creates a `managed` Gateway; the schema migration leaves existing rows absent. It only moves from absent to `legacy` or `disabled`, and from `legacy` to `disabled`. See [`sandbox-service-exposure.transitional.spec.md`](./sandbox-service-exposure.transitional.spec.md), OSG-SVXT-01 |
+| `service_routing_cutover_phase` | text | Transitional. Read-only phase of an explicit cutover: `requested`, `blocked`, `switching`, or `completed`; absent when no cutover was requested. See OSG-SVXT-02 |
+| `service_routing_cutover_requested_by` | string | Transitional. Read-only user who confirmed the cutover. See OSG-SVXT-02 |
+| `service_routing_cutover_requested_at` | timestamp | Transitional. Read-only time of the confirmed cutover request. See OSG-SVXT-02 |
 | `target_bundle` | string | Release bundle a platform administrator wants this Gateway to run, optionally with a `#token` that forces a reapply; `current` means the controller's own bundle. Writable by `platform:admin` only. See PLAT-DATA-33 |
 | `credential_driver` | JSONB | Credential storage driver config: `{type, kubernetes_secrets, vault}`. `type` is one of `vault`, `kubernetes-secrets`, `kek-db`. When omitted/null it resolves to `vault` (the default; convention-addressed per-cluster Vault, no sub-fields required). See [`openshell-gateway-credentials.spec.md`](./openshell-gateway-credentials.spec.md) |
 | `workspace_mode` | text | How the OpenShell Kubernetes driver maps workspaces to namespaces: `shared`, `managed`, or `operator`. Platform-managed with a create-only exception: the API server defaults it to `managed` at create, and the only caller-settable value is `operator`, accepted only from a `gateway:operator-workspace-creator` caller while the `HYPERSHELL_ENABLE_OPERATOR_WORKSPACE_MODE` API server feature flag is enabled (the per-gateway operator-managed workspace opt-in). Immutable after create; the service funnel enforces the vocabulary and immutability for every writer class. Required: every stored Gateway carries a value. See [`openshell-gateway.spec.md`](./openshell-gateway.spec.md), "OSG-CORE-18 -- Gateway Workspace Mode", and [`gateway-operator-workspaces.spec.md`](./gateway-operator-workspaces.spec.md), "OSG-OPWS-01" |
@@ -619,7 +623,10 @@ through the configuration-only exposure path, never through a full provisioning
 pass (`sandbox-service-exposure.spec.md`, OSG-SVCX-02 and OSG-SVCX-03). The
 control-plane-owned exposure fields (`service_exposure_state`,
 `service_exposure_reason`, `observed_service_exposure_generation`) are observed
-fields and never advance `generation`.
+fields and never advance `generation`. The same holds for the transitional
+routing record and cutover fields: a cutover request advances
+`service_exposure_generation`, never `generation`
+(`sandbox-service-exposure.transitional.spec.md`, OSG-SVXT-02).
 
 On creation, a Gateway SHALL initialize with `generation = 1` and
 `observed_generation = 0`, so that a newly created Gateway is never spuriously
@@ -4548,6 +4555,7 @@ The `hsctl` CLI mirrors the REST API 1-for-1 except where a feature explicitly d
 | `GET /api/hypershell/v1/gateways/{id}/services/{service_id}` | `hsctl get service <service-id>` (OSG-SVCX-20) | 🔲 planned |
 | `PATCH /api/hypershell/v1/gateways/{id}/services/{service_id}` | `hsctl update service <service-id> --authentication <required\|public> [--confirm-public]` (OSG-SVCX-20) | 🔲 planned |
 | `POST /api/hypershell/v1/gateways/{id}/services/restart` | -- (console only; OSG-SVCX-17) | 🔲 planned |
+| `POST /api/hypershell/v1/gateways/{id}/services/cutover` | `hsctl update gateway <id> --service-routing=direct --confirm-cutover` (transitional; owner or administrator of a `managed` Gateway with legacy routing; OSG-SVXT-02, OSG-SVXT-06) | 🔲 planned |
 | `DELETE /api/hypershell/v1/gateways/{id}` | `hsctl delete gateway <id>` | ✅ implemented |
 | `PATCH /api/hypershell/v1/gateways/{id}` with `target_bundle` | `hsctl update gateway <id> --target-bundle <bundle>[#<token>]` (`platform:admin` only; `current` on clusters without a bundle name; PLAT-DATA-33) | ✅ implemented |
 | `GET /api/hypershell/v1/gateways/{gateway_id}/sandbox_events` | -- | planned (REST only; see [`gateway-sandbox-events.spec.md`](gateway-sandbox-events.spec.md)) |

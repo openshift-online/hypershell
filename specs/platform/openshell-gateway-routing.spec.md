@@ -127,7 +127,7 @@ for the declarative `.hypershell` import. The control-plane-authored route path 
 unchanged: `route.certificate` remains the platform-managed opt-in the control
 plane keys on, and an explicitly authored route wins over the request flag.
 
-Sandbox service URLs on a `managed` gateway follow OSG-ROUT-18, whether or not the gateway has this opt-in. For `shared` and `operator` gateways, the opt-in exists to make OpenShell sandbox service exposure (ExposeService HTTP virtual-hosting) work: a shared spoke-level wildcard certificate covers only one DNS label, so `<sandbox>--<service>.gw-<ns>.<base-domain>` URLs are neither certificate-valid nor routable through the shared Gateway. An opted-in Gateway gets its own domain subtree, its own certificate, and its own load balancer.
+Sandbox service URLs on a `managed` gateway follow OSG-ROUT-18, whether or not the gateway has this opt-in (a managed gateway that predates service exposure keeps its deployed routing until cutover, `sandbox-service-exposure.transitional.spec.md`, OSG-SVXT-01). For `shared` and `operator` gateways, the opt-in exists to make OpenShell sandbox service exposure (ExposeService HTTP virtual-hosting) work: a shared spoke-level wildcard certificate covers only one DNS label, so `<sandbox>--<service>.gw-<ns>.<base-domain>` URLs are neither certificate-valid nor routable through the shared Gateway. An opted-in Gateway gets its own domain subtree, its own certificate, and its own load balancer.
 
 The opt-in's shape is validated at the API boundary, not only during provisioning: a create or update whose route document combines `certificate` with `host`, or whose `certificate` value carries fields, SHALL be rejected with an immediate 400 naming the problem - an invalid shape must not be accepted with a 201 and discovered later as an asynchronously failing provisioning pass.
 
@@ -569,17 +569,26 @@ Without it, every sandbox service URL on those gateways stops working, and no
 build or unit test fails.
 
 For `managed` gateways the control plane SHALL render
-`enable_gateway_service_routing: false`. Application traffic for a managed
-gateway uses the application Gateway (OSG-ROUT-18) and SHALL NOT fall back to
-gateway-mediated forwarding or to the dedicated sandbox HTTPRoute. The control
-plane SHALL NOT apply a change to an existing gateway only to switch this value.
-An existing managed gateway receives the value through the configuration-only
-exposure change (`sandbox-service-exposure.spec.md`, OSG-SVCX-03) or through its
-next full provisioning pass for another desired change. When a managed gateway
-receives this value, OpenShell stops serving its gateway-mediated service URLs
-(`<sandbox>--<service>.gw-<ns>.<base-domain>`). Its services are then reachable
-only through the application Gateway (OSG-ROUT-18), and only while exposure is
-`enabled` for the gateway.
+`enable_gateway_service_routing: false` in every pass, from the first
+provisioning pass of a new gateway, whether or not application ingress is
+configured on the cluster. Application traffic for a managed gateway uses the
+application Gateway (OSG-ROUT-18) and SHALL NOT fall back to gateway-mediated
+forwarding or to the dedicated sandbox HTTPRoute, including while application
+ingress is missing or unavailable. Once a managed gateway runs with the value
+`false`, no path SHALL turn it on again: full provisioning, drift repair, a
+retry, a controller restart, a change of controller defaults, an exposure
+change, and an outage of application ingress all keep `false`. A managed
+gateway therefore serves no gateway-mediated service URL: neither
+`<sandbox>--<service>.gw-<ns>.<base-domain>` nor the in-cluster
+`<workspace>--<sandbox>.openshell.localhost` form. Its services are reachable
+only through the application Gateway, and only while exposure is `enabled` for
+the gateway (`sandbox-service-exposure.spec.md`).
+
+A managed gateway that existed before service exposure keeps its effective
+deployed value until an owner or administrator confirms an explicit cutover or
+turns exposure off; see
+[`sandbox-service-exposure.transitional.spec.md`](sandbox-service-exposure.transitional.spec.md)
+(OSG-SVXT-01 to OSG-SVXT-04).
 
 **Why a second port is required.** Sandbox-service traffic includes plain HTTP and
 WebSocket. A WebSocket upgrade is an HTTP/1.1 mechanism (RFC 6455); HTTP/2 removed
@@ -621,17 +630,17 @@ Service port aliasing the gRPC pod port (see istio/istio#36185).
 
 #### Scenario: OSG-ROUT-13.04 -- Gateway service routing by workspace mode
 
-- GIVEN any gateway the control plane renders, in any workspace mode
+- GIVEN a gateway that the control plane creates and renders, in any workspace mode
 - WHEN the chart renders its `gateway.toml`
 - THEN `[openshell.gateway]` SHALL contain `enable_gateway_service_routing = true` for `shared` and `operator` modes
-- AND it SHALL contain `enable_gateway_service_routing = false` for `managed` mode
+- AND it SHALL contain `enable_gateway_service_routing = false` for `managed` mode, from the first provisioning pass
 
-#### Scenario: OSG-ROUT-13.05 -- Existing managed gateway is not changed only for this value
+#### Scenario: OSG-ROUT-13.05 -- Managed gateway routing stays off
 
-- GIVEN a converged managed gateway whose deployed `gateway.toml` still contains `enable_gateway_service_routing = true`
-- AND service exposure has not been applied to it
-- WHEN the control plane resyncs the gateway at equal `generation`
-- THEN the control plane SHALL NOT apply a configuration change to the gateway
+- GIVEN a managed gateway whose deployed `gateway.toml` contains `enable_gateway_service_routing = false`
+- WHEN a full provisioning pass runs for a `target_bundle` change with a controller whose defaults differ, the controller restarts, and the application Gateway is unavailable
+- THEN every rendered `gateway.toml` for the gateway SHALL contain `enable_gateway_service_routing = false`
+- AND no request for a service host of the gateway SHALL be forwarded through the OpenShell gateway
 
 ---
 
