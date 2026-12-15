@@ -155,7 +155,8 @@ export function toGatewayDetailAttention(
     : undefined;
 }
 
-const gatewayDetailTabs: readonly GatewayDetailTab[] = [
+/** Every gateway detail tab, for URL-state schemas (WEB-GLIS-33). */
+export const gatewayDetailTabs: readonly GatewayDetailTab[] = [
   "details",
   "connection",
   "user-access",

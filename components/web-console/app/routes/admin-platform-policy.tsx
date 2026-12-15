@@ -131,13 +131,14 @@ function PlatformPolicyRouteContent() {
           gatewaysQuery.data,
         )
       : undefined;
-  const findingsPageCorrection = findingsQuery.isPlaceholderData
-    ? undefined
-    : platformPolicyPageCorrection(
-        findingsState.page,
-        findingsState.size,
-        findingsQuery.data,
-      );
+  const findingsPageCorrection =
+    activeTab === "findings" && !findingsQuery.isPlaceholderData
+      ? platformPolicyPageCorrection(
+          findingsState.page,
+          findingsState.size,
+          findingsQuery.data,
+        )
+      : undefined;
   useEffect(() => {
     if (
       gatewaysPageCorrection === undefined &&

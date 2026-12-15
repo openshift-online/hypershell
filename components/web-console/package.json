@@ -15,7 +15,7 @@
     "build:storybook:mockups": "STORYBOOK=true storybook build --config-dir .storybook-mockups --output-dir ../../specs/web-console/mockups/storybook-static",
     "check": "pnpm run format:check && pnpm run architecture:check && pnpm run routes:check && pnpm run external-links:static && pnpm run lint && pnpm run typecheck && pnpm run test:run && pnpm run i18n:check && pnpm run build && pnpm run build-assets:check && pnpm run build:storybook && pnpm run build:storybook:mockups",
     "dev": "react-router dev",
-    "format:check": "node scripts/tmp-format-report.mjs",
+    "format:check": "prettier --check .",
     "i18n:check": "formatjs extract 'app/**/*.{ts,tsx}' '../../packages/gateway-management-ui/src/**/*.{ts,tsx}' '../../packages/operational-dashboard-ui/src/**/*.{ts,tsx}' --out-file /tmp/hypershell-web-console-en.json && cmp locales/en.json /tmp/hypershell-web-console-en.json",
     "i18n:extract": "formatjs extract 'app/**/*.{ts,tsx}' '../../packages/gateway-management-ui/src/**/*.{ts,tsx}' '../../packages/operational-dashboard-ui/src/**/*.{ts,tsx}' --out-file locales/en.json",
     "lint": "eslint . --max-warnings=0",

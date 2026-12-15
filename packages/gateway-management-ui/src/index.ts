@@ -105,6 +105,7 @@ export type { GatewayConnection } from "./gateways/gateway-connections";
 export {
   GatewayPage,
   GatewaysPage,
+  gatewayDetailTabs,
   toGatewayDetailAttention,
   toGatewayDetailTab,
   type GatewayDetailAttention,

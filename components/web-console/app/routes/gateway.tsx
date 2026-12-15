@@ -4,13 +4,13 @@ import {
   GatewayPage,
   gatewayAccessPageSizes,
   gatewayCollectionSearchMaxLength,
+  gatewayDetailTabs,
   openShellGatewayServiceAccountPageSizes,
   type GatewayAccessListRequest,
   type GatewayAccessRole,
   type GatewayAccessSortField,
   type GatewayAccessSubjectType,
   type GatewayDetailAttention,
-  type GatewayDetailTab,
   type OpenShellGatewayServiceAccountListRequest,
   type OpenShellGatewayServiceAccountSortField as ServiceAccountSortField,
   type OpenShellGatewayServiceAccountStatus as ServiceAccountStatus,
@@ -46,14 +46,6 @@ export const meta = createPageMeta(
 const workspaceNameMaxLength = 63;
 const workspaceNamePattern = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/u;
 
-const gatewayDetailTabs: readonly GatewayDetailTab[] = [
-  "details",
-  "connection",
-  "user-access",
-  "service-accounts",
-  "policies",
-  "ci-trusts",
-];
 const gatewayDetailAttentions: readonly GatewayDetailAttention[] = [
   "gateway-health",
   "sandbox-expiring",

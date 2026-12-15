@@ -286,7 +286,7 @@ test("operates gateway rows and opens provisioning", async ({ page }) => {
   await expect(
     page.getByRole("link", { name: "openshell-gateway-test", exact: true }),
   ).toBeVisible();
-  await expect(page).toHaveURL(/\?q=Cluster\+East&sort=name&direction=asc$/u);
+  await expect(page).toHaveURL(/\?sort=name&direction=asc&q=Cluster\+East$/u);
   await page.goBack();
   await expect(page).toHaveURL(/\/gateways$/u);
   await expect(

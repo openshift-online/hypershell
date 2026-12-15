@@ -658,6 +658,7 @@ export function GatewaysPage({
 
 export {
   GatewayPage,
+  gatewayDetailTabs,
   toGatewayDetailAttention,
   toGatewayDetailTab,
   type GatewayDetailAttention,
