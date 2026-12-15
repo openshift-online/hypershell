@@ -279,7 +279,12 @@ describe("RepositoryRegistrationDetailPage", () => {
     expect(within(createStep).getByRole("link")).toBe(link);
     expect(
       within(createStep).getByText(
-        /^GitHub opens a new \.hypershell\/registration\.yaml on the default branch with the file content filled in\..* pull request from your fork\. It verifies the registration only when it is merged\.$/u,
+        "GitHub opens a new .hypershell/registration.yaml on the default branch with the file content filled in. Commit the file.",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(createStep).getByText(
+        "If you cannot push to the repository, GitHub proposes the change as a pull request from your fork. It verifies the registration only when it is merged.",
       ),
     ).toBeTruthy();
     expect(within(createStep).getByText(ownersNote)).toBeTruthy();
