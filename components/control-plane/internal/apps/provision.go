@@ -245,7 +245,8 @@ func removeProxy(ctx context.Context, d dynamic.Interface, admin *keycloak.Clien
 		if err != nil {
 			return err
 		}
-		if o.GetLabels()["app.kubernetes.io/managed-by"] != "hypershell-services" && !(item.name == proxy+"-tls" && o.GetAnnotations()["cert-manager.io/certificate-name"] == item.name) {
+		certificate := item.name == proxy+"-tls" && o.GetAnnotations()["cert-manager.io/certificate-name"] == item.name
+		if o.GetLabels()["app.kubernetes.io/managed-by"] != "hypershell-services" && !certificate {
 			return errors.New("unexpected proxy resource owner")
 		}
 		uid := o.GetUID()

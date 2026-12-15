@@ -220,7 +220,7 @@ func (c *controller) watch(ctx context.Context, g Gateway) error {
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	scope := &dm.WorkspaceSelector{Selection: &dm.WorkspaceSelector_AllWorkspaces{AllWorkspaces: &dm.AllWorkspaces{}}}
 	if g.Workspace != "" {
 		scope.Selection = &dm.WorkspaceSelector_Workspace{Workspace: g.Workspace}
@@ -351,7 +351,9 @@ func (c *controller) supervisorIPs(ctx context.Context, ns string) (map[string]b
 	}
 	for _, p := range pods.Items {
 		l := p.Labels
-		if p.DeletionTimestamp != nil || p.Spec.HostNetwork || !(l["openshell.ai/boundary-role"] == "supervisor" && l["openshell.ai/managed-by"] == "openshell" || l["app.kubernetes.io/component"] == "supervisor" && l["app.kubernetes.io/name"] == "openshell-supervisor") {
+		supervisor := l["openshell.ai/boundary-role"] == "supervisor" && l["openshell.ai/managed-by"] == "openshell" ||
+			l["app.kubernetes.io/component"] == "supervisor" && l["app.kubernetes.io/name"] == "openshell-supervisor"
+		if p.DeletionTimestamp != nil || p.Spec.HostNetwork || !supervisor {
 			continue
 		}
 		for _, condition := range p.Status.Conditions {

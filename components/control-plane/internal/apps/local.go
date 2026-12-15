@@ -29,7 +29,7 @@ func ListLocalServices(out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("list: %s", resp.Status)
 	}
@@ -42,7 +42,7 @@ func SetLocalAccess(host, mode, version string) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusNoContent {
 		return fmt.Errorf("access update: %s", resp.Status)
 	}
@@ -95,7 +95,7 @@ func (c *controller) local(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if current.Generation != r.PostFormValue("version") {
-		http.Error(w, "installation changed", 409)
+		http.Error(w, "installation changed", http.StatusConflict)
 		return
 	}
 	delete(c.public, host)

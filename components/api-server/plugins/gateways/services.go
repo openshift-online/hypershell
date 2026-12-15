@@ -531,7 +531,7 @@ func changePolicy(w http.ResponseWriter, r *http.Request, conn *gorm.DB, id, ser
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&change) != nil || dec.Decode(new(any)) != io.EOF || change.Version == "" || !(change.Access == "authenticated" || change.Access == "public") {
+	if dec.Decode(&change) != nil || dec.Decode(new(any)) != io.EOF || change.Version == "" || (change.Access != "authenticated" && change.Access != "public") {
 		serviceError(w, http.StatusBadRequest, "invalid_policy", "Send version and access authenticated or public.")
 		return
 	}

@@ -43,7 +43,7 @@ func (m *Manager) RestartForListener(ctx context.Context, ns, name, id, operatio
 	if err != nil {
 		return "", err
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	return reconcileRestart(metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token), os.NewOpenShellClient(conn), name, id, operation, phase, mayStop)
 }
 

@@ -54,7 +54,7 @@ func (c *controller) authenticate(ctx context.Context, r route, headers map[stri
 		if err != nil {
 			return i, false
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		if resp.StatusCode != 202 {
 			return i, false
 		}
