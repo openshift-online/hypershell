@@ -81,6 +81,16 @@ message Gateway {
   // x-hypershell-import-commit-sha metadata of an import write, never from a
   // request body. Empty for a resource created through the REST API.
   optional string source_commit_sha = 35;
+  // Sandbox service exposure intent (OSG-SVCX-02). Absent means no choice was
+  // recorded. A control-plane UpdateGateway never changes it.
+  optional bool service_discovery_enabled = 36;
+  // Advanced by the API server on each change of service_discovery_enabled.
+  int64 service_exposure_generation = 37;
+  // Control-plane latch for service_exposure_generation (monotonic).
+  int64 observed_service_exposure_generation = 38;
+  // Control-plane-owned exposure state and stable reason code.
+  string service_exposure_state = 39;
+  string service_exposure_reason = 40;
 }
 
 message CreateGatewayRequest {
@@ -272,7 +282,56 @@ message WatchGatewaysResponse {
   string resource_id = 3;
 }
 
+// One service route observed by the controller and its applied policy.
+message SandboxService {
+  string host = 1;
+  string workspace = 2;
+  string sandbox = 3;
+  string name = 4;
+  string version = 5;
+  int64 expires_unix = 6;
+  bool public_access = 7;
+  string protocol = 8;
+}
+// An observed, running default-workspace supervisor without an app listener.
+// version binds a sandbox ID and pod UID, never an address or credential.
+message SupervisorRestart {
+  string sandbox = 1;
+  string version = 2;
+  string state = 3;
+  string operation = 4;
+  bool restart_allowed = 5;
+  string reason = 6;
+}
+// SyncServicesRequest reports one page of a consistent inventory snapshot for
+// one gateway (OSG-SVCX-07). The API server binds it to the caller's cluster.
+message SyncServicesRequest {
+  string namespace = 1;
+  bool connected = 2;
+  repeated SandboxService services = 3;
+  string domain = 4;
+  repeated SupervisorRestart missing_listeners = 5;
+  SupervisorRestart result = 6;
+  // Exposure state and reason the controller observed for the gateway.
+  string exposure_state = 7;
+  string exposure_reason = 8;
+  // service_exposure_generation the controller has applied.
+  int64 observed_exposure_generation = 9;
+  // Pagination of one snapshot: page_index counts from 0, page_count >= 1.
+  string snapshot_id = 10;
+  int32 page_index = 11;
+  int32 page_count = 12;
+}
+message SyncServicesResponse {
+  // Effective desire: true when exposure is wanted (stored true), false when
+  // stored false. Absent when no choice was recorded (OSG-SVCX-04).
+  optional bool service_discovery_enabled = 1;
+  repeated SandboxService services = 2;
+  SupervisorRestart restart = 3;
+  int64 service_exposure_generation = 4;
+}
 service GatewayService {
+  rpc SyncServices(SyncServicesRequest) returns (SyncServicesResponse);
   rpc GetGateway(GetGatewayRequest) returns (GetGatewayResponse);
   rpc CreateGateway(CreateGatewayRequest) returns (CreateGatewayResponse);
   rpc UpdateGateway(UpdateGatewayRequest) returns (UpdateGatewayResponse);

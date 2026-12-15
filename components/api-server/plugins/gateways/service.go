@@ -184,6 +184,18 @@ func (s *sqlGatewayService) Create(ctx context.Context, gateway *Gateway) (*Gate
 	if svcErr := applyGatewayWorkspaceCreateDefault(gateway); svcErr != nil {
 		return nil, svcErr
 	}
+	// A new managed gateway defaults exposure on; every other mode records no
+	// choice (OSG-SVCX-02.01).
+	gateway.ServiceDiscoveryEnabled = nil
+	gateway.ServiceExposureGeneration = 0
+	gateway.ObservedServiceExposureGeneration = 0
+	gateway.ServiceExposureState = nil
+	gateway.ServiceExposureReason = nil
+	if gateway.supportsServices() {
+		enabled := true
+		gateway.ServiceDiscoveryEnabled = &enabled
+		gateway.ServiceExposureGeneration = 1
+	}
 	gateway.CaptureTraceContext(ctx)
 	gateway, err := s.gatewayDao.Create(ctx, gateway)
 	if err != nil {

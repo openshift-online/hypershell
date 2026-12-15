@@ -40,6 +40,8 @@ func ManagedGatewayID(namespace string) (string, error) {
 // GatewayConfig represents the configuration for a gateway deployment.
 // This is a local copy to avoid import cycles with the gateway package.
 type GatewayConfig struct {
+	AppDomain           string
+	DiscoveryName       string
 	Image               string
 	SupervisorImage     string
 	SandboxRuntimeImage string
@@ -199,6 +201,22 @@ func (b *ValuesBuilder) Build() (map[string]interface{}, error) {
 	}
 
 	b.buildPolicyInterceptorValues(values)
+	if b.Gateway.AppDomain != "" {
+		if b.Gateway.WorkspaceMode != "managed" || !b.HasCertManager {
+			return nil, fmt.Errorf("service discovery requires managed workspaces and cert-manager")
+		}
+		setNestedValue(values, b.Gateway.DiscoveryName, "gatewayConfig", "openshell.gateway", "name")
+		setNestedValue(values, "hashed", "gatewayConfig", "openshell.gateway", "service_hostname_format")
+		setNestedValue(values, true, "server", "tls", "enableMtls")
+		setNestedValue(values, false, "certManager", "clientCaFromServerTlsSecret")
+		setNestedValue(values, "hypershell-service-reader", "server", "tls", "clientCaSecretName")
+		setNestedValue(values, false, "gatewayConfig", "openshell.gateway.mtls_auth", "enabled")
+		setNestedValue(values, "/run/discovery/grants.json", "gatewayConfig", "openshell.gateway.auth", "discovery_grants_file")
+		setNestedValue(values, map[string]interface{}{"enabled": true, "port": 9443, "base_url": "https://" + b.Gateway.AppDomain}, "gatewayConfig", "openshell.supervisor.app_listener")
+		setNestedValue(values, "openshell-app-tls", "gatewayConfig", "openshell.drivers.kubernetes.sandbox_runtime.app_listener", "tls_secret_name")
+		appendNestedSlice(values, []interface{}{map[string]interface{}{"name": "service-discovery", "secret": map[string]interface{}{"secretName": "hypershell-service-reader"}}}, "server", "extraVolumes")
+		appendNestedSlice(values, []interface{}{map[string]interface{}{"name": "service-discovery", "mountPath": "/run/discovery", "readOnly": true}}, "server", "extraVolumeMounts")
+	}
 
 	return values, nil
 }
@@ -361,12 +379,9 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 	setNestedValue(values, false, "grpcRoute", "enabled")
 	setNestedValue(values, false, "grpcRoute", "backendTLSPolicy", "enabled")
 
-	// Gateway service routing: the sandbox HTTPRoute sends sandbox-service and
-	// WebSocket traffic to the gateway, which virtual-hosts it by Host header
-	// (OSG-ROUT-13). Since upstream #5672 (v0.1.10) the chart turns this off for
-	// Kubernetes unless the value is set, so set it on every gateway.
-	setNestedValue(values, true, "gatewayConfig", "openshell.gateway", "enable_gateway_service_routing")
-
+	// A managed gateway must never fall back to gateway-mediated forwarding
+	// when its direct supervisor listener is disabled.
+	setNestedValue(values, b.Gateway.WorkspaceMode != "managed", "gatewayConfig", "openshell.gateway", "enable_gateway_service_routing")
 	// Fleet-wide durable mutation admission cap (OSG-CORE-20). The controller
 	// always supplies one (default 50000); zero only reaches here from direct
 	// builder callers and leaves OpenShell's default.

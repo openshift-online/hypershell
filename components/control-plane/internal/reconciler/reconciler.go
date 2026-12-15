@@ -15,6 +15,7 @@ import (
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/gatewayhealth"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/apps"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/config"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/defaultworkspace"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/exposure"
@@ -692,7 +693,17 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		// converged generation behind a Failed outcome. Re-run provisioning until
 		// a pass succeeds, or the failure is reported forever (OSG-HLTH-03.08).
 		lastPassFailed := lastProvisioningPassFailed(gw)
-		if !needsTrustUpdate && !needsDefaultsUpdate && !lastPassFailed {
+		var needsDiscoveryUpdate bool
+		if gw.GetWorkspaceMode() == "managed" && os.Getenv("HYPERSHELL_APPS_CONFIG") != "" {
+			needsDiscoveryUpdate, err = apps.NeedsUpdate(ctx, r.clientset, gw.GetNamespace(), gw.GetServiceDiscoveryEnabled())
+			if err != nil {
+				outcome = cpotel.OutcomeRetryable
+				reason = cpotel.ReasonDependencyNotReady
+				reconcileErr = fmt.Errorf("check gateway service discovery: %w", err)
+				return watcher.WithRetryableReason(reconcileErr, reason)
+			}
+		}
+		if !needsTrustUpdate && !needsDefaultsUpdate && !lastPassFailed && !needsDiscoveryUpdate {
 			slog.DebugContext(ctx, "Gateway converged, skipping reconciliation", "gateway_id", event.ResourceID, "generation", gw.Generation)
 			outcome = cpotel.OutcomeNoop
 			return nil
@@ -771,6 +782,15 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		WorkspaceMode:  gw.GetWorkspaceMode(),
 	}
 
+	if gw.GetWorkspaceMode() == "managed" && gw.GetServiceDiscoveryEnabled() && os.Getenv("HYPERSHELL_APPS_CONFIG") != "" {
+		domain, name, err := apps.Settings(os.Getenv("HYPERSHELL_APPS_CONFIG"), gw.GetNamespace())
+		if err != nil {
+			reconcileErr = err
+			return reconcileErr
+		}
+		gwConfig.AppDomain = domain
+		gwConfig.DiscoveryName = name
+	}
 	// Select the direct image or platform default before Helm values are built.
 	image, err := r.selectGatewayImage(gw)
 	if err != nil {

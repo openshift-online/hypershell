@@ -75,6 +75,21 @@ type Gateway struct {
 	// Desired state, writable by platform:admin only; the control plane applies
 	// it only when the bundle (without the token) is its own.
 	TargetBundle *string `json:"target_bundle"`
+	// ServiceDiscoveryEnabled is the owner's service exposure choice
+	// (OSG-SVCX-02): true, false, or nil when no choice was recorded. Only a
+	// gateway owner or administrator changes it through REST; it never
+	// advances generation.
+	ServiceDiscoveryEnabled *bool `json:"service_discovery_enabled"`
+	// ServiceExposureGeneration advances on each exposure setting change;
+	// the control plane acknowledges it through
+	// ObservedServiceExposureGeneration under the observed_generation latch
+	// rules (OSG-SVCX-02).
+	ServiceExposureGeneration         int64 `json:"service_exposure_generation" gorm:"not null;default:0"`
+	ObservedServiceExposureGeneration int64 `json:"observed_service_exposure_generation" gorm:"not null;default:0"`
+	// ServiceExposureState and ServiceExposureReason are control-plane-owned
+	// observations written only by SyncServices. nil means not_evaluated.
+	ServiceExposureState  *string `json:"service_exposure_state"`
+	ServiceExposureReason *string `json:"service_exposure_reason"`
 	// DeployedBundle names the control-plane build that ran the last successful
 	// provisioning pass (PLAT-DATA-34). Control-plane-observed; never advances
 	// generation.

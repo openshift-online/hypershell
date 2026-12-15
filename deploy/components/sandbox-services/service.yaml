@@ -1,0 +1,27 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: hypershell-services
+  namespace: hypershell-system
+spec:
+  selector:
+    app: hypershell-controller
+  ports:
+    - {name: https, port: 443, targetPort: 8443}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: hypershell-service-traffic
+  namespace: hypershell-system
+spec:
+  podSelector:
+    matchLabels:
+      app: hypershell-controller
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{port: 8443, protocol: TCP}]
+      from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-ingress

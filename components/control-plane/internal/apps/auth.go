@@ -1,0 +1,125 @@
+package apps
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	core "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
+	auth "github.com/envoyproxy/go-control-plane/envoy/service/auth/v3"
+	tp "github.com/envoyproxy/go-control-plane/envoy/type/v3"
+	"google.golang.org/genproto/googleapis/rpc/status"
+	"google.golang.org/grpc/codes"
+)
+
+func header(k, v string) *core.HeaderValueOption {
+	return &core.HeaderValueOption{Header: &core.HeaderValue{Key: k, Value: v}, AppendAction: core.HeaderValueOption_OVERWRITE_IF_EXISTS_OR_ADD}
+}
+
+func deny(code tp.StatusCode, h ...*core.HeaderValueOption) *auth.CheckResponse {
+	return &auth.CheckResponse{Status: &status.Status{Code: int32(codes.Unauthenticated)}, HttpResponse: &auth.CheckResponse_DeniedResponse{DeniedResponse: &auth.DeniedHttpResponse{Status: &tp.HttpStatus{Code: code}, Headers: h}}}
+}
+
+type identity struct {
+	UID      string `json:"sub"`
+	Name     string `json:"name"`
+	Email    string `json:"email"`
+	Verified bool   `json:"email_verified"`
+	Type     string `json:"typ"`
+}
+
+func (c *controller) authenticate(ctx context.Context, r route, headers map[string]string) (identity, bool) {
+	var i identity
+	token := headers["authorization"]
+	browser := token == ""
+	if browser {
+		base := "http://127.0.0.1:"
+		client := r.Gateway.AuthClient
+		if client != nil {
+			base = "https://" + r.Gateway.AuthIP + ":"
+		} else {
+			client = &http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		}
+		req, err := http.NewRequestWithContext(ctx, "GET", base+strconv.Itoa(r.Gateway.AuthPort)+"/oauth2/auth", nil)
+		if err != nil {
+			return i, false
+		}
+		req.Host = r.Host
+		req.Header.Set("Cookie", headers["cookie"])
+		req.Header.Set("X-Forwarded-Proto", "https")
+		resp, err := client.Do(req)
+		if err != nil {
+			return i, false
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != 202 {
+			return i, false
+		}
+		token = resp.Header.Get("Authorization")
+	}
+	raw, ok := strings.CutPrefix(token, "Bearer ")
+	if !ok {
+		return i, false
+	}
+	c.mu.RLock()
+	verifier := c.verifiers[r.Gateway.Name]
+	c.mu.RUnlock()
+	if verifier == nil {
+		return i, false
+	}
+	verified, err := verifier.Verify(ctx, raw)
+	if err != nil || verified.Claims(&i) != nil || i.UID == "" || !browser && i.Type != "Bearer" {
+		return identity{}, false
+	}
+	if !i.Verified {
+		i.Email = ""
+	}
+	return i, true
+}
+
+// Check receives only request metadata from the local Envoy. OAuth endpoints
+// have separate routes. Credentials never reach the supervisor.
+func (c *controller) Check(ctx context.Context, in *auth.CheckRequest) (*auth.CheckResponse, error) {
+	req := in.GetAttributes().GetRequest().GetHttp()
+	host := strings.TrimSuffix(req.GetHost(), ":443")
+	r, ok, public := c.lookup(host)
+	if !ok || in.Attributes.ContextExtensions["installation"] != r.Version {
+		return deny(tp.StatusCode_NotFound), nil
+	}
+	h := req.Headers
+	if origin := h["origin"]; origin != "" && origin != "https://"+host {
+		return deny(tp.StatusCode_Forbidden), nil
+	}
+	allow := &auth.OkHttpResponse{HeadersToRemove: []string{"authorization", "cookie", "proxy-authorization", "x-forwarded-access-token", "x-auth-request-access-token", "x-forwarded-user", "x-forwarded-email", "x-auth-request-user", "x-auth-request-email", "x-forwarded-groups", "x-forwarded-preferred-username", "x-auth-request-groups", "x-auth-request-preferred-username"}}
+
+	if public {
+		allow.HeadersToRemove = append(allow.HeadersToRemove, "x-hypershell-user-id", "x-hypershell-name", "x-hypershell-email")
+	}
+	if !public {
+		i, valid := c.authenticate(ctx, r, h)
+		if !valid {
+			if strings.HasPrefix(h["content-type"], "application/grpc") || h["authorization"] != "" || req.Method != "GET" || h["upgrade"] != "" {
+				return deny(tp.StatusCode_Unauthorized), nil
+			}
+			rd := "/"
+			if u, err := url.ParseRequestURI(req.Path); err == nil && strings.HasPrefix(u.Path, "/") && !strings.HasPrefix(u.Path, "//") && !strings.Contains(u.Path, "\\") {
+				rd = u.RequestURI()
+			}
+			return deny(tp.StatusCode_Found, header("location", "/oauth2/start?rd="+url.QueryEscape(rd)), header("cache-control", "no-store")), nil
+		}
+		for k, v := range map[string]string{"x-hypershell-user-id": i.UID, "x-hypershell-name": i.Name, "x-hypershell-email": i.Email} {
+			if v != "" && !strings.ContainsAny(v, "\r\n\x00") {
+				allow.Headers = append(allow.Headers, header(k, v))
+			}
+		}
+	}
+	// Recheck after potentially slow identity-provider calls.
+	current, live, stillPublic := c.lookup(host)
+	if !live || current.Version != r.Version || stillPublic != public {
+		return deny(tp.StatusCode_NotFound), nil
+	}
+	return &auth.CheckResponse{Status: &status.Status{}, HttpResponse: &auth.CheckResponse_OkResponse{OkResponse: allow}}, nil
+}

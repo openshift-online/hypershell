@@ -1,0 +1,356 @@
+// Package apps implements opt-in supervisor discovery for a co-located Envoy.
+// Discovery is a controller loop. Application bodies never cross this API.
+package apps
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base32"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/openshift-online/hypershell/components/control-plane/internal/hybridtls"
+
+	"github.com/coreos/go-oidc/v3/oidc"
+	auth "github.com/envoyproxy/go-control-plane/envoy/service/auth/v3"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/keycloak"
+	dm "github.com/openshift-online/hypershell/components/control-plane/internal/openshellclient/gen/datamodelv1"
+	pb "github.com/openshift-online/hypershell/components/control-plane/internal/openshellclient/gen/openshellv1"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+
+	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/kubernetes"
+)
+
+type Config struct {
+	SystemNamespace, PodCIDR, ProxyImage, IssuerIP string
+	AdminID, AdminSecretFile                       string
+	Domain, Issuer, IssuerCA                       string
+	Gateways                                       []Gateway
+}
+type Gateway struct {
+	InlineCA, AuthName, AuthIP                                         string
+	AuthClient                                                         *http.Client `json:"-"`
+	GatewayNamespace                                                   string
+	Name, Namespace, Endpoint, Workspace, Credentials, AppCA, ClientID string
+	AuthPort                                                           int
+}
+type route struct {
+	Generation                  string
+	Host, IP, Version           string
+	Workspace, Sandbox, Service string
+	Gateway                     Gateway
+	Until                       time.Time
+}
+type controller struct {
+	restart RestartSandbox
+	auth.UnimplementedAuthorizationServer
+	mu        sync.RWMutex
+	connected map[string]bool
+	managed   bool
+	enabled   map[string]bool
+	proxies   map[string]Gateway
+	disabled  map[string]bool
+	public    map[string]string
+	index     map[string]route
+	views     map[string][]route
+	verifiers map[string]*oidc.IDTokenVerifier
+	domain    string
+	kube      kubernetes.Interface
+}
+
+func roots(path string) (*x509.CertPool, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(b) {
+		return nil, fmt.Errorf("invalid CA at %s", path)
+	}
+	return pool, nil
+}
+
+// Hostname follows openshell-core::app_listener::service_route_hash_label.
+func hostname(gateway, workspace, sandbox, service, domain string) string {
+	sum := sha256.Sum256([]byte(strings.Join([]string{gateway, workspace, sandbox, service}, "\x00")))
+	return strings.ToLower(base32.StdEncoding.EncodeToString(sum[:10])) + "." + domain
+}
+
+func (c *controller) replace(ctx context.Context, g Gateway, s *pb.ServiceRouteSnapshot) error {
+	if s == nil {
+		return errors.New("missing discovery snapshot")
+	}
+	var next []route
+	// Only accept ready supervisor pod IPs within the trusted installation namespace.
+	// The local harness uses one namespace per installation.
+	var allowed map[string]bool
+	for _, r := range s.Routes {
+		ep := r.GetEndpoint()
+		ip, err := netip.ParseAddr(ep.GetHost())
+		if r == nil || err != nil || !ip.IsGlobalUnicast() || ep.Port != 9443 || r.Workspace == "" || r.Sandbox == "" || r.InstallationVersion == "" || !r.ExpiresAt.IsValid() || g.Workspace != "" && r.Workspace != g.Workspace || r.Hostname != hostname(g.Name, r.Workspace, r.Sandbox, r.Name, c.domain) {
+			continue
+		}
+		if allowed == nil {
+			allowed, err = c.supervisorIPs(ctx, g.Namespace)
+			if err != nil {
+				return err
+			}
+		}
+		if !allowed[ip.String()] {
+			continue
+		}
+		next = append(next, route{Host: r.Hostname, IP: ip.String(), Version: fmt.Sprintf("%s-%d", r.InstallationVersion, r.DeclarationRevision), Gateway: g, Until: r.ExpiresAt.AsTime(), Workspace: r.Workspace, Sandbox: r.Sandbox, Service: r.Name})
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.managed {
+		c.connected[g.Name] = c.enabled[g.Name]
+		if !c.enabled[g.Name] {
+			next = nil
+		}
+	}
+	c.views[g.Name] = next
+	c.reindexLocked(time.Now())
+	return nil
+}
+
+func (c *controller) reindexLocked(now time.Time) {
+	// Rebuild the index on snapshot replacement. Never resolve a duplicate by
+	// arrival order, including duplicates in the same snapshot.
+	index := map[string]route{}
+	seen := map[string]bool{}
+	for _, rs := range c.views {
+		for _, r := range rs {
+			if !now.Before(r.Until) {
+				continue
+			}
+			if seen[r.Host] {
+				delete(index, r.Host)
+				continue
+			}
+			seen[r.Host] = true
+			// Discovery establishes demand. Only publish after the installation's
+			// authentication proxy and verifier are ready.
+			if c.managed && r.Gateway.Credentials == "" {
+				g, ready := c.proxies[r.Gateway.Name]
+				if !ready {
+					continue
+				}
+				r.Gateway = g
+			}
+			previous := c.index[r.Host]
+			if previous.Version == r.Version && now.Before(previous.Until) && previous.IP == r.IP {
+				r.Generation = previous.Generation
+			} else {
+				r.Generation = rand.Text()
+			}
+			index[r.Host] = r
+		}
+	}
+	for host, version := range c.public {
+		if index[host].Version != version || index[host].Generation != c.index[host].Generation || !now.Before(c.index[host].Until) {
+			delete(c.public, host)
+		}
+	}
+	c.index = index
+}
+
+func (c *controller) active(now time.Time) map[string]route {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	out := map[string]route{}
+	for host, r := range c.index {
+		if now.Before(r.Until) {
+			out[host] = r
+		}
+	}
+	return out
+}
+
+func (c *controller) lookup(host string) (route, bool, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	r, ok := c.index[host]
+	return r, ok && time.Now().Before(r.Until), ok && c.public[host] == r.Version
+}
+
+func (c *controller) watch(ctx context.Context, g Gateway) error {
+	if c.managed {
+		defer func() { c.mu.Lock(); c.connected[g.Name] = false; c.mu.Unlock() }()
+	}
+	var cert tls.Certificate
+	var pool *x509.CertPool
+	var err error
+	if g.Credentials == "" {
+		cert, pool, err = readerTLS(ctx, c.kube, g.GatewayNamespace)
+	} else {
+		cert, err = tls.LoadX509KeyPair(g.Credentials+"/tls.crt", g.Credentials+"/tls.key")
+		if err == nil {
+			pool, err = roots(g.Credentials + "/ca.crt")
+		}
+	}
+	if err != nil {
+		return err
+	}
+	tc := &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool, Certificates: []tls.Certificate{cert}, VerifyConnection: hybridtls.Verify}
+	conn, err := grpc.NewClient(g.Endpoint, grpc.WithTransportCredentials(credentials.NewTLS(tc)))
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	scope := &dm.WorkspaceSelector{Selection: &dm.WorkspaceSelector_AllWorkspaces{AllWorkspaces: &dm.AllWorkspaces{}}}
+	if g.Workspace != "" {
+		scope.Selection = &dm.WorkspaceSelector_Workspace{Workspace: g.Workspace}
+	}
+	stream, err := pb.NewServiceDiscoveryClient(conn).WatchServiceRoutes(ctx, &pb.WatchServiceRoutesRequest{WorkspaceScope: scope})
+	if err != nil {
+		return err
+	}
+	for {
+		msg, err := stream.Recv()
+		if err != nil {
+			return err
+		}
+		if err = c.replace(ctx, g, msg.Snapshot); err != nil {
+			return err
+		}
+	}
+}
+
+func Run(ctx context.Context, kube kubernetes.Interface, path string, conn grpc.ClientConnInterface, d dynamic.Interface, clusterID string, restart RestartSandbox) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var cfg Config
+	if err = json.Unmarshal(b, &cfg); err != nil {
+		return err
+	}
+	if !strings.HasPrefix(cfg.Issuer, "https://") || cfg.Domain == "" || len(cfg.Gateways) == 0 && cfg.ProxyImage == "" {
+		return errors.New("apps domain, HTTPS issuer and gateways required")
+	}
+	ca, err := roots(cfg.IssuerCA)
+	if err != nil {
+		return err
+	}
+	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: ca, MinVersion: tls.VersionTLS13, VerifyConnection: hybridtls.Verify}}}
+	ctx = oidc.ClientContext(ctx, client)
+	keys := oidc.NewRemoteKeySet(ctx, strings.TrimSuffix(cfg.Issuer, "/")+"/protocol/openid-connect/certs")
+	c := &controller{restart: restart, managed: conn != nil, proxies: map[string]Gateway{}, disabled: map[string]bool{}, connected: map[string]bool{}, enabled: map[string]bool{}, public: map[string]string{}, kube: kube, domain: cfg.Domain, views: map[string][]route{}, verifiers: map[string]*oidc.IDTokenVerifier{}}
+	valid := regexp.MustCompile("^[a-z0-9][a-z0-9-]{0,62}$")
+	clients := map[string]bool{}
+	ports := map[int]bool{}
+	for _, g := range cfg.Gateways {
+		if !valid.MatchString(g.Name) || !valid.MatchString(g.Namespace) || g.AuthPort < 1024 || g.AuthPort > 65535 || g.ClientID == "" || clients[g.ClientID] || ports[g.AuthPort] || c.verifiers[g.Name] != nil {
+			return errors.New("invalid or duplicate apps gateway")
+		}
+		clients[g.ClientID] = true
+		ports[g.AuthPort] = true
+		c.verifiers[g.Name] = oidc.NewVerifier(cfg.Issuer, keys, &oidc.Config{ClientID: g.ClientID})
+	}
+	for _, g := range cfg.Gateways {
+		if conn != nil {
+			if g.GatewayNamespace == "" || g.Workspace != "default" || g.Namespace != g.GatewayNamespace+"-default" {
+				return errors.New("invalid service workspace")
+			}
+			go c.sync(ctx, conn, g)
+		}
+		go func() {
+			for ctx.Err() == nil {
+				if !c.isEnabled(g.Name) {
+					select {
+					case <-ctx.Done():
+						return
+					case <-time.After(time.Second):
+						continue
+					}
+				}
+				if err := c.watch(ctx, g); err != nil && !errors.Is(err, io.EOF) && ctx.Err() == nil {
+					slog.WarnContext(ctx, "Application discovery stream closed", "gateway", g.Name, "error", err)
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(time.Second):
+				}
+			}
+		}()
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:19001")
+	if err != nil {
+		return err
+	}
+	server := grpc.NewServer()
+	auth.RegisterAuthorizationServer(server, c)
+	defer server.Stop()
+	httpServer := &http.Server{Addr: "127.0.0.1:19002", Handler: http.HandlerFunc(c.xds), ReadHeaderTimeout: 3 * time.Second}
+	defer httpServer.Close()
+	done := make(chan error, 3)
+	if conn == nil {
+		go func() { done <- c.serveLocal(ctx) }()
+	}
+	if cfg.AdminID != "" {
+		secret, err := os.ReadFile(cfg.AdminSecretFile)
+		if err != nil {
+			return err
+		}
+		serverURL, realm, ok := strings.Cut(cfg.Issuer, "/realms/")
+		if !ok || realm == "" || strings.Contains(realm, "/") {
+			return errors.New("invalid Keycloak issuer")
+		}
+		admin := keycloak.NewAppsClient(serverURL, realm, cfg.AdminID, strings.TrimSpace(string(secret)), client)
+		go c.callbacks(ctx, admin, cfg.Gateways)
+		if cfg.ProxyImage != "" && conn != nil && d != nil && clusterID != "" {
+			go c.fleet(ctx, d, conn, clusterID, admin, cfg, keys)
+		}
+	}
+	go func() { done <- server.Serve(l) }()
+	go func() { done <- httpServer.ListenAndServe() }()
+	select {
+	case <-ctx.Done():
+		return nil
+	case err := <-done:
+		return err
+	}
+}
+
+func (c *controller) supervisorIPs(ctx context.Context, ns string) (map[string]bool, error) {
+	allowed := map[string]bool{}
+	pods, err := c.kube.CoreV1().Pods(ns).List(ctx, meta.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range pods.Items {
+		l := p.Labels
+		if p.DeletionTimestamp != nil || p.Spec.HostNetwork || !(l["openshell.ai/boundary-role"] == "supervisor" && l["openshell.ai/managed-by"] == "openshell" || l["app.kubernetes.io/component"] == "supervisor" && l["app.kubernetes.io/name"] == "openshell-supervisor") {
+			continue
+		}
+		for _, condition := range p.Status.Conditions {
+			if condition.Type == "Ready" && condition.Status == "True" {
+				allowed[p.Status.PodIP] = true
+			}
+		}
+	}
+
+	return allowed, nil
+}

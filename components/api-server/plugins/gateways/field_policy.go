@@ -53,8 +53,9 @@ var gatewayFieldOwnership = map[string]gatewayFieldClass{
 	"dedicated_route": fieldUserWritable, // create-only
 	"workspace_mode":  fieldUserWritable,
 
-	// Platform-admin desired state.
-	"target_bundle": fieldPlatformAdmin, // create-only, operator value only, gated by gateway:operator-workspace-creator (OSG-OPWS-01); otherwise server-defaulted to managed and immutable
+	// Gateway owner or administrator desired state, REST PATCH only (SEC-RBAC-40).
+	"service_discovery_enabled": fieldPlatformAdmin,
+	"target_bundle":             fieldPlatformAdmin, // create-only, operator value only, gated by gateway:operator-workspace-creator (OSG-OPWS-01); otherwise server-defaulted to managed and immutable
 
 	// Platform-managed (control-plane-only desired workload spec).
 	"external_dns":      fieldPlatformManaged,
@@ -95,6 +96,9 @@ var gatewayFieldOwnership = map[string]gatewayFieldClass{
 // phase/status server-side for an awaiting-placement gateway; a caller-supplied observed
 // field is rejected earlier, at the request boundary.
 func gatewayCreateWorkloadViolation(g *Gateway) string {
+	if g.ServiceDiscoveryEnabled != nil {
+		return "service_discovery_enabled"
+	}
 	switch {
 	case g.ExternalDns != nil:
 		return "external_dns"
@@ -140,6 +144,21 @@ func enforceGatewayFieldPolicyUpdate(ctx context.Context, kind rbac.GatewayWrite
 	// target_bundle is checked before the control-plane bypass: only a
 	// platform:admin REST caller, marked by the handler, may change it
 	// (SEC-RBAC-36). Re-sending the stored value is a no-op.
+	// Every writer except the owner/admin REST PATCH preserves the exposure
+	// setting and its generation counters; the control plane writes exposure
+	// observations only through SyncServices (OSG-SVCX-02).
+	if ctx.Value(serviceManagerKey{}) != true {
+		if !boolPtrEq(current.ServiceDiscoveryEnabled, incoming.ServiceDiscoveryEnabled) && kind != rbac.GatewayWriterControlPlane {
+			return errors.Forbidden("service_discovery_enabled requires gateway:owner or gateway:admin")
+		}
+		incoming.ServiceDiscoveryEnabled = current.ServiceDiscoveryEnabled
+		incoming.ServiceExposureGeneration = current.ServiceExposureGeneration
+	} else if incoming.ServiceDiscoveryEnabled == nil && current.ServiceDiscoveryEnabled != nil {
+		return errors.BadRequest("service_discovery_enabled cannot be cleared once a value is stored")
+	}
+	incoming.ObservedServiceExposureGeneration = current.ObservedServiceExposureGeneration
+	incoming.ServiceExposureState = current.ServiceExposureState
+	incoming.ServiceExposureReason = current.ServiceExposureReason
 	if !strEq(current.TargetBundle, incoming.TargetBundle) && !targetBundleWriterFromContext(ctx) {
 		return errors.Forbidden("field %q can be changed only by a platform:admin caller", "target_bundle")
 	}

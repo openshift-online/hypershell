@@ -375,6 +375,256 @@ paths:
       security:
       - Bearer: []
       summary: Update an managedCluster
+  /api/hypershell/v1/services:
+    get:
+      operationId: listSandboxServices
+      parameters:
+      - description: Page number of record list when record list exceeds specified
+          page size
+        explode: true
+        in: query
+        name: page
+        required: false
+        schema:
+          default: 1
+          minimum: 1
+          type: integer
+        style: form
+      - description: "Page size, 1 to 100 (OSG-SVCX-16)"
+        in: query
+        name: size
+        required: false
+        schema:
+          default: 20
+          maximum: 100
+          minimum: 1
+          type: integer
+      - description: Specifies the search criteria
+        explode: true
+        in: query
+        name: search
+        required: false
+        schema:
+          type: string
+        style: form
+      - description: Specifies the order by criteria
+        explode: true
+        in: query
+        name: orderBy
+        required: false
+        schema:
+          type: string
+        style: form
+      - description: "Narrow the collection to one gateway, by name or ID"
+        in: query
+        name: gateway
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SandboxServiceList"
+          description: "Authorized, paged service collection"
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: "Invalid page, size, search or order"
+      security:
+      - Bearer: []
+      summary: "List sandbox services on the gateways the caller manages (OSG-SVCX-16,\
+        \ SEC-RBAC-40)"
+  /api/hypershell/v1/gateways/{id}/services:
+    get:
+      operationId: getGatewayServices
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      - description: Page number of record list when record list exceeds specified
+          page size
+        explode: true
+        in: query
+        name: page
+        required: false
+        schema:
+          default: 1
+          minimum: 1
+          type: integer
+        style: form
+      - description: "Page size, 1 to 100 (OSG-SVCX-16)"
+        in: query
+        name: size
+        required: false
+        schema:
+          default: 20
+          maximum: 100
+          minimum: 1
+          type: integer
+      - description: Specifies the search criteria
+        explode: true
+        in: query
+        name: search
+        required: false
+        schema:
+          type: string
+        style: form
+      - description: Specifies the order by criteria
+        explode: true
+        in: query
+        name: orderBy
+        required: false
+        schema:
+          type: string
+        style: form
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SandboxServiceInventory"
+          description: Exposure state and paged service inventory
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway owner or gateway administrator required
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway not found or not readable
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: The gateway workspace mode does not support service exposure
+      security:
+      - Bearer: []
+      summary: Get the exposure state and a page of services for one gateway
+  /api/hypershell/v1/gateways/{id}/services/restart:
+    post:
+      operationId: restartServiceSandbox
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ServiceRestartRequest"
+        required: true
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/restartServiceSandbox_202_response"
+          description: Restart intent recorded. Poll the gateway service inventory
+            for the outcome.
+        "400":
+          description: Missing target or explicit confirmation
+        "403":
+          description: Gateway owner or gateway administrator required
+        "409":
+          description: "Stale supervisor, unavailable discovery or another restart\
+            \ in progress"
+        "503":
+          description: Inventory unavailable
+      security:
+      - Bearer: []
+      summary: Stop and start a default-workspace sandbox whose supervisor lacks the
+        application listener
+  /api/hypershell/v1/gateways/{id}/services/{service_id}:
+    get:
+      operationId: getSandboxService
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      - in: path
+        name: service_id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SandboxService"
+          description: The service
+        "403":
+          description: Gateway owner or gateway administrator required
+        "404":
+          description: Gateway or service not found
+        "409":
+          description: The gateway workspace mode does not support service exposure
+      security:
+      - Bearer: []
+      summary: Get one sandbox service on a gateway the caller manages
+    patch:
+      operationId: updateSandboxService
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      - in: path
+        name: service_id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SandboxServicePatch"
+        required: true
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SandboxServicePolicyResult"
+          description: Desired policy saved. applied reports whether the control plane
+            has applied it.
+        "400":
+          description: Invalid update or missing public confirmation
+        "409":
+          description: Service expired or installation changed
+        "403":
+          description: Gateway owner or gateway administrator required
+      security:
+      - Bearer: []
+      summary: Change the sign-in requirement on a current service installation
   /api/hypershell/v1/gateways:
     get:
       operationId: listGateways
@@ -6448,6 +6698,45 @@ components:
               \ image) that ran the last successful provisioning pass (PLAT-DATA-34)"
             readOnly: true
             type: string
+          service_discovery_enabled:
+            description: "Sandbox service exposure intent (OSG-SVCX-02). true on,\
+              \ false off, null when no choice was recorded (a gateway that predates\
+              \ the feature). Stored true when a managed gateway is created. Changed\
+              \ only through PATCH by an owner or administrator of a managed gateway\
+              \ (SEC-RBAC-40)."
+            nullable: true
+            readOnly: true
+            type: boolean
+          service_exposure_generation:
+            description: Advanced on each change of service_discovery_enabled. Separate
+              from generation (PLAT-DATA-06.09).
+            format: int64
+            readOnly: true
+            type: integer
+          observed_service_exposure_generation:
+            description: Control-plane latch for service_exposure_generation. A smaller
+              value means the change is pending.
+            format: int64
+            readOnly: true
+            type: integer
+          service_exposure_state:
+            description: Control-plane-reported exposure state (OSG-SVCX-02).
+            enum:
+            - not_evaluated
+            - enabling
+            - enabled
+            - disabling
+            - disabled
+            - unavailable
+            - unsupported
+            - ineligible
+            readOnly: true
+            type: string
+          service_exposure_reason:
+            description: Stable reason code for service_exposure_state. Absent when
+              no reason applies.
+            readOnly: true
+            type: string
           target_bundle:
             description: "Release bundle a platform administrator wants this gateway\
               \ to run, \"<bundle>[#<token>]\"; the token only forces a reapply, and\
@@ -6491,6 +6780,13 @@ components:
             - operator
             readOnly: true
             type: string
+          exposed_service_count:
+            description: Unexpired public and protected services on this gateway at
+              list time. Omitted without service management access or a fresh managed
+              inventory.
+            format: int32
+            readOnly: true
+            type: integer
           active_sandbox_count:
             description: Number of active (Running or Pending) agent sandboxes observed
               in the gateway namespace by the control plane
@@ -6545,6 +6841,11 @@ components:
             nullable: true
             readOnly: true
             type: string
+          can_manage_services:
+            description: Whether the caller is an owner or administrator of this gateway
+              and can manage service exposure.
+            readOnly: true
+            type: boolean
           can_delete:
             description: Whether the authenticated caller is authorized to delete
               this gateway (gateway owner or platform admin). Advertised so clients
@@ -6573,6 +6874,7 @@ components:
         credential_driver: credential_driver
         cluster_id: cluster_id
         updated_at: 2000-01-23T04:56:07.000+00:00
+        service_exposure_reason: service_exposure_reason
         can_delete: true
         target_bundle: target_bundle
         repository_id: repository_id
@@ -6581,11 +6883,12 @@ components:
         gateway_version: gateway_version
         external_dns: external_dns
         dedicated_route: true
-        observed_generation: 2
+        observed_generation: 3
         phase: phase
-        generation: 5
+        generation: 9
         image: image
-        active_sandbox_count: 5
+        active_sandbox_count: 7
+        observed_service_exposure_generation: 5
         provisioning_conditions:
         - condition_status: Pending
           type: type
@@ -6593,6 +6896,7 @@ components:
         - condition_status: Pending
           type: type
           message: message
+        exposed_service_count: 2
         kind: kind
         console_address: console_address
         workspace_mode: shared
@@ -6601,6 +6905,7 @@ components:
         oidc: oidc
         created_by: created_by
         supervisor_image: supervisor_image
+        service_exposure_generation: 5
         service_type: service_type
         tls_mode: tls_mode
         route: route
@@ -6608,7 +6913,328 @@ components:
         namespace: namespace
         created_by_service_account_id: created_by_service_account_id
         source_commit_sha: source_commit_sha
+        service_exposure_state: not_evaluated
+        can_manage_services: true
+        service_discovery_enabled: true
         status: status
+    SandboxService:
+      example:
+        workspace: workspace
+        protocol: protocol
+        access: authenticated
+        expires_unix: 5
+        applied: true
+        host: host
+        sandbox: sandbox
+        name: name
+        id: id
+        version: version
+        gateway_id: gateway_id
+        gateway: gateway
+      properties:
+        id:
+          description: "Stable service identifier (gateway, workspace, sandbox and\
+            \ service name)"
+          type: string
+        gateway_id:
+          type: string
+        gateway:
+          description: Gateway name
+          type: string
+        host:
+          description: HTTPS host OpenShell returned for the service
+          type: string
+        workspace:
+          type: string
+        sandbox:
+          type: string
+        name:
+          type: string
+        protocol:
+          description: "Application protocol OpenShell reports for the service, for\
+            \ example http"
+          type: string
+        version:
+          description: Opaque installation and route version; send it back on a policy
+            change
+          type: string
+        access:
+          description: Desired access policy. authenticated means sign-in required.
+          enum:
+          - authenticated
+          - public
+          type: string
+        expires_unix:
+          description: Route lease expiry reported by OpenShell
+          format: int64
+          type: integer
+        applied:
+          description: Whether the control plane has applied the desired access policy
+          type: boolean
+      required:
+      - access
+      - applied
+      - expires_unix
+      - gateway
+      - gateway_id
+      - host
+      - id
+      - name
+      - protocol
+      - sandbox
+      - version
+      - workspace
+      type: object
+    ServiceSupervisor:
+      example:
+        reason: reason
+        at: 0
+        restart_allowed: true
+        sandbox: sandbox
+        state: queued
+        version: version
+      properties:
+        sandbox:
+          type: string
+        version:
+          description: Opaque identity of the observed supervisor (sandbox ID and
+            pod UID).
+          type: string
+        restart_allowed:
+          description: True only when the supervisor image is proven identical by
+            digest (OSG-SVCX-17).
+          type: boolean
+        reason:
+          description: Stable reason code when restart is not allowed.
+          type: string
+        state:
+          enum:
+          - queued
+          - restarting
+          - starting
+          - verifying
+          - ready
+          - failed
+          type: string
+        at:
+          format: int64
+          type: integer
+      required:
+      - sandbox
+      - version
+      type: object
+    ServiceRestartRequest:
+      example:
+        confirm: true
+        sandbox: sandbox
+        version: version
+      properties:
+        sandbox:
+          type: string
+        version:
+          type: string
+        confirm:
+          description: Must be true after acknowledging sandbox downtime.
+          type: boolean
+      required:
+      - confirm
+      - sandbox
+      - version
+      type: object
+    SandboxServicePatch:
+      example:
+        confirm: true
+        access: authenticated
+        version: version
+      properties:
+        version:
+          type: string
+        access:
+          enum:
+          - authenticated
+          - public
+          type: string
+        confirm:
+          description: Required and true for public access.
+          type: boolean
+      required:
+      - access
+      - version
+      type: object
+    SandboxServicePolicyResult:
+      example:
+        access: authenticated
+        applied: true
+      properties:
+        access:
+          enum:
+          - authenticated
+          - public
+          type: string
+        applied:
+          type: boolean
+      required:
+      - access
+      - applied
+      type: object
+    SandboxServiceList:
+      example:
+        total: 1
+        size: 6
+        kind: kind
+        page: 0
+        items:
+        - workspace: workspace
+          protocol: protocol
+          access: authenticated
+          expires_unix: 5
+          applied: true
+          host: host
+          sandbox: sandbox
+          name: name
+          id: id
+          version: version
+          gateway_id: gateway_id
+          gateway: gateway
+        - workspace: workspace
+          protocol: protocol
+          access: authenticated
+          expires_unix: 5
+          applied: true
+          host: host
+          sandbox: sandbox
+          name: name
+          id: id
+          version: version
+          gateway_id: gateway_id
+          gateway: gateway
+      properties:
+        kind:
+          type: string
+        page:
+          format: int32
+          type: integer
+        size:
+          format: int32
+          type: integer
+        total:
+          format: int32
+          type: integer
+        items:
+          items:
+            $ref: "#/components/schemas/SandboxService"
+          type: array
+      required:
+      - items
+      - kind
+      - page
+      - size
+      - total
+      type: object
+    SandboxServiceInventory:
+      example:
+        reason: reason
+        total: 5
+        size: 1
+        restart:
+          reason: reason
+          at: 0
+          restart_allowed: true
+          sandbox: sandbox
+          state: queued
+          version: version
+        pending: true
+        state: not_evaluated
+        missing_listeners:
+        - reason: reason
+          at: 0
+          restart_allowed: true
+          sandbox: sandbox
+          state: queued
+          version: version
+        - reason: reason
+          at: 0
+          restart_allowed: true
+          sandbox: sandbox
+          state: queued
+          version: version
+        page: 6
+        exposure_enabled: true
+        items:
+        - workspace: workspace
+          protocol: protocol
+          access: authenticated
+          expires_unix: 5
+          applied: true
+          host: host
+          sandbox: sandbox
+          name: name
+          id: id
+          version: version
+          gateway_id: gateway_id
+          gateway: gateway
+        - workspace: workspace
+          protocol: protocol
+          access: authenticated
+          expires_unix: 5
+          applied: true
+          host: host
+          sandbox: sandbox
+          name: name
+          id: id
+          version: version
+          gateway_id: gateway_id
+          gateway: gateway
+      properties:
+        exposure_enabled:
+          description: Desired exposure setting as stored. null when no choice was
+            recorded.
+          nullable: true
+          type: boolean
+        state:
+          enum:
+          - not_evaluated
+          - enabling
+          - enabled
+          - disabling
+          - disabled
+          - unavailable
+          - unsupported
+          - ineligible
+          type: string
+        reason:
+          description: Stable reason code for state.
+          type: string
+        pending:
+          description: True while observed_service_exposure_generation is behind service_exposure_generation.
+          type: boolean
+        missing_listeners:
+          items:
+            $ref: "#/components/schemas/ServiceSupervisor"
+          type: array
+        restart:
+          $ref: "#/components/schemas/ServiceSupervisor"
+        page:
+          format: int32
+          type: integer
+        size:
+          format: int32
+          type: integer
+        total:
+          format: int32
+          type: integer
+        items:
+          items:
+            $ref: "#/components/schemas/SandboxService"
+          type: array
+      required:
+      - items
+      - page
+      - pending
+      - size
+      - state
+      - total
+      type: object
     GatewayList:
       allOf:
       - $ref: "#/components/schemas/List"
@@ -6647,6 +7273,7 @@ components:
           credential_driver: credential_driver
           cluster_id: cluster_id
           updated_at: 2000-01-23T04:56:07.000+00:00
+          service_exposure_reason: service_exposure_reason
           can_delete: true
           target_bundle: target_bundle
           repository_id: repository_id
@@ -6655,11 +7282,12 @@ components:
           gateway_version: gateway_version
           external_dns: external_dns
           dedicated_route: true
-          observed_generation: 2
+          observed_generation: 3
           phase: phase
-          generation: 5
+          generation: 9
           image: image
-          active_sandbox_count: 5
+          active_sandbox_count: 7
+          observed_service_exposure_generation: 5
           provisioning_conditions:
           - condition_status: Pending
             type: type
@@ -6667,6 +7295,7 @@ components:
           - condition_status: Pending
             type: type
             message: message
+          exposed_service_count: 2
           kind: kind
           console_address: console_address
           workspace_mode: shared
@@ -6675,6 +7304,7 @@ components:
           oidc: oidc
           created_by: created_by
           supervisor_image: supervisor_image
+          service_exposure_generation: 5
           service_type: service_type
           tls_mode: tls_mode
           route: route
@@ -6682,6 +7312,9 @@ components:
           namespace: namespace
           created_by_service_account_id: created_by_service_account_id
           source_commit_sha: source_commit_sha
+          service_exposure_state: not_evaluated
+          can_manage_services: true
+          service_discovery_enabled: true
           status: status
         - deployed_bundle: deployed_bundle
           server_dns_names:
@@ -6691,6 +7324,7 @@ components:
           credential_driver: credential_driver
           cluster_id: cluster_id
           updated_at: 2000-01-23T04:56:07.000+00:00
+          service_exposure_reason: service_exposure_reason
           can_delete: true
           target_bundle: target_bundle
           repository_id: repository_id
@@ -6699,11 +7333,12 @@ components:
           gateway_version: gateway_version
           external_dns: external_dns
           dedicated_route: true
-          observed_generation: 2
+          observed_generation: 3
           phase: phase
-          generation: 5
+          generation: 9
           image: image
-          active_sandbox_count: 5
+          active_sandbox_count: 7
+          observed_service_exposure_generation: 5
           provisioning_conditions:
           - condition_status: Pending
             type: type
@@ -6711,6 +7346,7 @@ components:
           - condition_status: Pending
             type: type
             message: message
+          exposed_service_count: 2
           kind: kind
           console_address: console_address
           workspace_mode: shared
@@ -6719,6 +7355,7 @@ components:
           oidc: oidc
           created_by: created_by
           supervisor_image: supervisor_image
+          service_exposure_generation: 5
           service_type: service_type
           tls_mode: tls_mode
           route: route
@@ -6726,21 +7363,29 @@ components:
           namespace: namespace
           created_by_service_account_id: created_by_service_account_id
           source_commit_sha: source_commit_sha
+          service_exposure_state: not_evaluated
+          can_manage_services: true
+          service_discovery_enabled: true
           status: status
         has_other_owned_gateways: true
     GatewayPatchRequest:
-      description: "The only user-writable gateway field on update is name (rename).\
-        \ Every other gateway field is platform-managed and control-plane-only; it\
-        \ is not part of the update contract and is rejected if a user or import caller\
-        \ changes it (data-model.spec.md \"Requirement: Gateway Field Ownership and\
-        \ Write Policy\", PLAT-DATA-23). A platform:admin caller may also set target_bundle\
-        \ (PLAT-DATA-33, SEC-RBAC-36); an empty string clears it."
+      description: "Gateway owners and administrators may rename their gateway and\
+        \ change service_discovery_enabled (SEC-RBAC-40). A platform:admin caller\
+        \ may set target_bundle (PLAT-DATA-33, SEC-RBAC-36); an empty string clears\
+        \ it."
       example:
         name: name
         target_bundle: target_bundle
+        service_discovery_enabled: true
       properties:
         name:
           type: string
+        service_discovery_enabled:
+          description: "Turn sandbox service exposure on or off for a managed gateway.\
+            \ Only owners and administrators of the gateway may change it (SEC-RBAC-40).\
+            \ It advances service_exposure_generation, not generation. It cannot be\
+            \ set back to absent."
+          type: boolean
         target_bundle:
           description: "Release bundle to run, \"<bundle>[#<token>]\". platform:admin\
             \ only. The token is ignored for matching and only forces a reapply; \"\
@@ -12404,6 +13049,15 @@ components:
           type: string
       required:
       - mode
+      type: object
+    restartServiceSandbox_202_response:
+      example:
+        accepted: true
+      properties:
+        accepted:
+          type: boolean
+      required:
+      - accepted
       type: object
     Gateway_allOf_provisioning_conditions:
       example:

@@ -53,6 +53,7 @@ Method | HTTP request | Description
 [**GetGatewayEffectivePolicies**](DefaultAPI.md#GetGatewayEffectivePolicies) | **Get** /api/hypershell/v1/gateways/{gateway_id}/effective_policies | Read the platform policies, fleet defaults, global mode, and audit findings for one gateway
 [**GetGatewayPlacementAvailability**](DefaultAPI.md#GetGatewayPlacementAvailability) | **Post** /api/hypershell/v1/gateways/placement-availability | Returns current placement eligibility for a batch of selectors
 [**GetGatewayServiceAccount**](DefaultAPI.md#GetGatewayServiceAccount) | **Get** /api/hypershell/v1/gateways/{gateway_id}/service_accounts/{service_account_id} | Get an OpenShell gateway service account
+[**GetGatewayServices**](DefaultAPI.md#GetGatewayServices) | **Get** /api/hypershell/v1/gateways/{id}/services | Get the exposure state and a page of services for one gateway
 [**GetInferenceRoute**](DefaultAPI.md#GetInferenceRoute) | **Get** /api/hypershell/ext/inference_routes/{id} | Get an inference route by ID
 [**GetManagedCluster**](DefaultAPI.md#GetManagedCluster) | **Get** /api/hypershell/v1/managed_clusters/{id} | Get an managedCluster by id
 [**GetMetadata**](DefaultAPI.md#GetMetadata) | **Get** /api/hypershell/v1/metadata | Service metadata
@@ -66,6 +67,7 @@ Method | HTTP request | Description
 [**GetRepository**](DefaultAPI.md#GetRepository) | **Get** /api/hypershell/ext/repositories/{id} | Get a repository by ID
 [**GetRole**](DefaultAPI.md#GetRole) | **Get** /api/hypershell/v1/roles/{id} | Get a role by ID
 [**GetRoleBinding**](DefaultAPI.md#GetRoleBinding) | **Get** /api/hypershell/v1/role_bindings/{id} | Get a role binding by ID
+[**GetSandboxService**](DefaultAPI.md#GetSandboxService) | **Get** /api/hypershell/v1/gateways/{id}/services/{service_id} | Get one sandbox service on a gateway the caller manages
 [**GetSandboxTemplate**](DefaultAPI.md#GetSandboxTemplate) | **Get** /api/hypershell/ext/sandbox_templates/{id} | Get a sandbox template by ID
 [**GetSecretSource**](DefaultAPI.md#GetSecretSource) | **Get** /api/hypershell/ext/secret_sources/{id} | Get a secret source by ID
 [**GetUser**](DefaultAPI.md#GetUser) | **Get** /api/hypershell/v1/users/{id} | Get a registered user by ID
@@ -92,6 +94,7 @@ Method | HTTP request | Description
 [**ListRepositories**](DefaultAPI.md#ListRepositories) | **Get** /api/hypershell/ext/repositories | Returns a list of repositories
 [**ListRoleBindings**](DefaultAPI.md#ListRoleBindings) | **Get** /api/hypershell/v1/role_bindings | List role bindings
 [**ListRoles**](DefaultAPI.md#ListRoles) | **Get** /api/hypershell/v1/roles | List all roles
+[**ListSandboxServices**](DefaultAPI.md#ListSandboxServices) | **Get** /api/hypershell/v1/services | List sandbox services on the gateways the caller manages (OSG-SVCX-16, SEC-RBAC-40)
 [**ListSandboxTemplates**](DefaultAPI.md#ListSandboxTemplates) | **Get** /api/hypershell/ext/sandbox_templates | Returns a list of sandbox templates
 [**ListSecretSources**](DefaultAPI.md#ListSecretSources) | **Get** /api/hypershell/ext/secret_sources | Returns a list of secret sources
 [**ListUsers**](DefaultAPI.md#ListUsers) | **Get** /api/hypershell/v1/users | List registered users
@@ -100,6 +103,7 @@ Method | HTTP request | Description
 [**RegeneratePlatformServiceAccountSecret**](DefaultAPI.md#RegeneratePlatformServiceAccountSecret) | **Post** /api/hypershell/v1/platform_service_accounts/{id}/regenerate_secret | Replace the client secret
 [**RegisterManagedCluster**](DefaultAPI.md#RegisterManagedCluster) | **Post** /api/hypershell/v1/managed_clusters/registration | Self-register a control plane as a managed cluster
 [**RemovePlatformServiceAccountOwner**](DefaultAPI.md#RemovePlatformServiceAccountOwner) | **Delete** /api/hypershell/v1/platform_service_accounts/{id}/owners/{user_id} | Remove an owner
+[**RestartServiceSandbox**](DefaultAPI.md#RestartServiceSandbox) | **Post** /api/hypershell/v1/gateways/{id}/services/restart | Stop and start a default-workspace sandbox whose supervisor lacks the application listener
 [**RevokeGatewayAccess**](DefaultAPI.md#RevokeGatewayAccess) | **Delete** /api/hypershell/v1/gateways/{gateway_id}/access/{user_id} | Revoke a user&#39;s access to a gateway
 [**RevokeGatewayServiceAccount**](DefaultAPI.md#RevokeGatewayServiceAccount) | **Post** /api/hypershell/v1/gateways/{gateway_id}/service_accounts/{service_account_id}/revoke | Permanently revoke an OpenShell gateway service account
 [**SearchGatewayDirectory**](DefaultAPI.md#SearchGatewayDirectory) | **Get** /api/hypershell/v1/gateways/{gateway_id}/access/directory | Search the Keycloak realm directory for candidate users
@@ -117,6 +121,7 @@ Method | HTTP request | Description
 [**UpdateProviderBinding**](DefaultAPI.md#UpdateProviderBinding) | **Patch** /api/hypershell/ext/provider_bindings/{id} | Update a provider binding
 [**UpdateProviderSpec**](DefaultAPI.md#UpdateProviderSpec) | **Patch** /api/hypershell/ext/provider_specs/{id} | Update a provider spec
 [**UpdateRepository**](DefaultAPI.md#UpdateRepository) | **Patch** /api/hypershell/ext/repositories/{id} | Update a repository
+[**UpdateSandboxService**](DefaultAPI.md#UpdateSandboxService) | **Patch** /api/hypershell/v1/gateways/{id}/services/{service_id} | Change the sign-in requirement on a current service installation
 [**UpdateSandboxTemplate**](DefaultAPI.md#UpdateSandboxTemplate) | **Patch** /api/hypershell/ext/sandbox_templates/{id} | Update a sandbox template
 [**UpdateSecretSource**](DefaultAPI.md#UpdateSecretSource) | **Patch** /api/hypershell/ext/secret_sources/{id} | Update a secret source
 [**UpdateWorkspaceMembership**](DefaultAPI.md#UpdateWorkspaceMembership) | **Patch** /api/hypershell/ext/workspace_memberships/{id} | Update a workspace membership
@@ -3381,6 +3386,82 @@ Name | Type | Description  | Notes
 [[Back to README]](../README.md)
 
 
+## GetGatewayServices
+
+> SandboxServiceInventory GetGatewayServices(ctx, id).Page(page).Size(size).Search(search).OrderBy(orderBy).Execute()
+
+Get the exposure state and a page of services for one gateway
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	id := "id_example" // string | The id of record
+	page := int32(56) // int32 | Page number of record list when record list exceeds specified page size (optional) (default to 1)
+	size := int32(56) // int32 | Page size, 1 to 100 (OSG-SVCX-16) (optional) (default to 20)
+	search := "search_example" // string | Specifies the search criteria (optional)
+	orderBy := "orderBy_example" // string | Specifies the order by criteria (optional)
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.GetGatewayServices(context.Background(), id).Page(page).Size(size).Search(search).OrderBy(orderBy).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.GetGatewayServices``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `GetGatewayServices`: SandboxServiceInventory
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.GetGatewayServices`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**id** | **string** | The id of record |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiGetGatewayServicesRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+ **page** | **int32** | Page number of record list when record list exceeds specified page size | [default to 1]
+ **size** | **int32** | Page size, 1 to 100 (OSG-SVCX-16) | [default to 20]
+ **search** | **string** | Specifies the search criteria |
+ **orderBy** | **string** | Specifies the order by criteria |
+
+### Return type
+
+[**SandboxServiceInventory**](SandboxServiceInventory.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
 ## GetInferenceRoute
 
 > InferenceRoute GetInferenceRoute(ctx, id).Execute()
@@ -4227,6 +4308,77 @@ Name | Type | Description  | Notes
 ### Return type
 
 [**RoleBinding**](RoleBinding.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
+## GetSandboxService
+
+> SandboxService GetSandboxService(ctx, id, serviceId).Execute()
+
+Get one sandbox service on a gateway the caller manages
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	id := "id_example" // string | The id of record
+	serviceId := "serviceId_example" // string |
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.GetSandboxService(context.Background(), id, serviceId).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.GetSandboxService``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `GetSandboxService`: SandboxService
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.GetSandboxService`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**id** | **string** | The id of record |
+**serviceId** | **string** |  |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiGetSandboxServiceRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+
+
+### Return type
+
+[**SandboxService**](SandboxService.md)
 
 ### Authorization
 
@@ -6134,6 +6286,78 @@ Name | Type | Description  | Notes
 [[Back to README]](../README.md)
 
 
+## ListSandboxServices
+
+> SandboxServiceList ListSandboxServices(ctx).Page(page).Size(size).Search(search).OrderBy(orderBy).Gateway(gateway).Execute()
+
+List sandbox services on the gateways the caller manages (OSG-SVCX-16, SEC-RBAC-40)
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	page := int32(56) // int32 | Page number of record list when record list exceeds specified page size (optional) (default to 1)
+	size := int32(56) // int32 | Page size, 1 to 100 (OSG-SVCX-16) (optional) (default to 20)
+	search := "search_example" // string | Specifies the search criteria (optional)
+	orderBy := "orderBy_example" // string | Specifies the order by criteria (optional)
+	gateway := "gateway_example" // string | Narrow the collection to one gateway, by name or ID (optional)
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.ListSandboxServices(context.Background()).Page(page).Size(size).Search(search).OrderBy(orderBy).Gateway(gateway).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.ListSandboxServices``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `ListSandboxServices`: SandboxServiceList
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.ListSandboxServices`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiListSandboxServicesRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **page** | **int32** | Page number of record list when record list exceeds specified page size | [default to 1]
+ **size** | **int32** | Page size, 1 to 100 (OSG-SVCX-16) | [default to 20]
+ **search** | **string** | Specifies the search criteria |
+ **orderBy** | **string** | Specifies the order by criteria |
+ **gateway** | **string** | Narrow the collection to one gateway, by name or ID |
+
+### Return type
+
+[**SandboxServiceList**](SandboxServiceList.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
 ## ListSandboxTemplates
 
 > SandboxTemplateList ListSandboxTemplates(ctx).Page(page).Size(size).Search(search).OrderBy(orderBy).Fields(fields).Execute()
@@ -6694,6 +6918,76 @@ Name | Type | Description  | Notes
 ### HTTP request headers
 
 - **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
+## RestartServiceSandbox
+
+> RestartServiceSandbox202Response RestartServiceSandbox(ctx, id).ServiceRestartRequest(serviceRestartRequest).Execute()
+
+Stop and start a default-workspace sandbox whose supervisor lacks the application listener
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	id := "id_example" // string | The id of record
+	serviceRestartRequest := *openapiclient.NewServiceRestartRequest("Sandbox_example", "Version_example", false) // ServiceRestartRequest |
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.RestartServiceSandbox(context.Background(), id).ServiceRestartRequest(serviceRestartRequest).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.RestartServiceSandbox``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `RestartServiceSandbox`: RestartServiceSandbox202Response
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.RestartServiceSandbox`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**id** | **string** | The id of record |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiRestartServiceSandboxRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+ **serviceRestartRequest** | [**ServiceRestartRequest**](ServiceRestartRequest.md) |  |
+
+### Return type
+
+[**RestartServiceSandbox202Response**](RestartServiceSandbox202Response.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: application/json
 - **Accept**: application/json
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
@@ -7877,6 +8171,79 @@ Name | Type | Description  | Notes
 ### Return type
 
 [**Repository**](Repository.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: application/json
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
+## UpdateSandboxService
+
+> SandboxServicePolicyResult UpdateSandboxService(ctx, id, serviceId).SandboxServicePatch(sandboxServicePatch).Execute()
+
+Change the sign-in requirement on a current service installation
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	id := "id_example" // string | The id of record
+	serviceId := "serviceId_example" // string |
+	sandboxServicePatch := *openapiclient.NewSandboxServicePatch("Version_example", "Access_example") // SandboxServicePatch |
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.UpdateSandboxService(context.Background(), id, serviceId).SandboxServicePatch(sandboxServicePatch).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.UpdateSandboxService``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `UpdateSandboxService`: SandboxServicePolicyResult
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.UpdateSandboxService`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**id** | **string** | The id of record |
+**serviceId** | **string** |  |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiUpdateSandboxServiceRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+
+ **sandboxServicePatch** | [**SandboxServicePatch**](SandboxServicePatch.md) |  |
+
+### Return type
+
+[**SandboxServicePolicyResult**](SandboxServicePolicyResult.md)
 
 ### Authorization
 

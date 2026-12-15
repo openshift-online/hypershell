@@ -342,6 +342,16 @@ export function GatewaysPage({
       width: 15,
     },
     {
+      id: "exposedServices",
+      label: intl.formatMessage(messages.exposedServices),
+      render: ({ exposedServiceCount }) =>
+        exposedServiceCount === undefined
+          ? intl.formatMessage(messages.notAvailable)
+          : String(exposedServiceCount),
+      sortable: false,
+      width: 10,
+    },
+    {
       id: "status",
       label: intl.formatMessage(messages.status),
       render: ({ status }) => <GatewayStatus status={status} />,
@@ -369,7 +379,12 @@ export function GatewaysPage({
   const columns: readonly ResourceTableColumn<GatewayConnection>[] =
     currentUser?.isPlatformAdmin
       ? [
-          ...baseColumns,
+          // Let PatternFly fit the extra creator column without truncating the count headings.
+          ...baseColumns.map((column) =>
+            column.id === "activeSandboxes"
+              ? column
+              : { ...column, width: undefined },
+          ),
           {
             id: "owner",
             label: intl.formatMessage(messages.createdBy),
@@ -379,7 +394,6 @@ export function GatewaysPage({
                 createdByServiceAccountId={createdByServiceAccountId}
               />
             ),
-            width: 15,
           },
         ]
       : baseColumns;

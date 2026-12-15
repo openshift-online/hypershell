@@ -1,0 +1,161 @@
+package apps
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/pelletier/go-toml/v2"
+	"google.golang.org/grpc/status"
+
+	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
+	core "k8s.io/api/core/v1"
+	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+type RestartSandbox func(context.Context, string, string, string, string, string, bool) (string, error)
+
+type observedSupervisor struct {
+	name, id, version, image string
+	restartAllowed           bool
+	listener                 bool
+}
+
+func identifySupervisor(p *core.Pod, g Gateway) (observedSupervisor, bool) {
+	l := p.Labels
+	if p.Namespace != g.Namespace || p.DeletionTimestamp != nil || p.Spec.HostNetwork || p.UID == "" || l["openshell.ai/managed-by"] != "openshell" || l["openshell.ai/boundary-role"] != "supervisor" || l["openshell.ai/gateway-id"] != strings.TrimPrefix(g.GatewayNamespace, "openshell-") || l["openshell.ai/sandbox-id"] == "" {
+		return observedSupervisor{}, false
+	}
+	s := observedSupervisor{id: l["openshell.ai/sandbox-id"], version: string(p.UID)}
+	for _, ref := range p.OwnerReferences {
+		if ref.Kind == "Sandbox" && strings.HasPrefix(ref.APIVersion, "agents.x-k8s.io/") {
+			s.name = ref.Name
+		}
+	}
+	ready := false
+	for _, cond := range p.Status.Conditions {
+		if cond.Type == core.PodReady && cond.Status == core.ConditionTrue {
+			ready = true
+		}
+	}
+	if s.name == "" || !ready {
+		return observedSupervisor{}, false
+	}
+	for _, container := range p.Spec.Containers {
+		if container.Name != "supervisor" {
+			continue
+		}
+		s.image = container.Image
+		for _, env := range container.Env {
+			if env.Name == "OPENSHELL_APP_LISTENER_ENABLED" {
+				s.listener = env.Value == "true"
+			}
+		}
+		return s, true
+	}
+	return observedSupervisor{}, false
+}
+
+// A missing or ambiguous configuration must never authorize a stop.
+// Keep reporting affected supervisors so the console can explain the remedy.
+func (c *controller) configuredSupervisorImage(ctx context.Context, g Gateway) string {
+	cm, err := c.kube.CoreV1().ConfigMaps(g.GatewayNamespace).Get(ctx, "openshell-gateway-config", meta.GetOptions{})
+	if err != nil {
+		return ""
+	}
+	var cfg struct {
+		OpenShell struct {
+			Drivers struct {
+				Kubernetes struct {
+					Image string `toml:"supervisor_image"`
+				} `toml:"kubernetes"`
+			} `toml:"drivers"`
+		} `toml:"openshell"`
+	}
+	if toml.Unmarshal([]byte(cm.Data["gateway.toml"]), &cfg) != nil {
+		return ""
+	}
+	return cfg.OpenShell.Drivers.Kubernetes.Image
+}
+
+func (c *controller) supervisors(ctx context.Context, g Gateway) ([]observedSupervisor, error) {
+	if !gatewayNamespace.MatchString(g.GatewayNamespace) || g.Namespace != g.GatewayNamespace+"-default" || g.Workspace != "default" {
+		return nil, errors.New("invalid workspace")
+	}
+	ns, err := c.kube.CoreV1().Namespaces().Get(ctx, g.Namespace, meta.GetOptions{})
+	if err != nil {
+		return nil, err
+	}
+	if ns.Labels["openshell.ai/managed-by"] != "openshell" || ns.Labels["openshell.ai/gateway-id"] != strings.TrimPrefix(g.GatewayNamespace, "openshell-") || ns.Labels["openshell.ai/sandbox-workspace"] != "default" {
+		return nil, errors.New("invalid workspace owner")
+	}
+	pods, err := c.kube.CoreV1().Pods(g.Namespace).List(ctx, meta.ListOptions{LabelSelector: "openshell.ai/boundary-role=supervisor"})
+	if err != nil {
+		return nil, err
+	}
+	var list []observedSupervisor
+	var image string
+	checked := false
+	for i := range pods.Items {
+		if s, ok := identifySupervisor(&pods.Items[i], g); ok {
+			if !s.listener {
+				if !checked {
+					image = c.configuredSupervisorImage(ctx, g)
+					checked = true
+				}
+				s.restartAllowed = image != "" && image == s.image
+			}
+			list = append(list, s)
+		}
+	}
+	return list, nil
+}
+
+// One observation and at most one mutation per reconciliation. Only the
+// original ready supervisor authorizes stopping. A stopped sandbox has no pod,
+// so start uses the recorded sandbox identity and a separate durable phase.
+func (c *controller) restartOne(ctx context.Context, g Gateway, cmd *pb.SupervisorRestart, done chan<- *pb.SupervisorRestart) {
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	out := &pb.SupervisorRestart{Sandbox: cmd.Sandbox, Version: cmd.Version, Operation: cmd.Operation, State: cmd.State}
+	defer func() { done <- out }()
+	id, uid, ok := strings.Cut(cmd.Version, ":")
+	if !ok || uid == "" || id == "" || cmd.Operation == "" || c.restart == nil {
+		out.State = "failed"
+		return
+	}
+	list, err := c.supervisors(ctx, g)
+	if err != nil {
+		return
+	}
+	original := false
+	for _, s := range list {
+		if s.name != cmd.Sandbox {
+			continue
+		}
+		if s.id != id {
+			out.State = "failed"
+			return
+		}
+		if s.listener && s.version != uid {
+			out.State = "ready"
+			return
+		}
+		if s.version != uid || s.listener {
+			out.State = "failed"
+			return
+		}
+		original = s.restartAllowed
+	}
+	if cmd.State == "verifying" {
+		return
+	}
+	state, err := c.restart(ctx, g.GatewayNamespace, cmd.Sandbox, id, cmd.Operation, cmd.State, original && c.isEnabled(g.Name))
+	if err != nil {
+		slog.WarnContext(ctx, "Sandbox restart reconciliation will retry", "gateway", g.Name, "sandbox", cmd.Sandbox, "phase", cmd.State, "code", status.Code(err))
+		return
+	}
+	out.State = state
+}

@@ -9,7 +9,8 @@ import {
   toGatewayDetailTab,
   type GatewayDetailAttention,
 } from "@openshift-online/hypershell-gateway-management-ui";
-import { useCallback, useEffect, useRef } from "react";
+
+import { lazy, Suspense, useCallback, useEffect, useRef } from "react";
 import {
   useBlocker,
   useLocation,
@@ -17,6 +18,10 @@ import {
   useSearchParams,
 } from "react-router";
 import { createPageMeta } from "../lib/page-meta";
+
+const GatewayServices = lazy(
+  () => import("../features/sandbox-services/gateway-services"),
+);
 
 export const meta = createPageMeta(
   "app.page.gatewayDetails.title",
@@ -90,6 +95,7 @@ function setOrDelete(
 
 export default function GatewayRoute() {
   const { gatewayId = "" } = useParams();
+
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = toGatewayDetailTab(searchParams.get("tab"));
@@ -129,6 +135,11 @@ export default function GatewayRoute() {
 
   return (
     <GatewayPage
+      services={
+        <Suspense>
+          <GatewayServices key={gatewayId} gatewayId={gatewayId} />
+        </Suspense>
+      }
       activeTab={activeTab}
       attention={attention}
       gatewayId={gatewayId}

@@ -150,9 +150,24 @@ func (d *sqlGatewayDao) Replace(ctx context.Context, gateway *Gateway) (*Gateway
 	g2 := (*d.sessionFactory).New(ctx)
 	// Omit fields that have dedicated reconciliation writers. Saving these
 	// values here could overwrite a concurrent observation with stale data.
-	if err := g2.Omit(clause.Associations, "ActiveSandboxCount", "GatewayVersion").Save(gateway).Error; err != nil {
+	// Exposure observations have a dedicated writer (SyncServices).
+	omit := []string{clause.Associations, "ActiveSandboxCount", "GatewayVersion", "ObservedServiceExposureGeneration", "ServiceExposureState", "ServiceExposureReason"}
+	if ctx.Value(serviceManagerKey{}) != true {
+		// Only the owner/admin exposure PATCH writes the setting, so a
+		// concurrent write from a stale read cannot revert it.
+		omit = append(omit, "ServiceDiscoveryEnabled", "ServiceExposureGeneration")
+	}
+	if err := g2.Omit(omit...).Save(gateway).Error; err != nil {
 		db.MarkForRollback(ctx, err)
 		return nil, err
+	}
+	// Revoke grants in the exposure update transaction, even if exposure is toggled
+	// back on between two controller heartbeats.
+	if ctx.Value(serviceManagerKey{}) == true && gateway.ServiceDiscoveryEnabled != nil && !*gateway.ServiceDiscoveryEnabled {
+		if err := g2.Exec("UPDATE gateway_services SET items='[]', supervisors='[]', connected=false WHERE gateway_id=?", gateway.ID).Error; err != nil {
+			db.MarkForRollback(ctx, err)
+			return nil, err
+		}
 	}
 	return gateway, nil
 }

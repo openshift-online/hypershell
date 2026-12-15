@@ -88,6 +88,8 @@ type NamespaceConfig struct {
 }
 
 type GatewayConfig struct {
+	AppDomain           string
+	DiscoveryName       string
 	Image               string                  `yaml:"image"`
 	SupervisorImage     string                  `yaml:"supervisorImage"`
 	SandboxRuntimeImage string                  `yaml:"sandboxRuntimeImage"`

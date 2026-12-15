@@ -95,11 +95,20 @@ done
 
 mode="${1:-}"
 cli="$root/components/cli"
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
+scratch="$(mktemp -d)"
+tmp="$scratch/out"
+mkdir "$tmp"
+trap 'rm -rf "$scratch"' EXIT
+
+# A service inventory is read-only and its policy changes are gateway scoped.
+# The generic generator assumes top-level lists support create and get by ID.
+# Keep the canonical OpenAPI intact and use the hand-written wireServices
+# command tree for this collection, including explicit public confirmation.
+cp -R "$root/components/api-server/openapi" "$scratch/spec"
+sed '/^  \/api\/hypershell\/v1\/services:$/,+1d' "$root/components/api-server/openapi/openapi.yaml" > "$scratch/spec/openapi.yaml"
 
 (cd "$TREX_DIR/scripts/cli-generator" && go run . \
-  --spec "$root/components/api-server/openapi/openapi.yaml" \
+  --spec "$scratch/spec/openapi.yaml" \
   --out "$tmp" \
   --binary hsctl \
   --project hypershell \

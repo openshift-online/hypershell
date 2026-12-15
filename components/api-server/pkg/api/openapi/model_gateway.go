@@ -56,6 +56,16 @@ type Gateway struct {
 	GatewayVersion *string `json:"gateway_version,omitempty"`
 	// Control-plane build (release bundle name, or controller image) that ran the last successful provisioning pass (PLAT-DATA-34)
 	DeployedBundle *string `json:"deployed_bundle,omitempty"`
+	// Sandbox service exposure intent (OSG-SVCX-02). true on, false off, null when no choice was recorded (a gateway that predates the feature). Stored true when a managed gateway is created. Changed only through PATCH by an owner or administrator of a managed gateway (SEC-RBAC-40).
+	ServiceDiscoveryEnabled NullableBool `json:"service_discovery_enabled,omitempty"`
+	// Advanced on each change of service_discovery_enabled. Separate from generation (PLAT-DATA-06.09).
+	ServiceExposureGeneration *int64 `json:"service_exposure_generation,omitempty"`
+	// Control-plane latch for service_exposure_generation. A smaller value means the change is pending.
+	ObservedServiceExposureGeneration *int64 `json:"observed_service_exposure_generation,omitempty"`
+	// Control-plane-reported exposure state (OSG-SVCX-02).
+	ServiceExposureState *string `json:"service_exposure_state,omitempty"`
+	// Stable reason code for service_exposure_state. Absent when no reason applies.
+	ServiceExposureReason *string `json:"service_exposure_reason,omitempty"`
 	// Release bundle a platform administrator wants this gateway to run, \"<bundle>[#<token>]\"; the token only forces a reapply, and \"current\" means the controller's own bundle (PLAT-DATA-33). Set through GatewayPatchRequest by platform:admin only.
 	TargetBundle *string `json:"target_bundle,omitempty"`
 	// JSON-encoded OIDC authentication configuration (auto-populated by Keycloak provisioning)
@@ -68,6 +78,8 @@ type Gateway struct {
 	CredentialDriver *string `json:"credential_driver,omitempty"`
 	// How the OpenShell Kubernetes driver maps workspaces to namespaces. \"shared\" places all sandboxes in the gateway namespace; \"managed\" auto-creates per-workspace namespaces; \"operator\" uses pre-provisioned namespaces. Platform-managed (PLAT-DATA-23): the API server defaults it to \"managed\" at create, and no caller can set or change it. Always present on a stored gateway.
 	WorkspaceMode *string `json:"workspace_mode,omitempty"`
+	// Unexpired public and protected services on this gateway at list time. Omitted without service management access or a fresh managed inventory.
+	ExposedServiceCount *int32 `json:"exposed_service_count,omitempty"`
 	// Number of active (Running or Pending) agent sandboxes observed in the gateway namespace by the control plane
 	ActiveSandboxCount *int32 `json:"active_sandbox_count,omitempty"`
 	// Ordered list of provisioning conditions describing sub-phase progress
@@ -84,6 +96,8 @@ type Gateway struct {
 	RepositoryId *string `json:"repository_id,omitempty"`
 	// The 40-hex commit from which the declarative .hypershell import last created or changed this resource (PLAT-DATA-11, \"Source commit\"). Null for a resource created directly through the REST API or hsctl apply. Set server-side from the import metadata only; read-only in the client contract.
 	SourceCommitSha NullableString `json:"source_commit_sha,omitempty"`
+	// Whether the caller is an owner or administrator of this gateway and can manage service exposure.
+	CanManageServices *bool `json:"can_manage_services,omitempty"`
 	// Whether the authenticated caller is authorized to delete this gateway (gateway owner or platform admin). Advertised so clients can disable a delete affordance the API would reject; the server remains authoritative.
 	CanDelete *bool `json:"can_delete,omitempty"`
 	// Whether the authenticated caller is authorized to modify this gateway (PATCH, e.g. rename) -- gateway owner or admin. Advertised so clients can disable an edit affordance the API would reject; the server remains authoritative.
@@ -728,6 +742,177 @@ func (o *Gateway) SetDeployedBundle(v string) {
 	o.DeployedBundle = &v
 }
 
+// GetServiceDiscoveryEnabled returns the ServiceDiscoveryEnabled field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *Gateway) GetServiceDiscoveryEnabled() bool {
+	if o == nil || IsNil(o.ServiceDiscoveryEnabled.Get()) {
+		var ret bool
+		return ret
+	}
+	return *o.ServiceDiscoveryEnabled.Get()
+}
+
+// GetServiceDiscoveryEnabledOk returns a tuple with the ServiceDiscoveryEnabled field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *Gateway) GetServiceDiscoveryEnabledOk() (*bool, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.ServiceDiscoveryEnabled.Get(), o.ServiceDiscoveryEnabled.IsSet()
+}
+
+// HasServiceDiscoveryEnabled returns a boolean if a field has been set.
+func (o *Gateway) HasServiceDiscoveryEnabled() bool {
+	if o != nil && o.ServiceDiscoveryEnabled.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetServiceDiscoveryEnabled gets a reference to the given NullableBool and assigns it to the ServiceDiscoveryEnabled field.
+func (o *Gateway) SetServiceDiscoveryEnabled(v bool) {
+	o.ServiceDiscoveryEnabled.Set(&v)
+}
+
+// SetServiceDiscoveryEnabledNil sets the value for ServiceDiscoveryEnabled to be an explicit nil
+func (o *Gateway) SetServiceDiscoveryEnabledNil() {
+	o.ServiceDiscoveryEnabled.Set(nil)
+}
+
+// UnsetServiceDiscoveryEnabled ensures that no value is present for ServiceDiscoveryEnabled, not even an explicit nil
+func (o *Gateway) UnsetServiceDiscoveryEnabled() {
+	o.ServiceDiscoveryEnabled.Unset()
+}
+
+// GetServiceExposureGeneration returns the ServiceExposureGeneration field value if set, zero value otherwise.
+func (o *Gateway) GetServiceExposureGeneration() int64 {
+	if o == nil || IsNil(o.ServiceExposureGeneration) {
+		var ret int64
+		return ret
+	}
+	return *o.ServiceExposureGeneration
+}
+
+// GetServiceExposureGenerationOk returns a tuple with the ServiceExposureGeneration field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Gateway) GetServiceExposureGenerationOk() (*int64, bool) {
+	if o == nil || IsNil(o.ServiceExposureGeneration) {
+		return nil, false
+	}
+	return o.ServiceExposureGeneration, true
+}
+
+// HasServiceExposureGeneration returns a boolean if a field has been set.
+func (o *Gateway) HasServiceExposureGeneration() bool {
+	if o != nil && !IsNil(o.ServiceExposureGeneration) {
+		return true
+	}
+
+	return false
+}
+
+// SetServiceExposureGeneration gets a reference to the given int64 and assigns it to the ServiceExposureGeneration field.
+func (o *Gateway) SetServiceExposureGeneration(v int64) {
+	o.ServiceExposureGeneration = &v
+}
+
+// GetObservedServiceExposureGeneration returns the ObservedServiceExposureGeneration field value if set, zero value otherwise.
+func (o *Gateway) GetObservedServiceExposureGeneration() int64 {
+	if o == nil || IsNil(o.ObservedServiceExposureGeneration) {
+		var ret int64
+		return ret
+	}
+	return *o.ObservedServiceExposureGeneration
+}
+
+// GetObservedServiceExposureGenerationOk returns a tuple with the ObservedServiceExposureGeneration field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Gateway) GetObservedServiceExposureGenerationOk() (*int64, bool) {
+	if o == nil || IsNil(o.ObservedServiceExposureGeneration) {
+		return nil, false
+	}
+	return o.ObservedServiceExposureGeneration, true
+}
+
+// HasObservedServiceExposureGeneration returns a boolean if a field has been set.
+func (o *Gateway) HasObservedServiceExposureGeneration() bool {
+	if o != nil && !IsNil(o.ObservedServiceExposureGeneration) {
+		return true
+	}
+
+	return false
+}
+
+// SetObservedServiceExposureGeneration gets a reference to the given int64 and assigns it to the ObservedServiceExposureGeneration field.
+func (o *Gateway) SetObservedServiceExposureGeneration(v int64) {
+	o.ObservedServiceExposureGeneration = &v
+}
+
+// GetServiceExposureState returns the ServiceExposureState field value if set, zero value otherwise.
+func (o *Gateway) GetServiceExposureState() string {
+	if o == nil || IsNil(o.ServiceExposureState) {
+		var ret string
+		return ret
+	}
+	return *o.ServiceExposureState
+}
+
+// GetServiceExposureStateOk returns a tuple with the ServiceExposureState field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Gateway) GetServiceExposureStateOk() (*string, bool) {
+	if o == nil || IsNil(o.ServiceExposureState) {
+		return nil, false
+	}
+	return o.ServiceExposureState, true
+}
+
+// HasServiceExposureState returns a boolean if a field has been set.
+func (o *Gateway) HasServiceExposureState() bool {
+	if o != nil && !IsNil(o.ServiceExposureState) {
+		return true
+	}
+
+	return false
+}
+
+// SetServiceExposureState gets a reference to the given string and assigns it to the ServiceExposureState field.
+func (o *Gateway) SetServiceExposureState(v string) {
+	o.ServiceExposureState = &v
+}
+
+// GetServiceExposureReason returns the ServiceExposureReason field value if set, zero value otherwise.
+func (o *Gateway) GetServiceExposureReason() string {
+	if o == nil || IsNil(o.ServiceExposureReason) {
+		var ret string
+		return ret
+	}
+	return *o.ServiceExposureReason
+}
+
+// GetServiceExposureReasonOk returns a tuple with the ServiceExposureReason field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Gateway) GetServiceExposureReasonOk() (*string, bool) {
+	if o == nil || IsNil(o.ServiceExposureReason) {
+		return nil, false
+	}
+	return o.ServiceExposureReason, true
+}
+
+// HasServiceExposureReason returns a boolean if a field has been set.
+func (o *Gateway) HasServiceExposureReason() bool {
+	if o != nil && !IsNil(o.ServiceExposureReason) {
+		return true
+	}
+
+	return false
+}
+
+// SetServiceExposureReason gets a reference to the given string and assigns it to the ServiceExposureReason field.
+func (o *Gateway) SetServiceExposureReason(v string) {
+	o.ServiceExposureReason = &v
+}
+
 // GetTargetBundle returns the TargetBundle field value if set, zero value otherwise.
 func (o *Gateway) GetTargetBundle() string {
 	if o == nil || IsNil(o.TargetBundle) {
@@ -918,6 +1103,38 @@ func (o *Gateway) HasWorkspaceMode() bool {
 // SetWorkspaceMode gets a reference to the given string and assigns it to the WorkspaceMode field.
 func (o *Gateway) SetWorkspaceMode(v string) {
 	o.WorkspaceMode = &v
+}
+
+// GetExposedServiceCount returns the ExposedServiceCount field value if set, zero value otherwise.
+func (o *Gateway) GetExposedServiceCount() int32 {
+	if o == nil || IsNil(o.ExposedServiceCount) {
+		var ret int32
+		return ret
+	}
+	return *o.ExposedServiceCount
+}
+
+// GetExposedServiceCountOk returns a tuple with the ExposedServiceCount field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Gateway) GetExposedServiceCountOk() (*int32, bool) {
+	if o == nil || IsNil(o.ExposedServiceCount) {
+		return nil, false
+	}
+	return o.ExposedServiceCount, true
+}
+
+// HasExposedServiceCount returns a boolean if a field has been set.
+func (o *Gateway) HasExposedServiceCount() bool {
+	if o != nil && !IsNil(o.ExposedServiceCount) {
+		return true
+	}
+
+	return false
+}
+
+// SetExposedServiceCount gets a reference to the given int32 and assigns it to the ExposedServiceCount field.
+func (o *Gateway) SetExposedServiceCount(v int32) {
+	o.ExposedServiceCount = &v
 }
 
 // GetActiveSandboxCount returns the ActiveSandboxCount field value if set, zero value otherwise.
@@ -1187,6 +1404,38 @@ func (o *Gateway) UnsetSourceCommitSha() {
 	o.SourceCommitSha.Unset()
 }
 
+// GetCanManageServices returns the CanManageServices field value if set, zero value otherwise.
+func (o *Gateway) GetCanManageServices() bool {
+	if o == nil || IsNil(o.CanManageServices) {
+		var ret bool
+		return ret
+	}
+	return *o.CanManageServices
+}
+
+// GetCanManageServicesOk returns a tuple with the CanManageServices field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Gateway) GetCanManageServicesOk() (*bool, bool) {
+	if o == nil || IsNil(o.CanManageServices) {
+		return nil, false
+	}
+	return o.CanManageServices, true
+}
+
+// HasCanManageServices returns a boolean if a field has been set.
+func (o *Gateway) HasCanManageServices() bool {
+	if o != nil && !IsNil(o.CanManageServices) {
+		return true
+	}
+
+	return false
+}
+
+// SetCanManageServices gets a reference to the given bool and assigns it to the CanManageServices field.
+func (o *Gateway) SetCanManageServices(v bool) {
+	o.CanManageServices = &v
+}
+
 // GetCanDelete returns the CanDelete field value if set, zero value otherwise.
 func (o *Gateway) GetCanDelete() bool {
 	if o == nil || IsNil(o.CanDelete) {
@@ -1315,6 +1564,21 @@ func (o Gateway) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.DeployedBundle) {
 		toSerialize["deployed_bundle"] = o.DeployedBundle
 	}
+	if o.ServiceDiscoveryEnabled.IsSet() {
+		toSerialize["service_discovery_enabled"] = o.ServiceDiscoveryEnabled.Get()
+	}
+	if !IsNil(o.ServiceExposureGeneration) {
+		toSerialize["service_exposure_generation"] = o.ServiceExposureGeneration
+	}
+	if !IsNil(o.ObservedServiceExposureGeneration) {
+		toSerialize["observed_service_exposure_generation"] = o.ObservedServiceExposureGeneration
+	}
+	if !IsNil(o.ServiceExposureState) {
+		toSerialize["service_exposure_state"] = o.ServiceExposureState
+	}
+	if !IsNil(o.ServiceExposureReason) {
+		toSerialize["service_exposure_reason"] = o.ServiceExposureReason
+	}
 	if !IsNil(o.TargetBundle) {
 		toSerialize["target_bundle"] = o.TargetBundle
 	}
@@ -1332,6 +1596,9 @@ func (o Gateway) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.WorkspaceMode) {
 		toSerialize["workspace_mode"] = o.WorkspaceMode
+	}
+	if !IsNil(o.ExposedServiceCount) {
+		toSerialize["exposed_service_count"] = o.ExposedServiceCount
 	}
 	if !IsNil(o.ActiveSandboxCount) {
 		toSerialize["active_sandbox_count"] = o.ActiveSandboxCount
@@ -1356,6 +1623,9 @@ func (o Gateway) ToMap() (map[string]interface{}, error) {
 	}
 	if o.SourceCommitSha.IsSet() {
 		toSerialize["source_commit_sha"] = o.SourceCommitSha.Get()
+	}
+	if !IsNil(o.CanManageServices) {
+		toSerialize["can_manage_services"] = o.CanManageServices
 	}
 	if !IsNil(o.CanDelete) {
 		toSerialize["can_delete"] = o.CanDelete

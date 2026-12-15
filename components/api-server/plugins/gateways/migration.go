@@ -666,3 +666,32 @@ func migrationAddSourceCommit() *gormigrate.Migration {
 		},
 	}
 }
+
+// migrationGatewayServices adds the service exposure columns and the
+// inventory table. It records no exposure choice for existing gateways and
+// changes no other field, generation or observed_generation (OSG-SVCX-02.02).
+// Every statement is idempotent so an interrupted run can be repeated.
+func migrationGatewayServices() *gormigrate.Migration {
+	return &gormigrate.Migration{ID: "2026121415000001", Migrate: func(tx *gorm.DB) error {
+		return tx.Exec(`ALTER TABLE gateways ADD COLUMN IF NOT EXISTS service_discovery_enabled BOOLEAN;
+ ALTER TABLE gateways ADD COLUMN IF NOT EXISTS service_exposure_generation BIGINT NOT NULL DEFAULT 0;
+ ALTER TABLE gateways ADD COLUMN IF NOT EXISTS observed_service_exposure_generation BIGINT NOT NULL DEFAULT 0;
+ ALTER TABLE gateways ADD COLUMN IF NOT EXISTS service_exposure_state TEXT;
+ ALTER TABLE gateways ADD COLUMN IF NOT EXISTS service_exposure_reason TEXT;
+ CREATE TABLE IF NOT EXISTS gateway_services (gateway_id text PRIMARY KEY REFERENCES gateways(id) ON DELETE CASCADE,
+ connected boolean NOT NULL DEFAULT false, seen timestamptz NOT NULL, items text NOT NULL DEFAULT '[]')`).Error
+	}, Rollback: func(tx *gorm.DB) error {
+		return tx.Exec(`DROP TABLE IF EXISTS gateway_services;
+ ALTER TABLE gateways DROP COLUMN IF EXISTS service_exposure_reason, DROP COLUMN IF EXISTS service_exposure_state,
+ DROP COLUMN IF EXISTS observed_service_exposure_generation, DROP COLUMN IF EXISTS service_exposure_generation,
+ DROP COLUMN IF EXISTS service_discovery_enabled`).Error
+	}}
+}
+
+func migrationSupervisorRestart() *gormigrate.Migration {
+	return &gormigrate.Migration{ID: "2026121415000002", Migrate: func(tx *gorm.DB) error {
+		return tx.Exec("ALTER TABLE gateway_services ADD COLUMN IF NOT EXISTS supervisors text NOT NULL DEFAULT '[]', ADD COLUMN IF NOT EXISTS restart text NOT NULL DEFAULT '{}', ADD COLUMN IF NOT EXISTS snapshot_id text NOT NULL DEFAULT '', ADD COLUMN IF NOT EXISTS staged text NOT NULL DEFAULT '[]'").Error
+	}, Rollback: func(tx *gorm.DB) error {
+		return tx.Exec("ALTER TABLE gateway_services DROP COLUMN IF EXISTS staged, DROP COLUMN IF EXISTS snapshot_id, DROP COLUMN IF EXISTS restart, DROP COLUMN IF EXISTS supervisors").Error
+	}}
+}

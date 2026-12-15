@@ -563,6 +563,11 @@ export const messages = defineMessages({
     defaultMessage: "Error:",
     description: "Screen-reader prefix for an error message.",
   },
+  exposedServices: {
+    id: "app.gateway.column.services",
+    defaultMessage: "Services",
+    description: "Number of exposed services on this gateway.",
+  },
   filterGateways: {
     id: "app.page.gateways.filter",
     defaultMessage: "Filter by name, status, or endpoint",

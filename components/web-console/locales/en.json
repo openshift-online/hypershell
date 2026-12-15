@@ -3275,6 +3275,10 @@
     "defaultMessage": "Sandboxes",
     "description": "Heading for the gateways table column showing the active sandbox count."
   },
+  "app.gateway.column.services": {
+    "defaultMessage": "Services",
+    "description": "Number of exposed services on this gateway."
+  },
   "app.gateway.column.version": {
     "defaultMessage": "Version",
     "description": "Heading for the gateway running-version column and the Details tab version field."
@@ -8838,5 +8842,273 @@
   "app.version.consoleBuildTime": {
     "defaultMessage": "Console built: {buildTime}",
     "description": "Web console build time shown in the identity menu. The build time is when the console image was built."
+  },
+  "gateway.tab.services": {
+    "defaultMessage": "Services",
+    "description": "Services exposed through the selected gateway"
+  },
+  "sandboxServices.access": {
+    "defaultMessage": "Access",
+    "description": "Sandbox services, access"
+  },
+  "sandboxServices.actions": {
+    "defaultMessage": "Actions",
+    "description": "Sandbox services, actions"
+  },
+  "sandboxServices.cancel": {
+    "defaultMessage": "Cancel",
+    "description": "Sandbox services, cancel"
+  },
+  "sandboxServices.clear": {
+    "defaultMessage": "Clear filters",
+    "description": "Sandbox services, clear"
+  },
+  "sandboxServices.confirm": {
+    "defaultMessage": "Make service public?",
+    "description": "Sandbox services, confirm"
+  },
+  "sandboxServices.conflict": {
+    "defaultMessage": "Access could not be updated. Refresh and check the current service.",
+    "description": "Sandbox services, conflict"
+  },
+  "sandboxServices.copied": {
+    "defaultMessage": "Address copied.",
+    "description": "Sandbox services, copied"
+  },
+  "sandboxServices.copy": {
+    "defaultMessage": "Copy address",
+    "description": "Sandbox services, copy"
+  },
+  "sandboxServices.copyFailed": {
+    "defaultMessage": "Select the address and copy it manually.",
+    "description": "Sandbox services, copy failed"
+  },
+  "sandboxServices.count": {
+    "defaultMessage": "services",
+    "description": "Sandbox services, count"
+  },
+  "sandboxServices.empty": {
+    "defaultMessage": "No exposed services",
+    "description": "Sandbox services, empty"
+  },
+  "sandboxServices.emptyBody": {
+    "defaultMessage": "Expose a service using the OpenShell CLI.",
+    "description": "Sandbox services, empty body"
+  },
+  "sandboxServices.endpoint": {
+    "defaultMessage": "Endpoint",
+    "description": "Sandbox services, endpoint"
+  },
+  "sandboxServices.error": {
+    "defaultMessage": "Service inventory unavailable.",
+    "description": "Sandbox services, error"
+  },
+  "sandboxServices.forbidden": {
+    "defaultMessage": "You do not have permission to manage services.",
+    "description": "Sandbox services, forbidden"
+  },
+  "sandboxServices.loading": {
+    "defaultMessage": "Loading services",
+    "description": "Sandbox services, loading"
+  },
+  "sandboxServices.login": {
+    "defaultMessage": "Login required",
+    "description": "Sandbox services, login"
+  },
+  "sandboxServices.makePublic": {
+    "defaultMessage": "Make public",
+    "description": "Sandbox services, make public"
+  },
+  "sandboxServices.noResults": {
+    "defaultMessage": "No matching services",
+    "description": "Sandbox services, no results"
+  },
+  "sandboxServices.noResultsBody": {
+    "defaultMessage": "Try another search.",
+    "description": "Sandbox services, no results body"
+  },
+  "sandboxServices.pending": {
+    "defaultMessage": "Applying change…",
+    "description": "Waiting for a service access change"
+  },
+  "sandboxServices.placeholder": {
+    "defaultMessage": "Search services",
+    "description": "Sandbox services, placeholder"
+  },
+  "sandboxServices.protected": {
+    "defaultMessage": "Login required for {host}.",
+    "description": "Sandbox services, protected"
+  },
+  "sandboxServices.public": {
+    "defaultMessage": "Public",
+    "description": "Sandbox services, public"
+  },
+  "sandboxServices.published": {
+    "defaultMessage": "Public access enabled for {host}.",
+    "description": "Sandbox services, published"
+  },
+  "sandboxServices.refresh": {
+    "defaultMessage": "Refresh",
+    "description": "Sandbox services, refresh"
+  },
+  "sandboxServices.require": {
+    "defaultMessage": "Require login",
+    "description": "Sandbox services, require"
+  },
+  "sandboxServices.retry": {
+    "defaultMessage": "Retry",
+    "description": "Sandbox services, retry"
+  },
+  "sandboxServices.risk": {
+    "defaultMessage": "Anyone who can reach this address can connect without signing in. HyperShell will stop forwarding user identity headers.",
+    "description": "Sandbox services, risk"
+  },
+  "sandboxServices.search": {
+    "defaultMessage": "Search services",
+    "description": "Sandbox services, search"
+  },
+  "sandboxServices.service": {
+    "defaultMessage": "Service",
+    "description": "Sandbox services, service"
+  },
+  "sandboxServices.stale": {
+    "defaultMessage": "The service changed. Cancel and refresh.",
+    "description": "Sandbox services, stale"
+  },
+  "sandboxServices.subtitle": {
+    "defaultMessage": "Services exposed through OpenShell require sign-in by default.",
+    "description": "Sandbox services, subtitle"
+  },
+  "sandboxServices.title": {
+    "defaultMessage": "Sandbox services",
+    "description": "Sandbox services, title"
+  },
+  "sandboxServices.web": {
+    "defaultMessage": "HTTPS",
+    "description": "Sandbox services, web"
+  },
+  "sandboxServices.workspace": {
+    "defaultMessage": "Sandbox",
+    "description": "Sandbox services, workspace"
+  },
+  "services.description": {
+    "defaultMessage": "Enabling service exposure restarts this gateway. Services exposed from new sandboxes require sign-in by default.",
+    "description": "Gateway restart warning"
+  },
+  "services.disable": {
+    "defaultMessage": "Disable service exposure",
+    "description": "Gateway exposure action"
+  },
+  "services.disableBody": {
+    "defaultMessage": "This restarts the gateway and blocks new connections to all public and protected services once the controller applies the change. OpenShell service declarations remain. Re-enabling exposure requires sign-in by default.",
+    "description": "Consequences of turning off exposure"
+  },
+  "services.disableCancel": {
+    "defaultMessage": "Cancel",
+    "description": "Cancel disabling gateway exposure"
+  },
+  "services.disableConfirm": {
+    "defaultMessage": "Disable exposure",
+    "description": "Confirm disabling gateway exposure"
+  },
+  "services.disableError": {
+    "defaultMessage": "Could not disable exposure. Try again.",
+    "description": "Exposure shutdown failure"
+  },
+  "services.disableTitle": {
+    "defaultMessage": "Disable service exposure for this gateway?",
+    "description": "Gateway shutdown confirmation"
+  },
+  "services.enable": {
+    "defaultMessage": "Enable service exposure",
+    "description": "Gateway exposure action"
+  },
+  "services.enabling": {
+    "defaultMessage": "Enabling service exposure…",
+    "description": "Pending gateway exposure"
+  },
+  "services.failed": {
+    "defaultMessage": "Could not enable service exposure. Check gateway health and try again.",
+    "description": "Enable exposure failure"
+  },
+  "services.unavailable": {
+    "defaultMessage": "Service exposure is unavailable. Check the cluster controller and application ingress configuration.",
+    "description": "Service exposure not configured"
+  },
+  "supervisors.cancel": {
+    "defaultMessage": "Cancel",
+    "description": "Cancel sandbox restart"
+  },
+  "supervisors.downtime": {
+    "defaultMessage": "Downtime",
+    "description": "Downtime heading"
+  },
+  "supervisors.estimate": {
+    "defaultMessage": "Allow several minutes for scheduling and image downloads. You may need to start your application again. If the restart fails, check the sandbox in OpenShell and start it if it is stopped.",
+    "description": "Restart timing depends on scheduling and application readiness"
+  },
+  "supervisors.failed": {
+    "defaultMessage": "Could not verify the restart of {sandbox}. Check its status in OpenShell. If it stopped, start it before trying again.",
+    "description": "Restart recovery"
+  },
+  "supervisors.imageMismatch": {
+    "defaultMessage": "HyperShell couldn’t verify that these supervisors use the image configured for this gateway. Restarting could change their version. Create a new gateway with service exposure enabled and run the affected workloads there.",
+    "description": "Image compatibility and recovery for affected sandboxes"
+  },
+  "supervisors.impact": {
+    "defaultMessage": "OpenShell will stop this sandbox and start it with a new supervisor. Running processes end, terminal sessions disconnect, and services in this sandbox go offline. Other sandboxes keep running.",
+    "description": "Effect of stop and start"
+  },
+  "supervisors.incompatible": {
+    "defaultMessage": "Service exposure requires a new gateway",
+    "description": "Service exposure requires a compatible supervisor"
+  },
+  "supervisors.ready": {
+    "defaultMessage": "{sandbox} restarted. Its supervisor is ready for service exposure.",
+    "description": "Supervisor with application listener ready"
+  },
+  "supervisors.restart": {
+    "defaultMessage": "Restart sandbox",
+    "description": "Confirm disruptive restart"
+  },
+  "supervisors.review": {
+    "defaultMessage": "Review restart",
+    "description": "Open restart confirmation"
+  },
+  "supervisors.reviewLabel": {
+    "defaultMessage": "Review restart for {sandbox}",
+    "description": "Review downtime for one sandbox"
+  },
+  "supervisors.running": {
+    "defaultMessage": "Restarting {sandbox} and waiting for its supervisor…",
+    "description": "Sandbox restart in progress"
+  },
+  "supervisors.save": {
+    "defaultMessage": "Save your work first. Persistent workspace files are retained. Unsaved work, memory, and temporary files can be lost.",
+    "description": "What persists across a sandbox restart"
+  },
+  "supervisors.stale": {
+    "defaultMessage": "The restart could not be confirmed. Close this dialog and check the latest sandbox status.",
+    "description": "Restart unavailable"
+  },
+  "supervisors.starting": {
+    "defaultMessage": "Starting {sandbox} with a new supervisor…",
+    "description": "Starting one sandbox"
+  },
+  "supervisors.title": {
+    "defaultMessage": "Restart sandbox {sandbox}?",
+    "description": "Confirm one sandbox restart"
+  },
+  "supervisors.verifying": {
+    "defaultMessage": "Checking the service listener for {sandbox}…",
+    "description": "Checking the replacement supervisor"
+  },
+  "supervisors.warning": {
+    "defaultMessage": "{count, plural, one {One sandbox needs a restart to expose services} other {# sandboxes need a restart to expose services}}",
+    "description": "Preexisting sandbox supervisors"
+  },
+  "supervisors.why": {
+    "defaultMessage": "These supervisors started without the service listener. Restart each affected sandbox when you can interrupt its work.",
+    "description": "Reason legacy supervisors cannot expose services"
   }
 }
