@@ -371,7 +371,7 @@ func (i activeConfirmer) Confirm(ctx context.Context, cfg Config) (EnvoyState, e
 		if err != nil {
 			return EnvoyState{}, err
 		}
-		state, err := parseEnvoyDump(raw, cfg.Domain)
+		state, err := parseEnvoyDump(raw, cfg)
 		if err != nil {
 			return EnvoyState{}, err
 		}

@@ -270,9 +270,9 @@ func buildClusterEnvoyFilter(cfg Config) *unstructured.Unstructured {
 			"applyTo": "HTTP_FILTER",
 			"match": map[string]any{"context": "GATEWAY", "listener": map[string]any{
 				"portNumber":  int64(443),
-				"filterChain": map[string]any{"sni": sni, "filter": map[string]any{"name": "envoy.filters.network.http_connection_manager", "subFilter": map[string]any{"name": "envoy.filters.http.router"}}},
+				"filterChain": map[string]any{"sni": sni, "filter": map[string]any{"name": "envoy.filters.network.http_connection_manager"}},
 			}},
-			"patch": map[string]any{"operation": "INSERT_BEFORE", "value": map[string]any{
+			"patch": map[string]any{"operation": "INSERT_FIRST", "value": map[string]any{
 				"name": "envoy.filters.http.ext_authz",
 				"typed_config": map[string]any{
 					"@type":                 "type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthz",

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/rest"
@@ -111,4 +112,126 @@ func readActiveResources(ctx context.Context, stream io.ReadWriter, resource str
 		return nil, errors.New("no active Envoy resources")
 	}
 	return result, nil
+}
+
+// The admin API renders protobuf field names in snake case. Inspect only
+// the active listener and cluster roots extracted by readActiveResources.
+func parseEnvoyDump(raw []byte, cfg Config) (EnvoyState, error) {
+	var dump struct {
+		Configs []map[string]any `json:"configs"`
+	}
+	if err := json.Unmarshal(raw, &dump); err != nil {
+		return EnvoyState{}, err
+	}
+	state := EnvoyState{Upstreams: map[string]bool{}}
+	authz := authzService + "." + cfg.SystemNamespace
+	checked, chains := false, 0
+	for _, obj := range dump.Configs {
+		if nested(obj, "address", "socket_address", "port_value") == float64(443) {
+			for _, chain := range entries(obj, "filter_chains") {
+				names := entries(chain, "filter_chain_match", "server_names")
+				for _, name := range names {
+					if name == "*."+cfg.Domain {
+						chains++
+						state.Client = len(names) == 1 && hybridSocket(chain) && guarded(chain, cfg, authz)
+					}
+				}
+			}
+		}
+		name, _ := obj["name"].(string)
+		if !hybridSocket(obj) {
+			continue
+		}
+		if name == authz {
+			checked = trustedSocket(obj, fqdn(authzService, cfg.SystemNamespace), "kubernetes://"+authzCASecret(cfg), true)
+			continue
+		}
+		sni, _ := nested(obj, "transport_socket", "typed_config", "sni").(string)
+		parts := strings.Split(name, "|")
+		if len(parts) != 4 {
+			continue
+		}
+		dns := strings.Split(parts[3], ".")
+		if len(dns) != 5 {
+			continue
+		}
+		ns := dns[1]
+		if name == upstreamCluster(proxy, ns, 4443) {
+			if sni != proxy+"."+ns+".svc" {
+				continue
+			}
+		} else if sni != hostLabel(sni)+"."+cfg.Domain || name != upstreamCluster(serviceObjectName(sni), ns, supervisorPort) {
+			continue
+		}
+		state.Upstreams[name] = trustedSocket(obj, sni, "configmap://"+ns+"/"+appCAConfigMap+"-cacert", false)
+	}
+	state.Client = state.Client && chains == 1 && checked
+	return state, nil
+}
+
+func nested(obj any, keys ...string) any {
+	for _, key := range keys {
+		m, _ := obj.(map[string]any)
+		obj = m[key]
+	}
+	return obj
+}
+func entries(obj any, keys ...string) []any {
+	list, _ := nested(obj, keys...).([]any)
+	return list
+}
+func only(obj any, keys ...string) any {
+	list := entries(obj, keys...)
+	if len(list) != 1 {
+		return nil
+	}
+	return list[0]
+}
+
+func hybridSocket(obj any) bool {
+	p := nested(obj, "transport_socket", "typed_config", "common_tls_context", "tls_params")
+	return nested(p, "tls_minimum_protocol_version") == tlsVersion13 && nested(p, "tls_maximum_protocol_version") == tlsVersion13 && only(p, "ecdh_curves") == hybridGroup
+}
+func trustedSocket(obj any, sni, ca string, typed bool) bool {
+	t := nested(obj, "transport_socket", "typed_config")
+	v := nested(t, "common_tls_context", "combined_validation_context")
+	if nested(t, "sni") != sni || nested(v, "validation_context_sds_secret_config", "name") != ca {
+		return false
+	}
+	d := nested(v, "default_validation_context")
+	if mode := nested(d, "trust_chain_verification"); mode != nil && mode != "VERIFY_TRUST_CHAIN" {
+		return false
+	}
+	if typed {
+		san := only(d, "match_typed_subject_alt_names")
+		return nested(san, "san_type") == "DNS" && nested(san, "matcher", "exact") == sni && len(entries(d, "match_subject_alt_names")) == 0
+	}
+	return nested(only(d, "match_subject_alt_names"), "exact") == sni && len(entries(d, "match_typed_subject_alt_names")) == 0
+}
+
+func guarded(chain any, cfg Config, authz string) bool {
+	filters := entries(only(chain, "filters"), "typed_config", "http_filters")
+	if len(filters) > 1 && nested(filters[1], "name") == "istio.metadata_exchange" {
+		filters = append([]any{filters[0]}, filters[2:]...)
+	}
+	if len(filters) < 3 || nested(filters[0], "name") != "envoy.filters.http.ext_authz" || nested(filters[1], "name") != "envoy.filters.http.rbac" || nested(filters[len(filters)-1], "name") != "envoy.filters.http.router" {
+		return false
+	}
+	for _, filter := range filters[:2] {
+		if nested(filter, "disabled") == true {
+			return false
+		}
+	}
+	a := nested(filters[0], "typed_config")
+	if nested(a, "failure_mode_allow") == true || nested(a, "include_tls_session") != true || nested(a, "grpc_service", "envoy_grpc", "cluster_name") != authz || nested(a, "filter_enabled") != nil || nested(a, "filter_enabled_metadata") != nil {
+		return false
+	}
+	rules := nested(filters[1], "typed_config", "rules")
+	if action := nested(rules, "action"); action != nil && action != "ALLOW" {
+		return false
+	}
+	policies, _ := nested(rules, "policies").(map[string]any)
+	policy := policies["ns["+cfg.GatewayNamespace+"]-policy[require-app-authorization]-rule[0]"]
+	metadata := nested(only(only(policy, "permissions"), "and_rules", "rules"), "metadata")
+	return len(policies) == 1 && nested(metadata, "filter") == "envoy.filters.http.ext_authz" && nested(only(metadata, "path"), "key") == "authorized" && nested(metadata, "value", "string_match", "exact") == "yes"
 }

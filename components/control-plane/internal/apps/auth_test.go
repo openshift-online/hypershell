@@ -49,3 +49,23 @@ func TestAccessPolicy(t *testing.T) {
 	c.index[host] = r
 	denied(tp.StatusCode_NotFound)
 }
+
+// Verifies: OSG-SVCX-25.06
+func TestGatewayAuthorizationMetadata(t *testing.T) {
+	const host = "web.apps.example.test"
+	r := route{Host: host, Version: "live", Until: time.Now().Add(time.Minute)}
+	c := &controller{appGateway: true, index: map[string]route{host: r}, public: map[string]string{host: r.Version}, served: map[string]bool{host: true}}
+	req := &auth.AttributeContext_HttpRequest{Host: host, Method: "GET", Headers: map[string]string{"authorized": "yes"}}
+	attrs := &auth.AttributeContext{Request: &auth.AttributeContext_Request{Http: req}, TlsSession: &auth.AttributeContext_TLSSession{Sni: host}}
+	for _, path := range []string{"/", "/oauth2/start"} {
+		req.Path = path
+		for _, served := range []bool{true, false} {
+			c.served[host] = served
+			resp, err := c.Check(t.Context(), &auth.CheckRequest{Attributes: attrs})
+			marked := resp.GetDynamicMetadata().GetFields()["authorized"].GetStringValue() == "yes"
+			if err != nil || marked != served || (resp.GetOkResponse() != nil) != served {
+				t.Fatalf("path %s served %t metadata %t error %v", path, served, marked, err)
+			}
+		}
+	}
+}

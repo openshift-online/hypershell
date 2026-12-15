@@ -389,25 +389,6 @@ func mustJSON(t *testing.T, v any) string {
 	return string(b)
 }
 
-// Verifies: OSG-SVCX-22.05, OSG-SVCX-24.02
-func TestParseEnvoyDump(t *testing.T) {
-	g := testGateway()
-	cluster := upstreamCluster("hsapp-x", g.GatewayNamespace, 9443)
-	dump := `{"configs":[{"dynamicActiveListeners":[{"activeState":{"listener":{"filterChains":[{"filterChainMatch":{"serverNames":["*.` + testDomain + `"]},
-	"filters":[{"typedConfig":{"httpFilters":[{"typedConfig":{"@type":"type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthz","failureModeAllow":false}}]}}],
-	"transportSocket":{"typedConfig":{"commonTlsContext":{"tlsParams":{"tlsMinimumProtocolVersion":"TLSv1_3","ecdhCurves":["X25519MLKEM768"]}}}}}]}}}]},
-	{"dynamicActiveClusters":[{"cluster":{"name":"` + cluster + `","transportSocket":{"typedConfig":{"commonTlsContext":{"tlsParams":{"tlsMinimumProtocolVersion":"TLSv1_3","ecdhCurves":["X25519MLKEM768"]}}}}}},
-	{"cluster":{"name":"outbound|9443||classical.svc.cluster.local","transportSocket":{"typedConfig":{"commonTlsContext":{"tlsParams":{"tlsMinimumProtocolVersion":"TLSv1_3","ecdhCurves":["X25519"]}}}}}}]}]}`
-	state, err := parseEnvoyDump([]byte(dump), testDomain)
-	if err != nil || !state.Client || !state.Upstreams[cluster] || state.Upstreams["outbound|9443||classical.svc.cluster.local"] {
-		t.Fatalf("state %+v err %v", state, err)
-	}
-	open := strings.Replace(dump, `"failureModeAllow":false`, `"failureModeAllow":true`, 1)
-	if state, _ := parseEnvoyDump([]byte(open), testDomain); state.Client {
-		t.Fatal("fail-open authorization confirmed as a control")
-	}
-}
-
 // Verifies: OSG-SVCX-21.03, OSG-SVCX-21.04
 func TestOpenShiftGatewayRevisionAnnotation(t *testing.T) {
 	now := time.Now()

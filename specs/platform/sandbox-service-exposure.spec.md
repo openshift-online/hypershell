@@ -1017,6 +1017,21 @@ report the missing control in its status.
 - WHEN it is withdrawn
 - THEN the controller SHALL detach the `HTTPRoute` before it removes any control for the service
 
+#### Scenario: OSG-SVCX-25.06 -- Authorization filter removed with the route still attached
+
+- GIVEN a service route and an independent deny-by-default rule on the application Gateway
+- WHEN a request arrives without an affirmative decision from the authorization service, including when the authorization filter is absent
+- THEN the application Gateway SHALL deny the request before forwarding it to any backend
+- AND a client header SHALL NOT satisfy the rule, including for public services and sign-in paths
+- AND the controller SHALL verify the order and scope of both checks in each replica's active configuration before reporting the service as served
+
+#### Scenario: OSG-SVCX-25.07 -- Two controllers share an application Gateway
+
+- GIVEN two controllers with separate listeners on one application Gateway
+- WHEN one controller reconciles or withdraws its services
+- THEN it SHALL preserve the other controller's routes, authorization service, trust material and TLS enforcement
+- AND a decision for one listener SHALL NOT authorize a request on the other listener
+
 ### Requirement: OSG-SVCX-16 -- Management API
 
 The API SHALL expose these endpoints under `/api/hypershell/v1`. All require an
