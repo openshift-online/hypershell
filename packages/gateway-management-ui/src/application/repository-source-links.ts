@@ -203,7 +203,10 @@ function safeUrl(value: string, host: string): string | null {
   return value;
 }
 
-type ViewRef = { kind: "branch" | "commit"; ref: string };
+interface ViewRef {
+  kind: "branch" | "commit";
+  ref: string;
+}
 
 function viewRefOf(
   sourceCommitSha: string,

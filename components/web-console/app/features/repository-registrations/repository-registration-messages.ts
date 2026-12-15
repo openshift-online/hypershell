@@ -889,8 +889,7 @@ export const repositoryRegistrationMessages = defineMessages({
   },
   verifiedFile: {
     id: "app.repositories.guidance.verifiedFile",
-    defaultMessage:
-      "The registration file {path} verified this registration.",
+    defaultMessage: "The registration file {path} verified this registration.",
     description:
       "Names the registration file of a Verified registration before the link that views it. path is the file path, shown as code; it is data and is not translated.",
   },
