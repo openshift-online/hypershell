@@ -9,7 +9,6 @@ import (
 	"os/signal"
 	"runtime"
 	"runtime/debug"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -796,25 +795,21 @@ func main() {
 	// plane stays inert. See specs/platform/control-plane.spec.md.
 	if cfg.RepositoryImportEnabled {
 		cfg.LogUnsetForgeSettings(ctx)
-		platformToken := ""
-		if cfg.GitHubTokenFile != "" {
-			tokenBytes, tokenErr := os.ReadFile(cfg.GitHubTokenFile)
-			if tokenErr != nil {
-				slog.WarnContext(ctx, "Repository import: reading GitHub token file failed, default platform credential unavailable (private repositories with a secret_source_id still work)",
-					"path", cfg.GitHubTokenFile,
-					"error", tokenErr,
-				)
-			} else {
-				platformToken = strings.TrimSpace(string(tokenBytes))
-			}
-		} else {
+		if cfg.GitHubTokenFile == "" {
 			slog.InfoContext(ctx, "Repository import: no HYPERSHELL_GITHUB_TOKEN_FILE set, only repositories with a per-Repository secret_source_id credential (or public repositories) can be read")
 		}
-		importResolver := reconciler.NewSecretStoreCredentialResolverWithGitHubApp(secretReader, pb.NewSecretSourceServiceClient(conn), platformToken, nil, cfg.GitHubAPIBase)
+		// The token file is read at each pass, so a rotated platform token takes
+		// effect with no restart (CTRL-CORE-06, "Forge settings").
+		importResolver := reconciler.NewSecretStoreCredentialResolverWithGitHubApp(secretReader, pb.NewSecretSourceServiceClient(conn), "", nil, cfg.GitHubAPIBase).
+			WithPlatformTokenFile(cfg.GitHubTokenFile)
 		// One rate-limit backoff per forge class, shared by the import reads, the
 		// verification reads, and the pull request search (CTRL-CORE-06, "Forge
 		// rate limits").
-		forgeLimits := reconciler.NewForgeRateLimits(nil)
+		// Each failed forge read is a domain-probe fact and increments
+		// hypershell_forge_read_failures_total{reason} (CTRL-CORE-06, "Forge
+		// read health").
+		forgeLimits := reconciler.NewForgeRateLimits(nil).WithReadObserver(
+			reconciler.ForgeReadProbeObserver{Logger: slog.Default(), Record: cpotel.RecordForgeReadFailure})
 		importFetcher := reconciler.NewGitHubSubtreeFetcher(nil, cfg.GitHubAPIBase).WithRateLimits(forgeLimits)
 		importWriter := reconciler.NewGRPCImportWriter(conn)
 		repositoryReconciler := reconciler.NewRepositoryReconciler(

@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"strings"
 	"sync"
@@ -332,6 +334,57 @@ type SecretStoreCredentialResolver struct {
 	sources       pb.SecretSourceServiceClient
 	platformToken string
 	minter        *githubAppInstallationTokenMinter
+
+	// tokenFile, when set, is read at each Resolve, so a rotated platform
+	// token takes effect with no restart (CTRL-CORE-06, "Forge settings").
+	tokenFile string
+	now       func() time.Time
+	readFile  func(string) ([]byte, error)
+	fileMu    sync.Mutex
+	// fileWarnedAt bounds the warning of an unreadable token file to one each
+	// 10 minutes.
+	fileWarnedAt time.Time
+}
+
+// WithPlatformTokenFile makes the resolver read the platform token from path at
+// each Resolve. When the file cannot be read, the pass reads with no platform
+// credential, and the resolver logs a warning that names the setting and
+// contains no token, at most once each 10 minutes. It returns r.
+func (r *SecretStoreCredentialResolver) WithPlatformTokenFile(path string) *SecretStoreCredentialResolver {
+	r.tokenFile = path
+	return r
+}
+
+// platformCredential returns the platform token: the content of the token file
+// when one is set, else the token that the resolver was built with.
+func (r *SecretStoreCredentialResolver) platformCredential(ctx context.Context) string {
+	if r.tokenFile == "" {
+		return r.platformToken
+	}
+	read := r.readFile
+	if read == nil {
+		read = os.ReadFile
+	}
+	b, err := read(r.tokenFile)
+	if err == nil {
+		return strings.TrimSpace(string(b))
+	}
+	now := time.Now
+	if r.now != nil {
+		now = r.now
+	}
+	r.fileMu.Lock()
+	warn := r.fileWarnedAt.IsZero() || now().Sub(r.fileWarnedAt) >= credentialWarnInterval
+	if warn {
+		r.fileWarnedAt = now()
+	}
+	r.fileMu.Unlock()
+	if warn {
+		slog.WarnContext(ctx, "Repository import: the platform GitHub token file cannot be read, reading with no platform credential",
+			"setting", platformTokenSource,
+			"error", err)
+	}
+	return ""
 }
 
 // NewSecretStoreCredentialResolverWithGitHubApp builds a resolver whose GitHub App
@@ -353,7 +406,7 @@ func NewSecretStoreCredentialResolverWithGitHubApp(secrets secretstore.Reader, s
 func (r *SecretStoreCredentialResolver) Resolve(ctx context.Context, repo *pb.Repository) (string, error) {
 	sourceID := repo.GetSecretSourceId()
 	if sourceID == "" {
-		return r.platformToken, nil
+		return r.platformCredential(ctx), nil
 	}
 	if r.secrets == nil || r.sources == nil {
 		return "", fmt.Errorf("repository %s declares secret_source_id %s but no secret store client is configured", repo.GetMetadata().GetId(), sourceID)

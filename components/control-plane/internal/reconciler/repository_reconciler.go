@@ -14,6 +14,7 @@ import (
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/cli/pkg/kustomize"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/watcher"
+	"google.golang.org/protobuf/proto"
 	"sigs.k8s.io/kustomize/kyaml/filesys"
 )
 
@@ -195,6 +196,10 @@ type RepositoryReconciler struct {
 type seenState struct {
 	key       string
 	requested string
+	// rest is every field of the Repository except the check fields and the
+	// write metadata (checkFreeKey), so an update event that changes only the
+	// check fields can be recognized (CTRL-CORE-06.33).
+	rest string
 }
 
 // defaultDriftInterval is the periodic drift re-check cadence when the caller passes
@@ -290,6 +295,9 @@ func (r *RepositoryReconciler) Handle(ctx context.Context, event watcher.Event[*
 	opts := passOptions{force: true, verify: true}
 	if event.Type == watcher.EventUpdated {
 		opts = r.classifyUpdate(repoID, repo)
+		if opts.skip {
+			return nil
+		}
 	}
 	// Return the error without logging it here: WatchRepositories logs a failed
 	// event-driven import once, so logging again would double-report it.
@@ -309,8 +317,38 @@ func (r *RepositoryReconciler) classifyUpdate(repoID string, repo *pb.Repository
 		return passOptions{force: true, verify: true, freshSearch: true}
 	case prev.key != contentKey(repo):
 		return passOptions{force: true}
+	case prev.rest != "" && prev.rest == checkFreeKey(repo):
+		// Only the check fields changed: the API server wrote them from a
+		// report of this reconciler, so the event causes no forge read and
+		// no import (CTRL-CORE-06.33).
+		return passOptions{skip: true}
 	}
 	return passOptions{}
+}
+
+// checkFreeKey is the deterministic encoding of repo without the check fields
+// (last_checked_at, last_check_reason, last_check_message, and
+// verification_request_answered_at; PLAT-DATA-38) and without the write
+// metadata (updated_at and the trace context), or "" when it cannot be encoded.
+func checkFreeKey(repo *pb.Repository) string {
+	c, ok := proto.Clone(repo).(*pb.Repository)
+	if !ok || c == nil {
+		return ""
+	}
+	c.LastCheckedAt = nil
+	c.LastCheckReason = ""
+	c.LastCheckMessage = ""
+	c.VerificationRequestAnsweredAt = nil
+	if c.Metadata != nil {
+		c.Metadata.UpdatedAt = nil
+		c.Metadata.Traceparent = nil
+		c.Metadata.Tracestate = nil
+	}
+	b, err := proto.MarshalOptions{Deterministic: true}.Marshal(c)
+	if err != nil {
+		return ""
+	}
+	return string(b)
 }
 
 // requestedAt is the verification_requested_at of repo as a comparable string,
@@ -428,6 +466,12 @@ func (r *RepositoryReconciler) reconcileLocked(ctx context.Context, repoID strin
 		return nil
 	}
 	if r.coreBlocked() {
+		// A verification pass that starts in a core backoff makes no forge
+		// read and answers with a failed check (CTRL-CORE-06, "Forge rate
+		// limits"); the pass runs when the backoff ends.
+		if opts.verify && r.verificationApplies(repo) {
+			r.reportInBackoff(ctx, repo, opts)
+		}
 		r.postpone(repo, opts)
 		return nil
 	}
@@ -469,17 +513,19 @@ func (r *RepositoryReconciler) reconcileLocked(ctx context.Context, repoID strin
 	if err != nil {
 		return err
 	}
+	if res.reported {
+		r.markReported(repoID, res.repo, repo)
+	}
 	if res.postponed {
 		r.postpone(repo, opts)
 		return nil
 	}
-	if !res.reported {
-		// No report: the forge could not be read or the API server refused the
-		// report. Nothing is imported at a new verified commit (CTRL-CORE-06.18).
+	if !res.reported || res.readFailed {
+		// A failed check, or a report that the API server refused: nothing is
+		// imported at a new verified commit (CTRL-CORE-06.18).
 		return nil
 	}
 	cur := res.repo
-	r.markReported(repoID, cur, repo)
 	src := r.reportedSource(cur, res)
 	postponed, err := r.importContent(ctx, cur, token, opts.force, src)
 	if postponed {
@@ -532,6 +578,13 @@ func (r *RepositoryReconciler) heldSource(repo *pb.Repository) contentSource {
 	return contentSource{}
 }
 
+// recordedPublic reports whether the platform records repo as public: it has a
+// recorded forge identity, and its last report did not find the repository
+// missing or not public (CTRL-CORE-06, "Rejected credential").
+func recordedPublic(repo *pb.Repository) bool {
+	return repo.GetForgeRepositoryId() != "" && !forgeUnreadable(repo)
+}
+
 // forgeUnreadable reports whether the last report found that the forge does not
 // serve the repository anonymously: RepositoryNotFound or RepositoryNotPublic.
 func forgeUnreadable(repo *pb.Repository) bool {
@@ -573,6 +626,10 @@ func (r *RepositoryReconciler) importContent(ctx context.Context, repo *pb.Repos
 		return false, nil
 	}
 	key := contentKey(repo)
+	// An import read of a Repository that the platform records as public is
+	// sent again anonymously when the forge rejects its credential
+	// (CTRL-CORE-06, "Rejected credential").
+	ctx = withForgeReadScope(ctx, forgeReadKindImport, recordedPublic(repo), credentialSource(repo.GetSecretSourceId()))
 
 	var (
 		forge    *forgeDefaultLookup
@@ -629,6 +686,10 @@ func (r *RepositoryReconciler) importContent(ctx context.Context, repo *pb.Repos
 	if err != nil {
 		if isCoreRateLimited(err) {
 			return true, nil
+		}
+		if forgeErrorStatus(err) != 0 && !countedByRequest(err, false) &&
+			r.limits.classifyReadFailure(err, token) == forgeReadFailureInvalidResponse {
+			r.limits.readFailed(ctx, forgeReadKindImport, forgeReadFailureInvalidResponse)
 		}
 		return false, fmt.Errorf("fetch import subtree: %w", err)
 	}
@@ -757,7 +818,7 @@ func (r *RepositoryReconciler) known(repoID string) bool {
 func (r *RepositoryReconciler) markSeen(repoID string, repo *pb.Repository) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.lastSeen[repoID] = seenState{key: contentKey(repo), requested: requestedAt(repo)}
+	r.lastSeen[repoID] = seenState{key: contentKey(repo), requested: requestedAt(repo), rest: checkFreeKey(repo)}
 }
 
 // markReported records the content fields of the report response, so the
@@ -768,7 +829,7 @@ func (r *RepositoryReconciler) markSeen(repoID string, repo *pb.Repository) {
 func (r *RepositoryReconciler) markReported(repoID string, response, started *pb.Repository) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.lastSeen[repoID] = seenState{key: contentKey(response), requested: requestedAt(started)}
+	r.lastSeen[repoID] = seenState{key: contentKey(response), requested: requestedAt(started), rest: checkFreeKey(started)}
 }
 
 // recordPSAState stores whether repoID owns or declares a PlatformServiceAccount
