@@ -166,7 +166,7 @@ func lockGatewayForRouting(tx *gorm.DB, id, namespace string) (*Gateway, error) 
 	if id == "" {
 		var row struct{ ID string }
 		if err := tx.Table("gateways").Select("id").Where("namespace = ? AND deleted_at IS NULL", namespace).Take(&row).Error; err != nil {
-			return nil, err
+			return nil, fmt.Errorf("lock gateway in namespace %s: %w", namespace, err)
 		}
 		id = row.ID
 	}
@@ -175,7 +175,7 @@ func lockGatewayForRouting(tx *gorm.DB, id, namespace string) (*Gateway, error) 
 	}
 	var gw Gateway
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).Take(&gw).Error; err != nil {
-		return nil, err
+		return nil, fmt.Errorf("lock gateway %s: %w", id, err)
 	}
 	return &gw, nil
 }
