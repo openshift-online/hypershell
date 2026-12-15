@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"time"
@@ -12,6 +13,8 @@ import (
 	"google.golang.org/grpc"
 )
 
+// Settings returns the application domain and discovery name to render for
+// the gateway in namespace, or an error while the ingress is not configured.
 func Settings(path, namespace string) (string, string, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -20,6 +23,11 @@ func Settings(path, namespace string) (string, string, error) {
 	var cfg Config
 	if err = json.Unmarshal(b, &cfg); err != nil {
 		return "", "", err
+	}
+	// The gateway's service listener is rendered only once every ingress
+	// gate is met; an unmet gate leaves the gateway unchanged (OSG-SVCX-21).
+	if gate := IngressGate(cfg); gate != "" {
+		return "", "", fmt.Errorf("application ingress gate not met: %s", gate)
 	}
 	for _, g := range cfg.Gateways {
 		if g.GatewayNamespace == namespace && g.Name != "" && cfg.Domain != "" {
