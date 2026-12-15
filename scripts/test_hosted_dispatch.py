@@ -1,6 +1,7 @@
-# Verifies: SDLC-HOST-02, SDLC-HOST-03, SDLC-HOST-04, SDLC-HOST-06, SDLC-HOST-07, SDLC-HOST-08, SDLC-HOST-11, SDLC-HOST-13
+# Verifies: SDLC-HOST-02, SDLC-HOST-03, SDLC-HOST-04, SDLC-HOST-06, SDLC-HOST-07, SDLC-HOST-08, SDLC-HOST-11, SDLC-HOST-13, SDLC-HOST-14
 """Unit tests for .hypershell/execute-sdlc/hosted_dispatch.py (no network)."""
 from pathlib import Path
+import ast
 import json
 import os
 import shutil
@@ -165,6 +166,18 @@ class FailureTests(unittest.TestCase):
         found = hd.failures(comments, events, 'spec-implementation', 'hypershell-dispatch[bot]')
         self.assertEqual(len(found), 2)  # pre-transition, other-agent and forged markers ignored
 
+    def test_removing_blocked_resets_the_failure_count(self):
+        # Verifies: SDLC-HOST-06.03
+        events = [grant(at='2026-12-01T00:00:00Z'),
+                  grant(label=hd.BLOCKED, at='2026-12-03T03:00:00Z', event_id=11, login=DISPATCH, kind='Bot'),
+                  grant(label=hd.BLOCKED, at='2026-12-03T04:00:00Z', event_id=12, event='unlabeled')]
+        comments = [marker_comment('code-review', f'2026-12-03T0{hour}:00:00Z') for hour in (0, 1, 2)]
+        self.assertEqual(hd.failures(comments, events, 'code-review', DISPATCH), [])
+        later = comments + [marker_comment('code-review', '2026-12-03T05:00:00Z')]
+        self.assertEqual(len(hd.failures(later, events, 'code-review', DISPATCH)), 1)
+        # Adding agent/blocked is not a reset: the block itself keeps the count.
+        self.assertEqual(len(hd.failures(comments, events[:2], 'code-review', DISPATCH)), 3)
+
     def test_backoff_doubles_from_one_sweep_interval(self):
         self.assertEqual(hd.backoff_until([]), 0)
         self.assertEqual(hd.backoff_until([100.0]), 100.0 + hd.SWEEP_SECONDS)
@@ -300,6 +313,72 @@ class PlanTests(unittest.TestCase):
         reasons = {row['item']: row['skipped'] for row in result['summary']}
         self.assertIn('#50, #51', reasons[1])
         self.assertIn('merged', reasons[2])
+
+    def unblock(self, forge, label=hd.BLOCKED, sender='User', number=7):
+        event = dict(action='unlabeled', issue=dict(number=number), label=dict(name=label),
+                     sender=dict(login='alice' if sender == 'User' else DISPATCH, type=sender))
+        with patch.object(hd, 'dispatch_native') as native:
+            result = self.plan(forge, 'issues', event)
+        native.assert_not_called()  # an unblock routes the live labels by state
+        return result
+
+    def test_removing_blocked_starts_the_next_phase(self):
+        # Verifies: SDLC-HOST-14.01
+        forge = FakeForge([issue(7, [SCOPE, hd.ALLOWED, 'agent/workable'])], {7: [grant()]}, WRITER,
+                          classify=by_labels)
+        result = self.unblock(forge)
+        self.assertEqual(result['matrix']['include'], [dict(item=7, mode='state', agent='')])
+        row = result['summary'][0]
+        self.assertEqual((row['mode'], row['agents']), ('state', ['spec-implementation']))
+
+    def test_removing_needs_input_starts_triage(self):
+        # Verifies: SDLC-HOST-14.02
+        forge = FakeForge([issue(7, [SCOPE, hd.ALLOWED])], {7: [grant()]}, WRITER,
+                          classify={7: ['issue-triage']})
+        result = self.unblock(forge, label=hd.NEEDS_INPUT)
+        self.assertEqual(result['matrix']['include'], [dict(item=7, mode='state', agent='')])
+        self.assertEqual(result['summary'][0]['agents'], ['issue-triage'])
+
+    def test_removing_another_label_selects_no_item(self):
+        # Verifies: SDLC-HOST-14.03
+        forge = FakeForge([issue(7, [SCOPE, hd.ALLOWED, 'agent/workable'])], {7: [grant()]}, WRITER,
+                          classify=by_labels)
+        for label in ('bug', 'agent/review-spec-approved', hd.ALLOWED, SCOPE):
+            with self.subTest(label=label):
+                self.assertEqual(self.unblock(forge, label=label), dict(matrix={'include': []}, summary=[]))
+
+    def test_removal_by_an_app_selects_no_item(self):
+        # Verifies: SDLC-HOST-14.04
+        forge = FakeForge([issue(7, [SCOPE, hd.ALLOWED, 'agent/workable'])], {7: [grant()]}, WRITER,
+                          classify=by_labels)
+        for label in hd.UNBLOCK_LABELS:
+            with self.subTest(label=label):
+                self.assertEqual(self.unblock(forge, label=label, sender='Bot'),
+                                 dict(matrix={'include': []}, summary=[]))
+        # The next sweep routes the same live labels.
+        self.assertEqual(self.plan(forge, 'schedule')['matrix']['include'], [dict(item=7, mode='state', agent='')])
+
+    def test_unblock_of_an_unauthorized_item_is_skipped(self):
+        # Verifies: SDLC-HOST-14.05
+        items = [issue(7, [SCOPE, 'agent/workable']), issue(8, [hd.ALLOWED, 'agent/workable'])]
+        forge = FakeForge(items, {7: [], 8: [grant()]}, WRITER, classify=by_labels)
+        for number in (7, 8):
+            with self.subTest(item=number):
+                result = self.unblock(forge, number=number)
+                self.assertEqual(result['matrix']['include'], [])
+                self.assertIn('skipped', result['summary'][0])
+
+    def test_unblock_after_repeated_failures_is_not_held(self):
+        # Verifies: SDLC-HOST-06.03
+        events = [grant(), grant(DISPATCH, 'Bot', 20, 'agent/workable', ago(9000)),
+                  grant(DISPATCH, 'Bot', 21, hd.BLOCKED, ago(3500)),
+                  grant('alice', 'User', 22, hd.BLOCKED, ago(30), event='unlabeled')]
+        comments = [marker_comment('spec-implementation', ago(seconds)) for seconds in (8000, 6000, 4000)]
+        forge = FakeForge([issue(7, [SCOPE, hd.ALLOWED, 'agent/workable'])], {7: events}, WRITER,
+                          comments={7: comments}, classify=by_labels)
+        result = self.unblock(forge)
+        self.assertEqual(result['matrix']['include'], [dict(item=7, mode='state', agent='')])
+        self.assertEqual(result['summary'][0]['agents'], ['spec-implementation'])
 
     def test_operator_run_forces_agent_but_keeps_gate(self):
         forge = FakeForge([issue(9, [SCOPE])], {9: []}, WRITER)
@@ -597,6 +676,96 @@ def workflow_step_script(name):
             break
         body.append(line[indent:])
     return '\n'.join(body) + '\n'
+
+
+def plan_job_if():
+    """The plan job's folded `if:` expression in .github/workflows/fullsend.yml."""
+    lines = (ROOT/'.github/workflows/fullsend.yml').read_text().splitlines()
+    start = lines.index('  plan:')
+    at = next(i for i in range(start + 1, len(lines)) if lines[i].strip() == 'if: >-')
+    body = []
+    for line in lines[at + 1:]:
+        if len(line) - len(line.lstrip()) <= 4:
+            break
+        body.append(line.strip())
+    return ' '.join(body)
+
+
+def evaluate_if(expression, event, repository='openshift-online/hypershell'):
+    """Evaluate a GitHub Actions `if:` built from ==, !=, &&, ||, startsWith() and contexts."""
+    context = dict(github=dict(repository=repository, event=event))
+
+    def value(node):
+        if isinstance(node, ast.BoolOp):
+            values = [value(child) for child in node.values]
+            return all(values) if isinstance(node.op, ast.And) else any(values)
+        if isinstance(node, ast.Compare) and len(node.ops) == 1:
+            left, right = value(node.left), value(node.comparators[0])
+            if isinstance(node.ops[0], ast.Eq):
+                return left == right
+            if isinstance(node.ops[0], ast.NotEq):
+                return left != right
+        if isinstance(node, ast.Call) and getattr(node.func, 'id', '') == 'startsWith':
+            text, prefix = (value(arg) for arg in node.args)
+            return isinstance(text, str) and text.lower().startswith(prefix.lower())
+        if isinstance(node, ast.Constant):
+            return node.value
+        if isinstance(node, ast.Name):
+            return context.get(node.id)
+        if isinstance(node, ast.Attribute):
+            parent = value(node.value)
+            return parent.get(node.attr) if isinstance(parent, dict) else None
+        raise AssertionError(f'unsupported expression: {ast.dump(node)}')
+
+    tree = ast.parse(expression.replace('&&', ' and ').replace('||', ' or '), mode='eval')
+    return bool(value(tree.body))
+
+
+class WorkflowTriggerTests(unittest.TestCase):
+    """The plan job `if:` and hosted_dispatch.candidates() apply one rule (SDLC-HOST-14)."""
+
+    def event(self, action, label, sender='User'):
+        return dict(action=action, issue=dict(number=7), label=dict(name=label),
+                    sender=dict(login='alice' if sender == 'User' else DISPATCH, type=sender))
+
+    def runs(self, event):
+        return evaluate_if(plan_job_if(), event)
+
+    def selects(self, event):
+        forge = FakeForge([issue(7, [SCOPE, hd.ALLOWED])], {7: [grant()]}, WRITER)
+        return hd.candidates(forge, 'issues', event, '') != []
+
+    def test_workflow_subscribes_to_unlabeled(self):
+        # Verifies: SDLC-HOST-01
+        text = (ROOT/'.github/workflows/fullsend.yml').read_text()
+        self.assertRegex(text, r'(?m)^    types: \[labeled, unlabeled, reopened\]')
+
+    def test_human_unblock_passes_the_job_filter(self):
+        # Verifies: SDLC-HOST-14.01, SDLC-HOST-14.02
+        for label in hd.UNBLOCK_LABELS:
+            with self.subTest(label=label):
+                event = self.event('unlabeled', label)
+                self.assertTrue(self.runs(event))
+                self.assertTrue(self.selects(event))
+
+    def test_other_removals_and_app_removals_stop_at_the_job_filter(self):
+        # Verifies: SDLC-HOST-14.03, SDLC-HOST-14.04
+        cases = [self.event('unlabeled', label) for label in
+                 ('bug', 'agent/review-spec-approved', 'agent/allowed', SCOPE)]
+        cases += [self.event('unlabeled', label, sender='Bot') for label in hd.UNBLOCK_LABELS]
+        cases.append(dict(action='unlabeled', issue=dict(number=7), label=dict(name=hd.BLOCKED)))
+        for event in cases:
+            with self.subTest(event=event):
+                self.assertFalse(self.runs(event))
+                self.assertFalse(self.selects(event))
+
+    def test_other_triggers_keep_their_filter(self):
+        self.assertTrue(self.runs(self.event('labeled', 'agent/workable', sender='Bot')))
+        self.assertFalse(self.runs(self.event('labeled', 'bug')))
+        self.assertTrue(self.runs(dict(action='reopened', issue=dict(number=7))))
+        self.assertTrue(self.runs(dict(action='completed', workflow_run={})))
+        self.assertTrue(self.runs({}))  # push, schedule and workflow_dispatch carry no action
+        self.assertFalse(evaluate_if(plan_job_if(), self.event('unlabeled', hd.BLOCKED), 'fork/hypershell'))
 
 
 STUB_DISPATCH = """#!/usr/bin/env bash

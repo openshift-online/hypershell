@@ -23,6 +23,7 @@ that person's local dispatcher, and the hosted workflow ignores them.
 | Trigger | What happens |
 |---------|--------------|
 | A label is added to an eligible issue | `fullsend dispatch` routes the event; matched agents run |
+| A person removes `agent/blocked` or `agent/needs-input` from an eligible issue | The run routes the issue's current labels and starts the agents they require, without waiting for the sweep. Removing any other label, or a removal by a GitHub App, starts nothing (SDLC-HOST-14). |
 | A PR update, `Checks`/`Tests` completion, or push to `main` | `refresh-code-state.py` converges code-stage labels (conflicts, CI failures). The same run then starts the agents that the item's current labels require. |
 | Every 30 minutes | A sweep re-routes every eligible item, retrying crashed or lost runs |
 | Manual run (`workflow_dispatch`) | One item (optionally forcing one agent), or a sweep when `issue_number` is blank |
@@ -37,7 +38,8 @@ queued behind the failed run. A run step that fails before the attempt ends
 counts as a failed attempt; a cancelled run does not. After three consecutive failures
 of the same agent without a phase change, the item is labeled
 `agent/blocked` with links to the failed runs. Remove the label after fixing
-the cause.
+the cause. The removal starts a run at once and resets the failure count and
+backoff, so the agent gets a new attempt.
 
 ## One-time setup
 

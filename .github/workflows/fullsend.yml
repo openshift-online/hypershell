@@ -13,7 +13,7 @@ name: Fullsend
 
 on:
   issues:
-    types: [labeled, reopened]
+    types: [labeled, unlabeled, reopened] # unlabeled: human unblock (SDLC-HOST-14)
   workflow_run:
     workflows: [Checks, Tests]
     types: [completed]
@@ -54,10 +54,15 @@ env:
 
 jobs:
   plan:
-    # Only agent/* label changes can route work; other label events stop here.
+    # Only agent/* label additions can route work. A removal continues only when a
+    # person (sender type User) removes agent/blocked or agent/needs-input
+    # (SDLC-HOST-14; hosted_dispatch.is_unblock_event applies the same rule).
+    # Every other label event stops here, before any step or credential.
     if: >-
       github.repository == 'openshift-online/hypershell' &&
-      (github.event.action != 'labeled' || startsWith(github.event.label.name, 'agent/'))
+      (github.event.action != 'labeled' || startsWith(github.event.label.name, 'agent/')) &&
+      (github.event.action != 'unlabeled' || (github.event.sender.type == 'User' &&
+      (github.event.label.name == 'agent/blocked' || github.event.label.name == 'agent/needs-input')))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # The environment (main-only deployment branches) scopes the OIDC subject the
