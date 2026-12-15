@@ -6,10 +6,10 @@
 **Status:** Draft
 **Applies to:** `components/web-console` (host routes, primary navigation, the repository registrations feature, API adapter, composition root, terminal command paths), `packages/gateway-management-ui` (shared resource table, status, and command components that this area reuses through the package's public exports)
 **Parent:** `web-console/architecture.spec.md` -- console stack, routing, BFF, and SDK boundary
-**Related:** `platform/data-model.spec.md` (PLAT-DATA-10 `Repository`, PLAT-DATA-38 verification states, PLAT-DATA-39 registration file, PLAT-DATA-40 pull request, PLAT-DATA-41 access and challenge visibility, PLAT-DATA-43 verification request, PLAT-DATA-44 verification mode, PLAT-DATA-45 registration guidance); `platform/hsctl-repository-verification.spec.md` (CLI-RVER, the same guidance in `hsctl`); `web-console/platform-service-accounts.spec.md` (WEB-PSA-01 navigation precedent, WEB-PSA-06 collection states precedent); `web-console/platform-policy-admin.spec.md` (literal TSL search precedent); `web-console/gateway-list-detail.spec.md` (WEB-GLIS-01 primary navigation); `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/trust-performance.spec.md` (UIS-PERF-02), `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`, `standards/ui/patternfly.spec.md`; pattern library `specs/web-console/patterns/`
+**Related:** `platform/data-model.spec.md` (PLAT-DATA-10 `Repository`, PLAT-DATA-38 verification states, PLAT-DATA-39 registration file, PLAT-DATA-40 pull request, PLAT-DATA-41 access, visible registrations, and challenge visibility, PLAT-DATA-43 verification request, PLAT-DATA-44 verification mode, PLAT-DATA-45 registration guidance); `platform/hsctl-repository-verification.spec.md` (CLI-RVER, the same guidance in `hsctl`); `web-console/platform-service-accounts.spec.md` (WEB-PSA-01 navigation precedent, WEB-PSA-06 collection states precedent); `web-console/platform-policy-admin.spec.md` (literal TSL search precedent); `web-console/gateway-list-detail.spec.md` (WEB-GLIS-01 primary navigation); `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/trust-performance.spec.md` (UIS-PERF-02), `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`, `standards/ui/patternfly.spec.md`; pattern library `specs/web-console/patterns/`
 **Design reference:** none. No approved mockup exists for this area, so this specification is written from the work item text and the pattern library, and no mockup parity check applies. The story names below are the state vocabulary for this area.
 
-- **Collection:** Default, Empty, Filtered empty, Loading, Load error, No access.
+- **Collection:** Default, Empty, Empty for a platform admin, Filtered empty, Loading, Load error, No access.
 - **Detail:** Add the file, Add the file in observe, Change the file, Invalid file, No valid owner, Pull request open, Hidden, Not read yet, Repository problem, Disabled, Closed, Verified, Verification requested, Rate limited, Loading, Not found.
 
 ---
@@ -26,7 +26,9 @@ the web console area that shows registrations and guides a registration to
 registration guidance of PLAT-DATA-45 and a request to verify now.
 
 The area is a presentation and workflow layer over the `Repository` API. It adds no
-authorization logic; the API server is authoritative. Registrations are created with
+authorization logic; the API server is authoritative. The API returns only the
+registrations that are visible to the user: those that the user registered or owns,
+and every registration for a platform admin (PLAT-DATA-41, "Visible registrations"). Registrations are created with
 `hsctl apply` (CLI-RVER-01). The console does not create, change, or delete a
 registration, and it makes no request to a forge: it builds the GitHub links from the
 `Repository` representation (PLAT-DATA-45).
@@ -50,7 +52,7 @@ Every value, list, and count in this area comes from the `Repository` API (UIS-P
 | Registration detail, state, reason, mode, guidance inputs, and pull request | `GET /api/hypershell/ext/repositories/{id}` | Not applicable |
 | Owners | `owners` embedded in the detail response (at most 20, PLAT-DATA-39) | Not paged; bounded by the owner maximum |
 | Verify now | `POST /api/hypershell/ext/repositories/{id}/verify` (`202`, `429` with `Retry-After`, `409`, `503`, `403`, `404`) | Not applicable |
-| Navigation, access gate, Verify now availability, and the owners fallback of PLAT-DATA-45 | Session realm roles (`gateway:creator`, `platform:admin`) and the session username | Not applicable |
+| Navigation, access gate, the Empty state text, Verify now availability, and the owners fallback of PLAT-DATA-45 | Session realm roles (`gateway:creator`, `platform:admin`) and the session username | Not applicable |
 
 ## Requirements
 
@@ -136,7 +138,9 @@ to page 1. No URL of the area SHALL contain a challenge.
 The collection page SHALL use the collection page layout (`patterns/collection-table.md`,
 `foundations/page-layout.md`). Its intro text SHALL explain that a registration
 connects a repository to HyperShell, that the repository proves control by committing a
-registration file, and that registrations are created with `hsctl apply`. The header
+registration file, and that registrations are created with `hsctl apply`. It SHALL also
+say that the list shows the registrations that the user registered or owns, and that a
+platform admin sees every registration (PLAT-DATA-41). The header
 SHALL have a refresh control, with an accessible name that names the registrations, that
 refetches the list.
 
@@ -153,7 +157,9 @@ these columns, in this order:
 | Created | `created_at`, as a localized date | Unknown |
 
 The table SHALL request one page of the list from the API, and SHALL render pagination
-controls above and below the table with shared state.
+controls above and below the table with shared state. The rows and the total SHALL be
+those of the API response, which has only the registrations visible to the user. The
+console SHALL NOT hide, add, or count rows on the client.
 
 **Search and filter.** The toolbar SHALL have, from start to end, a search input, a
 state filter, and the top pagination control (`patterns/filter-toolbar.md`). The search
@@ -182,15 +188,15 @@ for retained rows, focus after clearing filters, and a page after the last page:
 | State | Condition | Presentation |
 | --- | --- | --- |
 | Loading | The first list request is in flight | A small empty state with a named spinner |
-| Empty | The list is empty and no search or filter is active | A small empty state that says no repository is registered, and that a registration is created with `hsctl apply` and a `Repository` manifest |
+| Empty | The list is empty and no search or filter is active | A small empty state that says that a registration is created with `hsctl apply` and a `Repository` manifest. For a user without `platform:admin`, it SHALL say that the user has no registration that the user registered or owns, and that registrations of other users are not listed. For a `platform:admin`, and in no-auth development mode, it SHALL say that no repository is registered. |
 | Filtered empty | The list is empty and a search or filter is active | A small empty state that says no registration matches, with a clear-all-filters action |
 | Load error | The list request failed | An inline danger alert that says the registrations could not be loaded, with a retry action |
 | Access denied | WEB-REPO-01 | The permission gate's access-denied state |
 
 #### Scenario: WEB-REPO-03.01 -- The table shows the state of each registration
 
-- GIVEN the `Pending` registration `app` for `acme/app` with `verification_reason` `RegistrationFileMissing`, and the `Verified` registration `tools` for `acme/tools`
-- WHEN a gateway creator opens the collection page
+- GIVEN the `Pending` registration `app` for `acme/app` with `verification_reason` `RegistrationFileMissing`, and the `Verified` registration `tools` for `acme/tools`, both registered by user-a
+- WHEN user-a, a gateway creator, opens the collection page
 - THEN the row of `app` SHALL show the Pending state and the short label of `RegistrationFileMissing`
 - AND the row of `tools` SHALL show the Verified state
 
@@ -207,6 +213,14 @@ for retained rows, focus after clearing filters, and a page after the last page:
 - WHEN the collection page loads, and the API returns no rows for page 9
 - THEN the page SHALL follow WEB-PSA-06: it SHALL replace the URL state with page 2, the last page that has rows, and SHALL NOT show the Empty state
 - AND when the user clears all filters from the Filtered empty state, focus SHALL move to the search input, or to the page heading when the unfiltered result is the Empty state, as WEB-PSA-06 requires (resolved gap of the spec review of #1348, source `platform-service-accounts.spec.md`, WEB-PSA-06)
+
+#### Scenario: WEB-REPO-03.04 -- A user sees only the user's own registrations
+
+- GIVEN user-a registered the registration R1, and user-b is a gateway creator who registered no registration and owns none
+- WHEN user-b opens the collection page, and the API returns no rows with `total` `0`
+- THEN the page SHALL show the Empty state, which says that user-b has no registration that user-b registered or owns, and that registrations of other users are not listed
+- AND the page SHALL NOT show R1
+- AND when a platform admin opens the collection page, the table SHALL show R1, and an empty list SHALL give the Empty state that says no repository is registered (resolved gap of the spec review of #1420, source `patterns/empty-state.md`, "Explain why the state is empty when it is not obvious")
 
 ---
 
@@ -245,16 +259,24 @@ a link of `url` only when its scheme is `https`; otherwise it SHALL show it as t
 | State | Condition | Presentation |
 | --- | --- | --- |
 | Loading | The first detail request is in flight | The detail page loading state with a named spinner |
-| Not found | `404` | A full-page empty state that says the registration does not exist or was deleted, with a link to the collection page |
+| Not found | `404` | A full-page empty state that says the registration does not exist, was deleted, or is not visible to the user, because only its registrant, its owners, and platform admins see it, with a link to the collection page. The text SHALL be the same for every `404` (PLAT-DATA-41). |
 | Load error | Another failure | An inline danger alert with a retry action; the header stays visible |
 | Access denied | `403`, or WEB-REPO-01 | The permission gate's access-denied state |
 
 #### Scenario: WEB-REPO-04.01 -- A registration from before verification
 
 - GIVEN the `Pending` registration R1 with an empty `registrant`, empty `owners`, and no forge identity
-- WHEN a gateway creator opens the detail page of R1
+- WHEN a platform admin opens the detail page of R1
 - THEN Registrant SHALL show the "none" value, Owners SHALL say that the owners come from the registration file, and Forge repository SHALL show Unknown
 - AND no value SHALL be blank
+
+#### Scenario: WEB-REPO-04.02 -- A registration of another user is not found
+
+- GIVEN the `Pending` registration R1 of user-a
+- WHEN user-b, a gateway creator who is not an owner of R1, opens `/repositories/{R1 id}`, and the API returns `404`
+- THEN the page SHALL show the Not found state with a link to the collection page
+- AND it SHALL show no registration data and no Verify now
+- AND the text SHALL be the same as for an ID that names no registration
 
 ---
 
@@ -369,9 +391,10 @@ placeholder.
 #### Scenario: WEB-REPO-06.04 -- Another user sees no file
 
 - GIVEN the registration R1 of PLAT-DATA-45.03
-- WHEN user-b opens the detail page
+- WHEN a platform admin who is not the registrant opens the detail page
 - THEN the section SHALL say that only the registrant and the owners see the file content
-- AND the page SHALL show no command block, no GitHub link other than the Repository URL, and no Verify now
+- AND the page SHALL show no command block and no GitHub link other than the Repository URL
+- AND it SHALL show Verify now (WEB-REPO-07)
 
 ---
 
@@ -424,7 +447,7 @@ second.
 
 - GIVEN the `Pending` registration R1 of user-a
 - WHEN user-b, a `gateway:creator`, opens its detail page, and a `platform:admin` opens it
-- THEN user-b SHALL see no Verify now button
+- THEN user-b SHALL see the Not found state (WEB-REPO-04.02) and no Verify now button
 - AND the `platform:admin` SHALL see the Verify now button
 
 #### Scenario: WEB-REPO-07.04 -- A 503 that is not the API server's refusal
@@ -553,12 +576,14 @@ The area SHALL have component and use-case tests, run against fake adapters, for
   user with neither role, and no-auth development mode;
 - the collection table, the state and reason mapping (including unknown values), the
   literal search, the state filter, sort, URL state with invalid values, and the empty,
-  filtered empty, loading, and error states;
+  filtered empty, loading, and error states, including the Empty state of a user who
+  sees no registration and of a platform admin (WEB-REPO-03.04);
 - the guidance function against every shared golden case of PLAT-DATA-45 ("Golden
   cases"), byte for byte;
 - the detail page for each guidance kind, in `observe` and in `enforce`, with and without
   `challenge`, and with and without `pull_request`, including a title with markup;
-- the detail states (loading, not found, load error, access denied);
+- the detail states (loading, not found, load error, access denied), including the Not
+  found state for a registration of another user (WEB-REPO-04.02);
 - each response row of Verify now, the countdown, the refetch and its stop conditions,
   and the availability of the button by user and state; and
 - probe emission, including the `429` refusal, and the absence of the challenge from

@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { MemoryRouter } from "react-router";
-import { userEvent, within } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
 
 import type { BrowserSession } from "../../adapters/session/session-adapter";
 import {
@@ -19,6 +19,8 @@ import {
 import { RepositoryRegistrationOperationsContext } from "./use-repository-registrations";
 
 interface Scenario {
+  /** Signs in a `platform:admin` who is not the registrant. */
+  isPlatformAdmin?: boolean;
   notFound?: boolean;
   repository?: RepositoryRegistration;
   /** The Verify now response. */
@@ -30,6 +32,12 @@ const registrantSession: BrowserSession = {
   authenticated: true,
   roles: ["gateway:creator"],
   user: { name: "Sam Rivera", preferredUsername: "srivera" },
+};
+
+const platformAdminSession: BrowserSession = {
+  ...registrantSession,
+  roles: ["platform:admin"],
+  user: { name: "Grace Hopper", preferredUsername: "ghopper" },
 };
 
 const pending = () => new Promise<never>(() => undefined);
@@ -69,7 +77,10 @@ function DetailPreview(scenario: Scenario) {
         queries: { retry: false },
       },
     });
-    client.setQueryData(sessionQueryKey, registrantSession);
+    client.setQueryData(
+      sessionQueryKey,
+      scenario.isPlatformAdmin ? platformAdminSession : registrantSession,
+    );
     return client;
   });
   const [operations] = useState(() => fakeOperations(scenario));
@@ -170,8 +181,22 @@ export const PullRequestOpen: Story = {
 };
 
 export const Hidden: Story = {
+  // Only a platform admin sees a registration that the admin neither
+  // registered nor owns; the API sends no challenge (WEB-REPO-06.04).
   args: {
+    isPlatformAdmin: true,
     repository: { ...base, challenge: undefined, registrant: "alovelace" },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText(
+        "Only the registrant and the owners see the file content of this registration.",
+      ),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Verify now" }),
+    ).toBeVisible();
   },
 };
 
@@ -247,4 +272,15 @@ export const Loading: Story = {
 export const NotFound: Story = {
   args: { notFound: true },
   name: "Not found",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText(
+        "The registration doesn't exist, was deleted, or isn't visible to you. Only its registrant, its owners, and platform administrators see a registration.",
+      ),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("link", { name: "Go to repositories" }),
+    ).toBeVisible();
+  },
 };
