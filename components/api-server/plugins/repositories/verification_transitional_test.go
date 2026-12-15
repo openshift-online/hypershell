@@ -12,7 +12,7 @@ import (
 // PLAT-DATT-01).
 
 // A platform:admin reads the challenge of a registration with no registrant
-// and no owners; a gateway:creator does not; once a matching observation makes
+// and no owners; a gateway:creator gets 404 and does not list it; once a matching observation makes
 // it Verified with owners, the platform:admin no longer reads it.
 // Verifies: PLAT-DATT-01.02
 func TestTransitionalAdminReadsChallengeUntilOwners(t *testing.T) {
@@ -33,14 +33,14 @@ func TestTransitionalAdminReadsChallengeUntilOwners(t *testing.T) {
 	if has, got := read("user-p"); !has || got != r1.Challenge {
 		t.Fatalf("platform:admin carries challenge = %v (matches %v), want the stored challenge", has, got == r1.Challenge)
 	}
-	if has, _ := read("user-b"); has {
-		t.Fatal("a gateway:creator reads the challenge of a registration with no registrant")
+	if rec := f.do(t, "get", "user-b", r1.ID, ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("get by user-b = %d, want 404", rec.Code)
 	}
-	for user, want := range map[string]bool{"user-p": true, "user-b": false} {
-		items := vfListChallenges(t, f.do(t, "list", user, "", "").Body.Bytes())
-		if items[r1.ID] != want {
-			t.Fatalf("list by %s carries challenge = %v, want %v", user, items[r1.ID], want)
-		}
+	if items := vfListChallenges(t, f.do(t, "list", "user-p", "", "").Body.Bytes()); !items[r1.ID] {
+		t.Fatal("the list response to the platform:admin does not carry the challenge of R1")
+	}
+	if _, listed := vfListChallenges(t, f.do(t, "list", "user-b", "", "").Body.Bytes())[r1.ID]; listed {
+		t.Fatal("the list response to user-b contains R1")
 	}
 
 	file := vfFile(vfEntry(vfInstance, "123", r1.Challenge, "maint-1"))

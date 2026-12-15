@@ -280,13 +280,20 @@ describe("RepositoryRegistrationDetailPage", () => {
     expect(calls[0]?.[0]).toBe("r1");
   });
 
-  // Verifies: WEB-REPO-04
+  // Verifies: WEB-REPO-04, WEB-REPO-04.01
   it("never shows a blank detail value", async () => {
+    // Only a platform admin sees a registration that has no registrant and
+    // no owners (PLAT-DATA-41).
+    session.roles = ["platform:admin"];
+    session.user = { preferredUsername: "admin-a" };
     operations.getRepositoryRegistration.mockResolvedValue(
       registration({
+        challenge: undefined,
         forgeDefaultBranch: "",
         forgeFullName: "",
+        forgeOwnerId: "",
         forgeRepositoryId: "",
+        owners: [],
         registrant: "",
       }),
     );
@@ -296,6 +303,14 @@ describe("RepositoryRegistrationDetailPage", () => {
     for (const value of within(list).queryAllByRole("definition")) {
       expect(value.textContent.trim()).not.toBe("");
     }
+    expect(
+      within(list).getByText("None (created before verification)"),
+    ).toBeTruthy();
+    expect(
+      within(list).getByText(
+        "The owners come from the registration file once it verifies.",
+      ),
+    ).toBeTruthy();
     expect(
       screen.getByText("Unknown. HyperShell has not read the repository yet."),
     ).toBeTruthy();
@@ -312,8 +327,12 @@ describe("RepositoryRegistrationDetailPage", () => {
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
   });
 
-  // Verifies: WEB-REPO-04
-  it("shows the not found state", async () => {
+  // Verifies: WEB-REPO-04, WEB-REPO-04.02, WEB-REPO-07.03
+  it.each([
+    ["an ID that names no registration", "user-a"],
+    ["a registration of another user", "user-b"],
+  ])("shows the same not found state for %s", async (_case, username) => {
+    session.user = { preferredUsername: username };
     operations.getRepositoryRegistration.mockRejectedValue(
       new RepositoryRegistrationOperationError("not-found", {
         statusCode: 404,
@@ -323,6 +342,18 @@ describe("RepositoryRegistrationDetailPage", () => {
     expect(
       await screen.findByRole("heading", { name: "Registration not found" }),
     ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "The registration doesn't exist, was deleted, or isn't visible to you. Only its registrant, its owners, and platform administrators see a registration.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Go to repositories" })
+        .getAttribute("href"),
+    ).toBe("/repositories");
+    expect(screen.queryByRole("heading", { name: "Details" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Verify now" })).toBeNull();
   });
 
   it("shows the access-denied state on 403", async () => {
@@ -467,6 +498,8 @@ describe("RepositoryRegistrationDetailPage", () => {
   });
 
   // Verifies: WEB-REPO-06, WEB-REPO-07
+  // The API returns 404 to such a user (WEB-REPO-04.02); this guards the
+  // console if a representation without `challenge` still reaches the user.
   it("shows no file and no Verify now to another user", async () => {
     session.user = { preferredUsername: "user-b" };
     operations.getRepositoryRegistration.mockResolvedValue(
@@ -482,8 +515,8 @@ describe("RepositoryRegistrationDetailPage", () => {
     expect(screen.queryByRole("button", { name: "Verify now" })).toBeNull();
   });
 
-  // Verifies: WEB-REPO-07
-  it("offers Verify now to a platform admin", async () => {
+  // Verifies: WEB-REPO-06, WEB-REPO-06.04, WEB-REPO-07, WEB-REPO-07.03
+  it("offers Verify now and no file to a platform admin who is not the registrant", async () => {
     session.roles = ["platform:admin"];
     session.user = { preferredUsername: "admin-a" };
     operations.getRepositoryRegistration.mockResolvedValue(
@@ -497,6 +530,12 @@ describe("RepositoryRegistrationDetailPage", () => {
         "Only the registrant and the owners see the file content of this registration.",
       ),
     ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Copy/u })).toBeNull();
+    const githubLinks = screen
+      .getAllByRole("link")
+      .map((link) => link.getAttribute("href") ?? "")
+      .filter((href) => href.startsWith("https://github.com/"));
+    expect(githubLinks).toEqual(["https://github.com/acme/app"]);
   });
 
   // Verifies: WEB-REPO-07, WEB-REPO-07.04

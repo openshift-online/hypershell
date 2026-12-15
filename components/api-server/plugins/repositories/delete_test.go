@@ -431,28 +431,37 @@ func TestImportedResourcesVisibility(t *testing.T) {
 	)
 	r2 := f.vfPending(t, "https://github.com/acme/other", "user-a", "", "")
 
+	// A caller who does not see the registration gets the 404 of a hidden
+	// registration (PLAT-DATA-41, "Visible registrations"), which carries
+	// no imported_resources either.
 	cases := []struct {
 		name, user, id string
+		code           int
 		sees           bool
 	}{
-		{"owner", "maint-1", r1.ID, true},
-		{"admin who is not an owner", "user-p", r1.ID, true},
-		{"registrant of a registration with owners", "user-a", r1.ID, false},
-		{"unrelated gateway:creator", "user-b", r1.ID, false},
-		{"registrant of a registration with no owners", "user-a", r2.ID, true},
-		{"unrelated gateway:creator, no owners", "user-b", r2.ID, false},
+		{"owner", "maint-1", r1.ID, http.StatusOK, true},
+		{"admin who is not an owner", "user-p", r1.ID, http.StatusOK, true},
+		{"registrant of a registration with owners", "user-a", r1.ID, http.StatusOK, false},
+		{"unrelated gateway:creator", "user-b", r1.ID, http.StatusNotFound, false},
+		{"registrant of a registration with no owners", "user-a", r2.ID, http.StatusOK, true},
+		{"unrelated gateway:creator, no owners", "user-b", r2.ID, http.StatusNotFound, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := f.do(t, "get", tc.user, tc.id, "")
-			if rec.Code != http.StatusOK {
-				t.Fatalf("get = %d, want 200", rec.Code)
+			if rec.Code != tc.code {
+				t.Fatalf("get = %d, want %d", rec.Code, tc.code)
+			}
+			if strings.Contains(rec.Body.String(), "gw-a") || strings.Contains(rec.Body.String(), "fullsend-hosted") {
+				if !tc.sees {
+					t.Fatal("the response names an imported resource")
+				}
+			}
+			if tc.code != http.StatusOK {
+				return
 			}
 			if sees := importedOf(t, rec) != nil; sees != tc.sees {
 				t.Fatalf("imported_resources present = %v, want %v", sees, tc.sees)
-			}
-			if !tc.sees && (strings.Contains(rec.Body.String(), "gw-a") || strings.Contains(rec.Body.String(), "fullsend-hosted")) {
-				t.Fatal("the response names an imported resource")
 			}
 		})
 	}

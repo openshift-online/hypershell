@@ -101,3 +101,20 @@ func TestRepositoryGateOwnerWithoutRole(t *testing.T) {
 		t.Fatal("PATCH by a gateway:creator was refused by the gate")
 	}
 }
+
+// The middleware gate refuses a Repository create and list by a caller with
+// no role (no realm default role), and passes them for a gateway:creator and
+// a platform:admin.
+// Verifies: SEC-RBAC-19.07, PLAT-DATA-41.11
+func TestRepositoryGateCreateNeedsCreator(t *testing.T) {
+	for _, method := range []string{http.MethodPost, http.MethodGet} {
+		if isAuthorized(method, "repositories", "", "", nil, nil, true) {
+			t.Fatalf("%s /repositories by a caller with no role passed the gate", method)
+		}
+		for _, b := range []BindingSummary{creatorBinding, adminBinding} {
+			if !isAuthorized(method, "repositories", "", "", []BindingSummary{b}, nil, true) {
+				t.Fatalf("%s /repositories by %s was refused by the gate", method, b.RoleName)
+			}
+		}
+	}
+}

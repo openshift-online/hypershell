@@ -48,7 +48,7 @@ func vfListChallenges(t *testing.T, raw []byte) map[string]bool {
 // ---------------------------------------------------------------------------
 
 // Only the registrant and the owners see the challenge, in a get and in a
-// list; another gateway:creator and a platform:admin do not.
+// list; a platform:admin sees R1 but not its challenge.
 // Verifies: PLAT-DATA-41.01
 func TestVerificationChallengeVisibility(t *testing.T) {
 	vfSettings(t, repoverify.ModeEnforce, vfInstance)
@@ -56,7 +56,7 @@ func TestVerificationChallengeVisibility(t *testing.T) {
 	f := newVFFixture(vfValid("maint-1"))
 	r1 := f.vfVerified(t, "https://github.com/acme/app", "user-a", "123", "456", "maint-1")
 
-	for user, want := range map[string]bool{"user-a": true, "maint-1": true, "user-b": false, "user-p": false} {
+	for user, want := range map[string]bool{"user-a": true, "maint-1": true, "user-p": false} {
 		rec := f.do(t, "get", user, r1.ID, "")
 		if rec.Code != http.StatusOK {
 			t.Fatalf("get by %s = %d, want 200", user, rec.Code)
@@ -81,6 +81,15 @@ func TestVerificationChallengeVisibility(t *testing.T) {
 		if seen != want {
 			t.Fatalf("list by %s carries challenge = %v, want %v", user, seen, want)
 		}
+	}
+
+	// Another gateway:creator does not see R1 at all, so it never reads the
+	// challenge (PLAT-DATA-41, "Visible registrations").
+	if rec := f.do(t, "get", "user-b", r1.ID, ""); rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), r1.Challenge) {
+		t.Fatalf("get by user-b = %d %s, want a 404 without the challenge", rec.Code, rec.Body.String())
+	}
+	if _, listed := vfListChallenges(t, f.do(t, "list", "user-b", "", "").Body.Bytes())[r1.ID]; listed {
+		t.Fatal("list by user-b includes R1")
 	}
 }
 
