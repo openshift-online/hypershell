@@ -65,3 +65,14 @@ func TestReviewWithoutRestartsOmitsTheRestartStatement(t *testing.T) {
 		t.Errorf("review must show the reason and recovery step:\n%s", out)
 	}
 }
+
+// Verifies: OSG-SVXT-02.09, OSG-SVXT-06
+func TestReviewNamesTheReasonOfAStalledCutover(t *testing.T) {
+	var b strings.Builder
+	if err := WriteReview(&b, "gw1", Inventory{Cutover: &Review{Reason: "cutover_in_progress", Version: "v", Phase: "switching", CutoverReason: "image_digest_changed"}}); err != nil {
+		t.Fatal(err)
+	}
+	if out := b.String(); !strings.Contains(out, "Cutover phase: switching (image_digest_changed. ") {
+		t.Errorf("a stalled cutover must name its reason and recovery step:\n%s", out)
+	}
+}

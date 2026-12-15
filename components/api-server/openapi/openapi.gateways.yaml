@@ -961,6 +961,12 @@ components:
           type: string
           enum: [requested, blocked, switching, completed]
           description: Current cutover phase, when one was requested.
+        cutover_reason:
+          type: string
+          description: >-
+            Stable reason code the control plane reported for a blocked cutover, or for a
+            switching cutover that stalled before or after the routing change (OSG-SVXT-02).
+            Absent when the cutover is not blocked or stalled.
         restart_required:
           type: array
           description: >-

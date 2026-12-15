@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
   list: vi.fn(),
   setEnabled: vi.fn(),
   restart: vi.fn(),
+  cutover: vi.fn(),
 }));
 vi.mock("../../composition/sandbox-service-composition", () => ({
   defaultServiceListRequest: {
@@ -25,6 +26,7 @@ beforeEach(() => {
   api.list.mockReset();
   api.setEnabled.mockReset();
   api.restart.mockReset();
+  api.cutover.mockReset();
 });
 
 function setup() {
@@ -209,4 +211,222 @@ it("offers enable for a gateway whose setting was never recorded", async () => {
   });
   setup();
   await screen.findByRole("button", { name: "Enable service exposure" });
+});
+
+function legacyService(name: string, sandbox: string, id: string) {
+  const host = id + ".apps.hypershell.localhost";
+  return {
+    id,
+    gateway_id: "owned",
+    gateway: "blue",
+    host,
+    sandbox,
+    workspace: "default",
+    name,
+    access: "authenticated",
+    version: "1",
+    applied: true,
+    url: "https://" + host + "/",
+    legacy_url: "https://" + sandbox + "--" + name + ".gateway.example.com/",
+  };
+}
+
+function legacySnapshot(cutover: Record<string, unknown>) {
+  return {
+    state: "legacy_routing",
+    exposure_enabled: true,
+    total: 2,
+    items: [
+      legacyService("web", "a", "aaaaaaaaaaaaaaaa"),
+      legacyService("api", "b", "bbbbbbbbbbbbbbbb"),
+    ],
+    cutover: { version: "v1", affected_services: 2, ...cutover },
+  };
+}
+
+// Verifies: OSG-SVXT-05.01, OSG-SVXT-02.08
+it("reviews the cutover, cancels without a request and confirms the reviewed version", async () => {
+  api.list.mockResolvedValue(
+    legacySnapshot({
+      allowed: true,
+      reason: "cutover_available",
+      restart_required: ["b"],
+    }),
+  );
+  api.cutover.mockImplementationOnce(() => {
+    api.list.mockResolvedValue({
+      ...legacySnapshot({
+        allowed: false,
+        reason: "cutover_in_progress",
+        phase: "requested",
+        restart_required: ["b"],
+      }),
+      state: "enabling",
+      reason: "cutover_requested",
+    });
+    return Promise.resolve({ accepted: true, phase: "requested" });
+  });
+  const user = setup();
+  const review = await screen.findByRole("button", { name: "Review cutover" });
+  expect(
+    screen.getByText("This gateway still uses its current gateway addresses"),
+  ).toBeTruthy();
+  expect(screen.getByText("https://a--web.gateway.example.com/")).toBeTruthy();
+  await user.click(review);
+  // The warning title icon adds screen-reader text to the dialog name.
+  const dialog = screen.getByRole("dialog", {
+    name: /Cut over gateway blue\?/,
+  });
+  const body = within(dialog);
+  expect(body.getByText(/2 services are affected/)).toBeTruthy();
+  expect(
+    body.getByText(/stop working permanently, including in-cluster/),
+  ).toBeTruthy();
+  expect(
+    body.getByText("api: https://b--api.gateway.example.com/"),
+  ).toBeTruthy();
+  expect(
+    body.getByText(/sign-in required\. The gateway restarts once/),
+  ).toBeTruthy();
+  expect(body.getByText("You can’t undo this change.")).toBeTruthy();
+  expect(
+    body.getByText(/1 sandbox needs a restart after the cutover/),
+  ).toBeTruthy();
+  expect(
+    body.getByText(/unreachable until it is restarted after the cutover/),
+  ).toBeTruthy();
+  expect(body.getByText("b")).toBeTruthy();
+  await user.click(body.getByRole("button", { name: "Cancel" }));
+  expect(api.cutover).not.toHaveBeenCalled();
+  await waitFor(() => {
+    expect(document.activeElement).toBe(review);
+  });
+  await user.click(review);
+  await user.click(screen.getByRole("button", { name: "Cut over" }));
+  await screen.findByText(/Cutover requested/);
+  expect(api.cutover).toHaveBeenCalledTimes(1);
+  expect(api.cutover.mock.calls[0]?.[0]).toBe("v1");
+  expect(
+    screen.getByText("Moving services to the application domain"),
+  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Review cutover" })).toBeNull();
+});
+
+// Verifies: OSG-SVXT-05.01
+it("submits the cutover once while the request is pending", async () => {
+  api.list.mockResolvedValue(
+    legacySnapshot({ allowed: true, reason: "cutover_available" }),
+  );
+  api.cutover.mockReturnValue(new Promise(() => undefined));
+  const user = setup();
+  await user.click(
+    await screen.findByRole("button", { name: "Review cutover" }),
+  );
+  const confirm = screen.getByRole("button", { name: "Cut over" });
+  await user.click(confirm);
+  await waitFor(() => {
+    expect(confirm.hasAttribute("disabled")).toBe(true);
+  });
+  await user.click(confirm);
+  expect(api.cutover).toHaveBeenCalledTimes(1);
+});
+
+// Verifies: OSG-SVXT-05.01
+it("disables confirmation and asks for a new review after a stale response", async () => {
+  api.list.mockResolvedValue(
+    legacySnapshot({ allowed: true, reason: "cutover_available" }),
+  );
+  api.cutover.mockRejectedValue(
+    Object.assign(new Error("stale"), {
+      statusCode: 409,
+      body: { code: "cutover_review_stale" },
+    }),
+  );
+  const user = setup();
+  await user.click(
+    await screen.findByRole("button", { name: "Review cutover" }),
+  );
+  const confirm = screen.getByRole("button", { name: "Cut over" });
+  await user.click(confirm);
+  await screen.findByText(/changed after you opened this review/);
+  expect(
+    screen.getByText("Close this dialog and review the cutover again."),
+  ).toBeTruthy();
+  expect(confirm.hasAttribute("disabled")).toBe(true);
+});
+
+// Verifies: OSG-SVXT-05.02
+it("explains an unavailable cutover and lists current addresses without access actions", async () => {
+  api.list.mockResolvedValue(
+    legacySnapshot({
+      allowed: false,
+      reason: "application_ingress_not_configured",
+    }),
+  );
+  setup();
+  await screen.findByText(
+    "Application ingress is not configured on this cluster.",
+  );
+  expect(
+    screen.getByText(/finish setting up application ingress/),
+  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Review cutover" })).toBeNull();
+  expect(
+    screen.getByRole("columnheader", { name: "Current gateway address" }),
+  ).toBeTruthy();
+  expect(screen.getByText("https://b--api.gateway.example.com/")).toBeTruthy();
+  expect(screen.queryByText(/apps\.hypershell\.localhost/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Make public" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Require sign-in" })).toBeNull();
+});
+
+// Verifies: OSG-SVXT-02.09, OSG-SVXT-05
+it("shows a blocked cutover with its reason and recovery, without success", async () => {
+  api.list.mockResolvedValue(
+    legacySnapshot({
+      allowed: false,
+      reason: "inventory_stale",
+      phase: "blocked",
+      cutover_reason: "image_digest_changed",
+    }),
+  );
+  setup();
+  await screen.findByText(/Cutover blocked\. Nothing changed/);
+  expect(screen.getByText(/keeps the same images/)).toBeTruthy();
+  expect(screen.getByText(/create a new compatible gateway/)).toBeTruthy();
+  expect(screen.queryByText(/Cutover completed/)).toBeNull();
+});
+
+// Verifies: OSG-SVXT-02.09, OSG-SVXT-05
+it("shows the reason of a cutover that stalled while switching", async () => {
+  api.list.mockResolvedValue(
+    legacySnapshot({
+      allowed: false,
+      reason: "cutover_in_progress",
+      phase: "switching",
+      cutover_reason: "image_digest_changed",
+    }),
+  );
+  setup();
+  await screen.findByText(/Moving services to the application domain/);
+  expect(screen.getByText(/keeps the same images/)).toBeTruthy();
+  expect(screen.queryByText(/Cutover completed/)).toBeNull();
+});
+
+// Verifies: OSG-SVXT-05
+it("warns that disabling a legacy gateway ends its current addresses", async () => {
+  api.list.mockResolvedValue(
+    legacySnapshot({ allowed: true, reason: "cutover_available" }),
+  );
+  const user = setup();
+  await user.click(
+    await screen.findByRole("button", { name: "Disable service exposure" }),
+  );
+  const warning = screen.getByText(/If you enable service exposure again/);
+  expect(warning.textContent).toContain(
+    "stop working permanently, including in-cluster addresses",
+  );
+  expect(warning.textContent).toContain(
+    "application domain with sign-in required",
+  );
 });

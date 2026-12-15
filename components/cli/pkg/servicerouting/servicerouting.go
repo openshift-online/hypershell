@@ -40,6 +40,7 @@ type Review struct {
 	Version          string   `json:"version"`
 	AffectedServices int      `json:"affected_services"`
 	Phase            string   `json:"phase"`
+	CutoverReason    string   `json:"cutover_reason"`
 	RestartRequired  []string `json:"restart_required"`
 }
 
@@ -155,6 +156,9 @@ func WriteReview(w io.Writer, gatewayID string, inventory Inventory) error {
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "Cutover review for gateway %s\n", gatewayID)
 	switch {
+	case review.Phase != "" && review.CutoverReason != "":
+		// A blocked or stalled cutover names the controller's reason (OSG-SVXT-06).
+		fmt.Fprintf(&b, "Cutover phase: %s (%s)\n", review.Phase, reasonLine(review.CutoverReason))
 	case review.Phase != "":
 		fmt.Fprintf(&b, "Cutover phase: %s\n", review.Phase)
 	case review.Allowed:

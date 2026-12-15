@@ -208,7 +208,7 @@ An owner or administrator of a `legacy` gateway (SEC-RBAC-40) MAY request a
 cutover. The cutover SHALL be the only path, other than the opt-out of
 OSG-SVXT-04, that changes a `legacy` gateway's routing.
 
-**Review.** While the record is `legacy`, `GET
+**Review.** While the record is `legacy`, and once a cutover phase is set, `GET
 /api/hypershell/v1/gateways/{id}/services` SHALL include a cutover review:
 
 - whether a cutover is allowed now and, when not, a stable reason code and the
@@ -224,6 +224,9 @@ OSG-SVXT-04, that changes a `legacy` gateway's routing.
   each sandbox is restarted under OSG-SVCX-17 after the cutover completes.
   OSG-SVCX-17 allows a restart only when exposure is `enabled`, so these
   sandboxes cannot be restarted before the cutover.
+- the cutover `phase`, once a cutover was requested, and `cutover_reason`: the
+  stable reason code the control plane reported for a `blocked` cutover or a
+  `switching` cutover that stalled. It is absent in the other phases.
 
 The review SHALL state that the cutover turns off every gateway-mediated URL of
 the gateway permanently, including in-cluster `*.openshell.localhost` URLs,
@@ -360,6 +363,19 @@ with service exposure. Running sandboxes SHALL NOT be restarted by the cutover.
 - WHEN the caller requests `POST /api/hypershell/v1/gateways/{id}/services/cutover`
 - THEN the API SHALL deny the request (SEC-RBAC-40)
 - AND no cutover SHALL be recorded and the routing record SHALL remain `legacy`
+
+#### Scenario: OSG-SVXT-02.09 -- Review names the reason of a blocked or stalled cutover
+
+- GIVEN a cutover that the control plane reported `blocked`, or `switching` and stalled, with reason `image_digest_changed`
+- WHEN its owner reads the cutover review
+- THEN the review SHALL carry the phase and `cutover_reason: image_digest_changed`
+- AND the console panel and the CLI review SHALL show that reason with its recovery step and SHALL NOT report the cutover as completed
+
+Source of `cutover_reason`: the `blocked` row of the phase table ("The reason
+names the precondition and the recovery step"), OSG-SVXT-05 ("A blocked or
+failed cutover SHALL show the reason and the recovery step") and OSG-SVXT-02.05.
+Before this field, the review carried only the exposure reason, which does not
+name a stalled `switching` step.
 
 ### Legacy compatibility: OSG-SVXT-03 -- No Return to Legacy Routing
 

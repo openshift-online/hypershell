@@ -9,6 +9,7 @@ Name | Type | Description | Notes
 **Version** | **string** | Opaque version binding the routing record, the inventory snapshot and the deployed configuration. Send it back with the confirmation. |
 **AffectedServices** | **int32** | Number of discovered services whose gateway-mediated URL stops working. |
 **Phase** | Pointer to **string** | Current cutover phase, when one was requested. | [optional]
+**CutoverReason** | Pointer to **string** | Stable reason code the control plane reported for a blocked cutover, or for a switching cutover that stalled before or after the routing change (OSG-SVXT-02). Absent when the cutover is not blocked or stalled. | [optional]
 **RestartRequired** | Pointer to **[]string** | Sandboxes whose supervisor lacks the application listener. Their services stay unreachable after the cutover until each sandbox is restarted (OSG-SVCX-17). | [optional]
 
 ## Methods
@@ -139,6 +140,31 @@ SetPhase sets Phase field to given value.
 `func (o *ServiceRoutingCutoverReview) HasPhase() bool`
 
 HasPhase returns a boolean if a field has been set.
+
+### GetCutoverReason
+
+`func (o *ServiceRoutingCutoverReview) GetCutoverReason() string`
+
+GetCutoverReason returns the CutoverReason field if non-nil, zero value otherwise.
+
+### GetCutoverReasonOk
+
+`func (o *ServiceRoutingCutoverReview) GetCutoverReasonOk() (*string, bool)`
+
+GetCutoverReasonOk returns a tuple with the CutoverReason field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetCutoverReason
+
+`func (o *ServiceRoutingCutoverReview) SetCutoverReason(v string)`
+
+SetCutoverReason sets CutoverReason field to given value.
+
+### HasCutoverReason
+
+`func (o *ServiceRoutingCutoverReview) HasCutoverReason() bool`
+
+HasCutoverReason returns a boolean if a field has been set.
 
 ### GetRestartRequired
 

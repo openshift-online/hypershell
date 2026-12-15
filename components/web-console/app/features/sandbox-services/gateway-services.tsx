@@ -1,6 +1,7 @@
 import {
   gatewayListQueryRoot,
   gatewayQueryKey,
+  type GatewayRecord,
   type ResourceTableState,
   useDebouncedValue,
 } from "@openshift-online/hypershell-gateway-management-ui";
@@ -27,6 +28,11 @@ import {
   serviceOperations,
   type ServiceListRequest,
 } from "../../composition/sandbox-service-composition";
+import {
+  CutoverProgress,
+  isCutoverActive,
+  LegacyRoutingPanel,
+} from "./legacy-routing";
 import { SupervisorWarning } from "./supervisor-warning";
 import { SandboxServices } from "./sandbox-services";
 
@@ -143,6 +149,7 @@ export default function GatewayServices({ gatewayId }: { gatewayId: string }) {
         (data.pending === true ||
           data.state === "enabling" ||
           data.state === "disabling" ||
+          isCutoverActive(data.cutover?.phase) ||
           activeRestart.has(data.restart?.state ?? "") ||
           data.items.some((r) => !r.applied));
       return pending ? pendingPollMilliseconds : false;
@@ -151,6 +158,9 @@ export default function GatewayServices({ gatewayId }: { gatewayId: string }) {
   });
   const intl = useIntl();
   const [confirm, setConfirm] = useState(false);
+  // Whether this session saw a cutover in progress, so only a cutover the
+  // user followed is announced as completed (OSG-SVXT-05).
+  const [cutoverSeen, setCutoverSeen] = useState(false);
   const queryClient = useQueryClient();
   const exposure = useMutation({
     mutationFn: api.setEnabled,
@@ -174,6 +184,21 @@ export default function GatewayServices({ gatewayId }: { gatewayId: string }) {
   const data = query.isError ? undefined : query.data;
   const state = data?.state;
   const reason = reasonText(intl, data?.reason);
+  const review = data?.cutover;
+  const cutoverActive = isCutoverActive(review?.phase);
+  if (cutoverActive && !cutoverSeen) setCutoverSeen(true);
+  // The routing record stays legacy until the cutover starts switching.
+  const legacyRecord =
+    review !== undefined &&
+    review.phase !== "switching" &&
+    review.phase !== "completed";
+  const refreshAll = async () => {
+    await Promise.all([
+      query.refetch(),
+      queryClient.invalidateQueries({ queryKey: gatewayQueryKey(gatewayId) }),
+      queryClient.invalidateQueries({ queryKey: gatewayListQueryRoot }),
+    ]);
+  };
   const retry = (
     <Button
       variant="link"
@@ -190,7 +215,10 @@ export default function GatewayServices({ gatewayId }: { gatewayId: string }) {
     </Button>
   );
   const canDisable =
-    state === "enabled" || state === "enabling" || state === "unavailable";
+    state === "enabled" ||
+    state === "enabling" ||
+    state === "unavailable" ||
+    state === "legacy_routing";
   const disable = canDisable && (
     <div>
       <Button
@@ -226,24 +254,37 @@ export default function GatewayServices({ gatewayId }: { gatewayId: string }) {
           })}
         />
         <ModalBody>
-          {exposure.isError && (
-            <Alert
-              isInline
-              variant="danger"
-              title={
+          <Stack hasGutter>
+            {exposure.isError && (
+              <Alert
+                isInline
+                variant="danger"
+                title={
+                  <FormattedMessage
+                    id="services.disableError"
+                    description="Exposure shutdown failure"
+                    defaultMessage="Could not disable exposure. Try again."
+                  />
+                }
+              />
+            )}
+            <p>
+              <FormattedMessage
+                id="services.disableBody"
+                description="Consequences of turning off exposure"
+                defaultMessage="The gateway may restart, and every public and sign-in-protected service on it stops being reachable once the controller applies the change. OpenShell service declarations remain. Re-enabling exposure requires sign-in by default."
+              />
+            </p>
+            {legacyRecord && (
+              <p>
                 <FormattedMessage
-                  id="services.disableError"
-                  description="Exposure shutdown failure"
-                  defaultMessage="Could not disable exposure. Try again."
+                  id="services.disableLegacy"
+                  description="Disabling exposure on a gateway with legacy routing"
+                  defaultMessage="The current gateway addresses of this gateway stop working permanently, including in-cluster addresses. If you enable service exposure again later, services use addresses under the application domain with sign-in required."
                 />
-              }
-            />
-          )}
-          <FormattedMessage
-            id="services.disableBody"
-            description="Consequences of turning off exposure"
-            defaultMessage="The gateway may restart, and every public and sign-in-protected service on it stops being reachable once the controller applies the change. OpenShell service declarations remain. Re-enabling exposure requires sign-in by default."
-          />
+              </p>
+            )}
+          </Stack>
         </ModalBody>
         <ModalFooter>
           <Button
@@ -283,7 +324,22 @@ export default function GatewayServices({ gatewayId }: { gatewayId: string }) {
       state === "enabling" ||
       (state === "not_evaluated" && data.exposure_enabled !== true));
   let status: ReactNode = null;
-  if (offerEnable) {
+  if (data && review && (state === "legacy_routing" || cutoverActive)) {
+    const cached = queryClient.getQueryData<GatewayRecord>(
+      gatewayQueryKey(gatewayId),
+    );
+    status = (
+      <LegacyRoutingPanel
+        gatewayName={data.items[0]?.gateway ?? cached?.name ?? gatewayId}
+        review={review}
+        reason={data.reason}
+        rows={data.items}
+        describeReason={(code) => reasonText(intl, code)}
+        cutover={api.cutover}
+        refresh={refreshAll}
+      />
+    );
+  } else if (offerEnable) {
     const busy = state === "enabling" || exposure.isPending;
     status = (
       <Stack hasGutter>
@@ -397,12 +453,26 @@ export default function GatewayServices({ gatewayId }: { gatewayId: string }) {
       />
     );
   }
-  const showInventory = state === "enabled" || (query.isError && !status);
+  if (review) {
+    // Keep the progress live region mounted while the API reports a cutover,
+    // so a phase change is announced (OSG-SVXT-05).
+    status = (
+      <Stack hasGutter>
+        <CutoverProgress phase={review.phase} completedSeen={cutoverSeen} />
+        {status}
+      </Stack>
+    );
+  }
+  const showInventory =
+    state === "enabled" ||
+    state === "legacy_routing" ||
+    (query.isError && !status);
   return (
     <SandboxServices
       headingAction={disable}
       status={status}
       showInventory={showInventory}
+      legacy={state === "legacy_routing"}
       warning={
         data && state === "enabled" ? (
           <SupervisorWarning

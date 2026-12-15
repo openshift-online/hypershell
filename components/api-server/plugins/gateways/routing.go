@@ -317,6 +317,7 @@ type cutoverReview struct {
 	Version          string   `json:"version"`
 	AffectedServices int32    `json:"affected_services"`
 	Phase            string   `json:"phase,omitempty"`
+	CutoverReason    string   `json:"cutover_reason,omitempty"`
 	RestartRequired  []string `json:"restart_required,omitempty"`
 }
 
@@ -331,6 +332,11 @@ func (rec inventoryRecord) hasCutoverReview() bool {
 // whose supervisor lacks the application listener.
 func (rec inventoryRecord) cutoverReview(items []serviceItem, missing []supervisor) cutoverReview {
 	review := cutoverReview{Version: rec.cutoverVersion(items, missing), AffectedServices: int32(len(items)), Phase: derefString(rec.CutoverPhase)}
+	if review.Phase == cutoverBlocked || review.Phase == cutoverSwitching {
+		// The controller's reason for a blocked or stalled cutover, so the
+		// console and CLI show it with its recovery step (OSG-SVXT-05).
+		review.CutoverReason = derefString(rec.CutoverReason)
+	}
 	for _, s := range missing {
 		review.RestartRequired = append(review.RestartRequired, s.Sandbox)
 	}

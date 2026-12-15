@@ -122,7 +122,7 @@ func TestCutoverRequiresGatewayRole(t *testing.T) {
 // The review version binds the reviewed services and deployed configuration
 // and ignores heartbeat-only data; the review names sandboxes that need a
 // restart and the first unmet precondition.
-// Verifies: OSG-SVXT-02.03, OSG-SVXT-02.08
+// Verifies: OSG-SVXT-02.03, OSG-SVXT-02.08, OSG-SVXT-02.09
 func TestCutoverReview(t *testing.T) {
 	legacy, state, reason, on, now := serviceRoutingLegacy, exposureLegacyRouting, reasonCutoverAvailable, true, time.Now()
 	rec := inventoryRecord{Routing: &legacy, State: &state, Reason: &reason, Enabled: &on, Seen: &now, Connected: &on, GatewayObservedGeneration: 3}
@@ -157,6 +157,19 @@ func TestCutoverReview(t *testing.T) {
 	} {
 		if got := r.cutoverReview(nil, nil); got.Allowed || got.Reason != want {
 			t.Fatalf("want %s, got %+v", want, got)
+		}
+	}
+	// A blocked or stalled cutover carries the controller's reason so the
+	// console and CLI can show it with its recovery step (OSG-SVXT-05).
+	for phase, wantReason := range map[string]string{cutoverBlocked: "application_gateway_not_found", cutoverSwitching: "image_digest_changed", cutoverRequested: "", cutoverCompleted: ""} {
+		p, cr := phase, "image_digest_changed"
+		if phase == cutoverBlocked {
+			cr = "application_gateway_not_found"
+		}
+		r := rec
+		r.CutoverPhase, r.CutoverReason = &p, &cr
+		if got := r.cutoverReview(nil, nil); got.CutoverReason != wantReason || got.Phase != phase {
+			t.Fatalf("phase %s: review %+v, want cutover_reason %q", phase, got, wantReason)
 		}
 	}
 }

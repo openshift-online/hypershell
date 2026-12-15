@@ -34,6 +34,8 @@ export interface Service {
   access: "public" | "authenticated";
   version: string;
   applied?: boolean;
+  /** Current gateway address while routing is legacy (OSG-SVXT-02). */
+  legacy_url?: string;
 }
 export interface AccessChange {
   applied: boolean;
@@ -44,6 +46,11 @@ interface Props {
   status?: ReactNode;
   /** Whether the inventory table is shown; false while exposure is not enabled. */
   showInventory?: boolean;
+  /**
+   * Legacy routing (OSG-SVXT-05): rows show their current gateway address and
+   * offer no access-policy actions until the cutover completes.
+   */
+  legacy?: boolean;
   warning?: ReactNode;
   rows?: Service[];
   total?: number;
@@ -54,11 +61,11 @@ interface Props {
   change: (service: Service) => Promise<AccessChange>;
   copy: (url: string) => Promise<void>;
 }
-const address = (service: Service) => service.url;
 export function SandboxServices({
   headingAction,
   status,
   showInventory = true,
+  legacy = false,
   warning,
   rows,
   total,
@@ -70,6 +77,8 @@ export function SandboxServices({
   copy,
 }: Props) {
   const intl = useIntl();
+  const address = (service: Service) =>
+    legacy ? service.legacy_url : service.url;
   const [selected, select] = useState<Service>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; failed?: boolean }>();
@@ -161,7 +170,7 @@ export function SandboxServices({
     description: "Sandbox services, actions",
     defaultMessage: "Actions",
   });
-  const columns: ResourceTableColumn<Service>[] = [
+  const allColumns: ResourceTableColumn<Service>[] = [
     {
       id: "name",
       width: 15,
@@ -224,54 +233,71 @@ export function SandboxServices({
     {
       id: "endpoint",
       width: 25,
-      label: intl.formatMessage({
-        id: "sandboxServices.endpoint",
-        description: "Sandbox services, endpoint",
-        defaultMessage: "Endpoint",
-      }),
-      render: (r) => (
-        <div style={{ overflowWrap: "anywhere", maxWidth: "24rem" }}>
-          <a href={address(r)} target="_blank" rel="noopener noreferrer">
-            {address(r)}
-          </a>
-          <div>
-            <Button
-              variant="link"
-              isInline
-              onClick={() => {
-                void copy(address(r)).then(
-                  () => {
-                    setNotice({
-                      text: intl.formatMessage({
-                        id: "sandboxServices.copied",
-                        description: "Sandbox services, copied",
-                        defaultMessage: "Address copied.",
-                      }),
-                    });
-                  },
-                  () => {
-                    setNotice({
-                      text: intl.formatMessage({
-                        id: "sandboxServices.copyFailed",
-                        description: "Sandbox services, copy failed",
-                        defaultMessage:
-                          "Select the address and copy it manually.",
-                      }),
-                      failed: true,
-                    });
-                  },
-                );
-              }}
-            >
-              {intl.formatMessage({
-                id: "sandboxServices.copy",
-                description: "Sandbox services, copy",
-                defaultMessage: "Copy address",
-              })}
-            </Button>
+      label: legacy
+        ? intl.formatMessage({
+            id: "sandboxServices.legacyEndpoint",
+            description:
+              "Sandbox services, column with the gateway address a service uses before the cutover",
+            defaultMessage: "Current gateway address",
+          })
+        : intl.formatMessage({
+            id: "sandboxServices.endpoint",
+            description: "Sandbox services, endpoint",
+            defaultMessage: "Endpoint",
+          }),
+      render: (r) => {
+        const url = address(r);
+        if (!url)
+          return intl.formatMessage({
+            id: "sandboxServices.legacyEndpointUnknown",
+            description:
+              "Sandbox services, the controller has not reported the current gateway address",
+            defaultMessage: "Unknown",
+          });
+        return (
+          <div style={{ overflowWrap: "anywhere", maxWidth: "24rem" }}>
+            <a href={url} target="_blank" rel="noopener noreferrer">
+              {url}
+            </a>
+            <div>
+              <Button
+                variant="link"
+                isInline
+                onClick={() => {
+                  void copy(url).then(
+                    () => {
+                      setNotice({
+                        text: intl.formatMessage({
+                          id: "sandboxServices.copied",
+                          description: "Sandbox services, copied",
+                          defaultMessage: "Address copied.",
+                        }),
+                      });
+                    },
+                    () => {
+                      setNotice({
+                        text: intl.formatMessage({
+                          id: "sandboxServices.copyFailed",
+                          description: "Sandbox services, copy failed",
+                          defaultMessage:
+                            "Select the address and copy it manually.",
+                        }),
+                        failed: true,
+                      });
+                    },
+                  );
+                }}
+              >
+                {intl.formatMessage({
+                  id: "sandboxServices.copy",
+                  description: "Sandbox services, copy",
+                  defaultMessage: "Copy address",
+                })}
+              </Button>
+            </div>
           </div>
-        </div>
-      ),
+        );
+      },
     },
     {
       id: "status",
@@ -282,7 +308,14 @@ export function SandboxServices({
         defaultMessage: "Status",
       }),
       render: (r) =>
-        r.applied === false ? (
+        legacy ? (
+          intl.formatMessage({
+            id: "sandboxServices.legacyRouting",
+            description:
+              "Sandbox services, status of a service served through its current gateway address before the cutover",
+            defaultMessage: "Legacy routing",
+          })
+        ) : r.applied === false ? (
           <Label>
             {intl.formatMessage({
               id: "sandboxServices.pending",
@@ -323,6 +356,11 @@ export function SandboxServices({
       ),
     },
   ];
+  // Access policy applies only to application-domain addresses, so a gateway
+  // with legacy routing shows neither the policy nor its actions.
+  const columns = legacy
+    ? allColumns.filter((c) => c.id !== "access" && c.id !== "actions")
+    : allColumns;
   const makePublic = intl.formatMessage({
     id: "sandboxServices.makePublic",
     description: "Sandbox services, make public",

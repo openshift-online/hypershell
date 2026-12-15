@@ -9127,6 +9127,18 @@
     "defaultMessage": "You do not have permission to manage services.",
     "description": "Sandbox services, forbidden"
   },
+  "sandboxServices.legacyEndpoint": {
+    "defaultMessage": "Current gateway address",
+    "description": "Sandbox services, column with the gateway address a service uses before the cutover"
+  },
+  "sandboxServices.legacyEndpointUnknown": {
+    "defaultMessage": "Unknown",
+    "description": "Sandbox services, the controller has not reported the current gateway address"
+  },
+  "sandboxServices.legacyRouting": {
+    "defaultMessage": "Legacy routing",
+    "description": "Sandbox services, status of a service served through its current gateway address before the cutover"
+  },
   "sandboxServices.loading": {
     "defaultMessage": "Loading services",
     "description": "Sandbox services, loading"
@@ -9219,6 +9231,174 @@
     "defaultMessage": "Sandbox",
     "description": "Sandbox services, workspace"
   },
+  "services.cutover.activeBody": {
+    "defaultMessage": "The current gateway addresses stop working when the switch starts. The gateway restarts once, and its services then get addresses under the application domain with sign-in required. This can take several minutes.",
+    "description": "Cutover panel while the cutover runs"
+  },
+  "services.cutover.activeTitle": {
+    "defaultMessage": "Moving services to the application domain",
+    "description": "Cutover panel title while the cutover runs"
+  },
+  "services.cutover.addresses": {
+    "defaultMessage": "Current addresses",
+    "description": "Cutover confirmation, heading of the current addresses"
+  },
+  "services.cutover.addressesPartial": {
+    "defaultMessage": "Showing {shown} of {count}. The service table lists every current address.",
+    "description": "Cutover confirmation, only one page of addresses is listed"
+  },
+  "services.cutover.affected": {
+    "defaultMessage": "{count, plural, one {# discovered service uses a current gateway address.} other {# discovered services use current gateway addresses.}}",
+    "description": "Cutover panel, number of services the cutover affects"
+  },
+  "services.cutover.blocked": {
+    "defaultMessage": "Cutover blocked. Nothing changed, and the current gateway addresses keep working.",
+    "description": "Cutover result, blocked before any change"
+  },
+  "services.cutover.body": {
+    "defaultMessage": "It serves its services through the gateway addresses it used before service exposure. A cutover permanently turns off those addresses and moves the services to addresses under the application domain with sign-in required.",
+    "description": "Cutover panel, what legacy routing means and what the cutover does"
+  },
+  "services.cutover.cancel": {
+    "defaultMessage": "Cancel",
+    "description": "Cancel the cutover"
+  },
+  "services.cutover.completed": {
+    "defaultMessage": "Cutover completed. Services use addresses under the application domain with sign-in required.",
+    "description": "Cutover result, completed"
+  },
+  "services.cutover.confirm": {
+    "defaultMessage": "Cut over",
+    "description": "Confirm the cutover"
+  },
+  "services.cutover.dialogTitle": {
+    "defaultMessage": "Cut over gateway {gateway}?",
+    "description": "Cutover confirmation title naming the gateway"
+  },
+  "services.cutover.effect": {
+    "defaultMessage": "Each service gets a new address under the application domain with sign-in required. The gateway restarts once.",
+    "description": "Cutover confirmation, new addresses and gateway restart"
+  },
+  "services.cutover.error": {
+    "defaultMessage": "Could not request the cutover. Try again.",
+    "description": "Cutover request failure"
+  },
+  "services.cutover.loss": {
+    "defaultMessage": "{count, plural, one {# service is affected.} other {# services are affected.}} The current gateway addresses of this gateway stop working permanently, including in-cluster addresses under openshell.localhost.",
+    "description": "Cutover confirmation, permanent loss of the current addresses"
+  },
+  "services.cutover.permanent": {
+    "defaultMessage": "You can’t undo this change.",
+    "description": "Cutover confirmation, the change cannot be undone"
+  },
+  "services.cutover.reason.configuration": {
+    "defaultMessage": "HyperShell couldn’t prove that the cutover changes only the routing of this gateway (reason: {code}).",
+    "description": "Cutover reason, the change cannot be proven to touch routing only"
+  },
+  "services.cutover.reason.disabled": {
+    "defaultMessage": "Service exposure is turned off for this gateway.",
+    "description": "Cutover reason, exposure turned off"
+  },
+  "services.cutover.reason.image": {
+    "defaultMessage": "HyperShell couldn’t verify that the gateway keeps the same images during the cutover.",
+    "description": "Cutover reason, gateway images cannot be proven equal"
+  },
+  "services.cutover.reason.inProgress": {
+    "defaultMessage": "A cutover is already in progress for this gateway.",
+    "description": "Cutover reason, a cutover is already running"
+  },
+  "services.cutover.reason.ingress": {
+    "defaultMessage": "Application ingress on this cluster is not ready for the cutover (reason: {code}).",
+    "description": "Cutover reason, application ingress on the cluster not ready"
+  },
+  "services.cutover.reason.inventory": {
+    "defaultMessage": "The service inventory of this gateway is out of date, or the cluster controller is not reporting.",
+    "description": "Cutover reason, service inventory out of date"
+  },
+  "services.cutover.reason.notLegacy": {
+    "defaultMessage": "This gateway no longer serves services through its previous gateway addresses.",
+    "description": "Cutover reason, gateway no longer has legacy routing"
+  },
+  "services.cutover.reason.rejected": {
+    "defaultMessage": "The cutover request was rejected.",
+    "description": "Cutover reason, the API rejected the request"
+  },
+  "services.cutover.reason.stale": {
+    "defaultMessage": "The services or the gateway configuration changed after you opened this review.",
+    "description": "Cutover reason, services or configuration changed during review"
+  },
+  "services.cutover.reason.unknown": {
+    "defaultMessage": "A cutover precondition is not met.",
+    "description": "Cutover reason, no reason reported"
+  },
+  "services.cutover.recovery.disabled": {
+    "defaultMessage": "Enable service exposure. Services then use addresses under the application domain.",
+    "description": "Cutover recovery, exposure turned off"
+  },
+  "services.cutover.recovery.ingress": {
+    "defaultMessage": "Ask a platform administrator to finish setting up application ingress on this cluster, then review the cutover again.",
+    "description": "Cutover recovery, application ingress on the cluster"
+  },
+  "services.cutover.recovery.inventory": {
+    "defaultMessage": "Wait until the gateway reports its services, then refresh this tab.",
+    "description": "Cutover recovery, wait for a fresh inventory"
+  },
+  "services.cutover.recovery.newGateway": {
+    "defaultMessage": "Your current addresses keep working. To use addresses under the application domain, create a new compatible gateway with service exposure enabled.",
+    "description": "Cutover recovery when the gateway cannot be cut over safely"
+  },
+  "services.cutover.recovery.other": {
+    "defaultMessage": "Resolve the reported reason, then review the cutover again.",
+    "description": "Cutover recovery, unrecognized reason"
+  },
+  "services.cutover.recovery.refresh": {
+    "defaultMessage": "Refresh this tab to see the current state.",
+    "description": "Cutover recovery, refresh to see the current state"
+  },
+  "services.cutover.recovery.reviewAgain": {
+    "defaultMessage": "Close this dialog and review the cutover again.",
+    "description": "Cutover recovery, review again"
+  },
+  "services.cutover.recovery.settle": {
+    "defaultMessage": "Your current addresses keep working. Wait for pending gateway changes to finish, then review the cutover again.",
+    "description": "Cutover recovery when the deployed gateway configuration cannot be proven"
+  },
+  "services.cutover.recovery.wait": {
+    "defaultMessage": "Wait for it to finish. Progress shows on this tab.",
+    "description": "Cutover recovery, wait for the running cutover"
+  },
+  "services.cutover.requested": {
+    "defaultMessage": "Cutover requested. Waiting for the cluster controller to check the cutover.",
+    "description": "Cutover progress, intent recorded"
+  },
+  "services.cutover.restartBody": {
+    "defaultMessage": "{count, plural, one {Its supervisor started without the service listener. Its services stay unreachable until it is restarted after the cutover completes.} other {Their supervisors started without the service listener. Their services stay unreachable until each one is restarted after the cutover completes.}}",
+    "description": "Cutover confirmation, services of sandboxes without the service listener"
+  },
+  "services.cutover.restartSummary": {
+    "defaultMessage": "{count, plural, one {# sandbox needs a restart after the cutover before its services can be reached: {names}.} other {# sandboxes need a restart after the cutover before their services can be reached: {names}.}}",
+    "description": "Cutover panel, sandboxes that need a restart after the cutover"
+  },
+  "services.cutover.restartTitle": {
+    "defaultMessage": "{count, plural, one {# sandbox needs a restart after the cutover} other {# sandboxes need a restart after the cutover}}",
+    "description": "Cutover confirmation, sandboxes that need a restart after the cutover"
+  },
+  "services.cutover.review": {
+    "defaultMessage": "Review cutover",
+    "description": "Open the cutover confirmation"
+  },
+  "services.cutover.switching": {
+    "defaultMessage": "Cutover in progress. The gateway is moving its services to the application domain.",
+    "description": "Cutover progress, routing being switched"
+  },
+  "services.cutover.title": {
+    "defaultMessage": "This gateway still uses its current gateway addresses",
+    "description": "Cutover panel title for a gateway with legacy routing"
+  },
+  "services.cutover.unavailable": {
+    "defaultMessage": "Cutover is not available",
+    "description": "Cutover panel, cutover cannot be requested now"
+  },
   "services.description": {
     "defaultMessage": "Enabling service exposure restarts this gateway. Services exposed from new sandboxes require sign-in by default.",
     "description": "Gateway restart warning"
@@ -9242,6 +9422,10 @@
   "services.disableError": {
     "defaultMessage": "Could not disable exposure. Try again.",
     "description": "Exposure shutdown failure"
+  },
+  "services.disableLegacy": {
+    "defaultMessage": "The current gateway addresses of this gateway stop working permanently, including in-cluster addresses. If you enable service exposure again later, services use addresses under the application domain with sign-in required.",
+    "description": "Disabling exposure on a gateway with legacy routing"
   },
   "services.disableTitle": {
     "defaultMessage": "Disable service exposure for this gateway?",

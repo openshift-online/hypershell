@@ -29,18 +29,58 @@ export const exposureStates = [
   "unavailable",
   "unsupported",
   "ineligible",
+  // Transitional (OSG-SVXT-01): a gateway that still serves its services
+  // through its gateway addresses from before service exposure.
+  "legacy_routing",
 ] as const;
 export type ExposureState = (typeof exposureStates)[number];
+const reasonCode = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
+// A gateway address is rendered as a link, so only absolute HTTP(S) URLs
+// without credentials are accepted.
+function isGatewayAddress(value: string) {
+  try {
+    const url = new URL(value);
+    return (
+      (url.protocol === "https:" || url.protocol === "http:") &&
+      url.host !== "" &&
+      url.username === "" &&
+      url.password === ""
+    );
+  } catch {
+    return false;
+  }
+}
+export const cutoverPhases = [
+  "requested",
+  "blocked",
+  "switching",
+  "completed",
+] as const;
+export type CutoverPhase = (typeof cutoverPhases)[number];
+// Cutover review of a gateway with legacy routing (OSG-SVXT-02).
+const cutoverReview = z.object({
+  allowed: z.boolean(),
+  reason: reasonCode.optional(),
+  version: z.string().min(1),
+  affected_services: z.number().int().min(0),
+  phase: z.enum(cutoverPhases).optional(),
+  // The controller's reason for a blocked or stalled cutover.
+  cutover_reason: reasonCode.optional(),
+  restart_required: z.array(z.string()).optional(),
+});
+export type CutoverReview = z.infer<typeof cutoverReview>;
+const cutoverResult = z.object({
+  accepted: z.boolean(),
+  phase: z.enum(cutoverPhases),
+});
 const snapshot = z.object({
   missing_listeners: z.array(target).optional(),
   restart: restartStatus.optional(),
   exposure_enabled: z.boolean().nullable().optional(),
   state: z.enum(exposureStates),
-  reason: z
-    .string()
-    .regex(/^[a-z][a-z0-9_]{0,63}$/)
-    .optional(),
+  reason: reasonCode.optional(),
   pending: z.boolean().optional(),
+  cutover: cutoverReview.optional(),
   page: z.number().int().min(1).optional(),
   size: z.number().int().min(0).optional(),
   total: z.number().int().min(0),
@@ -57,6 +97,8 @@ const snapshot = z.object({
       access: z.enum(["authenticated", "public"]),
       version: z.string(),
       applied: z.boolean(),
+      // The current gateway address while routing is legacy (OSG-SVXT-02).
+      legacy_url: z.string().max(2048).refine(isGatewayAddress).optional(),
     }),
   ),
 });
@@ -119,6 +161,15 @@ export function serviceOperations(gatewayId: string) {
       transport().request("POST", path + "/services/restart", {
         body: { sandbox: item.sandbox, version: item.version, confirm: true },
       }),
+    // The reviewed cutover version with the explicit confirmation
+    // (OSG-SVXT-02); the inventory query shows progress.
+    async cutover(version: string) {
+      return cutoverResult.parse(
+        await transport().request("POST", path + "/services/cutover", {
+          body: { version, confirm: true },
+        }),
+      );
+    },
     setEnabled: (enabled: boolean) =>
       transport().request("PATCH", path, {
         body: { service_discovery_enabled: enabled },

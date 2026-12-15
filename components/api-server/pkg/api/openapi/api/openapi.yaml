@@ -7243,6 +7243,7 @@ components:
           - restart_required
           - restart_required
           allowed: true
+          cutover_reason: cutover_reason
           version: version
           affected_services: 6
         reason: reason
@@ -7365,6 +7366,7 @@ components:
         - restart_required
         - restart_required
         allowed: true
+        cutover_reason: cutover_reason
         version: version
         affected_services: 6
       properties:
@@ -7390,6 +7392,12 @@ components:
           - blocked
           - switching
           - completed
+          type: string
+        cutover_reason:
+          description: "Stable reason code the control plane reported for a blocked\
+            \ cutover, or for a switching cutover that stalled before or after the\
+            \ routing change (OSG-SVXT-02). Absent when the cutover is not blocked\
+            \ or stalled."
           type: string
         restart_required:
           description: Sandboxes whose supervisor lacks the application listener.

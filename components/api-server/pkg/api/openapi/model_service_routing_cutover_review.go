@@ -31,6 +31,8 @@ type ServiceRoutingCutoverReview struct {
 	AffectedServices int32 `json:"affected_services"`
 	// Current cutover phase, when one was requested.
 	Phase *string `json:"phase,omitempty"`
+	// Stable reason code the control plane reported for a blocked cutover, or for a switching cutover that stalled before or after the routing change (OSG-SVXT-02). Absent when the cutover is not blocked or stalled.
+	CutoverReason *string `json:"cutover_reason,omitempty"`
 	// Sandboxes whose supervisor lacks the application listener. Their services stay unreachable after the cutover until each sandbox is restarted (OSG-SVCX-17).
 	RestartRequired []string `json:"restart_required,omitempty"`
 }
@@ -193,6 +195,38 @@ func (o *ServiceRoutingCutoverReview) SetPhase(v string) {
 	o.Phase = &v
 }
 
+// GetCutoverReason returns the CutoverReason field value if set, zero value otherwise.
+func (o *ServiceRoutingCutoverReview) GetCutoverReason() string {
+	if o == nil || IsNil(o.CutoverReason) {
+		var ret string
+		return ret
+	}
+	return *o.CutoverReason
+}
+
+// GetCutoverReasonOk returns a tuple with the CutoverReason field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ServiceRoutingCutoverReview) GetCutoverReasonOk() (*string, bool) {
+	if o == nil || IsNil(o.CutoverReason) {
+		return nil, false
+	}
+	return o.CutoverReason, true
+}
+
+// HasCutoverReason returns a boolean if a field has been set.
+func (o *ServiceRoutingCutoverReview) HasCutoverReason() bool {
+	if o != nil && !IsNil(o.CutoverReason) {
+		return true
+	}
+
+	return false
+}
+
+// SetCutoverReason gets a reference to the given string and assigns it to the CutoverReason field.
+func (o *ServiceRoutingCutoverReview) SetCutoverReason(v string) {
+	o.CutoverReason = &v
+}
+
 // GetRestartRequired returns the RestartRequired field value if set, zero value otherwise.
 func (o *ServiceRoutingCutoverReview) GetRestartRequired() []string {
 	if o == nil || IsNil(o.RestartRequired) {
@@ -243,6 +277,9 @@ func (o ServiceRoutingCutoverReview) ToMap() (map[string]interface{}, error) {
 	toSerialize["affected_services"] = o.AffectedServices
 	if !IsNil(o.Phase) {
 		toSerialize["phase"] = o.Phase
+	}
+	if !IsNil(o.CutoverReason) {
+		toSerialize["cutover_reason"] = o.CutoverReason
 	}
 	if !IsNil(o.RestartRequired) {
 		toSerialize["restart_required"] = o.RestartRequired
