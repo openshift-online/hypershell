@@ -13,9 +13,7 @@
 # events, and without the key only push, schedule, and workflow_dispatch
 # (PLAT-DATA-25 "Event rule", SDLC-HOST-08). Keep it in step with the workflow's
 # on: block. pull_request_target can never be listed (event_not_allowed).
-#
-# Until the importer supports PlatformServiceAccount, the RepositoryReconciler
-# logs "ignoring non-importable kind" and skips this file.
+
 apiVersion: hypershell.redhat.io/v1
 kind: PlatformServiceAccount
 metadata:

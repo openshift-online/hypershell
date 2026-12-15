@@ -304,6 +304,43 @@ describe("GatewayCiTrustsTab", () => {
     });
   });
 
+  // Verifies: WEB-CIT-09.03
+  it("sends a typed event name that was not added with Enter", async () => {
+    const { create } = renderTab();
+    const dialog = await openCreateDialog();
+
+    await userEvent.selectOptions(
+      within(dialog).getByLabelText(/^CI provider/u),
+      "prov-gh",
+    );
+    await userEvent.type(
+      within(dialog).getByLabelText(/^Repository/u),
+      "acme/app",
+    );
+    await userEvent.click(
+      within(dialog).getByRole("radio", { name: "Choose events" }),
+    );
+    const events = within(dialog).getByRole("textbox", { name: "Event name" });
+    await userEvent.type(events, "issues,");
+    await userEvent.type(events, "workflow_run");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Create CI trust" }),
+    );
+
+    await waitFor(() => {
+      expect(create).toHaveBeenCalledTimes(1);
+    });
+    expect(create).toHaveBeenCalledWith({
+      ciProviderId: "prov-gh",
+      gatewayId: "gw-1",
+      role: "openshell-user",
+      subject: {
+        events: ["issues", "workflow_run"],
+        repository: "acme/app",
+      },
+    });
+  });
+
   // Verifies: WEB-CIT-09.01
   it("refuses pull_request_target in the form without a request", async () => {
     const { create } = renderTab();

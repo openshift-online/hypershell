@@ -292,13 +292,17 @@ func TestGRPCUpdate_Events(t *testing.T) {
 			t.Errorf("stored events = %v, want [push] kept", dao.stored.SubjectEvents)
 		}
 	})
-	t.Run("clear_subject_events removes", func(t *testing.T) {
+	t.Run("clear_subject_events outside the import is InvalidArgument", func(t *testing.T) {
 		dao := storedGithubTrust(eventsPtr("push"))
-		if err := update(dao, &pb.UpdateCITrustRequest{ClearSubjectEvents: true}); err != nil {
-			t.Fatalf("UpdateCITrust() = %v", err)
+		err := update(dao, &pb.UpdateCITrustRequest{ClearSubjectEvents: true})
+		if status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("code = %v, want InvalidArgument (err %v)", status.Code(err), err)
 		}
-		if dao.stored.SubjectEvents != nil {
-			t.Errorf("stored events = %v, want cleared", *dao.stored.SubjectEvents)
+		if dao.replaces != 0 {
+			t.Errorf("replaces = %d, want 0", dao.replaces)
+		}
+		if dao.stored.SubjectEvents == nil || !reflect.DeepEqual(*dao.stored.SubjectEvents, []string{"push"}) {
+			t.Errorf("stored events = %v, want [push] kept", dao.stored.SubjectEvents)
 		}
 	})
 	t.Run("clear_subject_events with subject_events is InvalidArgument", func(t *testing.T) {

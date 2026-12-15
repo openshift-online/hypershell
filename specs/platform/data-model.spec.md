@@ -3624,7 +3624,11 @@ federated credential (`platform-service-accounts.spec.md`, PLAT-PSA-24). The RES
 representation carries `events` as the JSON array `subject.events`. The gRPC messages
 and the database column carry it as `subject_events`. The gRPC field SHALL be a message
 field with presence that wraps a list of strings, so that an absent key and an empty
-list are different values.
+list are different values. The gRPC `UpdateCITrust` flag `clear_subject_events` removes
+the stored list. Only the declarative import SHALL set it (an import update replaces the
+whole `subject`, PLAT-CITR-10). Any other update that sets it SHALL get
+`InvalidArgument` and SHALL change nothing, the same way a REST `PATCH` cannot set
+`subject.events` to `null`.
 
 **Subject validation.** On every `CITrust` create, and on every update that changes
 `subject` or `ci_provider_id`, over REST and over the import write path, the API server

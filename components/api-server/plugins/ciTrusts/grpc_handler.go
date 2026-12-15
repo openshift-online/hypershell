@@ -153,12 +153,15 @@ func (h *ciTrustGRPCHandler) UpdateCITrust(ctx context.Context, req *pb.UpdateCI
 		if req.SubjectWorkflowRef != nil {
 			found.SubjectWorkflowRef = req.SubjectWorkflowRef
 		}
-		// A set list replaces the stored list; clear_subject_events removes
-		// it; neither keeps it (PLAT-DATA-25).
+		// A set list replaces the stored list; an unset list keeps it
+		// (PLAT-DATA-25). Only the declarative import may clear the list
+		// (clear_subject_events, PLAT-CITR-10), the same way a REST PATCH
+		// cannot set subject.events to null (PLAT-DATA-25.12).
+		if req.ClearSubjectEvents {
+			return nil, status.Error(codes.InvalidArgument, "clear_subject_events is set only by the declarative import; send subject_events to replace the list")
+		}
 		if req.SubjectEvents != nil {
 			found.SubjectEvents = eventsFromProto(req.SubjectEvents)
-		} else if req.ClearSubjectEvents {
-			found.SubjectEvents = nil
 		}
 		if req.Role != nil {
 			found.Role = *req.Role

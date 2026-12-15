@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/openshift-online/hypershell/components/api-server/pkg/cisubject"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
@@ -233,14 +234,19 @@ func fail(fact Fact, outcome, reason string, err error) Result {
 	return r
 }
 
-// eventNameClaim returns the first 64 bytes of a verified token's string
-// event_name claim, or "" when it has none (PLAT-CITR-18).
+// eventNameClaim returns at most the first 64 bytes of a verified token's
+// string event_name claim, or "" when it has none (PLAT-CITR-18). The cut is on
+// a rune boundary, so the decision fact never holds a split UTF-8 character.
 func eventNameClaim(claims map[string]any) string {
 	s, _ := claims["event_name"].(string)
-	if len(s) > maxEventNameBytes {
-		s = s[:maxEventNameBytes]
+	if len(s) <= maxEventNameBytes {
+		return s
 	}
-	return s
+	end := maxEventNameBytes
+	for end > 0 && !utf8.RuneStart(s[end]) {
+		end--
+	}
+	return s[:end]
 }
 
 func repositoryClaim(forge string, claims map[string]any) string {

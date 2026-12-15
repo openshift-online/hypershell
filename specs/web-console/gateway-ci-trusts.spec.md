@@ -376,9 +376,12 @@ choices:
   the choice SHALL name `push`, `schedule`, and `workflow_dispatch`.
 - **Choose events.** It SHALL show a multi-value text input
   (PatternFly 6 `TextInputGroup` with a `LabelGroup`) in which the user types an event
-  name and adds it with Enter or a comma. Each added name SHALL show as a removable
-  label whose remove control names the event in its accessible name. The request SHALL
-  send the names as `subject.events` in the order that the user added them.
+  name and adds it with Enter or a comma. A typed name that the user has not added yet
+  SHALL be added when focus leaves the input, so a submit sends it and the user does not
+  get an empty-list error for a name that is still in the input. Each added name SHALL
+  show as a removable label whose remove control names the event in its accessible
+  name. The request SHALL send the names as `subject.events` in the order that the user
+  added them.
 
 The console SHALL keep no list of GitHub events and SHALL offer no event suggestions,
 because the API accepts every event name of the correct form (PLAT-DATA-25). Before it
@@ -402,6 +405,12 @@ in WEB-CIT-08.
 - GIVEN the create form of a `github` provider with Choose events selected
 - WHEN the user adds `merge_group` and submits a valid form
 - THEN the request SHALL send `subject.events` `[merge_group]`
+
+#### Scenario: WEB-CIT-09.03 -- A typed name is sent without Enter
+
+- GIVEN the create form of a `github` provider with Choose events selected and `issues` added
+- WHEN the user types `workflow_run`, does not press Enter or a comma, and selects the create action
+- THEN the request SHALL send `subject.events` `[issues, workflow_run]`
 
 ---
 

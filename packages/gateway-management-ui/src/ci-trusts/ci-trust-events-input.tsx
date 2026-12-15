@@ -12,8 +12,9 @@ import { ciTrustMessages as messages } from "./ci-trust-messages";
 /**
  * The multi-value event name input of WEB-CIT-09 (a PatternFly
  * `TextInputGroup` with a `LabelGroup`): the user types a name and adds it
- * with Enter or a comma; each name is a removable label whose remove control
- * names the event. The console keeps no list of GitHub events and
+ * with Enter or a comma; a typed name is also added when focus leaves the
+ * input, so a submit never loses it. Each name is a removable label whose
+ * remove control names the event. The console keeps no list of GitHub events and
  * offers no suggestions. Every add and remove is announced (WEB-CIT-13).
  */
 export function CiTrustEventsInput({
@@ -85,6 +86,12 @@ export function CiTrustEventsInput({
             // On the input only, so Enter on a label's remove control still
             // removes the label.
             onKeyDown,
+          }}
+          // A typed name that was not added yet is added when focus leaves the
+          // input (for example to the submit action), so it is sent.
+          onBlur={() => {
+            add(text);
+            setText("");
           }}
           onChange={(_event, value) => {
             if (value.includes(",")) {

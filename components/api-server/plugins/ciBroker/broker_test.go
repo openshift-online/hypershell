@@ -1484,8 +1484,8 @@ func TestDecisionFactEventName(t *testing.T) {
 }
 
 // Verifies: PLAT-CITR-18
-// event_name is cut to its first 64 bytes, and is absent when the claim is
-// not a string or the token did not verify.
+// event_name is cut to at most its first 64 bytes on a rune boundary, and is
+// absent when the claim is not a string or the token did not verify.
 func TestDecisionFactEventNameBounds(t *testing.T) {
 	long := strings.Repeat("e", 100)
 	cases := []struct {
@@ -1497,6 +1497,8 @@ func TestDecisionFactEventNameBounds(t *testing.T) {
 	}{
 		{name: "longer than 64 bytes", event: long, want: long[:64], reason: reasonEventNotListed},
 		{name: "exactly 64 bytes", event: long[:64], want: long[:64], reason: reasonEventNotListed},
+		// 63 ASCII bytes then a 2-byte rune: the cut drops the whole rune.
+		{name: "multibyte rune across the limit", event: long[:63] + "\u00e9x", want: long[:63], reason: reasonEventNotListed},
 		{name: "not a string", event: 7, want: "", reason: reasonEventNotListed},
 		{name: "token did not verify", event: "issues", sign: func(h *harness, c jwt.MapClaims) string {
 			return h.keys.sign(h.t, c, "k1", h.keys.stranger)
