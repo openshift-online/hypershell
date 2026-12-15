@@ -402,7 +402,16 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 	setNestedValue(values, b.HasCertManager, "certManager", "enabled")
 
 	// Database configuration
-	setNestedValue(values, "openshell-gateway-db-credentials", "server", "externalDbSecret")
+	setNestedValue(values, DatabaseURISecretName, "server", "externalDbSecret")
+	// The tenant uri carries sslrootcert=DatabaseCAPath: mount the CA ConfigMap the
+	// database reconciler wrote so the gateway can verify the server (verify-full).
+	appendNestedSlice(values, []interface{}{map[string]interface{}{
+		"name":      "gateway-db-ca",
+		"configMap": map[string]interface{}{"name": DatabaseCAConfigMapName},
+	}}, "server", "extraVolumes")
+	appendNestedSlice(values, []interface{}{map[string]interface{}{
+		"name": "gateway-db-ca", "mountPath": DatabaseCAMountDir, "readOnly": true,
+	}}, "server", "extraVolumeMounts")
 
 	// Trusted CA ConfigMap - only set when OIDC is configured and the ConfigMap was actually copied
 	if b.HasTrustedCA && b.Gateway.OIDC.Issuer != "" {
@@ -678,3 +687,17 @@ func (b *ValuesBuilder) gatewayServiceRouting() bool {
 	}
 	return b.Gateway.GatewayServiceRouting != nil && *b.Gateway.GatewayServiceRouting
 }
+
+// The per-gateway database CA: written into the tenant namespace by the database
+// reconciler and mounted into the gateway pod, where the tenant uri's
+// sslrootcert points at it.
+const (
+	// DatabaseURISecretName is the Secret holding the verify-full uri. It is
+	// separate from the legacy credentials Secret so a pod's URI and CA mount
+	// change together in one Deployment update (see gateway.ReconcileGatewayDatabase).
+	DatabaseURISecretName   = "openshell-gateway-db-uri"
+	DatabaseCAConfigMapName = "openshell-gateway-db-ca"
+	DatabaseCAKey           = "ca.pem"
+	DatabaseCAMountDir      = "/etc/openshell-db-ca"
+	DatabaseCAPath          = DatabaseCAMountDir + "/" + DatabaseCAKey
+)

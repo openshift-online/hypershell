@@ -226,7 +226,7 @@ The GatewayReconciler SHALL translate Gateway resource fields and cluster-derive
 | `true` | `sandboxServiceAccount.create` | Chart creates sandbox SA |
 | `false` | `networkPolicy.enabled` | Disabled -- see NetworkPolicy Decision below |
 | cert-manager present | `certManager.enabled` | Resolved through the shared, refreshable dependency discovery (CTRL-CORE-18); TLS-dependent work is gated per OSG-TLS-01 |
-| DB credentials Secret name | `server.externalDbSecret` | `openshell-gateway-db-credentials` |
+| DB credentials Secret name | `server.externalDbSecret` | `openshell-gateway-db-uri` |
 | Trusted CA ConfigMap name | `server.oidc.caConfigMapName` | `gateway-trusted-ca` (when present) |
 
 #### OIDC Values (conditional)
@@ -441,7 +441,7 @@ All other resources the control plane manages (per-gateway database provisioning
 
 The chart reads **only** the `uri` key of `server.externalDbSecret` and injects it as `OPENSHELL_DB_URL`. It offers no value for mounting an additional CA bundle into the gateway pod for the database connection: `server.oidc.caConfigMapName` and `server.credentialDrivers.vault.caConfigMapName` cover the OIDC issuer and the Vault driver respectively, and the chart has no generic `extraVolumes` / `extraVolumeMounts` / `extraEnv` escape hatch.
 
-Consequently the gateway workload's database connection is capped at `sslmode=require` (encrypted, not certificate-verified). The control plane's own admin connection is unaffected: it reads its CA from the `hypershell-gateway-database-admin` Secret that the *controller* Deployment mounts, and stays `sslmode=verify-full`. See [`openshell-gateway-database.spec.md`](./openshell-gateway-database.spec.md) for the full contract.
+The gateway workload's database connection is `sslmode=verify-full` too: the `uri` carries `sslrootcert=<path>` and the control plane mounts the CA ConfigMap `openshell-gateway-db-ca` there through `server.extraVolumes`. The control plane's own admin connection reads its CA from the `hypershell-gateway-database-admin` Secret that the *controller* Deployment mounts. See [`openshell-gateway-database.spec.md`](./openshell-gateway-database.spec.md) for the full contract.
 
 Closing this gap requires an upstream chart mechanism for a database CA volume (a `server.externalDbCaConfigMapName` value or equivalent). Until then, `verify-full` for the tenant connection SHALL NOT be claimed anywhere in the specs, code or e2e assertions.
 
@@ -472,7 +472,7 @@ Resources have ordering dependencies that the reconciler must respect:
 ```
 
 The key constraints:
-- The DB credentials Secret (`openshell-gateway-db-credentials`) must be created before the Helm install because the chart's Deployment references it via `server.externalDbSecret`. The reconciler ensures this by resolving and provisioning database resources (step 2) before invoking Helm (step 5). If for any reason the Secret is missing at install time, Kubernetes will eventually start the pod once the Secret appears, but the Helm install may report a timeout.
+- The DB credentials Secret (`openshell-gateway-db-uri`) must be created before the Helm install because the chart's Deployment references it via `server.externalDbSecret`. The reconciler ensures this by resolving and provisioning database resources (step 2) before invoking Helm (step 5). If for any reason the Secret is missing at install time, Kubernetes will eventually start the pod once the Secret appears, but the Helm install may report a timeout.
 - The OpenShift SCC binding must be created before the Helm install so that sandbox pods can schedule when the chart creates the Deployment.
 
 ---

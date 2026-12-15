@@ -721,6 +721,22 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 			reconcileErr = fmt.Errorf("check destination TLS trust: %w", err)
 			return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(reconcileErr), reason)
 		}
+		// A gateway provisioned before verify-full has no verified uri Secret:
+		// re-provision it without a spec change. A rotated database CA is copied
+		// to the mounted ConfigMap here, with no Helm rollout.
+		var needsDBMigration bool
+		if r.database.AdminCredentialsDir != "" {
+			needsDBMigration, err = gateway.TenantDatabaseNeedsMigration(ctx, r.clientset, gw.GetNamespace())
+			if err == nil && !needsDBMigration {
+				err = gateway.RefreshDatabaseCA(ctx, r.clientset, gw.GetNamespace(), r.database)
+			}
+		}
+		if err != nil {
+			outcome = cpotel.OutcomeRetryable
+			reason = cpotel.ReasonDependencyNotReady
+			reconcileErr = fmt.Errorf("check gateway database migration: %w", err)
+			return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(reconcileErr), reason)
+		}
 		// A fleet-defaults change rolls gateway pods so the sidecar env matches
 		// the bundle (PLAT-PGP-08.04, CTRL-CORE-22.05).
 		needsDefaultsUpdate, err := r.policyDefaultsNeedUpdate(ctx, gw.GetNamespace())
@@ -738,7 +754,7 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		// Service exposure drift never reopens full provisioning: a
 		// provisioning pass can carry changed controller defaults or images
 		// into an existing gateway (OSG-SVCX-03.03).
-		if !needsTrustUpdate && !needsDefaultsUpdate && !lastPassFailed {
+		if !needsTrustUpdate && !needsDefaultsUpdate && !needsDBMigration && !lastPassFailed {
 			// Establish the routing record of an existing managed gateway
 			// without rendering anything (OSG-SVXT-01).
 			if err := r.establishServiceRouting(ctx, event.ResourceID, gw, gw.GetNamespace()); err != nil {
@@ -768,6 +784,9 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		}
 		if needsDefaultsUpdate {
 			slog.InfoContext(ctx, "Fleet policy defaults changed; re-rendering converged gateway", "gateway_id", event.ResourceID)
+		}
+		if needsDBMigration {
+			slog.InfoContext(ctx, "Gateway database uses the legacy connection; migrating to verify-full", "gateway_id", event.ResourceID)
 		}
 		if lastPassFailed {
 			slog.InfoContext(ctx, "Last provisioning pass failed; re-provisioning converged gateway", "gateway_id", event.ResourceID, "phase", gw.GetPhase())

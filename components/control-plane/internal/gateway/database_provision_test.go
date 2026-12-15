@@ -101,7 +101,7 @@ func TestReconcileGatewayDatabaseWhileTemplate1Occupied(t *testing.T) {
 	if err := ReconcileGatewayDatabase(ctx, client, ns, "2abCdefGhijkLmNoPqrStuVwxyz", cfg); err != nil {
 		t.Fatalf("provision while template1 is occupied: %v", err)
 	}
-	secret, err := client.CoreV1().Secrets(ns).Get(ctx, tenantGatewayDBSecretName, metav1.GetOptions{})
+	secret, err := client.CoreV1().Secrets(ns).Get(ctx, tenantGatewayDBURISecretName, metav1.GetOptions{})
 	if err != nil {
 		t.Fatalf("tenant secret: %v", err)
 	}
