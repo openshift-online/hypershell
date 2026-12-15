@@ -296,7 +296,11 @@ export function RepositoryRegistrationGuidance({
                 </FlexItem>
                 <FlexItem>
                   <Content component="small">
-                    {intl.formatMessage(messages.prefilledNote)}{" "}
+                    {intl.formatMessage(messages.prefilledNote)}
+                  </Content>
+                </FlexItem>
+                <FlexItem>
+                  <Content component="small">
                     {intl.formatMessage(messages.forkNote)}
                   </Content>
                 </FlexItem>
