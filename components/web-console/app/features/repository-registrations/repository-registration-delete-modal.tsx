@@ -309,9 +309,7 @@ function InUseAlert({
       )}
       variant="warning"
     >
-      {detail === undefined ? null : (
-        <Content component="p">{detail}</Content>
-      )}
+      {detail === undefined ? null : <Content component="p">{detail}</Content>}
       {isResult ? (
         <Content component="p">
           {intl.formatMessage(messages.deleteInUseNothingChanged)}
@@ -431,6 +429,8 @@ export function RepositoryRegistrationDeleteModal({
   const [result, setResult] = useState<DeleteResult>();
   const recordedRef = useRef(false);
   const typedFocusRef = useRef(false);
+  const goneRef = useRef(false);
+  const { forget } = cache;
 
   // A row opens the modal with possibly stale cache data: the impact counts
   // only once the detail is fresh (WEB-REPO-08, WEB-REPO-15). It is fresh
@@ -475,6 +475,19 @@ export function RepositoryRegistrationDeleteModal({
     operations.recordRepositoryDeleteRequested(entryPoint, confirmation);
   }, [confirmation, entryPoint, operations]);
 
+  // After a delete that left the registration gone, the detail query goes
+  // when the modal unmounts: its caller unmounts it on close or navigation. A
+  // forget while the modal still observes the query would let its next render
+  // read the deleted registration again (WEB-REPO-08).
+  useEffect(
+    () => () => {
+      if (goneRef.current) {
+        void forget(repository.id);
+      }
+    },
+    [forget, repository.id],
+  );
+
   // A row opens the modal while the impact loads, with focus on Cancel. When
   // the typed confirmation then applies, focus moves to its field
   // (WEB-REPO-10).
@@ -512,15 +525,14 @@ export function RepositoryRegistrationDeleteModal({
       outcome,
       hadImportedResources,
     );
+    // Set before the detail page navigates away, which can unmount the modal.
+    goneRef.current = true;
     if (onDeleted === undefined) {
       pushToast(toast);
     } else {
       await onDeleted(toast);
     }
-    // The modal closes before the detail query goes, so that nothing
-    // refetches the deleted registration (WEB-REPO-08).
     onClose("deleted");
-    void cache.forget(repository.id);
   };
 
   const confirm = async () => {

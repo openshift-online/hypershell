@@ -2,11 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { IntlProvider } from "react-intl";
-import {
-  createMemoryRouter,
-  RouterProvider,
-  useLocation,
-} from "react-router";
+import { createMemoryRouter, RouterProvider, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -676,9 +672,7 @@ describe("RepositoryRegistrationDetailPage delete entry points", () => {
   // Verifies: WEB-REPO-14.01, WEB-REPO-14.03
   it("shows the delete button to the registrant of an unowned registration", async () => {
     renderPage();
-    expect(
-      await screen.findByRole("button", { name: "Delete" }),
-    ).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Delete" })).toBeTruthy();
   });
 
   // Verifies: WEB-REPO-14.03, WEB-REPO-14.04
@@ -701,9 +695,7 @@ describe("RepositoryRegistrationDetailPage delete entry points", () => {
       registration({ owners: ["maint-1"] }),
     );
     renderPage();
-    expect(
-      await screen.findByRole("button", { name: "Delete" }),
-    ).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Delete" })).toBeTruthy();
   });
 
   // Verifies: WEB-REPO-14.05

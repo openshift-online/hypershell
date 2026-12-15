@@ -1,6 +1,7 @@
 import { useDebouncedValue } from "@openshift-online/hypershell-gateway-management-ui";
 import {
   keepPreviousData,
+  type QueryClient,
   useMutation,
   useQuery,
   useQueryClient,
@@ -10,6 +11,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
 } from "react";
 
@@ -149,7 +151,9 @@ export function useDeleteRepositoryRegistration(repositoryId: string) {
 export interface RepositoryDeleteCache {
   /**
    * After `204` or `404`: removes the detail query and invalidates the list
-   * queries. On the detail page, call it only after navigating away.
+   * queries. Call it only when nothing observes the detail query any more,
+   * such as when the delete modal unmounts after its caller closed it or
+   * navigated away.
    */
   forget: (repositoryId: string) => Promise<void>;
   /**
@@ -160,8 +164,18 @@ export interface RepositoryDeleteCache {
   refresh: (repositoryId: string, options: { lists: boolean }) => Promise<void>;
 }
 
+/**
+ * The cache changes of a delete result. The functions keep their identity for
+ * one query client, so an effect can depend on them.
+ */
 export function useRepositoryDeleteCache(): RepositoryDeleteCache {
   const queryClient = useQueryClient();
+  return useMemo(() => createRepositoryDeleteCache(queryClient), [queryClient]);
+}
+
+function createRepositoryDeleteCache(
+  queryClient: QueryClient,
+): RepositoryDeleteCache {
   return {
     forget: (repositoryId) => {
       queryClient.removeQueries({

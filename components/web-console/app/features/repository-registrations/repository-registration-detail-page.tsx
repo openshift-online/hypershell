@@ -410,12 +410,7 @@ function DetailHeader({
             gap={{ default: "gapMd" }}
           >
             <FlexItem>
-              <Title
-                headingLevel="h1"
-                id={headingId}
-                size="2xl"
-                tabIndex={-1}
-              >
+              <Title headingLevel="h1" id={headingId} size="2xl" tabIndex={-1}>
                 {name}
               </Title>
             </FlexItem>
@@ -438,9 +433,7 @@ function DetailHeader({
                 onRefresh={onRefresh}
               />
             </FlexItem>
-            {deleteAction === null ? null : (
-              <FlexItem>{deleteAction}</FlexItem>
-            )}
+            {deleteAction === null ? null : <FlexItem>{deleteAction}</FlexItem>}
           </Flex>
         </FlexItem>
       </Flex>

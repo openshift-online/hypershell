@@ -67,9 +67,9 @@ test("deletes a repository registration from the collection page", async ({
     ),
   });
   await expect(dialog).toBeVisible();
-  await expect(
-    dialog.getByText(/removes only the registration/u),
-  ).toBeVisible({ timeout: pageTimeout });
+  await expect(dialog.getByText(/removes only the registration/u)).toBeVisible({
+    timeout: pageTimeout,
+  });
 
   const deleteResponse = page.waitForResponse(
     (response) =>

@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useState } from "react";
 import { IntlProvider } from "react-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -52,6 +53,29 @@ function withImpact(
   return repository;
 }
 
+/**
+ * Opens the modal as the collection and detail pages do: the host unmounts it
+ * when it closes, so a closed modal no longer observes the detail query.
+ */
+function ModalHost({
+  onClose,
+  ...props
+}: RepositoryRegistrationDeleteModalProps) {
+  const [isOpen, setIsOpen] = useState(true);
+  if (!isOpen) {
+    return null;
+  }
+  return (
+    <RepositoryRegistrationDeleteModal
+      {...props}
+      onClose={(reason) => {
+        onClose(reason);
+        setIsOpen(false);
+      }}
+    />
+  );
+}
+
 function renderModal(
   repository: RepositoryRegistration,
   props: Partial<RepositoryRegistrationDeleteModalProps> = {},
@@ -65,7 +89,7 @@ function renderModal(
       <QueryClientProvider client={queryClient}>
         <RepositoryRegistrationOperationsContext.Provider value={operations}>
           <RepositoryRegistrationToastProvider>
-            <RepositoryRegistrationDeleteModal
+            <ModalHost
               entryPoint="row"
               onClose={onClose}
               repository={repository}
@@ -139,9 +163,7 @@ describe("RepositoryRegistrationDeleteModal impact", () => {
       expect(document.activeElement?.id).toBe(repositoryDeleteFieldId);
     });
     expect(isAriaDisabled(confirmButton(dialog))).toBe(true);
-    expect(operations.recordRepositoryDeleteRequested).toHaveBeenCalledTimes(
-      1,
-    );
+    expect(operations.recordRepositoryDeleteRequested).toHaveBeenCalledTimes(1);
     expect(operations.recordRepositoryDeleteRequested).toHaveBeenCalledWith(
       "row",
       "typed",
@@ -244,7 +266,8 @@ describe("RepositoryRegistrationDeleteModal impact", () => {
 
   // Verifies: WEB-REPO-15.03
   it("shows a danger alert with retry when the impact fails to load", async () => {
-    operations.getRepositoryRegistration.mockRejectedValueOnce(
+    // The detail query retries once (WEB-REPO-08), so the read fails twice.
+    operations.getRepositoryRegistration.mockRejectedValue(
       new RepositoryRegistrationOperationError("unavailable", {
         statusCode: 503,
       }),
@@ -255,6 +278,8 @@ describe("RepositoryRegistrationDeleteModal impact", () => {
     expect(
       await within(dialog).findByText(
         "Could not load what the delete removes",
+        {},
+        { timeout: 4_000 },
       ),
     ).toBeTruthy();
     expect(isAriaDisabled(confirmButton(dialog))).toBe(true);
@@ -282,6 +307,8 @@ describe("RepositoryRegistrationDeleteModal impact", () => {
     expect(
       await within(dialog).findByText(
         "Could not load what the delete removes",
+        {},
+        { timeout: 4_000 },
       ),
     ).toBeTruthy();
     expect(isAriaDisabled(confirmButton(dialog))).toBe(true);

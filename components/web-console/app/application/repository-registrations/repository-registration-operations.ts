@@ -145,12 +145,7 @@ export function createRepositoryRegistrationOperations(
         ),
       );
     };
-    workflow(
-      "repository-registration.workflow.started",
-      "started",
-      null,
-      null,
-    );
+    workflow("repository-registration.workflow.started", "started", null, null);
     workflow(
       "repository-registration.dependency.attempted",
       "started",

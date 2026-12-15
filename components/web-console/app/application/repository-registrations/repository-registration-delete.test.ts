@@ -151,9 +151,7 @@ describe("matchesRepositoryDeleteConfirmation", () => {
   it("matches exactly after trimming surrounding whitespace", () => {
     const path = "openshift-online/hypershell";
     expect(matchesRepositoryDeleteConfirmation(path, path)).toBe(true);
-    expect(matchesRepositoryDeleteConfirmation(`  ${path}\t`, path)).toBe(
-      true,
-    );
+    expect(matchesRepositoryDeleteConfirmation(`  ${path}\t`, path)).toBe(true);
     expect(
       matchesRepositoryDeleteConfirmation("OpenShift-Online/HyperShell", path),
     ).toBe(false);
