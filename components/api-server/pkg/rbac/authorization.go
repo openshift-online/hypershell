@@ -118,6 +118,11 @@ func (a *Authorizer) authorizeHTTP(ctx context.Context, r *http.Request) (authz.
 
 	if !isAuthorized(r.Method, resource, resourceID, gatewayID, bindings, jwtRoles, extRequestSurface(r.URL.Path)) {
 		hide := resource == "service_accounts" || resource == "access" || resource == "sandbox_events" || resource == "effective_policies" || (r.Method == http.MethodGet && resourceID != "")
+		// SEC-RBAC-40: a services sub-route of a gateway the caller cannot read
+		// is 404; a caller who can read it but not manage services gets 403.
+		if resource == "gateways" && gatewayID != "" && isGatewayServicesRequest(r) {
+			hide = !isGatewayAuthorized(http.MethodGet, gatewayID, bindings)
+		}
 		return authz.Decision{Reason: "forbidden", HideExistence: hide}, nil
 	}
 
@@ -911,6 +916,32 @@ func CanReadEveryGateway(bindings []BindingSummary) bool {
 // gateway:viewer and a platform:admin without a per-gateway binding may not.
 func CanEditGateway(bindings []BindingSummary, gatewayID string) bool {
 	return isGatewayAuthorized(http.MethodPatch, gatewayID, bindings)
+}
+
+// CanReadGateway reports whether a caller holding bindings may read (GET) the
+// gateway. It mirrors the enforced GET check (isGatewayAuthorized) so a handler
+// that denies a narrower action can tell a caller who may read the gateway
+// (403) from one who may not (404, existence hidden), as SEC-RBAC-40 requires
+// for the gateway services sub-routes.
+func CanReadGateway(bindings []BindingSummary, gatewayID string) bool {
+	return isGatewayAuthorized(http.MethodGet, gatewayID, bindings)
+}
+
+// isGatewayServicesRequest reports a request to a gateway's services
+// sub-routes (/gateways/{id}/services, .../services/restart,
+// .../services/cutover, and .../services/{service_id}).
+func isGatewayServicesRequest(r *http.Request) bool {
+	if route := mux.CurrentRoute(r); route != nil {
+		if pathTemplate, err := route.GetPathTemplate(); err == nil && strings.Contains(pathTemplate, "/gateways/{id}/services") {
+			return true
+		}
+	}
+	const prefix = "/api/hypershell/v1/gateways/"
+	if !strings.HasPrefix(r.URL.Path, prefix) {
+		return false
+	}
+	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, prefix), "/"), "/")
+	return len(parts) >= 2 && parts[0] != "" && parts[1] == "services"
 }
 
 func isGatewayAuthorized(method string, gatewayID string, bindings []BindingSummary) bool {

@@ -420,6 +420,12 @@ func (h *gatewayHandler) services(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	if id != "" && !h.canManageServices(bindings, id) {
+		// SEC-RBAC-40: hide the gateway from a caller who cannot read it; a
+		// caller who can read it but not manage services gets 403.
+		if !rbac.CanReadGateway(bindings, id) {
+			serviceError(w, http.StatusNotFound, "gateway_not_found", "The gateway does not exist.")
+			return
+		}
 		serviceError(w, http.StatusForbidden, "service_management_forbidden", "Managing services requires gateway:owner or gateway:admin on this gateway.")
 		return
 	}

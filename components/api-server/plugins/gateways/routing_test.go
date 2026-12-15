@@ -100,21 +100,28 @@ func TestCutoverRequiresConfirmation(t *testing.T) {
 }
 
 // Only gateway:owner or gateway:admin on the gateway may request a cutover;
-// platform:admin alone and gateway:viewer are denied before any lookup.
+// platform:admin alone and gateway:viewer can read the gateway and are denied
+// with 403 before any lookup. A caller who cannot read the gateway gets 404,
+// so the gateway's existence is not disclosed.
 // Verifies: OSG-SVXT-02.07, SEC-RBAC-40
 func TestCutoverRequiresGatewayRole(t *testing.T) {
-	id := "legacy"
-	for name, bindings := range map[string]serviceTestBindings{
-		"platform admin": {{Scope: "platform", RoleName: "platform:admin"}},
-		"viewer":         {{Scope: "gateway", RoleName: "gateway:viewer", GatewayID: &id}},
+	id, other := "legacy", "other"
+	for name, tc := range map[string]struct {
+		bindings serviceTestBindings
+		want     int
+	}{
+		"platform admin":         {serviceTestBindings{{Scope: "platform", RoleName: "platform:admin"}}, http.StatusForbidden},
+		"viewer":                 {serviceTestBindings{{Scope: "gateway", RoleName: "gateway:viewer", GatewayID: &id}}, http.StatusForbidden},
+		"no binding":             {serviceTestBindings{}, http.StatusNotFound},
+		"owner of other gateway": {serviceTestBindings{{Scope: "gateway", RoleName: "gateway:owner", GatewayID: &other}}, http.StatusNotFound},
 	} {
-		h := gatewayHandler{enforceRBAC: true, bindingLookup: bindings}
+		h := gatewayHandler{enforceRBAC: true, bindingLookup: tc.bindings}
 		ctx := context.WithValue(t.Context(), rbac.ContextUserIDKey, "user")
 		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/hypershell/v1/gateways/legacy/services/cutover", strings.NewReader(`{"version":"v","confirm":true}`))
 		w := httptest.NewRecorder()
 		h.services(w, mux.SetURLVars(req, map[string]string{"id": id}))
-		if w.Code != http.StatusForbidden {
-			t.Fatalf("%s: %d", name, w.Code)
+		if w.Code != tc.want {
+			t.Fatalf("%s: %d, want %d", name, w.Code, tc.want)
 		}
 	}
 }

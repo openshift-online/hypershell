@@ -485,6 +485,37 @@ func TestAuthorizeApiRegisteredClusterNotRecordedAsDailyActive(t *testing.T) {
 	}
 }
 
+// A gateway services sub-route is 404 for a caller who cannot read the
+// gateway and 403 for one who can read it but may not manage services.
+// Verifies: SEC-RBAC-40
+func TestAuthorizeApiGatewayServicesHidesUnreadableGateway(t *testing.T) {
+	gw, other := "gw-1", "gw-2"
+	config := AuthzConfig{EnforceRBAC: true}
+	human := jwt.MapClaims{"preferred_username": "human", "sub": "human-sub"}
+	routes := []struct{ method, route, path string }{
+		{http.MethodPost, "/api/hypershell/v1/gateways/{id}/services/cutover", "/api/hypershell/v1/gateways/gw-1/services/cutover"},
+		{http.MethodPost, "/api/hypershell/v1/gateways/{id}/services/restart", "/api/hypershell/v1/gateways/gw-1/services/restart"},
+		{http.MethodPatch, "/api/hypershell/v1/gateways/{id}/services/{service_id}", "/api/hypershell/v1/gateways/gw-1/services/svc"},
+		{http.MethodGet, "/api/hypershell/v1/gateways/{id}/services", "/api/hypershell/v1/gateways/gw-1/services"},
+	}
+	for name, tc := range map[string]struct {
+		bindings []BindingSummary
+		want     map[string]int
+	}{
+		"no binding":             {nil, map[string]int{http.MethodPost: http.StatusNotFound, http.MethodPatch: http.StatusNotFound, http.MethodGet: http.StatusNotFound}},
+		"owner of other gateway": {[]BindingSummary{{RoleName: "gateway:owner", Scope: "gateway", GatewayID: &other}}, map[string]int{http.MethodPost: http.StatusNotFound, http.MethodPatch: http.StatusNotFound, http.MethodGet: http.StatusNotFound}},
+		"viewer":                 {[]BindingSummary{{RoleName: "gateway:viewer", Scope: "gateway", GatewayID: &gw}}, map[string]int{http.MethodPost: http.StatusForbidden, http.MethodPatch: http.StatusForbidden, http.MethodGet: http.StatusOK}},
+		"platform admin":         {[]BindingSummary{{RoleName: "platform:admin", Scope: "global"}}, map[string]int{http.MethodPost: http.StatusForbidden, http.MethodPatch: http.StatusOK, http.MethodGet: http.StatusOK}},
+	} {
+		for _, rt := range routes {
+			_, code := serveREST(t, nil, authorizationLookup{bindings: tc.bindings}, nil, config, rt.method, rt.route, rt.path, human)
+			if want := tc.want[rt.method]; code != want {
+				t.Errorf("%s %s %s: status=%d, want %d", name, rt.method, rt.path, code, want)
+			}
+		}
+	}
+}
+
 // Verifies: SEC-RBAC-16.01, SEC-RBAC-16.02, PLAT-CLUS-04.01
 func TestAuthorizeApiRegisteredClusterGetsNoRESTBypass(t *testing.T) {
 	// No bindings: a registered spoke may not create gateways or read the user
