@@ -236,8 +236,9 @@ func (e *failedRead) Unwrap() error { return e.err }
 // verify makes the verification read of repo and reports it. A forge read that
 // fails sends a READ_FAILED report and changes no verification state
 // (CTRL-CORE-06, "Failed reads"; CTRL-CORE-06.18). A refusal of the report by
-// the API server with Unavailable, FailedPrecondition, or InvalidArgument (an
-// API server that predates READ_FAILED) is logged and leaves reported false.
+// the API server with Unavailable or FailedPrecondition, or with
+// InvalidArgument for a READ_FAILED report (an API server that predates
+// READ_FAILED), is logged and leaves reported false.
 func (r *RepositoryReconciler) verify(ctx context.Context, repo *pb.Repository, token string, opts passOptions) (verificationResult, error) {
 	repoID := repo.GetMetadata().GetId()
 	ctx = withForgeReadScope(ctx, forgeReadKindVerification, true, credentialSource(repo.GetSecretSourceId()))
@@ -326,6 +327,12 @@ func (r *RepositoryReconciler) reportReadFailed(ctx context.Context, repo *pb.Re
 func (r *RepositoryReconciler) reportInBackoff(ctx context.Context, repo *pb.Repository, opts passOptions) {
 	token, err := r.creds.Resolve(ctx, repo)
 	if err != nil {
+		// The failed check still answers the pass; the credential state of a
+		// credential that cannot be resolved is unknown.
+		slog.WarnContext(ctx, "Repository verification: the credential of a postponed pass could not be resolved, reporting the rate limit",
+			"name", repo.GetName(),
+			"repository_id", repo.GetMetadata().GetId(),
+			"error", err)
 		token = ""
 	}
 	reason := forgeReadFailureRateLimited
@@ -347,13 +354,18 @@ func (r *RepositoryReconciler) reportInBackoff(ctx context.Context, repo *pb.Rep
 
 // report sends one observation report. ok is false when the API server refused
 // it with a code that is not a failure of the pass (Unavailable,
-// FailedPrecondition, or InvalidArgument), which is logged.
+// FailedPrecondition, or InvalidArgument for a READ_FAILED report), which is
+// logged.
 func (r *RepositoryReconciler) report(ctx context.Context, repo *pb.Repository, req *pb.ReportRepositoryObservationRequest) (*pb.Repository, bool, error) {
 	repoID := repo.GetMetadata().GetId()
 	resp, err := r.repos.ReportRepositoryObservation(withOwnership(ctx, repoID), req)
 	if err != nil {
-		switch status.Code(err) {
-		case codes.Unavailable, codes.FailedPrecondition, codes.InvalidArgument:
+		code := status.Code(err)
+		// An API server that predates READ_FAILED refuses that result with
+		// InvalidArgument. Any other refused result is a failure of the pass.
+		readFailedRefused := code == codes.InvalidArgument &&
+			req.GetResult() == pb.RepositoryObservationResult_REPOSITORY_OBSERVATION_RESULT_READ_FAILED
+		if code == codes.Unavailable || code == codes.FailedPrecondition || readFailedRefused {
 			slog.InfoContext(ctx, "Repository verification: the API server refused the report",
 				"name", repo.GetName(),
 				"repository_id", repoID,

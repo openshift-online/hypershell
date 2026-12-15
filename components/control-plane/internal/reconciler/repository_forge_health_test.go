@@ -528,3 +528,61 @@ func TestCredentialResolver_ReReadsPlatformTokenFile(t *testing.T) {
 		t.Errorf("WARN lines after 10 minutes = %d, want 2", n)
 	}
 }
+
+// An import read whose response arrives without the fields that the read needs
+// is a failed read: it is counted once as invalid_response with the kind
+// import. An import error with no forge response is no failed read.
+// Verifies: CTRL-CORE-06
+func TestForgeReadHealth_CountsInvalidImportResponse(t *testing.T) {
+	h := newHTTPHarness(t, "", func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/commits/main"):
+			// An empty head revision.
+		default:
+			_, _ = fmt.Fprint(w, `{not json`)
+		}
+	})
+	ctx := context.Background()
+	rp := pendingRepo("r1")
+	fetcher := h.r.fetcher.(*GitHubSubtreeFetcher)
+	if _, err := fetcher.HeadRevision(ctx, rp, ""); err == nil {
+		t.Fatal("an empty head revision was accepted")
+	} else {
+		h.r.countImportReadFailure(ctx, err, "")
+	}
+	if _, _, err := fetcher.Fetch(ctx, rp, ""); err == nil {
+		t.Fatal("a body that is not JSON was accepted")
+	} else if got := classifyForgeError(err); got != forgeReadFailureInvalidResponse {
+		t.Fatalf("classifyForgeError = %s, want %s", got, forgeReadFailureInvalidResponse)
+	} else {
+		h.r.countImportReadFailure(ctx, err, "")
+	}
+	h.r.countImportReadFailure(ctx, errors.New("no files found under import path"), "")
+	want := []string{"import INVALID_RESPONSE", "import INVALID_RESPONSE"}
+	if fmt.Sprint(h.observer.facts) != fmt.Sprint(want) {
+		t.Errorf("facts = %v, want %v", h.observer.facts, want)
+	}
+}
+
+// The state of a credential that the forge has not rejected for two hours is
+// dropped, so replaced installation tokens do not accumulate.
+func TestCredentialState_DropsStaleCredentials(t *testing.T) {
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	limits := NewForgeRateLimits(func() time.Time { return now })
+	scope := forgeReadScope{kind: forgeReadKindImport}
+	limits.credentialRejected(context.Background(), "token-1", scope)
+	now = now.Add(credentialStateTTL)
+	limits.credentialRejected(context.Background(), "token-2", scope)
+	if limits.credentialIsRejected("token-1") {
+		t.Error("the state of a credential last rejected two hours ago was kept")
+	}
+	if !limits.credentialIsRejected("token-2") {
+		t.Error("the state of the credential rejected now was dropped")
+	}
+	limits.health.mu.Lock()
+	n := len(limits.health.credentials)
+	limits.health.mu.Unlock()
+	if n != 1 {
+		t.Errorf("credential states = %d, want 1", n)
+	}
+}

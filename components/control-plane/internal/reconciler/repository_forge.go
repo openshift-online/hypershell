@@ -83,6 +83,16 @@ func (e *forgeError) Error() string {
 
 func (e *forgeError) Unwrap() error { return e.err }
 
+// invalidForgeResponse is the error of a forge response that arrived with a
+// success status but without the fields that the read needs: a failed read
+// with the read_failure INVALID_RESPONSE (CTRL-CORE-06, "Failed reads").
+func invalidForgeResponse(msg string, err error) error {
+	if err != nil {
+		msg = msg + ": " + err.Error()
+	}
+	return &forgeError{Status: http.StatusOK, msg: msg, err: err}
+}
+
 // forgeErrorStatus returns the HTTP status of a forge read error, or 0.
 func forgeErrorStatus(err error) int {
 	var fe *forgeError

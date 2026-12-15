@@ -38,6 +38,11 @@ const (
 	// credentialWarnInterval bounds the WARN line of a rejected credential to
 	// one each 10 minutes for that credential.
 	credentialWarnInterval = 10 * time.Minute
+	// credentialStateTTL is how long the state of a credential is kept after
+	// the forge last rejected it. A minted installation token is replaced each
+	// hour, so the state of a replaced token is dropped instead of kept for the
+	// life of the process.
+	credentialStateTTL = 2 * time.Hour
 	// platformTokenSource names the platform credential in the WARN line.
 	platformTokenSource = "HYPERSHELL_GITHUB_TOKEN_FILE"
 )
@@ -99,8 +104,9 @@ func forgeReadScopeFrom(ctx context.Context) forgeReadScope {
 // credentialHealth is the state of each credential that the forge rejected,
 // keyed by a hash of the credential so no token is kept.
 type credentialHealth struct {
-	rejected bool
-	warnedAt time.Time
+	rejected       bool
+	warnedAt       time.Time
+	lastRejectedAt time.Time
 }
 
 // credentialKey is the key of token in the credential state.
@@ -155,12 +161,18 @@ func (l *ForgeRateLimits) credentialRejected(ctx context.Context, token string, 
 	if l.health.credentials == nil {
 		l.health.credentials = map[string]*credentialHealth{}
 	}
+	for k, old := range l.health.credentials {
+		if k != key && now.Sub(old.lastRejectedAt) >= credentialStateTTL {
+			delete(l.health.credentials, k)
+		}
+	}
 	c := l.health.credentials[key]
 	if c == nil {
 		c = &credentialHealth{}
 		l.health.credentials[key] = c
 	}
 	c.rejected = true
+	c.lastRejectedAt = now
 	warn := c.warnedAt.IsZero() || now.Sub(c.warnedAt) >= credentialWarnInterval
 	if warn {
 		c.warnedAt = now

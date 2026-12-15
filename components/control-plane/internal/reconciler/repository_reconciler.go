@@ -668,6 +668,7 @@ func (r *RepositoryReconciler) importContent(ctx context.Context, repo *pb.Repos
 			case isCoreRateLimited(revErr):
 				return true, nil
 			case revErr != nil:
+				r.countImportReadFailure(ctx, revErr, token)
 				slog.WarnContext(ctx, "Repository import: head revision probe failed, reading in full",
 					"name", repo.GetName(),
 					"repository_id", repoID,
@@ -692,10 +693,7 @@ func (r *RepositoryReconciler) importContent(ctx context.Context, repo *pb.Repos
 		if isCoreRateLimited(err) {
 			return true, nil
 		}
-		if forgeErrorStatus(err) != 0 && !countedByRequest(err, false) &&
-			r.limits.classifyReadFailure(err, token) == forgeReadFailureInvalidResponse {
-			r.limits.readFailed(ctx, forgeReadKindImport, forgeReadFailureInvalidResponse)
-		}
+		r.countImportReadFailure(ctx, err, token)
 		return false, fmt.Errorf("fetch import subtree: %w", err)
 	}
 
@@ -1078,4 +1076,18 @@ func extractSpec(doc map[string]interface{}) (map[string]interface{}, error) {
 		return nil, fmt.Errorf("spec is not a mapping")
 	}
 	return spec, nil
+}
+
+// countImportReadFailure publishes the INVALID_RESPONSE fact of a failed import
+// read that request did not already publish: a forge response that is not a
+// success, or a success without the fields that the read needs (CTRL-CORE-06,
+// "Forge read health"). An error with no forge response, such as an import path
+// with no files, is no failed read.
+func (r *RepositoryReconciler) countImportReadFailure(ctx context.Context, err error, token string) {
+	if forgeErrorStatus(err) == 0 || countedByRequest(err, false) {
+		return
+	}
+	if r.limits.classifyReadFailure(err, token) == forgeReadFailureInvalidResponse {
+		r.limits.readFailed(ctx, forgeReadKindImport, forgeReadFailureInvalidResponse)
+	}
 }

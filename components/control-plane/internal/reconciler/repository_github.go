@@ -187,13 +187,13 @@ func (f *GitHubSubtreeFetcher) getBlob(ctx context.Context, repoPath, sha, token
 		// GitHub wraps base64 blob content at 60 columns.
 		decoded, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(out.Content, "\n", ""))
 		if err != nil {
-			return nil, fmt.Errorf("decode base64 blob: %w", err)
+			return nil, invalidForgeResponse("decode base64 blob", err)
 		}
 		return decoded, nil
 	case "utf-8", "":
 		return []byte(out.Content), nil
 	default:
-		return nil, fmt.Errorf("unsupported blob encoding %q", out.Encoding)
+		return nil, invalidForgeResponse(fmt.Sprintf("unsupported blob encoding %q", out.Encoding), nil)
 	}
 }
 
@@ -220,7 +220,7 @@ func (f *GitHubSubtreeFetcher) HeadRevision(ctx context.Context, repo *pb.Reposi
 	}
 	sha := strings.TrimSpace(string(body))
 	if sha == "" {
-		return "", fmt.Errorf("github returned an empty head revision for %s/%s@%s", owner, name, branch)
+		return "", invalidForgeResponse(fmt.Sprintf("github returned an empty head revision for %s/%s@%s", owner, name, branch), nil)
 	}
 	return sha, nil
 }
@@ -244,7 +244,7 @@ func (f *GitHubSubtreeFetcher) ForgeDefaultBranch(ctx context.Context, repo *pb.
 	}
 	branch := strings.TrimSpace(meta.DefaultBranch)
 	if branch == "" {
-		return "", fmt.Errorf("github returned no default branch for %s/%s", owner, name)
+		return "", invalidForgeResponse(fmt.Sprintf("github returned no default branch for %s/%s", owner, name), nil)
 	}
 	return branch, nil
 }
@@ -255,7 +255,7 @@ func (f *GitHubSubtreeFetcher) getJSON(ctx context.Context, endpoint, token stri
 		return err
 	}
 	if err := json.Unmarshal(body, out); err != nil {
-		return fmt.Errorf("decode response: %w", err)
+		return invalidForgeResponse("decode response", err)
 	}
 	return nil
 }
