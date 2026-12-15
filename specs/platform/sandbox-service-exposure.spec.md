@@ -1177,7 +1177,11 @@ hsctl update gateway GATEWAY_ID --service-discovery-enabled=true
 sandbox, service, protocol, host, access policy and status. `--gateway` SHALL
 narrow the results to one gateway. `hsctl get service` and `hsctl update service`
 SHALL resolve exactly one authorized service and SHALL reject an ambiguous or
-unknown ID. `--authentication public` SHALL require `--confirm-public`. The CLI
+unknown ID. `--authentication public` SHALL require `--confirm-public`.
+`--authentication required` SHALL send the access policy value `authenticated`
+(OSG-SVCX-16), and the CLI SHALL show the value `authenticated` as
+`sign-in required`. The CLI SHALL reject any other `--authentication` value
+without calling the API. The CLI
 SHALL send the version of the service it resolved and SHALL report a `409` as a
 stale version with the recovery step. `hsctl update gateway` SHALL send
 `service_discovery_enabled` only when the flag is given.
@@ -1195,6 +1199,16 @@ stale version with the recovery step. `hsctl update gateway` SHALL send
 - WHEN the user runs `hsctl update gateway GATEWAY_ID --name new-name`
 - THEN the request SHALL NOT include `service_discovery_enabled`
 - AND the setting SHALL remain `false`
+
+#### Scenario: OSG-SVCX-20.03 -- Sign-in value maps to the API policy
+
+Source: issue #1435 CLI contract and the `authenticated` policy value of
+OSG-SVCX-16 (spec review of #1449, resolved gap 2).
+
+- GIVEN a public service
+- WHEN the user runs `hsctl update service SERVICE_ID --authentication required`
+- THEN the CLI SHALL send the access policy `authenticated`
+- AND the CLI SHALL show the service access as `sign-in required`
 
 ## Related Specs
 
