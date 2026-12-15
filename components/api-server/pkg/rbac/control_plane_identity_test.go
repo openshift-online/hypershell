@@ -12,6 +12,7 @@ import (
 	"github.com/gorilla/mux"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
@@ -161,6 +162,44 @@ func TestServiceReportsAreBoundToTheCallerCluster(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			called, err := runUnary(t, registeredSpokes(), fakeLookup{}, nil, enforcedWithAllowlist, ctx, tt.method, tt.req)
+			if got := status.Code(err); got != tt.want || called != (tt.want == codes.OK) {
+				t.Fatalf("handler=%v code=%s, want %s", called, got, tt.want)
+			}
+		})
+	}
+
+	// A report carrying the declarative-import Repository mark is still a
+	// controller report, not an import write: it stays bound to the caller's
+	// cluster even when the marked Repository exists and allows import.
+	md, _ := metadata.FromIncomingContext(ctx)
+	md = md.Copy()
+	md.Set(ImportRepositoryMetadataKey, "repo-1")
+	importMarked := metadata.NewIncomingContext(ctx, md)
+	imports := fakeImportResolver{known: map[string]bool{"repo-1": true}}
+	interceptor := RBACUnaryInterceptor(fakeLookup{}, fakeProvisioner{userID: "user-1"}, nil, nil, registeredSpokes(), fakeGateways{}, imports, enforcedWithAllowlist)
+	importTests := []struct {
+		name   string
+		method string
+		req    interface{}
+		want   codes.Code
+	}{
+		{"import-marked inventory for own namespace", gatewaySvc("SyncServices"), &pb.SyncServicesRequest{Namespace: "ns-own"}, codes.OK},
+		{"import-marked inventory for foreign namespace", gatewaySvc("SyncServices"), &pb.SyncServicesRequest{Namespace: "ns-foreign"}, codes.PermissionDenied},
+		{"import-marked routing for own namespace", gatewaySvc("ReportServiceRouting"), &pb.ReportServiceRoutingRequest{Namespace: "ns-own"}, codes.OK},
+		{"import-marked routing for foreign namespace", gatewaySvc("ReportServiceRouting"), &pb.ReportServiceRoutingRequest{Namespace: "ns-foreign"}, codes.PermissionDenied},
+		{"import-marked events for foreign namespace", gatewaySvc("ReportSandboxEvents"), &pb.ReportSandboxEventsRequest{Namespace: "ns-foreign", SandboxName: "writer"}, codes.PermissionDenied},
+		{"import-marked adjust for foreign namespace", gatewaySvc("AdjustActiveSandboxCount"), &pb.AdjustActiveSandboxCountRequest{Namespace: "ns-foreign"}, codes.PermissionDenied},
+		{"import-marked set count for foreign namespace", gatewaySvc("SetActiveSandboxCount"), &pb.SetActiveSandboxCountRequest{Namespace: "ns-foreign"}, codes.PermissionDenied},
+		{"import-marked version of foreign gateway", gatewaySvc("SetGatewayVersion"), &pb.SetGatewayVersionRequest{Id: "gw-foreign"}, codes.PermissionDenied},
+		{"import-marked finalize of foreign tombstone", gatewaySvc("FinalizeGatewayDeletion"), &pb.FinalizeGatewayDeletionRequest{Id: "gw-foreign-tombstone"}, codes.PermissionDenied},
+	}
+	for _, tt := range importTests {
+		t.Run(tt.name, func(t *testing.T) {
+			called := false
+			_, err := interceptor(importMarked, tt.req, &grpc.UnaryServerInfo{FullMethod: tt.method}, func(context.Context, interface{}) (interface{}, error) {
+				called = true
+				return "ok", nil
+			})
 			if got := status.Code(err); got != tt.want || called != (tt.want == codes.OK) {
 				t.Fatalf("handler=%v code=%s, want %s", called, got, tt.want)
 			}
