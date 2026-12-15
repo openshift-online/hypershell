@@ -76,6 +76,14 @@ type Repository struct {
 	ImportAllowed *bool `json:"import_allowed,omitempty"`
 	// Time of the last accepted verification request
 	VerificationRequestedAt NullableTime `json:"verification_requested_at,omitempty"`
+	// The last_checked_at of the report that answered the verification request of verification_requested_at; null before the first answer. The request is unanswered while it is null or earlier than verification_requested_at (PLAT-DATA-43)
+	VerificationRequestAnsweredAt NullableTime `json:"verification_request_answered_at,omitempty"`
+	// Time at which the API server accepted the last observation report, whatever its result; null before the first one
+	LastCheckedAt NullableTime `json:"last_checked_at,omitempty"`
+	// Outcome of the last accepted report, Observed, ForgeUnavailable, or ForgeCredentialRejected; empty before the first report
+	LastCheckReason *string `json:"last_check_reason,omitempty"`
+	// For a failed check, one plain-text sentence that names the failed read and its cause; empty otherwise. Show it only as text
+	LastCheckMessage *string `json:"last_check_message,omitempty"`
 	// Verification mode of the instance, observe or enforce
 	VerificationMode *string `json:"verification_mode,omitempty"`
 	// What the mode enforce blocks for this registration
@@ -1084,6 +1092,156 @@ func (o *Repository) UnsetVerificationRequestedAt() {
 	o.VerificationRequestedAt.Unset()
 }
 
+// GetVerificationRequestAnsweredAt returns the VerificationRequestAnsweredAt field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *Repository) GetVerificationRequestAnsweredAt() time.Time {
+	if o == nil || IsNil(o.VerificationRequestAnsweredAt.Get()) {
+		var ret time.Time
+		return ret
+	}
+	return *o.VerificationRequestAnsweredAt.Get()
+}
+
+// GetVerificationRequestAnsweredAtOk returns a tuple with the VerificationRequestAnsweredAt field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *Repository) GetVerificationRequestAnsweredAtOk() (*time.Time, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.VerificationRequestAnsweredAt.Get(), o.VerificationRequestAnsweredAt.IsSet()
+}
+
+// HasVerificationRequestAnsweredAt returns a boolean if a field has been set.
+func (o *Repository) HasVerificationRequestAnsweredAt() bool {
+	if o != nil && o.VerificationRequestAnsweredAt.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetVerificationRequestAnsweredAt gets a reference to the given NullableTime and assigns it to the VerificationRequestAnsweredAt field.
+func (o *Repository) SetVerificationRequestAnsweredAt(v time.Time) {
+	o.VerificationRequestAnsweredAt.Set(&v)
+}
+
+// SetVerificationRequestAnsweredAtNil sets the value for VerificationRequestAnsweredAt to be an explicit nil
+func (o *Repository) SetVerificationRequestAnsweredAtNil() {
+	o.VerificationRequestAnsweredAt.Set(nil)
+}
+
+// UnsetVerificationRequestAnsweredAt ensures that no value is present for VerificationRequestAnsweredAt, not even an explicit nil
+func (o *Repository) UnsetVerificationRequestAnsweredAt() {
+	o.VerificationRequestAnsweredAt.Unset()
+}
+
+// GetLastCheckedAt returns the LastCheckedAt field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *Repository) GetLastCheckedAt() time.Time {
+	if o == nil || IsNil(o.LastCheckedAt.Get()) {
+		var ret time.Time
+		return ret
+	}
+	return *o.LastCheckedAt.Get()
+}
+
+// GetLastCheckedAtOk returns a tuple with the LastCheckedAt field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *Repository) GetLastCheckedAtOk() (*time.Time, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.LastCheckedAt.Get(), o.LastCheckedAt.IsSet()
+}
+
+// HasLastCheckedAt returns a boolean if a field has been set.
+func (o *Repository) HasLastCheckedAt() bool {
+	if o != nil && o.LastCheckedAt.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetLastCheckedAt gets a reference to the given NullableTime and assigns it to the LastCheckedAt field.
+func (o *Repository) SetLastCheckedAt(v time.Time) {
+	o.LastCheckedAt.Set(&v)
+}
+
+// SetLastCheckedAtNil sets the value for LastCheckedAt to be an explicit nil
+func (o *Repository) SetLastCheckedAtNil() {
+	o.LastCheckedAt.Set(nil)
+}
+
+// UnsetLastCheckedAt ensures that no value is present for LastCheckedAt, not even an explicit nil
+func (o *Repository) UnsetLastCheckedAt() {
+	o.LastCheckedAt.Unset()
+}
+
+// GetLastCheckReason returns the LastCheckReason field value if set, zero value otherwise.
+func (o *Repository) GetLastCheckReason() string {
+	if o == nil || IsNil(o.LastCheckReason) {
+		var ret string
+		return ret
+	}
+	return *o.LastCheckReason
+}
+
+// GetLastCheckReasonOk returns a tuple with the LastCheckReason field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Repository) GetLastCheckReasonOk() (*string, bool) {
+	if o == nil || IsNil(o.LastCheckReason) {
+		return nil, false
+	}
+	return o.LastCheckReason, true
+}
+
+// HasLastCheckReason returns a boolean if a field has been set.
+func (o *Repository) HasLastCheckReason() bool {
+	if o != nil && !IsNil(o.LastCheckReason) {
+		return true
+	}
+
+	return false
+}
+
+// SetLastCheckReason gets a reference to the given string and assigns it to the LastCheckReason field.
+func (o *Repository) SetLastCheckReason(v string) {
+	o.LastCheckReason = &v
+}
+
+// GetLastCheckMessage returns the LastCheckMessage field value if set, zero value otherwise.
+func (o *Repository) GetLastCheckMessage() string {
+	if o == nil || IsNil(o.LastCheckMessage) {
+		var ret string
+		return ret
+	}
+	return *o.LastCheckMessage
+}
+
+// GetLastCheckMessageOk returns a tuple with the LastCheckMessage field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Repository) GetLastCheckMessageOk() (*string, bool) {
+	if o == nil || IsNil(o.LastCheckMessage) {
+		return nil, false
+	}
+	return o.LastCheckMessage, true
+}
+
+// HasLastCheckMessage returns a boolean if a field has been set.
+func (o *Repository) HasLastCheckMessage() bool {
+	if o != nil && !IsNil(o.LastCheckMessage) {
+		return true
+	}
+
+	return false
+}
+
+// SetLastCheckMessage gets a reference to the given string and assigns it to the LastCheckMessage field.
+func (o *Repository) SetLastCheckMessage(v string) {
+	o.LastCheckMessage = &v
+}
+
 // GetVerificationMode returns the VerificationMode field value if set, zero value otherwise.
 func (o *Repository) GetVerificationMode() string {
 	if o == nil || IsNil(o.VerificationMode) {
@@ -1241,6 +1399,18 @@ func (o Repository) ToMap() (map[string]interface{}, error) {
 	}
 	if o.VerificationRequestedAt.IsSet() {
 		toSerialize["verification_requested_at"] = o.VerificationRequestedAt.Get()
+	}
+	if o.VerificationRequestAnsweredAt.IsSet() {
+		toSerialize["verification_request_answered_at"] = o.VerificationRequestAnsweredAt.Get()
+	}
+	if o.LastCheckedAt.IsSet() {
+		toSerialize["last_checked_at"] = o.LastCheckedAt.Get()
+	}
+	if !IsNil(o.LastCheckReason) {
+		toSerialize["last_check_reason"] = o.LastCheckReason
+	}
+	if !IsNil(o.LastCheckMessage) {
+		toSerialize["last_check_message"] = o.LastCheckMessage
 	}
 	if !IsNil(o.VerificationMode) {
 		toSerialize["verification_mode"] = o.VerificationMode
