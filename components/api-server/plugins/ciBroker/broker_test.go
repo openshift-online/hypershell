@@ -767,6 +767,9 @@ func TestAssertionReReadPerRequest(t *testing.T) {
 
 // PLAT-PSA-25, PLAT-PSA-25.01, PLAT-PSA-25.03, PLAT-PSA-25.06, PLAT-PSA-25.10, PLAT-CITR-23:
 // the exact TokenRequest and client_credentials form for each audience.
+// PLAT-PSA-29.26: the TokenRequest has exactly the realm issuer as its
+// audience, never none (the default API server audience), because Keycloak
+// refuses a client assertion with another audience.
 func TestServiceAccountSuccess(t *testing.T) {
 	telemetryToken := accessToken(fmt.Sprintf(`{"aud":"hypershell-sdlc-telemetry","iat":%d,"exp":%d}`, testNow.Unix(), testNow.Unix()+180))
 	cases := []struct {
@@ -800,6 +803,9 @@ func TestServiceAccountSuccess(t *testing.T) {
 			}
 			if _, ok := resp["refresh_token"]; ok {
 				t.Fatal("response has a refresh token")
+			}
+			if len(h.k8s.calls) == 1 && !reflect.DeepEqual(h.k8s.calls[0].Audiences, []string{testRealm}) {
+				t.Fatalf("TokenRequest audiences = %q, want exactly the realm issuer %q (PLAT-PSA-29.26)", h.k8s.calls[0].Audiences, testRealm)
 			}
 			wantCall := tokenCall{Namespace: testNamespace, Name: "hs-psa-2abcdefgh", Audiences: []string{testRealm}, Expiration: 600}
 			if len(h.k8s.calls) != 1 || !reflect.DeepEqual(h.k8s.calls[0], wantCall) {

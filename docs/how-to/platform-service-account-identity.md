@@ -120,7 +120,7 @@ spec:
 
 No object of type `kubernetes.io/service-account-token` exists in the
 namespace, and the control plane creates none. The account ServiceAccounts set
-`automountServiceAccountToken: false` and list no `secrets`. Check it with:
+`automountServiceAccountToken: false`. Check it with:
 
 ```shell
 kubectl get secrets -n hypershell-psa \
@@ -128,6 +128,34 @@ kubectl get secrets -n hypershell-psa \
 ```
 
 The command must return no object.
+
+### Registry pull secrets (OpenShift)
+
+On OpenShift, the service-account controller gives each new ServiceAccount an
+internal image registry pull secret: the annotation
+`openshift.io/internal-registry-pull-secret-ref`, one `secrets` entry, one
+`imagePullSecrets` entry, and a Secret `<ServiceAccount name>-dockercfg-<suffix>`
+of type `kubernetes.io/dockercfg` whose annotation
+`openshift.io/internal-registry-auth-token.service-account` names the
+ServiceAccount. The control plane writes none of these fields, and accepts an
+account ServiceAccount when it has either no entry, or exactly this one pull
+secret. It checks the Secret with one metadata-only list (field selectors
+`metadata.name=<name>` and `type=kubernetes.io/dockercfg`). It never reads Secret
+data. Every other state keeps the account `ServiceAccountPending` (see "Verify
+IdentityReady").
+
+The registry token in that Secret has the default audience of the Kubernetes
+API server. Keycloak accepts only a client assertion whose audience is the realm
+issuer, so the registry token cannot get a token for the account.
+
+Check the pull secret of an account:
+
+```shell
+kubectl get serviceaccount -n hypershell-psa hs-psa-<account-id> \
+  -o jsonpath='{.metadata.annotations.openshift\.io/internal-registry-pull-secret-ref} {.secrets[*].name} {.imagePullSecrets[*].name}{"\n"}'
+kubectl get secrets -n hypershell-psa \
+  --field-selector type=kubernetes.io/dockercfg
+```
 
 ### Admission policies
 
@@ -218,7 +246,8 @@ spec:
 ### Role and RoleBinding of the control plane
 
 For the control-plane ServiceAccount (`hypershell-controller`): `get`, `list`,
-`watch`, `create`, `patch`, and `delete` on `serviceaccounts`, and `get` on
+`watch`, `create`, `patch`, and `delete` on `serviceaccounts`, `list` on
+`secrets` for the metadata-only check of a registry pull secret, and `get` on
 `resourcequotas` and `networkpolicies` for the namespace self-check, in this
 namespace only. The control plane also has cluster-wide rights from its base
 ClusterRole. Those rights are a documented trust root of the hub control plane,
@@ -234,6 +263,9 @@ rules:
   - apiGroups: [""]
     resources: ["serviceaccounts"]
     verbs: ["get", "list", "watch", "create", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["list"]
   - apiGroups: [""]
     resources: ["resourcequotas"]
     resourceNames: ["no-pods"]
@@ -430,8 +462,8 @@ checks the namespace:
   checks do not run.
 - **Own rights** (`self_rules`): a `SelfSubjectRulesReview` must show the
   rights that the control plane needs: `get`, `list`, `watch`, `create`,
-  `patch`, and `delete` on `serviceaccounts`, `get` on the `ResourceQuota`
-  `no-pods`, and `get` on `networkpolicies`. Only a missing right is drift.
+  `patch`, and `delete` on `serviceaccounts`, `list` on `secrets`, `get` on the
+  `ResourceQuota` `no-pods`, and `get` on `networkpolicies`. Only a missing right is drift.
   Extra rights, including the cluster-wide rights of the base ClusterRole, are
   not.
 - **API server rights** (`api_server_rights`): `SubjectAccessReviews` for the
@@ -480,7 +512,7 @@ API (`GET /api/hypershell/v1/platform_service_accounts/{id}`, field
 | `False` | `RBACDrift` | The namespace self-check found a missing control-plane right, an API server right that is missing or forbidden, or a broad group that can mint a token, write a ServiceAccount, or create a Secret. |
 | `False` | `NamespaceHardeningDrift` | The `ResourceQuota` `no-pods`, the `NetworkPolicy` `default-deny`, or an admission policy or binding is missing or changed. |
 | `False` | `ServiceAccountConflict` | An object named `hs-psa-<lowercase ID>` names another account ID. Remove or rename that object. |
-| `False` | `ServiceAccountPending` | The ServiceAccount does not exist or does not match yet. Check the control-plane Role. A field that another field manager owns, such as a `secrets` entry added out of band, keeps the account here, because server-side apply cannot remove it; remove the field by hand. |
+| `False` | `ServiceAccountPending` | The ServiceAccount does not exist or does not match yet, or the metadata-only list of its registry pull secret is `Forbidden`. The message names the ServiceAccount and each failing check, such as a second `imagePullSecrets` entry, a missing or other `openshift.io/internal-registry-pull-secret-ref`, a missing `kubernetes.io/dockercfg` Secret, or a Secret annotation that names another ServiceAccount. Check the control-plane Role, including `list` on `secrets`. A field that another field manager owns, such as a `secrets` entry added out of band, keeps the account here, because server-side apply cannot remove it; remove the field by hand. |
 | `False` | `IdentityProviderMissing` | Keycloak refused the last create or update of the client with an error that names the `kubernetes` identity provider or the `jwt.credential.issuer` attribute. Create the realm `kubernetes` identity provider. |
 | `False` | `KeycloakClientPending` | The client does not exist or does not match yet. |
 | `False` | `Disabled` | The account is disabled; its client is disabled and its ServiceAccount exists. |
