@@ -191,12 +191,13 @@ var (
 // report after a lost reply is idempotent; switching to switching carries a
 // new stall reason.
 func cutoverPhaseAllowed(from, to string) bool {
-	switch {
-	case from == to:
+	if from == to {
 		return from != ""
-	case from == cutoverRequested:
+	}
+	switch from {
+	case cutoverRequested:
 		return to == cutoverSwitching || to == cutoverBlocked
-	case from == cutoverSwitching:
+	case cutoverSwitching:
 		return to == cutoverCompleted
 	}
 	return false

@@ -183,16 +183,6 @@ func (in *ingress) removeServiceControls(ctx context.Context, ns, name string) e
 	return errors.Join(errs...)
 }
 
-// withdrawService detaches the route of one service, confirms it, and only
-// then removes the service's controls (OSG-SVCX-25.05).
-func (in *ingress) withdrawService(ctx context.Context, g Gateway, host string) error {
-	name := serviceObjectName(host)
-	if err := in.remove(ctx, gvrHTTPRoute, g.GatewayNamespace, name); err != nil {
-		return err
-	}
-	return in.removeServiceControls(ctx, g.GatewayNamespace, name)
-}
-
 // reconcileGateway serves the given verified services of one gateway. A
 // service is attached only after the NetworkPolicy, trust material,
 // BackendTLSPolicy, TLS enforcement and authorization are confirmed, and it
