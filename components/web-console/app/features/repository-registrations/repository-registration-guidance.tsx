@@ -11,6 +11,8 @@ import {
   Icon,
   List,
   ListItem,
+  Stack,
+  StackItem,
 } from "@patternfly/react-core";
 import { CodeBranchIcon, ExternalLinkAltIcon } from "@patternfly/react-icons";
 import { useState } from "react";
@@ -34,7 +36,7 @@ export function ExternalLink({
   ariaLabel: string;
   children: React.ReactNode;
   href: string;
-  variant?: "link" | "secondary";
+  variant?: "link" | "primary" | "secondary";
 }>) {
   return (
     <Button
@@ -140,6 +142,26 @@ function CollapsedSection({
     >
       {children}
     </ExpandableSection>
+  );
+}
+
+/**
+ * The button and helper text of an ordered step, below its title (WEB-REPO-06,
+ * "Steps"). The title is the first text node of the list item, so that the
+ * list marker aligns with it; a block or flex container as the first child
+ * would put the marker on an empty line. The body is a block below the title,
+ * so it starts at the left edge of the title text, with the same small gap
+ * above it as between its items.
+ */
+function StepBody({ children }: Readonly<{ children: React.ReactNode }>) {
+  return (
+    <Flex
+      className="pf-v6-u-mt-sm"
+      direction={{ default: "column" }}
+      gap={{ default: "gapSm" }}
+    >
+      {children}
+    </Flex>
   );
 }
 
@@ -255,73 +277,82 @@ export function RepositoryRegistrationGuidance({
       );
     }
     return (
-      <Flex direction={{ default: "column" }} gap={{ default: "gapMd" }}>
-        <FlexItem>
+      <Stack hasGutter>
+        <StackItem>
           <List component="ol">
             <ListItem>
-              <Flex
-                direction={{ default: "column" }}
-                gap={{ default: "gapSm" }}
-              >
-                <FlexItem>{intl.formatMessage(messages.stepAddFile)}</FlexItem>
-                <FlexItem>
-                  <CommandBlock
-                    copyAriaLabel={intl.formatMessage(messages.copyFileContent)}
-                    copyText={fileContent}
-                  />
-                </FlexItem>
-              </Flex>
-            </ListItem>
-            <ListItem>
-              <Flex
-                direction={{ default: "column" }}
-                gap={{ default: "gapSm" }}
-              >
-                <FlexItem>
-                  {intl.formatMessage(messages.stepOpenNewFile)}
-                </FlexItem>
+              {intl.formatMessage(messages.stepCreateFile)}
+              <StepBody>
                 <FlexItem>
                   <ExternalLink
                     ariaLabel={intl.formatMessage(messages.externalLinkName, {
                       label: intl.formatMessage(messages.openNewFile),
                     })}
                     href={newFileLink}
-                    variant="secondary"
+                    variant="primary"
                   >
                     {intl.formatMessage(messages.openNewFile)}
                   </ExternalLink>
                 </FlexItem>
                 <FlexItem>
                   <Content component="small">
+                    {intl.formatMessage(messages.prefilledNote)}
+                  </Content>
+                </FlexItem>
+                <FlexItem>
+                  <Content component="small">
                     {intl.formatMessage(messages.forkNote)}
                   </Content>
                 </FlexItem>
-              </Flex>
+                <FlexItem>
+                  <Content component="small">
+                    {intl.formatMessage(messages.ownersNote)}
+                  </Content>
+                </FlexItem>
+              </StepBody>
             </ListItem>
             <ListItem>
-              <Flex
-                direction={{ default: "column" }}
-                gap={{ default: "gapSm" }}
-              >
-                <FlexItem>{intl.formatMessage(messages.stepVerify)}</FlexItem>
-                {verifyNow === null ? null : <FlexItem>{verifyNow}</FlexItem>}
-              </Flex>
+              {intl.formatMessage(messages.stepVerify)}
+              {verifyNow === null ? null : (
+                <StepBody>
+                  <FlexItem>{verifyNow}</FlexItem>
+                </StepBody>
+              )}
             </ListItem>
           </List>
-        </FlexItem>
-        <FlexItem>
-          <OwnersNote />
-        </FlexItem>
+        </StackItem>
+        <StackItem>
+          <CollapsedSection
+            toggleText={intl.formatMessage(messages.manualToggle)}
+          >
+            <Flex direction={{ default: "column" }} gap={{ default: "gapSm" }}>
+              <FlexItem>
+                <Content component="p">
+                  {intl.formatMessage(messages.manualText)}
+                </Content>
+              </FlexItem>
+              <FlexItem>
+                <CommandBlock
+                  copyAriaLabel={intl.formatMessage(messages.copyFileContent)}
+                  copyText={fileContent}
+                />
+              </FlexItem>
+              <FlexItem>
+                <OwnersNote />
+              </FlexItem>
+            </Flex>
+          </CollapsedSection>
+        </StackItem>
         {reason === "AwaitingProof" ? (
-          <FlexItem>
+          <StackItem>
             <CollapsedSection
               toggleText={intl.formatMessage(messages.existingFileToggle)}
             >
               <EntryGuidance editLink={editLink} entry={entry} />
             </CollapsedSection>
-          </FlexItem>
+          </StackItem>
         ) : null}
-      </Flex>
+      </Stack>
     );
   }
 
