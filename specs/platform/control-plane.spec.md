@@ -524,7 +524,8 @@ be idempotent so repeated runs over unchanged repository state are side-effect f
     reaches the content and can change after create (PLAT-DATA-10, "Writable after
     create"), SHALL force a full read, skipping the conditional fetch.
   - An update event that changes no field other than `status` and the verification
-    fields of PLAT-DATA-38 (other than `verification_requested_at`) SHALL NOT force a
+    fields of PLAT-DATA-38 (other than `verification_requested_at`), and that changes
+    more than the check fields of the next item, SHALL NOT force a
     full read and SHALL NOT cause a verification read. The reconciler SHALL import
     for it only when `import_allowed` is `true`, with the conditional fetch: for the
     `import_source` `verified_commit` only at the `verified_commit_sha` of the
@@ -654,7 +655,8 @@ The control plane SHALL NOT retry anonymously after a rate-limited response, aft
 The anonymous retry SHALL use the same rate-limit backoffs as every other read ("Forge
 rate limits" below). An import read of a `Repository` that is not recorded as public,
 for example the `legacy` import of a private repository with its `secret_source_id`
-credential, SHALL fail on a rejected credential, as before. The control plane SHALL
+credential, SHALL NOT be sent again anonymously: a rejected credential fails that
+import read, and the import changes no imported resource in that pass. The control plane SHALL
 log one `WARN` line for each credential that the forge rejects, at most once each 10
 minutes for that credential: it names the source of the credential (the setting
 `HYPERSHELL_GITHUB_TOKEN_FILE`, or the `secret_source_id` of the `Repository`), says
