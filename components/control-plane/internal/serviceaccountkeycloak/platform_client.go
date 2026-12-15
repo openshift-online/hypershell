@@ -255,7 +255,8 @@ func (c *Client) RegeneratePlatformServiceAccountSecret(ctx context.Context, cli
 
 // SetPlatformServiceAccountEnabled enables or disables the client. It writes
 // nothing when the client already has the requested state. An empty clientUUID
-// resolves the client by its clientId.
+// resolves the client by its clientId. For the client of an imported account it
+// then removes any default client scope that Keycloak linked on the write.
 func (c *Client) SetPlatformServiceAccountEnabled(ctx context.Context, clientUUID, serviceAccountID string, enabled bool) error {
 	if !c.Configured() {
 		return errors.New("keycloak service-account provisioner is not configured")
@@ -267,7 +268,22 @@ func (c *Client) SetPlatformServiceAccountEnabled(ctx context.Context, clientUUI
 	if client.Enabled == enabled {
 		return nil
 	}
-	return c.setEnabled(ctx, client.ID, enabled)
+	if err := c.setEnabled(ctx, client.ID, enabled); err != nil {
+		return err
+	}
+	if !isImportedOrigin(client) {
+		return nil
+	}
+	// The enabled-state write is a full write of the client representation,
+	// on which Keycloak can link a default client scope such as the built-in
+	// service_account scope. The client of an imported account keeps no
+	// default client scope (PLAT-PSA-29, Default client scopes). A failure
+	// keeps the client and the ServiceAccount; the next reconciler pass
+	// reports KeycloakClientPending and converges the links again.
+	if _, err := c.removeDefaultScopeLinks(ctx, client.ID); err != nil {
+		return fmt.Errorf("remove default client scopes: %w", err)
+	}
+	return c.requireNoDefaultScopeLinks(ctx, client.ID)
 }
 
 // DeletePlatformServiceAccount disables and deletes the client. Keycloak
