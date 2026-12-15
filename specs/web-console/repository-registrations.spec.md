@@ -1527,6 +1527,15 @@ severity rules of `foundations/status-vocabulary.md`, the unknown reason of WEB-
 and the import gate of PLAT-DATA-38 and the refusal 5 of PLAT-PSA-27 for a refused
 import.
 
+**States and visibility.** The section SHALL render only when the detail page renders
+the registration, and SHALL make no request of its own. In the loading, load error, not
+found, and access denied states of WEB-REPO-04, the page SHALL show that state and no
+Import section (resolved gap of the spec review of #1464, source WEB-REPO-04,
+WEB-REPO-08). The import status SHALL come only from the list and detail responses,
+which apply the `Repository` access rule, so only a caller who can read the
+registration sees it (resolved gap of the spec review of #1464, source PLAT-DATA-41,
+WEB-REPO-08).
+
 #### Scenario: WEB-REPO-17.01 -- No problem is reported
 
 - GIVEN the `Verified` registration R1 with `import_allowed` `true` and the `status` `""`, and the registration R2 with `import_allowed` `true` and no `status` in the response
@@ -1584,6 +1593,13 @@ import.
 - THEN the Import section SHALL say that R1 does not import now and that the Verification section says what it needs, followed by one `warning` alert for `ci-bot` and `repository_not_verified`
 - AND for the `Pending` registration R2 with `import_allowed` `false` and the `status` `""`, the section SHALL show only that text, and SHALL NOT say that no import problem is reported
 
+#### Scenario: WEB-REPO-17.09 -- The section follows the states of the detail page
+
+- GIVEN the registration R1 with a one-line `status`
+- WHEN the detail request of R1 is pending, fails with `503`, or returns `404` because the user may not read R1 (PLAT-DATA-41)
+- THEN the page SHALL show the loading, load error, or not found state of WEB-REPO-04, and no Import section and no part of the `status`
+- AND when R1 renders, the console SHALL have made the detail request of R1 and no other request for its import status (resolved gap of the spec review of #1464, source WEB-REPO-04, WEB-REPO-08, PLAT-DATA-41)
+
 ---
 
 ### Requirement: WEB-REPO-18 -- Import Problems in the Collection
@@ -1602,6 +1618,10 @@ request. It describes one field of one row; it is not a tally of fetched rows
 The accessible name of the link SHALL start with its visible text and SHALL name the
 registration (WEB-REPO-10). The column SHALL NOT be sortable (WEB-REPO-03), and the
 console SHALL NOT filter rows by it, because the API has no search field for it.
+
+The column SHALL add no state of its own: while the collection loads, is empty, or
+fails, the page SHALL show the collection states of WEB-REPO-03 (resolved gap of the
+spec review of #1464, source WEB-REPO-03, `patterns/collection-table.md`).
 
 #### Scenario: WEB-REPO-18.01 -- The column counts the lines of each row
 
@@ -1622,3 +1642,10 @@ console SHALL NOT filter rows by it, because the API has no search field for it.
 - WHEN the user activates its count link with the keyboard
 - THEN the console SHALL open the detail page of `app` with the fragment `#import`
 - AND once `app` renders, the Import section SHALL be in view with focus on its heading, and SHALL show the two alerts of WEB-REPO-17.03
+
+#### Scenario: WEB-REPO-18.04 -- The column adds no state of its own
+
+- GIVEN the collection page
+- WHEN the list request is pending, returns no registration, or fails
+- THEN the page SHALL show the loading, empty, or load error state of WEB-REPO-03, with no Import problems cell and no count link
+- AND the console SHALL make no request for the import problems of a row (resolved gap of the spec review of #1464, source WEB-REPO-03, `patterns/collection-table.md`)

@@ -254,6 +254,38 @@ describe("RepositoryRegistrationsPage", () => {
     expect(toolsCell?.textContent).toBe("None");
     expect(toolsCell?.querySelector("svg")).toBeNull();
     expect(toolsCell?.querySelector("a")).toBeNull();
+    expect(operations.listRepositoryRegistrations).toHaveBeenCalledTimes(1);
+    expect(operations.getRepositoryRegistration).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-REPO-18.04
+  it("adds no state of its own to an empty collection", async () => {
+    operations.listRepositoryRegistrations.mockResolvedValue(emptyPage);
+    renderPage();
+    expect(
+      await screen.findByRole("heading", { name: ownEmptyTitle }),
+    ).toBeTruthy();
+    expect(document.querySelector(importProblemsCell)).toBeNull();
+    expect(operations.getRepositoryRegistration).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-REPO-18.04
+  it("adds no state of its own to a failed collection", async () => {
+    operations.listRepositoryRegistrations.mockRejectedValue(
+      new RepositoryRegistrationOperationError("unavailable", {
+        statusCode: 503,
+      }),
+    );
+    renderPage();
+    expect(
+      await screen.findByText(
+        "The registrations could not be loaded",
+        undefined,
+        { timeout: 4000 },
+      ),
+    ).toBeTruthy();
+    expect(document.querySelector(importProblemsCell)).toBeNull();
+    expect(operations.getRepositoryRegistration).not.toHaveBeenCalled();
   });
 
   // Verifies: WEB-REPO-03

@@ -4,9 +4,10 @@ import { IntlProvider } from "react-intl";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type {
-  RepositoryRegistration,
-  RepositoryRegistrationOperations,
+import {
+  RepositoryRegistrationOperationError,
+  type RepositoryRegistration,
+  type RepositoryRegistrationOperations,
 } from "../../application/repository-registrations/repository-registration-types";
 import { englishMessages } from "../../i18n/catalog";
 import {
@@ -387,5 +388,61 @@ describe("RepositoryImportSection", () => {
     });
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(document.activeElement).not.toBe(heading);
+  });
+
+  // Verifies: WEB-REPO-17.09
+  it("reads the import status from the detail request only", async () => {
+    operations.getRepositoryRegistration.mockResolvedValue(
+      verified({ importStatus: manifestLine }),
+    );
+    renderPage();
+    const section = await importSection();
+    expect(alerts(section)).toHaveLength(1);
+    expect(operations.getRepositoryRegistration).toHaveBeenCalledTimes(1);
+    expect(operations.listRepositoryRegistrations).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-REPO-17.09
+  it("shows no Import section while the registration loads", async () => {
+    operations.getRepositoryRegistration.mockReturnValue(
+      new Promise<never>(() => undefined),
+    );
+    renderPage("/repositories/r1#import");
+    expect(
+      await screen.findByRole("progressbar", { name: "Loading registration" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Import" })).toBeNull();
+  });
+
+  // Verifies: WEB-REPO-17.09
+  it("shows no Import section for a registration that is not found", async () => {
+    operations.getRepositoryRegistration.mockRejectedValue(
+      new RepositoryRegistrationOperationError("not-found", {
+        statusCode: 404,
+      }),
+    );
+    renderPage("/repositories/r1#import");
+    expect(
+      await screen.findByRole("heading", { name: "Registration not found" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Import" })).toBeNull();
+  });
+
+  // Verifies: WEB-REPO-17.09
+  it("shows no Import section on a load error", async () => {
+    operations.getRepositoryRegistration.mockRejectedValue(
+      new RepositoryRegistrationOperationError("unavailable", {
+        statusCode: 503,
+      }),
+    );
+    renderPage("/repositories/r1#import");
+    expect(
+      await screen.findByText(
+        "The registration could not be loaded",
+        {},
+        { timeout: 4_000 },
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Import" })).toBeNull();
   });
 });
