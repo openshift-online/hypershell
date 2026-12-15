@@ -1,5 +1,12 @@
+import {
+  buildRepositorySourceLinks,
+  type RepositoryLinkContext,
+  type RepositorySourceLinks,
+} from "@openshift-online/hypershell-gateway-management-ui";
+
 import type {
   RepositoryDeleteConfirmationKind,
+  RepositoryImportedResourceKind,
   RepositoryRegistration,
 } from "./repository-registration-types";
 
@@ -93,4 +100,55 @@ export function matchesRepositoryDeleteConfirmation(
   repositoryPath: string,
 ): boolean {
   return entry.trim() === repositoryPath;
+}
+
+/**
+ * The `Repository` fields of the source link rules (WEB-UIEX-10), taken from
+ * the registration that the detail query already holds, so that the delete
+ * confirmation sends no second request.
+ */
+export function repositoryRegistrationLinkContext(
+  repository: Pick<
+    RepositoryRegistration,
+    | "forgeDefaultBranch"
+    | "forgeFullName"
+    | "importPath"
+    | "importSource"
+    | "provider"
+    | "url"
+    | "verifiedCommitSha"
+  >,
+): RepositoryLinkContext {
+  return {
+    forgeDefaultBranch: repository.forgeDefaultBranch,
+    forgeFullName: repository.forgeFullName,
+    importPath: repository.importPath,
+    importSource: repository.importSource,
+    provider: repository.provider,
+    url: repository.url,
+    verifiedCommitSha: repository.verifiedCommitSha,
+  };
+}
+
+/**
+ * The source file links of one resource that the delete confirmation names
+ * (WEB-REPO-15, WEB-UIEX-10): built from the matching object of
+ * `imported_resources.sources` and the registration. A name with no matching
+ * object gets no link.
+ */
+export function repositoryDeleteSourceLinks(
+  repository: RepositoryRegistration,
+  kind: RepositoryImportedResourceKind,
+  name: string,
+): RepositorySourceLinks {
+  const source = repository.importedResources?.sources.find(
+    (entry) => entry.kind === kind && entry.name === name,
+  );
+  if (source === undefined) {
+    return { kind: "none" };
+  }
+  return buildRepositorySourceLinks(
+    repositoryRegistrationLinkContext(repository),
+    source,
+  );
 }
