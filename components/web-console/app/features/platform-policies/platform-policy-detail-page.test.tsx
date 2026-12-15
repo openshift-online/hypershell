@@ -188,7 +188,7 @@ describe("PlatformPolicyDetailPage", () => {
       name: "Go to next page",
     });
     expect(nextPage).toBeDefined();
-    await userEvent.click(nextPage as HTMLElement);
+    await userEvent.click(nextPage as Element);
     expect(props.onGatewaysStateChange).toHaveBeenCalledWith(
       { ...defaultGatewaysState, page: 2 },
       "page",
@@ -333,7 +333,7 @@ describe("PlatformPolicyDetailPage", () => {
       name: "Go to next page",
     });
     expect(nextPage).toBeDefined();
-    await userEvent.click(nextPage as HTMLElement);
+    await userEvent.click(nextPage as Element);
     expect(props.onFindingsStateChange).toHaveBeenCalledWith(
       { ...defaultFindingsState, page: 2 },
       "page",

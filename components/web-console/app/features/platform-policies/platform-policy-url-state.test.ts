@@ -135,9 +135,9 @@ describe("platform policy URL state", () => {
 
   // Verifies: WEB-PADM-04.06
   it("corrects only a settled empty page past the end of a collection", () => {
-    expect(
-      platformPolicyPageCorrection(40, 20, { items: [], total: 45 }),
-    ).toBe(3);
+    expect(platformPolicyPageCorrection(40, 20, { items: [], total: 45 })).toBe(
+      3,
+    );
     expect(
       platformPolicyPageCorrection(2, 20, { items: [], total: 45 }),
     ).toBeUndefined();

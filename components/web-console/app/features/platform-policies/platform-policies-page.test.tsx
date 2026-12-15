@@ -180,7 +180,7 @@ describe("PlatformPoliciesPage", () => {
       name: "Go to next page",
     });
     expect(nextPage).toBeDefined();
-    await userEvent.click(nextPage as HTMLElement);
+    await userEvent.click(nextPage as Element);
     expect(props.onListStateChange).toHaveBeenCalledWith(
       { ...defaultListState, page: 2, size: 10 },
       "page",

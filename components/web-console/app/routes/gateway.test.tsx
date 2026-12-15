@@ -397,7 +397,7 @@ describe("GatewayRoute service-account status query", () => {
 });
 
 function renderedState(testId: string): unknown {
-  return JSON.parse(screen.getByTestId(testId).textContent ?? "") as unknown;
+  return JSON.parse(screen.getByTestId(testId).textContent) as unknown;
 }
 
 describe("GatewayRoute collection URL state", () => {

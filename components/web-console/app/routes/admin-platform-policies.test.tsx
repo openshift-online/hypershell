@@ -378,7 +378,7 @@ describe("platform policy admin routes", () => {
       name: "Go to next page",
     });
     expect(nextPage).toBeDefined();
-    await userEvent.click(nextPage as HTMLElement);
+    await userEvent.click(nextPage as Element);
 
     await waitFor(() => {
       expect(router.state.location.search).toBe(
@@ -594,7 +594,7 @@ describe("platform policy admin routes", () => {
       name: "Go to next page",
     });
     expect(nextPage).toBeDefined();
-    await userEvent.click(nextPage as HTMLElement);
+    await userEvent.click(nextPage as Element);
     await waitFor(() => {
       expect(router.state.location.search).toBe(
         "?size=10&sort=would_reject&page=2",

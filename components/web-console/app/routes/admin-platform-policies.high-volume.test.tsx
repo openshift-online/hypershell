@@ -251,7 +251,7 @@ describe("platform policy admin on a 500-gateway fleet", () => {
       name: "Go to next page",
     });
     expect(nextPage).toBeDefined();
-    await userEvent.click(nextPage as HTMLElement);
+    await userEvent.click(nextPage as Element);
     await waitFor(() => {
       expect(requestsTo("/gateways?")).toHaveLength(2);
     });
