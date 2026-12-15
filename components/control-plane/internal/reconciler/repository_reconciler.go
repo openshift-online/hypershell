@@ -772,12 +772,12 @@ func (r *RepositoryReconciler) importContent(ctx context.Context, repo *pb.Repos
 			return true, nil
 		}
 		r.countImportReadFailure(ctx, err, token)
-		return false, fmt.Errorf("fetch import subtree: %w", err)
+		return false, r.contentFailed(ctx, repo, contentOpFetch, revision, err)
 	}
 
 	rendered, err := renderImportables(fSys, root)
 	if err != nil {
-		return false, fmt.Errorf("render import subtree: %w", err)
+		return false, r.contentFailed(ctx, repo, contentOpRender, revision, err)
 	}
 	desired, psaDocs := splitPSA(rendered)
 

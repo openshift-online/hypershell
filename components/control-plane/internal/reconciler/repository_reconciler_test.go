@@ -492,12 +492,16 @@ type fakeConditionalFetcher struct {
 	root       string
 	revision   string
 	revErr     error
+	fetchErr   error
 	fetchCount int
 	revCount   int
 }
 
 func (f *fakeConditionalFetcher) Fetch(ctx context.Context, repo *pb.Repository, token string) (filesys.FileSystem, string, error) {
 	f.fetchCount++
+	if f.fetchErr != nil {
+		return nil, "", f.fetchErr
+	}
 	return f.fsys, f.root, nil
 }
 
