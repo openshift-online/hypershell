@@ -40,6 +40,7 @@ const pending = () => new Promise<never>(() => undefined);
 
 function fakeOperations(list: ListScenario): RepositoryRegistrationOperations {
   return {
+    findVerifiedRepositoryRegistration: pending,
     getRepositoryRegistration: pending,
     listRepositoryRegistrations: (request) => {
       if (list === "loading") {
@@ -70,6 +71,7 @@ function fakeOperations(list: ListScenario): RepositoryRegistrationOperations {
         total: matching.length,
       });
     },
+    registerRepository: pending,
     requestRepositoryVerification: pending,
   };
 }
@@ -139,6 +141,9 @@ export const Default: Story = {
     await expect(
       within(table).getByRole("link", { name: "service-001" }),
     ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Register repository" }),
+    ).toBeVisible();
   },
 };
 
@@ -153,8 +158,11 @@ export const Empty: Story = {
     ).toBeVisible();
     await expect(
       canvas.getByText(
-        "Registrations of other people aren't listed. A registration is created with hsctl apply and a Repository manifest.",
+        "Registrations of other people aren't listed. Register a public GitHub repository to connect it to HyperShell. You can also register one with hsctl register repository.",
       ),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Register repository" }),
     ).toBeVisible();
   },
 };
@@ -171,8 +179,11 @@ export const EmptyForAPlatformAdmin: Story = {
     ).toBeVisible();
     await expect(
       canvas.getByText(
-        "A registration is created with hsctl apply and a Repository manifest.",
+        "Register a public GitHub repository to connect it to HyperShell. You can also register one with hsctl register repository.",
       ),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Register repository" }),
     ).toBeVisible();
   },
 };
@@ -212,5 +223,8 @@ export const NoAccess: Story = {
       }),
     ).toBeVisible();
     await expect(canvas.queryByRole("grid")).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: "Register repository" }),
+    ).toBeNull();
   },
 };

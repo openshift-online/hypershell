@@ -56,7 +56,9 @@ function fakeOperations(scenario: Scenario): RepositoryRegistrationOperations {
         ? Promise.resolve(scenario.repository)
         : pending();
     },
+    findVerifiedRepositoryRegistration: pending,
     listRepositoryRegistrations: pending,
+    registerRepository: pending,
     requestRepositoryVerification: () =>
       scenario.verify === "rate-limited"
         ? Promise.reject(

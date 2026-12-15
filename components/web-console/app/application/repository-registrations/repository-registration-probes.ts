@@ -11,8 +11,9 @@ import type {
 /*
  * Closed, versioned domain facts for the repository registrations area
  * (WEB-REPO-09, UIS-OBS-01/02/07). Fields are bounded enums and counts only:
- * no registration name, URL, ID, username, challenge, file content, entry,
- * link, pull request title, or pull request author enters a probe payload.
+ * no registration name, URL, canonical URL, ID, username, challenge, file
+ * content, entry, link, pull request title, or pull request author enters a
+ * probe payload.
  */
 
 /** The action catalog; the probe schema's `action` field takes these values. */
@@ -20,6 +21,8 @@ export const repositoryRegistrationActions = [
   "list",
   "get",
   "request-verification",
+  "register",
+  "find-verified",
 ] as const;
 
 export type RepositoryRegistrationAction =
@@ -117,7 +120,8 @@ export const repositoryRegistrationProbeCatalog = Object.freeze([
       action: "bounded operational enum",
       failureKind: "bounded operational enum; no raw error content",
       outcome: "bounded operational enum",
-      refusal: "bounded operational enum (rate_limited) or null",
+      refusal:
+        "bounded operational enum (rate_limited, other, invalid_url, repository_not_public, repository_url_not_canonical, repository_host_not_supported, repository_url_conflict, repository_pending_limit, forge_unavailable) or null",
     },
     name,
     owner: "repository-registration",
