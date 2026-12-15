@@ -13,6 +13,7 @@ import (
 	tp "github.com/envoyproxy/go-control-plane/envoy/type/v3"
 	"google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 func header(k, v string) *core.HeaderValueOption {
@@ -80,7 +81,13 @@ func (c *controller) authenticate(ctx context.Context, r route, headers map[stri
 	return i, true
 }
 
-// Check receives only request metadata from the local Envoy. OAuth endpoints
+// Only successful authorization emits request-local metadata for the
+// independent Gateway RBAC check. A client header cannot provide it.
+func permit(ok *auth.OkHttpResponse) *auth.CheckResponse {
+	return &auth.CheckResponse{Status: &status.Status{}, HttpResponse: &auth.CheckResponse_OkResponse{OkResponse: ok}, DynamicMetadata: &structpb.Struct{Fields: map[string]*structpb.Value{"authorized": structpb.NewStringValue("yes")}}}
+}
+
+// Check receives only request metadata from Envoy. OAuth endpoints
 // have separate routes. Credentials never reach the supervisor.
 func (c *controller) Check(ctx context.Context, in *auth.CheckRequest) (*auth.CheckResponse, error) {
 	req := in.GetAttributes().GetRequest().GetHttp()
@@ -100,7 +107,7 @@ func (c *controller) Check(ctx context.Context, in *auth.CheckRequest) (*auth.Ch
 		// The OAuth2 Proxy serves the sign-in and callback paths of the
 		// host; it needs the session cookies but no identity header.
 		if strings.HasPrefix(req.GetPath(), "/oauth2/") {
-			return &auth.CheckResponse{Status: &status.Status{}, HttpResponse: &auth.CheckResponse_OkResponse{OkResponse: &auth.OkHttpResponse{HeadersToRemove: []string{"authorization", "proxy-authorization", "x-hypershell-user-id", "x-hypershell-name", "x-hypershell-email"}}}}, nil
+			return permit(&auth.OkHttpResponse{HeadersToRemove: []string{"authorization", "proxy-authorization", "x-hypershell-user-id", "x-hypershell-name", "x-hypershell-email"}}), nil
 		}
 	} else if in.Attributes.ContextExtensions["installation"] != r.Version {
 		return deny(tp.StatusCode_NotFound), nil
@@ -126,17 +133,19 @@ func (c *controller) Check(ctx context.Context, in *auth.CheckRequest) (*auth.Ch
 			return deny(tp.StatusCode_Found, header("location", "/oauth2/start?rd="+url.QueryEscape(rd)), header("cache-control", "no-store")), nil
 		}
 		for k, v := range map[string]string{"x-hypershell-user-id": i.UID, "x-hypershell-name": i.Name, "x-hypershell-email": i.Email} {
-			if v != "" && !strings.ContainsAny(v, "\r\n\x00") {
+			if v == "" || strings.ContainsAny(v, "\r\n\x00") {
+				allow.HeadersToRemove = append(allow.HeadersToRemove, k)
+			} else {
 				allow.Headers = append(allow.Headers, header(k, v))
 			}
 		}
 	}
 	// Recheck after potentially slow identity-provider calls.
 	current, live, stillPublic := c.lookup(host)
-	if !live || current.Version != r.Version || stillPublic != public {
+	if !live || current.Version != r.Version || stillPublic != public || (c.appGateway && !c.isServed(host)) {
 		return deny(tp.StatusCode_NotFound), nil
 	}
-	return &auth.CheckResponse{Status: &status.Status{}, HttpResponse: &auth.CheckResponse_OkResponse{OkResponse: allow}}, nil
+	return permit(allow), nil
 }
 
 func (c *controller) isServed(host string) bool {

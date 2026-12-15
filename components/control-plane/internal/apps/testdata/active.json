@@ -1,0 +1,193 @@
+{
+  "configs": [
+    {
+      "address": {
+        "socket_address": {
+          "address": "0.0.0.0",
+          "port_value": 443
+        }
+      },
+      "filter_chains": [
+        {
+          "filter_chain_match": {
+            "server_names": [
+              "*.apps.invalid"
+            ]
+          },
+          "transport_socket": {
+            "typed_config": {
+              "common_tls_context": {
+                "tls_params": {
+                  "tls_minimum_protocol_version": "TLSv1_3",
+                  "tls_maximum_protocol_version": "TLSv1_3",
+                  "ecdh_curves": [
+                    "X25519MLKEM768"
+                  ]
+                }
+              }
+            }
+          },
+          "filters": [
+            {
+              "typed_config": {
+                "http_filters": [
+                  {
+                    "name": "envoy.filters.http.ext_authz",
+                    "typed_config": {
+                      "@type": "type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthz",
+                      "grpc_service": {
+                        "envoy_grpc": {
+                          "cluster_name": "hypershell-service-authz.hyp0"
+                        },
+                        "timeout": "3s"
+                      },
+                      "status_on_error": {
+                        "code": "Forbidden"
+                      },
+                      "transport_api_version": "V3",
+                      "include_tls_session": true,
+                      "failure_mode_allow": false
+                    }
+                  },
+                  {
+                    "name": "istio.metadata_exchange",
+                    "typed_config": {
+                      "@type": "type.googleapis.com/udpa.type.v1.TypedStruct",
+                      "type_url": "type.googleapis.com/io.istio.http.peer_metadata.Config",
+                      "value": {
+                        "upstream_discovery": [
+                          {
+                            "istio_headers": {}
+                          },
+                          {
+                            "workload_discovery": {}
+                          }
+                        ],
+                        "upstream_propagation": [
+                          {
+                            "istio_headers": {}
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "name": "envoy.filters.http.rbac",
+                    "typed_config": {
+                      "@type": "type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBAC",
+                      "rules": {
+                        "policies": {
+                          "ns[openshift-ingress]-policy[require-app-authorization]-rule[0]": {
+                            "permissions": [
+                              {
+                                "and_rules": {
+                                  "rules": [
+                                    {
+                                      "metadata": {
+                                        "filter": "envoy.filters.http.ext_authz",
+                                        "path": [
+                                          {
+                                            "key": "authorized"
+                                          }
+                                        ],
+                                        "value": {
+                                          "string_match": {
+                                            "exact": "yes"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            ],
+                            "principals": [
+                              {
+                                "and_ids": {
+                                  "ids": [
+                                    {
+                                      "any": true
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      "shadow_rules_stat_prefix": "istio_dry_run_allow_"
+                    }
+                  },
+                  {
+                    "name": "envoy.filters.http.router"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "hypershell-service-authz.hyp0",
+      "transport_socket": {
+        "typed_config": {
+          "common_tls_context": {
+            "tls_params": {
+              "tls_minimum_protocol_version": "TLSv1_3",
+              "tls_maximum_protocol_version": "TLSv1_3",
+              "ecdh_curves": [
+                "X25519MLKEM768"
+              ]
+            },
+            "combined_validation_context": {
+              "default_validation_context": {
+                "match_typed_subject_alt_names": [
+                  {
+                    "san_type": "DNS",
+                    "matcher": {
+                      "exact": "hypershell-service-authz.hyp0.svc.cluster.local"
+                    }
+                  }
+                ]
+              },
+              "validation_context_sds_secret_config": {
+                "name": "kubernetes://hsapp-hyp0-cacert"
+              }
+            }
+          },
+          "sni": "hypershell-service-authz.hyp0.svc.cluster.local"
+        }
+      }
+    },
+    {
+      "name": "outbound|9443||hsapp-test.openshift-ingress.svc.cluster.local",
+      "transport_socket": {
+        "typed_config": {
+          "common_tls_context": {
+            "tls_params": {
+              "tls_minimum_protocol_version": "TLSv1_3",
+              "tls_maximum_protocol_version": "TLSv1_3",
+              "ecdh_curves": [
+                "X25519MLKEM768"
+              ]
+            },
+            "combined_validation_context": {
+              "default_validation_context": {
+                "match_subject_alt_names": [
+                  {
+                    "exact": "test.apps.invalid"
+                  }
+                ]
+              },
+              "validation_context_sds_secret_config": {
+                "name": "configmap://openshift-ingress/hsapp-ca-cacert"
+              }
+            }
+          },
+          "sni": "test.apps.invalid"
+        }
+      }
+    }
+  ]
+}

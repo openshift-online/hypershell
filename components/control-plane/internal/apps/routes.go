@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -534,80 +533,4 @@ func (in *ingress) isApplicationGateway(ref any) bool {
 	ns, _ := m["namespace"].(string)
 	section, _ := m["sectionName"].(string)
 	return (m["kind"] == nil || m["kind"] == "Gateway") && (m["group"] == nil || m["group"] == "gateway.networking.k8s.io") && m["name"] == in.cfg.GatewayName && ns == in.cfg.GatewayNamespace && (section == "" || section == in.cfg.ListenerName)
-}
-
-// parseEnvoyDump finds the enforcement in a generated Envoy configuration
-// dump. Field names are compared without case and underscores so that both
-// the proto and the JSON spellings match.
-func parseEnvoyDump(raw []byte, domain string) (EnvoyState, error) {
-	var root any
-	if err := json.Unmarshal(raw, &root); err != nil {
-		return EnvoyState{}, err
-	}
-	state := EnvoyState{Upstreams: map[string]bool{}}
-	walk(root, func(m map[string]any) {
-		if fcm, ok := field(m, "filterchainmatch").(map[string]any); ok {
-			names, _ := field(fcm, "servernames").([]any)
-			for _, n := range names {
-				if n == "*."+domain && containsTLSParams(m) && containsExtAuthz(m) {
-					state.Client = true
-				}
-			}
-		}
-		if name, ok := field(m, "name").(string); ok && strings.HasPrefix(name, "outbound|") && field(m, "transportsocket") != nil && containsTLSParams(m) {
-			state.Upstreams[name] = true
-		}
-	})
-	return state, nil
-}
-
-func normalize(k string) string { return strings.ToLower(strings.ReplaceAll(k, "_", "")) }
-
-func field(m map[string]any, key string) any {
-	for k, v := range m {
-		if normalize(k) == key {
-			return v
-		}
-	}
-	return nil
-}
-
-func walk(v any, fn func(map[string]any)) {
-	switch t := v.(type) {
-	case map[string]any:
-		fn(t)
-		for _, c := range t {
-			walk(c, fn)
-		}
-	case []any:
-		for _, c := range t {
-			walk(c, fn)
-		}
-	}
-}
-
-func containsTLSParams(v any) bool {
-	found := false
-	walk(v, func(m map[string]any) {
-		p, ok := field(m, "tlsparams").(map[string]any)
-		if !ok {
-			return
-		}
-		curves, _ := field(p, "ecdhcurves").([]any)
-		if field(p, "tlsminimumprotocolversion") == tlsVersion13 && len(curves) == 1 && curves[0] == hybridGroup {
-			found = true
-		}
-	})
-	return found
-}
-
-func containsExtAuthz(v any) bool {
-	found := false
-	walk(v, func(m map[string]any) {
-		t, _ := field(m, "@type").(string)
-		if strings.HasSuffix(t, "envoy.extensions.filters.http.ext_authz.v3.ExtAuthz") && field(m, "failuremodeallow") != true {
-			found = true
-		}
-	})
-	return found
 }

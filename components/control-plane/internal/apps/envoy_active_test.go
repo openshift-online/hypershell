@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"testing"
 )
@@ -38,5 +39,38 @@ func TestReadActiveResources(t *testing.T) {
 				t.Fatalf("got %s, %v", got, err)
 			}
 		})
+	}
+}
+
+// Verifies: OSG-SVCX-22.05, OSG-SVCX-24.02, OSG-SVCX-25.06, OSG-SVCX-25.07
+func TestParseEnvoyDump(t *testing.T) {
+	cfg := testConfig()
+	cfg.SystemNamespace = "hyp0"
+	cfg.Domain = "apps.invalid"
+	cluster := upstreamCluster("hsapp-test", "openshift-ingress", 9443)
+	// Reduced active resources from an OpenShift Gateway proxy running in Kind.
+	dump, err := os.ReadFile("testdata/active.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		from, to        string
+		client, backend bool
+	}{
+		{"", "", true, true},
+		{"X25519MLKEM768", "X25519", false, true},
+		{"hypershell-service-authz.hyp0", "hypershell-service-authz.hyp0-spoke1", false, true},
+		{"hsapp-hyp0-cacert", "other", false, true},
+		{"authorized", "other", false, true},
+		{"envoy.filters.http.rbac", "missing", false, true},
+		{"false", "true", false, true},
+		{"configmap://openshift-ingress", "configmap://other", true, false},
+		{`"sni": "test.apps.invalid"`, `"sni": "other.apps.invalid"`, true, false},
+		{`"exact": "test.apps.invalid"`, `"exact": "other.apps.invalid"`, true, false},
+	} {
+		state, err := parseEnvoyDump([]byte(strings.Replace(string(dump), tc.from, tc.to, 1)), cfg)
+		if err != nil || state.Client != tc.client || state.Upstreams[cluster] != tc.backend {
+			t.Errorf("change %q: %+v err %v", tc.from, state, err)
+		}
 	}
 }
