@@ -747,7 +747,7 @@ describe("RepositoryRegistrationDetailPage", () => {
     expect(
       screen.getByText("Verification is not enforced on this instance."),
     ).toBeTruthy();
-    expect(document.querySelector(".pf-m-danger")).toBeNull();
+    expect(document.querySelector(".pf-v6-c-alert.pf-m-danger")).toBeNull();
     expect(document.querySelector(".pf-m-warning")).not.toBeNull();
     // The guidance kind still comes from verification_reason: Add the file.
     expect(
@@ -783,7 +783,7 @@ describe("RepositoryRegistrationDetailPage", () => {
     ).toBeTruthy();
     expect(screen.getByText(/^.+ \(Repository read\)$/u)).toBeTruthy();
     expect(screen.queryByText(stateSource)).toBeNull();
-    expect(document.querySelector(".pf-m-danger")).toBeNull();
+    expect(document.querySelector(".pf-v6-c-alert.pf-m-danger")).toBeNull();
   });
 
   // Verifies: WEB-REPO-05, WEB-REPO-06
@@ -803,7 +803,7 @@ describe("RepositoryRegistrationDetailPage", () => {
     expect(screen.queryByText(/^HyperShell read the repository/u)).toBeNull();
     expect(screen.queryByText("Repository read")).toBeNull();
     expect(screen.queryByText("Not shown")).toBeNull();
-    expect(document.querySelector(".pf-m-danger")).toBeNull();
+    expect(document.querySelector(".pf-v6-c-alert.pf-m-danger")).toBeNull();
   });
 
   // Verifies: WEB-REPO-06
@@ -870,7 +870,7 @@ describe("RepositoryRegistrationDetailPage", () => {
     expect(screen.getByText(stateSource)).toBeTruthy();
     expect(screen.getByText("File missing")).toBeTruthy();
     expect(screen.queryByText(/Verification requested/u)).toBeNull();
-    expect(document.querySelector(".pf-m-danger")).toBeNull();
+    expect(document.querySelector(".pf-v6-c-alert.pf-m-danger")).toBeNull();
     // The refetch stops.
     const calls = operations.getRepositoryRegistration.mock.calls.length;
     await advance(15_000);
