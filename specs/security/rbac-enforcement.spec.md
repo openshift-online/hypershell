@@ -2685,8 +2685,8 @@ NOT regenerate a secret, manage owners over REST, or write an account that is no
 import-marked. The only disabled-state change it MAY make is the disable after a
 refused prune (PLAT-PSA-27).
 
-**Repository status write.** The import reports each refusal on the `Repository`
-`status` (PLAT-PSA-27, "Reporting" and "Status format"), and reports what it reads of
+**Repository status write.** The import reports each refusal and each import error on the `Repository`
+`status` (PLAT-PSA-27, "Reporting", "Import errors", and "Status format"), and reports what it reads of
 the repository and its registration file with `ReportRepositoryObservation`
 (`platform/data-model.spec.md`, PLAT-DATA-40). The API server SHALL authorize
 `ReportRepositoryObservation` for a registered control-plane identity only when the

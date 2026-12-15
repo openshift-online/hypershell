@@ -6,6 +6,7 @@ import (
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/watcher"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -131,4 +132,117 @@ func TestRepositoryReconciler_DeletedRepositoryGetsNoWrite(t *testing.T) {
 	if len(fetcher.calls) != reads || len(writer.upserts) != upserts || len(writer.deletes) != deletes || len(repos.statusWrites) != 0 {
 		t.Error("the drift re-check made a read or a write for a deleted Repository")
 	}
+}
+
+// A legacy pass whose import write is refused because the Repository was
+// deleted ends before the verification read: no forge read for the
+// verification, no pull request search, and no report.
+// Verifies: CTRL-CORE-06.34
+func TestReconcileRepository_LegacyDeletedDuringImportSkipsVerification(t *testing.T) {
+	h := newVerifyHarness(t)
+	h.publicRepo(commitC1)
+	rp := h.registration("r1", verificationStatePending, importSourceLegacy, true)
+	h.writer.failKinds = map[string]error{"SandboxTemplate": status.Error(codes.PermissionDenied, "forbidden")}
+	h.api.getErr = status.Error(codes.NotFound, "not found")
+
+	if err := h.r.reconcileRepository(context.Background(), rp, passOptions{verify: true}); err != nil {
+		t.Fatalf("reconcile error = %v, want the pass to end with no error", err)
+	}
+	if got := h.api.reportsFor("r1"); len(got) != 0 {
+		t.Errorf("reports = %d, want none after the delete", len(got))
+	}
+	if calls := h.forge.callLog(); len(calls) != 0 {
+		t.Errorf("forge calls = %v, want none after the delete", calls)
+	}
+	if len(h.api.statusWrites) != 0 {
+		t.Errorf("status writes = %d, want 0", len(h.api.statusWrites))
+	}
+}
+
+// A report that the API server refuses because the Repository was deleted
+// while the verification read ran ends the pass with no error.
+// Verifies: CTRL-CORE-06.34
+func TestReconcileRepository_ReportRefusedForDeletedRepositoryEndsPass(t *testing.T) {
+	h := newVerifyHarness(t)
+	h.publicRepo(commitC1)
+	rp := h.registration("r1", verificationStatePending, importSourceVerifiedCommit, true)
+	h.api.outcomes["r1"] = refuse(codes.NotFound)
+	h.api.getErr = status.Error(codes.NotFound, "not found")
+	if err := h.r.reconcileRepository(context.Background(), rp, passOptions{verify: true}); err != nil {
+		t.Fatalf("reconcile error = %v, want the pass to end with no error", err)
+	}
+	if len(h.writer.upserts) != 0 {
+		t.Errorf("upserts = %v, want none", h.upserted())
+	}
+
+	// The same refusal for a Repository that still exists is reported.
+	h2 := newVerifyHarness(t)
+	h2.publicRepo(commitC1)
+	rp2 := h2.registration("r1", verificationStatePending, importSourceVerifiedCommit, true)
+	h2.api.outcomes["r1"] = refuse(codes.PermissionDenied)
+	if err := h2.r.reconcileRepository(context.Background(), rp2, passOptions{verify: true}); err == nil {
+		t.Fatal("reconcile error = nil for a live Repository, want the refused report")
+	}
+}
+
+// A status write that fails because the delete committed after the import
+// writes ends the pass with no error and records no revision.
+// Verifies: CTRL-CORE-06.34
+func TestReconcileRepository_StatusWriteAfterDeleteEndsPass(t *testing.T) {
+	writer := newFakeImportWriter()
+	repos := &fakeRepoClient{updateErr: status.Error(codes.NotFound, "not found"), getErr: status.Error(codes.NotFound, "not found")}
+	r := newReconciler(repos, &fakeResolver{token: "t"}, &fakeFetcher{fsys: twoResourceFS(t), root: "/"}, writer)
+
+	rp := repo("r1")
+	stale := "PlatformServiceAccount/old: invalid_manifest: stale"
+	rp.Status = &stale
+	if err := r.reconcileRepository(context.Background(), rp, passOptions{force: true}); err != nil {
+		t.Fatalf("reconcile error = %v, want the pass to end with no error", err)
+	}
+	if len(repos.statusWrites) != 1 {
+		t.Fatalf("status writes = %d, want the one refused write", len(repos.statusWrites))
+	}
+
+	// A failed status write of a Repository that still exists is reported.
+	repos.getErr = nil
+	repos.updateErr = status.Error(codes.Internal, "boom")
+	if err := r.reconcileRepository(context.Background(), rp, passOptions{force: true}); err == nil {
+		t.Fatal("reconcile error = nil, want the failed status write reported")
+	}
+}
+
+// A held Repository that one drift listing misses (a delete between two page
+// reads moved it past a page boundary) keeps its state while a read still
+// finds it.
+// Verifies: CTRL-CORE-06.34
+func TestRepositoryReconciler_DriftListMissKeepsLiveRepository(t *testing.T) {
+	fetcher := &fakeFetcher{fsys: twoResourceFS(t), root: "/"}
+	r1 := repo("r1")
+	repos := &fakeRepoClient{repos: []*pb.Repository{r1}}
+	r := newReconciler(repos, &fakeResolver{token: "t"}, fetcher, newFakeImportWriter())
+	r.reconcileOnce(context.Background())
+	if !r.known("r1") {
+		t.Fatal("the first pass did not see r1")
+	}
+
+	// The list misses r1, and a read of r1 still finds it.
+	missing := &missingListRepoClient{fakeRepoClient: repos}
+	r.repos = missing
+	r.reconcileOnce(context.Background())
+	if !r.known("r1") {
+		t.Error("the drift re-check dropped the state of r1, which still exists")
+	}
+	if repos.gets == 0 {
+		t.Error("the drift re-check did not confirm the delete with a read")
+	}
+}
+
+// missingListRepoClient lists no Repository and serves reads from the wrapped
+// fake.
+type missingListRepoClient struct {
+	*fakeRepoClient
+}
+
+func (m *missingListRepoClient) ListRepositories(context.Context, *pb.ListRepositoriesRequest, ...grpc.CallOption) (*pb.ListRepositoriesResponse, error) {
+	return &pb.ListRepositoriesResponse{}, nil
 }

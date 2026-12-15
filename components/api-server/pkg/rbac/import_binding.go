@@ -212,6 +212,17 @@ func ImportSourceCommit(ctx context.Context, current *string) *string {
 // Repository; a missing resolver or a lookup failure is Unavailable (retryable),
 // never a silent grant.
 func authorizeImportWrite(ctx context.Context, imports ImportRepositoryResolver) error {
+	return authorizeImportBindingLocked(ctx, imports, true)
+}
+
+// authorizeImportBinding is authorizeImportWrite for an import-scoped read: it
+// checks the reconciled-Repository binding the same way, but takes no import
+// lock, so a read is not refused while a delete of the Repository runs.
+func authorizeImportBinding(ctx context.Context, imports ImportRepositoryResolver) error {
+	return authorizeImportBindingLocked(ctx, imports, false)
+}
+
+func authorizeImportBindingLocked(ctx context.Context, imports ImportRepositoryResolver, lock bool) error {
 	repositoryID := ImportRepositoryIDFromContext(ctx)
 	if repositoryID == "" {
 		// No reconciled-Repository binding: this is not an authorized import write.
@@ -220,7 +231,7 @@ func authorizeImportWrite(ctx context.Context, imports ImportRepositoryResolver)
 	if imports == nil {
 		return status.Error(codes.Unavailable, "repository registry unavailable; cannot verify the reconciled repository")
 	}
-	if locker, ok := imports.(ImportWriteLocker); ok {
+	if locker, ok := imports.(ImportWriteLocker); ok && lock {
 		if err := locker.LockForImportWrite(ctx, repositoryID); err != nil {
 			// A delete of the Repository is in progress, or the lock failed:
 			// retryable, never a grant.

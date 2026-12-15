@@ -203,6 +203,16 @@ func TestAuthorizeImportWrite_ImportLock(t *testing.T) {
 		t.Fatalf("import write with a busy lock = %v, want Unavailable", err)
 	}
 
+	// A PlatformServiceAccount read is import-scoped too: it checks the
+	// binding and takes no lock, so a delete in progress does not refuse it.
+	locks = nil
+	if err := authorizeImportBinding(importCtx("repo-1"), imports); err != nil {
+		t.Fatalf("import-scoped binding read with a busy lock = %v, want allowed", err)
+	}
+	if len(locks) != 0 {
+		t.Fatalf("binding read took locks %v, want none", locks)
+	}
+
 	locks = nil
 	repoID := "repo-1"
 	req := &pb.ListGatewaysRequest{RepositoryId: &repoID}
