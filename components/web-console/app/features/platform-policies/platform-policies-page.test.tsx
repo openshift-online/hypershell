@@ -143,9 +143,15 @@ describe("PlatformPoliciesPage", () => {
   it("sorts the four scalar columns and leaves Applies to and Rules unsorted", async () => {
     const props = renderPage({
       listState: { ...defaultListState, page: 2, sort: "would_reject" },
+      policies: manyPlatformPolicies(25, 5),
     });
     const table = screen.getByRole("grid", { name: "Platform policies" });
-    for (const name of ["Policy", "Enforcement", "Applied", "Would reject"]) {
+    for (const name of [
+      "Policy",
+      "Enforcement",
+      "Applied",
+      "Would reject, last 24 hours",
+    ]) {
       expect(within(table).getByRole("button", { name })).toBeTruthy();
     }
     for (const name of ["Applies to", "Rules"]) {

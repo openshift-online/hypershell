@@ -581,7 +581,9 @@ describe("platform policy admin routes", () => {
     expect(within(table).getByRole("link", { name: "policy-10" })).toBeTruthy();
 
     await userEvent.click(
-      within(table).getByRole("button", { name: "Would reject" }),
+      within(table).getByRole("button", {
+        name: "Would reject, last 24 hours",
+      }),
     );
     await waitFor(() => {
       expect(router.state.location.search).toBe("?size=10&sort=would_reject");

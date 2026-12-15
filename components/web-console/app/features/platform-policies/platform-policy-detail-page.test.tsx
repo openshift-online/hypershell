@@ -214,7 +214,9 @@ describe("PlatformPolicyDetailPage", () => {
       { ...defaultGatewaysState, order: "desc" },
       "sort",
     );
-    await userEvent.click(screen.getByRole("button", { name: "Would reject" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Would reject, last 24 hours" }),
+    );
     expect(props.onGatewaysStateChange).toHaveBeenCalledWith(
       { ...defaultGatewaysState, sort: "would_reject_24h" },
       "sort",
