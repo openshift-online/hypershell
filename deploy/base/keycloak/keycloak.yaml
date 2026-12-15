@@ -273,8 +273,10 @@ spec:
 # upgrades migrated has them, and Keycloak links "service_account" as a default
 # scope of a client on each write with service accounts enabled, so the Kind
 # tests run against the client scopes of the deployed realms. They are not in
-# the realm default scope lists and no client here lists them. The service-account user has a fixed id
-# because Keycloak here runs on an in-memory store: the id is the token's
+# the realm default scope lists and no client here lists them.
+#
+# The service-account user has a fixed id because Keycloak here runs on an
+# in-memory store: the id is the token's
 # `sub`, which the registration record is keyed on, so a Keycloak restart must
 # not mint a new subject (that would turn the control plane's next
 # registration into a 409 name conflict).

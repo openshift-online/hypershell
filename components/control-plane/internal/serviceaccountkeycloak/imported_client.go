@@ -572,13 +572,30 @@ func remainingDefaultScopesError(scopes []kcClientScope) error {
 		if name == "" {
 			name = scope.ID
 		}
-		names = append(names, strconv.Quote(name))
+		names = append(names, name)
+	}
+	return &DefaultScopesRemainError{Names: names}
+}
+
+// DefaultScopesRemainError reports the default client scopes that remain
+// linked to an imported client after the second read-back (PLAT-PSA-29,
+// Default client scopes). Its message names each scope. Scope names are realm
+// configuration, not secrets, so callers can surface the message in a
+// condition or a response.
+type DefaultScopesRemainError struct {
+	Names []string
+}
+
+func (e *DefaultScopesRemainError) Error() string {
+	quoted := make([]string, 0, len(e.Names))
+	for _, name := range e.Names {
+		quoted = append(quoted, strconv.Quote(name))
 	}
 	noun := "scope"
-	if len(names) > 1 {
+	if len(quoted) > 1 {
 		noun = "scopes"
 	}
-	return fmt.Errorf("imported platform service-account client still has default client %s %s", noun, strings.Join(names, ", "))
+	return fmt.Sprintf("imported platform service-account client still has default client %s %s", noun, strings.Join(quoted, ", "))
 }
 
 // requireNoDefaultScopeLinks reads the default client scopes of the client

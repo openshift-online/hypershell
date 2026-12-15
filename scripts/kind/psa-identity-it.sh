@@ -214,11 +214,17 @@ fi
 control_plane_secret="$(kc_admin_json GET "/clients/${control_plane_uuid}/client-secret" '.value // empty')"
 for pair in "hypershell-control-plane:${control_plane_secret}" "${provisioner_id}:${provisioner_secret}"; do
   client="${pair%%:*}"
-  client_secret="${pair#*:}"
-  access_token="$(curl -fsS "${KEYCLOAK_URL}/realms/${REALM}/protocol/openid-connect/token" \
+  # The secret goes to curl in a 0600 file, not on its command line.
+  (umask 077 && printf '%s' "${pair#*:}" >"${TMP_DIR}/client-secret")
+  access_token=""
+  if token_response="$(curl -fsS "${KEYCLOAK_URL}/realms/${REALM}/protocol/openid-connect/token" \
     --data-urlencode "grant_type=client_credentials" \
     --data-urlencode "client_id=${client}" \
-    --data-urlencode "client_secret=${client_secret}" | jq -r '.access_token // empty')"
+    --data-urlencode "client_secret@${TMP_DIR}/client-secret")"; then
+    access_token="$(jq -r '.access_token // empty' <<<"${token_response}")"
+  fi
+  rm -f "${TMP_DIR}/client-secret"
+  unset token_response
   if [[ -z "${access_token}" ]]; then
     error "could not get a token for ${client}"
     exit 1
@@ -234,7 +240,7 @@ for pair in "hypershell-control-plane:${control_plane_secret}" "${provisioner_id
     exit 1
   fi
 done
-unset access_token claims control_plane_secret client_secret
+unset access_token claims control_plane_secret pair
 success "the service-account client tokens carry sub and the registrar role"
 
 header "Ensuring the realm's \"${IDP_ALIAS}\" identity provider trusts ${SA_ISSUER}"

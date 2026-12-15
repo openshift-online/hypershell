@@ -56,6 +56,8 @@ type importedKeycloak struct {
 	scopes         map[string]*importedFakeScope
 	userRealmRoles map[string][]kcRole
 	writes         []string
+	// requests records every admin request, reads included, in order.
+	requests       []string
 	secretRequests int
 	clientGrants   int
 	failMatch      func(method, path string) bool
@@ -138,6 +140,37 @@ func (f *importedKeycloak) writeLog() []string {
 	return slices.Clone(f.writes)
 }
 
+// assertDefaultScopeRemovedBeforeReadBack checks that, after the last write
+// of the client representation, the control plane removes the default client
+// scope link before it reads the client back (PLAT-PSA-29, Default client
+// scopes). The read-back can remove a link once more, so a removal in the
+// read-back alone does not show that the convergence ran after the last write.
+func (f *importedKeycloak) assertDefaultScopeRemovedBeforeReadBack(t *testing.T, clientUUID string) {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	clientPath := "/admin/realms/realm/clients/" + clientUUID
+	removal := "DELETE " + clientPath + "/default-client-scopes/" + f.relinkScopeID
+	last := -1
+	for i, request := range f.requests {
+		if request == "PUT "+clientPath {
+			last = i
+		}
+	}
+	if last < 0 {
+		t.Fatalf("no write of the client representation in %v", f.requests)
+	}
+	for _, request := range f.requests[last+1:] {
+		switch request {
+		case removal:
+			return
+		case "GET " + clientPath:
+			t.Fatalf("the client was read back before the default client scope was removed after the last write: %v", f.requests[last:])
+		}
+	}
+	t.Fatalf("no default client scope removal after the last write: %v", f.requests[last:])
+}
+
 func (f *importedKeycloak) scopeNames(ids []string) []string {
 	names := []string{}
 	for _, id := range ids {
@@ -187,6 +220,7 @@ func (f *importedKeycloak) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"invalid_client"}`, http.StatusUnauthorized)
 		return
 	}
+	f.requests = append(f.requests, r.Method+" "+r.URL.Path)
 	if r.Method != http.MethodGet {
 		f.writes = append(f.writes, r.Method+" "+r.URL.Path)
 	}
@@ -1082,6 +1116,7 @@ func TestConvergeImportedClientRemovesDefaultScopeLinkedOnTheLastWrite(t *testin
 		}
 	}
 	f.mu.Unlock()
+	f.assertDefaultScopeRemovedBeforeReadBack(t, result.ClientUUID)
 
 	// An owner disables and enables the account: each enabled-state write
 	// links service_account again, and SetEnabled removes the link.
@@ -1130,6 +1165,7 @@ func TestConvergeImportedClientPassRemovesDefaultScopeLinkedOnRepair(t *testing.
 	if !pass.Changed {
 		t.Errorf("repair result = %#v, want a change", pass)
 	}
+	f.assertDefaultScopeRemovedBeforeReadBack(t, result.ClientUUID)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	assertImportedClientConfiguration(t, f, f.clients[result.ClientUUID], true)
@@ -1210,6 +1246,33 @@ func TestSetPlatformServiceAccountEnabledFailsNamingADefaultScopeThatRemains(t *
 	}
 }
 
+// SetEnabled removes the default client scope that its write links, and then
+// reads the links back with at most one more removal. Keycloak links
+// service_account again after the first removal here, so SetEnabled succeeds
+// only when it removes the link both after the write and in the read-back.
+// Verifies: PLAT-PSA-29.22
+func TestSetPlatformServiceAccountEnabledRemovesTheLinkThenReadsBack(t *testing.T) {
+	f := newImportedKeycloak(t)
+	f.addBuiltInScopes(0)
+	client := f.client()
+	result, err := client.ConvergeImportedClient(t.Context(), f.spec())
+	if err != nil {
+		t.Fatalf("ConvergeImportedClient() error = %v", err)
+	}
+	f.mu.Lock()
+	f.relinkRemovals = 1
+	f.mu.Unlock()
+	if err := client.SetPlatformServiceAccountEnabled(t.Context(), result.ClientUUID, importedTestAccountID, false); err != nil {
+		t.Fatalf("SetPlatformServiceAccountEnabled() error = %v", err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.relinkRemovals != 0 {
+		t.Fatalf("relink removals left = %d; the test did not relink after the first removal", f.relinkRemovals)
+	}
+	assertImportedClientConfiguration(t, f, f.clients[result.ClientUUID], false)
+}
+
 func TestRemainingDefaultScopesErrorNamesEachScope(t *testing.T) {
 	cases := []struct {
 		scopes []kcClientScope
@@ -1220,7 +1283,12 @@ func TestRemainingDefaultScopesErrorNamesEachScope(t *testing.T) {
 		{[]kcClientScope{{ID: "scope-id"}}, `still has default client scope "scope-id"`},
 	}
 	for _, tc := range cases {
-		if got := remainingDefaultScopesError(tc.scopes).Error(); !strings.HasSuffix(got, tc.want) {
+		err := remainingDefaultScopesError(tc.scopes)
+		var remain *DefaultScopesRemainError
+		if !errors.As(err, &remain) {
+			t.Errorf("remainingDefaultScopesError(%v) = %T, want *DefaultScopesRemainError", tc.scopes, err)
+		}
+		if got := err.Error(); !strings.HasSuffix(got, tc.want) {
 			t.Errorf("remainingDefaultScopesError(%v) = %q, want suffix %q", tc.scopes, got, tc.want)
 		}
 	}
