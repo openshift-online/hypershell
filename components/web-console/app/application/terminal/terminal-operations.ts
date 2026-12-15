@@ -55,7 +55,11 @@ export class HsctlRuntimeError extends Error {
 export interface HsctlRuntime {
   cancel(): void;
   load(onProgress: (progress: HsctlLoadProgress) => void): Promise<void>;
-  run(argv: readonly string[]): Promise<HsctlRunResult>;
+  /**
+   * Runs one command. `stdin`, when given, is the body of the command's
+   * here-document (WEB-TERM-15, CLI-WASM-02).
+   */
+  run(argv: readonly string[], stdin?: string): Promise<HsctlRunResult>;
 }
 
 /** Driven port: is the console session still usable (WEB-TERM-10)? */
@@ -103,7 +107,11 @@ export interface TerminalOperations {
     onProgress: (progress: HsctlLoadProgress) => void,
   ): Promise<TerminalLoadOutcome>;
   refuseCommand(reason: TerminalRefusalReason): void;
-  runCommand(argv: readonly string[]): Promise<TerminalCommandOutcome>;
+  /** `stdin` is a here-document body; it never enters a probe (WEB-TERM-13). */
+  runCommand(
+    argv: readonly string[],
+    stdin?: string,
+  ): Promise<TerminalCommandOutcome>;
 }
 
 export interface TerminalOperationDependencies {
@@ -219,7 +227,7 @@ export function createTerminalOperations({
         ),
       );
     },
-    async runCommand(argv) {
+    async runCommand(argv, stdin) {
       const context = newContext();
       const commandPath = hsctlCommandPathOf(argv);
       const start = runtimeContext.elapsedMilliseconds();
@@ -239,7 +247,9 @@ export function createTerminalOperations({
       };
       inProgress = command;
       try {
-        const result = await runtime.run(argv);
+        const result = await (stdin === undefined
+          ? runtime.run(argv)
+          : runtime.run(argv, stdin));
         let sessionExpired = false;
         if (result.exitCode !== 0 && !command.cancelRequested) {
           const cancelled = new Promise<boolean>((resolve) => {

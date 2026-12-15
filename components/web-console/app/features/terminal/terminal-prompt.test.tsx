@@ -3,14 +3,31 @@ import { createRef, useRef, useState } from "react";
 import { IntlProvider } from "react-intl";
 import { describe, expect, it, vi } from "vitest";
 
+import { planPaste } from "../../application/terminal/here-document";
 import { analyzeCommandLine } from "../../application/terminal/hsctl-command-line";
 import { englishMessages } from "../../i18n/catalog";
 import { TerminalPrompt, type TerminalPromptProps } from "./terminal-prompt";
+import type { TerminalPaste, TerminalPasteOutcome } from "./terminal-store";
+
+/** The store's paste outcome at the `$` prompt with no here-document. */
+function pasteAsLine(paste: TerminalPaste): TerminalPasteOutcome {
+  const plan = planPaste(
+    paste.value,
+    paste.selectionStart,
+    paste.selectionEnd,
+    paste.text,
+    null,
+  );
+  return plan.kind === "line"
+    ? { cursor: plan.cursor, kind: "edit", value: plan.value }
+    : { kind: "refused" };
+}
 
 function renderPrompt(overrides: Partial<TerminalPromptProps> = {}) {
   const props: TerminalPromptProps = {
     acceptsCommands: true,
-    commandHistory: ["list gateways"],
+    commandHistory: [{ hereDocument: null, line: "list gateways" }],
+    hereDocument: null,
     inputRef: createRef<HTMLInputElement>(),
     isRunning: false,
     onCancel: vi.fn(),
@@ -18,6 +35,8 @@ function renderPrompt(overrides: Partial<TerminalPromptProps> = {}) {
     onClear: vi.fn(),
     onFocusChange: vi.fn(),
     onInterrupt: vi.fn(),
+    onPaste: vi.fn(pasteAsLine),
+    onRecall: vi.fn(),
     onSubmit: vi.fn(() => true),
     value: "describe gateway g1",
     ...overrides,
@@ -48,6 +67,7 @@ function StatefulPrompt({
       <TerminalPrompt
         acceptsCommands
         commandHistory={[]}
+        hereDocument={null}
         inputRef={inputRef}
         isRunning={false}
         onCancel={vi.fn()}
@@ -55,6 +75,8 @@ function StatefulPrompt({
         onClear={vi.fn()}
         onFocusChange={vi.fn()}
         onInterrupt={vi.fn()}
+        onPaste={pasteAsLine}
+        onRecall={vi.fn()}
         onSubmit={onSubmit}
         value={value}
       />
@@ -215,6 +237,7 @@ describe("TerminalPrompt", () => {
         "--placement-exclude-selector",
         "runtime/kata",
       ],
+      hereDocument: null,
       kind: "run",
     });
 
@@ -236,5 +259,110 @@ describe("TerminalPrompt", () => {
         clipboardData: { getData: () => "list gateways" },
       }),
     ).toBe(true);
+  });
+
+  // Verifies: WEB-TERM-15.02, WEB-TERM-12
+  it("shows the continuation prompt, the pending block, and the delimiter in the description", () => {
+    const { input, props } = renderPrompt({
+      hereDocument: {
+        argv: ["apply", "-f", "-"],
+        bodyBytes: 29,
+        bodyLines: ["kind: Repository", "<b>bold</b>"],
+        commandLine: "apply -f - <<EOF",
+        delimiter: "EOF",
+        kind: "collecting",
+        quoted: false,
+      },
+      value: "",
+    });
+
+    const block = screen.getByRole("region", { name: "Here-document lines" });
+    // The input shows the continuation prompt in place of $.
+    const inputSymbols = screen
+      .getAllByText(">")
+      .filter((element) => !block.contains(element));
+    expect(inputSymbols).toHaveLength(1);
+    // Only the command line in the pending block keeps the $ prompt.
+    expect(
+      screen.getAllByText("$").every((element) => block.contains(element)),
+    ).toBe(true);
+    expect(block.textContent).toContain("apply -f - <<EOF");
+    expect(block.textContent).toContain("kind: Repository");
+    // Body text renders as text, never as markup (WEB-TERM-12).
+    expect(block.textContent).toContain("<b>bold</b>");
+    expect(block.querySelector("b")).toBeNull();
+
+    const describedBy = input.getAttribute("aria-describedby") ?? "";
+    const description = document.getElementById(describedBy)?.textContent;
+    expect(description).toContain("EOF");
+    expect(description).toContain("Ctrl+C");
+
+    // Recall does nothing at the continuation prompt (WEB-TERM-05).
+    expect(fireEvent.keyDown(input, { key: "ArrowUp" })).toBe(false);
+    expect(props.onChange).not.toHaveBeenCalled();
+    expect(props.onRecall).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-TERM-15.07
+  it("recalls a here-document entry and shows its body and delimiter", () => {
+    const entry = {
+      hereDocument: {
+        bodyBytes: 5,
+        bodyLines: ["a: 1"],
+        delimiter: "EOF",
+      },
+      line: "apply -f - <<'EOF'",
+    };
+    const { input, props } = renderPrompt({
+      commandHistory: [entry],
+      value: "",
+    });
+
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    expect(props.onRecall).toHaveBeenCalledWith(entry);
+    expect(props.onChange).toHaveBeenCalledWith("apply -f - <<'EOF'");
+  });
+
+  // Verifies: WEB-TERM-15.07
+  it("shows a recalled body with its delimiter line and describes Enter", () => {
+    const { input } = renderPrompt({
+      hereDocument: {
+        body: { bodyBytes: 5, bodyLines: ["a: 1"], delimiter: "EOF" },
+        kind: "recalled",
+      },
+      value: "apply -f - <<'EOF'",
+    });
+
+    const block = screen.getByRole("region", { name: "Here-document lines" });
+    expect(block.textContent).toContain("a: 1");
+    expect(block.textContent).toContain("EOF");
+    const describedBy = input.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(describedBy)?.textContent).toContain(
+      "Recalled command",
+    );
+  });
+
+  // Verifies: WEB-TERM-15.01, WEB-TERM-15.08
+  it("hands a multi-line paste to the store and keeps the line when it is refused", () => {
+    const onPaste = vi.fn<(paste: TerminalPaste) => TerminalPasteOutcome>(
+      () => ({ kind: "refused" }),
+    );
+    const { input, props } = renderPrompt({ onPaste, value: "" });
+
+    expect(
+      fireEvent.paste(input, {
+        clipboardData: {
+          getData: () => "apply -f - <<'EOF'\nx\nEOF\nversion",
+        },
+      }),
+    ).toBe(false);
+    expect(onPaste).toHaveBeenCalledWith({
+      selectionEnd: 0,
+      selectionStart: 0,
+      text: "apply -f - <<'EOF'\nx\nEOF\nversion",
+      value: "",
+    });
+    expect(props.onChange).not.toHaveBeenCalled();
+    expect(props.onSubmit).not.toHaveBeenCalled();
   });
 });

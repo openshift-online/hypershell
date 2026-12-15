@@ -1284,6 +1284,7 @@ describe("runbook hsctl commands", () => {
             label,
           ]),
         ],
+        hereDocument: null,
         kind: "run",
       });
     }
