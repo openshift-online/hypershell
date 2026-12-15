@@ -74,7 +74,10 @@ The command fetches the controller image's OCE source revision into
 helpers. No preexisting checkout is required. Setup requires the
 namespace-aware network helper from
 [OCE PR #4954](https://github.com/openclaw/openclaw-enterprise/pull/4954)
-and stops if the source lacks `--openshell-namespace`. Images resolved before
+and stops if the source lacks `--openshell-namespace`. Setup runs that helper
+through [`service-policies.py`](service-policies.py), which points its Workspace
+namespace selectors at the HyperShell gateway's ID instead of the fixed ID of
+OCE's quickstart gateway. Images resolved before
 2026-11-20 predate that fix. Because setup reuses the state that matches a live
 cluster, recover by deleting and recreating the cluster as described in
 [Remove or recreate the environment](#remove-or-recreate-the-environment).
@@ -92,13 +95,13 @@ All components run in the Docker kind cluster **`hypershell-oce`**:
 | Component | Responsibility |
 | --- | --- |
 | HyperShell | Provides its API and web console, backed by development Keycloak and PostgreSQL. Provisions the shared `dev-gateway` OpenShell gateway and its database. |
-| OpenShell gateway | Runs Agent harnesses for OCE in operator workspace mode. HyperShell continues to own and reconcile it. |
+| OpenShell gateway | Runs Agent harnesses for OCE as an ordinary `managed` gateway: OpenShell creates each Harness Workspace. HyperShell continues to own and reconcile it. OCE signs in as the gateway service account `oce` (`openshell-admin`). |
 | OCE | Runs its API, workers, and browser listener in `oce-system`. Manages tenant namespaces, Agent configuration, deployments, and per-Agent OpenClaw gateways. |
 | `codex-test` Agent | Runs Codex in dedicated execution mode with `gpt-6-luna`, scoped EnMaaS credentials, and the native Agent UI enabled. |
 
 The cluster uses kind's built-in networking and NetworkPolicy enforcement.
-Runtime admission rules constrain the workloads OCE can launch. Network grants
-allow the required Agent and gateway connections; the shared gateway's external
+Network grants allow the required Agent and gateway connections, and OCE's
+controller may reach only the gateway and the Keycloak token endpoint; the shared gateway's external
 access is limited to the kind ingress proxy's current IP addresses.
 
 ## How the command works
@@ -111,25 +114,31 @@ The Makefile invokes [`up.sh`](up.sh), which runs these stages in order:
 2. **Start HyperShell.** Create kind using [`kind.yaml`](kind.yaml), then run
    the existing `make kind-up` workflow with seeding deferred. It uses registry
    images by default and honors the same local-build settings as `make kind-up`.
-   Prepare the operator RuntimeClass and controller trust settings, then create
-   `dev-gateway` with `hsctl create gateway --operator-workspaces` through
-   `make kind-seed SEED_OPERATOR_WORKSPACES=true SEED_STRICT=true`. Wait for the
-   gateway to become ready. Reruns reuse an existing operator gateway and reject
-   an existing gateway in another mode; the API default stays `managed`.
+   Apply the controller's sandbox Pod label allowlist
+   ([`hypershell-controller.yaml`](hypershell-controller.yaml)), then create
+   `dev-gateway` with `make kind-seed SEED_STRICT=true`. Wait for the gateway
+   to become ready. [`gateway-identity.sh`](gateway-identity.sh) then creates the
+   gateway service account `oce` with the `openshell-admin` role and saves its
+   one-time credential bundle in the state directory. Reruns reuse the gateway
+   and the saved bundle, and reject a gateway that is not in `managed` mode.
 3. **Prepare OCE.** [`pull-oce.sh`](pull-oce.sh) pulls the latest controller and
    runtime images from Quay into Docker and kind, fetches the matching source,
-   applies the namespace helper fix, and builds the `occ` CLI. It saves immutable
+   checks that it has the namespace-aware network helper, and builds the `occ`
+   CLI. It saves immutable
    image digests before importing into kind or preparing source, so retries use
    the same images even if `latest` moves.
 4. **Install and connect OCE.** [`install-oce.sh`](install-oce.sh) prepares
    configuration, credentials, the
-   database, and the Helm installation. [`activate-oce.sh`](activate-oce.sh)
+   database, and the Helm installation. OCE authenticates to the gateway with
+   OIDC client credentials for the `oce` service account. [`activate-oce.sh`](activate-oce.sh)
    connects OCE to the HyperShell-owned gateway and configures tenant access.
    [`browser-access.sh`](browser-access.sh) sets up the OCE HTTPS listener.
 5. **Create and test Codex.** [`seed-agent.sh`](seed-agent.sh) configures the
-   EnMaaS Responses endpoint and registers the key. It uses OCE's provisioning
-   API to create `codex-test`, its configuration, permissions, and first
-   deployment. It applies the Agent's network grants, waits for the active
+   EnMaaS Responses endpoint and allows only the stock Codex binary to reach it.
+   It creates a Static Connection Template for `POST /v1/responses` on EnMaaS and
+   registers the key with OCE's TokenService as a static Source linked to that
+   Template. It then creates `codex-test`, its configuration and permissions, and
+   deploys it once. It applies the Agent's network grants, waits for the active
    revision, and requires a reply containing `OCE_READY`.
 6. **Verify and print access details.** [`access.sh`](access.sh) starts or
    reuses the loopback OCE forward, verifies OCE HTTPS, HyperShell login, and
@@ -193,7 +202,7 @@ the deployed model credential; use OCE's credential rotation flow.
 | Setup stops partway through | Read the stage and error above the final failure message. Resolve it and rerun the same make command. State is preserved. |
 | Port `18443` is occupied | Inspect the listener. Setup reuses a forward only if its HTTPS response validates against this installation's CA; it does not replace an unrelated process. |
 | No saved installation matches the running cluster | Recover the cluster's original state. Setup refuses to adopt an unrecorded cluster or guess between multiple matching copies. |
-| Codex deployment fails | Inspect the deployment in OCE and the saved `codex-provision-status.json`. Fix its reported error before retrying in OCE; the command does not create repeated revisions to mask a failure. |
+| Codex deployment fails | Inspect the deployment in OCE and the saved `requested-revision`. Fix its reported error before retrying in OCE; the command does not create repeated revisions to mask a failure. |
 | A credential write is reported as unconfirmed | Read back the OCE resource before retrying, as explained below. Do not delete a pending record blindly. |
 
 If you moved state outside the managed directory or have multiple copies, pass
@@ -201,12 +210,12 @@ If you moved state outside the managed directory or have multiple copies, pass
 its cluster identity and remembers the choice. This is a recovery override;
 normal setup and recreation do not require it.
 
-The Secret and credential-source APIs do not provide idempotency keys. If a
-response is lost, setup retains `codex-secret.json.pending` or
-`codex-source.json.pending` and stops. Read back the corresponding resource and
+The Template, Source, configuration, Agent, role, and access-binding APIs do
+not provide idempotency keys. If a response is lost, setup retains the matching
+`codex-*.json.pending` record and stops. Read back the corresponding resource and
 save its confirmed response as the matching `.json` file. Remove a pending
-record only after confirming that the resource was not created. Agent
-provisioning uses a saved request ID and can resume after a lost response.
+record only after confirming that the resource was not created. Setup deploys
+once and records `requested-revision`; reruns wait for that revision.
 
 For individual commands, database checks, networking diagnosis, and installation
 receipts, see the [manual setup and recovery runbook](manual-setup.md).

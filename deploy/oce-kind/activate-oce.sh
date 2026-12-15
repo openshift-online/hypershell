@@ -11,7 +11,11 @@ INSTALLATION_FILE="$RUN_DIR/installation.json" VALUES_FILE="$RUN_DIR/values.json
 OCC_SERVICE_KEY_FILE="$RUN_DIR/initial-admin-service-key.json"
 assets="$OCE_REPO/docs/snippets/openshell-quickstart/kubernetes"
 read -r GATEWAY_NAMESPACE < "$RUN_DIR/gateway-namespace"
-cp "$OCE_REPO/docs/snippets/openshell-quickstart/request.mjs" "$RUN_DIR/request.mjs"
+cp "$OCE_REPO/docs/snippets/openshell-quickstart/request.mts" "$RUN_DIR/request.mts"
+# OCE's network helper, wrapped to select this HyperShell gateway's Workspace namespaces.
+mkdir -p "$RUN_DIR/kubernetes"
+cp "$assets/service-policies.py" "$RUN_DIR/kubernetes/oce-service-policies.py"
+cp "$(dirname -- "${BASH_SOURCE[0]}")/service-policies.py" "$RUN_DIR/kubernetes/service-policies.py"
 source "$OCE_REPO/docs/snippets/openshell-quickstart/operator-session.sh"
 export ENVOY_IMAGE=docker.io/envoyproxy/envoy:distroless-v1.36.6@sha256:947974108bb93df64469fedaa0ab7191cdf86c608217d6ff9b497c4e96ff1069
 kube -n "$PLATFORM_NS" patch envoyproxy oce-agent-gateways --type=merge \
@@ -44,11 +48,7 @@ for attempt in {1..60}; do
   sleep 3
 done
 kube get ns "$tenant" -o json | jq -e '.metadata.labels["pod-security.kubernetes.io/enforce"]=="restricted"' >/dev/null
-kube -n "$tenant" create role oce-workspace-provisioner \
-  --verb=get,list,watch,create,update,patch,delete --resource=roles,rolebindings --dry-run=client -o json |
-  jq '.rules += [{apiGroups:["rbac.authorization.k8s.io"],resources:["roles"],resourceNames:["openshell-workspace-sandbox"],verbs:["bind","escalate"]}]' | kube apply -f -
-kube -n "$tenant" create rolebinding oce-workspace-provisioner --role=oce-workspace-provisioner \
-  --serviceaccount=oce-system:openclaw-enterprise-worker --dry-run=client -o json | kube apply -f -
+# OpenShell owns each Harness Workspace on the managed gateway; OCE needs only its own tenant roles.
 for binding in api:oce-api-secrets:oce-openclaw-tenant-api api:oce-api-configuration:oce-openclaw-tenant-configuration worker:openclaw-enterprise-worker:oce-openclaw-tenant-worker; do
   IFS=: read -r role name clusterrole <<< "$binding"
   kube -n "$tenant" create rolebinding "$name" --clusterrole="$clusterrole" \
@@ -58,7 +58,7 @@ for attempt in {1..60}; do
   request GET "/namespaces/$namespace" > "$RUN_DIR/namespace-proof.json"
   if jq -e '.data.status=="ready"' "$RUN_DIR/namespace-proof.json" >/dev/null; then
     # Supervisors fetch startup policy before any per-Agent Service grants exist.
-    python3 "$assets/service-policies.py" --tenant "$tenant" --namespace-id "$namespace" \
+    python3 "$RUN_DIR/kubernetes/service-policies.py" --tenant "$tenant" --namespace-id "$namespace" \
       --openshell-namespace "$GATEWAY_NAMESPACE" > "$RUN_DIR/namespace-service-peers.json"
     kube apply -f "$RUN_DIR/namespace-service-peers.json"
     printf 'OCE Namespace ready: %s (%s)\n' "$namespace" "$tenant"

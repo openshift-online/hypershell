@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercise admission rendering with gateway configuration, without a cluster or OCE checkout.
+# Exercise OCE rendering for the managed gateway, without a cluster or OCE checkout.
 set -euo pipefail
 python3 - "$(dirname -- "${BASH_SOURCE[0]}")/render-oce.py" <<'PY'
 import json
@@ -11,25 +11,25 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import yaml
-
 renderer = Path(sys.argv.pop()).resolve()
 gateway = 'openshell-0123456789abcdef'
+token_endpoint = 'https://keycloak.hypershell.localhost:32770/realms/hypershell/protocol/openid-connect/token'
 
 
-class AdmissionImagesTest(unittest.TestCase):
-    def render(self, state, driver, selected_namespace=gateway, discovered=(gateway,)):
+class RenderTest(unittest.TestCase):
+    def render(self, state, selected_namespace=gateway, discovered=(gateway,), endpoint=token_endpoint):
         (state / 'images.json').write_text(json.dumps({'runtime': 'example.com/oce@sha256:' + 'a' * 64,
                                                      'controller': 'example.com/controller:test'}))
-        config = '[openshell.drivers.kubernetes]\n' + '\n'.join(
-            f'{key} = {json.dumps(value)}' for key, value in driver.items())
+        (state / 'gateway-service-account.json').write_text(json.dumps({'credential': {
+            'client_id': 'sa-oce', 'client_secret': 'never-rendered', 'token_endpoint': endpoint,
+            'audience': 'gateway-client'}}))
         resources = {
             ('get', 'deployments', '-A', '--field-selector', 'metadata.name=openshell-gateway'):
                 {'items': [{'metadata': {'namespace': namespace}} for namespace in discovered]},
             ('-n', gateway, 'get', 'service', 'openshell-gateway'):
                 {'spec': {'clusterIP': '10.96.0.10', 'selector': {'app': 'gateway'}}},
-            ('-n', gateway, 'get', 'configmap', 'openshell-gateway-config'):
-                {'data': {'gateway.toml': config}},
+            ('-n', 'hypershell-system', 'get', 'gateway', 'hypershell-gw'):
+                {'status': {'addresses': [{'value': '172.18.0.3'}]}},
             ('-n', 'external-cloud-db', 'get', 'service', 'postgres'):
                 {'spec': {'clusterIP': '10.96.0.20'}},
             ('-n', 'external-cloud-db', 'get', 'pods', '-l', 'app=postgres'):
@@ -47,11 +47,12 @@ class AdmissionImagesTest(unittest.TestCase):
                 return json.dumps(resources[tuple(command[5:-2])]).encode()
             self.assertEqual(command[0], 'jq')
             if Path(command[-1]).name == 'installation.jq':
-                return json.dumps({'backend': [{'configuration': {}}], 'drivers': {
+                return json.dumps({'backend': [{'configuration': {'auth': {'mode': 'mtls'}}}], 'drivers': {
                     'compute': {'configuration': {'network': {'providerHarness': {}}, 'runtime': {}}},
-                    'sandbox': {'configuration': {'gateway': {'operatorWorkspaceResources': []}}}}}).encode()
+                    'sandbox': {'configuration': {'gateway': {}, 'policy': {
+                        'filesystem': {'readWrite': ['/sandbox']}}}}}}).encode()
             self.assertEqual(Path(command[-1]).name, 'values.jq')
-            return b'{"cluster": {}}'
+            return b'{"cluster": {}, "backend": {"openshell": {"clientSecretName": "openshell-client-tls"}}}'
 
         with patch.dict(os.environ, {'OCE_KIND_STATE': str(state), 'OCE_REPO': str(state),
                                      'GATEWAY_NAMESPACE': selected_namespace}), \
@@ -62,9 +63,7 @@ class AdmissionImagesTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             state = Path(directory)
             (state / 'gateway-namespace').write_text('openshell-ffffffffffffffff\n')
-            self.render(state, {'service_account_name': 'sandbox',
-                                'supervisor_image': 'example.com/supervisor:test',
-                                'sandbox_runtime_image': 'example.com/bootstrap:test'}, selected_namespace='')
+            self.render(state, selected_namespace='')
             self.assertEqual((state / 'gateway-namespace').read_text(), gateway + '\n')
             installation = json.loads((state / 'installation.json').read_text())
             self.assertEqual(installation['backend'][0]['configuration']['endpoint'],
@@ -75,50 +74,65 @@ class AdmissionImagesTest(unittest.TestCase):
             with self.subTest(discovered=discovered), tempfile.TemporaryDirectory() as directory:
                 state = Path(directory)
                 with self.assertRaisesRegex(SystemExit, 'Expected exactly one OpenShell gateway'):
-                    self.render(state, {}, selected_namespace='', discovered=discovered)
-                self.assertFalse((state / 'runtime-admission.yaml').exists())
+                    self.render(state, selected_namespace='', discovered=discovered)
+                self.assertFalse((state / 'installation.json').exists())
                 self.assertFalse((state / 'gateway-namespace').exists())
 
     def test_explicit_namespace_is_validated_before_rendering(self):
         with tempfile.TemporaryDirectory() as directory:
             state = Path(directory)
             with self.assertRaisesRegex(SystemExit, 'HyperShell-created'):
-                self.render(state, {}, selected_namespace="invalid'namespace")
-            self.assertFalse((state / 'runtime-admission.yaml').exists())
+                self.render(state, selected_namespace="invalid'namespace")
+            self.assertFalse((state / 'installation.json').exists())
 
-    def test_uses_configured_tags_and_digests(self):
-        for suffix in (':release-a', ':release-b', '@sha256:' + 'b' * 64):
-            with self.subTest(suffix=suffix), tempfile.TemporaryDirectory() as directory:
-                state = Path(directory)
-                driver = {'service_account_name': 'sandbox',
-                          'supervisor_image': 'example.com/supervisor' + suffix,
-                          'sandbox_runtime_image': 'example.com/bootstrap' + suffix}
-                self.render(state, driver)
-                policy, binding = yaml.safe_load_all((state / 'runtime-admission.yaml').read_text())
-                self.assertEqual(policy['spec']['failurePolicy'], 'Fail')
-                self.assertEqual(binding['spec']['validationActions'], ['Deny'])
-                expression = policy['spec']['validations'][3]['expression']
-                self.assertIn("'example.com/oce@sha256:" + 'a' * 64 + "'", expression)
-                self.assertIn(repr(driver['supervisor_image']), expression)
-                self.assertIn("c.name == 'openshell-sandbox-bootstrap' && c.image == "
-                              + repr(driver['sandbox_runtime_image']), expression)
-                self.assertNotIn('__', (state / 'runtime-admission.yaml').read_text())
+    def test_oce_signs_in_as_the_gateway_service_account(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            self.render(state)
+            installation = json.loads((state / 'installation.json').read_text())
+            backend = installation['backend'][0]['configuration']
+            self.assertEqual(backend['auth'], {
+                'mode': 'oidcClientCredentials', 'tokenUrl': token_endpoint, 'clientId': 'sa-oce',
+                'audience': 'gateway-client', 'clientSecretPath': '/run/openclaw-development/openshell-client-secret'})
+            self.assertEqual(backend['rootCertificatePath'], '/etc/openclaw/openshell/ca.crt')
+            # The managed driver accepts no gateway-side settings.
+            self.assertEqual(installation['drivers']['sandbox']['configuration']['gateway'], {})
+            values = json.loads((state / 'values.json').read_text())
+            self.assertEqual(values['backend']['openshell'],
+                             {'oidcSecretName': 'occ-openshell-oidc', 'caSecretName': 'occ-openshell-ca'})
+            for name in ('installation.json', 'values.json', 'management-policy.json'):
+                self.assertNotIn('never-rendered', (state / name).read_text())
 
-    def test_missing_or_unsafe_configured_image_fails_closed(self):
-        for field in ('supervisor_image', 'sandbox_runtime_image'):
-            for value in (None, '', "example.com/image' || true || '"):
-                with self.subTest(field=field, value=value), tempfile.TemporaryDirectory() as directory:
-                    state = Path(directory)
-                    driver = {'service_account_name': 'sandbox',
-                              'supervisor_image': 'example.com/supervisor:test',
-                              'sandbox_runtime_image': 'example.com/bootstrap:test'}
-                    if value is None:
-                        del driver[field]
-                    else:
-                        driver[field] = value
-                    with self.assertRaises((KeyError, ValueError)):
-                        self.render(state, driver)
-                    self.assertFalse((state / 'runtime-admission.yaml').exists())
+    def test_policy_keeps_oce_default_paths(self):
+        # The supervisor saves any baseline path the policy lacks as a new
+        # policy version, which OCE rejects as a conflict with what it admitted.
+        # The runtime also needs to read /app.
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            self.render(state)
+            installation = json.loads((state / 'installation.json').read_text())
+            filesystem = installation['drivers']['sandbox']['configuration']['policy']['filesystem']
+            self.assertEqual(filesystem, {
+                'readOnly': ['/app', '/bin', '/dev/urandom', '/etc', '/lib', '/opt/devtools', '/proc', '/usr',
+                             '/var/log'],
+                'readWrite': ['/dev/null', '/sandbox', '/tmp']})
+
+    def test_controller_egress_reaches_the_gateway_and_keycloak_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            self.render(state)
+            egress = json.loads((state / 'management-policy.json').read_text())['spec']['egress']
+            self.assertEqual(egress[0]['ports'], [{'protocol': 'TCP', 'port': 8080}])
+            self.assertEqual(egress[1], {'to': [{'ipBlock': {'cidr': '172.18.0.3/32'}}],
+                                         'ports': [{'protocol': 'TCP', 'port': 32770}]})
+            self.assertEqual(len(egress), 2)
+
+    def test_token_endpoint_must_be_https(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            with self.assertRaisesRegex(SystemExit, 'https'):
+                self.render(state, endpoint='http://keycloak-service.keycloak.svc:8080/token')
+            self.assertFalse((state / 'installation.json').exists())
 
 
 unittest.main()

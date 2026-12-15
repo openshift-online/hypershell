@@ -641,6 +641,8 @@ on restricted-egress clusters. The control plane SHALL NOT set a workload image.
 
 The chart renders `server_sans` from the `serverDnsNames` on the Gateway resource. The gateway derives its exposed-service base domains from wildcard SANs in this list: it strips the `*.` prefix and uses the remainder as the base domain for ExposeService URLs (`<sandbox>--<service>.<base-domain>`). Without a wildcard SAN naming its external domain, the gateway cannot generate correct external service URLs and falls back to internal base domains.
 
+The control plane SHALL append `*.openshell.localhost` to the server DNS name values of every Gateway, in every workspace mode, unless the list already holds it. In-cluster clients, such as OpenClaw Enterprise, reach sandbox services as `<workspace>--<sandbox>.openshell.localhost` on the gateway's TLS port (gateway service routing, OSG-ROUT-13), so the server certificate must cover that name. OpenShell always adds `openshell.localhost` as the last service-routing base domain, after the domains it derives from wildcard SANs. Appending the SAN last therefore leaves the base domain used for ExposeService URLs unchanged.
+
 For a Gateway that opts in via `route.certificate`, the reconciler SHALL add both `gw-<ns>.<base-domain>` and `*.gw-<ns>.<base-domain>` to the server DNS name values, so the chart renders them into `server_sans`, so exposed-service URLs are served under the Gateway's own domain subtree and covered by the per-gateway wildcard certificate (see [`openshell-gateway-tls.spec.md`](./openshell-gateway-tls.spec.md) § Per-Gateway External Certificate).
 
 #### Sandbox Runtime Class (optional)

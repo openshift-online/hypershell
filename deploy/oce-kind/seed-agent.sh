@@ -13,10 +13,24 @@ export OCC_SERVICE_KEY_FILE="$RUN_DIR/initial-admin-service-key.json"
 exec 9>"$RUN_DIR/seed-agent.lock"
 flock -n 9 || { echo 'Another Codex seed is running.' >&2; exit 1; }
 assets="$OCE_REPO/docs/snippets/openshell-quickstart"
-cp "$assets/request.mjs" "$RUN_DIR/request.mjs"
+cp "$assets/request.mts" "$RUN_DIR/request.mts"
+# The upstream helper allows only Namespace paths; the EnMaaS Static Template is created at /connection-templates.
+python3 -c '
+import sys
+from pathlib import Path
+path = Path(sys.argv[1])
+old = "const namespacePath = /^\\/namespaces(?:\\/|$)/;"
+text = path.read_text()
+if text.count(old) != 1:
+    raise SystemExit("Unexpected OCE request helper; cannot allow /connection-templates.")
+path.write_text(text.replace(old, "const namespacePath = /^\\/(?:namespaces|connection-templates)(?:\\/|$)/;"))
+' "$RUN_DIR/request.mts"
 mkdir -p "$RUN_DIR/kubernetes"
-cp "$assets/kubernetes/"{service-policies.py,trusted-envoy-peers.sh} "$RUN_DIR/kubernetes/"
-cp "$OCE_REPO/docs/assets/openshell-quickstart/chat.mjs" "$RUN_DIR/chat.mjs"
+cp "$assets/kubernetes/trusted-envoy-peers.sh" "$RUN_DIR/kubernetes/"
+# OCE's network helper, wrapped to select this HyperShell gateway's Workspace namespaces.
+cp "$assets/kubernetes/service-policies.py" "$RUN_DIR/kubernetes/oce-service-policies.py"
+cp "$(dirname -- "${BASH_SOURCE[0]}")/service-policies.py" "$RUN_DIR/kubernetes/service-policies.py"
+cp "$OCE_REPO/docs/snippets/openshell-quickstart/chat.mts" "$RUN_DIR/chat.mts"
 source "$assets/operator-session.sh"
 source "$assets/platform-kubernetes.sh"
 read -r namespace < "$RUN_DIR/namespace-id"
@@ -30,9 +44,20 @@ ENVOY_IMAGE=$(kube -n oce-system get envoyproxy oce-agent-gateways -o json |
   jq -er '.spec.provider.kubernetes.envoyDeployment.container.image')
 request GET "$base" | jq -e '.data.status=="ready"' >/dev/null
 
-model_url=https://api.enmaas.devshift.net/v1
-jq --arg url "$model_url" \
-  '.drivers.compute.configuration.runtime.modelProvider={protocol:"openai-responses",baseUrl:$url}' \
+model_host=api.enmaas.devshift.net
+model_url=https://$model_host/v1
+# A Template-backed model route needs one Installation ceiling entry for the stock Codex binary of this node's arch.
+case $(kube get nodes -o jsonpath='{.items[0].status.nodeInfo.architecture}') in
+  amd64) codex_triple=x86_64-unknown-linux-musl ;;
+  arm64) codex_triple=aarch64-unknown-linux-musl ;;
+  *) echo 'Unsupported node architecture for Codex.' >&2; exit 1 ;;
+esac
+codex_binary=$(grep -oE "\"/app/[^\"]*/$codex_triple/bin/codex\"" \
+  "$OCE_REPO/apps/controller/src/drivers/sandbox/openshell/codex-artifacts.ts" | tr -d '"')
+[[ -n $codex_binary && $codex_binary != *$'\n'* ]] || { echo 'Cannot find the stock Codex binary in the OCE source.' >&2; exit 1; }
+jq --arg url "$model_url" --arg host "$model_host" --arg binary "$codex_binary" \
+  '.drivers.compute.configuration.runtime.modelProvider={protocol:"openai-responses",baseUrl:$url} |
+   .sandboxNetworkPolicyCeiling=[{id:"kind-codex-enmaas",binary:$binary,host:$host,ports:[{from:443,to:443}]}]' \
   "$INSTALLATION_FILE" > "$RUN_DIR/installation-enmaas.json"
 if ! cmp -s "$RUN_DIR/installation-enmaas.json" "$INSTALLATION_FILE"; then
   INSTALLATION_FILE="$RUN_DIR/installation-enmaas.json" upgrade_installation
@@ -48,8 +73,7 @@ create_once() {
     cat >/dev/null
     id=$(jq -er '.data.id' "$record")
     request GET "$path/$id" > "$record.live"
-    jq -e --slurpfile saved "$record" '.data.id==$saved[0].data.id and
-      .data.namespaceId==$saved[0].data.namespaceId and .data.name==$saved[0].data.name' "$record.live" >/dev/null
+    jq -e --slurpfile saved "$record" '.data.id==$saved[0].data.id' "$record.live" >/dev/null
     return
   fi
   if [[ -e $record.pending ]]; then
@@ -61,52 +85,49 @@ create_once() {
   jq -e '.data.id | strings | length>0' "$record.pending" >/dev/null
   mv "$record.pending" "$record"
 }
-jq -n --rawfile token "$ENMAAS_API_KEY_FILE" \
-  '{name:"kind-codex-enmaas",value:($token|gsub("^\\s+|\\s+$";""))}|select(.value|length>0)' |
-  create_once codex-secret "$base/secrets"
-jq -n --slurpfile secret "$RUN_DIR/codex-secret.json" --arg url "$model_url" \
-  '{name:"kind-codex-enmaas",type:"openai",config:{authorized_base_url:$url},secrets:{api_key:$secret[0].data.ref}}' |
+# TokenService holds the key. A namespace Static Template approves only the EnMaaS Responses request.
+jq -n --arg ns "$namespace" --arg host "$model_host" \
+  '{mode:"static",displayName:"kind-codex-enmaas",namespaceId:$ns,
+    destinations:[{host:$host,port:443,path:"/v1/responses",method:"POST"}]}' |
+  create_once codex-template /connection-templates
+template=$(jq -er '.data.id' "$RUN_DIR/codex-template.json")
+jq -n --rawfile token "$ENMAAS_API_KEY_FILE" --arg template "$template" \
+  '{name:"kind-codex-enmaas",type:"static",config:{},connectionTemplateId:$template,
+    secret:($token|gsub("^\\s+|\\s+$";""))}|select(.secret|length>0)' |
   create_once codex-source "$base/credential-sources"
 modelSource=$(jq -er '.data.id' "$RUN_DIR/codex-source.json")
 request GET "$base/credential-sources/$modelSource" |
-  jq -e --arg url "$model_url" '.data | .state=="ready" and .type=="openai" and .config.authorized_base_url==$url' >/dev/null
+  jq -e '.data | .state=="ready" and .type=="static"' >/dev/null
 
-deployment_preflight
-if [[ ! -e $RUN_DIR/codex-provision-request.json ]]; then
-  request_id=$(python3 -c 'import uuid; print("req_" + str(uuid.uuid4()))')
-  jq -n --arg model gpt-6-luna -f "$assets/codex-configuration.jq" |
-    jq --arg request "$request_id" --arg source "$modelSource" \
-      '{requestId:$request,name:"codex-test",configuration:.,executionMode:"dedicated",
-        gatewayManagedMode:true,nativeAdmin:true,harnessAuth:{method:"credential_source",sourceId:$source}}' \
-      > "$RUN_DIR/codex-provision-request.tmp"
-  mv "$RUN_DIR/codex-provision-request.tmp" "$RUN_DIR/codex-provision-request.json"
+# Guided provisioning refuses managed Sources, so create the Agent directly.
+jq -n --arg model gpt-6-luna -f "$assets/codex-configuration.jq" |
+  create_once codex-configuration "$base/configurations"
+cfg=$(jq -er '.data.id' "$RUN_DIR/codex-configuration.json")
+generation=$(jq -er '.data.generation' "$RUN_DIR/codex-configuration.json")
+jq -n --arg cfg "$cfg" --argjson generation "$generation" --arg source "$modelSource" \
+  '{name:"codex-test",configurationId:$cfg,expectedConfigurationGeneration:$generation,
+    executionMode:"dedicated",gatewayManagedMode:true,nativeAdmin:true,
+    harnessAuth:{method:"credential_source",sourceId:$source},credentialSources:[{sourceId:$source}]}' |
+  create_once codex-agent "$base/agents"
+agent=$(jq -er '.data.id' "$RUN_DIR/codex-agent.json")
+principal=$(jq -er '.data.servicePrincipalId' "$RUN_DIR/codex-agent.json")
+# The Agent's principal may operate only its model Source.
+jq -n '{name:"codex-test-sources",permissions:[{action:"operate",resourceKind:"credential_source"}]}' |
+  create_once codex-role "$base/iam/roles"
+role=$(jq -er '.data.id' "$RUN_DIR/codex-role.json")
+jq -n --arg p "$principal" --arg r "$role" --arg s "$modelSource" \
+  '{subjectKind:"identity",subjectId:$p,roleId:$r,resourceKind:"credential_source",resourceId:$s}' |
+  create_once codex-binding "$base/iam/access-bindings"
+if [[ ! -s $RUN_DIR/codex-transport.json ]]; then
+  request POST "$base/agents/$agent/runtime-credentials" --data '{}' > "$RUN_DIR/codex-transport.tmp"
+  mv "$RUN_DIR/codex-transport.tmp" "$RUN_DIR/codex-transport.json"
 fi
-if [[ ! -s $RUN_DIR/codex-provision.json ]]; then
-  # OCE deduplicates this exact saved request, including after a lost response.
-  request POST "$base/agents/provision" --data-binary @- < "$RUN_DIR/codex-provision-request.json" > "$RUN_DIR/codex-provision.tmp"
-  jq -e '.data.provisioning.workId | strings | length>0' "$RUN_DIR/codex-provision.tmp" >/dev/null
-  mv "$RUN_DIR/codex-provision.tmp" "$RUN_DIR/codex-provision.json"
+# Deploy once; a rerun waits for the recorded revision instead of creating another.
+if [[ -s $RUN_DIR/requested-revision ]]; then
+  wait_deployment "$(cat "$RUN_DIR/requested-revision")"
+else
+  deploy_and_wait
 fi
-work=$(jq -er '.data.provisioning.workId' "$RUN_DIR/codex-provision.json")
-network_revision=''
-for attempt in {1..120}; do
-  request GET "$base/agents/provision/$work" > "$RUN_DIR/codex-provision-status.json"
-  status=$(jq -er '.data.status' "$RUN_DIR/codex-provision-status.json")
-  if [[ $status == failed ]]; then
-    printf 'Codex provisioning failed. Inspect %s/codex-provision-status.json and the deployment before retrying in OCE.\n' "$RUN_DIR" >&2
-    exit 1
-  fi
-  agent=$(jq -r '.data.agentId // empty' "$RUN_DIR/codex-provision-status.json")
-  revision=$(jq -r '.data.revisionId // empty' "$RUN_DIR/codex-provision-status.json")
-  if [[ -n $agent && -n $revision && $network_revision != "$revision" ]]; then
-    # The upstream helper waits for the Service, grants exact peers, and checks the active revision.
-    wait_deployment "$revision"
-    network_revision=$revision
-  fi
-  if [[ $status == succeeded && -n $network_revision ]]; then break; fi
-  [[ $attempt != 120 ]] || { echo 'Codex provisioning timed out; rerun to resume the recorded job.' >&2; exit 1; }
-  sleep 3
-done
 printf '%s\n' "$agent" > "$RUN_DIR/codex-agent-id"
 printf 'Checking codex-test (gpt-6-luna) through the OCE gateway...\n'
 printf '%s\n' 'Reply with OCE_READY.' > "$RUN_DIR/codex-prompt"
