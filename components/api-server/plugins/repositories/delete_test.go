@@ -1,0 +1,486 @@
+package repositories
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
+)
+
+// fakeRemover removes imported resources from a vfDao. It records each
+// removal and whether the Repository still existed at that time. failID
+// fails the removal of that resource; pendingID leaves that removal pending.
+type fakeRemover struct {
+	mu        sync.Mutex
+	dao       *vfDao
+	failID    string
+	pendingID string
+	removed   []ImportedResource
+	repoAlive []bool
+}
+
+func (r *fakeRemover) Remove(_ context.Context, repositoryID string, res ImportedResource) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if res.ID == r.failID {
+		return errors.New("keycloak is not available: dial tcp 10.0.0.1:443")
+	}
+	if res.ID == r.pendingID {
+		return errRemovalPending
+	}
+	r.removed = append(r.removed, res)
+	r.repoAlive = append(r.repoAlive, r.dao.stored(repositoryID) != nil)
+	r.dao.mu.Lock()
+	defer r.dao.mu.Unlock()
+	kept := r.dao.imported[repositoryID][:0]
+	for _, other := range r.dao.imported[repositoryID] {
+		if other.ID != res.ID {
+			kept = append(kept, other)
+		}
+	}
+	r.dao.imported[repositoryID] = kept
+	return nil
+}
+
+func (r *fakeRemover) calls() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.removed)
+}
+
+// newDeleteFixture is newVFFixture with a fakeRemover and empty impact maps.
+func newDeleteFixture(owners ownerChecker) (*vfFixture, *fakeRemover) {
+	f := newVFFixture(owners)
+	f.dao.runtimes = map[string][]NamedResource{}
+	f.dao.imported = map[string][]ImportedResource{}
+	f.dao.soleOwners = map[string][]SoleOwnerAccount{}
+	f.dao.registeredTrusts = map[string]int64{}
+	remover := &fakeRemover{dao: f.dao}
+	svc := newRepositoryService(f.dao, f.events, owners, remover)
+	f.svc = svc
+	f.handler = NewRepositoryHandler(svc, vfGeneric{dao: f.dao}, &accessResolver{bindings: vfStandardLookup()})
+	return f, remover
+}
+
+func (f *vfFixture) importInto(id string, resources ...ImportedResource) {
+	f.dao.mu.Lock()
+	defer f.dao.mu.Unlock()
+	f.dao.imported[id] = append(f.dao.imported[id], resources...)
+}
+
+// importedOf decodes imported_resources of a get response, or nil when absent.
+func importedOf(t *testing.T, rec *httptest.ResponseRecorder) map[string]interface{} {
+	t.Helper()
+	raw, ok := vfJSON(t, rec)["imported_resources"]
+	if !ok {
+		return nil
+	}
+	m, ok := raw.(map[string]interface{})
+	if !ok {
+		t.Fatalf("imported_resources is not an object: %v", raw)
+	}
+	return m
+}
+
+func TestDeleteRefusalText(t *testing.T) {
+	var runtimes []NamedResource
+	for i := 12; i >= 1; i-- {
+		runtimes = append(runtimes, NamedResource{ID: fmt.Sprintf("ar-%02d", i), Name: fmt.Sprintf("rt-%02d", i)})
+	}
+	got := deleteRefusal("R1", runtimes, nil)
+	want := "R1 is referenced by agent runtimes rt-01 (ar-01), rt-02 (ar-02), rt-03 (ar-03), rt-04 (ar-04), " +
+		"rt-05 (ar-05), rt-06 (ar-06), rt-07 (ar-07), rt-08 (ar-08), rt-09 (ar-09), rt-10 (ar-10) and 2 more."
+	if got != want {
+		t.Fatalf("runtime refusal:\n got %q\nwant %q", got, want)
+	}
+
+	got = deleteRefusal("R1", []NamedResource{{ID: "ar-1", Name: "reviewer"}},
+		[]SoleOwnerAccount{{Name: "zeta", Gateways: 3}, {Name: "fullsend-hosted", Gateways: 1}})
+	want = "R1 is referenced by agent runtimes reviewer (ar-1). " +
+		"R1 imported platform service accounts that are the only owner of gateways: " +
+		"fullsend-hosted (only owner of 1 gateway), zeta (only owner of 3 gateways)."
+	if got != want {
+		t.Fatalf("combined refusal:\n got %q\nwant %q", got, want)
+	}
+
+	if got := deleteRefusal("R1", nil, nil); got != "" {
+		t.Fatalf("no refusal should be empty, got %q", got)
+	}
+	if got := deleteRefusal("", []NamedResource{{ID: "ar-1", Name: "reviewer"}}, nil); !strings.HasPrefix(got, "The repository is referenced") {
+		t.Fatalf("an unnamed repository should read as The repository, got %q", got)
+	}
+}
+
+func TestSortForRemoval(t *testing.T) {
+	in := []ImportedResource{
+		{Kind: kindSecretSource, ID: "8", Name: "s"},
+		{Kind: kindProviderSpec, ID: "7", Name: "ps"},
+		{Kind: kindProviderBinding, ID: "6", Name: "pb"},
+		{Kind: kindInferenceRoute, ID: "5", Name: "ir"},
+		{Kind: kindSandboxTemplate, ID: "4", Name: "st"},
+		{Kind: kindGateway, ID: "3b", Name: "gw-b"},
+		{Kind: kindGateway, ID: "3a", Name: "gw-a"},
+		{Kind: kindPlatformServiceAccount, ID: "2", Name: "psa"},
+		{Kind: kindCITrust, ID: "1", Name: "ci"},
+	}
+	var got []string
+	for _, r := range sortForRemoval(in) {
+		got = append(got, r.ID)
+	}
+	want := []string{"1", "2", "3a", "3b", "4", "5", "6", "7", "8"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("removal order = %v, want %v", got, want)
+	}
+}
+
+// A delete removes every imported resource with the delete of its Kind, a
+// resource before what it references, and deletes the Repository last.
+// Verifies: PLAT-DATA-46.01
+func TestDeleteRemovesImportedResourcesRepositoryLast(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f, remover := newDeleteFixture(vfValid("maint-1"))
+	r1 := f.vfVerified(t, "https://github.com/acme/app", "user-a", "123", "456", "maint-1")
+	f.importInto(r1.ID,
+		ImportedResource{Kind: kindSecretSource, ID: "ss-1", Name: "creds"},
+		ImportedResource{Kind: kindSandboxTemplate, ID: "st-1", Name: "st-1"},
+		ImportedResource{Kind: kindPlatformServiceAccount, ID: "psa-1", Name: "fullsend-hosted"},
+		ImportedResource{Kind: kindProviderSpec, ID: "ps-1", Name: "spec"},
+		ImportedResource{Kind: kindCITrust, ID: "ct-1", Name: "ci-main"},
+		ImportedResource{Kind: kindInferenceRoute, ID: "ir-1", Name: "route"},
+		ImportedResource{Kind: kindGateway, ID: "gw-1", Name: "gw-a"},
+		ImportedResource{Kind: kindProviderBinding, ID: "pb-1", Name: "binding"},
+	)
+
+	rec := f.do(t, "delete", "maint-1", r1.ID, "")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("delete = %d (%s), want 204", rec.Code, rec.Body.String())
+	}
+	var kinds []string
+	for _, r := range remover.removed {
+		kinds = append(kinds, r.Kind)
+	}
+	if !reflect.DeepEqual(kinds, removalOrder) {
+		t.Fatalf("removal order = %v, want %v", kinds, removalOrder)
+	}
+	for i, alive := range remover.repoAlive {
+		if !alive {
+			t.Fatalf("the Repository was deleted before the removal of %s", remover.removed[i].Kind)
+		}
+	}
+	if f.dao.stored(r1.ID) != nil || f.dao.deletes != 1 {
+		t.Fatal("the Repository was not deleted")
+	}
+	if len(f.dao.locks) == 0 || f.dao.locks[0] != "delete:"+r1.ID {
+		t.Fatalf("the delete did not take the import lock first: %v", f.dao.locks)
+	}
+	if n := len(f.events.events); n != 1 || f.events.events[0].SourceID != r1.ID {
+		t.Fatalf("want exactly the Repository delete event, got %d events", n)
+	}
+}
+
+// An AgentRuntime that references the Repository refuses the delete, and the
+// delete changes nothing.
+// Verifies: PLAT-DATA-46.02
+func TestDeleteRefusedByAgentRuntimeChangesNothing(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f, remover := newDeleteFixture(vfValid("maint-1"))
+	r1 := f.vfVerified(t, "https://github.com/acme/app", "user-a", "123", "456", "maint-1")
+	f.importInto(r1.ID, ImportedResource{Kind: kindSandboxTemplate, ID: "st-1", Name: "st-1"})
+	f.dao.runtimes[r1.ID] = []NamedResource{{ID: "ar-1", Name: "reviewer"}}
+
+	rec := f.do(t, "delete", "maint-1", r1.ID, "")
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("delete = %d, want 409", rec.Code)
+	}
+	reason := vfReason(t, rec)
+	if !strings.HasPrefix(reason, inUseReasonPrefix) || !strings.Contains(reason, "reviewer (ar-1)") {
+		t.Fatalf("reason = %q, want repository_in_use naming reviewer (ar-1)", reason)
+	}
+	if remover.calls() != 0 || f.dao.stored(r1.ID) == nil || f.dao.deletes != 0 || f.events.total() != 0 {
+		t.Fatal("the refused delete changed something")
+	}
+}
+
+// An imported account that is the only owner of a gateway refuses the
+// delete; the reason names the account and its count, and no gateway.
+// Verifies: PLAT-DATA-46.03
+func TestDeleteRefusedBySoleGatewayOwner(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f, remover := newDeleteFixture(vfValid("maint-1"))
+	r1 := f.vfVerified(t, "https://github.com/acme/app", "user-a", "123", "456", "maint-1")
+	f.importInto(r1.ID, ImportedResource{Kind: kindPlatformServiceAccount, ID: "psa-1", Name: "fullsend-hosted"})
+	f.dao.soleOwners[r1.ID] = []SoleOwnerAccount{{Name: "fullsend-hosted", Gateways: 1}}
+
+	rec := f.do(t, "delete", "user-p", r1.ID, "")
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("delete by platform:admin = %d, want 409", rec.Code)
+	}
+	reason := vfReason(t, rec)
+	if !strings.HasPrefix(reason, inUseReasonPrefix) || !strings.Contains(reason, "fullsend-hosted (only owner of 1 gateway)") {
+		t.Fatalf("reason = %q, want repository_in_use naming fullsend-hosted with 1 gateway", reason)
+	}
+	if strings.Contains(reason, "fs-123") {
+		t.Fatalf("reason names a gateway: %q", reason)
+	}
+	if remover.calls() != 0 || f.dao.stored(r1.ID) == nil || f.dao.deletes != 0 {
+		t.Fatal("the refused delete changed something")
+	}
+}
+
+// A failed removal stops the delete with 503: the Repository and every
+// resource not removed yet are kept; a repeated delete finishes it.
+// Verifies: PLAT-DATA-46.04
+func TestDeleteIncompleteKeepsRegistration(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f, remover := newDeleteFixture(vfValid("maint-1"))
+	r1 := f.vfVerified(t, "https://github.com/acme/app", "user-a", "123", "456", "maint-1")
+	f.importInto(r1.ID,
+		ImportedResource{Kind: kindCITrust, ID: "ct-1", Name: "ci-main"},
+		ImportedResource{Kind: kindPlatformServiceAccount, ID: "psa-1", Name: "fullsend-hosted"},
+		ImportedResource{Kind: kindGateway, ID: "gw-1", Name: "gw-a"},
+	)
+	remover.failID = "psa-1"
+
+	rec := f.do(t, "delete", "maint-1", r1.ID, "")
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("delete = %d, want 503", rec.Code)
+	}
+	reason := vfReason(t, rec)
+	if !strings.HasPrefix(reason, deleteIncompleteReasonPrefix) || !strings.Contains(reason, "PlatformServiceAccount fullsend-hosted") {
+		t.Fatalf("reason = %q, want repository_delete_incomplete naming PlatformServiceAccount fullsend-hosted", reason)
+	}
+	if strings.Contains(reason, "keycloak") || strings.Contains(reason, "10.0.0.1") {
+		t.Fatalf("reason carries internal detail: %q", reason)
+	}
+	if f.dao.stored(r1.ID) == nil || f.dao.deletes != 0 || f.events.total() != 0 {
+		t.Fatal("the incomplete delete removed the Repository")
+	}
+	if remover.calls() != 1 || remover.removed[0].ID != "ct-1" {
+		t.Fatalf("want only ci-main removed before the failure, got %v", remover.removed)
+	}
+	if left, _ := f.dao.ImportedResources(context.Background(), r1.ID); len(left) != 2 {
+		t.Fatalf("want the account and the gateway kept, got %v", left)
+	}
+
+	remover.failID = ""
+	if rec := f.do(t, "delete", "maint-1", r1.ID, ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("repeated delete = %d, want 204", rec.Code)
+	}
+	if f.dao.stored(r1.ID) != nil {
+		t.Fatal("the repeated delete kept the Repository")
+	}
+}
+
+// An account whose removal is pending stops the delete with 503 that says so;
+// the Repository is kept until a repeated delete after the removal completes.
+// Verifies: PLAT-DATA-46.04
+func TestDeletePendingAccountIncomplete(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f, remover := newDeleteFixture(vfValid("maint-1"))
+	r1 := f.vfVerified(t, "https://github.com/acme/app", "user-a", "123", "456", "maint-1")
+	f.importInto(r1.ID,
+		ImportedResource{Kind: kindCITrust, ID: "ct-1", Name: "ci-main"},
+		ImportedResource{Kind: kindPlatformServiceAccount, ID: "psa-1", Name: "fullsend-hosted"},
+	)
+	remover.pendingID = "psa-1"
+
+	rec := f.do(t, "delete", "maint-1", r1.ID, "")
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("delete = %d, want 503", rec.Code)
+	}
+	reason := vfReason(t, rec)
+	if !strings.HasPrefix(reason, deleteIncompleteReasonPrefix) ||
+		!strings.Contains(reason, "PlatformServiceAccount fullsend-hosted is pending") {
+		t.Fatalf("reason = %q, want a pending repository_delete_incomplete for fullsend-hosted", reason)
+	}
+	if f.dao.stored(r1.ID) == nil || f.dao.deletes != 0 {
+		t.Fatal("the incomplete delete removed the Repository")
+	}
+
+	remover.pendingID = ""
+	if rec := f.do(t, "delete", "maint-1", r1.ID, ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("repeated delete = %d, want 204", rec.Code)
+	}
+}
+
+// With no remover, a Repository that imported a resource is not deleted.
+func TestDeleteWithoutRemoverIsIncomplete(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f, _ := newDeleteFixture(vfValid("maint-1"))
+	svc := newRepositoryService(f.dao, f.events, vfValid("maint-1"), nil)
+	f.handler = NewRepositoryHandler(svc, vfGeneric{dao: f.dao}, &accessResolver{bindings: vfStandardLookup()})
+	r1 := f.vfVerified(t, "https://github.com/acme/app", "user-a", "123", "456", "maint-1")
+	f.importInto(r1.ID, ImportedResource{Kind: kindSandboxTemplate, ID: "st-1", Name: "st-1"})
+
+	rec := f.do(t, "delete", "maint-1", r1.ID, "")
+	if rec.Code != http.StatusServiceUnavailable || !strings.HasPrefix(vfReason(t, rec), deleteIncompleteReasonPrefix) {
+		t.Fatalf("delete = %d %q, want 503 repository_delete_incomplete", rec.Code, vfReason(t, rec))
+	}
+	if f.dao.stored(r1.ID) == nil {
+		t.Fatal("the Repository was deleted with its resources kept")
+	}
+}
+
+// The registrant reads a Pending registration with no imported resource, and
+// deletes it.
+// Verifies: PLAT-DATA-46.05
+func TestImportedResourcesEmptyForPendingRegistrant(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f, _ := newDeleteFixture(vfValid())
+	r1 := f.vfPending(t, "https://github.com/acme/app", "user-a", "123", "456")
+
+	rec := f.do(t, "get", "user-a", r1.ID, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get = %d, want 200", rec.Code)
+	}
+	var body struct {
+		ImportedResources map[string]json.RawMessage `json:"imported_resources"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	want := map[string]string{
+		"total": "0", "counts": "{}", "gateways": "[]", "platform_service_accounts": "[]", "registered_ci_trusts": "0",
+	}
+	for key, value := range want {
+		if got := string(body.ImportedResources[key]); got != value {
+			t.Fatalf("imported_resources.%s = %s, want %s", key, got, value)
+		}
+	}
+	if _, ok := body.ImportedResources["delete_refusal"]; ok {
+		t.Fatal("delete_refusal present with no refusal")
+	}
+	if rec := f.do(t, "delete", "user-a", r1.ID, ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete = %d, want 204", rec.Code)
+	}
+}
+
+// The get by ID states what a delete removes; the list does not.
+// Verifies: PLAT-DATA-46.06
+func TestImportedResourcesShape(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f, _ := newDeleteFixture(vfValid("maint-1"))
+	r1 := f.vfVerified(t, "https://github.com/acme/app", "user-a", "123", "456", "maint-1")
+	f.importInto(r1.ID,
+		ImportedResource{Kind: kindGateway, ID: "gw-1", Name: "gw-a"},
+		ImportedResource{Kind: kindCITrust, ID: "ct-1", Name: "ci-main"},
+		ImportedResource{Kind: kindPlatformServiceAccount, ID: "psa-1", Name: "fullsend-hosted"},
+	)
+	f.dao.registeredTrusts[r1.ID] = 1
+
+	got := vfRepresentation(t, f.do(t, "get", "maint-1", r1.ID, "")).ImportedResources
+	if got == nil {
+		t.Fatal("the owner's get has no imported_resources")
+	}
+	wantCounts := map[string]int32{"CITrust": 1, "Gateway": 1, "PlatformServiceAccount": 1}
+	if got.Total != 3 || !reflect.DeepEqual(got.Counts, wantCounts) ||
+		!reflect.DeepEqual(got.Gateways, []string{"gw-a"}) ||
+		!reflect.DeepEqual(got.PlatformServiceAccounts, []string{"fullsend-hosted"}) ||
+		got.RegisteredCiTrusts != 1 || got.DeleteRefusal != nil {
+		t.Fatalf("imported_resources = %+v", *got)
+	}
+
+	rec := f.do(t, "list", "maint-1", "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list = %d, want 200", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), "imported_resources") {
+		t.Fatal("the list response carries imported_resources")
+	}
+}
+
+// The name lists show at most 10 names, in ascending order; the counts are
+// complete.
+func TestImportedResourcesNameLimit(t *testing.T) {
+	var resources []ImportedResource
+	for i := 12; i >= 1; i-- {
+		resources = append(resources, ImportedResource{Kind: kindGateway, ID: fmt.Sprintf("gw-%02d", i), Name: fmt.Sprintf("gw-%02d", i)})
+	}
+	got := PresentImportedResources(&DeleteImpact{Resources: resources}, "R1")
+	if got.Total != 12 || got.Counts["Gateway"] != 12 || len(got.Gateways) != 10 || got.Gateways[0] != "gw-01" || got.Gateways[9] != "gw-10" {
+		t.Fatalf("imported_resources = %+v", *got)
+	}
+}
+
+// Only a caller who may delete the registration sees imported_resources.
+// Verifies: PLAT-DATA-46.07
+func TestImportedResourcesVisibility(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f, _ := newDeleteFixture(vfValid("maint-1"))
+	r1 := f.vfVerified(t, "https://github.com/acme/app", "user-a", "123", "456", "maint-1")
+	f.importInto(r1.ID,
+		ImportedResource{Kind: kindGateway, ID: "gw-1", Name: "gw-a"},
+		ImportedResource{Kind: kindPlatformServiceAccount, ID: "psa-1", Name: "fullsend-hosted"},
+	)
+	r2 := f.vfPending(t, "https://github.com/acme/other", "user-a", "", "")
+
+	cases := []struct {
+		name, user, id string
+		sees           bool
+	}{
+		{"owner", "maint-1", r1.ID, true},
+		{"admin who is not an owner", "user-p", r1.ID, true},
+		{"registrant of a registration with owners", "user-a", r1.ID, false},
+		{"unrelated gateway:creator", "user-b", r1.ID, false},
+		{"registrant of a registration with no owners", "user-a", r2.ID, true},
+		{"unrelated gateway:creator, no owners", "user-b", r2.ID, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := f.do(t, "get", tc.user, tc.id, "")
+			if rec.Code != http.StatusOK {
+				t.Fatalf("get = %d, want 200", rec.Code)
+			}
+			if sees := importedOf(t, rec) != nil; sees != tc.sees {
+				t.Fatalf("imported_resources present = %v, want %v", sees, tc.sees)
+			}
+			if !tc.sees && (strings.Contains(rec.Body.String(), "gw-a") || strings.Contains(rec.Body.String(), "fullsend-hosted")) {
+				t.Fatal("the response names an imported resource")
+			}
+		})
+	}
+}
+
+// delete_refusal is the 409 reason after the prefix, and goes away with the
+// refusal.
+// Verifies: PLAT-DATA-46.08
+func TestImportedResourcesDeleteRefusalMatchesConflict(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f, _ := newDeleteFixture(vfValid("maint-1"))
+	r1 := f.vfVerified(t, "https://github.com/acme/app", "user-a", "123", "456", "maint-1")
+	f.importInto(r1.ID, ImportedResource{Kind: kindSandboxTemplate, ID: "st-1", Name: "st-1"})
+	f.dao.runtimes[r1.ID] = []NamedResource{{ID: "ar-1", Name: "reviewer"}}
+
+	got := vfRepresentation(t, f.do(t, "get", "maint-1", r1.ID, "")).ImportedResources
+	if got == nil || got.Total != 1 || got.DeleteRefusal == nil || !strings.Contains(*got.DeleteRefusal, "reviewer (ar-1)") {
+		t.Fatalf("imported_resources = %+v, want total 1 and a refusal naming reviewer (ar-1)", got)
+	}
+	rec := f.do(t, "delete", "maint-1", r1.ID, "")
+	if rec.Code != http.StatusConflict || vfReason(t, rec) != inUseReasonPrefix+*got.DeleteRefusal {
+		t.Fatalf("delete = %d %q, want 409 with the reason %q", rec.Code, vfReason(t, rec), inUseReasonPrefix+*got.DeleteRefusal)
+	}
+
+	f.dao.runtimes[r1.ID] = nil
+	got = vfRepresentation(t, f.do(t, "get", "maint-1", r1.ID, "")).ImportedResources
+	if got == nil || got.DeleteRefusal != nil {
+		t.Fatalf("imported_resources = %+v, want no delete_refusal", got)
+	}
+}

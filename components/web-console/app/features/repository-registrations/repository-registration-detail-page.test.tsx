@@ -2,7 +2,11 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { IntlProvider } from "react-intl";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import {
+  createMemoryRouter,
+  RouterProvider,
+  useLocation,
+} from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -11,7 +15,9 @@ import {
   type RepositoryRegistrationOperations,
 } from "../../application/repository-registrations/repository-registration-types";
 import { englishMessages } from "../../i18n/catalog";
+import { noImportedResources } from "./fixtures/repository-registration-fixtures";
 import { RepositoryRegistrationDetailPage } from "./repository-registration-detail-page";
+import { repositoryToastFromNavigationState } from "./repository-registration-toasts";
 import { RepositoryRegistrationOperationsContext } from "./use-repository-registrations";
 
 const { session } = vi.hoisted(() => ({
@@ -64,8 +70,11 @@ type Op<K extends keyof RepositoryRegistrationOperations> =
   RepositoryRegistrationOperations[K];
 
 const operations = {
+  deleteRepositoryRegistration: vi.fn<Op<"deleteRepositoryRegistration">>(),
   getRepositoryRegistration: vi.fn<Op<"getRepositoryRegistration">>(),
   listRepositoryRegistrations: vi.fn<Op<"listRepositoryRegistrations">>(),
+  recordRepositoryDeleteRequested:
+    vi.fn<Op<"recordRepositoryDeleteRequested">>(),
   requestRepositoryVerification: vi.fn<Op<"requestRepositoryVerification">>(),
 };
 
@@ -85,7 +94,7 @@ function renderPage() {
         ),
         path: "/repositories/:repositoryId",
       },
-      { element: <h1>{collectionHeading}</h1>, path: "/repositories" },
+      { element: <CollectionStub />, path: "/repositories" },
     ],
     { initialEntries: ["/repositories/r1"] },
   );
@@ -115,6 +124,18 @@ beforeEach(() => {
 });
 
 const collectionHeading = "Collection";
+
+/** The collection route, which shows a toast handed over in state. */
+function CollectionStub() {
+  const location = useLocation();
+  const toast = repositoryToastFromNavigationState(location.state);
+  return (
+    <>
+      <h1>{collectionHeading}</h1>
+      {toast === undefined ? null : <p>{toast.title}</p>}
+    </>
+  );
+}
 
 /** Enabled and focusable: neither `disabled` nor `aria-disabled`. */
 function isEnabled(button: HTMLElement): boolean {
@@ -609,5 +630,112 @@ describe("RepositoryRegistrationDetailPage", () => {
       await vi.advanceTimersByTimeAsync(15_000);
     });
     expect(operations.getRepositoryRegistration).toHaveBeenCalledTimes(calls);
+  });
+});
+
+describe("RepositoryRegistrationDetailPage delete entry points", () => {
+  // Verifies: WEB-REPO-14.01, WEB-REPO-14.03
+  it("shows the delete button to the registrant of an unowned registration", async () => {
+    renderPage();
+    expect(
+      await screen.findByRole("button", { name: "Delete" }),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-REPO-14.03, WEB-REPO-14.04
+  it("hides the delete button from a user who may not delete", async () => {
+    operations.getRepositoryRegistration.mockResolvedValue(
+      registration({ owners: ["maint-1"] }),
+    );
+    renderPage();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "app" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+  });
+
+  // Verifies: WEB-REPO-14.02
+  it("shows the delete button to a platform admin who is not an owner", async () => {
+    session.roles = ["platform:admin"];
+    session.user = { preferredUsername: "user-p" };
+    operations.getRepositoryRegistration.mockResolvedValue(
+      registration({ owners: ["maint-1"] }),
+    );
+    renderPage();
+    expect(
+      await screen.findByRole("button", { name: "Delete" }),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-REPO-14.05
+  it("offers the delete action in the RepositoryNotFound next step", async () => {
+    session.user = { preferredUsername: "maint-1" };
+    operations.getRepositoryRegistration.mockResolvedValue(
+      registration({
+        owners: ["maint-1"],
+        verificationReason: "RepositoryNotFound",
+        verificationState: "Unverified",
+      }),
+    );
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Delete this registration" }),
+    );
+    expect(
+      await screen.findByRole("dialog", {
+        name: /Permanently delete registration app\?/u,
+      }),
+    ).toBeTruthy();
+    expect(operations.recordRepositoryDeleteRequested).toHaveBeenCalledWith(
+      "guidance",
+      expect.any(String),
+    );
+  });
+
+  // Verifies: WEB-REPO-14.05
+  it("shows the RepositoryNotFound next step as text to another user", async () => {
+    session.user = { preferredUsername: "user-b" };
+    operations.getRepositoryRegistration.mockResolvedValue(
+      registration({
+        owners: ["maint-1"],
+        verificationReason: "RepositoryNotFound",
+        verificationState: "Unverified",
+      }),
+    );
+    renderPage();
+    expect(
+      await screen.findByText(/Delete this registration, and register/u),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Delete this registration" }),
+    ).toBeNull();
+  });
+
+  // Verifies: WEB-REPO-08, WEB-REPO-10, WEB-REPO-16.01
+  it("moves to the collection page with the toast after a delete", async () => {
+    operations.getRepositoryRegistration.mockResolvedValue(
+      registration({ importedResources: noImportedResources }),
+    );
+    operations.deleteRepositoryRegistration.mockResolvedValue(undefined);
+    const { queryClient } = renderPage();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Delete" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText(/removes only the registration/u);
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Delete" }),
+    );
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: collectionHeading }),
+    ).toBeTruthy();
+    expect(screen.getByText("Registration app deleted")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => {
+      expect(
+        queryClient.getQueryState(["repository-registrations", "detail", "r1"]),
+      ).toBeUndefined();
+    });
   });
 });

@@ -2,6 +2,7 @@ import { ResourceRefreshButton } from "@openshift-online/hypershell-gateway-mana
 import {
   Alert,
   AlertActionLink,
+  Button,
   Content,
   DescriptionList,
   DescriptionListDescription,
@@ -23,15 +24,22 @@ import {
   StackItem,
   Title,
 } from "@patternfly/react-core";
-import { useId } from "react";
+import { useId, useRef, useState } from "react";
 import { useIntl, type IntlShape, type MessageDescriptor } from "react-intl";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 
 import {
   buildRegistrationGuidance,
   canRequestVerification,
 } from "../../application/repository-registrations/registration-guidance";
-import type { RepositoryRegistration } from "../../application/repository-registrations/repository-registration-types";
+import type {
+  RepositoryDeleteEntryPoint,
+  RepositoryRegistration,
+} from "../../application/repository-registrations/repository-registration-types";
+import {
+  RepositoryRegistrationDeleteModal,
+  type RepositoryDeleteCloseReason,
+} from "./repository-registration-delete-modal";
 import { repositoryRegistrationError } from "./repository-registration-errors";
 import {
   ExternalLink,
@@ -45,9 +53,16 @@ import {
   repositoryVerificationReasonLabel,
   RepositoryVerificationState,
 } from "./repository-registration-status";
+import type {
+  RepositoryRegistrationToast,
+  RepositoryRegistrationToastNavigationState,
+} from "./repository-registration-toasts";
 import { RepositoryVerifyNow } from "./repository-registration-verify-now";
 import { RepositoryRegistrationAccessDenied } from "./require-repository-registration-access";
-import { useRepositoryRegistrationAccess } from "./use-repository-registration-access";
+import {
+  useRepositoryDeleteRule,
+  useRepositoryRegistrationAccess,
+} from "./use-repository-registration-access";
 import {
   useRepositoryRegistration,
   useVerifyNow,
@@ -363,11 +378,16 @@ export function RepositoryVerificationReason({
 }
 
 function DetailHeader({
+  deleteAction = null,
+  headingId,
   isRefreshing,
   name,
   onRefresh,
   state,
 }: Readonly<{
+  /** The delete button, after the refresh control (WEB-REPO-14). */
+  deleteAction?: React.ReactNode;
+  headingId?: string;
   isRefreshing: boolean;
   name: string;
   onRefresh: () => Promise<unknown>;
@@ -390,7 +410,12 @@ function DetailHeader({
             gap={{ default: "gapMd" }}
           >
             <FlexItem>
-              <Title headingLevel="h1" size="2xl" tabIndex={-1}>
+              <Title
+                headingLevel="h1"
+                id={headingId}
+                size="2xl"
+                tabIndex={-1}
+              >
                 {name}
               </Title>
             </FlexItem>
@@ -400,11 +425,23 @@ function DetailHeader({
           </Flex>
         </FlexItem>
         <FlexItem>
-          <ResourceRefreshButton
-            ariaLabel={intl.formatMessage(messages.detailRefresh, { name })}
-            isRefreshing={isRefreshing}
-            onRefresh={onRefresh}
-          />
+          <Flex
+            alignItems={{ default: "alignItemsCenter" }}
+            gap={{ default: "gapSm" }}
+          >
+            <FlexItem>
+              <ResourceRefreshButton
+                ariaLabel={intl.formatMessage(messages.detailRefresh, {
+                  name,
+                })}
+                isRefreshing={isRefreshing}
+                onRefresh={onRefresh}
+              />
+            </FlexItem>
+            {deleteAction === null ? null : (
+              <FlexItem>{deleteAction}</FlexItem>
+            )}
+          </Flex>
         </FlexItem>
       </Flex>
     </PageSection>
@@ -412,12 +449,14 @@ function DetailHeader({
 }
 
 function LoadedDetailPage({
+  collectionHref,
   isRefreshing,
   onRefresh,
   onVerifyAccepted,
   refreshError,
   repository,
 }: Readonly<{
+  collectionHref: string;
   isRefreshing: boolean;
   onRefresh: () => Promise<unknown>;
   onVerifyAccepted: (baseline: RepositoryRegistration | undefined) => void;
@@ -435,9 +474,71 @@ function LoadedDetailPage({
   const pullRequest = repository.pullRequest;
   const showsReason =
     guidance.kind !== "closed" && guidance.kind !== "verified";
+  const navigate = useNavigate();
+  const mayDelete = useRepositoryDeleteRule()(repository);
+  const headingId = useId();
+  const [deleteEntryPoint, setDeleteEntryPoint] =
+    useState<RepositoryDeleteEntryPoint>();
+  const openerRef = useRef<HTMLElement | null>(null);
+  const openDelete = (
+    entryPoint: RepositoryDeleteEntryPoint,
+    opener: HTMLElement,
+  ) => {
+    openerRef.current = opener;
+    setDeleteEntryPoint(entryPoint);
+  };
+  const closeDelete = (reason?: RepositoryDeleteCloseReason) => {
+    setDeleteEntryPoint(undefined);
+    // After a delete, the route change focuses the heading of the collection
+    // page. Otherwise focus returns to the opener; when it is gone, to the
+    // page heading (WEB-REPO-10).
+    if (reason === "deleted") {
+      return;
+    }
+    window.setTimeout(() => {
+      const opener = openerRef.current;
+      if (opener?.isConnected) {
+        opener.focus();
+      } else {
+        document.getElementById(headingId)?.focus();
+      }
+    }, 0);
+  };
+  // After `204` or `404`, the detail page moves to the collection page,
+  // which shows the toast (WEB-REPO-16).
+  const showDeletedOnCollection = (toast: RepositoryRegistrationToast) => {
+    const state: RepositoryRegistrationToastNavigationState = {
+      repositoryRegistrationToast: toast,
+    };
+    return navigate(collectionHref, { state });
+  };
+  const deleteButton = mayDelete ? (
+    <Button
+      isDanger
+      onClick={(event) => {
+        openDelete("detail", event.currentTarget);
+      }}
+      variant="secondary"
+    >
+      {intl.formatMessage(messages.deleteAction)}
+    </Button>
+  ) : null;
+  const guidanceDeleteAction = mayDelete ? (
+    <Button
+      isInline
+      onClick={(event) => {
+        openDelete("guidance", event.currentTarget);
+      }}
+      variant="link"
+    >
+      {intl.formatMessage(messages.deleteGuidanceAction)}
+    </Button>
+  ) : null;
   return (
     <>
       <DetailHeader
+        deleteAction={deleteButton}
+        headingId={headingId}
         isRefreshing={isRefreshing}
         name={repository.name}
         onRefresh={onRefresh}
@@ -468,6 +569,7 @@ function LoadedDetailPage({
           )}
           <StackItem>
             <RepositoryRegistrationGuidance
+              deleteAction={guidanceDeleteAction}
               guidance={guidance}
               repository={repository}
               verifyNow={verifyNow}
@@ -483,6 +585,14 @@ function LoadedDetailPage({
           </StackItem>
         </Stack>
       </PageSection>
+      {deleteEntryPoint === undefined ? null : (
+        <RepositoryRegistrationDeleteModal
+          entryPoint={deleteEntryPoint}
+          onClose={closeDelete}
+          onDeleted={showDeletedOnCollection}
+          repository={repository}
+        />
+      )}
     </>
   );
 }
@@ -563,6 +673,7 @@ export function RepositoryRegistrationDetailPage({
   if (query.data !== undefined) {
     return (
       <LoadedDetailPage
+        collectionHref={collectionHref}
         isRefreshing={query.isFetching}
         onRefresh={() => query.refetch()}
         onVerifyAccepted={startPolling}

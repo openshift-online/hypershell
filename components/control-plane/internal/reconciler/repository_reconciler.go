@@ -14,6 +14,8 @@ import (
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/cli/pkg/kustomize"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/watcher"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"sigs.k8s.io/kustomize/kyaml/filesys"
 )
 
@@ -274,9 +276,11 @@ func (r *RepositoryReconciler) runPostponedLoop(ctx context.Context) {
 // full read with no verification read. Any other update, for example the
 // import's own status write or the API server's write of the verification
 // fields after a report, imports with the conditional fetch and makes no
-// verification read. A delete drops the per-Repository state; pruning a deleted
-// Repository's resources is out of scope (the api-server blocks deleting a
-// referenced Repository).
+// verification read. A delete drops the per-Repository state and makes no
+// forge read, no report, and no API write: the API server removes the
+// resources that the Repository imported as part of its delete, so the
+// reconciler never prunes for a deleted Repository (CTRL-CORE-06, "Deleted
+// Repository"; data-model.spec.md, PLAT-DATA-46).
 func (r *RepositoryReconciler) Handle(ctx context.Context, event watcher.Event[*pb.Repository]) error {
 	repo := event.Resource
 	if repo == nil {
@@ -360,11 +364,27 @@ func refusedImport(repo *pb.Repository, docs []RenderedResource) psaPassResult {
 // reconcileOnce enumerates every registered Repository and reconciles each one. A
 // failure reconciling one Repository is logged and does not abort the others: the
 // loop is best-effort per Repository and retried on the next tick.
+//
+// A Repository that the reconciler holds state for and that the list no longer
+// returns was deleted: its state is dropped, with no pass for it (CTRL-CORE-06,
+// "Deleted Repository").
 func (r *RepositoryReconciler) reconcileOnce(ctx context.Context) {
+	// Take the ids before the list, so a Repository created after the list is
+	// never taken for a deleted one.
+	held := r.heldRepositoryIDs()
 	repos, err := r.listRepositories(ctx)
 	if err != nil {
 		slog.WarnContext(ctx, "Repository import: listing repositories failed", "error", err)
 		return
+	}
+	listed := make(map[string]struct{}, len(repos))
+	for _, repo := range repos {
+		listed[repo.GetMetadata().GetId()] = struct{}{}
+	}
+	for _, id := range held {
+		if _, ok := listed[id]; !ok {
+			r.forget(id)
+		}
 	}
 	for _, repo := range repos {
 		// The periodic drift re-check makes a verification pass and uses the
@@ -663,6 +683,16 @@ func (r *RepositoryReconciler) importContent(ctx context.Context, repo *pb.Repos
 		errs = r.importExtResources(wctx, repoID, desired)
 		psa = r.importPlatformServiceAccounts(wctx, repo, psaDocs, forge)
 	}
+	if !importRefused(repo) && r.deletedDuringPass(ctx, repoID, append(append([]error(nil), errs...), psa.errs...)) {
+		// The Repository was deleted while the pass ran, and the API server
+		// removes what it imported: the pass ends with no retry and no status
+		// write, and the refusal is not an import failure (CTRL-CORE-06,
+		// "Deleted Repository"; CTRL-CORE-06.34).
+		slog.InfoContext(ctx, "Repository import: the Repository was deleted during the pass, ending it",
+			"name", repo.GetName(),
+			"repository_id", repoID)
+		return false, nil
+	}
 	r.recordPSAState(repoID, psa)
 	errs = append(errs, psa.errs...)
 
@@ -740,6 +770,45 @@ func (r *RepositoryReconciler) importExtResources(ctx context.Context, repoID st
 		}
 	}
 	return errs
+}
+
+// heldRepositoryIDs returns the id of each Repository that the reconciler holds
+// state for: one that a pass has seen, or that has a postponed pass.
+func (r *RepositoryReconciler) heldRepositoryIDs() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	ids := make([]string, 0, len(r.lastSeen))
+	for id := range r.lastSeen {
+		ids = append(ids, id)
+	}
+	for id := range r.postponed {
+		if _, seen := r.lastSeen[id]; !seen {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// deletedDuringPass reports whether errs holds an import write that the API
+// server refused because Repository repoID was deleted while the pass ran. The
+// API server serializes the delete of a Repository with its import writes and
+// refuses a write for a deleted Repository with PermissionDenied (data-model.spec.md,
+// PLAT-DATA-46 "Import writes"); a PermissionDenied is taken for a delete only
+// when a read of the Repository then finds it gone. A failed read is not a
+// delete: the pass then reports its errors as before.
+func (r *RepositoryReconciler) deletedDuringPass(ctx context.Context, repoID string, errs []error) bool {
+	refused := false
+	for _, err := range errs {
+		if status.Code(err) == codes.PermissionDenied {
+			refused = true
+			break
+		}
+	}
+	if !refused {
+		return false
+	}
+	_, err := r.repos.GetRepository(ctx, &pb.GetRepositoryRequest{Id: repoID})
+	return status.Code(err) == codes.NotFound
 }
 
 // known reports whether a pass has seen repoID since it was last forgotten.

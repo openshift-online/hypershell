@@ -24,6 +24,17 @@ type fakeRepoClient struct {
 	statusWrites []*pb.UpdateRepositoryRequest
 	statusOwners []string
 	updateErr    error
+	// getErr is the error of GetRepository; gets counts its calls.
+	getErr error
+	gets   int
+}
+
+func (f *fakeRepoClient) GetRepository(ctx context.Context, in *pb.GetRepositoryRequest, opts ...grpc.CallOption) (*pb.GetRepositoryResponse, error) {
+	f.gets++
+	if f.getErr != nil {
+		return nil, f.getErr
+	}
+	return &pb.GetRepositoryResponse{}, nil
 }
 
 func (f *fakeRepoClient) UpdateRepository(ctx context.Context, in *pb.UpdateRepositoryRequest, opts ...grpc.CallOption) (*pb.UpdateRepositoryResponse, error) {

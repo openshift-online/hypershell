@@ -68,12 +68,6 @@ export type RepositoryDeleteOutcome = "already-deleted" | "deleted";
 /** Why the modal closed: `deleted` after a `204` or `404`. */
 export type RepositoryDeleteCloseReason = "deleted";
 
-/** A request to open the delete confirmation from an entry point. */
-export interface RepositoryDeleteRequest {
-  entryPoint: RepositoryDeleteEntryPoint;
-  repository: RepositoryRegistration;
-}
-
 /** The result of a delete that keeps the modal open (WEB-REPO-16). */
 type DeleteResult =
   | { detail?: string; kind: "in-use" }
@@ -482,12 +476,8 @@ export function RepositoryRegistrationDeleteModal({
       return;
     }
     typedFocusRef.current = true;
-    const active = document.activeElement;
-    if (
-      active === null ||
-      active === document.body ||
-      active.id === repositoryDeleteCancelId
-    ) {
+    // Focus moves unless the user is already typing in a field.
+    if (!(document.activeElement instanceof HTMLInputElement)) {
       document.getElementById(repositoryDeleteFieldId)?.focus();
     }
   }, [isTyped]);

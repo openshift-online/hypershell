@@ -15,6 +15,7 @@ import {
 } from "../../application/repository-registrations/repository-registration-types";
 import { englishMessages } from "../../i18n/catalog";
 import {
+  noImportedResources,
   pendingRepositoryRegistration,
   verifiedRepositoryRegistration,
 } from "./fixtures/repository-registration-fixtures";
@@ -24,16 +25,31 @@ import {
 } from "./repository-registrations-page";
 import { RepositoryRegistrationOperationsContext } from "./use-repository-registrations";
 
+const { session } = vi.hoisted(() => ({
+  session: {
+    authEnabled: true,
+    authenticated: true,
+    roles: ["gateway:creator"] as string[],
+    user: { preferredUsername: "user-b" },
+  },
+}));
+
 vi.mock("../../composition/repository-registration-composition", () => ({
   repositoryRegistrationOperations: {},
+}));
+vi.mock("../shell/use-session", () => ({
+  useSession: () => ({ data: session, isPending: false }),
 }));
 
 type Op<K extends keyof RepositoryRegistrationOperations> =
   RepositoryRegistrationOperations[K];
 
 const operations = {
+  deleteRepositoryRegistration: vi.fn<Op<"deleteRepositoryRegistration">>(),
   getRepositoryRegistration: vi.fn<Op<"getRepositoryRegistration">>(),
   listRepositoryRegistrations: vi.fn<Op<"listRepositoryRegistrations">>(),
+  recordRepositoryDeleteRequested:
+    vi.fn<Op<"recordRepositoryDeleteRequested">>(),
   requestRepositoryVerification: vi.fn<Op<"requestRepositoryVerification">>(),
 };
 
@@ -88,6 +104,8 @@ function renderPage(initial = defaultRepositoryRegistrationListRequest) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  session.roles = ["gateway:creator"];
+  session.user = { preferredUsername: "user-b" };
   operations.listRepositoryRegistrations.mockResolvedValue({
     items: [
       pendingRepositoryRegistration,
@@ -322,5 +340,89 @@ describe("RepositoryRegistrationsPage", () => {
     expect(
       operations.listRepositoryRegistrations.mock.calls.length,
     ).toBeGreaterThan(calls);
+  });
+});
+
+describe("RepositoryRegistrationsPage delete entry point", () => {
+  // Verifies: WEB-REPO-14.04
+  it("leaves the action cells empty for a user who may not delete", async () => {
+    renderPage();
+    const table = await screen.findByRole("grid");
+    await within(table).findByText("payments");
+    expect(
+      within(table).queryByRole("button", { name: /^Actions for/u }),
+    ).toBeNull();
+  });
+
+  // Verifies: WEB-REPO-14.01, WEB-REPO-14.03
+  it("offers Delete to an owner and to the registrant of an unowned row", async () => {
+    session.user = { preferredUsername: "srivera" };
+    renderPage();
+    const table = await screen.findByRole("grid");
+    expect(
+      await within(table).findByRole("button", { name: "Actions for app" }),
+    ).toBeTruthy();
+    expect(
+      within(table).getByRole("button", { name: "Actions for payments" }),
+    ).toBeTruthy();
+    // r3 has no registrant and no owners, so srivera may not delete it.
+    expect(
+      within(table).queryByRole("button", { name: "Actions for future" }),
+    ).toBeNull();
+  });
+
+  // Verifies: WEB-REPO-09, WEB-REPO-10, WEB-REPO-15.02, WEB-REPO-16.01
+  it("deletes a row after one confirm action and focuses the heading", async () => {
+    session.user = { preferredUsername: "srivera" };
+    operations.getRepositoryRegistration.mockResolvedValue({
+      ...verifiedRepositoryRegistration,
+      importedResources: noImportedResources,
+    });
+    operations.deleteRepositoryRegistration.mockResolvedValue(undefined);
+    renderPage();
+    const table = await screen.findByRole("grid");
+    await userEvent.click(
+      await within(table).findByRole("button", {
+        name: "Actions for payments",
+      }),
+    );
+    await userEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: /Permanently delete registration payments\?/u,
+    });
+    expect(
+      await within(dialog).findByText(/removes only the registration/u),
+    ).toBeTruthy();
+    expect(within(dialog).queryByRole("textbox")).toBeNull();
+    expect(operations.recordRepositoryDeleteRequested).toHaveBeenCalledWith(
+      "row",
+      "single",
+    );
+    operations.listRepositoryRegistrations.mockResolvedValue({
+      items: [pendingRepositoryRegistration],
+      page: 1,
+      size: 20,
+      total: 1,
+    });
+
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Delete" }),
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(operations.deleteRepositoryRegistration).toHaveBeenCalledWith("r2");
+    await waitFor(() => {
+      expect(within(table).queryByText("payments")).toBeNull();
+    });
+    const heading = screen.getByRole("heading", {
+      level: 1,
+      name: "Repositories",
+    });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(heading);
+    });
   });
 });

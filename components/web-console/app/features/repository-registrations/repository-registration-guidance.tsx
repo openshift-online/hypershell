@@ -194,12 +194,16 @@ const nextSteps: Readonly<Record<string, MessageDescriptor>> = {
  * The content of the Verification section by guidance kind (WEB-REPO-06).
  * `verifyNow` is the Verify now control, or null when it is not offered. The
  * reason label and explanation are shown above it by the detail page.
+ * `deleteAction` is the delete action of the `RepositoryNotFound` next step,
+ * or null when the user may not delete the registration (WEB-REPO-14).
  */
 export function RepositoryRegistrationGuidance({
+  deleteAction = null,
   guidance,
   repository,
   verifyNow,
 }: Readonly<{
+  deleteAction?: React.ReactNode;
   guidance: RegistrationGuidance;
   repository: RepositoryRegistration;
   verifyNow: React.ReactNode;
@@ -358,6 +362,9 @@ export function RepositoryRegistrationGuidance({
             {currentUrl}
           </ExternalLink>
         );
+      }
+      if (reason === "RepositoryNotFound") {
+        extra = deleteAction;
       }
       break;
     }
