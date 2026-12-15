@@ -35,7 +35,8 @@ const repository: RepositoryRegistration = {
   id: "r1",
   importAllowed: false,
   importSource: "none",
-  importStatus: "",
+  importStatus:
+    "PlatformServiceAccount/ci-bot: invalid_owner: secret-import-detail",
   instanceUrl: "https://api.hyp0.infra.hypershell.app",
   lastCheckedAt: "2026-12-01T00:00:05Z",
   lastCheckMessage: "",
@@ -117,10 +118,20 @@ describe("repository registration operations", () => {
     expect(controlPlane.listRepositories).toHaveBeenCalledTimes(1);
   });
 
+  // Verifies: WEB-REPO-17, WEB-REPO-18
   it("keeps the challenge and the pull request out of every probe", async () => {
     const { operations, published } = setup();
     await operations.getRepositoryRegistration("r1");
+    await operations.listRepositoryRegistrations({
+      order: "desc",
+      page: 1,
+      search: "",
+      size: 20,
+      sort: "created_at",
+    });
     const text = JSON.stringify(published);
+    expect(text).not.toContain("secret-import-detail");
+    expect(text).not.toContain("invalid_owner");
     expect(text).not.toContain("hsrc_secret_challenge");
     expect(text).not.toContain("Secret title");
     expect(text).not.toContain("user-a");

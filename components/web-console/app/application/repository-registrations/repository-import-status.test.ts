@@ -41,8 +41,7 @@ describe("parseRepositoryImportStatus", () => {
     expect(problems[0]).toEqual({
       detail: "list CI providers failed (DeadlineExceeded)",
       kind: "PlatformServiceAccount",
-      line:
-        "PlatformServiceAccount: import_error: list CI providers failed (DeadlineExceeded)",
+      line: "PlatformServiceAccount: import_error: list CI providers failed (DeadlineExceeded)",
       reason: "import_error",
       reasonKey: "import_error_call",
       recognized: true,

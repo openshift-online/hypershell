@@ -34,10 +34,7 @@ const registrations = repositoryRegistrationFixtures(45);
 const importStatuses = [
   "",
   'PlatformServiceAccount/ci-bot: invalid_owner: spec.owners entry "ghost" is not a user in the realm directory',
-  [
-    "Repository: import_error: render failed: .hypershell/accounts.yaml: line 4: mapping values are not allowed here",
-    "PlatformServiceAccount/ci-bot: invalid_manifest: spec.owners is required",
-  ].join("\n"),
+  "Repository: import_error: render failed: .hypershell/accounts.yaml: line 4: mapping values are not allowed here",
 ];
 
 function withImportStatus(

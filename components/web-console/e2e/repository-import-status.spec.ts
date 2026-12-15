@@ -105,3 +105,40 @@ test("opens the Import section from the import problem count", async ({
     "ci-bot: Invalid manifest",
   );
 });
+
+/** A `<detail>` of 300 characters with a run of 120 with no space. */
+const longDetail = [
+  "list CI providers failed for the repository ",
+  "0123456789".repeat(12),
+  " because the provider answered with an error that HyperShell could not read, so the import tries the call again at the next import pass.",
+].join("");
+
+// Verifies: WEB-REPO-17.07
+test("wraps a long detail inside a 320 pixel viewport", async ({ page }) => {
+  expect(longDetail).toHaveLength(300);
+  await page.route("**/api/hypershell/ext/repositories/r1", async (route) => {
+    await route.fulfill({
+      body: JSON.stringify({
+        ...repository,
+        status: `PlatformServiceAccount: import_error: ${longDetail}`,
+      }),
+      contentType: "application/json",
+      status: 200,
+    });
+  });
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto("/repositories/r1#import");
+
+  const alert = page.locator(".pf-v6-c-alert:has(h3)");
+  await expect(alert).toHaveCount(1);
+  await expect(alert).toContainText(longDetail);
+  const box = await alert.boundingBox();
+  expect(box).not.toBeNull();
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(320);
+  const hasOverflow = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth >
+      document.documentElement.clientWidth,
+  );
+  expect(hasOverflow).toBe(false);
+});

@@ -146,8 +146,7 @@ export const repositoryImportMessages = defineMessages({
       "Short label of the import reason field_not_supported_by_provider.",
   },
   reasonFieldNotSupportedByProviderExplanation: {
-    id:
-      "app.repositories.import.reason.fieldNotSupportedByProvider.explanation",
+    id: "app.repositories.import.reason.fieldNotSupportedByProvider.explanation",
     defaultMessage:
       "A federated credential uses a subject key that the forge of its provider does not define.",
     description:
