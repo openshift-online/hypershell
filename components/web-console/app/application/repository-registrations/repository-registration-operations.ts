@@ -81,7 +81,7 @@ export function repositoryRegistrationRefusal(
   const typed =
     error instanceof RepositoryRegistrationOperationError ? error : undefined;
   if (action === "register") {
-    if (typed === undefined || typed.statusCode === undefined) {
+    if (typed?.statusCode === undefined) {
       return null;
     }
     const code = typed.code ?? "";
