@@ -80,12 +80,15 @@ The gateway list table SHALL use this column order:
 
 1. **Gateway name**
 2. **Sandboxes** (active sandbox count)
-3. **Services** (exposed service count)
+3. **Services** (exposed service count, WEB-GLIS-02.07)
 4. **Status**
 5. **Version**
-6. **Created** (localized date, newest first by default)
-7. **Created by** (platform administrators only)
-8. **Actions** (row action menu)
+6. **Connect** (CLI connection command copy action)
+7. **Created** (timestamp)
+8. **Created by** (creator name from `created_by`)
+9. **Cluster type** (derived placement category)
+10. **Gateway endpoint** (copy action)
+11. **Actions** (row action menu)
 
 The console SHALL remove the raw cluster name column. It SHALL keep the **Version** column because it is operationally important and not redundant with other columns.
 
@@ -99,7 +102,7 @@ Column widths SHALL be rebalanced so long values do not crowd out short values. 
 
 - GIVEN a platform admin opens the gateway list with several gateways
 - WHEN the table is inspected
-- THEN columns SHALL appear in the order: Gateway name, Sandboxes, Services, Status, Version, Created, Created by (admins only), Actions
+- THEN columns SHALL appear in the order: Gateway name, Sandboxes, Services, Status, Version, Connect, Created, Created by, Cluster type, Gateway endpoint, Actions
 - AND the raw cluster name column SHALL NOT be present
 
 #### Scenario: WEB-GLIS-02.02 -- Active sandboxes exclude orphaned pods
@@ -140,20 +143,18 @@ Column widths SHALL be rebalanced so long values do not crowd out short values. 
 - THEN the **Created by** cell of `research-gateway` SHALL show `fleet-bot` followed by a compact "Service account" label
 - AND the **Created by** cell of `gw-a` SHALL show `alice` with no label
 
----
-
 #### Scenario: WEB-GLIS-02.07 -- Count services on each gateway
 
-- GIVEN the gateway list contains managed gateways
-- WHEN a gateway owner or gateway administrator loads or refreshes a page
-- THEN **Services** SHALL show the number of unexpired public and sign-in-protected services from each gateway's fresh connected inventory, including multiple services on the same sandbox
-- AND a fresh disabled or empty inventory SHALL display 0
-- AND unavailable, disconnected enabled, unsupported or unauthorized inventory SHALL display the localized not-available value
-- AND the API SHALL batch the optional `exposed_service_count` for the authorized page and omit unauthorized counts, including for platform administrators without a gateway role
-- AND the column SHALL be read-only and unsorted, immediately after **Sandboxes**, including in stacked rows
-- AND the reference SHALL preserve the existing intrinsic search width, inline gateway name link and localized Created date.
+- GIVEN a gateway list page that contains `managed` gateways
+- WHEN a user loads or refreshes the page
+- THEN the **Services** cell SHALL show the server-computed `exposed_service_count` of each gateway (`platform/sandbox-service-exposure.spec.md`, OSG-SVCX-16): the unexpired public and sign-in-protected services from a fresh inventory, counting each service on a sandbox that has several
+- AND a gateway whose fresh inventory is empty, or whose exposure is disabled, SHALL show `0`
+- AND a gateway for which the API omits the count (unknown, stale, disconnected while enabled, unsupported, ineligible, or the caller cannot manage its services, including a platform administrator without a gateway role) SHALL show the localized not-available value with the same treatment as **Sandboxes**
+- AND the console SHALL take every count from the gateway list response for that page and SHALL NOT request a service collection per row
+- AND the column SHALL be read-only, not sortable, placed immediately after **Sandboxes**, and kept in the same position in stacked rows on narrow screens
+- AND the count SHALL agree with the gateway's Services tab (WEB-GLIS-29) for the same inventory
 
-Design reference: `Mockups/Gateways/Gateway list` and `Parity/Gateways/Gateway list` (Loaded), in `specs/web-console/mockups/gateways/gateway-list.tsx`.
+---
 
 ### Requirement: WEB-GLIS-03 -- Gateway List Status Display
 
@@ -274,10 +275,11 @@ The gateway detail page SHALL show these tabs in order:
 
 1. **Details** (default)
 2. **Connection**
-3. **User access**
-4. **Gateway service accounts** (WEB-GLIS-28)
-5. **Policies** (WEB-GLIS-26)
-6. **CI trusts** (`web-console/gateway-ci-trusts.spec.md`, WEB-CIT-01)
+3. **Services** (WEB-GLIS-29; only when the gateway is `managed` and the caller can manage its services)
+4. **User access**
+5. **Gateway service accounts** (WEB-GLIS-28)
+6. **Policies** (WEB-GLIS-26)
+7. **CI trusts** (`web-console/gateway-ci-trusts.spec.md`, WEB-CIT-01)
 
 The **Details** tab SHALL be the first and default tab. Tab navigation SHALL use the existing `?tab=` URL routing. The tab bar and tab content SHALL use white backgrounds. The console SHALL remove the divider between the page header and tabs, using white space to separate the regions and reduce horizontal gray lines.
 
@@ -963,11 +965,12 @@ The console SHALL block changing or removing the final owner before a confirmati
 
 ### Requirement: WEB-GLIS-21 -- Tab Loading and Refresh
 
-Tab panels SHALL mount on entry and unmount on exit. **User access**, **Gateway service accounts**, and **CI trusts** SHALL fetch only while their tab is active. Each list query SHALL have a 5-second stale time. Returning to a tab SHALL show cached data and refetch automatically only if the cache is stale.
+Tab panels SHALL mount on entry and unmount on exit. **Services**, **User access**, **Gateway service accounts**, and **CI trusts** SHALL fetch only while their tab is active. Each list query SHALL have a 5-second stale time. Returning to a tab SHALL show cached data and refetch automatically only if the cache is stale.
 
 Each tab's refresh button SHALL scope its refresh to that tab's query:
 
 - **Details** and **Connection**: Gateway details
+- **Services**: the gateway's service inventory (WEB-GLIS-29)
 - **User access**: access list
 - **Gateway service accounts**: gateway service account list
 - **CI trusts**: CI trust list and CI trust options (WEB-CIT-01)
@@ -1139,8 +1142,8 @@ The production pages SHALL keep their established icon choices, descriptions, ca
 
 ### Requirement: WEB-GLIS-26 -- Read-Only Policies Tab
 
-The gateway detail page SHALL add a fifth tab, **Policies**, after the first four tabs
-defined in WEB-GLIS-07, readable at every access level (owner, admin, viewer). It SHALL be
+The gateway detail page SHALL add a **Policies** tab, after **Gateway service accounts**
+in the tab order defined in WEB-GLIS-07, readable at every access level (owner, admin, viewer). It SHALL be
 read-only: a gateway user never authors, edits, or changes the mode of a policy
 (policy authoring lives in the admin console, WEB-PADM). The tab SHALL read `GET
 /gateways/{id}/effective_policies` (PLAT-PGP-19) and SHALL present, from that response:
@@ -1244,7 +1247,7 @@ The tab intro SHALL say that gateway service accounts are for automation on this
 #### Scenario: WEB-GLIS-28.01 -- Tab, heading, and create action use the gateway service account name
 
 - GIVEN a gateway owner opens a running gateway
-- WHEN the gateway detail tabs render and the owner opens the fourth tab
+- WHEN the gateway detail tabs render and the owner opens the Gateway service accounts tab
 - THEN the tab label and heading SHALL read **Gateway service accounts**
 - AND the create action and the create dialog title SHALL read **Create gateway service account**
 
@@ -1269,6 +1272,119 @@ The tab intro SHALL say that gateway service accounts are for automation on this
 - WHEN the user opens it
 - THEN the Gateway service accounts tab SHALL be selected
 
+### Requirement: WEB-GLIS-29 -- Gateway Services Tab
+
+The gateway detail page SHALL show a **Services** tab immediately after
+**Connection** (WEB-GLIS-07) when the gateway's `workspace_mode` is `managed`
+and the Gateway representation reports `can_manage_services` `true`
+(`security/rbac-enforcement.spec.md`, SEC-RBAC-40). Its URL value SHALL be
+`?tab=services`. Service management SHALL stay inside gateway details; the
+console SHALL NOT add a global Services page or navigation item, a test sign-in
+action, or a redirect-debugging panel. The tab SHALL use the
+`detail-tab-section`, `collection-table`, `filter-toolbar`, `empty-state`,
+`error-recovery`, `destructive-action`, `inline-status` and `permission-gate`
+patterns in `specs/web-console/patterns/`, and PatternFly 6 components. Every
+operation SHALL go through the gateway application ports and emit domain probes
+(WEB-GLIS-22). Localized wording belongs in the message catalog; the
+requirements below name the semantic action.
+
+**Section heading.** The tab SHALL show a **Sandbox services** heading with a
+description that services exposed through OpenShell require sign-in by default.
+While exposure is `enabled`, `enabling` or `unavailable`, the heading row SHALL
+end with the disable-exposure action as an outlined (secondary) danger button;
+on narrow screens it SHALL wrap below the heading.
+
+**Data source.** The table SHALL read `GET
+/api/hypershell/v1/gateways/{id}/services`, a server-paged collection
+(`platform/sandbox-service-exposure.spec.md`, OSG-SVCX-16) with page size 20 by
+default and at most 100. Search, sort and paging SHALL be server-side; search
+SHALL debounce input for 250 milliseconds and cancel obsolete requests
+(UIS-PERF-02). The query SHALL have the 5-second stale time of WEB-GLIS-21 and
+SHALL poll under WEB-GLIS-24 only while the exposure change or a restart is
+pending, every 15 seconds, paused while the browser tab is in the background.
+The toolbar SHALL offer search, a refresh action and pagination at the top and
+bottom.
+
+**Columns.** Each row SHALL show the service name with its protocol, the
+workspace and sandbox, the access policy as a status label (sign-in required or
+public), the HTTPS address as an external link with a copy action, the current
+status (for example, applying), and the row action. Service, access and address
+SHALL be sortable; service name ascending SHALL be the default order.
+
+**States.** The tab SHALL distinguish, in text, these states: loading; exposure
+disabled; exposure enabling; inventory unavailable, with the reason the API
+returns and a retry action; unsupported, with the guidance to create a new
+compatible gateway with service exposure enabled; no exposed services, with a
+pointer to exposing a service with the OpenShell CLI; no search matches, with a
+clear-search action; load error, with a retry action; and no permission, using
+the `permission-gate` pattern when a deep link reaches the tab without
+`can_manage_services`. After a failed refresh the console SHALL NOT allow a
+change based on the older data.
+
+#### Scenario: WEB-GLIS-29.01 -- Make one service public
+
+- GIVEN a gateway owner viewing a service that requires sign-in
+- WHEN the owner chooses the make-public action on its row
+- THEN a modal confirmation SHALL name the service and its address, and explain that anyone with the address can reach it without signing in and that the application stops receiving HyperShell identity headers
+- AND cancelling SHALL change nothing and return focus to the row action
+- AND confirming SHALL send the reviewed service version with the confirmation, prevent a duplicate submission, refresh the row, and announce the result to assistive technology
+- AND a `409` stale-version response SHALL tell the user to refresh and SHALL NOT report success
+- AND the row of a public service SHALL offer the require-sign-in action, which restores sign-in without a confirmation
+
+#### Scenario: WEB-GLIS-29.02 -- Inventory states
+
+- GIVEN the Services tab
+- WHEN the collection loads, fails, is empty, has no search matches, or the API reports the inventory as unavailable
+- THEN the tab SHALL show the matching state from this requirement in text, with its recovery action
+- AND rows and actions SHALL remain usable by keyboard and at narrow widths
+
+#### Scenario: WEB-GLIS-29.03 -- Gateway scope and visibility
+
+- GIVEN an authenticated console session
+- WHEN a gateway owner or administrator opens a `managed` gateway
+- THEN the **Services** tab SHALL appear immediately after **Connection**
+- AND no global Services navigation item SHALL exist
+- AND a `gateway:viewer`, or a `platform:admin` without a gateway role, SHALL see no Services tab, and a `?tab=services` deep link SHALL show the permission-gate state with no inventory request
+- AND a gateway with any other workspace mode SHALL show no Services tab or service actions
+
+#### Scenario: WEB-GLIS-29.04 -- Enable service exposure
+
+- GIVEN a `managed` gateway whose exposure is disabled, or whose setting is absent and whose state is not `enabled`
+- WHEN the owner opens the Services tab
+- THEN the tab SHALL explain, before the action, that enabling restarts the gateway and that new services require sign-in by default
+- AND the enable action SHALL be a primary button that sends `service_discovery_enabled: true`, prevents a duplicate submission, and shows the enabling state until the inventory reports `enabled`
+- AND a failed request, or an `unavailable` or `unsupported` result, SHALL show the reason with a retry action where a retry can help
+- AND a new service exposed with OpenShell SHALL then appear with sign-in required without further configuration
+
+#### Scenario: WEB-GLIS-29.05 -- Disable service exposure
+
+- GIVEN the owner opens the Services tab while exposure is enabled or enabling
+- WHEN the owner chooses the disable-exposure action in the section heading
+- THEN a modal confirmation with the danger treatment SHALL explain that the gateway may restart and that every public and sign-in-protected service on the gateway stops being reachable
+- AND cancelling SHALL keep the setting and return focus to the action
+- AND confirming SHALL send `service_discovery_enabled: false`, prevent a duplicate submission, and show the change as pending until the inventory reports `disabled`
+- AND a failure SHALL show recovery without reporting success
+- AND the disabled state SHALL offer the enable action of WEB-GLIS-29.04
+
+#### Scenario: WEB-GLIS-29.06 -- Review the restart of a sandbox with an older supervisor
+
+- GIVEN the inventory reports sandboxes whose supervisor lacks the application listener (OSG-SVCX-17)
+- WHEN the owner opens the Services tab
+- THEN an inline warning SHALL list each affected sandbox by name, with a review-restart action only for a sandbox whose restart is allowed
+- AND the review dialog SHALL name the sandbox and explain that processes end, terminals disconnect, services in that sandbox go offline, scheduling and image download can take several minutes, persistent workspace files are kept, and unsaved or temporary data can be lost, so the user may need to start the application again
+- AND cancelling SHALL send no request
+- AND confirming SHALL send the reviewed version with the confirmation, and a version change during review SHALL disable confirmation and ask the user to review again
+- AND only one restart per gateway SHALL be in progress; progress SHALL come from the inventory and survive a page reload
+- AND success SHALL say that the supervisor is ready without promising that the application is ready
+- AND failure SHALL tell the user to check the sandbox in OpenShell and start it if it is stopped
+
+#### Scenario: WEB-GLIS-29.07 -- Restart not allowed
+
+- GIVEN a sandbox whose supervisor lacks the listener and whose restart is not allowed because its image cannot be proven identical
+- WHEN the Services tab lists it
+- THEN the warning SHALL name the sandbox, show no restart action for it, and recommend creating a new gateway with service exposure enabled and running the workload there
+- AND other sandboxes whose restart is allowed SHALL keep their own review actions
+
 ## Non-Goals
 
 - This specification does not add a Cluster type dropdown filter to the gateway list; that requires server-side filtering support.
@@ -1277,75 +1393,3 @@ The tab intro SHALL say that gateway service accounts are for automation on this
 - This specification does not add connection providers beyond Claude; Claude is the single example for this iteration.
 - This specification does not make the homepage or dashboard attention navigation use gateway detail deep links; attention context is bookmarkable but not enforced.
 - This specification does not change the existing service account revocation or deletion authorization logic; it only clarifies the UI dialog treatments.
-
-### Requirement: WEB-GLIS-29 -- Gateway sandbox services
-
-The console SHALL present Services within gateway details to owners and administrators of the selected managed gateway (SEC-RBAC-40). The table SHALL show exposed service names, workspace,
-sandbox, sign-in requirement, HTTPS address and actions. It SHALL use the
-authenticated platform API and the shared collection, destructive action,
-empty state and recovery patterns. No browser debugging panel or global
-Services destination SHALL be included.
-
-#### Scenario: WEB-GLIS-29.01 -- Review application access
-
-- GIVEN a gateway owner viewing the service inventory
-- WHEN they request public access
-- THEN a keyboard-accessible dialog SHALL identify the service and explain anonymous access and loss of identity headers
-- AND Cancel SHALL preserve the original access and restore focus
-- AND confirming SHALL update the live service and announce the result
-- AND the operator SHALL be able to require login again from the same row
-
-#### Scenario: WEB-GLIS-29.02 -- Inventory states
-
-- GIVEN an inventory request or a change in the available services
-- WHEN the collection loads, fails, is unauthorized, is empty or has no matches
-- THEN the view SHALL distinguish the state in text and provide recovery when possible
-- AND it SHALL NOT permit changes from stale data after a failed refresh
-- AND rows and controls SHALL remain usable at narrow widths
-
-#### Scenario: WEB-GLIS-29.03 -- Gateway scope
-
-- GIVEN an authenticated console session
-- WHEN a gateway administrator opens a managed gateway
-- THEN Services SHALL appear immediately after Connection, with no global Services link
-- AND inventory and access actions SHALL be scoped to the selected gateway
-- AND an unprivileged session SHALL NOT gain access through a deep link
-- AND an unsupported workspace mode SHALL expose no Services tab or actions
-
-#### Scenario: WEB-GLIS-29.04 -- Enable service exposure
-
-- GIVEN a supported managed gateway with discovery disabled
-- WHEN the owner or gateway administrator selects **Enable service exposure** in the Services tab
-- THEN the console SHALL explain the restart and default sign-in requirement before the click, prevent duplicate submissions and verify discovery before showing inventory
-- AND a failed activation SHALL provide a retry action
-- AND a new sandbox service exposed with OpenShell SHALL appear with sign-in required without further configuration
-
-#### Scenario: WEB-GLIS-29.05 -- Stop exposure for the gateway
-
-- GIVEN the owner or gateway administrator opens Services while exposure is enabled or starting
-- AND the inventory SHALL place **Disable service exposure** as an outlined danger button at the end of the Sandbox services heading row, wrapping below the heading on narrow screens
-- WHEN they request disabling exposure
-- THEN a keyboard-accessible confirmation SHALL explain the gateway restart and loss of access to all public and protected services
-- AND cancellation SHALL preserve the setting
-- AND confirmation SHALL prevent duplicate submissions and refresh the gateway inventory
-- AND a failure SHALL offer recovery without reporting success
-- AND disabled gateways SHALL provide the activation action from WEB-GLIS-29.04
-
-#### Scenario: WEB-GLIS-29.06 -- Review downtime for a pre-existing supervisor
-
-- GIVEN a managed gateway reports supervisors missing the service listener
-- WHEN the owner or gateway administrator opens Services
-- THEN the page SHALL list affected sandbox names with an accessible review action per eligible sandbox
-- AND the confirmation SHALL name the sandbox, explain process termination, disconnected terminals, service interruption and uncertain scheduling time, and distinguish persistent files from unsaved work
-- AND cancellation SHALL send no request
-- AND confirmation SHALL submit the reviewed version, prevent concurrent restarts and refresh progress from the gateway inventory across page reloads
-- AND success SHALL describe supervisor readiness without promising application readiness
-- AND failure SHALL direct the user to check the sandbox in OpenShell and start it if stopped
-
-#### Scenario: WEB-GLIS-29.07 -- Incompatible supervisor image
-
-- GIVEN a supervisor without a listener whose image does not match the gateway configuration or cannot be verified
-- WHEN the Services tab displays affected sandboxes
-- THEN the console SHALL name the affected sandbox, withhold its restart action and recommend creating a new gateway with service exposure enabled
-- AND loss of eligibility during review SHALL prevent confirmation
-- AND eligible sandboxes SHALL retain their own review actions

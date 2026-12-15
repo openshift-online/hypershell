@@ -1,0 +1,907 @@
+# Managed Sandbox Service Exposure
+
+**Date:** 2026-12-15
+**Status:** Active
+
+**ID prefix:** OSG-SVCX
+
+## Purpose
+
+A user exposes an HTTP service in a sandbox with the standard OpenShell CLI
+(`openshell service expose <service> <port> <sandbox>`) and receives a working
+HTTPS address for it. This spec defines how HyperShell discovers those services
+on a managed gateway, routes application traffic directly to the sandbox's
+OpenShell supervisor through one wildcard entry point per cluster, protects each
+service with Red Hat SSO sign-in by default, and lets the owners and
+administrators of the gateway manage access, turn exposure off, and restart a
+sandbox whose supervisor predates the feature.
+
+The gateway control endpoint and the application endpoints are different
+endpoints. The OpenShell gateway handles control calls and service discovery
+only; it never carries application traffic for a managed gateway. The gateway
+API, console and CLI connection paths in
+[`openshell-gateway-routing.spec.md`](openshell-gateway-routing.spec.md) stay
+separate from application ingress (OSG-ROUT-18).
+
+Service exposure SHALL never upgrade an OpenShell gateway, supervisor, sandbox
+runtime or OpenShell release bundle. Enabling exposure on an existing gateway is
+a configuration-only change that is proven safe before it is applied
+(OSG-SVCX-03).
+
+## Terminology
+
+| Term | Meaning |
+|------|---------|
+| **Service** | One OpenShell service declaration on a sandbox, as published by the gateway's service route snapshot and updates (`WatchServiceRoutes`). One sandbox MAY have several services. |
+| **Installation** | One observed instance of a service: the owning gateway, workspace, sandbox ID, service name and the route version OpenShell reports. A service that is deleted and declared again is a new installation. |
+| **Supervisor application listener** | The OpenShell supervisor listener (normally TCP 9443) that terminates verified TLS for application traffic and forwards it to the declared workload port. |
+| **Application ingress** | The cluster-level entry point that serves the application domain, terminates or passes through client TLS, enforces the access policy, and forwards to supervisor application listeners. |
+| **Application domain** | The configured per-cluster wildcard DNS domain for service hosts, for example `apps.hyp0.infra.hypershell.app`. |
+| **Discovery reader** | The per-gateway client identity the controller uses to read service routes. It has no gateway administration privilege. |
+| **Exposure setting** | The persisted user intent for the gateway (`service_discovery_enabled`). |
+| **Exposure state** | The control-plane-reported condition of exposure on the gateway (`service_exposure_state`). |
+| **Configuration-only change** | A change to an existing gateway whose rendered difference is limited to the approved service-exposure configuration keys in OSG-SVCX-03 and that keeps the deployed release, chart, bundle and effective images unchanged. |
+
+## Requirements
+
+### Requirement: OSG-SVCX-01 -- Eligible Gateways
+
+Service exposure SHALL apply only to a Gateway with `workspace_mode` `managed`
+and only to services in the gateway's managed default workspace. A gateway is
+**compatible** when the deployed OpenShell gateway advertises the
+`WatchServiceRoutes` capability and the deployed supervisor configuration
+supports the supervisor application listener. The control plane SHALL decide
+compatibility from the capabilities the deployed gateway reports and the
+deployed build identity. A version string alone SHALL NOT establish
+compatibility.
+
+For a gateway with `workspace_mode` `shared`, `operator`, or any value other
+than `managed`, the API SHALL reject service inventory reads, service policy
+changes, exposure-setting changes and restart requests with `409 Conflict` and a
+reason that names the unsupported workspace mode. The controller SHALL NOT run
+discovery, publish inventory, create application routes, or create
+authentication resources for such a gateway. The console SHALL show no Services
+tab for it (WEB-GLIS-29.03).
+
+#### Scenario: OSG-SVCX-01.01 -- Shared mode is ineligible
+
+- GIVEN a gateway with `workspace_mode` `shared`
+- WHEN its owner requests `GET /api/hypershell/v1/gateways/{id}/services`
+- THEN the API SHALL respond `409` with a reason that names the unsupported workspace mode
+- AND the controller SHALL have created no discovery subscription, route or authentication resource for that gateway
+
+#### Scenario: OSG-SVCX-01.02 -- Version string is not proof of compatibility
+
+- GIVEN a managed gateway whose reported version string matches a known compatible build
+- AND the deployed gateway does not advertise `WatchServiceRoutes`
+- WHEN the controller evaluates compatibility
+- THEN the gateway SHALL be reported as unsupported
+- AND no exposure configuration SHALL be applied to it
+
+### Requirement: OSG-SVCX-02 -- Exposure Setting and Exposure State
+
+Each Gateway SHALL carry the user-intent field `service_discovery_enabled` with
+three stored values:
+
+| Stored value | Meaning |
+|---|---|
+| `true` | The owners want exposure on. |
+| `false` | The owners turned exposure off. |
+| absent (`null`) | No choice was recorded. The gateway predates the feature and has not been evaluated. |
+
+The API server SHALL store `true` when it creates a managed Gateway and absent
+for a Gateway of any other workspace mode. A schema migration that adds the
+field SHALL leave it absent on every existing row and SHALL NOT change any other
+field, `generation`, or `observed_generation`. Only an owner or administrator of
+the gateway SHALL change the field, through REST (SEC-RBAC-40). A control-plane
+write, a status replacement, an import, a migration, a reconnect or an upgrade
+SHALL preserve the stored value. The field SHALL NOT be set back to absent once
+a value is stored.
+
+Each Gateway SHALL also carry the read-only, control-plane-owned field
+`service_exposure_state` and a stable `service_exposure_reason` code that the
+console and CLI map to localized messages.
+The state SHALL use this vocabulary:
+
+| State | Meaning |
+|---|---|
+| `not_evaluated` | The setting is absent and the controller has not yet completed the OSG-SVCX-04 evaluation. |
+| `enabling` | Exposure is wanted and the controller is applying or verifying configuration. Application requests are denied. |
+| `enabled` | Discovery runs and eligible routes are served. |
+| `disabling` | Exposure is turned off and withdrawal is in progress. New application requests are denied. |
+| `disabled` | Exposure is off. No route, public grant or authentication resource exists for the gateway. |
+| `unavailable` | A dependency is missing or temporarily failing (for example, application ingress is not configured, the gateway is disconnected, or verification could not complete). The reason names the dependency. The controller retries. |
+| `unsupported` | The installation is confirmed incompatible (OSG-SVCX-01) or its image equivalence cannot be verified (OSG-SVCX-03). The reason tells the user to create a new compatible gateway with service exposure enabled. |
+| `ineligible` | The workspace mode is not `managed`. |
+
+The REST representation SHALL report `service_discovery_enabled` as stored,
+including absent. Changing `service_discovery_enabled` SHALL NOT advance
+`generation` (PLAT-DATA-06). The API server SHALL instead advance a separate
+`service_exposure_generation`, and the controller SHALL acknowledge it through
+`observed_service_exposure_generation` under the same monotonic latch rules as
+`observed_generation`. The console and CLI SHALL distinguish the desired
+setting, a pending change (`observed_service_exposure_generation <
+service_exposure_generation`), and the applied state, including while the
+controller is offline.
+
+#### Scenario: OSG-SVCX-02.01 -- New managed gateway defaults on
+
+- GIVEN a create request for a gateway that resolves to `workspace_mode` `managed`
+- WHEN the API server persists it
+- THEN `service_discovery_enabled` SHALL be `true`
+- AND `service_exposure_generation` SHALL be 1 and `observed_service_exposure_generation` SHALL be 0
+
+#### Scenario: OSG-SVCX-02.02 -- Schema migration records no choice
+
+- GIVEN live managed gateways created before the field existed
+- WHEN the schema migration runs, including after an interruption and a rerun
+- THEN each existing row SHALL have `service_discovery_enabled` absent and `service_exposure_state` `not_evaluated`
+- AND `generation`, `observed_generation`, image fields, access bindings and every other field SHALL be unchanged
+
+#### Scenario: OSG-SVCX-02.03 -- Explicit opt-out survives later changes
+
+- GIVEN a gateway whose owner set `service_discovery_enabled` to `false`
+- WHEN later migrations run, the controller restarts and reconnects, the gateway is renamed, and a platform administrator changes `target_bundle`
+- THEN `service_discovery_enabled` SHALL remain `false`
+- AND `service_exposure_state` SHALL remain `disabled`
+
+#### Scenario: OSG-SVCX-02.04 -- Desired, pending and applied while the controller is offline
+
+- GIVEN an enabled gateway whose controller is disconnected
+- WHEN an owner sets `service_discovery_enabled` to `false`
+- THEN the API SHALL accept the change and advance `service_exposure_generation`
+- AND the representation SHALL show the desired value `false` with the change pending
+- AND `generation` SHALL be unchanged
+
+### Requirement: OSG-SVCX-03 -- No Implicit OpenShell Upgrade
+
+No service-exposure action SHALL change the OpenShell software a gateway runs.
+This covers enabling, disabling, re-enabling, the OSG-SVCX-04 evaluation,
+discovery, drift repair, retries, controller restarts, reconnects, late
+installation of application ingress, sandbox restarts, and every caller path
+(console, CLI, direct API, migration and background reconciliation).
+
+Before it applies any exposure configuration to an existing gateway, the
+controller SHALL read the deployed state and SHALL prove that the change is a
+configuration-only change:
+
+1. It SHALL read the deployed Helm release (name, revision, chart and chart
+   version), the deployed release bundle, the rendered values, and the effective
+   gateway, supervisor and sandbox runtime image references.
+2. It SHALL resolve each effective image reference to an immutable digest and
+   SHALL compare digests. Equal mutable tags SHALL NOT prove equal images.
+3. It SHALL render the change from the deployed chart and the deployed effective
+   image references, never from the controller's current defaults, the current
+   default runtime image, or `target_bundle`.
+4. It SHALL compare the full rendered result with the deployed result. The
+   difference SHALL be limited to these approved keys: the supervisor
+   application listener settings, the discovery reader grant and its mount, the
+   gateway-service-routing setting (`enable_gateway_service_routing = false`,
+   OSG-ROUT-13), and the application trust material for the gateway.
+5. It SHALL NOT pin, unpin or rewrite a user's image settings, and SHALL NOT
+   change access bindings, workspace mode, gateway identity, or any other
+   configuration.
+
+When any of these reads fails, the controller SHALL set `service_exposure_state`
+to `unavailable` and retry later. When an image cannot be resolved to a digest,
+the digests differ, or the rendered difference contains any other key, the
+controller SHALL set `unsupported`, apply nothing, and leave the installation
+untouched. The controller SHALL repeat the proof immediately before each
+mutation, including after a retry, a restart, detected drift or a late ingress
+installation.
+
+A service-exposure change SHALL NOT start a full provisioning pass, and the
+controller SHALL NOT treat missing or drifted exposure configuration (a missing
+ConfigMap, grant, listener or routing setting) as a reason to start one. It
+SHALL repair such drift only through a proven configuration-only change. An
+exposure change SHALL NOT mark an unrelated pending desired change as observed;
+`observed_generation` SHALL advance only when the full provisioning pass for that
+generation actually applies. An exposure change SHALL NOT restart a running
+sandbox. The expected effect of a compatible change is one configuration restart
+of the gateway workload.
+
+#### Scenario: OSG-SVCX-03.01 -- Changed controller defaults do not leak into an old gateway
+
+- GIVEN a gateway deployed by an older controller with no image pins
+- AND a newer controller whose default gateway, supervisor and runtime images differ
+- WHEN exposure is enabled on that gateway
+- THEN the rendered change SHALL use the deployed image references and digests
+- AND after the change the Helm release name, chart, chart version, bundle, effective image references, resolved digests and access bindings SHALL equal their values before the change
+- AND only the approved keys SHALL differ in the rendered values
+
+#### Scenario: OSG-SVCX-03.02 -- Equal tag with a different digest blocks activation
+
+- GIVEN a gateway whose deployed supervisor image tag equals the configured tag
+- AND the tag now resolves to a different digest than the running image
+- WHEN the controller evaluates the change
+- THEN `service_exposure_state` SHALL be `unsupported`
+- AND no Helm apply, pod rollout or gateway replacement SHALL occur
+
+#### Scenario: OSG-SVCX-03.03 -- Drift at equal generation does not reopen provisioning
+
+- GIVEN an enabled, converged gateway
+- WHEN the discovery grant or listener configuration is removed from the cluster and the controller resyncs at equal `generation`
+- THEN the controller SHALL repair only the approved keys after a fresh configuration-only proof
+- AND no full provisioning pass, image substitution or Helm apply of other values SHALL occur
+- AND the same holds when the gateway's exposure is disabled
+
+#### Scenario: OSG-SVCX-03.04 -- Unreadable release state
+
+- GIVEN a gateway whose deployed Helm release cannot be read
+- WHEN an owner enables exposure through the console, the CLI or a direct PATCH
+- THEN the API SHALL record the desired setting
+- AND the controller SHALL set `service_exposure_state` to `unavailable` with a reason that names the release read
+- AND the controller SHALL apply nothing until a later proof succeeds
+
+#### Scenario: OSG-SVCX-03.05 -- Concurrent unrelated change is preserved
+
+- GIVEN a gateway with a pending `target_bundle` change at `generation` N+1 and `observed_generation` N
+- WHEN the controller applies an exposure change
+- THEN `observed_generation` SHALL remain N
+- AND the pending change SHALL be applied only by its own provisioning pass
+
+### Requirement: OSG-SVCX-04 -- Activation of Gateways Without a Recorded Choice
+
+For a managed gateway whose `service_discovery_enabled` is absent, the
+controller SHALL evaluate whether exposure can be activated. It SHALL activate
+exposure only when the gateway is compatible (OSG-SVCX-01), application ingress
+is configured for the cluster, and the OSG-SVCX-03 proof succeeds. Activation
+SHALL NOT write `service_discovery_enabled`; the stored value stays absent until
+an owner or administrator records a choice. The controller SHALL report the
+outcome through `service_exposure_state`:
+
+| Situation | Result |
+|---|---|
+| Compatible, ingress configured, proof succeeds | Apply the configuration-only change. State `enabled`. Running sandboxes are not restarted. |
+| Confirmed incompatible or image equivalence not verifiable | Apply nothing. State `unsupported`. |
+| Application ingress not configured, gateway disconnected, or a read failed | Apply nothing. State `unavailable` with the dependency named. Retry with backoff. |
+
+A new managed gateway (stored `true`) SHALL receive the exposure configuration
+in its initial provisioning, so its first provisioning pass needs no later
+configuration change. When application ingress is installed on the cluster
+after the gateway was provisioned, the controller SHALL activate exposure only
+through the OSG-SVCX-03 proof.
+
+#### Scenario: OSG-SVCX-04.01 -- Compatible older gateway activates without upgrade
+
+- GIVEN a live managed gateway created before the feature, with the setting absent, a compatible deployed build and application ingress configured
+- WHEN the controller evaluates it
+- THEN it SHALL apply only the approved configuration keys and set `service_exposure_state` to `enabled`
+- AND the deployed release, bundle, effective images and running sandbox pods SHALL be unchanged
+- AND `service_discovery_enabled` SHALL remain absent
+
+#### Scenario: OSG-SVCX-04.02 -- Missing ingress is not an incompatibility
+
+- GIVEN a compatible managed gateway on a cluster without configured application ingress
+- WHEN the controller evaluates it
+- THEN `service_exposure_state` SHALL be `unavailable` with a reason that names application ingress
+- AND the installation SHALL be untouched
+- AND when ingress is configured later, the controller SHALL activate exposure after a fresh proof
+
+#### Scenario: OSG-SVCX-04.03 -- Incompatible gateway stays untouched
+
+- GIVEN a managed gateway whose deployed gateway lacks `WatchServiceRoutes`
+- WHEN the controller evaluates it, or an owner tries to enable exposure
+- THEN the controller SHALL apply nothing
+- AND the API SHALL reject a later restart request with `409` and the `unsupported` reason
+- AND the console and CLI SHALL tell the user to create a new compatible gateway with service exposure enabled
+
+### Requirement: OSG-SVCX-05 -- Safe Withdrawal
+
+Turning exposure off SHALL withdraw application access independently of
+compatibility, image verification, and the availability of the authentication
+service. When `service_discovery_enabled` becomes `false`, or the gateway is deleted,
+the controller SHALL:
+
+1. stop serving every application route for the gateway at application ingress,
+   so new requests and WebSocket upgrades fail;
+2. revoke every public grant for the gateway (OSG-SVCX-14);
+3. stop the discovery subscription and revoke the discovery reader identity;
+4. reclaim the gateway's authentication resources (OSG-SVCX-11) and other owned
+   resources (OSG-SVCX-18);
+5. remove the approved exposure configuration keys from the gateway only through
+   a proven configuration-only change. When that proof fails, the controller
+   SHALL leave the listener configuration in place and unrouted, and SHALL NOT
+   start a Helm upgrade to turn exposure off.
+
+Steps 1 and 2 SHALL complete without waiting for steps 3 to 5. The API SHALL
+accept a request that sets `service_discovery_enabled` to `false` while the
+controller is offline. When the controller cannot confirm withdrawal, the
+application ingress SHALL fail closed for the gateway's hosts once its
+authoritative state is older than the route lease (OSG-SVCX-06), so stale access
+is bounded by that lease. The controller SHALL define how established streams
+end: it SHALL close established connections for withdrawn routes within the
+same bound. Gateway-mediated forwarding SHALL remain disabled after withdrawal.
+
+Re-enabling SHALL require a compatible gateway and a fresh OSG-SVCX-03 proof, and
+SHALL restore eligible routes with sign-in required.
+
+#### Scenario: OSG-SVCX-05.01 -- Disable withdraws access when verification fails
+
+- GIVEN an enabled gateway with protected and public services whose image equivalence can no longer be verified
+- WHEN an owner disables exposure
+- THEN new requests and upgrades to every service host of the gateway SHALL fail
+- AND every public grant SHALL be revoked
+- AND no Helm upgrade SHALL be started
+- AND `service_exposure_state` SHALL become `disabled`
+
+#### Scenario: OSG-SVCX-05.02 -- Disable while the controller is offline
+
+- GIVEN an enabled gateway whose controller is disconnected
+- WHEN an owner disables exposure
+- THEN the API SHALL record the setting and report the change as pending
+- AND application ingress SHALL deny the gateway's hosts no later than the route lease after its last authoritative update
+
+#### Scenario: OSG-SVCX-05.03 -- Re-enable restores sign-in
+
+- GIVEN a gateway with one service that was public before exposure was disabled
+- WHEN an owner re-enables exposure on a compatible gateway
+- THEN the service SHALL be restored with sign-in required
+- AND the earlier public grant SHALL NOT be restored
+
+### Requirement: OSG-SVCX-06 -- Service Discovery
+
+For each gateway with exposure enabled, the controller SHALL read the service
+route snapshot and then watch for updates (`WatchServiceRoutes`). The controller
+SHALL:
+
+- use a dedicated, short-lived discovery-only client certificate per gateway
+  whose identity has a grant limited to read service routes in the managed
+  default workspace and has no gateway administration privilege; it SHALL rotate
+  the certificate before expiry and revoke it on disable or deletion;
+- enable the supervisor application listener and mount the grant before
+  discovery starts;
+- relist the authoritative snapshot on reconnect, on a missed or out-of-order
+  update, on a workspace change, and when its state is older than the route
+  lease;
+- honor the route lease OpenShell reports and withdraw a route whose lease
+  expires without renewal;
+- keep live routing decisions in the cluster. The database stores user intent
+  and a bounded inventory mirror for management. A database row SHALL NOT
+  authorize traffic.
+
+The gateway's own service routing SHALL stay disabled
+(`enable_gateway_service_routing = false`). The controller SHALL NOT route
+application traffic through the OpenShell gateway, including during an outage
+of the application ingress.
+
+#### Scenario: OSG-SVCX-06.01 -- Reader cannot administer the gateway
+
+- GIVEN the discovery reader identity for a gateway
+- WHEN it calls a gateway administration RPC or reads routes in another workspace
+- THEN OpenShell SHALL deny the call
+
+#### Scenario: OSG-SVCX-06.02 -- Relist after a missed update
+
+- GIVEN a running watch for a gateway
+- WHEN the stream disconnects and updates were published meanwhile
+- THEN the controller SHALL relist the snapshot before it serves new routes
+- AND it SHALL withdraw routes absent from the new snapshot
+
+#### Scenario: OSG-SVCX-06.03 -- A stale database row does not route
+
+- GIVEN an inventory row for a service whose route lease expired in the cluster
+- WHEN a request arrives for its host
+- THEN application ingress SHALL deny the request
+
+### Requirement: OSG-SVCX-07 -- Inventory Sync
+
+The controller SHALL mirror each gateway's inventory to the API server through
+the authenticated gRPC `SyncServices` call. The API server SHALL accept a
+`SyncServices` report only for gateways assigned to the reporting controller's
+cluster (SEC-RBAC-40) and SHALL reject any other report. A report SHALL carry,
+per service, the gateway, workspace, sandbox ID and name, service name, host,
+route version, route lease expiry, applied access policy, and protocol; and per
+gateway, the exposure state, the observed exposure generation, and the sandboxes
+whose ready supervisor lacks the application listener (OSG-SVCX-17).
+
+Reports SHALL be bounded per call. A gateway whose inventory exceeds one call
+SHALL be reported in pages that together form one consistent snapshot. The API
+server SHALL NOT drop rows silently; when a limit is reached, it SHALL record the
+inventory as incomplete and report it as unavailable rather than partial. The
+inventory mirror SHALL record its report time; the API SHALL treat an inventory
+older than the route lease, or from a disconnected controller, as stale.
+
+#### Scenario: OSG-SVCX-07.01 -- Cross-cluster report is rejected
+
+- GIVEN a controller authenticated for cluster A
+- WHEN it sends `SyncServices` for a gateway assigned to cluster B
+- THEN the API server SHALL reject the report
+- AND the stored inventory for that gateway SHALL be unchanged
+
+#### Scenario: OSG-SVCX-07.02 -- Large inventory is not truncated
+
+- GIVEN a gateway with more services than one report holds
+- WHEN the controller syncs it
+- THEN the API server SHALL store every service from the complete snapshot
+- AND an incomplete snapshot SHALL be reported as unavailable, not as a shorter list
+
+### Requirement: OSG-SVCX-08 -- Service Hosts and Route Validation
+
+Each service host SHALL be one stable, hashed DNS label directly under the
+cluster's application domain, for example
+`<label>.apps.hyp0.infra.hypershell.app`. The controller SHALL configure
+OpenShell to issue hosts under that domain and SHALL use the hostname OpenShell
+returns. The application domain is a per-cluster setting.
+
+Before it serves a route, the controller SHALL verify the exact application
+domain, the route owner gateway, the workspace, the service installation, the
+sandbox ID, the sandbox namespace, a ready supervisor pod owned by that
+sandbox, the pod IP, and the listener port. It SHALL reject host collisions,
+unknown hosts, stale addresses, backends outside the verified sandbox pod, and
+requests whose TLS SNI does not match the HTTP Host or HTTP/2 `:authority`. A
+hash SHALL NOT be treated as authorization.
+
+#### Scenario: OSG-SVCX-08.01 -- Same names on two gateways get distinct hosts
+
+- GIVEN two managed gateways that each expose service `web` on sandbox `example`
+- WHEN both services are discovered
+- THEN each SHALL have a distinct host under the same application domain
+- AND each host SHALL reach only its own supervisor
+
+#### Scenario: OSG-SVCX-08.02 -- Reused pod IP is rejected
+
+- GIVEN a route whose verified supervisor pod was deleted and whose IP was reused by another pod
+- WHEN a request arrives before the route is updated
+- THEN application ingress SHALL NOT forward it to the new pod
+
+#### Scenario: OSG-SVCX-08.03 -- Mismatched SNI and authority
+
+- GIVEN a TLS connection with SNI for service A
+- WHEN the request carries a Host or `:authority` for service B
+- THEN application ingress SHALL reject the request without forwarding it
+
+### Requirement: OSG-SVCX-09 -- Direct Supervisor Routing and Network Isolation
+
+Application ingress SHALL forward each verified request directly to the
+supervisor application listener of the owning sandbox, which forwards it to the
+declared workload port. The controller SHALL update endpoints when a supervisor
+is replaced and SHALL withdraw stale endpoints within the route lease.
+
+Enforced NetworkPolicy SHALL allow traffic to a supervisor application listener
+only from application ingress, and SHALL deny cross-gateway and
+cross-namespace access to supervisor listeners, OAuth2 Proxy workloads, and
+ingress internals. The deployment SHALL require a NetworkPolicy-enforcing
+network plugin; local Kind environments that test this feature SHALL use one
+(for example Calico).
+
+#### Scenario: OSG-SVCX-09.01 -- Hostile sibling namespace
+
+- GIVEN a pod in another gateway's namespace
+- WHEN it connects directly to a supervisor application listener or an OAuth2 Proxy of a different gateway
+- THEN the connection SHALL be denied by NetworkPolicy
+
+#### Scenario: OSG-SVCX-09.02 -- Supervisor replacement updates the endpoint
+
+- GIVEN a served route whose sandbox restarts with a new supervisor pod and IP
+- WHEN the new supervisor becomes ready with the listener
+- THEN the route SHALL point to the new endpoint
+- AND the old endpoint SHALL be withdrawn within the route lease
+
+### Requirement: OSG-SVCX-10 -- Application Protocols
+
+Application ingress SHALL support HTTPS with HTTP/1.1 and HTTP/2, and WebSocket
+upgrades, end to end from the client to the workload. Protocol negotiation SHALL
+be verified on both the client side and the upstream side; an HTTP/2 response at
+the edge SHALL NOT be taken as proof of upstream HTTP/2. Streaming responses and
+long-lived connections SHALL work. Ingress SHALL preserve the requested host and
+path. Native gRPC to workloads is outside the supported protocol set; HyperShell
+SHALL NOT expose an unauthenticated native gRPC endpoint.
+
+#### Scenario: OSG-SVCX-10.01 -- WebSocket after sign-in
+
+- GIVEN a signed-in browser on a protected service
+- WHEN the page opens a same-origin WebSocket
+- THEN the upgrade SHALL succeed with the same session
+- AND messages SHALL flow in both directions to the workload
+
+### Requirement: OSG-SVCX-11 -- Default Sign-In and Lazy Authentication Resources
+
+Every new or replaced service SHALL require sign-in. A service declaration from
+OpenShell SHALL NOT opt out of authentication; only the HyperShell management
+API (OSG-SVCX-14) can make a service public.
+
+The controller SHALL create one OAuth2 Proxy and one confidential Keycloak
+client per gateway, shared only by that gateway's services, when the gateway's
+first eligible route appears. A gateway with no eligible route SHALL have
+neither. Application ingress SHALL deny requests to a host, with a pending
+response that says sign-in is being prepared, until the route and its
+authentication are ready. A service SHALL NEVER be served anonymously while
+authentication starts. The controller SHALL remove both resources when the last
+route of the gateway disappears (after a grace period of at most 5 minutes),
+when exposure is disabled, or when the gateway is deleted.
+
+The controller SHALL hold only the Keycloak permissions it needs to manage the
+clients it owns, and SHALL obtain its credentials as approved short-lived
+identities through managed secret delivery. Reader keys, private trust,
+Kubernetes credentials and management tokens SHALL stay out of browsers, CLIs,
+logs and unrelated pods.
+
+#### Scenario: OSG-SVCX-11.01 -- No proxy before first use
+
+- GIVEN a new managed gateway with exposure enabled and no exposed service
+- WHEN provisioning completes
+- THEN discovery SHALL run
+- AND no OAuth2 Proxy workload or Keycloak client SHALL exist for the gateway
+
+#### Scenario: OSG-SVCX-11.02 -- First service triggers authentication setup
+
+- GIVEN that gateway
+- WHEN a user runs `openshell service expose web-demo 8000 example`
+- THEN OpenShell SHALL return an HTTPS URL under the application domain without any HyperShell action
+- AND requests to that URL SHALL receive the pending response until the proxy and client are ready
+- AND then the request SHALL redirect to sign-in
+
+#### Scenario: OSG-SVCX-11.03 -- Last service removal reclaims resources
+
+- GIVEN a gateway with one exposed service
+- WHEN the user runs `openshell service delete web-demo example`
+- THEN the route SHALL be withdrawn
+- AND the OAuth2 Proxy and Keycloak client SHALL be removed after the grace period
+
+### Requirement: OSG-SVCX-12 -- Sign-In Flow and Browser Session
+
+Sign-in SHALL use Keycloak with the existing Red Hat SSO identity broker. Any
+user authenticated through that broker MAY reach a protected service; the
+application owns further authorization. Workspace membership and gateway roles
+SHALL NOT be assumed, and management permissions stay separate from application
+sign-in. The proxy SHALL verify the token issuer, audience, signature, expiry and
+broker identity.
+
+The flow SHALL be the authorization code flow with PKCE S256, state, nonce,
+exact registered HTTPS callback URIs, and short-lived sessions. Direct access
+grants SHALL be disabled on the client. Callbacks SHALL be registered per
+service host. A shared sign-in endpoint is allowed only if the return flow binds
+a single-use code to the exact original service, gateway, browser and safe
+return path. The flow SHALL reject replay, open redirects, callback substitution
+and cross-tenant session reuse.
+
+Session cookies SHALL be host-only `__Host-` cookies with `Secure`, `HttpOnly`,
+`Path=/`, no `Domain`, and a `SameSite` value that allows the sign-in return. A
+wildcard certificate SHALL NOT imply a wildcard cookie. The proxy SHALL validate
+the `Origin` of WebSocket upgrades and reject cross-origin upgrades.
+
+#### Scenario: OSG-SVCX-12.01 -- Return to the original service
+
+- GIVEN an unauthenticated browser that opens a protected service URL
+- WHEN the user signs in through Red Hat SSO
+- THEN the browser SHALL return to the original URL and receive the application response
+- AND the session cookie SHALL be host-only for that service host
+
+#### Scenario: OSG-SVCX-12.02 -- Session from one tenant is rejected by another
+
+- GIVEN a session cookie for a service on gateway A
+- WHEN it is presented to a service host on gateway B
+- THEN the proxy for gateway B SHALL treat the request as unauthenticated
+
+#### Scenario: OSG-SVCX-12.03 -- Replayed callback
+
+- GIVEN a completed sign-in callback
+- WHEN the same callback URL is requested again, or with another service's state
+- THEN the proxy SHALL reject it without creating a session
+
+### Requirement: OSG-SVCX-13 -- Request Sanitization and Identity Headers
+
+Before forwarding any request, application ingress SHALL remove caller-supplied
+identity and authorization headers, proxy credentials, forwarded tokens, and
+platform OAuth and session cookies. For a verified protected request it SHALL
+add `X-HyperShell-User-ID` from the token subject, `X-HyperShell-Name`, and
+`X-HyperShell-Email` when the broker supplies a verified email. A public service
+SHALL receive no HyperShell identity header. Ingress SHALL prevent an
+application from setting or overwriting a platform session cookie through
+`Set-Cookie`. The deployment documentation SHALL describe the removed cookie and
+`Set-Cookie` set and its effect on applications that manage their own sessions.
+
+#### Scenario: OSG-SVCX-13.01 -- Spoofed identity is removed
+
+- GIVEN a request with a caller-supplied `X-HyperShell-User-ID` header
+- WHEN it reaches a public service
+- THEN the workload SHALL receive no `X-HyperShell-*` header
+
+#### Scenario: OSG-SVCX-13.02 -- Verified identity on a protected service
+
+- GIVEN a signed-in user on a protected service
+- WHEN a request is forwarded
+- THEN the workload SHALL receive `X-HyperShell-User-ID` equal to the token subject
+- AND it SHALL NOT receive the platform session cookie or the access token
+
+### Requirement: OSG-SVCX-14 -- Public Access Grant
+
+An owner or administrator of the gateway (SEC-RBAC-40) MAY make one service
+public through the management API with an explicit confirmation. The grant SHALL
+apply only to the exact installation and route version the caller reviewed. The
+API SHALL reject a request whose version does not match the current inventory
+with `409`. The controller SHALL revoke the grant when the installation
+disappears, its route expires, the service is replaced, exposure is disabled, or
+authoritative state is lost. A caller MAY restore sign-in at any time.
+
+Application ingress SHALL fail closed: on a stale access policy, unavailable
+sign-in, an unknown route or an invalid certificate it SHALL deny the request
+rather than serve it publicly. A policy change SHALL apply to new requests and
+upgrades; established connections SHALL end within the OSG-SVCX-05 bound when
+the change removes access.
+
+#### Scenario: OSG-SVCX-14.01 -- Public access requires confirmation
+
+- GIVEN a protected service visible to a gateway owner
+- WHEN the owner sends a policy change to `public` without confirmation
+- THEN the API SHALL respond `400` naming the missing confirmation
+- AND the service SHALL stay protected
+
+#### Scenario: OSG-SVCX-14.02 -- Grant does not carry to a replacement
+
+- GIVEN a public service
+- WHEN the user deletes it and exposes a service with the same name again
+- THEN the new installation SHALL require sign-in
+
+### Requirement: OSG-SVCX-15 -- Encryption
+
+Every required encrypted hop SHALL use TLS 1.3 with a post-quantum hybrid key
+exchange and SHALL verify the peer identity. The hops are: client to application
+ingress; any ingress re-encryption; ingress to supervisor application listener;
+controller to OpenShell discovery; controller to API server; OAuth2 Proxy to
+Keycloak; and Keycloak to the Red Hat SSO broker. The deployment documentation
+SHALL list each hop with its negotiated group and certificate signature
+algorithm reported separately, and SHALL list each plaintext boundary, including
+the final hop from the supervisor to the workload port inside the sandbox pod.
+An unsupported required hop blocks rollout.
+
+Application ingress SHALL reject a client that offers only classical key
+exchange. Go code SHALL follow SEC-STD-05: TLS 1.3 minimum, curve and cipher
+lists unset, and verification through `internal/hybridtls.Verify` with normal
+certificate verification.
+
+The public application certificate SHALL be one wildcard certificate per
+cluster for the application domain, with automated DNS, issuance, renewal and
+reload. Its private key SHALL stay at the trusted edge. Each gateway SHALL have
+distinct private application certificates and a distinct trust root for the
+ingress-to-supervisor hop. Ingress SHALL NOT accept a supervisor certificate for
+another gateway because it matches a wildcard.
+
+#### Scenario: OSG-SVCX-15.01 -- Classical-only client is rejected
+
+- GIVEN a client that offers only X25519
+- WHEN it connects to a service host
+- THEN the TLS handshake SHALL fail
+
+#### Scenario: OSG-SVCX-15.02 -- Wrong root or hostname at the supervisor hop
+
+- GIVEN a supervisor that presents a certificate from another gateway's root, or with a wrong SAN
+- WHEN ingress connects to it
+- THEN ingress SHALL fail the connection before forwarding any application data
+
+### Requirement: OSG-SVCX-16 -- Management API
+
+The API SHALL expose these endpoints under `/api/hypershell/v1`. All require an
+explicit `gateway:owner` or `gateway:admin` binding on the target gateway
+(SEC-RBAC-40):
+
+| Method and path | Purpose |
+|---|---|
+| `GET /services` | Paginated services across the caller's authorized gateways. |
+| `GET /gateways/{id}/services` | Exposure state and paginated services for one gateway, plus the sandboxes that need a restart (OSG-SVCX-17). |
+| `GET /gateways/{id}/services/{service_id}` | One service. |
+| `PATCH /gateways/{id}/services/{service_id}` | Change the access policy (`authenticated` or `public`) with the reviewed `version`; `public` requires `confirm: true`. Returns `202` with the desired policy and whether it is applied. |
+| `PATCH /gateways/{id}` with `service_discovery_enabled` | Change the exposure setting. |
+| `POST /gateways/{id}/services/restart` | Request a sandbox restart (OSG-SVCX-17). |
+
+The service collections SHALL follow STD-API-02: `page`, `size` (1 to 100,
+default 20), `orderBy`, and `search`, with a stable order that appends the
+service identifier as the final tiebreak. Searchable fields SHALL be service
+name, sandbox name, workspace, host and gateway name. Sortable fields SHALL be
+service name, sandbox name, access policy, host and gateway name. `GET
+/services` SHALL also accept a `gateway` filter by gateway name or ID. The API
+SHALL apply authorization before search, counts and pagination, and SHALL NOT
+return rows, counts or internal operation IDs for gateways the caller cannot
+manage. Request URLs SHALL stay under 2 KiB.
+
+The Gateway list and Gateway representation SHALL carry the read-only
+`can_manage_services` capability and the server-computed
+`exposed_service_count` (STD-API-03): the number of unexpired public and
+protected services from a fresh inventory, including several services on one
+sandbox. It SHALL be `0` for a fresh empty inventory or a gateway whose exposure
+is `disabled`, and SHALL be omitted when the inventory is unknown, stale,
+disconnected while enabled, unsupported, ineligible, or the caller cannot
+manage services on the gateway. The API SHALL compute the counts for one
+authorized list page in one batch. The count SHALL agree with the gateway's
+service collection, access policy and route expiry.
+
+Every rejected change SHALL carry a stable reason code and a message that says
+why it was blocked and how to recover. The console and CLI SHALL show both.
+
+The OpenAPI document, the generated clients, the gRPC contract, `hsctl` and the
+console SHALL change together.
+
+#### Scenario: OSG-SVCX-16.01 -- Paged, authorized collection
+
+- GIVEN a caller who manages two gateways with 150 services in total and views a third
+- WHEN the caller requests `GET /api/hypershell/v1/services?size=100&page=2&orderBy=name asc`
+- THEN the response SHALL contain the remaining 50 services from the two managed gateways in stable order
+- AND `total` SHALL be 150
+- AND no row or count SHALL come from the third gateway
+
+#### Scenario: OSG-SVCX-16.02 -- Stale policy version
+
+- GIVEN a service whose installation was replaced after the caller loaded it
+- WHEN the caller sends a policy change with the old `version`
+- THEN the API SHALL respond `409` with a reason that tells the caller to refresh the inventory
+
+#### Scenario: OSG-SVCX-16.03 -- Counts for a list page
+
+- GIVEN a gateway list page with 20 gateways
+- WHEN the caller loads the page
+- THEN the API SHALL compute `exposed_service_count` for the authorized gateways on that page in one batch
+- AND the console SHALL NOT request a service collection per row
+
+### Requirement: OSG-SVCX-17 -- Restart a Sandbox Whose Supervisor Lacks the Listener
+
+The controller SHALL report each sandbox in the managed default workspace whose
+ready supervisor was started without the application listener. For each such
+sandbox it SHALL report the sandbox name, an opaque version that binds the
+sandbox ID and the supervisor pod UID, and whether a restart is allowed. A
+restart SHALL be allowed only when exposure is enabled, discovery is fresh, and
+the supervisor image the restart would start is proven identical, by digest, to
+the image of the running supervisor (OSG-SVCX-03). An image-reference
+comparison alone SHALL NOT allow a restart. When equality cannot be proven, the
+sandbox SHALL be reported with the restart not allowed and the `unsupported`
+reason.
+
+`POST /api/hypershell/v1/gateways/{id}/services/restart` SHALL take the
+sandbox name, the reviewed version and `confirm: true`. The API SHALL:
+
+- respond `400` when the confirmation or target is missing;
+- respond `409` when the version is stale, the inventory is stale, restart is
+  not allowed, or a different restart is pending on the gateway;
+- respond `202` for an accepted request, and `202` again for a repeated
+  confirmation of the same pending operation;
+- allow at most one restart per gateway at a time.
+
+The API server SHALL store the target, operation ID, phase and timestamps
+durably and SHALL commit each phase before the controller dispatches it. Phases
+SHALL be `queued`, `restarting`, `starting`, `verifying`, then `ready` or
+`failed`. The controller SHALL use its managed workspace identity and the
+OpenShell `GetSandbox`, `StopSandbox` and `StartSandbox` calls with distinct
+stable request IDs for stop and start. It SHALL NOT delete pods directly and
+SHALL NOT change images. It SHALL re-read the sandbox identity immediately
+before each mutation and SHALL stop with `failed` when the sandbox name now
+belongs to a different sandbox ID. It SHALL reject stale results that do not
+match the operation, sandbox and version.
+
+Recovery SHALL continue after a lost reply, a controller or API restart, or a
+closed browser. A sandbox already stopped with the original ID SHALL proceed to
+start without the old pod and without a second stop. `starting` and
+`verifying` SHALL never repeat the stop. Success SHALL require a new ready
+supervisor for the same sandbox ID with the application listener; application
+readiness SHALL be reported separately. Bounds: an undispatched request SHALL
+expire after 15 seconds; recovery SHALL end 15 minutes after confirmation; a
+terminal phase SHALL stay visible for one minute of continued heartbeats. When
+safe recovery cannot be proven, the operation SHALL end `failed` with guidance
+to verify the sandbox identity and run `openshell sandbox start NAME` if it is
+stopped; the controller SHALL NOT upgrade anything to recover.
+
+Because OpenShell's stop and start calls take a workspace and name without an
+atomic ID precondition, a replacement between the re-read and the call remains a
+residual race. The deployment documentation SHALL describe it. When the
+controller cannot protect the identity for a call, it SHALL block that restart.
+
+#### Scenario: OSG-SVCX-17.01 -- Lost stop acknowledgement
+
+- GIVEN an accepted restart in phase `restarting`
+- WHEN the stop succeeds but its reply is lost and the controller restarts
+- THEN the controller SHALL read the sandbox state, see it stopped with the original ID, and proceed to `starting`
+- AND it SHALL NOT send a second stop
+
+#### Scenario: OSG-SVCX-17.02 -- Name reused by a new sandbox
+
+- GIVEN an accepted restart for sandbox `demo` with ID X
+- WHEN the controller re-reads `demo` before stopping it and finds ID Y
+- THEN the operation SHALL end `failed`
+- AND no stop or start SHALL be sent
+
+#### Scenario: OSG-SVCX-17.03 -- Exposure disabled while stopped
+
+- GIVEN a restart in phase `starting`
+- WHEN an owner disables exposure
+- THEN the controller SHALL still start the sandbox it stopped
+- AND it SHALL NOT leave a stopped sandbox unattended
+
+#### Scenario: OSG-SVCX-17.04 -- Unproven image blocks restart
+
+- GIVEN a sandbox whose supervisor image digest cannot be compared with the configured supervisor image
+- WHEN its owner requests a restart
+- THEN the API SHALL respond `409` with the `unsupported` reason
+- AND no stop SHALL be dispatched
+
+### Requirement: OSG-SVCX-18 -- Durable Cleanup
+
+The controller SHALL record owned resources (routes, OAuth2 Proxy workloads,
+Keycloak clients, reader identities and application trust material) durably or
+reconstruct them from authoritative state, so cleanup survives a controller
+restart. It SHALL verify ownership before deleting a Keycloak client. It SHALL
+NOT delete resources based on a partial or failed list. Failed deletions SHALL
+be retried with bounded backoff until they succeed or the resource is confirmed
+gone.
+
+#### Scenario: OSG-SVCX-18.01 -- Controller restart during cleanup
+
+- GIVEN a deleted gateway whose Keycloak client deletion failed
+- WHEN the controller restarts
+- THEN it SHALL find and delete the client
+- AND it SHALL NOT delete a client it does not own
+
+### Requirement: OSG-SVCX-19 -- Reconciliation, Observability and Capacity
+
+Service-exposure reconciliation SHALL follow the control-plane reconciliation
+contract (STD-RCON-01 to STD-RCON-11): bounded workers and queues, work
+serialized per gateway, jittered bounded retry with backoff, and timeouts on
+external calls. Any deviation SHALL be recorded under STD-RCON-12. A single
+active controller replica is allowed; the deployment documentation SHALL state
+the availability limits and the measured application interruption during a
+controller rollout.
+
+Preparation, discovery and workspace failures SHALL surface as gateway
+conditions with a reason, as safe logs, and as metrics. The controller SHALL
+publish metrics for discovery age, route counts and withdrawals, desired versus
+applied policy, sign-in failures, callback drift, restart phase and age,
+reconciliation errors, certificate expiry and reload, TLS negotiation failures,
+and proxy resource use.
+
+The application ingress sidecar and each OAuth2 Proxy workload SHALL declare CPU
+and memory requests and limits and SHALL run with the restricted security
+context (SEC-STD-03). Capacity limits and alert thresholds SHALL be defined
+from measured idle and active costs before production rollout.
+
+#### Scenario: OSG-SVCX-19.01 -- Discovery failure is visible
+
+- GIVEN an enabled gateway whose discovery stream fails repeatedly
+- WHEN the controller retries
+- THEN the gateway SHALL carry a condition that names the discovery failure
+- AND the retry delay SHALL grow with jitter up to a bound
+
+### Requirement: OSG-SVCX-20 -- Service Commands
+
+`hsctl` SHALL use the verb-first command tree, accept a gateway name or ID where
+a gateway is named, support table and JSON output, and use only the HyperShell
+API (no local Kubernetes login):
+
+```sh
+hsctl list services [--gateway GATEWAY]   # alias: hsctl list apps
+hsctl get service SERVICE_ID
+hsctl update service SERVICE_ID --authentication public --confirm-public
+hsctl update service SERVICE_ID --authentication required
+hsctl update gateway GATEWAY_ID --service-discovery-enabled=false
+hsctl update gateway GATEWAY_ID --service-discovery-enabled=true
+```
+
+`hsctl list services` and its alias `hsctl list apps` SHALL page through
+`GET /api/hypershell/v1/services` and SHALL show the gateway, workspace,
+sandbox, service, protocol, host, access policy and status. `--gateway` SHALL
+narrow the results to one gateway. `hsctl get service` and `hsctl update service`
+SHALL resolve exactly one authorized service and SHALL reject an ambiguous or
+unknown ID. `--authentication public` SHALL require `--confirm-public`. The CLI
+SHALL send the version of the service it resolved and SHALL report a `409` as a
+stale version with the recovery step. `hsctl update gateway` SHALL send
+`service_discovery_enabled` only when the flag is given.
+
+#### Scenario: OSG-SVCX-20.01 -- Public without confirmation
+
+- GIVEN a protected service
+- WHEN the user runs `hsctl update service SERVICE_ID --authentication public`
+- THEN the CLI SHALL exit non-zero without calling the API
+- AND it SHALL tell the user to add `--confirm-public`
+
+#### Scenario: OSG-SVCX-20.02 -- Omitted flag preserves the choice
+
+- GIVEN a gateway with `service_discovery_enabled` `false`
+- WHEN the user runs `hsctl update gateway GATEWAY_ID --name new-name`
+- THEN the request SHALL NOT include `service_discovery_enabled`
+- AND the setting SHALL remain `false`
+
+## Related Specs
+
+- [`openshell-gateway-routing.spec.md`](openshell-gateway-routing.spec.md) -- OSG-ROUT-13, OSG-ROUT-18
+- [`data-model.spec.md`](data-model.spec.md) -- PLAT-DATA-06, PLAT-DATA-23
+- [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md) -- SEC-RBAC-40
+- [`../web-console/gateway-list-detail.spec.md`](../web-console/gateway-list-detail.spec.md) -- WEB-GLIS-02.07, WEB-GLIS-29
+- [`../standards/platform/api-conventions.spec.md`](../standards/platform/api-conventions.spec.md) -- STD-API-01, STD-API-02, STD-API-03
+- [`../standards/security/security.spec.md`](../standards/security/security.spec.md) -- SEC-STD-03, SEC-STD-05
