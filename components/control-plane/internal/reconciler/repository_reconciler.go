@@ -753,21 +753,26 @@ func (r *RepositoryReconciler) importContent(ctx context.Context, repo *pb.Repos
 		psa = r.importPlatformServiceAccounts(wctx, repo, psaDocs, forge)
 	}
 	r.recordPSAState(repoID, psa)
-	errs = append(errs, psa.errs...)
+	if len(psa.importErrs) > 0 {
+		// Each import error is logged here once, with its fields; the pass
+		// error only counts them, so the caller's log of the pass does not
+		// repeat them (PLAT-PSA-27, "Logs").
+		logImportErrors(ctx, repoID, psa.importErrs)
+		errs = append(errs, fmt.Errorf("%s import: %d import error(s), written to the Repository status", psaKind, len(psa.importErrs)))
+	}
 
-	// Write the Repository status only from a PSA phase that evaluated every
-	// declaration, and only when the value changes (PLAT-PSA-27, "Status format").
-	if len(psa.errs) == 0 {
-		next := formatPSAStatus(psa.reports)
-		if next != repo.GetStatus() {
-			if _, err := r.repos.UpdateRepository(withOwnership(ctx, repoID), &pb.UpdateRepositoryRequest{Id: repoID, Status: &next}); err != nil {
-				errs = append(errs, fmt.Errorf("write repository status: %w", err))
-			}
+	// Write the Repository status from every pass that runs the PSA phase, also
+	// when it has import errors, so the status keeps no reason of an earlier
+	// pass; write only when the value changes (PLAT-PSA-27, "Status format").
+	next := formatPSAStatus(psa.reports, psa.importErrs)
+	if next != repo.GetStatus() {
+		if _, err := r.repos.UpdateRepository(withOwnership(ctx, repoID), &pb.UpdateRepositoryRequest{Id: repoID, Status: &next}); err != nil {
+			errs = append(errs, fmt.Errorf("write repository status: %w", err))
 		}
 	}
 
 	// Record the imported revision only after a fully successful pass with no
-	// PlatformServiceAccount report, so any failure or refusal leaves the cache stale
+	// PlatformServiceAccount report or import error, so any failure or refusal leaves the cache stale
 	// and the next pass reads again rather than skipping (PLAT-PSA-27, "Re-evaluation").
 	if revision != "" && len(errs) == 0 && len(psa.reports) == 0 {
 		r.recordRevision(repoID, revision, key)

@@ -1288,7 +1288,7 @@ Read-only fields:
 
 | Field | Type | Description |
 |---|---|---|
-| `status` | string | Import health, including each `PlatformServiceAccount` import refusal (PLAT-PSA-27, "Status format"). Only the `RepositoryReconciler` writes it, through the status-only write of SEC-RBAC-38; no REST request sets it |
+| `status` | string | Import health, including each `PlatformServiceAccount` import refusal and import error (PLAT-PSA-27, "Status format" and "Import errors"). Only the `RepositoryReconciler` writes it, through the status-only write of SEC-RBAC-38; no REST request sets it |
 | `forge_repository_id`, `forge_owner_id`, `forge_full_name`, `forge_default_branch` | string | The forge identity and metadata (PLAT-DATA-37) |
 | `registrant`, `owners`, `verification_state`, `verification_reason`, `challenge_id`, `challenge`, `instance_url`, `pending_expires_at`, `verified_at`, `verified_commit_sha`, `pull_request`, `import_source`, `import_allowed`, `verification_requested_at` | see PLAT-DATA-38, PLAT-DATA-43, and PLAT-DATA-44 | The verification state, the proof, its owners, the import source, and the last verification request |
 | `verification_mode`, `enforce_would_block` | see PLAT-DATA-44 | The verification mode of the instance, and what the mode `enforce` blocks for this registration |

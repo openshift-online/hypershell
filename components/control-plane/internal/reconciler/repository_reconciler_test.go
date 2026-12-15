@@ -1,16 +1,21 @@
 package reconciler
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
+	"strings"
 	"testing"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/watcher"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 	"sigs.k8s.io/kustomize/kyaml/filesys"
 )
 
@@ -739,5 +744,95 @@ func TestWithOwnership_AppendsImportBinding(t *testing.T) {
 	}
 	if importRepositoryMetadataKey != "x-hypershell-import-repository-id" {
 		t.Fatalf("import metadata key drifted from the #585 wire contract: %q", importRepositoryMetadataKey)
+	}
+}
+
+// ---- PLAT-PSA-27, "Import errors" ----
+
+// captureLogs sends the default slog logger to a buffer for one test.
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var logs bytes.Buffer
+	prior := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(prior) })
+	return &logs
+}
+
+// Verifies: PLAT-PSA-27.17
+func TestImportContent_FailedCreateReplacesEarlierReason(t *testing.T) {
+	logs := captureLogs(t)
+	h := newPSAHarness(t, psaManifest("fullsend-hosted", "jsell"))
+	h.repo.Status = strPtrTest(`PlatformServiceAccount/fullsend-hosted: invalid_owner: owner "jsell-rh" does not exist in the identity directory`)
+	h.writer.createErr["fullsend-hosted"] = status.Error(codes.Unavailable, "realm directory unavailable")
+
+	err := h.passErr()
+	if err == nil {
+		t.Fatal("reconcile returned no error for a failed create")
+	}
+	want := "PlatformServiceAccount/fullsend-hosted: import_error: create failed (Unavailable): realm directory unavailable"
+	if h.repo.GetStatus() != want {
+		t.Errorf("status = %q, want %q", h.repo.GetStatus(), want)
+	}
+	if strings.Contains(h.repo.GetStatus(), "invalid_owner") {
+		t.Error("the status kept the reason of the earlier pass")
+	}
+	if len(h.repos.statusWrites) != 1 || h.repos.statusWrites[0].SecretSourceId != nil || h.repos.statusWrites[0].DefaultBranch != nil {
+		t.Errorf("status writes = %+v, want one status-only write", h.repos.statusWrites)
+	}
+
+	// Logged once, with the fields; the pass error does not repeat the line.
+	var entries []string
+	for _, line := range strings.Split(logs.String(), "\n") {
+		if strings.Contains(line, "PlatformServiceAccount import error") {
+			entries = append(entries, line)
+		}
+	}
+	if len(entries) != 1 {
+		t.Fatalf("import error log entries = %d, want 1:\n%s", len(entries), logs.String())
+	}
+	for _, field := range []string{"repository_id=r1", "name=fullsend-hosted", "operation=create", "code=Unavailable"} {
+		if !strings.Contains(entries[0], field) {
+			t.Errorf("log entry %q has no %s", entries[0], field)
+		}
+	}
+	if strings.Contains(err.Error(), "realm directory unavailable") {
+		t.Errorf("pass error %q repeats the logged import error", err)
+	}
+}
+
+// Verifies: PLAT-PSA-27.19
+func TestImportContent_SameImportErrorWrittenOnceAndRemoved(t *testing.T) {
+	h := newPSAHarness(t, psaManifest("fullsend-hosted", "user-a"))
+	h.writer.createErr["fullsend-hosted"] = status.Error(codes.Unavailable, "")
+	if err := h.passErr(); err == nil {
+		t.Fatal("reconcile returned no error for a failed create")
+	}
+	want := "PlatformServiceAccount/fullsend-hosted: import_error: create failed (Unavailable)"
+	if h.repo.GetStatus() != want || len(h.repos.statusWrites) != 1 {
+		t.Fatalf("status = %q after %d writes, want %q written once", h.repo.GetStatus(), len(h.repos.statusWrites), want)
+	}
+
+	// The same failure again: the content is read again (not a successful
+	// import), and the unchanged status is not written again.
+	if err := h.passErr(); err == nil {
+		t.Fatal("reconcile returned no error for a failed create")
+	}
+	if len(h.repos.statusWrites) != 1 {
+		t.Errorf("status writes = %d, want 1 for a repeated import error", len(h.repos.statusWrites))
+	}
+	if h.fetcher.fetchCount != 2 {
+		t.Errorf("fetchCount = %d, want 2 (a pass with an import error is not a successful import)", h.fetcher.fetchCount)
+	}
+
+	// The API server is available again: the account is created and the
+	// import_error line is removed.
+	delete(h.writer.createErr, "fullsend-hosted")
+	h.pass()
+	if h.writer.byName("fullsend-hosted") == nil {
+		t.Fatal("fullsend-hosted was not created after the failure went away")
+	}
+	if h.repo.GetStatus() != "" || len(h.repos.statusWrites) != 2 {
+		t.Errorf("status = %q after %d writes, want the empty string written once more", h.repo.GetStatus(), len(h.repos.statusWrites))
 	}
 }
