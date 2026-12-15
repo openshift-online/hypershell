@@ -53,7 +53,21 @@ var listKinds = map[schema.GroupVersionResource]string{
 
 func newCluster(t *testing.T, objs ...runtime.Object) *cluster {
 	t.Helper()
-	c := &cluster{FakeDynamicClient: dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), listKinds, objs...), acceptPolicies: true, acceptRoutes: true}
+	c := &cluster{FakeDynamicClient: dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), listKinds), acceptPolicies: true, acceptRoutes: true}
+	// Seed through Create with the real resource: the tracker's plural guess
+	// for Add turns Gateway into "gatewaies".
+	for _, obj := range objs {
+		u := obj.(*unstructured.Unstructured)
+		gvr := schema.GroupVersionResource{}
+		for r := range listKinds {
+			if listKinds[r] == u.GetKind()+"List" {
+				gvr = r
+			}
+		}
+		if err := c.Tracker().Create(gvr, u, u.GetNamespace()); err != nil {
+			t.Fatalf("seed %s/%s: %v", u.GetKind(), u.GetName(), err)
+		}
+	}
 	c.PrependReactor("patch", "*", func(action k8stesting.Action) (bool, runtime.Object, error) {
 		p := action.(k8stesting.PatchAction)
 		if c.fail != nil && c.fail(p.GetResource().Resource, p.GetName()) {
@@ -222,7 +236,9 @@ func TestPartialFailureWithholdsOnlyTheAffectedService(t *testing.T) {
 	g := testGateway()
 	good, bad := testService(g, "web", "10.0.0.2"), testService(g, "api", "10.0.0.3")
 	k := newCluster(t, trustSecret(g))
-	k.fail = func(resource, name string) bool { return resource == "endpointslices" && name == serviceObjectName(bad.Host) }
+	k.fail = func(resource, name string) bool {
+		return resource == "endpointslices" && name == serviceObjectName(bad.Host)
+	}
 	in := &ingress{cfg: testConfig(), d: k, confirm: confirmedFor(g, good, bad), authzCA: "ca"}
 	res, err := in.reconcileGateway(t.Context(), g, []appService{good, bad}, true)
 	if err == nil || !strings.Contains(err.Error(), "injected apply failure") {

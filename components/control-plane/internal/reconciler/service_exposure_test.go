@@ -21,6 +21,8 @@ func TestServiceExposureDriftDoesNotReopenProvisioning(t *testing.T) {
 		event := runningGatewayEvent("gw-exposure")
 		mode := "managed"
 		event.Resource.WorkspaceMode = &mode
+		disabled := "disabled"
+		event.Resource.GatewayServiceRouting = &disabled
 		// The live gateway has no service listener or grants file, and the
 		// owner changed the setting at an unchanged generation.
 		event.Resource.ServiceDiscoveryEnabled = &enabled

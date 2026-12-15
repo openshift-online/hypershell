@@ -240,7 +240,7 @@ func buildClusterEnvoyFilter(cfg Config) *unstructured.Unstructured {
 				"type":            "STRICT_DNS",
 				"connect_timeout": "1s",
 				"typed_extension_protocol_options": map[string]any{"envoy.extensions.upstreams.http.v3.HttpProtocolOptions": map[string]any{
-					"@type":                 "type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions",
+					"@type":                "type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions",
 					"explicit_http_config": map[string]any{"http2_protocol_options": map[string]any{}},
 				}},
 				"load_assignment": map[string]any{"cluster_name": authzCluster, "endpoints": []any{map[string]any{"lb_endpoints": []any{map[string]any{"endpoint": map[string]any{"address": map[string]any{"socket_address": map[string]any{"address": fqdn(authzService, cfg.SystemNamespace), "port_value": int64(authzPort)}}}}}}}},
@@ -252,7 +252,7 @@ func buildClusterEnvoyFilter(cfg Config) *unstructured.Unstructured {
 						"common_tls_context": map[string]any{
 							"tls_params": tlsParams(),
 							"combined_validation_context": map[string]any{
-								"default_validation_context":         map[string]any{"match_typed_subject_alt_names": []any{map[string]any{"san_type": "DNS", "matcher": map[string]any{"exact": fqdn(authzService, cfg.SystemNamespace)}}}},
+								"default_validation_context":           map[string]any{"match_typed_subject_alt_names": []any{map[string]any{"san_type": "DNS", "matcher": map[string]any{"exact": fqdn(authzService, cfg.SystemNamespace)}}}},
 								"validation_context_sds_secret_config": map[string]any{"name": "kubernetes://" + authzCASecret, "sds_config": map[string]any{"ads": map[string]any{}, "resource_api_version": "V3"}},
 							},
 						},
