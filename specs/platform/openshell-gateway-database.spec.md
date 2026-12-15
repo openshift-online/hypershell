@@ -507,8 +507,12 @@ old chain.
 The control plane re-reads the mounted admin files on every database operation, so
 a rotated bundle takes effect without a controller restart. The control plane
 refreshes the tenant CA ConfigMap on its next reconcile and the kubelet updates
-the mounted file in place, so a CA rotation SHALL NOT require rewriting tenant
-Secrets, regenerating passwords or restarting gateway Deployments.
+the mounted file in place. A running gateway reads the CA once (SQLx caches the
+TLS root store), so each bundle change, both the old-plus-new bundle and the
+new-only bundle that retires the old CA, takes effect in a gateway only after its
+pod restarts. A CA rotation SHALL NOT require rewriting tenant Secrets or
+regenerating passwords; the operator restarts gateway Deployments after each
+bundle change (see the CA rotation runbook).
 
 #### Scenario: OSG-DBS-05.01 -- Admin bundle updated
 
@@ -517,7 +521,8 @@ Secrets, regenerating passwords or restarting gateway Deployments.
 - WHEN the GatewayReconciler next performs a database operation
 - THEN it SHALL verify the server against the updated bundle without a restart
 - AND SHALL update the tenant `openshell-gateway-db-ca` ConfigMap
-- AND SHALL leave tenant Secrets, passwords and gateway Deployments untouched
+- AND SHALL leave tenant Secrets and passwords untouched
+- AND SHALL NOT restart gateway Deployments itself; the operator restarts them
 - AND SHALL NOT alter any role on the server
 
 ---

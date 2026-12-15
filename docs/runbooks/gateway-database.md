@@ -95,8 +95,11 @@ do not need to restart the controller either.
    `DatabaseReady` condition must not go to `Failed`, and the controller log must
    not show a certificate verification error.
 
-6. **Remove the old CA.** Once the server presents only the new chain, repeat
-   step 2 with a bundle that holds only the new CA.
+6. **Remove the old CA.** Once the server presents only the new chain, build a
+   bundle that holds only the new CA and repeat steps 2 and 3 with it: update the
+   admin Secret, trigger a reconcile, verify the mounted file in every gateway pod,
+   and restart every gateway (the cached TLS root store still holds the old CA until
+   the pod restarts). Then repeat step 5.
 
 ## Changing the admin password
 
