@@ -13,27 +13,16 @@ export const platformServiceAccountPollMilliseconds = 5_000;
 type StatusSource = Pick<PlatformServiceAccount, "disabledAt" | "status">;
 
 /**
- * The one mapping from API status to status appearance (WEB-PSA-07). A
- * platform service account `degraded` only means that a disable or enable is
- * still being applied, so it is a progress status, not a warning.
+ * The one appearance override of a platform service account status
+ * (WEB-PSA-07, `patterns/inline-status.md`). A platform service account
+ * `degraded` only means that a disable or enable is still being applied, so it
+ * is a progress status, not a warning. Every other status keeps the shared
+ * mapping of the shared status component.
  */
-export function platformServiceAccountStatusAppearance(
+export function platformServiceAccountStatusAppearanceOverride(
   status: string,
-): GatewayStatusAppearance {
-  switch (status) {
-    case "provisioning":
-    case "degraded":
-    case "deleting":
-      return "progress";
-    case "ready":
-      return "success";
-    case "disabled":
-      return "inactive";
-    case "error":
-      return "danger";
-    default:
-      return "unknown";
-  }
+): GatewayStatusAppearance | undefined {
+  return status === "degraded" ? "progress" : undefined;
 }
 
 /** The pending change of a `degraded` account, from `disabledAt`. */
@@ -91,7 +80,7 @@ export function PlatformServiceAccountStatus({ status }: { status: string }) {
   const intl = useIntl();
   return (
     <GatewayStatus
-      appearance={platformServiceAccountStatusAppearance(status)}
+      appearance={platformServiceAccountStatusAppearanceOverride(status)}
       label={platformServiceAccountStatusLabel(intl, status)}
       status={status}
     />

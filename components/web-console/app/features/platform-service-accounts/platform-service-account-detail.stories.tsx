@@ -14,7 +14,10 @@ import {
 } from "../../application/platform-service-accounts/platform-service-account-types";
 import { PlatformServiceAccountDetailPage } from "./platform-service-account-detail-page";
 import { PlatformServiceAccountToastProvider } from "./platform-service-account-toasts";
-import type { PlatformServiceAccountDetailTab } from "./platform-service-account-url-state";
+import type {
+  PlatformServiceAccountDetailTab,
+  PlatformServiceAccountGatewaysPaging,
+} from "./platform-service-account-url-state";
 import { PlatformServiceAccountOperationsContext } from "./use-platform-service-account-list";
 
 interface Scenario {
@@ -135,6 +138,8 @@ function DetailPreview(scenario: Scenario) {
   );
   const [operations] = useState(() => fakeOperations(scenario));
   const [tab, setTab] = useState(scenario.tab);
+  const [gatewaysPaging, setGatewaysPaging] =
+    useState<PlatformServiceAccountGatewaysPaging>({ page: 1, size: 20 });
   return (
     <MemoryRouter initialEntries={["/platform-service-accounts/psa-1"]}>
       <QueryClientProvider client={queryClient}>
@@ -145,6 +150,8 @@ function DetailPreview(scenario: Scenario) {
               collectionHref="/platform-service-accounts"
               currentUser={{ isPlatformAdmin: false, username: "alovelace" }}
               gatewayHref={(gatewayId) => `/gateways/${gatewayId}`}
+              gatewaysPaging={gatewaysPaging}
+              onGatewaysPagingChange={setGatewaysPaging}
               onTabChange={setTab}
               tab={tab}
             />

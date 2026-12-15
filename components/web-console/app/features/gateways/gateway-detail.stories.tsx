@@ -1128,7 +1128,9 @@ export const RemoveServiceAccountAccess: Story = {
       await canvas.findByRole("button", { name: "Remove access: fleet-bot" }),
     );
     await expect(
-      await body.findByRole("dialog", { name: "Remove access for fleet-bot?" }),
+      await body.findByRole("dialog", {
+        name: /Remove access for fleet-bot\?/u,
+      }),
     ).toBeVisible();
   },
 };

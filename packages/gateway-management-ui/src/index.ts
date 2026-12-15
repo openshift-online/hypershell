@@ -62,6 +62,7 @@ export {
   defaultOpenShellGatewayServiceAccountListRequest,
   defaultGatewayListRequest,
   gatewayAccessPageSizes,
+  gatewayCollectionSearchMaxLength,
   gatewayListPageSizes,
   GatewayOperationError,
   grantablePlatformServiceAccountPageSize,
@@ -203,6 +204,7 @@ export type { GatewayStatusAppearance } from "./gateways/gateway-connections";
 // platform service accounts (WEB-PKG-04, WEB-PSA-22).
 export {
   ResourceTable,
+  type GatewayCollectionStateChangeReason,
   type ResourceTableColumn,
   type ResourceTableState,
   type ResourceTableStateChangeReason,

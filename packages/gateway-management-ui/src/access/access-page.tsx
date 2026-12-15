@@ -15,16 +15,18 @@ import {
   type MenuToggleElement,
 } from "@patternfly/react-core";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 
 import {
   defaultGatewayAccessListRequest,
   gatewayAccessPageSizes,
+  gatewayCollectionSearchMaxLength,
   GatewayOperationError,
   type GatewayAccessGrantRecord,
   type GatewayAccessListRequest,
   type GatewayAccessRole,
+  type GatewayAccessSortField,
   type GatewayAccessSubjectType,
 } from "../application/gateway-types";
 import { useGatewayUi } from "../gateway-ui-provider";
@@ -34,6 +36,7 @@ import { ResourceRefreshButton } from "../shared/resource-refresh-button";
 import { ServiceAccountName } from "../shared/service-account-marker";
 import {
   ResourceTable,
+  type GatewayCollectionStateChangeReason,
   type ResourceTableColumn,
   type ResourceTableState,
   type ResourceTableStateChangeReason,
@@ -54,6 +57,12 @@ import {
 } from "./default-workspace-status";
 import { GrantAccessDialog } from "./grant-access-dialog";
 import { GrantWorkspaceAccessAction } from "./workspace-access-command";
+
+// The access list sorts by grant time (the default, which has no column), name,
+// user ID, and role (GTW-ACC-03). The sortable column IDs are the sort fields.
+function isAccessSortField(value: string): value is GatewayAccessSortField {
+  return ["granted_at", "name", "role", "username"].includes(value);
+}
 
 function RoleFilter({
   onChange,
@@ -247,7 +256,7 @@ export interface AccessPageProps {
   isActive?: boolean;
   onCollectionStateChange?: (
     state: GatewayAccessListRequest,
-    reason: ResourceTableStateChangeReason,
+    reason: GatewayCollectionStateChangeReason,
   ) => void;
 }
 
@@ -323,6 +332,44 @@ export function AccessPage({
       setLocalState(next);
     }
   };
+  // A page past the last page of results, for example after the last row of
+  // the last page was removed or from a shared URL, moves to the last page
+  // (WEB-PSA-06.05). An empty page with matching rows is a page past the end;
+  // it shows loading, not the empty state. The move waits for settled results
+  // of the current request, so it never uses the previous page that
+  // keepPreviousData keeps while a request is in flight.
+  const lastAccessPage = Math.max(
+    1,
+    Math.ceil((page?.total ?? 0) / currentState.size),
+  );
+  const isPastLastPage =
+    page !== undefined && page.items.length === 0 && page.total > 0;
+  const pageExceedsResults =
+    isPastLastPage &&
+    !access.isFetching &&
+    !access.isPlaceholderData &&
+    currentState.page > lastAccessPage;
+  // Uncontrolled: adjust own state during render, the React-recommended
+  // alternative to a setState-in-effect. The new request makes the condition
+  // false on the next render, so it runs once and does not loop.
+  if (pageExceedsResults && !onCollectionStateChange) {
+    setLocalState((previous) => ({ ...previous, page: lastAccessPage }));
+  }
+  // Controlled: notify the host after render. The host owns the state and
+  // replaces the current history entry for a page correction.
+  useEffect(() => {
+    if (pageExceedsResults && onCollectionStateChange) {
+      onCollectionStateChange(
+        { ...currentState, page: lastAccessPage },
+        "page-correction",
+      );
+    }
+  }, [
+    currentState,
+    lastAccessPage,
+    onCollectionStateChange,
+    pageExceedsResults,
+  ]);
   const tableState: ResourceTableState = {
     page: currentState.page,
     pageSize: currentState.size,
@@ -337,9 +384,13 @@ export function AccessPage({
     changeState(
       {
         ...currentState,
+        order: next.sortDirection,
         page: next.page,
         search: next.query,
         size: next.pageSize,
+        sort: isAccessSortField(next.sortColumnId)
+          ? next.sortColumnId
+          : currentState.sort,
       },
       reason,
     );
@@ -350,7 +401,6 @@ export function AccessPage({
       id: "name",
       label: intl.formatMessage(messages.accessUserName),
       render: (grant) => <AccessSubjectName grant={grant} />,
-      sortable: false,
       width: 35,
     },
     {
@@ -368,7 +418,6 @@ export function AccessPage({
         }
         return intl.formatMessage(messages.notAvailable);
       },
-      sortable: false,
       width: 25,
     },
     {
@@ -408,7 +457,6 @@ export function AccessPage({
         ) : (
           roleLabel(intl.formatMessage, grant.role)
         ),
-      sortable: false,
       width: 25,
     },
     {
@@ -440,6 +488,7 @@ export function AccessPage({
           workspaces
         );
       },
+      // The access list cannot sort by workspaces (GTW-ACC-03).
       sortable: false,
       width: 50,
     },
@@ -620,7 +669,15 @@ export function AccessPage({
                 : undefined
             }
             rows={page.items}
+            searchMaxLength={gatewayCollectionSearchMaxLength}
             state={tableState}
+            statusContent={
+              isPastLastPage && (access.isFetching || pageExceedsResults) ? (
+                <Spinner
+                  aria-label={intl.formatMessage(messages.accessLoading)}
+                />
+              ) : undefined
+            }
           />
         </StackItem>
       ) : null}

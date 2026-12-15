@@ -25,6 +25,7 @@ import {
   defaultGatewayAccessListRequest,
   defaultOpenShellGatewayServiceAccountListRequest,
   gatewayAccessPageSizes,
+  gatewayCollectionSearchMaxLength,
   GatewayOperationError,
   openShellGatewayServiceAccountPageSizes,
   type OpenShellGatewayServiceAccountListRequest,
@@ -557,6 +558,7 @@ export function ServiceAccountsPage({
               />
             )}
             rows={page.items}
+            searchMaxLength={gatewayCollectionSearchMaxLength}
             state={tableState}
           />
         </StackItem>

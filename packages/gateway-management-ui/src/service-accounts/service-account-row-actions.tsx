@@ -23,6 +23,7 @@ import type {
 } from "../application/gateway-types";
 import { useGatewayUi } from "../gateway-ui-provider";
 import { messages } from "../messages";
+import { AlertModalHeader } from "../shared/alert-modal-header";
 import {
   serviceAccountListQueryRoot,
   serviceAccountQueryKey,
@@ -85,7 +86,7 @@ function ServiceAccountLifecycleDialog({
       onClose={mutation.isPending ? undefined : close}
       variant={ModalVariant.small}
     >
-      <ModalHeader
+      <AlertModalHeader
         labelId={titleId}
         title={intl.formatMessage(
           action === "revoke"
@@ -124,7 +125,7 @@ function ServiceAccountLifecycleDialog({
               ? messages.revokingServiceAccount
               : messages.deletingServiceAccount,
           )}
-          variant={action === "delete" ? "danger" : "primary"}
+          variant="danger"
         >
           {intl.formatMessage(
             action === "revoke"

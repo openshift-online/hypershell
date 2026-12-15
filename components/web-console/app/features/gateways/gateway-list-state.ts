@@ -1,92 +1,88 @@
 import {
   defaultGatewayListRequest,
+  gatewayCollectionSearchMaxLength,
   gatewayListPageSizes,
   type GatewayListRequest,
+  type GatewaySortField,
 } from "@openshift-online/hypershell-gateway-management-ui";
 
-function pageFrom(value: string | null): number {
-  if (!value || !/^[1-9][0-9]*$/u.test(value)) {
-    return defaultGatewayListRequest.page;
-  }
-  const page = Number(value);
-  return Number.isSafeInteger(page) ? page : defaultGatewayListRequest.page;
-}
+import {
+  enumParameter,
+  optionalEnumParameter,
+  pageParameter,
+  pageSizeParameter,
+  readUrlState,
+  textParameter,
+  writeUrlState,
+} from "../../lib/url-state";
 
-function sortDirectionFrom(value: string | null) {
-  return value === "asc" || value === "desc"
-    ? value
-    : defaultGatewayListRequest.sortDirection;
-}
+const gatewaySortFields: readonly GatewaySortField[] = [
+  "name",
+  "activeSandboxes",
+  "status",
+  "version",
+  "cluster",
+  "endpoint",
+  "created",
+  "owner",
+];
 
-function sizeFrom(value: string | null): number {
-  if (!value || !/^[1-9][0-9]*$/u.test(value)) {
-    return defaultGatewayListRequest.size;
-  }
-  const size = Number(value);
-  return gatewayListPageSizes.some((candidate) => candidate === size)
-    ? size
-    : defaultGatewayListRequest.size;
-}
+/**
+ * The gateway list URL parameters (WEB-GLIS-06), read and written through the
+ * shared URL-state module (WEB-DATA-05).
+ */
+const gatewayListUrlStateSchema = {
+  q: textParameter("q", gatewayCollectionSearchMaxLength),
+  page: pageParameter("page"),
+  size: pageSizeParameter(
+    "size",
+    gatewayListPageSizes,
+    defaultGatewayListRequest.size,
+  ),
+  sort: enumParameter(
+    "sort",
+    gatewaySortFields,
+    defaultGatewayListRequest.sortField,
+  ),
+  direction: enumParameter(
+    "direction",
+    ["asc", "desc"],
+    defaultGatewayListRequest.sortDirection,
+  ),
+  // The "Show only my gateways" filter (WEB-UIEX-07), so the view is shareable
+  // and restored on reload (WEB-DATA-02); omitted while it is off.
+  owner: optionalEnumParameter("owner", ["mine"]),
+};
 
-function sortFieldFrom(value: string | null) {
-  switch (value) {
-    case "activeSandboxes":
-    case "cluster":
-    case "created":
-    case "endpoint":
-    case "name":
-    case "owner":
-    case "status":
-      return value;
-    default:
-      return defaultGatewayListRequest.sortField;
-  }
-}
-
-function onlyMineFrom(value: string | null): boolean {
-  return value === "mine"
-    ? true
-    : (defaultGatewayListRequest.onlyMine ?? false);
-}
-
+/** Reads the gateway list state; each invalid value selects its default. */
 export function parseGatewayListState(
   parameters: URLSearchParams,
 ): GatewayListRequest {
-  const sort = parameters.get("sort");
-  const direction = parameters.get("direction");
+  const state = readUrlState(gatewayListUrlStateSchema, parameters);
   return {
-    page: pageFrom(parameters.get("page")),
-    search: parameters.get("q") ?? defaultGatewayListRequest.search,
-    size: sizeFrom(parameters.get("size")),
-    sortDirection: sortDirectionFrom(direction),
-    sortField: sortFieldFrom(sort),
-    onlyMine: onlyMineFrom(parameters.get("owner")),
+    onlyMine: state.owner === "mine",
+    page: state.page,
+    search: state.q,
+    size: state.size,
+    sortDirection: state.direction,
+    sortField: state.sort,
   };
 }
 
+/**
+ * Writes the gateway list state to a copy of `previous`, omitting every value
+ * that equals its default and keeping every parameter the list does not own.
+ */
 export function serializeGatewayListState(
   state: GatewayListRequest,
+  previous: URLSearchParams = new URLSearchParams(),
 ): URLSearchParams {
-  const parameters = new URLSearchParams();
-  if (state.search) {
-    parameters.set("q", state.search);
-  }
-  if (state.page !== defaultGatewayListRequest.page) {
-    parameters.set("page", String(state.page));
-  }
-  if (state.size !== defaultGatewayListRequest.size) {
-    parameters.set("size", String(state.size));
-  }
-  if (state.sortField !== defaultGatewayListRequest.sortField) {
-    parameters.set("sort", state.sortField);
-  }
-  if (state.sortDirection !== defaultGatewayListRequest.sortDirection) {
-    parameters.set("direction", state.sortDirection);
-  }
-  // Encode the ownership filter so the view is shareable and restored on reload
-  // (WEB-DATA-02); omit it when off to keep the default URL clean.
-  if (state.onlyMine) {
-    parameters.set("owner", "mine");
-  }
-  return parameters;
+  return writeUrlState(gatewayListUrlStateSchema, previous, {
+    direction: state.sortDirection,
+    owner: state.onlyMine ? "mine" : undefined,
+    page: state.page,
+    q: state.search,
+    size: state.size,
+    sort: state.sortField,
+  });
 }

@@ -12,6 +12,7 @@ import { useCallback, useEffect, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
   defaultGatewayListRequest,
+  gatewayCollectionSearchMaxLength,
   gatewayListPageSizes,
   type GatewayListRequest,
   type GatewaySortField,
@@ -321,7 +322,12 @@ export function GatewaysPage({
     selectedIds.has(gateway.id),
   );
   const selectedCount = selectedGateways.length;
+  // Selection controls stay visible whenever the page shows rows. Bulk actions
+  // appear only while a gateway is selected, and Delete stays visible and
+  // disabled while the bulk deletion requests are in flight (WEB-UIEX-08,
+  // patterns/filter-toolbar.md).
   const showBulkControls = visibleItems.length > 0;
+  const showBulkActions = selectedCount > 0 || bulkDelete.isBusy;
   const selectEligiblePage = () => {
     setSelectedIds(new Set(eligibleGateways.map((gateway) => gateway.id)));
   };
@@ -475,7 +481,7 @@ export function GatewaysPage({
             ) : undefined
           }
           bulkActions={
-            showBulkControls ? (
+            showBulkActions ? (
               <>
                 <ToolbarItem>
                   <Button
@@ -596,6 +602,7 @@ export function GatewaysPage({
               : undefined
           }
           rows={visiblePage?.items ?? []}
+          searchMaxLength={gatewayCollectionSearchMaxLength}
           secondaryFilterControls={
             // "Show only my gateways" is a persistent on/off list filter, so it
             // is a PatternFly Switch (an on/off control) rather than a

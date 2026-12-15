@@ -10,8 +10,8 @@
  *   parameter's default; an over-long text value is never shortened.
  * - A collection on a detail page, or one of several collections on a page,
  *   uses prefixed parameter names (`<prefix>-<name>`).
- * - A search or filter change replaces the history entry; a tab, sort, page,
- *   or page-size change adds one.
+ * - A search or filter change, or a page correction, replaces the history
+ *   entry; a tab, sort, page, or page-size change adds one.
  */
 
 /** Largest page a page parameter accepts (WEB-DATA-05). */
@@ -42,9 +42,13 @@ export type UrlStateOf<Schema extends UrlStateSchema> = {
     : never;
 };
 
-/** Why collection or tab state changed; it decides the history entry. */
+/**
+ * Why collection or tab state changed; it decides the history entry.
+ * `page-correction` is a move from a page past the end of a collection to its
+ * last page, which the user did not ask for.
+ */
 export type UrlStateChangeReason =
-  "filter" | "page" | "page-size" | "sort" | "tab";
+  "filter" | "page" | "page-correction" | "page-size" | "sort" | "tab";
 
 function isOneOf<Value extends string>(
   values: readonly Value[],
@@ -87,13 +91,9 @@ export function pageParameter(name: string): UrlStateParameter<number> {
   return {
     defaultValue: 1,
     name,
-    parse: (raw) => {
-      if (raw === null || !/^[1-9]\d{0,8}$/u.test(raw)) {
-        return 1;
-      }
-      const page = Number(raw);
-      return page <= urlStateMaxPage ? page : 1;
-    },
+    // At most nine digits, so every accepted page is at most urlStateMaxPage.
+    parse: (raw) =>
+      raw !== null && /^[1-9]\d{0,8}$/u.test(raw) ? Number(raw) : 1,
     serialize: (value) => String(value),
   };
 }
@@ -131,6 +131,19 @@ function checkedMaxLength(maxLength: number): number {
   return maxLength;
 }
 
+// A global or sticky pattern keeps state between tests, so drop those flags.
+// A pattern must anchor itself (`^...$`) to test the whole value.
+function textMatcher(pattern: RegExp | undefined): (raw: string) => boolean {
+  if (pattern === undefined) {
+    return () => true;
+  }
+  const stateless = new RegExp(
+    pattern.source,
+    pattern.flags.replace(/[gy]/gu, ""),
+  );
+  return (raw) => stateless.test(raw);
+}
+
 /**
  * Search text with the default "" (no search). Text longer than `maxLength`,
  * or text that does not match `pattern`, falls back to the default and is
@@ -142,15 +155,12 @@ export function textParameter(
   pattern?: RegExp,
 ): UrlStateParameter<string> {
   const limit = checkedMaxLength(maxLength);
+  const matches = textMatcher(pattern);
   return {
     defaultValue: "",
     name,
     parse: (raw) =>
-      raw !== null &&
-      raw.length <= limit &&
-      (pattern === undefined || pattern.test(raw))
-        ? raw
-        : "",
+      raw !== null && raw.length <= limit && matches(raw) ? raw : "",
     serialize: (value) => value,
   };
 }
@@ -165,14 +175,12 @@ export function optionalTextParameter(
   pattern?: RegExp,
 ): UrlStateParameter<string | undefined> {
   const limit = checkedMaxLength(maxLength);
+  const matches = textMatcher(pattern);
   return {
     defaultValue: undefined,
     name,
     parse: (raw) =>
-      raw !== null &&
-      raw.length > 0 &&
-      raw.length <= limit &&
-      (pattern === undefined || pattern.test(raw))
+      raw !== null && raw.length > 0 && raw.length <= limit && matches(raw)
         ? raw
         : undefined,
     serialize: (value) => value ?? "",
@@ -247,21 +255,28 @@ export function hasInvalidUrlState(
   schema: UrlStateSchema,
   params: URLSearchParams,
 ): boolean {
-  const normalized = writeUrlState(schema, params, readUrlState(schema, params));
+  const normalized = writeUrlState(
+    schema,
+    params,
+    readUrlState(schema, params),
+  );
   return Object.values(schema).some(
-    (parameter) => normalized.get(parameter.name) !== params.get(parameter.name),
+    (parameter) =>
+      normalized.get(parameter.name) !== params.get(parameter.name),
   );
 }
 
 /**
  * The history option for a change (WEB-DATA-05): a search or filter change
  * replaces the current entry, so typing adds no entry per keystroke; a tab,
- * sort, page, or page-size change adds an entry, so Back returns to it.
+ * sort, page, or page-size change adds an entry, so Back returns to it. A page
+ * correction also replaces the entry, so Back does not return to a page past
+ * the end.
  */
 export function urlStateNavigateOptions(reason: UrlStateChangeReason): {
   replace: boolean;
 } {
-  return { replace: reason === "filter" };
+  return { replace: reason === "filter" || reason === "page-correction" };
 }
 
 /** The last page of `total` rows at `size` rows per page, at least 1. */

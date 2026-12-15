@@ -165,7 +165,7 @@ test("changes and revokes a granted user", async ({ page }) => {
   await expect(roleControl).toHaveText("Admin", { timeout: pageTimeout });
 
   await row.getByRole("button", { name: /^Remove access:/u }).click();
-  const confirm = page.getByRole("dialog", { name: /^Remove access for/u });
+  const confirm = page.getByRole("dialog", { name: /Remove access for/u });
   await confirm.getByRole("button", { name: "Remove access" }).click();
   await expect(confirm).toBeHidden();
   await expect(accessRow(page, devUsername)).toHaveCount(0, {

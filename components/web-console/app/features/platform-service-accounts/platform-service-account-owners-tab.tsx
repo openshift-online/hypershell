@@ -1,4 +1,9 @@
-import { ResourceRefreshButton } from "@openshift-online/hypershell-gateway-management-ui";
+import {
+  ResourceRefreshButton,
+  ResourceTable,
+  type ResourceTableColumn,
+  type ResourceTableState,
+} from "@openshift-online/hypershell-gateway-management-ui";
 import {
   Alert,
   AlertActionLink,
@@ -16,20 +21,8 @@ import {
   Stack,
   StackItem,
   Title,
-  Toolbar,
-  ToolbarContent,
-  ToolbarItem,
 } from "@patternfly/react-core";
 import { EllipsisVIcon } from "@patternfly/react-icons";
-import {
-  Table,
-  Tbody,
-  Td,
-  Th,
-  Thead,
-  Tr,
-  type ThProps,
-} from "@patternfly/react-table";
 import { useId, useState } from "react";
 import { useIntl } from "react-intl";
 
@@ -45,12 +38,16 @@ import {
   RemovePlatformServiceAccountOwnerDialog,
 } from "./platform-service-account-owner-dialogs";
 import { platformServiceAccountOwnerMessages as messages } from "./platform-service-account-owner-messages";
+import { platformServiceAccountListMessages as listMessages } from "./platform-service-accounts-list-messages";
 import { platformServiceAccountsMessages as sharedMessages } from "./platform-service-accounts-messages";
 import { usePlatformServiceAccountOwners } from "./use-platform-service-account-detail";
 
 type OwnerSortField = "added" | "name" | "userId";
 
 const sortFields: readonly OwnerSortField[] = ["name", "userId", "added"];
+
+/** One page, with hidden pagination, holds every owner (WEB-PSA-18). */
+const ownerPageSizes: readonly number[] = [platformServiceAccountOwnerLimit];
 
 function compareOwners(
   left: PlatformServiceAccountOwner,
@@ -158,21 +155,13 @@ export function PlatformServiceAccountOwnersTab({
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [removing, setRemoving] = useState<PlatformServiceAccountOwner>();
 
+  const description = intl.formatMessage(
+    repositoryManaged ? messages.repositoryDescription : messages.description,
+  );
+
   const isOwn = (owner: PlatformServiceAccountOwner) =>
     currentUser.username !== undefined &&
     owner.username === currentUser.username;
-
-  const sortParams = (field: OwnerSortField): ThProps["sort"] => ({
-    columnIndex: sortFields.indexOf(field),
-    onSort: (_event, _index, direction) => {
-      setSortField(field);
-      setSortDirection(direction);
-    },
-    sortBy: {
-      direction: sortDirection,
-      index: sortFields.indexOf(sortField),
-    },
-  });
 
   const header = (
     <StackItem>
@@ -185,13 +174,7 @@ export function PlatformServiceAccountOwnersTab({
           <Title headingLevel="h2" size="lg">
             {intl.formatMessage(messages.title)}
           </Title>
-          <Content component="p">
-            {intl.formatMessage(
-              repositoryManaged
-                ? messages.repositoryDescription
-                : messages.description,
-            )}
-          </Content>
+          <Content component="p">{description}</Content>
         </FlexItem>
         <FlexItem>
           <ResourceRefreshButton
@@ -247,6 +230,72 @@ export function PlatformServiceAccountOwnersTab({
   // A repository-managed account takes its owners from the repository
   // declaration, so Add owner is disabled with that reason (WEB-PSA-25).
   const addDisabled = repositoryManaged || atLimit;
+  const addOwnerAction = (
+    <Flex
+      alignItems={{ default: "alignItemsCenter" }}
+      gap={{ default: "gapMd" }}
+    >
+      <FlexItem>
+        <Button
+          aria-describedby={addDisabled ? limitReasonId : undefined}
+          isAriaDisabled={addDisabled}
+          onClick={() => {
+            setIsAddOpen(true);
+          }}
+          variant="primary"
+        >
+          {intl.formatMessage(messages.addOwner)}
+        </Button>
+      </FlexItem>
+      {addDisabled ? (
+        <FlexItem>
+          <HelperText id={limitReasonId}>
+            <HelperTextItem>
+              {repositoryManaged
+                ? intl.formatMessage(sharedMessages.repositoryOwnersReason)
+                : intl.formatMessage(messages.ownerLimitReason, {
+                    limit: platformServiceAccountOwnerLimit,
+                  })}
+            </HelperTextItem>
+          </HelperText>
+        </FlexItem>
+      ) : null}
+    </Flex>
+  );
+  // The owners list is bounded, so it is sorted in the browser by every data
+  // column, and the sort stays in local state, not in the URL (WEB-PSA-18).
+  const columns: ResourceTableColumn<PlatformServiceAccountOwner>[] = [
+    {
+      id: "name",
+      label: intl.formatMessage(messages.columnName),
+      render: (owner) => {
+        const name = platformServiceAccountPersonName(owner);
+        return isOwn(owner)
+          ? intl.formatMessage(messages.ownMarker, { ownerName: name })
+          : name;
+      },
+    },
+    {
+      id: "userId",
+      label: intl.formatMessage(messages.columnUserId),
+      render: (owner) => owner.username,
+    },
+    {
+      id: "added",
+      label: intl.formatMessage(messages.columnAdded),
+      render: (owner) =>
+        Number.isNaN(Date.parse(owner.createdAt))
+          ? null
+          : intl.formatDate(owner.createdAt, { dateStyle: "medium" }),
+    },
+  ];
+  const tableState: ResourceTableState = {
+    page: 1,
+    pageSize: platformServiceAccountOwnerLimit,
+    query: "",
+    sortColumnId: sortField,
+    sortDirection,
+  };
 
   return (
     <Stack hasGutter>
@@ -265,96 +314,57 @@ export function PlatformServiceAccountOwnersTab({
         </StackItem>
       ) : null}
       <StackItem>
-        <Toolbar>
-          <ToolbarContent>
-            <ToolbarItem>
-              <Button
-                aria-describedby={addDisabled ? limitReasonId : undefined}
-                isAriaDisabled={addDisabled}
-                onClick={() => {
-                  setIsAddOpen(true);
-                }}
-                variant="primary"
-              >
-                {intl.formatMessage(messages.addOwner)}
-              </Button>
-            </ToolbarItem>
-            {addDisabled ? (
-              <ToolbarItem>
-                <HelperText id={limitReasonId}>
-                  <HelperTextItem>
-                    {repositoryManaged
-                      ? intl.formatMessage(
-                          sharedMessages.repositoryOwnersReason,
-                        )
-                      : intl.formatMessage(messages.ownerLimitReason, {
-                          limit: platformServiceAccountOwnerLimit,
-                        })}
-                  </HelperTextItem>
-                </HelperText>
-              </ToolbarItem>
-            ) : null}
-          </ToolbarContent>
-        </Toolbar>
-        <Table
-          aria-label={intl.formatMessage(messages.tableLabel, {
+        <ResourceTable
+          ariaLabel={intl.formatMessage(messages.tableLabel, {
             accountName: account.name,
           })}
-          variant="compact"
-        >
-          <Thead>
-            <Tr>
-              <Th sort={sortParams("name")}>
-                {intl.formatMessage(messages.columnName)}
-              </Th>
-              <Th sort={sortParams("userId")}>
-                {intl.formatMessage(messages.columnUserId)}
-              </Th>
-              <Th sort={sortParams("added")}>
-                {intl.formatMessage(messages.columnAdded)}
-              </Th>
-              <Th
-                screenReaderText={intl.formatMessage(messages.columnActions)}
-              />
-            </Tr>
-          </Thead>
-          <Tbody>
-            {rows.map((owner) => {
-              const name = platformServiceAccountPersonName(owner);
-              return (
-                <Tr key={owner.userId}>
-                  <Td dataLabel={intl.formatMessage(messages.columnName)}>
-                    {isOwn(owner)
-                      ? intl.formatMessage(messages.ownMarker, {
-                          ownerName: name,
-                        })
-                      : name}
-                  </Td>
-                  <Td dataLabel={intl.formatMessage(messages.columnUserId)}>
-                    {owner.username}
-                  </Td>
-                  <Td dataLabel={intl.formatMessage(messages.columnAdded)}>
-                    {Number.isNaN(Date.parse(owner.createdAt))
-                      ? null
-                      : intl.formatDate(owner.createdAt, {
-                          dateStyle: "medium",
-                        })}
-                  </Td>
-                  <Td isActionCell modifier="fitContent">
-                    <OwnerRowActions
-                      isLastOwner={owners.data.length <= 1}
-                      isRepositoryManaged={repositoryManaged}
-                      onRemove={() => {
-                        setRemoving(owner);
-                      }}
-                      owner={owner}
-                    />
-                  </Td>
-                </Tr>
-              );
-            })}
-          </Tbody>
-        </Table>
+          columns={columns}
+          getRowKey={(owner) => owner.userId}
+          hasActiveFilters={false}
+          id="platform-service-account-owners"
+          itemCount={rows.length}
+          labels={{
+            actions: intl.formatMessage(messages.columnActions),
+            clearFilters: intl.formatMessage(listMessages.clearAllFilters),
+            emptyBody: description,
+            emptyTitle: intl.formatMessage(messages.title),
+            noResultsBody: description,
+            noResultsTitle: intl.formatMessage(messages.title),
+            resultsCountContext: intl.formatMessage(
+              listMessages.resultsCountContext,
+            ),
+            searchAriaLabel: intl.formatMessage(messages.title),
+            searchPlaceholder: intl.formatMessage(messages.title),
+          }}
+          onStateChange={(next, reason) => {
+            if (reason !== "sort") {
+              return;
+            }
+            const field = sortFields.find(
+              (candidate) => candidate === next.sortColumnId,
+            );
+            if (field !== undefined) {
+              setSortField(field);
+              setSortDirection(next.sortDirection);
+            }
+          }}
+          pageSizeOptions={ownerPageSizes}
+          primaryAction={addOwnerAction}
+          renderRowAction={(owner) => (
+            <OwnerRowActions
+              isLastOwner={owners.data.length <= 1}
+              isRepositoryManaged={repositoryManaged}
+              onRemove={() => {
+                setRemoving(owner);
+              }}
+              owner={owner}
+            />
+          )}
+          rows={rows}
+          showPagination={false}
+          showSearch={false}
+          state={tableState}
+        />
       </StackItem>
       {isAddOpen ? (
         <AddPlatformServiceAccountOwnerDialog

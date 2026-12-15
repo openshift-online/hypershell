@@ -29,6 +29,7 @@ import { useCallback, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
   defaultOpenShellGatewayServiceAccountListRequest,
+  type GatewayAccessListRequest,
   type GatewayRecord,
   type OpenShellGatewayServiceAccountListRequest,
 } from "../application/gateway-types";
@@ -63,7 +64,10 @@ import {
 } from "../gateways/gateway-load-state";
 import { GatewayStatus } from "../gateways/gateway-status";
 import { AccessPage } from "../access/access-page";
-import { type ResourceTableStateChangeReason } from "../shared/resource-table";
+import {
+  type GatewayCollectionStateChangeReason,
+  type ResourceTableStateChangeReason,
+} from "../shared/resource-table";
 import { ServiceAccountsPage } from "../service-accounts/service-accounts-page";
 import { GatewayCreatedBy } from "../shared/service-account-marker";
 import { useRetry } from "../shared/use-retry";
@@ -170,6 +174,11 @@ export function toGatewayDetailTab(
 }
 
 export interface GatewayPageProps {
+  /**
+   * User access table state, kept by the host in the `access-` prefixed URL
+   * parameters (WEB-GLIS-33). The tab keeps its own state when it is not set.
+   */
+  accessCollectionState?: GatewayAccessListRequest;
   activeTab?: GatewayDetailTab;
   attention?: GatewayDetailAttention;
   gateway?: GatewayRecord;
@@ -177,6 +186,10 @@ export interface GatewayPageProps {
   /** Policy whose details drawer is open when the Policies tab first renders. */
   initialPolicyName?: string;
   isProvisioningSession?: boolean;
+  onAccessCollectionStateChange?: (
+    collectionState: GatewayAccessListRequest,
+    reason: GatewayCollectionStateChangeReason,
+  ) => void;
   onAttentionDismiss?: (attention: GatewayDetailAttention) => void;
   onDeleted?: (gatewayName: string) => Promise<void> | void;
   onLeaveGuardChange?: (guard: ServiceAccountLeaveGuard | null) => void;
@@ -189,12 +202,14 @@ export interface GatewayPageProps {
 }
 
 export function GatewayPage({
+  accessCollectionState,
   activeTab,
   attention,
   gateway,
   gatewayId,
   initialPolicyName,
   isProvisioningSession = false,
+  onAccessCollectionStateChange,
   onAttentionDismiss,
   onDeleted,
   onLeaveGuardChange,
@@ -807,9 +822,11 @@ export function GatewayPage({
             }
           >
             <AccessPage
+              collectionState={accessCollectionState}
               gatewayId={gatewayId}
               isActive={currentTab === "user-access"}
               key={gatewayId}
+              onCollectionStateChange={onAccessCollectionStateChange}
             />
           </Tab>
           <Tab

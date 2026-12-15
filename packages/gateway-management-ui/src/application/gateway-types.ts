@@ -89,6 +89,13 @@ export interface GatewayListRequest {
 
 export const gatewayListPageSizes = [10, 20, 50, 100] as const;
 
+/**
+ * Longest search text that the gateway list, the User access table, and the
+ * Gateway service accounts table accept and keep in the URL (WEB-GLIS-06,
+ * WEB-GLIS-33, WEB-DATA-05).
+ */
+export const gatewayCollectionSearchMaxLength = 128;
+
 export const defaultGatewayListRequest: Readonly<GatewayListRequest> =
   Object.freeze({
     page: 1,

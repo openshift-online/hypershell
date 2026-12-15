@@ -2411,12 +2411,8 @@ describe("gateway shell pages", () => {
     });
     expect((viewOnly as HTMLInputElement).disabled).toBe(true);
 
-    // Delete starts disabled with nothing selected.
-    expect(
-      screen
-        .getByRole("button", { name: "Delete 0 selected gateways" })
-        .hasAttribute("disabled"),
-    ).toBe(true);
+    // With nothing selected the toolbar shows no bulk action (WEB-UIEX-08.10).
+    expect(screen.queryByRole("button", { name: /^Delete / })).toBeNull();
 
     await user.click(
       screen.getByRole("checkbox", { name: "Select gateway gw-a" }),
@@ -2442,6 +2438,52 @@ describe("gateway shell pages", () => {
         checked: true,
         name: "Select gateways on this page",
       }),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-UIEX-08.10
+  it("shows the selection control and no bulk action until a gateway is selected", async () => {
+    const user = userEvent.setup();
+    renderPage(() => (
+      <GatewaysPage
+        gateways={[
+          bulkGateway("gw-a", "gw-a", true),
+          bulkGateway("gw-b", "gw-b", true),
+        ]}
+      />
+    ));
+
+    // The header bulk-selection control is visible before any selection, but
+    // no bulk action is shown, enabled or disabled.
+    expect(
+      screen.getByRole("checkbox", { name: "Select gateways on this page" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Delete / })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Clear selection" }),
+    ).toBeNull();
+
+    const rowCheckbox = screen.getByRole("checkbox", {
+      name: "Select gateway gw-a",
+    });
+    await user.click(rowCheckbox);
+    expect(
+      screen
+        .getByRole("button", { name: "Delete 1 selected gateway" })
+        .hasAttribute("disabled"),
+    ).toBe(false);
+    expect(
+      screen.getByRole("button", { name: "Clear selection" }),
+    ).toBeTruthy();
+
+    // Deselecting the only selected gateway removes the bulk actions again.
+    await user.click(rowCheckbox);
+    expect(screen.queryByRole("button", { name: /^Delete / })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Clear selection" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("checkbox", { name: "Select gateways on this page" }),
     ).toBeTruthy();
   });
 

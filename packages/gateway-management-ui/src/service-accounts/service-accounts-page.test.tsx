@@ -146,6 +146,22 @@ async function openCreateDialog(user: ReturnType<typeof userEvent.setup>) {
   return createDialog;
 }
 
+// A destructive confirmation shows the warning icon beside its title and a
+// danger confirming button; Cancel stays a link button (WEB-GLIS-20).
+function expectDestructiveTreatment(dialog: HTMLElement, confirmName: string) {
+  const title = dialog.querySelector(".pf-v6-c-modal-box__title");
+  expect(title?.className).toContain("pf-m-warning");
+  expect(
+    title?.querySelector(".pf-v6-c-modal-box__title-icon svg"),
+  ).toBeTruthy();
+  expect(
+    within(dialog).getByRole("button", { name: confirmName }).className,
+  ).toContain("pf-m-danger");
+  expect(
+    within(dialog).getByRole("button", { name: "Cancel" }).className,
+  ).toContain("pf-m-link");
+}
+
 describe("ServiceAccountsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -808,7 +824,7 @@ describe("ServiceAccountsPage", () => {
     expect(screen.queryByRole("menuitem", { name: "Edit role" })).toBeNull();
   });
 
-  // Verifies: OSG-SACC-11.04, WEB-GLIS-29.06
+  // Verifies: OSG-SACC-11.04, WEB-GLIS-29.06, WEB-GLIS-20.02, WEB-GLIS-20.03, WEB-GLIS-25.04
   it("loads repeatable setup and confirms revoke and delete separately", async () => {
     const user = userEvent.setup();
     const userAccount: OpenShellGatewayServiceAccountRecord = {
@@ -888,9 +904,10 @@ describe("ServiceAccountsPage", () => {
       screen.getByRole("menuitem", { name: "Revoke service account" }),
     );
     const revokeDialog = screen.getByRole("dialog", {
-      name: "Revoke deploy-bot?",
+      name: "Warning alert:Revoke deploy-bot?",
     });
     expect(revokeDialog.textContent).toContain("Tokens already issued");
+    expectDestructiveTreatment(revokeDialog, "Revoke");
     await user.click(
       within(revokeDialog).getByRole("button", { name: "Revoke" }),
     );
@@ -903,9 +920,10 @@ describe("ServiceAccountsPage", () => {
       screen.getByRole("menuitem", { name: "Delete service account" }),
     );
     const deleteDialog = screen.getByRole("dialog", {
-      name: "Permanently delete deploy-bot?",
+      name: "Warning alert:Permanently delete deploy-bot?",
     });
     expect(deleteDialog.textContent).toContain("removes the Keycloak identity");
+    expectDestructiveTreatment(deleteDialog, "Delete");
     await user.click(
       within(deleteDialog).getByRole("button", { name: "Delete" }),
     );
