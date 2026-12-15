@@ -47,30 +47,120 @@ func TestCITrustWorkflowHint_EnvironmentAndDefaultEvents(t *testing.T) {
 	}
 }
 
-// TestCITrustWorkflowHint_ListedEvents locks PLAT-CITR-06: the hint names the
-// trust's own event list, and says nothing about an environment it does not set.
+// TestCITrustWorkflowHint_ListedEvents locks PLAT-CITR-06: the hint posts the CI
+// token to the broker with the gateway ID as audience, names the trust's own event
+// list, scopes the event sentence to the broker, and says nothing about an
+// environment it does not set.
 // Verifies: PLAT-CITR-06.03
+// Verifies: PLAT-CITT-01.02
 func TestCITrustWorkflowHint_ListedEvents(t *testing.T) {
 	trust := githubTrust()
 	trust.SubjectEvents = &pb.CISubjectEvents{Names: []string{"workflow_run", "issues"}}
 	hint, _ := upsertHint(t, githubProvider(), trust)
 
-	if !strings.Contains(hint, "Accepted events at the CI token broker: issues, workflow_run (subject.events)") {
-		t.Errorf("workflow_hint = %q, want it to name the listed events", hint)
+	for _, want := range []string{
+		"Accepted events at the CI token broker: issues, workflow_run (subject.events)",
+		"to the CI token broker " + testBrokerURL,
+		`"audience":"gw-1"`,
+		`"provider":"github-actions"`,
+		"aud=openshell-fleet",
+	} {
+		if !strings.Contains(hint, want) {
+			t.Errorf("workflow_hint = %q, want it to contain %q", hint, want)
+		}
 	}
-	// The direct Keycloak exchange does not apply the event rule (PLAT-DATA-25),
-	// so the hint must not promise that a run of another event gets no token there.
-	if !strings.Contains(hint, "The direct Keycloak token exchange does not check the event") {
-		t.Errorf("workflow_hint = %q, want it to say that the direct exchange does not check events", hint)
+	// While Keycloak still accepts a direct exchange, which does not check the
+	// event (PLAT-DATA-25), the hint must not promise that a run of another event
+	// gets no token at all (PLAT-CITT-01.02).
+	if !strings.Contains(hint, "the CI token broker refuses a run of any other event") {
+		t.Errorf("workflow_hint = %q, want the event rule scoped to the broker", hint)
 	}
-	if strings.Contains(hint, "a run of any other event gets no token") {
-		t.Errorf("workflow_hint = %q, must not say that every exchange refuses other events", hint)
+	for _, banned := range []string{"gets no token", "issues no token", "Keycloak"} {
+		if strings.Contains(hint, banned) {
+			t.Errorf("workflow_hint = %q, must not contain %q", hint, banned)
+		}
 	}
+	assertBrokerOnlyHint(t, "github", hint)
 	if strings.Contains(hint, "schedule") {
 		t.Errorf("workflow_hint = %q, must not name the default list for a trust with events", hint)
 	}
 	if strings.Contains(hint, "environment:") {
 		t.Errorf("workflow_hint = %q, must not show an environment line for a trust without environment", hint)
+	}
+}
+
+// brokerOnlyViolations returns why a workflow hint shows a direct Keycloak
+// exchange instead of the CI token broker (PLAT-CITR-22), or nil when it shows
+// only the broker. The banned strings are built from parts so the repository
+// policy check does not match this file.
+func brokerOnlyViolations(hint string) []string {
+	var out []string
+	for _, b := range []string{
+		"/protocol/" + "openid-connect/token",
+		"grant-type:" + "token-exchange",
+		"grant-type%3A" + "token-exchange",
+		"token-type:" + "jwt",
+		"subject_" + "issuer",
+		"grant_" + "type",
+	} {
+		if strings.Contains(hint, b) {
+			out = append(out, "contains the direct exchange part "+b)
+		}
+	}
+	if !strings.Contains(hint, testBrokerURL) {
+		out = append(out, "does not post to the CI token broker "+testBrokerURL)
+	}
+	return out
+}
+
+// assertBrokerOnlyHint fails the test when hint is not broker-only.
+func assertBrokerOnlyHint(t *testing.T, forge, hint string) {
+	t.Helper()
+	for _, v := range brokerOnlyViolations(hint) {
+		t.Errorf("%s workflow_hint = %q: %s", forge, hint, v)
+	}
+}
+
+// TestCITrustWorkflowHint_BrokerOnlyPerForge locks PLAT-CITR-22: the hint of each
+// forge sends the CI token to the broker URL with the gateway ID as audience and
+// shows no Keycloak token endpoint or token-exchange grant type.
+// Verifies: PLAT-CITR-22.04
+func TestCITrustWorkflowHint_BrokerOnlyPerForge(t *testing.T) {
+	for _, forge := range []string{"github", "gitlab", "forgejo"} {
+		t.Run(forge, func(t *testing.T) {
+			provider := githubProvider()
+			provider.Forge = forge
+			trust := githubTrust()
+			if forge != "github" {
+				trust.SubjectRepository = nil
+				trust.SubjectProjectPath = strptr("acme/app")
+			}
+			hint, _ := upsertHint(t, provider, trust)
+			assertBrokerOnlyHint(t, forge, hint)
+			if !strings.Contains(hint, "forge="+forge+" ") {
+				t.Errorf("workflow_hint = %q, want it to name forge %s", hint, forge)
+			}
+			if !strings.Contains(hint, `"audience":"gw-1"`) {
+				t.Errorf("workflow_hint = %q, want the gateway ID as broker audience", hint)
+			}
+		})
+	}
+}
+
+// TestCITrustWorkflowHint_RejectsDirectExchange shows that the per-forge rule
+// catches a renderer that writes a direct exchange: a snippet with a Keycloak
+// token endpoint and the token-exchange grant type fails it (PLAT-CITR-22.04).
+// Verifies: PLAT-CITR-22.04
+func TestCITrustWorkflowHint_RejectsDirectExchange(t *testing.T) {
+	direct := "POST grant_" + "type=urn:ietf:params:oauth:grant-type:" + "token-exchange audience=gw-1 to " +
+		"https://kc.example.com/realms/hypershell/protocol/" + "openid-connect/token"
+	if got := brokerOnlyViolations(direct); len(got) < 3 {
+		t.Errorf("violations of a direct exchange hint = %v, want the endpoint, the grant, and the missing broker URL", got)
+	}
+	encoded := workflowHint("gitlab", testBrokerURL, "openshell-fleet", "gitlab", "gw-1", "gl-acme") +
+		" grant-type%3A" + "token-exchange"
+	if got := brokerOnlyViolations(encoded); len(got) != 1 {
+		t.Errorf("violations of a hint with a URL-encoded grant = %v, want exactly that grant", got)
 	}
 }
 
@@ -102,5 +192,20 @@ func TestCITrustFederation_IgnoresEvents(t *testing.T) {
 	}
 	if !reflect.DeepEqual(without.ensured[0], with.ensured[0]) {
 		t.Errorf("federation spec changed by events:\nwithout %+v\nwith    %+v", without.ensured[0], with.ensured[0])
+	}
+}
+
+// TestCIBrokerURL locks PLAT-CITR-06: the published broker URL is the broker
+// path on the public API URL, or the bare path when none is configured.
+// Verifies: PLAT-CITR-06.04
+func TestCIBrokerURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                          "/api/hypershell/v1/ci/token",
+		"https://api.example.com":   "https://api.example.com/api/hypershell/v1/ci/token",
+		"https://api.example.com/ ": "https://api.example.com/api/hypershell/v1/ci/token",
+	} {
+		if got := ciBrokerURL(in); got != want {
+			t.Errorf("ciBrokerURL(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

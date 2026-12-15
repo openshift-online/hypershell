@@ -366,6 +366,14 @@ grant type: the broker is the only exchange it shows (PLAT-CITR-22). During the 
 the broker, the hint also follows PLAT-CITT-01 of
 [`ci-trust-ext-api.transitional.spec.md`](./ci-trust-ext-api.transitional.spec.md).
 
+The control plane SHALL take the public API URL from its optional setting
+`HYPERSHELL_PUBLIC_API_URL` (an `http` or `https` URL without a query or fragment; a
+trailing `/` is dropped). When the setting is unset, `exchange_endpoint` and the hint
+SHALL carry the broker path `/api/hypershell/v1/ci/token` without a host, so a
+deployment without the setting still realizes its trusts. When the value is not such a
+URL, the control plane SHALL fail to start and name the setting. (Gap fill: the control
+plane had no public API URL; its `HYPERSHELL_API_SERVER_URL` is the in-cluster address.)
+
 A `CITrust` SHALL be **Ready** when all of these hold:
 
 - its `status.exchange_endpoint` and `status.workspace` are set. The control plane
@@ -400,6 +408,13 @@ only a Ready `CITrust` (PLAT-CITR-17).
 - THEN the hint SHALL post the CI token to the trust's `status.exchange_endpoint` with the trust's gateway ID as `audience`
 - AND it SHALL name `issues, workflow_run` as the events that the CI token broker accepts
 - AND it SHALL NOT contain a Keycloak token endpoint or the token-exchange grant type
+
+#### Scenario: PLAT-CITR-06.04 -- The broker URL comes from the public API URL setting
+
+- GIVEN a control plane with `HYPERSHELL_PUBLIC_API_URL=https://api.example.com/`
+- WHEN it realizes a `CITrust`
+- THEN `status.exchange_endpoint` SHALL be `https://api.example.com/api/hypershell/v1/ci/token`
+- AND a control plane whose setting is `api.example.com` SHALL fail to start and name `HYPERSHELL_PUBLIC_API_URL`
 
 ---
 
