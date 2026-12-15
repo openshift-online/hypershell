@@ -154,7 +154,7 @@ func (c *controller) manage(ctx context.Context, d dynamic.Interface, admin *key
 					slog.WarnContext(ctx, "Could not prepare service discovery", "gateway", g.Name, "error", err)
 					continue
 				}
-				if err := c.workspace(ctx, d, g, cfg.SystemNamespace); err != nil {
+				if err := c.workspace(ctx, d, g); err != nil {
 					slog.WarnContext(ctx, "Could not prepare the discovery workspace", "gateway", g.Name, "error", err)
 					continue
 				}

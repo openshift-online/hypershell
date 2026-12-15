@@ -100,7 +100,7 @@ func prepare(ctx context.Context, k kubernetes.Interface, d dynamic.Interface, g
 	return writeSecret(ctx, k, ns, "hypershell-service-reader", map[string][]byte{"ca.crt": secret.Data["ca.crt"], "grants.json": []byte(grants)})
 }
 
-func (c *controller) workspace(ctx context.Context, d dynamic.Interface, g Gateway, system string) error {
+func (c *controller) workspace(ctx context.Context, d dynamic.Interface, g Gateway) error {
 	s, err := certificate(ctx, c.kube, d, g.GatewayNamespace, listener, "*."+c.domain)
 	if err != nil {
 		return err
@@ -118,14 +118,19 @@ func (c *controller) workspace(ctx context.Context, d dynamic.Interface, g Gatew
 	}
 
 	namespace := g.Namespace
-	if err := apply(ctx, d, namespace, "networking.k8s.io", "networkpolicies", "NetworkPolicy", "hypershell-services", object{
-		"podSelector": match("openshell.ai/boundary-role", "supervisor"), "policyTypes": []string{"Ingress"},
-		"ingress": []object{{"ports": []object{{"port": 9443, "protocol": "TCP"}}, "from": []object{{"namespaceSelector": match("kubernetes.io/metadata.name", system), "podSelector": match("app", "hypershell-controller")}}}},
-	}); err != nil {
+	// Isolate the listener before mounting its key. NetworkPolicy grants
+	// are additive. Only the per-gateway Envoy rule may admit port 9443.
+	if err := isolateSupervisor(ctx, d, namespace); err != nil {
 		return err
 	}
 	return writeSecret(ctx, c.kube, namespace, "openshell-app-tls", map[string][]byte{"tls.key": s.Data["tls.key"], "tls.crt": s.Data["tls.crt"]})
 }
+func isolateSupervisor(ctx context.Context, d dynamic.Interface, namespace string) error {
+	return apply(ctx, d, namespace, "networking.k8s.io", "networkpolicies", "NetworkPolicy", "hypershell-services", object{
+		"podSelector": match("openshell.ai/boundary-role", "supervisor"), "policyTypes": []string{"Ingress"}, "ingress": []object{},
+	})
+}
+
 func match(k, v string) object { return object{"matchLabels": object{k: v}} }
 
 func readerTLS(ctx context.Context, k kubernetes.Interface, ns string) (tls.Certificate, *x509.CertPool, error) {
