@@ -214,7 +214,7 @@ func TestReconcileRepository_StatusWriteAfterDeleteEndsPass(t *testing.T) {
 // A held Repository that one drift listing misses (a delete between two page
 // reads moved it past a page boundary) keeps its state while a read still
 // finds it.
-// Verifies: CTRL-CORE-06.34
+// Verifies: CTRL-CORE-06.35
 func TestRepositoryReconciler_DriftListMissKeepsLiveRepository(t *testing.T) {
 	fetcher := &fakeFetcher{fsys: twoResourceFS(t), root: "/"}
 	r1 := repo("r1")

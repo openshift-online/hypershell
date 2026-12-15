@@ -824,11 +824,19 @@ imported as part of its delete ([`data-model.spec.md`](./data-model.spec.md),
 PLAT-DATA-46), so the reconciler SHALL NOT prune for a deleted `Repository`. On the
 delete event of a `Repository`, and when a watch re-seed or a periodic drift re-check no
 longer lists it, the reconciler SHALL drop its state for that `Repository`, and SHALL
-make no forge read, no report, and no API write for it. A pass that was in progress when
-the delete started can have an import write refused, because the API server serializes
-the delete with the import writes (PLAT-DATA-46, "Import writes"). The reconciler SHALL
-end that pass without a retry and without a `status` write, and SHALL NOT log the
-refusal as an import failure.
+make no forge read, no report, and no API write for it. The paged listing of a periodic
+drift re-check can miss a live `Repository` when another delete moves it past a page
+boundary between two page reads, so before it drops the state of a `Repository` that
+this listing no longer shows, the reconciler SHALL read that `Repository` by its ID and SHALL drop the state only when the
+read returns `NotFound`; when the read finds the `Repository` or fails, it SHALL keep the
+state. A pass that was in progress when the delete started can have an import write
+refused, because the API server serializes the delete with the import writes
+(PLAT-DATA-46, "Import writes"). The reconciler SHALL end that pass without a retry and
+without a `status` write, and SHALL NOT log the refusal as an import failure. The same
+applies when the verification report or the `status` write of the pass is refused
+(`NotFound`, `PermissionDenied`, or `Unavailable`) and a read of the `Repository` by its
+ID returns `NotFound`: the pass ends with no error. A refused write for a `Repository`
+that a read still finds is reported as a failure.
 
 Reconciliation SHALL converge, not create-and-skip, and SHALL be idempotent
 against unchanged repository state: a re-run over an unchanged `Repository` SHALL
@@ -1161,6 +1169,13 @@ The authorization contract is specified in
 - WHEN an owner deletes R1, and the API server removes `st-1` and R1 (PLAT-DATA-46)
 - THEN the control plane SHALL make no prune, no import write, no report, and no forge read for R1 after the delete event
 - AND an import write of the pass in progress that the API server refuses because R1 was deleted SHALL end the pass without a retry and without a `status` write
+
+#### Scenario: CTRL-CORE-06.35 -- A drift listing that misses a live Repository keeps its state
+
+- GIVEN the `Repository` R1, which the reconciler has seen
+- WHEN a periodic drift re-check lists no R1, and a read of R1 by its ID finds it
+- THEN the reconciler SHALL keep its state for R1
+- AND it SHALL drop that state only after a read of R1 returns `NotFound`
 
 ### Requirement: CTRL-CORE-14 -- Import Writer Maps Gateway Placement
 

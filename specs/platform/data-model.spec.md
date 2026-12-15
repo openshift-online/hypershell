@@ -3011,6 +3011,10 @@ delete of the same `Repository`, or for an import write for it, that is still ru
 when it cannot start within a few seconds, it SHALL return `503 Service Unavailable` with
 a `reason` that starts with `repository_delete_incomplete:` and says that the
 registration is busy, and SHALL change nothing. A repeated delete starts again.
+An `AgentRuntime` create or update whose `repository_id` names a `Repository` that a delete
+is changing SHALL NOT wait for that delete either: it SHALL return
+`503 Service Unavailable` at once, change nothing, and can be repeated; after the delete
+completes, the write is refused because the `Repository` no longer exists (PLAT-DATA-08).
 
 **Other effects.** The delete SHALL NOT change a resource that the `Repository` did not
 import. A `CITrust` that the import did not write and whose `registered_repository_id`
@@ -3132,6 +3136,13 @@ even when the read had no `delete_refusal`.
 - GIVEN the `Repository` R1, and the computation of `imported_resources` fails
 - WHEN an owner of R1 gets R1 by its ID
 - THEN the API server SHALL return `200 OK` with R1 and without `imported_resources`, and SHALL log the failure
+
+#### Scenario: PLAT-DATA-46.11 -- An AgentRuntime write during a delete does not wait
+
+- GIVEN the `Repository` R1, whose delete by its owner is still running
+- WHEN a user creates an `AgentRuntime` whose `repository_id` names R1
+- THEN the API server SHALL return `503 Service Unavailable` at once and SHALL create nothing
+- AND after the delete completes, the same create SHALL be refused because R1 does not exist
 
 ---
 

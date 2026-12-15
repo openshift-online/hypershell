@@ -118,13 +118,13 @@ func (d *sqlRepositoryDao) DeleteImpactSummary(ctx context.Context, repositoryID
 		out.Total += c.N
 	}
 	if out.Counts[kindGateway] > 0 {
-		if err := g2.Raw(`SELECT name FROM gateways WHERE repository_id = ? AND deleted_at IS NULL ORDER BY name, id LIMIT ?`,
+		if err := g2.Raw(`SELECT name FROM gateways WHERE repository_id = ? AND deleted_at IS NULL ORDER BY name COLLATE "C", id LIMIT ?`,
 			repositoryID, refusalListLimit).Scan(&out.Gateways).Error; err != nil {
 			return nil, err
 		}
 	}
 	if out.Counts[kindPlatformServiceAccount] > 0 {
-		if err := g2.Raw(`SELECT name FROM platform_service_accounts WHERE repository_id = ? AND deleted_at IS NULL ORDER BY name, id LIMIT ?`,
+		if err := g2.Raw(`SELECT name FROM platform_service_accounts WHERE repository_id = ? AND deleted_at IS NULL ORDER BY name COLLATE "C", id LIMIT ?`,
 			repositoryID, refusalListLimit).Scan(&out.PlatformServiceAccounts).Error; err != nil {
 			return nil, err
 		}
@@ -136,7 +136,7 @@ func (d *sqlRepositoryDao) DeleteImpactSummary(ctx context.Context, repositoryID
 	}
 	if out.RuntimeTotal > 0 {
 		if err := g2.Raw(`SELECT id, name FROM agent_runtimes
-			WHERE repository_id = ? AND deleted_at IS NULL ORDER BY name, id LIMIT ?`, repositoryID, refusalListLimit).
+			WHERE repository_id = ? AND deleted_at IS NULL ORDER BY name COLLATE "C", id LIMIT ?`, repositoryID, refusalListLimit).
 			Scan(&out.Runtimes).Error; err != nil {
 			return nil, err
 		}
@@ -167,7 +167,7 @@ func (d *sqlRepositoryDao) ReferencingAgentRuntimes(ctx context.Context, reposit
 	g2 := (*d.sessionFactory).New(ctx)
 	var refs []NamedResource
 	if err := g2.Raw(`SELECT id, name FROM agent_runtimes
-		WHERE repository_id = ? AND deleted_at IS NULL ORDER BY name, id`, repositoryID).
+		WHERE repository_id = ? AND deleted_at IS NULL ORDER BY name COLLATE "C", id`, repositoryID).
 		Scan(&refs).Error; err != nil {
 		return nil, err
 	}
@@ -216,7 +216,7 @@ JOIN gateways g ON g.id = rb.gateway_id AND g.deleted_at IS NULL
 WHERE a.repository_id = ? AND a.deleted_at IS NULL AND a.user_id IS NOT NULL AND a.status <> 'deleting'
   AND ` + platformServiceAccounts.SoleGatewayOwnerCondition("g.id", "a.user_id") + `
 GROUP BY a.name
-ORDER BY a.name`
+ORDER BY a.name COLLATE "C"`
 
 func (d *sqlRepositoryDao) SoleGatewayOwners(ctx context.Context, repositoryID string) ([]SoleOwnerAccount, error) {
 	g2 := (*d.sessionFactory).New(ctx)

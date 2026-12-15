@@ -127,17 +127,19 @@ func (d *sqlAgentRuntimeDao) All(ctx context.Context) (AgentRuntimeList, error) 
 	return agentRuntimes, nil
 }
 
-// RepositoryExists reads the Repository row FOR SHARE. The lock conflicts with
-// the FOR NO KEY UPDATE row lock that a Repository delete holds for its whole
-// run (repositories GetForUpdate), so an AgentRuntime write that names a
-// Repository being deleted waits for the delete and then finds no live row. In
-// the transaction of the write the lock is held until it commits, so a delete
-// that starts after this read waits for the write and then sees the
-// AgentRuntime, which refuses it (PLAT-DATA-08, PLAT-DATA-46).
+// RepositoryExists reads the Repository row FOR SHARE NOWAIT. The lock
+// conflicts with the FOR NO KEY UPDATE row lock that a Repository delete holds
+// for its whole run (repositories GetForUpdate), so an AgentRuntime write that
+// names a Repository being deleted fails at once with lock_not_available
+// (SQLSTATE 55P03) instead of holding its connection for the whole delete; the
+// service answers it with a retryable 503. In the transaction of the write the
+// lock is held until it commits, so a delete that starts after this read waits
+// for the write and then sees the AgentRuntime, which refuses it
+// (PLAT-DATA-08, PLAT-DATA-46).
 func (d *sqlAgentRuntimeDao) RepositoryExists(ctx context.Context, repositoryID string) (bool, error) {
 	g2 := (*d.sessionFactory).New(ctx)
 	var ids []string
-	if err := g2.Raw("SELECT id FROM repositories WHERE id = ? AND deleted_at IS NULL FOR SHARE", repositoryID).
+	if err := g2.Raw("SELECT id FROM repositories WHERE id = ? AND deleted_at IS NULL FOR SHARE NOWAIT", repositoryID).
 		Scan(&ids).Error; err != nil {
 		return false, err
 	}

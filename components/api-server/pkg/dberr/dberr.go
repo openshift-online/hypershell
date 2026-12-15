@@ -31,6 +31,25 @@ func IsUniqueViolation(err error) bool {
 	return false
 }
 
+// lockNotAvailable is the PostgreSQL SQLSTATE for lock_not_available, which a
+// NOWAIT row lock or an expired lock_timeout raises.
+const lockNotAvailable = "55P03"
+
+// IsLockNotAvailable reports whether err (or any error it wraps) is a PostgreSQL
+// lock_not_available (SQLSTATE 55P03), for both the pgx and lib/pq driver error
+// types.
+func IsLockNotAvailable(err error) bool {
+	var pgErr *pgconn.PgError
+	if stderrors.As(err, &pgErr) {
+		return pgErr.Code == lockNotAvailable
+	}
+	var pqErr *pq.Error
+	if stderrors.As(err, &pqErr) {
+		return string(pqErr.Code) == lockNotAvailable
+	}
+	return false
+}
+
 // ConstraintName returns the name of the violated constraint (or index) carried by
 // err, for both the pgx and lib/pq driver error types, or "" when err is neither
 // driver type or carries no constraint name. Callers use it to attribute a unique
