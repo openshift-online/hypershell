@@ -15,6 +15,10 @@
     "defaultMessage": "Retry",
     "description": "Action that repeats a failed request."
   },
+  "app.action.retrying": {
+    "defaultMessage": "Retrying",
+    "description": "Accessible progress text while a failed request is repeated."
+  },
   "app.breadcrumb.ariaLabel": {
     "defaultMessage": "Breadcrumb",
     "description": "Accessible label for the application breadcrumb navigation."
@@ -124,7 +128,7 @@
     "description": "Adoption summary label for inactive users."
   },
   "app.dashboard.adoption.loadError.body": {
-    "defaultMessage": "Couldn't load adoption metrics. Refresh the page, or try again later.",
+    "defaultMessage": "The adoption metrics couldn't be loaded. Try again.",
     "description": "Recovery guidance when adoption metrics cannot be loaded."
   },
   "app.dashboard.adoption.loadError.title": {
@@ -336,7 +340,7 @@
     "description": "Row for the cost of gateways with no traffic in the range."
   },
   "app.dashboard.cost.loadError.body": {
-    "defaultMessage": "Try refreshing the dashboard in a few minutes.",
+    "defaultMessage": "The cost metrics couldn't be loaded. Try again.",
     "description": "Body shown when every cost metric source failed."
   },
   "app.dashboard.cost.loadError.title": {
@@ -354,14 +358,6 @@
   "app.dashboard.cost.noRows": {
     "defaultMessage": "No cost recorded in the selected period.",
     "description": "Shown in a cost table with no rows."
-  },
-  "app.dashboard.cost.notConfigured.body": {
-    "defaultMessage": "This deployment has no rate card, so no cost can be estimated.",
-    "description": "Body for the cost model not configured state."
-  },
-  "app.dashboard.cost.notConfigured.title": {
-    "defaultMessage": "Cost model not configured",
-    "description": "Shown in each cost widget when the deployment has no rate card."
   },
   "app.dashboard.cost.partialData.body": {
     "defaultMessage": "Metrics are available from {start}. Monthly figures are scaled from the covered period.",
@@ -429,7 +425,7 @@
   },
   "app.dashboard.cost.unavailable": {
     "defaultMessage": "Unavailable",
-    "description": "Shown in a cost widget whose metric source failed."
+    "description": "Shown in place of a single cost value that is not available."
   },
   "app.dashboard.cost.unpriced.body": {
     "defaultMessage": "Excluded from totals: {clusters}.",
@@ -664,8 +660,12 @@
     "description": "Compact refresh timestamp label inside a dashboard widget."
   },
   "app.dashboard.loadError.body": {
-    "defaultMessage": "Couldn't load dashboard metrics. Refresh the page, or try again later.",
+    "defaultMessage": "The dashboard metrics couldn't be loaded. Try again.",
     "description": "Recovery guidance when operational dashboard metrics cannot be loaded."
+  },
+  "app.dashboard.loadError.retryAction": {
+    "defaultMessage": "Retry",
+    "description": "Action link on a dashboard total-load error alert that refetches the dashboard metrics."
   },
   "app.dashboard.loadError.title": {
     "defaultMessage": "Operational dashboard metrics are unavailable",
@@ -703,9 +703,17 @@
     "defaultMessage": "Gateway releases",
     "description": "Label for the gateway release distribution metric source in partial-load warnings."
   },
-  "app.dashboard.metricUnavailable.body": {
-    "defaultMessage": "This information isn't currently available.",
-    "description": "Recovery guidance when an individual dashboard metric is missing."
+  "app.dashboard.metricUnavailable.loadFailed.body": {
+    "defaultMessage": "This metric couldn't be loaded.",
+    "description": "Body shown when an individual dashboard metric is missing because its metric source failed to load."
+  },
+  "app.dashboard.metricUnavailable.noData.body": {
+    "defaultMessage": "No data is available yet.",
+    "description": "Body shown when an individual dashboard metric loaded but has no usable data yet."
+  },
+  "app.dashboard.metricUnavailable.notConfigured.body": {
+    "defaultMessage": "This metric isn't configured.",
+    "description": "Body shown when an individual dashboard metric is missing because its metric source is not configured."
   },
   "app.dashboard.metricUnavailable.title": {
     "defaultMessage": "Metric unavailable",
@@ -931,6 +939,10 @@
     "defaultMessage": "In progress",
     "description": "Label for gateways currently provisioning."
   },
+  "app.dashboard.provisioning.loadError.title": {
+    "defaultMessage": "Provisioning dashboard metrics are unavailable",
+    "description": "Title shown when provisioning dashboard metrics cannot be loaded."
+  },
   "app.dashboard.provisioning.managedClusters": {
     "defaultMessage": "Managed clusters",
     "description": "Summary label for the managed-cluster inventory total."
@@ -1048,7 +1060,7 @@
     "description": "Supporting text on the reliability dashboard page."
   },
   "app.dashboard.reliability.loadError.body": {
-    "defaultMessage": "Couldn't load reliability metrics. Refresh the page, or try again later.",
+    "defaultMessage": "The reliability metrics couldn't be loaded. Try again.",
     "description": "Recovery guidance when reliability dashboard metrics cannot be loaded."
   },
   "app.dashboard.reliability.loadError.title": {
@@ -1404,7 +1416,7 @@
     "description": "Subtitle for the gateway request error-rate value."
   },
   "app.dashboard.usage.loadError.body": {
-    "defaultMessage": "Couldn't load usage metrics. Refresh the page, or try again later.",
+    "defaultMessage": "The usage metrics couldn't be loaded. Try again.",
     "description": "Recovery guidance when usage dashboard metrics cannot be loaded."
   },
   "app.dashboard.usage.loadError.title": {
@@ -3539,6 +3551,10 @@
     "defaultMessage": "Gateway {gatewayName} deleted",
     "description": "Success notification after deleting a gateway."
   },
+  "app.gateway.deleted.body": {
+    "defaultMessage": "The gateway is being removed from the platform. Its workload, database, and routing are being torn down in the background.",
+    "description": "Body of the gateway delete notification. The delete is accepted and teardown continues in the background."
+  },
   "app.gateway.detail.attention.dismiss": {
     "defaultMessage": "Dismiss attention alert",
     "description": "Accessible label for dismissing a gateway attention alert."
@@ -3574,6 +3590,26 @@
   "app.gateway.detail.attention.serviceAccountExpiring.title": {
     "defaultMessage": "{count, plural, one {# gateway service account expires} other {# gateway service accounts expire}} within 7 days",
     "description": "Title for gateway service accounts expiring within seven days."
+  },
+  "app.gateway.detail.denied.title": {
+    "defaultMessage": "You can't view this gateway",
+    "description": "Title shown when the caller lacks permission to read a gateway record."
+  },
+  "app.gateway.detail.load.error.body": {
+    "defaultMessage": "The gateway couldn't be loaded. Try again.",
+    "description": "Body shown with a Retry action when a gateway record cannot be loaded."
+  },
+  "app.gateway.detail.load.error.title": {
+    "defaultMessage": "Couldn't load the gateway",
+    "description": "Title shown when a gateway record cannot be loaded."
+  },
+  "app.gateway.detail.notFound.body": {
+    "defaultMessage": "The gateway may have been deleted, or you may no longer have access to it.",
+    "description": "Body shown when the requested gateway does not exist."
+  },
+  "app.gateway.detail.notFound.title": {
+    "defaultMessage": "Gateway not found",
+    "description": "Title shown when the requested gateway does not exist."
   },
   "app.gateway.details.description": {
     "defaultMessage": "Review the gateway's current state and configuration.",
@@ -3623,17 +3659,29 @@
     "defaultMessage": "Gateway endpoint for {gatewayName}",
     "description": "Accessible name of the read-only endpoint value of the named gateway."
   },
-  "app.gateway.load.error.body": {
-    "defaultMessage": "Refresh the page to try again.",
-    "description": "Recovery guidance when gateway data cannot be loaded."
+  "app.gateway.goToGateways": {
+    "defaultMessage": "Go to gateways",
+    "description": "Link from a gateway that could not be shown back to the gateway list."
   },
-  "app.gateway.load.error.title": {
+  "app.gateway.list.denied.title": {
+    "defaultMessage": "You can't view gateways",
+    "description": "Title shown when the caller lacks permission to read the gateway list."
+  },
+  "app.gateway.list.load.error.body": {
+    "defaultMessage": "The gateways couldn't be loaded. Try again.",
+    "description": "Body shown with a Retry action when the gateway list cannot be loaded."
+  },
+  "app.gateway.list.load.error.title": {
     "defaultMessage": "Couldn't load gateways",
-    "description": "Title shown when gateway data cannot be loaded from the API."
+    "description": "Title shown when the gateway list cannot be loaded."
   },
   "app.gateway.loading": {
     "defaultMessage": "Loading gateways",
     "description": "Accessible label shown while gateway data is loading."
+  },
+  "app.gateway.loadingOne": {
+    "defaultMessage": "Loading the gateway",
+    "description": "Accessible label shown while a gateway record is loading."
   },
   "app.gateway.manageServiceAccounts": {
     "defaultMessage": "Manage service accounts",
@@ -4383,6 +4431,10 @@
     "defaultMessage": "-",
     "description": "Placeholder shown for a gateway that has no observed running version yet."
   },
+  "app.gateway.view.denied.body": {
+    "defaultMessage": "You do not have permission to do this. Ask a platform admin for help.",
+    "description": "Body shown when the caller lacks permission to read the gateway list or a gateway record."
+  },
   "app.gateway.workspace.admin": {
     "defaultMessage": "All workspaces",
     "description": "Workspace display for an identity with gateway-wide access."
@@ -4459,9 +4511,9 @@
     "defaultMessage": "Your dashboard",
     "description": "Title of the non-administrator dashboard card."
   },
-  "app.homepage.dataUnavailable.body": {
-    "defaultMessage": "Refresh the page to try again.",
-    "description": "Recovery guidance shown when homepage data is unavailable."
+  "app.homepage.dataUnavailable.retry": {
+    "defaultMessage": "Retry",
+    "description": "Action in a homepage unavailable state that loads the section data again."
   },
   "app.homepage.gatewayHealth.allHealthy": {
     "defaultMessage": "{total, plural, =0 {No gateways yet} one {# gateway is healthy} other {All # gateways are healthy}}",
@@ -4620,12 +4672,20 @@
     "description": "Shown when the metrics endpoint returns an error."
   },
   "app.metrics.dashboard.loadErrorBody": {
-    "defaultMessage": "Check that Prometheus is running and reachable, then refresh.",
+    "defaultMessage": "The metrics couldn't be loaded. Try again.",
     "description": "Recovery guidance shown below the metrics load error title."
   },
   "app.metrics.dashboard.loading": {
     "defaultMessage": "Loading metrics",
     "description": "Accessible label for the metrics loading spinner."
+  },
+  "app.metrics.dashboard.retry": {
+    "defaultMessage": "Retry",
+    "description": "Button that loads the gateway metrics again after an error."
+  },
+  "app.metrics.dashboard.retrying": {
+    "defaultMessage": "Retrying",
+    "description": "Accessible progress text for the metrics Retry button while it loads."
   },
   "app.metrics.dashboard.title": {
     "defaultMessage": "Gateway metrics",
@@ -6210,6 +6270,18 @@
   "app.platformPolicies.tableLabel": {
     "defaultMessage": "Platform policies",
     "description": "Accessible name of the platform policies table."
+  },
+  "app.platformPolicies.toast.close": {
+    "defaultMessage": "Close notification",
+    "description": "Accessible name of the control that closes a toast."
+  },
+  "app.platformPolicies.toast.deletedTitle": {
+    "defaultMessage": "Policy {name} deleted",
+    "description": "Success toast title on the policies list after a policy is deleted."
+  },
+  "app.platformPolicies.toast.region": {
+    "defaultMessage": "Platform policy notifications",
+    "description": "Accessible name of the toast notification region."
   },
   "app.platformPolicies.unsupportedAlertBodyCount": {
     "defaultMessage": "Review the policy's gateways to see which gateways can't enforce its rules and why.",

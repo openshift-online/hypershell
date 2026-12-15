@@ -376,3 +376,47 @@ without a sign-in first (WEB-UDOC-02).
 - GIVEN a new draft with a CPU limit maximum rule, an empty name, and an empty `documentationUrl`
 - WHEN the editor renders
 - THEN the editor SHALL NOT offer the suggestion, so a suggested link always names the policy
+
+---
+
+### Requirement: WEB-PADM-14 -- Policy Delete Result
+
+A successful policy delete from the policy detail view SHALL go to the policies
+list and report the result there with the operation-result toast
+(`patterns/operation-result.md`), as the platform service account delete does
+(`web-console/platform-service-accounts.spec.md`, WEB-PSA-15). The console SHALL
+pass the result to the list through navigation state, not through the URL.
+
+- The toast SHALL be a success toast titled **Policy {name} deleted**, with no end period
+  (`patterns/foundations/voice-and-tone.md`), where
+  `{name}` is the name of the policy as the detail view last loaded it.
+- The toast SHALL be in a live alert group, SHALL NOT take focus, SHALL have a
+  named close action, and SHALL close automatically after its timeout. The list
+  SHALL stay usable while it is shown.
+- After the toast is closed, by the user or by its timeout, the console SHALL
+  clear the result from the navigation state, so that going back and forward in
+  browser history does not show the toast again.
+- A failed delete SHALL keep its existing handling: the console stays on the
+  detail view and shows the write failure there (WEB-PADM-01.02 for a denial).
+
+#### Scenario: WEB-PADM-14.01 -- Delete shows a toast on the list
+
+- GIVEN the admin is on the detail view of the policy `no-large-sandboxes`
+- WHEN the admin confirms Delete and the API accepts the delete
+- THEN the console SHALL go to the policies list
+- AND a success toast titled "Policy no-large-sandboxes deleted" SHALL be shown on the list
+- AND focus SHALL NOT move to the toast
+
+#### Scenario: WEB-PADM-14.02 -- A closed toast is not replayed
+
+- GIVEN the delete toast for `no-large-sandboxes` is shown on the policies list
+- WHEN the toast is closed by the user or by its timeout
+- AND the admin goes back and forward in browser history to the policies list
+- THEN the delete toast SHALL NOT be shown again
+
+#### Scenario: WEB-PADM-14.03 -- A failed delete stays on the detail view
+
+- GIVEN the admin is on the detail view of the policy `no-large-sandboxes`
+- WHEN the admin confirms Delete and the API denies the delete
+- THEN the console SHALL stay on the detail view and show the denied write failure
+- AND no success toast SHALL be shown

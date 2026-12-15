@@ -29,6 +29,10 @@ import type { OperationalDashboardMetrics } from "../application/dashboard-types
 import type { DashboardProbe } from "../application/dashboard-probes";
 import { noopDashboardProbePublisher } from "../application/dashboard-probes";
 import {
+  getMissingMetricReason,
+  RELIABILITY_METRIC_SOURCE_METRIC_IDS,
+} from "../dashboard/dashboard-metric-sources";
+import {
   DashboardFilterToolbar,
   DashboardNavigation,
 } from "../dashboard/dashboard-toolbar";
@@ -136,6 +140,12 @@ function createWidgetMapping(
   const metricById = new Map(
     metrics.metrics.map((metric) => [metric.id, metric]),
   );
+  const missingMetricReason = (metricId: string) =>
+    getMissingMetricReason(
+      metricId,
+      metrics.failedSources,
+      RELIABILITY_METRIC_SOURCE_METRIC_IDS,
+    );
 
   const renderTrend = (
     metricId: string,
@@ -146,6 +156,7 @@ function createWidgetMapping(
       <ApiReliabilityTrendCard
         metric={metricById.get(metricId)}
         title={title}
+        unavailableReason={missingMetricReason(metricId)}
       />
     );
   };
@@ -231,7 +242,10 @@ function createWidgetMapping(
         title: intl.formatMessage(messages.oidcClientSyncWidget),
       },
       renderWidget: () => (
-        <OidcClientSyncCard metric={metricById.get("oidc-client-sync")} />
+        <OidcClientSyncCard
+          metric={metricById.get("oidc-client-sync")}
+          unavailableReason={missingMetricReason("oidc-client-sync")}
+        />
       ),
     },
     "state-accuracy": {
@@ -246,7 +260,10 @@ function createWidgetMapping(
         title: intl.formatMessage(messages.stateAccuracyWidget),
       },
       renderWidget: () => (
-        <StateAccuracyCard metric={metricById.get("state-accuracy")} />
+        <StateAccuracyCard
+          metric={metricById.get("state-accuracy")}
+          unavailableReason={missingMetricReason("state-accuracy")}
+        />
       ),
     },
     "reconciliation-failures": {
@@ -343,8 +360,13 @@ export function ReliabilityDashboardPage({
         ),
       )
     : undefined;
+  // A Retry refetch resets a query that has no data to pending, so the total
+  // load error stays, with Retry disabled, until the refetch settles; only the
+  // first request shows the spinner (WEB-OPS-35).
   const showTotalInitialLoadError =
-    metrics === undefined && metricsQuery.isError && !metricsQuery.data;
+    metrics === undefined &&
+    metricsQuery.errorUpdateCount > 0 &&
+    !metricsQuery.data;
   const showPartialLoadWarning =
     metrics === undefined && (dashboardMetrics?.failedSources?.length ?? 0) > 0;
   const showRefreshError =
@@ -541,7 +563,9 @@ export function ReliabilityDashboardPage({
           onResetToDefault={handleResetToDefault}
           showTimeRange={false}
         />
-        {metricsQuery.isPending && metrics === undefined ? (
+        {metrics === undefined &&
+        metricsQuery.isPending &&
+        metricsQuery.errorUpdateCount === 0 ? (
           <Bullseye>
             <Spinner
               aria-label={intl.formatMessage(messages.reliabilityLoading)}
@@ -550,6 +574,16 @@ export function ReliabilityDashboardPage({
         ) : null}
         {showTotalInitialLoadError ? (
           <Alert
+            actionLinks={
+              <AlertActionLink
+                isDisabled={metricsQuery.isFetching}
+                onClick={() => {
+                  void metricsQuery.refetch();
+                }}
+              >
+                <FormattedMessage {...messages.loadErrorRetryAction} />
+              </AlertActionLink>
+            }
             title={intl.formatMessage(messages.reliabilityLoadErrorTitle)}
             variant="danger"
           >

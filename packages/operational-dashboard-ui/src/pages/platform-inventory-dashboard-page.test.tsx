@@ -174,6 +174,7 @@ describe("PlatformInventoryDashboardPage", () => {
     expect(getSummaryValue("Recently added (30d)").getByText("2")).toBeTruthy();
   });
 
+  // Verifies: WEB-OPS-08
   it("does not synthesize inventory numbers when the metric is unavailable", () => {
     window.localStorage.clear();
     const dashboard = createDashboardOperations({
@@ -224,6 +225,9 @@ describe("PlatformInventoryDashboardPage", () => {
     );
 
     expect(screen.getAllByText("Metric unavailable").length).toBe(3);
+    expect(screen.getAllByText("This metric couldn't be loaded.")).toHaveLength(
+      3,
+    );
     expect(screen.queryByText("Recently added (7d)")).toBeNull();
   });
 });

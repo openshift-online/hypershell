@@ -69,6 +69,7 @@ The work item author approved these departures from the issue text and the patte
 | `disabled` uses the inactive status treatment. This extends the bounded mapping in `foundations/icon-status-tokens.md`. | `foundations/icon-status-tokens.md` | WEB-PSA-07 |
 | Cost center and Owners columns are not sortable, because the API sorts only by name, status, and creation time. | `patterns/collection-table.md` (sort every column) | WEB-PSA-05 |
 | Delete opens an explanatory dialog when the account solely owns a gateway, instead of a disabled menu item, because a menu item cannot show the list of gateways. | Issue text ("disabled up front"), `patterns/destructive-action.md` | WEB-PSA-15 |
+| A failed Enable is reported with a danger toast, because Enable is a one-click row action with no dialog or inline result area. | `patterns/operation-result.md` and `patterns/error-recovery.md` (an operation that failed uses an inline alert, not a toast) | WEB-PSA-14 |
 
 ## Requirements
 
@@ -638,6 +639,13 @@ For both operations, the console SHALL map responses as follows:
 
 The confirm control SHALL show progress and SHALL be disabled while the request is in flight.
 
+The console SHALL present a failed change as follows:
+
+- **Disable.** The failure message (the same messages) SHALL be an inline danger alert in the Disable modal, which stays open so the user can try again or cancel (`patterns/error-recovery.md`).
+- **Enable (approved exception).** Enable is a one-click row action with no dialog and no inline result area next to the row. A failed Enable SHALL be reported with a danger toast, so the user gets immediate feedback and stays in the context of the row. The toast SHALL name the account and the operation in its title, SHALL carry the failure message as recovery guidance (the message the table above gives for the response, or a message to try again in a moment for any other failure), SHALL have a named close action, and SHALL close automatically after the same timeout as the other toasts of the area. It SHALL use the area's live toast group and SHALL NOT take focus (WEB-PSA-23).
+
+This exception applies only to the result of a failed Enable. It does not allow a danger toast for a load error, a toast for a failure that a dialog can show, or a success toast for a failed or partial operation.
+
 #### Scenario: WEB-PSA-14.01 -- Disable is accepted but still converging
 
 - GIVEN a ready account `analytics-sync`
@@ -659,6 +667,21 @@ The confirm control SHALL show progress and SHALL be disabled while the request 
 - WHEN the user confirms and the API returns `404`
 - THEN the console SHALL show that the account no longer exists
 - AND the account list SHALL be refreshed
+
+#### Scenario: WEB-PSA-14.04 -- Failed Enable is reported with a danger toast
+
+- GIVEN a disabled account `payments-ci`
+- WHEN the user chooses Enable in its row action menu and the API returns `500`
+- THEN a danger toast SHALL say that `payments-ci` was not enabled and tell the user to try again
+- AND the toast SHALL have a named close action and SHALL close after its timeout
+- AND focus SHALL stay on the page, not move to the toast
+
+#### Scenario: WEB-PSA-14.05 -- Failed Disable stays in the modal
+
+- GIVEN the Disable confirmation for `analytics-sync` is open
+- WHEN the user confirms and the API returns `500`
+- THEN the modal SHALL stay open with an inline danger alert that tells the user to try again
+- AND no toast SHALL be shown
 
 ---
 

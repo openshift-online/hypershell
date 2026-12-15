@@ -34,8 +34,8 @@ func TestValidateProvisioningConditions(t *testing.T) {
 
 func TestValidateGatewayDatabaseSecret(t *testing.T) {
 	valid := map[string][]byte{
-		"sslmode": []byte("require"),
-		"uri":     []byte("postgresql://gateway@example/db?sslmode=require"),
+		"sslmode": []byte("verify-full"),
+		"uri":     []byte("postgresql://gateway@example/db?sslmode=verify-full&sslrootcert=/etc/openshell-db-ca/ca.pem"),
 	}
 	if err := validateGatewayDatabaseSecret(valid); err != nil {
 		t.Fatalf("valid database secret rejected: %v", err)

@@ -1233,3 +1233,63 @@ export const RemoveServiceAccountAccess: Story = {
     ).toBeVisible();
   },
 };
+
+// The gateway request fails with the given kind, so the page shows only its
+// load state and a link back to the gateway list (WEB-GLIS-30).
+function GatewayDetailLoadFailurePreview({
+  kind,
+}: {
+  kind: "denied" | "not-found" | "unavailable";
+}) {
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: { refetchOnWindowFocus: false, retry: false },
+        },
+      }),
+  );
+  const operations = useMemo(
+    () => ({
+      ...gatewayOperations,
+      getGateway: () => Promise.reject(new GatewayOperationError(kind)),
+    }),
+    [kind],
+  );
+  return (
+    <IntlProvider locale="en">
+      <QueryClientProvider client={queryClient}>
+        <GatewayUiProvider
+          currentUser={currentUser}
+          gateways={operations}
+          navigation={navigation}
+        >
+          <GatewayPage gatewayId="payments-gateway" />
+        </GatewayUiProvider>
+      </QueryClientProvider>
+    </IntlProvider>
+  );
+}
+
+// Recoverable load failure: an inline danger alert with Retry (WEB-GLIS-30).
+export const LoadError: Story = {
+  name: "Load error",
+  // The custom render ignores args; meta requires activeTab on every story.
+  args: { activeTab: "details" },
+  render: () => <GatewayDetailLoadFailurePreview kind="unavailable" />,
+};
+
+// Denied: no Retry, because repeating the request cannot change the result.
+export const Denied: Story = {
+  // The custom render ignores args; meta requires activeTab on every story.
+  args: { activeTab: "details" },
+  render: () => <GatewayDetailLoadFailurePreview kind="denied" />,
+};
+
+// Not found: no Retry, and Go to gateways leads back to the list.
+export const NotFound: Story = {
+  name: "Not found",
+  // The custom render ignores args; meta requires activeTab on every story.
+  args: { activeTab: "details" },
+  render: () => <GatewayDetailLoadFailurePreview kind="not-found" />,
+};

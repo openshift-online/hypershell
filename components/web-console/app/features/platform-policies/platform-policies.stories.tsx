@@ -8,6 +8,7 @@ import {
   platformPolicySettings,
 } from "./fixtures/platform-policy-fixtures";
 import { PlatformPoliciesPage } from "./platform-policies-page";
+import { PlatformPolicyDeleteToast } from "./platform-policy-delete-toast";
 import type {
   PlatformPolicyDialog,
   PolicySortDirection,
@@ -23,15 +24,18 @@ const links = {
 };
 
 function PlatformPoliciesProductionPreview({
+  deletedPolicyName,
   initialDialog,
   isEmpty = false,
   mode,
 }: {
+  deletedPolicyName?: string;
   initialDialog?: PlatformPolicyDialog;
   isEmpty?: boolean;
   mode: PolicyMode;
 }) {
   const [dialog, setDialog] = useState(initialDialog);
+  const [toastPolicyName, setToastPolicyName] = useState(deletedPolicyName);
   const [filterText, setFilterText] = useState("");
   const [sortDirection, setSortDirection] =
     useState<PolicySortDirection>("asc");
@@ -41,27 +45,35 @@ function PlatformPoliciesProductionPreview({
     isLoading: false,
   };
   return (
-    <PlatformPoliciesPage
-      dialog={dialog}
-      dialogImpact={impact}
-      filterText={filterText}
-      globalImpact={impact}
-      isError={false}
-      isLoading={false}
-      isWriting={false}
-      links={links}
-      onConfirmDialog={() => {
-        setDialog(undefined);
-      }}
-      onDialogChange={setDialog}
-      onDismissWriteFailure={() => undefined}
-      onFilterTextChange={setFilterText}
-      onRetry={() => undefined}
-      onSortDirectionChange={setSortDirection}
-      policies={isEmpty ? [] : platformPolicies(mode)}
-      settings={platformPolicySettings(mode)}
-      sortDirection={sortDirection}
-    />
+    <>
+      <PlatformPoliciesPage
+        dialog={dialog}
+        dialogImpact={impact}
+        filterText={filterText}
+        globalImpact={impact}
+        isError={false}
+        isLoading={false}
+        isWriting={false}
+        links={links}
+        onConfirmDialog={() => {
+          setDialog(undefined);
+        }}
+        onDialogChange={setDialog}
+        onDismissWriteFailure={() => undefined}
+        onFilterTextChange={setFilterText}
+        onRetry={() => undefined}
+        onSortDirectionChange={setSortDirection}
+        policies={isEmpty ? [] : platformPolicies(mode)}
+        settings={platformPolicySettings(mode)}
+        sortDirection={sortDirection}
+      />
+      <PlatformPolicyDeleteToast
+        onClose={() => {
+          setToastPolicyName(undefined);
+        }}
+        policyName={toastPolicyName}
+      />
+    </>
   );
 }
 
@@ -110,4 +122,8 @@ export const DeletePolicy: Story = {
     initialDialog: { kind: "delete", policyId: "policy-baseline" },
     mode: "audit",
   },
+};
+
+export const PolicyDeleted: Story = {
+  args: { deletedPolicyName: "sandbox-resource-baseline", mode: "audit" },
 };
