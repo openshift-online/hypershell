@@ -76,15 +76,11 @@ export const gatewayPoliciesMessages = defineMessages({
     description:
       "Helper text when the fleet default resource requests are not known.",
   },
-  copy: {
-    id: "app.gateway.policies.copy",
-    defaultMessage: "Copy",
-    description: "Hover tip of the copy command button.",
-  },
-  copied: {
-    id: "app.gateway.policies.copied",
-    defaultMessage: "Copied",
-    description: "Tip shown after the command was copied.",
+  copyFittingCommand: {
+    id: "app.gateway.policies.copyFittingCommand",
+    defaultMessage: "Copy fitting sandbox command for {gatewayName}",
+    description:
+      "Accessible name of the copy action of the sandbox create command that fits the limits of the named gateway.",
   },
   policiesTitle: {
     id: "app.gateway.policies.policiesTitle",
