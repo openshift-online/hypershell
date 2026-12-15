@@ -20,7 +20,7 @@ metadata:
   name: fullsend-hosted
   description: Hosted Fullsend SDLC agents (GitHub Actions, .github/workflows/fullsend.yml)
 spec:
-  owners: [jsell, amarin, jjagars]
+  owners: [jsell, amarin, jjaggars]
   cost_center: "735"
   federated_credentials:
     - name: fullsend-main
