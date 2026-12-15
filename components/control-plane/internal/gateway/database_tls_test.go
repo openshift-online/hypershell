@@ -152,7 +152,11 @@ func TestDatabaseServerCertificateFailsClosed(t *testing.T) {
 
 			_, release, adminErr := openAdminConn(ctx, creds)
 			release()
-			probeErr := pingTenant(ctx, tenantProbeDSN(creds, "gw_abc", "pw"))
+			connector, err := tenantProbeConnector(creds, "gw_abc", "pw")
+			if err != nil {
+				t.Fatalf("tenantProbeConnector: %v", err)
+			}
+			probeErr := pingTenant(ctx, connector)
 
 			for label, err := range map[string]error{"admin": adminErr, "probe": probeErr} {
 				if err == nil {
