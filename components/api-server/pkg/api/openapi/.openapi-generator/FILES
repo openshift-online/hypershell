@@ -146,6 +146,9 @@ docs/SecretSourceList.md
 docs/SecretSourceMaterialUploadRequest.md
 docs/SecretSourcePatchRequest.md
 docs/ServiceRestartRequest.md
+docs/ServiceRoutingCutoverRequest.md
+docs/ServiceRoutingCutoverResponse.md
+docs/ServiceRoutingCutoverReview.md
 docs/ServiceSupervisor.md
 docs/User.md
 docs/UserList.md
@@ -294,6 +297,9 @@ model_secret_source_list.go
 model_secret_source_material_upload_request.go
 model_secret_source_patch_request.go
 model_service_restart_request.go
+model_service_routing_cutover_request.go
+model_service_routing_cutover_response.go
+model_service_routing_cutover_review.go
 model_service_supervisor.go
 model_user.go
 model_user_list.go

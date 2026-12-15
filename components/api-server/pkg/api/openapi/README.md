@@ -98,6 +98,7 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**CreateSandboxTemplate**](docs/DefaultAPI.md#createsandboxtemplate) | **Post** /api/hypershell/ext/sandbox_templates | Create a new sandbox template
 *DefaultAPI* | [**CreateSecretSource**](docs/DefaultAPI.md#createsecretsource) | **Post** /api/hypershell/ext/secret_sources | Create a new secret source
 *DefaultAPI* | [**CreateWorkspaceMembership**](docs/DefaultAPI.md#createworkspacemembership) | **Post** /api/hypershell/ext/workspace_memberships | Create a new workspace membership
+*DefaultAPI* | [**CutoverServiceRouting**](docs/DefaultAPI.md#cutoverservicerouting) | **Post** /api/hypershell/v1/gateways/{id}/services/cutover | Request the explicit cutover of a legacy gateway from gateway-mediated routing to the application Gateway (OSG-SVXT-02)
 *DefaultAPI* | [**DeleteAgentRuntime**](docs/DefaultAPI.md#deleteagentruntime) | **Delete** /api/hypershell/ext/agent_runtimes/{id} | Delete an agent runtime
 *DefaultAPI* | [**DeleteAgentWorkspace**](docs/DefaultAPI.md#deleteagentworkspace) | **Delete** /api/hypershell/ext/agent_workspaces/{id} | Delete an agent workspace
 *DefaultAPI* | [**DeleteCIProvider**](docs/DefaultAPI.md#deleteciprovider) | **Delete** /api/hypershell/ext/ci_providers/{id} | Delete a CI provider
@@ -344,6 +345,9 @@ Class | Method | HTTP request | Description
  - [SecretSourceMaterialUploadRequest](docs/SecretSourceMaterialUploadRequest.md)
  - [SecretSourcePatchRequest](docs/SecretSourcePatchRequest.md)
  - [ServiceRestartRequest](docs/ServiceRestartRequest.md)
+ - [ServiceRoutingCutoverRequest](docs/ServiceRoutingCutoverRequest.md)
+ - [ServiceRoutingCutoverResponse](docs/ServiceRoutingCutoverResponse.md)
+ - [ServiceRoutingCutoverReview](docs/ServiceRoutingCutoverReview.md)
  - [ServiceSupervisor](docs/ServiceSupervisor.md)
  - [User](docs/User.md)
  - [UserList](docs/UserList.md)

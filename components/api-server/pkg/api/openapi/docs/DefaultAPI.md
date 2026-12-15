@@ -24,6 +24,7 @@ Method | HTTP request | Description
 [**CreateSandboxTemplate**](DefaultAPI.md#CreateSandboxTemplate) | **Post** /api/hypershell/ext/sandbox_templates | Create a new sandbox template
 [**CreateSecretSource**](DefaultAPI.md#CreateSecretSource) | **Post** /api/hypershell/ext/secret_sources | Create a new secret source
 [**CreateWorkspaceMembership**](DefaultAPI.md#CreateWorkspaceMembership) | **Post** /api/hypershell/ext/workspace_memberships | Create a new workspace membership
+[**CutoverServiceRouting**](DefaultAPI.md#CutoverServiceRouting) | **Post** /api/hypershell/v1/gateways/{id}/services/cutover | Request the explicit cutover of a legacy gateway from gateway-mediated routing to the application Gateway (OSG-SVXT-02)
 [**DeleteAgentRuntime**](DefaultAPI.md#DeleteAgentRuntime) | **Delete** /api/hypershell/ext/agent_runtimes/{id} | Delete an agent runtime
 [**DeleteAgentWorkspace**](DefaultAPI.md#DeleteAgentWorkspace) | **Delete** /api/hypershell/ext/agent_workspaces/{id} | Delete an agent workspace
 [**DeleteCIProvider**](DefaultAPI.md#DeleteCIProvider) | **Delete** /api/hypershell/ext/ci_providers/{id} | Delete a CI provider
@@ -1429,6 +1430,76 @@ Name | Type | Description  | Notes
 ### Return type
 
 [**WorkspaceMembership**](WorkspaceMembership.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: application/json
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
+## CutoverServiceRouting
+
+> ServiceRoutingCutoverResponse CutoverServiceRouting(ctx, id).ServiceRoutingCutoverRequest(serviceRoutingCutoverRequest).Execute()
+
+Request the explicit cutover of a legacy gateway from gateway-mediated routing to the application Gateway (OSG-SVXT-02)
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	id := "id_example" // string | The id of record
+	serviceRoutingCutoverRequest := *openapiclient.NewServiceRoutingCutoverRequest("Version_example", false) // ServiceRoutingCutoverRequest |
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.CutoverServiceRouting(context.Background(), id).ServiceRoutingCutoverRequest(serviceRoutingCutoverRequest).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.CutoverServiceRouting``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `CutoverServiceRouting`: ServiceRoutingCutoverResponse
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.CutoverServiceRouting`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**id** | **string** | The id of record |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiCutoverServiceRoutingRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+ **serviceRoutingCutoverRequest** | [**ServiceRoutingCutoverRequest**](ServiceRoutingCutoverRequest.md) |  |
+
+### Return type
+
+[**ServiceRoutingCutoverResponse**](ServiceRoutingCutoverResponse.md)
 
 ### Authorization
 

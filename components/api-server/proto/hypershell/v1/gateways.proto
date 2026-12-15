@@ -91,6 +91,16 @@ message Gateway {
   // Control-plane-owned exposure state and stable reason code.
   string service_exposure_state = 39;
   string service_exposure_reason = 40;
+  // Transitional routing record (OSG-SVXT-01): "legacy", "disabled", or absent
+  // while the control plane has not established the effective deployed value.
+  // Read-only for REST; changed only along the one-way transitions the API
+  // server enforces.
+  optional string gateway_service_routing = 41;
+  // Explicit cutover phase (OSG-SVXT-02): requested, blocked, switching,
+  // completed, or empty when no cutover was requested.
+  string service_routing_cutover_phase = 42;
+  // Stable reason code for a blocked or stalled cutover.
+  string service_routing_cutover_reason = 43;
 }
 
 message CreateGatewayRequest {
@@ -292,6 +302,9 @@ message SandboxService {
   int64 expires_unix = 6;
   bool public_access = 7;
   string protocol = 8;
+  // Gateway-mediated URL the gateway serves for the service now, reported
+  // only while the gateway's routing record is legacy (OSG-SVXT-02).
+  string legacy_url = 9;
 }
 // An observed, running default-workspace supervisor without an app listener.
 // version binds a sandbox ID and pod UID, never an address or credential.
@@ -330,8 +343,31 @@ message SyncServicesResponse {
   SupervisorRestart restart = 3;
   int64 service_exposure_generation = 4;
 }
+// ReportServiceRoutingRequest carries the controller's observation of a
+// managed gateway's gateway-mediated routing (OSG-SVXT-01) and the progress of
+// an explicit cutover (OSG-SVXT-02). The API server binds it to the caller's
+// cluster and applies only the one-way record transitions.
+message ReportServiceRoutingRequest {
+  string namespace = 1;
+  // "legacy" or "disabled" when the controller established or observed the
+  // effective deployed routing value; empty to leave the record unchanged.
+  string gateway_service_routing = 2;
+  // Cutover phase the controller moves to: "switching" (commits the record
+  // disabled in the same write), "completed" or "blocked"; empty to leave the
+  // phase unchanged.
+  string cutover_phase = 3;
+  // Stable reason code for blocked or a stalled switching phase.
+  string cutover_reason = 4;
+}
+message ReportServiceRoutingResponse {
+  // Stored record after the write; absent when not established.
+  optional string gateway_service_routing = 1;
+  string cutover_phase = 2;
+  string cutover_reason = 3;
+}
 service GatewayService {
   rpc SyncServices(SyncServicesRequest) returns (SyncServicesResponse);
+  rpc ReportServiceRouting(ReportServiceRoutingRequest) returns (ReportServiceRoutingResponse);
   rpc GetGateway(GetGatewayRequest) returns (GetGatewayResponse);
   rpc CreateGateway(CreateGatewayRequest) returns (CreateGatewayResponse);
   rpc UpdateGateway(UpdateGatewayRequest) returns (UpdateGatewayResponse);

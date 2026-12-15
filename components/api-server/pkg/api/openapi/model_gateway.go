@@ -62,10 +62,20 @@ type Gateway struct {
 	ServiceExposureGeneration *int64 `json:"service_exposure_generation,omitempty"`
 	// Control-plane latch for service_exposure_generation. A smaller value means the change is pending.
 	ObservedServiceExposureGeneration *int64 `json:"observed_service_exposure_generation,omitempty"`
-	// Control-plane-reported exposure state (OSG-SVCX-02).
+	// Control-plane-reported exposure state (OSG-SVCX-02). legacy_routing is transitional (OSG-SVXT-01): the gateway predates service exposure and still serves its services through gateway-mediated URLs until an explicit cutover.
 	ServiceExposureState *string `json:"service_exposure_state,omitempty"`
 	// Stable reason code for service_exposure_state. Absent when no reason applies.
 	ServiceExposureReason *string `json:"service_exposure_reason,omitempty"`
+	// Transitional routing record of a managed gateway (OSG-SVXT-01). legacy keeps the gateway's deployed gateway-mediated service routing until an explicit cutover or opt-out; disabled means that routing is off for the rest of the gateway's life; null while the control plane has not established the deployed value, and for gateways that are not managed.
+	GatewayServiceRouting NullableString `json:"gateway_service_routing,omitempty"`
+	// Phase of the explicit cutover from legacy routing (OSG-SVXT-02). Absent when no cutover was requested.
+	ServiceRoutingCutoverPhase *string `json:"service_routing_cutover_phase,omitempty"`
+	// Stable reason code for a blocked or stalled cutover, with recovery text in the console and CLI.
+	ServiceRoutingCutoverReason *string `json:"service_routing_cutover_reason,omitempty"`
+	// User who requested the cutover.
+	ServiceRoutingCutoverRequestedBy *string `json:"service_routing_cutover_requested_by,omitempty"`
+	// Time the cutover was requested.
+	ServiceRoutingCutoverRequestedAt *time.Time `json:"service_routing_cutover_requested_at,omitempty"`
 	// Release bundle a platform administrator wants this gateway to run, \"<bundle>[#<token>]\"; the token only forces a reapply, and \"current\" means the controller's own bundle (PLAT-DATA-33). Set through GatewayPatchRequest by platform:admin only.
 	TargetBundle *string `json:"target_bundle,omitempty"`
 	// JSON-encoded OIDC authentication configuration (auto-populated by Keycloak provisioning)
@@ -913,6 +923,177 @@ func (o *Gateway) SetServiceExposureReason(v string) {
 	o.ServiceExposureReason = &v
 }
 
+// GetGatewayServiceRouting returns the GatewayServiceRouting field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *Gateway) GetGatewayServiceRouting() string {
+	if o == nil || IsNil(o.GatewayServiceRouting.Get()) {
+		var ret string
+		return ret
+	}
+	return *o.GatewayServiceRouting.Get()
+}
+
+// GetGatewayServiceRoutingOk returns a tuple with the GatewayServiceRouting field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *Gateway) GetGatewayServiceRoutingOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.GatewayServiceRouting.Get(), o.GatewayServiceRouting.IsSet()
+}
+
+// HasGatewayServiceRouting returns a boolean if a field has been set.
+func (o *Gateway) HasGatewayServiceRouting() bool {
+	if o != nil && o.GatewayServiceRouting.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetGatewayServiceRouting gets a reference to the given NullableString and assigns it to the GatewayServiceRouting field.
+func (o *Gateway) SetGatewayServiceRouting(v string) {
+	o.GatewayServiceRouting.Set(&v)
+}
+
+// SetGatewayServiceRoutingNil sets the value for GatewayServiceRouting to be an explicit nil
+func (o *Gateway) SetGatewayServiceRoutingNil() {
+	o.GatewayServiceRouting.Set(nil)
+}
+
+// UnsetGatewayServiceRouting ensures that no value is present for GatewayServiceRouting, not even an explicit nil
+func (o *Gateway) UnsetGatewayServiceRouting() {
+	o.GatewayServiceRouting.Unset()
+}
+
+// GetServiceRoutingCutoverPhase returns the ServiceRoutingCutoverPhase field value if set, zero value otherwise.
+func (o *Gateway) GetServiceRoutingCutoverPhase() string {
+	if o == nil || IsNil(o.ServiceRoutingCutoverPhase) {
+		var ret string
+		return ret
+	}
+	return *o.ServiceRoutingCutoverPhase
+}
+
+// GetServiceRoutingCutoverPhaseOk returns a tuple with the ServiceRoutingCutoverPhase field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Gateway) GetServiceRoutingCutoverPhaseOk() (*string, bool) {
+	if o == nil || IsNil(o.ServiceRoutingCutoverPhase) {
+		return nil, false
+	}
+	return o.ServiceRoutingCutoverPhase, true
+}
+
+// HasServiceRoutingCutoverPhase returns a boolean if a field has been set.
+func (o *Gateway) HasServiceRoutingCutoverPhase() bool {
+	if o != nil && !IsNil(o.ServiceRoutingCutoverPhase) {
+		return true
+	}
+
+	return false
+}
+
+// SetServiceRoutingCutoverPhase gets a reference to the given string and assigns it to the ServiceRoutingCutoverPhase field.
+func (o *Gateway) SetServiceRoutingCutoverPhase(v string) {
+	o.ServiceRoutingCutoverPhase = &v
+}
+
+// GetServiceRoutingCutoverReason returns the ServiceRoutingCutoverReason field value if set, zero value otherwise.
+func (o *Gateway) GetServiceRoutingCutoverReason() string {
+	if o == nil || IsNil(o.ServiceRoutingCutoverReason) {
+		var ret string
+		return ret
+	}
+	return *o.ServiceRoutingCutoverReason
+}
+
+// GetServiceRoutingCutoverReasonOk returns a tuple with the ServiceRoutingCutoverReason field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Gateway) GetServiceRoutingCutoverReasonOk() (*string, bool) {
+	if o == nil || IsNil(o.ServiceRoutingCutoverReason) {
+		return nil, false
+	}
+	return o.ServiceRoutingCutoverReason, true
+}
+
+// HasServiceRoutingCutoverReason returns a boolean if a field has been set.
+func (o *Gateway) HasServiceRoutingCutoverReason() bool {
+	if o != nil && !IsNil(o.ServiceRoutingCutoverReason) {
+		return true
+	}
+
+	return false
+}
+
+// SetServiceRoutingCutoverReason gets a reference to the given string and assigns it to the ServiceRoutingCutoverReason field.
+func (o *Gateway) SetServiceRoutingCutoverReason(v string) {
+	o.ServiceRoutingCutoverReason = &v
+}
+
+// GetServiceRoutingCutoverRequestedBy returns the ServiceRoutingCutoverRequestedBy field value if set, zero value otherwise.
+func (o *Gateway) GetServiceRoutingCutoverRequestedBy() string {
+	if o == nil || IsNil(o.ServiceRoutingCutoverRequestedBy) {
+		var ret string
+		return ret
+	}
+	return *o.ServiceRoutingCutoverRequestedBy
+}
+
+// GetServiceRoutingCutoverRequestedByOk returns a tuple with the ServiceRoutingCutoverRequestedBy field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Gateway) GetServiceRoutingCutoverRequestedByOk() (*string, bool) {
+	if o == nil || IsNil(o.ServiceRoutingCutoverRequestedBy) {
+		return nil, false
+	}
+	return o.ServiceRoutingCutoverRequestedBy, true
+}
+
+// HasServiceRoutingCutoverRequestedBy returns a boolean if a field has been set.
+func (o *Gateway) HasServiceRoutingCutoverRequestedBy() bool {
+	if o != nil && !IsNil(o.ServiceRoutingCutoverRequestedBy) {
+		return true
+	}
+
+	return false
+}
+
+// SetServiceRoutingCutoverRequestedBy gets a reference to the given string and assigns it to the ServiceRoutingCutoverRequestedBy field.
+func (o *Gateway) SetServiceRoutingCutoverRequestedBy(v string) {
+	o.ServiceRoutingCutoverRequestedBy = &v
+}
+
+// GetServiceRoutingCutoverRequestedAt returns the ServiceRoutingCutoverRequestedAt field value if set, zero value otherwise.
+func (o *Gateway) GetServiceRoutingCutoverRequestedAt() time.Time {
+	if o == nil || IsNil(o.ServiceRoutingCutoverRequestedAt) {
+		var ret time.Time
+		return ret
+	}
+	return *o.ServiceRoutingCutoverRequestedAt
+}
+
+// GetServiceRoutingCutoverRequestedAtOk returns a tuple with the ServiceRoutingCutoverRequestedAt field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Gateway) GetServiceRoutingCutoverRequestedAtOk() (*time.Time, bool) {
+	if o == nil || IsNil(o.ServiceRoutingCutoverRequestedAt) {
+		return nil, false
+	}
+	return o.ServiceRoutingCutoverRequestedAt, true
+}
+
+// HasServiceRoutingCutoverRequestedAt returns a boolean if a field has been set.
+func (o *Gateway) HasServiceRoutingCutoverRequestedAt() bool {
+	if o != nil && !IsNil(o.ServiceRoutingCutoverRequestedAt) {
+		return true
+	}
+
+	return false
+}
+
+// SetServiceRoutingCutoverRequestedAt gets a reference to the given time.Time and assigns it to the ServiceRoutingCutoverRequestedAt field.
+func (o *Gateway) SetServiceRoutingCutoverRequestedAt(v time.Time) {
+	o.ServiceRoutingCutoverRequestedAt = &v
+}
+
 // GetTargetBundle returns the TargetBundle field value if set, zero value otherwise.
 func (o *Gateway) GetTargetBundle() string {
 	if o == nil || IsNil(o.TargetBundle) {
@@ -1578,6 +1759,21 @@ func (o Gateway) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.ServiceExposureReason) {
 		toSerialize["service_exposure_reason"] = o.ServiceExposureReason
+	}
+	if o.GatewayServiceRouting.IsSet() {
+		toSerialize["gateway_service_routing"] = o.GatewayServiceRouting.Get()
+	}
+	if !IsNil(o.ServiceRoutingCutoverPhase) {
+		toSerialize["service_routing_cutover_phase"] = o.ServiceRoutingCutoverPhase
+	}
+	if !IsNil(o.ServiceRoutingCutoverReason) {
+		toSerialize["service_routing_cutover_reason"] = o.ServiceRoutingCutoverReason
+	}
+	if !IsNil(o.ServiceRoutingCutoverRequestedBy) {
+		toSerialize["service_routing_cutover_requested_by"] = o.ServiceRoutingCutoverRequestedBy
+	}
+	if !IsNil(o.ServiceRoutingCutoverRequestedAt) {
+		toSerialize["service_routing_cutover_requested_at"] = o.ServiceRoutingCutoverRequestedAt
 	}
 	if !IsNil(o.TargetBundle) {
 		toSerialize["target_bundle"] = o.TargetBundle

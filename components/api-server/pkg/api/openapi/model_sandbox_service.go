@@ -41,6 +41,8 @@ type SandboxService struct {
 	ExpiresUnix int64 `json:"expires_unix"`
 	// Whether the control plane has applied the desired access policy
 	Applied bool `json:"applied"`
+	// Gateway-mediated URL the gateway serves for this service now. Present only while the gateway's routing record is legacy (OSG-SVXT-02). It stops working at cutover.
+	LegacyUrl *string `json:"legacy_url,omitempty"`
 }
 
 type _SandboxService SandboxService
@@ -362,6 +364,38 @@ func (o *SandboxService) SetApplied(v bool) {
 	o.Applied = v
 }
 
+// GetLegacyUrl returns the LegacyUrl field value if set, zero value otherwise.
+func (o *SandboxService) GetLegacyUrl() string {
+	if o == nil || IsNil(o.LegacyUrl) {
+		var ret string
+		return ret
+	}
+	return *o.LegacyUrl
+}
+
+// GetLegacyUrlOk returns a tuple with the LegacyUrl field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *SandboxService) GetLegacyUrlOk() (*string, bool) {
+	if o == nil || IsNil(o.LegacyUrl) {
+		return nil, false
+	}
+	return o.LegacyUrl, true
+}
+
+// HasLegacyUrl returns a boolean if a field has been set.
+func (o *SandboxService) HasLegacyUrl() bool {
+	if o != nil && !IsNil(o.LegacyUrl) {
+		return true
+	}
+
+	return false
+}
+
+// SetLegacyUrl gets a reference to the given string and assigns it to the LegacyUrl field.
+func (o *SandboxService) SetLegacyUrl(v string) {
+	o.LegacyUrl = &v
+}
+
 func (o SandboxService) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -384,6 +418,9 @@ func (o SandboxService) ToMap() (map[string]interface{}, error) {
 	toSerialize["access"] = o.Access
 	toSerialize["expires_unix"] = o.ExpiresUnix
 	toSerialize["applied"] = o.Applied
+	if !IsNil(o.LegacyUrl) {
+		toSerialize["legacy_url"] = o.LegacyUrl
+	}
 	return toSerialize, nil
 }
 

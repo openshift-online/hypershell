@@ -27,13 +27,14 @@ type SandboxServiceInventory struct {
 	// Stable reason code for state.
 	Reason *string `json:"reason,omitempty"`
 	// True while observed_service_exposure_generation is behind service_exposure_generation.
-	Pending          bool                `json:"pending"`
-	MissingListeners []ServiceSupervisor `json:"missing_listeners,omitempty"`
-	Restart          *ServiceSupervisor  `json:"restart,omitempty"`
-	Page             int32               `json:"page"`
-	Size             int32               `json:"size"`
-	Total            int32               `json:"total"`
-	Items            []SandboxService    `json:"items"`
+	Pending          bool                         `json:"pending"`
+	MissingListeners []ServiceSupervisor          `json:"missing_listeners,omitempty"`
+	Restart          *ServiceSupervisor           `json:"restart,omitempty"`
+	Cutover          *ServiceRoutingCutoverReview `json:"cutover,omitempty"`
+	Page             int32                        `json:"page"`
+	Size             int32                        `json:"size"`
+	Total            int32                        `json:"total"`
+	Items            []SandboxService             `json:"items"`
 }
 
 type _SandboxServiceInventory SandboxServiceInventory
@@ -248,6 +249,38 @@ func (o *SandboxServiceInventory) SetRestart(v ServiceSupervisor) {
 	o.Restart = &v
 }
 
+// GetCutover returns the Cutover field value if set, zero value otherwise.
+func (o *SandboxServiceInventory) GetCutover() ServiceRoutingCutoverReview {
+	if o == nil || IsNil(o.Cutover) {
+		var ret ServiceRoutingCutoverReview
+		return ret
+	}
+	return *o.Cutover
+}
+
+// GetCutoverOk returns a tuple with the Cutover field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *SandboxServiceInventory) GetCutoverOk() (*ServiceRoutingCutoverReview, bool) {
+	if o == nil || IsNil(o.Cutover) {
+		return nil, false
+	}
+	return o.Cutover, true
+}
+
+// HasCutover returns a boolean if a field has been set.
+func (o *SandboxServiceInventory) HasCutover() bool {
+	if o != nil && !IsNil(o.Cutover) {
+		return true
+	}
+
+	return false
+}
+
+// SetCutover gets a reference to the given ServiceRoutingCutoverReview and assigns it to the Cutover field.
+func (o *SandboxServiceInventory) SetCutover(v ServiceRoutingCutoverReview) {
+	o.Cutover = &v
+}
+
 // GetPage returns the Page field value
 func (o *SandboxServiceInventory) GetPage() int32 {
 	if o == nil {
@@ -367,6 +400,9 @@ func (o SandboxServiceInventory) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.Restart) {
 		toSerialize["restart"] = o.Restart
+	}
+	if !IsNil(o.Cutover) {
+		toSerialize["cutover"] = o.Cutover
 	}
 	toSerialize["page"] = o.Page
 	toSerialize["size"] = o.Size

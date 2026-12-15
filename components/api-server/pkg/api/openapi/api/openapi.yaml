@@ -553,6 +553,61 @@ paths:
       - Bearer: []
       summary: Stop and start a default-workspace sandbox whose supervisor lacks the
         application listener
+  /api/hypershell/v1/gateways/{id}/services/cutover:
+    post:
+      operationId: cutoverServiceRouting
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ServiceRoutingCutoverRequest"
+        required: true
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceRoutingCutoverResponse"
+          description: "Cutover intent recorded, or the same pending cutover was confirmed\
+            \ again. Poll the gateway service inventory for progress."
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Missing confirmation or version
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway owner or gateway administrator required
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway not found or not readable
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: "Stale review, routing record not legacy, exposure turned off,\
+            \ stale inventory or an unmet precondition"
+      security:
+      - Bearer: []
+      summary: Request the explicit cutover of a legacy gateway from gateway-mediated
+        routing to the application Gateway (OSG-SVXT-02)
   /api/hypershell/v1/gateways/{id}/services/{service_id}:
     get:
       operationId: getSandboxService
@@ -6720,7 +6775,10 @@ components:
             readOnly: true
             type: integer
           service_exposure_state:
-            description: Control-plane-reported exposure state (OSG-SVCX-02).
+            description: "Control-plane-reported exposure state (OSG-SVCX-02). legacy_routing\
+              \ is transitional (OSG-SVXT-01): the gateway predates service exposure\
+              \ and still serves its services through gateway-mediated URLs until\
+              \ an explicit cutover."
             enum:
             - not_evaluated
             - enabling
@@ -6730,11 +6788,49 @@ components:
             - unavailable
             - unsupported
             - ineligible
+            - legacy_routing
             readOnly: true
             type: string
           service_exposure_reason:
             description: Stable reason code for service_exposure_state. Absent when
               no reason applies.
+            readOnly: true
+            type: string
+          gateway_service_routing:
+            description: "Transitional routing record of a managed gateway (OSG-SVXT-01).\
+              \ legacy keeps the gateway's deployed gateway-mediated service routing\
+              \ until an explicit cutover or opt-out; disabled means that routing\
+              \ is off for the rest of the gateway's life; null while the control\
+              \ plane has not established the deployed value, and for gateways that\
+              \ are not managed."
+            enum:
+            - legacy
+            - disabled
+            nullable: true
+            readOnly: true
+            type: string
+          service_routing_cutover_phase:
+            description: Phase of the explicit cutover from legacy routing (OSG-SVXT-02).
+              Absent when no cutover was requested.
+            enum:
+            - requested
+            - blocked
+            - switching
+            - completed
+            readOnly: true
+            type: string
+          service_routing_cutover_reason:
+            description: "Stable reason code for a blocked or stalled cutover, with\
+              \ recovery text in the console and CLI."
+            readOnly: true
+            type: string
+          service_routing_cutover_requested_by:
+            description: User who requested the cutover.
+            readOnly: true
+            type: string
+          service_routing_cutover_requested_at:
+            description: Time the cutover was requested.
+            format: date-time
             readOnly: true
             type: string
           target_bundle:
@@ -6872,10 +6968,13 @@ components:
         - server_dns_names
         created_at: 2000-01-23T04:56:07.000+00:00
         credential_driver: credential_driver
+        service_routing_cutover_reason: service_routing_cutover_reason
         cluster_id: cluster_id
         updated_at: 2000-01-23T04:56:07.000+00:00
         service_exposure_reason: service_exposure_reason
+        gateway_service_routing: legacy
         can_delete: true
+        service_routing_cutover_requested_by: service_routing_cutover_requested_by
         target_bundle: target_bundle
         repository_id: repository_id
         id: id
@@ -6901,6 +7000,7 @@ components:
         console_address: console_address
         workspace_mode: shared
         can_edit: true
+        service_routing_cutover_phase: requested
         route_address: route_address
         oidc: oidc
         created_by: created_by
@@ -6916,20 +7016,22 @@ components:
         service_exposure_state: not_evaluated
         can_manage_services: true
         service_discovery_enabled: true
+        service_routing_cutover_requested_at: 2000-01-23T04:56:07.000+00:00
         status: status
     SandboxService:
       example:
         workspace: workspace
-        protocol: protocol
         access: authenticated
-        expires_unix: 5
         applied: true
-        host: host
         sandbox: sandbox
-        name: name
-        id: id
         version: version
         gateway_id: gateway_id
+        legacy_url: legacy_url
+        protocol: protocol
+        expires_unix: 5
+        host: host
+        name: name
+        id: id
         gateway: gateway
       properties:
         id:
@@ -6971,6 +7073,11 @@ components:
         applied:
           description: Whether the control plane has applied the desired access policy
           type: boolean
+        legacy_url:
+          description: Gateway-mediated URL the gateway serves for this service now.
+            Present only while the gateway's routing record is legacy (OSG-SVXT-02).
+            It stops working at cutover.
+          type: string
       required:
       - access
       - applied
@@ -7069,28 +7176,30 @@ components:
         page: 0
         items:
         - workspace: workspace
-          protocol: protocol
           access: authenticated
-          expires_unix: 5
           applied: true
-          host: host
           sandbox: sandbox
-          name: name
-          id: id
           version: version
           gateway_id: gateway_id
+          legacy_url: legacy_url
+          protocol: protocol
+          expires_unix: 5
+          host: host
+          name: name
+          id: id
           gateway: gateway
         - workspace: workspace
-          protocol: protocol
           access: authenticated
-          expires_unix: 5
           applied: true
-          host: host
           sandbox: sandbox
-          name: name
-          id: id
           version: version
           gateway_id: gateway_id
+          legacy_url: legacy_url
+          protocol: protocol
+          expires_unix: 5
+          host: host
+          name: name
+          id: id
           gateway: gateway
       properties:
         kind:
@@ -7117,9 +7226,18 @@ components:
       type: object
     SandboxServiceInventory:
       example:
+        cutover:
+          phase: requested
+          reason: reason
+          restart_required:
+          - restart_required
+          - restart_required
+          allowed: true
+          version: version
+          affected_services: 6
         reason: reason
         total: 5
-        size: 1
+        size: 5
         restart:
           reason: reason
           at: 0
@@ -7142,32 +7260,34 @@ components:
           sandbox: sandbox
           state: queued
           version: version
-        page: 6
+        page: 1
         exposure_enabled: true
         items:
         - workspace: workspace
-          protocol: protocol
           access: authenticated
-          expires_unix: 5
           applied: true
-          host: host
           sandbox: sandbox
-          name: name
-          id: id
           version: version
           gateway_id: gateway_id
+          legacy_url: legacy_url
+          protocol: protocol
+          expires_unix: 5
+          host: host
+          name: name
+          id: id
           gateway: gateway
         - workspace: workspace
-          protocol: protocol
           access: authenticated
-          expires_unix: 5
           applied: true
-          host: host
           sandbox: sandbox
-          name: name
-          id: id
           version: version
           gateway_id: gateway_id
+          legacy_url: legacy_url
+          protocol: protocol
+          expires_unix: 5
+          host: host
+          name: name
+          id: id
           gateway: gateway
       properties:
         exposure_enabled:
@@ -7185,6 +7305,7 @@ components:
           - unavailable
           - unsupported
           - ineligible
+          - legacy_routing
           type: string
         reason:
           description: Stable reason code for state.
@@ -7198,6 +7319,8 @@ components:
           type: array
         restart:
           $ref: "#/components/schemas/ServiceSupervisor"
+        cutover:
+          $ref: "#/components/schemas/ServiceRoutingCutoverReview"
         page:
           format: int32
           type: integer
@@ -7218,6 +7341,91 @@ components:
       - size
       - state
       - total
+      type: object
+    ServiceRoutingCutoverReview:
+      description: "Cutover review for a gateway whose routing record is legacy (OSG-SVXT-02).\
+        \ The cutover turns off every gateway-mediated URL of the gateway permanently,\
+        \ including in-cluster *.openshell.localhost URLs. Services then get hosts\
+        \ under the application domain with sign-in required, and the gateway workload\
+        \ restarts once."
+      example:
+        phase: requested
+        reason: reason
+        restart_required:
+        - restart_required
+        - restart_required
+        allowed: true
+        version: version
+        affected_services: 6
+      properties:
+        allowed:
+          description: Whether a cutover can be requested now.
+          type: boolean
+        reason:
+          description: "Stable reason code when a cutover is not allowed, or cutover_available."
+          type: string
+        version:
+          description: "Opaque version binding the routing record, the inventory snapshot\
+            \ and the deployed configuration. Send it back with the confirmation."
+          type: string
+        affected_services:
+          description: Number of discovered services whose gateway-mediated URL stops
+            working.
+          format: int32
+          type: integer
+        phase:
+          description: "Current cutover phase, when one was requested."
+          enum:
+          - requested
+          - blocked
+          - switching
+          - completed
+          type: string
+        restart_required:
+          description: Sandboxes whose supervisor lacks the application listener.
+            Their services stay unreachable after the cutover until each sandbox is
+            restarted (OSG-SVCX-17).
+          items:
+            type: string
+          type: array
+      required:
+      - affected_services
+      - allowed
+      - version
+      type: object
+    ServiceRoutingCutoverRequest:
+      example:
+        confirm: true
+        version: version
+      properties:
+        version:
+          description: The version of the reviewed cutover.
+          type: string
+        confirm:
+          description: Must be true after reviewing the permanent loss of the gateway-mediated
+            URLs.
+          type: boolean
+      required:
+      - confirm
+      - version
+      type: object
+    ServiceRoutingCutoverResponse:
+      example:
+        phase: requested
+        accepted: true
+      properties:
+        accepted:
+          type: boolean
+        phase:
+          enum:
+          - requested
+          - blocked
+          - switching
+          - completed
+          type: string
+      required:
+      - accepted
+      - phase
       type: object
     GatewayList:
       allOf:
@@ -7255,10 +7463,13 @@ components:
           - server_dns_names
           created_at: 2000-01-23T04:56:07.000+00:00
           credential_driver: credential_driver
+          service_routing_cutover_reason: service_routing_cutover_reason
           cluster_id: cluster_id
           updated_at: 2000-01-23T04:56:07.000+00:00
           service_exposure_reason: service_exposure_reason
+          gateway_service_routing: legacy
           can_delete: true
+          service_routing_cutover_requested_by: service_routing_cutover_requested_by
           target_bundle: target_bundle
           repository_id: repository_id
           id: id
@@ -7284,6 +7495,7 @@ components:
           console_address: console_address
           workspace_mode: shared
           can_edit: true
+          service_routing_cutover_phase: requested
           route_address: route_address
           oidc: oidc
           created_by: created_by
@@ -7299,6 +7511,7 @@ components:
           service_exposure_state: not_evaluated
           can_manage_services: true
           service_discovery_enabled: true
+          service_routing_cutover_requested_at: 2000-01-23T04:56:07.000+00:00
           status: status
         - deployed_bundle: deployed_bundle
           server_dns_names:
@@ -7306,10 +7519,13 @@ components:
           - server_dns_names
           created_at: 2000-01-23T04:56:07.000+00:00
           credential_driver: credential_driver
+          service_routing_cutover_reason: service_routing_cutover_reason
           cluster_id: cluster_id
           updated_at: 2000-01-23T04:56:07.000+00:00
           service_exposure_reason: service_exposure_reason
+          gateway_service_routing: legacy
           can_delete: true
+          service_routing_cutover_requested_by: service_routing_cutover_requested_by
           target_bundle: target_bundle
           repository_id: repository_id
           id: id
@@ -7335,6 +7551,7 @@ components:
           console_address: console_address
           workspace_mode: shared
           can_edit: true
+          service_routing_cutover_phase: requested
           route_address: route_address
           oidc: oidc
           created_by: created_by
@@ -7350,6 +7567,7 @@ components:
           service_exposure_state: not_evaluated
           can_manage_services: true
           service_discovery_enabled: true
+          service_routing_cutover_requested_at: 2000-01-23T04:56:07.000+00:00
           status: status
         has_other_owned_gateways: true
     GatewayPatchRequest:

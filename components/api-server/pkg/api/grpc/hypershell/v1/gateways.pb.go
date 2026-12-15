@@ -315,8 +315,18 @@ type Gateway struct {
 	// Control-plane-owned exposure state and stable reason code.
 	ServiceExposureState  string `protobuf:"bytes,39,opt,name=service_exposure_state,json=serviceExposureState,proto3" json:"service_exposure_state,omitempty"`
 	ServiceExposureReason string `protobuf:"bytes,40,opt,name=service_exposure_reason,json=serviceExposureReason,proto3" json:"service_exposure_reason,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// Transitional routing record (OSG-SVXT-01): "legacy", "disabled", or absent
+	// while the control plane has not established the effective deployed value.
+	// Read-only for REST; changed only along the one-way transitions the API
+	// server enforces.
+	GatewayServiceRouting *string `protobuf:"bytes,41,opt,name=gateway_service_routing,json=gatewayServiceRouting,proto3,oneof" json:"gateway_service_routing,omitempty"`
+	// Explicit cutover phase (OSG-SVXT-02): requested, blocked, switching,
+	// completed, or empty when no cutover was requested.
+	ServiceRoutingCutoverPhase string `protobuf:"bytes,42,opt,name=service_routing_cutover_phase,json=serviceRoutingCutoverPhase,proto3" json:"service_routing_cutover_phase,omitempty"`
+	// Stable reason code for a blocked or stalled cutover.
+	ServiceRoutingCutoverReason string `protobuf:"bytes,43,opt,name=service_routing_cutover_reason,json=serviceRoutingCutoverReason,proto3" json:"service_routing_cutover_reason,omitempty"`
+	unknownFields               protoimpl.UnknownFields
+	sizeCache                   protoimpl.SizeCache
 }
 
 func (x *Gateway) Reset() {
@@ -576,6 +586,27 @@ func (x *Gateway) GetServiceExposureState() string {
 func (x *Gateway) GetServiceExposureReason() string {
 	if x != nil {
 		return x.ServiceExposureReason
+	}
+	return ""
+}
+
+func (x *Gateway) GetGatewayServiceRouting() string {
+	if x != nil && x.GatewayServiceRouting != nil {
+		return *x.GatewayServiceRouting
+	}
+	return ""
+}
+
+func (x *Gateway) GetServiceRoutingCutoverPhase() string {
+	if x != nil {
+		return x.ServiceRoutingCutoverPhase
+	}
+	return ""
+}
+
+func (x *Gateway) GetServiceRoutingCutoverReason() string {
+	if x != nil {
+		return x.ServiceRoutingCutoverReason
 	}
 	return ""
 }
@@ -2044,15 +2075,18 @@ func (x *WatchGatewaysResponse) GetResourceId() string {
 
 // One service route observed by the controller and its applied policy.
 type SandboxService struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Host          string                 `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
-	Workspace     string                 `protobuf:"bytes,2,opt,name=workspace,proto3" json:"workspace,omitempty"`
-	Sandbox       string                 `protobuf:"bytes,3,opt,name=sandbox,proto3" json:"sandbox,omitempty"`
-	Name          string                 `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
-	Version       string                 `protobuf:"bytes,5,opt,name=version,proto3" json:"version,omitempty"`
-	ExpiresUnix   int64                  `protobuf:"varint,6,opt,name=expires_unix,json=expiresUnix,proto3" json:"expires_unix,omitempty"`
-	PublicAccess  bool                   `protobuf:"varint,7,opt,name=public_access,json=publicAccess,proto3" json:"public_access,omitempty"`
-	Protocol      string                 `protobuf:"bytes,8,opt,name=protocol,proto3" json:"protocol,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Host         string                 `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
+	Workspace    string                 `protobuf:"bytes,2,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Sandbox      string                 `protobuf:"bytes,3,opt,name=sandbox,proto3" json:"sandbox,omitempty"`
+	Name         string                 `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
+	Version      string                 `protobuf:"bytes,5,opt,name=version,proto3" json:"version,omitempty"`
+	ExpiresUnix  int64                  `protobuf:"varint,6,opt,name=expires_unix,json=expiresUnix,proto3" json:"expires_unix,omitempty"`
+	PublicAccess bool                   `protobuf:"varint,7,opt,name=public_access,json=publicAccess,proto3" json:"public_access,omitempty"`
+	Protocol     string                 `protobuf:"bytes,8,opt,name=protocol,proto3" json:"protocol,omitempty"`
+	// Gateway-mediated URL the gateway serves for the service now, reported
+	// only while the gateway's routing record is legacy (OSG-SVXT-02).
+	LegacyUrl     string `protobuf:"bytes,9,opt,name=legacy_url,json=legacyUrl,proto3" json:"legacy_url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2139,6 +2173,13 @@ func (x *SandboxService) GetPublicAccess() bool {
 func (x *SandboxService) GetProtocol() string {
 	if x != nil {
 		return x.Protocol
+	}
+	return ""
+}
+
+func (x *SandboxService) GetLegacyUrl() string {
+	if x != nil {
+		return x.LegacyUrl
 	}
 	return ""
 }
@@ -2436,6 +2477,145 @@ func (x *SyncServicesResponse) GetServiceExposureGeneration() int64 {
 	return 0
 }
 
+// ReportServiceRoutingRequest carries the controller's observation of a
+// managed gateway's gateway-mediated routing (OSG-SVXT-01) and the progress of
+// an explicit cutover (OSG-SVXT-02). The API server binds it to the caller's
+// cluster and applies only the one-way record transitions.
+type ReportServiceRoutingRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Namespace string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	// "legacy" or "disabled" when the controller established or observed the
+	// effective deployed routing value; empty to leave the record unchanged.
+	GatewayServiceRouting string `protobuf:"bytes,2,opt,name=gateway_service_routing,json=gatewayServiceRouting,proto3" json:"gateway_service_routing,omitempty"`
+	// Cutover phase the controller moves to: "switching" (commits the record
+	// disabled in the same write), "completed" or "blocked"; empty to leave the
+	// phase unchanged.
+	CutoverPhase string `protobuf:"bytes,3,opt,name=cutover_phase,json=cutoverPhase,proto3" json:"cutover_phase,omitempty"`
+	// Stable reason code for blocked or a stalled switching phase.
+	CutoverReason string `protobuf:"bytes,4,opt,name=cutover_reason,json=cutoverReason,proto3" json:"cutover_reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReportServiceRoutingRequest) Reset() {
+	*x = ReportServiceRoutingRequest{}
+	mi := &file_hypershell_v1_gateways_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportServiceRoutingRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportServiceRoutingRequest) ProtoMessage() {}
+
+func (x *ReportServiceRoutingRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_hypershell_v1_gateways_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportServiceRoutingRequest.ProtoReflect.Descriptor instead.
+func (*ReportServiceRoutingRequest) Descriptor() ([]byte, []int) {
+	return file_hypershell_v1_gateways_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *ReportServiceRoutingRequest) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
+}
+
+func (x *ReportServiceRoutingRequest) GetGatewayServiceRouting() string {
+	if x != nil {
+		return x.GatewayServiceRouting
+	}
+	return ""
+}
+
+func (x *ReportServiceRoutingRequest) GetCutoverPhase() string {
+	if x != nil {
+		return x.CutoverPhase
+	}
+	return ""
+}
+
+func (x *ReportServiceRoutingRequest) GetCutoverReason() string {
+	if x != nil {
+		return x.CutoverReason
+	}
+	return ""
+}
+
+type ReportServiceRoutingResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Stored record after the write; absent when not established.
+	GatewayServiceRouting *string `protobuf:"bytes,1,opt,name=gateway_service_routing,json=gatewayServiceRouting,proto3,oneof" json:"gateway_service_routing,omitempty"`
+	CutoverPhase          string  `protobuf:"bytes,2,opt,name=cutover_phase,json=cutoverPhase,proto3" json:"cutover_phase,omitempty"`
+	CutoverReason         string  `protobuf:"bytes,3,opt,name=cutover_reason,json=cutoverReason,proto3" json:"cutover_reason,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
+}
+
+func (x *ReportServiceRoutingResponse) Reset() {
+	*x = ReportServiceRoutingResponse{}
+	mi := &file_hypershell_v1_gateways_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportServiceRoutingResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportServiceRoutingResponse) ProtoMessage() {}
+
+func (x *ReportServiceRoutingResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_hypershell_v1_gateways_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportServiceRoutingResponse.ProtoReflect.Descriptor instead.
+func (*ReportServiceRoutingResponse) Descriptor() ([]byte, []int) {
+	return file_hypershell_v1_gateways_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *ReportServiceRoutingResponse) GetGatewayServiceRouting() string {
+	if x != nil && x.GatewayServiceRouting != nil {
+		return *x.GatewayServiceRouting
+	}
+	return ""
+}
+
+func (x *ReportServiceRoutingResponse) GetCutoverPhase() string {
+	if x != nil {
+		return x.CutoverPhase
+	}
+	return ""
+}
+
+func (x *ReportServiceRoutingResponse) GetCutoverReason() string {
+	if x != nil {
+		return x.CutoverReason
+	}
+	return ""
+}
+
 var File_hypershell_v1_gateways_proto protoreflect.FileDescriptor
 
 const file_hypershell_v1_gateways_proto_rawDesc = "" +
@@ -2450,7 +2630,7 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\tplacement\"f\n" +
 	"\x1bCapabilitySelectorPlacement\x12\x1a\n" +
 	"\bselector\x18\x01 \x03(\tR\bselector\x12+\n" +
-	"\x11excluded_selector\x18\x02 \x03(\tR\x10excludedSelector\"\xe2\x0e\n" +
+	"\x11excluded_selector\x18\x02 \x03(\tR\x10excludedSelector\"\xc3\x10\n" +
 	"\aGateway\x12:\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
@@ -2489,7 +2669,10 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\x1bservice_exposure_generation\x18% \x01(\x03R\x19serviceExposureGeneration\x12O\n" +
 	"$observed_service_exposure_generation\x18& \x01(\x03R!observedServiceExposureGeneration\x124\n" +
 	"\x16service_exposure_state\x18' \x01(\tR\x14serviceExposureState\x126\n" +
-	"\x17service_exposure_reason\x18( \x01(\tR\x15serviceExposureReasonB\x0f\n" +
+	"\x17service_exposure_reason\x18( \x01(\tR\x15serviceExposureReason\x12;\n" +
+	"\x17gateway_service_routing\x18) \x01(\tH\x16R\x15gatewayServiceRouting\x88\x01\x01\x12A\n" +
+	"\x1dservice_routing_cutover_phase\x18* \x01(\tR\x1aserviceRoutingCutoverPhase\x12C\n" +
+	"\x1eservice_routing_cutover_reason\x18+ \x01(\tR\x1bserviceRoutingCutoverReasonB\x0f\n" +
 	"\r_external_dnsB\v\n" +
 	"\t_tls_modeB\x0f\n" +
 	"\r_service_typeB\t\n" +
@@ -2511,7 +2694,8 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\x10_deployed_bundleB\x10\n" +
 	"\x0e_target_bundleB\x14\n" +
 	"\x12_source_commit_shaB\x1c\n" +
-	"\x1a_service_discovery_enabled\"\x9e\x06\n" +
+	"\x1a_service_discovery_enabledB\x1a\n" +
+	"\x18_gateway_service_routing\"\x9e\x06\n" +
 	"\x14CreateGatewayRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
@@ -2648,7 +2832,7 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\x04type\x18\x01 \x01(\x0e2\x18.hypershell.v1.EventTypeR\x04type\x120\n" +
 	"\agateway\x18\x02 \x01(\v2\x16.hypershell.v1.GatewayR\agateway\x12\x1f\n" +
 	"\vresource_id\x18\x03 \x01(\tR\n" +
-	"resourceId\"\xee\x01\n" +
+	"resourceId\"\x8d\x02\n" +
 	"\x0eSandboxService\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x1c\n" +
 	"\tworkspace\x18\x02 \x01(\tR\tworkspace\x12\x18\n" +
@@ -2657,7 +2841,9 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\aversion\x18\x05 \x01(\tR\aversion\x12!\n" +
 	"\fexpires_unix\x18\x06 \x01(\x03R\vexpiresUnix\x12#\n" +
 	"\rpublic_access\x18\a \x01(\bR\fpublicAccess\x12\x1a\n" +
-	"\bprotocol\x18\b \x01(\tR\bprotocol\"\xbc\x01\n" +
+	"\bprotocol\x18\b \x01(\tR\bprotocol\x12\x1d\n" +
+	"\n" +
+	"legacy_url\x18\t \x01(\tR\tlegacyUrl\"\xbc\x01\n" +
 	"\x11SupervisorRestart\x12\x18\n" +
 	"\asandbox\x18\x01 \x01(\tR\asandbox\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x14\n" +
@@ -2687,15 +2873,27 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\bservices\x18\x02 \x03(\v2\x1d.hypershell.v1.SandboxServiceR\bservices\x12:\n" +
 	"\arestart\x18\x03 \x01(\v2 .hypershell.v1.SupervisorRestartR\arestart\x12>\n" +
 	"\x1bservice_exposure_generation\x18\x04 \x01(\x03R\x19serviceExposureGenerationB\x1c\n" +
-	"\x1a_service_discovery_enabled*\xfc\x01\n" +
+	"\x1a_service_discovery_enabled\"\xbf\x01\n" +
+	"\x1bReportServiceRoutingRequest\x12\x1c\n" +
+	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x126\n" +
+	"\x17gateway_service_routing\x18\x02 \x01(\tR\x15gatewayServiceRouting\x12#\n" +
+	"\rcutover_phase\x18\x03 \x01(\tR\fcutoverPhase\x12%\n" +
+	"\x0ecutover_reason\x18\x04 \x01(\tR\rcutoverReason\"\xc3\x01\n" +
+	"\x1cReportServiceRoutingResponse\x12;\n" +
+	"\x17gateway_service_routing\x18\x01 \x01(\tH\x00R\x15gatewayServiceRouting\x88\x01\x01\x12#\n" +
+	"\rcutover_phase\x18\x02 \x01(\tR\fcutoverPhase\x12%\n" +
+	"\x0ecutover_reason\x18\x03 \x01(\tR\rcutoverReasonB\x1a\n" +
+	"\x18_gateway_service_routing*\xfc\x01\n" +
 	"\x1bProvisioningConditionStatus\x12-\n" +
 	")PROVISIONING_CONDITION_STATUS_UNSPECIFIED\x10\x00\x12)\n" +
 	"%PROVISIONING_CONDITION_STATUS_PENDING\x10\x01\x12-\n" +
 	")PROVISIONING_CONDITION_STATUS_IN_PROGRESS\x10\x02\x12*\n" +
 	"&PROVISIONING_CONDITION_STATUS_COMPLETE\x10\x03\x12(\n" +
-	"$PROVISIONING_CONDITION_STATUS_FAILED\x10\x042\xc8\t\n" +
+	"$PROVISIONING_CONDITION_STATUS_FAILED\x10\x042\xb9\n" +
+	"\n" +
 	"\x0eGatewayService\x12W\n" +
-	"\fSyncServices\x12\".hypershell.v1.SyncServicesRequest\x1a#.hypershell.v1.SyncServicesResponse\x12Q\n" +
+	"\fSyncServices\x12\".hypershell.v1.SyncServicesRequest\x1a#.hypershell.v1.SyncServicesResponse\x12o\n" +
+	"\x14ReportServiceRouting\x12*.hypershell.v1.ReportServiceRoutingRequest\x1a+.hypershell.v1.ReportServiceRoutingResponse\x12Q\n" +
 	"\n" +
 	"GetGateway\x12 .hypershell.v1.GetGatewayRequest\x1a!.hypershell.v1.GetGatewayResponse\x12Z\n" +
 	"\rCreateGateway\x12#.hypershell.v1.CreateGatewayRequest\x1a$.hypershell.v1.CreateGatewayResponse\x12Z\n" +
@@ -2722,7 +2920,7 @@ func file_hypershell_v1_gateways_proto_rawDescGZIP() []byte {
 }
 
 var file_hypershell_v1_gateways_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_hypershell_v1_gateways_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
+var file_hypershell_v1_gateways_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
 var file_hypershell_v1_gateways_proto_goTypes = []any{
 	(ProvisioningConditionStatus)(0),         // 0: hypershell.v1.ProvisioningConditionStatus
 	(*ProvisioningCondition)(nil),            // 1: hypershell.v1.ProvisioningCondition
@@ -2756,27 +2954,29 @@ var file_hypershell_v1_gateways_proto_goTypes = []any{
 	(*SupervisorRestart)(nil),                // 29: hypershell.v1.SupervisorRestart
 	(*SyncServicesRequest)(nil),              // 30: hypershell.v1.SyncServicesRequest
 	(*SyncServicesResponse)(nil),             // 31: hypershell.v1.SyncServicesResponse
-	(*ObjectReference)(nil),                  // 32: hypershell.v1.ObjectReference
-	(*timestamppb.Timestamp)(nil),            // 33: google.protobuf.Timestamp
-	(*ListMeta)(nil),                         // 34: hypershell.v1.ListMeta
-	(EventType)(0),                           // 35: hypershell.v1.EventType
+	(*ReportServiceRoutingRequest)(nil),      // 32: hypershell.v1.ReportServiceRoutingRequest
+	(*ReportServiceRoutingResponse)(nil),     // 33: hypershell.v1.ReportServiceRoutingResponse
+	(*ObjectReference)(nil),                  // 34: hypershell.v1.ObjectReference
+	(*timestamppb.Timestamp)(nil),            // 35: google.protobuf.Timestamp
+	(*ListMeta)(nil),                         // 36: hypershell.v1.ListMeta
+	(EventType)(0),                           // 37: hypershell.v1.EventType
 }
 var file_hypershell_v1_gateways_proto_depIdxs = []int32{
 	0,  // 0: hypershell.v1.ProvisioningCondition.condition_status:type_name -> hypershell.v1.ProvisioningConditionStatus
 	3,  // 1: hypershell.v1.GatewayPlacementIntent.capability_selector:type_name -> hypershell.v1.CapabilitySelectorPlacement
-	32, // 2: hypershell.v1.Gateway.metadata:type_name -> hypershell.v1.ObjectReference
+	34, // 2: hypershell.v1.Gateway.metadata:type_name -> hypershell.v1.ObjectReference
 	1,  // 3: hypershell.v1.Gateway.provisioning_conditions:type_name -> hypershell.v1.ProvisioningCondition
 	2,  // 4: hypershell.v1.CreateGatewayRequest.placement:type_name -> hypershell.v1.GatewayPlacementIntent
 	4,  // 5: hypershell.v1.CreateGatewayResponse.gateway:type_name -> hypershell.v1.Gateway
 	4,  // 6: hypershell.v1.GetGatewayResponse.gateway:type_name -> hypershell.v1.Gateway
 	1,  // 7: hypershell.v1.UpdateGatewayRequest.provisioning_conditions:type_name -> hypershell.v1.ProvisioningCondition
 	4,  // 8: hypershell.v1.UpdateGatewayResponse.gateway:type_name -> hypershell.v1.Gateway
-	33, // 9: hypershell.v1.SandboxEvent.first_observed_at:type_name -> google.protobuf.Timestamp
-	33, // 10: hypershell.v1.SandboxEvent.last_observed_at:type_name -> google.protobuf.Timestamp
+	35, // 9: hypershell.v1.SandboxEvent.first_observed_at:type_name -> google.protobuf.Timestamp
+	35, // 10: hypershell.v1.SandboxEvent.last_observed_at:type_name -> google.protobuf.Timestamp
 	15, // 11: hypershell.v1.ReportSandboxEventsRequest.events:type_name -> hypershell.v1.SandboxEvent
 	4,  // 12: hypershell.v1.ListGatewaysResponse.items:type_name -> hypershell.v1.Gateway
-	34, // 13: hypershell.v1.ListGatewaysResponse.metadata:type_name -> hypershell.v1.ListMeta
-	35, // 14: hypershell.v1.WatchGatewaysResponse.type:type_name -> hypershell.v1.EventType
+	36, // 13: hypershell.v1.ListGatewaysResponse.metadata:type_name -> hypershell.v1.ListMeta
+	37, // 14: hypershell.v1.WatchGatewaysResponse.type:type_name -> hypershell.v1.EventType
 	4,  // 15: hypershell.v1.WatchGatewaysResponse.gateway:type_name -> hypershell.v1.Gateway
 	28, // 16: hypershell.v1.SyncServicesRequest.services:type_name -> hypershell.v1.SandboxService
 	29, // 17: hypershell.v1.SyncServicesRequest.missing_listeners:type_name -> hypershell.v1.SupervisorRestart
@@ -2784,31 +2984,33 @@ var file_hypershell_v1_gateways_proto_depIdxs = []int32{
 	28, // 19: hypershell.v1.SyncServicesResponse.services:type_name -> hypershell.v1.SandboxService
 	29, // 20: hypershell.v1.SyncServicesResponse.restart:type_name -> hypershell.v1.SupervisorRestart
 	30, // 21: hypershell.v1.GatewayService.SyncServices:input_type -> hypershell.v1.SyncServicesRequest
-	7,  // 22: hypershell.v1.GatewayService.GetGateway:input_type -> hypershell.v1.GetGatewayRequest
-	5,  // 23: hypershell.v1.GatewayService.CreateGateway:input_type -> hypershell.v1.CreateGatewayRequest
-	9,  // 24: hypershell.v1.GatewayService.UpdateGateway:input_type -> hypershell.v1.UpdateGatewayRequest
-	20, // 25: hypershell.v1.GatewayService.DeleteGateway:input_type -> hypershell.v1.DeleteGatewayRequest
-	23, // 26: hypershell.v1.GatewayService.ListGateways:input_type -> hypershell.v1.ListGatewaysRequest
-	26, // 27: hypershell.v1.GatewayService.WatchGateways:input_type -> hypershell.v1.WatchGatewaysRequest
-	11, // 28: hypershell.v1.GatewayService.AdjustActiveSandboxCount:input_type -> hypershell.v1.AdjustActiveSandboxCountRequest
-	13, // 29: hypershell.v1.GatewayService.SetActiveSandboxCount:input_type -> hypershell.v1.SetActiveSandboxCountRequest
-	16, // 30: hypershell.v1.GatewayService.ReportSandboxEvents:input_type -> hypershell.v1.ReportSandboxEventsRequest
-	18, // 31: hypershell.v1.GatewayService.SetGatewayVersion:input_type -> hypershell.v1.SetGatewayVersionRequest
-	21, // 32: hypershell.v1.GatewayService.FinalizeGatewayDeletion:input_type -> hypershell.v1.FinalizeGatewayDeletionRequest
-	31, // 33: hypershell.v1.GatewayService.SyncServices:output_type -> hypershell.v1.SyncServicesResponse
-	8,  // 34: hypershell.v1.GatewayService.GetGateway:output_type -> hypershell.v1.GetGatewayResponse
-	6,  // 35: hypershell.v1.GatewayService.CreateGateway:output_type -> hypershell.v1.CreateGatewayResponse
-	10, // 36: hypershell.v1.GatewayService.UpdateGateway:output_type -> hypershell.v1.UpdateGatewayResponse
-	25, // 37: hypershell.v1.GatewayService.DeleteGateway:output_type -> hypershell.v1.DeleteGatewayResponse
-	24, // 38: hypershell.v1.GatewayService.ListGateways:output_type -> hypershell.v1.ListGatewaysResponse
-	27, // 39: hypershell.v1.GatewayService.WatchGateways:output_type -> hypershell.v1.WatchGatewaysResponse
-	12, // 40: hypershell.v1.GatewayService.AdjustActiveSandboxCount:output_type -> hypershell.v1.AdjustActiveSandboxCountResponse
-	14, // 41: hypershell.v1.GatewayService.SetActiveSandboxCount:output_type -> hypershell.v1.SetActiveSandboxCountResponse
-	17, // 42: hypershell.v1.GatewayService.ReportSandboxEvents:output_type -> hypershell.v1.ReportSandboxEventsResponse
-	19, // 43: hypershell.v1.GatewayService.SetGatewayVersion:output_type -> hypershell.v1.SetGatewayVersionResponse
-	22, // 44: hypershell.v1.GatewayService.FinalizeGatewayDeletion:output_type -> hypershell.v1.FinalizeGatewayDeletionResponse
-	33, // [33:45] is the sub-list for method output_type
-	21, // [21:33] is the sub-list for method input_type
+	32, // 22: hypershell.v1.GatewayService.ReportServiceRouting:input_type -> hypershell.v1.ReportServiceRoutingRequest
+	7,  // 23: hypershell.v1.GatewayService.GetGateway:input_type -> hypershell.v1.GetGatewayRequest
+	5,  // 24: hypershell.v1.GatewayService.CreateGateway:input_type -> hypershell.v1.CreateGatewayRequest
+	9,  // 25: hypershell.v1.GatewayService.UpdateGateway:input_type -> hypershell.v1.UpdateGatewayRequest
+	20, // 26: hypershell.v1.GatewayService.DeleteGateway:input_type -> hypershell.v1.DeleteGatewayRequest
+	23, // 27: hypershell.v1.GatewayService.ListGateways:input_type -> hypershell.v1.ListGatewaysRequest
+	26, // 28: hypershell.v1.GatewayService.WatchGateways:input_type -> hypershell.v1.WatchGatewaysRequest
+	11, // 29: hypershell.v1.GatewayService.AdjustActiveSandboxCount:input_type -> hypershell.v1.AdjustActiveSandboxCountRequest
+	13, // 30: hypershell.v1.GatewayService.SetActiveSandboxCount:input_type -> hypershell.v1.SetActiveSandboxCountRequest
+	16, // 31: hypershell.v1.GatewayService.ReportSandboxEvents:input_type -> hypershell.v1.ReportSandboxEventsRequest
+	18, // 32: hypershell.v1.GatewayService.SetGatewayVersion:input_type -> hypershell.v1.SetGatewayVersionRequest
+	21, // 33: hypershell.v1.GatewayService.FinalizeGatewayDeletion:input_type -> hypershell.v1.FinalizeGatewayDeletionRequest
+	31, // 34: hypershell.v1.GatewayService.SyncServices:output_type -> hypershell.v1.SyncServicesResponse
+	33, // 35: hypershell.v1.GatewayService.ReportServiceRouting:output_type -> hypershell.v1.ReportServiceRoutingResponse
+	8,  // 36: hypershell.v1.GatewayService.GetGateway:output_type -> hypershell.v1.GetGatewayResponse
+	6,  // 37: hypershell.v1.GatewayService.CreateGateway:output_type -> hypershell.v1.CreateGatewayResponse
+	10, // 38: hypershell.v1.GatewayService.UpdateGateway:output_type -> hypershell.v1.UpdateGatewayResponse
+	25, // 39: hypershell.v1.GatewayService.DeleteGateway:output_type -> hypershell.v1.DeleteGatewayResponse
+	24, // 40: hypershell.v1.GatewayService.ListGateways:output_type -> hypershell.v1.ListGatewaysResponse
+	27, // 41: hypershell.v1.GatewayService.WatchGateways:output_type -> hypershell.v1.WatchGatewaysResponse
+	12, // 42: hypershell.v1.GatewayService.AdjustActiveSandboxCount:output_type -> hypershell.v1.AdjustActiveSandboxCountResponse
+	14, // 43: hypershell.v1.GatewayService.SetActiveSandboxCount:output_type -> hypershell.v1.SetActiveSandboxCountResponse
+	17, // 44: hypershell.v1.GatewayService.ReportSandboxEvents:output_type -> hypershell.v1.ReportSandboxEventsResponse
+	19, // 45: hypershell.v1.GatewayService.SetGatewayVersion:output_type -> hypershell.v1.SetGatewayVersionResponse
+	22, // 46: hypershell.v1.GatewayService.FinalizeGatewayDeletion:output_type -> hypershell.v1.FinalizeGatewayDeletionResponse
+	34, // [34:47] is the sub-list for method output_type
+	21, // [21:34] is the sub-list for method input_type
 	21, // [21:21] is the sub-list for extension type_name
 	21, // [21:21] is the sub-list for extension extendee
 	0,  // [0:21] is the sub-list for field type_name
@@ -2829,13 +3031,14 @@ func file_hypershell_v1_gateways_proto_init() {
 	file_hypershell_v1_gateways_proto_msgTypes[22].OneofWrappers = []any{}
 	file_hypershell_v1_gateways_proto_msgTypes[25].OneofWrappers = []any{}
 	file_hypershell_v1_gateways_proto_msgTypes[30].OneofWrappers = []any{}
+	file_hypershell_v1_gateways_proto_msgTypes[32].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_hypershell_v1_gateways_proto_rawDesc), len(file_hypershell_v1_gateways_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   31,
+			NumMessages:   33,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

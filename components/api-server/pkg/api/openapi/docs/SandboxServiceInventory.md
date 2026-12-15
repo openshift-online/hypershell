@@ -10,6 +10,7 @@ Name | Type | Description | Notes
 **Pending** | **bool** | True while observed_service_exposure_generation is behind service_exposure_generation. |
 **MissingListeners** | Pointer to [**[]ServiceSupervisor**](ServiceSupervisor.md) |  | [optional]
 **Restart** | Pointer to [**ServiceSupervisor**](ServiceSupervisor.md) |  | [optional]
+**Cutover** | Pointer to [**ServiceRoutingCutoverReview**](ServiceRoutingCutoverReview.md) |  | [optional]
 **Page** | **int32** |  |
 **Size** | **int32** |  |
 **Total** | **int32** |  |
@@ -183,6 +184,31 @@ SetRestart sets Restart field to given value.
 `func (o *SandboxServiceInventory) HasRestart() bool`
 
 HasRestart returns a boolean if a field has been set.
+
+### GetCutover
+
+`func (o *SandboxServiceInventory) GetCutover() ServiceRoutingCutoverReview`
+
+GetCutover returns the Cutover field if non-nil, zero value otherwise.
+
+### GetCutoverOk
+
+`func (o *SandboxServiceInventory) GetCutoverOk() (*ServiceRoutingCutoverReview, bool)`
+
+GetCutoverOk returns a tuple with the Cutover field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetCutover
+
+`func (o *SandboxServiceInventory) SetCutover(v ServiceRoutingCutoverReview)`
+
+SetCutover sets Cutover field to given value.
+
+### HasCutover
+
+`func (o *SandboxServiceInventory) HasCutover() bool`
+
+HasCutover returns a boolean if a field has been set.
 
 ### GetPage
 

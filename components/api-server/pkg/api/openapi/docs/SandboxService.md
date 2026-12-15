@@ -16,6 +16,7 @@ Name | Type | Description | Notes
 **Access** | **string** | Desired access policy. authenticated means sign-in required. |
 **ExpiresUnix** | **int64** | Route lease expiry reported by OpenShell |
 **Applied** | **bool** | Whether the control plane has applied the desired access policy |
+**LegacyUrl** | Pointer to **string** | Gateway-mediated URL the gateway serves for this service now. Present only while the gateway&#39;s routing record is legacy (OSG-SVXT-02). It stops working at cutover. | [optional]
 
 ## Methods
 
@@ -275,6 +276,31 @@ and a boolean to check if the value has been set.
 
 SetApplied sets Applied field to given value.
 
+
+### GetLegacyUrl
+
+`func (o *SandboxService) GetLegacyUrl() string`
+
+GetLegacyUrl returns the LegacyUrl field if non-nil, zero value otherwise.
+
+### GetLegacyUrlOk
+
+`func (o *SandboxService) GetLegacyUrlOk() (*string, bool)`
+
+GetLegacyUrlOk returns a tuple with the LegacyUrl field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetLegacyUrl
+
+`func (o *SandboxService) SetLegacyUrl(v string)`
+
+SetLegacyUrl sets LegacyUrl field to given value.
+
+### HasLegacyUrl
+
+`func (o *SandboxService) HasLegacyUrl() bool`
+
+HasLegacyUrl returns a boolean if a field has been set.
 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)

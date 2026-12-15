@@ -370,6 +370,51 @@ paths:
           description: Stale supervisor, unavailable discovery or another restart in progress
         '503':
           description: Inventory unavailable
+  /api/hypershell/v1/gateways/{id}/services/cutover:
+    post:
+      operationId: cutoverServiceRouting
+      summary: Request the explicit cutover of a legacy gateway from gateway-mediated routing to the application Gateway (OSG-SVXT-02)
+      security:
+      - Bearer: []
+      parameters:
+      - $ref: '#/components/parameters/id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceRoutingCutoverRequest'
+      responses:
+        '202':
+          description: Cutover intent recorded, or the same pending cutover was confirmed again. Poll the gateway service inventory for progress.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceRoutingCutoverResponse'
+        '400':
+          description: Missing confirmation or version
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '403':
+          description: Gateway owner or gateway administrator required
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '404':
+          description: Gateway not found or not readable
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '409':
+          description: Stale review, routing record not legacy, exposure turned off, stale inventory or an unmet precondition
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
   /api/hypershell/v1/gateways/{id}/services/{service_id}:
     get:
       operationId: getSandboxService
@@ -524,12 +569,44 @@ components:
             service_exposure_state:
               type: string
               readOnly: true
-              enum: [not_evaluated, enabling, enabled, disabling, disabled, unavailable, unsupported, ineligible]
-              description: Control-plane-reported exposure state (OSG-SVCX-02).
+              enum: [not_evaluated, enabling, enabled, disabling, disabled, unavailable, unsupported, ineligible, legacy_routing]
+              description: >-
+                Control-plane-reported exposure state (OSG-SVCX-02). legacy_routing is
+                transitional (OSG-SVXT-01): the gateway predates service exposure and still
+                serves its services through gateway-mediated URLs until an explicit cutover.
             service_exposure_reason:
               type: string
               readOnly: true
               description: Stable reason code for service_exposure_state. Absent when no reason applies.
+            gateway_service_routing:
+              type: string
+              nullable: true
+              readOnly: true
+              enum: [legacy, disabled]
+              description: >-
+                Transitional routing record of a managed gateway (OSG-SVXT-01). legacy keeps the
+                gateway's deployed gateway-mediated service routing until an explicit cutover or
+                opt-out; disabled means that routing is off for the rest of the gateway's life;
+                null while the control plane has not established the deployed value, and for
+                gateways that are not managed.
+            service_routing_cutover_phase:
+              type: string
+              readOnly: true
+              enum: [requested, blocked, switching, completed]
+              description: Phase of the explicit cutover from legacy routing (OSG-SVXT-02). Absent when no cutover was requested.
+            service_routing_cutover_reason:
+              type: string
+              readOnly: true
+              description: Stable reason code for a blocked or stalled cutover, with recovery text in the console and CLI.
+            service_routing_cutover_requested_by:
+              type: string
+              readOnly: true
+              description: User who requested the cutover.
+            service_routing_cutover_requested_at:
+              type: string
+              format: date-time
+              readOnly: true
+              description: Time the cutover was requested.
             target_bundle:
               type: string
               readOnly: true
@@ -788,6 +865,11 @@ components:
         applied:
           type: boolean
           description: Whether the control plane has applied the desired access policy
+        legacy_url:
+          type: string
+          description: >-
+            Gateway-mediated URL the gateway serves for this service now. Present only while
+            the gateway's routing record is legacy (OSG-SVXT-02). It stops working at cutover.
     SandboxServiceList:
       type: object
       required: [kind, page, size, total, items]
@@ -853,6 +935,58 @@ components:
         at:
           type: integer
           format: int64
+    ServiceRoutingCutoverReview:
+      type: object
+      description: >-
+        Cutover review for a gateway whose routing record is legacy (OSG-SVXT-02). The
+        cutover turns off every gateway-mediated URL of the gateway permanently, including
+        in-cluster *.openshell.localhost URLs. Services then get hosts under the application
+        domain with sign-in required, and the gateway workload restarts once.
+      required: [allowed, version, affected_services]
+      properties:
+        allowed:
+          type: boolean
+          description: Whether a cutover can be requested now.
+        reason:
+          type: string
+          description: Stable reason code when a cutover is not allowed, or cutover_available.
+        version:
+          type: string
+          description: Opaque version binding the routing record, the inventory snapshot and the deployed configuration. Send it back with the confirmation.
+        affected_services:
+          type: integer
+          format: int32
+          description: Number of discovered services whose gateway-mediated URL stops working.
+        phase:
+          type: string
+          enum: [requested, blocked, switching, completed]
+          description: Current cutover phase, when one was requested.
+        restart_required:
+          type: array
+          description: >-
+            Sandboxes whose supervisor lacks the application listener. Their services stay
+            unreachable after the cutover until each sandbox is restarted (OSG-SVCX-17).
+          items:
+            type: string
+    ServiceRoutingCutoverRequest:
+      type: object
+      required: [version, confirm]
+      properties:
+        version:
+          type: string
+          description: The version of the reviewed cutover.
+        confirm:
+          type: boolean
+          description: Must be true after reviewing the permanent loss of the gateway-mediated URLs.
+    ServiceRoutingCutoverResponse:
+      type: object
+      required: [accepted, phase]
+      properties:
+        accepted:
+          type: boolean
+        phase:
+          type: string
+          enum: [requested, blocked, switching, completed]
     SandboxServiceInventory:
       type: object
       required:
@@ -869,7 +1003,7 @@ components:
           description: Desired exposure setting as stored. null when no choice was recorded.
         state:
           type: string
-          enum: [not_evaluated, enabling, enabled, disabling, disabled, unavailable, unsupported, ineligible]
+          enum: [not_evaluated, enabling, enabled, disabling, disabled, unavailable, unsupported, ineligible, legacy_routing]
         reason:
           type: string
           description: Stable reason code for state.
@@ -882,6 +1016,8 @@ components:
             $ref: '#/components/schemas/ServiceSupervisor'
         restart:
           $ref: '#/components/schemas/ServiceSupervisor'
+        cutover:
+          $ref: '#/components/schemas/ServiceRoutingCutoverReview'
         page:
           type: integer
           format: int32

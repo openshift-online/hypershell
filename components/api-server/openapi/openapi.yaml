@@ -38,6 +38,8 @@ paths:
     $ref: 'openapi.gateways.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{id}~1services'
   /api/hypershell/v1/gateways/{id}/services/restart:
     $ref: 'openapi.gateways.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{id}~1services~1restart'
+  /api/hypershell/v1/gateways/{id}/services/cutover:
+    $ref: 'openapi.gateways.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{id}~1services~1cutover'
   /api/hypershell/v1/gateways/{id}/services/{service_id}:
     $ref: 'openapi.gateways.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{id}~1services~1{service_id}'
   /api/hypershell/v1/gateways:
@@ -232,6 +234,12 @@ components:
       $ref: 'openapi.gateways.yaml#/components/schemas/SandboxServiceList'
     SandboxServiceInventory:
       $ref: 'openapi.gateways.yaml#/components/schemas/SandboxServiceInventory'
+    ServiceRoutingCutoverReview:
+      $ref: 'openapi.gateways.yaml#/components/schemas/ServiceRoutingCutoverReview'
+    ServiceRoutingCutoverRequest:
+      $ref: 'openapi.gateways.yaml#/components/schemas/ServiceRoutingCutoverRequest'
+    ServiceRoutingCutoverResponse:
+      $ref: 'openapi.gateways.yaml#/components/schemas/ServiceRoutingCutoverResponse'
     GatewayList:
       $ref: 'openapi.gateways.yaml#/components/schemas/GatewayList'
     GatewayPatchRequest:

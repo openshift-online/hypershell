@@ -2661,6 +2661,37 @@
       "source": {}
     },
     {
+      "id": "collection:/api/hypershell/v1/gateways/{id}/services/cutover:#/schemas/ServiceRoutingCutoverResponse",
+      "kind": "collection",
+      "schemaRef": "#/schemas/ServiceRoutingCutoverResponse",
+      "label": "ServiceRoutingCutoverResponse",
+      "defaultSort": "accepted",
+      "columns": [
+        {
+          "property": "accepted",
+          "label": "ACCEPTED",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "phase",
+          "label": "PHASE",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "scopeParameters": [
+        "id"
+      ],
+      "operationIds": [
+        "cutoverServiceRouting"
+      ],
+      "capabilities": [
+        "create"
+      ],
+      "source": {}
+    },
+    {
       "id": "collection:/api/hypershell/v1/gateways/{id}/services/restart:#/paths/~1api~1hypershell~1v1~1gateways~1{id}~1services~1restart/post/responses/202/content/application~1json/schema",
       "kind": "collection",
       "schemaRef": "#/paths/~1api~1hypershell~1v1~1gateways~1{id}~1services~1restart/post/responses/202/content/application~1json/schema",
@@ -2739,6 +2770,12 @@
         {
           "property": "id",
           "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "legacy_url",
+          "label": "LEGACY URL",
           "priority": 0,
           "type": "string"
         },
@@ -2881,6 +2918,12 @@
           "type": "string"
         },
         {
+          "property": "gateway_service_routing",
+          "label": "GATEWAY SERVICE ROUTING",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "gateway_version",
           "label": "GATEWAY VERSION",
           "priority": 0,
@@ -2989,6 +3032,31 @@
         {
           "property": "service_exposure_state",
           "label": "SERVICE EXPOSURE STATE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "service_routing_cutover_phase",
+          "label": "SERVICE ROUTING CUTOVER PHASE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "service_routing_cutover_reason",
+          "label": "SERVICE ROUTING CUTOVER REASON",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "service_routing_cutover_requested_at",
+          "label": "SERVICE ROUTING CUTOVER REQUESTED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "service_routing_cutover_requested_by",
+          "label": "SERVICE ROUTING CUTOVER REQUESTED BY",
           "priority": 0,
           "type": "string"
         },
@@ -4064,6 +4132,12 @@
         {
           "property": "id",
           "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "legacy_url",
+          "label": "LEGACY URL",
           "priority": 0,
           "type": "string"
         },
@@ -5720,6 +5794,12 @@
           "type": "string"
         },
         {
+          "property": "legacy_url",
+          "label": "LEGACY URL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "protocol",
           "label": "PROTOCOL",
           "priority": 0,
@@ -5860,6 +5940,12 @@
           "type": "string"
         },
         {
+          "property": "gateway_service_routing",
+          "label": "GATEWAY SERVICE ROUTING",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "gateway_version",
           "label": "GATEWAY VERSION",
           "priority": 0,
@@ -5968,6 +6054,31 @@
         {
           "property": "service_exposure_state",
           "label": "SERVICE EXPOSURE STATE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "service_routing_cutover_phase",
+          "label": "SERVICE ROUTING CUTOVER PHASE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "service_routing_cutover_reason",
+          "label": "SERVICE ROUTING CUTOVER REASON",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "service_routing_cutover_requested_at",
+          "label": "SERVICE ROUTING CUTOVER REQUESTED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "service_routing_cutover_requested_by",
+          "label": "SERVICE ROUTING CUTOVER REQUESTED BY",
           "priority": 0,
           "type": "string"
         },
@@ -8429,6 +8540,79 @@
         "create"
       ],
       "summary": "Create a new workspace membership",
+      "presentation": {}
+    },
+    {
+      "id": "cutoverServiceRouting",
+      "method": "POST",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/gateways/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/services/cutover"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "The id of record"
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "contentType": "application/json",
+        "fields": [
+          {
+            "name": "confirm",
+            "type": "boolean",
+            "required": true,
+            "description": "Must be true after reviewing the permanent loss of the gateway-mediated URLs."
+          },
+          {
+            "name": "version",
+            "type": "string",
+            "required": true,
+            "description": "The version of the reviewed cutover."
+          }
+        ]
+      },
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "202"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "create"
+      ],
+      "summary": "Request the explicit cutover of a legacy gateway from gateway-mediated routing to the application Gateway (OSG-SVXT-02)",
       "presentation": {}
     },
     {
