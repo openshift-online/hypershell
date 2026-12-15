@@ -160,6 +160,9 @@ type Change struct {
 	Apply func(values map[string]interface{})
 	// Approved are the leaf paths, joined with "/", that may differ.
 	Approved []string
+	// Preserved are approved paths that may only be added: a value already
+	// deployed there must not change.
+	Preserved map[string]bool
 	// Lists are list paths whose only approved difference is the entry
 	// named ListEntry.
 	Lists     map[string]bool
@@ -279,12 +282,16 @@ func render(deployed map[string]interface{}, ch Change) (map[string]interface{},
 // approved leaf or a key below one, a section that did not exist before and
 // holds only approved keys, or an owned list whose other entries are equal.
 func (ch Change) approved(p string, before, after map[string]interface{}) bool {
+	path := strings.Split(p, "/")
 	for _, a := range ch.Approved {
 		if p == a || strings.HasPrefix(p, a+"/") {
+			if ch.Preserved[a] {
+				_, existed := helm.LookupValue(before, strings.Split(a, "/")...)
+				return !existed
+			}
 			return true
 		}
 	}
-	path := strings.Split(p, "/")
 	if ch.Lists[p] {
 		b, _ := helm.LookupValue(before, path...)
 		a, _ := helm.LookupValue(after, path...)

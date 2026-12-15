@@ -84,6 +84,7 @@ func ExposureChange(s helm.ServiceExposure) Change {
 			helm.SetValue(v, false, helm.GatewayServiceRoutingPath...)
 		},
 		Approved:   append(helm.ServiceExposureKeyPaths(), routingPath),
+		Preserved:  helm.ServiceExposurePreservedPaths(),
 		Lists:      lists,
 		ListEntry:  entry,
 		DiffReason: ReasonRenderedDiffNotApproved,

@@ -306,3 +306,32 @@ func TestOnlyCompatibleGatewaysAreActivated(t *testing.T) {
 		})
 	}
 }
+
+// Verifies: OSG-SVCX-03.01
+func TestExposureNeverOverwritesGatewayIdentityOrAccess(t *testing.T) {
+	cases := []struct {
+		name string
+		set  func(v map[string]interface{})
+	}{
+		{name: "existing gateway name", set: func(v map[string]interface{}) {
+			helm.SetValue(v, "another-name", "gatewayConfig", "openshell.gateway", "name")
+		}},
+		{name: "existing client CA secret", set: func(v map[string]interface{}) {
+			helm.SetValue(v, "customer-ca", "server", "tls", "clientCaSecretName")
+		}},
+		{name: "existing mTLS authentication", set: func(v map[string]interface{}) {
+			helm.SetValue(v, true, "gatewayConfig", "openshell.gateway.mtls_auth", "enabled")
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rel := disabledRelease()
+			tc.set(rel.Values)
+			deps := newFakeExposureDeps(rel)
+			out, _ := ActivateExposure(t.Context(), deps, testExposure)
+			if out.State != ExposureUnsupported || out.Reason != ReasonRenderedDiffNotApproved || len(deps.applied) != 0 {
+				t.Fatalf("outcome %+v with %d upgrades, want unsupported %s and nothing applied", out, len(deps.applied), ReasonRenderedDiffNotApproved)
+			}
+		})
+	}
+}

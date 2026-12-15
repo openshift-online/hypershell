@@ -77,6 +77,19 @@ func ServiceExposureKeyPaths() []string {
 	return out
 }
 
+// ServiceExposurePreservedPaths returns the approved leaf paths, joined with
+// "/", that carry gateway identity or client access configuration. The
+// exposure change may add them but never changes a value already deployed
+// there (OSG-SVCX-03 step 5).
+func ServiceExposurePreservedPaths() map[string]bool {
+	return map[string]bool{
+		strings.Join([]string{gatewayConfigKey, openshellGatewaySectionKey, "name"}, "/"): true,
+		"server/tls/clientCaSecretName":                                                         true,
+		"certManager/clientCaFromServerTlsSecret":                                               true,
+		strings.Join([]string{gatewayConfigKey, "openshell.gateway.mtls_auth", "enabled"}, "/"): true,
+	}
+}
+
 // ServiceExposureListPaths returns the list paths, joined with "/", whose
 // only approved difference is the named discovery entry, and that name.
 func ServiceExposureListPaths() (map[string]bool, string) {
