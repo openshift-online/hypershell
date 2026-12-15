@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/keycloak"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/watcher"
 )
 
@@ -207,5 +208,42 @@ func TestCIBrokerURL(t *testing.T) {
 		if got := ciBrokerURL(in); got != want {
 			t.Errorf("ciBrokerURL(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// TestCITrustUpsert_PublishesConfiguredBrokerURL follows the configured public
+// API URL from NewCITrustReconciler to the realized trust's status: a configured
+// URL publishes the absolute broker URL, and an unset one still realizes the
+// trust with the bare broker path.
+// Verifies: PLAT-CITR-06.04
+func TestCITrustUpsert_PublishesConfiguredBrokerURL(t *testing.T) {
+	for publicAPIURL, want := range map[string]string{
+		"https://api.example.com/": "https://api.example.com/api/hypershell/v1/ci/token",
+		"":                         "/api/hypershell/v1/ci/token",
+	} {
+		t.Run(publicAPIURL, func(t *testing.T) {
+			r := NewCITrustReconciler(nil, nil, testClusterID, keycloak.TokenExchangeModeFGAPv1, false, false, "", publicAPIURL)
+			trustSvc := &fakeCITrustSvc{}
+			r.keycloakClient = &fakeCIKeycloak{}
+			r.ciTrustSvc = trustSvc
+			r.ciProviderSvc = &fakeCIProviderSvc{provider: githubProvider()}
+			r.gatewaySvc = localGateway()
+
+			err := r.Handle(t.Context(), watcher.Event[*pb.CITrust]{
+				Type: watcher.EventCreated, ResourceID: "trust-1", Resource: githubTrust(),
+			})
+			if err != nil {
+				t.Fatalf("Handle upsert: %v", err)
+			}
+			if trustSvc.updated == nil {
+				t.Fatal("status was not written")
+			}
+			if got := trustSvc.updated.GetStatusExchangeEndpoint(); got != want {
+				t.Errorf("status.exchange_endpoint = %q, want %q", got, want)
+			}
+			if hint := trustSvc.updated.GetStatusWorkflowHint(); !strings.Contains(hint, "to the CI token broker "+want+" ") {
+				t.Errorf("status.workflow_hint does not post to the CI token broker %q: %s", want, hint)
+			}
+		})
 	}
 }

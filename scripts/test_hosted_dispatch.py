@@ -943,6 +943,20 @@ class GatewayLoginTests(unittest.TestCase):
         self.assertEqual(hd.gateway_endpoint('grpc://gw:80'), 'http://gw:80')
         self.assertEqual(hd.gateway_endpoint(' https://gw '), 'https://gw')
 
+    def _gateway_file(self, tmp):
+        path = Path(tmp, 'gw.json')
+        path.write_text(json.dumps(self.RECORD))
+        return str(path)
+
+    def test_plain_login_logs_in_once(self):
+        calls = []
+        with tempfile.TemporaryDirectory() as tmp:
+            args = hd.parse_args(['gateway-login', '--gateway', 'fs-1', '--gateway-file', self._gateway_file(tmp)])
+            got = hd.cmd_gateway_login(args, None, sleep=lambda s: self.fail('a plain login does not wait'),
+                                       login=lambda name, record: calls.append(name) or 'gw-123')
+        self.assertEqual(got, dict(gateway='fs-1', gateway_id='gw-123'))
+        self.assertEqual(calls, ['fs-1'])
+
     # Verifies: SDLC-HOST-08.05
     def test_loop_renews_the_token_before_it_expires(self):
         calls, waits = [], []
@@ -950,9 +964,10 @@ class GatewayLoginTests(unittest.TestCase):
         class Stop(Exception):
             pass
 
-        def login(name, record):
-            calls.append(name)
-            if len(calls) == 2:
+        def login(name, record, token_fn):
+            calls.append(token_fn)
+            # The first renewal fails: the loop keeps going instead of exiting.
+            if len(calls) == 1:
                 raise hd.HostedError('broker busy')
             return 'gw-123'
 
@@ -962,14 +977,50 @@ class GatewayLoginTests(unittest.TestCase):
                 raise Stop
 
         with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, 'gw.json').write_text(json.dumps(self.RECORD))
-            args = hd.parse_args(['gateway-login', '--gateway', 'fs-1', '--gateway-file', str(Path(tmp, 'gw.json')),
+            args = hd.parse_args(['gateway-login', '--gateway', 'fs-1', '--gateway-file', self._gateway_file(tmp),
                                   '--loop', '120'])
             with self.assertRaises(Stop):
                 hd.cmd_gateway_login(args, None, sleep=sleep, login=login)
-        # Renewal every 120s (a broker token lives at most 180s), sooner after a failure.
+        # The loop runs after a plain login, so it waits before its first renewal;
+        # then every 120s (a broker token lives at most 180s), sooner after a failure.
         self.assertEqual(waits, [120, 15, 120, 120])
-        self.assertEqual(len(calls), 4)
+        self.assertEqual(len(calls), 3)
+        self.assertTrue(all(fn is hd.renewal_token for fn in calls))
+
+    def test_loop_survives_a_refusal(self):
+        waits = []
+
+        class Stop(Exception):
+            pass
+
+        def login(name, record, token_fn):
+            raise hd.BrokerRefused('refused')
+
+        def sleep(seconds):
+            waits.append(seconds)
+            if len(waits) == 3:
+                raise Stop
+
+        with tempfile.TemporaryDirectory() as tmp:
+            args = hd.parse_args(['gateway-login', '--gateway', 'fs-1', '--gateway-file', self._gateway_file(tmp),
+                                  '--loop', '120'])
+            with self.assertRaises(Stop):
+                hd.cmd_gateway_login(args, None, sleep=sleep, login=login)
+        self.assertEqual(waits, [120, 15, 15])
+
+    def test_renewal_fits_in_the_token_lifetime(self):
+        seen = {}
+
+        def fake_run(cmd, env, timeout):
+            seen.update(env=env, timeout=timeout)
+            Path(cmd[-1]).write_text('gwtok')
+            return subprocess.CompletedProcess(cmd, 0)
+
+        with patch.object(hd.subprocess, 'run', side_effect=fake_run):
+            self.assertEqual(hd.renewal_token('gw-123'), 'gwtok')
+        self.assertEqual((seen['env']['FULLSEND_EXCHANGE_ATTEMPTS'], seen['env']['FULLSEND_EXCHANGE_DELAY']), ('2', '2'))
+        # A renewal that starts 120s after the last token ends before that token expires at 180s.
+        self.assertLess(hd.GATEWAY_RENEW_SECONDS + seen['timeout'], 180)
 
     def test_broker_gateway_token_asks_for_the_gateway_audience(self):
         seen = {}
@@ -988,11 +1039,21 @@ class GatewayLoginTests(unittest.TestCase):
 
     def test_broker_refusal_is_reported(self):
         with patch.object(hd.subprocess, 'run', return_value=subprocess.CompletedProcess([], 3)):
-            with self.assertRaisesRegex(hd.HostedError, '403'):
+            with self.assertRaisesRegex(hd.BrokerRefused, '403.*disabled or does not trust this run'):
                 hd.broker_gateway_token('gw-123')
         with patch.object(hd.subprocess, 'run', return_value=subprocess.CompletedProcess([], 2)):
             with self.assertRaisesRegex(hd.HostedError, 'exit 2'):
                 hd.broker_gateway_token('gw-123')
+
+    def test_refused_login_exits_3(self):
+        import io, contextlib
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as home, \
+                patch.dict(os.environ, {'HOME': home}), \
+                patch.object(hd.subprocess, 'run', return_value=subprocess.CompletedProcess([], 3)):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                rc = hd.main(['gateway-login', '--gateway', 'fs-1', '--gateway-file', self._gateway_file(tmp)])
+        self.assertEqual(rc, 3)
 
 
 if __name__ == '__main__':

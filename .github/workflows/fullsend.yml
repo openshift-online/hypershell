@@ -313,12 +313,18 @@ jobs:
           # broker gateway token: the gateway ID as audience, same service account
           # (SDLC-HOST-08 step 3). The run mints no gateway service account.
           # A broker token lives at most 180s, so renew the management login at 120s.
+          # A broker refusal (exit 3) is final; other failures wait for the gateway.
           ok=false
           for i in $(seq 1 40); do
-            if [ $((SECONDS - login_at)) -ge 120 ]; then relogin || true; fi
-            if hsctl get gateway "$GW_ID" > "${RUNNER_TEMP}/gateway.json" 2>"${RUNNER_TEMP}/gw.err" &&
-               ${DISPATCH} gateway-login --gateway "$GW_NAME" --gateway-file "${RUNNER_TEMP}/gateway.json" 2>>"${RUNNER_TEMP}/gw.err"; then
-              ok=true; echo "gateway token issued at t=$((i*15))s"; break
+            if [ $((SECONDS - login_at)) -ge 120 ]; then
+              rc=0; relogin || rc=$?
+              if [ "$rc" -eq 3 ]; then exit 3; fi
+            fi
+            rc=0
+            if hsctl get gateway "$GW_ID" > "${RUNNER_TEMP}/gateway.json" 2>"${RUNNER_TEMP}/gw.err"; then
+              ${DISPATCH} gateway-login --gateway "$GW_NAME" --gateway-file "${RUNNER_TEMP}/gateway.json" 2>>"${RUNNER_TEMP}/gw.err" || rc=$?
+              if [ "$rc" -eq 0 ]; then ok=true; echo "gateway token issued at t=$((i*15))s"; break; fi
+              if [ "$rc" -eq 3 ]; then echo "::error::$(tail -n1 "${RUNNER_TEMP}/gw.err")"; exit 3; fi
             fi
             echo "  waiting for gateway ${GW_ID} (attempt ${i}/40): $(tail -n1 "${RUNNER_TEMP}/gw.err")"
             sleep 15
@@ -333,7 +339,9 @@ jobs:
           set -euo pipefail
           # Each attempt renews the gateway token: it lives at most 180s.
           for i in $(seq 1 24); do
-            ${DISPATCH} gateway-login --gateway "${GW_NAME}" --gateway-file "${RUNNER_TEMP}/gateway.json" >/dev/null 2>&1 || true
+            rc=0
+            ${DISPATCH} gateway-login --gateway "${GW_NAME}" --gateway-file "${RUNNER_TEMP}/gateway.json" >/dev/null || rc=$?
+            if [ "$rc" -eq 3 ]; then exit 3; fi
             openshell -g "${GW_NAME}" status >/dev/null 2>&1 && { echo "gateway answering at t=$((i*15))s"; break; }
             sleep 15
           done
@@ -344,8 +352,9 @@ jobs:
           GW_NAME: ${{ steps.gw.outputs.name }}
         run: |
           set -euo pipefail
-          # SDLC-HOST-08: a fresh broker gateway token, renewed while the provider is configured.
-          ${DISPATCH} gateway-login --gateway "${GW_NAME}" --gateway-file "${RUNNER_TEMP}/gateway.json"
+          # SDLC-HOST-08: a fresh broker gateway token, renewed in the background while
+          # the provider is configured (the loop starts renewing 120s from now).
+          ${DISPATCH} gateway-login --gateway "${GW_NAME}" --gateway-file "${RUNNER_TEMP}/gateway.json" >/dev/null
           ${DISPATCH} gateway-login --gateway "${GW_NAME}" --gateway-file "${RUNNER_TEMP}/gateway.json" --loop 120 &
           gw_login=$!
           trap 'kill "${gw_login}" 2>/dev/null || true' EXIT
@@ -393,7 +402,10 @@ jobs:
           export GITHUB_ISSUE_URL="${FULLSEND_WORK_ITEM_URL}"
           results=()
           rc=0
-          # SDLC-HOST-08: renew the broker gateway token (at most 180s) for long agent runs.
+          # SDLC-HOST-08: a fresh broker gateway token now (a refusal or an outage
+          # fails the step here), then renewed in the background every 120s (a
+          # broker token lives at most 180s) for long agent runs.
+          ${DISPATCH} gateway-login --gateway "${OPENSHELL_GATEWAY}" --gateway-file "${RUNNER_TEMP}/gateway.json" >/dev/null
           ${DISPATCH} gateway-login --gateway "${OPENSHELL_GATEWAY}" --gateway-file "${RUNNER_TEMP}/gateway.json" --loop 120 &
           gw_login=$!
           trap 'kill "${gw_login}" 2>/dev/null || true' EXIT
