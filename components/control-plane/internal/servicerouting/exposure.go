@@ -19,7 +19,23 @@ const (
 	ReasonRenderedDiffNotApproved  = "rendered_diff_not_approved"
 	ReasonExposureNotApplied       = "exposure_configuration_not_applied"
 	ReasonApplicationRoutesPending = "application_routes_pending"
+	ReasonGatewayIncompatible      = "gateway_incompatible"
+	ReasonCapabilitiesUnverified   = "gateway_capabilities_unverified"
 )
+
+// Compatibility is what the deployed gateway reports about the capabilities
+// service exposure needs (OSG-SVCX-01). Known is false when the
+// capabilities and the deployed build identity could not be read; a version
+// string alone never sets it.
+type Compatibility struct {
+	Known bool
+	// WatchServiceRoutes is true when the gateway advertises the
+	// WatchServiceRoutes capability.
+	WatchServiceRoutes bool
+	// SupervisorAppListener is true when the deployed supervisor
+	// configuration supports the supervisor application listener.
+	SupervisorAppListener bool
+}
 
 // ReleaseReader reads what the configuration-only proof inspects, bound to
 // one gateway namespace.
@@ -36,6 +52,9 @@ type ReleaseReader interface {
 // ExposureDeps are the effects of the configuration-only exposure change.
 type ExposureDeps interface {
 	ReleaseReader
+	// Compatibility reads the deployed gateway's capabilities and build
+	// identity (OSG-SVCX-01).
+	Compatibility(ctx context.Context) (Compatibility, error)
 	// ApplyExposure upgrades the release with values through the deployed
 	// chart: the deployed values with only the approved exposure keys
 	// changed. It never starts a full provisioning pass.
@@ -95,6 +114,7 @@ var unsupportedReasons = map[string]bool{
 	ReasonImageEquivalenceUnverified: true,
 	ReasonImageDigestChanged:         true,
 	ReasonRenderedDiffNotApproved:    true,
+	ReasonGatewayIncompatible:        true,
 }
 
 func failed(reason string, cause error) (ExposureOutcome, error) {
@@ -129,6 +149,19 @@ func ActivateExposure(ctx context.Context, deps ExposureDeps, s helm.ServiceExpo
 	// else goes through the proof, which reports it.
 	if done && helm.EffectiveGatewayServiceRouting(rel) == helm.RoutingOff {
 		return ExposureOutcome{State: ExposureEnabled}, nil
+	}
+	// Only a gateway confirmed compatible is changed: an unread capability
+	// report is a dependency to retry, a missing capability is unsupported
+	// (OSG-SVCX-01, OSG-SVCX-04.03).
+	compat, err := deps.Compatibility(ctx)
+	if err != nil {
+		return failed(ReasonCapabilitiesUnverified, fmt.Errorf("read gateway capabilities: %w", err))
+	}
+	if !compat.Known {
+		return failed(ReasonCapabilitiesUnverified, nil)
+	}
+	if !compat.WatchServiceRoutes || !compat.SupervisorAppListener {
+		return failed(ReasonGatewayIncompatible, nil)
 	}
 	values, reason, err := proveChange(ctx, deps, rel, ch)
 	if reason != "" {

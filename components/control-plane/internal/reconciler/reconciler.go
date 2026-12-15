@@ -23,6 +23,7 @@ import (
 	"github.com/openshift-online/hypershell/components/control-plane/internal/helm"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/keycloak"
 	cpotel "github.com/openshift-online/hypershell/components/control-plane/internal/otel"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/servicerouting"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/watcher"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -206,6 +207,9 @@ type GatewayReconciler struct {
 	// namespace by the configuration-only exposure change (OSG-SVCX-03,
 	// OSG-SVCX-04), so an unchanged outcome is not reported again.
 	exposureReported sync.Map
+	// exposureCompatibilityOverride, when non-nil, reads a gateway's
+	// service exposure capabilities (OSG-SVCX-01). Nil fails closed.
+	exposureCompatibilityOverride func(ctx context.Context, namespace string) (servicerouting.Compatibility, error)
 }
 
 // gatewayServiceClient returns the GatewayServiceClient used for direct gRPC

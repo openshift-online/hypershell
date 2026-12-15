@@ -110,6 +110,23 @@ type exposureDeps struct {
 	routingDeps
 }
 
+// errCapabilitiesUnreported is the compatibility read result until the
+// controller has a capability report it can read from a gateway before
+// activation: discovery access is itself granted by the activation, and a
+// version string is not proof (OSG-SVCX-01). Activation therefore fails
+// closed and reports unavailable.
+var errCapabilitiesUnreported = errors.New("the deployed gateway reports no capabilities the controller can read before activation")
+
+// Compatibility reads the deployed gateway's capabilities and build identity
+// (OSG-SVCX-01). The reconciler's compatibility override replaces it in
+// tests and when a capability report is available.
+func (d *exposureDeps) Compatibility(ctx context.Context) (servicerouting.Compatibility, error) {
+	if d.r.exposureCompatibilityOverride != nil {
+		return d.r.exposureCompatibilityOverride(ctx, d.namespace)
+	}
+	return servicerouting.Compatibility{}, errCapabilitiesUnreported
+}
+
 // ApplyExposure upgrades the release through the deployed chart with the
 // deployed values plus only the approved exposure keys. The routing decision
 // is false: the hook runs only for a disabled record (OSG-SVXT-01).

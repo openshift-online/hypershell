@@ -33,10 +33,16 @@ type fakeExposureDeps struct {
 	applyErr error
 	// applyStores is false when the upgrade does not store the values.
 	applyStores bool
+	compat      Compatibility
+	compatErr   error
 }
 
 func newFakeExposureDeps(rel *helm.DeployedRelease) *fakeExposureDeps {
-	return &fakeExposureDeps{fakeDeps: newFakeDeps(rel), applyStores: true}
+	return &fakeExposureDeps{fakeDeps: newFakeDeps(rel), applyStores: true, compat: Compatibility{Known: true, WatchServiceRoutes: true, SupervisorAppListener: true}}
+}
+
+func (f *fakeExposureDeps) Compatibility(context.Context) (Compatibility, error) {
+	return f.compat, f.compatErr
 }
 
 func (f *fakeExposureDeps) Chart(ctx context.Context) (string, string, error) {
@@ -266,5 +272,37 @@ func TestProofRejectsAChangeOutsideTheApprovedKeys(t *testing.T) {
 	values, reason := ProveChange(ProofInput{Release: rel, Reread: rel, ChartName: rel.Chart, ChartVersion: rel.ChartVersion, GatewayPodImageIDs: [][]string{{"quay.io/openshell/gateway@" + gatewayDigest}}}, ch)
 	if values != nil || reason != ReasonRenderedDiffNotApproved {
 		t.Fatalf("reason %q, want %q", reason, ReasonRenderedDiffNotApproved)
+	}
+}
+
+// Verifies: OSG-SVCX-01.02, OSG-SVCX-04.03
+func TestOnlyCompatibleGatewaysAreActivated(t *testing.T) {
+	cases := []struct {
+		name   string
+		compat Compatibility
+		err    error
+		state  string
+		reason string
+	}{
+		{name: "gateway lacks WatchServiceRoutes", compat: Compatibility{Known: true, SupervisorAppListener: true}, state: ExposureUnsupported, reason: ReasonGatewayIncompatible},
+		{name: "supervisor lacks the application listener", compat: Compatibility{Known: true, WatchServiceRoutes: true}, state: ExposureUnsupported, reason: ReasonGatewayIncompatible},
+		{name: "capabilities not reported", compat: Compatibility{}, state: ExposureUnavailable, reason: ReasonCapabilitiesUnverified},
+		{name: "capability read failed", err: errors.New("gateway disconnected"), state: ExposureUnavailable, reason: ReasonCapabilitiesUnverified},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			deps := newFakeExposureDeps(disabledRelease())
+			deps.compat, deps.compatErr = tc.compat, tc.err
+			out, _ := ActivateExposure(t.Context(), deps, testExposure)
+			if out.State != tc.state || out.Reason != tc.reason || out.Applied {
+				t.Fatalf("outcome %+v, want %s %s and nothing applied", out, tc.state, tc.reason)
+			}
+			if len(deps.applied) != 0 {
+				t.Fatalf("applied %d upgrades to an unconfirmed gateway", len(deps.applied))
+			}
+			if out.Retry != (tc.state == ExposureUnavailable) {
+				t.Fatalf("retry %v for %s", out.Retry, tc.state)
+			}
+		})
 	}
 }

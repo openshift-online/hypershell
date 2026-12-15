@@ -95,6 +95,9 @@ func exposureReconciler(t *testing.T, h *fakeExposureHelm, runningDigest string)
 	t.Cleanup(func() { apps.ClearActivation(rolloutNamespace) })
 	r, client := newRolloutReconciler(t, "gw-activate", hashOf(t, "700m"), "700m")
 	r.serviceRoutingHelmOverride = h
+	r.exposureCompatibilityOverride = func(context.Context, string) (servicerouting.Compatibility, error) {
+		return servicerouting.Compatibility{Known: true, WatchServiceRoutes: true, SupervisorAppListener: true}, nil
+	}
 	ctx := context.Background()
 	kube := r.policyKubeOverride
 	dep, err := kube.AppsV1().Deployments(rolloutNamespace).Get(ctx, helm.ReleaseName, metav1.GetOptions{})
@@ -308,5 +311,28 @@ func TestProvisioningKeepsActivatedExposureOfAbsentChoice(t *testing.T) {
 				t.Fatalf("keepsActivatedExposure = %v, %v; want %v, error %v", got, err, tc.want, tc.wantErr)
 			}
 		})
+	}
+}
+
+// Verifies: OSG-SVCX-01.02
+func TestUnreportedCapabilitiesLeaveTheGatewayUntouched(t *testing.T) {
+	writeAppsConfig(t, configuredIngress)
+	h := &fakeExposureHelm{release: olderManagedRelease()}
+	r, client := exposureReconciler(t, h, exposureGatewayDigest)
+	r.exposureCompatibilityOverride = nil
+	event := runningGatewayEvent("gw-activate")
+	mode, disabled := managedWorkspaceMode, servicerouting.RecordDisabled
+	event.Resource.WorkspaceMode = &mode
+	event.Resource.GatewayServiceRouting = &disabled
+	event.Resource.ServiceDiscoveryEnabled = nil
+	if err := r.Handle(context.Background(), event); err == nil {
+		t.Fatal("unverified capabilities must retry")
+	}
+	if len(h.upgrades) != 0 || client.updates != 0 {
+		t.Fatalf("changed an unverified gateway: %d upgrades, %d writes", len(h.upgrades), client.updates)
+	}
+	want := servicerouting.ExposureUnavailable + "/" + servicerouting.ReasonCapabilitiesUnverified
+	if got := exposureReports(client); len(got) != 1 || got[0] != want {
+		t.Fatalf("reports %v, want %s", got, want)
 	}
 }
