@@ -437,6 +437,8 @@ Each command SHALL use the approved multiline `CommandBlock` with its own copy a
 
 Commands SHALL be read-only. The console SHALL regenerate the displayed command from the control values so the copy button and manual text selection both copy exactly what is shown. The console SHALL link the final step to **OpenShell connection documentation**. It SHALL add **Copy all setup commands** for experienced users who want the full sequence at once.
 
+**Copy all setup commands** SHALL keep its existing button and SHALL report its copy result as `command-steps` and `command-output` define. When the clipboard write succeeds, the button SHALL show visible success feedback that clears by itself. When the clipboard write is refused, or the browser offers no clipboard API, the button SHALL show the copy failure state (danger treatment and failure text) until the next attempt, and SHALL NOT show success feedback. A polite live region SHALL announce the success, and the failure with an instruction to copy each command manually or try again. The step command blocks SHALL stay visible so that the user can copy each command manually. Source: the `command-steps` required states ("Copy failure, including clipboard unavailable, as `command-output` defines"), the `command-output` accessibility rule "Announce copy success or failure", and the established failure handling of this action in `gateway-connection-steps.tsx` (spec review of #1358, resolved gap).
+
 The console SHALL keep Claude as the single example for this iteration.
 
 #### Scenario: WEB-GLIS-11.01 -- Connection tab shows seven setup steps
@@ -465,6 +467,21 @@ The console SHALL keep Claude as the single example for this iteration.
 - GIVEN the user activates **Copy all setup commands**
 - WHEN the copy action completes
 - THEN all seven commands SHALL be copied in sequence
+
+#### Scenario: WEB-GLIS-11.06 -- Copy all setup commands announces success
+
+- GIVEN the Connection tab of a running gateway
+- WHEN the user activates **Copy all setup commands** and the clipboard write succeeds
+- THEN the button SHALL show success feedback that clears by itself
+- AND a polite live region SHALL announce the success
+
+#### Scenario: WEB-GLIS-11.07 -- Copy all setup commands reports a failed or unavailable clipboard
+
+- GIVEN the Connection tab of a running gateway, and a clipboard write that is refused or a browser with no clipboard API
+- WHEN the user activates **Copy all setup commands**
+- THEN the button SHALL show the copy failure state and SHALL NOT show success feedback
+- AND a polite live region SHALL announce the failure and tell the user to copy each command manually or try again
+- AND every step command block SHALL stay available for a manual copy
 
 #### Scenario: WEB-GLIS-11.05 -- User-facing explanations are clear
 

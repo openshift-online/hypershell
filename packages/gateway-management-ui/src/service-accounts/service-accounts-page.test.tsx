@@ -622,6 +622,7 @@ describe("ServiceAccountsPage", () => {
     });
   });
 
+  // Verifies: WEB-GLIS-29.02
   it("shows recovery guidance when credential copy fails", async () => {
     const user = userEvent.setup();
     vi.spyOn(window.navigator.clipboard, "writeText").mockRejectedValue(
@@ -658,11 +659,13 @@ describe("ServiceAccountsPage", () => {
         name: "Copy OpenShell CLI setup commands",
       }),
     );
+    // The shared command block shows its inline alert and announces it.
     expect(
-      within(setupDialog).getAllByText(
-        "Couldn't copy to the clipboard. Copy the value manually or try again.",
+      await within(setupDialog).findAllByText(
+        "Couldn't copy to the clipboard. Select the command and copy it manually, or try again.",
       ),
     ).toHaveLength(2);
+    expect(within(setupDialog).queryByText("Copied")).toBeNull();
   });
 
   it("keeps form input and explains an uncertain create result", async () => {
@@ -797,7 +800,7 @@ describe("ServiceAccountsPage", () => {
     expect(screen.queryByRole("menuitem", { name: "Edit role" })).toBeNull();
   });
 
-  // Verifies: OSG-SACC-11.04
+  // Verifies: OSG-SACC-11.04, WEB-GLIS-29.06
   it("loads repeatable setup and confirms revoke and delete separately", async () => {
     const user = userEvent.setup();
     const userAccount: OpenShellGatewayServiceAccountRecord = {
@@ -825,6 +828,20 @@ describe("ServiceAccountsPage", () => {
       name: "Set up deploy-bot",
     });
     expect(within(setupDialog).getByText(/no longer available/u)).toBeTruthy();
+    // Each setup command is in the shared, highlighted command block, and
+    // its copy action names the command.
+    for (const name of [
+      "Copy workspace access command",
+      "Copy OpenShell CLI setup commands",
+      "Copy JWT exchange commands",
+    ]) {
+      expect(
+        within(setupDialog).getByRole("button", { hidden: true, name }),
+      ).toBeTruthy();
+    }
+    await waitFor(() => {
+      expect(setupDialog.querySelectorAll(".shiki")).toHaveLength(3);
+    });
     expect(
       within(setupDialog).getByText("Service account subject"),
     ).toBeTruthy();

@@ -1,4 +1,5 @@
 import {
+  Alert,
   ClipboardCopyButton,
   CodeBlock,
   CodeBlockAction,
@@ -19,6 +20,8 @@ const disallowed = /[^A-Za-z0-9_./:@%+=,-]+/g;
 const noLabels: Record<string, string> = {};
 const noMarkers: readonly string[] = [];
 const noValues: Record<string, string> = {};
+// How long the copy success feedback stays before it clears by itself.
+const copySuccessDuration = 1500;
 
 function ignoreFieldChange(): void {
   return undefined;
@@ -149,6 +152,12 @@ function SelectField({
  * `templateCommand` carries optional edit markers and is highlighted once.
  * `copyText` contains the resolved values and supplies the clipboard text.
  * A static command only needs `copyAriaLabel` and `copyText`.
+ *
+ * It is the only component for a copyable command (`command-output`,
+ * WEB-GLIS-29). A successful copy shows feedback on the copy action that clears
+ * by itself. A refused write, or a browser with no clipboard API, shows an
+ * inline danger alert below the command until the next copy attempt. A polite
+ * live region announces both results.
  */
 export function CommandBlock({
   copyAriaLabel,
@@ -171,17 +180,21 @@ export function CommandBlock({
 }) {
   const intl = useIntl();
   const id = useId();
-  const [copyResult, setCopyResult] = useState<"copied" | "error">();
-  const [parts, setParts] = useState<CommandPart[]>();
+  const [copyResult, setCopyResult] = useState<"copied" | "failed">();
+  const [highlighted, setHighlighted] = useState<{
+    parts: CommandPart[];
+    template: string;
+  }>();
+  const copyResetTimer = useRef<number | undefined>(undefined);
 
   // Highlight asynchronously so the plain command renders immediately and the
   // themed, editable markup swaps in once Shiki resolves. The template (marker
   // form) is stable, so this runs once per command shape.
   useEffect(() => {
     let active = true;
-    void highlightTemplate(templateCommand, markers).then((next) => {
+    void highlightTemplate(templateCommand, markers).then((parts) => {
       if (active) {
-        setParts(next);
+        setHighlighted({ parts, template: templateCommand });
       }
     });
     return () => {
@@ -189,95 +202,124 @@ export function CommandBlock({
     };
   }, [templateCommand, markers]);
 
+  useEffect(() => {
+    return () => {
+      window.clearTimeout(copyResetTimer.current);
+    };
+  }, []);
+
+  // Highlighted markup from an earlier command is never shown: until the
+  // current command is highlighted, the same text renders as plain code.
+  const parts =
+    highlighted?.template === templateCommand ? highlighted.parts : undefined;
+
   const handleCopy = async () => {
+    window.clearTimeout(copyResetTimer.current);
+    // A new attempt removes the previous result, so a repeated failure is
+    // announced again.
+    setCopyResult(undefined);
     try {
+      // A browser with no clipboard API throws here too, so clipboard
+      // unavailable shows the copy failure state.
       await navigator.clipboard.writeText(copyText);
       setCopyResult("copied");
+      copyResetTimer.current = window.setTimeout(() => {
+        setCopyResult(undefined);
+      }, copySuccessDuration);
     } catch {
-      setCopyResult("error");
+      setCopyResult("failed");
     }
   };
 
   return (
-    <CodeBlock
-      actions={
-        <CodeBlockAction>
-          <ClipboardCopyButton
-            aria-label={copyAriaLabel}
-            exitDelay={copyResult === "copied" ? 1500 : 600}
-            id={`${id}-copy-button`}
-            maxWidth="110px"
-            onClick={() => {
-              void handleCopy();
-            }}
-            onTooltipHidden={() => {
-              if (copyResult === "copied") {
-                setCopyResult(undefined);
-              }
-            }}
-            variant="plain"
-            title={
-              copyResult === "error"
-                ? intl.formatMessage(messages.clipboardCopyFailed)
-                : undefined
-            }
-          >
-            {copyResult === "copied"
-              ? intl.formatMessage(messages.copied)
-              : copyResult === "error"
-                ? intl.formatMessage(messages.clipboardCopyFailed)
+    <div>
+      <CodeBlock
+        actions={
+          <CodeBlockAction>
+            <ClipboardCopyButton
+              aria-label={copyAriaLabel}
+              exitDelay={copyResult === "copied" ? copySuccessDuration : 600}
+              id={`${id}-copy-button`}
+              maxWidth="110px"
+              onClick={() => {
+                void handleCopy();
+              }}
+              variant="plain"
+            >
+              {copyResult === "copied"
+                ? intl.formatMessage(messages.copied)
                 : intl.formatMessage(messages.copy)}
-          </ClipboardCopyButton>
-        </CodeBlockAction>
-      }
-    >
-      {parts ? (
-        <div className={styles.highlighted}>
-          <pre className="shiki">
-            <code>
-              {parts.map((part, index) => {
-                if (part.kind === "text") {
-                  return (
-                    <span className={part.className} key={index}>
-                      {part.value}
-                    </span>
-                  );
-                }
+            </ClipboardCopyButton>
+            <span
+              aria-atomic="true"
+              aria-live="polite"
+              className="pf-v6-screen-reader"
+            >
+              {copyResult === "copied"
+                ? intl.formatMessage(messages.copied)
+                : copyResult === "failed"
+                  ? intl.formatMessage(messages.commandCopyFailed)
+                  : ""}
+            </span>
+          </CodeBlockAction>
+        }
+      >
+        {parts ? (
+          <div className={styles.highlighted}>
+            <pre className="shiki">
+              <code>
+                {parts.map((part, index) => {
+                  if (part.kind === "text") {
+                    return (
+                      <span className={part.className} key={index}>
+                        {part.value}
+                      </span>
+                    );
+                  }
 
-                const options = selectOptions?.[part.marker];
-                if (options) {
+                  const options = selectOptions?.[part.marker];
+                  if (options) {
+                    return (
+                      <SelectField
+                        colorClassName={part.className}
+                        key={index}
+                        label={labels[part.marker] ?? ""}
+                        onChange={(value) => {
+                          onFieldChange(part.marker, value);
+                        }}
+                        options={options}
+                        value={values[part.marker] ?? ""}
+                      />
+                    );
+                  }
+
                   return (
-                    <SelectField
+                    <EditableField
                       colorClassName={part.className}
                       key={index}
                       label={labels[part.marker] ?? ""}
                       onChange={(value) => {
                         onFieldChange(part.marker, value);
                       }}
-                      options={options}
                       value={values[part.marker] ?? ""}
                     />
                   );
-                }
-
-                return (
-                  <EditableField
-                    colorClassName={part.className}
-                    key={index}
-                    label={labels[part.marker] ?? ""}
-                    onChange={(value) => {
-                      onFieldChange(part.marker, value);
-                    }}
-                    value={values[part.marker] ?? ""}
-                  />
-                );
-              })}
-            </code>
-          </pre>
-        </div>
-      ) : (
-        <CodeBlockCode id={id}>{copyText}</CodeBlockCode>
-      )}
-    </CodeBlock>
+                })}
+              </code>
+            </pre>
+          </div>
+        ) : (
+          <CodeBlockCode id={id}>{copyText}</CodeBlockCode>
+        )}
+      </CodeBlock>
+      {copyResult === "failed" ? (
+        <Alert
+          className={styles.copyFailure}
+          isInline
+          title={intl.formatMessage(messages.commandCopyFailed)}
+          variant="danger"
+        />
+      ) : null}
+    </div>
   );
 }

@@ -3,10 +3,6 @@ import {
   ActionListItem,
   Button,
   ClipboardCopy,
-  ClipboardCopyButton,
-  CodeBlock,
-  CodeBlockAction,
-  CodeBlockCode,
   Content,
   Divider,
   Dropdown,
@@ -20,12 +16,11 @@ import {
   Tooltip,
 } from "@patternfly/react-core";
 import { ExternalLinkAltIcon } from "@patternfly/react-icons";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { messages } from "../messages";
 import {
-  buildGatewayAddCommand,
   type GatewayConnection,
   isGatewayReadyToConnect,
 } from "./gateway-connections";
@@ -34,50 +29,6 @@ import { GatewayDeleteDialog } from "./gateway-delete-dialog";
 import { GatewayRenameDialog } from "./gateway-rename-dialog";
 import { GatewayStatus } from "./gateway-status";
 import styles from "./gateway-detail-header.module.css";
-
-export function GatewayCliCopy({ gateway }: { gateway: GatewayConnection }) {
-  const intl = useIntl();
-  const id = useId();
-  const [copied, setCopied] = useState(false);
-  const connectionCommand = buildGatewayAddCommand(gateway);
-
-  if (!connectionCommand) {
-    return null;
-  }
-
-  const handleCopy = () => {
-    void navigator.clipboard.writeText(connectionCommand);
-    setCopied(true);
-  };
-
-  return (
-    <CodeBlock
-      actions={
-        <CodeBlockAction>
-          <ClipboardCopyButton
-            aria-label={intl.formatMessage(messages.copyConnectionCommand, {
-              gatewayName: gateway.name,
-            })}
-            exitDelay={copied ? 1500 : 600}
-            id={`${id}-copy-button`}
-            maxWidth="110px"
-            onClick={handleCopy}
-            onTooltipHidden={() => {
-              setCopied(false);
-            }}
-            variant="plain"
-          >
-            {copied
-              ? intl.formatMessage(messages.copied)
-              : intl.formatMessage(messages.copy)}
-          </ClipboardCopyButton>
-        </CodeBlockAction>
-      }
-    >
-      <CodeBlockCode id={id}>{connectionCommand}</CodeBlockCode>
-    </CodeBlock>
-  );
-}
 
 export function GatewayEndpointCopy({
   gateway,

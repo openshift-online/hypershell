@@ -292,6 +292,10 @@ export function GatewayConnectionSteps({
 
   const copyAllCommands = async () => {
     window.clearTimeout(copyResetTimer.current);
+    // A new attempt removes the previous result, so a repeated failure is
+    // announced again. A browser with no clipboard API throws in the write
+    // below and shows the same failure state (WEB-GLIS-11.07).
+    setAllCommandsResult(undefined);
     try {
       await navigator.clipboard.writeText(allCommands);
       setAllCommandsResult("copied");
@@ -353,21 +357,32 @@ export function GatewayConnectionSteps({
           justifyContent={{ default: "justifyContentFlexEnd" }}
         >
           <FlexItem>
-            <span aria-live="polite">
-              <Button
-                icon={<CopyIcon />}
-                isDanger={allCommandsResult === "error"}
-                onClick={() => {
-                  void copyAllCommands();
-                }}
-                variant="secondary"
-              >
-                {allCommandsResult === "copied"
-                  ? intl.formatMessage(messages.copied)
-                  : allCommandsResult === "error"
-                    ? intl.formatMessage(messages.clipboardCopyFailed)
-                    : intl.formatMessage(messages.copyAllConnectionCommands)}
-              </Button>
+            <Button
+              icon={<CopyIcon />}
+              isDanger={allCommandsResult === "error"}
+              onClick={() => {
+                void copyAllCommands();
+              }}
+              variant="secondary"
+            >
+              {allCommandsResult === "copied"
+                ? intl.formatMessage(messages.copied)
+                : allCommandsResult === "error"
+                  ? intl.formatMessage(messages.clipboardCopyFailed)
+                  : intl.formatMessage(messages.copyAllConnectionCommands)}
+            </Button>
+            <span
+              aria-atomic="true"
+              aria-live="polite"
+              className="pf-v6-screen-reader"
+            >
+              {allCommandsResult === "copied"
+                ? intl.formatMessage(messages.copied)
+                : allCommandsResult === "error"
+                  ? intl.formatMessage(
+                      messages.copyAllConnectionCommandsFailed,
+                    )
+                  : ""}
             </span>
           </FlexItem>
         </Flex>
