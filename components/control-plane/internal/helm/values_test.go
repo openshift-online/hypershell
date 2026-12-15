@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -859,10 +860,11 @@ func TestBuild_VaultCredentialDriver(t *testing.T) {
 
 		// Projected vault-audience token via extraVolumes.
 		extraVolumes, _ := server["extraVolumes"].([]interface{})
-		if len(extraVolumes) != 1 {
-			t.Fatalf("hasCA=%v: expected 1 extraVolume, got %d", hasCA, len(extraVolumes))
+		// Index 0 is the database CA mount every gateway gets.
+		if len(extraVolumes) != 2 {
+			t.Fatalf("hasCA=%v: expected 2 extraVolumes (database CA, vault token), got %d", hasCA, len(extraVolumes))
 		}
-		vol, _ := extraVolumes[0].(map[string]interface{})
+		vol, _ := extraVolumes[1].(map[string]interface{})
 		if vol["name"] != "vault-sa-token" {
 			t.Errorf("extraVolume name = %v, want vault-sa-token", vol["name"])
 		}
@@ -881,10 +883,10 @@ func TestBuild_VaultCredentialDriver(t *testing.T) {
 		}
 
 		mounts, _ := server["extraVolumeMounts"].([]interface{})
-		if len(mounts) != 1 {
-			t.Fatalf("expected 1 extraVolumeMount, got %d", len(mounts))
+		if len(mounts) != 2 {
+			t.Fatalf("expected 2 extraVolumeMounts (database CA, vault token), got %d", len(mounts))
 		}
-		mount, _ := mounts[0].(map[string]interface{})
+		mount, _ := mounts[1].(map[string]interface{})
 		if mount["mountPath"] != "/var/run/secrets/vault" || mount["name"] != "vault-sa-token" {
 			t.Errorf("extraVolumeMount = %v, want name=vault-sa-token mountPath=/var/run/secrets/vault", mount)
 		}
@@ -917,8 +919,35 @@ func TestBuild_KekDbCredentialDriver(t *testing.T) {
 	if ks == nil || ks["enabled"] != false {
 		t.Errorf("kek-db: kubernetesSecrets.enabled should be false, got %v", ks)
 	}
-	if server["extraVolumes"] != nil {
-		t.Errorf("kek-db: no extraVolumes expected, got %v", server["extraVolumes"])
+	if vols, _ := server["extraVolumes"].([]interface{}); len(vols) != 1 {
+		t.Errorf("kek-db: only the database CA volume expected, got %v", server["extraVolumes"])
+	}
+}
+
+// TestBuild_DatabaseCAMount checks the gateway pod mounts the CA ConfigMap that
+// the tenant database uri's sslrootcert points into.
+// Verifies: OSG-DBS-04.01
+func TestBuild_DatabaseCAMount(t *testing.T) {
+	builder := ValuesBuilder{
+		Gateway:   GatewayConfig{WorkspaceMode: "shared", Image: "quay.io/test/gateway:latest"},
+		Namespace: "test-ns",
+	}
+	values, err := builder.Build()
+	if err != nil {
+		t.Fatalf("Build() returned error: %v", err)
+	}
+	server, _ := values["server"].(map[string]interface{})
+	vols, _ := server["extraVolumes"].([]interface{})
+	mounts, _ := server["extraVolumeMounts"].([]interface{})
+	if len(vols) != 1 || len(mounts) != 1 {
+		t.Fatalf("want one CA volume and mount, got %v / %v", vols, mounts)
+	}
+	cm, _ := vols[0].(map[string]interface{})["configMap"].(map[string]interface{})
+	if cm["name"] != DatabaseCAConfigMapName {
+		t.Errorf("volume ConfigMap = %v, want %s", cm["name"], DatabaseCAConfigMapName)
+	}
+	if mounts[0].(map[string]interface{})["mountPath"] != DatabaseCAMountDir {
+		t.Errorf("mountPath = %v, want %s", mounts[0], DatabaseCAMountDir)
 	}
 }
 
@@ -1216,6 +1245,11 @@ func TestBuild_WorkspaceModeRendersInChart(t *testing.T) {
 				// The chart defaults this to false for Kubernetes since upstream
 				// #5672; sandbox-service routing needs it on (OSG-ROUT-13).
 				"enable_gateway_service_routing = true",
+
+				// In-cluster clients reach sandbox services through OpenShell's
+				// internal routing domain in every mode, so the server
+				// certificate covers it, after the gateway's own names.
+				`server_sans = ["gateway.example.com", "*.openshell.localhost"]`, `- "*.openshell.localhost"`,
 			}
 			if mode == "managed" {
 				want = append(want, `gateway_id = "deadbeefdeadbeef"`)
@@ -1223,8 +1257,6 @@ func TestBuild_WorkspaceModeRendersInChart(t *testing.T) {
 			if mode == "operator" {
 				want = append(want, `operator_namespace_label = "hypershell.io/gateway=openshell-deadbeefdeadbeef"`, fmt.Sprintf("allow_driver_config = %t", tc.optIn))
 				want = append(want, fmt.Sprintf("[openshell.drivers.kubernetes.resource_admission]\n    enabled = %t", !tc.optIn), fmt.Sprintf("[openshell.gateway.mtls_auth]\n    enabled = %t", tc.optIn))
-				// The advertised service domain must also be covered by the server certificate.
-				want = append(want, `server_sans = ["gateway.example.com", "*.openshell.localhost"]`, `- "*.openshell.localhost"`)
 			}
 			for _, expected := range want {
 				if !strings.Contains(string(out), expected) {
@@ -1260,6 +1292,8 @@ func TestBuild_ServerDnsNames(t *testing.T) {
 	}
 
 	dnsNames := []string{"gw-test-ns.apps.example.com", "internal.example.com"}
+	// The internal service-routing SAN is appended after the gateway's names.
+	wantNames := []string{"gw-test-ns.apps.example.com", "internal.example.com", "*.openshell.localhost"}
 
 	tests := []struct {
 		name             string
@@ -1303,8 +1337,8 @@ func TestBuild_ServerDnsNames(t *testing.T) {
 
 			pkiNames := nested(values, "pkiInitJob", "serverDnsNames")
 			if tc.wantPkiInitNames {
-				if !reflect.DeepEqual(pkiNames, dnsNames) {
-					t.Errorf("pkiInitJob.serverDnsNames = %v, want %v", pkiNames, dnsNames)
+				if !reflect.DeepEqual(pkiNames, wantNames) {
+					t.Errorf("pkiInitJob.serverDnsNames = %v, want %v", pkiNames, wantNames)
 				}
 			} else if pkiNames != nil {
 				t.Errorf("pkiInitJob.serverDnsNames should be absent, got %v", pkiNames)
@@ -1312,11 +1346,48 @@ func TestBuild_ServerDnsNames(t *testing.T) {
 
 			certMgrNames := nested(values, "certManager", "serverDnsNames")
 			if tc.wantCertMgrNames {
-				if !reflect.DeepEqual(certMgrNames, dnsNames) {
-					t.Errorf("certManager.serverDnsNames = %v, want %v", certMgrNames, dnsNames)
+				if !reflect.DeepEqual(certMgrNames, wantNames) {
+					t.Errorf("certManager.serverDnsNames = %v, want %v", certMgrNames, wantNames)
 				}
 			} else if certMgrNames != nil {
 				t.Errorf("certManager.serverDnsNames should be absent, got %v", certMgrNames)
+			}
+		})
+	}
+}
+
+// TestBuild_InternalServiceRoutingSAN guards that every workspace mode covers
+// OpenShell's internal routing domain once, last, without changing the
+// caller's slice: in-cluster clients reach sandbox services as
+// <workspace>--<sandbox>.openshell.localhost on the gateway's TLS port.
+func TestBuild_InternalServiceRoutingSAN(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		names []string
+		want  []string
+	}{
+		{"appended after the gateway names", []string{"gw.example.com", "*.gw.example.com"},
+			[]string{"gw.example.com", "*.gw.example.com", "*.openshell.localhost"}},
+		{"not duplicated", []string{"*.openshell.localhost", "gw.example.com"},
+			[]string{"*.openshell.localhost", "gw.example.com"}},
+		{"added with no names", nil, []string{"*.openshell.localhost"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := slices.Clone(tc.names)
+			builder := ValuesBuilder{
+				Gateway:   GatewayConfig{WorkspaceMode: "managed", Image: "quay.io/test/gateway:latest", ServerDnsNames: input},
+				Namespace: "openshell-deadbeefdeadbeef",
+			}
+			values, err := builder.Build()
+			if err != nil {
+				t.Fatalf("Build() returned error: %v", err)
+			}
+			got := values["pkiInitJob"].(map[string]interface{})["serverDnsNames"]
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("pkiInitJob.serverDnsNames = %v, want %v", got, tc.want)
+			}
+			if !reflect.DeepEqual(input, tc.names) {
+				t.Errorf("Build() changed the caller's ServerDnsNames to %v", input)
 			}
 		})
 	}

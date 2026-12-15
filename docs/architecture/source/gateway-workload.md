@@ -35,7 +35,7 @@ graph TB
     SN -->|gRPC| GW
   end
   DB[(Gateway PostgreSQL server<br/>database + role gw_id)]
-  GW -->|--db-url, sslmode=require| DB
+  GW -->|--db-url, sslmode=verify-full| DB
   CERT[cert-manager] -.-> TLS
   AGENT[Agent Sandbox controller] -.-> S1
   style NS fill:#f5f8fa

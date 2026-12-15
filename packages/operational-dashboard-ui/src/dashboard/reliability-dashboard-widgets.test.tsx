@@ -7,7 +7,9 @@ import type { OperationalMetric } from "../application/dashboard-types";
 import { messages } from "../messages";
 import {
   ApiReliabilityTrendCard,
+  OidcClientSyncCard,
   ReliabilitySummaryCard,
+  StateAccuracyCard,
 } from "./reliability-dashboard-widgets";
 
 const messageCatalog = Object.fromEntries(
@@ -157,6 +159,7 @@ describe("ApiReliabilityTrendCard", () => {
       <ApiReliabilityTrendCard
         metric={requestRateMetric}
         title={requestRateTitle}
+        unavailableReason="no-data"
       />,
     );
 
@@ -169,6 +172,7 @@ describe("ApiReliabilityTrendCard", () => {
       <ApiReliabilityTrendCard
         metric={staleResourceStatusMetric}
         title={messages.widgetStaleResourceStatus.defaultMessage}
+        unavailableReason="no-data"
       />,
     );
 
@@ -184,12 +188,14 @@ describe("ApiReliabilityTrendCard", () => {
       <ApiReliabilityTrendCard
         metric={reconciliationLagMetric}
         title={messages.widgetReconciliationLag.defaultMessage}
+        unavailableReason="no-data"
       />,
     );
     renderWithIntl(
       <ApiReliabilityTrendCard
         metric={staleResourceStatusMetric}
         title={messages.widgetStaleResourceStatus.defaultMessage}
+        unavailableReason="no-data"
       />,
     );
 
@@ -203,6 +209,7 @@ describe("ApiReliabilityTrendCard", () => {
       <ApiReliabilityTrendCard
         metric={errorRateMetric}
         title={errorRateTitle}
+        unavailableReason="no-data"
       />,
     );
 
@@ -211,12 +218,51 @@ describe("ApiReliabilityTrendCard", () => {
     expect(screen.queryByText("Last 24 hours")).toBeNull();
   });
 
-  // Verifies: REL-DASH-10.01
+  // Verifies: REL-DASH-10.01, WEB-OPS-08
   it("renders the metric unavailable empty state when metric is missing", () => {
     renderWithIntl(
-      <ApiReliabilityTrendCard metric={undefined} title={latencyTitle} />,
+      <ApiReliabilityTrendCard
+        metric={undefined}
+        title={latencyTitle}
+        unavailableReason="load-failed"
+      />,
     );
 
     expect(screen.getByText("Metric unavailable")).toBeTruthy();
+    expect(screen.getByText("This metric couldn't be loaded.")).toBeTruthy();
+  });
+});
+
+describe("OidcClientSyncCard and StateAccuracyCard", () => {
+  // Verifies: WEB-OPS-08
+  it("uses the page reason when the metric is missing", () => {
+    renderWithIntl(
+      <OidcClientSyncCard metric={undefined} unavailableReason="load-failed" />,
+    );
+    renderWithIntl(
+      <StateAccuracyCard metric={undefined} unavailableReason="no-data" />,
+    );
+
+    expect(screen.getByText("This metric couldn't be loaded.")).toBeTruthy();
+    expect(screen.getByText("No data is available yet.")).toBeTruthy();
+  });
+
+  // Verifies: WEB-OPS-08
+  it("shows no data when the metric loaded without its details", () => {
+    renderWithIntl(
+      <OidcClientSyncCard
+        metric={{ id: "oidc-client-sync", value: "0" }}
+        unavailableReason="load-failed"
+      />,
+    );
+    renderWithIntl(
+      <StateAccuracyCard
+        metric={{ id: "state-accuracy", value: "0" }}
+        unavailableReason="load-failed"
+      />,
+    );
+
+    expect(screen.getAllByText("No data is available yet.")).toHaveLength(2);
+    expect(screen.queryByText("This metric couldn't be loaded.")).toBeNull();
   });
 });

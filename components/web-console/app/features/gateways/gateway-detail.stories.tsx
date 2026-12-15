@@ -1,4 +1,6 @@
 import type {
+  CiTrustOptions,
+  CiTrustRecord,
   EffectivePolicy,
   GatewayAccessDefaultWorkspace,
   GatewayAccessGrantRecord,
@@ -20,7 +22,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { IntlProvider } from "react-intl";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, spyOn, userEvent, within } from "storybook/test";
 
 const gateway: GatewayRecord = {
   activeSandboxCount: 3,
@@ -532,6 +534,128 @@ function effectivePolicies(globalMode: PolicyMode): GatewayEffectivePolicies {
   };
 }
 
+const ciTrustRecords: readonly CiTrustRecord[] = [
+  {
+    ciProviderId: "prov-github",
+    createdAt: "2026-12-01T10:00:00Z",
+    gatewayId: "payments-gateway",
+    id: "cit-payments-deploy",
+    name: "payments-deploy",
+    role: "openshell-user",
+    status: {
+      exchangeEndpoint: "https://ci-broker.example.com/v1/exchange",
+      workflowHint:
+        "- uses: openshift-online/hypershell-ci-login@v1\n  with:\n    gateway: payments-gateway",
+      workspace: "ci-payments-deploy",
+    },
+    subject: [
+      { key: "repository", value: "acme/payments" },
+      { key: "environment", value: "production" },
+      { key: "events", value: ["push", "workflow_dispatch"] },
+    ],
+    updatedAt: "2026-12-01T10:00:00Z",
+  },
+  {
+    ciProviderId: "prov-github",
+    createdAt: "2026-12-02T09:00:00Z",
+    gatewayId: "payments-gateway",
+    id: "cit-fullsend-main",
+    name: "fullsend-main",
+    registeredRepositoryId: "repo-fullsend",
+    repositoryId: "repo-fullsend",
+    repositoryRegistration: "repository_not_verified",
+    role: "openshell-admin",
+    status: {},
+    subject: [
+      { key: "repository", value: "acme/fullsend" },
+      { key: "ref", value: "refs/heads/main" },
+    ],
+    updatedAt: "2026-12-02T09:00:00Z",
+  },
+  {
+    ciProviderId: "prov-gitlab",
+    createdAt: "2026-12-03T08:00:00Z",
+    gatewayId: "payments-gateway",
+    id: "cit-ledger-release",
+    name: "ledger-release",
+    role: "openshell-user",
+    status: {
+      exchangeEndpoint: "https://ci-broker.example.com/v1/exchange",
+      workspace: "ci-ledger-release",
+    },
+    subject: [
+      { key: "project_path", value: "finance/ledger" },
+      { key: "ref_protected", value: true },
+    ],
+    updatedAt: "2026-12-03T08:00:00Z",
+  },
+];
+
+type CiTrustStoryState = "broker-unavailable" | "empty" | "manage" | "view";
+
+function ciTrustOptions(state: CiTrustStoryState): CiTrustOptions {
+  return {
+    allowedRoles: state === "view" ? [] : ["openshell-user", "openshell-admin"],
+    brokerAvailable: state !== "broker-unavailable",
+    canManage: state !== "view",
+    gatewayId: "payments-gateway",
+    providers: [
+      {
+        forge: "github",
+        id: "prov-github",
+        name: "github-actions",
+        ready: true,
+      },
+      { forge: "gitlab", id: "prov-gitlab", name: "gitlab-ci", ready: false },
+    ],
+    providersTotal: 2,
+  };
+}
+
+function withCiTrusts(
+  operations: GatewayOperations,
+  state: CiTrustStoryState,
+): GatewayOperations {
+  // The story keeps its own list so that create and delete show their result.
+  let records = state === "empty" ? [] : [...ciTrustRecords];
+  return {
+    ...operations,
+    createCiTrust: (input) => {
+      const created: CiTrustRecord = {
+        ciProviderId: input.ciProviderId,
+        createdAt: "2026-12-14T10:00:00Z",
+        gatewayId: input.gatewayId,
+        id: `cit-${String(records.length + 1)}`,
+        name: input.name ?? "acme-app-openshell-user",
+        role: input.role,
+        status: {},
+        subject: Object.entries(input.subject).map(([key, value]) => ({
+          key,
+          value: value as boolean | string | readonly string[],
+        })),
+        updatedAt: "2026-12-14T10:00:00Z",
+      };
+      records = [...records, created];
+      return Promise.resolve(created);
+    },
+    deleteCiTrust: (ciTrustId) => {
+      records = records.filter(({ id }) => id !== ciTrustId);
+      return Promise.resolve();
+    },
+    getCiTrustOptions: () => Promise.resolve(ciTrustOptions(state)),
+    listCiTrusts: (_gatewayId, request) =>
+      Promise.resolve({
+        items: records.slice(
+          (request.page - 1) * request.size,
+          request.page * request.size,
+        ),
+        page: request.page,
+        size: request.size,
+        total: records.length,
+      }),
+  };
+}
+
 const navigation: GatewayUiNavigation = {
   collectionHref: "/gateways",
   createHref: "/gateways/new",
@@ -550,6 +674,7 @@ const serviceAccountCreator = {
 
 function GatewayDetailProductionPreview({
   activeTab,
+  ciTrusts = "manage",
   createdByServiceAccount = false,
   defaultWorkspace,
   globalMode = "audit",
@@ -557,7 +682,14 @@ function GatewayDetailProductionPreview({
   serviceAccountDefaultWorkspace,
 }: {
   activeTab:
-    "details" | "connection" | "user-access" | "service-accounts" | "policies";
+    | "details"
+    | "connection"
+    | "user-access"
+    | "service-accounts"
+    | "policies"
+    | "ci-trusts";
+  /** What the CI trust options of the gateway allow (WEB-CIT-06, WEB-CIT-07). */
+  ciTrusts?: CiTrustStoryState;
   createdByServiceAccount?: boolean;
   /** The default-workspace state the access list reports after a grant. */
   defaultWorkspace?: GatewayAccessDefaultWorkspace["status"];
@@ -579,11 +711,14 @@ function GatewayDetailProductionPreview({
       }),
   );
   const operations = useMemo(() => {
-    const base = {
-      ...gatewayOperations,
-      getGatewayEffectivePolicies: () =>
-        Promise.resolve(effectivePolicies(globalMode)),
-    };
+    const base = withCiTrusts(
+      {
+        ...gatewayOperations,
+        getGatewayEffectivePolicies: () =>
+          Promise.resolve(effectivePolicies(globalMode)),
+      },
+      ciTrusts,
+    );
     const granted =
       defaultWorkspace === undefined
         ? base
@@ -591,7 +726,7 @@ function GatewayDetailProductionPreview({
     return serviceAccountDefaultWorkspace === undefined
       ? granted
       : withReleaseBot(granted, serviceAccountDefaultWorkspace);
-  }, [defaultWorkspace, globalMode, serviceAccountDefaultWorkspace]);
+  }, [ciTrusts, defaultWorkspace, globalMode, serviceAccountDefaultWorkspace]);
   return (
     <IntlProvider locale="en">
       <QueryClientProvider client={queryClient}>
@@ -640,6 +775,39 @@ export const UserAccess: Story = {
   args: { activeTab: "user-access" },
 };
 
+/**
+ * The browser refuses the clipboard write: the command block shows the inline
+ * failure alert and announces it, and never shows Copied (WEB-GLIS-29.02).
+ * This is the canonical copy failure example of the command-output pattern.
+ */
+export const ConnectionCopyFailure: Story = {
+  args: { activeTab: "connection" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", {
+        name: /Install the OpenShell CLI/u,
+      }),
+    );
+    // Spy after the first interaction, which can install the test clipboard.
+    const writeText = spyOn(navigator.clipboard, "writeText").mockRejectedValue(
+      new DOMException("Clipboard write refused", "NotAllowedError"),
+    );
+    await userEvent.click(
+      await canvas.findByRole("button", {
+        name: "Copy command for step 1, Install the OpenShell CLI",
+      }),
+    );
+    await expect(
+      await canvas.findByRole("heading", {
+        name: /Couldn't copy to the clipboard/u,
+      }),
+    ).toBeVisible();
+    await expect(canvas.queryByText("Copied")).toBeNull();
+    await expect(writeText).toHaveBeenCalled();
+  },
+};
+
 export const ServiceAccounts: Story = {
   args: { activeTab: "service-accounts" },
 };
@@ -657,6 +825,61 @@ export const PolicyDetailsDrawer: Story = {
     activeTab: "policies",
     globalMode: "audit",
     initialPolicyName: "gpu-sandbox-cap",
+  },
+};
+
+export const CiTrusts: Story = {
+  args: { activeTab: "ci-trusts" },
+  name: "CI trusts",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText("Requires environment production"),
+    ).toBeInTheDocument();
+    await expect(
+      canvas.getByText("Events: push, workflow_dispatch"),
+    ).toBeInTheDocument();
+  },
+};
+
+export const CiTrustsViewer: Story = {
+  args: { activeTab: "ci-trusts", ciTrusts: "view" },
+  name: "CI trusts viewer",
+};
+
+export const CiTrustsBrokerUnavailable: Story = {
+  args: { activeTab: "ci-trusts", ciTrusts: "broker-unavailable" },
+  name: "CI trusts broker unavailable",
+};
+
+export const CiTrustsEmpty: Story = {
+  args: { activeTab: "ci-trusts", ciTrusts: "empty" },
+  name: "CI trusts empty",
+};
+
+export const CiTrustCreate: Story = {
+  args: { activeTab: "ci-trusts" },
+  name: "Create CI trust",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Create CI trust" }),
+    );
+    const dialog = within(
+      await within(canvasElement.ownerDocument.body).findByRole("dialog"),
+    );
+    await userEvent.selectOptions(
+      dialog.getByLabelText(/^CI provider/u),
+      "prov-github",
+    );
+    await userEvent.click(dialog.getByRole("radio", { name: "Choose events" }));
+    await userEvent.type(
+      dialog.getByRole("textbox", { name: "Event name" }),
+      "push,release,",
+    );
+    await expect(
+      dialog.getByRole("button", { name: "Remove event release" }),
+    ).toBeInTheDocument();
   },
 };
 
@@ -908,4 +1131,64 @@ export const RemoveServiceAccountAccess: Story = {
       await body.findByRole("dialog", { name: "Remove access for fleet-bot?" }),
     ).toBeVisible();
   },
+};
+
+// The gateway request fails with the given kind, so the page shows only its
+// load state and a link back to the gateway list (WEB-GLIS-30).
+function GatewayDetailLoadFailurePreview({
+  kind,
+}: {
+  kind: "denied" | "not-found" | "unavailable";
+}) {
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: { refetchOnWindowFocus: false, retry: false },
+        },
+      }),
+  );
+  const operations = useMemo(
+    () => ({
+      ...gatewayOperations,
+      getGateway: () => Promise.reject(new GatewayOperationError(kind)),
+    }),
+    [kind],
+  );
+  return (
+    <IntlProvider locale="en">
+      <QueryClientProvider client={queryClient}>
+        <GatewayUiProvider
+          currentUser={currentUser}
+          gateways={operations}
+          navigation={navigation}
+        >
+          <GatewayPage gatewayId="payments-gateway" />
+        </GatewayUiProvider>
+      </QueryClientProvider>
+    </IntlProvider>
+  );
+}
+
+// Recoverable load failure: an inline danger alert with Retry (WEB-GLIS-30).
+export const LoadError: Story = {
+  name: "Load error",
+  // The custom render ignores args; meta requires activeTab on every story.
+  args: { activeTab: "details" },
+  render: () => <GatewayDetailLoadFailurePreview kind="unavailable" />,
+};
+
+// Denied: no Retry, because repeating the request cannot change the result.
+export const Denied: Story = {
+  // The custom render ignores args; meta requires activeTab on every story.
+  args: { activeTab: "details" },
+  render: () => <GatewayDetailLoadFailurePreview kind="denied" />,
+};
+
+// Not found: no Retry, and Go to gateways leads back to the list.
+export const NotFound: Story = {
+  name: "Not found",
+  // The custom render ignores args; meta requires activeTab on every story.
+  args: { activeTab: "details" },
+  render: () => <GatewayDetailLoadFailurePreview kind="not-found" />,
 };

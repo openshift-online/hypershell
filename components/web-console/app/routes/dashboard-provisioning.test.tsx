@@ -7,10 +7,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as DashboardUi from "@openshift-online/hypershell-operational-dashboard-ui";
 import type { BrowserSession } from "../adapters/session/session-adapter";
 
-const { getSessionMock, useGetMetricsDataMock } = vi.hoisted(() => ({
-  getSessionMock: vi.fn(),
-  useGetMetricsDataMock: vi.fn(),
-}));
+const { getSessionMock, provisioningPageMock, useGetMetricsDataMock } =
+  vi.hoisted(() => ({
+    getSessionMock: vi.fn(),
+    provisioningPageMock: vi.fn(),
+    useGetMetricsDataMock: vi.fn(),
+  }));
 
 vi.mock("../composition/session-composition", () => ({
   sessionGateway: { getSession: getSessionMock },
@@ -23,9 +25,10 @@ vi.mock("@openshift-online/hypershell-operational-dashboard-ui", async () => {
 
   return {
     ...actual,
-    ProvisioningDashboardPage: () => (
-      <div data-testid="provisioning-dashboard-page" />
-    ),
+    ProvisioningDashboardPage: (props: unknown) => {
+      provisioningPageMock(props);
+      return <div data-testid="provisioning-dashboard-page" />;
+    },
     useGetMetricsData: useGetMetricsDataMock,
   };
 });
@@ -35,6 +38,7 @@ import { englishMessages } from "../i18n/catalog";
 
 const metricsQuery = {
   data: { lastSuccessfulRefresh: new Date(), metrics: [] },
+  errorUpdateCount: 0,
   isFetching: false,
   isPending: false,
   refetch: vi.fn(),
@@ -87,6 +91,30 @@ describe("DashboardProvisioningRoute", () => {
       await screen.findByTestId("provisioning-dashboard-page"),
     ).toBeTruthy();
     expect(useGetMetricsDataMock).toHaveBeenCalled();
+  });
+
+  // provisioning-dashboard.spec.md FR-020: a Retry refetch of a query with no
+  // data resets it to pending; the load error stays with Retry disabled.
+  it("keeps the load error, not the spinner, while a Retry is in flight", async () => {
+    getSessionMock.mockResolvedValue(session(["platform:admin"]));
+    useGetMetricsDataMock.mockReturnValue({
+      ...metricsQuery,
+      data: undefined,
+      errorUpdateCount: 1,
+      isFetching: true,
+      isPending: true,
+    });
+
+    renderRoute();
+
+    await screen.findByTestId("provisioning-dashboard-page");
+    expect(provisioningPageMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        hasInitialLoadError: true,
+        isLoading: false,
+        isRefreshing: true,
+      }),
+    );
   });
 
   // provisioning-dashboard.spec.md FR-002: the dashboard-operator rule.

@@ -300,7 +300,7 @@ describe("PlatformServiceAccountDetailPage", () => {
     renderPage();
     expect(
       await screen.findByRole("heading", {
-        name: "You cannot view this platform service account",
+        name: "You can't view this platform service account",
       }),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
@@ -325,7 +325,7 @@ describe("PlatformServiceAccountDetailPage", () => {
     await queryClient.refetchQueries();
     expect(
       await screen.findByText(
-        "Could not refresh the platform service account",
+        "Couldn't refresh the platform service account",
         undefined,
         { timeout: 3000 },
       ),
@@ -856,14 +856,14 @@ describe("PlatformServiceAccountDetailPage", () => {
     expect(within(table).getAllByText("Not an owner")).toHaveLength(2);
     expect(
       screen.getByText(
-        /This account also has access to 2 other gateways that you cannot view\./u,
+        /This account also has access to 2 other gateways that you can't view\./u,
       ),
     ).toBeTruthy();
     expect(
       await screen.findByText("fleet-bot is the only owner of 2 gateways"),
     ).toBeTruthy();
     expect(
-      screen.getByText("You cannot view 1 of these gateways."),
+      screen.getByText("You can't view 1 of these gateways."),
     ).toBeTruthy();
     expect(operations.listPlatformServiceAccountOwners).not.toHaveBeenCalled();
   });
@@ -931,7 +931,7 @@ describe("PlatformServiceAccountDetailPage", () => {
     renderPage("gateways");
     expect(
       await screen.findByText(
-        /This account has access to 2 gateways that you cannot view\./u,
+        /This account has access to 2 gateways that you can't view\./u,
       ),
     ).toBeTruthy();
     expect(screen.queryByText("No gateway access yet")).toBeNull();
@@ -952,7 +952,7 @@ describe("PlatformServiceAccountDetailPage", () => {
     renderPage("gateways");
     expect(
       await screen.findByText(
-        "Could not check whether fleet-bot is the only owner of a gateway",
+        "Couldn't check whether fleet-bot is the only owner of a gateway",
         undefined,
         { timeout: 3000 },
       ),
@@ -1082,6 +1082,12 @@ describe("PlatformServiceAccountDetailPage repository-managed accounts", () => {
     expect(
       screen.getByText(/from the HyperShell CI token broker/u),
     ).toBeTruthy();
+    // The intro names the default events of a GitHub credential.
+    expect(
+      screen.getByText(
+        /no event list accepts only push, scheduled, and manually dispatched runs \(push, schedule, workflow_dispatch\)\. pull_request_target runs never get a token\./u,
+      ),
+    ).toBeTruthy();
     const table = screen.getByLabelText(
       "Federated credentials of fullsend-hosted",
     );
@@ -1089,8 +1095,8 @@ describe("PlatformServiceAccountDetailPage repository-managed accounts", () => {
     // Known keys in the order of PLAT-DATA-25, one per line.
     expect(subjectLines("fullsend-main")).toEqual([
       "Repository: openshift-online/hypershell",
-      "Environment: production",
-      "Workflow ref: acme/app/.github/workflows/ci.yml",
+      "Requires environment production",
+      "Workflow: acme/app/.github/workflows/ci.yml",
     ]);
     // A boolean is a localized yes or no; an unknown key keeps its name;
     // unset keys get no line.
@@ -1105,6 +1111,49 @@ describe("PlatformServiceAccountDetailPage repository-managed accounts", () => {
     expect(screen.queryByLabelText("Copy hsctl login command")).toBeNull();
     expect(document.body.textContent).not.toMatch(/hsctl login/u);
     expect(screen.getByText("This account has no client secret")).toBeTruthy();
+  });
+
+  // Verifies: WEB-PSA-25.10
+  it("shows the required environment and the listed events", async () => {
+    operations.getPlatformServiceAccount.mockResolvedValue(
+      repositoryAccount({
+        federatedCredentials: [
+          {
+            name: "fullsend-main",
+            provider: "github-actions",
+            subject: [
+              {
+                key: "events",
+                value: [
+                  "issues",
+                  "push",
+                  "schedule",
+                  "workflow_dispatch",
+                  "workflow_run",
+                ],
+              },
+              { key: "environment", value: "fullsend" },
+              { key: "repository", value: "openshift-online/hypershell" },
+            ],
+          },
+        ],
+      }),
+    );
+    renderPage();
+
+    await screen.findByText("fullsend-main");
+    // Event names are literal, in API order, after the other known keys.
+    expect(subjectLines("fullsend-main")).toEqual([
+      "Repository: openshift-online/hypershell",
+      "Requires environment fullsend",
+      "Events: issues, push, schedule, workflow_dispatch, workflow_run",
+    ]);
+    const row = screen.getByText("fullsend-main").closest("tr");
+    expect(row).not.toBeNull();
+    // Neither value can be changed from the console.
+    expect(within(row as HTMLElement).queryByRole("textbox")).toBeNull();
+    expect(within(row as HTMLElement).queryByRole("button")).toBeNull();
+    expect(within(row as HTMLElement).queryByRole("link")).toBeNull();
   });
 
   // Verifies: WEB-PSA-25
@@ -1249,7 +1298,7 @@ describe("PlatformServiceAccountDetailPage repository-managed accounts", () => {
     expect(await screen.findByText("fullsend-hosted is disabled")).toBeTruthy();
     expect(
       screen.getByText(
-        "It cannot get new tokens. Its gateway access, owners, and federated credentials are kept. The repository import does not enable it again, so only an owner or a platform admin can enable it.",
+        "It can't get new tokens. Its gateway access, owners, and federated credentials are kept. The repository import doesn't enable it again, so only an owner or a platform administrator can enable it.",
       ),
     ).toBeTruthy();
     expect(screen.queryByText(/enabling it needs no new secret/u)).toBeNull();

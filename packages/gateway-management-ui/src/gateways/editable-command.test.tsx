@@ -29,6 +29,31 @@ function Harness() {
   );
 }
 
+const copyFailedText =
+  "Couldn't copy to the clipboard. Select the command and copy it manually, or try again.";
+
+function StaticCommand({ command = "echo ok" }: { command?: string }) {
+  return (
+    <IntlProvider locale="en">
+      <CommandBlock copyAriaLabel="Copy static command" copyText={command} />
+    </IntlProvider>
+  );
+}
+
+function liveRegion(container: HTMLElement): HTMLElement {
+  const region = container.querySelector<HTMLElement>(
+    '.pf-v6-screen-reader[aria-live="polite"]',
+  );
+  if (!region) {
+    throw new Error("The command block has no live region.");
+  }
+  return region;
+}
+
+function failureAlert(container: HTMLElement): Element | null {
+  return container.querySelector(".pf-v6-c-alert.pf-m-danger");
+}
+
 async function fields(): Promise<HTMLElement[]> {
   return waitFor(() => {
     const found = screen.getAllByRole("textbox", { name: "Value (editable)" });
@@ -114,17 +139,118 @@ describe("CommandBlock", () => {
     expect(await navigator.clipboard.readText()).toBe("run --a prod --b prod");
   });
 
-  it("reports a failed copy operation", async () => {
+  // Verifies: WEB-GLIS-29.01
+  it("shows and announces copy success, then clears it by itself", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<StaticCommand />);
+
+    await user.click(
+      screen.getByRole("button", { name: "Copy static command" }),
+    );
+
+    expect(await navigator.clipboard.readText()).toBe("echo ok");
+    await waitFor(() => {
+      expect(liveRegion(container).textContent).toBe("Copied");
+    });
+    expect(failureAlert(container)).toBeNull();
+    await waitFor(
+      () => {
+        expect(liveRegion(container).textContent).toBe("");
+      },
+      { timeout: 3000 },
+    );
+  });
+
+  // Verifies: WEB-GLIS-29.02
+  it("keeps a failed copy visible and announced until a later copy succeeds", async () => {
     const user = userEvent.setup();
     const clipboardWrite = vi
       .spyOn(navigator.clipboard, "writeText")
-      .mockRejectedValue(new Error("denied"));
-    render(<Harness />);
+      .mockRejectedValueOnce(new Error("denied"));
+    const { container } = render(<Harness />);
+    const copyButton = screen.getByRole("button", { name: "Copy the command" });
 
-    await user.click(screen.getByRole("button", { name: "Copy the command" }));
+    await user.click(copyButton);
 
-    const copyButton = await screen.findByTitle("Copy failed");
-    expect(copyButton).toBeTruthy();
+    await waitFor(() => {
+      expect(failureAlert(container)?.textContent).toContain(copyFailedText);
+    });
+    expect(liveRegion(container).textContent).toBe(copyFailedText);
+    expect(screen.queryByText("Copied")).toBeNull();
+    // The command stays visible for a manual copy.
+    expect(container.querySelector("code")?.textContent).toBe(
+      "run --a alpha --b alpha",
+    );
+
+    await user.click(copyButton);
+
+    await waitFor(() => {
+      expect(failureAlert(container)).toBeNull();
+      expect(liveRegion(container).textContent).toBe("Copied");
+    });
     clipboardWrite.mockRestore();
+  });
+
+  // Verifies: WEB-GLIS-29.03
+  it("shows the copy failure state when the browser has no clipboard API", async () => {
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: undefined,
+    });
+    try {
+      const { container } = render(<StaticCommand />);
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Copy static command" }),
+      );
+
+      await waitFor(() => {
+        expect(failureAlert(container)?.textContent).toContain(copyFailedText);
+      });
+      expect(liveRegion(container).textContent).toBe(copyFailedText);
+      expect(screen.queryByText("Copied")).toBeNull();
+    } finally {
+      if (original) {
+        Object.defineProperty(navigator, "clipboard", original);
+      } else {
+        Reflect.deleteProperty(navigator, "clipboard");
+      }
+    }
+  });
+
+  // Verifies: WEB-GLIS-29.04
+  it("shows the same multi-line text before and after highlighting", async () => {
+    const user = userEvent.setup();
+    const command = "export A=1\nopenshell gateway add \\\n  --name gw";
+    const { container } = render(<StaticCommand command={command} />);
+
+    // The plain form renders first, with the same characters and line breaks.
+    expect(container.querySelector("code")?.textContent).toBe(command);
+    await waitFor(() => {
+      expect(container.querySelector(".shiki code")?.textContent).toBe(command);
+    });
+
+    await user.click(
+      screen.getByRole("button", { name: "Copy static command" }),
+    );
+    expect(await navigator.clipboard.readText()).toBe(command);
+  });
+
+  // Verifies: WEB-GLIS-29.04
+  it("never shows highlighted markup from an earlier command", async () => {
+    const { container, rerender } = render(<StaticCommand />);
+    await waitFor(() => {
+      expect(container.querySelector(".shiki")?.textContent).toBe("echo ok");
+    });
+
+    rerender(<StaticCommand command="echo changed" />);
+
+    expect(container.querySelector("code")?.textContent).toBe("echo changed");
+    await waitFor(() => {
+      expect(container.querySelector(".shiki")?.textContent).toBe(
+        "echo changed",
+      );
+    });
   });
 });

@@ -1692,3 +1692,244 @@ describe("gateway access platform service account adapter", () => {
     });
   });
 });
+
+describe("gateway CI trusts adapter", () => {
+  function sdkError(statusCode: number, reason = "refused") {
+    return new SDKAPIError({
+      code: "error",
+      href: "",
+      id: "",
+      kind: "Error",
+      operation_id: "op-cit",
+      reason,
+      status_code: statusCode,
+    });
+  }
+
+  // Verifies: WEB-CIT-02, WEB-CIT-03, WEB-CIT-11, WEB-CIT-14
+  it("lists one server page of a gateway's CI trusts and keeps every subject key", async () => {
+    const request = vi.fn(() =>
+      Promise.resolve({
+        items: [
+          {
+            ci_provider_id: "prov-1",
+            created_at: "2026-12-01T00:00:00Z",
+            gateway_id: "gw'1",
+            id: "cit-1",
+            name: "acme-app-ci",
+            repository_id: "",
+            repository_registration: "repository_not_verified",
+            registered_repository_id: "R1",
+            role: "openshell-user",
+            status: {
+              exchange_endpoint: "https://broker.example/exchange",
+              workflow_hint: "uses: hypershell/login@v1",
+              workspace: "ci",
+            },
+            subject: {
+              environment: "production",
+              events: ["push", "workflow_dispatch"],
+              future_key: "kept",
+              ref_protected: true,
+              repository: "acme/app",
+            },
+            updated_at: "2026-12-01T00:00:00Z",
+          },
+        ],
+        kind: "CITrustList",
+        page: 2,
+        size: 20,
+        total: 21,
+      }),
+    );
+    const adapter = createGatewayControlPlaneAdapter(gatewayApiFactory, () => ({
+      request,
+    }));
+
+    const page = await adapter.listCiTrusts?.(
+      "gw'1",
+      { page: 2, size: 20 },
+      context,
+    );
+
+    expect(request).toHaveBeenCalledWith(
+      "GET",
+      `/api/hypershell/ext/ci_trusts?${new URLSearchParams({
+        orderBy: "name asc",
+        page: "2",
+        search: "gateway_id = 'gw''1'",
+        size: "20",
+      }).toString()}`,
+      { signal: undefined },
+    );
+    expect(page?.total).toBe(21);
+    const trust = page?.items[0];
+    expect(trust?.repositoryId).toBeUndefined();
+    expect(trust?.registeredRepositoryId).toBe("R1");
+    expect(trust?.repositoryRegistration).toBe("repository_not_verified");
+    expect(trust?.status).toEqual({
+      exchangeEndpoint: "https://broker.example/exchange",
+      workflowHint: "uses: hypershell/login@v1",
+      workspace: "ci",
+    });
+    expect(trust?.subject).toEqual([
+      { key: "environment", value: "production" },
+      { key: "events", value: ["push", "workflow_dispatch"] },
+      { key: "future_key", value: "kept" },
+      { key: "ref_protected", value: true },
+      { key: "repository", value: "acme/app" },
+    ]);
+  });
+
+  // Verifies: WEB-CIT-07, WEB-CIT-08
+  it("reads the CI trust options of a gateway", async () => {
+    const request = vi.fn(() =>
+      Promise.resolve({
+        allowed_roles: ["openshell-user", "openshell-admin"],
+        broker_available: true,
+        can_manage: true,
+        gateway_id: "gw-1",
+        providers: [
+          {
+            forge: "github",
+            id: "prov-1",
+            name: "github-actions",
+            ready: true,
+          },
+          { forge: "svn", id: "prov-2", name: "odd", ready: false },
+        ],
+        providers_total: 2,
+      }),
+    );
+    const adapter = createGatewayControlPlaneAdapter(gatewayApiFactory, () => ({
+      request,
+    }));
+
+    const options = await adapter.getCiTrustOptions?.("gw-1", context);
+
+    expect(request).toHaveBeenCalledWith(
+      "GET",
+      "/api/hypershell/ext/ci_trusts/options?gateway_id=gw-1",
+      { signal: undefined },
+    );
+    expect(options).toEqual({
+      allowedRoles: ["openshell-user", "openshell-admin"],
+      brokerAvailable: true,
+      canManage: true,
+      gatewayId: "gw-1",
+      providers: [
+        { forge: "github", id: "prov-1", name: "github-actions", ready: true },
+        { id: "prov-2", name: "odd", ready: false },
+      ],
+      providersTotal: 2,
+    });
+  });
+
+  // Verifies: WEB-CIT-08, WEB-CIT-09
+  it("creates a CI trust with a snake_case body and no empty name", async () => {
+    const request = vi.fn(() =>
+      Promise.resolve({
+        ci_provider_id: "prov-1",
+        gateway_id: "gw-1",
+        id: "cit-2",
+        name: "derived",
+        role: "openshell-user",
+        status: {},
+        subject: { events: ["push"], repository: "acme/app" },
+      }),
+    );
+    const adapter = createGatewayControlPlaneAdapter(gatewayApiFactory, () => ({
+      request,
+    }));
+
+    const trust = await adapter.createCiTrust?.(
+      {
+        ciProviderId: "prov-1",
+        gatewayId: "gw-1",
+        role: "openshell-user",
+        subject: { events: ["push"], repository: "acme/app" },
+      },
+      context,
+    );
+
+    expect(request).toHaveBeenCalledWith(
+      "POST",
+      "/api/hypershell/ext/ci_trusts",
+      {
+        body: {
+          ci_provider_id: "prov-1",
+          gateway_id: "gw-1",
+          role: "openshell-user",
+          subject: { events: ["push"], repository: "acme/app" },
+        },
+        signal: undefined,
+      },
+    );
+    expect(trust?.name).toBe("derived");
+    expect(trust?.status).toEqual({});
+  });
+
+  // Verifies: WEB-CIT-08
+  it.each([
+    [400, "invalid", "event_not_allowed: subject.events: pull_request_target"],
+    [403, "denied", "refused"],
+    [409, "conflict", "refused"],
+    [503, "unavailable", "refused"],
+  ] as const)(
+    "maps a %s create refusal to %s",
+    async (statusCode, kind, reason) => {
+      const adapter = createGatewayControlPlaneAdapter(
+        gatewayApiFactory,
+        () => ({
+          request: () => Promise.reject(sdkError(statusCode, reason)),
+        }),
+      );
+
+      const failure: unknown = await adapter
+        .createCiTrust?.(
+          {
+            ciProviderId: "prov-1",
+            gatewayId: "gw-1",
+            role: "openshell-user",
+            subject: { repository: "acme/app" },
+          },
+          context,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(GatewayOperationError);
+      expect(failure).toMatchObject({ kind, operationId: "op-cit" });
+      if (statusCode === 400) {
+        expect(failure).toMatchObject({ detail: reason });
+      }
+    },
+  );
+
+  // Verifies: WEB-CIT-10
+  it("deletes a CI trust and maps a missing trust to not-found", async () => {
+    const request = vi.fn(() => Promise.resolve(undefined));
+    const adapter = createGatewayControlPlaneAdapter(gatewayApiFactory, () => ({
+      request,
+    }));
+
+    await adapter.deleteCiTrust?.("cit/1", context);
+
+    expect(request).toHaveBeenCalledWith(
+      "DELETE",
+      "/api/hypershell/ext/ci_trusts/cit%2F1",
+      { signal: undefined },
+    );
+
+    const missing = createGatewayControlPlaneAdapter(gatewayApiFactory, () => ({
+      request: () => Promise.reject(sdkError(404)),
+    }));
+    await expect(
+      missing.deleteCiTrust?.("cit-1", context),
+    ).rejects.toMatchObject({ kind: "not-found" });
+  });
+
+  it("omits the CI trust operations without a policy transport", () => {
+    expect("listCiTrusts" in controlPlane).toBe(false);
+    expect("createCiTrust" in controlPlane).toBe(false);
+  });
+});

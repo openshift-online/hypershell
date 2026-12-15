@@ -122,6 +122,7 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**GetAgentWorkspace**](docs/DefaultAPI.md#getagentworkspace) | **Get** /api/hypershell/ext/agent_workspaces/{id} | Get an agent workspace by ID
 *DefaultAPI* | [**GetCIProvider**](docs/DefaultAPI.md#getciprovider) | **Get** /api/hypershell/ext/ci_providers/{id} | Get a CI provider by ID
 *DefaultAPI* | [**GetCITrust**](docs/DefaultAPI.md#getcitrust) | **Get** /api/hypershell/ext/ci_trusts/{id} | Get a CI trust by ID
+*DefaultAPI* | [**GetCITrustOptions**](docs/DefaultAPI.md#getcitrustoptions) | **Get** /api/hypershell/ext/ci_trusts/options | CI trust options of a gateway
 *DefaultAPI* | [**GetGateway**](docs/DefaultAPI.md#getgateway) | **Get** /api/hypershell/v1/gateways/{id} | Get an gateway by id
 *DefaultAPI* | [**GetGatewayEffectivePolicies**](docs/DefaultAPI.md#getgatewayeffectivepolicies) | **Get** /api/hypershell/v1/gateways/{gateway_id}/effective_policies | Read the platform policies, fleet defaults, global mode, and audit findings for one gateway
 *DefaultAPI* | [**GetGatewayPlacementAvailability**](docs/DefaultAPI.md#getgatewayplacementavailability) | **Post** /api/hypershell/v1/gateways/placement-availability | Returns current placement eligibility for a batch of selectors
@@ -214,6 +215,8 @@ Class | Method | HTTP request | Description
  - [CITrustAllOfStatus](docs/CITrustAllOfStatus.md)
  - [CITrustAllOfSubject](docs/CITrustAllOfSubject.md)
  - [CITrustList](docs/CITrustList.md)
+ - [CITrustOptions](docs/CITrustOptions.md)
+ - [CITrustOptionsProvider](docs/CITrustOptionsProvider.md)
  - [CITrustPatchRequest](docs/CITrustPatchRequest.md)
  - [CITrustPatchRequestSubject](docs/CITrustPatchRequestSubject.md)
  - [EffectivePolicy](docs/EffectivePolicy.md)
@@ -316,6 +319,7 @@ Class | Method | HTTP request | Description
  - [ProviderSpecList](docs/ProviderSpecList.md)
  - [ProviderSpecPatchRequest](docs/ProviderSpecPatchRequest.md)
  - [Repository](docs/Repository.md)
+ - [RepositoryImportedResources](docs/RepositoryImportedResources.md)
  - [RepositoryList](docs/RepositoryList.md)
  - [RepositoryPatchRequest](docs/RepositoryPatchRequest.md)
  - [RepositoryPullRequest](docs/RepositoryPullRequest.md)

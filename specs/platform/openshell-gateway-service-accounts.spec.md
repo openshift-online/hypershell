@@ -863,7 +863,7 @@ The toolbar SHALL provide search, result count, and pagination. It SHALL NOT pro
 
 Search SHALL wait 300 milliseconds after the last input change. A new search SHALL cancel the old request and reset the page to one. Wildcard characters SHALL pass to the API as literal text.
 
-The UI SHALL distinguish an empty gateway from a search with no matches. The empty state SHALL retain the create action. The no-match state SHALL provide an action that clears the filters. A collection error SHALL provide a retry action without clearing the current view state. Manual refresh SHALL preserve the current filters, sort, and page.
+The UI SHALL distinguish an empty gateway from a search with no matches. The empty state SHALL offer the create action when the caller can create an account (`can_create` is `true`) and SHALL show its explanation with no action otherwise; the toolbar create action is unaffected (`web-console/gateway-list-detail.spec.md`, WEB-GLIS-31). The no-match state SHALL provide an action that clears the filters. A collection error SHALL provide a retry action without clearing the current view state. Manual refresh SHALL preserve the current filters, sort, and page.
 
 The UI SHALL use the server-provided `capabilities` object for the create action, role choices, and account-scope explanation. It SHALL NOT infer authorization from visible rows, session roles, or hidden controls. When `can_create` is `false`, the create action SHALL be disabled and SHALL explain that the caller lacks permission.
 

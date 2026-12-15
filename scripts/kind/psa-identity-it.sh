@@ -2,13 +2,19 @@
 # Real-Keycloak integration test of the client of an imported
 # PlatformServiceAccount on the Kind development cluster
 # (specs/platform/platform-service-accounts.spec.md, PLAT-PSA-18,
-# PLAT-PSA-29.02, PLAT-PSA-29.03).
+# PLAT-PSA-18.02, PLAT-PSA-29.02, PLAT-PSA-29.03, PLAT-PSA-29.21,
+# PLAT-PSA-29.22).
 #
 # The test shows the issuer-and-subject lookup of Keycloak federated client
 # authentication against the real Kind Keycloak and the real Kind API server:
 # a client secret never authenticates an imported client, the token of another
 # account's ServiceAccount (or of the API server's own ServiceAccount) is
 # refused, and each account authenticates only with its own ServiceAccount.
+# The realm has Keycloak's built-in service_account, basic, and organization
+# client scopes, as a deployed realm does, and each imported client keeps no
+# default client scope although Keycloak links service_account on its writes.
+# The control plane's administrator client converges the clients without an
+# identity-provider role; the script fails when that client has one.
 #
 # The script prepares what the platform realm configuration (hypershell-gitops)
 # provides in a real deployment, then runs the Go test with
@@ -118,6 +124,125 @@ kc_admin() {
   curl "${args[@]}"
 }
 
+# The control plane's own Keycloak administrator client converges the imported
+# clients, as it does in a deployment.
+provisioner_id="$(kube get secret hypershell-keycloak-admin -n "${KIND_NAMESPACE}" -o jsonpath='{.data.client-id}' | base64 -d)"
+provisioner_secret="$(kube get secret hypershell-keycloak-admin -n "${KIND_NAMESPACE}" -o jsonpath='{.data.client-secret}' | base64 -d)"
+if [[ -z "${provisioner_id}" || -z "${provisioner_secret}" ]]; then
+  error "Secret hypershell-keycloak-admin in ${KIND_NAMESPACE} has no client-id or client-secret"
+  exit 1
+fi
+
+# kc_admin_json METHOD PATH JQ_FILTER - prints the filter result of a 200
+# response; fails with the HTTP status for any other response.
+kc_admin_json() {
+  local method="$1" path="$2" filter="$3" status
+  status="$(kc_admin "${method}" "${path}")"
+  if [[ "${status}" != "200" ]]; then
+    error "${method} ${path} returned HTTP ${status}"
+    return 1
+  fi
+  jq -r "${filter}" "${TMP_DIR}/response.json"
+}
+
+# The control plane converges imported clients without any identity-provider
+# role (PLAT-PSA-29.21): fail, before the realm is changed, when its
+# administrator client still has one, so the test below proves the clients
+# converge without it.
+header "Checking that ${provisioner_id} has no identity-provider role"
+realm_management_uuid="$(kc_admin_json GET "/clients?clientId=realm-management" '.[0].id // empty')"
+provisioner_uuid="$(kc_admin_json GET "/clients?clientId=${provisioner_id}" '.[0].id // empty')"
+if [[ -z "${realm_management_uuid}" || -z "${provisioner_uuid}" ]]; then
+  error "the realm has no realm-management client or no client ${provisioner_id}"
+  exit 1
+fi
+provisioner_user_id="$(kc_admin_json GET "/clients/${provisioner_uuid}/service-account-user" '.id // empty')"
+if [[ -z "${provisioner_user_id}" ]]; then
+  error "the client ${provisioner_id} has no service-account user"
+  exit 1
+fi
+# composite lists the effective roles, including roles of a composite role.
+idp_roles="$(kc_admin_json GET "/users/${provisioner_user_id}/role-mappings/clients/${realm_management_uuid}/composite" \
+  '[.[].name | select(. == "view-identity-providers" or . == "manage-identity-providers")] | join(", ")')"
+if [[ -n "${idp_roles}" ]]; then
+  error "${provisioner_id} holds ${idp_roles}; the control plane must converge imported clients without an identity-provider role (PLAT-PSA-29.21). A realm imported before this change keeps the role: redeploy, or restart the Keycloak deployment in ${KEYCLOAK_NAMESPACE} to import the current realm"
+  exit 1
+fi
+success "${provisioner_id} has no identity-provider role"
+
+# PLAT-PSA-18.02: the realm has Keycloak's built-in client scopes of a deployed
+# (upgrade-migrated) realm, outside the realm default lists, so the Go test
+# below shows PLAT-PSA-29.22 against the client scopes of the deployed realms.
+header "Checking the built-in client scopes of the ${REALM} realm"
+realm_scopes="$(kc_admin_json GET "/client-scopes" '[.[].name] | join(",")')"
+for scope in service_account basic organization; do
+  if [[ ",${realm_scopes}," != *",${scope},"* ]]; then
+    error "the realm has no client scope ${scope} (PLAT-PSA-18.02). A realm imported before this change lacks it: redeploy, or restart the Keycloak deployment in ${KEYCLOAK_NAMESPACE} to import the current realm"
+    exit 1
+  fi
+done
+for list in default-default-client-scopes default-optional-client-scopes; do
+  linked="$(kc_admin_json GET "/${list}" \
+    '[.[].name | select(. == "service_account" or . == "basic" or . == "organization")] | join(", ")')"
+  if [[ -n "${linked}" ]]; then
+    error "the realm ${list} list contains ${linked}; the built-in scopes must not be realm defaults (PLAT-PSA-18.02)"
+    exit 1
+  fi
+done
+success "the realm has service_account, basic, and organization, and none is a realm default"
+
+# jwt_claims TOKEN - prints the JSON payload of a JWT without verifying it.
+jwt_claims() {
+  local payload
+  payload="$(printf '%s' "$1" | cut -d. -f2 | tr '_-' '/+')"
+  while (( ${#payload} % 4 )); do
+    payload+="="
+  done
+  printf '%s' "${payload}" | base64 -d
+}
+
+# The tokens of the other realm clients keep the claims that the platform reads
+# (PLAT-PSA-18.02): the control plane registers its ManagedCluster with `sub`
+# and the managed-cluster-registrar realm role, and the administrator client
+# needs a subject. The console and e2e suites check the user clients.
+header "Checking the claims of the realm's service-account client tokens"
+control_plane_uuid="$(kc_admin_json GET "/clients?clientId=hypershell-control-plane" '.[0].id // empty')"
+if [[ -z "${control_plane_uuid}" ]]; then
+  error "the realm has no client hypershell-control-plane"
+  exit 1
+fi
+control_plane_secret="$(kc_admin_json GET "/clients/${control_plane_uuid}/client-secret" '.value // empty')"
+for pair in "hypershell-control-plane:${control_plane_secret}" "${provisioner_id}:${provisioner_secret}"; do
+  client="${pair%%:*}"
+  # The secret goes to curl in a 0600 file, not on its command line.
+  (umask 077 && printf '%s' "${pair#*:}" >"${TMP_DIR}/client-secret")
+  access_token=""
+  if token_response="$(curl -fsS "${KEYCLOAK_URL}/realms/${REALM}/protocol/openid-connect/token" \
+    --data-urlencode "grant_type=client_credentials" \
+    --data-urlencode "client_id=${client}" \
+    --data-urlencode "client_secret@${TMP_DIR}/client-secret")"; then
+    access_token="$(jq -r '.access_token // empty' <<<"${token_response}")"
+  fi
+  rm -f "${TMP_DIR}/client-secret"
+  unset token_response
+  if [[ -z "${access_token}" ]]; then
+    error "could not get a token for ${client}"
+    exit 1
+  fi
+  claims="$(jwt_claims "${access_token}")"
+  if [[ -z "$(jq -r '.sub // empty' <<<"${claims}")" ]]; then
+    error "the token of ${client} has no sub claim"
+    exit 1
+  fi
+  if [[ "${client}" == "hypershell-control-plane" ]] &&
+    ! jq -e '(.realm_access.roles // []) | index("managed-cluster-registrar")' <<<"${claims}" >/dev/null; then
+    error "the token of hypershell-control-plane lacks the managed-cluster-registrar realm role"
+    exit 1
+  fi
+done
+unset access_token claims control_plane_secret pair
+success "the service-account client tokens carry sub and the registrar role"
+
 header "Ensuring the realm's \"${IDP_ALIAS}\" identity provider trusts ${SA_ISSUER}"
 idp="$(jq -cn --arg alias "${IDP_ALIAS}" --arg issuer "${SA_ISSUER}" \
   '{alias: $alias, providerId: "kubernetes", enabled: true, config: {issuer: $issuer}}')"
@@ -151,15 +276,6 @@ case "${status}" in
     exit 1
     ;;
 esac
-
-# The control plane's own Keycloak administrator client converges the imported
-# clients, as it does in a deployment.
-provisioner_id="$(kube get secret hypershell-keycloak-admin -n "${KIND_NAMESPACE}" -o jsonpath='{.data.client-id}' | base64 -d)"
-provisioner_secret="$(kube get secret hypershell-keycloak-admin -n "${KIND_NAMESPACE}" -o jsonpath='{.data.client-secret}' | base64 -d)"
-if [[ -z "${provisioner_id}" || -z "${provisioner_secret}" ]]; then
-  error "Secret hypershell-keycloak-admin in ${KIND_NAMESPACE} has no client-id or client-secret"
-  exit 1
-fi
 
 header "Running the imported-client integration test against the Kind Keycloak"
 HYPERSHELL_REQUIRE_PSA_IDENTITY_IT=1 \

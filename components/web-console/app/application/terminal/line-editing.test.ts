@@ -88,6 +88,7 @@ describe("line editing", () => {
         "--placement-selector",
         "network/public",
       ],
+      hereDocument: null,
       kind: "run",
     });
   });

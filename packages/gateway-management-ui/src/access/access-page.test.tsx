@@ -255,7 +255,7 @@ describe("AccessPage", () => {
     expect(screen.getByText("Unavailable")).toBeTruthy();
     expect(screen.getByText("All workspaces")).toBeTruthy();
     expect(screen.queryByText("None")).toBeNull();
-    expect(screen.queryByText("Access could not be loaded")).toBeNull();
+    expect(screen.queryByText("Couldn't load access")).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Filter by workspace" }),
     ).toBeNull();
@@ -323,7 +323,7 @@ describe("AccessPage", () => {
 
     await user1.type(
       screen.getByRole("textbox", {
-        name: "Find people or service accounts...",
+        name: "Find people or service accounts",
       }),
       "ali",
     );
@@ -659,22 +659,23 @@ describe("AccessPage", () => {
     const resultDialog = screen.getByRole("dialog", { name: "Access granted" });
     expect(within(resultDialog).getByText("Access granted.")).toBeTruthy();
     expect(resultDialog.textContent).not.toContain("can now use");
-    const collapsedCommand = within(resultDialog).getByText(
-      /openshell workspace member add/u,
-    );
+    // The command text may be split into highlighted tokens, so the tests
+    // locate the block by its copy action and read the text content.
+    const collapsedCommand = within(resultDialog).getByRole("button", {
+      hidden: true,
+      name: "Copy workspace access command",
+    });
     expect(collapsedCommand.closest("[hidden]")).toBeTruthy();
     await user1.click(
       within(resultDialog).getByRole("button", {
         name: "Advanced: add to another workspace",
       }),
     );
-    expect(
-      within(resultDialog).getByText(/openshell workspace member add/u),
-    ).toBeTruthy();
-    expect(within(resultDialog).getByText(/--subject sub-dana/u)).toBeTruthy();
-    expect(
-      within(resultDialog).getByText(/WORKSPACE_NAME='default'/u),
-    ).toBeTruthy();
+    expect(resultDialog.textContent).toContain(
+      "openshell workspace member add",
+    );
+    expect(resultDialog.textContent).toContain("--subject sub-dana");
+    expect(resultDialog.textContent).toContain("WORKSPACE_NAME='default'");
   });
 
   it("shows grant success while the access list refresh is pending", async () => {
@@ -723,7 +724,7 @@ describe("AccessPage", () => {
     await user1.click(await screen.findByText(/Dana Scully/u));
     await user1.click(within(dialog).getByRole("radio", { name: /User/u }));
     const defaultWorkspace = within(dialog).getByRole("checkbox", {
-      name: "Automatically add this user to the default workspace",
+      name: "Automatically add this person to the default workspace",
     });
     expect((defaultWorkspace as HTMLInputElement).checked).toBe(true);
     await user1.click(defaultWorkspace);
@@ -810,9 +811,7 @@ describe("AccessPage", () => {
       expect(
         await screen.findByText("Added to the default workspace"),
       ).toBeTruthy();
-      expect(
-        screen.getByText("Adding to the default workspace..."),
-      ).toBeTruthy();
+      expect(screen.getByText("Adding to the default workspace")).toBeTruthy();
       expect(
         screen.getAllByText("Not added to the default workspace"),
       ).toHaveLength(2);
@@ -846,7 +845,7 @@ describe("AccessPage", () => {
       renderPage();
 
       expect(
-        await screen.findByText("Adding to the default workspace..."),
+        await screen.findByText("Adding to the default workspace"),
       ).toBeTruthy();
       const ready = await screen.findByText(
         "Added to the default workspace",
@@ -878,7 +877,7 @@ describe("AccessPage", () => {
       const result = await grantDana();
       expect(
         within(result).getByText(
-          "Access granted. Adding this user to the default workspace... The default workspace is shared with other gateway users.",
+          "Access granted. Adding this person to the default workspace. The default workspace is shared with other gateway users.",
         ),
       ).toBeTruthy();
       expect(result.textContent).not.toContain("can now use");
@@ -898,7 +897,7 @@ describe("AccessPage", () => {
       );
       expect(
         await within(result).findByText(
-          "Access granted. This user can now use the default workspace. The default workspace is shared with other gateway users.",
+          "Access granted. This person can now use the default workspace. The default workspace is shared with other gateway users.",
         ),
       ).toBeTruthy();
     });
@@ -933,7 +932,7 @@ describe("AccessPage", () => {
       const result = await grantDana();
       expect(
         await within(result).findByText(
-          "Access granted. HyperShell could not add this user to the default workspace yet. Reason: The gateway refused the member. HyperShell retries automatically.",
+          "Access granted. HyperShell couldn't add this person to the default workspace yet. Reason: The gateway refused the member. HyperShell retries automatically.",
         ),
       ).toBeTruthy();
       expect(
@@ -972,7 +971,7 @@ describe("AccessPage", () => {
         // The result keeps the state that the grant answered.
         expect(
           within(result).getByText(
-            "Access granted. Adding this user to the default workspace... The default workspace is shared with other gateway users.",
+            "Access granted. Adding this person to the default workspace. The default workspace is shared with other gateway users.",
           ),
         ).toBeTruthy();
       },
@@ -989,7 +988,7 @@ describe("AccessPage", () => {
       const result = await grantDana();
       expect(
         within(result).getByText(
-          "Access granted. This user can now use the default workspace. The default workspace is shared with other gateway users.",
+          "Access granted. This person can now use the default workspace. The default workspace is shared with other gateway users.",
         ),
       ).toBeTruthy();
       expect(mocks.list).not.toHaveBeenCalledWith(
@@ -998,6 +997,47 @@ describe("AccessPage", () => {
         expect.any(AbortSignal),
       );
     });
+  });
+
+  // Verifies: WEB-GLIS-29.05
+  it("reports a refused clipboard write for the workspace-access command", async () => {
+    const user1 = userEvent.setup();
+    const clipboardWrite = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockRejectedValue(new Error("denied"));
+    mocks.list.mockResolvedValue(
+      accessPage([creator, admin, user], ownerCapabilities, ["default"]),
+    );
+    mocks.search.mockResolvedValue([
+      { name: "Uma User", subject: "sub-uma", username: "user1" },
+    ]);
+    renderPage();
+    await user1.click(
+      await screen.findByRole("button", {
+        name: "Copy workspace access command",
+      }),
+    );
+    const commandDialog = screen.getByRole("dialog", {
+      name: "Add workspace access",
+    });
+    await user1.click(
+      await within(commandDialog).findByRole("button", {
+        name: "Copy workspace access command",
+      }),
+    );
+
+    // The shared command block shows the inline failure alert and announces
+    // the same text, and never claims success.
+    expect(
+      await within(commandDialog).findAllByText(
+        "Couldn't copy to the clipboard. Select the command and copy it manually, or try again.",
+      ),
+    ).toHaveLength(2);
+    expect(within(commandDialog).queryByText("Copied")).toBeNull();
+    expect(clipboardWrite).toHaveBeenCalledWith(
+      expect.stringContaining("--subject sub-uma"),
+    );
+    clipboardWrite.mockRestore();
   });
 
   it("re-opens the workspace-access command from a row icon", async () => {
@@ -1029,15 +1069,15 @@ describe("AccessPage", () => {
       name: "Add workspace access",
     });
     expect(commandDialog.textContent).toContain(
-      "Run this command to add this user to a workspace:",
+      "Run this command to add this person to a workspace:",
     );
     expect(commandDialog.textContent).toContain(
       "Available workspaces: default, research",
     );
-    expect(
-      within(commandDialog).getByText(/openshell workspace member add/u),
-    ).toBeTruthy();
-    expect(screen.getByText(/--subject sub-uma/u)).toBeTruthy();
+    expect(commandDialog.textContent).toContain(
+      "openshell workspace member add",
+    );
+    expect(commandDialog.textContent).toContain("--subject sub-uma");
     expect(mocks.search).toHaveBeenCalledWith(
       "gateway-1",
       "user1",
@@ -1064,6 +1104,35 @@ describe("AccessPage", () => {
     expect(within(dialog).queryByRole("radio", { name: /Owner/u })).toBeNull();
     expect(within(dialog).getByRole("radio", { name: /Admin/u })).toBeTruthy();
     expect(within(dialog).getByRole("radio", { name: /User/u })).toBeTruthy();
+  });
+
+  // Verifies: WEB-GLIS-31.03
+  it("offers Grant access in the empty state only to a manager", async () => {
+    const user1 = userEvent.setup();
+    mocks.list.mockResolvedValue(accessPage([], ownerCapabilities));
+    const { unmount } = renderPage();
+
+    expect(await screen.findByText("No access grants")).toBeTruthy();
+    const grantButtons = screen.getAllByRole("button", {
+      name: "Grant access",
+    });
+    expect(grantButtons).toHaveLength(2);
+    const emptyStateGrant = grantButtons[1];
+    if (!emptyStateGrant) {
+      throw new Error("The empty state has no Grant access action.");
+    }
+    await user1.click(emptyStateGrant);
+    expect(screen.getByRole("dialog", { name: "Grant access" })).toBeTruthy();
+    unmount();
+
+    mocks.list.mockResolvedValue(accessPage([], viewerCapabilities));
+    renderPage();
+
+    expect(await screen.findByText("No access grants")).toBeTruthy();
+    expect(
+      screen.getByText("No one has access to this gateway yet."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Grant access" })).toBeNull();
   });
 
   // Verifies: WEB-ACC-07.01
@@ -1201,7 +1270,7 @@ describe("AccessPage", () => {
 
       await user1.type(
         screen.getByRole("textbox", {
-          name: "Find people or service accounts...",
+          name: "Find people or service accounts",
         }),
         "hs-psa-35GtY7",
       );
@@ -1726,14 +1795,14 @@ describe("AccessPage", () => {
           "Access granted. The account ml-training-scheduler can now use the default workspace. The default workspace is shared with other gateway users.",
         ),
       ).toBeTruthy();
-      expect(within(result).queryByText(/This user can now use/u)).toBeNull();
+      expect(within(result).queryByText(/This person can now use/u)).toBeNull();
     });
 
     const accountResults = [
       {
         name: "pending",
         state: { status: "pending" },
-        text: "Access granted. Adding the account ml-training-scheduler to the default workspace... The default workspace is shared with other gateway users.",
+        text: "Access granted. Adding the account ml-training-scheduler to the default workspace. The default workspace is shared with other gateway users.",
       },
       {
         name: "failed",
@@ -1741,7 +1810,7 @@ describe("AccessPage", () => {
           message: "gateway OIDC client is not ready",
           status: "failed",
         },
-        text: "Access granted. HyperShell could not add the account ml-training-scheduler to the default workspace yet. Reason: gateway OIDC client is not ready. HyperShell retries automatically.",
+        text: "Access granted. HyperShell couldn't add the account ml-training-scheduler to the default workspace yet. Reason: gateway OIDC client is not ready. HyperShell retries automatically.",
       },
       {
         name: "untracked",
@@ -1804,7 +1873,7 @@ describe("AccessPage", () => {
 
       expect(
         await within(dialog).findByText(
-          "release-pipeline is not ready or is disabled. An owner of the account must make it ready before it can be granted access.",
+          "release-pipeline isn't ready or is disabled. An owner of the account must make it ready before it can be granted access.",
         ),
       ).toBeTruthy();
       expect(
@@ -1879,7 +1948,9 @@ describe("AccessPage", () => {
       }
       await user1.click(viewableIcon);
       const viewable = await screen.findByRole("dialog");
-      expect(await within(viewable).findByText(/sub-nightly/u)).toBeTruthy();
+      await waitFor(() => {
+        expect(viewable.textContent).toContain("sub-nightly");
+      });
       expect(mocks.accountSubject).toHaveBeenCalledWith(
         "Ne4Qz2",
         expect.any(AbortSignal),
@@ -1894,7 +1965,7 @@ describe("AccessPage", () => {
       const hidden = await screen.findByRole("dialog");
       expect(
         within(hidden).getByText(
-          "The workspace command is not available for this account. An owner of the account can find its subject on the account page.",
+          "The workspace command isn't available for this account. An owner of the account can find its subject on the account page.",
         ),
       ).toBeTruthy();
       expect(mocks.accountSubject).toHaveBeenCalledTimes(1);
@@ -1954,7 +2025,7 @@ describe("AccessPage", () => {
 
       expect(
         await within(dialog).findByText(
-          "You are not allowed to perform this action.",
+          "You don't have permission to make this change. Ask a gateway owner for help.",
         ),
       ).toBeTruthy();
       await waitFor(() => {

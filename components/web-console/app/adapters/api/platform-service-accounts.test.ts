@@ -960,8 +960,10 @@ describe("repository-managed platform service accounts", () => {
         provider: "github-actions",
         subject: {
           environment: "production",
+          events: ["push", "", "workflow_dispatch"],
           job_kind: "deploy",
           repository: "openshift-online/hypershell",
+          workflow_ref: [],
         },
       },
       {
@@ -975,7 +977,7 @@ describe("repository-managed platform service accounts", () => {
     secret_generated_at: null,
   };
 
-  // Verifies: WEB-PSA-25, WEB-PSA-25.08
+  // Verifies: WEB-PSA-25, WEB-PSA-25.08, WEB-PSA-25.10
   it("maps the repository and the federated credentials", async () => {
     const { adapter } = setup(json(200, apiRepositoryAccount));
 
@@ -991,6 +993,7 @@ describe("repository-managed platform service accounts", () => {
         provider: "github-actions",
         subject: [
           { key: "environment", value: "production" },
+          { key: "events", value: ["push", "workflow_dispatch"] },
           { key: "job_kind", value: "deploy" },
           { key: "repository", value: "openshift-online/hypershell" },
         ],

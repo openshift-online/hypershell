@@ -4,6 +4,8 @@ import type {
 } from "@openshift-online/hypershell-domain-probes";
 
 import type {
+  RepositoryDeleteConfirmationKind,
+  RepositoryDeleteEntryPoint,
   RepositoryRegistrationFailureKind,
   RepositoryRegistrationRefusal,
 } from "./repository-registration-types";
@@ -11,8 +13,10 @@ import type {
 /*
  * Closed, versioned domain facts for the repository registrations area
  * (WEB-REPO-09, UIS-OBS-01/02/07). Fields are bounded enums and counts only:
- * no registration name, URL, ID, username, challenge, file content, entry,
- * link, pull request title, or pull request author enters a probe payload.
+ * no registration name, URL, canonical URL, ID, username, challenge, file
+ * content, entry, link, pull request title, or pull request author enters a
+ * probe payload, and no repository path, typed entry, imported resource name,
+ * API `reason` text, or `delete_refusal` text enters a delete fact.
  */
 
 /** The action catalog; the probe schema's `action` field takes these values. */
@@ -20,6 +24,9 @@ export const repositoryRegistrationActions = [
   "list",
   "get",
   "request-verification",
+  "register",
+  "find-verified",
+  "delete",
 ] as const;
 
 export type RepositoryRegistrationAction =
@@ -60,8 +67,20 @@ export type RepositoryRegistrationLoadedProbe = DomainProbe<
   }
 >;
 
+/** One opened delete confirmation whose impact is known or failed to load. */
+export type RepositoryRegistrationDeleteRequestedProbe = DomainProbe<
+  "repository-registration.delete-requested",
+  1,
+  {
+    readonly confirmation: RepositoryDeleteConfirmationKind;
+    readonly entryPoint: RepositoryDeleteEntryPoint;
+  }
+>;
+
 export type RepositoryRegistrationProbe =
-  RepositoryRegistrationLoadedProbe | RepositoryRegistrationWorkflowProbe;
+  | RepositoryRegistrationDeleteRequestedProbe
+  | RepositoryRegistrationLoadedProbe
+  | RepositoryRegistrationWorkflowProbe;
 
 export type RepositoryRegistrationProbePublisher =
   DomainProbePublisher<RepositoryRegistrationProbe>;
@@ -117,7 +136,8 @@ export const repositoryRegistrationProbeCatalog = Object.freeze([
       action: "bounded operational enum",
       failureKind: "bounded operational enum; no raw error content",
       outcome: "bounded operational enum",
-      refusal: "bounded operational enum (rate_limited) or null",
+      refusal:
+        "bounded operational enum (rate_limited, other, invalid_url, repository_not_public, repository_url_not_canonical, repository_host_not_supported, repository_url_conflict, repository_pending_limit, forge_unavailable, in_use, denied, already_deleted, delete_incomplete) or null",
     },
     name,
     owner: "repository-registration",
@@ -135,5 +155,19 @@ export const repositoryRegistrationProbeCatalog = Object.freeze([
     owner: "repository-registration",
     schemaVersion: 1,
     trigger: "Registrations or a registration load for display",
+  },
+  {
+    allowedConsumers: consumers,
+    deliveryClass: "best-effort",
+    fields: {
+      confirmation:
+        "bounded operational enum (single, typed, refused, unavailable)",
+      entryPoint: "bounded operational enum (row, detail, guidance)",
+    },
+    name: "repository-registration.delete-requested",
+    owner: "repository-registration",
+    schemaVersion: 1,
+    trigger:
+      "A delete confirmation opens and its impact is known or fails to load",
   },
 ] as const);

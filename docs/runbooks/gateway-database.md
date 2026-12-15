@@ -24,14 +24,17 @@ self-managed CA change. The spec requirement is OSG-DBS-05.
 - **The control plane verifies the CA.** Its admin connection uses
   `sslmode=verify-full` with the `sslrootcert` bundle from the
   `hypershell-gateway-database-admin` Secret.
-- **Gateways do not verify the CA.** They connect with `sslmode=require`. The
-  connection is encrypted, but the server certificate is not checked (OSG-DBS-04).
+- **Gateways verify the CA too.** They connect with `sslmode=verify-full` against
+  the `openshell-gateway-db-ca` ConfigMap the control plane keeps in each gateway
+  namespace (OSG-DBS-04).
 
-So a CA rotation touches only the admin Secret. You do not need to restart gateways
-or change the tenant Secrets (`openshell-gateway-db-credentials`).
+So a CA rotation touches the admin Secret and needs a gateway pod restart after every bundle change (step 3).
+You do not need to change the tenant Secrets (`openshell-gateway-db-uri`).
 
-The control plane re-reads the mounted admin files on every database operation. You
-do not need to restart the controller either.
+The control plane re-reads the mounted admin files on every database operation, so
+its own admin connection needs no restart. Step 3 still restarts the controller, but
+only to schedule a reconcile of every converged gateway so the tenant CA ConfigMaps
+refresh.
 
 ### Steps
 
@@ -55,6 +58,38 @@ do not need to restart the controller either.
 
 3. **Wait for the kubelet to refresh the mounted file.** This usually takes under a
    minute. The controller uses the new bundle on its next database operation.
+   The controller copies the bundle into every converged gateway's
+   `openshell-gateway-db-ca` ConfigMap on its next reconcile of that gateway. Updating
+   the admin Secret does not schedule that reconcile, restart the controller
+   (`kubectl -n <hypershell-namespace> rollout restart deploy/hypershell-controller`),
+   which re-queues every converged gateway at startup.
+
+   Check the file each gateway pod mounts, not only the ConfigMap (kubelet refresh can lag):
+   ```sh
+   for ns in $(kubectl get deploy -A -o jsonpath='{range .items[?(@.metadata.name=="openshell-gateway")]}{.metadata.namespace}{"\n"}{end}'); do
+     kubectl -n "$ns" exec deploy/openshell-gateway -- cat /etc/openshell-db-ca/ca.pem 2>/dev/null | cmp -s - bundle.pem \
+       && echo "$ns ok" || echo "$ns STALE"
+   done
+   ```
+   Do not continue while any namespace reports `STALE`.
+
+   **Restart the gateways.** A running gateway reads the CA file once, when it
+   opens its first database connection (SQLx caches the TLS root store in
+   `PgConnectOptions`), so it keeps trusting the old chain until the process restarts.
+   The bundle holds both CAs, so restarting now is safe:
+   ```sh
+   kubectl -n <gateway-namespace> rollout restart deploy/openshell-gateway
+   kubectl -n <gateway-namespace> rollout status deploy/openshell-gateway
+   ```
+   Repeat for every gateway namespace. Do not continue until all rollouts finish.
+
+   > **Possible automation (not implemented).** The controller could do the restart
+   > itself: stamp a hash of the admin CA bundle on the gateway pod template as an
+   > annotation, compare it with the deployed Deployment on the converged path, and
+   > re-run the Helm update when it differs. Pods then roll whenever the CA changes,
+   > and this step and the manual reconcile trigger above go away. It still needs
+   > something to schedule the reconcile after an admin Secret change: a periodic
+   > sweep or a requeue of all gateways when the mounted file's hash changes.
 
 4. **Switch the server to the new certificate chain.**
 
@@ -62,8 +97,11 @@ do not need to restart the controller either.
    `DatabaseReady` condition must not go to `Failed`, and the controller log must
    not show a certificate verification error.
 
-6. **Remove the old CA.** Once the server presents only the new chain, repeat
-   step 2 with a bundle that holds only the new CA.
+6. **Remove the old CA.** Once the server presents only the new chain, build a
+   bundle that holds only the new CA and repeat steps 2 and 3 with it: update the
+   admin Secret, trigger a reconcile, verify the mounted file in every gateway pod,
+   and restart every gateway (the cached TLS root store still holds the old CA until
+   the pod restarts). Then repeat step 5.
 
 ## Changing the admin password
 
@@ -112,7 +150,7 @@ in-memory and a failed attempt is recorded as an `IncompleteFinalization` Event
    DROP ROLE "gw_<id>";
    ```
 
-5. **Tenant Secret** - `openshell-gateway-db-credentials` in the gateway's tenant
+5. **Tenant Secret** - `openshell-gateway-db-uri` in the gateway's tenant
    namespace is removed by the platform's label-based namespace cleanup when the
    gateway namespace is reclaimed. If the namespace was already deleted, the Secret is
    gone. If it persists, delete it manually.
@@ -130,7 +168,7 @@ in-memory and a failed attempt is recorded as an `IncompleteFinalization` Event
 | Gateway `DatabaseReady: Failed`; controller log shows a certificate verification error | The server certificate does not chain to `sslrootcert`, or its hostname does not match `host` | Supply the provider's current CA bundle; connect by the hostname on the certificate, not an IP |
 | Gateway `DatabaseReady: Failed`; controller log shows a permission error on `CREATE DATABASE`/`CREATE ROLE` | Admin role lacks `CREATEDB` or `CREATEROLE` | Grant `rds_superuser` (AWS) / admin role (IBM) or the two privileges |
 | Gateway `DatabaseReady: Failed`; controller log shows `must be member of role` on `CREATE DATABASE` | The `GRANT gw_<id> TO <admin>` step did not run or was revoked | Check for an older controller image; re-reconcile |
-| Gateway pod `CrashLoopBackOff`, log shows a TLS error connecting to PostgreSQL | The server does not accept TLS (the gateway uses `sslmode=require` and never falls back to plaintext) | Enable TLS on the server; the gateway does not verify the CA, so a CA change alone cannot cause this |
+| Gateway pod `CrashLoopBackOff`, log shows a TLS error connecting to PostgreSQL | The server does not accept TLS (the gateway uses `sslmode=verify-full` and never falls back to plaintext), the certificate chain or hostname does not match the CA in `openshell-gateway-db-ca`, or the certificate expired | Enable TLS on the server, or fix the admin Secret `sslrootcert` (keep old and new CA during a rotation) |
 | Gateway delete never completes; `IncompleteFinalization` Event with `PostgreSQLDatabase gw_<id>` | Cleanup cannot reach the server or lacks `pg_signal_backend` to terminate sessions | Restore reachability (the retry completes) or grant `pg_signal_backend`; if the controller restarted, follow [Finding and dropping leftover gateway databases](#finding-and-dropping-leftover-gateway-databases) |
 | `gw_*` database or role left on the server after gateway deletion | Cleanup failed and the controller restarted before a retry succeeded | Follow [Finding and dropping leftover gateway databases](#finding-and-dropping-leftover-gateway-databases) |
 | Admin password changed but the controller still authenticates with the old one | Kubelet has not yet refreshed the mounted Secret, or the Secret was mounted via `subPath` (which is never refreshed) | Wait for the refresh; never mount the admin Secret with `subPath` |

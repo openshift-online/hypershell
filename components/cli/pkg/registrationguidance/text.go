@@ -3,12 +3,13 @@ package registrationguidance
 import (
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 )
 
 // Text is the guidance text of hsctl (CLI-RVER-01, "Guidance text"): the state
 // line, the mode statement, the content of the guidance kind, the open pull
-// request, and the verification request. It writes the file content and the
+// request, the last check, and the verification request. It writes the file content and the
 // entry as their exact lines between an empty line before and after, and each
 // link on its own line. No line starts with "Error" or "Warning", so the
 // guidance never reads as an error, also in the mode observe.
@@ -18,6 +19,7 @@ func Text(repo Repository, g Guidance) string {
 	t.modeStatement(repo)
 	t.kindContent(repo, g)
 	t.pullRequest(repo)
+	t.lastCheck(repo)
 	if repo.CanRequestVerification() {
 		t.line("The registrant, an owner, or a platform admin can request a verification now:")
 		t.line("  hsctl verify repository " + Plain(repo.ID))
@@ -190,6 +192,49 @@ func (t *text) pullRequest(repo Repository) {
 		t.line(Plain(pr.URL))
 	}
 	t.line("Merging the pull request into the default branch verifies the registration at the next check; the pull request alone does not.")
+}
+
+// lastCheck is "Last check" of PLAT-DATA-45, with the unanswered verification
+// request of "Verification request". A failed check does not change the
+// guidance kind, and it is a fault of the read, not of the registration, so no
+// line reads as a verification error.
+func (t *text) lastCheck(repo Repository) {
+	if !repo.ShowsLastCheck() {
+		return
+	}
+	switch reason := repo.LastCheckReason; {
+	case repo.LastCheckedAt == "":
+		t.line("Last check: HyperShell has not checked the repository yet.")
+	case reason == "" || reason == CheckObserved:
+		t.line("Last check: " + timeText(repo.LastCheckedAt))
+	case reason == CheckForgeUnavailable || reason == CheckForgeCredentialRejected:
+		t.line("Last check: " + timeText(repo.LastCheckedAt))
+		t.line("HyperShell could not read the repository at that check (reason " + reason + ").")
+		if repo.LastCheckMessage != "" {
+			t.line("Message: " + Plain(repo.LastCheckMessage))
+		}
+		if reason == CheckForgeCredentialRejected {
+			t.line("The forge rejected the HyperShell forge credential. A platform operator needs to replace it.")
+		}
+		t.line("The verification state and reason come from the last check that read the repository.")
+		t.line("HyperShell tries again at the next check: a verification request, the hourly drift re-check, " +
+			"or the end of a forge rate-limit backoff.")
+	default:
+		t.line("Last check: " + timeText(repo.LastCheckedAt) + " (reason " + Plain(reason) + ")")
+	}
+	if repo.VerificationRequestUnanswered() {
+		t.line("HyperShell has not answered the verification request of " + timeText(repo.VerificationRequestedAt) + " yet.")
+	}
+}
+
+// timeText writes an RFC 3339 time of the API in UTC to the second, for
+// example 2026-12-14T20:54:02Z. A value that is not an RFC 3339 time is
+// written as text.
+func timeText(v string) string {
+	if t, ok := parseTime(v); ok {
+		return t.UTC().Format(time.RFC3339)
+	}
+	return Plain(v)
 }
 
 // Plain writes each Unicode control character (general category Cc) and each

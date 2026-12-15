@@ -30,10 +30,18 @@ const creatorSession: BrowserSession = {
 
 const noRoleSession: BrowserSession = { ...creatorSession, roles: [] };
 
+const platformAdminSession: BrowserSession = {
+  ...creatorSession,
+  roles: ["platform:admin"],
+  user: { name: "Ada Lovelace", preferredUsername: "alovelace" },
+};
+
 const pending = () => new Promise<never>(() => undefined);
 
 function fakeOperations(list: ListScenario): RepositoryRegistrationOperations {
   return {
+    deleteRepositoryRegistration: pending,
+    findVerifiedRepositoryRegistration: pending,
     getRepositoryRegistration: pending,
     listRepositoryRegistrations: (request) => {
       if (list === "loading") {
@@ -64,16 +72,21 @@ function fakeOperations(list: ListScenario): RepositoryRegistrationOperations {
         total: matching.length,
       });
     },
+    recordRepositoryDeleteRequested: () => undefined,
+    registerRepository: pending,
     requestRepositoryVerification: pending,
   };
 }
 
 function ListPreview({
   initialListState = defaultRepositoryRegistrationListRequest,
+  isPlatformAdmin = false,
   list,
   noAccess = false,
 }: {
   initialListState?: RepositoryRegistrationListRequest;
+  /** Signs in a `platform:admin`, who sees every registration. */
+  isPlatformAdmin?: boolean;
   list: ListScenario;
   /** Renders the area's permission gate for a session it refuses. */
   noAccess?: boolean;
@@ -82,10 +95,13 @@ function ListPreview({
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
-    client.setQueryData(
-      sessionQueryKey,
-      noAccess ? noRoleSession : creatorSession,
-    );
+    let session = creatorSession;
+    if (noAccess) {
+      session = noRoleSession;
+    } else if (isPlatformAdmin) {
+      session = platformAdminSession;
+    }
+    client.setQueryData(sessionQueryKey, session);
     return client;
   });
   const [operations] = useState(() => fakeOperations(list));
@@ -127,10 +143,52 @@ export const Default: Story = {
     await expect(
       within(table).getByRole("link", { name: "service-001" }),
     ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Register repository" }),
+    ).toBeVisible();
   },
 };
 
-export const Empty: Story = { args: { list: "empty" } };
+export const Empty: Story = {
+  args: { list: "empty" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByRole("heading", {
+        name: "No registrations that you registered or own",
+      }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByText(
+        "Registrations of other people aren't listed. Register a public GitHub repository to connect it to HyperShell. You can also register one with hsctl register repository.",
+      ),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Register repository" }),
+    ).toBeVisible();
+  },
+};
+
+export const EmptyForAPlatformAdmin: Story = {
+  args: { isPlatformAdmin: true, list: "empty" },
+  name: "Empty for a platform admin",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByRole("heading", {
+        name: "No repository is registered",
+      }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByText(
+        "Register a public GitHub repository to connect it to HyperShell. You can also register one with hsctl register repository.",
+      ),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Register repository" }),
+    ).toBeVisible();
+  },
+};
 
 export const FilteredEmpty: Story = {
   args: {
@@ -167,5 +225,8 @@ export const NoAccess: Story = {
       }),
     ).toBeVisible();
     await expect(canvas.queryByRole("grid")).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: "Register repository" }),
+    ).toBeNull();
   },
 };

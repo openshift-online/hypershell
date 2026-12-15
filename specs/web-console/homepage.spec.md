@@ -144,7 +144,7 @@ Queries SHALL use TanStack Query keys that invalidate with the gateway and dashb
 
 The Gateway health card SHALL show a status alert, a healthy-count progress bar, and the gateways that currently need attention. The BFF SHALL derive total, healthy, and attention counts and attention entries from authorized gateway data. Each attention entry SHALL identify the gateway, provide a localized reason and status, and link to that gateway's detail route.
 
-When no gateway needs attention, the card SHALL show an all-healthy state and omit the attention list. When the summary source fails, only that card SHALL show a localized unavailable state and recovery guidance.
+When no gateway needs attention, the card SHALL show an all-healthy state and omit the attention list. When the summary source fails, only that card SHALL show a localized unavailable state with a Retry action (WEB-HOME-10).
 
 The all-healthy message SHALL use localized plurals: no gateways yet, one healthy gateway, or all healthy gateways.
 
@@ -238,12 +238,46 @@ The support-channel card SHALL render static localized channel content. The prod
 
 Each data-backed card SHALL render a stable loading state that avoids layout shift where practical. One failed source SHALL NOT blank the homepage. Every unavailable state SHALL be localized and explain that the card data cannot be loaded.
 
+Every unavailable state SHALL keep its inline warning alert and SHALL offer a **Retry** `AlertActionLink` in place of telling the user to refresh the page (`patterns/error-recovery.md`). Retry SHALL refetch the query that feeds the section and SHALL be disabled while that query is fetching:
+
+| Unavailable section | Query that Retry refetches |
+| --- | --- |
+| Gateway health (WEB-HOME-06) | The homepage summary query (`GET /api/homepage/summary`) |
+| Gateway status chart, active-sandbox status chart, and cluster availability (WEB-HOME-07, WEB-HOME-08) | The platform-overview query (`GET /api/homepage/platform-overview`) |
+
+One platform-overview refetch reloads every platform-overview section. When the refetch succeeds, each section whose data is now available SHALL render it. When it fails, the unavailable state SHALL stay. The platform-overview query is disabled for a user without `platform:admin` (WEB-HOME-05.02), so that user sees no platform-overview Retry and Retry never requests the route for that user.
+
+The warning severity is an approved departure from the danger alert that `patterns/error-recovery.md` uses for API errors. One unavailable homepage section does not stop the user's task: the rest of the homepage stays usable, and each section summarizes data that the user can also open on its own page. Issue #1356 (implementation clarification 5) keeps the existing warning treatment for this reason.
+
 #### Scenario: WEB-HOME-10.01 -- Independent source failures
 
 - GIVEN the summary route succeeds and the platform-overview route fails
 - WHEN an administrator opens the homepage
 - THEN the gateway and support cards SHALL render normally
 - AND Platform overview SHALL show a localized unavailable state
+
+#### Scenario: WEB-HOME-10.02 -- Gateway health retry refetches the summary
+
+- GIVEN `GET /api/homepage/summary` failed and Gateway health shows its unavailable state
+- WHEN the user activates **Retry** in that state
+- THEN the homepage summary query SHALL be refetched
+- AND **Retry** SHALL be disabled while the refetch is in flight
+- AND when the refetch succeeds, Gateway health SHALL render the summary data
+
+#### Scenario: WEB-HOME-10.03 -- Platform overview retry refetches the overview
+
+- GIVEN an administrator's `GET /api/homepage/platform-overview` failed and Platform overview shows its unavailable states
+- WHEN the administrator activates **Retry** in one of those states
+- THEN the platform-overview query SHALL be refetched once
+- AND every platform-overview **Retry** SHALL be disabled while the refetch is in flight
+- AND the unavailable states SHALL NOT tell the user to refresh the page
+
+#### Scenario: WEB-HOME-10.04 -- No platform-overview retry for a non-admin
+
+- GIVEN a signed-in user without `platform:admin`
+- WHEN the homepage renders
+- THEN no platform-overview **Retry** action SHALL be shown
+- AND the SPA SHALL NOT request `GET /api/homepage/platform-overview`
 
 ### Requirement: WEB-HOME-11 -- Homepage Actions
 

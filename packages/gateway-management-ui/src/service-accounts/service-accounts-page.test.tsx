@@ -175,8 +175,16 @@ describe("ServiceAccountsPage", () => {
     expect(screen.getByText("Deploys the documentation site")).toBeTruthy();
     expect(screen.getByDisplayValue("service-account-subject")).toBeTruthy();
     expect(screen.getByText("Service account subject")).toBeTruthy();
+    // Identifier copy names the value and the account (WEB-GLIS-29).
     expect(
-      screen.getByRole("button", { name: "Copy Service account subject" }),
+      screen.getByRole("textbox", {
+        name: "Service account subject of deploy-bot",
+      }),
+    ).toHaveProperty("value", "service-account-subject");
+    expect(
+      screen.getByRole("button", {
+        name: "Copy service account subject of deploy-bot",
+      }),
     ).toBeTruthy();
 
     expect(
@@ -230,7 +238,7 @@ describe("ServiceAccountsPage", () => {
     expect(screen.getByText("All workspaces")).toBeTruthy();
     expect(screen.queryByText("None")).toBeNull();
     expect(
-      screen.queryByText("Gateway service accounts could not be loaded"),
+      screen.queryByText("Couldn't load gateway service accounts"),
     ).toBeNull();
   });
 
@@ -359,7 +367,7 @@ describe("ServiceAccountsPage", () => {
       name: "Set up deploy-bot",
     });
     expect(setupDialog.textContent).toContain(
-      "Service account created. Adding it to the default workspace...",
+      "Service account created. Adding it to the default workspace.",
     );
     expect(setupDialog.textContent).not.toContain("can now use");
     resolveRead({
@@ -393,7 +401,7 @@ describe("ServiceAccountsPage", () => {
   });
 
   // Verifies: WEB-GLIS-19.12
-  it("shows the reason when HyperShell could not add the account yet", async () => {
+  it("shows the reason when HyperShell couldn't add the account yet", async () => {
     mocks.create.mockResolvedValue({
       credential: { ...connection, clientSecret: "literal-client-secret" },
       serviceAccount: {
@@ -421,7 +429,7 @@ describe("ServiceAccountsPage", () => {
       name: "Set up deploy-bot",
     });
     expect(setupDialog.textContent).toContain(
-      "HyperShell could not add it to the default workspace yet. Reason: OpenShell is not reachable. HyperShell retries automatically.",
+      "HyperShell couldn't add it to the default workspace yet. Reason: OpenShell is not reachable. HyperShell retries automatically.",
     );
     expect(setupDialog.textContent).not.toContain("can now use");
     expect(mocks.get).not.toHaveBeenCalled();
@@ -460,7 +468,7 @@ describe("ServiceAccountsPage", () => {
     renderPage();
 
     expect(await screen.findByText("pending-bot")).toBeTruthy();
-    expect(screen.getByText("Adding to the default workspace...")).toBeTruthy();
+    expect(screen.getByText("Adding to the default workspace")).toBeTruthy();
     expect(screen.getByText("Not added to the default workspace")).toBeTruthy();
     expect(
       screen.getByText(
@@ -622,6 +630,7 @@ describe("ServiceAccountsPage", () => {
     });
   });
 
+  // Verifies: WEB-GLIS-29.02
   it("shows recovery guidance when credential copy fails", async () => {
     const user = userEvent.setup();
     vi.spyOn(window.navigator.clipboard, "writeText").mockRejectedValue(
@@ -649,7 +658,7 @@ describe("ServiceAccountsPage", () => {
     );
     expect(
       await within(setupDialog).findByText(
-        "Could not copy to the clipboard. Copy the value manually or try again.",
+        "Couldn't copy to the clipboard. Copy the value manually or try again.",
       ),
     ).toBeTruthy();
 
@@ -658,11 +667,13 @@ describe("ServiceAccountsPage", () => {
         name: "Copy OpenShell CLI setup commands",
       }),
     );
+    // The shared command block shows its inline alert and announces it.
     expect(
-      within(setupDialog).getAllByText(
-        "Could not copy to the clipboard. Copy the value manually or try again.",
+      await within(setupDialog).findAllByText(
+        "Couldn't copy to the clipboard. Select the command and copy it manually, or try again.",
       ),
     ).toHaveLength(2);
+    expect(within(setupDialog).queryByText("Copied")).toBeNull();
   });
 
   it("keeps form input and explains an uncertain create result", async () => {
@@ -797,7 +808,7 @@ describe("ServiceAccountsPage", () => {
     expect(screen.queryByRole("menuitem", { name: "Edit role" })).toBeNull();
   });
 
-  // Verifies: OSG-SACC-11.04
+  // Verifies: OSG-SACC-11.04, WEB-GLIS-29.06
   it("loads repeatable setup and confirms revoke and delete separately", async () => {
     const user = userEvent.setup();
     const userAccount: OpenShellGatewayServiceAccountRecord = {
@@ -825,6 +836,20 @@ describe("ServiceAccountsPage", () => {
       name: "Set up deploy-bot",
     });
     expect(within(setupDialog).getByText(/no longer available/u)).toBeTruthy();
+    // Each setup command is in the shared, highlighted command block, and
+    // its copy action names the command.
+    for (const name of [
+      "Copy workspace access command",
+      "Copy OpenShell CLI setup commands",
+      "Copy JWT exchange commands",
+    ]) {
+      expect(
+        within(setupDialog).getByRole("button", { hidden: true, name }),
+      ).toBeTruthy();
+    }
+    await waitFor(() => {
+      expect(setupDialog.querySelectorAll(".shiki")).toHaveLength(3);
+    });
     expect(
       within(setupDialog).getByText("Service account subject"),
     ).toBeTruthy();
@@ -867,9 +892,7 @@ describe("ServiceAccountsPage", () => {
     });
     expect(revokeDialog.textContent).toContain("Tokens already issued");
     await user.click(
-      within(revokeDialog).getByRole("button", {
-        name: "Revoke service account",
-      }),
+      within(revokeDialog).getByRole("button", { name: "Revoke" }),
     );
     await waitFor(() => {
       expect(mocks.revoke).toHaveBeenCalledWith("gateway-1", "account-1");
@@ -880,13 +903,11 @@ describe("ServiceAccountsPage", () => {
       screen.getByRole("menuitem", { name: "Delete service account" }),
     );
     const deleteDialog = screen.getByRole("dialog", {
-      name: "Delete deploy-bot?",
+      name: "Permanently delete deploy-bot?",
     });
     expect(deleteDialog.textContent).toContain("removes the Keycloak identity");
     await user.click(
-      within(deleteDialog).getByRole("button", {
-        name: "Delete service account",
-      }),
+      within(deleteDialog).getByRole("button", { name: "Delete" }),
     );
     await waitFor(() => {
       expect(mocks.delete).toHaveBeenCalledWith("gateway-1", "account-1");
@@ -916,6 +937,44 @@ describe("ServiceAccountsPage", () => {
         "This list contains only gateway service accounts that you created.",
       ),
     ).toBeTruthy();
+  });
+
+  // Verifies: WEB-GLIS-31.04
+  it("offers Create in the empty state only to a caller who can create", async () => {
+    const user = userEvent.setup();
+    mocks.list.mockResolvedValue(page([]));
+    const { unmount } = renderPage();
+
+    expect(await screen.findByText("No gateway service accounts")).toBeTruthy();
+    const createButtons = screen.getAllByRole<HTMLButtonElement>("button", {
+      name: "Create gateway service account",
+    });
+    expect(createButtons).toHaveLength(2);
+    expect(createButtons.every((button) => !button.disabled)).toBe(true);
+    const emptyStateCreate = createButtons[1];
+    if (!emptyStateCreate) {
+      throw new Error("The empty state has no Create action.");
+    }
+    await user.click(emptyStateCreate);
+    expect(
+      screen.getByRole("dialog", { name: "Create gateway service account" }),
+    ).toBeTruthy();
+    unmount();
+
+    mocks.list.mockResolvedValue({
+      ...page([]),
+      capabilities: { ...capabilities, canCreate: false },
+    });
+    renderPage();
+
+    expect(await screen.findByText("No gateway service accounts")).toBeTruthy();
+    const toolbarCreate = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Create gateway service account",
+    });
+    expect(toolbarCreate.disabled).toBe(true);
+    expect(toolbarCreate.getAttribute("aria-describedby")).toBe(
+      "service-account-create-denied",
+    );
   });
 
   it("arms the browser leave prompt until the secret is acknowledged", async () => {
@@ -1041,7 +1100,7 @@ describe("ServiceAccountsPage", () => {
 
       expect(
         await screen.findByText(
-          "You do not have access to the gateway service accounts on this gateway",
+          "You don't have access to the gateway service accounts on this gateway",
         ),
       ).toBeTruthy();
       expect(mocks.listAccess).toHaveBeenCalledWith(
@@ -1050,7 +1109,7 @@ describe("ServiceAccountsPage", () => {
         expect.anything(),
       );
       expect(
-        screen.queryByText("Gateway service accounts could not be loaded"),
+        screen.queryByText("Couldn't load gateway service accounts"),
       ).toBeNull();
     });
 
@@ -1063,11 +1122,11 @@ describe("ServiceAccountsPage", () => {
       renderPage({ isPlatformAdmin: true, username: "platform-admin" });
 
       expect(
-        await screen.findByText("Gateway service accounts could not be loaded"),
+        await screen.findByText("Couldn't load gateway service accounts"),
       ).toBeTruthy();
       expect(
         screen.queryByText(
-          "You do not have access to the gateway service accounts on this gateway",
+          "You don't have access to the gateway service accounts on this gateway",
         ),
       ).toBeNull();
     });
@@ -1081,7 +1140,7 @@ describe("ServiceAccountsPage", () => {
       renderPage({ username: "someone" });
 
       expect(
-        await screen.findByText("Gateway service accounts could not be loaded"),
+        await screen.findByText("Couldn't load gateway service accounts"),
       ).toBeTruthy();
     });
 
@@ -1090,7 +1149,7 @@ describe("ServiceAccountsPage", () => {
       renderPage();
 
       expect(
-        await screen.findByText("Gateway service accounts could not be loaded"),
+        await screen.findByText("Couldn't load gateway service accounts"),
       ).toBeTruthy();
       expect(mocks.listAccess).not.toHaveBeenCalled();
     });

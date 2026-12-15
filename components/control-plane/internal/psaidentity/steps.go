@@ -71,8 +71,9 @@ type Identity struct {
 func (i *Identity) Namespace() string { return i.ServiceAccounts.Namespace }
 
 // Ensure applies the ServiceAccount, and only after Kubernetes confirms it
-// reads the kubernetes identity provider and creates or converges the client. It
-// returns the converged client, or a *StepError.
+// creates or converges the client. It makes no request to an identity-provider
+// endpoint of the Keycloak admin API (PLAT-PSA-29). It returns the converged
+// client, or a *StepError.
 func (i *Identity) Ensure(ctx context.Context, account Account) (*serviceaccountkeycloak.ImportedClientResult, error) {
 	ns := i.Namespace()
 	name := ServiceAccountName(account.ID)
@@ -95,10 +96,10 @@ func (i *Identity) Ensure(ctx context.Context, account Account) (*serviceaccount
 	if err := ctx.Err(); err != nil {
 		return nil, &StepError{Message: "converge client " + clientID(account.ID), Err: errors.Join(ErrUnknown, err)}
 	}
-	// ConvergeImportedClient reads the kubernetes identity provider before any
-	// client write and returns ErrIdentityProviderMissing when it is absent. It
-	// runs after the ServiceAccount step, so that the IdentityReady reason is the
-	// first row of the PLAT-PSA-29 table that holds.
+	// ConvergeImportedClient returns ErrIdentityProviderMissing when Keycloak
+	// refuses the client write with an error that names the kubernetes identity
+	// provider. It runs after the ServiceAccount step, so that the IdentityReady
+	// reason is the first row of the PLAT-PSA-29 table that holds.
 	issuer := account.ExpectedIssuer
 	if issuer == "" {
 		issuer = i.ExpectedIssuer
@@ -107,6 +108,7 @@ func (i *Identity) Ensure(ctx context.Context, account Account) (*serviceaccount
 		AccountID: account.ID, DisplayName: clientID(account.ID), Subject: Subject(ns, account.ID),
 		Enabled: account.Enabled, ExpectedIssuer: issuer, DetachedCleanup: account.DetachedCleanup,
 	})
+	var remain *serviceaccountkeycloak.DefaultScopesRemainError
 	switch {
 	case err == nil && result != nil:
 		return result, nil
@@ -114,10 +116,15 @@ func (i *Identity) Ensure(ctx context.Context, account Account) (*serviceaccount
 		return nil, &StepError{Reason: ReasonKeycloakClientPending,
 			Message: "converge client " + clientID(account.ID) + " returned no client"}
 	case errors.Is(err, serviceaccountkeycloak.ErrIdentityProviderMissing):
-		return nil, &StepError{Reason: ReasonIdentityProviderMissing, Message: "the realm has no kubernetes identity provider", Err: err}
+		return nil, &StepError{Reason: ReasonIdentityProviderMissing, Message: IdentityProviderMissingMessage(account.ID), Err: err}
 	case errors.Is(err, serviceaccountkeycloak.ErrOriginMismatch):
 		return nil, &StepError{Reason: ReasonKeycloakClientPending,
 			Message: "client " + clientID(account.ID) + " exists without the imported origin marker", Err: err}
+	case errors.As(err, &remain):
+		// The scope names are realm configuration, so the message names them
+		// (PLAT-PSA-29, Default client scopes).
+		return nil, &StepError{Reason: ReasonKeycloakClientPending,
+			Message: "converge client " + clientID(account.ID) + " failed: " + remain.Error(), Err: err}
 	case errors.Is(err, serviceaccountkeycloak.ErrImportedClientWrite):
 		return nil, &StepError{Reason: ReasonKeycloakClientPending,
 			Message: "converge client " + clientID(account.ID) + " failed", Err: err}
@@ -144,3 +151,10 @@ func (i *Identity) Remove(ctx context.Context, accountID string) error {
 }
 
 func clientID(accountID string) string { return NamePrefix + accountID }
+
+// IdentityProviderMissingMessage is the IdentityReady message of
+// IdentityProviderMissing. It names the alias of the realm identity provider.
+func IdentityProviderMissingMessage(accountID string) string {
+	return "Keycloak refused client " + clientID(accountID) + ": the realm identity provider \"" +
+		serviceaccountkeycloak.KubernetesIdentityProviderAlias + "\" (jwt.credential.issuer) is missing or invalid"
+}

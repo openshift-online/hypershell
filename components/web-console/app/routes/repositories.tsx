@@ -1,6 +1,10 @@
 import { useEffect } from "react";
 import { useSearchParams } from "react-router";
 
+import {
+  RepositoryRegistrationNavigationToast,
+  RepositoryRegistrationToastProvider,
+} from "../features/repository-registrations/repository-registration-toasts";
 import { RepositoryRegistrationsPage } from "../features/repository-registrations/repository-registrations-page";
 import {
   hasInvalidRepositoryRegistrationListState,
@@ -37,16 +41,19 @@ function RepositoriesRouteContent() {
   }, [isInvalid, setSearchParams]);
 
   return (
-    <RepositoryRegistrationsPage
-      detailHref={repositoryDetailPath}
-      listState={listState}
-      onListStateChange={(next, options) => {
-        setSearchParams(
-          (previous) => writeRepositoryRegistrationListState(previous, next),
-          { replace: options.replace },
-        );
-      }}
-    />
+    <RepositoryRegistrationToastProvider>
+      <RepositoryRegistrationNavigationToast />
+      <RepositoryRegistrationsPage
+        detailHref={repositoryDetailPath}
+        listState={listState}
+        onListStateChange={(next, options) => {
+          setSearchParams(
+            (previous) => writeRepositoryRegistrationListState(previous, next),
+            { replace: options.replace },
+          );
+        }}
+      />
+    </RepositoryRegistrationToastProvider>
   );
 }
 

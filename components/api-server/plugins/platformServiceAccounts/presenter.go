@@ -3,6 +3,7 @@ package platformServiceAccounts
 import (
 	"time"
 
+	"github.com/openshift-online/hypershell/components/api-server/pkg/cisubject"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/directory"
 )
 
@@ -70,6 +71,8 @@ type federatedSubjectResponse struct {
 	Environment  *string `json:"environment,omitempty"`
 	WorkflowRef  *string `json:"workflow_ref,omitempty"`
 	RefProtected *bool   `json:"ref_protected,omitempty"`
+	// Events is the GitHub event allowlist, sorted; absent when not set.
+	Events *[]string `json:"events,omitempty"`
 }
 
 type listResponse struct {
@@ -158,6 +161,7 @@ func presentFederatedCredentials(credentials []FederatedCredential) []federatedC
 				Repository: nonEmpty(c.SubjectRepository), ProjectPath: nonEmpty(c.SubjectProjectPath),
 				Ref: nonEmpty(c.SubjectRef), Environment: nonEmpty(c.SubjectEnvironment),
 				WorkflowRef: nonEmpty(c.SubjectWorkflowRef), RefProtected: c.SubjectRefProtected,
+				Events: cisubject.NormalizeEventsPtr(c.SubjectEvents),
 			},
 		})
 	}

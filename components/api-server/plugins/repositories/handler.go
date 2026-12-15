@@ -5,13 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/gorilla/mux"
+	"gorm.io/gorm"
 
 	"github.com/openshift-online/hypershell/components/api-server/pkg/api/openapi"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/extsearch"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api/presenters"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/errors"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/handlers"
@@ -32,12 +35,13 @@ func NewRepositoryHandler(service RepositoryService, generic services.GenericSer
 // publicReasonPrefixes are the reasons of 429 and 503 errors that the
 // repository handlers send as is. The framework hides the reason of a 5xx
 // error, but these reasons hold no internal detail and clients act on them
-// (PLAT-DATA-37, PLAT-DATA-38, PLAT-DATA-43).
+// (PLAT-DATA-37, PLAT-DATA-38, PLAT-DATA-43, PLAT-DATA-46).
 var publicReasonPrefixes = []string{
 	forgeUnavailableReasonPrefix,
 	verificationUnavailableReasonPrefix,
 	pendingLimitReasonPrefix,
 	verifyRateLimitedReasonPrefix,
+	deleteIncompleteReasonPrefix,
 }
 
 // writeServiceError is the error handler of the repository routes.
@@ -72,6 +76,11 @@ func (h *repositoryHandler) present(ctx context.Context, r *Repository) (openapi
 	if svcErr != nil {
 		return openapi.Repository{}, svcErr
 	}
+	return h.presentAs(ctx, c, r)
+}
+
+// presentAs renders r for the resolved caller c.
+func (h *repositoryHandler) presentAs(ctx context.Context, c caller, r *Repository) (openapi.Repository, *errors.ServiceError) {
 	statuses, vc, svcErr := h.service.Statuses(ctx)
 	if svcErr != nil {
 		return openapi.Repository{}, svcErr
@@ -89,6 +98,9 @@ func (h *repositoryHandler) List(w http.ResponseWriter, r *http.Request) {
 				return nil, svcErr
 			}
 			listArgs := services.NewListArguments(r.URL.Query())
+			if svcErr := h.restrictToVisible(ctx, c, listArgs); svcErr != nil {
+				return nil, svcErr
+			}
 			var items []Repository
 			paging, err := h.generic.List(ctx, "id", listArgs, &items)
 			if err != nil {
@@ -132,14 +144,90 @@ func (h *repositoryHandler) Get(w http.ResponseWriter, r *http.Request) {
 		Action: func() (interface{}, *errors.ServiceError) {
 			id := mux.Vars(r)["id"]
 			ctx := r.Context()
+			c, svcErr := h.access.resolve(ctx)
+			if svcErr != nil {
+				return nil, svcErr
+			}
 			item, err := h.service.Get(ctx, id)
 			if err != nil {
 				return nil, err
 			}
-			return h.present(ctx, item)
+			if !c.sees(item) {
+				// The same 404 as for an id that names no Repository, so
+				// the response does not tell that the registration exists
+				// (PLAT-DATA-41, SEC-RBAC-10).
+				return nil, notFound(id)
+			}
+			out, svcErr := h.presentAs(ctx, c, item)
+			if svcErr != nil {
+				return nil, svcErr
+			}
+			// What a delete removes: only for a caller who may delete the
+			// registration (PLAT-DATA-46, "Visibility of what a delete
+			// removes"), and only in the get by ID.
+			// A failed impact read omits the field and does not fail the
+			// get: the client then treats the impact as unknown and takes
+			// the safer typed confirmation (WEB-REPO-15, "Impact unknown").
+			if c.canDelete(item) {
+				impact, svcErr := h.service.DeleteImpact(ctx, item.ID)
+				if svcErr != nil {
+					slog.ErrorContext(ctx, "repository get: reading what a delete removes failed; imported_resources omitted",
+						"repository_id", item.ID, "error", svcErr.Error())
+				} else {
+					out.ImportedResources = PresentImportedResources(impact, item.Name)
+				}
+			}
+			return out, nil
 		},
 	}
 	handlers.HandleGet(w, r, cfg)
+}
+
+// notFound is the error of a get of a Repository id that does not exist.
+func notFound(id string) *errors.ServiceError {
+	return services.HandleGetError("Repository", "id", id, gorm.ErrRecordNotFound)
+}
+
+// restrictToVisible limits a list of a caller without platform:admin to the
+// registrations that are visible to the caller (PLAT-DATA-41, "Visible
+// registrations"). The restriction is part of the search, so the database
+// query applies it before it counts, sorts, and pages: total, page, size,
+// search, and orderBy act only on the visible rows. The caller's search is
+// checked on its own first, so it cannot widen the restriction
+// (SEC-RBAC-10).
+func (h *repositoryHandler) restrictToVisible(ctx context.Context, c caller, listArgs *services.ListArguments) *errors.ServiceError {
+	if c.admin {
+		return nil
+	}
+	if svcErr := extsearch.ValidateKindSearch(listArgs.Search, &Repository{}); svcErr != nil {
+		return svcErr
+	}
+	ids, svcErr := h.service.VisibleIDs(ctx, c.username)
+	if svcErr != nil {
+		return svcErr
+	}
+	filter := visibleIDsFilter(ids)
+	if strings.TrimSpace(listArgs.Search) == "" {
+		listArgs.Search = filter
+	} else {
+		listArgs.Search = "(" + listArgs.Search + ") and " + filter
+	}
+	return nil
+}
+
+// visibleIDsFilter is the search clause that selects the Repositories ids.
+// With no id it selects nothing: no Repository has an empty id, and the
+// query still runs, so the list keeps its paging fields and its search and
+// orderBy checks.
+func visibleIDsFilter(ids []string) string {
+	if len(ids) == 0 {
+		return "id in ('')"
+	}
+	quoted := make([]string, len(ids))
+	for i, id := range ids {
+		quoted[i] = "'" + strings.ReplaceAll(id, "'", "''") + "'"
+	}
+	return "id in (" + strings.Join(quoted, ", ") + ")"
 }
 
 func (h *repositoryHandler) Create(w http.ResponseWriter, r *http.Request) {
@@ -250,10 +338,27 @@ func (h *repositoryHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		Action: func() (interface{}, *errors.ServiceError) {
 			id := mux.Vars(r)["id"]
 			ctx := r.Context()
-			if _, svcErr := h.authorize(ctx, id, caller.canDelete, denyDelete); svcErr != nil {
+			c, svcErr := h.access.resolve(ctx)
+			if svcErr != nil {
 				return nil, svcErr
 			}
-			if err := h.service.Delete(ctx, id); err != nil {
+			// Check the caller before the delete takes its lock, and again
+			// against the Repository as read under the lock, so a change of
+			// owners that commits in between is honored.
+			check := func(found *Repository) *errors.ServiceError {
+				if !c.canDelete(found) {
+					return errors.Forbidden("%s", denyDelete)
+				}
+				return nil
+			}
+			found, svcErr := h.service.Get(ctx, id)
+			if svcErr != nil {
+				return nil, svcErr
+			}
+			if svcErr := check(found); svcErr != nil {
+				return nil, svcErr
+			}
+			if err := h.service.DeleteAs(ctx, id, check); err != nil {
 				return nil, err
 			}
 			return nil, nil

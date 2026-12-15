@@ -219,6 +219,7 @@ func specFromProto(spec *pb.ServiceAccountSpec) serviceaccountkeycloak.ServiceAc
 }
 
 func providerError(err error) error {
+	var remain *serviceaccountkeycloak.DefaultScopesRemainError
 	switch {
 	case errors.Is(err, context.Canceled):
 		return status.Error(codes.Canceled, "service-account operation canceled")
@@ -228,6 +229,10 @@ func providerError(err error) error {
 		return status.Error(codes.NotFound, "managed service-account client was not found")
 	case errors.Is(err, serviceaccountkeycloak.ErrNotManaged):
 		return status.Error(codes.PermissionDenied, "target client is not a HyperShell-managed service account")
+	case errors.As(err, &remain):
+		// Scope names are realm configuration, not provider response bodies
+		// (PLAT-PSA-29, Default client scopes).
+		return status.Error(codes.Internal, "Keycloak service-account operation failed: "+remain.Error())
 	default:
 		// Provider response bodies can contain sensitive administration details.
 		// Keep the public status useful but deliberately generic.

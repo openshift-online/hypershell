@@ -28,7 +28,8 @@ Not in scope: the behavior and generation of `hsctl tui` (see
 Extension API endpoints themselves (see [`data-model.spec.md`](data-model.spec.md)),
 and the `hsctl apply` reconcile loop, which already handles every Extension kind
 including `Repository`. The `Repository` registration guidance that `hsctl get
-repository` and `hsctl apply` write, the `hsctl verify repository` command, the
+repository` and `hsctl apply` write, the `hsctl register repository` and `hsctl verify
+repository` commands, the
 `CITrust` refusal for an unregistered repository, and the default columns of `hsctl
 list repositories` are in
 [`hsctl-repository-verification.spec.md`](hsctl-repository-verification.spec.md)
@@ -64,8 +65,10 @@ Every Extension API kind the API server serves with both a list endpoint
 `hsctl list <kinds>` command and a `hsctl get <kind> <id>` command, consistent
 with the other Extension kinds (`AgentRuntime`, `SandboxTemplate`, `ProviderSpec`,
 `ProviderBinding`, `InferenceRoute`, `SecretSource`). This SHALL include
-`Repository`: `hsctl list repositories` SHALL list registered Repositories and
-`hsctl get repository <id>` SHALL fetch one Repository by id.
+`Repository`: `hsctl list repositories` SHALL list the registered Repositories that the
+API server returns for the user, which are only the registrations visible to the user
+(`data-model.spec.md`, PLAT-DATA-41), and `hsctl get repository <id>` SHALL fetch one
+Repository by id.
 
 `hsctl list <kinds>` SHALL accept the standard list flags (search, order-by,
 column, output-format) and SHALL page through the full result set the same way the
@@ -77,7 +80,7 @@ every other Extension list command; `hsctl get` resolves by id.
 
 - GIVEN one or more Repositories are registered
 - WHEN the user runs `hsctl list repositories`
-- THEN the command SHALL call `GET /api/hypershell/ext/repositories` and print the registered Repositories
+- THEN the command SHALL call `GET /api/hypershell/ext/repositories` and print the Repositories that the response contains
 
 #### Scenario: CLI-EXT-02.02 -- Read back an applied Repository
 

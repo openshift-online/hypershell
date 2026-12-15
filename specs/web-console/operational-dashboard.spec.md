@@ -366,6 +366,16 @@ of failing the entire dashboard.
 
 Summary rows that reference a missing metric SHALL render a dash in place of the value instead of omitting the row or showing a blank cell. Whole-widget unavailable states SHALL continue to render the localized metric-unavailable empty state.
 
+The package SHALL provide one shared whole-widget unavailable state, `DashboardMetricUnavailable`, and every dashboard page in the package SHALL use it rather than a local copy (`patterns/metric-unavailable.md`). It SHALL take a required `reason` that says why the metric is missing, and the page SHALL choose the reason from what it knows about the metric's source:
+
+| `reason` | When | Body |
+| --- | --- | --- |
+| `no-data` | The metric's source loaded, but the metric has no value yet | No data is available yet. |
+| `not-configured` | The metric's source reports that the metric is not configured | This metric isn't configured. |
+| `load-failed` | The metric's source failed (it is in the result's failed sources, WEB-OPS-19) while other dashboard data is still available | This metric couldn't be loaded. |
+
+A metric that is missing from a successful source, with no failure reported for that source, SHALL use `no-data`. The state SHALL keep the widget title visible, SHALL stay a small centered EmptyState with a heading inside the widget, and SHALL NOT offer its own retry: retry stays at dashboard level, because one refresh reloads the source (WEB-OPS-35). A zero value is data and SHALL render as zero, not as unavailable.
+
 The package SHALL maintain `DATA_SOURCES.md` documenting connected metrics,
 source ownership, missing-value behavior, and the adapter update procedure.
 
@@ -375,6 +385,25 @@ source ownership, missing-value behavior, and the adapter update procedure.
 - WHEN the Gateway releases widget renders
 - THEN it SHALL render the localized metric-unavailable empty state
 - AND the rest of the dashboard SHALL remain interactive
+
+#### Scenario: WEB-OPS-08.02 -- Failed source names a load failure
+
+- GIVEN the result lists the `gateway-release-distribution` source as failed and other sources succeeded
+- WHEN the Gateway releases widget renders
+- THEN its unavailable state SHALL use the `load-failed` reason and say that the metric couldn't be loaded
+- AND the widget title SHALL stay visible
+
+#### Scenario: WEB-OPS-08.03 -- Loaded source without a value shows no data
+
+- GIVEN every source succeeded and the result omits `certificate-health`
+- WHEN the Certificate health widget renders
+- THEN its unavailable state SHALL use the `no-data` reason and say that no data is available yet
+
+#### Scenario: WEB-OPS-08.04 -- Unconfigured metric says so
+
+- GIVEN a metric's source reports that the metric is not configured
+- WHEN the widget for that metric renders
+- THEN its unavailable state SHALL use the `not-configured` reason and say that the metric isn't configured
 
 ---
 
@@ -552,6 +581,62 @@ The page SHALL expose a manual refresh control that calls `refetch()` on the que
 - WHEN a subsequent refetch fails for every metric source
 - THEN a warning `Alert` SHALL be shown
 - AND the widget grid SHALL continue displaying the last successful metrics from the prior fetch
+
+---
+
+### Requirement: WEB-OPS-35 -- Dashboard Load Error Recovery
+
+Every dashboard page in `packages/operational-dashboard-ui` SHALL offer recovery from a load failure (`patterns/error-recovery.md`, `patterns/metric-unavailable.md`):
+
+- The **total initial-load error** (no data has ever loaded and every source failed, WEB-OPS-09.01) SHALL be a danger `Alert` whose title names that page's dashboard, with a **Retry** `AlertActionLink`.
+- The **partial initial-load warning** (some sources failed on the first load, WEB-OPS-09.02) SHALL be a warning `Alert` with a **Retry** `AlertActionLink`.
+
+On the partial initial-load warning, the retry action SHALL keep the label **Refresh all data now** that the adoption, reliability, usage, and cost pages already use for this warning, so the same warning has the same action on every dashboard. In the table below, "Retry" names the retry action, not its label.
+
+Retry SHALL call the page's metrics query `refetch`, which reloads every source of the page. While the query is fetching, Retry SHALL be disabled. When the refetch succeeds, the alert SHALL go away and the grid SHALL render the loaded metrics. When it fails, the page SHALL show the state that the new result selects (WEB-OPS-09). Each alert SHALL have one Retry action; a page that already has one SHALL NOT get a second.
+
+This applies to these pages and alerts:
+
+| Page | Total initial-load error | Partial initial-load warning |
+| --- | --- | --- |
+| Operational (this spec) | Retry | Retry |
+| Provisioning (`provisioning-dashboard.spec.md`, FR-020) | Retry; the title names the provisioning dashboard, not the operational dashboard | Not shown by this page |
+| Adoption (`adoption-dashboard.spec.md`, ADO-DASH-08) | Retry | Retry (existing) |
+| Reliability (`reliability-dashboard.spec.md`, REL-DASH-09) | Retry | Retry (existing) |
+| Usage (`usage-dashboard.spec.md`, WEB-USE-05) | Retry | Retry on the partial-source warning (existing) |
+| Cost (`cost-dashboard.spec.md`, WEB-COST-06) | Retry | Retry on the partial-source warning (existing) |
+
+The platform inventory page's error state is out of this requirement (`platform/platform-inventory.spec.md`). The refresh-error warning that follows an earlier successful load (WEB-OPS-09.03, WEB-OPS-09.04) keeps the page's refresh control as its recovery.
+
+#### Scenario: WEB-OPS-35.01 -- Total initial-load error offers retry
+
+- GIVEN no operational metrics have loaded
+- WHEN every metric source fails on the first fetch
+- THEN a danger `Alert` titled for the operational dashboard SHALL be shown with an enabled **Retry** action
+- AND activating **Retry** SHALL refetch the metrics query
+- AND **Retry** SHALL be disabled while the refetch is in flight
+
+#### Scenario: WEB-OPS-35.02 -- Retry after a total failure renders the grid
+
+- GIVEN the operational dashboard shows the total initial-load error
+- WHEN the user activates **Retry** and every source succeeds
+- THEN the danger alert SHALL go away
+- AND the widget grid SHALL render the loaded metrics
+
+#### Scenario: WEB-OPS-35.03 -- Partial initial-load warning offers retry
+
+- GIVEN no operational metrics have loaded
+- WHEN at least one source succeeds and at least one fails on the first fetch
+- THEN the partial-load warning `Alert` SHALL offer a **Retry** action
+- AND the widgets for the failed sources SHALL show the `load-failed` unavailable state (WEB-OPS-08)
+
+#### Scenario: WEB-OPS-35.04 -- Each dashboard names itself and has one retry
+
+- GIVEN the provisioning, adoption, reliability, usage, and cost dashboards each fail every source on the first fetch
+- WHEN each page renders
+- THEN each danger `Alert` title SHALL name that page's dashboard
+- AND each SHALL offer exactly one **Retry** action
+- AND a page whose partial-load warning already had a Retry action SHALL still show exactly one Retry action on it
 
 ---
 
@@ -824,7 +909,7 @@ Loading states SHALL use a `Spinner` with a localized `aria-label` on the initia
 
 The dashboard SHALL never render the literal strings `NaN`, `Infinity`, or `-Infinity` to users.
 
-When an `OperationalMetric.value` (or utilization `total`) is not a finite decimal string - including when numeric coercion yields `NaN` or another non-finite number - presentation widgets SHALL display the localized message **Metric could not be determined** instead of the raw value.
+When an `OperationalMetric.value` (or utilization `total`) is not a finite decimal string - including when numeric coercion yields `NaN` or another non-finite number - presentation widgets SHALL display the localized message **Metric couldn't be determined** instead of the raw value.
 
 This rule SHALL apply to metric cards, summary rows, utilization widgets, and status-donut center titles. Widgets that normally combine a value with a label or unit (for example `{value} {label}` or `{value} {unit}`) SHALL show only the fallback message when the value is non-displayable; they SHALL NOT append the metric label or unit after the fallback.
 
@@ -836,14 +921,14 @@ The fallback message SHALL be declared in the operational-dashboard-ui `messages
 
 - GIVEN the `provisioned-sandboxes` metric has `value: "NaN"`
 - WHEN the Active sandboxes widget or Resource summary row renders
-- THEN the user SHALL see the localized **Metric could not be determined** message
+- THEN the user SHALL see the localized **Metric couldn't be determined** message
 - AND the user SHALL NOT see `NaN`
 
 #### Scenario: WEB-OPS-18.02 -- Utilization row omits percentage for non-displayable capacity
 
 - GIVEN the `memory` metric has `value: "4"`, `unit: "GiB"`, and `total: "NaN"`
 - WHEN the Provisioning dashboard System summary memory row renders
-- THEN the user SHALL see the localized **Metric could not be determined** message
+- THEN the user SHALL see the localized **Metric couldn't be determined** message
 - AND no utilization status icon SHALL appear
 
 ---

@@ -6,8 +6,7 @@ story: Production/Gateways/Gateway detail
 tags: [commands, setup, accordion, cli]
 components:
   - PatternFly Accordion
-  - PatternFly CodeBlock
-  - CommandBlock
+  - HyperShell CommandBlock
   - PatternFly TextInput
 ---
 
@@ -19,7 +18,11 @@ Use when users must run several commands in order outside the web console.
 
 ## When not to use
 
-Use `command-output` for a single copyable command.
+- Use `command-output` for a single copyable command.
+- In-product documentation pages and runbook articles (for example the docs
+  runbook page and its runbook cells) are outside this pattern. Their article
+  structure belongs to the documentation feature. Each copyable command in them
+  follows `command-output` (`CommandBlock`, through `DocsCommand`).
 
 ## HyperShell decision
 
@@ -42,7 +45,7 @@ into the browser.
 - Missing a required value.
 - Command value edited.
 - Copy success.
-- Copy failure.
+- Copy failure, including clipboard unavailable, as `command-output` defines.
 - Step expanded and collapsed.
 
 ## Accessibility

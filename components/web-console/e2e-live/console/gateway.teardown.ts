@@ -47,8 +47,10 @@ test("deletes the gateway from its actions menu", async ({ page }) => {
   ).toBeVisible();
   await page.getByRole("button", { name: "Actions" }).click();
   await page.getByRole("menuitem", { name: "Delete gateway" }).click();
-  const dialog = page.getByRole("dialog", { name: `Delete ${live.name}?` });
-  await dialog.getByRole("button", { name: "Delete gateway" }).click();
+  const dialog = page.getByRole("dialog", {
+    name: `Permanently delete ${live.name}?`,
+  });
+  await dialog.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByText(`Gateway ${live.name} deleted`)).toBeVisible();
   await expect
     .poll(async () => gatewayStatus(page.request, live.id), {

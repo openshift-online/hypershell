@@ -1,10 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { gatewayEffectivePoliciesQueryKey } from "@openshift-online/hypershell-gateway-management-ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { IntlProvider } from "react-intl";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PlatformPolicyOperationError } from "../application/platform-policies/platform-policy-types";
 import {
@@ -47,7 +47,7 @@ vi.mock("../composition/session-composition", () => ({
   sessionGateway: { getSession },
 }));
 
-function renderRoute(path: string) {
+function renderRoute(entry: string | { pathname: string; state: unknown }) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -59,7 +59,7 @@ function renderRoute(path: string) {
         path: "/admin/platform-policies/:policyId",
       },
     ],
-    { initialEntries: [path] },
+    { initialEntries: [entry] },
   );
   render(
     <IntlProvider locale="en" messages={englishMessages}>
@@ -70,6 +70,20 @@ function renderRoute(path: string) {
   );
   return { queryClient, router };
 }
+
+/** Deletes the baseline policy from its detail view. */
+async function deleteBaselinePolicy() {
+  await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
+  await userEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Delete",
+    }),
+  );
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -172,7 +186,7 @@ describe("platform policy admin routes", () => {
     queryClient.setQueryData(gatewayEffectivePoliciesQueryKey("gw-1"), {});
 
     await userEvent.click(
-      await screen.findByRole("button", { name: "Switch to Enforced..." }),
+      await screen.findByRole("button", { name: "Switch to Enforced" }),
     );
     expect(operations.setGlobalMode).not.toHaveBeenCalled();
     const dialog = screen.getByRole("dialog");
@@ -201,7 +215,7 @@ describe("platform policy admin routes", () => {
       expect(operations.getEnforcementImpact).toHaveBeenCalledTimes(2);
     });
     expect(
-      await screen.findByRole("button", { name: "Switch to Audit only..." }),
+      await screen.findByRole("button", { name: "Switch to Audit only" }),
     ).toBeTruthy();
     expect(
       queryClient.getQueryState(gatewayEffectivePoliciesQueryKey("gw-1"))
@@ -233,7 +247,9 @@ describe("platform policy admin routes", () => {
     );
 
     expect(
-      await screen.findByText("You are not allowed to make this change"),
+      await screen.findByText(
+        "You don't have permission to change platform policies",
+      ),
     ).toBeTruthy();
     expect(operations.updatePolicy).toHaveBeenCalledTimes(1);
     expect(operations.updatePolicy).toHaveBeenCalledWith("policy-baseline", {
@@ -251,7 +267,7 @@ describe("platform policy admin routes", () => {
     );
     await userEvent.click(
       within(screen.getByRole("dialog")).getByRole("button", {
-        name: "Delete policy",
+        name: "Delete",
       }),
     );
     expect(
@@ -268,7 +284,7 @@ describe("platform policy admin routes", () => {
     );
     await userEvent.click(
       within(screen.getByRole("dialog")).getByRole("button", {
-        name: "Delete policy",
+        name: "Delete",
       }),
     );
     await waitFor(() => {
@@ -298,6 +314,95 @@ describe("platform policy admin routes", () => {
     await waitFor(() => {
       expect(router.state.location.search).toContain("tab=gateways");
     });
+  });
+
+  // Verifies: WEB-PADM-14.01
+  it("shows a Policy deleted toast on the list after a delete", async () => {
+    operations.deletePolicy.mockResolvedValue(undefined);
+    const { router } = renderRoute("/admin/platform-policies/policy-baseline");
+    await deleteBaselinePolicy();
+
+    const toastTitle = await screen.findByText(
+      "Policy sandbox-resource-baseline deleted",
+    );
+    expect(router.state.location.pathname).toBe("/admin/platform-policies");
+    expect(router.state.location.state).toEqual({
+      deletedPolicyName: "sandbox-resource-baseline",
+    });
+    expect(toastTitle.closest('[aria-live="polite"]')).not.toBeNull();
+    const closeButton = screen.getByRole("button", {
+      name: "Close notification",
+    });
+    expect(toastTitle.contains(document.activeElement)).toBe(false);
+    expect(document.activeElement).not.toBe(closeButton);
+    expect(operations.deletePolicy).toHaveBeenCalledWith("policy-baseline");
+  });
+
+  // Verifies: WEB-PADM-14.02
+  it("clears the delete result from navigation state when the toast closes", async () => {
+    operations.deletePolicy.mockResolvedValue(undefined);
+    const { router } = renderRoute("/admin/platform-policies/policy-baseline");
+    await deleteBaselinePolicy();
+    await screen.findByText("Policy sandbox-resource-baseline deleted");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Close notification" }),
+    );
+
+    await waitFor(() => {
+      expect(router.state.location.state).toBeNull();
+    });
+    expect(router.state.location.pathname).toBe("/admin/platform-policies");
+    expect(
+      screen.queryByText("Policy sandbox-resource-baseline deleted"),
+    ).toBeNull();
+  });
+
+  // Verifies: WEB-PADM-14.02
+  it("clears the delete result from navigation state when the toast times out", async () => {
+    vi.useFakeTimers({
+      shouldAdvanceTime: true,
+      toFake: ["setTimeout", "clearTimeout"],
+    });
+    const { router } = renderRoute({
+      pathname: "/admin/platform-policies",
+      state: { deletedPolicyName: "sandbox-resource-baseline" },
+    });
+    expect(
+      await screen.findByText("Policy sandbox-resource-baseline deleted"),
+    ).toBeTruthy();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+
+    await waitFor(() => {
+      expect(router.state.location.state).toBeNull();
+    });
+    expect(
+      screen.queryByText("Policy sandbox-resource-baseline deleted"),
+    ).toBeNull();
+  });
+
+  // Verifies: WEB-PADM-14.03
+  it("stays on the detail view without a toast when a delete is denied", async () => {
+    operations.deletePolicy.mockRejectedValue(
+      new PlatformPolicyOperationError("denied"),
+    );
+    const { router } = renderRoute("/admin/platform-policies/policy-baseline");
+    await deleteBaselinePolicy();
+
+    expect(
+      await screen.findByText(
+        "You don't have permission to change platform policies",
+      ),
+    ).toBeTruthy();
+    expect(router.state.location.pathname).toBe(
+      "/admin/platform-policies/policy-baseline",
+    );
+    expect(
+      screen.queryByText("Policy sandbox-resource-baseline deleted"),
+    ).toBeNull();
   });
 
   it("filters the list through the URL", async () => {

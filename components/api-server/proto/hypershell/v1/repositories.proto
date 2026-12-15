@@ -41,6 +41,13 @@ message Repository {
   google.protobuf.Timestamp verification_requested_at = 25;
   string verification_mode = 26;
   repeated string enforce_would_block = 27;
+  // The check fields (PLAT-DATA-38, PLAT-DATA-40 "Check fields", "Failed
+  // check", and "Answer to a verification request"). last_check_message is
+  // fixed API server text; clients show it only as text.
+  google.protobuf.Timestamp verification_request_answered_at = 28;
+  google.protobuf.Timestamp last_checked_at = 29;
+  string last_check_reason = 30;
+  string last_check_message = 31;
 }
 
 // RepositoryPullRequest is an open pull request that adds or changes the
@@ -120,6 +127,32 @@ enum RepositoryObservationResult {
   REPOSITORY_OBSERVATION_RESULT_FOUND = 1;
   REPOSITORY_OBSERVATION_RESULT_NOT_FOUND = 2;
   REPOSITORY_OBSERVATION_RESULT_NOT_PUBLIC = 3;
+  // The control plane could not read the repository, its default-branch
+  // commit, or the registration file at that commit (CTRL-CORE-06, "Failed
+  // reads"). read_failure and failed_read say why and which read.
+  REPOSITORY_OBSERVATION_RESULT_READ_FAILED = 4;
+}
+
+// RepositoryReadFailure is why the reads of a READ_FAILED report failed
+// (PLAT-DATA-40, "Request"; CTRL-CORE-06, "Failed reads").
+enum RepositoryReadFailure {
+  REPOSITORY_READ_FAILURE_UNSPECIFIED = 0;
+  REPOSITORY_READ_FAILURE_RATE_LIMITED = 1;
+  REPOSITORY_READ_FAILURE_SERVER_ERROR = 2;
+  REPOSITORY_READ_FAILURE_TIMEOUT = 3;
+  REPOSITORY_READ_FAILURE_INVALID_RESPONSE = 4;
+  REPOSITORY_READ_FAILURE_CREDENTIAL_REJECTED = 5;
+}
+
+// RepositoryFailedRead is the read of a READ_FAILED report that failed.
+// NONE is a pass that made no forge read because it started in a rate-limit
+// backoff.
+enum RepositoryFailedRead {
+  REPOSITORY_FAILED_READ_UNSPECIFIED = 0;
+  REPOSITORY_FAILED_READ_REPOSITORY = 1;
+  REPOSITORY_FAILED_READ_DEFAULT_BRANCH_COMMIT = 2;
+  REPOSITORY_FAILED_READ_REGISTRATION_FILE = 3;
+  REPOSITORY_FAILED_READ_NONE = 4;
 }
 
 // ReportRepositoryObservationRequest is the observation report of the
@@ -144,6 +177,13 @@ message ReportRepositoryObservationRequest {
   // At most 5 open pull requests whose changed files add or change
   // .hypershell/registration.yaml. Only when pull_request_search is DONE.
   repeated RepositoryPullRequestCandidate pull_request_candidates = 11;
+  // Only when result is READ_FAILED.
+  RepositoryReadFailure read_failure = 12;
+  RepositoryFailedRead failed_read = 13;
+  // The verification_requested_at of the Repository whose update event
+  // started this pass; absent for a pass that no verification request
+  // started (CTRL-CORE-06, "Verification requests").
+  google.protobuf.Timestamp verification_requested_at = 14;
 }
 
 // RepositoryPullRequestSearch says whether the control plane searched the pull

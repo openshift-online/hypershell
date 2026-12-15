@@ -11,7 +11,9 @@ import {
   Button,
   Content,
   EmptyState,
+  EmptyStateActions,
   EmptyStateBody,
+  EmptyStateFooter,
   Flex,
   FlexItem,
   Label,
@@ -26,8 +28,9 @@ import {
 } from "@patternfly/react-core";
 import { useEffect, useId, useRef, useState } from "react";
 import { useIntl } from "react-intl";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 
+import { repositoryRegistrationPath } from "../../application/repository-registrations/repository-registration-delete";
 import {
   repositoryRegistrationPageSizes,
   repositoryRegistrationSearchMaxLength,
@@ -38,12 +41,23 @@ import {
   type RepositoryVerificationState as VerificationState,
 } from "../../application/repository-registrations/repository-registration-types";
 import { repositoryRegistrationMessages as messages } from "./repository-registration-messages";
+import { RepositoryRegisterDialog } from "./repository-registration-register-dialog";
+import { repositoryRegisterMessages as registerMessages } from "./repository-registration-register-messages";
 import {
   RepositoryVerificationState,
   repositoryVerificationReasonLabel,
   repositoryVerificationStateLabel,
 } from "./repository-registration-status";
 import { hasActiveRepositoryRegistrationFilters } from "./repository-registration-url-state";
+import {
+  RepositoryRegistrationDeleteModal,
+  type RepositoryDeleteCloseReason,
+} from "./repository-registration-delete-modal";
+import { RepositoryRegistrationRowActions } from "./repository-registration-row-actions";
+import {
+  useRepositoryDeleteRule,
+  useRepositoryRegistrationAccess,
+} from "./use-repository-registration-access";
 import { useRepositoryRegistrationList } from "./use-repository-registrations";
 
 const allStates = "all";
@@ -63,14 +77,7 @@ export interface RepositoryRegistrationsPageProps {
 export function repositoryDisplayName(
   repository: Pick<RepositoryRegistration, "forgeFullName" | "url">,
 ): string {
-  if (repository.forgeFullName !== "") {
-    return repository.forgeFullName;
-  }
-  try {
-    return new URL(repository.url).pathname.replace(/^\//u, "");
-  } catch {
-    return repository.url;
-  }
+  return repositoryRegistrationPath(repository);
 }
 
 function StateFilter({
@@ -122,7 +129,9 @@ function StateFilter({
 /**
  * The repository registrations collection page (WEB-REPO-03). Search, the
  * state filter, sort, and paging run on the server through the URL state that
- * the route owns. Collection states follow WEB-PSA-06.
+ * the route owns. Collection states follow WEB-PSA-06. The rows and the total
+ * are those of the API response, which has only the registrations visible to
+ * the user (PLAT-DATA-41); the page never hides or counts rows itself.
  */
 export function RepositoryRegistrationsPage({
   detailHref,
@@ -131,9 +140,19 @@ export function RepositoryRegistrationsPage({
 }: RepositoryRegistrationsPageProps) {
   const intl = useIntl();
   const headingId = useId();
+  const access = useRepositoryRegistrationAccess();
   const listQuery = useRepositoryRegistrationList(listState);
   const list = listQuery.query;
   const focusCheckAfterClearRef = useRef(false);
+  const mayDelete = useRepositoryDeleteRule();
+  const [deleting, setDeleting] = useState<RepositoryRegistration>();
+  const openerRef = useRef<HTMLElement | null>(null);
+  // The registration whose delete closed the modal; its row leaves the table
+  // only when the list refetch completes (WEB-REPO-10).
+  const deletedIdRef = useRef<string | undefined>(undefined);
+  const navigate = useNavigate();
+  const [isRegisterOpen, setIsRegisterOpen] = useState(false);
+  const registerOpenerRef = useRef<HTMLElement | null>(null);
   const hasFilters = hasActiveRepositoryRegistrationFilters(listState);
   // The rows on screen can come from an earlier request: previous rows stay
   // while the next request loads, and search waits for the debounce. Show the
@@ -170,6 +189,50 @@ export function RepositoryRegistrationsPage({
       document.getElementById(headingId)?.focus();
     }
   }, [headingId, list.isFetching]);
+  // After a row delete, the row and its menu toggle (the opener) leave the
+  // DOM when the list refetch removes the row, which drops focus to the
+  // document body. Then focus moves to the page heading (WEB-REPO-10).
+  useEffect(() => {
+    const deletedId = deletedIdRef.current;
+    if (
+      deletedId === undefined ||
+      list.isFetching ||
+      list.data?.items.some((repository) => repository.id === deletedId)
+    ) {
+      return;
+    }
+    deletedIdRef.current = undefined;
+    const active = document.activeElement;
+    if (active === null || active === document.body || !active.isConnected) {
+      document.getElementById(headingId)?.focus();
+    }
+  }, [headingId, list.data, list.isFetching]);
+
+  const openDelete = (
+    repository: RepositoryRegistration,
+    opener: HTMLElement | null,
+  ) => {
+    // The menu item that had focus unmounts when the menu closes, so the
+    // opener is the row's menu toggle (WEB-REPO-10).
+    openerRef.current = opener;
+    setDeleting(repository);
+  };
+  const closeDelete = (reason?: RepositoryDeleteCloseReason) => {
+    if (reason === "deleted" && deleting !== undefined) {
+      deletedIdRef.current = deleting.id;
+    }
+    setDeleting(undefined);
+    // Return focus to the opener; when the opener is gone, focus the page
+    // heading (WEB-REPO-10).
+    window.setTimeout(() => {
+      const opener = openerRef.current;
+      if (opener?.isConnected) {
+        opener.focus();
+      } else {
+        document.getElementById(headingId)?.focus();
+      }
+    }, 0);
+  };
 
   const changeFilters = (
     changes: Partial<RepositoryRegistrationListRequest>,
@@ -187,6 +250,50 @@ export function RepositoryRegistrationsPage({
       document.querySelector<HTMLElement>(searchInputSelector)?.focus();
     }, 0);
   };
+
+  // The register action (WEB-REPO-12). The page renders only behind the
+  // access gate of WEB-REPO-01, whose session-role function is also the
+  // create rule (PLAT-DATA-41), so every user who sees the page sees the
+  // action. The API server stays the authorization boundary.
+  const registerButton = (
+    <Button
+      onClick={(event) => {
+        registerOpenerRef.current = event.currentTarget;
+        setIsRegisterOpen(true);
+      }}
+      variant="primary"
+    >
+      {intl.formatMessage(registerMessages.action)}
+    </Button>
+  );
+  const closeRegister = () => {
+    setIsRegisterOpen(false);
+    // Return focus to the action that opened the form; when it is gone (for
+    // example the Empty state became the table), focus the page heading.
+    window.setTimeout(() => {
+      const opener = registerOpenerRef.current;
+      if (opener?.isConnected) {
+        opener.focus();
+      } else {
+        document.getElementById(headingId)?.focus();
+      }
+    }, 0);
+  };
+  const openRegistration = (repository: RepositoryRegistration) => {
+    // The route change moves focus to the detail page heading (UIS-A11Y-03).
+    setIsRegisterOpen(false);
+    void navigate(detailHref(repository.id));
+  };
+  // A platform admin, and no-auth development mode, see every registration;
+  // any other user sees only the registrations that the user registered or
+  // owns, so the Empty state says so (WEB-REPO-03, WEB-REPO-03.04).
+  const seesEveryRegistration = access.isPlatformAdmin || access.isAuthDisabled;
+  const emptyTitle = intl.formatMessage(
+    seesEveryRegistration ? messages.emptyTitle : messages.emptyOwnTitle,
+  );
+  const emptyBody = intl.formatMessage(
+    seesEveryRegistration ? messages.emptyBody : messages.emptyOwnBody,
+  );
 
   const unknown = intl.formatMessage(messages.unknownValue);
   const columns: ResourceTableColumn<RepositoryRegistration>[] = [
@@ -347,14 +454,11 @@ export function RepositoryRegistrationsPage({
     body = (
       <>
         {loadError}
-        <EmptyState
-          headingLevel="h2"
-          titleText={intl.formatMessage(messages.emptyTitle)}
-          variant="sm"
-        >
-          <EmptyStateBody>
-            {intl.formatMessage(messages.emptyBody)}
-          </EmptyStateBody>
+        <EmptyState headingLevel="h2" titleText={emptyTitle} variant="sm">
+          <EmptyStateBody>{emptyBody}</EmptyStateBody>
+          <EmptyStateFooter>
+            <EmptyStateActions>{registerButton}</EmptyStateActions>
+          </EmptyStateFooter>
         </EmptyState>
       </>
     );
@@ -384,8 +488,8 @@ export function RepositoryRegistrationsPage({
           labels={{
             actions: intl.formatMessage(messages.columnActions),
             clearFilters: intl.formatMessage(messages.clearAllFilters),
-            emptyBody: intl.formatMessage(messages.emptyBody),
-            emptyTitle: intl.formatMessage(messages.emptyTitle),
+            emptyBody,
+            emptyTitle,
             noResultsBody: intl.formatMessage(messages.noResultsBody),
             noResultsTitle: intl.formatMessage(messages.noResultsTitle),
             resultsCountContext: intl.formatMessage(
@@ -397,6 +501,16 @@ export function RepositoryRegistrationsPage({
           onClearFilters={clearFilters}
           onStateChange={changeTableState}
           pageSizeOptions={repositoryRegistrationPageSizes}
+          primaryAction={registerButton}
+          renderRowAction={(repository) =>
+            mayDelete(repository) ? (
+              <RepositoryRegistrationRowActions
+                name={repository.name}
+                onRequest={openDelete}
+                repository={repository}
+              />
+            ) : null
+          }
           rows={list.data.items}
           searchMaxLength={repositoryRegistrationSearchMaxLength}
           state={tableState}
@@ -430,6 +544,21 @@ export function RepositoryRegistrationsPage({
       <PageSection isFilled variant="secondary">
         {body}
       </PageSection>
+      {deleting === undefined ? null : (
+        <RepositoryRegistrationDeleteModal
+          entryPoint="row"
+          key={deleting.id}
+          onClose={closeDelete}
+          repository={deleting}
+        />
+      )}
+      {isRegisterOpen ? (
+        <RepositoryRegisterDialog
+          detailHref={detailHref}
+          onClose={closeRegister}
+          onRegistered={openRegistration}
+        />
+      ) : null}
     </>
   );
 }

@@ -109,7 +109,7 @@ export function GatewayDeleteDialog({
           spinnerAriaValueText={intl.formatMessage(messages.deletingGateway)}
           variant="danger"
         >
-          <FormattedMessage {...messages.deleteGateway} />
+          <FormattedMessage {...messages.deleteGatewayConfirm} />
         </Button>
         <Button isDisabled={deletion.isPending} onClick={close} variant="link">
           <FormattedMessage {...messages.cancel} />

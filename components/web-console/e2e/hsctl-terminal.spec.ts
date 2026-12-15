@@ -121,7 +121,7 @@ test("requests no runtime asset before the drawer opens, then each at most once"
     await expect(editablePrompt).toBeVisible({ timeout: 60_000 });
   } else {
     await expect(
-      region.getByText("hsctl could not be loaded").or(editablePrompt),
+      region.getByText("Couldn't load hsctl").or(editablePrompt),
     ).toBeVisible();
   }
   await page.waitForLoadState("networkidle");
@@ -221,7 +221,7 @@ test("shows a signed-out reader only the sign-in link and loads no runtime", asy
 
   const region = page.getByRole("region", { name: "hsctl terminal" });
   const signIn = region.getByRole("link", {
-    name: "Sign in to use the hsctl terminal",
+    name: "Log in to use the hsctl terminal",
   });
   await expect(signIn).toBeVisible();
   await expect(signIn).toHaveAttribute(
@@ -231,4 +231,130 @@ test("shows a signed-out reader only the sign-in link and loads no runtime", asy
   await expect(region.getByRole("textbox")).toHaveCount(0);
   await page.waitForLoadState("networkidle");
   expect(runtimeRequests).toHaveLength(0);
+});
+
+const repositoryManifest = [
+  "apiVersion: hypershell.redhat.io/v1",
+  "kind: Repository",
+  "metadata:",
+  "  name: app",
+  "spec:",
+  "  url: https://github.com/acme/app",
+  "  provider: github",
+];
+
+const createdRepository = {
+  challenge: "hsrc_abc",
+  challenge_id: "hsreg-r1",
+  enforce_would_block: ["repository_not_verified"],
+  forge_default_branch: "main",
+  forge_full_name: "acme/app",
+  forge_owner_id: "42",
+  forge_repository_id: "123456789",
+  href: "/api/hypershell/ext/repositories/r1",
+  id: "r1",
+  instance_url: "https://api.hyp0.infra.hypershell.app",
+  kind: "Repository",
+  name: "app",
+  owners: [],
+  pending_expires_at: "2026-12-25T06:00:00Z",
+  provider: "github",
+  pull_request: null,
+  registrant: "user-a",
+  url: "https://github.com/acme/app",
+  verification_mode: "enforce",
+  verification_reason: "AwaitingProof",
+  verification_state: "Pending",
+  verified_at: null,
+  verified_commit_sha: "",
+};
+
+// Verifies: WEB-TERM-14.03, WEB-TERM-15.01
+test("runs a pasted here-document block once and shows the block and the apply output", async ({
+  page,
+}) => {
+  test.skip(
+    !builtRuntime,
+    "needs a built runtime (HSCTL_RUNTIME_DIR) to run hsctl apply",
+  );
+  test.setTimeout(120_000);
+  await mockConsole(page, "signed-in");
+  // The runtime sends its API requests from the worker, so route them on the
+  // context, which also sees worker requests.
+  const repositoryWrites: unknown[] = [];
+  const repositories = "**/api/hypershell/ext/repositories**";
+  await page.context().route(repositories, async (route) => {
+    const request = route.request();
+    if (request.method() === "POST") {
+      repositoryWrites.push(request.postDataJSON());
+      await route.fulfill({
+        body: JSON.stringify(createdRepository),
+        contentType: "application/json",
+        status: 201,
+      });
+      return;
+    }
+    await route.fulfill({
+      body: JSON.stringify({
+        items: [],
+        kind: "RepositoryList",
+        page: 1,
+        size: 0,
+        total: 0,
+      }),
+      contentType: "application/json",
+      status: 200,
+    });
+  });
+
+  await page.goto("/gateways");
+  await page.getByRole("button", { name: "Open hsctl terminal" }).click();
+  const region = page.getByRole("region", { name: "hsctl terminal" });
+  const input = region.locator(
+    'input[aria-label="hsctl command"]:not([readonly])',
+  );
+  await expect(input).toBeVisible({ timeout: 60_000 });
+
+  const block = [
+    "hsctl apply -f - <<'EOF'",
+    ...repositoryManifest,
+    "EOF",
+    "",
+  ].join("\n");
+  await input.focus();
+  await input.evaluate((element, text) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", text);
+    element.dispatchEvent(
+      new ClipboardEvent("paste", {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: data,
+      }),
+    );
+  }, block);
+
+  // A paste never runs a command: the delimiter waits in the input.
+  await expect(input).toHaveValue("EOF");
+  const pending = region.getByRole("region", { name: "Here-document lines" });
+  await expect(pending).toContainText("hsctl apply -f - <<'EOF'");
+  await expect(pending).toContainText("kind: Repository");
+  expect(repositoryWrites).toHaveLength(0);
+
+  await input.press("Enter");
+
+  const log = region.getByRole("log", { name: "hsctl output" });
+  await expect(log).toContainText("repository/app created", {
+    timeout: 30_000,
+  });
+  expect(repositoryWrites).toHaveLength(1);
+  expect(repositoryWrites[0]).toMatchObject({
+    name: "app",
+    provider: "github",
+    url: "https://github.com/acme/app",
+  });
+  await expect(log).toContainText("hsctl apply -f - <<'EOF'");
+  await expect(log).toContainText("  name: app");
+  await expect(log).toContainText("verification state");
+  await expect(pending).toHaveCount(0);
 });

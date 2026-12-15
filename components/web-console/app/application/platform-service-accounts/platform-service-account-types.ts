@@ -117,26 +117,15 @@ export interface PlatformServiceAccountOwner {
 }
 
 /**
- * Subject keys of a federated credential, in display order (PLAT-DATA-25,
- * WEB-PSA-25). The API may return other keys; they are kept so the view can
- * show every part of the matcher.
+ * One subject matcher entry: the API key and its text, boolean, or list of
+ * names (`events`) value. The API may return keys that the console does not
+ * know; they are kept so the view can show every part of the matcher. The
+ * shared subject presentation of the gateway management package orders the
+ * keys (PLAT-DATA-25, WEB-PSA-25).
  */
-export const platformServiceAccountFederatedSubjectKeys = [
-  "repository",
-  "project_path",
-  "ref",
-  "environment",
-  "workflow_ref",
-  "ref_protected",
-] as const;
-
-export type PlatformServiceAccountFederatedSubjectKey =
-  (typeof platformServiceAccountFederatedSubjectKeys)[number];
-
-/** One subject matcher entry: the API key and its text or boolean value. */
 export interface PlatformServiceAccountFederatedSubjectEntry {
   key: string;
-  value: boolean | string;
+  value: boolean | string | readonly string[];
 }
 
 /**

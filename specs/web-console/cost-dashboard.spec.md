@@ -354,10 +354,11 @@ the `System` label; My cost widget headers SHALL NOT.
 
 The BFF SHALL load the rate card from the file named by `COST_RATE_CARD_FILE` at
 startup and on file change. A missing variable SHALL disable the cost routes, which
-then return a `not-configured` status that the UI renders as a localized
-"cost model not configured" state. An invalid rate card SHALL fail readiness. The
-rate card SHALL NOT be sent to the browser; responses SHALL carry only `currency`
-and the rate card `version`.
+then return a `not-configured` status that the UI renders in every widget as the
+shared metric-unavailable state with the `not-configured` reason
+(`operational-dashboard.spec.md`, WEB-OPS-08). An invalid rate card SHALL fail
+readiness. The rate card SHALL NOT be sent to the browser; responses SHALL carry
+only `currency` and the rate card `version`.
 
 #### Scenario: WEB-COST-03.01 -- No rate card
 
@@ -415,9 +416,25 @@ whether they are unused.
 
 ### Requirement: WEB-COST-06 -- Missing versus zero
 
-Missing series SHALL make the dependent metric unavailable, never zero. A range
+Missing series SHALL make the dependent metric unavailable, never zero. A widget
+whose metric is unavailable SHALL render the shared metric-unavailable state
+(`operational-dashboard.spec.md`, WEB-OPS-08), not a local copy. A range
 with partial coverage SHALL return coverage dates, and the UI SHALL show the shared
-partial-data notice. Each route fails independently, as in WEB-USE-04.
+partial-data notice. Each route fails independently, as in WEB-USE-04. The total
+initial-load error SHALL offer a Retry action, and the partial-source warning SHALL
+keep its existing one (`operational-dashboard.spec.md`, WEB-OPS-35).
+
+#### Scenario: WEB-COST-06.01 -- Unavailable widget names the reason
+
+- GIVEN a cost widget has no value to show
+- WHEN the widget renders
+- THEN its unavailable state SHALL use the `not-configured` reason when the response status is `not-configured`
+- AND otherwise it SHALL use the `load-failed` reason when the widget's route is in the response's failed sources
+- AND otherwise it SHALL use the `no-data` reason
+- AND no widget SHALL show `$0` for a missing value
+
+Source: spec review of #1356, resolved gap; WEB-OPS-08 and
+`patterns/metric-unavailable.md`.
 
 ---
 

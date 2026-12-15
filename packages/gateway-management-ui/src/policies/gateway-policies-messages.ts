@@ -76,15 +76,11 @@ export const gatewayPoliciesMessages = defineMessages({
     description:
       "Helper text when the fleet default resource requests are not known.",
   },
-  copy: {
-    id: "app.gateway.policies.copy",
-    defaultMessage: "Copy",
-    description: "Hover tip of the copy command button.",
-  },
-  copied: {
-    id: "app.gateway.policies.copied",
-    defaultMessage: "Copied",
-    description: "Tip shown after the command was copied.",
+  copyFittingCommand: {
+    id: "app.gateway.policies.copyFittingCommand",
+    defaultMessage: "Copy fitting sandbox command for {gatewayName}",
+    description:
+      "Accessible name of the copy action of the sandbox create command that fits the limits of the named gateway.",
   },
   policiesTitle: {
     id: "app.gateway.policies.policiesTitle",
@@ -134,7 +130,7 @@ export const gatewayPoliciesMessages = defineMessages({
   },
   loadErrorTitle: {
     id: "app.gateway.policies.loadErrorTitle",
-    defaultMessage: "Policies could not be loaded",
+    defaultMessage: "Couldn't load policies",
     description: "Error title when the effective policies request fails.",
   },
   loadErrorBody: {
@@ -155,7 +151,7 @@ export const gatewayPoliciesMessages = defineMessages({
   },
   unavailableBody: {
     id: "app.gateway.policies.unavailableBody",
-    defaultMessage: "This console cannot read the policies for this gateway.",
+    defaultMessage: "This console can't read the policies for this gateway.",
     description:
       "Body when the console host does not provide the policies service.",
   },

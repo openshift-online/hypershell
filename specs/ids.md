@@ -51,7 +51,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `CLI-GWC` | `platform/hsctl-gateway-connection.spec.md` | 2 |
 | `CLI-PLC` | `platform/hsctl-placement.spec.md` | 5 |
 | `CLI-REL` | `platform/hsctl-release.spec.md` | 6 |
-| `CLI-RVER` | `platform/hsctl-repository-verification.spec.md` | 5 |
+| `CLI-RVER` | `platform/hsctl-repository-verification.spec.md` | 6 |
 | `CLI-TUI` | `platform/hsctl-terminal-ui.spec.md` | 4 |
 | `CLI-WASM` | `platform/hsctl-browser-build.spec.md` | 6 |
 
@@ -154,10 +154,10 @@ listed in `specs/id-rename-map.md`, not here.
 | Prefix | File | Requirements |
 |--------|------|--------------|
 | `PLAT-ARCH` | `platform/global-architecture.spec.md` | 19 |
-| `PLAT-CITR` | `platform/ci-trust-ext-api.spec.md` | 25 |
+| `PLAT-CITR` | `platform/ci-trust-ext-api.spec.md` | 27 |
 | `PLAT-CITT` | `platform/ci-trust-ext-api.transitional.spec.md` | 3 |
 | `PLAT-CLUS` | `platform/managed-cluster-registration.spec.md` | 15 |
-| `PLAT-DATA` | `platform/data-model.spec.md` | 45 |
+| `PLAT-DATA` | `platform/data-model.spec.md` | 46 |
 | `PLAT-DATT` | `platform/data-model.transitional.spec.md` | 1 |
 | `PLAT-HLTH` | `platform/managed-cluster-self-healthcheck.spec.md` | 7 |
 | `PLAT-INV` | `platform/platform-inventory.spec.md` | 10 |
@@ -179,7 +179,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `SDLC-CONF` | `standards/sdlc/kind-conformance.spec.md` | 13 |
 | `SDLC-HOOK` | `standards/sdlc/fullsend-lifecycle-label-hooks.spec.md` | 16 |
 | `SDLC-JIRA` | `standards/sdlc/jira-github-sync.spec.md` | 15 |
-| `SDLC-HOST` | `platform/hosted-sdlc-dispatch.spec.md` | 12 |
+| `SDLC-HOST` | `platform/hosted-sdlc-dispatch.spec.md` | 13 |
 | `SDLC-LOC` | `platform/local-sdlc-dispatch.spec.md` | 13 |
 | `SDLC-VIS` | `platform/agent-sdlc-visibility-dashboard.spec.md` | 26 |
 
@@ -231,24 +231,25 @@ the rest of `WEB` here for lookup convenience.
 | `WEB-ARCH` | `web-console/architecture.spec.md` | 3 |
 | `WEB-AUTH` | `web-console/architecture.spec.md` | 5 |
 | `WEB-BFF` | `web-console/architecture.spec.md` | 1 |
+| `WEB-CIT` | `web-console/gateway-ci-trusts.spec.md` | 14 |
 | `WEB-COST` | `web-console/cost-dashboard.spec.md` | 10 |
 | `WEB-DATA` | `web-console/architecture.spec.md` | 4 |
 | `WEB-DOCS` | `platform/openshell-install-docs-link.spec.md` | 2 |
 | `WEB-DPLY` | `web-console/architecture.spec.md` | 2 |
-| `WEB-GLIS` | `web-console/gateway-list-detail.spec.md` | 28 |
+| `WEB-GLIS` | `web-console/gateway-list-detail.spec.md` | 32 |
 | `WEB-HOME` | `web-console/homepage.spec.md` | 16 |
 | `WEB-I18N` | `web-console/architecture.spec.md` | 1 |
 | `WEB-OBS` | `web-console/architecture.spec.md` | 2 |
-| `WEB-OPS` | `web-console/operational-dashboard.spec.md` | 29 |
-| `WEB-PADM` | `web-console/platform-policy-admin.spec.md` | 13 |
+| `WEB-OPS` | `web-console/operational-dashboard.spec.md` | 30 |
+| `WEB-PADM` | `web-console/platform-policy-admin.spec.md` | 14 |
 | `WEB-PKG` | `web-console/architecture.spec.md` | 4 |
 | `WEB-PLC` | `web-console/gateway-provision-placement.spec.md` | 9 |
 | `WEB-PSA` | `web-console/platform-service-accounts.spec.md` | 25 |
 | `WEB-QUAL` | `web-console/architecture.spec.md` | 3 |
-| `WEB-REPO` | `web-console/repository-registrations.spec.md` | 11 |
+| `WEB-REPO` | `web-console/repository-registrations.spec.md` | 16 |
 | `WEB-SDK` | `web-console/architecture.spec.md` | 1 |
 | `WEB-SEC` | `web-console/architecture.spec.md` | 1 |
-| `WEB-TERM` | `web-console/hsctl-browser-terminal.spec.md` | 14 |
+| `WEB-TERM` | `web-console/hsctl-browser-terminal.spec.md` | 15 |
 | `WEB-TRC` | `web-console/tracing.spec.md` | 11 |
 | `WEB-UDOC` | `web-console/user-documentation.spec.md` | 13 |
 | `WEB-UIEX` | `web-console/architecture.spec.md` | 9 |

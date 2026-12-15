@@ -3,6 +3,7 @@ package psaidentity
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -386,13 +387,8 @@ func TestFailedReadsDeleteNothingAndKeepCondition(t *testing.T) {
 	if len(h.errs) == 0 {
 		t.Fatal("a failed read must requeue with backoff")
 	}
-	h.kc.idpErr, h.kc.convErr = errors.New("idp read failed"), nil
-	h.pass()
-	if len(h.api.Reports()) != reports {
-		t.Fatal("a failed identity-provider read changed the condition")
-	}
 	// A failed API list also blocks orphan deletion.
-	h.kc.idpErr, h.kc.listErr = nil, nil
+	h.kc.convErr, h.kc.listErr = nil, nil
 	// The real list path marks the desired set incomplete (STD-RCON-08): the
 	// complete list of the earlier pass does not authorize a deletion.
 	h.api.listErr = errors.New("api down")
@@ -402,18 +398,31 @@ func TestFailedReadsDeleteNothingAndKeepCondition(t *testing.T) {
 	}
 }
 
-// A missing kubernetes identity provider reports IdentityProviderMissing and
-// converges no client.
+// A client write that Keycloak refuses with the identity-provider error reports
+// IdentityProviderMissing with a message that names the alias, and leaves no
+// client. Any other refused write reports KeycloakClientPending.
 // Verifies: PLAT-PSA-29.15
 func TestIdentityProviderMissing(t *testing.T) {
 	h := newHarness(t, true, nil, account(testID, 1))
-	h.kc.idpExists = false
+	h.kc.idpRefused = true
 	h.pass()
-	if lastCondition(t, h.api, testID).GetReason() != ReasonIdentityProviderMissing {
-		t.Fatal("want IdentityProviderMissing")
+	cond := lastCondition(t, h.api, testID)
+	if cond.GetReason() != ReasonIdentityProviderMissing {
+		t.Fatalf("reason %q, want IdentityProviderMissing", cond.GetReason())
+	}
+	if !strings.Contains(cond.GetMessage(), `"kubernetes"`) {
+		t.Fatalf("message %q does not name the alias kubernetes", cond.GetMessage())
 	}
 	if h.kc.client(testID) != nil {
-		t.Fatal("client written without the identity provider")
+		t.Fatal("a refused client write left a client")
+	}
+
+	other := newHarness(t, true, nil, account(testID, 1))
+	other.kc.convErr = errors.Join(serviceaccountkeycloak.ErrImportedClientWrite,
+		errors.New("create imported platform service-account client returned HTTP 400"))
+	other.pass()
+	if got := lastCondition(t, other.api, testID).GetReason(); got != ReasonKeycloakClientPending {
+		t.Fatalf("another refused write: reason %q, want KeycloakClientPending", got)
 	}
 }
 
@@ -614,6 +623,20 @@ func TestFailedClientWriteReportsKeycloakClientPending(t *testing.T) {
 	}
 }
 
+// A default client scope that remains after the second read-back reports
+// KeycloakClientPending with a message that names the scope.
+// Verifies: PLAT-PSA-29.22
+func TestRemainingDefaultScopeReportsKeycloakClientPendingNamingTheScope(t *testing.T) {
+	h := newHarness(t, true, nil, account(testID, 1))
+	h.kc.convErr = errors.Join(serviceaccountkeycloak.ErrImportedClientWrite, fmt.Errorf("read back client: %w",
+		&serviceaccountkeycloak.DefaultScopesRemainError{Names: []string{"service_account"}}))
+	h.pass()
+	c := lastCondition(t, h.api, testID)
+	if c.GetReason() != ReasonKeycloakClientPending || !strings.Contains(c.GetMessage(), `still has default client scope "service_account"`) {
+		t.Fatalf("condition = %s: %q, want KeycloakClientPending naming the scope", c.GetReason(), c.GetMessage())
+	}
+}
+
 // A watch event that arrives while a full-pass list is in flight is kept: the
 // older list does not drop a created account or restore a deleted one.
 // Verifies: PLAT-PSA-29.09
@@ -679,7 +702,7 @@ func TestFailedServiceAccountReadKeepsCondition(t *testing.T) {
 // Verifies: PLAT-PSA-29.11
 func TestNamespaceUnavailableOutranksIdentityProviderMissing(t *testing.T) {
 	h := newHarness(t, false, nil, account(testID, 1))
-	h.kc.idpExists = false
+	h.kc.idpRefused = true
 	h.pass()
 	if got := lastCondition(t, h.api, testID).GetReason(); got != ReasonNamespaceUnavailable {
 		t.Fatalf("reason %q, want NamespaceUnavailable", got)

@@ -1,5 +1,6 @@
 import {
   Alert,
+  AlertActionLink,
   Button,
   Card,
   CardBody,
@@ -45,7 +46,7 @@ import {
   TerminalIcon,
 } from "@patternfly/react-icons";
 import { ChartDonut } from "@patternfly/react-charts/victory";
-import { FormattedMessage, useIntl } from "react-intl";
+import { FormattedMessage, useIntl, type MessageDescriptor } from "react-intl";
 import { Link, useNavigate } from "react-router";
 import { useId, useState } from "react";
 
@@ -156,7 +157,7 @@ function HomepageCard({
   );
 }
 
-function LoadingContent() {
+function LoadingContent({ label }: Readonly<{ label: MessageDescriptor }>) {
   const intl = useIntl();
   return (
     <Flex
@@ -164,25 +165,42 @@ function LoadingContent() {
       gap={{ default: "gapSm" }}
     >
       <FlexItem>
-        <Spinner
-          size="lg"
-          aria-label={intl.formatMessage(messages.homepageLoading)}
-        />
+        <Spinner size="lg" aria-label={intl.formatMessage(label)} />
       </FlexItem>
       <FlexItem>
         <Content>
-          <FormattedMessage {...messages.homepageLoading} />
+          <FormattedMessage {...label} />
         </Content>
       </FlexItem>
     </Flex>
   );
 }
 
-function UnavailableContent({ title }: { title: string }) {
+/**
+ * Unavailable state of one homepage section (WEB-HOME-10): an inline warning
+ * alert whose Retry refetches the query that feeds the section. Retry is
+ * disabled while that query is fetching.
+ */
+function UnavailableContent({
+  isRetrying,
+  onRetry,
+  title,
+}: Readonly<{
+  isRetrying: boolean;
+  onRetry: () => void;
+  title: string;
+}>) {
   return (
-    <Alert isInline title={title} variant="warning">
-      <FormattedMessage {...messages.homepageDataUnavailableBody} />
-    </Alert>
+    <Alert
+      actionLinks={
+        <AlertActionLink isDisabled={isRetrying} onClick={onRetry}>
+          <FormattedMessage {...messages.homepageRetry} />
+        </AlertActionLink>
+      }
+      isInline
+      title={title}
+      variant="warning"
+    />
   );
 }
 
@@ -335,9 +353,13 @@ function WelcomeCard({
 
 function GatewayHealthCard({
   isLoading,
+  isRetrying,
+  onRetry,
   summary,
 }: Readonly<{
   isLoading: boolean;
+  isRetrying: boolean;
+  onRetry: () => void;
   summary?: HomepageSummary;
 }>) {
   const intl = useIntl();
@@ -357,9 +379,11 @@ function GatewayHealthCard({
       <Stack hasGutter>
         <StackItem>
           {isLoading ? (
-            <LoadingContent />
+            <LoadingContent label={messages.homepageGatewayHealthLoading} />
           ) : unavailable ? (
             <UnavailableContent
+              isRetrying={isRetrying}
+              onRetry={onRetry}
               title={intl.formatMessage(
                 messages.homepageGatewayHealthUnavailable,
               )}
@@ -536,9 +560,13 @@ function StatusDonut({
 
 function PlatformOverviewCard({
   isLoading,
+  isRetrying,
+  onRetry,
   overview,
 }: Readonly<{
   isLoading: boolean;
+  isRetrying: boolean;
+  onRetry: () => void;
   overview?: HomepagePlatformOverview;
 }>) {
   const intl = useIntl();
@@ -564,7 +592,9 @@ function PlatformOverviewCard({
       title={<FormattedMessage {...messages.homepagePlatformOverviewTitle} />}
     >
       <Stack hasGutter>
-        {isLoading ? <LoadingContent /> : null}
+        {isLoading ? (
+          <LoadingContent label={messages.homepagePlatformOverviewLoading} />
+        ) : null}
         {!isLoading && gatewayStatuses?.available ? (
           <>
             <StackItem>
@@ -587,6 +617,8 @@ function PlatformOverviewCard({
         {!isLoading && !gatewayStatuses?.available ? (
           <StackItem>
             <UnavailableContent
+              isRetrying={isRetrying}
+              onRetry={onRetry}
               title={intl.formatMessage(
                 messages.homepagePlatformOverviewUnavailable,
               )}
@@ -617,6 +649,8 @@ function PlatformOverviewCard({
         {!isLoading && !sandboxStatuses?.available ? (
           <StackItem>
             <UnavailableContent
+              isRetrying={isRetrying}
+              onRetry={onRetry}
               title={intl.formatMessage(
                 messages.homepagePlatformOverviewUnavailable,
               )}
@@ -677,9 +711,11 @@ function PlatformOverviewCard({
               </StackItem>
             ))}
           </>
-        ) : (
+        ) : isLoading ? null : (
           <StackItem>
             <UnavailableContent
+              isRetrying={isRetrying}
+              onRetry={onRetry}
               title={intl.formatMessage(
                 messages.homepagePlatformOverviewUnavailable,
               )}
@@ -821,8 +857,11 @@ function SupportCard() {
 export function HomepagePageSurface({
   announcement = homepageAnnouncement,
   isAdmin,
+  onRetryPlatformOverview,
+  onRetrySummary,
   platformOverview,
   platformOverviewIsLoading,
+  platformOverviewIsRetrying,
   quickCreatePlacement,
   quickCreate,
   quickCreateError,
@@ -832,11 +871,15 @@ export function HomepagePageSurface({
   setQuickCreateOpen,
   summary,
   summaryIsLoading,
+  summaryIsRetrying,
 }: Readonly<{
   announcement?: HomepageAnnouncement | null;
   isAdmin: boolean;
+  onRetryPlatformOverview: () => void;
+  onRetrySummary: () => void;
   platformOverview?: HomepagePlatformOverview;
   platformOverviewIsLoading: boolean;
+  platformOverviewIsRetrying: boolean;
   quickCreatePlacement?: HomepageSummary["quickCreate"];
   quickCreate: () => void;
   quickCreateError: boolean;
@@ -846,6 +889,7 @@ export function HomepagePageSurface({
   setQuickCreateOpen: (open: boolean) => void;
   summary?: HomepageSummary;
   summaryIsLoading: boolean;
+  summaryIsRetrying: boolean;
 }>) {
   return (
     <PageSection
@@ -883,6 +927,8 @@ export function HomepagePageSurface({
             <StackItem>
               <GatewayHealthCard
                 isLoading={summaryIsLoading}
+                isRetrying={summaryIsRetrying}
+                onRetry={onRetrySummary}
                 summary={summary}
               />
             </StackItem>
@@ -901,11 +947,13 @@ export function HomepagePageSurface({
                     <FormattedMessage {...messages.homepageRoleLoadingTitle} />
                   }
                 >
-                  <LoadingContent />
+                  <LoadingContent label={messages.homepageRoleLoading} />
                 </HomepageCard>
               ) : isAdmin ? (
                 <PlatformOverviewCard
                   isLoading={platformOverviewIsLoading}
+                  isRetrying={platformOverviewIsRetrying}
+                  onRetry={onRetryPlatformOverview}
                   overview={platformOverview}
                 />
               ) : (
@@ -942,8 +990,21 @@ export function HomepagePage() {
     <HomepagePageSurface
       announcement={homepageAnnouncement}
       isAdmin={hasDashboardViewerRole(sessionQuery.data?.roles ?? [])}
+      onRetryPlatformOverview={() => {
+        void platformOverviewQuery.refetch();
+      }}
+      onRetrySummary={() => {
+        void summaryQuery.refetch();
+      }}
       platformOverview={platformOverviewQuery.data}
-      platformOverviewIsLoading={platformOverviewQuery.isPending}
+      // Only the first request shows the loading state. A Retry refetch resets
+      // a query that has no data to pending, so the unavailable sections stay
+      // on screen, with Retry disabled, until it settles (WEB-HOME-10).
+      platformOverviewIsLoading={
+        platformOverviewQuery.isPending &&
+        platformOverviewQuery.errorUpdateCount === 0
+      }
+      platformOverviewIsRetrying={platformOverviewQuery.isFetching}
       quickCreatePlacement={quickCreatePlacement}
       quickCreate={() => {
         quickCreate.mutate();
@@ -954,7 +1015,10 @@ export function HomepagePage() {
       sessionIsLoading={sessionQuery.isPending}
       setQuickCreateOpen={setQuickCreateOpen}
       summary={summaryQuery.data}
-      summaryIsLoading={summaryQuery.isPending}
+      summaryIsLoading={
+        summaryQuery.isPending && summaryQuery.errorUpdateCount === 0
+      }
+      summaryIsRetrying={summaryQuery.isFetching}
     />
   );
 }
