@@ -101,3 +101,28 @@ IP reuse and re-provisioning while clients are connected. A supervisor
 restart now requires an immutable manifest match and the same reviewed digest
 at recovery. Test a stopped sandbox with changed configuration and verify
 that no start occurs.
+
+## Concurrent pod verification in Kind
+
+A separate Kind v1.35.0 test called the controller's currentSupervisor check
+against a real Kubernetes API with ready pause pods carrying supervisor
+metadata. The client used 15 requests per second, burst 30 and a three-second
+authorization deadline. Before grouping reads, two consecutive bursts of 100
+checks for one pod accepted 73 and 45. Client throttling consumed the deadline.
+
+The controller now groups callers by namespace and pod name before a GET
+begins. Requests arriving during a GET wait for the next one. Each caller
+checks its own expected UID, IP, gateway and sandbox against that result.
+An API failure or stale UID denies access.
+
+| Pods | Checks | Accepted | Pod GETs | Elapsed |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 100 simultaneous, twice | 200 | 2 | 7–8 ms per burst |
+| 1 | 1,000 at 10 ms intervals | 1,000 | 182 | 10.37 s |
+| 10 | 100 simultaneous, twice | 200 | 20 | 8–9 ms per burst |
+| 10 | 1,000 at 10 ms intervals | 1,000 | 180 | 11.50 s |
+
+These times include request scheduling. They exclude the browser, network
+ingress, identity checks and competing discovery traffic. Distinct pods
+still need distinct reads. Measure tail latency and discovery renewal under
+mixed traffic on the target spoke before setting production capacity limits.

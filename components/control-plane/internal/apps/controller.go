@@ -71,6 +71,7 @@ type route struct {
 	Until                       time.Time
 }
 type controller struct {
+	podReads   supervisorReads
 	restart    RestartSandbox
 	syncExpiry map[string]time.Time
 	auth.UnimplementedAuthorizationServer
@@ -389,8 +390,8 @@ func (c *controller) currentSupervisor(ctx context.Context, r route) bool {
 	if r.PodName == "" || r.PodUID == "" || r.SandboxID == "" || r.Gateway.Namespace != r.Gateway.GatewayNamespace+"-default" || r.Workspace != "default" {
 		return false
 	}
-	p, err := c.kube.CoreV1().Pods(r.Gateway.Namespace).Get(ctx, r.PodName, meta.GetOptions{})
-	if err != nil || p.Status.PodIP != r.IP {
+	p := c.livePod(ctx, r.Gateway.Namespace, r.PodName)
+	if p == nil || p.Status.PodIP != r.IP {
 		return false
 	}
 	owner, ok := identifySupervisor(p, r.Gateway)
