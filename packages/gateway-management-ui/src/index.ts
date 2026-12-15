@@ -239,3 +239,33 @@ export {
   useConsoleWaitTracker,
   type ConsoleWaitTracker,
 } from "./gateways/console-wait-tracker";
+export type {
+  CiForge,
+  CiSubjectEntry,
+  CiSubjectKey,
+  CiSubjectValue,
+  CiTrustCreateInput,
+  CiTrustListRequest,
+  CiTrustOptions,
+  CiTrustPage,
+  CiTrustProvider,
+  CiTrustRecord,
+  CiTrustStatusFields,
+  CiTrustSubjectInput,
+} from "./application/ci-trust-types";
+export {
+  ciSubjectKeys,
+  ciTrustPageSizes,
+  defaultCiTrustListRequest,
+} from "./application/ci-trust-types";
+export {
+  CiSubjectPresentation,
+  ciSubjectLines,
+  ciSubjectMessages,
+  type CiSubjectLine,
+} from "./ci-trusts/ci-subject-presentation";
+export {
+  GatewayCiTrustsTab,
+  type GatewayCiTrustsTabProps,
+} from "./ci-trusts/gateway-ci-trusts-tab";
+export { ciTrustMessages } from "./ci-trusts/ci-trust-messages";

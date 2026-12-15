@@ -576,6 +576,11 @@ func extractResourceInfoFromRoute(r *http.Request) (resource string, resourceID 
 		// read (PLAT-PGP-24, SEC-RBAC-30/31), not a kind of its own.
 		return "platform_gateway_policies", "enforcement_impact"
 	}
+	if strings.HasSuffix(pathTemplate, "/ci_trusts/options") {
+		// The CI trust options of a gateway are a ci_trusts read (PLAT-CITR-27),
+		// not a kind of its own.
+		return "ci_trusts", "options"
+	}
 	if strings.HasSuffix(pathTemplate, "/gateways/placement-availability") {
 		return "gateway_placement_availability", ""
 	}
@@ -750,6 +755,14 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 			// per-gateway read access on reads. A bare gateway:creator with no
 			// binding on the referenced gateway is admitted here but rejected
 			// in-handler.
+			//
+			// The CI trust options of a gateway (PLAT-CITR-27) are admitted for
+			// every authenticated caller: the handler answers a caller who may not
+			// read the gateway with the same 404 as for an unknown gateway
+			// (SEC-RBAC-10), which a 403 here would break.
+			if method == http.MethodGet && resourceID == "options" {
+				return true
+			}
 			return hasAnyGatewayBinding(bindings) || hasGatewayCreator(bindings) || hasPlatformAdmin(bindings)
 		case "repositories":
 			// A Repository delete does not require gateway:creator: the owners

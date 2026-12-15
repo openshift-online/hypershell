@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strings"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
@@ -191,7 +192,8 @@ func (r *CITrustReconciler) handleUpsert(ctx context.Context, id string, trust *
 	}
 
 	exchangeEndpoint := r.keycloakClient.Issuer() + "/protocol/openid-connect/token"
-	workflowHint := workflowHint(provider.GetForge(), exchangeEndpoint, provider.GetAudience(), r.federationClientID, spec.IdpAlias, gatewayClientID, spec.Workspace)
+	workflowHint := workflowHint(provider.GetForge(), exchangeEndpoint, provider.GetAudience(), r.federationClientID, spec.IdpAlias, gatewayClientID, spec.Workspace) +
+		githubSubjectHint(provider.GetForge(), trust)
 	// Write status only when it changed. Every write emits a watch event that
 	// reconciles this trust again (STD-RCON-02.01). The federation step above
 	// still runs on every pass, so Keycloak drift is still repaired.
@@ -391,4 +393,37 @@ func workflowHint(forge, exchangeEndpoint, audience, federationClientID, idpAlia
 			"client_id=%s subject_issuer=%s subject_token_type=urn:ietf:params:oauth:token-type:jwt audience=%s to %s",
 		forge, workspace, audience, federationClientID, idpAlias, gatewayClientID, exchangeEndpoint,
 	)
+}
+
+// defaultGitHubEvents is the event list of a github subject that does not set
+// events (data-model.spec.md PLAT-DATA-25, "Event rule").
+var defaultGitHubEvents = []string{"push", "schedule", "workflow_dispatch"}
+
+// githubSubjectHint renders the part of the workflow hint of a github trust that
+// names the events the CI token broker accepts and, when the trust sets
+// environment, the environment the job must declare (PLAT-CITR-06, PLAT-CITR-26).
+// It says that the direct Keycloak exchange does not apply the event list. The CI token
+// carries the environment claim only for a job that declares it. Other forges
+// have no event rule, so the suffix is empty for them. It contains no secret.
+func githubSubjectHint(forge string, trust *pb.CITrust) string {
+	if !strings.EqualFold(forge, "github") {
+		return ""
+	}
+	var b strings.Builder
+	if listed := trust.GetSubjectEvents(); listed != nil {
+		events := append([]string(nil), listed.GetNames()...)
+		sort.Strings(events)
+		fmt.Fprintf(&b, ". Accepted events at the CI token broker: %s (subject.events)", strings.Join(events, ", "))
+	} else {
+		fmt.Fprintf(&b, ". Accepted events at the CI token broker: %s (the default list; set subject.events to accept other events)",
+			strings.Join(defaultGitHubEvents, ", "))
+	}
+	// Only the broker applies the event rule. The direct Keycloak exchange keeps
+	// working for a stored trust and does not check the event (PLAT-DATA-25
+	// "Event rule", PLAT-CITR-26 "Ring safety"), so the hint must not promise more.
+	b.WriteString("; the broker issues no token for a run of any other event. The direct Keycloak token exchange does not check the event")
+	if env := trust.GetSubjectEnvironment(); env != "" {
+		fmt.Fprintf(&b, ". This trust requires the GitHub Environment %q: declare it on the job that requests the token with the line `environment: %s`", env, env)
+	}
+	return b.String()
 }

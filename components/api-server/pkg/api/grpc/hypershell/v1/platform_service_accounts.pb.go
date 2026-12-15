@@ -34,8 +34,11 @@ type PlatformServiceAccountFederatedCredential struct {
 	SubjectEnvironment  *string                `protobuf:"bytes,6,opt,name=subject_environment,json=subjectEnvironment,proto3,oneof" json:"subject_environment,omitempty"`
 	SubjectWorkflowRef  *string                `protobuf:"bytes,7,opt,name=subject_workflow_ref,json=subjectWorkflowRef,proto3,oneof" json:"subject_workflow_ref,omitempty"`
 	SubjectRefProtected *bool                  `protobuf:"varint,8,opt,name=subject_ref_protected,json=subjectRefProtected,proto3,oneof" json:"subject_ref_protected,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// subject_events is the GitHub event list (PLAT-DATA-25, PLAT-PSA-24); unset
+	// means the broker's default list.
+	SubjectEvents *CISubjectEvents `protobuf:"bytes,9,opt,name=subject_events,json=subjectEvents,proto3" json:"subject_events,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PlatformServiceAccountFederatedCredential) Reset() {
@@ -122,6 +125,13 @@ func (x *PlatformServiceAccountFederatedCredential) GetSubjectRefProtected() boo
 		return *x.SubjectRefProtected
 	}
 	return false
+}
+
+func (x *PlatformServiceAccountFederatedCredential) GetSubjectEvents() *CISubjectEvents {
+	if x != nil {
+		return x.SubjectEvents
+	}
+	return nil
 }
 
 // PlatformServiceAccount is the account representation of the import write
@@ -870,7 +880,7 @@ var File_hypershell_v1_platform_service_accounts_proto protoreflect.FileDescript
 
 const file_hypershell_v1_platform_service_accounts_proto_rawDesc = "" +
 	"\n" +
-	"-hypershell/v1/platform_service_accounts.proto\x12\rhypershell.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1ahypershell/v1/common.proto\"\xa7\x04\n" +
+	"-hypershell/v1/platform_service_accounts.proto\x12\rhypershell.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1ahypershell/v1/common.proto\"\xee\x04\n" +
 	")PlatformServiceAccountFederatedCredential\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12$\n" +
 	"\x0eci_provider_id\x18\x02 \x01(\tR\fciProviderId\x122\n" +
@@ -880,7 +890,8 @@ const file_hypershell_v1_platform_service_accounts_proto_rawDesc = "" +
 	"subjectRef\x88\x01\x01\x124\n" +
 	"\x13subject_environment\x18\x06 \x01(\tH\x03R\x12subjectEnvironment\x88\x01\x01\x125\n" +
 	"\x14subject_workflow_ref\x18\a \x01(\tH\x04R\x12subjectWorkflowRef\x88\x01\x01\x127\n" +
-	"\x15subject_ref_protected\x18\b \x01(\bH\x05R\x13subjectRefProtected\x88\x01\x01B\x15\n" +
+	"\x15subject_ref_protected\x18\b \x01(\bH\x05R\x13subjectRefProtected\x88\x01\x01\x12E\n" +
+	"\x0esubject_events\x18\t \x01(\v2\x1e.hypershell.v1.CISubjectEventsR\rsubjectEventsB\x15\n" +
 	"\x13_subject_repositoryB\x17\n" +
 	"\x15_subject_project_pathB\x0e\n" +
 	"\f_subject_refB\x16\n" +
@@ -984,39 +995,41 @@ var file_hypershell_v1_platform_service_accounts_proto_goTypes = []any{
 	(*DeletePlatformServiceAccountResponse)(nil),      // 11: hypershell.v1.DeletePlatformServiceAccountResponse
 	(*DisablePlatformServiceAccountRequest)(nil),      // 12: hypershell.v1.DisablePlatformServiceAccountRequest
 	(*DisablePlatformServiceAccountResponse)(nil),     // 13: hypershell.v1.DisablePlatformServiceAccountResponse
-	(*timestamppb.Timestamp)(nil),                     // 14: google.protobuf.Timestamp
-	(*ListMeta)(nil),                                  // 15: hypershell.v1.ListMeta
+	(*CISubjectEvents)(nil),                           // 14: hypershell.v1.CISubjectEvents
+	(*timestamppb.Timestamp)(nil),                     // 15: google.protobuf.Timestamp
+	(*ListMeta)(nil),                                  // 16: hypershell.v1.ListMeta
 }
 var file_hypershell_v1_platform_service_accounts_proto_depIdxs = []int32{
-	0,  // 0: hypershell.v1.PlatformServiceAccount.federated_credentials:type_name -> hypershell.v1.PlatformServiceAccountFederatedCredential
-	14, // 1: hypershell.v1.PlatformServiceAccount.disabled_at:type_name -> google.protobuf.Timestamp
-	14, // 2: hypershell.v1.PlatformServiceAccount.created_at:type_name -> google.protobuf.Timestamp
-	14, // 3: hypershell.v1.PlatformServiceAccount.updated_at:type_name -> google.protobuf.Timestamp
-	1,  // 4: hypershell.v1.ListPlatformServiceAccountsResponse.items:type_name -> hypershell.v1.PlatformServiceAccount
-	15, // 5: hypershell.v1.ListPlatformServiceAccountsResponse.metadata:type_name -> hypershell.v1.ListMeta
-	1,  // 6: hypershell.v1.GetPlatformServiceAccountResponse.platform_service_account:type_name -> hypershell.v1.PlatformServiceAccount
-	0,  // 7: hypershell.v1.CreatePlatformServiceAccountRequest.federated_credentials:type_name -> hypershell.v1.PlatformServiceAccountFederatedCredential
-	1,  // 8: hypershell.v1.CreatePlatformServiceAccountResponse.platform_service_account:type_name -> hypershell.v1.PlatformServiceAccount
-	0,  // 9: hypershell.v1.UpdatePlatformServiceAccountRequest.federated_credentials:type_name -> hypershell.v1.PlatformServiceAccountFederatedCredential
-	1,  // 10: hypershell.v1.UpdatePlatformServiceAccountResponse.platform_service_account:type_name -> hypershell.v1.PlatformServiceAccount
-	1,  // 11: hypershell.v1.DisablePlatformServiceAccountResponse.platform_service_account:type_name -> hypershell.v1.PlatformServiceAccount
-	2,  // 12: hypershell.v1.PlatformServiceAccountService.ListPlatformServiceAccounts:input_type -> hypershell.v1.ListPlatformServiceAccountsRequest
-	4,  // 13: hypershell.v1.PlatformServiceAccountService.GetPlatformServiceAccount:input_type -> hypershell.v1.GetPlatformServiceAccountRequest
-	6,  // 14: hypershell.v1.PlatformServiceAccountService.CreatePlatformServiceAccount:input_type -> hypershell.v1.CreatePlatformServiceAccountRequest
-	8,  // 15: hypershell.v1.PlatformServiceAccountService.UpdatePlatformServiceAccount:input_type -> hypershell.v1.UpdatePlatformServiceAccountRequest
-	10, // 16: hypershell.v1.PlatformServiceAccountService.DeletePlatformServiceAccount:input_type -> hypershell.v1.DeletePlatformServiceAccountRequest
-	12, // 17: hypershell.v1.PlatformServiceAccountService.DisablePlatformServiceAccount:input_type -> hypershell.v1.DisablePlatformServiceAccountRequest
-	3,  // 18: hypershell.v1.PlatformServiceAccountService.ListPlatformServiceAccounts:output_type -> hypershell.v1.ListPlatformServiceAccountsResponse
-	5,  // 19: hypershell.v1.PlatformServiceAccountService.GetPlatformServiceAccount:output_type -> hypershell.v1.GetPlatformServiceAccountResponse
-	7,  // 20: hypershell.v1.PlatformServiceAccountService.CreatePlatformServiceAccount:output_type -> hypershell.v1.CreatePlatformServiceAccountResponse
-	9,  // 21: hypershell.v1.PlatformServiceAccountService.UpdatePlatformServiceAccount:output_type -> hypershell.v1.UpdatePlatformServiceAccountResponse
-	11, // 22: hypershell.v1.PlatformServiceAccountService.DeletePlatformServiceAccount:output_type -> hypershell.v1.DeletePlatformServiceAccountResponse
-	13, // 23: hypershell.v1.PlatformServiceAccountService.DisablePlatformServiceAccount:output_type -> hypershell.v1.DisablePlatformServiceAccountResponse
-	18, // [18:24] is the sub-list for method output_type
-	12, // [12:18] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	14, // 0: hypershell.v1.PlatformServiceAccountFederatedCredential.subject_events:type_name -> hypershell.v1.CISubjectEvents
+	0,  // 1: hypershell.v1.PlatformServiceAccount.federated_credentials:type_name -> hypershell.v1.PlatformServiceAccountFederatedCredential
+	15, // 2: hypershell.v1.PlatformServiceAccount.disabled_at:type_name -> google.protobuf.Timestamp
+	15, // 3: hypershell.v1.PlatformServiceAccount.created_at:type_name -> google.protobuf.Timestamp
+	15, // 4: hypershell.v1.PlatformServiceAccount.updated_at:type_name -> google.protobuf.Timestamp
+	1,  // 5: hypershell.v1.ListPlatformServiceAccountsResponse.items:type_name -> hypershell.v1.PlatformServiceAccount
+	16, // 6: hypershell.v1.ListPlatformServiceAccountsResponse.metadata:type_name -> hypershell.v1.ListMeta
+	1,  // 7: hypershell.v1.GetPlatformServiceAccountResponse.platform_service_account:type_name -> hypershell.v1.PlatformServiceAccount
+	0,  // 8: hypershell.v1.CreatePlatformServiceAccountRequest.federated_credentials:type_name -> hypershell.v1.PlatformServiceAccountFederatedCredential
+	1,  // 9: hypershell.v1.CreatePlatformServiceAccountResponse.platform_service_account:type_name -> hypershell.v1.PlatformServiceAccount
+	0,  // 10: hypershell.v1.UpdatePlatformServiceAccountRequest.federated_credentials:type_name -> hypershell.v1.PlatformServiceAccountFederatedCredential
+	1,  // 11: hypershell.v1.UpdatePlatformServiceAccountResponse.platform_service_account:type_name -> hypershell.v1.PlatformServiceAccount
+	1,  // 12: hypershell.v1.DisablePlatformServiceAccountResponse.platform_service_account:type_name -> hypershell.v1.PlatformServiceAccount
+	2,  // 13: hypershell.v1.PlatformServiceAccountService.ListPlatformServiceAccounts:input_type -> hypershell.v1.ListPlatformServiceAccountsRequest
+	4,  // 14: hypershell.v1.PlatformServiceAccountService.GetPlatformServiceAccount:input_type -> hypershell.v1.GetPlatformServiceAccountRequest
+	6,  // 15: hypershell.v1.PlatformServiceAccountService.CreatePlatformServiceAccount:input_type -> hypershell.v1.CreatePlatformServiceAccountRequest
+	8,  // 16: hypershell.v1.PlatformServiceAccountService.UpdatePlatformServiceAccount:input_type -> hypershell.v1.UpdatePlatformServiceAccountRequest
+	10, // 17: hypershell.v1.PlatformServiceAccountService.DeletePlatformServiceAccount:input_type -> hypershell.v1.DeletePlatformServiceAccountRequest
+	12, // 18: hypershell.v1.PlatformServiceAccountService.DisablePlatformServiceAccount:input_type -> hypershell.v1.DisablePlatformServiceAccountRequest
+	3,  // 19: hypershell.v1.PlatformServiceAccountService.ListPlatformServiceAccounts:output_type -> hypershell.v1.ListPlatformServiceAccountsResponse
+	5,  // 20: hypershell.v1.PlatformServiceAccountService.GetPlatformServiceAccount:output_type -> hypershell.v1.GetPlatformServiceAccountResponse
+	7,  // 21: hypershell.v1.PlatformServiceAccountService.CreatePlatformServiceAccount:output_type -> hypershell.v1.CreatePlatformServiceAccountResponse
+	9,  // 22: hypershell.v1.PlatformServiceAccountService.UpdatePlatformServiceAccount:output_type -> hypershell.v1.UpdatePlatformServiceAccountResponse
+	11, // 23: hypershell.v1.PlatformServiceAccountService.DeletePlatformServiceAccount:output_type -> hypershell.v1.DeletePlatformServiceAccountResponse
+	13, // 24: hypershell.v1.PlatformServiceAccountService.DisablePlatformServiceAccount:output_type -> hypershell.v1.DisablePlatformServiceAccountResponse
+	19, // [19:25] is the sub-list for method output_type
+	13, // [13:19] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_hypershell_v1_platform_service_accounts_proto_init() }

@@ -161,6 +161,13 @@ function toFederatedSubject(
       if (typeof entry === "number" && Number.isFinite(entry)) {
         return [{ key, value: String(entry) }];
       }
+      if (Array.isArray(entry)) {
+        // A list of names such as `events`, kept in API order.
+        const names = entry.filter(
+          (name): name is string => typeof name === "string" && name !== "",
+        );
+        return names.length > 0 ? [{ key, value: names }] : [];
+      }
       return [];
     },
   );

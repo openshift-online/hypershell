@@ -23,6 +23,7 @@ func ciTrustToProto(t *CITrust) *pb.CITrust {
 		SubjectEnvironment:     t.SubjectEnvironment,
 		SubjectRefProtected:    t.SubjectRefProtected,
 		SubjectWorkflowRef:     t.SubjectWorkflowRef,
+		SubjectEvents:          eventsToProto(t.SubjectEvents),
 		Role:                   t.Role,
 		RepositoryId:           t.RepositoryID,
 		SourceCommitSha:        t.SourceCommitSha,
@@ -33,4 +34,25 @@ func ciTrustToProto(t *CITrust) *pb.CITrust {
 		RepositoryRegistration: t.RepositoryRegistration,
 		EnforceWouldBlock:      t.EnforceWouldBlock,
 	}
+}
+
+// eventsToProto presents a stored event list sorted (PLAT-DATA-25); nil (no
+// list, the broker default applies) is an unset message.
+func eventsToProto(events *[]string) *pb.CISubjectEvents {
+	if events == nil {
+		return nil
+	}
+	return &pb.CISubjectEvents{Names: presentEvents(events)}
+}
+
+// eventsFromProto converts a request event list. An unset message is nil (no
+// list); a set message with no names is an empty list, which validation
+// refuses (PLAT-DATA-25) rather than reading it as "unset".
+func eventsFromProto(events *pb.CISubjectEvents) *[]string {
+	if events == nil {
+		return nil
+	}
+	names := make([]string, len(events.GetNames()))
+	copy(names, events.GetNames())
+	return &names
 }

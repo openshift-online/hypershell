@@ -230,6 +230,7 @@ func credentialSubject(c psa.FederatedCredential) cisubject.Subject {
 		Environment:  c.SubjectEnvironment,
 		WorkflowRef:  c.SubjectWorkflowRef,
 		RefProtected: c.SubjectRefProtected,
+		Events:       c.SubjectEvents,
 	}
 }
 

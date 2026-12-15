@@ -77,6 +77,8 @@ import {
   gatewayEffectivePoliciesQueryKey,
   gatewayEffectivePoliciesStaleMilliseconds,
 } from "../policies/policy-data";
+import { ciTrustMessages } from "../ci-trusts/ci-trust-messages";
+import { GatewayCiTrustsTab } from "../ci-trusts/gateway-ci-trusts-tab";
 import { GatewayCreatedDate, GatewaySuccessAlerts } from "./gateway-page-parts";
 import styles from "./gateway-pages.module.css";
 
@@ -115,7 +117,12 @@ function GatewayDetailClusterName({ gateway }: { gateway: GatewayConnection }) {
 }
 
 export type GatewayDetailTab =
-  "connection" | "details" | "policies" | "user-access" | "service-accounts";
+  | "ci-trusts"
+  | "connection"
+  | "details"
+  | "policies"
+  | "service-accounts"
+  | "user-access";
 
 export type GatewayDetailAttention =
   | "gateway-health"
@@ -145,6 +152,7 @@ const gatewayDetailTabs: readonly GatewayDetailTab[] = [
   "user-access",
   "service-accounts",
   "policies",
+  "ci-trusts",
 ];
 
 /** Normalizes an arbitrary tab value, defaulting unknown values to Details. */
@@ -814,6 +822,20 @@ export function GatewayPage({
               gatewayName={connection.name}
               initialPolicyName={initialPolicyName}
               isActive={currentTab === "policies"}
+              key={gatewayId}
+            />
+          </Tab>
+          <Tab
+            eventKey="ci-trusts"
+            title={
+              <TabTitleText>
+                <FormattedMessage {...ciTrustMessages.tab} />
+              </TabTitleText>
+            }
+          >
+            <GatewayCiTrustsTab
+              gatewayId={gatewayId}
+              isActive={currentTab === "ci-trusts"}
               key={gatewayId}
             />
           </Tab>
