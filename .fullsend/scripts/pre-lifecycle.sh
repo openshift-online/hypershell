@@ -94,7 +94,8 @@ case "${PHASE}" in
   triage)
     for l in agent/workable agent/needs-input agent/duplicate \
              agent/reviewable-spec agent/review-spec-approved agent/review-spec-rejected \
-             agent/reviewable-code agent/review-code-approved agent/review-code-rejected; do
+             agent/code-conflicts agent/reviewable-code agent/review-code-approved agent/review-code-rejected \
+             agent/release-pending agent/release-verified agent/release-verification-failed; do
       _has "${l}" && _skip "already triaged or in flight (${l} present)"
     done
     ;;

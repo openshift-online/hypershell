@@ -78,8 +78,9 @@ export const repositoryRegistrationMessages = defineMessages({
   intro: {
     id: "app.repositories.list.intro",
     defaultMessage:
-      "A registration connects a repository to HyperShell. The repository proves that it controls the registration by committing a registration file. Registrations are created with hsctl apply.",
-    description: "Intro text of the repository registrations collection page.",
+      "A registration connects a repository to HyperShell. The repository proves that it controls the registration by committing a registration file. Registrations are created with hsctl apply. This list shows the registrations that you registered or own, and a platform administrator sees every registration.",
+    description:
+      "Intro text of the repository registrations collection page. It also says which registrations the list shows (PLAT-DATA-41).",
   },
   refresh: {
     id: "app.repositories.list.refresh",
@@ -175,13 +176,28 @@ export const repositoryRegistrationMessages = defineMessages({
   emptyTitle: {
     id: "app.repositories.list.emptyTitle",
     defaultMessage: "No repository is registered",
-    description: "Title of the empty collection state.",
+    description:
+      "Title of the empty collection state for a platform administrator and in no-auth development mode, who see every registration.",
   },
   emptyBody: {
     id: "app.repositories.list.emptyBody",
     defaultMessage:
       "A registration is created with hsctl apply and a Repository manifest.",
-    description: "Body of the empty collection state.",
+    description:
+      "Body of the empty collection state for a platform administrator and in no-auth development mode.",
+  },
+  emptyOwnTitle: {
+    id: "app.repositories.list.emptyOwnTitle",
+    defaultMessage: "No registrations that you registered or own",
+    description:
+      "Title of the empty collection state for a user without platform:admin, who sees only the registrations that the user registered or owns (PLAT-DATA-41).",
+  },
+  emptyOwnBody: {
+    id: "app.repositories.list.emptyOwnBody",
+    defaultMessage:
+      "Registrations of other people aren't listed. A registration is created with hsctl apply and a Repository manifest.",
+    description:
+      "Body of the empty collection state for a user without platform:admin.",
   },
   noResultsTitle: {
     id: "app.repositories.list.noResultsTitle",
@@ -535,8 +551,10 @@ export const repositoryRegistrationMessages = defineMessages({
   },
   notFoundBody: {
     id: "app.repositories.detail.notFoundBody",
-    defaultMessage: "The registration does not exist or was deleted.",
-    description: "Body of the not-found state.",
+    defaultMessage:
+      "The registration doesn't exist, was deleted, or isn't visible to you. Only its registrant, its owners, and platform administrators see a registration.",
+    description:
+      "Body of the not-found state. The same text is shown for every 404, so it doesn't reveal whether the registration exists (PLAT-DATA-41).",
   },
   notFoundLink: {
     id: "app.repositories.detail.notFoundLink",

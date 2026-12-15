@@ -61,6 +61,25 @@ func (c caller) isRegistrant(r *Repository) bool {
 	return c.username != "" && c.username == r.Registrant
 }
 
+// sees reports whether r is visible to the caller: the registrant, an
+// owner, or a platform:admin (PLAT-DATA-41, "Visible registrations"). No
+// other role makes a registration visible.
+func (c caller) sees(r *Repository) bool {
+	return c.admin || visibleWithoutAdmin(c.username, r)
+}
+
+// visibleWithoutAdmin reports whether username is the registrant of r or one
+// element of its owners. Both comparisons are exact, byte for byte: "bob"
+// does not match the owner "bobby". An empty username matches nothing, so a
+// registration with an empty registrant and no owners (PLAT-DATT-01) is
+// visible only to a platform:admin.
+func visibleWithoutAdmin(username string, r *Repository) bool {
+	if username == "" || r == nil {
+		return false
+	}
+	return username == r.Registrant || slices.Contains(repoverify.ParseOwners(r.Owners), username)
+}
+
 // canPatch: an owner or a platform:admin (PLAT-DATA-41).
 func (c caller) canPatch(r *Repository) bool { return c.admin || c.isOwner(r) }
 

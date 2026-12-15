@@ -396,6 +396,42 @@ func TestGetRepositoryWritesJSONAndGuidance(t *testing.T) {
 	}
 }
 
+// hsctl get repository of a registration that the user cannot see, and of an
+// ID that names no Repository, gets 404: the same error on standard error
+// apart from the ID, nothing on standard output, no guidance, and a non-zero
+// exit.
+// Verifies: CLI-RVER-01, CLI-RVER-01.08, CLI-RVER-05
+func TestGetRepositoryNotFound(t *testing.T) {
+	notFound := func(id string) func(http.ResponseWriter) {
+		return respondJSON(http.StatusNotFound, `{"kind":"Error","code":"HYPERSHELL-7","reason":"Repository with id='`+id+`' not found"}`)
+	}
+	repoServer(t, "user-b", map[string]func(http.ResponseWriter){
+		"GET /api/hypershell/ext/repositories/r1":      notFound("r1"),
+		"GET /api/hypershell/ext/repositories/unknown": notFound("unknown"),
+	})
+	messages := map[string]string{}
+	for _, id := range []string{"r1", "unknown"} {
+		stdout, stderr, err := runCaptured(t, "get", "repository", id)
+		if err == nil {
+			t.Fatalf("get repository %s succeeded, want a non-zero exit", id)
+		}
+		if stdout != "" {
+			t.Errorf("get repository %s wrote to standard output:\n%s", id, stdout)
+		}
+		if strings.Contains(stderr, "verification state") || strings.Contains(stderr, "hsctl verify repository") {
+			t.Errorf("get repository %s wrote guidance:\n%s", id, stderr)
+		}
+		msg := err.Error()
+		if !strings.Contains(msg, "repository registration "+id+" was not found") {
+			t.Errorf("error = %q, want that the repository registration %s was not found", msg, id)
+		}
+		messages[id] = strings.ReplaceAll(msg, id, "<id>")
+	}
+	if messages["r1"] != messages["unknown"] {
+		t.Errorf("errors differ: %q and %q", messages["r1"], messages["unknown"])
+	}
+}
+
 func repositoryManifest() string {
 	return `apiVersion: hypershell.redhat.io/v1
 kind: Repository
@@ -968,7 +1004,7 @@ func TestGuidanceShowsTheLastCheck(t *testing.T) {
 
 // A failed check is shown with the time of the check, under the guidance kind
 // of verification_reason.
-// Verifies: CLI-RVER-01.08, PLAT-DATA-45.09
+// Verifies: CLI-RVER-01.09, PLAT-DATA-45.09
 func TestFailedCheckIsShownWithTheTimeOfTheCheck(t *testing.T) {
 	const message = "The forge rejected the HyperShell forge credential for the read of the default-branch commit."
 	var newFileLink, fileContent string
@@ -1036,6 +1072,9 @@ func TestCITrustNotVerifiedAdvisoryFollowsTheMode(t *testing.T) {
 			notWant: []string{"not enforced"}},
 		{name: "get fails", get: respondJSON(http.StatusInternalServerError, `{"code":"HYPERSHELL-500","reason":"boom"}`),
 			want:    []string{"Note for CI trust app-ci", "On an instance in the mode enforce, the CI token broker refuses this trust until the Repository registration is Verified", "hsctl verify repository r1"},
+			notWant: []string{"not enforced", "This instance is in the mode enforce"}},
+		{name: "registration not visible", get: respondJSON(http.StatusNotFound, `{"code":"HYPERSHELL-7","reason":"Repository with id='r1' not found"}`),
+			want:    []string{"Note for CI trust app-ci", "On an instance in the mode enforce, the CI token broker refuses this trust until the Repository registration is Verified"},
 			notWant: []string{"not enforced", "This instance is in the mode enforce"}},
 		{name: "unknown mode", get: pending(""),
 			want:    []string{"On an instance in the mode enforce, the CI token broker refuses this trust"},
