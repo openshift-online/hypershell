@@ -142,7 +142,7 @@ test("signing in from a runbook cell returns the reader to the same page", async
 
   await page.goto("/docs/runbooks/github-jira?name=team-gateway");
   const signIn = page.getByRole("link", {
-    name: "Sign in to run this step here",
+    name: "Log in to run this step here",
   });
   await expect(signIn).toHaveAttribute(
     "href",

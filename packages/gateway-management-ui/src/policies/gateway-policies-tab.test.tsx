@@ -386,9 +386,7 @@ describe("GatewayPoliciesTab", () => {
       .mockRejectedValueOnce(new Error("boom"))
       .mockResolvedValue(effectivePolicies());
     renderTab({ read });
-    expect(
-      await screen.findByText("Policies could not be loaded"),
-    ).toBeTruthy();
+    expect(await screen.findByText("Couldn't load policies")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Platform policies (2)")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Refresh policies" }));

@@ -131,7 +131,7 @@ listed in `specs/id-rename-map.md`, not here.
 | Prefix | File | Requirements |
 |--------|------|--------------|
 | `OSG-CON` | `platform/openshell-gateway-console.spec.md` | 10 |
-| `OSG-CORE` | `platform/openshell-gateway.spec.md` | 17 |
+| `OSG-CORE` | `platform/openshell-gateway.spec.md` | 20 |
 | `OSG-CRED` | `platform/openshell-gateway-credentials.spec.md` | 12 |
 | `OSG-DBS` | `platform/openshell-gateway-database.spec.md` | 12 |
 | `OSG-HELM` | `platform/openshell-gateway-helm-adoption.spec.md` | 4 |

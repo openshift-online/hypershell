@@ -118,7 +118,7 @@ function radio(name: string) {
       : name === "Amazon Web Services"
         ? "AWS (For workloads that rely heavily on AWS services or data)"
         : name === "Yes"
-          ? "Yes (Requires Red Hat VPN)"
+          ? "Yes (requires Red Hat VPN)"
           : name;
   return screen.getByRole<HTMLInputElement>("radio", { name: accessibleName });
 }
@@ -374,7 +374,7 @@ describe("GatewayCreatePage", () => {
     ).toBe(true);
     expect(screen.queryByRole("radio", { name: "No" })).toBeNull();
     expect(
-      screen.queryByRole("radio", { name: "Yes (Requires Red Hat VPN)" }),
+      screen.queryByRole("radio", { name: "Yes (requires Red Hat VPN)" }),
     ).toBeNull();
     expect(screen.queryByText("Public IBM Cloud")).toBeNull();
     await user.type(
@@ -437,7 +437,7 @@ describe("GatewayCreatePage", () => {
 
     expect(
       await screen.findByText(
-        "Placement availability could not be loaded. Cloud placement is disabled until availability can be verified.",
+        "Couldn't load placement availability. Cloud placement is disabled until availability can be verified.",
       ),
     ).toBeTruthy();
     expect(radio("No").disabled).toBe(true);

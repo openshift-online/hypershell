@@ -10,7 +10,7 @@ export const platformPoliciesMessages = defineMessages({
   pageDescription: {
     id: "app.platformPolicies.page.description",
     defaultMessage:
-      "Set sandbox rules for many gateways. Gateway users see these rules and their audit findings on each gateway.",
+      "Set sandbox rules for many gateways. Gateway members see these rules and their audit findings on each gateway.",
     description: "Description under the platform policies heading.",
   },
   detailPageTitle: {
@@ -61,7 +61,7 @@ export const platformPoliciesMessages = defineMessages({
   },
   loadErrorTitle: {
     id: "app.platformPolicies.loadErrorTitle",
-    defaultMessage: "Could not load platform policies",
+    defaultMessage: "Couldn't load platform policies",
     description: "Title when platform policies could not be loaded.",
   },
   loadErrorBody: {
@@ -77,14 +77,14 @@ export const platformPoliciesMessages = defineMessages({
   unsupportedAlertTitle: {
     id: "app.platformPolicies.unsupportedAlertTitle",
     defaultMessage:
-      "{name} cannot be enforced on {count, plural, one {# gateway} other {# gateways}}",
+      "{name} can't be enforced on {count, plural, one {# gateway} other {# gateways}}",
     description:
       "Warning title when a policy cannot be enforced on some gateways.",
   },
   unsupportedAlertBodyCount: {
     id: "app.platformPolicies.unsupportedAlertBodyCount",
     defaultMessage:
-      "Review the policy's gateways to see which gateways cannot enforce its rules and why.",
+      "Review the policy's gateways to see which gateways can't enforce its rules and why.",
     description:
       "Warning body when a policy cannot be enforced on some gateways; the counts come from the server.",
   },
@@ -118,12 +118,12 @@ export const platformPoliciesMessages = defineMessages({
   },
   switchToEnforced: {
     id: "app.platformPolicies.enforcement.switchToEnforced",
-    defaultMessage: "Switch to Enforced...",
+    defaultMessage: "Switch to Enforced",
     description: "Opens the confirmation to enforce every policy.",
   },
   switchToAudit: {
     id: "app.platformPolicies.enforcement.switchToAudit",
-    defaultMessage: "Switch to Audit only...",
+    defaultMessage: "Switch to Audit only",
     description: "Opens the confirmation to return to audit only.",
   },
   findingsTitle: {
@@ -149,7 +149,7 @@ export const platformPoliciesMessages = defineMessages({
   },
   findingsSummaryError: {
     id: "app.platformPolicies.findings.summaryError",
-    defaultMessage: "Could not load the audit findings summary.",
+    defaultMessage: "Couldn't load the audit findings summary.",
     description:
       "Text when the fleet-wide findings summary could not be loaded.",
   },
@@ -258,7 +258,7 @@ export const platformPoliciesMessages = defineMessages({
   },
   cannotEnforceCount: {
     id: "app.platformPolicies.cannotEnforceCount",
-    defaultMessage: "{count} cannot enforce",
+    defaultMessage: "{count} can't enforce",
     description: "Number of gateways that cannot enforce a policy.",
   },
   pendingCount: {
@@ -268,12 +268,12 @@ export const platformPoliciesMessages = defineMessages({
   },
   startEnforcing: {
     id: "app.platformPolicies.action.startEnforcing",
-    defaultMessage: "Start enforcing...",
+    defaultMessage: "Start enforcing",
     description: "Action that opens the confirmation to enforce a policy.",
   },
   returnToAudit: {
     id: "app.platformPolicies.action.returnToAudit",
-    defaultMessage: "Return to audit only...",
+    defaultMessage: "Return to audit only",
     description: "Action that opens the confirmation to audit a policy.",
   },
   startEnforcingDisabled: {
@@ -308,7 +308,7 @@ export const platformPoliciesMessages = defineMessages({
   },
   builtInCannotDelete: {
     id: "app.platformPolicies.action.builtInCannotDelete",
-    defaultMessage: "Built-in policies cannot be deleted.",
+    defaultMessage: "Built-in policies can't be deleted.",
     description: "Why delete is unavailable for a built-in policy.",
   },
   emptyTitle: {
@@ -416,7 +416,7 @@ export const platformPoliciesMessages = defineMessages({
   dialogImpactAffected: {
     id: "app.platformPolicies.dialog.impactAffected",
     defaultMessage:
-      "{affected} of {total, plural, one {# gateway} other {# gateways}} had would-reject findings. {pending} pending, {unsupported} cannot enforce.",
+      "{affected} of {total, plural, one {# gateway} other {# gateways}} had would-reject findings. {pending} pending, {unsupported} can't enforce.",
     description: "Server-computed gateway counts in an enforce confirmation.",
   },
   dialogImpactTopCaption: {
@@ -447,12 +447,12 @@ export const platformPoliciesMessages = defineMessages({
   },
   noteCannotEnforce: {
     id: "app.platformPolicies.note.cannotEnforce",
-    defaultMessage: "Cannot enforce. {message}",
+    defaultMessage: "Can't enforce. {message}",
     description: "Note when a gateway cannot enforce, with its reason.",
   },
   noteCannotEnforceNoReason: {
     id: "app.platformPolicies.note.cannotEnforceNoReason",
-    defaultMessage: "Cannot enforce.",
+    defaultMessage: "Can't enforce.",
     description: "Note when a gateway cannot enforce, without a reason.",
   },
   dialogAuditAllTitle: {
@@ -463,7 +463,7 @@ export const platformPoliciesMessages = defineMessages({
   dialogAuditAllBody: {
     id: "app.platformPolicies.dialog.auditAllBody",
     defaultMessage:
-      "Policies that are not enforced by their own setting stop rejecting operations on {count, plural, one {# gateway} other {# gateways}}. HyperShell records them as audit findings instead.",
+      "Policies that aren't enforced by their own setting stop rejecting operations on {count, plural, one {# gateway} other {# gateways}}. HyperShell records them as audit findings instead.",
     description: "Confirmation body when returning to audit only.",
   },
   dialogAuditAllConfirm: {
@@ -489,7 +489,7 @@ export const platformPoliciesMessages = defineMessages({
   },
   dialogDeleteTitle: {
     id: "app.platformPolicies.dialog.deleteTitle",
-    defaultMessage: "Delete {name}?",
+    defaultMessage: "Permanently delete {name}?",
     description: "Confirmation title when deleting a policy.",
   },
   dialogDeleteBody: {
@@ -498,6 +498,12 @@ export const platformPoliciesMessages = defineMessages({
       "The policy is removed from {count, plural, one {# gateway} other {# gateways}}. This action cannot be undone.",
     description: "Confirmation body when deleting a policy.",
   },
+  dialogDeleteConfirm: {
+    id: "app.platformPolicies.dialog.deleteConfirm",
+    defaultMessage: "Delete",
+    description:
+      "Confirming button in the delete policy dialog. It repeats only the title's verb.",
+  },
   cancel: {
     id: "app.platformPolicies.dialog.cancel",
     defaultMessage: "Cancel",
@@ -505,7 +511,7 @@ export const platformPoliciesMessages = defineMessages({
   },
   writeDeniedTitle: {
     id: "app.platformPolicies.write.deniedTitle",
-    defaultMessage: "You are not allowed to make this change",
+    defaultMessage: "You don't have permission to change platform policies",
     description:
       "Alert title when the API refuses a policy write with 403 (not retried).",
   },
@@ -528,7 +534,7 @@ export const platformPoliciesMessages = defineMessages({
   },
   writeFailedTitle: {
     id: "app.platformPolicies.write.failedTitle",
-    defaultMessage: "The change was not saved",
+    defaultMessage: "The change wasn't saved",
     description: "Alert title when a policy write fails for another reason.",
   },
   writeFailedBody: {
@@ -629,12 +635,12 @@ export const platformPoliciesMessages = defineMessages({
   },
   rolloutUnsupported: {
     id: "app.platformPolicies.rollout.unsupported",
-    defaultMessage: "Cannot enforce",
+    defaultMessage: "Can't enforce",
     description: "Rollout condition when the gateway cannot enforce it.",
   },
   noGateways: {
     id: "app.platformPolicies.detail.noGateways",
-    defaultMessage: "This policy does not apply to any gateway yet.",
+    defaultMessage: "This policy doesn't apply to any gateway yet.",
     description: "Empty text of the per-gateway rollout table.",
   },
   gatewaysSearchLabel: {
@@ -667,7 +673,7 @@ export const platformPoliciesMessages = defineMessages({
   },
   gatewaysError: {
     id: "app.platformPolicies.detail.gatewaysError",
-    defaultMessage: "Could not load the gateways of this policy.",
+    defaultMessage: "Couldn't load the gateways of this policy.",
     description: "Text when the policy gateways could not be loaded.",
   },
   gatewaysNoMatches: {
@@ -738,7 +744,7 @@ export const platformPoliciesMessages = defineMessages({
   },
   findingsError: {
     id: "app.platformPolicies.detail.findingsError",
-    defaultMessage: "Could not load audit findings.",
+    defaultMessage: "Couldn't load audit findings.",
     description: "Text when findings could not be loaded.",
   },
   notFoundTitle: {
