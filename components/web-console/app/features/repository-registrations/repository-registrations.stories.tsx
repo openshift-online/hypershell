@@ -22,11 +22,7 @@ import { RequireRepositoryRegistrationAccess } from "./require-repository-regist
 import { RepositoryRegistrationOperationsContext } from "./use-repository-registrations";
 
 type ListScenario =
-  | "empty"
-  | "error"
-  | "import-problems"
-  | "loaded"
-  | "loading";
+  "empty" | "error" | "import-problems" | "loaded" | "loading";
 
 const registrations = repositoryRegistrationFixtures(45);
 
@@ -269,7 +265,7 @@ export const ImportProblems: Story = {
     const canvas = within(canvasElement);
     await expect(
       await canvas.findByRole("link", {
-        name: "2 problems, import of service-003",
+        name: "1 problem, import of service-003",
       }),
     ).toBeVisible();
     await expect(

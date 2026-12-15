@@ -53,8 +53,7 @@ export interface UnrecognizedRepositoryImportProblem {
 }
 
 export type RepositoryImportProblem =
-  | RecognizedRepositoryImportProblem
-  | UnrecognizedRepositoryImportProblem;
+  RecognizedRepositoryImportProblem | UnrecognizedRepositoryImportProblem;
 
 const IMPORT_ERROR = "import_error";
 const CONTENT_SUBJECT_KIND = "Repository";
