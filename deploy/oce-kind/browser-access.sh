@@ -21,7 +21,7 @@ openssl x509 -req -in "$tls/tls.csr" -CA "$tls/ca.crt" -CAkey "$tls/ca.key" \
   -CAcreateserial -days 28 -extfile "$tls/leaf.ext" -out "$tls/tls.crt" >> "$tls/issuance.log" 2>&1
 openssl verify -CAfile "$tls/ca.crt" -verify_hostname console.hypershell-oce.oce.localhost "$tls/tls.crt"
 kubectl -n oce-system create secret tls oce-owner-browser-tls --cert="$tls/tls.crt" --key="$tls/tls.key" --dry-run=client -o json | kubectl apply -f -
-kubectl -n oce-system create configmap oce-owner-listener --from-file="$assets/owner-listener.mjs" --dry-run=client -o json | kubectl apply -f -
+kubectl -n oce-system create configmap oce-owner-listener --from-file="$assets/owner-listener.mts" --dry-run=client -o json | kubectl apply -f -
 kubectl -n oce-system get svc openclaw-enterprise-api -o json > "$OCE_KIND_STATE/api-service.json"
 kubectl -n kube-system get svc kube-dns -o json > "$OCE_KIND_STATE/dns-service.json"
 jq -n --arg image "$(jq -er .controller "$OCE_KIND_STATE/images.json")" \

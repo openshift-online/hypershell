@@ -128,7 +128,6 @@ help:
 	@echo "    kind-teardown            Destroy hypershell-dev and hypershell-oce when present"
 	@echo "                             KIND_CLUSTER_NAME=<name>: target a non-default cluster only"
 	@echo "    kind-seed                Seed platform resources into a running cluster"
-	@echo "                             SEED_OPERATOR_WORKSPACES=true: create dev-gateway with hsctl in operator mode"
 	@echo "    kind-reconcile-keycloak-users  Assign platform:admin to admin on stale Keycloak imports"
 	@echo "                             SKIP_SEED=true: defer seeding during kind-up / openshift-up"
 	@echo "                             SEED_STRICT=true: fail the command if seeding is incomplete"
