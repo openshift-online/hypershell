@@ -145,7 +145,7 @@ export async function openAccessTab(page: Page, id: string) {
   );
   await expect(tab.or(loadError)).toBeVisible({ timeout: pageTimeout });
   if (await loadError.isVisible()) {
-    const state = await loadError.textContent();
+    const state = await loadError.innerText();
     throw new Error(
       `The page of gateway ${id} showed "${state}": the console could not get the gateway from the API server`,
     );

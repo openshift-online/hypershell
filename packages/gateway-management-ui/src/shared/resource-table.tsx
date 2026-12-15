@@ -127,7 +127,8 @@ interface ResourceTableProps<Row> {
    * Content that replaces the table region (the table, its pagination, and the
    * empty state) while the rows are not available, for example a loading or
    * load failure state (WEB-GLIS-30). The toolbar and the banner stay
-   * rendered, so the page keeps its primary action.
+   * rendered, so the page keeps its primary action. Pass `undefined` when
+   * there is no status; any other value, including `false`, hides the table.
    */
   statusContent?: React.ReactNode;
 }
