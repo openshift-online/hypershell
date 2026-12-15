@@ -821,7 +821,13 @@ same `verification_requested_at`. When the API server refuses the report of the 
 with `Unavailable`, the request stays unanswered, and the user can send a new request
 after the limit of PLAT-DATA-43. The API server limits these
 requests to one each minute for each `Repository`, so the pass needs no limit of its
-own.
+own. A `Repository` that the reconciler has no record of (a create event, or the first
+event after a restart) and that holds an unanswered request, that is,
+`verification_requested_at` is set and `verification_request_answered_at` is unset or
+earlier, SHALL get the pass of a verification request: it skips the cached pull
+request search, and its report carries that `verification_requested_at`. So a request
+sent before a restart of the control plane, or before the upgrade that added
+`verification_request_answered_at`, is answered by the first pass after it.
 
 For each `Repository` that passes the verification gate the control plane SHALL:
 
@@ -918,8 +924,11 @@ cases, which name the API-server outcome that the fake returns:
   (CTRL-CORE-06.18, CTRL-CORE-06.30);
 - a rate limit is not a credential failure, and a rejected credential whose anonymous
   retry is rate limited is (CTRL-CORE-06.31);
-- the counter and the warning of a rejected credential (CTRL-CORE-06.32); and
-- an event that changes only the check fields causes no forge read (CTRL-CORE-06.33).
+- the counter and the warning of a rejected credential (CTRL-CORE-06.32);
+- an event that changes only the check fields causes no forge read (CTRL-CORE-06.33);
+  and
+- the first pass of a `Repository` with an unanswered request answers it
+  (CTRL-CORE-06.34).
 
 Reconciliation SHALL converge, not create-and-skip, and SHALL be idempotent
 against unchanged repository state: a re-run over an unchanged `Repository` SHALL
@@ -1285,6 +1294,14 @@ The authorization contract is specified in
 - GIVEN the `Verified` `Repository` R1, and the report of a drift re-check changed only its `last_checked_at`
 - WHEN the update event of that change arrives on the `WatchRepositories` stream
 - THEN the reconciler SHALL make no forge read, no import, and no report for that event
+
+#### Scenario: CTRL-CORE-06.34 -- The first pass answers a request sent before a restart
+
+- GIVEN the `Pending` `Repository` R1 with `verification_requested_at` 20:53:27Z and no `verification_request_answered_at`, because the control plane restarted before it answered the request
+- WHEN the control plane starts and the first event of R1 arrives on the `WatchRepositories` stream
+- THEN the reconciler SHALL make a verification pass that skips the cached pull request search
+- AND its report SHALL carry `verification_requested_at` 20:53:27Z, so that the API server records the answer
+- AND a `Repository` whose `verification_request_answered_at` is not earlier than its `verification_requested_at` SHALL get a report without `verification_requested_at`
 
 ### Requirement: CTRL-CORE-14 -- Import Writer Maps Gateway Placement
 

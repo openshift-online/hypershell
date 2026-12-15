@@ -292,7 +292,7 @@ func (r *RepositoryReconciler) Handle(ctx context.Context, event watcher.Event[*
 		r.forget(repoID)
 		return nil
 	}
-	opts := passOptions{force: true, verify: true}
+	opts := firstPassOptions(repo)
 	if event.Type == watcher.EventUpdated {
 		opts = r.classifyUpdate(repoID, repo)
 		if opts.skip {
@@ -312,7 +312,7 @@ func (r *RepositoryReconciler) classifyUpdate(repoID string, repo *pb.Repository
 	prev, ok := r.lastSeen[repoID]
 	switch {
 	case !ok:
-		return passOptions{force: true, verify: true}
+		return firstPassOptions(repo)
 	case prev.requested != requestedAt(repo):
 		return passOptions{force: true, verify: true, freshSearch: true}
 	case prev.key != contentKey(repo):
@@ -324,6 +324,31 @@ func (r *RepositoryReconciler) classifyUpdate(repoID string, repo *pb.Repository
 		return passOptions{skip: true}
 	}
 	return passOptions{}
+}
+
+// firstPassOptions selects the pass of a Repository that the reconciler has no
+// record of (a create event, or the first event after a restart): a
+// verification pass without the conditional fetch. When the Repository holds
+// an unanswered verification request, for example one sent before a restart
+// of the control plane or before the upgrade that added
+// verification_request_answered_at, the pass is that request's pass: it skips
+// the cached pull request search and its report carries the
+// verification_requested_at, so the request is answered (CTRL-CORE-06,
+// "Verification requests"; CTRL-CORE-06.34).
+func firstPassOptions(repo *pb.Repository) passOptions {
+	return passOptions{force: true, verify: true, freshSearch: requestUnanswered(repo)}
+}
+
+// requestUnanswered reports whether repo holds a verification request with no
+// answer: verification_requested_at is set and
+// verification_request_answered_at is unset or earlier (PLAT-DATA-43).
+func requestUnanswered(repo *pb.Repository) bool {
+	requested := repo.GetVerificationRequestedAt()
+	if requested == nil {
+		return false
+	}
+	answered := repo.GetVerificationRequestAnsweredAt()
+	return answered == nil || answered.AsTime().Before(requested.AsTime())
 }
 
 // checkFreeKey is the deterministic encoding of repo without the check fields

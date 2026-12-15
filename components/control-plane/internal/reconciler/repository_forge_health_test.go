@@ -287,6 +287,56 @@ func TestFailedRead_AnswersVerificationRequest(t *testing.T) {
 	}
 }
 
+// The first pass of a Repository that holds an unanswered verification request
+// (sent before a restart of the control plane, or before the upgrade that added
+// verification_request_answered_at) answers it: its report carries the
+// verification_requested_at. An answered request is not answered again, and a
+// Repository with no request sends none.
+// Verifies: CTRL-CORE-06.34
+func TestFirstPass_AnswersAnUnansweredRequest(t *testing.T) {
+	requestedAt := time.Date(2026, 12, 14, 20, 53, 27, 0, time.UTC)
+	cases := []struct {
+		name      string
+		event     watcher.EventType
+		requested *timestamppb.Timestamp
+		answered  *timestamppb.Timestamp
+		want      bool
+	}{
+		{"created, never answered", watcher.EventCreated, timestamppb.New(requestedAt), nil, true},
+		{"first update after a restart", watcher.EventUpdated, timestamppb.New(requestedAt), nil, true},
+		{"answer older than the request", watcher.EventCreated, timestamppb.New(requestedAt), timestamppb.New(requestedAt.Add(-time.Microsecond)), true},
+		{"already answered", watcher.EventCreated, timestamppb.New(requestedAt), timestamppb.New(requestedAt), false},
+		{"no request", watcher.EventCreated, nil, nil, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newVerifyHarness(t)
+			h.publicRepo(commitC1)
+			rp := h.registration("r1", verificationStatePending, "none", false)
+			rp.VerificationRequestedAt = tc.requested
+			rp.VerificationRequestAnsweredAt = tc.answered
+			h.api.held["r1"] = rp
+			if err := h.r.Handle(context.Background(), watcher.Event[*pb.Repository]{Type: tc.event, Resource: rp}); err != nil {
+				t.Fatalf("Handle: %v", err)
+			}
+			reports := h.api.reportsFor("r1")
+			if len(reports) != 1 {
+				t.Fatalf("reports = %d, want 1", len(reports))
+			}
+			got := reports[0].GetVerificationRequestedAt()
+			if !tc.want {
+				if got != nil {
+					t.Errorf("verification_requested_at = %v, want none", got.AsTime())
+				}
+				return
+			}
+			if got == nil || !got.AsTime().Equal(requestedAt) {
+				t.Errorf("verification_requested_at = %v, want %v", got, requestedAt)
+			}
+		})
+	}
+}
+
 // A rate limit is not a credential failure: a 429 with a working credential
 // gives RATE_LIMITED, a rejected credential whose anonymous retry is rate
 // limited gives CREDENTIAL_REJECTED, and a pass that starts in the backoff while

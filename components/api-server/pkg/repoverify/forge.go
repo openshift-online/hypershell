@@ -182,13 +182,6 @@ func warnTokenRejected(ctx context.Context, now time.Time) {
 	slog.WarnContext(ctx, "the forge rejected the GitHub token; the forge request is sent again anonymously", "setting", EnvGitHubToken)
 }
 
-// resetTokenWarningForTest forgets the time of the last warning.
-func resetTokenWarningForTest() {
-	tokenWarnMu.Lock()
-	tokenWarnedAt = time.Time{}
-	tokenWarnMu.Unlock()
-}
-
 // classifyGitHubRepository applies the rows of "Result by mode" (PLAT-DATA-37)
 // to a 200 response body.
 func classifyGitHubRepository(path string, repo githubRepository) ForgeResult {

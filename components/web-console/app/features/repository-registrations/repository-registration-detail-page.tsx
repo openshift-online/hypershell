@@ -444,7 +444,13 @@ export function RepositoryLastCheck({
         {failed ? (
           <StackItem>
             <Content component="small">
-              {intl.formatMessage(messages.lastCheckRetry)}{" "}
+              {intl.formatMessage(messages.lastCheckRetry)}
+            </Content>
+          </StackItem>
+        ) : null}
+        {failed ? (
+          <StackItem>
+            <Content component="small">
               {intl.formatMessage(messages.lastCheckStateSource)}
             </Content>
           </StackItem>
