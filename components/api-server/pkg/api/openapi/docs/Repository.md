@@ -36,6 +36,7 @@ Name | Type | Description | Notes
 **VerificationRequestedAt** | Pointer to **NullableTime** | Time of the last accepted verification request | [optional] [readonly]
 **VerificationMode** | Pointer to **string** | Verification mode of the instance, observe or enforce | [optional] [readonly]
 **EnforceWouldBlock** | Pointer to **[]string** | What the mode enforce blocks for this registration | [optional] [readonly]
+**ImportedResources** | Pointer to [**RepositoryImportedResources**](RepositoryImportedResources.md) |  | [optional]
 
 ## Methods
 
@@ -880,6 +881,31 @@ SetEnforceWouldBlock sets EnforceWouldBlock field to given value.
 `func (o *Repository) HasEnforceWouldBlock() bool`
 
 HasEnforceWouldBlock returns a boolean if a field has been set.
+
+### GetImportedResources
+
+`func (o *Repository) GetImportedResources() RepositoryImportedResources`
+
+GetImportedResources returns the ImportedResources field if non-nil, zero value otherwise.
+
+### GetImportedResourcesOk
+
+`func (o *Repository) GetImportedResourcesOk() (*RepositoryImportedResources, bool)`
+
+GetImportedResourcesOk returns a tuple with the ImportedResources field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetImportedResources
+
+`func (o *Repository) SetImportedResources(v RepositoryImportedResources)`
+
+SetImportedResources sets ImportedResources field to given value.
+
+### HasImportedResources
+
+`func (o *Repository) HasImportedResources() bool`
+
+HasImportedResources returns a boolean if a field has been set.
 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)

@@ -73,6 +73,10 @@ func (s *stubRepositoryService) ReportObservation(ctx context.Context, id string
 func (s *stubRepositoryService) ExpirePending(ctx context.Context) error { return nil }
 
 func (s *stubRepositoryService) BackfillChallenges(ctx context.Context) error { return nil }
+func (s *stubRepositoryService) DeleteImpact(context.Context, string) (*DeleteImpact, *errors.ServiceError) {
+	return &DeleteImpact{}, nil
+}
+func (s *stubRepositoryService) LockForImportWrite(context.Context, string) error { return nil }
 func (s *stubRepositoryService) Delete(ctx context.Context, id string) *errors.ServiceError {
 	s.deletedID = id
 	return s.err

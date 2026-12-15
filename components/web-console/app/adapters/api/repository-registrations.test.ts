@@ -257,6 +257,137 @@ describe("repository registration adapter", () => {
     expect(request()).toEqual({ method: "POST", url: `${base}/r1/verify` });
   });
 
+  // Verifies: WEB-REPO-09, WEB-REPO-15
+  it("maps imported_resources with each field of PLAT-DATA-46", () => {
+    const repository = toRepositoryRegistration({
+      ...apiRepository,
+      imported_resources: {
+        counts: { CITrust: 1, Gateway: 1, PlatformServiceAccount: 1 },
+        delete_refusal: "R1 is referenced by agent runtimes reviewer (ar-1).",
+        gateways: ["gw-a"],
+        platform_service_accounts: ["fullsend-hosted"],
+        registered_ci_trusts: 2,
+        total: 3,
+      },
+    });
+    expect(repository.importedResources).toEqual({
+      counts: { CITrust: 1, Gateway: 1, PlatformServiceAccount: 1 },
+      deleteRefusal: "R1 is referenced by agent runtimes reviewer (ar-1).",
+      gateways: ["gw-a"],
+      platformServiceAccounts: ["fullsend-hosted"],
+      registeredCiTrusts: 2,
+      total: 3,
+    });
+  });
+
+  // Verifies: WEB-REPO-09, WEB-REPO-15
+  it("maps an empty impact and keeps none when the field is absent", () => {
+    expect(
+      toRepositoryRegistration({
+        ...apiRepository,
+        imported_resources: {
+          counts: {},
+          gateways: [],
+          platform_service_accounts: [],
+          registered_ci_trusts: 0,
+          total: 0,
+        },
+      }).importedResources,
+    ).toEqual({
+      counts: {},
+      gateways: [],
+      platformServiceAccounts: [],
+      registeredCiTrusts: 0,
+      total: 0,
+    });
+    const absent = toRepositoryRegistration(apiRepository);
+    expect(absent.importedResources).toBeUndefined();
+    expect(
+      toRepositoryRegistration({ ...apiRepository, imported_resources: null })
+        .importedResources,
+    ).toBeUndefined();
+  });
+
+  // Verifies: WEB-REPO-16
+  it("deletes a registration", async () => {
+    const { adapter, request } = setup(new Response(null, { status: 204 }));
+    await expect(
+      adapter.deleteRepository("r 1", context),
+    ).resolves.toBeUndefined();
+    expect(request()).toEqual({ method: "DELETE", url: `${base}/r%201` });
+  });
+
+  // Verifies: WEB-REPO-09, WEB-REPO-16
+  it.each([
+    [
+      409,
+      "repository_in_use: R1 is referenced by agent runtimes reviewer (ar-1).",
+      "conflicted",
+      "repository_in_use",
+      "R1 is referenced by agent runtimes reviewer (ar-1).",
+    ],
+    [
+      503,
+      "repository_delete_incomplete:   2 of 3 resources remain.",
+      "unavailable",
+      "repository_delete_incomplete",
+      "2 of 3 resources remain.",
+    ],
+  ] as const)(
+    "maps a %i delete failure with its code and detail",
+    async (status, reason, kind, code, detail) => {
+      const { adapter } = setup(
+        json(status, {
+          code: `HYPERSHELL-${String(status)}`,
+          operation_id: "op-2",
+          reason,
+        }),
+      );
+      await expect(
+        failure(adapter.deleteRepository("r1", context)),
+      ).resolves.toMatchObject({
+        code,
+        detail,
+        kind,
+        operationId: "op-2",
+        statusCode: status,
+      });
+    },
+  );
+
+  // Verifies: WEB-REPO-09, WEB-REPO-16
+  it.each([
+    [403, "HYPERSHELL-403", "denied", "HYPERSHELL-403"],
+    [404, "HYPERSHELL-404", "not-found", "HYPERSHELL-404"],
+    [409, "HYPERSHELL-409", "conflicted", "HYPERSHELL-409"],
+    [
+      503,
+      "session_store_unavailable: the session store is down",
+      "unavailable",
+      "session_store_unavailable",
+    ],
+  ] as const)(
+    "maps a %i delete failure without a detail",
+    async (status, reason, kind, code) => {
+      const { adapter } = setup(
+        json(status, { code: `HYPERSHELL-${String(status)}`, reason }),
+      );
+      const error = await failure(adapter.deleteRepository("r1", context));
+      expect(error).toMatchObject({ code, kind, statusCode: status });
+      expect(
+        (error as RepositoryRegistrationOperationError).detail,
+      ).toBeUndefined();
+    },
+  );
+
+  // Verifies: WEB-REPO-16
+  it("maps a delete without a response to unavailable", async () => {
+    const { adapter } = setup(new TypeError("Failed to fetch"));
+    await expect(
+      failure(adapter.deleteRepository("r1", context)),
+    ).resolves.toMatchObject({ kind: "unavailable", noResponse: true });
+  });
+
   // Verifies: WEB-REPO-09.01
   it("maps 429 with Retry-After to a rate-limited failure", async () => {
     const rateLimited = {

@@ -133,6 +133,62 @@ export function useRepositoryRegistration(repositoryId: string) {
   return { query, startPolling };
 }
 
+/**
+ * The delete request (WEB-REPO-08, WEB-REPO-16). It is never retried
+ * automatically.
+ */
+export function useDeleteRepositoryRegistration(repositoryId: string) {
+  const operations = useRepositoryRegistrationOperations();
+  return useMutation({
+    mutationFn: () => operations.deleteRepositoryRegistration(repositoryId),
+    retry: false,
+  });
+}
+
+/** The cache changes of a delete result (WEB-REPO-08). */
+export interface RepositoryDeleteCache {
+  /**
+   * After `204` or `404`: removes the detail query and invalidates the list
+   * queries. On the detail page, call it only after navigating away.
+   */
+  forget: (repositoryId: string) => Promise<void>;
+  /**
+   * After `403`, `409` `repository_in_use`, `503`
+   * `repository_delete_incomplete`, or no response: refetches the detail
+   * query and, when asked, the list queries.
+   */
+  refresh: (repositoryId: string, options: { lists: boolean }) => Promise<void>;
+}
+
+export function useRepositoryDeleteCache(): RepositoryDeleteCache {
+  const queryClient = useQueryClient();
+  return {
+    forget: (repositoryId) => {
+      queryClient.removeQueries({
+        exact: true,
+        queryKey: repositoryRegistrationQueryKeys.detail(repositoryId),
+      });
+      return queryClient.invalidateQueries({
+        queryKey: repositoryRegistrationQueryKeys.lists(),
+      });
+    },
+    refresh: async (repositoryId, options) => {
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: repositoryRegistrationQueryKeys.detail(repositoryId),
+        }),
+        ...(options.lists
+          ? [
+              queryClient.invalidateQueries({
+                queryKey: repositoryRegistrationQueryKeys.lists(),
+              }),
+            ]
+          : []),
+      ]);
+    },
+  };
+}
+
 export type VerifyNowMessage =
   "accepted" | "closed" | "denied" | "failed" | "unavailable";
 

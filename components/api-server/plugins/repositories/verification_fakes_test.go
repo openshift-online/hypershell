@@ -109,6 +109,14 @@ type vfDao struct {
 	last    time.Time
 	writes  int
 	deletes int
+	// runtimes, imported, soleOwners, and registeredTrusts are the delete
+	// impact of each Repository id (PLAT-DATA-46).
+	runtimes         map[string][]NamedResource
+	imported         map[string][]ImportedResource
+	soleOwners       map[string][]SoleOwnerAccount
+	registeredTrusts map[string]int64
+	// locks records each import lock, as "delete:<id>" or "import:<id>".
+	locks []string
 }
 
 func newVFDao() *vfDao {
@@ -246,8 +254,42 @@ func (d *vfDao) SecretSourceExists(_ context.Context, id string) (bool, error) {
 	return id == "ss-1" || id == "ss-2", nil
 }
 
-func (d *vfDao) ReferencingAgentRuntimeIDs(context.Context, string) ([]string, error) {
-	return nil, nil
+func (d *vfDao) ReferencingAgentRuntimes(_ context.Context, id string) ([]NamedResource, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]NamedResource(nil), d.runtimes[id]...), nil
+}
+
+func (d *vfDao) ImportedResources(_ context.Context, id string) ([]ImportedResource, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]ImportedResource(nil), d.imported[id]...), nil
+}
+
+func (d *vfDao) SoleGatewayOwners(_ context.Context, id string) ([]SoleOwnerAccount, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]SoleOwnerAccount(nil), d.soleOwners[id]...), nil
+}
+
+func (d *vfDao) RegisteredCITrustCount(_ context.Context, id string) (int64, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.registeredTrusts[id], nil
+}
+
+func (d *vfDao) LockForDelete(_ context.Context, id string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.locks = append(d.locks, "delete:"+id)
+	return nil
+}
+
+func (d *vfDao) LockForImportWrite(_ context.Context, id string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.locks = append(d.locks, "import:"+id)
+	return nil
 }
 
 func (d *vfDao) CreateWithUniqueURL(_ context.Context, r *Repository) (*Repository, error) {

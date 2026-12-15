@@ -2,9 +2,12 @@ import { SDKAPIError } from "@openshift-online/hypershell-sdk";
 
 import {
   boundRepositoryRegistrationSearch,
+  repositoryDeleteIncompleteCode,
+  repositoryInUseCode,
   RepositoryRegistrationOperationError,
   repositoryRegistrationTslSearch,
   retryAfterSeconds,
+  type RepositoryImportedResources,
   type RepositoryPullRequest,
   type RepositoryRegistration,
   type RepositoryRegistrationControlPlane,
@@ -33,7 +36,9 @@ import {
  * conflicted with the API error code, 429 to rate limited with the
  * `Retry-After` seconds, and 503 to unavailable with the API error code. The
  * API error code is the `reason` prefix (for example
- * `repository_verify_rate_limited`).
+ * `repository_verify_rate_limited`). For `repository_in_use` and
+ * `repository_delete_incomplete` the error also carries the text after the
+ * prefix as its detail, which the console shows only as text.
  */
 
 export const repositoriesPath = "/api/hypershell/ext/repositories";
@@ -74,15 +79,33 @@ function isNoResponse(error: unknown): boolean {
   );
 }
 
+const reasonCodePattern = /^([a-z][a-z0-9]*(?:_[a-z0-9]+)+):/u;
+
+/** The API error codes whose `reason` text is the error detail. */
+const detailCodes: ReadonlySet<string> = new Set([
+  repositoryDeleteIncompleteCode,
+  repositoryInUseCode,
+]);
+
 /**
- * The API error code of a failure. The repository endpoints name it as the
- * prefix of `reason` (for example `repository_registration_closed: ...`),
- * because `code` holds the framework's generic code; any other failure keeps
- * `code`.
+ * The API error code of a failure and, for the codes of `detailCodes`, its
+ * detail. The repository endpoints name the code as the prefix of `reason`
+ * before the first `:` (for example `repository_in_use: ...`), because `code`
+ * holds the framework's generic code; any other failure keeps `code`. The
+ * detail is the text after the prefix with leading whitespace removed.
  */
-function apiErrorCode(error: SDKAPIError): string {
-  const match = /^([a-z][a-z0-9]*(?:_[a-z0-9]+)+): /u.exec(error.reason);
-  return match?.[1] ?? error.code;
+function apiErrorCode(error: SDKAPIError): { code: string; detail?: string } {
+  const { reason } = error;
+  const match = reasonCodePattern.exec(reason);
+  const prefix = match?.[1];
+  if (prefix === undefined) {
+    return { code: error.code };
+  }
+  if (!detailCodes.has(prefix)) {
+    return { code: prefix };
+  }
+  const detail = reason.slice(prefix.length + 1).trimStart();
+  return detail === "" ? { code: prefix } : { code: prefix, detail };
 }
 
 async function mapFailure<T>(task: () => Promise<T>): Promise<T> {
@@ -91,10 +114,11 @@ async function mapFailure<T>(task: () => Promise<T>): Promise<T> {
   } catch (error) {
     if (error instanceof SDKAPIError) {
       const kind = repositoryRegistrationFailureKindForStatus(error.statusCode);
-      const code = apiErrorCode(error);
+      const { code, detail } = apiErrorCode(error);
       throw new RepositoryRegistrationOperationError(kind, {
         cause: error,
         ...(code ? { code } : {}),
+        ...(detail === undefined ? {} : { detail }),
         ...(error.operationId ? { operationId: error.operationId } : {}),
         ...(kind === "rate-limited"
           ? {
@@ -140,6 +164,47 @@ function toPullRequest(value: unknown): RepositoryPullRequest | undefined {
   };
 }
 
+function isObject(value: unknown): boolean {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** A non-negative whole count, otherwise `0`. */
+function asCount(value: unknown): number {
+  const count = asNumber(value);
+  return Number.isSafeInteger(count) && count > 0 ? count : 0;
+}
+
+/**
+ * Maps `imported_resources` (PLAT-DATA-46), or none when the response does not
+ * carry it as an object.
+ */
+export function toImportedResources(
+  value: unknown,
+): RepositoryImportedResources | undefined {
+  if (!isObject(value)) {
+    return undefined;
+  }
+  const record = asRecord(value);
+  const counts: Record<string, number> = {};
+  for (const [kind, count] of Object.entries(asRecord(record.counts))) {
+    const whole = asCount(count);
+    if (kind !== "" && whole > 0) {
+      counts[kind] = whole;
+    }
+  }
+  const deleteRefusal = asOptionalString(record.delete_refusal);
+  return {
+    counts: Object.freeze(counts),
+    ...(deleteRefusal === undefined ? {} : { deleteRefusal }),
+    gateways: asArray(record.gateways).map(asString).filter(Boolean),
+    platformServiceAccounts: asArray(record.platform_service_accounts)
+      .map(asString)
+      .filter(Boolean),
+    registeredCiTrusts: asCount(record.registered_ci_trusts),
+    total: asCount(record.total),
+  };
+}
+
 /** Maps one REST `Repository` representation (PLAT-DATA-10, PLAT-DATA-38). */
 export function toRepositoryRegistration(
   value: unknown,
@@ -148,6 +213,7 @@ export function toRepositoryRegistration(
   const challenge =
     typeof record.challenge === "string" ? record.challenge : undefined;
   const pendingExpiresAt = asOptionalString(record.pending_expires_at);
+  const importedResources = toImportedResources(record.imported_resources);
   const pullRequest = toPullRequest(record.pull_request);
   const verificationRequestedAt = asOptionalString(
     record.verification_requested_at,
@@ -168,6 +234,7 @@ export function toRepositoryRegistration(
     ...(typeof record.import_allowed === "boolean"
       ? { importAllowed: record.import_allowed }
       : {}),
+    ...(importedResources === undefined ? {} : { importedResources }),
     importSource: asString(record.import_source),
     instanceUrl: asString(record.instance_url),
     name: asString(record.name),
@@ -223,6 +290,15 @@ export function createRepositoryRegistrationControlPlaneAdapter(
     });
 
   return {
+    deleteRepository: (repositoryId, context) =>
+      mapFailure(async () => {
+        // `204 No Content` carries no body.
+        await transportFor(context.correlationId).request(
+          "DELETE",
+          repositoryPath(repositoryId),
+          { signal: context.signal },
+        );
+      }),
     getRepository: (repositoryId, context) =>
       mapFailure(async () =>
         toRepositoryRegistration(

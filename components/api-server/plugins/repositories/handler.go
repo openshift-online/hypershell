@@ -32,12 +32,13 @@ func NewRepositoryHandler(service RepositoryService, generic services.GenericSer
 // publicReasonPrefixes are the reasons of 429 and 503 errors that the
 // repository handlers send as is. The framework hides the reason of a 5xx
 // error, but these reasons hold no internal detail and clients act on them
-// (PLAT-DATA-37, PLAT-DATA-38, PLAT-DATA-43).
+// (PLAT-DATA-37, PLAT-DATA-38, PLAT-DATA-43, PLAT-DATA-46).
 var publicReasonPrefixes = []string{
 	forgeUnavailableReasonPrefix,
 	verificationUnavailableReasonPrefix,
 	pendingLimitReasonPrefix,
 	verifyRateLimitedReasonPrefix,
+	deleteIncompleteReasonPrefix,
 }
 
 // writeServiceError is the error handler of the repository routes.
@@ -72,6 +73,11 @@ func (h *repositoryHandler) present(ctx context.Context, r *Repository) (openapi
 	if svcErr != nil {
 		return openapi.Repository{}, svcErr
 	}
+	return h.presentAs(ctx, c, r)
+}
+
+// presentAs renders r for the caller c.
+func (h *repositoryHandler) presentAs(ctx context.Context, c caller, r *Repository) (openapi.Repository, *errors.ServiceError) {
 	statuses, vc, svcErr := h.service.Statuses(ctx)
 	if svcErr != nil {
 		return openapi.Repository{}, svcErr
@@ -132,11 +138,29 @@ func (h *repositoryHandler) Get(w http.ResponseWriter, r *http.Request) {
 		Action: func() (interface{}, *errors.ServiceError) {
 			id := mux.Vars(r)["id"]
 			ctx := r.Context()
+			c, svcErr := h.access.resolve(ctx)
+			if svcErr != nil {
+				return nil, svcErr
+			}
 			item, err := h.service.Get(ctx, id)
 			if err != nil {
 				return nil, err
 			}
-			return h.present(ctx, item)
+			out, svcErr := h.presentAs(ctx, c, item)
+			if svcErr != nil {
+				return nil, svcErr
+			}
+			// What a delete removes: only for a caller who may delete the
+			// registration (PLAT-DATA-46, "Visibility of what a delete
+			// removes"), and only in the get by ID.
+			if c.canDelete(item) {
+				impact, svcErr := h.service.DeleteImpact(ctx, item.ID)
+				if svcErr != nil {
+					return nil, svcErr
+				}
+				out.ImportedResources = PresentImportedResources(impact, item.Name)
+			}
+			return out, nil
 		},
 	}
 	handlers.HandleGet(w, r, cfg)

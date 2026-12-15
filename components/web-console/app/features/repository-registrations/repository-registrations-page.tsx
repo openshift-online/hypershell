@@ -28,6 +28,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import { Link } from "react-router";
 
+import { repositoryRegistrationPath } from "../../application/repository-registrations/repository-registration-delete";
 import {
   repositoryRegistrationPageSizes,
   repositoryRegistrationSearchMaxLength,
@@ -63,14 +64,7 @@ export interface RepositoryRegistrationsPageProps {
 export function repositoryDisplayName(
   repository: Pick<RepositoryRegistration, "forgeFullName" | "url">,
 ): string {
-  if (repository.forgeFullName !== "") {
-    return repository.forgeFullName;
-  }
-  try {
-    return new URL(repository.url).pathname.replace(/^\//u, "");
-  } catch {
-    return repository.url;
-  }
+  return repositoryRegistrationPath(repository);
 }
 
 function StateFilter({

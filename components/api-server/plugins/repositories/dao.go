@@ -41,9 +41,28 @@ type RepositoryDao interface {
 	All(ctx context.Context) (RepositoryList, error)
 	// SecretSourceExists reports whether a live SecretSource with the given id exists.
 	SecretSourceExists(ctx context.Context, secretSourceID string) (bool, error)
-	// ReferencingAgentRuntimeIDs returns the ids of live AgentRuntimes that
-	// reference the given repository via repository_id.
-	ReferencingAgentRuntimeIDs(ctx context.Context, repositoryID string) ([]string, error)
+	// ReferencingAgentRuntimes returns the id and name of each live
+	// AgentRuntime that references the given repository via repository_id,
+	// in ascending order of name.
+	ReferencingAgentRuntimes(ctx context.Context, repositoryID string) ([]NamedResource, error)
+	// ImportedResources returns every live resource that a delete of the
+	// repository removes (PLAT-DATA-46): its repository_id names the
+	// repository, of each importable Kind other than AgentRuntime.
+	ImportedResources(ctx context.Context, repositoryID string) ([]ImportedResource, error)
+	// SoleGatewayOwners returns each imported PlatformServiceAccount of the
+	// repository that is the only gateway:owner of one or more gateways, with
+	// the number of those gateways, in ascending order of name (PLAT-PSA-13).
+	SoleGatewayOwners(ctx context.Context, repositoryID string) ([]SoleOwnerAccount, error)
+	// RegisteredCITrustCount counts the live CITrusts that the repository did
+	// not import and whose registered_repository_id names it.
+	RegisteredCITrustCount(ctx context.Context, repositoryID string) (int64, error)
+	// LockForDelete takes the import lock of the repository exclusively in
+	// the transaction of ctx, until it ends (PLAT-DATA-46, "Import writes").
+	LockForDelete(ctx context.Context, id string) error
+	// LockForImportWrite takes the import lock of the repository shared in
+	// the transaction of ctx, until it ends, so the write waits for a delete
+	// that runs and a delete waits for the write.
+	LockForImportWrite(ctx context.Context, id string) error
 	// CreateWithUniqueURL inserts repository unless a live Verified Repository
 	// names the same repository (PLAT-DATA-10, "Unique among Verified
 	// registrations"); on a match it returns ErrURLConflict and writes nothing.
@@ -194,17 +213,6 @@ func (d *sqlRepositoryDao) SecretSourceExists(ctx context.Context, secretSourceI
 		return false, err
 	}
 	return count > 0, nil
-}
-
-func (d *sqlRepositoryDao) ReferencingAgentRuntimeIDs(ctx context.Context, repositoryID string) ([]string, error) {
-	g2 := (*d.sessionFactory).New(ctx)
-	var ids []string
-	if err := g2.Table("agent_runtimes").
-		Where("repository_id = ? AND deleted_at IS NULL", repositoryID).
-		Pluck("id", &ids).Error; err != nil {
-		return nil, err
-	}
-	return ids, nil
 }
 
 func (d *sqlRepositoryDao) Registrations(ctx context.Context) ([]repoverify.Registration, error) {

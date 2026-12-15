@@ -80,6 +80,24 @@ export interface RepositoryPullRequest {
   url: string;
 }
 
+/**
+ * What a delete of the registration removes (PLAT-DATA-46). The API server
+ * carries it only for a caller who may delete the registration. The names and
+ * `deleteRefusal` are server text: they are shown only as text and never enter
+ * a probe, log, URL, or query key.
+ */
+export interface RepositoryImportedResources {
+  /** The number of imported resources by Kind. */
+  counts: Readonly<Record<string, number>>;
+  /** Why the delete is refused now, when it is known before the request. */
+  deleteRefusal?: string;
+  gateways: readonly string[];
+  platformServiceAccounts: readonly string[];
+  /** The CI trusts linked to the registration that were not imported. */
+  registeredCiTrusts: number;
+  total: number;
+}
+
 /** A `Repository` record (PLAT-DATA-10, PLAT-DATA-38) in domain terms. */
 export interface RepositoryRegistration {
   /** Absent when the caller may not see it (PLAT-DATA-41). */
@@ -93,6 +111,8 @@ export interface RepositoryRegistration {
   forgeRepositoryId: string;
   id: string;
   importAllowed?: boolean;
+  /** Absent when the response does not carry it (PLAT-DATA-46). */
+  importedResources?: RepositoryImportedResources;
   importSource: string;
   instanceUrl: string;
   name: string;
@@ -128,11 +148,48 @@ export type RepositoryRegistrationFailureKind =
   | "unknown";
 
 /** The typed refusal of a terminal fact (WEB-REPO-09). */
-export type RepositoryRegistrationRefusal = "rate_limited";
+export type RepositoryRegistrationRefusal =
+  | "already_deleted"
+  | "delete_incomplete"
+  | "denied"
+  | "in_use"
+  | "rate_limited";
+
+/** The API error code of a delete refused because the registration is in use. */
+export const repositoryInUseCode = "repository_in_use";
+
+/** The API error code of a delete that possibly removed imported resources. */
+export const repositoryDeleteIncompleteCode = "repository_delete_incomplete";
+
+/** The entry points that open the delete confirmation (WEB-REPO-09). */
+export const repositoryDeleteEntryPoints = [
+  "row",
+  "detail",
+  "guidance",
+] as const;
+
+export type RepositoryDeleteEntryPoint =
+  (typeof repositoryDeleteEntryPoints)[number];
+
+/** The kinds of an opened delete confirmation (WEB-REPO-09, WEB-REPO-15). */
+export const repositoryDeleteConfirmationKinds = [
+  "single",
+  "typed",
+  "refused",
+  "unavailable",
+] as const;
+
+export type RepositoryDeleteConfirmationKind =
+  (typeof repositoryDeleteConfirmationKinds)[number];
 
 /** A typed operation failure that the host adapter raises (WEB-REPO-09). */
 export class RepositoryRegistrationOperationError extends Error {
   readonly code?: string;
+  /**
+   * The text of the API `reason` after the code, for `repository_in_use` and
+   * `repository_delete_incomplete` (WEB-REPO-09). Shown only as text.
+   */
+  readonly detail?: string;
   readonly kind: RepositoryRegistrationFailureKind;
   readonly noResponse: boolean;
   readonly operationId?: string;
@@ -145,6 +202,7 @@ export class RepositoryRegistrationOperationError extends Error {
     options: {
       cause?: unknown;
       code?: string;
+      detail?: string;
       noResponse?: boolean;
       operationId?: string;
       retryAfterSeconds?: number;
@@ -159,6 +217,9 @@ export class RepositoryRegistrationOperationError extends Error {
     this.noResponse = options.noResponse ?? false;
     if (options.code !== undefined) {
       this.code = options.code;
+    }
+    if (options.detail !== undefined) {
+      this.detail = options.detail;
     }
     if (options.operationId !== undefined) {
       this.operationId = options.operationId;
@@ -197,6 +258,10 @@ export interface RepositoryRegistrationInvocationContext {
 
 /** Driven port implemented by the host API adapter. */
 export interface RepositoryRegistrationControlPlane {
+  deleteRepository(
+    repositoryId: string,
+    context: RepositoryRegistrationInvocationContext,
+  ): Promise<void>;
   getRepository(
     repositoryId: string,
     context: RepositoryRegistrationInvocationContext,
@@ -219,6 +284,10 @@ export interface RepositoryRegistrationRuntime {
 
 /** Driving port used by the feature (WEB-REPO-09). */
 export interface RepositoryRegistrationOperations {
+  deleteRepositoryRegistration(
+    repositoryId: string,
+    signal?: AbortSignal,
+  ): Promise<void>;
   getRepositoryRegistration(
     repositoryId: string,
     signal?: AbortSignal,
@@ -227,6 +296,14 @@ export interface RepositoryRegistrationOperations {
     request: RepositoryRegistrationListRequest,
     signal?: AbortSignal,
   ): Promise<RepositoryRegistrationPage>;
+  /**
+   * Records one opened delete confirmation once its impact is known or its
+   * load fails (WEB-REPO-09). Only the bounded entry point and kind are kept.
+   */
+  recordRepositoryDeleteRequested(
+    entryPoint: RepositoryDeleteEntryPoint,
+    confirmation: RepositoryDeleteConfirmationKind,
+  ): void;
   requestRepositoryVerification(
     repositoryId: string,
     signal?: AbortSignal,

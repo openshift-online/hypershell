@@ -1,6 +1,8 @@
 package repositories
 
 import (
+	"sort"
+
 	"github.com/openshift-online/hypershell/components/api-server/pkg/api/openapi"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
@@ -143,4 +145,43 @@ func PresentRepository(r *Repository, v view, withChallenge bool) openapi.Reposi
 // of SEC-RBAC-09 reads it, so the gate and the representation agree.
 func ImportSourceOf(r *Repository, statuses map[string]repoverify.Status, c repoverify.Context) string {
 	return viewOf(r, statuses, c).importSource()
+}
+
+// PresentImportedResources renders imported_resources (PLAT-DATA-46, "What a
+// delete removes"). counts, gateways, and platform_service_accounts are always
+// present, also when empty.
+func PresentImportedResources(impact *DeleteImpact, repositoryName string) *openapi.RepositoryImportedResources {
+	out := &openapi.RepositoryImportedResources{
+		Counts:                  map[string]int32{},
+		Gateways:                []string{},
+		PlatformServiceAccounts: []string{},
+	}
+	if impact == nil {
+		return out
+	}
+	var gateways, accounts []string
+	for _, r := range impact.Resources {
+		out.Counts[r.Kind]++
+		switch r.Kind {
+		case kindGateway:
+			gateways = append(gateways, r.Name)
+		case kindPlatformServiceAccount:
+			accounts = append(accounts, r.Name)
+		}
+	}
+	out.Total = int32(len(impact.Resources))
+	out.Gateways = firstNames(gateways)
+	out.PlatformServiceAccounts = firstNames(accounts)
+	out.RegisteredCiTrusts = int32(impact.RegisteredCITrusts)
+	if refusal := impact.Refusal(repositoryName); refusal != "" {
+		out.DeleteRefusal = openapi.PtrString(refusal)
+	}
+	return out
+}
+
+// firstNames returns the names in ascending order, at most refusalListLimit.
+func firstNames(names []string) []string {
+	sorted := append([]string{}, names...)
+	sort.Strings(sorted)
+	return sorted[:min(len(sorted), refusalListLimit)]
 }

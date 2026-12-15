@@ -1,12 +1,15 @@
 import {
   freezeRepositoryRegistrationProbe,
   type RepositoryRegistrationAction,
+  type RepositoryRegistrationDeleteRequestedProbe,
   type RepositoryRegistrationLoadedProbe,
   type RepositoryRegistrationOutcome,
   type RepositoryRegistrationProbePublisher,
   type RepositoryRegistrationWorkflowProbe,
 } from "./repository-registration-probes";
 import {
+  repositoryDeleteIncompleteCode,
+  repositoryInUseCode,
   RepositoryRegistrationOperationError,
   type RepositoryRegistrationControlPlane,
   type RepositoryRegistrationFailureKind,
@@ -54,10 +57,41 @@ function failureOutcome(
   return "failed";
 }
 
-function refusalOf(
-  kind: RepositoryRegistrationFailureKind,
+/**
+ * The typed refusal of a failure (WEB-REPO-09): `rate_limited` for a `429`, and
+ * for a delete `in_use` (`409` `repository_in_use`), `denied` (`403`),
+ * `already_deleted` (`404`), or `delete_incomplete` (`503`
+ * `repository_delete_incomplete`). Only the bounded code is read, never the
+ * reason text.
+ */
+export function repositoryRegistrationRefusal(
+  action: RepositoryRegistrationAction,
+  error: unknown,
 ): RepositoryRegistrationRefusal | null {
-  return kind === "rate-limited" ? "rate_limited" : null;
+  const kind = repositoryRegistrationFailureKind(error);
+  if (kind === "rate-limited") {
+    return "rate_limited";
+  }
+  if (action !== "delete") {
+    return null;
+  }
+  const code =
+    error instanceof RepositoryRegistrationOperationError
+      ? error.code
+      : undefined;
+  if (kind === "conflicted" && code === repositoryInUseCode) {
+    return "in_use";
+  }
+  if (kind === "denied") {
+    return "denied";
+  }
+  if (kind === "not-found") {
+    return "already_deleted";
+  }
+  if (kind === "unavailable" && code === repositoryDeleteIncompleteCode) {
+    return "delete_incomplete";
+  }
+  return null;
 }
 
 /**
@@ -65,8 +99,9 @@ function refusalOf(
  * case runs through one executor that publishes one started and exactly one
  * terminal workflow fact and a dependency attempt/outcome pair (UIS-OBS-01),
  * with the invocation's correlation ID on the outbound request (UIS-OBS-08).
- * A `429` ends with the outcome `refused` and the refusal `rate_limited`.
- * Results, including the challenge and the pull request, never enter a probe.
+ * A `429` ends with the outcome `refused` and the refusal `rate_limited`; a
+ * delete refusal of WEB-REPO-09 ends with the outcome `refused` and its typed
+ * refusal. Results, including the challenge and the pull request, never enter a probe.
  */
 export function createRepositoryRegistrationOperations(
   dependencies: RepositoryRegistrationOperationDependencies,
@@ -86,6 +121,7 @@ export function createRepositoryRegistrationOperations(
       name: RepositoryRegistrationWorkflowProbe["name"],
       outcome: RepositoryRegistrationOutcome,
       failureKind: RepositoryRegistrationFailureKind | null,
+      refusal: RepositoryRegistrationRefusal | null,
       operationId?: string,
     ) => {
       const dependency =
@@ -104,13 +140,23 @@ export function createRepositoryRegistrationOperations(
             action,
             failureKind,
             outcome,
-            refusal: failureKind === null ? null : refusalOf(failureKind),
+            refusal,
           },
         ),
       );
     };
-    workflow("repository-registration.workflow.started", "started", null);
-    workflow("repository-registration.dependency.attempted", "started", null);
+    workflow(
+      "repository-registration.workflow.started",
+      "started",
+      null,
+      null,
+    );
+    workflow(
+      "repository-registration.dependency.attempted",
+      "started",
+      null,
+      null,
+    );
     try {
       const result = await task({
         correlationId,
@@ -119,6 +165,7 @@ export function createRepositoryRegistrationOperations(
       workflow(
         "repository-registration.dependency.completed",
         "succeeded",
+        null,
         null,
       );
       if (loadedCount !== undefined) {
@@ -131,11 +178,17 @@ export function createRepositoryRegistrationOperations(
           ),
         );
       }
-      workflow("repository-registration.workflow.completed", "succeeded", null);
+      workflow(
+        "repository-registration.workflow.completed",
+        "succeeded",
+        null,
+        null,
+      );
       return result;
     } catch (error) {
       const kind = repositoryRegistrationFailureKind(error);
-      const outcome = failureOutcome(kind);
+      const refusal = repositoryRegistrationRefusal(action, error);
+      const outcome = refusal === null ? failureOutcome(kind) : "refused";
       const operationId =
         error instanceof RepositoryRegistrationOperationError
           ? error.operationId
@@ -144,12 +197,14 @@ export function createRepositoryRegistrationOperations(
         "repository-registration.dependency.completed",
         outcome,
         kind,
+        refusal,
         operationId,
       );
       workflow(
         "repository-registration.workflow.completed",
         outcome,
         kind,
+        refusal,
         operationId,
       );
       throw error;
@@ -157,6 +212,10 @@ export function createRepositoryRegistrationOperations(
   }
 
   return {
+    deleteRepositoryRegistration: (repositoryId, signal) =>
+      execute("delete", signal, (context) =>
+        controlPlane.deleteRepository(repositoryId, context),
+      ),
     getRepositoryRegistration: (repositoryId, signal) =>
       execute(
         "get",
@@ -171,6 +230,19 @@ export function createRepositoryRegistrationOperations(
         (context) => controlPlane.listRepositories(request, context),
         (page) => page.items.length,
       ),
+    recordRepositoryDeleteRequested: (entryPoint, confirmation) => {
+      probes.publish(
+        freezeRepositoryRegistrationProbe<RepositoryRegistrationDeleteRequestedProbe>(
+          "repository-registration.delete-requested",
+          {
+            correlationId: runtime.createCorrelationId(),
+            traceId: runtime.createTraceId(),
+          },
+          runtime.now(),
+          { confirmation, entryPoint },
+        ),
+      );
+    },
     requestRepositoryVerification: (repositoryId, signal) =>
       execute("request-verification", signal, (context) =>
         controlPlane.requestVerification(repositoryId, context),

@@ -79,7 +79,8 @@ type Repository struct {
 	// Verification mode of the instance, observe or enforce
 	VerificationMode *string `json:"verification_mode,omitempty"`
 	// What the mode enforce blocks for this registration
-	EnforceWouldBlock []string `json:"enforce_would_block,omitempty"`
+	EnforceWouldBlock []string                     `json:"enforce_would_block,omitempty"`
+	ImportedResources *RepositoryImportedResources `json:"imported_resources,omitempty"`
 }
 
 type _Repository Repository
@@ -1148,6 +1149,38 @@ func (o *Repository) SetEnforceWouldBlock(v []string) {
 	o.EnforceWouldBlock = v
 }
 
+// GetImportedResources returns the ImportedResources field value if set, zero value otherwise.
+func (o *Repository) GetImportedResources() RepositoryImportedResources {
+	if o == nil || IsNil(o.ImportedResources) {
+		var ret RepositoryImportedResources
+		return ret
+	}
+	return *o.ImportedResources
+}
+
+// GetImportedResourcesOk returns a tuple with the ImportedResources field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Repository) GetImportedResourcesOk() (*RepositoryImportedResources, bool) {
+	if o == nil || IsNil(o.ImportedResources) {
+		return nil, false
+	}
+	return o.ImportedResources, true
+}
+
+// HasImportedResources returns a boolean if a field has been set.
+func (o *Repository) HasImportedResources() bool {
+	if o != nil && !IsNil(o.ImportedResources) {
+		return true
+	}
+
+	return false
+}
+
+// SetImportedResources gets a reference to the given RepositoryImportedResources and assigns it to the ImportedResources field.
+func (o *Repository) SetImportedResources(v RepositoryImportedResources) {
+	o.ImportedResources = &v
+}
+
 func (o Repository) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -1247,6 +1280,9 @@ func (o Repository) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.EnforceWouldBlock) {
 		toSerialize["enforce_would_block"] = o.EnforceWouldBlock
+	}
+	if !IsNil(o.ImportedResources) {
+		toSerialize["imported_resources"] = o.ImportedResources
 	}
 	return toSerialize, nil
 }
