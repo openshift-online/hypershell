@@ -80,12 +80,32 @@ func (r gatewayResult) reason() string {
 }
 
 func (in *ingress) apply(ctx context.Context, gvr schema.GroupVersionResource, o *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+	if in.cfg.SystemNamespace == "" {
+		return nil, errors.New("missing application controller namespace")
+	}
+	labels := o.GetLabels()
+	labels[labelController] = in.cfg.SystemNamespace
+	o.SetLabels(labels)
+	current, err := in.d.Resource(gvr).Namespace(o.GetNamespace()).Get(ctx, o.GetName(), meta.GetOptions{})
+	if err == nil {
+		if !in.owns(current) {
+			return nil, fmt.Errorf("refusing to adopt %s %s/%s", gvr.Resource, o.GetNamespace(), o.GetName())
+		}
+		o.SetResourceVersion(current.GetResourceVersion())
+	} else if !apierrors.IsNotFound(err) {
+		return nil, err
+	}
 	body, err := json.Marshal(o.Object)
 	if err != nil {
 		return nil, err
 	}
 	force := true
 	return in.d.Resource(gvr).Namespace(o.GetNamespace()).Patch(ctx, o.GetName(), types.ApplyPatchType, body, meta.PatchOptions{FieldManager: appManagedBy, Force: &force})
+}
+
+func (in *ingress) owns(o *unstructured.Unstructured) bool {
+	l := o.GetLabels()
+	return in.cfg.SystemNamespace != "" && l[labelManagedBy] == appManagedBy && l[labelAppIngress] == "true" && l[labelController] == in.cfg.SystemNamespace
 }
 
 // remove deletes one owned object and confirms it is gone. An object that
@@ -99,7 +119,7 @@ func (in *ingress) remove(ctx context.Context, gvr schema.GroupVersionResource, 
 	if err != nil {
 		return fmt.Errorf("read %s %s/%s: %w", gvr.Resource, ns, name, err)
 	}
-	if o.GetLabels()[labelManagedBy] != appManagedBy {
+	if !in.owns(o) {
 		return fmt.Errorf("refusing to delete %s %s/%s: not owned by %s", gvr.Resource, ns, name, appManagedBy)
 	}
 	uid := o.GetUID()
@@ -143,6 +163,10 @@ func (in *ingress) ensureCluster(ctx context.Context) (string, error) {
 }
 
 func (in *ingress) listOwned(ctx context.Context, gvr schema.GroupVersionResource, ns, selector string) ([]unstructured.Unstructured, error) {
+	if in.cfg.SystemNamespace == "" {
+		return nil, errors.New("missing application controller namespace")
+	}
+	selector += "," + labelManagedBy + "=" + appManagedBy + "," + labelController + "=" + in.cfg.SystemNamespace
 	list, err := in.d.Resource(gvr).Namespace(ns).List(ctx, meta.ListOptions{LabelSelector: selector})
 	if err != nil {
 		return nil, fmt.Errorf("list %s: %w", gvr.Resource, err)
@@ -418,7 +442,7 @@ func (in *ingress) cleanup(ctx context.Context, live map[string]bool) error {
 // removes every control, including the cluster-level ones. It runs while
 // application ingress is not configured or a gate is unmet (OSG-SVCX-21).
 func (in *ingress) withdrawAll(ctx context.Context) error {
-	if in.d == nil {
+	if in.d == nil || in.cfg.SystemNamespace == "" {
 		return nil
 	}
 	if err := in.cleanup(ctx, map[string]bool{}); err != nil {
@@ -432,7 +456,7 @@ func (in *ingress) withdrawAll(ctx context.Context) error {
 	for _, item := range []struct {
 		gvr  schema.GroupVersionResource
 		name string
-	}{{gvrEnvoyFilter, clusterFilterName}, {gvrSecret, authzCASecret}} {
+	}{{gvrEnvoyFilter, clusterFilterName(in.cfg)}, {gvrSecret, authzCASecret(in.cfg)}} {
 		if err := in.remove(ctx, item.gvr, ns, item.name); err != nil {
 			errs = append(errs, err)
 		}

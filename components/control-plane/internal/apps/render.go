@@ -15,25 +15,26 @@ import (
 // reconcile order and cleanup can be tested without a cluster.
 
 const (
-	appManagedBy      = "hypershell-services"
-	labelManagedBy    = "app.kubernetes.io/managed-by"
-	labelAppIngress   = "hypershell.io/app-ingress"
-	labelAppGateway   = "hypershell.io/app-gateway"
-	labelAppHost      = "hypershell.io/app-host"
-	labelGatewayName  = "gateway.networking.k8s.io/gateway-name"
-	labelIstioRev     = "istio.io/rev"
-	istioRevision     = "openshift-gateway"
-	gatewayClass      = "openshift-default"
-	supervisorPort    = 9443
-	authzPort         = 19001
-	authzService      = "hypershell-service-authz"
-	authzCASecret     = "hypershell-service-authz-cacert"
-	appCAConfigMap    = "hsapp-ca"
-	appNetworkPolicy  = "hsapp-ingress"
-	clusterFilterName = "hsapp-client-tls-authz"
-	proxyPolicyName   = "hsapp-auth"
-	hybridGroup       = "X25519MLKEM768"
-	tlsVersion13      = "TLSv1_3"
+	appManagedBy     = "hypershell-services"
+	labelController  = "hypershell.io/app-controller"
+	labelManagedBy   = "app.kubernetes.io/managed-by"
+	labelAppIngress  = "hypershell.io/app-ingress"
+	labelAppGateway  = "hypershell.io/app-gateway"
+	labelAppHost     = "hypershell.io/app-host"
+	labelGatewayName = "gateway.networking.k8s.io/gateway-name"
+	labelIstioRev    = "istio.io/rev"
+	istioRevision    = "openshift-gateway"
+	gatewayClass     = "openshift-default"
+	supervisorPort   = 9443
+	authzPort        = 19001
+	authzService     = "hypershell-service-authz"
+
+	appCAConfigMap   = "hsapp-ca"
+	appNetworkPolicy = "hsapp-ingress"
+
+	proxyPolicyName = "hsapp-auth"
+	hybridGroup     = "X25519MLKEM768"
+	tlsVersion13    = "TLSv1_3"
 )
 
 var (
@@ -63,6 +64,11 @@ func hostLabel(host string) string {
 	label, _, _ := strings.Cut(host, ".")
 	return label
 }
+
+// The hub and a local spoke can share one physical cluster. They have
+// separate authorization services, trust roots and listener filters.
+func authzCASecret(cfg Config) string     { return "hsapp-" + cfg.SystemNamespace + "-cacert" }
+func clusterFilterName(cfg Config) string { return "hsapp-client-tls-authz-" + cfg.SystemNamespace }
 
 func serviceObjectName(host string) string { return "hsapp-" + hostLabel(host) }
 
@@ -253,7 +259,7 @@ func buildClusterEnvoyFilter(cfg Config) *unstructured.Unstructured {
 							"tls_params": tlsParams(),
 							"combined_validation_context": map[string]any{
 								"default_validation_context":           map[string]any{"match_typed_subject_alt_names": []any{map[string]any{"san_type": "DNS", "matcher": map[string]any{"exact": fqdn(authzService, cfg.SystemNamespace)}}}},
-								"validation_context_sds_secret_config": map[string]any{"name": "kubernetes://" + authzCASecret, "sds_config": map[string]any{"ads": map[string]any{}, "resource_api_version": "V3"}},
+								"validation_context_sds_secret_config": map[string]any{"name": "kubernetes://" + authzCASecret(cfg), "sds_config": map[string]any{"ads": map[string]any{}, "resource_api_version": "V3"}},
 							},
 						},
 					},
@@ -279,7 +285,7 @@ func buildClusterEnvoyFilter(cfg Config) *unstructured.Unstructured {
 			}},
 		},
 	}
-	return envoyFilter(cfg, clusterFilterName, appLabels("", ""), patches)
+	return envoyFilter(cfg, clusterFilterName(cfg), appLabels("", ""), patches)
 }
 
 // buildGatewayEnvoyFilter enforces TLS 1.3 with X25519MLKEM768 on the
@@ -317,5 +323,5 @@ func buildGatewayEnvoyFilter(cfg Config, g Gateway, services []appService) *unst
 // buildAuthzCASecret gives the application Gateway the trust root of the
 // controller's authorization listener through Istio SDS.
 func buildAuthzCASecret(cfg Config, ca string) *unstructured.Unstructured {
-	return newObject("v1", "Secret", cfg.GatewayNamespace, authzCASecret, appLabels("", ""), map[string]any{"type": "Opaque", "data": map[string]any{"ca.crt": base64.StdEncoding.EncodeToString([]byte(ca))}})
+	return newObject("v1", "Secret", cfg.GatewayNamespace, authzCASecret(cfg), appLabels("", ""), map[string]any{"type": "Opaque", "data": map[string]any{"ca.crt": base64.StdEncoding.EncodeToString([]byte(ca))}})
 }

@@ -108,11 +108,20 @@ func clusterGate(ctx context.Context, d dynamic.Interface, cfg Config, now time.
 		return ReasonGatewayRevision
 	}
 	for _, dep := range deployments.Items {
-		rev := dep.GetLabels()[labelIstioRev]
-		if rev == "" {
-			rev, _, _ = unstructured.NestedString(dep.Object, "spec", "template", "metadata", "labels", labelIstioRev)
+		// OpenShift stamps the pod template annotation. Reject conflicts
+		// even if a matching label also exists on the Deployment.
+		found := false
+		for _, path := range [][]string{
+			{"metadata", "labels"}, {"metadata", "annotations"},
+			{"spec", "template", "metadata", "labels"}, {"spec", "template", "metadata", "annotations"},
+		} {
+			rev, ok, err := unstructured.NestedString(dep.Object, append(path, labelIstioRev)...)
+			if err != nil || (ok && rev != istioRevision) {
+				return ReasonGatewayRevision
+			}
+			found = found || ok
 		}
-		if rev != istioRevision {
+		if !found {
 			return ReasonGatewayRevision
 		}
 	}
