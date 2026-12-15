@@ -46,7 +46,7 @@ function deferredMetrics() {
 }
 
 function getRetryButton(name: string) {
-  return screen.getByRole("button", { name }) as HTMLButtonElement;
+  return screen.getByRole<HTMLButtonElement>("button", { name });
 }
 
 function renderPage(

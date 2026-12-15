@@ -1173,16 +1173,22 @@ function GatewayDetailLoadFailurePreview({
 // Recoverable load failure: an inline danger alert with Retry (WEB-GLIS-30).
 export const LoadError: Story = {
   name: "Load error",
+  // The custom render ignores args; meta requires activeTab on every story.
+  args: { activeTab: "details" },
   render: () => <GatewayDetailLoadFailurePreview kind="unavailable" />,
 };
 
 // Denied: no Retry, because repeating the request cannot change the result.
 export const Denied: Story = {
+  // The custom render ignores args; meta requires activeTab on every story.
+  args: { activeTab: "details" },
   render: () => <GatewayDetailLoadFailurePreview kind="denied" />,
 };
 
 // Not found: no Retry, and Go to gateways leads back to the list.
 export const NotFound: Story = {
   name: "Not found",
+  // The custom render ignores args; meta requires activeTab on every story.
+  args: { activeTab: "details" },
   render: () => <GatewayDetailLoadFailurePreview kind="not-found" />,
 };

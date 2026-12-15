@@ -996,8 +996,13 @@ export function CostDashboardPage({
       )
     : undefined;
   const money = moneyFormatter(intl, dashboardMetrics?.currency);
+  // A Retry refetch resets a query that has no data to pending, so the total
+  // load error stays, with Retry disabled, until the refetch settles; only the
+  // first request shows the spinner (WEB-OPS-35).
   const showTotalError =
-    metrics === undefined && metricsQuery.isError && !metricsQuery.data;
+    metrics === undefined &&
+    metricsQuery.errorUpdateCount > 0 &&
+    !metricsQuery.data;
   const showPartialSources =
     metrics === undefined && (dashboardMetrics?.failedSources?.length ?? 0) > 0;
   const showRefreshError =
@@ -1108,7 +1113,9 @@ export function CostDashboardPage({
             {intl.formatMessage(costMessages.costEstimatesLink)}
           </Button>
         </Alert>
-        {metrics === undefined && metricsQuery.isPending ? (
+        {metrics === undefined &&
+        metricsQuery.isPending &&
+        metricsQuery.errorUpdateCount === 0 ? (
           <Bullseye>
             <Spinner
               aria-label={intl.formatMessage(costMessages.costLoading)}

@@ -445,8 +445,7 @@ describe("ProvisioningDashboardPage", () => {
     });
 
     expect(
-      (screen.getByRole("button", { name: "Retry" }) as HTMLButtonElement)
-        .disabled,
+      screen.getByRole<HTMLButtonElement>("button", { name: "Retry" }).disabled,
     ).toBe(true);
   });
 });

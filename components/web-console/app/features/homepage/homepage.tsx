@@ -711,7 +711,7 @@ function PlatformOverviewCard({
               </StackItem>
             ))}
           </>
-        ) : (
+        ) : isLoading ? null : (
           <StackItem>
             <UnavailableContent
               isRetrying={isRetrying}
@@ -997,7 +997,13 @@ export function HomepagePage() {
         void summaryQuery.refetch();
       }}
       platformOverview={platformOverviewQuery.data}
-      platformOverviewIsLoading={platformOverviewQuery.isPending}
+      // Only the first request shows the loading state. A Retry refetch resets
+      // a query that has no data to pending, so the unavailable sections stay
+      // on screen, with Retry disabled, until it settles (WEB-HOME-10).
+      platformOverviewIsLoading={
+        platformOverviewQuery.isPending &&
+        platformOverviewQuery.errorUpdateCount === 0
+      }
       platformOverviewIsRetrying={platformOverviewQuery.isFetching}
       quickCreatePlacement={quickCreatePlacement}
       quickCreate={() => {
@@ -1009,7 +1015,9 @@ export function HomepagePage() {
       sessionIsLoading={sessionQuery.isPending}
       setQuickCreateOpen={setQuickCreateOpen}
       summary={summaryQuery.data}
-      summaryIsLoading={summaryQuery.isPending}
+      summaryIsLoading={
+        summaryQuery.isPending && summaryQuery.errorUpdateCount === 0
+      }
       summaryIsRetrying={summaryQuery.isFetching}
     />
   );

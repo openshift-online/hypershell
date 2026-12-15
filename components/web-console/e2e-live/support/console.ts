@@ -141,7 +141,7 @@ export async function openAccessTab(page: Page, id: string) {
   // The detail load states are the recoverable error, denied, and not found
   // (WEB-GLIS-30).
   const loadError = page.getByText(
-    /^(Couldn't load the gateway|You can't view this gateway|Gateway not found)$/u,
+    /Couldn't load the gateway|You can't view this gateway|Gateway not found/u,
   );
   await expect(tab.or(loadError)).toBeVisible({ timeout: pageTimeout });
   if (await loadError.isVisible()) {

@@ -238,7 +238,7 @@ describe("CostDashboardPage", () => {
 
     await waitFor(() => {
       expect(
-        (screen.getByRole("button", { name: "Retry" }) as HTMLButtonElement)
+        screen.getByRole<HTMLButtonElement>("button", { name: "Retry" })
           .disabled,
       ).toBe(true);
     });

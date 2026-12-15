@@ -360,8 +360,13 @@ export function ReliabilityDashboardPage({
         ),
       )
     : undefined;
+  // A Retry refetch resets a query that has no data to pending, so the total
+  // load error stays, with Retry disabled, until the refetch settles; only the
+  // first request shows the spinner (WEB-OPS-35).
   const showTotalInitialLoadError =
-    metrics === undefined && metricsQuery.isError && !metricsQuery.data;
+    metrics === undefined &&
+    metricsQuery.errorUpdateCount > 0 &&
+    !metricsQuery.data;
   const showPartialLoadWarning =
     metrics === undefined && (dashboardMetrics?.failedSources?.length ?? 0) > 0;
   const showRefreshError =
@@ -558,7 +563,9 @@ export function ReliabilityDashboardPage({
           onResetToDefault={handleResetToDefault}
           showTimeRange={false}
         />
-        {metricsQuery.isPending && metrics === undefined ? (
+        {metrics === undefined &&
+        metricsQuery.isPending &&
+        metricsQuery.errorUpdateCount === 0 ? (
           <Bullseye>
             <Spinner
               aria-label={intl.formatMessage(messages.reliabilityLoading)}

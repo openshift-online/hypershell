@@ -358,8 +358,13 @@ export function AdoptionDashboardPage({
   const metric = dashboardMetrics?.metrics.find(
     (candidate) => candidate.id === "adoption",
   );
+  // A Retry refetch resets a query that has no data to pending, so the total
+  // load error stays, with Retry disabled, until the refetch settles; only the
+  // first request shows the spinner (WEB-OPS-35).
+  const showTotalInitialLoadError =
+    dashboardMetrics === undefined && metricsQuery.errorUpdateCount > 0;
   const unavailableReason: DashboardMetricUnavailableReason =
-    dashboardMetrics === undefined && metricsQuery.isError
+    showTotalInitialLoadError
       ? "load-failed"
       : getMissingMetricReason(
           "adoption",
@@ -530,14 +535,16 @@ export function AdoptionDashboardPage({
           onTimeRangeChange={setTimeRange}
           timeRange={timeRange}
         />
-        {metricsQuery.isPending && metrics === undefined ? (
+        {metrics === undefined &&
+        metricsQuery.isPending &&
+        metricsQuery.errorUpdateCount === 0 ? (
           <Bullseye>
             <Spinner
               aria-label={intl.formatMessage(messages.adoptionLoading)}
             />
           </Bullseye>
         ) : null}
-        {metrics === undefined && metricsQuery.isError && !metricsQuery.data ? (
+        {metrics === undefined && showTotalInitialLoadError ? (
           <Alert
             actionLinks={
               <AlertActionLink

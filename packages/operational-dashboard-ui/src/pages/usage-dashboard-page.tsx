@@ -338,8 +338,13 @@ export function UsageDashboardPage({
         ),
       )
     : undefined;
+  // A Retry refetch resets a query that has no data to pending, so the total
+  // load error stays, with Retry disabled, until the refetch settles; only the
+  // first request shows the spinner (WEB-OPS-35).
   const showTotalInitialLoadError =
-    metrics === undefined && metricsQuery.isError && !metricsQuery.data;
+    metrics === undefined &&
+    metricsQuery.errorUpdateCount > 0 &&
+    !metricsQuery.data;
   const showPartialSourceWarning =
     metrics === undefined && (dashboardMetrics?.failedSources?.length ?? 0) > 0;
   const showPartialDataNotice =
@@ -547,7 +552,9 @@ export function UsageDashboardPage({
           onTimeRangeChange={handleTimeRangeChange}
           timeRange={selectedTimeRange}
         />
-        {metricsQuery.isPending && metrics === undefined ? (
+        {metrics === undefined &&
+        metricsQuery.isPending &&
+        metricsQuery.errorUpdateCount === 0 ? (
           <Bullseye>
             <Spinner aria-label={intl.formatMessage(messages.usageLoading)} />
           </Bullseye>
