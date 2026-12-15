@@ -841,7 +841,7 @@ field policy from that marker:
   internal reconcile write-back path).
 
 A `user` or `import` caller SHALL be allowed to write only the allowlist (`name` on
-update; `name` + exactly one of `placement`/`cluster_id` + the create-only
+update plus the field-specific REST exceptions SEC-RBAC-36 and SEC-RBAC-40 for entitled users; `name` + exactly one of `placement`/`cluster_id` + the create-only
 `dedicated_route` request flag + the create-only `workspace_mode` operator opt-in on
 create, PLAT-DATA-26 / OSG-OPWS-01). Any other field that differs from the stored
 value (update) or is set (create) SHALL be rejected, naming the field: `403 Forbidden`
@@ -2845,3 +2845,35 @@ NOT add a platform role to such an identity.
 | 404 on unauthorized singleton GETs | Returning 403 confirms the resource exists. 404 prevents ID enumeration. |
 | OpenShell role bridge | `gateway:owner` maps to `openshell-admin`, `gateway:viewer` maps to `openshell-user`. Ensures consistent access via CLI. |
 | OpenShellGatewayServiceAccount role limit | A gateway binding limits the selected OpenShell role. Owners can select `openshell-user` or `openshell-admin`. Viewers can select only `openshell-user`. Each OpenShellGatewayServiceAccount remains bound to its creator. A binding change can downgrade or revoke it. |
+
+### Requirement: SEC-RBAC-40 -- Gateway service management
+
+The API SHALL require an explicit `gateway:owner` or `gateway:admin` binding on the target managed gateway
+to list its services, change application access or change `service_discovery_enabled`.
+The read-only `can_manage_services` capability SHALL reflect that check.
+The control plane SHALL exchange discovery snapshots only for its own cluster.
+
+#### Scenario: SEC-RBAC-40.01 -- Caller with mixed bindings
+
+- GIVEN a caller who owns A, administers B, views C and also holds `platform:admin`
+- WHEN the caller lists services through `GET /api/hypershell/v1/services`
+- THEN the collection SHALL contain only services on A and B
+- AND the caller SHALL be able to change exposure and authentication on A and B
+- AND inventory and policy requests targeting C SHALL be denied even with platform administrator privileges
+
+#### Scenario: SEC-RBAC-40.02 -- Independent field checks
+
+- GIVEN a gateway owner or gateway administrator without platform administrator privileges
+- WHEN a gateway PATCH combines a service exposure change with a change to `target_bundle`
+- THEN the entire request SHALL fail without changing either field
+- AND a PATCH disabling exposure alone SHALL succeed even when the controller is offline
+
+#### Scenario: SEC-RBAC-40.03 -- Authorize a disruptive service restart
+
+- GIVEN a request to restart a supervisor for service exposure
+- WHEN the request targets a gateway
+- THEN the API SHALL require gateway:owner or gateway:admin on that gateway, a fresh connected managed inventory, enabled discovery and an explicitly confirmed matching target
+- AND a platform role alone SHALL NOT grant this action
+- AND only the assigned cluster SHALL receive the operation via authenticated inventory sync
+- AND results SHALL match the operation, sandbox and version before advancing state
+- AND the controller SHALL use its existing managed workspace identity against the assigned gateway without disclosing credentials or operation IDs to the browser

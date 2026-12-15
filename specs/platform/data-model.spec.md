@@ -562,6 +562,7 @@ selected per sandbox through OpenShell; they are not Gateway resource fields.
 | `route_address` | text | Read-only external address populated by the control plane (e.g., `grpcs://hostname:443`) |
 | `gateway_version` | string | Read-only runtime version from the last successful gateway health response |
 | `deployed_bundle` | string | Read-only identity of the control-plane build that ran the last successful provisioning pass. See PLAT-DATA-34 |
+| `service_discovery_enabled` | boolean | Direct supervisor exposure. Enabled at creation and first feature migration for managed gateways only. Later upgrades preserve explicit settings. Writable via REST by owners and administrators of the managed gateway. See OSG-ROUT-18 |
 | `target_bundle` | string | Release bundle a platform administrator wants this Gateway to run, optionally with a `#token` that forces a reapply; `current` means the controller's own bundle. Writable by `platform:admin` only. See PLAT-DATA-33 |
 | `credential_driver` | JSONB | Credential storage driver config: `{type, kubernetes_secrets, vault}`. `type` is one of `vault`, `kubernetes-secrets`, `kek-db`. When omitted/null it resolves to `vault` (the default; convention-addressed per-cluster Vault, no sub-fields required). See [`openshell-gateway-credentials.spec.md`](./openshell-gateway-credentials.spec.md) |
 | `workspace_mode` | text | How the OpenShell Kubernetes driver maps workspaces to namespaces: `shared`, `managed`, or `operator`. Platform-managed with a create-only exception: the API server defaults it to `managed` at create, and the only caller-settable value is `operator`, accepted only from a `gateway:operator-workspace-creator` caller while the `HYPERSHELL_ENABLE_OPERATOR_WORKSPACE_MODE` API server feature flag is enabled (the per-gateway operator-managed workspace opt-in). Immutable after create; the service funnel enforces the vocabulary and immutability for every writer class. Required: every stored Gateway carries a value. See [`openshell-gateway.spec.md`](./openshell-gateway.spec.md), "OSG-CORE-18 -- Gateway Workspace Mode", and [`gateway-operator-workspaces.spec.md`](./gateway-operator-workspaces.spec.md), "OSG-OPWS-01" |
@@ -745,8 +746,8 @@ generation, under the same per-row lock that guards `generation`:
 
 ### Requirement: PLAT-DATA-23 -- Gateway Field Ownership and Write Policy
 
-The Gateway resource SHALL expose exactly ONE non-privileged-writable field after
-create - `name` - plus the create-only inputs at create (placement, and the
+The Gateway resource SHALL expose `name` and the field-specific REST exceptions below after
+create, plus the create-only inputs at create (placement, and the
 `dedicated_route` request flag, PLAT-DATA-26). Every other Gateway field SHALL be
 owned by the control plane and SHALL NOT be writable by an externally-authored
 caller. This is a single, authoritative, default-deny write policy: it is the
@@ -774,7 +775,8 @@ control-plane gRPC write WITHOUT import metadata) retains full write access.
 **Allowlist (the ONLY non-privileged-writable fields).**
 
 - UPDATE (REST `PATCH`, gRPC `UpdateGateway`): `name`. A `platform:admin`
-  REST `PATCH` may also change `target_bundle` (PLAT-DATA-33).
+  REST `PATCH` may also change `target_bundle` (PLAT-DATA-33). A gateway owner or administrator MAY change
+  `service_discovery_enabled` via REST only (SEC-RBAC-40). Status replacements SHALL preserve this setting.
 - CREATE (REST create, gRPC `CreateGateway`): `name`, exactly one of `placement`
   or `cluster_id` (per "Requirement: Gateway Placement and Late Binding"), the
   create-only `dedicated_route` request flag (PLAT-DATA-26), and the create-only
@@ -4516,7 +4518,7 @@ The `hsctl` CLI mirrors the REST API 1-for-1 except where a feature explicitly d
 | `GET /api/hypershell/v1/gateways` | `hsctl list gateways` | ✅ implemented |
 | `GET /api/hypershell/v1/gateways/{id}` | `hsctl get gateway <id>` | ✅ implemented |
 | `POST /api/hypershell/v1/gateways` | `hsctl create gateway --name <n> (--cluster-id <c> \| [--placement-selector <label>]... [--placement-exclude-selector <label>]...) [--dedicated-route] [--dry-run]` (name + placement + the create-only `dedicated_route` request, per PLAT-DATA-23 / PLAT-DATA-26; `--dedicated-route` requires the `gateway:dedicated-route-creator` role; the placement flags submit the late-bound shape, and `--cluster-id` submits the pinned shape but is accepted-yet-hidden from `--help` as a nudge toward the placement surface, see [`hsctl-placement.spec.md`](hsctl-placement.spec.md) CLI-PLC-05) | ✅ implemented |
-| `PATCH /api/hypershell/v1/gateways/{id}` | `hsctl update gateway <id> --name <n>` (rename only, per PLAT-DATA-23) | 🔲 planned |
+| `PATCH /api/hypershell/v1/gateways/{id}` | `hsctl update gateway <id> --name <n>` or `hsctl update gateway <id> --service-discovery-enabled=false` (PLAT-DATA-23) | 🔲 planned |
 | `DELETE /api/hypershell/v1/gateways/{id}` | `hsctl delete gateway <id>` | ✅ implemented |
 | `PATCH /api/hypershell/v1/gateways/{id}` with `target_bundle` | `hsctl update gateway <id> --target-bundle <bundle>[#<token>]` (`platform:admin` only; `current` on clusters without a bundle name; PLAT-DATA-33) | ✅ implemented |
 | `GET /api/hypershell/v1/gateways/{gateway_id}/sandbox_events` | -- | planned (REST only; see [`gateway-sandbox-events.spec.md`](gateway-sandbox-events.spec.md)) |

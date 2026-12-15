@@ -127,7 +127,7 @@ for the declarative `.hypershell` import. The control-plane-authored route path 
 unchanged: `route.certificate` remains the platform-managed opt-in the control
 plane keys on, and an explicitly authored route wins over the request flag.
 
-The opt-in exists to make OpenShell sandbox service exposure (ExposeService HTTP virtual-hosting) work: a shared spoke-level wildcard certificate covers only one DNS label, so `<sandbox>--<service>.gw-<ns>.<base-domain>` URLs are neither certificate-valid nor routable through the shared Gateway. An opted-in Gateway gets its own domain subtree, its own certificate, and its own load balancer.
+Managed application URLs SHALL follow OSG-ROUT-18 independently of this opt-in. The legacy opt-in was designed to make OpenShell sandbox service exposure (ExposeService HTTP virtual-hosting) work: a shared spoke-level wildcard certificate covers only one DNS label, so `<sandbox>--<service>.gw-<ns>.<base-domain>` URLs are neither certificate-valid nor routable through the shared Gateway. An opted-in Gateway gets its own domain subtree, its own certificate, and its own load balancer.
 
 The opt-in's shape is validated at the API boundary, not only during provisioning: a create or update whose route document combines `certificate` with `host`, or whose `certificate` value carries fields, SHALL be rejected with an immediate 400 naming the problem - an invalid shape must not be accepted with a 201 and discovered later as an asynchronously failing provisioning pass.
 
@@ -177,7 +177,7 @@ Readiness for an opted-in Gateway SHALL be observed from the per-tenant Gateway 
 - GIVEN a Gateway created with `route: { certificate: {} }`
 - WHEN the GatewayReconciler renders the gateway configuration
 - THEN `server_sans` SHALL contain both `gw-<ns>.<base-domain>` and `*.gw-<ns>.<base-domain>`
-- AND the gateway SHALL derive the base domain `gw-<ns>.<base-domain>` for exposed-service URLs of the form `<sandbox>--<service>.gw-<ns>.<base-domain>`
+- AND only for legacy routes outside managed mode the gateway SHALL derive the base domain `gw-<ns>.<base-domain>` for exposed-service URLs of the form `<sandbox>--<service>.gw-<ns>.<base-domain>`
 
 #### Scenario: OSG-ROUT-12.03 -- Non-opted-in gateways unchanged
 
@@ -559,13 +559,10 @@ port. The `BackendTLSPolicy` re-encrypt SHALL cover both ports; it targets the
 CA and validation hostname (`openshell-gateway.<namespace>.svc.cluster.local`)
 apply to the HTTP/1.1 port without a separate policy.
 
-The gateway SHALL serve this sandbox-service traffic itself: it virtual-hosts each
-request by its Host header and forwards it to the sandbox. The control plane SHALL
-set `gatewayConfig."openshell.gateway".enable_gateway_service_routing: true` on
-every gateway, so the rendered `gateway.toml` turns this path on. Since
-upstream PR 5672 (gateway 0.1.10), the chart turns it off for Kubernetes when
-the value is not set. Without it, every sandbox service URL stops working, and no build or
-unit test fails.
+Managed gateways SHALL disable gateway-mediated sandbox-service forwarding.
+The dedicated HTTPRoute SHALL NOT provide a fallback for managed gateways.
+The legacy HTTP/1.1 description applies only outside managed mode. Direct
+application ingress follows OSG-ROUT-18 and supports managed mode exclusively.
 
 **Why a second port is required.** Sandbox-service traffic includes plain HTTP and
 WebSocket. A WebSocket upgrade is an HTTP/1.1 mechanism (RFC 6455); HTTP/2 removed
@@ -585,7 +582,7 @@ Service port aliasing the gRPC pod port (see istio/istio#36185).
 
 #### Scenario: OSG-ROUT-13.01 -- WebSocket service reachable over the dedicated route
 
-- GIVEN an opted-in (dedicated-route) Gateway whose sandbox exposes a WebSocket service
+- GIVEN a legacy dedicated route outside managed mode whose sandbox exposes a WebSocket service
 - WHEN a client opens a WebSocket connection to `<sandbox>--<service>.gw-<ns>.<base-domain>` through the per-tenant Gateway's `sandbox` listener
 - THEN the `openshell-gateway-sandbox` HTTPRoute SHALL forward the request to the Service's `http` port (`appProtocol: http`)
 - AND the proxy SHALL dial the backend over HTTP/1.1 and the upgrade SHALL complete (`101 Switching Protocols`)
@@ -605,11 +602,12 @@ Service port aliasing the gRPC pod port (see istio/istio#36185).
 - THEN it SHALL expose a `grpc` port (`appProtocol: grpc`) and an `http` port (`appProtocol: http`)
 - AND both SHALL set `targetPort: grpc`, resolving to the single gateway pod container port
 
-#### Scenario: OSG-ROUT-13.04 -- Gateway service routing is on
+#### Scenario: OSG-ROUT-13.04 -- Gateway service routing by workspace mode
 
 - GIVEN any gateway the control plane renders, in any workspace mode
 - WHEN the chart renders its `gateway.toml`
-- THEN `[openshell.gateway]` SHALL contain `enable_gateway_service_routing = true`
+- THEN `[openshell.gateway]` SHALL contain `enable_gateway_service_routing = true` only for shared and operator modes
+- AND managed mode SHALL set the value to false
 
 ---
 
@@ -703,3 +701,127 @@ the reconcile pass retries, rather than being logged and discarded.
 - [BackendTLSPolicy on OpenShift](https://www.redhat.com/en/blog/backendtlspolicy-expands-gateway-api-transport-security)
 - [BackendTLSPolicy API Reference](https://gateway-api.sigs.k8s.io/reference/api-types/policy/backendtlspolicy/)
 - [Gateway API TLS Guide](https://gateway-api.sigs.k8s.io/guides/tls/)
+
+### Requirement: OSG-ROUT-18 -- Direct application ingress
+
+A managed gateway with service discovery enabled SHALL use discovery-only client identities, hashed
+single-label names, and direct supervisor HTTP and WebSocket ingress. This mode
+SHALL disable gateway-mediated application routing and SHALL be independent of
+the dedicated-route mode in OSG-ROUT-13. Verified TLS 1.3 with hybrid key
+exchange SHALL be required at the edge and on the supervisor connection.
+Authentication SHALL default on, with host-only browser sessions. Native gRPC is outside the required protocol set. Only authenticated services SHALL receive
+verified identity headers. The management API SHALL require explicit
+confirmation before removing authentication and bind the decision to the
+observed installation. Removal, replacement or expiry SHALL revoke the override.
+
+#### Scenario: OSG-ROUT-18.01 -- Shared wildcard and distinct service owners
+
+- GIVEN two installations that expose the same workspace, sandbox and service names
+- WHEN an operator uses the OpenShell CLI to expose each service
+- THEN each URL SHALL identify its own supervisor under one wildcard
+- AND the controller SHALL register exact OAuth callbacks without further user action
+- AND the web page and same-origin WebSocket SHALL share a browser login
+- AND HTTP/2 web requests SHALL use the same access policy
+
+#### Scenario: OSG-ROUT-18.02 -- Installation-scoped access
+
+- GIVEN a current service visible to a gateway owner or administrator in hsctl and the console
+- WHEN the operator confirms public access
+- THEN the proxy SHALL remove caller credentials and identity before forwarding
+- AND a stale decision SHALL NOT change a replacement service
+- AND the operator SHALL be able to restore authentication
+
+#### Scenario: OSG-ROUT-18.03 -- Managed service configuration
+
+- GIVEN a managed gateway on a cluster configured for application ingress
+- WHEN a gateway administrator enables service discovery through a gateway update
+- THEN the API SHALL persist the desired setting and advance gateway generation
+- AND the controller SHALL configure the Helm release, reader, application certificate and discovery subscription for that installation
+- AND the discovery grant SHALL be limited to the default workspace
+- AND the controller SHALL report only its own cluster's inventory over authenticated gRPC
+- AND the console and hsctl SHALL use authenticated REST for inventory and service policy changes
+- AND the CLI SHALL support list services, get service and update service, with list apps as an alias
+
+#### Scenario: OSG-ROUT-18.04 -- Discovery before the first exposure
+
+- GIVEN a new managed gateway on a cluster with application ingress configured
+- WHEN provisioning completes without any exposed services
+- THEN discovery SHALL run with a dedicated reader and gateway-specific application trust
+- AND neither an OAuth2 Proxy workload nor a Keycloak application client SHALL be required
+- WHEN OpenShell exposes a service with a valid, unexpired route to a ready supervisor
+- THEN OpenShell SHALL return its URL under `*.apps.<cluster-domain>` without a HyperShell action
+- AND the controller SHALL provision one isolated OAuth2 Proxy and confidential Keycloak client for that gateway, shared by its services
+- AND ingress SHALL deny requests until authentication and routing are ready
+- AND after the last route expires or is removed the controller SHALL reclaim idle authentication resources after a short grace period
+
+#### Scenario: OSG-ROUT-18.05 -- Owner disables all service exposure
+
+- GIVEN protected and public services on a managed gateway
+- WHEN an owner disables exposure and the controller reconciles the change
+- THEN discovery SHALL stop, all routes and public grants SHALL be withdrawn and the authentication resources SHALL be reclaimed
+- AND new requests and upgrades SHALL fail even if OpenShell retains service declarations
+- AND gateway forwarding SHALL remain disabled through restarts
+- AND re-enabling SHALL require a supported gateway and restore eligible routes with authentication required
+
+#### Scenario: OSG-ROUT-18.06 -- Identity and tenant isolation
+
+- GIVEN two gateways using the same wildcard certificate at the edge
+- WHEN a browser signs in through the configured Red Hat SSO broker
+- THEN the callback SHALL be restricted to the exact registered service origin and the proxy SHALL use secure, HttpOnly, host-only `__Host-` session cookies
+- AND any authenticated broker user MAY reach the protected application, which owns further authorization
+- AND ingress SHALL strip caller-supplied identity and proxy credentials and forward verified identity only on authenticated routes
+- AND an ambiguous host, unexpected supervisor address or invalid application certificate SHALL fail closed
+
+#### Scenario: OSG-ROUT-18.07 -- CLI management across gateways
+
+- GIVEN a caller with services on multiple gateways they own or administer
+- WHEN the caller runs `hsctl list services` or its alias `hsctl list apps`
+- THEN the list SHALL include the owning gateway, workspace, sandbox, service, address and access state
+- AND `--gateway` SHALL narrow results to the named gateway or ID
+- AND `hsctl get service ID` SHALL return only a uniquely identified authorized service
+- AND `hsctl update service ID --authentication public` SHALL require `--confirm-public`
+- AND `--authentication required` SHALL restore the sign-in requirement
+- AND `hsctl update gateway ID --service-discovery-enabled=false` SHALL disable the whole gateway's exposure
+- AND omitting the flag on subsequent updates SHALL preserve that choice
+
+#### Scenario: OSG-ROUT-18.08 -- Upgrade a pre-existing managed gateway
+
+- GIVEN a live managed gateway created before service discovery and an OpenShell version supporting both `WatchServiceRoutes` and the supervisor application listener
+- WHEN the feature migration runs for the first time
+- THEN it SHALL enable discovery and advance the desired generation without replacing the gateway, changing its workspace mode or modifying access bindings
+- AND the controller SHALL reconcile missing listener and discovery configuration even when the recorded generation has already converged
+- AND authentication resources SHALL remain lazy as in OSG-ROUT-18.04
+- AND later migrations SHALL preserve an explicit disable
+- AND the controller SHALL NOT restart running sandboxes without per-sandbox confirmation and SHALL NOT fall back to gateway forwarding
+- AND shared, operator and unknown workspace modes SHALL be ineligible for direct discovery, service inventory and exposure controls
+
+#### Scenario: OSG-ROUT-18.09 -- Select a supervisor for replacement
+
+- GIVEN a connected managed gateway with discovery enabled
+- WHEN the controller observes a ready OpenShell supervisor without the application listener in the gateway's managed default workspace
+- THEN it SHALL report the sandbox name and a version binding the sandbox ID and supervisor pod UID through SyncServices
+- AND the API SHALL require explicit confirmation for that version at `POST /api/hypershell/v1/gateways/{id}/services/restart`
+- AND a matching pending request SHALL return 202 with the same operation still pending
+- AND a different pending target, stale inventory or stale version SHALL return 409
+- AND the controller SHALL check workspace ownership, sandbox identity, listener configuration and discovery enablement before stopping the selected supervisor
+
+#### Scenario: OSG-ROUT-18.10 -- Resume an interrupted restart
+
+- GIVEN an accepted restart with a unique operation ID and an immutable target
+- WHEN a process restarts or a heartbeat or OpenShell acknowledgement is lost
+- THEN the API SHALL persist each phase before dispatch and redeliver pending work for the same operation
+- AND the controller SHALL read OpenShell state and use distinct stable request IDs for StopSandbox and StartSandbox, without directly deleting pods
+- AND a stopped sandbox matching the original ID SHALL progress to starting even without a supervisor pod
+- AND starting and verifying SHALL never repeat the stop, and an observed replacement sandbox identity SHALL prevent further mutations
+- AND success SHALL require a new ready supervisor for the same sandbox with the application listener enabled
+- AND an undispatched request SHALL expire after 15 seconds, dispatched recovery SHALL be bounded to 15 minutes and terminal status SHALL remain visible for one minute of continued heartbeats
+
+#### Scenario: OSG-ROUT-18.11 -- Configuration-only restart
+
+- GIVEN service exposure requires a listener on a pre-existing managed supervisor
+- WHEN the controller reports restart eligibility and again before stopping the sandbox
+- THEN the supervisor container image reference SHALL exactly match the managed Kubernetes driver's configured supervisor image reference
+- AND absent, unreadable or mismatched configuration SHALL prevent a stop
+- AND the API SHALL reject confirmation without affirmative eligibility and SHALL NOT dispatch a queued stop after loss of eligibility
+- AND service exposure SHALL NOT select a new bundle or change the gateway or supervisor image
+- AND the controller SHALL still recover an already stopped sandbox as in OSG-ROUT-18.10
