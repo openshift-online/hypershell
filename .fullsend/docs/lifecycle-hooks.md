@@ -204,6 +204,26 @@ re-run the review phase once the checks are green, or reapply the validated resu
 through the recovery procedure below. The deferral record on the issue makes a
 pending approval visible rather than leaving it to be inferred from run logs.
 
+## How a person unblocks an item (SDLC-HOST-14)
+
+An item stops for a person in one of two ways: `agent/blocked` (a decision is
+needed, or a retry limit was reached) or `agent/needs-input` (triage needs more
+information). To unblock it:
+
+1. Post the decision or the requested information as an issue comment.
+2. Change any other labels first. For a rejection block, remove the
+   superseding rejection label (`agent/review-spec-rejected` or
+   `agent/review-code-rejected`) or a stale approval label.
+3. Remove `agent/blocked` or `agent/needs-input` last.
+
+In the hosted workflow, the removal in step 3 starts a run at once (SDLC-HOST-14).
+The run routes the item's labels at that moment, so a label that step 2 has
+not removed yet can start the wrong phase. Only a removal by a person starts a run. A
+removal by a GitHub App, or the removal of any other label, waits for the next
+sweep. Authorization does not change: the item still needs `agent/allowed` and
+its scope label. Removing `agent/blocked` also resets the rejection count
+(SDLC-HOOK-12) and the hosted failure count and backoff (SDLC-HOST-06).
+
 ## Single writer (SDLC-HOOK-11)
 
 The phase post-scripts and shared readiness maintenance hook write phase labels

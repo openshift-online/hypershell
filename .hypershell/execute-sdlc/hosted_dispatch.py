@@ -40,6 +40,9 @@ from funnel_dispatch import DispatchError, GitHub as LocalGitHub  # noqa: E402
 
 ALLOWED = 'agent/allowed'
 BLOCKED = 'agent/blocked'
+NEEDS_INPUT = 'agent/needs-input'
+# SDLC-HOST-14: removing one of these labels is how a person unblocks an item.
+UNBLOCK_LABELS = (BLOCKED, NEEDS_INPUT)
 LIFECYCLE_AGENTS = {'ingest', 'reconcile'}
 CODE_LABELS = {'agent/reviewable-code', 'agent/review-code-approved',
                'agent/review-code-rejected', 'agent/code-conflicts'}
@@ -139,11 +142,17 @@ def gate(forge, item, events=None):
 
 
 def failures(item_comments, events, agent, bot_login):
-    """Consecutive failure markers for agent since the last phase transition."""
+    """Consecutive failure markers for agent since the last reset (SDLC-HOST-06).
+
+    A phase transition or the most recent removal of agent/blocked resets the
+    count, the rule SDLC-HOOK-12 uses for review rejections.
+    """
     transitions = [parse_time(event['created_at']) for event in events
-                   if event.get('event') in ('labeled', 'unlabeled')
-                   and is_phase_label((event.get('label') or {}).get('name', ''))
-                   and event.get('created_at')]
+                   if event.get('created_at') and (
+                       (event.get('event') in ('labeled', 'unlabeled')
+                        and is_phase_label((event.get('label') or {}).get('name', '')))
+                       or (event.get('event') == 'unlabeled'
+                           and (event.get('label') or {}).get('name') == BLOCKED))]
     since = max(transitions, default=0)
     found = []
     for comment in item_comments:
@@ -276,6 +285,17 @@ def linked_pr(forge, item, prs):
     return matches[0]
 
 
+def is_unblock_event(event):
+    """SDLC-HOST-14: a person removed agent/blocked or agent/needs-input.
+
+    The plan job's `if:` in .github/workflows/fullsend.yml applies the same rule.
+    A removal by a GitHub App (sender type Bot) never starts a run.
+    """
+    return (event.get('action') == 'unlabeled'
+            and (event.get('label') or {}).get('name') in UNBLOCK_LABELS
+            and (event.get('sender') or {}).get('type') == 'User')
+
+
 def candidates(forge, event_name, event, issue_input):
     """Return [(number, mode)] for the items a trigger affects."""
     if event_name == 'workflow_dispatch':
@@ -288,6 +308,9 @@ def candidates(forge, event_name, event, issue_input):
         issue = event.get('issue') or {}
         if 'pull_request' in issue:
             return []
+        if event.get('action') == 'unlabeled' and not is_unblock_event(event):
+            return []
+        # Unblock and reopened events route the live labels by state (SDLC-HOST-03).
         mode = 'event' if event.get('action') == 'labeled' else 'state'
         return [(issue['number'], mode)]
     if event_name == 'push':
