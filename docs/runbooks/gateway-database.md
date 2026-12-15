@@ -28,11 +28,13 @@ self-managed CA change. The spec requirement is OSG-DBS-05.
   the `openshell-gateway-db-ca` ConfigMap the control plane keeps in each gateway
   namespace (OSG-DBS-04).
 
-So a CA rotation touches the admin Secret and needs a gateway pod restart (step 4).
+So a CA rotation touches the admin Secret and needs a gateway pod restart after every bundle change (step 3).
 You do not need to change the tenant Secrets (`openshell-gateway-db-uri`).
 
-The control plane re-reads the mounted admin files on every database operation. You
-do not need to restart the controller either.
+The control plane re-reads the mounted admin files on every database operation, so
+its own admin connection needs no restart. Step 3 still restarts the controller, but
+only to schedule a reconcile of every converged gateway so the tenant CA ConfigMaps
+refresh.
 
 ### Steps
 

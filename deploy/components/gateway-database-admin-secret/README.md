@@ -56,11 +56,14 @@ GRANT pg_signal_backend TO hypershell_admin;
 - **Password**: update the store; ESO rewrites the Secret on the next refresh.
   The controller re-reads the mounted file for every operation, so no restart
   is needed. Gateway tenant roles have their own passwords and are unaffected.
-- **CA (`sslrootcert`)**: the controller picks up a new bundle the same way.
-  The controller copies it into each gateway namespace as the
-  `openshell-gateway-db-ca` ConfigMap, which gateway pods mount to verify their
-  own database connection (`sslmode=verify-full`). Keep the old and the new CA in
-  the bundle during a rotation; no gateway restart is needed.
+- **CA (`sslrootcert`)**: the controller's own connection picks up a new bundle
+  the same way. The controller copies it into each gateway namespace as the
+  `openshell-gateway-db-ca` ConfigMap on its next reconcile of that gateway, which
+  gateway pods mount to verify their own database connection
+  (`sslmode=verify-full`). Keep the old and the new CA in the bundle during a
+  rotation. A running gateway reads the CA once, so gateways must be restarted
+  after every bundle change, including the one that retires the old CA. Follow
+  the [CA rotation runbook](../../../docs/runbooks/gateway-database.md#rotating-the-server-ca).
 
 ## Manual cleanup after a lost delete
 
