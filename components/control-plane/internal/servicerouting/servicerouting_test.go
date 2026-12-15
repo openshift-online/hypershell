@@ -122,7 +122,11 @@ type fakeDeps struct {
 	releaseErr   error
 	chartName    string
 	chartVersion string
-	imageIDs     []string
+	podImageIDs  [][]string
+	chartErr     error
+	// ingress returns the replacement path check for the nth call (from 1).
+	ingress      func(n int) string
+	ingressCalls int
 	// mutate, when set, runs on the second release read: a change between
 	// the proof and its recheck.
 	mutate  func(*helm.DeployedRelease)
@@ -133,7 +137,7 @@ type fakeDeps struct {
 }
 
 func newFakeDeps(rel *helm.DeployedRelease) *fakeDeps {
-	return &fakeDeps{release: rel, chartName: rel.Chart, chartVersion: rel.ChartVersion, imageIDs: []string{"quay.io/openshell/gateway@" + gatewayDigest}}
+	return &fakeDeps{release: rel, chartName: rel.Chart, chartVersion: rel.ChartVersion, podImageIDs: [][]string{{"quay.io/openshell/gateway@" + gatewayDigest}}}
 }
 
 func (f *fakeDeps) Report(_ context.Context, r Report) (Stored, error) {
@@ -163,10 +167,20 @@ func (f *fakeDeps) Release(context.Context) (*helm.DeployedRelease, error) {
 }
 
 func (f *fakeDeps) Chart(context.Context) (string, string, error) {
-	return f.chartName, f.chartVersion, nil
+	return f.chartName, f.chartVersion, f.chartErr
 }
 
-func (f *fakeDeps) GatewayImageIDs(context.Context) ([]string, error) { return f.imageIDs, nil }
+func (f *fakeDeps) GatewayPodImageIDs(context.Context) ([][]string, error) {
+	return f.podImageIDs, nil
+}
+
+func (f *fakeDeps) IngressUnmet(context.Context) string {
+	f.ingressCalls++
+	if f.ingress == nil {
+		return ""
+	}
+	return f.ingress(f.ingressCalls)
+}
 
 func (f *fakeDeps) ApplyRoutingOff(_ context.Context, values map[string]interface{}) error {
 	f.applied = append(f.applied, values)
@@ -218,21 +232,19 @@ func TestConfirmedCutoverSwitchesOnlyTheRoutingValue(t *testing.T) {
 
 // Verifies: OSG-SVXT-02.02
 func TestMissingPrerequisiteBlocksTheCutover(t *testing.T) {
-	for _, reason := range []string{"application_gateway_not_found", "", ReasonCutoverRequested} {
+	for _, reason := range []string{"application_gateway_not_found", ReasonIngressNotReady} {
 		deps := newFakeDeps(legacyRelease(true))
-		out, err := Step(t.Context(), Gateway{Record: ptr(RecordLegacy), Phase: PhaseRequested, ExposureReason: reason}, deps)
+		deps.ingress = func(int) string { return reason }
+		// A stale stored observation does not stand in for the fresh check.
+		out, err := Step(t.Context(), Gateway{Record: ptr(RecordLegacy), Phase: PhaseRequested, ExposureReason: ReasonCutoverAvailable}, deps)
 		if err != nil || !out.Done || out.Applied {
 			t.Fatalf("%q: %+v %v", reason, out, err)
 		}
 		if len(deps.applied) != 0 || len(deps.reports) != 1 || deps.reports[0].CutoverPhase != PhaseBlocked {
 			t.Fatalf("%q: applied %d, reports %+v", reason, len(deps.applied), deps.reports)
 		}
-		want := reason
-		if want == "" || want == ReasonCutoverRequested {
-			want = ReasonIngressNotReady
-		}
-		if deps.reports[0].CutoverReason != want {
-			t.Fatalf("blocked reason %q, want %q", deps.reports[0].CutoverReason, want)
+		if deps.reports[0].CutoverReason != reason {
+			t.Fatalf("blocked reason %q, want %q", deps.reports[0].CutoverReason, reason)
 		}
 		if deps.reports[0].GatewayServiceRouting != "" {
 			t.Fatal("a blocked cutover must not change the routing record")
@@ -251,8 +263,12 @@ func TestProofFailureBeforeTheSwitchBlocksWithoutChange(t *testing.T) {
 			f.release.Computed["gateway"] = map[string]interface{}{"image": map[string]interface{}{"repository": "quay.io/openshell/gateway", "tag": "latest"}}
 		}, want: ReasonImageEquivalenceUnverified},
 		"running gateway has another digest": {deps: func(f *fakeDeps) {
-			f.imageIDs = []string{"quay.io/openshell/gateway@sha256:" + strings.Repeat("d", 64)}
+			f.podImageIDs = [][]string{{"quay.io/openshell/gateway@sha256:" + strings.Repeat("d", 64)}}
 		}, want: ReasonImageDigestChanged},
+		"one gateway pod runs another digest": {deps: func(f *fakeDeps) {
+			f.podImageIDs = append(f.podImageIDs, []string{"quay.io/openshell/gateway@sha256:" + strings.Repeat("d", 64)})
+		}, want: ReasonImageDigestChanged},
+		"release not settled":           {deps: func(f *fakeDeps) { f.release.Status = "pending-upgrade" }, want: ReasonReleaseChanged},
 		"controller chart differs":      {deps: func(f *fakeDeps) { f.chartVersion = "0.1.12" }, want: ReasonChartVersionMismatch},
 		"release changed between reads": {mutate: func(r *helm.DeployedRelease) { r.Revision++ }, want: ReasonReleaseChanged},
 	} {
@@ -297,7 +313,7 @@ func TestInterruptedCutoverResumesFromSwitching(t *testing.T) {
 func TestFailedProofDuringSwitchingAppliesNothing(t *testing.T) {
 	deps := newFakeDeps(legacyRelease(true))
 	deps.stored = Stored{GatewayServiceRouting: ptr(RecordDisabled), CutoverPhase: PhaseSwitching}
-	deps.imageIDs = []string{"quay.io/openshell/gateway@sha256:" + strings.Repeat("e", 64)}
+	deps.podImageIDs = [][]string{{"quay.io/openshell/gateway@sha256:" + strings.Repeat("e", 64)}}
 	out, err := Step(t.Context(), Gateway{Record: ptr(RecordDisabled), Phase: PhaseSwitching}, deps)
 	if err != nil || !out.Retry || out.Done || len(deps.applied) != 0 {
 		t.Fatalf("switching with a changed digest: %+v %v applied %d", out, err, len(deps.applied))
@@ -350,5 +366,52 @@ func TestUnreadableReleaseStallsWithoutApplying(t *testing.T) {
 	}
 	if deps.reports[0].ExposureReason != ReasonLegacyForwardingActive {
 		t.Fatalf("reports %+v", deps.reports)
+	}
+}
+
+// Verifies: OSG-SVXT-02.05
+func TestIngressLostBeforeTheSwitchStallsWithoutApplying(t *testing.T) {
+	deps := newFakeDeps(legacyRelease(true))
+	// Ready when the cutover is requested, lost immediately before the
+	// mutation.
+	deps.ingress = func(n int) string {
+		if n == 1 {
+			return ""
+		}
+		return "application_gateway_not_programmed"
+	}
+	out, err := Step(t.Context(), Gateway{Record: ptr(RecordLegacy), Phase: PhaseRequested}, deps)
+	if err != nil || !out.Retry || out.Applied || len(deps.applied) != 0 {
+		t.Fatalf("lost ingress: %+v %v applied %d", out, err, len(deps.applied))
+	}
+	if got := strings.Join(deps.phases(), ","); got != PhaseSwitching+","+PhaseSwitching {
+		t.Fatalf("phases %q, want switching then a stalled switching report", got)
+	}
+	if last := deps.reports[len(deps.reports)-1]; last.CutoverReason != "application_gateway_not_programmed" {
+		t.Fatalf("stalled reason %q", last.CutoverReason)
+	}
+	// The opt-out withdraws exposure and does not need the replacement path.
+	optOut := newFakeDeps(legacyRelease(true))
+	optOut.ingress = func(int) string { return "application_gateway_not_programmed" }
+	if out, err := OptOut(t.Context(), optOut); err != nil || !out.Done || len(optOut.applied) != 1 {
+		t.Fatalf("opt-out: %+v %v applied %d", out, err, len(optOut.applied))
+	}
+}
+
+// Verifies: OSG-SVXT-02.02
+func TestTransientReadFailureRetriesWithoutBlocking(t *testing.T) {
+	for name, set := range map[string]func(*fakeDeps){
+		"release unreadable": func(f *fakeDeps) { f.releaseErr = errors.New("helm unavailable") },
+		"chart unreadable":   func(f *fakeDeps) { f.chartErr = errors.New("helm show chart failed") },
+	} {
+		deps := newFakeDeps(legacyRelease(true))
+		set(deps)
+		out, err := Step(t.Context(), Gateway{Record: ptr(RecordLegacy), Phase: PhaseRequested}, deps)
+		if err == nil || !out.Retry || out.Done || len(deps.applied) != 0 {
+			t.Fatalf("%s: %+v %v applied %d", name, out, err, len(deps.applied))
+		}
+		if len(deps.reports) != 0 {
+			t.Fatalf("%s: a read failure must not block the cutover: %+v", name, deps.reports)
+		}
 	}
 }

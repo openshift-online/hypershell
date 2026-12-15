@@ -254,6 +254,13 @@ func (c *controller) watch(ctx context.Context, g Gateway) error {
 }
 
 func Run(ctx context.Context, kube kubernetes.Interface, path string, conn grpc.ClientConnInterface, d dynamic.Interface, clusterID string, restart RestartSandbox) error {
+	return RunWithReadiness(ctx, kube, path, conn, d, clusterID, restart, nil)
+}
+
+// RunWithReadiness is Run, and also publishes each application ingress
+// evaluation to readiness for the gateway reconciler's cutover checks
+// (OSG-SVXT-02 precondition 3).
+func RunWithReadiness(ctx context.Context, kube kubernetes.Interface, path string, conn grpc.ClientConnInterface, d dynamic.Interface, clusterID string, restart RestartSandbox, readiness *Readiness) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	b, err := os.ReadFile(path)
@@ -266,7 +273,7 @@ func Run(ctx context.Context, kube kubernetes.Interface, path string, conn grpc.
 	}
 	cfg.applyIngressDefaults()
 	if conn != nil {
-		return runManaged(ctx, kube, cfg, conn, &ingress{cfg: cfg, d: d}, clusterID, restart)
+		return runManaged(ctx, kube, cfg, conn, &ingress{cfg: cfg, d: d, readiness: readiness}, clusterID, restart)
 	}
 	if gate := IngressGate(cfg); gate != "" {
 		return fmt.Errorf("application ingress unavailable: %s", gate)

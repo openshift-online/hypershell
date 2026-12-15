@@ -198,6 +198,10 @@ type GatewayReconciler struct {
 	// was confirmed off after the record became disabled, so the opt-out
 	// check (OSG-SVXT-04) reads each release once per controller run.
 	routingConfirmedOff sync.Map
+	// cutoverReadiness returns the reason code of the first unmet application
+	// ingress gate or control, or "" (OSG-SVXT-02 precondition 3). Nil is
+	// never ready.
+	cutoverReadiness func(ctx context.Context, now time.Time) string
 }
 
 // gatewayServiceClient returns the GatewayServiceClient used for direct gRPC
@@ -619,6 +623,14 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 	if routingErr != nil {
 		slog.InfoContext(ctx, "Gateway service routing change not complete; retrying", "gateway_id", event.ResourceID, "error", routingErr)
 	}
+	// routingRetry keeps an incomplete cutover or opt-out on the retry queue
+	// on every path that otherwise ends this reconcile without error.
+	routingRetry := func() error {
+		if routingErr == nil {
+			return nil
+		}
+		return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(routingErr), cpotel.ReasonDependencyNotReady)
+	}
 
 	// The convergence gate prevents redundant re-provisioning: skip re-applying
 	// manifests only when the Gateway is converged (observed_generation ==
@@ -643,7 +655,7 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 				if gw.GetStatus() == gatewayKeycloakClientInvalidStatus {
 					outcome = cpotel.OutcomeFailed
 					reason = cpotel.ReasonIdentityInvalid
-					return nil
+					return routingRetry()
 				}
 				if statusErr := r.updateGatewayStatus(ctx, event.ResourceID, gatewayKeycloakClientInvalidStatus); statusErr != nil {
 					outcome = cpotel.OutcomeRetryable
@@ -656,7 +668,7 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 				}
 				outcome = cpotel.OutcomeFailed
 				reason = cpotel.ReasonIdentityInvalid
-				return nil
+				return routingRetry()
 			}
 			if errors.Is(err, errGatewayKeycloakClientMissing) && gw.GetStatus() != gatewayKeycloakClientMissingStatus {
 				if statusErr := r.updateGatewayStatus(ctx, event.ResourceID, gatewayKeycloakClientMissingStatus); statusErr != nil {
@@ -757,7 +769,7 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 			r.updateProvisioningConditions(ctx, event.ResourceID, conditions)
 		}
 		outcome = cpotel.OutcomeNoop
-		return nil
+		return routingRetry()
 	}
 
 	// Decide the managed gateway's routing value immediately before the pass
@@ -829,7 +841,10 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		WorkspaceMode:  gw.GetWorkspaceMode(),
 	}
 
-	if gw.GetWorkspaceMode() == "managed" && gw.GetServiceDiscoveryEnabled() && os.Getenv("HYPERSHELL_APPS_CONFIG") != "" {
+	// A gateway that still has gateway-mediated routing, or whose cutover is
+	// in progress, keeps how it issues and serves service URLs: no
+	// application-domain host or listener keys (OSG-SVXT-01).
+	if gw.GetWorkspaceMode() == "managed" && gw.GetServiceDiscoveryEnabled() && servesApplicationRoutes(gw) && os.Getenv("HYPERSHELL_APPS_CONFIG") != "" {
 		// Missing application ingress configuration leaves exposure
 		// unavailable; it never fails gateway provisioning (OSG-SVCX-04.02).
 		if domain, name, err := apps.Settings(os.Getenv("HYPERSHELL_APPS_CONFIG"), gw.GetNamespace()); err != nil {
@@ -1026,7 +1041,7 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		r.updateProvisioningConditions(ctx, event.ResourceID, conditions)
 		r.updateGatewayHealth(ctx, event.ResourceID, string(gatewayhealth.PhaseDegraded), reason)
 		slog.WarnContext(ctx, "Gateway applied but not ready", "gateway_name", gw.Name, "namespace", namespace, "reason", reason)
-		return nil
+		return routingRetry()
 	}
 
 	// The Deployment is Ready. The gateway is not Running until its external
@@ -1055,7 +1070,7 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 	// background so the address appears without waiting for the next health tick.
 	// The health reconciler continues to publish and retract the address.
 	go r.publishConsoleAddressWhenReady(ctx, event.ResourceID, gw)
-	return nil
+	return routingRetry()
 }
 
 const (
@@ -1770,4 +1785,11 @@ func (r *GatewayReconciler) SetMutationAdmissionLimitPerCaller(limit uint32) {
 // key, so new sandbox workspace claims use the cluster default StorageClass.
 func (r *GatewayReconciler) SetWorkspaceStorageClass(class string) {
 	r.workspaceStorageClass = class
+}
+
+// SetCutoverReadiness sets the application ingress readiness check that the
+// explicit cutover repeats immediately before each mutation (OSG-SVXT-02
+// precondition 3). Without it no cutover switches.
+func (r *GatewayReconciler) SetCutoverReadiness(fn func(ctx context.Context, now time.Time) string) {
+	r.cutoverReadiness = fn
 }

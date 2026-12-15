@@ -90,6 +90,7 @@ func reportUnmet(ctx context.Context, conn grpc.ClientConnInterface, in *ingress
 	defer tick.Stop()
 	slog.InfoContext(ctx, "Sandbox service exposure unavailable", "reason", unmet)
 	for {
+		in.readiness.publish(nil, unmet, time.Now())
 		if err := in.withdrawAll(ctx); err != nil {
 			slog.WarnContext(ctx, "Could not withdraw application routes", "error", err)
 		}
@@ -173,6 +174,9 @@ func (c *controller) clusterLoop(ctx context.Context, in *ingress) {
 				slog.WarnContext(ctx, "Could not detach application routes", "error", err)
 			}
 		}
+		in.readiness.publish(func(ctx context.Context, now time.Time) string {
+			return clusterGate(ctx, in.d, in.cfg, now)
+		}, unmet, time.Now())
 		c.mu.Lock()
 		changed := c.clusterReason != unmet || !c.clusterChecked
 		c.clusterReason, c.clusterChecked = unmet, true

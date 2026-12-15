@@ -56,6 +56,9 @@ type ingress struct {
 	// authzCA is the trust root of the controller's authorization listener;
 	// empty means the authorization control cannot be provided.
 	authzCA string
+	// readiness publishes each cluster evaluation to the gateway reconciler
+	// (OSG-SVXT-02 precondition 3); nil publishes nothing.
+	readiness *Readiness
 }
 
 // gatewayResult is the outcome of one gateway reconcile.

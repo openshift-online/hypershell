@@ -135,9 +135,9 @@ type ProofInput struct {
 	// the chart the upgrade uses; it must be the deployed chart.
 	ChartName    string
 	ChartVersion string
-	// GatewayImageIDs are status.containerStatuses[].imageID of the running
-	// gateway pods.
-	GatewayImageIDs []string
+	// GatewayPodImageIDs are status.containerStatuses[].imageID of the
+	// running gateway pods, one entry per pod.
+	GatewayPodImageIDs [][]string
 }
 
 // imagePaths are the effective image references the proof pins: gateway,
@@ -151,6 +151,11 @@ var imagePaths = [][]string{{"gateway", "image"}, {"supervisor", "image"}, {"san
 func ProveRoutingOff(in ProofInput) (map[string]interface{}, string) {
 	if in.Release == nil || in.Reread == nil {
 		return nil, ReasonReleaseUnreadable
+	}
+	// Only a settled release is a known deployed state: a pending or failed
+	// release may not be what the pods run.
+	if in.Release.Status != "" && in.Release.Status != "deployed" {
+		return nil, ReasonReleaseChanged
 	}
 	if in.Release.Revision != in.Reread.Revision || in.Release.Chart != in.Reread.Chart ||
 		in.Release.ChartVersion != in.Reread.ChartVersion || !reflect.DeepEqual(in.Release.Values, in.Reread.Values) {
@@ -181,16 +186,27 @@ func ProveRoutingOff(in ProofInput) (map[string]interface{}, string) {
 			gatewayDigest = digest
 		}
 	}
-	// The running gateway must run the pinned digest.
-	if len(in.GatewayImageIDs) == 0 {
+	// Every running gateway pod must run the pinned digest: during a rollout
+	// a pod on another digest fails the proof.
+	if len(in.GatewayPodImageIDs) == 0 {
 		return nil, ReasonImageEquivalenceUnverified
 	}
-	for _, id := range in.GatewayImageIDs {
-		if strings.HasSuffix(id, "@"+gatewayDigest) {
-			return values, ""
+	for _, pod := range in.GatewayPodImageIDs {
+		if !runsDigest(pod, gatewayDigest) {
+			return nil, ReasonImageDigestChanged
 		}
 	}
-	return nil, ReasonImageDigestChanged
+	return values, ""
+}
+
+// runsDigest reports whether one of a pod's container imageIDs is digest.
+func runsDigest(imageIDs []string, digest string) bool {
+	for _, id := range imageIDs {
+		if strings.HasSuffix(id, "@"+digest) {
+			return true
+		}
+	}
+	return false
 }
 
 // imageDigest returns the immutable digest of the effective image at path in
@@ -326,7 +342,13 @@ type Deps interface {
 	Report(ctx context.Context, r Report) (Stored, error)
 	Release(ctx context.Context) (*helm.DeployedRelease, error)
 	Chart(ctx context.Context) (name, version string, err error)
-	GatewayImageIDs(ctx context.Context) ([]string, error)
+	// GatewayPodImageIDs returns the container imageIDs of each running
+	// gateway pod.
+	GatewayPodImageIDs(ctx context.Context) ([][]string, error)
+	// IngressUnmet returns the reason code of the first unmet application
+	// ingress gate or cluster-level control, or "" when the replacement path
+	// is ready (OSG-SVXT-02 precondition 3).
+	IngressUnmet(ctx context.Context) string
 	// ApplyRoutingOff upgrades the release with values: the deployed chart
 	// and values with only the routing value changed.
 	ApplyRoutingOff(ctx context.Context, values map[string]interface{}) error
@@ -357,7 +379,7 @@ func Step(ctx context.Context, gw Gateway, deps Deps) (Outcome, error) {
 	case PhaseRequested:
 		return stepRequested(ctx, gw, deps)
 	case PhaseSwitching:
-		return switchOff(ctx, deps, func(reason string) Report {
+		return switchOff(ctx, deps, true, func(reason string) Report {
 			return Report{CutoverPhase: PhaseSwitching, CutoverReason: reason, ExposureState: ExposureEnabling, ExposureReason: reason}
 		}, Report{CutoverPhase: PhaseCompleted})
 	default:
@@ -372,15 +394,14 @@ func stepRequested(ctx context.Context, gw Gateway, deps Deps) (Outcome, error) 
 		}
 		return Outcome{Reason: reason, Done: true}, nil
 	}
-	// The apps controller confirms compatibility and application ingress
-	// readiness through the stored exposure reason (OSG-SVXT-01).
-	if gw.ExposureReason != ReasonCutoverAvailable {
-		reason := gw.ExposureReason
-		if reason == "" || reason == ReasonCutoverRequested {
-			reason = ReasonIngressNotReady
-		}
+	// The replacement path is read now, not from a stored observation that
+	// stops refreshing once the cutover is requested (OSG-SVXT-02
+	// precondition 3).
+	if reason := deps.IngressUnmet(ctx); reason != "" {
 		return block(reason)
 	}
+	// A failed read is retried; only a completed proof can block
+	// the cutover with a reason.
 	if _, reason, err := prove(ctx, deps); err != nil {
 		return Outcome{Retry: true}, err
 	} else if reason != "" {
@@ -400,14 +421,16 @@ func stepRequested(ctx context.Context, gw Gateway, deps Deps) (Outcome, error) 
 // OptOut turns legacy routing off on a gateway whose record became disabled
 // while its deployed value is still on (OSG-SVXT-04).
 func OptOut(ctx context.Context, deps Deps) (Outcome, error) {
-	return switchOff(ctx, deps, func(string) Report {
+	return switchOff(ctx, deps, false, func(string) Report {
 		return Report{ExposureState: ExposureDisabling, ExposureReason: ReasonLegacyForwardingActive}
 	}, Report{})
 }
 
-// switchOff reruns the proof immediately before the mutation, applies the
-// configuration-only change, and confirms the deployed value is off.
-func switchOff(ctx context.Context, deps Deps, stalled func(reason string) Report, done Report) (Outcome, error) {
+// switchOff reruns the proof, and for a cutover the replacement path check,
+// immediately before the mutation, applies the configuration-only change,
+// and confirms the deployed value is off. An opt-out withdraws exposure, so
+// it does not need the replacement path.
+func switchOff(ctx context.Context, deps Deps, cutover bool, stalled func(reason string) Report, done Report) (Outcome, error) {
 	rel, err := deps.Release(ctx)
 	if err != nil || rel == nil {
 		return stall(ctx, deps, stalled, ReasonReleaseUnreadable, err)
@@ -416,6 +439,11 @@ func switchOff(ctx context.Context, deps Deps, stalled func(reason string) Repor
 		values, reason, err := proveWith(ctx, deps, rel)
 		if err != nil || reason != "" {
 			return stall(ctx, deps, stalled, reason, err)
+		}
+		if cutover {
+			if reason := deps.IngressUnmet(ctx); reason != "" {
+				return stall(ctx, deps, stalled, reason, nil)
+			}
 		}
 		if err := deps.ApplyRoutingOff(ctx, values); err != nil {
 			return stall(ctx, deps, stalled, ReasonRoutingNotConfirmedOff, err)
@@ -451,11 +479,16 @@ func joinErr(a, b error) error {
 	return fmt.Errorf("%w; %w", a, b)
 }
 
-// prove reads the release and runs the proof.
+// prove reads the release and runs the proof. A read failure is an error to
+// retry, never a reason: a reason ends a requested cutover as blocked, and
+// some reasons tell the owner to create a new gateway.
 func prove(ctx context.Context, deps Deps) (map[string]interface{}, string, error) {
 	rel, err := deps.Release(ctx)
-	if err != nil || rel == nil {
-		return nil, ReasonReleaseUnreadable, nil
+	if err != nil {
+		return nil, "", fmt.Errorf("read deployed release: %w", err)
+	}
+	if rel == nil {
+		return nil, "", fmt.Errorf("read deployed release: no release")
 	}
 	return proveWith(ctx, deps, rel)
 }
@@ -463,16 +496,16 @@ func prove(ctx context.Context, deps Deps) (map[string]interface{}, string, erro
 func proveWith(ctx context.Context, deps Deps, rel *helm.DeployedRelease) (map[string]interface{}, string, error) {
 	name, version, err := deps.Chart(ctx)
 	if err != nil {
-		return nil, ReasonChartVersionMismatch, nil
+		return nil, "", fmt.Errorf("read controller chart: %w", err)
 	}
-	ids, err := deps.GatewayImageIDs(ctx)
+	ids, err := deps.GatewayPodImageIDs(ctx)
 	if err != nil {
-		return nil, ReasonImageEquivalenceUnverified, nil
+		return nil, "", fmt.Errorf("read gateway pod images: %w", err)
 	}
 	reread, err := deps.Release(ctx)
 	if err != nil {
-		return nil, ReasonReleaseUnreadable, nil
+		return nil, "", fmt.Errorf("reread deployed release: %w", err)
 	}
-	values, reason := ProveRoutingOff(ProofInput{Release: rel, Reread: reread, ChartName: name, ChartVersion: version, GatewayImageIDs: ids})
+	values, reason := ProveRoutingOff(ProofInput{Release: rel, Reread: reread, ChartName: name, ChartVersion: version, GatewayPodImageIDs: ids})
 	return values, reason, nil
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/gateway"
@@ -56,18 +57,20 @@ func (r *GatewayReconciler) routingKube() kubernetes.Interface {
 }
 
 // readDeployedRouting reads the deployed release and its effective routing
-// value. A missing or unreadable release is unknown.
-func (r *GatewayReconciler) readDeployedRouting(ctx context.Context, namespace string) (*helm.DeployedRelease, helm.RoutingSetting) {
+// value. A missing or unreadable release is unknown; err is non-nil only
+// when the release could not be read, so a nil release with a nil error is
+// a release that does not exist.
+func (r *GatewayReconciler) readDeployedRouting(ctx context.Context, namespace string) (*helm.DeployedRelease, helm.RoutingSetting, error) {
 	h := r.routingHelm()
 	if h == nil {
-		return nil, helm.RoutingUnknown
+		return nil, helm.RoutingUnknown, fmt.Errorf("helm client not configured")
 	}
 	rel, err := h.GetDeployedRelease(ctx, namespace)
 	if err != nil {
 		slog.WarnContext(ctx, "Gateway service routing: deployed release unreadable", "namespace", namespace, "error", err)
-		return nil, helm.RoutingUnknown
+		return nil, helm.RoutingUnknown, fmt.Errorf("read deployed release of %s: %w", namespace, err)
 	}
-	return rel, helm.EffectiveGatewayServiceRouting(rel)
+	return rel, helm.EffectiveGatewayServiceRouting(rel), nil
 }
 
 func (r *GatewayReconciler) reportServiceRouting(ctx context.Context, namespace string, rep servicerouting.Report) (servicerouting.Stored, error) {
@@ -98,7 +101,8 @@ func (r *GatewayReconciler) resolveServiceRouting(ctx context.Context, gw *pb.Ga
 	if !servicerouting.NeedsDeployedValue(record) {
 		return false, nil
 	}
-	_, deployed := r.readDeployedRouting(ctx, namespace)
+	// An unreadable or missing release is unknown and defers the change.
+	_, deployed, _ := r.readDeployedRouting(ctx, namespace)
 	d := servicerouting.Decide(record, deployed)
 	switch d.Action {
 	case servicerouting.ActionRender:
@@ -159,6 +163,14 @@ func (r *GatewayReconciler) establishServiceRouting(ctx context.Context, gateway
 	return nil
 }
 
+// servesApplicationRoutes reports whether a managed gateway serves its
+// services through the application Gateway: its routing record is disabled
+// and no cutover step is in progress (OSG-SVXT-01, OSG-SVXT-02).
+func servesApplicationRoutes(gw *pb.Gateway) bool {
+	record := gw.GatewayServiceRouting
+	return record != nil && *record == servicerouting.RecordDisabled && !servicerouting.Active(cutoverState(gw))
+}
+
 func cutoverState(gw *pb.Gateway) servicerouting.Gateway {
 	return servicerouting.Gateway{
 		Record:         gw.GatewayServiceRouting,
@@ -199,14 +211,17 @@ func (r *GatewayReconciler) reconcileServiceRoutingCutover(ctx context.Context, 
 	if _, ok := r.routingConfirmedOff.Load(namespace); ok {
 		return nil
 	}
-	rel, deployed := r.readDeployedRouting(ctx, namespace)
+	rel, deployed, err := r.readDeployedRouting(ctx, namespace)
 	switch {
+	case err != nil:
+		// Unreadable: an opt-out may still have legacy forwarding to turn
+		// off, so retry with backoff until the value is known (OSG-SVXT-04).
+		return fmt.Errorf("gateway service routing of %s not confirmed off: %w", namespace, err)
 	case deployed == helm.RoutingOff:
 		r.routingConfirmedOff.Store(namespace, struct{}{})
 		return nil
 	case rel == nil:
-		// Not deployed yet (a new gateway's first install renders false) or
-		// unreadable: nothing to turn off now.
+		// Not deployed yet: a new gateway's first install renders false.
 		return nil
 	case deployed == helm.RoutingUnknown:
 		return fmt.Errorf("gateway service routing of %s unknown after opt-out", namespace)
@@ -252,8 +267,19 @@ func (d *routingDeps) Chart(ctx context.Context) (string, string, error) {
 	return h.ChartMetadata(ctx)
 }
 
-// GatewayImageIDs returns the imageIDs of the running gateway pods' containers.
-func (d *routingDeps) GatewayImageIDs(ctx context.Context) ([]string, error) {
+// IngressUnmet repeats the application ingress readiness check of the
+// exposure controller (OSG-SVXT-02 precondition 3). Without a check the
+// replacement path is not ready.
+func (d *routingDeps) IngressUnmet(ctx context.Context) string {
+	if d.r.cutoverReadiness == nil {
+		return servicerouting.ReasonIngressNotReady
+	}
+	return d.r.cutoverReadiness(ctx, time.Now())
+}
+
+// GatewayPodImageIDs returns the container imageIDs of each running gateway
+// pod.
+func (d *routingDeps) GatewayPodImageIDs(ctx context.Context) ([][]string, error) {
 	kube := d.r.routingKube()
 	if kube == nil {
 		return nil, fmt.Errorf("kubernetes client not configured")
@@ -270,13 +296,18 @@ func (d *routingDeps) GatewayImageIDs(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list gateway pods: %w", err)
 	}
-	var ids []string
+	var ids [][]string
 	for _, pod := range pods.Items {
+		if pod.DeletionTimestamp != nil {
+			continue
+		}
+		var podIDs []string
 		for _, cs := range pod.Status.ContainerStatuses {
 			if cs.ImageID != "" {
-				ids = append(ids, cs.ImageID)
+				podIDs = append(podIDs, cs.ImageID)
 			}
 		}
+		ids = append(ids, podIDs)
 	}
 	return ids, nil
 }

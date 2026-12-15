@@ -558,6 +558,11 @@ func main() {
 			cfg.PolicyCanaryEnabled, cfg.PolicyResyncInterval, appliedRevisions)
 	}
 
+	// The exposure controller publishes its application ingress evaluation;
+	// the gateway reconciler checks it immediately before each cutover
+	// mutation (OSG-SVXT-02 precondition 3).
+	appReadiness := apps.NewReadiness()
+
 	if clientset != nil && dynamicClient != nil {
 		gr, grErr := reconciler.NewGatewayReconciler(
 			dynamicClient,
@@ -597,6 +602,7 @@ func main() {
 			gr.SetDeployedBundle(deployedBundle)
 			gr.SetMutationAdmissionLimitPerCaller(cfg.MutationAdmissionLimitPerCaller)
 			gr.SetWorkspaceStorageClass(cfg.WorkspaceStorageClass)
+			gr.SetCutoverReadiness(appReadiness.Unmet)
 			slog.InfoContext(ctx, "Gateway deployed_bundle identity", "deployed_bundle", deployedBundle)
 			if cfg.PolicyEnabled {
 				if imgErr != nil {
@@ -876,7 +882,7 @@ func main() {
 			if defaultWorkspaceBootstrapper.Configured() {
 				restart = defaultWorkspaceBootstrapper.RestartForListener
 			}
-			return apps.Run(ctx, appClient, path, conn, dynamicClient, clusterID, restart)
+			return apps.RunWithReadiness(ctx, appClient, path, conn, dynamicClient, clusterID, restart, appReadiness)
 		})
 	}
 

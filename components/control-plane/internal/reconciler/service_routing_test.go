@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/helm"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/servicerouting"
 )
@@ -157,5 +158,29 @@ func TestDisabledGatewayRendersRoutingOffWithoutReadingTheRelease(t *testing.T) 
 	}
 	if len(h.decisions) != 1 || h.decisions[0].render {
 		t.Fatalf("decisions %+v, want a single false", h.decisions)
+	}
+}
+
+// Verifies: OSG-SVXT-01.04
+func TestOnlyDirectPathGatewaysGetApplicationListenerKeys(t *testing.T) {
+	legacy, disabled := servicerouting.RecordLegacy, servicerouting.RecordDisabled
+	for _, tc := range []struct {
+		name   string
+		record *string
+		phase  string
+		want   bool
+	}{
+		{"absent record", nil, "", false},
+		{"legacy record with discovery on", &legacy, "", false},
+		{"legacy record with a blocked cutover", &legacy, servicerouting.PhaseBlocked, false},
+		{"cutover requested", &legacy, servicerouting.PhaseRequested, false},
+		{"cutover switching", &disabled, servicerouting.PhaseSwitching, false},
+		{"cutover completed", &disabled, servicerouting.PhaseCompleted, true},
+		{"new managed gateway", &disabled, "", true},
+	} {
+		gw := &pb.Gateway{GatewayServiceRouting: tc.record, ServiceRoutingCutoverPhase: tc.phase}
+		if got := servesApplicationRoutes(gw); got != tc.want {
+			t.Errorf("%s: servesApplicationRoutes = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
