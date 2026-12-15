@@ -178,6 +178,15 @@ the platform Keycloak, whose `github-actions` identity provider grants CI
 identities `gateway:creator`. See
 [CI federation](../how-to/ci-federation-from-github-actions.md).
 
+When the workflow exchanges its token at the CI token broker, it acts as the
+imported PlatformServiceAccount `fullsend-hosted`
+([`.hypershell/base/platform/fullsend-hosted-psa.yaml`](../../.hypershell/base/platform/fullsend-hosted-psa.yaml)).
+Its federated credential requires the `fullsend` environment and lists the events
+`issues`, `workflow_run`, `push`, `schedule`, and `workflow_dispatch`. The broker
+refuses a run of any other event with `403 ci_token_rejected`, so when you add a
+trigger to `fullsend.yml`, add it to `events` in the same change.
+`pull_request_target` can never be listed.
+
 ## First run
 
 1. Set `FULLSEND_DRY_RUN=true`, then run the workflow manually with a test

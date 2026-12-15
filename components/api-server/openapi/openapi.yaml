@@ -134,6 +134,8 @@ paths:
     $ref: 'openapi.ciProviders.yaml#/paths/~1api~1hypershell~1ext~1ci_providers~1{id}'
   /api/hypershell/ext/ci_trusts:
     $ref: 'openapi.ciTrusts.yaml#/paths/~1api~1hypershell~1ext~1ci_trusts'
+  /api/hypershell/ext/ci_trusts/options:
+    $ref: 'openapi.ciTrusts.yaml#/paths/~1api~1hypershell~1ext~1ci_trusts~1options'
   /api/hypershell/ext/ci_trusts/{id}:
     $ref: 'openapi.ciTrusts.yaml#/paths/~1api~1hypershell~1ext~1ci_trusts~1{id}'
   /api/hypershell/ext/platform_gateway_policies:

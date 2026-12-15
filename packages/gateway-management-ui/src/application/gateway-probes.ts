@@ -7,12 +7,15 @@ import type { GatewayFailureKind } from "./gateway-types";
 
 export type GatewayAction =
   | "change-access-role"
+  | "create-ci-trust"
   | "create-service-account"
+  | "delete-ci-trust"
   | "delete-service-account"
   | "find-placements"
   | "find-platform-service-accounts"
   | "placement-availability"
   | "get"
+  | "get-ci-trust-options"
   | "get-effective-policies"
   | "get-placement"
   | "get-placements"
@@ -20,6 +23,7 @@ export type GatewayAction =
   | "grant-access"
   | "list"
   | "list-access"
+  | "list-ci-trusts"
   | "list-service-accounts"
   | "lookup-access-service-account"
   | "provision"

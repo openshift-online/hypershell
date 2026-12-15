@@ -1238,3 +1238,54 @@ func TestIsAuthorized_PlatformAdminMayPatchForTargetBundle(t *testing.T) {
 		t.Error("platform:admin must reach the PATCH handler to set target_bundle")
 	}
 }
+
+// TestAuthorizeApiAdmitsCITrustOptions covers the PLAT-CITR-27 route: the CI
+// trust options resolve to the ci_trusts kind (not an unknown "options" kind,
+// which fails closed) and are admitted for every authenticated caller, so the
+// handler can answer a caller who may not read the gateway with the same 404 as
+// for an unknown gateway (SEC-RBAC-10). A trust read by id keeps the gate.
+func TestAuthorizeApiAdmitsCITrustOptions(t *testing.T) {
+	middleware := NewRBACAuthzMiddleware(authorizationLookup{}, AuthzConfig{EnforceRBAC: true}, nil, nil)
+
+	router := mux.NewRouter()
+	sub := router.PathPrefix("/api/hypershell/ext/ci_trusts").Subrouter()
+	reached := ""
+	handler := func(name string) http.Handler {
+		return middleware.AuthorizeApi(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			reached = name
+			w.WriteHeader(http.StatusOK)
+		}))
+	}
+	sub.Handle("/options", handler("options")).Methods(http.MethodGet)
+	sub.Handle("/{id}", handler("get")).Methods(http.MethodGet)
+
+	serve := func(path string) int {
+		reached = ""
+		request := httptest.NewRequest(http.MethodGet, path, nil)
+		token := &jwt.Token{Claims: jwt.MapClaims{"preferred_username": "stranger"}}
+		ctx := context.WithValue(request.Context(), auth.ContextAuthKey, token)
+		ctx = context.WithValue(ctx, ContextUserIDKey, "user-id")
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, request.WithContext(ctx))
+		return recorder.Code
+	}
+
+	if code := serve("/api/hypershell/ext/ci_trusts/options?gateway_id=gw-1"); code != http.StatusOK || reached != "options" {
+		t.Errorf("options: status = %d reached = %q, want 200 at the options handler", code, reached)
+	}
+	if code := serve("/api/hypershell/ext/ci_trusts/ct-1"); code == http.StatusOK || reached != "" {
+		t.Errorf("trust read by an unbound caller: status = %d reached = %q, want it denied at the gate", code, reached)
+	}
+}
+
+// TestIsAuthorized_CITrustOptionsOnlyGet: the options exemption covers GET only.
+func TestIsAuthorized_CITrustOptionsOnlyGet(t *testing.T) {
+	if !isAuthorized(http.MethodGet, "ci_trusts", "options", "", nil, nil, true) {
+		t.Error("GET ci_trusts options must be admitted at the gate")
+	}
+	for _, method := range []string{http.MethodPost, http.MethodPatch, http.MethodDelete} {
+		if isAuthorized(method, "ci_trusts", "options", "", nil, nil, true) {
+			t.Errorf("%s ci_trusts options must not be admitted for an unbound caller", method)
+		}
+	}
+}

@@ -434,7 +434,10 @@ imported PlatformServiceAccount named by `FULLSEND_SERVICE_ACCOUNT`
 declares that account in its `.hypershell` root, with its owners in
 `spec.owners` (PLAT-PSA-26, PLAT-PSA-27). Its one federated credential trusts
 only this repository, the `fullsend` GitHub environment, and the default-branch
-revision of `.github/workflows/fullsend.yml` (`workflow_ref`).
+revision of `.github/workflows/fullsend.yml` (`workflow_ref`). It lists the
+events `issues`, `workflow_run`, `push`, `schedule`, and `workflow_dispatch`,
+because the broker accepts only the listed events (`data-model.spec.md`,
+PLAT-DATA-25 "Event rule").
 
 The workflow SHALL:
 

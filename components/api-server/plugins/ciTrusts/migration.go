@@ -183,3 +183,26 @@ func migrationAddSourceCommit() *gormigrate.Migration {
 		},
 	}
 }
+
+// migrationAddSubjectEvents adds the nullable subject_events column: the GitHub
+// event allowlist of the subject (PLAT-DATA-25, "Event rule"), stored as a
+// sorted JSON array. It is additive: existing rows keep NULL, so the broker
+// applies the default list to them. Raw ALTER TABLE is used instead of
+// AutoMigrate (SDLC-CONF-02).
+func migrationAddSubjectEvents() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "2026121410000002",
+		Migrate: func(tx *gorm.DB) error {
+			return tx.Exec(`
+				ALTER TABLE ci_trusts
+					ADD COLUMN IF NOT EXISTS subject_events jsonb
+			`).Error
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Exec(`
+				ALTER TABLE ci_trusts
+					DROP COLUMN IF EXISTS subject_events
+			`).Error
+		},
+	}
+}

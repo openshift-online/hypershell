@@ -90,6 +90,15 @@ describe("GatewayPage policies", () => {
     expect(toGatewayDetailTab("policies")).toBe("policies");
   });
 
+  // Verifies: WEB-GLIS-07, WEB-CIT-01.01
+  it("ends the tab order with Policies and then CI trusts", () => {
+    renderGateway("policies");
+
+    expect(toGatewayDetailTab("ci-trusts")).toBe("ci-trusts");
+    const names = screen.getAllByRole("tab").map((tab) => tab.textContent);
+    expect(names.slice(-2)).toEqual(["Policies", "CI trusts"]);
+  });
+
   // Verifies: WEB-GLIS-26
   it("renders the read-only Policies tab", async () => {
     renderGateway("policies");
