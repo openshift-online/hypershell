@@ -581,7 +581,7 @@ func TestDeleteRefusalOfTotals(t *testing.T) {
 
 // A failed read of what a delete removes does not fail the get: the response
 // omits imported_resources, and the client treats the impact as unknown.
-// Verifies: PLAT-DATA-46.06
+// Verifies: PLAT-DATA-46.10
 func TestImportedResourcesReadFailureOmitsField(t *testing.T) {
 	vfSettings(t, repoverify.ModeEnforce, vfInstance)
 	vfUseForge(t, nil)
@@ -603,7 +603,7 @@ func TestImportedResourcesReadFailureOmitsField(t *testing.T) {
 // A delete that finds another delete of the same Repository running does not
 // wait for it: it answers 503 repository_delete_incomplete and changes
 // nothing.
-// Verifies: PLAT-DATA-46.04
+// Verifies: PLAT-DATA-46.09
 func TestDeleteWhileAnotherDeleteRunsIsIncomplete(t *testing.T) {
 	vfSettings(t, repoverify.ModeEnforce, vfInstance)
 	vfUseForge(t, nil)

@@ -678,8 +678,10 @@ production Storybook stories for the states named in the design reference, and S
 accessibility and `make check-forbidden-dom-injection`. The collection page SHALL have a
 high-volume test with a fixture of 500 registrations that asserts one list request with
 `size=20` on cold load, at most 20 rows transferred, and a longest request URL shorter
-than 2 KiB. The browser end-to-end suite of the console SHALL have one test in which an
-owner of a registration deletes it from the collection page, and the row disappears.
+than 2 KiB. The browser end-to-end suite of the console SHALL have one test in which a
+user who may delete a registration under WEB-REPO-14 deletes it from the collection page,
+and the row disappears. The test MAY use the registrant of a registration that has no
+owners, because a live environment cannot verify a repository that names owners.
 
 #### Scenario: WEB-REPO-11.01 -- The collection page stays bounded with 500 registrations
 

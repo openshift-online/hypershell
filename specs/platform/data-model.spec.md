@@ -3006,7 +3006,11 @@ it again.
 import writes for it (`security/rbac-enforcement.spec.md`, SEC-RBAC-09): no import write
 for the `Repository` SHALL commit while its delete runs, and an import write for a
 deleted `Repository` SHALL be refused. Thus a completed delete leaves no resource whose
-`repository_id` names the deleted `Repository`.
+`repository_id` names the deleted `Repository`. A delete SHALL NOT wait long for another
+delete of the same `Repository`, or for an import write for it, that is still running:
+when it cannot start within a few seconds, it SHALL return `503 Service Unavailable` with
+a `reason` that starts with `repository_delete_incomplete:` and says that the
+registration is busy, and SHALL change nothing. A repeated delete starts again.
 
 **Other effects.** The delete SHALL NOT change a resource that the `Repository` did not
 import. A `CITrust` that the import did not write and whose `registered_repository_id`
@@ -3021,7 +3025,11 @@ refused.
 SHALL carry the read-only object `imported_resources`, which the API server computes at
 read time, so that a client can state what a delete removes, or why the API server would
 refuse it, before the user confirms it. Every other response, and the gRPC
-representation, SHALL omit it.
+representation, SHALL omit it. The API server SHALL compute it with bounded reads: the
+counts, and at most the listed number of names of each list. When that computation
+fails, the API server SHALL log the failure and SHALL return the registration without
+`imported_resources` instead of failing the read; a client SHALL then treat the impact
+as unknown.
 
 **Visibility of what a delete removes.** The response SHALL carry `imported_resources`
 only when the API server would allow the caller to delete the registration (the Delete
@@ -3111,6 +3119,19 @@ even when the read had no `delete_refusal`.
 - WHEN an owner of R1 gets R1 by its ID
 - THEN `imported_resources` SHALL have `total` `1` and a `delete_refusal` that contains `reviewer (ar-1)`, equal to the text after the prefix of the `reason` of the `409` that a delete of R1 returns
 - AND after `reviewer` is deleted, a read of R1 SHALL carry no `delete_refusal`
+
+#### Scenario: PLAT-DATA-46.09 -- A delete while another delete runs is busy
+
+- GIVEN the `Repository` R1, whose delete by its owner is still removing imported resources
+- WHEN the owner deletes R1 again, and the first delete does not end within a few seconds
+- THEN the API server SHALL return `503 Service Unavailable` with a `reason` that starts with `repository_delete_incomplete:` and says that the registration is busy
+- AND the second delete SHALL change nothing
+
+#### Scenario: PLAT-DATA-46.10 -- A failed impact read omits the field
+
+- GIVEN the `Repository` R1, and the computation of `imported_resources` fails
+- WHEN an owner of R1 gets R1 by its ID
+- THEN the API server SHALL return `200 OK` with R1 and without `imported_resources`, and SHALL log the failure
 
 ---
 
