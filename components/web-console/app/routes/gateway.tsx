@@ -9,7 +9,6 @@ import {
   toGatewayDetailTab,
   type GatewayDetailAttention,
 } from "@openshift-online/hypershell-gateway-management-ui";
-
 import { lazy, Suspense, useCallback, useEffect, useRef } from "react";
 import {
   useBlocker,
@@ -95,7 +94,6 @@ function setOrDelete(
 
 export default function GatewayRoute() {
   const { gatewayId = "" } = useParams();
-
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = toGatewayDetailTab(searchParams.get("tab"));

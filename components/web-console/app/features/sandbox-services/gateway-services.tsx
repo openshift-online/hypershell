@@ -85,6 +85,13 @@ function reasonText(intl: IntlShape, reason?: string) {
         defaultMessage:
           "The cluster controller has not evaluated this gateway.",
       });
+    case "controller_disconnected":
+      return intl.formatMessage({
+        id: "services.reason.disconnected",
+        description: "Exposure reason, cluster controller disconnected",
+        defaultMessage:
+          "The cluster controller is not reporting for this gateway.",
+      });
     case "workspace_mode_not_managed":
       return intl.formatMessage({
         id: "services.reason.mode",

@@ -114,27 +114,41 @@ export function SandboxServices({
               ),
       });
     } catch (failure) {
-      const stale =
+      const code =
         typeof failure === "object" &&
         failure !== null &&
         "body" in failure &&
-        (failure as { body?: { code?: unknown } }).body?.code ===
-          "stale_version";
+        typeof (failure as { body?: { code?: unknown } }).body?.code ===
+          "string"
+          ? (failure as { body: { code: string } }).body.code
+          : undefined;
       setNotice({
-        text: stale
-          ? intl.formatMessage({
-              id: "sandboxServices.staleVersion",
-              description:
-                "Sandbox services, the service changed before the access change",
-              defaultMessage:
-                "The service changed after you reviewed it. Refresh and review the current service.",
-            })
-          : intl.formatMessage({
-              id: "sandboxServices.conflict",
-              description: "Sandbox services, conflict",
-              defaultMessage:
-                "Access could not be updated. Refresh and check the current service.",
-            }),
+        text:
+          code === "stale_version"
+            ? intl.formatMessage({
+                id: "sandboxServices.staleVersion",
+                description:
+                  "Sandbox services, the service changed before the access change",
+                defaultMessage:
+                  "The service changed after you reviewed it. Refresh and review the current service.",
+              })
+            : code && /^[a-z][a-z0-9_]{0,63}$/.test(code)
+              ? intl.formatMessage(
+                  {
+                    id: "sandboxServices.conflictCode",
+                    description:
+                      "Sandbox services, access change rejected with an API reason code",
+                    defaultMessage:
+                      "Access could not be updated (reason: {code}). Refresh and check the current service.",
+                  },
+                  { code },
+                )
+              : intl.formatMessage({
+                  id: "sandboxServices.conflict",
+                  description: "Sandbox services, conflict",
+                  defaultMessage:
+                    "Access could not be updated. Refresh and check the current service.",
+                }),
         failed: true,
       });
     } finally {

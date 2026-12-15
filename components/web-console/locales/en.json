@@ -8879,6 +8879,10 @@
     "defaultMessage": "Access could not be updated. Refresh and check the current service.",
     "description": "Sandbox services, conflict"
   },
+  "sandboxServices.conflictCode": {
+    "defaultMessage": "Access could not be updated (reason: {code}). Refresh and check the current service.",
+    "description": "Sandbox services, access change rejected with an API reason code"
+  },
   "sandboxServices.copied": {
     "defaultMessage": "Address copied.",
     "description": "Sandbox services, copied"
@@ -9054,6 +9058,10 @@
   "services.ineligible": {
     "defaultMessage": "Service exposure needs a managed gateway.",
     "description": "Gateway workspace mode does not support services"
+  },
+  "services.reason.disconnected": {
+    "defaultMessage": "The cluster controller is not reporting for this gateway.",
+    "description": "Exposure reason, cluster controller disconnected"
   },
   "services.reason.evaluation": {
     "defaultMessage": "The cluster controller has not evaluated this gateway.",
