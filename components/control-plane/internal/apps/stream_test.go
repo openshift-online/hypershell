@@ -110,3 +110,17 @@ func TestActiveApplicationStream(t *testing.T) {
 		})
 	}
 }
+
+// Verifies: OSG-SVCX-05.04
+func TestStreamCannotOutliveHubAuthorization(t *testing.T) {
+	now := time.Now()
+	r := route{Host: "service.apps.invalid", Gateway: Gateway{Name: "gw"}, Version: "v", Until: now.Add(time.Hour)}
+	c := &controller{managed: true, index: map[string]route{r.Host: r}, served: map[string]bool{r.Host: true}, syncExpiry: map[string]time.Time{"gw": now.Add(syncLifetime)}}
+	monitor := streamMonitor{c: c}
+	if monitor.nextCheck(r.Host, streamDecision(r, false), now) <= 0 {
+		t.Fatal("fresh authorization rejected")
+	}
+	if monitor.nextCheck(r.Host, streamDecision(r, false), now.Add(syncLifetime)) > 0 {
+		t.Fatal("discovery extended hub policy")
+	}
+}

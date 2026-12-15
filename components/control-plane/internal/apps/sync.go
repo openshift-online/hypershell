@@ -2,14 +2,18 @@ package apps
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math/big"
 	"os"
 	"time"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // Settings returns the application domain and discovery name to render for
@@ -71,8 +75,8 @@ func settings(path, namespace string) (string, string, error) {
 // private trust roots and routing decisions remain in the managed cluster.
 func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g Gateway) {
 	client := pb.NewGatewayServiceClient(conn)
-	tick := time.NewTicker(2 * time.Second)
-	defer tick.Stop()
+	var lastGood time.Time
+	delay := 2 * time.Second
 	done := make(chan *pb.SupervisorRestart, 1)
 	var result *pb.SupervisorRestart
 	busy := false
@@ -116,17 +120,36 @@ func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g 
 			if err == nil {
 				for _, s := range list {
 					if !s.listener {
-						missing = append(missing, &pb.SupervisorRestart{Sandbox: s.name, Version: s.id + ":" + s.version, RestartAllowed: s.restartAllowed})
+						item := &pb.SupervisorRestart{Sandbox: s.name, Version: s.reviewVersion(), RestartAllowed: s.restartAllowed}
+						if !s.restartAllowed {
+							item.Reason = "unsupported"
+						}
+						missing = append(missing, item)
 					}
 				}
 			}
 		}
 		req.MissingListeners = missing
+		started := time.Now()
 		call, cancel := context.WithTimeout(ctx, 4*time.Second)
-		reply, err := client.SyncServices(call, req)
+		reply, err := limitedSnapshot(call, client, req)
 		cancel()
 		if err != nil && ctx.Err() == nil {
 			slog.WarnContext(ctx, "Service inventory sync failed", "gateway", g.Name, "error", err)
+		}
+		if err != nil {
+			delay = min(8*time.Second, delay*2)
+			// Keep the last authorization for one transient failure. Never
+			// renew its deadline with a failed heartbeat or a discovery update.
+			if transientSync(err) && time.Since(lastGood) < syncLifetime {
+				if !waitForSync(ctx, time.Second) {
+					return
+				}
+				continue
+			}
+		} else {
+			lastGood = started
+			delay = 2 * time.Second
 		}
 		// Discovery runs for a stored true; an absent setting waits for the
 		// OSG-SVCX-04 evaluation and runs once it activated exposure.
@@ -135,6 +158,10 @@ func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g 
 			last = reply
 		}
 		c.mu.Lock()
+		if c.syncExpiry == nil {
+			c.syncExpiry = map[string]time.Time{}
+		}
+		c.syncExpiry[g.Name] = lastGood.Add(syncLifetime)
 		c.enabled[g.Name] = enabled
 		c.disabled[g.Name] = err == nil && !enabled
 		if !enabled {
@@ -162,10 +189,84 @@ func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g 
 				go c.restartOne(ctx, g, cmd, done)
 			}
 		}
-		select {
-		case <-ctx.Done():
+		if !waitForSync(ctx, delay) {
 			return
-		case <-tick.C:
 		}
+	}
+}
+
+// sendSnapshot publishes a single immutable inventory. Apply policy replies
+// only after every page was acknowledged under the same exposure generation.
+func sendSnapshot(ctx context.Context, client pb.GatewayServiceClient, req *pb.SyncServicesRequest) (*pb.SyncServicesResponse, error) {
+	const size = 2000
+	if len(req.Services) <= size {
+		return client.SyncServices(ctx, req)
+	}
+	if len(req.Services) > 100*size {
+		return nil, status.Error(codes.ResourceExhausted, "inventory exceeds snapshot limit")
+	}
+	id := rand.Text()
+	var services []*pb.SandboxService
+	var first *pb.SyncServicesResponse
+	for start := 0; start < len(req.Services); start += size {
+		end := min(start+size, len(req.Services))
+		page := &pb.SyncServicesRequest{Namespace: req.Namespace, Domain: req.Domain, Connected: req.Connected, ExposureState: req.ExposureState, ExposureReason: req.ExposureReason,
+			SnapshotId: id, PageCount: int32((len(req.Services) + size - 1) / size), PageIndex: int32(start / size), Services: req.Services[start:end]}
+		if end == len(req.Services) {
+			page.Result = req.Result
+			page.MissingListeners = req.MissingListeners
+			page.ObservedExposureGeneration = req.ObservedExposureGeneration
+		}
+		reply, err := client.SyncServices(ctx, page)
+		if err != nil {
+			return nil, err
+		}
+		if first == nil {
+			first = reply
+		}
+		if first.GetServiceExposureGeneration() != reply.GetServiceExposureGeneration() || first.GetServiceDiscoveryEnabled() != reply.GetServiceDiscoveryEnabled() || (first.ServiceDiscoveryEnabled == nil) != (reply.ServiceDiscoveryEnabled == nil) {
+			return nil, status.Error(codes.Aborted, "exposure changed during snapshot")
+		}
+		services = append(services, reply.Services...)
+		if end == len(req.Services) {
+			reply.Services = services
+			return reply, nil
+		}
+	}
+	return nil, status.Error(codes.Internal, "incomplete service snapshot")
+}
+
+const syncLifetime = 10 * time.Second
+
+var syncSlots = make(chan struct{}, 16)
+
+func limitedSnapshot(ctx context.Context, client pb.GatewayServiceClient, req *pb.SyncServicesRequest) (*pb.SyncServicesResponse, error) {
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case syncSlots <- struct{}{}:
+		defer func() { <-syncSlots }()
+		return sendSnapshot(ctx, client, req)
+	}
+}
+
+func waitForSync(ctx context.Context, delay time.Duration) bool {
+	if offset, err := rand.Int(rand.Reader, big.NewInt(int64(delay/4))); err == nil {
+		delay -= time.Duration(offset.Int64())
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(delay):
+		return true
+	}
+}
+
+func transientSync(err error) bool {
+	switch status.Code(err) {
+	case codes.DeadlineExceeded, codes.Unavailable, codes.Aborted:
+		return true
+	default:
+		return errors.Is(err, context.DeadlineExceeded)
 	}
 }

@@ -540,3 +540,19 @@ func TestSupervisorHasNoImplicitControllerGrant(t *testing.T) {
 		t.Fatal("workspace setup must isolate supervisors before adding the Envoy policy")
 	}
 }
+
+// Verifies: OSG-SVCX-13
+func TestApplicationCannotWriteSessionCookies(t *testing.T) {
+	route := buildHTTPRoute(Config{}, Gateway{}, appService{Host: "service.apps.invalid"})
+	rules, _, err := unstructured.NestedSlice(route.Object, "spec", "rules")
+	if err != nil || len(rules) != 2 {
+		t.Fatal("missing routes")
+	}
+	if _, filtered := rules[0].(object)["filters"]; filtered {
+		t.Fatal("blocked proxy session cookies")
+	}
+	filters := rules[1].(object)["filters"].([]any)
+	if len(filters) != 1 || filters[0].(object)["type"] != "ResponseHeaderModifier" || filters[0].(object)["responseHeaderModifier"].(object)["remove"].([]any)[0] != "set-cookie" {
+		t.Fatal("missing response cookie filter")
+	}
+}

@@ -686,3 +686,28 @@ test("reflows the gateway table without horizontal page overflow", async ({
   const results = await new AxeBuilder({ page }).analyze();
   expect(results.violations).toEqual([]);
 });
+
+// Verifies: WEB-GLIS-33.03
+test("denies a Services deep link before inventory loads", async ({ page }) => {
+  const inventory: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/") && path.endsWith("/services"))
+      inventory.push(path);
+  });
+  await page.goto("/gateways/openshell-gateway-test?tab=services");
+  await expect(
+    page.getByRole("heading", {
+      name: "You don't have access to sandbox services",
+      level: 1,
+    }),
+  ).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Services" })).toHaveCount(0);
+  const results = await new AxeBuilder({ page }).analyze();
+  expect(results.violations).toEqual([]);
+  await page.getByRole("link", { name: "Back to gateway details" }).click();
+  await expect(
+    page.getByRole("tab", { name: "Details", selected: true }),
+  ).toBeVisible();
+  expect(inventory).toEqual([]);
+});

@@ -158,6 +158,9 @@ func (c *controller) proxy(ctx context.Context, d dynamic.Interface, admin *keyc
 		return errors.New("missing proxy trust root")
 	}
 	g.InlineCA = string(s.Data["ca.crt"])
+	if err := trackClient(ctx, c.kube, cfg.SystemNamespace, ns); err != nil {
+		return err
+	}
 	key, err := admin.EnsureAppClient(ctx, g.ClientID, g.Name)
 	if err != nil {
 		return errors.New("could not configure Keycloak client")

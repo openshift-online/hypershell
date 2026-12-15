@@ -80,3 +80,24 @@ paths, real hub synchronization, wildcard DNS and trusted certificates,
 and the RH SSO broker. Repeat opt-out and recovery through the API, UI and
 CLI. Verify migration without upgrades, proxy cleanup, replica failure,
 network isolation, certificate rotation and rollback before enabling hyp0.
+
+## Changes that require another native retest
+
+The earlier test realm used a local login. The revised application client
+maps the Keycloak session's identity_provider note and the read-only rhatUUID
+directory attribute to signed claims. Protected routes require the hyp0
+broker alias hub and a directory ID. Verify the upstream Red Hat SSO session
+on the parent broker as well. A realm-local account or Kubernetes login
+must fail. Test with a real account and repeat the negative cases.
+
+Only the OAuth2 Proxy route may issue cookies. The supervisor route removes
+all Set-Cookie response headers. The request path also strips the entire
+Cookie header. Applications cannot maintain their own cookie sessions through
+this ingress. Test both policy modes and verify the effective Gateway filter.
+
+Authorization now rechecks the supervisor pod UID, sandbox identity, owner
+and address. Measure Kubernetes read load under concurrent requests. Test
+IP reuse and re-provisioning while clients are connected. A supervisor
+restart now requires an immutable manifest match and the same reviewed digest
+at recovery. Test a stopped sandbox with changed configuration and verify
+that no start occurs.

@@ -141,7 +141,7 @@ func (h *gatewayGRPCHandler) SyncServices(ctx context.Context, req *pb.SyncServi
 		reply.ServiceDiscoveryEnabled = gw.ServiceDiscoveryEnabled
 		reply.ServiceExposureGeneration = gw.ServiceExposureGeneration
 		observation := map[string]any{}
-		if s := req.GetExposureState(); s != "" {
+		if s := req.GetExposureState(); s != "" && (s != derefString(gw.ServiceExposureState) || req.GetExposureReason() != derefString(gw.ServiceExposureReason)) {
 			observation["service_exposure_state"] = s
 			observation["service_exposure_reason"] = req.GetExposureReason()
 		}
@@ -183,7 +183,7 @@ func (h *gatewayGRPCHandler) SyncServices(ctx context.Context, req *pb.SyncServi
 		}
 		staged := []serviceItem{}
 		if req.GetPageIndex() > 0 {
-			if row.SnapshotID != req.GetSnapshotId() {
+			if row.SnapshotID != snapshotCursor(req, pages, req.GetPageIndex(), gw.ServiceExposureGeneration) {
 				return errSnapshotRestart
 			}
 			if err := json.Unmarshal([]byte(row.Staged), &staged); err != nil {
@@ -222,9 +222,10 @@ func (h *gatewayGRPCHandler) SyncServices(ctx context.Context, req *pb.SyncServi
 		if err != nil {
 			return err
 		}
-		update := map[string]any{"seen": now, "snapshot_id": req.GetSnapshotId()}
+		update := map[string]any{"snapshot_id": ""}
 		if req.GetPageIndex() == pages-1 {
 			// The snapshot is complete: replace the inventory atomically.
+			update["seen"] = now
 			update["items"] = string(data)
 			update["staged"] = "[]"
 			update["connected"] = active
@@ -235,6 +236,8 @@ func (h *gatewayGRPCHandler) SyncServices(ctx context.Context, req *pb.SyncServi
 			update["supervisors"] = missing
 			update["restart"] = action
 		} else {
+			update["snapshot_id"] = snapshotCursor(req, pages, req.GetPageIndex()+1, gw.ServiceExposureGeneration)
+			update["connected"] = false
 			update["staged"] = string(data)
 		}
 		return tx.Table("gateway_services").Where("gateway_id = ?", gw.ID).Updates(update).Error
@@ -672,4 +675,9 @@ func (s inventoryStore) serviceCounts(ctx context.Context, page []Gateway, allow
 		}
 	}
 	return counts
+}
+
+// A staged page cannot be skipped, replayed or mixed with a later policy.
+func snapshotCursor(req *pb.SyncServicesRequest, pages, index int32, generation int64) string {
+	return req.GetSnapshotId() + ":" + strconv.Itoa(int(pages)) + ":" + strconv.Itoa(int(index)) + ":" + strconv.FormatInt(generation, 10)
 }

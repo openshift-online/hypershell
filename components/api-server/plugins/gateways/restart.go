@@ -96,6 +96,8 @@ func syncRestarts(row snapshot, req *pb.SyncServicesRequest, active bool, reply 
 	return string(list), string(state), nil
 }
 
+var errUnsupportedRestart = errors.New("supervisor digest unverified")
+
 func requestRestart(w http.ResponseWriter, r *http.Request, db *gorm.DB, id string) {
 	var in struct {
 		Sandbox string `json:"sandbox"`
@@ -128,7 +130,10 @@ func requestRestart(w http.ResponseWriter, r *http.Request, db *gorm.DB, id stri
 			return errRestartPending
 		}
 		for _, s := range affected {
-			if s.RestartAllowed && s.Sandbox == in.Sandbox && s.Version == in.Version {
+			if s.Sandbox == in.Sandbox && s.Version == in.Version {
+				if !s.RestartAllowed {
+					return errUnsupportedRestart
+				}
 				state, _ := json.Marshal(restart{supervisor: s, State: "queued", At: time.Now().Unix(), Operation: rand.Text()})
 				return tx.Table("gateway_services").Where("gateway_id = ?", id).Update("restart", string(state)).Error
 			}
@@ -137,6 +142,9 @@ func requestRestart(w http.ResponseWriter, r *http.Request, db *gorm.DB, id stri
 	})
 	switch {
 	case err == nil:
+	case errors.Is(err, errUnsupportedRestart):
+		serviceError(w, http.StatusConflict, "unsupported", "The supervisor image cannot be verified. Create a compatible gateway to expose services.")
+		return
 	case errors.Is(err, errStaleVersion):
 		serviceError(w, http.StatusConflict, "stale_version", "The reviewed supervisor version is no longer current. Refresh and review again.")
 		return

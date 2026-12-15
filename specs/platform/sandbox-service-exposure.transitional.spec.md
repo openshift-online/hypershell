@@ -125,6 +125,15 @@ configuration-only exposure change of OSG-SVCX-03:
 | absent | on or off | The controller SHALL first report the value (`legacy` or `disabled`), then render as for the record that the API server stores |
 | absent | cannot be read | none: the controller SHALL defer the change |
 
+A confirmed absent installation differs from an unreadable release. Only
+during an independently required provisioning pass, when Helm reports release
+not found and the cluster confirms no gateway Deployment, StatefulSet or
+gateway pod, the controller SHALL preserve a previously recorded legacy
+decision after rechecking the API latch. For a missing record it SHALL
+establish disabled before installing. It SHALL defer on any read failure,
+surviving workload or active cutover. Exposure alone SHALL never trigger an
+install.
+
 A deferred change SHALL apply nothing to the gateway. The controller SHALL NOT
 advance `observed_generation` or `observed_service_exposure_generation` for it,
 SHALL report a gateway condition and `service_exposure_state` `unavailable` with
@@ -201,6 +210,14 @@ the state SHALL be `not_evaluated` or `unavailable` as OSG-SVCX-02 defines.
 - WHEN a controller report, an import, a status replacement or a migration sets the record to `legacy` or absent
 - THEN the API server SHALL reject the change
 - AND the record SHALL remain `disabled`
+
+#### Scenario: OSG-SVXT-01.07 -- Recover an interrupted install
+
+- GIVEN an independently required provisioning pass and a confirmed absent installation
+- WHEN the controller rechecks the routing record
+- THEN it SHALL keep an existing legacy decision and install with routing off for a new or migrated gateway
+- AND an unreadable release or a surviving workload SHALL prevent this recovery
+
 
 ### Legacy compatibility: OSG-SVXT-02 -- Explicit Cutover
 

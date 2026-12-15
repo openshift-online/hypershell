@@ -47,6 +47,10 @@ func (c *applyRecordingGatewayClient) ReportServiceRouting(_ context.Context, re
 func (c *applyRecordingGatewayClient) UpdateGateway(_ context.Context, req *pb.UpdateGatewayRequest, _ ...grpc.CallOption) (*pb.UpdateGatewayResponse, error) {
 	c.updates++
 	c.requests = append(c.requests, req)
+	// A routing observation on a converged gateway does not apply manifests.
+	if conditions := req.GetProvisioningConditions(); len(conditions) > 0 && conditions[len(conditions)-1].GetType() == "ServiceRoutingKnown" && req.ObservedGeneration == nil {
+		return &pb.UpdateGatewayResponse{}, nil
+	}
 	return nil, errReachedApply
 }
 

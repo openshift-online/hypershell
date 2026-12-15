@@ -64,13 +64,15 @@ type Gateway struct {
 }
 type route struct {
 	Generation                  string
+	PodName, PodUID, SandboxID  string
 	Host, IP, Version           string
 	Workspace, Sandbox, Service string
 	Gateway                     Gateway
 	Until                       time.Time
 }
 type controller struct {
-	restart RestartSandbox
+	restart    RestartSandbox
+	syncExpiry map[string]time.Time
 	auth.UnimplementedAuthorizationServer
 	mu        sync.RWMutex
 	connected map[string]bool
@@ -117,9 +119,7 @@ func (c *controller) replace(ctx context.Context, g Gateway, s *pb.ServiceRouteS
 		return errors.New("missing discovery snapshot")
 	}
 	var next []route
-	// Only accept ready supervisor pod IPs within the trusted installation namespace.
-	// The local harness uses one namespace per installation.
-	var allowed map[string]bool
+	var allowed map[string]observedSupervisor
 	for _, r := range s.Routes {
 		ep := r.GetEndpoint()
 		ip, err := netip.ParseAddr(ep.GetHost())
@@ -127,15 +127,16 @@ func (c *controller) replace(ctx context.Context, g Gateway, s *pb.ServiceRouteS
 			continue
 		}
 		if allowed == nil {
-			allowed, err = c.supervisorIPs(ctx, g.Namespace)
+			allowed, err = c.supervisorIPs(ctx, g)
 			if err != nil {
 				return err
 			}
 		}
-		if !allowed[ip.String()] {
+		owner := allowed[ip.String()]
+		if owner.name != r.Sandbox || !owner.listener {
 			continue
 		}
-		next = append(next, route{Host: r.Hostname, IP: ip.String(), Version: fmt.Sprintf("%s-%d", r.InstallationVersion, r.DeclarationRevision), Gateway: g, Until: r.ExpiresAt.AsTime(), Workspace: r.Workspace, Sandbox: r.Sandbox, Service: r.Name})
+		next = append(next, route{Host: r.Hostname, IP: ip.String(), PodName: owner.pod, PodUID: owner.version, SandboxID: owner.id, Version: fmt.Sprintf("%s-%d", r.InstallationVersion, r.DeclarationRevision), Gateway: g, Until: r.ExpiresAt.AsTime(), Workspace: r.Workspace, Sandbox: r.Sandbox, Service: r.Name})
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -175,7 +176,7 @@ func (c *controller) reindexLocked(now time.Time) {
 				r.Gateway = g
 			}
 			previous := c.index[r.Host]
-			if previous.Version == r.Version && now.Before(previous.Until) && previous.IP == r.IP {
+			if previous.Version == r.Version && now.Before(previous.Until) && previous.IP == r.IP && previous.PodUID == r.PodUID && previous.SandboxID == r.SandboxID {
 				r.Generation = previous.Generation
 			} else {
 				r.Generation = rand.Text()
@@ -363,27 +364,37 @@ func RunWithReadiness(ctx context.Context, kube kubernetes.Interface, path strin
 	}
 }
 
-func (c *controller) supervisorIPs(ctx context.Context, ns string) (map[string]bool, error) {
-	allowed := map[string]bool{}
-	pods, err := c.kube.CoreV1().Pods(ns).List(ctx, meta.ListOptions{})
+func (c *controller) supervisorIPs(ctx context.Context, g Gateway) (map[string]observedSupervisor, error) {
+	allowed := map[string]observedSupervisor{}
+	pods, err := c.kube.CoreV1().Pods(g.Namespace).List(ctx, meta.ListOptions{LabelSelector: "openshell.ai/boundary-role=supervisor"})
 	if err != nil {
 		return nil, err
 	}
-	for _, p := range pods.Items {
-		l := p.Labels
-		supervisor := l["openshell.ai/boundary-role"] == "supervisor" && l["openshell.ai/managed-by"] == "openshell" ||
-			l["app.kubernetes.io/component"] == "supervisor" && l["app.kubernetes.io/name"] == "openshell-supervisor"
-		if p.DeletionTimestamp != nil || p.Spec.HostNetwork || !supervisor {
-			continue
-		}
-		for _, condition := range p.Status.Conditions {
-			if condition.Type == "Ready" && condition.Status == "True" {
-				allowed[p.Status.PodIP] = true
+	for i := range pods.Items {
+		p := &pods.Items[i]
+		if owner, ok := identifySupervisor(p, g); ok {
+			ip := p.Status.PodIP
+			if _, duplicate := allowed[ip]; duplicate {
+				owner = observedSupervisor{}
 			}
+			allowed[ip] = owner
 		}
 	}
-
 	return allowed, nil
+}
+
+// A fresh snapshot alone cannot protect against IP reuse between renewals.
+// Verify the live owner at authorization, including the pod incarnation.
+func (c *controller) currentSupervisor(ctx context.Context, r route) bool {
+	if r.PodName == "" || r.PodUID == "" || r.SandboxID == "" || r.Gateway.Namespace != r.Gateway.GatewayNamespace+"-default" || r.Workspace != "default" {
+		return false
+	}
+	p, err := c.kube.CoreV1().Pods(r.Gateway.Namespace).Get(ctx, r.PodName, meta.GetOptions{})
+	if err != nil || p.Status.PodIP != r.IP {
+		return false
+	}
+	owner, ok := identifySupervisor(p, r.Gateway)
+	return ok && owner.listener && owner.id == r.SandboxID && owner.name == r.Sandbox && owner.version == r.PodUID
 }
 
 // newController builds the managed runtime: the identity-provider client,

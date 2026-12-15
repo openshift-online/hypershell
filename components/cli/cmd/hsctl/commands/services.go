@@ -99,7 +99,14 @@ func wireServices(list, get, update *cobra.Command) {
 				return err
 			}
 			defer conn.Close()
-			items, err := listAllServices(conn, gateway)
+			search := ""
+			if len(args) > 0 {
+				search = strings.TrimSuffix(strings.TrimPrefix(args[0], "https://"), "/")
+				if search == "" {
+					return fmt.Errorf("provide a service ID or hostname")
+				}
+			}
+			items, err := listAllServices(conn, gateway, search)
 			if err != nil {
 				return err
 			}
@@ -176,10 +183,13 @@ func accessLabel(policy string) string {
 
 // listAllServices reads every page of the caller's authorized services,
 // filtered by gateway on the server (OSG-SVCX-16).
-func listAllServices(conn *connection.Connection, gateway string) ([]service, error) {
+func listAllServices(conn *connection.Connection, gateway, search string) ([]service, error) {
 	all := []service{}
 	for page := 1; ; page++ {
 		query := url.Values{"page": {fmt.Sprint(page)}, "size": {"100"}, "orderBy": {"gateway asc,name asc"}}
+		if search != "" {
+			query.Set("search", search)
+		}
 		if gateway != "" {
 			query.Set("gateway", gateway)
 		}

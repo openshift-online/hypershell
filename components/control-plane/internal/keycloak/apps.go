@@ -83,6 +83,9 @@ func (c *Client) EnsureAppClient(ctx context.Context, id, installation string) (
 	if err = c.checkAppOwner(ctx, uid, id, installation); err != nil {
 		return "", err
 	}
+	if err := c.ensureAppIdentity(ctx, uid); err != nil {
+		return "", err
+	}
 	return c.getClientSecret(ctx, uid)
 }
 
@@ -111,4 +114,44 @@ func (c *Client) DeleteAppClient(ctx context.Context, id, installation string) e
 		return err
 	}
 	return c.deleteClientByUUID(ctx, uid)
+}
+
+// The session note identifies the IdP for this login. The directory attribute
+// alone would also be present on a local login to a linked account.
+func appIdentityMappers() []protocolMapper {
+	return []protocolMapper{
+		{Name: "hypershell-app-broker", Protocol: "openid-connect", ProtocolMapper: "oidc-usersessionmodel-note-mapper", Config: map[string]string{
+			"user.session.note": "identity_provider", "claim.name": "hs_broker", "jsonType.label": "String", "id.token.claim": "true", "access.token.claim": "true"}},
+		{Name: "hypershell-app-directory", Protocol: "openid-connect", ProtocolMapper: "oidc-usermodel-attribute-mapper", Config: map[string]string{
+			"user.attribute": "rhatUUID", "claim.name": "hs_directory_id", "jsonType.label": "String", "id.token.claim": "true", "access.token.claim": "true"}},
+	}
+}
+
+func (c *Client) ensureAppIdentity(ctx context.Context, uid string) error {
+	existing, err := c.listClientProtocolMapperModels(ctx, uid)
+	if err != nil {
+		return err
+	}
+	base := fmt.Sprintf("/admin/realms/%s/clients/%s/protocol-mappers/models", c.realm, uid)
+	for _, desired := range appIdentityMappers() {
+		method, path := http.MethodPost, base
+		if prior, ok := existing[desired.Name]; ok {
+			if prior.Protocol == desired.Protocol && prior.ProtocolMapper == desired.ProtocolMapper && attributesContain(prior.Config, desired.Config) {
+				continue
+			}
+			if prior.ID == "" {
+				return errors.New("missing application mapper identity")
+			}
+			desired.ID = prior.ID
+			method, path = http.MethodPut, base+"/"+prior.ID
+		}
+		body, err := json.Marshal(desired)
+		if err != nil {
+			return err
+		}
+		if _, err = c.doRequest(ctx, method, path, body); err != nil {
+			return fmt.Errorf("configure application mapper %s: %w", desired.Name, err)
+		}
+	}
+	return nil
 }

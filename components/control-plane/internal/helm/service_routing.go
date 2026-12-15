@@ -302,7 +302,7 @@ func (c *ShellClient) helmJSON(ctx context.Context, args ...string) ([]byte, boo
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		if strings.Contains(stderr.String(), "not found") {
+		if strings.HasSuffix(strings.TrimSpace(stderr.String()), "release: not found") {
 			return nil, false, nil
 		}
 		return nil, false, fmt.Errorf("helm %s: %w\nStderr: %s", strings.Join(args[:2], " "), err, stderr.String())

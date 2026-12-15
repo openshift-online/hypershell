@@ -191,6 +191,7 @@ func buildHTTPRoute(cfg Config, g Gateway, s appService) *unstructured.Unstructu
 			},
 			map[string]any{
 				"matches":     []any{map[string]any{"path": map[string]any{"type": "PathPrefix", "value": "/"}}},
+				"filters":     []any{object{"type": "ResponseHeaderModifier", "responseHeaderModifier": object{"remove": []any{"set-cookie"}}}},
 				"backendRefs": []any{map[string]any{"name": name, "port": int64(supervisorPort)}},
 			},
 		},

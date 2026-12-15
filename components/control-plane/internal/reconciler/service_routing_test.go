@@ -3,6 +3,7 @@ package reconciler
 import (
 	"context"
 	"errors"
+	"k8s.io/client-go/kubernetes/fake"
 	"testing"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
@@ -181,6 +182,47 @@ func TestOnlyDirectPathGatewaysGetApplicationListenerKeys(t *testing.T) {
 		gw := &pb.Gateway{GatewayServiceRouting: tc.record, ServiceRoutingCutoverPhase: tc.phase}
 		if got := servesApplicationRoutes(gw); got != tc.want {
 			t.Errorf("%s: servesApplicationRoutes = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// Verifies: OSG-SVXT-01.03
+func TestRoutingReadRecoveryPreservesProvisioning(t *testing.T) {
+	r, client := newRolloutReconciler(t, "gw-recovery", hashOf(t, "700m"), "700m")
+	gw := runningGatewayEvent("gw-recovery").Resource
+	original := &pb.ProvisioningCondition{Type: "GatewayDeployed", Message: "ready", ConditionStatus: pb.ProvisioningConditionStatus_PROVISIONING_CONDITION_STATUS_COMPLETE}
+	gw.ProvisioningConditions = []*pb.ProvisioningCondition{original}
+	for _, known := range []bool{false, false, true, true} {
+		if err := r.routingCondition(t.Context(), "gw-recovery", gw, known); err != nil {
+			t.Fatal(err)
+		}
+		if len(gw.ProvisioningConditions) != 2 || gw.ProvisioningConditions[0] != original || original.Message != "ready" {
+			t.Fatal("changed deployment health")
+		}
+	}
+	if len(client.requests) != 2 || gw.ProvisioningConditions[1].ConditionStatus != original.ConditionStatus {
+		t.Fatal("routing condition failed to converge")
+	}
+}
+
+// Verifies: OSG-SVXT-01.07
+func TestInterruptedInstallRouting(t *testing.T) {
+	legacy := servicerouting.RecordLegacy
+	for _, record := range []*string{nil, &legacy} {
+		r, _ := newRolloutReconciler(t, "gw-empty", hashOf(t, "700m"), "700m")
+		gw := runningGatewayEvent("gw-empty").Resource
+		gw.GatewayServiceRouting = record
+		r.serviceRoutingHelmOverride = &fakeRoutingHelm{}
+		if _, err := r.resolveServiceRouting(t.Context(), gw, rolloutNamespace, true); err == nil {
+			t.Fatal("ignored surviving deployment")
+		}
+		r.policyKubeOverride = fake.NewSimpleClientset()
+		if _, err := r.resolveServiceRouting(t.Context(), gw, rolloutNamespace, false); err == nil {
+			t.Fatal("exposure alone must not choose an install value")
+		}
+		got, err := r.resolveServiceRouting(t.Context(), gw, rolloutNamespace, true)
+		if err != nil || got != (record != nil) {
+			t.Fatalf("render=%v err=%v", got, err)
 		}
 	}
 }

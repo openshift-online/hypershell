@@ -97,13 +97,29 @@ func (r *GatewayReconciler) reportServiceRouting(ctx context.Context, namespace 
 // gateway immediately before a pass that renders its values. It returns the
 // value to render, or errServiceRoutingUnknown when the change must be
 // deferred. It never substitutes a default for an unknown deployed value.
-func (r *GatewayReconciler) resolveServiceRouting(ctx context.Context, gw *pb.Gateway, namespace string) (bool, error) {
+func (r *GatewayReconciler) resolveServiceRouting(ctx context.Context, gw *pb.Gateway, namespace string, provisioning bool) (bool, error) {
 	record := gw.GatewayServiceRouting
 	if !servicerouting.NeedsDeployedValue(record) {
 		return false, nil
 	}
-	// An unreadable or missing release is unknown and defers the change.
-	_, deployed, _ := r.readDeployedRouting(ctx, namespace)
+	rel, deployed, readErr := r.readDeployedRouting(ctx, namespace)
+	// An interrupted install can leave no release. Only a separately
+	// requested provisioning pass may recover it. Exposure reconciliation
+	// alone must never install or upgrade OpenShell.
+	if provisioning && readErr == nil && rel == nil && !servicerouting.Active(cutoverState(gw)) && r.installationAbsent(ctx, namespace) {
+		if record == nil {
+			deployed = helm.RoutingOff
+		} else if *record == servicerouting.RecordLegacy {
+			// Preserve the recorded decision only for an existing legacy gateway.
+			// Recheck the API latch before restoring it.
+			stored, err := r.reportServiceRouting(ctx, namespace, servicerouting.Report{GatewayServiceRouting: servicerouting.RecordLegacy})
+			if err != nil || stored.GatewayServiceRouting == nil {
+				return false, errors.Join(errServiceRoutingUnknown, err)
+			}
+			gw.GatewayServiceRouting = stored.GatewayServiceRouting
+			return *stored.GatewayServiceRouting == servicerouting.RecordLegacy, nil
+		}
+	}
 	d := servicerouting.Decide(record, deployed)
 	switch d.Action {
 	case servicerouting.ActionRender:
@@ -141,13 +157,40 @@ func (r *GatewayReconciler) deferServiceRouting(ctx context.Context, gatewayID s
 	}); err != nil {
 		cause = errors.Join(cause, err)
 	}
-	if !conditionMatches(gw, gateway.ConditionGatewayDeployed, conditionStatusToProto(gateway.StatusPending), serviceRoutingUnknownMessage) {
-		conditions := gateway.InitConditions()
-		gateway.SetCondition(conditions, gateway.ConditionGatewayDeployed, gateway.StatusPending, serviceRoutingUnknownMessage)
-		r.updateProvisioningConditions(ctx, gatewayID, conditions)
+	if err := r.routingCondition(ctx, gatewayID, gw, false); err != nil {
+		cause = errors.Join(cause, err)
 	}
 	slog.InfoContext(ctx, "Gateway service routing unknown; deferring the change", "gateway_id", gatewayID, "namespace", namespace)
 	return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(fmt.Errorf("gateway %s: %w", gatewayID, cause)), cpotel.ReasonDependencyNotReady)
+}
+
+// UpdateGateway replaces the entire condition list. A routing lookup is
+// independent of workload health, so preserve every provisioning condition.
+func (r *GatewayReconciler) routingCondition(ctx context.Context, id string, gw *pb.Gateway, known bool) error {
+	const kind = "ServiceRoutingKnown"
+	var conditions []*pb.ProvisioningCondition
+	pending := false
+	for _, condition := range gw.GetProvisioningConditions() {
+		if condition.GetType() != kind {
+			conditions = append(conditions, condition)
+			continue
+		}
+		pending = condition.GetConditionStatus() == conditionStatusToProto(gateway.StatusPending)
+	}
+	if (known && !pending) || (!known && pending) {
+		return nil
+	}
+	state, message := gateway.StatusPending, serviceRoutingUnknownMessage
+	if known {
+		state, message = gateway.StatusComplete, "The gateway service routing state is known."
+	}
+	conditions = append(conditions, &pb.ProvisioningCondition{Type: kind, ConditionStatus: conditionStatusToProto(state), Message: message})
+	_, err := r.gatewayServiceClient().UpdateGateway(ctx, &pb.UpdateGatewayRequest{Id: id, ProvisioningConditions: conditions})
+	if err != nil {
+		return fmt.Errorf("report service routing condition: %w", err)
+	}
+	gw.ProvisioningConditions = conditions
+	return nil
 }
 
 // establishServiceRouting reports the routing record of a converged managed
@@ -155,13 +198,15 @@ func (r *GatewayReconciler) deferServiceRouting(ctx context.Context, gatewayID s
 // rendering anything (OSG-SVXT-01 "Establishing the record").
 func (r *GatewayReconciler) establishServiceRouting(ctx context.Context, gatewayID string, gw *pb.Gateway, namespace string) error {
 	record := gw.GatewayServiceRouting
-	if gw.GetWorkspaceMode() != managedWorkspaceMode || !servicerouting.NeedsDeployedValue(record) || servicerouting.Active(cutoverState(gw)) {
+	if gw.GetWorkspaceMode() != managedWorkspaceMode || servicerouting.Active(cutoverState(gw)) {
 		return nil
 	}
-	if _, err := r.resolveServiceRouting(ctx, gw, namespace); err != nil {
-		return r.deferServiceRouting(ctx, gatewayID, gw, namespace, err)
+	if servicerouting.NeedsDeployedValue(record) {
+		if _, err := r.resolveServiceRouting(ctx, gw, namespace, false); err != nil {
+			return r.deferServiceRouting(ctx, gatewayID, gw, namespace, err)
+		}
 	}
-	return nil
+	return r.routingCondition(ctx, gatewayID, gw, true)
 }
 
 // servesApplicationRoutes reports whether a managed gateway serves its
@@ -336,4 +381,31 @@ func (d *routingDeps) ApplyRoutingOff(ctx context.Context, values map[string]int
 	h.SetServiceRoutingDecision(d.namespace, false)
 	defer h.ClearServiceRoutingDecision(d.namespace)
 	return h.Upgrade(ctx, d.namespace, values)
+}
+
+// Require positive evidence of absence. An API outage or a workload whose
+// Helm history disappeared must never be mistaken for an empty namespace.
+func (r *GatewayReconciler) installationAbsent(ctx context.Context, namespace string) bool {
+	k := r.routingKube()
+	if k == nil {
+		return false
+	}
+	if _, err := k.AppsV1().Deployments(namespace).Get(ctx, helm.ReleaseName, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		return false
+	}
+	if _, err := k.AppsV1().StatefulSets(namespace).Get(ctx, helm.ReleaseName, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		return false
+	}
+	pods, err := k.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return false
+	}
+	for _, p := range pods.Items {
+		for _, container := range p.Spec.Containers {
+			if container.Name == "openshell-gateway" {
+				return false
+			}
+		}
+	}
+	return true
 }

@@ -20,8 +20,8 @@ func TestDiscovery(t *testing.T) {
 	if hostname("blue", "default", "demo", "web", domain) != host {
 		t.Fatal("OpenShell CLI hostname mismatch")
 	}
-	g := Gateway{Name: "blue", Namespace: "blue"}
-	pod := &v1.Pod{ObjectMeta: meta.ObjectMeta{Name: "supervisor", Namespace: "blue", Labels: map[string]string{"openshell.ai/boundary-role": "supervisor", "openshell.ai/managed-by": "openshell"}}, Status: v1.PodStatus{PodIP: "10.0.0.2", Conditions: []v1.PodCondition{{Type: v1.PodReady, Status: v1.ConditionTrue}}}}
+	g := Gateway{Name: "blue", GatewayNamespace: "openshell-blue", Namespace: "openshell-blue-default", Workspace: "default"}
+	pod := &v1.Pod{ObjectMeta: meta.ObjectMeta{Name: "supervisor", Namespace: g.Namespace, UID: "one", OwnerReferences: []meta.OwnerReference{{Kind: "Sandbox", APIVersion: "agents.x-k8s.io/v1beta1", Name: "demo"}}, Labels: map[string]string{"openshell.ai/boundary-role": "supervisor", "openshell.ai/managed-by": "openshell", "openshell.ai/gateway-id": "blue", "openshell.ai/sandbox-id": "stable"}}, Spec: v1.PodSpec{Containers: []v1.Container{{Name: "supervisor", Env: []v1.EnvVar{{Name: "OPENSHELL_APP_LISTENER_ENABLED", Value: "true"}}}}}, Status: v1.PodStatus{PodIP: "10.0.0.2", Conditions: []v1.PodCondition{{Type: v1.PodReady, Status: v1.ConditionTrue}}}}
 	c := &controller{kube: fake.NewSimpleClientset(pod), views: map[string][]route{}, public: map[string]string{}, domain: domain}
 	now := time.Now()
 	r := &pb.DiscoveredServiceRoute{Hostname: host, Workspace: "default", Sandbox: "demo", Name: "web", InstallationVersion: "abc", Endpoint: &pb.ServiceRouteEndpoint{Host: "10.0.0.2", Port: 9443}, ExpiresAt: timestamppb.New(now.Add(time.Minute))}
@@ -81,6 +81,21 @@ func TestDiscovery(t *testing.T) {
 	replace(1, r)
 	replace(0)
 	replace(0, nil)
+	// Verifies: OSG-SVCX-08.02
+	replace(1, r)
+	bound := c.index[host]
+	if !c.currentSupervisor(t.Context(), bound) {
+		t.Fatal("valid supervisor rejected")
+	}
+	pod.UID = "two"
+	pod.OwnerReferences[0].Name = "other"
+	if _, err := c.kube.CoreV1().Pods(g.Namespace).Update(t.Context(), pod, meta.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if c.currentSupervisor(t.Context(), bound) {
+		t.Fatal("reused IP authorized")
+	}
+	replace(0, r)
 }
 
 func TestHybrid(t *testing.T) {

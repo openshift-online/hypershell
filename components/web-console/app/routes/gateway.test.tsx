@@ -7,6 +7,7 @@ import type {
   ServiceAccountLeaveDecision,
   ServiceAccountLeaveGuard,
 } from "@openshift-online/hypershell-gateway-management-ui";
+import { IntlProvider } from "react-intl";
 import { useEffect, useRef, useState } from "react";
 import {
   createMemoryRouter,
@@ -42,6 +43,7 @@ vi.mock(
     const actual = await importOriginal<typeof GatewayUi>();
     function StubGatewayPage({
       activeTab,
+      servicesDenied,
       attention,
       isProvisioningSession,
       onAttentionDismiss,
@@ -51,6 +53,7 @@ vi.mock(
       serviceAccountCollectionState,
     }: {
       activeTab?: string;
+      servicesDenied?: React.ReactNode;
       attention?: GatewayDetailAttention;
       isProvisioningSession?: boolean;
       onAttentionDismiss?: (attention: GatewayDetailAttention) => void;
@@ -78,6 +81,9 @@ vi.mock(
           onLeaveGuardChange?.(null);
         };
       }, [onLeaveGuardChange]);
+      if (activeTab === "services") {
+        return servicesDenied;
+      }
       return (
         <div>
           <button
@@ -172,13 +178,33 @@ function renderRoute(
     ],
     { initialEntries, initialIndex },
   );
-  render(<RouterProvider router={router} />);
+  render(
+    <IntlProvider locale="en">
+      <RouterProvider router={router} />
+    </IntlProvider>,
+  );
   return router;
 }
 
 describe("GatewayRoute navigation blocker", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  // Verifies: WEB-GLIS-33.03
+  it("shows the Services permission gate with a way back to this gateway", async () => {
+    const user = userEvent.setup();
+    const router = renderRoute(["/gateways/gateway-a?tab=services"]);
+    expect(
+      screen.getByRole("heading", {
+        name: "You don't have access to sandbox services",
+      }),
+    ).toBeTruthy();
+    await user.click(
+      screen.getByRole("link", { name: "Back to gateway details" }),
+    );
+    expect(router.state.location.pathname).toBe("/gateways/gateway-a");
+    expect(router.state.location.search).toBe("");
   });
 
   it("navigates freely when nothing is protected", async () => {

@@ -173,6 +173,7 @@ export function toGatewayDetailTab(
 
 export interface GatewayPageProps {
   services?: React.ReactNode;
+  servicesDenied?: React.ReactNode;
   activeTab?: GatewayDetailTab;
   attention?: GatewayDetailAttention;
   gateway?: GatewayRecord;
@@ -218,6 +219,7 @@ function servicesTab(
 
 export function GatewayPage({
   services: panel,
+  servicesDenied,
   activeTab,
   attention,
   gateway,
@@ -348,6 +350,14 @@ export function GatewayPage({
         />
       </PageSection>
     );
+  }
+
+  if (
+    requested === "services" &&
+    !visibleGateway.canManageServices &&
+    servicesDenied
+  ) {
+    return <>{servicesDenied}</>;
   }
 
   const connection = toGatewayConnection(visibleGateway);

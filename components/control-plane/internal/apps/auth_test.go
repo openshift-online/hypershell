@@ -69,3 +69,15 @@ func TestGatewayAuthorizationMetadata(t *testing.T) {
 		}
 	}
 }
+
+// Verifies: OSG-SVCX-12
+func TestBrokeredSession(t *testing.T) {
+	for _, i := range []identity{{}, {Broker: "hub"}, {DirectoryID: "linked"}, {Broker: "kubernetes", DirectoryID: "linked"}} {
+		if i.brokered() {
+			t.Fatal("accepted a session without broker and directory evidence")
+		}
+	}
+	if !(identity{Broker: "hub", DirectoryID: "linked"}).brokered() {
+		t.Fatal("rejected brokered login")
+	}
+}

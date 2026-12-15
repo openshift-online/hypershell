@@ -260,26 +260,33 @@ describe("gateway shell pages", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Details" }));
     expect(screen.queryByText(panel)).toBeNull();
   });
-  it("does not expose a service tab or its contents to a non-owner platform administrator via a deep link", () => {
-    const gateway = { ...previewGateway, namespace: "demo" };
-    const panel = "Restricted service";
-    renderPage(
-      () => (
-        <GatewayPage
-          gatewayId={gateway.id}
-          gateway={gateway}
-          activeTab={toGatewayDetailTab("services")}
-          services={panel}
-        />
-      ),
-      { isPlatformAdmin: true },
-    );
-    expect(screen.queryByRole("tab", { name: "Services" })).toBeNull();
-    expect(screen.queryByText(panel)).toBeNull();
-    expect(
-      screen.getByRole("tab", { name: "Details", selected: true }),
-    ).toBeTruthy();
-  });
+  // Verifies: WEB-GLIS-33.03
+  it.each([false, true])(
+    "gates service deep links without a gateway role (platform admin %s)",
+    (isPlatformAdmin) => {
+      const gateway = {
+        ...previewGateway,
+        namespace: "demo",
+        canManageServices: false,
+      };
+      const panel = "Restricted service";
+      renderPage(
+        () => (
+          <GatewayPage
+            gatewayId={gateway.id}
+            gateway={gateway}
+            activeTab={toGatewayDetailTab("services")}
+            services={panel}
+            servicesDenied="Service permission required"
+          />
+        ),
+        { isPlatformAdmin },
+      );
+      expect(screen.queryByRole("tab", { name: "Services" })).toBeNull();
+      expect(screen.queryByText(panel)).toBeNull();
+      expect(screen.getByText("Service permission required")).toBeTruthy();
+    },
+  );
   // Verifies: OSG-HLTH-06.02
   it("renders gateway details with the shared connection actions", async () => {
     const user = userEvent.setup();

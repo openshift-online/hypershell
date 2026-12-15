@@ -18,7 +18,7 @@ const (
 // The decision travels only in Envoy's request metadata. A user header cannot
 // select a different installation or turn a protected stream into a public one.
 func streamDecision(r route, public bool) string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%t", r.Gateway.Name, r.Host, r.Version, r.IP, public))))
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%t", r.Gateway.Name, r.Host, r.Version, r.IP+"\x00"+r.PodUID+"\x00"+r.SandboxID, public))))
 }
 
 type streamMonitor struct {
@@ -30,6 +30,9 @@ func (m streamMonitor) nextCheck(host, decision string, now time.Time) time.Dura
 	m.c.mu.RLock()
 
 	r, ok := m.c.index[host]
+	if deadline := m.c.syncExpiry[r.Gateway.Name]; m.c.managed && deadline.Before(r.Until) {
+		r.Until = deadline
+	}
 	served, public := m.c.served[host], m.c.public[host] == r.Version
 	m.c.mu.RUnlock()
 	if !ok || !served || !now.Before(r.Until) || decision != streamDecision(r, public) {

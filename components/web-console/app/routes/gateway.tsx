@@ -16,6 +16,8 @@ import {
   useParams,
   useSearchParams,
 } from "react-router";
+import { useIntl } from "react-intl";
+import { PermissionGate } from "../features/shell/permission-gate";
 import { createPageMeta } from "../lib/page-meta";
 
 const GatewayServices = lazy(
@@ -94,6 +96,13 @@ function setOrDelete(
 
 export default function GatewayRoute() {
   const { gatewayId = "" } = useParams();
+  const intl = useIntl();
+  const noRoleBody = intl.formatMessage({
+    id: "gateway.services.noRoleBody",
+    defaultMessage:
+      "Only gateway owners and administrators can manage sandbox services. Ask a gateway owner for access.",
+    description: "Permission required to manage services on this gateway.",
+  });
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = toGatewayDetailTab(searchParams.get("tab"));
@@ -133,6 +142,31 @@ export default function GatewayRoute() {
 
   return (
     <GatewayPage
+      servicesDenied={
+        <PermissionGate
+          decision={{ state: "no-role" }}
+          content={{
+            area: intl.formatMessage({
+              id: "gateway.services.area",
+              defaultMessage: "sandbox services",
+              description: "Area protected by gateway service permissions.",
+            }),
+            signedOutBody: noRoleBody,
+            noRoleBody,
+            nextAction: {
+              href: location.pathname,
+              label: intl.formatMessage({
+                id: "gateway.services.backToDetails",
+                defaultMessage: "Back to gateway details",
+                description:
+                  "Return to the gateway from its Services permission gate.",
+              }),
+            },
+          }}
+        >
+          {null}
+        </PermissionGate>
+      }
       services={
         <Suspense>
           <GatewayServices key={gatewayId} gatewayId={gatewayId} />

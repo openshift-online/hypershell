@@ -9143,6 +9143,18 @@
     "defaultMessage": "Console built: {buildTime}",
     "description": "Web console build time shown in the identity menu. The build time is when the console image was built."
   },
+  "gateway.services.area": {
+    "defaultMessage": "sandbox services",
+    "description": "Area protected by gateway service permissions."
+  },
+  "gateway.services.backToDetails": {
+    "defaultMessage": "Back to gateway details",
+    "description": "Return to the gateway from its Services permission gate."
+  },
+  "gateway.services.noRoleBody": {
+    "defaultMessage": "Only gateway owners and administrators can manage sandbox services. Ask a gateway owner for access.",
+    "description": "Permission required to manage services on this gateway."
+  },
   "gateway.tab.services": {
     "defaultMessage": "Services",
     "description": "Services exposed through the selected gateway"

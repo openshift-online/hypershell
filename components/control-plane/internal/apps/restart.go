@@ -2,6 +2,8 @@ package apps
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"strings"
@@ -18,9 +20,27 @@ import (
 type RestartSandbox func(context.Context, string, string, string, string, string, bool) (string, error)
 
 type observedSupervisor struct {
-	name, id, version, image string
-	restartAllowed           bool
-	listener                 bool
+	name, id, version, image, pod string
+	restartAllowed                bool
+	listener                      bool
+}
+
+// digestID encodes the immutable OCI manifest in the durable restart
+// version. A tag or a runtime config ID is not a manifest reference.
+func digestID(image string) string {
+	repo, digest, ok := strings.Cut(image, "@sha256:")
+	if !ok || repo == "" || strings.Contains(repo, "@") || len(digest) != 64 || strings.ToLower(digest) != digest {
+		return ""
+	}
+	b, err := hex.DecodeString(digest)
+	if err != nil {
+		return ""
+	}
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+func (s observedSupervisor) reviewVersion() string {
+	return s.id + ":" + s.version + ":" + s.image
 }
 
 func identifySupervisor(p *core.Pod, g Gateway) (observedSupervisor, bool) {
@@ -28,7 +48,7 @@ func identifySupervisor(p *core.Pod, g Gateway) (observedSupervisor, bool) {
 	if p.Namespace != g.Namespace || p.DeletionTimestamp != nil || p.Spec.HostNetwork || p.UID == "" || l["openshell.ai/managed-by"] != "openshell" || l["openshell.ai/boundary-role"] != "supervisor" || l["openshell.ai/gateway-id"] != strings.TrimPrefix(g.GatewayNamespace, "openshell-") || l["openshell.ai/sandbox-id"] == "" {
 		return observedSupervisor{}, false
 	}
-	s := observedSupervisor{id: l["openshell.ai/sandbox-id"], version: string(p.UID)}
+	s := observedSupervisor{pod: p.Name, id: l["openshell.ai/sandbox-id"], version: string(p.UID)}
 	for _, ref := range p.OwnerReferences {
 		if ref.Kind == "Sandbox" && strings.HasPrefix(ref.APIVersion, "agents.x-k8s.io/") {
 			s.name = ref.Name
@@ -47,7 +67,11 @@ func identifySupervisor(p *core.Pod, g Gateway) (observedSupervisor, bool) {
 		if container.Name != "supervisor" {
 			continue
 		}
-		s.image = container.Image
+		for _, st := range p.Status.ContainerStatuses {
+			if st.Name == "supervisor" && st.Ready {
+				s.image = digestID(st.ImageID)
+			}
+		}
 		for _, env := range container.Env {
 			if env.Name == "OPENSHELL_APP_LISTENER_ENABLED" {
 				s.listener = env.Value == "true"
@@ -102,7 +126,7 @@ func (c *controller) supervisors(ctx context.Context, g Gateway) ([]observedSupe
 		if s, ok := identifySupervisor(&pods.Items[i], g); ok {
 			if !s.listener {
 				if !checked {
-					image = c.configuredSupervisorImage(ctx, g)
+					image = digestID(c.configuredSupervisorImage(ctx, g))
 					checked = true
 				}
 				s.restartAllowed = image != "" && image == s.image
@@ -121,8 +145,9 @@ func (c *controller) restartOne(ctx context.Context, g Gateway, cmd *pb.Supervis
 	defer cancel()
 	out := &pb.SupervisorRestart{Sandbox: cmd.Sandbox, Version: cmd.Version, Operation: cmd.Operation, State: cmd.State}
 	defer func() { done <- out }()
-	id, uid, ok := strings.Cut(cmd.Version, ":")
-	if !ok || uid == "" || id == "" || cmd.Operation == "" || c.restart == nil {
+	id, rest, _ := strings.Cut(cmd.Version, ":")
+	uid, expected, ok := strings.Cut(rest, ":")
+	if !ok || expected == "" || uid == "" || id == "" || cmd.Operation == "" || c.restart == nil {
 		out.State = "failed"
 		return
 	}
@@ -135,7 +160,7 @@ func (c *controller) restartOne(ctx context.Context, g Gateway, cmd *pb.Supervis
 		if s.name != cmd.Sandbox {
 			continue
 		}
-		if s.id != id {
+		if s.id != id || s.image != expected {
 			out.State = "failed"
 			return
 		}
@@ -152,7 +177,22 @@ func (c *controller) restartOne(ctx context.Context, g Gateway, cmd *pb.Supervis
 	if cmd.State == "verifying" {
 		return
 	}
-	state, err := c.restart(ctx, g.GatewayNamespace, cmd.Sandbox, id, cmd.Operation, cmd.State, original && c.isEnabled(g.Name))
+	// Even after a lost stop response, never start under a different
+	// configuration. The original pod may no longer exist in this phase.
+	if cmd.State == "starting" || original {
+		configured := c.configuredSupervisorImage(ctx, g)
+		if configured == "" {
+			return
+		}
+		if digestID(configured) != expected {
+			out.State = "failed"
+			return
+		}
+	}
+	c.mu.RLock()
+	fresh := c.connected[g.Name]
+	c.mu.RUnlock()
+	state, err := c.restart(ctx, g.GatewayNamespace, cmd.Sandbox, id, cmd.Operation, cmd.State, original && fresh && c.isEnabled(g.Name))
 	if err != nil {
 		slog.WarnContext(ctx, "Sandbox restart reconciliation will retry", "gateway", g.Name, "sandbox", cmd.Sandbox, "phase", cmd.State, "code", status.Code(err))
 		return

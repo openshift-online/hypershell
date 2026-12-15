@@ -25,11 +25,19 @@ func deny(code tp.StatusCode, h ...*core.HeaderValueOption) *auth.CheckResponse 
 }
 
 type identity struct {
-	UID      string `json:"sub"`
-	Name     string `json:"name"`
-	Email    string `json:"email"`
-	Verified bool   `json:"email_verified"`
-	Type     string `json:"typ"`
+	Broker      string `json:"hs_broker"`
+	DirectoryID string `json:"hs_directory_id"`
+	UID         string `json:"sub"`
+	Name        string `json:"name"`
+	Email       string `json:"email"`
+	Verified    bool   `json:"email_verified"`
+	Type        string `json:"typ"`
+}
+
+// hyp0 brokers Red Hat SSO through the hub. Local realm users and
+// Kubernetes logins do not establish a human broker session.
+func (i identity) brokered() bool {
+	return i.Broker == "hub" && strings.TrimSpace(i.DirectoryID) != ""
 }
 
 func (c *controller) authenticate(ctx context.Context, r route, headers map[string]string) (identity, bool) {
@@ -72,7 +80,7 @@ func (c *controller) authenticate(ctx context.Context, r route, headers map[stri
 		return i, false
 	}
 	verified, err := verifier.Verify(ctx, raw)
-	if err != nil || verified.Claims(&i) != nil || i.UID == "" || !browser && i.Type != "Bearer" {
+	if err != nil || verified.Claims(&i) != nil || i.UID == "" || !i.brokered() || !browser && i.Type != "Bearer" {
 		return identity{}, false
 	}
 	if !i.Verified {
@@ -101,7 +109,7 @@ func (c *controller) Check(ctx context.Context, in *auth.CheckRequest) (*auth.Ch
 		// The application Gateway checks every request on the service
 		// filter chain. The TLS SNI must name the requested host
 		// (OSG-SVCX-08), and the host must have a served route.
-		if in.GetAttributes().GetTlsSession().GetSni() != host || !c.isServed(host) {
+		if in.GetAttributes().GetTlsSession().GetSni() != host || !c.isServed(host) || (c.managed && !c.currentSupervisor(ctx, r)) {
 			return deny(tp.StatusCode_NotFound), nil
 		}
 		// The OAuth2 Proxy serves the sign-in and callback paths of the
@@ -142,7 +150,7 @@ func (c *controller) Check(ctx context.Context, in *auth.CheckRequest) (*auth.Ch
 	}
 	// Recheck after potentially slow identity-provider calls.
 	current, live, stillPublic := c.lookup(host)
-	if !live || current.Version != r.Version || stillPublic != public || (c.appGateway && !c.isServed(host)) {
+	if !live || current.Version != r.Version || current.Generation != r.Generation || stillPublic != public || (c.appGateway && !c.isServed(host)) {
 		return deny(tp.StatusCode_NotFound), nil
 	}
 	return permit(r, public, allow), nil
@@ -151,5 +159,5 @@ func (c *controller) Check(ctx context.Context, in *auth.CheckRequest) (*auth.Ch
 func (c *controller) isServed(host string) bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return c.served[host]
+	return c.served[host] && (!c.managed || time.Now().Before(c.syncExpiry[c.index[host].Gateway.Name]))
 }

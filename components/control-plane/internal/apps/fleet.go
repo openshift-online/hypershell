@@ -25,7 +25,6 @@ var gatewayNamespace = regexp.MustCompile("^openshell-[0-9a-f]{16}$")
 func (c *controller) fleet(ctx context.Context, d dynamic.Interface, conn grpc.ClientConnInterface, clusterID string, admin *keycloak.Client, cfg Config, keys oidc.KeySet, in *ingress) {
 	client := pb.NewGatewayServiceClient(conn)
 	children := map[string]context.CancelFunc{}
-	pendingDelete := map[string]bool{}
 	pinned := map[string]bool{}
 	for _, g := range cfg.Gateways {
 		pinned[g.GatewayNamespace] = true
@@ -79,7 +78,6 @@ func (c *controller) fleet(ctx context.Context, d dynamic.Interface, conn grpc.C
 				if !live[ns] {
 					stop()
 					delete(children, ns)
-					pendingDelete[ns] = true
 				}
 			}
 			// Withdraw the application Gateway objects of deleted gateways,
@@ -89,10 +87,8 @@ func (c *controller) fleet(ctx context.Context, d dynamic.Interface, conn grpc.C
 					slog.WarnContext(ctx, "Could not clean up application routes", "error", err)
 				}
 			}
-			for ns := range pendingDelete {
-				if !live[ns] && admin.DeleteAppClient(ctx, "hypershell-services-"+ns, ns) == nil {
-					delete(pendingDelete, ns)
-				}
+			if err := cleanupClients(ctx, c.kube, admin, cfg.SystemNamespace, live); err != nil {
+				slog.WarnContext(ctx, "Application client cleanup will retry", "error", err)
 			}
 		}
 		select {
@@ -125,6 +121,7 @@ func (c *controller) manage(ctx context.Context, d dynamic.Interface, admin *key
 		delete(c.enabled, g.Name)
 		delete(c.connected, g.Name)
 		delete(c.disabled, g.Name)
+		delete(c.syncExpiry, g.Name)
 		delete(c.proxies, g.Name)
 		delete(c.records, g.Name)
 		c.reindexLocked(time.Now())
