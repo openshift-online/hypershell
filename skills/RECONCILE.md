@@ -50,6 +50,23 @@ skills/
 
 ## Reconciliation State
 
+### Issue #1404 -- control plane converges imported clients without reading the kubernetes identity provider (implemented, PR #1405)
+
+Scoped reconciliation of the PLAT-PSA-29 identity-provider amendment in
+`platform/platform-service-accounts.spec.md` (PLAT-PSA-29.15, PLAT-PSA-29.21,
+PLAT-PSA-25.11, PLAT-PSA-18) and its deployment configuration. Main's CI
+token broker (#1344) took PLAT-PSA-25.09 and PLAT-PSA-25.10, so the refused
+client assertion scenario of this change is PLAT-PSA-25.11.
+
+| ID | Status | Evidence |
+|----|--------|----------|
+| PLAT-PSA-29 (no identity-provider read) | Present | `components/control-plane/internal/serviceaccountkeycloak/imported_client.go` (no `identity-provider` request; `identityProviderRefusal` maps a Keycloak 400 that names the provider to `ErrIdentityProviderMissing`), `imported_contract.go` (port without `KubernetesIdentityProviderExists`) |
+| PLAT-PSA-29.15 | Present | `internal/psaidentity/steps.go` (`IdentityProviderMissing` from the refused write, `IdentityProviderMissingMessage`), `internal/serviceaccountprovisioner/platform_server.go` (`FailedPrecondition` from the converge step); tests `psaidentity/reconciler_test.go` `TestIdentityProviderMissing`, `serviceaccountprovisioner/platform_imported_test.go`, `serviceaccountkeycloak/imported_client_test.go` `TestConvergeImportedClientEnableRefusedForTheKubernetesIdentityProvider` (the final enable write of a new client) |
+| PLAT-PSA-29.21 | Present | `serviceaccountkeycloak/imported_client_test.go` `TestImportedIdentityPortMakesNoIdentityProviderRequest` and the refusal tests; `deploy/base/keycloak/keycloak.yaml` (no `view-identity-providers`) |
+| PLAT-PSA-29.21 (real Keycloak) | Present | `scripts/kind/psa-identity-it.sh` fails when the administrator client holds an identity-provider role, before the realm is changed (not run locally: no Kind cluster in the sandbox) |
+| PLAT-PSA-25.11 | Present | `components/api-server/plugins/ciBroker/broker.go` (`assertionRefusal`: a 4xx Keycloak answer to the account Client Credentials grant), `handler.go` (publishes the `AssertionRefusal` fact after the decision fact), `probe.go` (`psa.federated_assertion_refused` log event and `hypershell_psa_federated_assertion_refused_total{error}` with a bounded label) |
+| PLAT-PSA-18 (broker `invalid_client` test) | Present | `ciBroker/broker_test.go` `TestRefusedClientAssertionIsATypedFact` (502, one refusal fact without token or assertion, request counted once in the PLAT-CITR-18 counter) and `TestNoRefusalFactWithoutAccountAssertionRefusal` (including a 400/401 with no OAuth error code) |
+
 ### OSG-CORE-22 -- Sandbox workspace StorageClass (done, issue #1412, PR #1413)
 
 Scoped reconciliation of `specs/platform/openshell-gateway.spec.md` OSG-CORE-22

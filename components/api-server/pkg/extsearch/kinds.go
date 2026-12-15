@@ -213,6 +213,30 @@ func (k *Kind) validate(args *services.ListArguments) *errors.ServiceError {
 	return nil
 }
 
+// ValidateKindSearch checks a caller's search on its own, before a handler
+// combines it with a visibility restriction (SEC-RBAC-10). Only a complete,
+// valid expression can be wrapped in parentheses without closing them early,
+// so a value such as `name = 'x') or (name = 'y'` is refused here instead of
+// escaping the restriction. For an extension Kind the search accepts only the
+// Kind's searchable fields (STD-API-04); for any other model it accepts the
+// model's columns (ValidateSearchColumns). An empty search is valid.
+func ValidateKindSearch(search string, model interface{}) *errors.ServiceError {
+	search = strings.TrimSpace(search)
+	if search == "" {
+		return nil
+	}
+	modelType := reflect.TypeOf(model)
+	for modelType != nil && modelType.Kind() == reflect.Pointer {
+		modelType = modelType.Elem()
+	}
+	if modelType != nil && modelType.Kind() == reflect.Struct {
+		if kind, isExt := kindOf(modelType); isExt {
+			return validateSearch(search, kind.searchable, nil)
+		}
+	}
+	return ValidateSearchColumns(search, model)
+}
+
 // kindOf returns the extension Kind registration for a model struct type, and
 // whether the type is an extension Kind at all. A type that the presenter path
 // registry maps to a registered ext collection (rbac.ExtKinds) but that has no
