@@ -63,8 +63,16 @@ type RepositoryDao interface {
 	// RegisteredCITrustCount counts the live CITrusts that the repository did
 	// not import and whose registered_repository_id names it.
 	RegisteredCITrustCount(ctx context.Context, repositoryID string) (int64, error)
+	// DeleteImpactSummary is what a delete of the repository removes, and
+	// what would refuse it, for a read: counts, and at most refusalListLimit
+	// names of each list, so the read does not grow with the number of
+	// imported resources (PLAT-DATA-46, "What a delete removes"). Resources
+	// is nil.
+	DeleteImpactSummary(ctx context.Context, repositoryID string) (*DeleteImpact, error)
 	// LockForDelete takes the import lock of the repository exclusively in
 	// the transaction of ctx, until it ends (PLAT-DATA-46, "Import writes").
+	// It does not wait: when another delete holds the lock it returns
+	// errDeleteInProgress.
 	LockForDelete(ctx context.Context, id string) error
 	// GetForUpdate is Get with a row lock held until the transaction ends.
 	GetForUpdate(ctx context.Context, id string) (*Repository, error)

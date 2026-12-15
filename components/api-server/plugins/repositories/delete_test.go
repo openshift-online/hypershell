@@ -412,7 +412,7 @@ func TestImportedResourcesNameLimit(t *testing.T) {
 	for i := 12; i >= 1; i-- {
 		resources = append(resources, ImportedResource{Kind: kindGateway, ID: fmt.Sprintf("gw-%02d", i), Name: fmt.Sprintf("gw-%02d", i)})
 	}
-	got := PresentImportedResources(&DeleteImpact{Resources: resources}, "R1")
+	got := PresentImportedResources(NewDeleteImpact(resources, nil, nil, 0), "R1")
 	if got.Total != 12 || got.Counts["Gateway"] != 12 || len(got.Gateways) != 10 || got.Gateways[0] != "gw-01" || got.Gateways[9] != "gw-10" {
 		t.Fatalf("imported_resources = %+v", *got)
 	}
@@ -551,5 +551,77 @@ func TestDeleteRemovalBudgetExhausted(t *testing.T) {
 	}
 	if remover.calls() != 0 {
 		t.Fatal("a removal ran after the budget ran out")
+	}
+}
+
+// A refusal built from cut lists counts the names that it leaves out from the
+// totals, as the bounded read of DeleteImpactSummary gives them.
+// Verifies: PLAT-DATA-46.08
+func TestDeleteRefusalOfTotals(t *testing.T) {
+	var runtimes []NamedResource
+	for i := 0; i < refusalListLimit; i++ {
+		runtimes = append(runtimes, NamedResource{ID: fmt.Sprintf("ar-%02d", i), Name: fmt.Sprintf("rt-%02d", i)})
+	}
+	got := deleteRefusalOfTotals("R1", runtimes, 25, nil, 0)
+	if !strings.HasSuffix(got, "and 15 more.") {
+		t.Fatalf("refusal = %q, want it to end with \"and 15 more.\"", got)
+	}
+	full := append([]NamedResource(nil), runtimes...)
+	for i := refusalListLimit; i < 25; i++ {
+		full = append(full, NamedResource{ID: fmt.Sprintf("ar-%02d", i), Name: fmt.Sprintf("rt-%02d", i)})
+	}
+	if want := deleteRefusal("R1", full, nil); got != want {
+		t.Fatalf("refusal of totals = %q, want the refusal of the full list %q", got, want)
+	}
+	impact := NewDeleteImpact(nil, full, nil, 0)
+	if len(impact.Runtimes) != refusalListLimit || impact.RuntimeTotal != 25 || impact.Refusal("R1") != got {
+		t.Fatalf("NewDeleteImpact runtimes %d total %d refusal %q", len(impact.Runtimes), impact.RuntimeTotal, impact.Refusal("R1"))
+	}
+}
+
+// A failed read of what a delete removes does not fail the get: the response
+// omits imported_resources, and the client treats the impact as unknown.
+// Verifies: PLAT-DATA-46.06
+func TestImportedResourcesReadFailureOmitsField(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f, _ := newDeleteFixture(vfValid())
+	r1 := f.vfPending(t, "https://github.com/acme/app", "user-a", "123", "456")
+	f.dao.mu.Lock()
+	f.dao.impactErr = errors.New("connection reset")
+	f.dao.mu.Unlock()
+
+	rec := f.do(t, "get", "user-a", r1.ID, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get = %d, want 200", rec.Code)
+	}
+	if got := importedOf(t, rec); got != nil {
+		t.Fatalf("imported_resources = %v, want absent after a failed read", got)
+	}
+}
+
+// A delete that finds another delete of the same Repository running does not
+// wait for it: it answers 503 repository_delete_incomplete and changes
+// nothing.
+// Verifies: PLAT-DATA-46.04
+func TestDeleteWhileAnotherDeleteRunsIsIncomplete(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f, remover := newDeleteFixture(vfValid())
+	r1 := f.vfPending(t, "https://github.com/acme/app", "user-a", "123", "456")
+	f.importInto(r1.ID, ImportedResource{Kind: kindSandboxTemplate, ID: "st-1", Name: "st-1"})
+	f.dao.mu.Lock()
+	f.dao.deleteLockErr = errDeleteInProgress
+	f.dao.mu.Unlock()
+
+	rec := f.do(t, "delete", "user-a", r1.ID, "")
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("delete = %d, want 503", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "repository_delete_incomplete: the registration is busy") {
+		t.Fatalf("body = %s, want the busy reason", rec.Body.String())
+	}
+	if remover.calls() != 0 || f.dao.stored(r1.ID) == nil {
+		t.Fatal("a busy delete removed something")
 	}
 }

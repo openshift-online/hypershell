@@ -190,6 +190,10 @@ func (f *fakeRepositoryDao) RegisteredCITrustCount(ctx context.Context, id strin
 	return 0, nil
 }
 
+func (f *fakeRepositoryDao) DeleteImpactSummary(ctx context.Context, id string) (*repositories.DeleteImpact, error) {
+	return repositories.NewDeleteImpact(nil, f.referencingRuntimes, nil, 0), nil
+}
+
 func (f *fakeRepositoryDao) LockForDelete(ctx context.Context, id string) error { return nil }
 
 func (f *fakeRepositoryDao) LockForImportWrite(ctx context.Context, id string) error { return nil }

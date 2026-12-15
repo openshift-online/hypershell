@@ -17,7 +17,7 @@ func (s *sqlRepositoryService) LockForImportWrite(ctx context.Context, id string
 }
 
 func (s *sqlRepositoryService) DeleteImpact(ctx context.Context, id string) (*DeleteImpact, *errors.ServiceError) {
-	impact, err := s.deleteImpact(ctx, id)
+	impact, err := s.dao.DeleteImpactSummary(ctx, id)
 	if err != nil {
 		return nil, errors.GeneralError("Unable to read what a delete of repository %s removes: %s", id, err)
 	}
@@ -41,12 +41,7 @@ func (s *sqlRepositoryService) deleteImpact(ctx context.Context, id string) (*De
 	if err != nil {
 		return nil, err
 	}
-	return &DeleteImpact{
-		Resources:          sortForRemoval(resources),
-		Runtimes:           runtimes,
-		SoleOwners:         soleOwners,
-		RegisteredCITrusts: registered,
-	}, nil
+	return NewDeleteImpact(resources, runtimes, soleOwners, registered), nil
 }
 
 // deleteRemovalBudget bounds the removal of all the imported resources of one
@@ -72,8 +67,22 @@ func (s *sqlRepositoryService) Delete(ctx context.Context, id string) *errors.Se
 // removal that fails or is pending, or when deleteRemovalBudget runs out (503,
 // the Repository and the resources not removed yet are kept), and deletes the
 // Repository record last, with its delete event.
+//
+// Known limitation: the request transaction is committed by the framework
+// TransactionMiddleware after the handler writes its response, as for every
+// REST write, so a 204 can reach the client before the commit; a commit that
+// then fails leaves the Repository in place and a repeated delete completes
+// it. Running the delete in a transaction of its own is not possible here: it
+// would wait on the row lock that the request transaction holds.
 func (s *sqlRepositoryService) DeleteAs(ctx context.Context, id string, authorize func(*Repository) *errors.ServiceError) *errors.ServiceError {
 	if err := s.dao.LockForDelete(ctx, id); err != nil {
+		if stderrors.Is(err, errDeleteInProgress) {
+			// A second delete does not wait for the first, so it holds no
+			// connection for the whole removal (PLAT-DATA-46, "Incomplete
+			// delete").
+			return httpError(http.StatusServiceUnavailable, "%sthe registration is busy: another delete or an import of it is in progress. Delete the registration again in a moment if it still exists.",
+				deleteIncompleteReasonPrefix)
+		}
 		return errors.GeneralError("Unable to lock repository %s for its delete: %s", id, err)
 	}
 	repo, err := s.dao.GetForUpdate(ctx, id)

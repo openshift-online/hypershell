@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -164,12 +165,17 @@ func (h *repositoryHandler) Get(w http.ResponseWriter, r *http.Request) {
 			// What a delete removes: only for a caller who may delete the
 			// registration (PLAT-DATA-46, "Visibility of what a delete
 			// removes"), and only in the get by ID.
+			// A failed impact read omits the field and does not fail the
+			// get: the client then treats the impact as unknown and takes
+			// the safer typed confirmation (WEB-REPO-15, "Impact unknown").
 			if c.canDelete(item) {
 				impact, svcErr := h.service.DeleteImpact(ctx, item.ID)
 				if svcErr != nil {
-					return nil, svcErr
+					slog.ErrorContext(ctx, "repository get: reading what a delete removes failed; imported_resources omitted",
+						"repository_id", item.ID, "error", svcErr.Error())
+				} else {
+					out.ImportedResources = PresentImportedResources(impact, item.Name)
 				}
-				out.ImportedResources = PresentImportedResources(impact, item.Name)
 			}
 			return out, nil
 		},

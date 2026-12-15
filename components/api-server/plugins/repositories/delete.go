@@ -68,23 +68,93 @@ type SoleOwnerAccount struct {
 // DeleteImpact is what a delete of a Repository removes, and what would refuse
 // it, at the time of the read (PLAT-DATA-46).
 type DeleteImpact struct {
-	// Resources are the imported resources, in removal order.
+	// Resources are all the imported resources, in removal order. Only the
+	// delete reads them; the summary of a read (DeleteImpactSummary) leaves
+	// Resources nil and carries the counts and names below.
 	Resources []ImportedResource
+	// Total is the number of imported resources, and Counts that number for
+	// each Kind; a Kind with none is absent.
+	Total  int64
+	Counts map[string]int64
+	// Gateways and PlatformServiceAccounts are the names of the imported
+	// resources of those Kinds, in ascending order, at most refusalListLimit.
+	Gateways                []string
+	PlatformServiceAccounts []string
 	// Runtimes are the AgentRuntimes that reference the Repository, in
-	// ascending order of name.
-	Runtimes []NamedResource
+	// ascending order of name, at most refusalListLimit; RuntimeTotal counts
+	// them all.
+	Runtimes     []NamedResource
+	RuntimeTotal int64
 	// SoleOwners are the imported accounts that are the only owner of a
-	// gateway, in ascending order of name.
-	SoleOwners []SoleOwnerAccount
+	// gateway, in ascending order of name, at most refusalListLimit;
+	// SoleOwnerTotal counts them all.
+	SoleOwners     []SoleOwnerAccount
+	SoleOwnerTotal int64
 	// RegisteredCITrusts counts the CITrusts that the Repository did not
 	// import and whose registered_repository_id names it.
 	RegisteredCITrusts int64
 }
 
+// NewDeleteImpact builds the DeleteImpact of full lists: resources in removal
+// order, the counts, and the bounded name lists.
+func NewDeleteImpact(resources []ImportedResource, runtimes []NamedResource, soleOwners []SoleOwnerAccount, registeredCITrusts int64) *DeleteImpact {
+	out := &DeleteImpact{
+		Resources:          sortForRemoval(resources),
+		Total:              int64(len(resources)),
+		Counts:             map[string]int64{},
+		RuntimeTotal:       int64(len(runtimes)),
+		SoleOwnerTotal:     int64(len(soleOwners)),
+		RegisteredCITrusts: registeredCITrusts,
+	}
+	var gateways, accounts []string
+	for _, r := range resources {
+		out.Counts[r.Kind]++
+		switch r.Kind {
+		case kindGateway:
+			gateways = append(gateways, r.Name)
+		case kindPlatformServiceAccount:
+			accounts = append(accounts, r.Name)
+		}
+	}
+	out.Gateways = firstNames(gateways)
+	out.PlatformServiceAccounts = firstNames(accounts)
+	out.Runtimes = firstRuntimes(runtimes)
+	out.SoleOwners = firstSoleOwners(soleOwners)
+	return out
+}
+
 // Refusal is the text of the delete refusal after the repository_in_use
 // prefix, or "" when no refusal applies.
 func (i *DeleteImpact) Refusal(repositoryName string) string {
-	return deleteRefusal(repositoryName, i.Runtimes, i.SoleOwners)
+	return deleteRefusalOfTotals(repositoryName, i.Runtimes, i.RuntimeTotal, i.SoleOwners, i.SoleOwnerTotal)
+}
+
+// firstNames returns the names in ascending order, at most refusalListLimit.
+func firstNames(names []string) []string {
+	sorted := append([]string{}, names...)
+	sort.Strings(sorted)
+	return sorted[:min(len(sorted), refusalListLimit)]
+}
+
+// firstRuntimes returns the runtimes in ascending order of name, then ID, at
+// most refusalListLimit.
+func firstRuntimes(runtimes []NamedResource) []NamedResource {
+	sorted := append([]NamedResource(nil), runtimes...)
+	sort.SliceStable(sorted, func(a, b int) bool {
+		if sorted[a].Name != sorted[b].Name {
+			return sorted[a].Name < sorted[b].Name
+		}
+		return sorted[a].ID < sorted[b].ID
+	})
+	return sorted[:min(len(sorted), refusalListLimit)]
+}
+
+// firstSoleOwners returns the accounts in ascending order of name, at most
+// refusalListLimit.
+func firstSoleOwners(soleOwners []SoleOwnerAccount) []SoleOwnerAccount {
+	sorted := append([]SoleOwnerAccount(nil), soleOwners...)
+	sort.SliceStable(sorted, func(a, b int) bool { return sorted[a].Name < sorted[b].Name })
+	return sorted[:min(len(sorted), refusalListLimit)]
 }
 
 // errRemovalPending reports that the removal of an imported resource started
@@ -95,6 +165,11 @@ var errRemovalPending = stderrors.New("removal pending")
 // lock, so an import write may not run now.
 var errImportLockBusy = stderrors.New("a delete of the repository is in progress")
 
+// errDeleteInProgress reports that another delete of the Repository holds its
+// import lock. The second delete does not wait for it (PLAT-DATA-46,
+// "Incomplete delete").
+var errDeleteInProgress = stderrors.New("another delete of the repository is in progress")
+
 // errNoTransaction reports a lock request outside a transaction.
 var errNoTransaction = stderrors.New("the import lock needs a transaction")
 
@@ -103,31 +178,31 @@ var errNoTransaction = stderrors.New("the import lock needs a transaction")
 // 409 of a delete and delete_refusal of imported_resources both use it, so the
 // two texts are the same. It names no gateway (PLAT-PSA-13).
 func deleteRefusal(repositoryName string, runtimes []NamedResource, soleOwners []SoleOwnerAccount) string {
+	return deleteRefusalOfTotals(repositoryName, runtimes, int64(len(runtimes)), soleOwners, int64(len(soleOwners)))
+}
+
+// deleteRefusalOfTotals is deleteRefusal for lists that may be cut: runtimes
+// and soleOwners hold at least the first names, and runtimeTotal and
+// soleOwnerTotal count them all, for the "and <n> more" of each sentence.
+func deleteRefusalOfTotals(repositoryName string, runtimes []NamedResource, runtimeTotal int64, soleOwners []SoleOwnerAccount, soleOwnerTotal int64) string {
 	subject := repositoryName
 	if subject == "" {
 		subject = "The repository"
 	}
 	var sentences []string
-	if len(runtimes) > 0 {
-		sorted := append([]NamedResource(nil), runtimes...)
-		sort.SliceStable(sorted, func(a, b int) bool {
-			if sorted[a].Name != sorted[b].Name {
-				return sorted[a].Name < sorted[b].Name
-			}
-			return sorted[a].ID < sorted[b].ID
-		})
-		names := make([]string, 0, refusalListLimit)
-		for _, r := range sorted[:min(len(sorted), refusalListLimit)] {
+	if runtimeTotal > 0 && len(runtimes) > 0 {
+		shown := firstRuntimes(runtimes)
+		names := make([]string, 0, len(shown))
+		for _, r := range shown {
 			names = append(names, fmt.Sprintf("%s (%s)", r.Name, r.ID))
 		}
 		sentences = append(sentences, fmt.Sprintf("%s is referenced by agent runtimes %s.",
-			subject, joinWithMore(names, len(sorted)-len(names))))
+			subject, joinWithMore(names, int(max(runtimeTotal, int64(len(runtimes)))-int64(len(names))))))
 	}
-	if len(soleOwners) > 0 {
-		sorted := append([]SoleOwnerAccount(nil), soleOwners...)
-		sort.SliceStable(sorted, func(a, b int) bool { return sorted[a].Name < sorted[b].Name })
-		names := make([]string, 0, refusalListLimit)
-		for _, a := range sorted[:min(len(sorted), refusalListLimit)] {
+	if soleOwnerTotal > 0 && len(soleOwners) > 0 {
+		shown := firstSoleOwners(soleOwners)
+		names := make([]string, 0, len(shown))
+		for _, a := range shown {
 			unit := "gateways"
 			if a.Gateways == 1 {
 				unit = "gateway"
@@ -135,7 +210,7 @@ func deleteRefusal(repositoryName string, runtimes []NamedResource, soleOwners [
 			names = append(names, fmt.Sprintf("%s (only owner of %d %s)", a.Name, a.Gateways, unit))
 		}
 		sentences = append(sentences, fmt.Sprintf("%s imported platform service accounts that are the only owner of gateways: %s.",
-			subject, joinWithMore(names, len(sorted)-len(names))))
+			subject, joinWithMore(names, int(max(soleOwnerTotal, int64(len(soleOwners)))-int64(len(names))))))
 	}
 	return strings.Join(sentences, " ")
 }

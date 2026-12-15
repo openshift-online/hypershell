@@ -1,8 +1,6 @@
 package repositories
 
 import (
-	"sort"
-
 	"github.com/openshift-online/hypershell/components/api-server/pkg/api/openapi"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
@@ -159,29 +157,17 @@ func PresentImportedResources(impact *DeleteImpact, repositoryName string) *open
 	if impact == nil {
 		return out
 	}
-	var gateways, accounts []string
-	for _, r := range impact.Resources {
-		out.Counts[r.Kind]++
-		switch r.Kind {
-		case kindGateway:
-			gateways = append(gateways, r.Name)
-		case kindPlatformServiceAccount:
-			accounts = append(accounts, r.Name)
+	for kind, n := range impact.Counts {
+		if n > 0 {
+			out.Counts[kind] = int32(n)
 		}
 	}
-	out.Total = int32(len(impact.Resources))
-	out.Gateways = firstNames(gateways)
-	out.PlatformServiceAccounts = firstNames(accounts)
+	out.Total = int32(impact.Total)
+	out.Gateways = firstNames(impact.Gateways)
+	out.PlatformServiceAccounts = firstNames(impact.PlatformServiceAccounts)
 	out.RegisteredCiTrusts = int32(impact.RegisteredCITrusts)
 	if refusal := impact.Refusal(repositoryName); refusal != "" {
 		out.DeleteRefusal = openapi.PtrString(refusal)
 	}
 	return out
-}
-
-// firstNames returns the names in ascending order, at most refusalListLimit.
-func firstNames(names []string) []string {
-	sorted := append([]string{}, names...)
-	sort.Strings(sorted)
-	return sorted[:min(len(sorted), refusalListLimit)]
 }

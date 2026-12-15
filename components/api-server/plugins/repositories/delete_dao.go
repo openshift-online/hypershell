@@ -3,6 +3,7 @@ package repositories
 import (
 	"context"
 	"hash/fnv"
+	"time"
 
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
 	"gorm.io/gorm/clause"
@@ -24,16 +25,46 @@ func lockKey(s string) int32 {
 }
 
 // LockForDelete takes the import lock of Repository id exclusive in the
-// transaction of ctx, waiting for the import writes that hold it. The lock is
-// held until that transaction ends. Outside a transaction it would be released
-// at once, so a caller without one gets an error.
+// transaction of ctx, without waiting. An import write holds the lock only for
+// its own short transaction, so the delete retries the try for a bounded time
+// (deleteLockWait) while one runs. When the lock is still busy after that,
+// another delete holds it, and LockForDelete returns errDeleteInProgress
+// rather than queue a request, with its pooled connection, behind a delete
+// that can run for deleteRemovalBudget. The lock is held until the
+// transaction ends. Outside a transaction it would be released at once, so a
+// caller without one gets an error.
 func (d *sqlRepositoryDao) LockForDelete(ctx context.Context, id string) error {
 	if !db.HasTransaction(ctx) {
 		return errNoTransaction
 	}
 	g2 := (*d.sessionFactory).New(ctx)
-	return g2.Exec("SELECT pg_advisory_xact_lock(?, ?)", lockKey(id), lockKey(importLockType)).Error
+	deadline := time.Now().Add(deleteLockWait)
+	for {
+		var locked bool
+		if err := g2.Raw("SELECT pg_try_advisory_xact_lock(?, ?)", lockKey(id), lockKey(importLockType)).
+			Scan(&locked).Error; err != nil {
+			return err
+		}
+		if locked {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return errDeleteInProgress
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(deleteLockRetry):
+		}
+	}
 }
+
+// deleteLockWait bounds how long a delete tries the import lock while import
+// writes hold it shared, and deleteLockRetry is the pause between tries.
+const (
+	deleteLockWait  = 2 * time.Second
+	deleteLockRetry = 50 * time.Millisecond
+)
 
 // LockForImportWrite takes the import lock of Repository id shared, without
 // waiting: while a delete of the Repository holds it, the import write fails
@@ -68,6 +99,70 @@ func (d *sqlRepositoryDao) GetForUpdate(ctx context.Context, id string) (*Reposi
 	return &item, nil
 }
 
+// DeleteImpactSummary reads the delete impact for a GET by ID with bounded
+// queries: counts, and at most refusalListLimit names of each list.
+func (d *sqlRepositoryDao) DeleteImpactSummary(ctx context.Context, repositoryID string) (*DeleteImpact, error) {
+	g2 := (*d.sessionFactory).New(ctx)
+	out := &DeleteImpact{Counts: map[string]int64{}}
+
+	var counts []struct {
+		Kind string `gorm:"column:kind"`
+		N    int64  `gorm:"column:n"`
+	}
+	if err := g2.Raw(`SELECT kind, COUNT(*) AS n FROM (`+importedResourcesUnionSQL+`) t GROUP BY kind`,
+		map[string]any{"repo": repositoryID}).Scan(&counts).Error; err != nil {
+		return nil, err
+	}
+	for _, c := range counts {
+		out.Counts[c.Kind] = c.N
+		out.Total += c.N
+	}
+	if out.Counts[kindGateway] > 0 {
+		if err := g2.Raw(`SELECT name FROM gateways WHERE repository_id = ? AND deleted_at IS NULL ORDER BY name, id LIMIT ?`,
+			repositoryID, refusalListLimit).Scan(&out.Gateways).Error; err != nil {
+			return nil, err
+		}
+	}
+	if out.Counts[kindPlatformServiceAccount] > 0 {
+		if err := g2.Raw(`SELECT name FROM platform_service_accounts WHERE repository_id = ? AND deleted_at IS NULL ORDER BY name, id LIMIT ?`,
+			repositoryID, refusalListLimit).Scan(&out.PlatformServiceAccounts).Error; err != nil {
+			return nil, err
+		}
+	}
+
+	if err := g2.Raw(`SELECT COUNT(*) FROM agent_runtimes WHERE repository_id = ? AND deleted_at IS NULL`, repositoryID).
+		Scan(&out.RuntimeTotal).Error; err != nil {
+		return nil, err
+	}
+	if out.RuntimeTotal > 0 {
+		if err := g2.Raw(`SELECT id, name FROM agent_runtimes
+			WHERE repository_id = ? AND deleted_at IS NULL ORDER BY name, id LIMIT ?`, repositoryID, refusalListLimit).
+			Scan(&out.Runtimes).Error; err != nil {
+			return nil, err
+		}
+	}
+
+	if out.Counts[kindPlatformServiceAccount] > 0 {
+		if err := g2.Raw(`SELECT COUNT(*) FROM (`+soleGatewayOwnersSQL+`) t`, repositoryID).
+			Scan(&out.SoleOwnerTotal).Error; err != nil {
+			return nil, err
+		}
+		if out.SoleOwnerTotal > 0 {
+			if err := g2.Raw(soleGatewayOwnersSQL+` LIMIT ?`, repositoryID, refusalListLimit).
+				Scan(&out.SoleOwners).Error; err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	registered, err := d.RegisteredCITrustCount(ctx, repositoryID)
+	if err != nil {
+		return nil, err
+	}
+	out.RegisteredCITrusts = registered
+	return out, nil
+}
+
 func (d *sqlRepositoryDao) ReferencingAgentRuntimes(ctx context.Context, repositoryID string) ([]NamedResource, error) {
 	g2 := (*d.sessionFactory).New(ctx)
 	var refs []NamedResource
@@ -82,7 +177,12 @@ func (d *sqlRepositoryDao) ReferencingAgentRuntimes(ctx context.Context, reposit
 // importedResourcesSQL lists every non-deleted resource whose repository_id
 // ownership mark names the Repository, for each Kind that a delete removes
 // (PLAT-DATA-46). AgentRuntime is not listed: it refuses the delete.
-const importedResourcesSQL = `
+const importedResourcesSQL = importedResourcesUnionSQL + `
+ORDER BY kind, name, id`
+
+// importedResourcesUnionSQL is importedResourcesSQL with no order, for the
+// counts of DeleteImpactSummary.
+const importedResourcesUnionSQL = `
 SELECT 'CITrust' AS kind, id, name FROM ci_trusts WHERE repository_id = @repo AND deleted_at IS NULL
 UNION ALL SELECT 'PlatformServiceAccount', id, name FROM platform_service_accounts WHERE repository_id = @repo AND deleted_at IS NULL
 UNION ALL SELECT 'Gateway', id, name FROM gateways WHERE repository_id = @repo AND deleted_at IS NULL
@@ -90,8 +190,7 @@ UNION ALL SELECT 'SandboxTemplate', id, name FROM sandbox_templates WHERE reposi
 UNION ALL SELECT 'ProviderSpec', id, name FROM provider_specs WHERE repository_id = @repo AND deleted_at IS NULL
 UNION ALL SELECT 'ProviderBinding', id, name FROM provider_bindings WHERE repository_id = @repo AND deleted_at IS NULL
 UNION ALL SELECT 'InferenceRoute', id, name FROM inference_routes WHERE repository_id = @repo AND deleted_at IS NULL
-UNION ALL SELECT 'SecretSource', id, name FROM secret_sources WHERE repository_id = @repo AND deleted_at IS NULL
-ORDER BY kind, name, id`
+UNION ALL SELECT 'SecretSource', id, name FROM secret_sources WHERE repository_id = @repo AND deleted_at IS NULL`
 
 func (d *sqlRepositoryDao) ImportedResources(ctx context.Context, repositoryID string) ([]ImportedResource, error) {
 	g2 := (*d.sessionFactory).New(ctx)

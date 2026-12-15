@@ -116,6 +116,10 @@ type vfDao struct {
 	imported         map[string][]ImportedResource
 	soleOwners       map[string][]SoleOwnerAccount
 	registeredTrusts map[string]int64
+	// impactErr, when set, fails DeleteImpactSummary.
+	impactErr error
+	// deleteLockErr, when set, fails LockForDelete.
+	deleteLockErr error
 	// locks records each import lock, as "delete:<id>" or "import:<id>".
 	locks []string
 	// getForUpdateHook runs at the start of GetForUpdate.
@@ -302,9 +306,21 @@ func (d *vfDao) RegisteredCITrustCount(_ context.Context, id string) (int64, err
 	return d.registeredTrusts[id], nil
 }
 
+func (d *vfDao) DeleteImpactSummary(_ context.Context, id string) (*DeleteImpact, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.impactErr != nil {
+		return nil, d.impactErr
+	}
+	return NewDeleteImpact(d.imported[id], d.runtimes[id], d.soleOwners[id], d.registeredTrusts[id]), nil
+}
+
 func (d *vfDao) LockForDelete(_ context.Context, id string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.deleteLockErr != nil {
+		return d.deleteLockErr
+	}
 	d.locks = append(d.locks, "delete:"+id)
 	return nil
 }
