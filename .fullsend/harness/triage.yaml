@@ -95,6 +95,19 @@ trigger: |
     && !event.state.labels.exists(l, l == "agent/workable")
     && !event.state.labels.exists(l, l == "agent/needs-input")
     && !event.state.labels.exists(l, l == "agent/duplicate")
+    && !event.state.labels.exists(l, l == "agent/reviewable-spec")
+    && !event.state.labels.exists(l, l == "agent/review-spec-approved")
+    && !event.state.labels.exists(l, l == "agent/review-spec-rejected")
+    && !event.state.labels.exists(l, l == "agent/code-conflicts")
+    && !event.state.labels.exists(l, l == "agent/reviewable-code")
+    && !event.state.labels.exists(l, l == "agent/review-code-approved")
+    && !event.state.labels.exists(l, l == "agent/review-code-rejected")
+    && !event.state.labels.exists(l, l == "agent/release-pending")
+    && !event.state.labels.exists(l, l == "agent/release-verified")
+    && !event.state.labels.exists(l, l == "agent/release-verification-failed")
+# Triage starts only on an item with no phase label (SDLC-HOOK transition
+# contract). State routing (SDLC-HOST-03) submits an agent/allowed event for every
+# routed item, so the trigger excludes every later phase label.
 # Credentials reach the sandbox only as OpenShell provider placeholders
 # (SDLC-HOST-09/10): these profiles back the providers above.
 openshell:
