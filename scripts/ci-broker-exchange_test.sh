@@ -81,6 +81,7 @@ grep -q 'CI token broker request failed after 3 attempts' "$tmp/stderr" || { ech
 
 # A missing setting fails before any call.
 rc=0; CI_PROVIDER="" run "ok,ok" || rc=$?
-[ "$rc" = 1 ] && [ ! -s "$tmp/state" ] || { echo "FAIL: missing CI_PROVIDER not rejected first"; exit 1; }
+[ "$rc" = 1 ] || { echo "FAIL: missing CI_PROVIDER exit ${rc}, want 1"; exit 1; }
+[ ! -s "$tmp/state" ] || { echo "FAIL: a call was made before the missing setting was rejected"; exit 1; }
 grep -q 'CI_PROVIDER is not set' "$tmp/stderr" || { echo "FAIL: missing setting not named"; exit 1; }
 echo "ci broker exchange retry: ok"
