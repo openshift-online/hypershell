@@ -234,7 +234,12 @@ func authorizeControlPlaneGRPC(ctx context.Context, clusterID, fullMethod string
 		// to that Repository. Its import_allowed gate runs in the handler
 		// (PLAT-PSA-28, step 3); a create or update is also held to the commit
 		// gate here (SEC-RBAC-09.12). Delete and Disable, the prune path, are
-		// not gated by it.
+		// not gated by it. A read checks the binding without the import lock,
+		// so a delete in progress does not refuse it (PLAT-DATA-46, "Import
+		// writes").
+		if isReadMethodName(method) {
+			return authorizeImportBinding(ctx, imports)
+		}
 		if err := authorizeImportWrite(ctx, imports); err != nil {
 			return err
 		}

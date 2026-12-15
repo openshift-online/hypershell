@@ -957,9 +957,13 @@ their own gateways:
   A `Repository` verification request SHALL require an owner, the registrant, or
   `platform:admin`. `Repository` delete SHALL require an owner or `platform:admin`,
   or the registrant for a registration that has no owners, and SHALL NOT require
-  `gateway:creator` (see the gate above). The registration challenge SHALL be shown
-  only to the registrant and the owners. The full contract is in
-  `platform/data-model.spec.md` (PLAT-DATA-41, PLAT-DATA-43).
+  `gateway:creator` (see the gate above). A permitted delete also removes the resources that
+  the registration imported, on the authority of the `Repository` delete and not of
+  the REST rule of each imported Kind (PLAT-DATA-46). The registration challenge SHALL be shown
+  only to the registrant and the owners. What a delete removes (`imported_resources`,
+  with the names of imported gateways, platform service accounts, and blocking agent
+  runtimes) SHALL be shown only to a caller who may delete the registration. The full contract is in
+  `platform/data-model.spec.md` (PLAT-DATA-41, PLAT-DATA-43, PLAT-DATA-46).
 - `CITrust` create, update, and delete SHALL require `gateway:owner` or
   `gateway:admin` on the referenced gateway, or `platform:admin`, through the
   same `CanManageGatewayResources` check the other gateway-scoped kinds use.

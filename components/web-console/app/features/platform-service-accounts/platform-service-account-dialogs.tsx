@@ -894,11 +894,18 @@ function SecretDialog({
             <Title headingLevel="h3" size="md">
               {intl.formatMessage(messages.clientId)}
             </Title>
+            {/* Identifier copy: the copy control and the value name the
+                account (WEB-PSA-11.05). */}
             <ClipboardCopy
               clickTip={intl.formatMessage(messages.copied)}
-              hoverTip={intl.formatMessage(messages.copyClientId)}
+              copyAriaLabel={intl.formatMessage(messages.copyClientId, {
+                name,
+              })}
+              hoverTip={intl.formatMessage(messages.copyClientId, { name })}
               isReadOnly
-              textAriaLabel={intl.formatMessage(messages.clientId)}
+              textAriaLabel={intl.formatMessage(messages.clientIdFor, {
+                name,
+              })}
             >
               {result.credential.clientId}
             </ClipboardCopy>

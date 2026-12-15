@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -34,12 +35,13 @@ func NewRepositoryHandler(service RepositoryService, generic services.GenericSer
 // publicReasonPrefixes are the reasons of 429 and 503 errors that the
 // repository handlers send as is. The framework hides the reason of a 5xx
 // error, but these reasons hold no internal detail and clients act on them
-// (PLAT-DATA-37, PLAT-DATA-38, PLAT-DATA-43).
+// (PLAT-DATA-37, PLAT-DATA-38, PLAT-DATA-43, PLAT-DATA-46).
 var publicReasonPrefixes = []string{
 	forgeUnavailableReasonPrefix,
 	verificationUnavailableReasonPrefix,
 	pendingLimitReasonPrefix,
 	verifyRateLimitedReasonPrefix,
+	deleteIncompleteReasonPrefix,
 }
 
 // writeServiceError is the error handler of the repository routes.
@@ -156,7 +158,26 @@ func (h *repositoryHandler) Get(w http.ResponseWriter, r *http.Request) {
 				// (PLAT-DATA-41, SEC-RBAC-10).
 				return nil, notFound(id)
 			}
-			return h.presentAs(ctx, c, item)
+			out, svcErr := h.presentAs(ctx, c, item)
+			if svcErr != nil {
+				return nil, svcErr
+			}
+			// What a delete removes: only for a caller who may delete the
+			// registration (PLAT-DATA-46, "Visibility of what a delete
+			// removes"), and only in the get by ID.
+			// A failed impact read omits the field and does not fail the
+			// get: the client then treats the impact as unknown and takes
+			// the safer typed confirmation (WEB-REPO-15, "Impact unknown").
+			if c.canDelete(item) {
+				impact, svcErr := h.service.DeleteImpact(ctx, item.ID)
+				if svcErr != nil {
+					slog.ErrorContext(ctx, "repository get: reading what a delete removes failed; imported_resources omitted",
+						"repository_id", item.ID, "error", svcErr.Error())
+				} else {
+					out.ImportedResources = PresentImportedResources(impact, item.Name)
+				}
+			}
+			return out, nil
 		},
 	}
 	handlers.HandleGet(w, r, cfg)
@@ -317,10 +338,27 @@ func (h *repositoryHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		Action: func() (interface{}, *errors.ServiceError) {
 			id := mux.Vars(r)["id"]
 			ctx := r.Context()
-			if _, svcErr := h.authorize(ctx, id, caller.canDelete, denyDelete); svcErr != nil {
+			c, svcErr := h.access.resolve(ctx)
+			if svcErr != nil {
 				return nil, svcErr
 			}
-			if err := h.service.Delete(ctx, id); err != nil {
+			// Check the caller before the delete takes its lock, and again
+			// against the Repository as read under the lock, so a change of
+			// owners that commits in between is honored.
+			check := func(found *Repository) *errors.ServiceError {
+				if !c.canDelete(found) {
+					return errors.Forbidden("%s", denyDelete)
+				}
+				return nil
+			}
+			found, svcErr := h.service.Get(ctx, id)
+			if svcErr != nil {
+				return nil, svcErr
+			}
+			if svcErr := check(found); svcErr != nil {
+				return nil, svcErr
+			}
+			if err := h.service.DeleteAs(ctx, id, check); err != nil {
 				return nil, err
 			}
 			return nil, nil

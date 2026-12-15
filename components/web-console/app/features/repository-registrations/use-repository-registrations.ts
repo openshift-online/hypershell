@@ -1,6 +1,7 @@
 import { useDebouncedValue } from "@openshift-online/hypershell-gateway-management-ui";
 import {
   keepPreviousData,
+  type QueryClient,
   useMutation,
   useQuery,
   useQueryClient,
@@ -10,6 +11,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
 } from "react";
 
@@ -187,6 +189,75 @@ export function useRepositoryRegistration(repositoryId: string) {
     request = { status: "waiting" };
   }
   return { query, request, startPolling };
+}
+
+/**
+ * The delete request (WEB-REPO-08, WEB-REPO-16). It is never retried
+ * automatically.
+ */
+export function useDeleteRepositoryRegistration(repositoryId: string) {
+  const operations = useRepositoryRegistrationOperations();
+  return useMutation({
+    mutationFn: () => operations.deleteRepositoryRegistration(repositoryId),
+    retry: false,
+  });
+}
+
+/** The cache changes of a delete result (WEB-REPO-08). */
+export interface RepositoryDeleteCache {
+  /**
+   * After `204` or `404`: removes the detail query and invalidates the list
+   * queries. Call it only when nothing else observes the detail query any
+   * more: the delete modal calls it as it unmounts, after the list page closed
+   * it, or after the route change away from the detail page unmounted that
+   * page and its detail observer.
+   */
+  forget: (repositoryId: string) => Promise<void>;
+  /**
+   * After `403`, `409` `repository_in_use`, `503`
+   * `repository_delete_incomplete`, or no response: refetches the detail
+   * query and, when asked, the list queries.
+   */
+  refresh: (repositoryId: string, options: { lists: boolean }) => Promise<void>;
+}
+
+/**
+ * The cache changes of a delete result. The functions keep their identity for
+ * one query client, so an effect can depend on them.
+ */
+export function useRepositoryDeleteCache(): RepositoryDeleteCache {
+  const queryClient = useQueryClient();
+  return useMemo(() => createRepositoryDeleteCache(queryClient), [queryClient]);
+}
+
+function createRepositoryDeleteCache(
+  queryClient: QueryClient,
+): RepositoryDeleteCache {
+  return {
+    forget: (repositoryId) => {
+      queryClient.removeQueries({
+        exact: true,
+        queryKey: repositoryRegistrationQueryKeys.detail(repositoryId),
+      });
+      return queryClient.invalidateQueries({
+        queryKey: repositoryRegistrationQueryKeys.lists(),
+      });
+    },
+    refresh: async (repositoryId, options) => {
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: repositoryRegistrationQueryKeys.detail(repositoryId),
+        }),
+        ...(options.lists
+          ? [
+              queryClient.invalidateQueries({
+                queryKey: repositoryRegistrationQueryKeys.lists(),
+              }),
+            ]
+          : []),
+      ]);
+    },
+  };
 }
 
 export type VerifyNowMessage =
