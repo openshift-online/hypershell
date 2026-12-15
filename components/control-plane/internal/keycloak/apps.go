@@ -1,0 +1,114 @@
+package keycloak
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+)
+
+// NewAppsClient uses the caller's verified transport for the Keycloak broker.
+func NewAppsClient(server, realm, id, secret string, transport *http.Client) *Client {
+	c := NewClient(server, realm, id, secret)
+	c.httpClient = transport
+	return c
+}
+
+// ReconcileAppRedirects only owns callback URLs on explicitly marked clients.
+// The broker's existing scopes, login flow and credentials remain untouched.
+func (c *Client) ReconcileAppRedirects(ctx context.Context, id, installation string, urls []string) error {
+	uid, err := c.getClientUUID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if uid == "" {
+		return errors.New("unknown application client")
+	}
+	path := fmt.Sprintf("/admin/realms/%s/clients/%s", c.realm, uid)
+	raw, err := c.doRequest(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return err
+	}
+	var rep map[string]any
+	if err = json.Unmarshal(raw, &rep); err != nil {
+		return err
+	}
+	attrs, _ := rep["attributes"].(map[string]any)
+	if attrs["hypershell.installation"] != installation || rep["publicClient"] != false || rep["clientId"] != id {
+		return errors.New("application client ownership mismatch")
+	}
+	current := []string{}
+	uris, _ := rep["redirectUris"].([]any)
+	for _, uri := range uris {
+		if s, ok := uri.(string); ok {
+			current = append(current, s)
+		}
+	}
+	slices.Sort(current)
+	if slices.Equal(current, urls) {
+		return nil
+	}
+	rep["redirectUris"] = urls
+	delete(rep, "secret")
+	body, err := json.Marshal(rep)
+	if err != nil {
+		return err
+	}
+	_, err = c.doRequest(ctx, http.MethodPut, path, body)
+	return err
+}
+
+// EnsureAppClient creates a confidential browser-only client. Existing clients
+// must carry the installation ownership marker before their secret is read.
+func (c *Client) EnsureAppClient(ctx context.Context, id, installation string) (string, error) {
+	uid, err := c.getClientUUID(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if uid == "" {
+		body, err := json.Marshal(map[string]any{"clientId": id, "protocol": "openid-connect", "enabled": true, "publicClient": false, "standardFlowEnabled": true, "directAccessGrantsEnabled": false, "serviceAccountsEnabled": false, "implicitFlowEnabled": false, "redirectUris": []string{}, "attributes": map[string]string{"hypershell.installation": installation, "pkce.code.challenge.method": "S256"}})
+		if err != nil {
+			return "", err
+		}
+		if _, err = c.doRequest(ctx, http.MethodPost, "/admin/realms/"+c.realm+"/clients", body); err != nil {
+			return "", err
+		}
+		uid, err = c.getClientUUID(ctx, id)
+		if err != nil || uid == "" {
+			return "", errors.New("application client not ready")
+		}
+	}
+	if err = c.checkAppOwner(ctx, uid, id, installation); err != nil {
+		return "", err
+	}
+	return c.getClientSecret(ctx, uid)
+}
+
+func (c *Client) checkAppOwner(ctx context.Context, uid, id, installation string) error {
+	raw, err := c.doRequest(ctx, http.MethodGet, "/admin/realms/"+c.realm+"/clients/"+uid, nil)
+	if err != nil {
+		return err
+	}
+	var rep struct {
+		ClientID     string `json:"clientId"`
+		Attributes   map[string]string
+		PublicClient bool
+	}
+	if json.Unmarshal(raw, &rep) != nil || rep.Attributes["hypershell.installation"] != installation || rep.ClientID != id || rep.PublicClient {
+		return errors.New("application client ownership mismatch")
+	}
+	return nil
+}
+
+func (c *Client) DeleteAppClient(ctx context.Context, id, installation string) error {
+	uid, err := c.getClientUUID(ctx, id)
+	if err != nil || uid == "" {
+		return err
+	}
+	if err = c.checkAppOwner(ctx, uid, id, installation); err != nil {
+		return err
+	}
+	return c.deleteClientByUUID(ctx, uid)
+}

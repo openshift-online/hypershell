@@ -127,10 +127,14 @@ docs/Repository.md
 docs/RepositoryList.md
 docs/RepositoryPatchRequest.md
 docs/RepositoryPullRequest.md
+docs/RestartServiceSandbox202Response.md
 docs/Role.md
 docs/RoleBinding.md
 docs/RoleBindingList.md
 docs/RoleList.md
+docs/SandboxService.md
+docs/SandboxServiceInventory.md
+docs/SandboxServicePatch.md
 docs/SandboxTemplate.md
 docs/SandboxTemplateList.md
 docs/SandboxTemplatePatchRequest.md
@@ -138,6 +142,8 @@ docs/SecretSource.md
 docs/SecretSourceList.md
 docs/SecretSourceMaterialUploadRequest.md
 docs/SecretSourcePatchRequest.md
+docs/ServiceRestartRequest.md
+docs/ServiceSupervisor.md
 docs/User.md
 docs/UserList.md
 docs/WorkspaceMembership.md
@@ -266,10 +272,14 @@ model_repository.go
 model_repository_list.go
 model_repository_patch_request.go
 model_repository_pull_request.go
+model_restart_service_sandbox_202_response.go
 model_role.go
 model_role_binding.go
 model_role_binding_list.go
 model_role_list.go
+model_sandbox_service.go
+model_sandbox_service_inventory.go
+model_sandbox_service_patch.go
 model_sandbox_template.go
 model_sandbox_template_list.go
 model_sandbox_template_patch_request.go
@@ -277,6 +287,8 @@ model_secret_source.go
 model_secret_source_list.go
 model_secret_source_material_upload_request.go
 model_secret_source_patch_request.go
+model_service_restart_request.go
+model_service_supervisor.go
 model_user.go
 model_user_list.go
 model_workspace_membership.go

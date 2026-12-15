@@ -81,6 +81,7 @@ message Gateway {
   // x-hypershell-import-commit-sha metadata of an import write, never from a
   // request body. Empty for a resource created through the REST API.
   optional string source_commit_sha = 35;
+  bool service_discovery_enabled = 36;
 }
 
 message CreateGatewayRequest {
@@ -272,7 +273,40 @@ message WatchGatewaysResponse {
   string resource_id = 3;
 }
 
+// A complete supervisor snapshot and its installation-bound policy reply.
+message SandboxService {
+  string host = 1;
+  string workspace = 2;
+  string sandbox = 3;
+  string name = 4;
+  string version = 5;
+  int64 expires_unix = 6;
+  bool public_access = 7;
+}
+// An observed, running default-workspace supervisor without an app listener.
+// version binds a sandbox ID and pod UID, never an address or credential.
+message SupervisorRestart {
+  string sandbox = 1;
+  string version = 2;
+  string state = 3;
+  string operation = 4;
+  bool restart_allowed = 5;
+}
+message SyncServicesRequest {
+  string namespace = 1;
+  bool connected = 2;
+  repeated SandboxService services = 3;
+  string domain = 4;
+  repeated SupervisorRestart missing_listeners = 5;
+  SupervisorRestart result = 6;
+}
+message SyncServicesResponse {
+  bool enabled = 1;
+  repeated SandboxService services = 2;
+  SupervisorRestart restart = 3;
+}
 service GatewayService {
+  rpc SyncServices(SyncServicesRequest) returns (SyncServicesResponse);
   rpc GetGateway(GetGatewayRequest) returns (GetGatewayResponse);
   rpc CreateGateway(CreateGatewayRequest) returns (CreateGatewayResponse);
   rpc UpdateGateway(UpdateGatewayRequest) returns (UpdateGatewayResponse);

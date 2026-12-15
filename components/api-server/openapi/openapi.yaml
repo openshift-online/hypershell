@@ -32,6 +32,14 @@ paths:
     $ref: 'openapi.managedClusters.yaml#/paths/~1api~1hypershell~1v1~1managed_clusters~1registration'
   /api/hypershell/v1/managed_clusters/{id}:
     $ref: 'openapi.managedClusters.yaml#/paths/~1api~1hypershell~1v1~1managed_clusters~1{id}'
+  /api/hypershell/v1/services:
+    $ref: 'openapi.gateways.yaml#/paths/~1api~1hypershell~1v1~1services'
+  /api/hypershell/v1/gateways/{id}/services:
+    $ref: 'openapi.gateways.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{id}~1services'
+  /api/hypershell/v1/gateways/{id}/services/restart:
+    $ref: 'openapi.gateways.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{id}~1services~1restart'
+  /api/hypershell/v1/gateways/{id}/services/{service_id}:
+    $ref: 'openapi.gateways.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{id}~1services~1{service_id}'
   /api/hypershell/v1/gateways:
     $ref: 'openapi.gateways.yaml#/paths/~1api~1hypershell~1v1~1gateways'
   /api/hypershell/v1/gateways/placement-availability:
@@ -210,6 +218,16 @@ components:
       $ref: 'openapi.managedClusters.yaml#/components/schemas/ManagedClusterRegistrationResponse'
     Gateway:
       $ref: 'openapi.gateways.yaml#/components/schemas/Gateway'
+    SandboxService:
+      $ref: 'openapi.gateways.yaml#/components/schemas/SandboxService'
+    ServiceSupervisor:
+      $ref: 'openapi.gateways.yaml#/components/schemas/ServiceSupervisor'
+    ServiceRestartRequest:
+      $ref: 'openapi.gateways.yaml#/components/schemas/ServiceRestartRequest'
+    SandboxServicePatch:
+      $ref: 'openapi.gateways.yaml#/components/schemas/SandboxServicePatch'
+    SandboxServiceInventory:
+      $ref: 'openapi.gateways.yaml#/components/schemas/SandboxServiceInventory'
     GatewayList:
       $ref: 'openapi.gateways.yaml#/components/schemas/GatewayList'
     GatewayPatchRequest:

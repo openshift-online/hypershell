@@ -304,9 +304,10 @@ type Gateway struct {
 	// commit"). Read-only: the API server sets it only from the
 	// x-hypershell-import-commit-sha metadata of an import write, never from a
 	// request body. Empty for a resource created through the REST API.
-	SourceCommitSha *string `protobuf:"bytes,35,opt,name=source_commit_sha,json=sourceCommitSha,proto3,oneof" json:"source_commit_sha,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	SourceCommitSha         *string `protobuf:"bytes,35,opt,name=source_commit_sha,json=sourceCommitSha,proto3,oneof" json:"source_commit_sha,omitempty"`
+	ServiceDiscoveryEnabled bool    `protobuf:"varint,36,opt,name=service_discovery_enabled,json=serviceDiscoveryEnabled,proto3" json:"service_discovery_enabled,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *Gateway) Reset() {
@@ -533,6 +534,13 @@ func (x *Gateway) GetSourceCommitSha() string {
 		return *x.SourceCommitSha
 	}
 	return ""
+}
+
+func (x *Gateway) GetServiceDiscoveryEnabled() bool {
+	if x != nil {
+		return x.ServiceDiscoveryEnabled
+	}
+	return false
 }
 
 type CreateGatewayRequest struct {
@@ -1997,6 +2005,321 @@ func (x *WatchGatewaysResponse) GetResourceId() string {
 	return ""
 }
 
+// A complete supervisor snapshot and its installation-bound policy reply.
+type SandboxService struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Host          string                 `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
+	Workspace     string                 `protobuf:"bytes,2,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Sandbox       string                 `protobuf:"bytes,3,opt,name=sandbox,proto3" json:"sandbox,omitempty"`
+	Name          string                 `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
+	Version       string                 `protobuf:"bytes,5,opt,name=version,proto3" json:"version,omitempty"`
+	ExpiresUnix   int64                  `protobuf:"varint,6,opt,name=expires_unix,json=expiresUnix,proto3" json:"expires_unix,omitempty"`
+	PublicAccess  bool                   `protobuf:"varint,7,opt,name=public_access,json=publicAccess,proto3" json:"public_access,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SandboxService) Reset() {
+	*x = SandboxService{}
+	mi := &file_hypershell_v1_gateways_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SandboxService) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SandboxService) ProtoMessage() {}
+
+func (x *SandboxService) ProtoReflect() protoreflect.Message {
+	mi := &file_hypershell_v1_gateways_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SandboxService.ProtoReflect.Descriptor instead.
+func (*SandboxService) Descriptor() ([]byte, []int) {
+	return file_hypershell_v1_gateways_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *SandboxService) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *SandboxService) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *SandboxService) GetSandbox() string {
+	if x != nil {
+		return x.Sandbox
+	}
+	return ""
+}
+
+func (x *SandboxService) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *SandboxService) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *SandboxService) GetExpiresUnix() int64 {
+	if x != nil {
+		return x.ExpiresUnix
+	}
+	return 0
+}
+
+func (x *SandboxService) GetPublicAccess() bool {
+	if x != nil {
+		return x.PublicAccess
+	}
+	return false
+}
+
+// An observed, running default-workspace supervisor without an app listener.
+// version binds a sandbox ID and pod UID, never an address or credential.
+type SupervisorRestart struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Sandbox        string                 `protobuf:"bytes,1,opt,name=sandbox,proto3" json:"sandbox,omitempty"`
+	Version        string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	State          string                 `protobuf:"bytes,3,opt,name=state,proto3" json:"state,omitempty"`
+	Operation      string                 `protobuf:"bytes,4,opt,name=operation,proto3" json:"operation,omitempty"`
+	RestartAllowed bool                   `protobuf:"varint,5,opt,name=restart_allowed,json=restartAllowed,proto3" json:"restart_allowed,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *SupervisorRestart) Reset() {
+	*x = SupervisorRestart{}
+	mi := &file_hypershell_v1_gateways_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SupervisorRestart) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SupervisorRestart) ProtoMessage() {}
+
+func (x *SupervisorRestart) ProtoReflect() protoreflect.Message {
+	mi := &file_hypershell_v1_gateways_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SupervisorRestart.ProtoReflect.Descriptor instead.
+func (*SupervisorRestart) Descriptor() ([]byte, []int) {
+	return file_hypershell_v1_gateways_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *SupervisorRestart) GetSandbox() string {
+	if x != nil {
+		return x.Sandbox
+	}
+	return ""
+}
+
+func (x *SupervisorRestart) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *SupervisorRestart) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *SupervisorRestart) GetOperation() string {
+	if x != nil {
+		return x.Operation
+	}
+	return ""
+}
+
+func (x *SupervisorRestart) GetRestartAllowed() bool {
+	if x != nil {
+		return x.RestartAllowed
+	}
+	return false
+}
+
+type SyncServicesRequest struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Namespace        string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	Connected        bool                   `protobuf:"varint,2,opt,name=connected,proto3" json:"connected,omitempty"`
+	Services         []*SandboxService      `protobuf:"bytes,3,rep,name=services,proto3" json:"services,omitempty"`
+	Domain           string                 `protobuf:"bytes,4,opt,name=domain,proto3" json:"domain,omitempty"`
+	MissingListeners []*SupervisorRestart   `protobuf:"bytes,5,rep,name=missing_listeners,json=missingListeners,proto3" json:"missing_listeners,omitempty"`
+	Result           *SupervisorRestart     `protobuf:"bytes,6,opt,name=result,proto3" json:"result,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *SyncServicesRequest) Reset() {
+	*x = SyncServicesRequest{}
+	mi := &file_hypershell_v1_gateways_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyncServicesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyncServicesRequest) ProtoMessage() {}
+
+func (x *SyncServicesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_hypershell_v1_gateways_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyncServicesRequest.ProtoReflect.Descriptor instead.
+func (*SyncServicesRequest) Descriptor() ([]byte, []int) {
+	return file_hypershell_v1_gateways_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *SyncServicesRequest) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
+}
+
+func (x *SyncServicesRequest) GetConnected() bool {
+	if x != nil {
+		return x.Connected
+	}
+	return false
+}
+
+func (x *SyncServicesRequest) GetServices() []*SandboxService {
+	if x != nil {
+		return x.Services
+	}
+	return nil
+}
+
+func (x *SyncServicesRequest) GetDomain() string {
+	if x != nil {
+		return x.Domain
+	}
+	return ""
+}
+
+func (x *SyncServicesRequest) GetMissingListeners() []*SupervisorRestart {
+	if x != nil {
+		return x.MissingListeners
+	}
+	return nil
+}
+
+func (x *SyncServicesRequest) GetResult() *SupervisorRestart {
+	if x != nil {
+		return x.Result
+	}
+	return nil
+}
+
+type SyncServicesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Enabled       bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	Services      []*SandboxService      `protobuf:"bytes,2,rep,name=services,proto3" json:"services,omitempty"`
+	Restart       *SupervisorRestart     `protobuf:"bytes,3,opt,name=restart,proto3" json:"restart,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SyncServicesResponse) Reset() {
+	*x = SyncServicesResponse{}
+	mi := &file_hypershell_v1_gateways_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyncServicesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyncServicesResponse) ProtoMessage() {}
+
+func (x *SyncServicesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_hypershell_v1_gateways_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyncServicesResponse.ProtoReflect.Descriptor instead.
+func (*SyncServicesResponse) Descriptor() ([]byte, []int) {
+	return file_hypershell_v1_gateways_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *SyncServicesResponse) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+func (x *SyncServicesResponse) GetServices() []*SandboxService {
+	if x != nil {
+		return x.Services
+	}
+	return nil
+}
+
+func (x *SyncServicesResponse) GetRestart() *SupervisorRestart {
+	if x != nil {
+		return x.Restart
+	}
+	return nil
+}
+
 var File_hypershell_v1_gateways_proto protoreflect.FileDescriptor
 
 const file_hypershell_v1_gateways_proto_rawDesc = "" +
@@ -2011,7 +2334,7 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\tplacement\"f\n" +
 	"\x1bCapabilitySelectorPlacement\x12\x1a\n" +
 	"\bselector\x18\x01 \x03(\tR\bselector\x12+\n" +
-	"\x11excluded_selector\x18\x02 \x03(\tR\x10excludedSelector\"\x84\f\n" +
+	"\x11excluded_selector\x18\x02 \x03(\tR\x10excludedSelector\"\xc0\f\n" +
 	"\aGateway\x12:\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
@@ -2045,7 +2368,8 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\x0fdedicated_route\x18  \x01(\bH\x11R\x0ededicatedRoute\x88\x01\x01\x12,\n" +
 	"\x0fdeployed_bundle\x18! \x01(\tH\x12R\x0edeployedBundle\x88\x01\x01\x12(\n" +
 	"\rtarget_bundle\x18\" \x01(\tH\x13R\ftargetBundle\x88\x01\x01\x12/\n" +
-	"\x11source_commit_sha\x18# \x01(\tH\x14R\x0fsourceCommitSha\x88\x01\x01B\x0f\n" +
+	"\x11source_commit_sha\x18# \x01(\tH\x14R\x0fsourceCommitSha\x88\x01\x01\x12:\n" +
+	"\x19service_discovery_enabled\x18$ \x01(\bR\x17serviceDiscoveryEnabledB\x0f\n" +
 	"\r_external_dnsB\v\n" +
 	"\t_tls_modeB\x0f\n" +
 	"\r_service_typeB\t\n" +
@@ -2203,14 +2527,40 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\x04type\x18\x01 \x01(\x0e2\x18.hypershell.v1.EventTypeR\x04type\x120\n" +
 	"\agateway\x18\x02 \x01(\v2\x16.hypershell.v1.GatewayR\agateway\x12\x1f\n" +
 	"\vresource_id\x18\x03 \x01(\tR\n" +
-	"resourceId*\xfc\x01\n" +
+	"resourceId\"\xd2\x01\n" +
+	"\x0eSandboxService\x12\x12\n" +
+	"\x04host\x18\x01 \x01(\tR\x04host\x12\x1c\n" +
+	"\tworkspace\x18\x02 \x01(\tR\tworkspace\x12\x18\n" +
+	"\asandbox\x18\x03 \x01(\tR\asandbox\x12\x12\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\x12\x18\n" +
+	"\aversion\x18\x05 \x01(\tR\aversion\x12!\n" +
+	"\fexpires_unix\x18\x06 \x01(\x03R\vexpiresUnix\x12#\n" +
+	"\rpublic_access\x18\a \x01(\bR\fpublicAccess\"\xa4\x01\n" +
+	"\x11SupervisorRestart\x12\x18\n" +
+	"\asandbox\x18\x01 \x01(\tR\asandbox\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\tR\aversion\x12\x14\n" +
+	"\x05state\x18\x03 \x01(\tR\x05state\x12\x1c\n" +
+	"\toperation\x18\x04 \x01(\tR\toperation\x12'\n" +
+	"\x0frestart_allowed\x18\x05 \x01(\bR\x0erestartAllowed\"\xad\x02\n" +
+	"\x13SyncServicesRequest\x12\x1c\n" +
+	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12\x1c\n" +
+	"\tconnected\x18\x02 \x01(\bR\tconnected\x129\n" +
+	"\bservices\x18\x03 \x03(\v2\x1d.hypershell.v1.SandboxServiceR\bservices\x12\x16\n" +
+	"\x06domain\x18\x04 \x01(\tR\x06domain\x12M\n" +
+	"\x11missing_listeners\x18\x05 \x03(\v2 .hypershell.v1.SupervisorRestartR\x10missingListeners\x128\n" +
+	"\x06result\x18\x06 \x01(\v2 .hypershell.v1.SupervisorRestartR\x06result\"\xa7\x01\n" +
+	"\x14SyncServicesResponse\x12\x18\n" +
+	"\aenabled\x18\x01 \x01(\bR\aenabled\x129\n" +
+	"\bservices\x18\x02 \x03(\v2\x1d.hypershell.v1.SandboxServiceR\bservices\x12:\n" +
+	"\arestart\x18\x03 \x01(\v2 .hypershell.v1.SupervisorRestartR\arestart*\xfc\x01\n" +
 	"\x1bProvisioningConditionStatus\x12-\n" +
 	")PROVISIONING_CONDITION_STATUS_UNSPECIFIED\x10\x00\x12)\n" +
 	"%PROVISIONING_CONDITION_STATUS_PENDING\x10\x01\x12-\n" +
 	")PROVISIONING_CONDITION_STATUS_IN_PROGRESS\x10\x02\x12*\n" +
 	"&PROVISIONING_CONDITION_STATUS_COMPLETE\x10\x03\x12(\n" +
-	"$PROVISIONING_CONDITION_STATUS_FAILED\x10\x042\xef\b\n" +
-	"\x0eGatewayService\x12Q\n" +
+	"$PROVISIONING_CONDITION_STATUS_FAILED\x10\x042\xc8\t\n" +
+	"\x0eGatewayService\x12W\n" +
+	"\fSyncServices\x12\".hypershell.v1.SyncServicesRequest\x1a#.hypershell.v1.SyncServicesResponse\x12Q\n" +
 	"\n" +
 	"GetGateway\x12 .hypershell.v1.GetGatewayRequest\x1a!.hypershell.v1.GetGatewayResponse\x12Z\n" +
 	"\rCreateGateway\x12#.hypershell.v1.CreateGatewayRequest\x1a$.hypershell.v1.CreateGatewayResponse\x12Z\n" +
@@ -2237,7 +2587,7 @@ func file_hypershell_v1_gateways_proto_rawDescGZIP() []byte {
 }
 
 var file_hypershell_v1_gateways_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_hypershell_v1_gateways_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
+var file_hypershell_v1_gateways_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
 var file_hypershell_v1_gateways_proto_goTypes = []any{
 	(ProvisioningConditionStatus)(0),         // 0: hypershell.v1.ProvisioningConditionStatus
 	(*ProvisioningCondition)(nil),            // 1: hypershell.v1.ProvisioningCondition
@@ -2267,55 +2617,66 @@ var file_hypershell_v1_gateways_proto_goTypes = []any{
 	(*DeleteGatewayResponse)(nil),            // 25: hypershell.v1.DeleteGatewayResponse
 	(*WatchGatewaysRequest)(nil),             // 26: hypershell.v1.WatchGatewaysRequest
 	(*WatchGatewaysResponse)(nil),            // 27: hypershell.v1.WatchGatewaysResponse
-	(*ObjectReference)(nil),                  // 28: hypershell.v1.ObjectReference
-	(*timestamppb.Timestamp)(nil),            // 29: google.protobuf.Timestamp
-	(*ListMeta)(nil),                         // 30: hypershell.v1.ListMeta
-	(EventType)(0),                           // 31: hypershell.v1.EventType
+	(*SandboxService)(nil),                   // 28: hypershell.v1.SandboxService
+	(*SupervisorRestart)(nil),                // 29: hypershell.v1.SupervisorRestart
+	(*SyncServicesRequest)(nil),              // 30: hypershell.v1.SyncServicesRequest
+	(*SyncServicesResponse)(nil),             // 31: hypershell.v1.SyncServicesResponse
+	(*ObjectReference)(nil),                  // 32: hypershell.v1.ObjectReference
+	(*timestamppb.Timestamp)(nil),            // 33: google.protobuf.Timestamp
+	(*ListMeta)(nil),                         // 34: hypershell.v1.ListMeta
+	(EventType)(0),                           // 35: hypershell.v1.EventType
 }
 var file_hypershell_v1_gateways_proto_depIdxs = []int32{
 	0,  // 0: hypershell.v1.ProvisioningCondition.condition_status:type_name -> hypershell.v1.ProvisioningConditionStatus
 	3,  // 1: hypershell.v1.GatewayPlacementIntent.capability_selector:type_name -> hypershell.v1.CapabilitySelectorPlacement
-	28, // 2: hypershell.v1.Gateway.metadata:type_name -> hypershell.v1.ObjectReference
+	32, // 2: hypershell.v1.Gateway.metadata:type_name -> hypershell.v1.ObjectReference
 	1,  // 3: hypershell.v1.Gateway.provisioning_conditions:type_name -> hypershell.v1.ProvisioningCondition
 	2,  // 4: hypershell.v1.CreateGatewayRequest.placement:type_name -> hypershell.v1.GatewayPlacementIntent
 	4,  // 5: hypershell.v1.CreateGatewayResponse.gateway:type_name -> hypershell.v1.Gateway
 	4,  // 6: hypershell.v1.GetGatewayResponse.gateway:type_name -> hypershell.v1.Gateway
 	1,  // 7: hypershell.v1.UpdateGatewayRequest.provisioning_conditions:type_name -> hypershell.v1.ProvisioningCondition
 	4,  // 8: hypershell.v1.UpdateGatewayResponse.gateway:type_name -> hypershell.v1.Gateway
-	29, // 9: hypershell.v1.SandboxEvent.first_observed_at:type_name -> google.protobuf.Timestamp
-	29, // 10: hypershell.v1.SandboxEvent.last_observed_at:type_name -> google.protobuf.Timestamp
+	33, // 9: hypershell.v1.SandboxEvent.first_observed_at:type_name -> google.protobuf.Timestamp
+	33, // 10: hypershell.v1.SandboxEvent.last_observed_at:type_name -> google.protobuf.Timestamp
 	15, // 11: hypershell.v1.ReportSandboxEventsRequest.events:type_name -> hypershell.v1.SandboxEvent
 	4,  // 12: hypershell.v1.ListGatewaysResponse.items:type_name -> hypershell.v1.Gateway
-	30, // 13: hypershell.v1.ListGatewaysResponse.metadata:type_name -> hypershell.v1.ListMeta
-	31, // 14: hypershell.v1.WatchGatewaysResponse.type:type_name -> hypershell.v1.EventType
+	34, // 13: hypershell.v1.ListGatewaysResponse.metadata:type_name -> hypershell.v1.ListMeta
+	35, // 14: hypershell.v1.WatchGatewaysResponse.type:type_name -> hypershell.v1.EventType
 	4,  // 15: hypershell.v1.WatchGatewaysResponse.gateway:type_name -> hypershell.v1.Gateway
-	7,  // 16: hypershell.v1.GatewayService.GetGateway:input_type -> hypershell.v1.GetGatewayRequest
-	5,  // 17: hypershell.v1.GatewayService.CreateGateway:input_type -> hypershell.v1.CreateGatewayRequest
-	9,  // 18: hypershell.v1.GatewayService.UpdateGateway:input_type -> hypershell.v1.UpdateGatewayRequest
-	20, // 19: hypershell.v1.GatewayService.DeleteGateway:input_type -> hypershell.v1.DeleteGatewayRequest
-	23, // 20: hypershell.v1.GatewayService.ListGateways:input_type -> hypershell.v1.ListGatewaysRequest
-	26, // 21: hypershell.v1.GatewayService.WatchGateways:input_type -> hypershell.v1.WatchGatewaysRequest
-	11, // 22: hypershell.v1.GatewayService.AdjustActiveSandboxCount:input_type -> hypershell.v1.AdjustActiveSandboxCountRequest
-	13, // 23: hypershell.v1.GatewayService.SetActiveSandboxCount:input_type -> hypershell.v1.SetActiveSandboxCountRequest
-	16, // 24: hypershell.v1.GatewayService.ReportSandboxEvents:input_type -> hypershell.v1.ReportSandboxEventsRequest
-	18, // 25: hypershell.v1.GatewayService.SetGatewayVersion:input_type -> hypershell.v1.SetGatewayVersionRequest
-	21, // 26: hypershell.v1.GatewayService.FinalizeGatewayDeletion:input_type -> hypershell.v1.FinalizeGatewayDeletionRequest
-	8,  // 27: hypershell.v1.GatewayService.GetGateway:output_type -> hypershell.v1.GetGatewayResponse
-	6,  // 28: hypershell.v1.GatewayService.CreateGateway:output_type -> hypershell.v1.CreateGatewayResponse
-	10, // 29: hypershell.v1.GatewayService.UpdateGateway:output_type -> hypershell.v1.UpdateGatewayResponse
-	25, // 30: hypershell.v1.GatewayService.DeleteGateway:output_type -> hypershell.v1.DeleteGatewayResponse
-	24, // 31: hypershell.v1.GatewayService.ListGateways:output_type -> hypershell.v1.ListGatewaysResponse
-	27, // 32: hypershell.v1.GatewayService.WatchGateways:output_type -> hypershell.v1.WatchGatewaysResponse
-	12, // 33: hypershell.v1.GatewayService.AdjustActiveSandboxCount:output_type -> hypershell.v1.AdjustActiveSandboxCountResponse
-	14, // 34: hypershell.v1.GatewayService.SetActiveSandboxCount:output_type -> hypershell.v1.SetActiveSandboxCountResponse
-	17, // 35: hypershell.v1.GatewayService.ReportSandboxEvents:output_type -> hypershell.v1.ReportSandboxEventsResponse
-	19, // 36: hypershell.v1.GatewayService.SetGatewayVersion:output_type -> hypershell.v1.SetGatewayVersionResponse
-	22, // 37: hypershell.v1.GatewayService.FinalizeGatewayDeletion:output_type -> hypershell.v1.FinalizeGatewayDeletionResponse
-	27, // [27:38] is the sub-list for method output_type
-	16, // [16:27] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	28, // 16: hypershell.v1.SyncServicesRequest.services:type_name -> hypershell.v1.SandboxService
+	29, // 17: hypershell.v1.SyncServicesRequest.missing_listeners:type_name -> hypershell.v1.SupervisorRestart
+	29, // 18: hypershell.v1.SyncServicesRequest.result:type_name -> hypershell.v1.SupervisorRestart
+	28, // 19: hypershell.v1.SyncServicesResponse.services:type_name -> hypershell.v1.SandboxService
+	29, // 20: hypershell.v1.SyncServicesResponse.restart:type_name -> hypershell.v1.SupervisorRestart
+	30, // 21: hypershell.v1.GatewayService.SyncServices:input_type -> hypershell.v1.SyncServicesRequest
+	7,  // 22: hypershell.v1.GatewayService.GetGateway:input_type -> hypershell.v1.GetGatewayRequest
+	5,  // 23: hypershell.v1.GatewayService.CreateGateway:input_type -> hypershell.v1.CreateGatewayRequest
+	9,  // 24: hypershell.v1.GatewayService.UpdateGateway:input_type -> hypershell.v1.UpdateGatewayRequest
+	20, // 25: hypershell.v1.GatewayService.DeleteGateway:input_type -> hypershell.v1.DeleteGatewayRequest
+	23, // 26: hypershell.v1.GatewayService.ListGateways:input_type -> hypershell.v1.ListGatewaysRequest
+	26, // 27: hypershell.v1.GatewayService.WatchGateways:input_type -> hypershell.v1.WatchGatewaysRequest
+	11, // 28: hypershell.v1.GatewayService.AdjustActiveSandboxCount:input_type -> hypershell.v1.AdjustActiveSandboxCountRequest
+	13, // 29: hypershell.v1.GatewayService.SetActiveSandboxCount:input_type -> hypershell.v1.SetActiveSandboxCountRequest
+	16, // 30: hypershell.v1.GatewayService.ReportSandboxEvents:input_type -> hypershell.v1.ReportSandboxEventsRequest
+	18, // 31: hypershell.v1.GatewayService.SetGatewayVersion:input_type -> hypershell.v1.SetGatewayVersionRequest
+	21, // 32: hypershell.v1.GatewayService.FinalizeGatewayDeletion:input_type -> hypershell.v1.FinalizeGatewayDeletionRequest
+	31, // 33: hypershell.v1.GatewayService.SyncServices:output_type -> hypershell.v1.SyncServicesResponse
+	8,  // 34: hypershell.v1.GatewayService.GetGateway:output_type -> hypershell.v1.GetGatewayResponse
+	6,  // 35: hypershell.v1.GatewayService.CreateGateway:output_type -> hypershell.v1.CreateGatewayResponse
+	10, // 36: hypershell.v1.GatewayService.UpdateGateway:output_type -> hypershell.v1.UpdateGatewayResponse
+	25, // 37: hypershell.v1.GatewayService.DeleteGateway:output_type -> hypershell.v1.DeleteGatewayResponse
+	24, // 38: hypershell.v1.GatewayService.ListGateways:output_type -> hypershell.v1.ListGatewaysResponse
+	27, // 39: hypershell.v1.GatewayService.WatchGateways:output_type -> hypershell.v1.WatchGatewaysResponse
+	12, // 40: hypershell.v1.GatewayService.AdjustActiveSandboxCount:output_type -> hypershell.v1.AdjustActiveSandboxCountResponse
+	14, // 41: hypershell.v1.GatewayService.SetActiveSandboxCount:output_type -> hypershell.v1.SetActiveSandboxCountResponse
+	17, // 42: hypershell.v1.GatewayService.ReportSandboxEvents:output_type -> hypershell.v1.ReportSandboxEventsResponse
+	19, // 43: hypershell.v1.GatewayService.SetGatewayVersion:output_type -> hypershell.v1.SetGatewayVersionResponse
+	22, // 44: hypershell.v1.GatewayService.FinalizeGatewayDeletion:output_type -> hypershell.v1.FinalizeGatewayDeletionResponse
+	33, // [33:45] is the sub-list for method output_type
+	21, // [21:33] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_hypershell_v1_gateways_proto_init() }
@@ -2338,7 +2699,7 @@ func file_hypershell_v1_gateways_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_hypershell_v1_gateways_proto_rawDesc), len(file_hypershell_v1_gateways_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   27,
+			NumMessages:   31,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

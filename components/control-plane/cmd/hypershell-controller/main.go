@@ -24,6 +24,7 @@ import (
 	provisionerpb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/provisioner/v1"
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/secretstore"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/apps"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/auth"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/config"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/defaultworkspace"
@@ -177,6 +178,36 @@ func main() {
 	// (the reconciler) exactly as before.
 	if len(os.Args) > 1 && os.Args[1] == "probe" {
 		runProbe()
+		return
+	}
+
+	if len(os.Args) == 2 && os.Args[1] == "apps-list" {
+		if err := apps.ListLocalServices(os.Stdout); err != nil {
+			fatal("Listing services", "error", err)
+		}
+		return
+	}
+	if len(os.Args) == 5 && os.Args[1] == "apps-access" {
+		if err := apps.SetLocalAccess(os.Args[2], os.Args[3], os.Args[4]); err != nil {
+			fatal("Changing local application access", "error", err)
+		}
+		return
+	}
+	// Run just the ingress loop for isolated integration testing.
+	if len(os.Args) == 3 && os.Args[1] == "apps" {
+		ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		defer cancel()
+		rc, err := rest.InClusterConfig()
+		if err != nil {
+			fatal("Loading cluster configuration", "error", err)
+		}
+		kube, err := kubernetes.NewForConfig(rc)
+		if err != nil {
+			fatal("Creating Kubernetes client", "error", err)
+		}
+		if err := apps.Run(ctx, kube, os.Args[2], nil, nil, "", nil); err != nil {
+			fatal("Running apps reconciler", "error", err)
+		}
 		return
 	}
 
@@ -835,6 +866,23 @@ func main() {
 		slog.InfoContext(ctx, "Repository import reconciler launched (event-driven via Repository watch)", "interval", cfg.RepositoryImportInterval)
 	} else {
 		slog.InfoContext(ctx, "Repository import reconciler disabled", "setting", "HYPERSHELL_REPOSITORY_IMPORT_ENABLED=false")
+	}
+
+	if path := os.Getenv("HYPERSHELL_APPS_CONFIG"); path != "" && clientset != nil {
+		supervise("application discovery", func(ctx context.Context) error {
+			// Keep discovery reads off the provisioning and health clients' rate limiter.
+			appConfig := rest.CopyConfig(k8sConfig)
+			appConfig.QPS, appConfig.Burst = 15, 30
+			appClient, err := kubernetes.NewForConfig(appConfig)
+			if err != nil {
+				return err
+			}
+			var restart apps.RestartSandbox
+			if defaultWorkspaceBootstrapper.Configured() {
+				restart = defaultWorkspaceBootstrapper.RestartForListener
+			}
+			return apps.Run(ctx, appClient, path, conn, dynamicClient, clusterID, restart)
+		})
 	}
 
 	// The continuous gateway health reconciler keeps each Gateway's phase and

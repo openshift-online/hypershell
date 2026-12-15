@@ -115,7 +115,12 @@ function GatewayDetailClusterName({ gateway }: { gateway: GatewayConnection }) {
 }
 
 export type GatewayDetailTab =
-  "connection" | "details" | "policies" | "user-access" | "service-accounts";
+  | "services"
+  | "connection"
+  | "details"
+  | "policies"
+  | "user-access"
+  | "service-accounts";
 
 export type GatewayDetailAttention =
   | "gateway-health"
@@ -142,6 +147,7 @@ export function toGatewayDetailAttention(
 const gatewayDetailTabs: readonly GatewayDetailTab[] = [
   "details",
   "connection",
+  "services",
   "user-access",
   "service-accounts",
   "policies",
@@ -157,6 +163,7 @@ export function toGatewayDetailTab(
 }
 
 export interface GatewayPageProps {
+  services?: React.ReactNode;
   activeTab?: GatewayDetailTab;
   attention?: GatewayDetailAttention;
   gateway?: GatewayRecord;
@@ -175,7 +182,33 @@ export interface GatewayPageProps {
   serviceAccountCollectionState?: OpenShellGatewayServiceAccountListRequest;
 }
 
+function servicesTab(
+  id: string,
+  active: GatewayDetailTab,
+  content: React.ReactNode,
+) {
+  return (
+    <Tab
+      eventKey="services"
+      title={
+        <TabTitleText>
+          <FormattedMessage
+            id="gateway.tab.services"
+            description="Services exposed through the selected gateway"
+            defaultMessage="Services"
+          />
+        </TabTitleText>
+      }
+    >
+      <div key={id} style={{ paddingTop: "1rem" }}>
+        {active === "services" ? content : null}
+      </div>
+    </Tab>
+  );
+}
+
 export function GatewayPage({
+  services: panel,
   activeTab,
   attention,
   gateway,
@@ -193,7 +226,7 @@ export function GatewayPage({
   const { gateways, navigation } = useGatewayUi();
   const trackConsoleWait = useConsoleWaitTracker();
   const [localTab, setLocalTab] = useState<GatewayDetailTab>("details");
-  const currentTab = activeTab ?? localTab;
+  const requested = activeTab ?? localTab;
   // The service-accounts tab may register a guard while it holds an
   // unrecoverable one-time secret. Consulting it here prevents a tab switch from
   // silently unmounting the dialog and discarding that secret. The same guard is
@@ -258,6 +291,11 @@ export function GatewayPage({
     },
     refetchIntervalInBackground: false,
   });
+  const services = (gateway ?? gatewayQuery.data)?.canManageServices
+    ? panel
+    : undefined;
+  const currentTab =
+    requested === "services" && !services ? "details" : requested;
   // The Connection tab's sandbox command uses the fleet default resources
   // from the effective policies read (WEB-GLIS-11, WEB-GLIS-26.02).
   const connectionPoliciesQuery = useQuery({
@@ -769,6 +807,7 @@ export function GatewayPage({
               </StackItem>
             </Stack>
           </Tab>
+          {!!services && servicesTab(gatewayId, currentTab, services)}
           <Tab
             eventKey="user-access"
             title={

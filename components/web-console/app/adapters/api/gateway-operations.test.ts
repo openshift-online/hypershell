@@ -62,6 +62,8 @@ function gateway(overrides: Partial<Gateway> = {}): Gateway {
   return {
     active_sandbox_count: 0,
     can_delete: false,
+    can_manage_services: false,
+    service_discovery_enabled: true,
     can_edit: false,
     cluster_id: "",
     console_address: "",

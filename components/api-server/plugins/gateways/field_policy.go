@@ -54,7 +54,8 @@ var gatewayFieldOwnership = map[string]gatewayFieldClass{
 	"workspace_mode":  fieldUserWritable,
 
 	// Platform-admin desired state.
-	"target_bundle": fieldPlatformAdmin, // create-only, operator value only, gated by gateway:operator-workspace-creator (OSG-OPWS-01); otherwise server-defaulted to managed and immutable
+	"service_discovery_enabled": fieldPlatformAdmin,
+	"target_bundle":             fieldPlatformAdmin, // create-only, operator value only, gated by gateway:operator-workspace-creator (OSG-OPWS-01); otherwise server-defaulted to managed and immutable
 
 	// Platform-managed (control-plane-only desired workload spec).
 	"external_dns":      fieldPlatformManaged,
@@ -95,6 +96,9 @@ var gatewayFieldOwnership = map[string]gatewayFieldClass{
 // phase/status server-side for an awaiting-placement gateway; a caller-supplied observed
 // field is rejected earlier, at the request boundary.
 func gatewayCreateWorkloadViolation(g *Gateway) string {
+	if g.ServiceDiscoveryEnabled {
+		return "service_discovery_enabled"
+	}
 	switch {
 	case g.ExternalDns != nil:
 		return "external_dns"
@@ -140,6 +144,13 @@ func enforceGatewayFieldPolicyUpdate(ctx context.Context, kind rbac.GatewayWrite
 	// target_bundle is checked before the control-plane bypass: only a
 	// platform:admin REST caller, marked by the handler, may change it
 	// (SEC-RBAC-36). Re-sending the stored value is a no-op.
+	// A control-plane status replacement does not carry the service exposure setting.
+	if kind == rbac.GatewayWriterControlPlane {
+		incoming.ServiceDiscoveryEnabled = current.ServiceDiscoveryEnabled
+	}
+	if current.ServiceDiscoveryEnabled != incoming.ServiceDiscoveryEnabled && ctx.Value(serviceManagerKey{}) != true {
+		return errors.Forbidden("service_discovery_enabled requires gateway:owner or gateway:admin")
+	}
 	if !strEq(current.TargetBundle, incoming.TargetBundle) && !targetBundleWriterFromContext(ctx) {
 		return errors.Forbidden("field %q can be changed only by a platform:admin caller", "target_bundle")
 	}

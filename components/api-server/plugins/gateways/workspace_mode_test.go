@@ -246,3 +246,40 @@ func TestGatewayWorkspaceModeBackfillMigration(t *testing.T) {
 	err := g2.Exec("UPDATE gateways SET workspace_mode = NULL WHERE id = ?", current.ID).Error
 	Expect(err).To(HaveOccurred(), "workspace_mode must be NOT NULL after the backfill")
 }
+
+// Verifies: OSG-ROUT-18.08
+func TestServiceDiscoveryUpgrade(t *testing.T) {
+	h, _ := test.RegisterIntegration(t)
+	db := h.Env().Database.SessionFactory.New(context.Background())
+	service := gateways.Service(&environments.Environment().Services)
+	type legacy struct {
+		ID, Mode   string
+		Generation int64
+	}
+	var existing []legacy
+	for _, mode := range []string{"shared", "managed", "operator"} {
+		gw, err := service.Create(controlPlaneWriteContext(), &gateways.Gateway{Name: "upgrade-" + mode, ClusterId: "test-cluster_id", WorkspaceMode: &mode})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(gw.ServiceDiscoveryEnabled).To(Equal(mode == "managed"))
+		existing = append(existing, legacy{gw.ID, mode, gw.Generation})
+	}
+	// Reproduce the last schema before the feature without replacing gateways.
+	Expect(db.Exec("DROP TABLE gateway_services; ALTER TABLE gateways DROP COLUMN service_discovery_enabled; DELETE FROM migrations WHERE id IN ('2026121415000001','2026121415000002')").Error).To(Succeed())
+	Expect(rhtrexdb.Migrate(db)).To(Succeed())
+	for _, prev := range existing {
+		var got gateways.Gateway
+		Expect(db.First(&got, "id = ?", prev.ID).Error).To(Succeed())
+		Expect(*got.WorkspaceMode).To(Equal(prev.Mode))
+		Expect(got.ServiceDiscoveryEnabled).To(Equal(prev.Mode == "managed"))
+		want := prev.Generation
+		if prev.Mode == "managed" {
+			want++
+		}
+		Expect(got.Generation).To(Equal(want))
+	}
+	Expect(db.Exec("UPDATE gateways SET service_discovery_enabled=false WHERE id=?", existing[1].ID).Error).To(Succeed())
+	Expect(rhtrexdb.Migrate(db)).To(Succeed())
+	var enabled bool
+	Expect(db.Raw("SELECT service_discovery_enabled FROM gateways WHERE id=?", existing[1].ID).Row().Scan(&enabled)).To(Succeed())
+	Expect(enabled).To(BeFalse())
+}

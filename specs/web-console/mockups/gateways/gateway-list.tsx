@@ -37,7 +37,7 @@ import { useId, useState } from "react";
 import { IntlProvider } from "react-intl";
 
 import { ProvisionGatewayButton } from "../common/provision-gateway-button";
-import { MockupShell } from "../shell/mockup-template";
+
 import {
   GatewayBulkSelectControl,
   GatewayConnectionCommandModal,
@@ -53,17 +53,19 @@ export type GatewayBulkScenario =
 
 type Gateway = GatewayConnection & {
   created: string;
+  exposedServiceCount?: number;
 };
 
 const gateways: Gateway[] = [
   {
     activeSandboxCount: 3,
+    exposedServiceCount: 4,
     canDelete: true,
     clusterId: "cluster-ibm-public",
     clusterName: "Cluster East",
     clusterType: "IBM Public",
     consoleUrl: "https://console.dev.example.com",
-    created: "Oct 29, 2026, 9:41 AM",
+    created: "Oct 29, 2026",
     createdBy: "kim-developer",
     endpoint: "https://gw-openshell-87adafc506ea322b.gw.localhost:443",
     gatewayVersion: "1.8.0",
@@ -74,12 +76,13 @@ const gateways: Gateway[] = [
   },
   {
     activeSandboxCount: 1,
+    exposedServiceCount: 0,
     canDelete: true,
     clusterId: "cluster-aws-vpn",
     clusterName: "Cluster North",
     clusterType: "AWS VPN",
     consoleUrl: "https://console.prod.example.com",
-    created: "Oct 28, 2026, 4:12 PM",
+    created: "Oct 28, 2026",
     createdBy: "alex-operator",
     endpoint: "https://gw-openshell-4lelb22e872df3c5.gw.localhost:443",
     gatewayVersion: "1.8.0",
@@ -95,7 +98,7 @@ const gateways: Gateway[] = [
     clusterName: "Cluster South",
     clusterType: "IBM Public Kata",
     consoleUrl: "https://console.staging.example.com",
-    created: "Sep 22, 2026, 11:03 AM",
+    created: "Sep 22, 2026",
     createdBy: "casey-platform",
     endpoint: "https://gw-openshell-9f4b40e1c471c047.gw.localhost:443",
     gatewayVersion: "1.7.4",
@@ -226,7 +229,6 @@ function GatewayToolbar({
                 ? "Filter by name, status, endpoint, or created by"
                 : "Filter by name, status, or endpoint"
             }
-            style={{ width: "22rem" }}
           />
         </ToolbarItem>
         {showBulkControls ? (
@@ -284,8 +286,6 @@ function GatewayPagination({
     <Pagination
       isCompact
       itemCount={itemCount}
-      itemsEnd={itemCount}
-      itemsStart={itemCount ? 1 : 0}
       page={1}
       perPage={20}
       perPageOptions={[
@@ -294,6 +294,9 @@ function GatewayPagination({
         { title: "50", value: 50 },
         { title: "100", value: 100 },
       ]}
+      titles={{
+        paginationAriaLabel: `OpenShell Gateways ${variant} pagination`,
+      }}
       variant={variant}
     />
   );
@@ -421,25 +424,36 @@ function LoadedGatewayList({
         <Thead>
           <Tr>
             <Th modifier="fitContent" screenReaderText="Row selection" />
-            <Th sort={{ columnIndex: 0, onSort, sortBy: {} }} width={25}>
+            <Th
+              sort={{ columnIndex: 0, onSort, sortBy: {} }}
+              width={isPlatformAdmin ? undefined : 25}
+            >
               Gateway name
             </Th>
             <Th sort={{ columnIndex: 1, onSort, sortBy: {} }} width={15}>
               Sandboxes
             </Th>
-            <Th sort={{ columnIndex: 2, onSort, sortBy: {} }} width={15}>
+            <Th width={isPlatformAdmin ? undefined : 10}>Services</Th>
+            <Th
+              sort={{ columnIndex: 3, onSort, sortBy: {} }}
+              width={isPlatformAdmin ? undefined : 15}
+            >
               Status
             </Th>
-            <Th sort={{ columnIndex: 3, onSort, sortBy: {} }} width={10}>
+            <Th
+              sort={{ columnIndex: 4, onSort, sortBy: {} }}
+              width={isPlatformAdmin ? undefined : 10}
+            >
               Version
             </Th>
-            <Th sort={{ columnIndex: 4, onSort, sortBy }} width={20}>
+            <Th
+              sort={{ columnIndex: 5, onSort, sortBy }}
+              width={isPlatformAdmin ? undefined : 20}
+            >
               Created
             </Th>
             {isPlatformAdmin ? (
-              <Th sort={{ columnIndex: 5, onSort, sortBy: {} }} width={15}>
-                Created by
-              </Th>
+              <Th sort={{ columnIndex: 6, onSort, sortBy: {} }}>Created by</Th>
             ) : null}
             <Th screenReaderText="Actions" />
           </Tr>
@@ -454,16 +468,20 @@ function LoadedGatewayList({
                   isSelected={selectedSet.has(gateway.name)}
                 />
               </Td>
-              <Td dataLabel="Name">
+              <Td dataLabel="Gateway name">
                 <Button
+                  variant="link"
+                  isInline
                   component="a"
                   href={`/gateways/${gateway.name}`}
-                  variant="link"
                 >
                   {gateway.name}
                 </Button>
               </Td>
               <Td dataLabel="Sandboxes">{gateway.activeSandboxCount ?? 0}</Td>
+              <Td dataLabel="Services">
+                {gateway.exposedServiceCount ?? "Not available"}
+              </Td>
               <Td dataLabel="Status">
                 <HealthStatus
                   appearance={
@@ -616,31 +634,5 @@ export function GatewayListPageSurface({
         />
       </PageSection>
     </IntlProvider>
-  );
-}
-
-export function GatewayListMockup({
-  bulk = "none",
-  isPlatformAdmin = false,
-  state,
-  connectionModalGateway,
-  ownershipFilterOn = false,
-}: {
-  bulk?: GatewayBulkScenario;
-  isPlatformAdmin?: boolean;
-  state: GatewayListState;
-  connectionModalGateway?: string;
-  ownershipFilterOn?: boolean;
-}) {
-  return (
-    <MockupShell activeSection="gateways">
-      <GatewayListPageSurface
-        bulk={bulk}
-        connectionModalGateway={connectionModalGateway}
-        isPlatformAdmin={isPlatformAdmin}
-        ownershipFilterOn={ownershipFilterOn}
-        state={state}
-      />
-    </MockupShell>
   );
 }

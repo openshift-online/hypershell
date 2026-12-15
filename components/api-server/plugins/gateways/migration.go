@@ -666,3 +666,22 @@ func migrationAddSourceCommit() *gormigrate.Migration {
 		},
 	}
 }
+
+func migrationGatewayServices() *gormigrate.Migration {
+	return &gormigrate.Migration{ID: "2026121415000001", Migrate: func(tx *gorm.DB) error {
+		return tx.Exec(`ALTER TABLE gateways ADD COLUMN service_discovery_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+ UPDATE gateways SET service_discovery_enabled = TRUE, generation = generation + 1 WHERE deleted_at IS NULL AND workspace_mode = 'managed';
+ CREATE TABLE gateway_services (gateway_id text PRIMARY KEY REFERENCES gateways(id) ON DELETE CASCADE,
+ connected boolean NOT NULL DEFAULT false, seen timestamptz NOT NULL, items text NOT NULL DEFAULT '[]')`).Error
+	}, Rollback: func(tx *gorm.DB) error {
+		return tx.Exec(`DROP TABLE gateway_services; ALTER TABLE gateways DROP COLUMN service_discovery_enabled`).Error
+	}}
+}
+
+func migrationSupervisorRestart() *gormigrate.Migration {
+	return &gormigrate.Migration{ID: "2026121415000002", Migrate: func(tx *gorm.DB) error {
+		return tx.Exec("ALTER TABLE gateway_services ADD COLUMN supervisors text NOT NULL DEFAULT '[]', ADD COLUMN restart text NOT NULL DEFAULT '{}'").Error
+	}, Rollback: func(tx *gorm.DB) error {
+		return tx.Exec("ALTER TABLE gateway_services DROP COLUMN restart, DROP COLUMN supervisors").Error
+	}}
+}

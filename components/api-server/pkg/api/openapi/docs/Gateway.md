@@ -24,12 +24,14 @@ Name | Type | Description | Notes
 **ConsoleAddress** | Pointer to **string** | Web console address populated by the control plane | [optional] [readonly]
 **GatewayVersion** | Pointer to **string** | Runtime version from the last successful gateway health response | [optional] [readonly]
 **DeployedBundle** | Pointer to **string** | Control-plane build (release bundle name, or controller image) that ran the last successful provisioning pass (PLAT-DATA-34) | [optional] [readonly]
+**ServiceDiscoveryEnabled** | Pointer to **bool** | Direct supervisor service discovery. Defaults on for new and pre-existing managed gateways only. Only owners and administrators of the target gateway may change this setting. | [optional]
 **TargetBundle** | Pointer to **string** | Release bundle a platform administrator wants this gateway to run, \&quot;&lt;bundle&gt;[#&lt;token&gt;]\&quot;; the token only forces a reapply, and \&quot;current\&quot; means the controller&#39;s own bundle (PLAT-DATA-33). Set through GatewayPatchRequest by platform:admin only. | [optional] [readonly]
 **Oidc** | Pointer to **string** | JSON-encoded OIDC authentication configuration (auto-populated by Keycloak provisioning) | [optional] [readonly]
 **Route** | Pointer to **string** | JSON-encoded route configuration; platform-managed, control-plane-only (PLAT-DATA-23). The optional certificate sub-key (an empty object) marks a gateway opted in to dedicated per-gateway certificate provisioning; it is provision-time only and cannot be added, removed, or changed after creation. | [optional] [readonly]
 **DedicatedRoute** | Pointer to **bool** | Whether the gateway requested the dedicated per-gateway route and wildcard certificate path at creation. | [optional] [readonly]
 **CredentialDriver** | Pointer to **string** | JSON-encoded credential storage driver configuration; platform-managed, control-plane-only (PLAT-DATA-23) | [optional] [readonly]
 **WorkspaceMode** | Pointer to **string** | How the OpenShell Kubernetes driver maps workspaces to namespaces. \&quot;shared\&quot; places all sandboxes in the gateway namespace; \&quot;managed\&quot; auto-creates per-workspace namespaces; \&quot;operator\&quot; uses pre-provisioned namespaces. Platform-managed (PLAT-DATA-23): the API server defaults it to \&quot;managed\&quot; at create, and no caller can set or change it. Always present on a stored gateway. | [optional] [readonly]
+**ExposedServiceCount** | Pointer to **int32** | Unexpired public and protected services on this gateway at list time. Omitted without service management access or a fresh managed inventory. | [optional] [readonly]
 **ActiveSandboxCount** | Pointer to **int32** | Number of active (Running or Pending) agent sandboxes observed in the gateway namespace by the control plane | [optional] [readonly]
 **ProvisioningConditions** | Pointer to [**[]GatewayAllOfProvisioningConditions**](GatewayAllOfProvisioningConditions.md) | Ordered list of provisioning conditions describing sub-phase progress | [optional] [readonly]
 **CreatedBy** | Pointer to **string** | Display name of the gateway creator, computed at read time from the oldest live gateway:owner binding (PLAT-DATA-36). The username for a human creator, or the current PlatformServiceAccount name when the creator is a platform service account. Absent when the gateway has no live owner. | [optional] [readonly]
@@ -38,6 +40,7 @@ Name | Type | Description | Notes
 **ObservedGeneration** | Pointer to **int64** | Generation the control plane last successfully applied; converged when equal to generation | [optional] [readonly]
 **RepositoryId** | Pointer to **string** | Repository that owns this gateway through the control-plane .hypershell import. Null for gateways created directly through the REST API or hsctl apply. Set server-side; read-only in the client contract. | [optional] [readonly]
 **SourceCommitSha** | Pointer to **NullableString** | The 40-hex commit from which the declarative .hypershell import last created or changed this resource (PLAT-DATA-11, \&quot;Source commit\&quot;). Null for a resource created directly through the REST API or hsctl apply. Set server-side from the import metadata only; read-only in the client contract. | [optional] [readonly]
+**CanManageServices** | Pointer to **bool** | Whether the caller is an owner or administrator of this gateway and can manage service exposure. | [optional] [readonly]
 **CanDelete** | Pointer to **bool** | Whether the authenticated caller is authorized to delete this gateway (gateway owner or platform admin). Advertised so clients can disable a delete affordance the API would reject; the server remains authoritative. | [optional] [readonly]
 **CanEdit** | Pointer to **bool** | Whether the authenticated caller is authorized to modify this gateway (PATCH, e.g. rename) -- gateway owner or admin. Advertised so clients can disable an edit affordance the API would reject; the server remains authoritative. | [optional] [readonly]
 
@@ -545,6 +548,31 @@ SetDeployedBundle sets DeployedBundle field to given value.
 
 HasDeployedBundle returns a boolean if a field has been set.
 
+### GetServiceDiscoveryEnabled
+
+`func (o *Gateway) GetServiceDiscoveryEnabled() bool`
+
+GetServiceDiscoveryEnabled returns the ServiceDiscoveryEnabled field if non-nil, zero value otherwise.
+
+### GetServiceDiscoveryEnabledOk
+
+`func (o *Gateway) GetServiceDiscoveryEnabledOk() (*bool, bool)`
+
+GetServiceDiscoveryEnabledOk returns a tuple with the ServiceDiscoveryEnabled field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetServiceDiscoveryEnabled
+
+`func (o *Gateway) SetServiceDiscoveryEnabled(v bool)`
+
+SetServiceDiscoveryEnabled sets ServiceDiscoveryEnabled field to given value.
+
+### HasServiceDiscoveryEnabled
+
+`func (o *Gateway) HasServiceDiscoveryEnabled() bool`
+
+HasServiceDiscoveryEnabled returns a boolean if a field has been set.
+
 ### GetTargetBundle
 
 `func (o *Gateway) GetTargetBundle() string`
@@ -694,6 +722,31 @@ SetWorkspaceMode sets WorkspaceMode field to given value.
 `func (o *Gateway) HasWorkspaceMode() bool`
 
 HasWorkspaceMode returns a boolean if a field has been set.
+
+### GetExposedServiceCount
+
+`func (o *Gateway) GetExposedServiceCount() int32`
+
+GetExposedServiceCount returns the ExposedServiceCount field if non-nil, zero value otherwise.
+
+### GetExposedServiceCountOk
+
+`func (o *Gateway) GetExposedServiceCountOk() (*int32, bool)`
+
+GetExposedServiceCountOk returns a tuple with the ExposedServiceCount field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetExposedServiceCount
+
+`func (o *Gateway) SetExposedServiceCount(v int32)`
+
+SetExposedServiceCount sets ExposedServiceCount field to given value.
+
+### HasExposedServiceCount
+
+`func (o *Gateway) HasExposedServiceCount() bool`
+
+HasExposedServiceCount returns a boolean if a field has been set.
 
 ### GetActiveSandboxCount
 
@@ -905,6 +958,31 @@ HasSourceCommitSha returns a boolean if a field has been set.
 `func (o *Gateway) UnsetSourceCommitSha()`
 
 UnsetSourceCommitSha ensures that no value is present for SourceCommitSha, not even an explicit nil
+### GetCanManageServices
+
+`func (o *Gateway) GetCanManageServices() bool`
+
+GetCanManageServices returns the CanManageServices field if non-nil, zero value otherwise.
+
+### GetCanManageServicesOk
+
+`func (o *Gateway) GetCanManageServicesOk() (*bool, bool)`
+
+GetCanManageServicesOk returns a tuple with the CanManageServices field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetCanManageServices
+
+`func (o *Gateway) SetCanManageServices(v bool)`
+
+SetCanManageServices sets CanManageServices field to given value.
+
+### HasCanManageServices
+
+`func (o *Gateway) HasCanManageServices() bool`
+
+HasCanManageServices returns a boolean if a field has been set.
+
 ### GetCanDelete
 
 `func (o *Gateway) GetCanDelete() bool`

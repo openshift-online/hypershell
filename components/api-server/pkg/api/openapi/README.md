@@ -126,6 +126,7 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**GetGatewayEffectivePolicies**](docs/DefaultAPI.md#getgatewayeffectivepolicies) | **Get** /api/hypershell/v1/gateways/{gateway_id}/effective_policies | Read the platform policies, fleet defaults, global mode, and audit findings for one gateway
 *DefaultAPI* | [**GetGatewayPlacementAvailability**](docs/DefaultAPI.md#getgatewayplacementavailability) | **Post** /api/hypershell/v1/gateways/placement-availability | Returns current placement eligibility for a batch of selectors
 *DefaultAPI* | [**GetGatewayServiceAccount**](docs/DefaultAPI.md#getgatewayserviceaccount) | **Get** /api/hypershell/v1/gateways/{gateway_id}/service_accounts/{service_account_id} | Get an OpenShell gateway service account
+*DefaultAPI* | [**GetGatewayServices**](docs/DefaultAPI.md#getgatewayservices) | **Get** /api/hypershell/v1/gateways/{id}/services | Get discovery state and services for a gateway
 *DefaultAPI* | [**GetInferenceRoute**](docs/DefaultAPI.md#getinferenceroute) | **Get** /api/hypershell/ext/inference_routes/{id} | Get an inference route by ID
 *DefaultAPI* | [**GetManagedCluster**](docs/DefaultAPI.md#getmanagedcluster) | **Get** /api/hypershell/v1/managed_clusters/{id} | Get an managedCluster by id
 *DefaultAPI* | [**GetMetadata**](docs/DefaultAPI.md#getmetadata) | **Get** /api/hypershell/v1/metadata | Service metadata
@@ -165,6 +166,7 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**ListRepositories**](docs/DefaultAPI.md#listrepositories) | **Get** /api/hypershell/ext/repositories | Returns a list of repositories
 *DefaultAPI* | [**ListRoleBindings**](docs/DefaultAPI.md#listrolebindings) | **Get** /api/hypershell/v1/role_bindings | List role bindings
 *DefaultAPI* | [**ListRoles**](docs/DefaultAPI.md#listroles) | **Get** /api/hypershell/v1/roles | List all roles
+*DefaultAPI* | [**ListSandboxServices**](docs/DefaultAPI.md#listsandboxservices) | **Get** /api/hypershell/v1/services | List live sandbox services across gateways
 *DefaultAPI* | [**ListSandboxTemplates**](docs/DefaultAPI.md#listsandboxtemplates) | **Get** /api/hypershell/ext/sandbox_templates | Returns a list of sandbox templates
 *DefaultAPI* | [**ListSecretSources**](docs/DefaultAPI.md#listsecretsources) | **Get** /api/hypershell/ext/secret_sources | Returns a list of secret sources
 *DefaultAPI* | [**ListUsers**](docs/DefaultAPI.md#listusers) | **Get** /api/hypershell/v1/users | List registered users
@@ -173,6 +175,7 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**RegeneratePlatformServiceAccountSecret**](docs/DefaultAPI.md#regenerateplatformserviceaccountsecret) | **Post** /api/hypershell/v1/platform_service_accounts/{id}/regenerate_secret | Replace the client secret
 *DefaultAPI* | [**RegisterManagedCluster**](docs/DefaultAPI.md#registermanagedcluster) | **Post** /api/hypershell/v1/managed_clusters/registration | Self-register a control plane as a managed cluster
 *DefaultAPI* | [**RemovePlatformServiceAccountOwner**](docs/DefaultAPI.md#removeplatformserviceaccountowner) | **Delete** /api/hypershell/v1/platform_service_accounts/{id}/owners/{user_id} | Remove an owner
+*DefaultAPI* | [**RestartServiceSandbox**](docs/DefaultAPI.md#restartservicesandbox) | **Post** /api/hypershell/v1/gateways/{id}/services/restart | Stop and start a default-workspace sandbox whose supervisor lacks the application listener
 *DefaultAPI* | [**RevokeGatewayAccess**](docs/DefaultAPI.md#revokegatewayaccess) | **Delete** /api/hypershell/v1/gateways/{gateway_id}/access/{user_id} | Revoke a user&#39;s access to a gateway
 *DefaultAPI* | [**RevokeGatewayServiceAccount**](docs/DefaultAPI.md#revokegatewayserviceaccount) | **Post** /api/hypershell/v1/gateways/{gateway_id}/service_accounts/{service_account_id}/revoke | Permanently revoke an OpenShell gateway service account
 *DefaultAPI* | [**SearchGatewayDirectory**](docs/DefaultAPI.md#searchgatewaydirectory) | **Get** /api/hypershell/v1/gateways/{gateway_id}/access/directory | Search the Keycloak realm directory for candidate users
@@ -190,6 +193,7 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**UpdateProviderBinding**](docs/DefaultAPI.md#updateproviderbinding) | **Patch** /api/hypershell/ext/provider_bindings/{id} | Update a provider binding
 *DefaultAPI* | [**UpdateProviderSpec**](docs/DefaultAPI.md#updateproviderspec) | **Patch** /api/hypershell/ext/provider_specs/{id} | Update a provider spec
 *DefaultAPI* | [**UpdateRepository**](docs/DefaultAPI.md#updaterepository) | **Patch** /api/hypershell/ext/repositories/{id} | Update a repository
+*DefaultAPI* | [**UpdateSandboxService**](docs/DefaultAPI.md#updatesandboxservice) | **Patch** /api/hypershell/v1/gateways/{id}/services/{service_id} | Change the sign-in requirement on a current service installation
 *DefaultAPI* | [**UpdateSandboxTemplate**](docs/DefaultAPI.md#updatesandboxtemplate) | **Patch** /api/hypershell/ext/sandbox_templates/{id} | Update a sandbox template
 *DefaultAPI* | [**UpdateSecretSource**](docs/DefaultAPI.md#updatesecretsource) | **Patch** /api/hypershell/ext/secret_sources/{id} | Update a secret source
 *DefaultAPI* | [**UpdateWorkspaceMembership**](docs/DefaultAPI.md#updateworkspacemembership) | **Patch** /api/hypershell/ext/workspace_memberships/{id} | Update a workspace membership
@@ -319,10 +323,14 @@ Class | Method | HTTP request | Description
  - [RepositoryList](docs/RepositoryList.md)
  - [RepositoryPatchRequest](docs/RepositoryPatchRequest.md)
  - [RepositoryPullRequest](docs/RepositoryPullRequest.md)
+ - [RestartServiceSandbox202Response](docs/RestartServiceSandbox202Response.md)
  - [Role](docs/Role.md)
  - [RoleBinding](docs/RoleBinding.md)
  - [RoleBindingList](docs/RoleBindingList.md)
  - [RoleList](docs/RoleList.md)
+ - [SandboxService](docs/SandboxService.md)
+ - [SandboxServiceInventory](docs/SandboxServiceInventory.md)
+ - [SandboxServicePatch](docs/SandboxServicePatch.md)
  - [SandboxTemplate](docs/SandboxTemplate.md)
  - [SandboxTemplateList](docs/SandboxTemplateList.md)
  - [SandboxTemplatePatchRequest](docs/SandboxTemplatePatchRequest.md)
@@ -330,6 +338,8 @@ Class | Method | HTTP request | Description
  - [SecretSourceList](docs/SecretSourceList.md)
  - [SecretSourceMaterialUploadRequest](docs/SecretSourceMaterialUploadRequest.md)
  - [SecretSourcePatchRequest](docs/SecretSourcePatchRequest.md)
+ - [ServiceRestartRequest](docs/ServiceRestartRequest.md)
+ - [ServiceSupervisor](docs/ServiceSupervisor.md)
  - [User](docs/User.md)
  - [UserList](docs/UserList.md)
  - [WorkspaceMembership](docs/WorkspaceMembership.md)
@@ -370,6 +380,3 @@ Each of these functions takes a value of the given basic type and returns a poin
 * `PtrTime`
 
 ## Author
-
-
-

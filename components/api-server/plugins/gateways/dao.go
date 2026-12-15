@@ -154,6 +154,14 @@ func (d *sqlGatewayDao) Replace(ctx context.Context, gateway *Gateway) (*Gateway
 		db.MarkForRollback(ctx, err)
 		return nil, err
 	}
+	// Revoke grants in the exposure update transaction, even if exposure is toggled
+	// back on between two controller heartbeats.
+	if ctx.Value(serviceManagerKey{}) == true && !gateway.ServiceDiscoveryEnabled {
+		if err := g2.Exec("UPDATE gateway_services SET items='[]', supervisors='[]', connected=false WHERE gateway_id=?", gateway.ID).Error; err != nil {
+			db.MarkForRollback(ctx, err)
+			return nil, err
+		}
+	}
 	return gateway, nil
 }
 

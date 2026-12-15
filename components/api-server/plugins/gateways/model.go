@@ -74,7 +74,8 @@ type Gateway struct {
 	// gateway to run, "<bundle>[#<token>]" (data-model.spec.md PLAT-DATA-33).
 	// Desired state, writable by platform:admin only; the control plane applies
 	// it only when the bundle (without the token) is its own.
-	TargetBundle *string `json:"target_bundle"`
+	ServiceDiscoveryEnabled bool    `json:"service_discovery_enabled"`
+	TargetBundle            *string `json:"target_bundle"`
 	// DeployedBundle names the control-plane build that ran the last successful
 	// provisioning pass (PLAT-DATA-34). Control-plane-observed; never advances
 	// generation.

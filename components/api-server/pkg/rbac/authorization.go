@@ -803,6 +803,10 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 		return isGatewayAuthorized(method, gatewayID, bindings)
 	}
 
+	// The service collection handler filters by gateway owner and administrator bindings.
+	if resource == "services" && resourceID == "" && method == http.MethodGet {
+		return true
+	}
 	if resource == "gateways" && gatewayID == "" {
 		// Collection GET is allowed for any authenticated user. The list
 		// handler filters to accessible IDs and returns 200 with an empty

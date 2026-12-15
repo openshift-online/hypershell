@@ -254,6 +254,99 @@ paths:
                 $ref: 'openapi.yaml#/components/schemas/Error'
     parameters:
       - $ref: '#/components/parameters/id'
+  /api/hypershell/v1/services:
+    get:
+      operationId: listSandboxServices
+      summary: List live sandbox services across gateways
+      security:
+      - Bearer: []
+      responses:
+        '200':
+          description: Service inventory
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxServiceInventory'
+        '403':
+          description: Gateway owner or gateway administrator required
+  /api/hypershell/v1/gateways/{id}/services:
+    get:
+      operationId: getGatewayServices
+      summary: Get discovery state and services for a gateway
+      security:
+      - Bearer: []
+      parameters:
+      - $ref: '#/components/parameters/id'
+      responses:
+        '200':
+          description: Service inventory
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxServiceInventory'
+        '403':
+          description: Gateway owner or gateway administrator required
+  /api/hypershell/v1/gateways/{id}/services/restart:
+    post:
+      operationId: restartServiceSandbox
+      summary: Stop and start a default-workspace sandbox whose supervisor lacks the application listener
+      security:
+      - Bearer: []
+      parameters:
+      - $ref: '#/components/parameters/id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceRestartRequest'
+      responses:
+        '202':
+          description: Restart intent recorded. Poll the gateway service inventory for the outcome.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accepted]
+                properties:
+                  accepted:
+                    type: boolean
+        '400':
+          description: Missing target or explicit confirmation
+        '403':
+          description: Gateway owner or gateway administrator required
+        '409':
+          description: Stale supervisor, unavailable discovery or another restart in progress
+        '503':
+          description: Inventory unavailable
+  /api/hypershell/v1/gateways/{id}/services/{service_id}:
+    patch:
+      operationId: updateSandboxService
+      summary: Change the sign-in requirement on a current service installation
+      security:
+      - Bearer: []
+      parameters:
+      - $ref: '#/components/parameters/id'
+      - in: path
+        name: service_id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SandboxServicePatch'
+      responses:
+        '204':
+          description: Desired policy saved. Check applied in the inventory for convergence.
+        '400':
+          description: Invalid update or missing public confirmation
+        '409':
+          description: Service expired or installation changed
+        '403':
+          description: Gateway owner or gateway administrator required
 components:
   schemas:
     # NEW SCHEMA START
@@ -329,6 +422,9 @@ components:
               type: string
               readOnly: true
               description: Control-plane build (release bundle name, or controller image) that ran the last successful provisioning pass (PLAT-DATA-34)
+            service_discovery_enabled:
+              type: boolean
+              description: Direct supervisor service discovery. Defaults on for new and pre-existing managed gateways only. Only owners and administrators of the target gateway may change this setting.
             target_bundle:
               type: string
               readOnly: true
@@ -372,6 +468,11 @@ components:
                 pre-provisioned namespaces. Platform-managed (PLAT-DATA-23): the API
                 server defaults it to "managed" at create, and no caller can set or
                 change it. Always present on a stored gateway.
+            exposed_service_count:
+              type: integer
+              format: int32
+              readOnly: true
+              description: Unexpired public and protected services on this gateway at list time. Omitted without service management access or a fresh managed inventory.
             active_sandbox_count:
               type: integer
               format: int32
@@ -425,6 +526,10 @@ components:
               nullable: true
               readOnly: true
               description: The 40-hex commit from which the declarative .hypershell import last created or changed this resource (PLAT-DATA-11, "Source commit"). Null for a resource created directly through the REST API or hsctl apply. Set server-side from the import metadata only; read-only in the client contract.
+            can_manage_services:
+              type: boolean
+              readOnly: true
+              description: Whether the caller is an owner or administrator of this gateway and can manage service exposure.
             can_delete:
               type: boolean
               readOnly: true
@@ -526,6 +631,116 @@ components:
           items:
             $ref: '#/components/schemas/GatewayPlacementAvailabilityItem'
     # NEW SCHEMA START
+    SandboxService:
+      type: object
+      required:
+      - id
+      - gateway_id
+      - gateway
+      - host
+      - workspace
+      - sandbox
+      - name
+      - version
+      - access
+      - expires_unix
+      - applied
+      properties:
+        id:
+          type: string
+        gateway_id:
+          type: string
+        gateway:
+          type: string
+        host:
+          type: string
+        workspace:
+          type: string
+        sandbox:
+          type: string
+        name:
+          type: string
+        version:
+          type: string
+        access:
+          type: string
+          enum: &id001
+          - authenticated
+          - public
+        expires_unix:
+          type: integer
+          format: int64
+        applied:
+          type: boolean
+    SandboxServicePatch:
+      type: object
+      required:
+      - version
+      - access
+      properties:
+        version:
+          type: string
+        access:
+          type: string
+          enum: *id001
+        confirm:
+          type: boolean
+          description: Required and true for public access.
+    ServiceRestartRequest:
+      type: object
+      required: [sandbox, version, confirm]
+      properties:
+        sandbox:
+          type: string
+        version:
+          type: string
+        confirm:
+          type: boolean
+          description: Must be true after acknowledging sandbox downtime.
+    ServiceSupervisor:
+      type: object
+      required: [sandbox, version]
+      properties:
+        sandbox:
+          type: string
+        version:
+          type: string
+          description: Opaque identity of the observed supervisor.
+        restart_allowed:
+          type: boolean
+          description: True only if the supervisor image matches the configured image.
+        state:
+          type: string
+          enum: [queued, restarting, starting, verifying, ready, failed]
+        at:
+          type: integer
+          format: int64
+    SandboxServiceInventory:
+      type: object
+      required:
+      - state
+      - items
+      properties:
+        missing_listeners:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceSupervisor'
+        restart:
+          $ref: '#/components/schemas/ServiceSupervisor'
+        exposure_enabled:
+          type: boolean
+          description: Desired exposure setting for a scoped inventory, including while discovery is unavailable.
+        state:
+          type: string
+          enum:
+          - enabled
+          - disabled
+          - enabling
+          - unavailable
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SandboxService'
     GatewayList:
     # NEW SCHEMA END
       allOf:
@@ -554,15 +769,15 @@ components:
     # NEW SCHEMA END
       type: object
       description: >-
-        The only user-writable gateway field on update is name (rename). Every other
-        gateway field is platform-managed and control-plane-only; it is not part of the
-        update contract and is rejected if a user or import caller changes it
-        (data-model.spec.md "Requirement: Gateway Field Ownership and Write Policy",
-        PLAT-DATA-23). A platform:admin caller may also set target_bundle
+        Gateway owners and administrators may rename their gateway and change
+        service_discovery_enabled (SEC-RBAC-40). A platform:admin caller may set target_bundle
         (PLAT-DATA-33, SEC-RBAC-36); an empty string clears it.
       properties:
         name:
           type: string
+        service_discovery_enabled:
+          type: boolean
+          description: Direct supervisor service discovery. Defaults on for new and pre-existing managed gateways only. Only owners and administrators of the target gateway may change this setting.
         target_bundle:
           type: string
           description: >-

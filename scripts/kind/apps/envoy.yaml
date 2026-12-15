@@ -1,0 +1,112 @@
+node: {id: apps, cluster: local}
+dynamic_resources:
+  cds_config: &discovery
+    resource_api_version: V3
+    api_config_source:
+      api_type: REST
+      transport_api_version: V3
+      cluster_names: [controller]
+      refresh_delay: 1s
+static_resources:
+  clusters:
+    - name: controller
+      type: STATIC
+      connect_timeout: 1s
+      load_assignment:
+        cluster_name: controller
+        endpoints:
+          - lb_endpoints:
+              - endpoint: {address: {socket_address: {address: 127.0.0.1, port_value: 19002}}}
+    - name: auth
+      type: STATIC
+      connect_timeout: 1s
+      http2_protocol_options: {}
+      load_assignment:
+        cluster_name: auth
+        endpoints:
+          - lb_endpoints:
+              - endpoint: {address: {socket_address: {address: 127.0.0.1, port_value: 19001}}}
+    - name: keycloak
+      type: STATIC
+      connect_timeout: 1s
+      load_assignment:
+        cluster_name: keycloak
+        endpoints:
+          - lb_endpoints:
+              - endpoint: {address: {socket_address: {address: 127.0.0.1, port_value: 8080}}}
+  listeners:
+    - name: apps
+      address: {socket_address: {address: 0.0.0.0, port_value: 8443}}
+      listener_filters:
+        - name: envoy.filters.listener.tls_inspector
+          typed_config: {'@type': type.googleapis.com/envoy.extensions.filters.listener.tls_inspector.v3.TlsInspector}
+      filter_chains:
+        - filter_chain_match: {server_names: ["*.apps.hypershell.localhost"]}
+          transport_socket: &tls
+            name: envoy.transport_sockets.tls
+            typed_config:
+              '@type': type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
+              common_tls_context:
+                tls_params: {tls_minimum_protocol_version: TLSv1_3, ecdh_curves: [X25519MLKEM768]}
+                alpn_protocols: [h2, http/1.1]
+                tls_certificates:
+                  - certificate_chain: {filename: /edge/tls.crt}
+                    private_key: {filename: /edge/tls.key}
+          filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                '@type': type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: apps
+                use_remote_address: true
+                normalize_path: true
+                path_with_escaped_slashes_action: REJECT_REQUEST
+                upgrade_configs: [{upgrade_type: websocket}]
+                rds: {route_config_name: apps, config_source: *discovery}
+                http_filters:
+                  - name: envoy.filters.http.lua
+                    typed_config:
+                      '@type': type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua
+                      default_source_code:
+                        inline_string: |
+                          function envoy_on_request(h)
+                            local headers = h:headers()
+                            local host = string.gsub(headers:get(":authority"), ":443$", "")
+                            if h:streamInfo():requestedServerName() ~= host then
+                              h:respond({[":status"]="421"}, "")
+                              return
+                            end
+                            for _, k in ipairs({"forwarded","x-forwarded-host","x-forwarded-scheme","x-forwarded-uri","x-auth-request-redirect","x-original-url","x-envoy-original-path","x-hypershell-user-id","x-hypershell-name","x-hypershell-email"}) do
+                              headers:remove(k)
+                            end
+                            headers:replace("x-forwarded-proto","https")
+                          end
+                  - name: envoy.filters.http.ext_authz
+                    typed_config:
+                      '@type': type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthz
+                      transport_api_version: V3
+                      failure_mode_allow: false
+                      grpc_service:
+                        envoy_grpc: {cluster_name: auth}
+                        timeout: 5s
+                  - &router
+                    name: envoy.filters.http.router
+                    typed_config: {'@type': type.googleapis.com/envoy.extensions.filters.http.router.v3.Router}
+    - name: local-issuer
+      address: {socket_address: {address: 0.0.0.0, port_value: 8444}}
+      filter_chains:
+        - transport_socket: *tls
+          filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                '@type': type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: keycloak
+                use_remote_address: true
+                route_config:
+                  name: issuer
+                  virtual_hosts:
+                    - name: issuer
+                      domains: ["sso.hypershell.localhost:8444"]
+                      routes:
+                        - match: {prefix: /}
+                          route: {cluster: keycloak}
+                http_filters: [*router]

@@ -219,6 +219,54 @@ describe("gateway shell pages", () => {
     navigateMock.mockResolvedValue(undefined);
   });
 
+  // Verifies: WEB-GLIS-29.03
+  it("mounts the services panel only in its gateway tab", () => {
+    const gateway = {
+      ...previewGateway,
+      canManageServices: true,
+      namespace: "demo",
+    };
+    const panel = "Service from this gateway";
+    renderPage(
+      () => (
+        <GatewayPage
+          gatewayId={gateway.id}
+          gateway={gateway}
+          services={panel}
+        />
+      ),
+      { isPlatformAdmin: false },
+    );
+    expect(screen.queryByText(panel)).toBeNull();
+    const tabs = screen.getAllByRole("tab");
+    const connection = screen.getByRole("tab", { name: "Connection" });
+    const services = screen.getByRole("tab", { name: "Services" });
+    expect(tabs[tabs.indexOf(connection) + 1]).toBe(services);
+    fireEvent.click(services);
+    expect(screen.getByText(panel)).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Details" }));
+    expect(screen.queryByText(panel)).toBeNull();
+  });
+  it("does not expose a service tab or its contents to a non-owner platform administrator via a deep link", () => {
+    const gateway = { ...previewGateway, namespace: "demo" };
+    const panel = "Restricted service";
+    renderPage(
+      () => (
+        <GatewayPage
+          gatewayId={gateway.id}
+          gateway={gateway}
+          activeTab={toGatewayDetailTab("services")}
+          services={panel}
+        />
+      ),
+      { isPlatformAdmin: true },
+    );
+    expect(screen.queryByRole("tab", { name: "Services" })).toBeNull();
+    expect(screen.queryByText(panel)).toBeNull();
+    expect(
+      screen.getByRole("tab", { name: "Details", selected: true }),
+    ).toBeTruthy();
+  });
   // Verifies: OSG-HLTH-06.02
   it("renders gateway details with the shared connection actions", async () => {
     const user = userEvent.setup();
@@ -1475,6 +1523,7 @@ describe("gateway shell pages", () => {
           {
             ...previewGateway,
             activeSandboxCount: 3,
+            exposedServiceCount: 0,
             id: "gw-busy",
             name: "gw-busy",
           },
@@ -1494,6 +1543,12 @@ describe("gateway shell pages", () => {
 
     const idleRow = screen.getByRole("row", { name: /gw-idle/u });
     const sandboxCell = idleRow.querySelector("[data-label='Sandboxes']");
+    expect(busyRow.querySelector("[data-label='Services']")?.textContent).toBe(
+      "0",
+    );
+    expect(idleRow.querySelector("[data-label='Services']")?.textContent).toBe(
+      "Not available",
+    );
     expect(sandboxCell?.textContent).toBe("Not available");
   });
 
@@ -1640,6 +1695,7 @@ describe("gateway shell pages", () => {
     const expectedColumns = [
       { name: "Gateway name", width: "25%" },
       { name: "Sandboxes", width: "15%" },
+      { name: "Services", width: "10%" },
       { name: "Status", width: "15%" },
       { name: "Version", width: "10%" },
       { name: "Created", width: "20%" },

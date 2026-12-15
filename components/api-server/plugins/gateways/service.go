@@ -184,6 +184,7 @@ func (s *sqlGatewayService) Create(ctx context.Context, gateway *Gateway) (*Gate
 	if svcErr := applyGatewayWorkspaceCreateDefault(gateway); svcErr != nil {
 		return nil, svcErr
 	}
+	gateway.ServiceDiscoveryEnabled = gateway.supportsServices()
 	gateway.CaptureTraceContext(ctx)
 	gateway, err := s.gatewayDao.Create(ctx, gateway)
 	if err != nil {
@@ -382,6 +383,7 @@ func desiredStateChanged(current, next *Gateway) bool {
 		!jsonEq(current.Route, next.Route) ||
 		!strEq(current.CredentialDriver, next.CredentialDriver) ||
 		!strEq(current.WorkspaceMode, next.WorkspaceMode) ||
+		current.ServiceDiscoveryEnabled != next.ServiceDiscoveryEnabled ||
 		!strEq(current.TargetBundle, next.TargetBundle)
 }
 

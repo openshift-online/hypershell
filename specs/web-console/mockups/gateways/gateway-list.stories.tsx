@@ -1,6 +1,17 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
-import { GatewayListMockup } from "./gateway-list";
+import { GatewayListPageSurface } from "./gateway-list";
+import { MockupShell } from "../shell/mockup-template";
+import type { ComponentProps } from "react";
+function GatewayListMockup(
+  props: ComponentProps<typeof GatewayListPageSurface>,
+) {
+  return (
+    <MockupShell activeSection="gateways">
+      <GatewayListPageSurface {...props} />
+    </MockupShell>
+  );
+}
 
 const meta = {
   title: "Mockups/Gateways/Gateway list",

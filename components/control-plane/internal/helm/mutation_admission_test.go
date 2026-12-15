@@ -67,7 +67,7 @@ func TestBuild_MutationAdmissionLimit(t *testing.T) {
 		if got := section["mutation_admission_limit_per_caller"]; got != uint32(10000) {
 			t.Errorf("mutation_admission_limit_per_caller = %v (%T), want 10000", got, got)
 		}
-		if section["enable_gateway_service_routing"] != true {
+		if section["enable_gateway_service_routing"] != false {
 			t.Errorf("enable_gateway_service_routing lost: %v", section)
 		}
 	})
