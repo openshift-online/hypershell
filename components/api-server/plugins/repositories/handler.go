@@ -274,10 +274,27 @@ func (h *repositoryHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		Action: func() (interface{}, *errors.ServiceError) {
 			id := mux.Vars(r)["id"]
 			ctx := r.Context()
-			if _, svcErr := h.authorize(ctx, id, caller.canDelete, denyDelete); svcErr != nil {
+			c, svcErr := h.access.resolve(ctx)
+			if svcErr != nil {
 				return nil, svcErr
 			}
-			if err := h.service.Delete(ctx, id); err != nil {
+			// Check the caller before the delete takes its lock, and again
+			// against the Repository as read under the lock, so a change of
+			// owners that commits in between is honored.
+			check := func(found *Repository) *errors.ServiceError {
+				if !c.canDelete(found) {
+					return errors.Forbidden("%s", denyDelete)
+				}
+				return nil
+			}
+			found, svcErr := h.service.Get(ctx, id)
+			if svcErr != nil {
+				return nil, svcErr
+			}
+			if svcErr := check(found); svcErr != nil {
+				return nil, svcErr
+			}
+			if err := h.service.DeleteAs(ctx, id, check); err != nil {
 				return nil, err
 			}
 			return nil, nil

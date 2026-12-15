@@ -791,15 +791,17 @@ func (r *RepositoryReconciler) heldRepositoryIDs() []string {
 
 // deletedDuringPass reports whether errs holds an import write that the API
 // server refused because Repository repoID was deleted while the pass ran. The
-// API server serializes the delete of a Repository with its import writes and
-// refuses a write for a deleted Repository with PermissionDenied (data-model.spec.md,
-// PLAT-DATA-46 "Import writes"); a PermissionDenied is taken for a delete only
-// when a read of the Repository then finds it gone. A failed read is not a
-// delete: the pass then reports its errors as before.
+// API server serializes the delete of a Repository with its import writes: a
+// write while the delete runs is Unavailable, and a write for a deleted
+// Repository is PermissionDenied (data-model.spec.md, PLAT-DATA-46 "Import
+// writes"). Either is taken for a delete only when a read of the Repository
+// then finds it gone. A failed read, or a Repository that still exists (a
+// delete still in progress, or that failed), is not a delete: the pass then
+// reports its errors as before and the next pass retries.
 func (r *RepositoryReconciler) deletedDuringPass(ctx context.Context, repoID string, errs []error) bool {
 	refused := false
 	for _, err := range errs {
-		if status.Code(err) == codes.PermissionDenied {
+		if code := status.Code(err); code == codes.PermissionDenied || code == codes.Unavailable {
 			refused = true
 			break
 		}

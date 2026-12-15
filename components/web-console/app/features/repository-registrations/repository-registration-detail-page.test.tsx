@@ -107,7 +107,7 @@ function renderPage() {
       </QueryClientProvider>
     </IntlProvider>,
   );
-  return { queryClient };
+  return { queryClient, router };
 }
 
 afterEach(() => {
@@ -711,18 +711,20 @@ describe("RepositoryRegistrationDetailPage delete entry points", () => {
     ).toBeNull();
   });
 
-  // Verifies: WEB-REPO-08, WEB-REPO-10, WEB-REPO-16.01
+  // Verifies: WEB-REPO-08, WEB-REPO-10, WEB-REPO-16.01, WEB-REPO-16.02
   it("moves to the collection page with the toast after a delete", async () => {
     operations.getRepositoryRegistration.mockResolvedValue(
       registration({ importedResources: noImportedResources }),
     );
     operations.deleteRepositoryRegistration.mockResolvedValue(undefined);
-    const { queryClient } = renderPage();
+    const { queryClient, router } = renderPage();
     await userEvent.click(
       await screen.findByRole("button", { name: "Delete" }),
     );
     const dialog = await screen.findByRole("dialog");
     await within(dialog).findByText(/removes only the registration/u);
+    const readsBeforeDelete =
+      operations.getRepositoryRegistration.mock.calls.length;
     await userEvent.click(
       within(dialog).getByRole("button", { name: "Delete" }),
     );
@@ -737,5 +739,10 @@ describe("RepositoryRegistrationDetailPage delete entry points", () => {
         queryClient.getQueryState(["repository-registrations", "detail", "r1"]),
       ).toBeUndefined();
     });
+    expect(router.state.location.pathname).toBe("/repositories");
+    // The deleted registration is not read again (WEB-REPO-08).
+    expect(operations.getRepositoryRegistration.mock.calls.length).toBe(
+      readsBeforeDelete,
+    );
   });
 });

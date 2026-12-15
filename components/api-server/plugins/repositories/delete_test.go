@@ -484,3 +484,63 @@ func TestImportedResourcesDeleteRefusalMatchesConflict(t *testing.T) {
 		t.Fatalf("imported_resources = %+v, want no delete_refusal", got)
 	}
 }
+
+// The delete checks the caller again against the Repository as read under its
+// lock: a caller who lost the right to delete in between gets 403, and a
+// Repository deleted in between gets 404; nothing is removed.
+// Verifies: PLAT-DATA-46.07
+func TestDeleteRechecksCallerUnderLock(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f, remover := newDeleteFixture(vfValid("maint-1"))
+	r2 := f.vfPending(t, "https://github.com/acme/other", "user-a", "", "")
+	f.importInto(r2.ID, ImportedResource{Kind: kindSandboxTemplate, ID: "st-1", Name: "st-1"})
+
+	// An owner is added after the handler check: the registrant may no longer
+	// delete.
+	f.dao.getForUpdateHook = func(id string) {
+		f.dao.mu.Lock()
+		defer f.dao.mu.Unlock()
+		f.dao.repos[id].Owners = `["maint-1"]`
+	}
+	rec := f.do(t, "delete", "user-a", r2.ID, "")
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("delete = %d (%s), want 403", rec.Code, rec.Body.String())
+	}
+	if remover.calls() != 0 || f.dao.stored(r2.ID) == nil || f.dao.deletes != 0 {
+		t.Fatal("the refused delete changed something")
+	}
+
+	// The Repository is deleted after the handler check.
+	f.dao.getForUpdateHook = func(id string) {
+		f.dao.mu.Lock()
+		defer f.dao.mu.Unlock()
+		delete(f.dao.repos, id)
+	}
+	if rec := f.do(t, "delete", "maint-1", r2.ID, ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("delete = %d, want 404", rec.Code)
+	}
+	if remover.calls() != 0 {
+		t.Fatal("a removal ran for a deleted Repository")
+	}
+}
+
+// A delete whose removal budget ran out stops with the 503 of an incomplete
+// delete, with no further removal.
+// Verifies: PLAT-DATA-46.04
+func TestDeleteRemovalBudgetExhausted(t *testing.T) {
+	f, remover := newDeleteFixture(vfValid())
+	svc := newRepositoryService(f.dao, f.events, vfValid(), remover)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	svcErr := svc.removeImported(ctx, "r1", ImportedResource{Kind: kindGateway, ID: "gw-1", Name: "gw-a"})
+	if svcErr == nil || svcErr.HttpCode != http.StatusServiceUnavailable {
+		t.Fatalf("removeImported = %v, want 503", svcErr)
+	}
+	if !strings.HasPrefix(svcErr.Reason, deleteIncompleteReasonPrefix) || !strings.Contains(svcErr.Reason, "ran out of time before Gateway gw-a") {
+		t.Fatalf("reason = %q", svcErr.Reason)
+	}
+	if remover.calls() != 0 {
+		t.Fatal("a removal ran after the budget ran out")
+	}
+}

@@ -77,6 +77,9 @@ func (s *stubRepositoryService) DeleteImpact(context.Context, string) (*DeleteIm
 	return &DeleteImpact{}, nil
 }
 func (s *stubRepositoryService) LockForImportWrite(context.Context, string) error { return nil }
+func (s *stubRepositoryService) DeleteAs(ctx context.Context, id string, _ func(*Repository) *errors.ServiceError) *errors.ServiceError {
+	return s.Delete(ctx, id)
+}
 func (s *stubRepositoryService) Delete(ctx context.Context, id string) *errors.ServiceError {
 	s.deletedID = id
 	return s.err

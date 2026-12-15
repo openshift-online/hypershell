@@ -5,6 +5,7 @@ import { IntlProvider } from "react-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  defaultRepositoryRegistrationListRequest,
   RepositoryRegistrationOperationError,
   type RepositoryImportedResources,
   type RepositoryRegistration,
@@ -84,8 +85,15 @@ async function openDialog() {
   });
 }
 
+/** The confirm action: the danger button, not the impact retry link. */
 function confirmButton(dialog: HTMLElement) {
-  return within(dialog).getByRole("button", { name: /^(Delete|Try again)$/u });
+  const button = within(dialog)
+    .getAllByRole("button", { name: /^(Delete|Try again)$/u })
+    .find((candidate) => candidate.classList.contains("pf-m-danger"));
+  if (button === undefined) {
+    throw new Error("The confirm action is missing");
+  }
+  return button;
 }
 
 function isAriaDisabled(button: HTMLElement) {
@@ -101,6 +109,8 @@ async function confirmSingle() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // Some tests leave the detail read in flight; start each one clean.
+  operations.getRepositoryRegistration.mockReset();
   operations.deleteRepositoryRegistration.mockResolvedValue(undefined);
 });
 
@@ -216,6 +226,50 @@ describe("RepositoryRegistrationDeleteModal impact", () => {
     );
   });
 
+  // Verifies: WEB-REPO-15.03
+  it("shows a named spinner with confirm disabled while the impact loads", async () => {
+    operations.getRepositoryRegistration.mockReturnValue(
+      new Promise<never>(() => undefined),
+    );
+    renderModal(deletableRepositoryRegistration(noImportedResources));
+    const dialog = await openDialog();
+    expect(
+      within(dialog).getByRole("progressbar", {
+        name: "Loading what the delete removes",
+      }),
+    ).toBeTruthy();
+    expect(isAriaDisabled(confirmButton(dialog))).toBe(true);
+    expect(operations.recordRepositoryDeleteRequested).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-REPO-15.03
+  it("shows a danger alert with retry when the impact fails to load", async () => {
+    operations.getRepositoryRegistration.mockRejectedValueOnce(
+      new RepositoryRegistrationOperationError("unavailable", {
+        statusCode: 503,
+      }),
+    );
+    const repository = deletableRepositoryRegistration(noImportedResources);
+    renderModal(repository);
+    const dialog = await openDialog();
+    expect(
+      await within(dialog).findByText(
+        "Could not load what the delete removes",
+      ),
+    ).toBeTruthy();
+    expect(isAriaDisabled(confirmButton(dialog))).toBe(true);
+    operations.getRepositoryRegistration.mockResolvedValue(repository);
+
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Try again" }),
+    );
+
+    expect(
+      await within(dialog).findByText(/removes only the registration/u),
+    ).toBeTruthy();
+    expect(isAriaDisabled(confirmButton(dialog))).toBe(false);
+  });
+
   // Verifies: WEB-REPO-15
   it("keeps confirm disabled while the impact fails to load", async () => {
     operations.getRepositoryRegistration.mockRejectedValue(
@@ -226,7 +280,9 @@ describe("RepositoryRegistrationDeleteModal impact", () => {
     renderModal(deletableRepositoryRegistration(undefined));
     const dialog = await openDialog();
     expect(
-      await within(dialog).findByText("Could not load what the delete removes"),
+      await within(dialog).findByText(
+        "Could not load what the delete removes",
+      ),
     ).toBeTruthy();
     expect(isAriaDisabled(confirmButton(dialog))).toBe(true);
     expect(operations.recordRepositoryDeleteRequested).toHaveBeenCalledWith(
@@ -291,12 +347,24 @@ describe("RepositoryRegistrationDeleteModal results", () => {
         statusCode: 404,
       }),
     );
-    const { onClose } = renderModal(repository);
+    const { onClose, queryClient } = renderModal(repository);
+    const listKey = repositoryRegistrationQueryKeys.list(
+      defaultRepositoryRegistrationListRequest,
+    );
+    queryClient.setQueryData(listKey, {
+      items: [repository],
+      page: 1,
+      size: 20,
+      total: 1,
+    });
     await confirmSingle();
     expect(
       await screen.findByText("Registration payments was already deleted"),
     ).toBeTruthy();
     expect(onClose).toHaveBeenCalledWith("deleted");
+    await waitFor(() => {
+      expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
+    });
   });
 
   // Verifies: WEB-REPO-16
@@ -347,6 +415,46 @@ describe("RepositoryRegistrationDeleteModal results", () => {
     expect(isAriaDisabled(confirmButton(dialog))).toBe(true);
   });
 
+  // Verifies: WEB-REPO-16.05
+  it("keeps the typed entry and offers Try again after an incomplete delete", async () => {
+    const repository = withImpact(someImportedResources);
+    operations.deleteRepositoryRegistration.mockRejectedValueOnce(
+      new RepositoryRegistrationOperationError("unavailable", {
+        code: "repository_delete_incomplete",
+        statusCode: 503,
+      }),
+    );
+    renderModal(repository);
+    const dialog = await openDialog();
+    const field = await within(dialog).findByRole("textbox");
+    await userEvent.type(field, "acme/payments");
+    // The refetch after the result stays in flight: the modal keeps the
+    // impact, the field, and the retry (WEB-REPO-08, WEB-REPO-16).
+    operations.getRepositoryRegistration.mockReturnValue(
+      new Promise<never>(() => undefined),
+    );
+    await userEvent.click(confirmButton(dialog));
+
+    expect(
+      await within(dialog).findByText(/possibly removed some/u),
+    ).toBeTruthy();
+    await waitFor(() => {
+      expect(
+        operations.getRepositoryRegistration.mock.calls.length,
+      ).toBeGreaterThanOrEqual(2);
+    });
+    expect(within(dialog).getByRole("textbox")).toBe(field);
+    expect((field as HTMLInputElement).value).toBe("acme/payments");
+    const retry = confirmButton(dialog);
+    expect(retry.textContent).toBe("Try again");
+    expect(isAriaDisabled(retry)).toBe(false);
+
+    await userEvent.click(retry);
+    await waitFor(() => {
+      expect(operations.deleteRepositoryRegistration).toHaveBeenCalledTimes(2);
+    });
+  });
+
   // Verifies: WEB-REPO-16
   it("offers Try again after an incomplete delete", async () => {
     const repository = withImpact(noImportedResources);
@@ -378,14 +486,28 @@ describe("RepositoryRegistrationDeleteModal results", () => {
       }),
     );
     renderModal(repository);
-    const dialog = await confirmSingle();
+    const dialog = await openDialog();
+    await within(dialog).findByText(/removes only the registration/u);
+    // The refetch after the result stays in flight; confirm stays available.
+    operations.getRepositoryRegistration.mockReturnValue(
+      new Promise<never>(() => undefined),
+    );
+    await userEvent.click(confirmButton(dialog));
     expect(
       await within(dialog).findByText("The outcome is unknown"),
+    ).toBeTruthy();
+    await waitFor(() => {
+      expect(
+        operations.getRepositoryRegistration.mock.calls.length,
+      ).toBeGreaterThanOrEqual(2);
+    });
+    expect(
+      within(dialog).getByText(/removes only the registration/u),
     ).toBeTruthy();
     expect(isAriaDisabled(confirmButton(dialog))).toBe(false);
   });
 
-  // Verifies: WEB-REPO-16
+  // Verifies: WEB-REPO-16.05
   it("reports any other failure as a failed request", async () => {
     const repository = withImpact(noImportedResources);
     operations.deleteRepositoryRegistration.mockRejectedValue(
@@ -400,7 +522,9 @@ describe("RepositoryRegistrationDeleteModal results", () => {
       await within(dialog).findByText("The delete request failed"),
     ).toBeTruthy();
     expect(
-      within(dialog).getByRole("button", { name: "Try again" }),
+      within(dialog).getByText("payments was not deleted. Try again."),
     ).toBeTruthy();
+    expect(within(dialog).queryByText(/possibly removed some/u)).toBeNull();
+    expect(confirmButton(dialog).textContent).toBe("Try again");
   });
 });

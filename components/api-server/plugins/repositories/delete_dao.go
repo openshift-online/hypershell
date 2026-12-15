@@ -5,6 +5,9 @@ import (
 	"hash/fnv"
 
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
+	"gorm.io/gorm/clause"
+
+	"github.com/openshift-online/hypershell/components/api-server/plugins/platformServiceAccounts"
 )
 
 // importLockType is the type key of the per-Repository advisory lock that
@@ -20,23 +23,49 @@ func lockKey(s string) int32 {
 	return int32(h.Sum32())
 }
 
-// lockImports takes the import lock of Repository id in the transaction of
-// ctx. The lock is held until that transaction ends. Outside a transaction it
-// would be released at once, so a caller without one gets an error.
-func (d *sqlRepositoryDao) lockImports(ctx context.Context, id, function string) error {
+// LockForDelete takes the import lock of Repository id exclusive in the
+// transaction of ctx, waiting for the import writes that hold it. The lock is
+// held until that transaction ends. Outside a transaction it would be released
+// at once, so a caller without one gets an error.
+func (d *sqlRepositoryDao) LockForDelete(ctx context.Context, id string) error {
 	if !db.HasTransaction(ctx) {
 		return errNoTransaction
 	}
 	g2 := (*d.sessionFactory).New(ctx)
-	return g2.Exec("SELECT "+function+"(?, ?)", lockKey(id), lockKey(importLockType)).Error
+	return g2.Exec("SELECT pg_advisory_xact_lock(?, ?)", lockKey(id), lockKey(importLockType)).Error
 }
 
-func (d *sqlRepositoryDao) LockForDelete(ctx context.Context, id string) error {
-	return d.lockImports(ctx, id, "pg_advisory_xact_lock")
-}
-
+// LockForImportWrite takes the import lock of Repository id shared, without
+// waiting: while a delete of the Repository holds it, the import write fails
+// at once with errImportLockBusy instead of holding a connection for the whole
+// delete (the caller answers Unavailable, which the control plane retries).
 func (d *sqlRepositoryDao) LockForImportWrite(ctx context.Context, id string) error {
-	return d.lockImports(ctx, id, "pg_advisory_xact_lock_shared")
+	if !db.HasTransaction(ctx) {
+		return errNoTransaction
+	}
+	g2 := (*d.sessionFactory).New(ctx)
+	var locked bool
+	if err := g2.Raw("SELECT pg_try_advisory_xact_lock_shared(?, ?)", lockKey(id), lockKey(importLockType)).
+		Scan(&locked).Error; err != nil {
+		return err
+	}
+	if !locked {
+		return errImportLockBusy
+	}
+	return nil
+}
+
+// GetForUpdate re-reads the Repository row locked FOR NO KEY UPDATE in the
+// caller's transaction, so the delete decides on the row as it is under the
+// lock. NO KEY UPDATE (not UPDATE) keeps a removal in its own detached
+// transaction from waiting on this row if it ever writes a foreign key to it.
+func (d *sqlRepositoryDao) GetForUpdate(ctx context.Context, id string) (*Repository, error) {
+	g2 := (*d.sessionFactory).New(ctx)
+	var item Repository
+	if err := g2.Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).Take(&item, "id = ?", id).Error; err != nil {
+		return nil, err
+	}
+	return &item, nil
 }
 
 func (d *sqlRepositoryDao) ReferencingAgentRuntimes(ctx context.Context, repositoryID string) ([]NamedResource, error) {
@@ -76,22 +105,17 @@ func (d *sqlRepositoryDao) ImportedResources(ctx context.Context, repositoryID s
 // soleGatewayOwnersSQL counts, for each imported PlatformServiceAccount of the
 // Repository, the live gateways on which its account user holds gateway:owner
 // and no other live user does, as the import delete of PLAT-PSA-13 checks
-// (platformServiceAccounts accountGatewaysSQL). An account whose delete is
-// pending (status deleting) is not checked, as in that delete.
-const soleGatewayOwnersSQL = `
+// (platformServiceAccounts accountGatewaysSQL), with the same sole-owner
+// condition. An account whose delete is pending (status deleting) is not
+// checked, as in that delete.
+var soleGatewayOwnersSQL = `
 SELECT a.name AS name, COUNT(DISTINCT g.id) AS gateways
 FROM platform_service_accounts a
 JOIN role_bindings rb ON rb.user_id = a.user_id AND rb.deleted_at IS NULL
 JOIN roles r ON r.id = rb.role_id AND r.name = 'gateway:owner'
 JOIN gateways g ON g.id = rb.gateway_id AND g.deleted_at IS NULL
 WHERE a.repository_id = ? AND a.deleted_at IS NULL AND a.user_id IS NOT NULL AND a.status <> 'deleting'
-  AND NOT EXISTS (
-	SELECT 1
-	FROM role_bindings o
-	JOIN roles r2 ON r2.id = o.role_id AND r2.name = 'gateway:owner'
-	JOIN users u ON u.id = o.user_id AND u.deleted_at IS NULL
-	WHERE o.gateway_id = g.id AND o.user_id <> a.user_id AND o.deleted_at IS NULL
-  )
+  AND ` + platformServiceAccounts.SoleGatewayOwnerCondition("g.id", "a.user_id") + `
 GROUP BY a.name
 ORDER BY a.name`
 

@@ -19,6 +19,7 @@ import {
   pendingRepositoryRegistration,
   verifiedRepositoryRegistration,
 } from "./fixtures/repository-registration-fixtures";
+import { RepositoryRegistrationToastProvider } from "./repository-registration-toasts";
 import {
   repositoryDisplayName,
   RepositoryRegistrationsPage,
@@ -93,9 +94,11 @@ function renderPage(initial = defaultRepositoryRegistrationListRequest) {
     <IntlProvider locale="en" messages={englishMessages}>
       <QueryClientProvider client={queryClient}>
         <RepositoryRegistrationOperationsContext.Provider value={operations}>
-          <MemoryRouter>
-            <Harness initial={initial} />
-          </MemoryRouter>
+          <RepositoryRegistrationToastProvider>
+            <MemoryRouter>
+              <Harness initial={initial} />
+            </MemoryRouter>
+          </RepositoryRegistrationToastProvider>
         </RepositoryRegistrationOperationsContext.Provider>
       </QueryClientProvider>
     </IntlProvider>,
@@ -424,5 +427,38 @@ describe("RepositoryRegistrationsPage delete entry point", () => {
     await waitFor(() => {
       expect(document.activeElement).toBe(heading);
     });
+    expect(screen.getByText("Registration payments deleted")).toBeTruthy();
+  });
+
+  // Verifies: WEB-REPO-10
+  it("returns focus to the row menu toggle after Cancel", async () => {
+    session.user = { preferredUsername: "srivera" };
+    operations.getRepositoryRegistration.mockResolvedValue({
+      ...verifiedRepositoryRegistration,
+      importedResources: noImportedResources,
+    });
+    renderPage();
+    const table = await screen.findByRole("grid");
+    const toggle = await within(table).findByRole("button", {
+      name: "Actions for payments",
+    });
+    await userEvent.click(toggle);
+    await userEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: /Permanently delete registration payments\?/u,
+    });
+    await within(dialog).findByText(/removes only the registration/u);
+
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Cancel" }),
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(toggle);
+    });
+    expect(operations.deleteRepositoryRegistration).not.toHaveBeenCalled();
   });
 });

@@ -117,6 +117,8 @@ type vfDao struct {
 	registeredTrusts map[string]int64
 	// locks records each import lock, as "delete:<id>" or "import:<id>".
 	locks []string
+	// getForUpdateHook runs at the start of GetForUpdate.
+	getForUpdateHook func(id string)
 }
 
 func newVFDao() *vfDao {
@@ -198,6 +200,15 @@ func (d *vfDao) sortedIDs() []string {
 	}
 	sort.Strings(ids)
 	return ids
+}
+
+// GetForUpdate is Get; getForUpdateHook, when set, runs first, so a test can
+// change the Repository between the handler check and the locked read.
+func (d *vfDao) GetForUpdate(ctx context.Context, id string) (*Repository, error) {
+	if d.getForUpdateHook != nil {
+		d.getForUpdateHook(id)
+	}
+	return d.Get(ctx, id)
 }
 
 func (d *vfDao) Get(_ context.Context, id string) (*Repository, error) {

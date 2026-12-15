@@ -73,6 +73,10 @@ func (f *fakeRepositoryDao) UpdateStatus(ctx context.Context, id string, status 
 	return &cp, nil
 }
 
+func (f *fakeRepositoryDao) GetForUpdate(ctx context.Context, id string) (*repositories.Repository, error) {
+	return f.Get(ctx, id)
+}
+
 func (f *fakeRepositoryDao) Get(ctx context.Context, id string) (*repositories.Repository, error) {
 	if f.stored != nil {
 		cp := *f.stored

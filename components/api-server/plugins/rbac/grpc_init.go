@@ -154,14 +154,6 @@ func (r repositoryImportResolver) RepositoryExists(ctx context.Context, reposito
 	if svc == nil {
 		return false, fmt.Errorf("repository service is not available")
 	}
-	// The shared import lock, held until the import write's transaction
-	// ends, serializes the write with a delete of the Repository: no import
-	// write commits while the delete runs, and a write queued behind the
-	// delete reads the Repository as deleted and is refused (PLAT-DATA-46,
-	// "Import writes").
-	if err := svc.LockForImportWrite(ctx, repositoryID); err != nil {
-		return false, fmt.Errorf("lock repository %s for an import write: %w", repositoryID, err)
-	}
 	_, svcErr := svc.Get(ctx, repositoryID)
 	if svcErr != nil {
 		if svcErr.Is404() {
@@ -170,6 +162,21 @@ func (r repositoryImportResolver) RepositoryExists(ctx context.Context, reposito
 		return false, svcErr
 	}
 	return true, nil
+}
+
+// LockForImportWrite takes the shared import lock of the Repository for the
+// transaction of an import write, so the write is serialized with a delete of
+// the Repository (PLAT-DATA-46, "Import writes"). It does not wait: while a
+// delete runs it fails, and the import write is refused as Unavailable.
+func (r repositoryImportResolver) LockForImportWrite(ctx context.Context, repositoryID string) error {
+	svc := repositories.Service(r.envServices)
+	if svc == nil {
+		return fmt.Errorf("repository service is not available")
+	}
+	if err := svc.LockForImportWrite(ctx, repositoryID); err != nil {
+		return fmt.Errorf("lock repository %s for an import write: %w", repositoryID, err)
+	}
+	return nil
 }
 
 // RepositoryImport reports the computed import_source and the

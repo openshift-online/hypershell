@@ -432,21 +432,28 @@ export function RepositoryRegistrationDeleteModal({
   const recordedRef = useRef(false);
   const typedFocusRef = useRef(false);
 
+  // A row opens the modal with possibly stale cache data: the impact counts
+  // only once the detail is fresh (WEB-REPO-08, WEB-REPO-15). It is fresh
+  // when it was fresh as the modal opened, or was read after that. Once
+  // fresh, it stays shown through later background refetches (window focus,
+  // polling, the refetch after a delete result), so the typed entry, focus,
+  // and the confirm action are kept; refetched data still updates it.
+  const [openedAt] = useState(() => Date.now());
+  const [wasFreshAtOpen] = useState(
+    () => detail.data !== undefined && !detail.isStale,
+  );
+  const hasCurrentImpact =
+    detail.data !== undefined &&
+    (wasFreshAtOpen || detail.dataUpdatedAt >= openedAt);
+  const impactState: "error" | "loaded" | "loading" = hasCurrentImpact
+    ? "loaded"
+    : detail.isError && !detail.isFetching
+      ? "error"
+      : "loading";
+  const loaded = hasCurrentImpact ? detail.data : undefined;
   const current = detail.data ?? repository;
   const name = current.name || repository.name;
   const path = repositoryRegistrationPath(current);
-  // A row opens the modal with possibly stale cache data: the impact counts
-  // only once the detail is fresh (WEB-REPO-08, WEB-REPO-15).
-  const isLoadingImpact =
-    (detail.isFetching &&
-      (detail.data === undefined || detail.isStale || detail.isError)) ||
-    (detail.data === undefined && !detail.isError);
-  const impactState: "error" | "loaded" | "loading" = isLoadingImpact
-    ? "loading"
-    : detail.isError || detail.data === undefined
-      ? "error"
-      : "loaded";
-  const loaded = impactState === "loaded" ? detail.data : undefined;
   const confirmation: RepositoryDeleteConfirmationKind | undefined =
     loaded === undefined
       ? impactState === "error"

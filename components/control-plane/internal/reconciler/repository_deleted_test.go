@@ -41,6 +41,22 @@ func TestReconcileRepository_DeletedDuringPassEndsPass(t *testing.T) {
 	}
 }
 
+// An import write that is Unavailable because the delete held the import lock,
+// followed by a read that finds the Repository gone, ends the pass too.
+// Verifies: CTRL-CORE-06.34
+func TestReconcileRepository_LockedWriteThenDeletedEndsPass(t *testing.T) {
+	writer := newFakeImportWriter()
+	writer.failKinds = map[string]error{"SandboxTemplate": status.Error(codes.Unavailable, "locked by a delete in progress")}
+	repos := &fakeRepoClient{getErr: status.Error(codes.NotFound, "not found")}
+	r := newReconciler(repos, &fakeResolver{token: "t"}, &fakeFetcher{fsys: twoResourceFS(t), root: "/"}, writer)
+	if err := r.reconcileRepository(context.Background(), repo("r1"), passOptions{force: true}); err != nil {
+		t.Fatalf("reconcile error = %v, want the pass to end with no error", err)
+	}
+	if len(repos.statusWrites) != 0 {
+		t.Errorf("status writes = %d, want 0", len(repos.statusWrites))
+	}
+}
+
 // A PermissionDenied import write for a Repository that still exists is an
 // import failure, reported as before.
 // Verifies: CTRL-CORE-06.34

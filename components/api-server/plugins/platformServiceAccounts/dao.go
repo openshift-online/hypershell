@@ -241,21 +241,30 @@ type AccountGatewayFilter struct {
 	SoleOwner bool
 }
 
-// accountGatewaysSQL lists each live gateway on which the account user holds a
-// live per-gateway role once, with the highest role, the sole-owner flag, and
-// whether the caller can access it. The visibility test is the per-gateway
-// part of the gateway read rule (rbac.isGatewayAuthorized for GET).
-const accountGatewaysSQL = `WITH account_gateways AS (
-	SELECT g.id, g.name,
-		CASE MAX(CASE r.name WHEN 'gateway:owner' THEN 3 WHEN 'gateway:admin' THEN 2 ELSE 1 END)
-			WHEN 3 THEN 'owner' WHEN 2 THEN 'admin' ELSE 'user' END AS role,
-		BOOL_OR(r.name = 'gateway:owner') AND NOT EXISTS (
+// SoleGatewayOwnerCondition is the SQL condition that no live user other than
+// accountUserID holds gateway:owner on gateway gatewayID: the account user is
+// the only owner of that gateway (PLAT-PSA-13). gatewayID and accountUserID are
+// SQL expressions, a column or a named parameter, never caller input. The import
+// delete of an account and the delete of a Repository (PLAT-DATA-46) share it.
+func SoleGatewayOwnerCondition(gatewayID, accountUserID string) string {
+	return `NOT EXISTS (
 			SELECT 1
 			FROM role_bindings o
 			JOIN roles r2 ON r2.id = o.role_id AND r2.name = 'gateway:owner'
 			JOIN users u ON u.id = o.user_id AND u.deleted_at IS NULL
-			WHERE o.gateway_id = g.id AND o.user_id <> @account AND o.deleted_at IS NULL
-		) AS sole_owner,
+			WHERE o.gateway_id = ` + gatewayID + ` AND o.user_id <> ` + accountUserID + ` AND o.deleted_at IS NULL
+		)`
+}
+
+// accountGatewaysSQL lists each live gateway on which the account user holds a
+// live per-gateway role once, with the highest role, the sole-owner flag, and
+// whether the caller can access it. The visibility test is the per-gateway
+// part of the gateway read rule (rbac.isGatewayAuthorized for GET).
+var accountGatewaysSQL = `WITH account_gateways AS (
+	SELECT g.id, g.name,
+		CASE MAX(CASE r.name WHEN 'gateway:owner' THEN 3 WHEN 'gateway:admin' THEN 2 ELSE 1 END)
+			WHEN 3 THEN 'owner' WHEN 2 THEN 'admin' ELSE 'user' END AS role,
+		BOOL_OR(r.name = 'gateway:owner') AND ` + SoleGatewayOwnerCondition("g.id", "@account") + ` AS sole_owner,
 		(@reads_all OR EXISTS (
 			SELECT 1
 			FROM role_bindings cb

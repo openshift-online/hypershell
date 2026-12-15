@@ -63,6 +63,9 @@ type RepositoryService interface {
 	// "Repository status write"). It changes no verification field.
 	UpdateStatus(ctx context.Context, id string, status *string) (*Repository, *errors.ServiceError)
 	Delete(ctx context.Context, id string) *errors.ServiceError
+	// DeleteAs is Delete with authorize checked against the Repository as read
+	// under the delete's lock (PLAT-DATA-46).
+	DeleteAs(ctx context.Context, id string, authorize func(*Repository) *errors.ServiceError) *errors.ServiceError
 	All(ctx context.Context) (RepositoryList, *errors.ServiceError)
 	FindByIDs(ctx context.Context, ids []string) (RepositoryList, *errors.ServiceError)
 	// Statuses returns the computed status of every live Repository and the

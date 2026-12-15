@@ -91,6 +91,10 @@ func (i *DeleteImpact) Refusal(repositoryName string) string {
 // but is not complete yet (a PlatformServiceAccount with status deleting).
 var errRemovalPending = stderrors.New("removal pending")
 
+// errImportLockBusy reports that a delete of the Repository holds its import
+// lock, so an import write may not run now.
+var errImportLockBusy = stderrors.New("a delete of the repository is in progress")
+
 // errNoTransaction reports a lock request outside a transaction.
 var errNoTransaction = stderrors.New("the import lock needs a transaction")
 

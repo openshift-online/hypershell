@@ -5,6 +5,7 @@ import (
 	stderrors "errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/errors"
@@ -48,20 +49,41 @@ func (s *sqlRepositoryService) deleteImpact(ctx context.Context, id string) (*De
 	}, nil
 }
 
-// Delete deletes Repository id and every resource that it imported
-// (PLAT-DATA-46). It holds the import lock of the Repository for the whole
-// delete, so no import write for it commits meanwhile. It checks the refusals
-// before it changes anything (409), removes each imported resource with the
-// delete of its Kind in removal order, stops at the first removal that fails
-// or is pending (503, the Repository and the resources not removed yet are
-// kept), and deletes the Repository record last, with its delete event.
+// deleteRemovalBudget bounds the removal of all the imported resources of one
+// delete. A removal can include Keycloak and gateway service-account cleanup,
+// so the budget is longer than a typical request timeout; when it runs out the
+// delete stops with the 503 of an incomplete delete, and a repeated delete
+// continues from the resources not removed yet.
+const deleteRemovalBudget = 2 * time.Minute
+
+// Delete deletes Repository id with no caller check; see DeleteAs.
 func (s *sqlRepositoryService) Delete(ctx context.Context, id string) *errors.ServiceError {
+	return s.DeleteAs(ctx, id, nil)
+}
+
+// DeleteAs deletes Repository id and every resource that it imported
+// (PLAT-DATA-46). It holds the import lock of the Repository for the whole
+// delete, so no import write for it commits meanwhile, and re-reads the
+// Repository under that lock with a row lock; authorize, when set, checks the
+// caller against that read (404 when the Repository is gone, the error of
+// authorize, for example 403, when the caller may no longer delete it). It
+// checks the refusals before it changes anything (409), removes each imported
+// resource with the delete of its Kind in removal order, stops at the first
+// removal that fails or is pending, or when deleteRemovalBudget runs out (503,
+// the Repository and the resources not removed yet are kept), and deletes the
+// Repository record last, with its delete event.
+func (s *sqlRepositoryService) DeleteAs(ctx context.Context, id string, authorize func(*Repository) *errors.ServiceError) *errors.ServiceError {
 	if err := s.dao.LockForDelete(ctx, id); err != nil {
 		return errors.GeneralError("Unable to lock repository %s for its delete: %s", id, err)
 	}
-	repo, err := s.dao.Get(ctx, id)
+	repo, err := s.dao.GetForUpdate(ctx, id)
 	if err != nil {
 		return services.HandleGetError("Repository", "id", id, err)
+	}
+	if authorize != nil {
+		if svcErr := authorize(repo); svcErr != nil {
+			return svcErr
+		}
 	}
 	impact, err := s.deleteImpact(ctx, id)
 	if err != nil {
@@ -70,8 +92,10 @@ func (s *sqlRepositoryService) Delete(ctx context.Context, id string) *errors.Se
 	if refusal := impact.Refusal(repo.Name); refusal != "" {
 		return errors.Conflict("%s%s", inUseReasonPrefix, refusal)
 	}
+	removalCtx, cancel := context.WithTimeout(ctx, deleteRemovalBudget)
+	defer cancel()
 	for _, r := range impact.Resources {
-		if svcErr := s.removeImported(ctx, id, r); svcErr != nil {
+		if svcErr := s.removeImported(removalCtx, id, r); svcErr != nil {
 			return svcErr
 		}
 	}
@@ -100,6 +124,12 @@ func (s *sqlRepositoryService) removeImported(ctx context.Context, repositoryID 
 		slog.ErrorContext(ctx, "repository delete has no remover for imported resources",
 			"repository_id", repositoryID, "kind", r.Kind, "resource_id", r.ID)
 		return httpError(http.StatusServiceUnavailable, "%s%s %s could not be removed: the removal of imported resources is not available.%s",
+			deleteIncompleteReasonPrefix, r.Kind, r.Name, keptSuffix)
+	}
+	if ctx.Err() != nil {
+		slog.WarnContext(ctx, "repository delete stopped: the removal budget ran out",
+			"repository_id", repositoryID, "kind", r.Kind, "resource_id", r.ID, "budget", deleteRemovalBudget)
+		return httpError(http.StatusServiceUnavailable, "%sthe delete ran out of time before %s %s could be removed.%s",
 			deleteIncompleteReasonPrefix, r.Kind, r.Name, keptSuffix)
 	}
 	err := s.remover.Remove(ctx, repositoryID, r)

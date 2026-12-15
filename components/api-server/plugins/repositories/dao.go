@@ -59,6 +59,8 @@ type RepositoryDao interface {
 	// LockForDelete takes the import lock of the repository exclusively in
 	// the transaction of ctx, until it ends (PLAT-DATA-46, "Import writes").
 	LockForDelete(ctx context.Context, id string) error
+	// GetForUpdate is Get with a row lock held until the transaction ends.
+	GetForUpdate(ctx context.Context, id string) (*Repository, error)
 	// LockForImportWrite takes the import lock of the repository shared in
 	// the transaction of ctx, until it ends, so the write waits for a delete
 	// that runs and a delete waits for the write.

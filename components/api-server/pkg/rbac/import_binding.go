@@ -54,6 +54,15 @@ type ImportRepositoryResolver interface {
 	RepositoryImport(ctx context.Context, repositoryID string) (RepositoryImportState, error)
 }
 
+// ImportWriteLocker is an optional capability of an ImportRepositoryResolver:
+// it takes the shared import lock of a Repository for the transaction of an
+// import write, without waiting, so the write is serialized with a delete of
+// the Repository (data-model.spec.md PLAT-DATA-46, "Import writes"). Only
+// import writes take it; reads use the lock-free RepositoryExists.
+type ImportWriteLocker interface {
+	LockForImportWrite(ctx context.Context, repositoryID string) error
+}
+
 // Values of a Repository's import_source (data-model.spec.md PLAT-DATA-44,
 // "Import source"). They equal the repoverify constants of the same meaning.
 const (
@@ -210,6 +219,13 @@ func authorizeImportWrite(ctx context.Context, imports ImportRepositoryResolver)
 	}
 	if imports == nil {
 		return status.Error(codes.Unavailable, "repository registry unavailable; cannot verify the reconciled repository")
+	}
+	if locker, ok := imports.(ImportWriteLocker); ok {
+		if err := locker.LockForImportWrite(ctx, repositoryID); err != nil {
+			// A delete of the Repository is in progress, or the lock failed:
+			// retryable, never a grant.
+			return status.Error(codes.Unavailable, "the reconciled repository is locked by a delete in progress; retry the import write")
+		}
 	}
 	exists, err := imports.RepositoryExists(ctx, repositoryID)
 	if err != nil {
