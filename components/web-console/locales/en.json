@@ -15,6 +15,10 @@
     "defaultMessage": "Retry",
     "description": "Action that repeats a failed request."
   },
+  "app.action.retrying": {
+    "defaultMessage": "Retrying",
+    "description": "Accessible progress text while a failed request is repeated."
+  },
   "app.breadcrumb.ariaLabel": {
     "defaultMessage": "Breadcrumb",
     "description": "Accessible label for the application breadcrumb navigation."
@@ -3547,6 +3551,10 @@
     "defaultMessage": "Gateway {gatewayName} deleted",
     "description": "Success notification after deleting a gateway."
   },
+  "app.gateway.deleted.body": {
+    "defaultMessage": "The gateway is being removed from the platform. Its workload, database, and routing are being torn down in the background.",
+    "description": "Body of the gateway delete notification. The delete is accepted and teardown continues in the background."
+  },
   "app.gateway.detail.attention.dismiss": {
     "defaultMessage": "Dismiss attention alert",
     "description": "Accessible label for dismissing a gateway attention alert."
@@ -3582,6 +3590,26 @@
   "app.gateway.detail.attention.serviceAccountExpiring.title": {
     "defaultMessage": "{count, plural, one {# gateway service account expires} other {# gateway service accounts expire}} within 7 days",
     "description": "Title for gateway service accounts expiring within seven days."
+  },
+  "app.gateway.detail.denied.title": {
+    "defaultMessage": "You can't view this gateway",
+    "description": "Title shown when the caller lacks permission to read a gateway record."
+  },
+  "app.gateway.detail.load.error.body": {
+    "defaultMessage": "The gateway couldn't be loaded. Try again.",
+    "description": "Body shown with a Retry action when a gateway record cannot be loaded."
+  },
+  "app.gateway.detail.load.error.title": {
+    "defaultMessage": "Couldn't load the gateway",
+    "description": "Title shown when a gateway record cannot be loaded."
+  },
+  "app.gateway.detail.notFound.body": {
+    "defaultMessage": "The gateway may have been deleted, or you may no longer have access to it.",
+    "description": "Body shown when the requested gateway does not exist."
+  },
+  "app.gateway.detail.notFound.title": {
+    "defaultMessage": "Gateway not found",
+    "description": "Title shown when the requested gateway does not exist."
   },
   "app.gateway.details.description": {
     "defaultMessage": "Review the gateway's current state and configuration.",
@@ -3631,17 +3659,29 @@
     "defaultMessage": "Gateway endpoint for {gatewayName}",
     "description": "Accessible name of the read-only endpoint value of the named gateway."
   },
-  "app.gateway.load.error.body": {
-    "defaultMessage": "Refresh the page to try again.",
-    "description": "Recovery guidance when gateway data cannot be loaded."
+  "app.gateway.goToGateways": {
+    "defaultMessage": "Go to gateways",
+    "description": "Link from a gateway that could not be shown back to the gateway list."
   },
-  "app.gateway.load.error.title": {
+  "app.gateway.list.denied.title": {
+    "defaultMessage": "You can't view gateways",
+    "description": "Title shown when the caller lacks permission to read the gateway list."
+  },
+  "app.gateway.list.load.error.body": {
+    "defaultMessage": "The gateways couldn't be loaded. Try again.",
+    "description": "Body shown with a Retry action when the gateway list cannot be loaded."
+  },
+  "app.gateway.list.load.error.title": {
     "defaultMessage": "Couldn't load gateways",
-    "description": "Title shown when gateway data cannot be loaded from the API."
+    "description": "Title shown when the gateway list cannot be loaded."
   },
   "app.gateway.loading": {
     "defaultMessage": "Loading gateways",
     "description": "Accessible label shown while gateway data is loading."
+  },
+  "app.gateway.loadingOne": {
+    "defaultMessage": "Loading the gateway",
+    "description": "Accessible label shown while a gateway record is loading."
   },
   "app.gateway.manageServiceAccounts": {
     "defaultMessage": "Manage service accounts",
@@ -4391,6 +4431,10 @@
     "defaultMessage": "-",
     "description": "Placeholder shown for a gateway that has no observed running version yet."
   },
+  "app.gateway.view.denied.body": {
+    "defaultMessage": "You do not have permission to do this. Ask a platform admin for help.",
+    "description": "Body shown when the caller lacks permission to read the gateway list or a gateway record."
+  },
   "app.gateway.workspace.admin": {
     "defaultMessage": "All workspaces",
     "description": "Workspace display for an identity with gateway-wide access."
@@ -4628,12 +4672,20 @@
     "description": "Shown when the metrics endpoint returns an error."
   },
   "app.metrics.dashboard.loadErrorBody": {
-    "defaultMessage": "Check that Prometheus is running and reachable, then refresh.",
+    "defaultMessage": "The metrics couldn't be loaded. Try again.",
     "description": "Recovery guidance shown below the metrics load error title."
   },
   "app.metrics.dashboard.loading": {
     "defaultMessage": "Loading metrics",
     "description": "Accessible label for the metrics loading spinner."
+  },
+  "app.metrics.dashboard.retry": {
+    "defaultMessage": "Retry",
+    "description": "Button that loads the gateway metrics again after an error."
+  },
+  "app.metrics.dashboard.retrying": {
+    "defaultMessage": "Retrying",
+    "description": "Accessible progress text for the metrics Retry button while it loads."
   },
   "app.metrics.dashboard.title": {
     "defaultMessage": "Gateway metrics",

@@ -69,7 +69,9 @@ describe("GatewaysRoute", () => {
 
     expect(screen.getByTestId("deleted-gateway").textContent).toBe("gw-alpha");
 
-    await user.click(screen.getByRole("button", { name: "Close delete result" }));
+    await user.click(
+      screen.getByRole("button", { name: "Close delete result" }),
+    );
 
     expect(screen.getByTestId("deleted-gateway").textContent).toBe("");
     expect(screen.getByTestId("gateways-page").textContent).toBe("team:2");
