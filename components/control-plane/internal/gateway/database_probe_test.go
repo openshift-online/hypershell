@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
@@ -19,13 +20,28 @@ func TestTenantDatabaseNeedsMigration(t *testing.T) {
 	ctx := context.Background()
 	client := fake.NewSimpleClientset()
 	if need, err := TenantDatabaseNeedsMigration(ctx, client, "ns"); err != nil || !need {
-		t.Fatalf("no uri Secret: need=%v err=%v, want need", need, err)
+		t.Fatalf("no Deployment: need=%v err=%v, want need", need, err)
 	}
-	if err := reconcileTenantDatabaseURISecretForTest(ctx, client); err != nil {
+	dep := func(secret string) *appsv1.Deployment {
+		return &appsv1.Deployment{
+			ObjectMeta: metav1.ObjectMeta{Name: "openshell-gateway", Namespace: "ns"},
+			Spec: appsv1.DeploymentSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{
+				Env: []corev1.EnvVar{{Name: "OPENSHELL_DB_URL", ValueFrom: &corev1.EnvVarSource{
+					SecretKeyRef: &corev1.SecretKeySelector{LocalObjectReference: corev1.LocalObjectReference{Name: secret}, Key: "uri"}}}},
+			}}}}},
+		}
+	}
+	if _, err := client.AppsV1().Deployments("ns").Create(ctx, dep(tenantGatewayDBSecretName), metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if need, err := TenantDatabaseNeedsMigration(ctx, client, "ns"); err != nil || !need {
+		t.Fatalf("legacy Secret deployed: need=%v err=%v, want need", need, err)
+	}
+	if _, err := client.AppsV1().Deployments("ns").Update(ctx, dep(tenantGatewayDBURISecretName), metav1.UpdateOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if need, err := TenantDatabaseNeedsMigration(ctx, client, "ns"); err != nil || need {
-		t.Fatalf("uri Secret present: need=%v err=%v, want no migration", need, err)
+		t.Fatalf("verified Secret deployed: need=%v err=%v, want no migration", need, err)
 	}
 }
 
@@ -71,9 +87,4 @@ func TestTLSDialerVerifiesAgainstPool(t *testing.T) {
 		conn.Close()
 		t.Fatal("untrusted CA: dial succeeded, want a verification error")
 	}
-}
-
-func reconcileTenantDatabaseURISecretForTest(ctx context.Context, client *fake.Clientset) error {
-	_, err := client.CoreV1().Secrets("ns").Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: tenantGatewayDBURISecretName, Namespace: "ns"}}, metav1.CreateOptions{})
-	return err
 }

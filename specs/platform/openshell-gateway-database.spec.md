@@ -298,7 +298,7 @@ For each gateway, the reconciler SHALL:
    `openshell-gateway-db-uri` is re-provisioned without a spec change, and the
    Secret reference and CA mount change in one Deployment update, so a pod never
    receives the verified `uri` without the CA file. A converged gateway's CA
-   ConfigMap is refreshed on every reconcile, with no Helm rollout.
+   ConfigMap is refreshed on every reconcile, with no Helm rollout. A running gateway reads the CA once, so a rotated CA takes effect only after a pod restart (see the CA rotation runbook).
 3. Open a short-lived admin connection and reconcile, idempotently:
    - **Role:** if `gw_<gatewayID>` is absent (`SELECT 1 FROM pg_roles ...`), create it
      with `LOGIN` and the password. If the role is present **and** the password was

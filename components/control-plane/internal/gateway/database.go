@@ -875,18 +875,26 @@ func ReconcileGatewayDatabase(
 	return nil
 }
 
-// TenantDatabaseNeedsMigration reports whether the gateway still lacks the
-// verify-full uri Secret, so a converged gateway provisioned before
-// verify-full is re-provisioned without a spec change.
+// TenantDatabaseNeedsMigration reports whether the gateway workload still runs
+// the legacy database connection. It is true until the deployed gateway
+// Deployment references the verified uri Secret, so a controller that stopped
+// after writing the Secret but before the Helm update resumes the migration.
 func TenantDatabaseNeedsMigration(ctx context.Context, clientset kubernetes.Interface, namespace string) (bool, error) {
-	_, err := clientset.CoreV1().Secrets(namespace).Get(ctx, tenantGatewayDBURISecretName, metav1.GetOptions{})
+	dep, err := clientset.AppsV1().Deployments(namespace).Get(ctx, "openshell-gateway", metav1.GetOptions{})
 	if k8serrors.IsNotFound(err) {
 		return true, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("get gateway credentials secret %s/%s: %w", namespace, tenantGatewayDBURISecretName, err)
+		return false, fmt.Errorf("get gateway Deployment %s/openshell-gateway: %w", namespace, err)
 	}
-	return false, nil
+	for _, c := range dep.Spec.Template.Spec.Containers {
+		for _, e := range c.Env {
+			if e.ValueFrom != nil && e.ValueFrom.SecretKeyRef != nil && e.ValueFrom.SecretKeyRef.Name == tenantGatewayDBURISecretName {
+				return false, nil
+			}
+		}
+	}
+	return true, nil
 }
 
 // RefreshDatabaseCA copies the current admin CA bundle into the tenant CA

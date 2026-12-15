@@ -28,8 +28,8 @@ self-managed CA change. The spec requirement is OSG-DBS-05.
   the `openshell-gateway-db-ca` ConfigMap the control plane keeps in each gateway
   namespace (OSG-DBS-04).
 
-So a CA rotation touches only the admin Secret. You do not need to restart gateways
-or change the tenant Secrets (`openshell-gateway-db-uri`).
+So a CA rotation touches the admin Secret and needs a gateway pod restart (step 4).
+You do not need to change the tenant Secrets (`openshell-gateway-db-uri`).
 
 The control plane re-reads the mounted admin files on every database operation. You
 do not need to restart the controller either.
@@ -57,19 +57,37 @@ do not need to restart the controller either.
 3. **Wait for the kubelet to refresh the mounted file.** This usually takes under a
    minute. The controller uses the new bundle on its next database operation.
    The controller copies the bundle into every converged gateway's
-   `openshell-gateway-db-ca` ConfigMap on its next reconcile of that gateway (no
-   Helm rollout).
+   `openshell-gateway-db-ca` ConfigMap on its next reconcile of that gateway. Updating
+   the admin Secret does not schedule that reconcile, restart the controller
+   (`kubectl -n <hypershell-namespace> rollout restart deploy/hypershell-controller`),
+   which re-queues every converged gateway at startup.
 
-   **Verify propagation before the switch.** For every gateway namespace, the
-   ConfigMap must contain the new CA:
+   Check the file each gateway pod mounts, not only the ConfigMap (kubelet refresh can lag):
    ```sh
-   for ns in $(kubectl get cm -A -l app.kubernetes.io/component=database \
-       -o jsonpath='{range .items[?(@.metadata.name=="openshell-gateway-db-ca")]}{.metadata.namespace}{"\n"}{end}'); do
-     kubectl -n "$ns" get cm openshell-gateway-db-ca -o jsonpath='{.data.ca\.pem}' | cmp -s - bundle.pem \
+   for ns in $(kubectl get deploy -A -o jsonpath='{range .items[?(@.metadata.name=="openshell-gateway")]}{.metadata.namespace}{"\n"}{end}'); do
+     kubectl -n "$ns" exec deploy/openshell-gateway -- cat /etc/openshell-db-ca/ca.pem 2>/dev/null | cmp -s - bundle.pem \
        && echo "$ns ok" || echo "$ns STALE"
    done
    ```
    Do not continue while any namespace reports `STALE`.
+
+   **Restart the gateways.** A running gateway reads the CA file once, when it
+   opens its first database connection (SQLx caches the TLS root store in
+   `PgConnectOptions`), so it keeps trusting the old chain until the process restarts.
+   The bundle holds both CAs, so restarting now is safe:
+   ```sh
+   kubectl -n <gateway-namespace> rollout restart deploy/openshell-gateway
+   kubectl -n <gateway-namespace> rollout status deploy/openshell-gateway
+   ```
+   Repeat for every gateway namespace. Do not continue until all rollouts finish.
+
+   > **Possible automation (not implemented).** The controller could do the restart
+   > itself: stamp a hash of the admin CA bundle on the gateway pod template as an
+   > annotation, compare it with the deployed Deployment on the converged path, and
+   > re-run the Helm update when it differs. Pods then roll whenever the CA changes,
+   > and this step and the manual reconcile trigger above go away. It still needs
+   > something to schedule the reconcile after an admin Secret change: a periodic
+   > sweep or a requeue of all gateways when the mounted file's hash changes.
 
 4. **Switch the server to the new certificate chain.**
 
