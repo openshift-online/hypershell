@@ -1826,8 +1826,10 @@ search or a sort on them could reveal a value that the representation does not
 return. `owners` is not searchable, because the representation returns only a
 parsed list and not the stored column value. `challenge` is never searchable, even
 for a caller who may read it (PLAT-DATA-41, "No search or sort by the challenge").
-`last_check_reason` and `last_checked_at` are searchable, so that an operator can list
-the registrations whose last check failed.
+The check fields `last_checked_at`, `last_check_reason`, `last_check_message`, and
+`verification_request_answered_at` are searchable, so that an operator can list
+the registrations whose last check failed or whose verification request has no
+answer.
 `verification_state` is searchable on its stored value: until the expiry sweep
 stores `Expired`, a search for `Pending` can match a registration that the
 representation reports as `Expired` past `pending_expires_at`.
