@@ -1,3 +1,4 @@
+import { Alert } from "@patternfly/react-core";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { SandboxServices } from "./sandbox-services";
 const meta = {
@@ -37,3 +38,35 @@ export const Empty: Story = { args: { rows: [] } };
 export const Loading: Story = { args: { rows: undefined } };
 export const Unavailable: Story = { args: { error: "unavailable" } };
 export const Forbidden: Story = { args: { error: "forbidden" } };
+export const Applying: Story = {
+  args: {
+    rows: [
+      {
+        url: "https://demo.apps.hypershell.localhost/",
+        host: "demo.apps.hypershell.localhost",
+        name: "web",
+        access: "public",
+        workspace: "default",
+        gateway: "blue",
+        sandbox: "demo",
+        version: "2",
+        protocol: "http",
+        applied: false,
+      },
+    ],
+  },
+};
+export const ExposureUnavailable: Story = {
+  args: {
+    showInventory: false,
+    status: (
+      <Alert
+        isInline
+        variant="warning"
+        title="Service exposure is unavailable."
+      >
+        <p>The application gateway is not configured on this cluster.</p>
+      </Alert>
+    ),
+  },
+};
