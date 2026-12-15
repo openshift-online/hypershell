@@ -307,6 +307,36 @@ describe("repository registration adapter", () => {
     );
   });
 
+  // Verifies: WEB-REPO-09, WEB-REPO-11, WEB-REPO-17, WEB-REPO-18
+  it("maps status as the import status in a detail and a list response", async () => {
+    const status = [
+      "PlatformServiceAccount: import_error: list CI providers failed",
+      "PlatformServiceAccount/ci-bot: name_taken: <b>taken</b>",
+    ].join("\n");
+    const withStatus = { ...apiRepository, status };
+    const { adapter } = setup(
+      json(200, withStatus),
+      json(200, {
+        items: [withStatus, { ...apiRepository, id: "r2", status: null }],
+        page: 1,
+        size: 20,
+        total: 2,
+      }),
+    );
+    const repository = await adapter.getRepository("r1", context);
+    expect(repository.importStatus).toBe(status);
+    const page = await adapter.listRepositories(listRequest, context);
+    expect(page.items.map((item) => item.importStatus)).toEqual([status, ""]);
+  });
+
+  // Verifies: WEB-REPO-09, WEB-REPO-17
+  it("maps an absent or non-string status to the empty import status", () => {
+    expect(toRepositoryRegistration(apiRepository).importStatus).toBe("");
+    expect(
+      toRepositoryRegistration({ ...apiRepository, status: 3 }).importStatus,
+    ).toBe("");
+  });
+
   // Verifies: WEB-REPO-07, WEB-REPO-08
   it("posts a verification request", async () => {
     const { adapter, request } = setup(
