@@ -190,10 +190,17 @@ export const platformServiceAccountDialogMessages = defineMessages({
     defaultMessage: "Client ID",
     description: "Label of the client ID value.",
   },
+  clientIdFor: {
+    id: "app.platformServiceAccounts.dialog.clientIdFor",
+    defaultMessage: "Client ID for {name}",
+    description:
+      "Accessible name of the client ID value of the named platform service account.",
+  },
   copyClientId: {
     id: "app.platformServiceAccounts.dialog.copyClientId",
-    defaultMessage: "Copy client ID",
-    description: "Accessible name of the control that copies the client ID.",
+    defaultMessage: "Copy client ID for {name}",
+    description:
+      "Accessible name of the control that copies the client ID of the named platform service account.",
   },
   copied: {
     id: "app.platformServiceAccounts.dialog.copied",

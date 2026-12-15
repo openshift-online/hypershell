@@ -335,6 +335,13 @@ describe("edit, regenerate, and disable", () => {
     expect(
       screen.getByText(/The previous secret has stopped working/u),
     ).toBeTruthy();
+    // Verifies: WEB-PSA-11.05
+    expect(
+      screen.getByRole("button", { name: "Copy client ID for fleet-bot" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("textbox", { name: "Client ID for fleet-bot" }),
+    ).toHaveProperty("value", "client-psa-1");
   });
 
   it("explains a 404 on regenerate", async () => {
