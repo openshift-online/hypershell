@@ -184,6 +184,15 @@ The docs home SHALL contain, in order:
 
 The docs home SHALL send no HyperShell API request.
 
+Every docs article page (the two runbooks, Install hsctl, and the resource limit
+help page) SHALL show a PatternFly `Breadcrumb` above its title as its way back
+to the docs home (`patterns/foundations/page-layout.md`). The breadcrumb SHALL
+have two items: the docs home, which links to `/docs`, and the current article,
+which is not a link and is marked as the current page. The breadcrumb SHALL use
+the shared localized breadcrumb navigation name. Article pages SHALL NOT also
+show a separate back link to the docs home. The docs home itself shows no
+breadcrumb.
+
 #### Scenario: WEB-UDOC-04.01 -- Docs home shows two task cards
 
 - GIVEN any reader
@@ -191,6 +200,15 @@ The docs home SHALL send no HyperShell API request.
 - THEN the page SHALL show the title, the subtitle, the two runbook cards, and the muted help line
 - AND each card SHALL be one link target with the described title and description
 - AND the page SHALL send no `/api/hypershell/*` request
+
+#### Scenario: WEB-UDOC-04.02 -- Article pages show a breadcrumb to the docs home
+
+- GIVEN any reader
+- WHEN the reader opens `/docs/cli/install-hsctl`
+- THEN a breadcrumb SHALL appear above the page title
+- AND its first item SHALL link to `/docs`
+- AND its last item SHALL name the Install hsctl article, SHALL NOT be a link, and SHALL be marked as the current page
+- AND the page SHALL show no separate back link to the docs home
 
 ### Requirement: WEB-UDOC-05 -- Notebook-Style Executable Cells
 
@@ -433,7 +451,11 @@ In order, the page SHALL show:
    (PLAT-PGP-04, PLAT-PGP-08). It SHALL also show a second command using the
    `--cpu` and `--memory` flags (for example `--cpu 500m --memory 512Mi`) for
    readers who need explicit limits within the policy bound.
-3. A Blocked and Allowed comparison of one refused and one allowed request.
+3. A Blocked and Allowed comparison of one refused and one allowed request. The
+   Blocked title SHALL start with the shared danger status icon and the Allowed
+   title with the shared success status icon, in their status colors
+   (`patterns/foundations/icon-status-tokens.md`). The icons SHALL be hidden from
+   assistive technology, because the visible title names the outcome.
 4. A copyable exception request message for the platform team, prefilled with the
    shown `policy` and `gateway` values or clearly marked placeholders, and a link
    to the HyperShell support channel from the shared external-link registry

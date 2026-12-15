@@ -14,12 +14,46 @@ copy, and fixture data.
 
 ## HyperShell decision
 
-- Use `MMM dd, yyyy` for English date-only values, for example `Oct 05, 2026`.
-- With time, use the same date format and localized time, for example
-  `Oct 05, 2026, 9:35 PM`.
-- Consequential timestamps must include the required time-zone context.
-- Show unknown or missing values as an explicit value such as `Unknown`; do not
-  show a blank cell without meaning.
+### Dates and times
+
+- Format every date and time through `Intl` in the localization layer, so the
+  pseudo-locale, right-to-left locales, and translated month names work. Do not
+  build a date string by hand or hard-code an English pattern.
+- Use `dateStyle: "medium"` for a date-only value. `day: "numeric"` with
+  `month: "short"` and `year: "numeric"` is the same format. In English this is
+  `Oct 5, 2026`.
+- With a time of day, combine the localized medium date with localized time
+  and show the time zone, for example `Oct 5, 2026, 9:35 PM UTC`. A time of
+  day without its time zone is ambiguous. Use the explicit components
+  `month: "short"`, `day: "numeric"`, `year: "numeric"`, `hour: "numeric"`,
+  `minute: "2-digit"`, and `timeZoneName: "short"`; `Intl` does not accept
+  `timeZoneName` together with `dateStyle` or `timeStyle`.
+- An invalid or unparsable date is an unknown value. Show `Unknown`, never the
+  raw API string.
+
+### Missing and empty values
+
+Use the value that says why there is nothing to show:
+
+| Situation | Value |
+|---|---|
+| The value could exist but is missing, unread, invalid, or not recognized. | `Unknown` |
+| The resource or its state cannot have this value. | `Not applicable` |
+| A collection or list is empty. | `None` |
+| The number zero is the real value. | `0` |
+| A whole metric, widget, or data source is unavailable. | The `metric-unavailable` treatment (for example `DashboardMetricUnavailable`) with its reason. |
+| A field is hidden because of authorization. | `Not available`, only where the owning spec records that meaning. |
+
+- `Unavailable` is not a field value. Use the `metric-unavailable` treatment
+  for a whole metric or source.
+- A bare hyphen is not a value. Keep a hyphen only when it is literal content,
+  such as an identifier, a command, or a range.
+- An owning spec that needs a different word, for example `Not set` for an
+  optional setting nobody entered, records it as a named value with its
+  meaning.
+
+### Data
+
 - Use realistic deterministic data in stories and tests.
 - Explain what a count or summary includes when access, filters, or time ranges
   affect it.
@@ -31,8 +65,9 @@ copy, and fixture data.
 
 ## Required states
 
-Define empty, unknown, long-value, and unavailable-value treatment. For
-commands and endpoints, define copy behavior and failure behavior.
+Define the empty, unknown, not-applicable, long-value, invalid-date, and
+unavailable-value treatment from the table above. For commands and endpoints,
+define copy behavior and failure behavior.
 
 ## Accessibility
 
@@ -49,7 +84,9 @@ commands and endpoints, define copy behavior and failure behavior.
 ## Don't
 
 - Use lorem ipsum, `foo`, `bar`, or unrealistic production names.
-- Hide missing data as an empty string.
+- Hide missing data as an empty string or a bare hyphen.
+- Show the raw API string for a date that does not parse.
+- Show a time of day without its time zone.
 - Introduce a new date format for one page.
 
 ## Related
@@ -57,4 +94,5 @@ commands and endpoints, define copy behavior and failure behavior.
 - `terminology`
 - `state-coverage`
 - `command-output`
+- `metric-unavailable`
 

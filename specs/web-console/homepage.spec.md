@@ -3,7 +3,7 @@
 > **Dashboard-operator access (WEB-OPS-04, SEC-RBAC-37):** wherever this document uses `platform:admin` as the gate for a dashboard page, metric route, fleet-wide aggregate, navigation item, or badge, the gate SHALL admit a dashboard operator: a user with `dashboard:viewer` or `platform:admin` (`platform:admin` implies `dashboard:viewer`). Gateway-administration capabilities outside the dashboard keep requiring `platform:admin`.
 
 **Status:** Active
-**Version:** 1.1.0
+**Version:** 1.2.0
 **Applies to:** `components/web-console` SPA and BFF, `packages/gateway-management-ui`, `packages/operational-dashboard-ui`, `components/api-server` placement contract
 **Tracks:** [GitHub issue 662](https://github.com/openshift-online/hypershell/issues/662), [HYPERSHELL-358](https://redhat.atlassian.net/browse/HYPERSHELL-358)
 
@@ -67,7 +67,7 @@ A static or unit check SHALL reject new hard-coded production path literals for 
 
 On extra-large viewports it SHALL use a two-column grid whose first column is twice as wide as the second. Column one SHALL contain the primary CTA card, Gateway health, and the configured support-channel card. Column two SHALL contain the role-dependent dashboard or platform-overview card and Learn and explore. Learn and explore SHALL list HyperShell repository, OpenShell docs, and OpenShell CLI links in one column.
 
-The page-owned surface SHALL begin with a default PatternFly page-section header containing the visible `HyperShell homepage` title and its page description, followed by a filled secondary PatternFly body section that owns the homepage content and background.
+The page-owned surface SHALL begin with a default PatternFly page-section header containing the visible `HyperShell homepage` title and its page description, followed by a filled secondary PatternFly body section that owns the homepage content and background (`patterns/foundations/page-layout.md`). The header title SHALL be the page's only `h1`; card titles SHALL be lower heading levels. The body section SHALL get its gray background from the PatternFly `secondary` variant alone and SHALL NOT repeat it with an inline style or custom CSS (RD-013).
 
 When an announcement is configured, the homepage SHALL render an inline PatternFly info alert above the two-column grid. When no announcement is configured, the homepage SHALL render no alert.
 
@@ -84,6 +84,15 @@ The production page SHALL keep its established icon choices, descriptions, card 
 - GIVEN the homepage renders at a narrow viewport
 - WHEN the grid wraps
 - THEN the cards SHALL stack without clipping controls or losing card boundaries
+
+#### Scenario: WEB-HOME-03.03 -- Page header owns the only h1
+
+- GIVEN an authenticated user opens `/`
+- WHEN the homepage renders in the loaded, loading, or unavailable state
+- THEN a default page-section header SHALL appear above the gray body section
+- AND the header SHALL contain one visible `h1` with the homepage title and the page description
+- AND no other element on the page SHALL be an `h1`
+- AND the body section SHALL have no inline background style
 
 ### Requirement: WEB-HOME-04 -- Role-Dependent Card
 
@@ -144,6 +153,8 @@ Queries SHALL use TanStack Query keys that invalidate with the gateway and dashb
 
 The Gateway health card SHALL show a status alert, a healthy-count progress bar, and the gateways that currently need attention. The BFF SHALL derive total, healthy, and attention counts and attention entries from authorized gateway data. Each attention entry SHALL identify the gateway, provide a localized reason and status, and link to that gateway's detail route.
 
+Each attention entry SHALL show its status with the shared `GatewayStatus` component, passing the entry's status, the same way as the gateway list Status column (WEB-GLIS-03, `patterns/foundations/icon-status-tokens.md`). The shared status mapping SHALL choose the icon and color. An unrecognized status SHALL use the unknown appearance and SHALL NOT appear healthy. A warning or danger status SHALL show the shared localized **Attention required** label. The entry SHALL show the status once: it SHALL NOT render the raw status as a second text, and the status icon SHALL NOT carry a tooltip or `title` that repeats the status, so a screen reader announces it once. The homepage SHALL NOT keep its own status-to-icon mapping.
+
 When no gateway needs attention, the card SHALL show an all-healthy state and omit the attention list. When the summary source fails, only that card SHALL show a localized unavailable state with a Retry action (WEB-HOME-10).
 
 The all-healthy message SHALL use localized plurals: no gateways yet, one healthy gateway, or all healthy gateways.
@@ -171,6 +182,15 @@ The all-healthy message SHALL use localized plurals: no gateways yet, one health
 - GIVEN the summary response contains no gateways
 - WHEN the homepage renders
 - THEN the card SHALL report that there are no gateways yet
+
+#### Scenario: WEB-HOME-06.05 -- Attention entry status uses the shared status treatment
+
+- GIVEN the summary response contains attention entries with the statuses `Degraded`, `Failed`, and `Initializing`
+- WHEN the homepage renders
+- THEN the `Degraded` entry SHALL show the warning icon with the localized **Attention required** label
+- AND the `Failed` entry SHALL show the danger icon with the localized **Attention required** label
+- AND the `Initializing` entry SHALL show the gray unknown icon, not a success icon
+- AND no entry SHALL repeat its status as a second text or as an icon `title`
 
 #### Scenario: WEB-HOME-06.03 -- Gateway source failure is isolated
 
@@ -213,7 +233,7 @@ When one platform-overview source fails, the affected chart or cluster section S
 
 Platform overview SHALL show cluster availability as a healthy-cluster count, progress bar, and details for unhealthy clusters. The BFF SHALL derive total and healthy cluster counts and unhealthy-cluster details from authorized platform-inventory data. Cluster names, reasons, and status SHALL come from the response.
 
-An unavailable cluster SHALL render a warning-status icon.
+Every listed unhealthy cluster is unavailable, because the BFF lists a cluster only when its heartbeat is stale. Each unhealthy-cluster entry SHALL show its status with the shared `GatewayStatus` component for the shared `unavailable` status word, which the shared mapping gives the warning appearance (`patterns/foundations/icon-status-tokens.md`), and the localized **Unavailable** label. The API-supplied status string SHALL NOT choose the icon or color. The API-supplied reason SHALL appear as secondary text.
 
 #### Scenario: WEB-HOME-08.01 -- Unhealthy cluster details are data driven
 
@@ -222,6 +242,13 @@ An unavailable cluster SHALL render a warning-status icon.
 - THEN the progress SHALL show five of six
 - AND the unhealthy cluster SHALL show the API-supplied name and reason
 - AND the unavailable cluster icon SHALL use the warning status
+
+#### Scenario: WEB-HOME-08.02 -- Cluster status does not depend on the raw API status
+
+- GIVEN the platform-overview response lists one unhealthy cluster whose API status is `Ready`
+- WHEN an administrator opens the homepage
+- THEN that cluster SHALL show the warning icon and the localized **Unavailable** label
+- AND it SHALL NOT show a success icon
 
 ### Requirement: WEB-HOME-09 -- Support Channel
 
@@ -248,6 +275,8 @@ Every unavailable state SHALL keep its inline warning alert and SHALL offer a **
 One platform-overview refetch reloads every platform-overview section. When the refetch succeeds, each section whose data is now available SHALL render it. When it fails, the unavailable state SHALL stay. The platform-overview query is disabled for a user without `platform:admin` (WEB-HOME-05.02), so that user sees no platform-overview Retry and Retry never requests the route for that user.
 
 The warning severity is an approved departure from the danger alert that `patterns/error-recovery.md` uses for API errors. One unavailable homepage section does not stop the user's task: the rest of the homepage stays usable, and each section summarizes data that the user can also open on its own page. Issue #1356 (implementation clarification 5) keeps the existing warning treatment for this reason.
+
+The production Storybook stories for the homepage SHALL cover the loaded data, the loading state of the summary and platform-overview queries, the Gateway health unavailable state (summary query failed, with Retry), and partial platform data (`patterns/foundations/state-coverage.md`).
 
 #### Scenario: WEB-HOME-10.01 -- Independent source failures
 
@@ -278,6 +307,13 @@ The warning severity is an approved departure from the danger alert that `patter
 - WHEN the homepage renders
 - THEN no platform-overview **Retry** action SHALL be shown
 - AND the SPA SHALL NOT request `GET /api/homepage/platform-overview`
+
+#### Scenario: WEB-HOME-10.05 -- Stories cover the loading and unavailable states
+
+- GIVEN the production homepage Storybook stories
+- WHEN a reviewer opens them
+- THEN a Loading story SHALL show the stable loading state of every data-backed card
+- AND a Gateway health unavailable story SHALL show the Gateway health warning alert with Retry while the other cards render
 
 ### Requirement: WEB-HOME-11 -- Homepage Actions
 

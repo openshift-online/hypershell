@@ -23,12 +23,19 @@ Do not choose status icons or colors in page-owned markup. Pass the domain statu
 to the shared component, or extend that component when a new domain state needs
 an appearance.
 
+The status mapping, the status icon for each appearance, and the chart status
+colors (see "Chart status colors") live in one shared module next to
+`GatewayStatus` and are exported by `packages/gateway-management-ui`. The web
+console and `packages/operational-dashboard-ui` import them from that package's
+public exports. No other production module keeps its own status-to-icon or
+status-to-color mapping.
+
 ## Canonical status mapping
 
 | Appearance | Domain statuses | Icon or indicator | PatternFly `Icon` status | Status token | Rendered PatternFly class |
 |---|---|---|---|---|---|
 | `success` | `active`, `available`, `healthy`, `ready`, `running`, `succeeded` | `CheckCircleIcon` | `success` | `--pf-t--global--icon--color--status--success--default` | `.pf-v6-c-icon__content.pf-m-success` |
-| `warning` | `degraded`, `warning` | `ExclamationTriangleIcon` | `warning` | `--pf-t--global--icon--color--status--warning--default` | `.pf-v6-c-icon__content.pf-m-warning` |
+| `warning` | `degraded`, `unavailable`, `warning` | `ExclamationTriangleIcon` | `warning` | `--pf-t--global--icon--color--status--warning--default` | `.pf-v6-c-icon__content.pf-m-warning` |
 | `danger` | `error`, `failed` | `ExclamationCircleIcon` | `danger` | `--pf-t--global--icon--color--status--danger--default` | `.pf-v6-c-icon__content.pf-m-danger` |
 | `pending` | `pending` | `PendingIcon` | `info` | `--pf-t--global--icon--color--status--info--default` | `.pf-v6-c-icon__content.pf-m-info` |
 | `progress` | `provisioning`, `reconciling`, `revoking`, `deleting`, `updating` | PatternFly `Spinner` | none | PatternFly spinner token set | `.pf-v6-c-spinner` |
@@ -100,16 +107,34 @@ manually replace an alert's built-in icon.
 Do not use status icons as action icons. For example, `CheckCircleIcon` does not
 mean `Save`, and `ExclamationTriangleIcon` does not mean `Cancel`.
 
-## Known migration gaps
+## Chart status colors
 
-- The shared mockup `HealthStatus` component supports only `good`, `warning`,
-  and `danger`. It remains valid for those three mockup appearances,
-  but a mockup that needs pending, progress, inactive, or unknown status must
-  extend the mockup component rather than composing a local icon mapping.
-- The web-console homepage currently has a local `StatusIcon` implementation and
-  selects `ExclamationTriangleIcon` for its success tone. It is a migration gap,
-  not an approved alternative; migrate it to the shared production status
-  treatment when homepage UI is next changed.
+A chart segment, bar, or line that shows a status uses the semantic chart
+color of its appearance. Production charts pass these CSS custom properties to
+the chart library; Victory accepts `var()` values in `colorScale` and style
+props.
+
+| Appearance or meaning | Chart color token |
+|---|---|
+| `success` (healthy, running, ready, succeeded) | `var(--pf-t--global--color--status--success--default)` |
+| `warning` (degraded, expiring) | `var(--pf-t--global--color--status--warning--default)` |
+| `danger` (failed, orphaned) | `var(--pf-t--global--color--status--danger--default)` |
+| `pending` and `progress` (pending, provisioning, idle, informational) | `var(--pf-t--global--color--status--info--default)` |
+| `unknown`, `inactive`, unused capacity, and neutral | `var(--pf-t--global--color--nonstatus--gray--default)` |
+
+- A chart series that is a category and not a status, such as a cloud
+  provider, a region, or a metric line, uses the
+  `--pf-t--global--color--nonstatus--*` tokens in a fixed order from the same
+  shared module.
+- Production code has no hex color fallback for a status or a category.
+- A domain series builder maps its buckets to an appearance and takes the
+  color from the shared module. It does not pick a token itself.
+- The legend or a label names every colored series, so color is never the only
+  carrier of meaning.
+
+Mockups cannot import production modules. A mockup uses `HealthStatus` for
+inline status, and takes chart colors from one shared mockup module that uses
+the same tokens as this table.
 
 ## Accessibility
 
@@ -122,14 +147,16 @@ mean `Save`, and `ExclamationTriangleIcon` does not mean `Cancel`.
 ## Do
 
 - Use `GatewayStatus` for production resource status.
-- Use the `HealthStatus` mockup component in mockups that only need
-  good, warning, or danger appearances.
+- Use the `HealthStatus` mockup component for inline status in mockups. It
+  supports all seven appearances.
 - Use PatternFly semantic status props and tokens.
 - Extend the bounded domain-to-appearance mapping when a real state is missing.
 
 ## Don't
 
-- Use raw hex colors for status.
+- Use raw hex colors for status or for chart series.
+- Keep a local status-to-color or status-to-icon map in a page, chart, or
+  mockup.
 - Add custom colored dots, chips, or icons around inline status.
 - Map unknown or inactive values to success.
 - Reuse a semantic icon for a different meaning.
@@ -150,4 +177,5 @@ enable is still being applied, so it uses the `progress` appearance
 - `status-vocabulary`
 - `inline-status`
 - `status-summary`
+- `status-chart`
 

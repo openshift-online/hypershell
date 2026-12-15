@@ -115,13 +115,13 @@ The table SHALL have these columns, in this order:
 
 A row whose `ci_provider_id` is not in the options' `providers` (for example, when
 `providers_total` is more than 100) SHALL show the provider ID as literal text and the
-localized not-available fallback for the forge (`foundations/content-and-data.md`).
+localized **Unknown** value for the forge (`foundations/content-and-data.md`).
 
 Each row SHALL be expandable with the PatternFly expandable row (WEB-GLIS-18). The
 expanded row SHALL show:
 
 - the workspace (`status.workspace`) and the exchange endpoint
-  (`status.exchange_endpoint`) as literal text, or the localized not-available fallback
+  (`status.exchange_endpoint`) as literal text, or the localized **Unknown** value
   when the control plane has not written them;
 - the workflow hint (`status.workflow_hint`) in the shared read-only command block with
   its copy action (`patterns/command-output.md`), because it is the CI snippet that the
@@ -141,7 +141,7 @@ expanded row SHALL show:
 
 - GIVEN a CI trust whose `ci_provider_id` is `prov-9`, which is not in the options' `providers`
 - WHEN the row renders
-- THEN the Provider column SHALL show `prov-9` as literal text and the not-available fallback for the forge
+- THEN the Provider column SHALL show `prov-9` as literal text and the localized **Unknown** value for the forge
 - AND the Status column SHALL follow the unknown provider rule of WEB-CIT-04
 
 ---

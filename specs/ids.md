@@ -239,7 +239,7 @@ the rest of `WEB` here for lookup convenience.
 | `WEB-HOME` | `web-console/homepage.spec.md` | 16 |
 | `WEB-I18N` | `web-console/architecture.spec.md` | 1 |
 | `WEB-OBS` | `web-console/architecture.spec.md` | 2 |
-| `WEB-OPS` | `web-console/operational-dashboard.spec.md` | 30 |
+| `WEB-OPS` | `web-console/operational-dashboard.spec.md` | 31 |
 | `WEB-PADM` | `web-console/platform-policy-admin.spec.md` | 14 |
 | `WEB-PKG` | `web-console/architecture.spec.md` | 4 |
 | `WEB-PLC` | `web-console/gateway-provision-placement.spec.md` | 9 |

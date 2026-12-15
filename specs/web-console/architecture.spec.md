@@ -1090,7 +1090,36 @@ Dates, times, time zones, numbers, units, and plural rules SHALL use `Intl` thro
 
 Pseudo-localization and an RTL locale SHALL be part of regular verification even before a second production locale ships.
 
+**Dates and times.** The web console, `packages/gateway-management-ui`, and `packages/operational-dashboard-ui` SHALL show dates and times in one format (`patterns/foundations/content-and-data.md`):
+
+- A date-only value SHALL use the localized medium date (`dateStyle: "medium"`, or the equivalent `day: "numeric"`, `month: "short"`, `year: "numeric"`), for example `Oct 5, 2026` in English.
+- A value with a time of day SHALL use the localized medium date with localized time and SHALL show the time zone, for example `Oct 5, 2026, 9:35 PM UTC`.
+- A missing, invalid, or unparsable date SHALL show the localized **Unknown** value, never the raw API string or an empty cell.
+- `packages/gateway-management-ui` SHALL export one shared date formatter and one shared date-and-time formatter that apply these rules. The web console and both packages SHALL use them and SHALL NOT keep their own date format options.
+
+**Missing values.** A visible value that has nothing to show SHALL use the value that says why (`patterns/foundations/content-and-data.md`): **Unknown** when the value could exist but is missing, unread, invalid, or not recognized; **Not applicable** when the resource or its state cannot have the value; **None** for an empty collection; `0` only when zero is the real number; and the `metric-unavailable` treatment for a whole unavailable metric, widget, or source. **Not available** SHALL appear only where the owning spec records that a field is hidden by authorization. A bare hyphen SHALL NOT stand for a value; hyphens remain only as literal content such as identifiers, commands, and ranges. An owning spec MAY name another value with a recorded meaning, for example **Not set** for an optional setting nobody entered (WEB-PSA-04).
+
 **Verification:** Extract messages, build with pseudo-localized and RTL catalogs, and test expansion, mixed direction, time-zone transitions, plural categories, and missing translations on critical routes.
+
+#### Scenario: WEB-I18N-01.01 -- Timestamps show their time zone
+
+- GIVEN a policy audit finding whose `occurred_at` is `2026-10-05T21:35:00Z` and a browser in the `UTC` time zone with the `en` locale
+- WHEN the finding row renders
+- THEN its time SHALL read `Oct 5, 2026, 9:35 PM UTC`
+
+#### Scenario: WEB-I18N-01.02 -- An invalid date shows Unknown
+
+- GIVEN a policy whose `updated_at` value is `not-a-date`
+- WHEN the policy detail renders
+- THEN the updated time SHALL show the localized **Unknown** value
+- AND the page SHALL NOT show `not-a-date`
+
+#### Scenario: WEB-I18N-01.03 -- Not applicable replaces a bare hyphen
+
+- GIVEN a platform policy row whose Would reject count does not apply to its effective mode
+- WHEN the policies list renders
+- THEN the cell SHALL show the localized **Not applicable** value
+- AND no value cell on the page SHALL show only a hyphen
 
 ### Requirement: WEB-QUAL-01 -- Static Analysis
 
