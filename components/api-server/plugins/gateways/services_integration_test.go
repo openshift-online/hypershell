@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Verifies: OSG-SVCX-14.01, OSG-SVCX-16.02
+// Verifies: OSG-SVCX-14.01, OSG-SVCX-16.02, OSG-ROUT-13.04
 func TestSandboxServicePolicyLifecycle(t *testing.T) {
 	h, client := test.RegisterIntegration(t)
 	ctx := h.NewAuthenticatedContext(h.NewRandAccount())
@@ -27,6 +27,10 @@ func TestSandboxServicePolicyLifecycle(t *testing.T) {
 	gw, _, err := api.UpdateGateway(ctx, id).GatewayPatchRequest(openapi.GatewayPatchRequest{ServiceDiscoveryEnabled: openapi.PtrBool(true)}).Execute()
 	Expect(err).NotTo(HaveOccurred())
 	Expect(gw.GetServiceDiscoveryEnabled()).To(BeTrue())
+	// A new managed gateway stores the routing record disabled, so it never
+	// gets gateway-mediated service routing (OSG-ROUT-13.04, OSG-SVXT-01).
+	Expect(gw.GetGatewayServiceRouting()).To(Equal("disabled"))
+	Expect(gw.HasServiceRoutingCutoverPhase()).To(BeFalse())
 	// Re-sending the stored value changes nothing.
 	Expect(gw.GetServiceExposureGeneration()).To(Equal(int64(1)))
 	// The controller acknowledges the exposure generation it applied.
