@@ -97,8 +97,8 @@ As a platform administrator, I want trend direction and percentile information t
 - **FR-017**: The dashboard SHALL show a trend indicator only when the first and last available daily values differ by at least 5 percent.
 - **FR-017a**: The dashboard SHALL show Memory and CPU trend indicators in both the System summary and their individual widgets.
 - **FR-018**: The dashboard SHALL preserve missing historical samples as gaps and SHALL NOT replace them with zero values or interpolated values.
-- **FR-019**: When an individual metric source fails, the dashboard SHALL show a localized unavailable state for the affected widget and SHALL keep unaffected widgets usable.
-- **FR-020**: When all initial metric sources fail, the dashboard SHALL show a localized total-failure state with recovery guidance.
+- **FR-019**: When an individual metric source fails, the dashboard SHALL show a localized unavailable state for the affected widget, with the reason that WEB-OPS-08 assigns, and SHALL keep unaffected widgets usable.
+- **FR-020**: When all initial metric sources fail, the dashboard SHALL show a localized total-failure danger alert whose title names the provisioning dashboard, with a Retry action that refetches the metrics (`operational-dashboard.spec.md`, WEB-OPS-35).
 - **FR-021**: The dashboard SHALL show an initial loading spinner with a localized accessible label before any metrics are available.
 - **FR-022**: The dashboard SHALL not render `NaN`, `Infinity`, or `-Infinity`; non-finite values SHALL use the localized metric-unavailable state.
 - **FR-023**: All user-visible strings, chart labels, trend descriptions, error states, and accessible names SHALL use the web console localization system.

@@ -417,7 +417,9 @@ whether they are unused.
 
 Missing series SHALL make the dependent metric unavailable, never zero. A range
 with partial coverage SHALL return coverage dates, and the UI SHALL show the shared
-partial-data notice. Each route fails independently, as in WEB-USE-04.
+partial-data notice. Each route fails independently, as in WEB-USE-04. The total
+initial-load error SHALL offer a Retry action, and the partial-source warning SHALL
+keep its existing one (`operational-dashboard.spec.md`, WEB-OPS-35).
 
 ---
 
