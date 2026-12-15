@@ -8,18 +8,50 @@ import type { BrowserSession } from "../../adapters/session/session-adapter";
 import {
   defaultRepositoryRegistrationListRequest,
   RepositoryRegistrationOperationError,
+  type RepositoryRegistration,
   type RepositoryRegistrationListRequest,
   type RepositoryRegistrationOperations,
 } from "../../application/repository-registrations/repository-registration-types";
 import { sessionQueryKey } from "../shell/use-session";
-import { repositoryRegistrationFixtures } from "./fixtures/repository-registration-fixtures";
+import {
+  pendingRepositoryRegistration,
+  repositoryRegistrationFixtures,
+} from "./fixtures/repository-registration-fixtures";
 import { RepositoryRegistrationsPage } from "./repository-registrations-page";
 import { RequireRepositoryRegistrationAccess } from "./require-repository-registration-access";
 import { RepositoryRegistrationOperationsContext } from "./use-repository-registrations";
 
-type ListScenario = "empty" | "error" | "loaded" | "loading";
+type ListScenario =
+  | "empty"
+  | "error"
+  | "import-problems"
+  | "loaded"
+  | "loading";
 
 const registrations = repositoryRegistrationFixtures(45);
+
+/** Rows with no line, one refusal, and an import error (WEB-REPO-18). */
+const importStatuses = [
+  "",
+  'PlatformServiceAccount/ci-bot: invalid_owner: spec.owners entry "ghost" is not a user in the realm directory',
+  [
+    "Repository: import_error: render failed: .hypershell/accounts.yaml: line 4: mapping values are not allowed here",
+    "PlatformServiceAccount/ci-bot: invalid_manifest: spec.owners is required",
+  ].join("\n"),
+];
+
+function withImportStatus(
+  importStatus: string,
+  index: number,
+): RepositoryRegistration {
+  return {
+    ...(registrations[index] ?? pendingRepositoryRegistration),
+    importAllowed: true,
+    importStatus,
+  };
+}
+
+const importProblemRegistrations = importStatuses.map(withImportStatus);
 
 const creatorSession: BrowserSession = {
   authEnabled: true,
@@ -55,10 +87,12 @@ function fakeOperations(list: ListScenario): RepositoryRegistrationOperations {
         );
       }
       const search = request.search.toLowerCase();
+      const source =
+        list === "import-problems" ? importProblemRegistrations : registrations;
       const matching =
         list === "empty"
           ? []
-          : registrations.filter(
+          : source.filter(
               (item) =>
                 (search === "" || item.name.includes(search)) &&
                 (request.state === undefined ||
@@ -228,5 +262,21 @@ export const NoAccess: Story = {
     await expect(
       canvas.queryByRole("button", { name: "Register repository" }),
     ).toBeNull();
+  },
+};
+
+export const ImportProblems: Story = {
+  args: { list: "import-problems" },
+  name: "Import problems",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByRole("link", {
+        name: "2 problems, import of service-003",
+      }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("link", { name: "1 problem, import of service-002" }),
+    ).toBeVisible();
   },
 };

@@ -160,6 +160,8 @@ describe("repositoryDisplayName", () => {
   });
 });
 
+const importProblemsCell = 'td[data-label="Import problems"]';
+
 describe("RepositoryRegistrationsPage", () => {
   // Verifies: WEB-REPO-03, WEB-REPO-03.01, WEB-REPO-05
   // The session user srivera registered `app` and owns `payments`.
@@ -187,6 +189,71 @@ describe("RepositoryRegistrationsPage", () => {
       defaultRepositoryRegistrationListRequest,
       expect.anything(),
     );
+  });
+
+  // Verifies: WEB-REPO-18, WEB-REPO-18.01, WEB-REPO-18.02, WEB-REPO-10
+  it("counts the import problems of each row and links them", async () => {
+    operations.listRepositoryRegistrations.mockResolvedValue({
+      items: [
+        {
+          ...verifiedRepositoryRegistration,
+          id: "r1",
+          importStatus: [
+            "PlatformServiceAccount: import_error: list CI providers failed (DeadlineExceeded)",
+            "PlatformServiceAccount/ci-bot: invalid_manifest: spec.owners is required",
+          ].join("\n"),
+          name: "app",
+        },
+        {
+          ...verifiedRepositoryRegistration,
+          id: "r2",
+          importStatus: "",
+          name: "tools",
+        },
+        {
+          ...verifiedRepositoryRegistration,
+          id: "r3",
+          importStatus: "PlatformServiceAccount/ci-bot: name_taken: taken",
+          name: "docs",
+        },
+      ],
+      page: 1,
+      size: 20,
+      total: 3,
+    });
+    renderPage();
+    const table = await screen.findByRole("grid", {
+      name: "Repository registrations",
+    });
+    const headers = within(table)
+      .getAllByRole("columnheader")
+      .map((header) => header.textContent);
+    const column = headers.indexOf("Import problems");
+    expect(column).toBe(headers.indexOf("Reason") + 1);
+    expect(headers.indexOf("Registrant")).toBe(column + 1);
+    expect(
+      within(table).queryByRole("button", { name: "Import problems" }),
+    ).toBeNull();
+
+    const app = within(table).getByRole("link", {
+      name: "2 problems, import of app",
+    });
+    expect(app.getAttribute("href")).toBe("/repositories/r1#import");
+    expect(app.textContent).toBe("2 problems");
+    expect(app.querySelector(".pf-m-danger")).not.toBeNull();
+
+    const docs = within(table).getByRole("link", {
+      name: "1 problem, import of docs",
+    });
+    expect(docs.getAttribute("href")).toBe("/repositories/r3#import");
+    expect(docs.querySelector(".pf-m-warning")).not.toBeNull();
+    expect(docs.querySelector(".pf-m-danger")).toBeNull();
+
+    const tools = within(table).getByRole("link", { name: "tools" });
+    const toolsCell = tools.closest("tr")?.querySelector(importProblemsCell);
+    expect(toolsCell?.textContent).toBe("None");
+    expect(toolsCell?.querySelector("svg")).toBeNull();
+    expect(toolsCell?.querySelector("a")).toBeNull();
   });
 
   // Verifies: WEB-REPO-03
@@ -247,7 +314,13 @@ describe("RepositoryRegistrationsPage", () => {
       expect(lastListRequest()).toMatchObject({ order: "asc", sort: "name" });
     });
     expect(within(table).getByRole("button", { name: "Created" })).toBeTruthy();
-    for (const name of ["Repository", "State", "Reason", "Registrant"]) {
+    for (const name of [
+      "Repository",
+      "State",
+      "Reason",
+      "Import problems",
+      "Registrant",
+    ]) {
       expect(within(table).queryByRole("button", { name })).toBeNull();
     }
   });
