@@ -804,9 +804,8 @@ func TestServiceAccountSuccess(t *testing.T) {
 			if _, ok := resp["refresh_token"]; ok {
 				t.Fatal("response has a refresh token")
 			}
-			if len(h.k8s.calls) == 1 && !reflect.DeepEqual(h.k8s.calls[0].Audiences, []string{testRealm}) {
-				t.Fatalf("TokenRequest audiences = %q, want exactly the realm issuer %q (PLAT-PSA-29.26)", h.k8s.calls[0].Audiences, testRealm)
-			}
+			// Audiences is exactly the realm issuer: no audience, or another one,
+			// fails here (PLAT-PSA-29.26).
 			wantCall := tokenCall{Namespace: testNamespace, Name: "hs-psa-2abcdefgh", Audiences: []string{testRealm}, Expiration: 600}
 			if len(h.k8s.calls) != 1 || !reflect.DeepEqual(h.k8s.calls[0], wantCall) {
 				t.Fatalf("token requests = %+v, want %+v", h.k8s.calls, wantCall)

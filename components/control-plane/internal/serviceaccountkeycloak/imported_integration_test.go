@@ -299,6 +299,8 @@ func TestIntegrationImportedClientsAuthenticateOnlyWithTheirOwnServiceAccount(t 
 	// never authenticates as the account. This part runs in every run of the
 	// test, so it fails, not skips, in `make kind-realm-it`.
 	defaultAudience := defaultAudienceToken(t, kube, namespace, first.serviceAccount, issuer)
+	// The grant that names the client is a supplementary check; the grant
+	// without client_id below is the one that shows the audience refusal.
 	if status, _, _ := grant(assertion(first.result.ClientID, defaultAudience)); status == http.StatusOK {
 		t.Fatal("the client accepted a token of its own ServiceAccount with the default API server audience")
 	}

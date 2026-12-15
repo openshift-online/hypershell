@@ -373,6 +373,73 @@ func TestRegistryPullSecretMismatchStaysPending(t *testing.T) {
 	}
 }
 
+// The account leaves ServiceAccountPending once the cause is removed: the
+// OpenShift controller creates the Secret after the entries, or the list
+// right is restored.
+// Verifies: PLAT-PSA-29.24, PLAT-PSA-29.27
+func TestRegistryPullSecretPendingRecovers(t *testing.T) {
+	cases := []struct {
+		name    string
+		secrets []fakeSecret
+		listErr error
+		fix     func(*fakeSecretMetadata)
+	}{
+		{name: "Secret created after the entries",
+			fix: func(md *fakeSecretMetadata) { md.put(dockercfgSecret(testPullSecret, ServiceAccountName(testID))) }},
+		{name: "list right restored", secrets: []fakeSecret{dockercfgSecret(testPullSecret, ServiceAccountName(testID))},
+			listErr: apierrors.NewForbidden(corev1.Resource("secrets"), "", errors.New("no list right")),
+			fix:     func(md *fakeSecretMetadata) { md.setListErr(nil) }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			md := newFakeSecretMetadata(tc.secrets...)
+			md.setListErr(tc.listErr)
+			h := newPullSecretHarness(t, md, openShiftServiceAccount())
+			h.pass()
+			if c := lastCondition(t, h.api, testID); c.GetReason() != ReasonServiceAccountPending {
+				t.Fatalf("IdentityReady reason = %s %q; want ServiceAccountPending", c.GetReason(), c.GetMessage())
+			}
+			if h.kc.client(testID) != nil {
+				t.Fatal("a client exists while the account is pending")
+			}
+			tc.fix(md)
+			h.pass()
+			if c := lastCondition(t, h.api, testID); c.GetStatus() != "True" || c.GetReason() != ReasonReady {
+				t.Fatalf("IdentityReady = %s/%s %q; want True/Ready after the fix", c.GetStatus(), c.GetReason(), c.GetMessage())
+			}
+			if c := h.kc.client(testID); c == nil || !c.enabled {
+				t.Fatal("the client is missing or disabled after the fix")
+			}
+			assertOnlySecretMetadataLists(t, h, md, testPullSecret)
+		})
+	}
+}
+
+// The message names every check that fails, not only the first.
+// Verifies: PLAT-PSA-29.24
+func TestRegistryPullSecretNamesEachFailingCheck(t *testing.T) {
+	sa := openShiftServiceAccount()
+	tokenName := sa.Name + "-token-abcde"
+	sa.Secrets[0].Name, sa.ImagePullSecrets[0].Name = tokenName, tokenName
+	delete(sa.Annotations, PullSecretRefAnnotation)
+	sa.Labels[ManagedByLabel] = "someone-else"
+	md := newFakeSecretMetadata()
+	problems, err := (&ServiceAccounts{Metadata: md, Namespace: testNamespace}).Check(t.Context(), sa, testID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(problems, "; ")
+	for _, want := range []string{"label " + ManagedByLabel, `Secret name "` + tokenName + `" is not of the form`,
+		"annotation " + PullSecretRefAnnotation + " is missing"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("problems %q; want one with %q", joined, want)
+		}
+	}
+	if len(md.Actions()) != 0 {
+		t.Errorf("%d Secret metadata requests; want none when the ServiceAccount fields fail", len(md.Actions()))
+	}
+}
+
 // A list that fails with another error leaves the state unknown: no condition
 // change, no client write, no ServiceAccount write, and a retry (PLAT-PSA-18).
 func TestRegistryPullSecretListErrorLeavesConditionUnchanged(t *testing.T) {

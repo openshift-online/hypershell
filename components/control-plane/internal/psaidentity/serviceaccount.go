@@ -121,21 +121,26 @@ func pullSecret(sa *corev1.ServiceAccount) (string, []string) {
 		return "", []string{fmt.Sprintf("fields secrets (%d entries) and imagePullSecrets (%d entries) must both be empty, "+
 			"or each hold the one OpenShift registry pull secret", len(sa.Secrets), len(sa.ImagePullSecrets))}
 	}
+	// Each check runs, so that the message names every check that fails.
+	var problems []string
 	ref, pull := sa.Secrets[0], sa.ImagePullSecrets[0].Name
 	if ref.Name != pull {
-		return "", []string{fmt.Sprintf("the secrets entry %q and the imagePullSecrets entry %q name different Secrets", ref.Name, pull)}
+		problems = append(problems, fmt.Sprintf("the secrets entry %q and the imagePullSecrets entry %q name different Secrets", ref.Name, pull))
 	}
 	if ref.Namespace != "" && ref.Namespace != sa.Namespace {
-		return "", []string{fmt.Sprintf("the secrets entry %q names another namespace", ref.Name)}
+		problems = append(problems, fmt.Sprintf("the secrets entry %q names another namespace", ref.Name))
 	}
 	if !isPullSecretName(sa.Name, pull) {
-		return "", []string{fmt.Sprintf("Secret name %q is not of the form %s%s<suffix>", pull, sa.Name, pullSecretInfix)}
+		problems = append(problems, fmt.Sprintf("Secret name %q is not of the form %s%s<suffix>", pull, sa.Name, pullSecretInfix))
 	}
 	switch value, ok := sa.Annotations[PullSecretRefAnnotation]; {
 	case !ok:
-		return "", []string{"annotation " + PullSecretRefAnnotation + " is missing"}
+		problems = append(problems, "annotation "+PullSecretRefAnnotation+" is missing")
 	case value != pull:
-		return "", []string{fmt.Sprintf("annotation %s does not name Secret %q", PullSecretRefAnnotation, pull)}
+		problems = append(problems, fmt.Sprintf("annotation %s does not name Secret %q", PullSecretRefAnnotation, pull))
+	}
+	if len(problems) > 0 {
+		return "", problems
 	}
 	return pull, nil
 }
@@ -194,6 +199,11 @@ func (s *ServiceAccounts) checkPullSecret(ctx context.Context, serviceAccount, n
 		fields.OneTermEqualSelector("metadata.name", name),
 		fields.OneTermEqualSelector("type", string(corev1.SecretTypeDockercfg)),
 	).String()
+	// The metadata client asks for a PartialObjectMetadataList and decodes the
+	// answer into PartialObjectMetadata, so no Secret data is kept. Its Accept
+	// header ends with a plain application/json fallback: only a server that
+	// cannot convert the list (not kube-apiserver for a built-in resource) would
+	// send full objects, and the decode still drops their data.
 	list, err := s.Metadata.Resource(secretsResource).Namespace(s.Namespace).List(ctx, metav1.ListOptions{FieldSelector: selector})
 	switch {
 	case apierrors.IsForbidden(err):
