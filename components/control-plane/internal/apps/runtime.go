@@ -263,6 +263,14 @@ func (c *controller) reconcileRoutes(ctx context.Context, in *ingress, g Gateway
 	}
 	serve := rec.directPath() && enabled && unmet == "" && rec.serves()
 	if !serve {
+		c.mu.Lock()
+		for host, owner := range c.servedBy {
+			if owner == g.Name {
+				delete(c.served, host)
+				delete(c.servedBy, host)
+			}
+		}
+		c.mu.Unlock()
 		// Legacy gateways, cutovers in progress, disabled exposure and
 		// unmet gates serve no application route.
 		if _, err := in.reconcileGateway(ctx, g, nil, false); err != nil {
@@ -279,6 +287,7 @@ func (c *controller) reconcileRoutes(ctx context.Context, in *ingress, g Gateway
 	for host := range c.served {
 		if c.index[host].Gateway.Name == g.Name || c.servedBy[host] == g.Name {
 			delete(c.served, host)
+			delete(c.servedBy, host)
 		}
 	}
 	for host := range res.Served {
@@ -381,6 +390,9 @@ func (i activeConfirmer) Confirm(ctx context.Context, cfg Config) (EnvoyState, e
 			continue
 		}
 		merged.Client = merged.Client && state.Client
+		for host := range state.Routes {
+			merged.Routes[host] = true
+		}
 		for k := range merged.Upstreams {
 			merged.Upstreams[k] = merged.Upstreams[k] && state.Upstreams[k]
 		}

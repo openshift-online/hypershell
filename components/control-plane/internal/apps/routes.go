@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -37,6 +38,8 @@ type EnvoyState struct {
 	// Upstreams lists the upstream clusters that enforce TLS 1.3 with
 	// X25519MLKEM768.
 	Upstreams map[string]bool
+	// Routes is the union of application hosts still attached on any replica.
+	Routes map[string]bool
 }
 
 // EnvoyConfirmer reads the Envoy configuration generated for the application
@@ -78,6 +81,8 @@ func (r gatewayResult) reason() string {
 	return r.Withheld[hosts[0]]
 }
 
+const filterFinalizer = "hypershell.io/routes-detached"
+
 func (in *ingress) apply(ctx context.Context, gvr schema.GroupVersionResource, o *unstructured.Unstructured) (*unstructured.Unstructured, error) {
 	if in.cfg.SystemNamespace == "" {
 		return nil, errors.New("missing application controller namespace")
@@ -85,10 +90,28 @@ func (in *ingress) apply(ctx context.Context, gvr schema.GroupVersionResource, o
 	labels := o.GetLabels()
 	labels[labelController] = in.cfg.SystemNamespace
 	o.SetLabels(labels)
+	if gvr == gvrEnvoyFilter {
+		o.SetFinalizers([]string{filterFinalizer})
+	}
 	current, err := in.d.Resource(gvr).Namespace(o.GetNamespace()).Get(ctx, o.GetName(), meta.GetOptions{})
 	if err == nil {
 		if !in.owns(current) {
 			return nil, fmt.Errorf("refusing to adopt %s %s/%s", gvr.Resource, o.GetNamespace(), o.GetName())
+		}
+		if current.GetDeletionTimestamp() != nil {
+			if gvr == gvrEnvoyFilter {
+				selector := labelAppIngress + "=true"
+				if gw := current.GetLabels()[labelAppGateway]; gw != "" {
+					selector += "," + labelAppGateway + "=" + gw
+				}
+				if _, err := in.detachRoutes(ctx, selector, nil); err != nil {
+					return nil, err
+				}
+				if err := in.remove(ctx, gvr, o.GetNamespace(), o.GetName()); err != nil {
+					return nil, err
+				}
+			}
+			return nil, fmt.Errorf("waiting for deletion of %s %s", gvr.Resource, o.GetName())
 		}
 		o.SetResourceVersion(current.GetResourceVersion())
 	} else if !apierrors.IsNotFound(err) {
@@ -121,6 +144,15 @@ func (in *ingress) remove(ctx context.Context, gvr schema.GroupVersionResource, 
 	if !in.owns(o) {
 		return fmt.Errorf("refusing to delete %s %s/%s: not owned by %s", gvr.Resource, ns, name, appManagedBy)
 	}
+	if gvr == gvrEnvoyFilter && slices.Contains(o.GetFinalizers(), filterFinalizer) {
+		if err := in.filterDetached(ctx, o); err != nil {
+			return err
+		}
+		o.SetFinalizers(slices.DeleteFunc(o.GetFinalizers(), func(s string) bool { return s == filterFinalizer }))
+		if _, err := r.Update(ctx, o, meta.UpdateOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("release filter: %w", err)
+		}
+	}
 	uid := o.GetUID()
 	opts := meta.DeleteOptions{}
 	if uid != "" {
@@ -136,6 +168,43 @@ func (in *ingress) remove(ctx context.Context, gvr schema.GroupVersionResource, 
 		return fmt.Errorf("confirm delete of %s %s/%s: %w", gvr.Resource, ns, name, err)
 	}
 	return nil
+}
+
+// A route deletion in the Kubernetes API can precede removal from Envoy.
+// Retain the filter through that interval, including after a controller restart.
+func (in *ingress) filterDetached(ctx context.Context, o *unstructured.Unstructured) error {
+	gw := o.GetLabels()[labelAppGateway]
+	selector := labelAppIngress + "=true"
+	if gw != "" {
+		selector += "," + labelAppGateway + "=" + gw
+	}
+	routes, err := in.listOwned(ctx, gvrHTTPRoute, "", selector)
+	if err != nil {
+		return err
+	}
+	if len(routes) > 0 || in.confirm == nil || in.cfg.Domain == "" {
+		return errors.New("cannot confirm route withdrawal")
+	}
+	state, err := in.confirm.Confirm(ctx, in.cfg)
+	if err != nil {
+		return err
+	}
+	for host := range state.Routes {
+		if gw == "" || filterCovers(o, upstreamCluster(serviceObjectName(host), gw, supervisorPort)) {
+			return errors.New("application route still active on Envoy")
+		}
+	}
+	return nil
+}
+
+func filterCovers(o *unstructured.Unstructured, cluster string) bool {
+	for _, p := range entries(o.Object, "spec", "configPatches") {
+		service, _ := nested(p, "match", "cluster", "service").(string)
+		if cluster == fmt.Sprintf("outbound|%d||%s", supervisorPort, service) {
+			return true
+		}
+	}
+	return false
 }
 
 // ensureCluster applies and confirms the cluster-level controls: the trust
@@ -223,39 +292,43 @@ func (in *ingress) reconcileGateway(ctx context.Context, g Gateway, services []a
 	}
 	// Withdraw services that are gone: route first, then controls.
 	selector := labelAppIngress + "=true," + labelAppGateway + "=" + g.GatewayNamespace
-	detached, err := in.detachRoutes(ctx, selector, want)
-	if err != nil {
-		errs = append(errs, err)
+	if _, err := in.detachRoutes(ctx, selector, want); err != nil {
+		return res, err
 	}
-	for _, r := range detached {
-		if err := in.removeServiceControls(ctx, r.GetNamespace(), r.GetName()); err != nil {
-			errs = append(errs, err)
+	// Check both new withdrawals and ones interrupted after API deletion.
+	// Keep the old backend policies and TLS patches until every replica drains.
+	stale := map[string]bool{}
+	for _, gvr := range []schema.GroupVersionResource{gvrService, gvrBackendTLS, gvrEndpointSlice} {
+		items, err := in.listOwned(ctx, gvr, g.GatewayNamespace, selector)
+		if err != nil {
+			return res, err
+		}
+		for _, o := range items {
+			if host := o.GetLabels()[labelAppHost]; host != "" && !want[host] {
+				stale[host] = true
+			}
 		}
 	}
-	if err == nil {
-		// Backends whose route was already detached in an earlier pass.
-		for _, gvr := range []schema.GroupVersionResource{gvrService, gvrBackendTLS, gvrEndpointSlice} {
-			items, lerr := in.listOwned(ctx, gvr, g.GatewayNamespace, selector)
-			if lerr != nil {
-				errs = append(errs, lerr)
-				continue
+	if len(stale) > 0 {
+		if in.confirm == nil {
+			return res, errors.New("route withdrawal not confirmed")
+		}
+		state, err := in.confirm.Confirm(ctx, in.cfg)
+		if err != nil {
+			return res, err
+		}
+		for label := range stale {
+			host := label + "." + in.cfg.Domain
+			if state.Routes[host] {
+				return res, errors.New("withdrawn service still active on Envoy")
 			}
-			for _, o := range items {
-				if host := o.GetLabels()[labelAppHost]; host != "" && !want[host] {
-					if _, rerr := in.d.Resource(gvrHTTPRoute).Namespace(o.GetNamespace()).Get(ctx, o.GetName(), meta.GetOptions{}); apierrors.IsNotFound(rerr) {
-						if derr := in.remove(ctx, gvr, o.GetNamespace(), o.GetName()); derr != nil {
-							errs = append(errs, derr)
-						}
-					}
-				}
+			if err := in.removeServiceControls(ctx, g.GatewayNamespace, serviceObjectName(host)); err != nil {
+				return res, err
 			}
 		}
 	}
 	if len(services) == 0 {
-		if err == nil && len(errs) == 0 {
-			errs = append(errs, in.removeGatewayControls(ctx, g))
-		}
-		return res, errors.Join(errs...)
+		return res, in.removeGatewayControls(ctx, g)
 	}
 	withholdAll := func(reason string) {
 		for _, s := range services {
@@ -315,6 +388,9 @@ func (in *ingress) reconcileGateway(ctx context.Context, g Gateway, services []a
 			}
 		}
 		if serr != nil {
+			if werr := in.remove(ctx, gvrHTTPRoute, g.GatewayNamespace, serviceObjectName(s.Host)); werr != nil {
+				errs = append(errs, werr)
+			}
 			res.Withheld[s.Host] = ReasonBackendApplyFailed
 			errs = append(errs, fmt.Errorf("service %s: %w", hostLabel(s.Host), serr))
 		}
@@ -388,6 +464,9 @@ func (in *ingress) removeGatewayControls(ctx context.Context, g Gateway) error {
 		{gvrNetworkPolicy, g.Namespace, appNetworkPolicy},
 	} {
 		if err := in.remove(ctx, item.gvr, item.ns, item.name); err != nil {
+			if item.gvr == gvrEnvoyFilter {
+				return err
+			}
 			errs = append(errs, err)
 		}
 	}
@@ -427,6 +506,7 @@ func (in *ingress) cleanup(ctx context.Context, live map[string]bool) error {
 				continue
 			}
 			if err := in.remove(ctx, gvr, o.GetNamespace(), o.GetName()); err != nil {
+				blocked[gw] = true
 				errs = append(errs, err)
 			}
 		}
