@@ -566,6 +566,12 @@ func (in *ingress) policyAccepted(ctx context.Context, p *unstructured.Unstructu
 		ref, _ := a["ancestorRef"].(map[string]any)
 		conditions, _ := a["conditions"].([]any)
 		accepted := currentCondition(conditions, "Accepted", p.GetGeneration()) && currentCondition(conditions, "ResolvedRefs", p.GetGeneration())
+		// This controller omits namespace on BackendTLSPolicy ancestors
+		// across namespaces. Require the fully qualified HTTPRoute parent
+		// independently, plus the exact active backend trust and SNI.
+		if ref != nil && ref["namespace"] == nil && ref["kind"] == "Gateway" {
+			ref["namespace"] = in.cfg.GatewayNamespace
+		}
 		if in.isApplicationGateway(ref) && a["controllerName"] == "openshift.io/gateway-controller/v1" {
 			return accepted
 		}

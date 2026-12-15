@@ -175,6 +175,12 @@ func parseEnvoyDump(raw []byte, cfg Config) (EnvoyState, error) {
 		} else if sni != hostLabel(sni)+"."+cfg.Domain || name != upstreamCluster(serviceObjectName(sni), ns, supervisorPort) {
 			continue
 		}
+		if name != upstreamCluster(proxy, ns, 4443) {
+			protocol := nested(obj, "typed_extension_protocol_options", upstreamHTTPOptions, "use_downstream_protocol_config")
+			if nested(protocol, "http_protocol_options") == nil || nested(protocol, "http2_protocol_options") == nil {
+				continue
+			}
+		}
 		state.Upstreams[name] = trustedSocket(obj, sni, "configmap://"+ns+"/"+appCAConfigMap+"-cacert", false)
 	}
 	state.Client = state.Client && chains == 1 && checked
