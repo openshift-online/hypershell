@@ -15,19 +15,20 @@ import (
 // reconcile order and cleanup can be tested without a cluster.
 
 const (
-	appManagedBy     = "hypershell-services"
-	labelController  = "hypershell.io/app-controller"
-	labelManagedBy   = "app.kubernetes.io/managed-by"
-	labelAppIngress  = "hypershell.io/app-ingress"
-	labelAppGateway  = "hypershell.io/app-gateway"
-	labelAppHost     = "hypershell.io/app-host"
-	labelGatewayName = "gateway.networking.k8s.io/gateway-name"
-	labelIstioRev    = "istio.io/rev"
-	istioRevision    = "openshift-gateway"
-	gatewayClass     = "openshift-default"
-	supervisorPort   = 9443
-	authzPort        = 19001
-	authzService     = "hypershell-service-authz"
+	upstreamHTTPOptions = "envoy.extensions.upstreams.http.v3.HttpProtocolOptions"
+	appManagedBy        = "hypershell-services"
+	labelController     = "hypershell.io/app-controller"
+	labelManagedBy      = "app.kubernetes.io/managed-by"
+	labelAppIngress     = "hypershell.io/app-ingress"
+	labelAppGateway     = "hypershell.io/app-gateway"
+	labelAppHost        = "hypershell.io/app-host"
+	labelGatewayName    = "gateway.networking.k8s.io/gateway-name"
+	labelIstioRev       = "istio.io/rev"
+	istioRevision       = "openshift-gateway"
+	gatewayClass        = "openshift-default"
+	supervisorPort      = 9443
+	authzPort           = 19001
+	authzService        = "hypershell-service-authz"
 
 	appCAConfigMap   = "hsapp-ca"
 	appNetworkPolicy = "hsapp-ingress"
@@ -316,6 +317,20 @@ func buildGatewayEnvoyFilter(cfg Config, g Gateway, services []appService) *unst
 				},
 			}}},
 		})
+		// Istio merges transport_socket separately and ignores sibling fields
+		// in that patch. Preserve HTTP/1.1 upgrades and HTTP/2 independently.
+		if t.port == supervisorPort {
+			patches = append(patches, map[string]any{
+				"applyTo": "CLUSTER",
+				"match":   map[string]any{"context": "GATEWAY", "cluster": map[string]any{"service": fqdn(t.name, g.GatewayNamespace), "portNumber": int64(t.port)}},
+				"patch": map[string]any{"operation": "MERGE", "value": map[string]any{
+					"typed_extension_protocol_options": map[string]any{upstreamHTTPOptions: map[string]any{
+						"@type":                          "type.googleapis.com/" + upstreamHTTPOptions,
+						"use_downstream_protocol_config": map[string]any{"http_protocol_options": map[string]any{}, "http2_protocol_options": map[string]any{}},
+					}},
+				}},
+			})
+		}
 	}
 	return envoyFilter(cfg, gatewayFilterName(g.GatewayNamespace), appLabels(g.GatewayNamespace, ""), patches)
 }

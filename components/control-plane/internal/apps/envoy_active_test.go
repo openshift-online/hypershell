@@ -64,6 +64,7 @@ func TestParseEnvoyDump(t *testing.T) {
 		{"authorized", "other", false, true},
 		{"envoy.filters.http.rbac", "missing", false, true},
 		{"false", "true", false, true},
+		{"http2_protocol_options", "other", true, false},
 		{"configmap://openshift-ingress", "configmap://other", true, false},
 		{`"sni": "test.apps.invalid"`, `"sni": "other.apps.invalid"`, true, false},
 		{`"exact": "test.apps.invalid"`, `"exact": "other.apps.invalid"`, true, false},

@@ -482,7 +482,7 @@ func TestPolicyAcceptanceBeforeAndAfterAttachment(t *testing.T) {
 			}
 			ancestors := []any{map[string]any{"controllerName": "istio.io/mesh-controller", "ancestorRef": map[string]any{"group": "", "kind": "Service", "name": tc.service}, "conditions": conditions("True")}}
 			if tc.gateway != "" {
-				ancestors = append(ancestors, map[string]any{"controllerName": "openshift.io/gateway-controller/v1", "ancestorRef": map[string]any{"kind": "Gateway", "name": cfg.GatewayName, "namespace": cfg.GatewayNamespace}, "conditions": conditions(tc.gateway)})
+				ancestors = append(ancestors, map[string]any{"controllerName": "openshift.io/gateway-controller/v1", "ancestorRef": map[string]any{"kind": "Gateway", "name": cfg.GatewayName}, "conditions": conditions(tc.gateway)})
 			}
 			policy.Object["status"] = map[string]any{"ancestors": ancestors}
 			in := &ingress{d: newCluster(t, policy), cfg: cfg}
