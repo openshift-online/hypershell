@@ -295,6 +295,19 @@ export function AccessPage({
   const page = access.data;
   const capabilities = page?.capabilities;
   const canManage = capabilities?.canManageAccess ?? false;
+  // Grant access is the toolbar action and, with no grants yet, the next step
+  // in the empty state (WEB-GLIS-31). Users who cannot manage access see
+  // neither.
+  const grantAccessButton = canManage ? (
+    <Button
+      onClick={() => {
+        setIsAddOpen(true);
+      }}
+      variant="primary"
+    >
+      {intl.formatMessage(messages.accessGrantAccessOpen)}
+    </Button>
+  ) : undefined;
   const ownerCount = useMemo(
     () => (page?.items ?? []).filter((item) => item.role === "owner").length,
     [page],
@@ -528,6 +541,7 @@ export function AccessPage({
           <ResourceTable
             ariaLabel={intl.formatMessage(messages.accessHeading)}
             columns={columns}
+            emptyAction={grantAccessButton}
             filterControls={
               <>
                 <RoleFilter
@@ -588,18 +602,7 @@ export function AccessPage({
             }}
             onStateChange={changeTableState}
             pageSizeOptions={gatewayAccessPageSizes}
-            primaryAction={
-              canManage ? (
-                <Button
-                  onClick={() => {
-                    setIsAddOpen(true);
-                  }}
-                  variant="primary"
-                >
-                  {intl.formatMessage(messages.accessGrantAccessOpen)}
-                </Button>
-              ) : undefined
-            }
+            primaryAction={grantAccessButton}
             renderRowAction={
               canManage && capabilities
                 ? (grant) => (

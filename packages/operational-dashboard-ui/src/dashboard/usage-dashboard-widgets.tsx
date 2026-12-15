@@ -1,5 +1,4 @@
 import {
-  Bullseye,
   Card,
   CardBody,
   Content,
@@ -8,9 +7,6 @@ import {
   DescriptionListGroup,
   DescriptionListTerm,
   Divider,
-  EmptyState,
-  EmptyStateBody,
-  EmptyStateVariant,
   Flex,
   FlexItem,
   Label,
@@ -24,6 +20,10 @@ import type { UsageMetric } from "../application/dashboard-types";
 import { TrendSparklineChart } from "./trend-sparkline-chart";
 import { UtilizationChart } from "./utilization-chart";
 import { messages } from "../messages";
+import {
+  DashboardMetricUnavailable,
+  type DashboardMetricUnavailableReason,
+} from "../pages/dashboard-widget";
 import "../pages/dashboard-widget.css";
 import "./usage-dashboard-widgets.css";
 
@@ -41,21 +41,6 @@ function WidgetContent({ children }: Readonly<{ children: React.ReactNode }>) {
         {children}
       </CardBody>
     </Card>
-  );
-}
-
-function UsageMetricUnavailableEmptyState() {
-  return (
-    <Bullseye>
-      <EmptyState headingLevel="h3" variant={EmptyStateVariant.sm}>
-        <Title headingLevel="h3">
-          <FormattedMessage {...messages.metricUnavailableTitle} />
-        </Title>
-        <EmptyStateBody>
-          <FormattedMessage {...messages.metricUnavailableBody} />
-        </EmptyStateBody>
-      </EmptyState>
-    </Bullseye>
   );
 }
 
@@ -172,13 +157,19 @@ function formatUsageLifetime(
 export function UsageTrendCard({
   metric,
   title,
-}: Readonly<{ metric: UsageMetric | undefined; title: string }>) {
+  unavailableReason,
+}: Readonly<{
+  metric: UsageMetric | undefined;
+  title: string;
+  /** WEB-OPS-08 reason shown when `metric` is missing. */
+  unavailableReason: DashboardMetricUnavailableReason;
+}>) {
   const intl = useIntl();
 
   if (!metric) {
     return (
       <WidgetContent>
-        <UsageMetricUnavailableEmptyState />
+        <DashboardMetricUnavailable reason={unavailableReason} />
       </WidgetContent>
     );
   }
@@ -218,13 +209,18 @@ export function UsageTrendCard({
 
 export function UsageGatewayActivityCard({
   metric,
-}: Readonly<{ metric: UsageMetric | undefined }>) {
+  unavailableReason,
+}: Readonly<{
+  metric: UsageMetric | undefined;
+  /** WEB-OPS-08 reason shown when `metric` is missing. */
+  unavailableReason: DashboardMetricUnavailableReason;
+}>) {
   const intl = useIntl();
 
   if (!metric) {
     return (
       <WidgetContent>
-        <UsageMetricUnavailableEmptyState />
+        <DashboardMetricUnavailable reason={unavailableReason} />
       </WidgetContent>
     );
   }
@@ -272,13 +268,18 @@ export function UsageGatewayActivityCard({
 
 export function UsageSandboxUtilizationCard({
   metric,
-}: Readonly<{ metric: UsageMetric | undefined }>) {
+  unavailableReason,
+}: Readonly<{
+  metric: UsageMetric | undefined;
+  /** WEB-OPS-08 reason shown when `metric` is missing. */
+  unavailableReason: DashboardMetricUnavailableReason;
+}>) {
   const intl = useIntl();
 
   if (!metric) {
     return (
       <WidgetContent>
-        <UsageMetricUnavailableEmptyState />
+        <DashboardMetricUnavailable reason={unavailableReason} />
       </WidgetContent>
     );
   }
@@ -313,13 +314,18 @@ export function UsageSandboxUtilizationCard({
 
 export function UsageSandboxLifetimeCard({
   metric,
-}: Readonly<{ metric: UsageMetric | undefined }>) {
+  unavailableReason,
+}: Readonly<{
+  metric: UsageMetric | undefined;
+  /** WEB-OPS-08 reason shown when `metric` is missing. */
+  unavailableReason: DashboardMetricUnavailableReason;
+}>) {
   const intl = useIntl();
 
   if (!metric) {
     return (
       <WidgetContent>
-        <UsageMetricUnavailableEmptyState />
+        <DashboardMetricUnavailable reason={unavailableReason} />
       </WidgetContent>
     );
   }

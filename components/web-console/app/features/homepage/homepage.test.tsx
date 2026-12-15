@@ -99,8 +99,11 @@ function renderSurface({
         <HomepagePageSurface
           announcement={announcement}
           isAdmin={isAdmin}
+          onRetryPlatformOverview={() => undefined}
+          onRetrySummary={() => undefined}
           platformOverview={platformOverview}
           platformOverviewIsLoading={false}
+          platformOverviewIsRetrying={false}
           quickCreatePlacement={
             quickCreateUnavailable ? undefined : quickCreatePlacement
           }
@@ -112,6 +115,7 @@ function renderSurface({
           setQuickCreateOpen={() => undefined}
           summary={summaryValue}
           summaryIsLoading={summaryIsLoading}
+          summaryIsRetrying={false}
         />
       </MemoryRouter>
     </IntlProvider>,

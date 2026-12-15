@@ -1,14 +1,10 @@
 import {
-  Bullseye,
   Button,
   Content,
   DescriptionList,
   DescriptionListDescription,
   DescriptionListGroup,
   DescriptionListTerm,
-  EmptyState,
-  EmptyStateBody,
-  EmptyStateVariant,
   Flex,
   FlexItem,
   Stack,
@@ -34,6 +30,10 @@ import {
 } from "./operational-metric-display";
 import { TrendSparklineChart } from "./trend-sparkline-chart";
 import { getDashboardHelpMessage, messages } from "../messages";
+import {
+  DashboardMetricUnavailable,
+  type DashboardMetricUnavailableReason,
+} from "../pages/dashboard-widget";
 import "../pages/dashboard-widget.css";
 
 function WidgetContent({
@@ -52,21 +52,6 @@ function WidgetContent({
         ) : null}
       </CardBody>
     </Card>
-  );
-}
-
-function MetricUnavailableEmptyState() {
-  return (
-    <Bullseye>
-      <EmptyState headingLevel="h3" variant={EmptyStateVariant.sm}>
-        <Title headingLevel="h3">
-          <FormattedMessage {...messages.metricUnavailableTitle} />
-        </Title>
-        <EmptyStateBody>
-          <FormattedMessage {...messages.metricUnavailableBody} />
-        </EmptyStateBody>
-      </EmptyState>
-    </Bullseye>
   );
 }
 
@@ -269,14 +254,21 @@ function UnknownValue() {
 
 export function OidcClientSyncCard({
   metric,
-}: Readonly<{ metric: OperationalMetric | undefined }>) {
+  unavailableReason,
+}: Readonly<{
+  metric: OperationalMetric | undefined;
+  /** WEB-OPS-08 reason shown when `metric` is missing. */
+  unavailableReason: DashboardMetricUnavailableReason;
+}>) {
   const intl = useIntl();
   const sync = metric?.oidcClientSync;
 
   if (!sync) {
     return (
       <WidgetContent>
-        <MetricUnavailableEmptyState />
+        <DashboardMetricUnavailable
+          reason={metric ? "no-data" : unavailableReason}
+        />
       </WidgetContent>
     );
   }
@@ -353,14 +345,21 @@ export function OidcClientSyncCard({
 
 export function StateAccuracyCard({
   metric,
-}: Readonly<{ metric: OperationalMetric | undefined }>) {
+  unavailableReason,
+}: Readonly<{
+  metric: OperationalMetric | undefined;
+  /** WEB-OPS-08 reason shown when `metric` is missing. */
+  unavailableReason: DashboardMetricUnavailableReason;
+}>) {
   const intl = useIntl();
   const state = metric?.stateAccuracy;
 
   if (!state) {
     return (
       <WidgetContent>
-        <MetricUnavailableEmptyState />
+        <DashboardMetricUnavailable
+          reason={metric ? "no-data" : unavailableReason}
+        />
       </WidgetContent>
     );
   }
@@ -453,16 +452,19 @@ function ReasonBreakdown({
 export function ApiReliabilityTrendCard({
   metric,
   title,
+  unavailableReason,
 }: Readonly<{
   metric: OperationalMetric | undefined;
   title: string;
+  /** WEB-OPS-08 reason shown when `metric` is missing. */
+  unavailableReason: DashboardMetricUnavailableReason;
 }>) {
   const intl = useIntl();
 
   if (!metric) {
     return (
       <WidgetContent>
-        <MetricUnavailableEmptyState />
+        <DashboardMetricUnavailable reason={unavailableReason} />
       </WidgetContent>
     );
   }

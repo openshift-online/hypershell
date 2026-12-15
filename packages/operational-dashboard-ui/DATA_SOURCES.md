@@ -3,8 +3,11 @@
 > **Dashboard-operator access (WEB-OPS-04, SEC-RBAC-37):** wherever this document uses `platform:admin` as the gate for a dashboard page, metric route, fleet-wide aggregate, navigation item, or badge, the gate SHALL admit a dashboard operator: a user with `dashboard:viewer` or `platform:admin` (`platform:admin` implies `dashboard:viewer`). Gateway-administration capabilities outside the dashboard keep requiring `platform:admin`.
 
 This document tracks which dashboard widgets in the operational-dashboard
-package are backed by live data. When a connected source is unavailable, its
-widgets render the localized "Metric unavailable" empty state.
+package are backed by live data. When a connected metric is missing, its
+widgets render the shared `DashboardMetricUnavailable` state (WEB-OPS-08) with a
+reason: `load-failed` when the metric's source is in `failedSources`,
+`not-configured` when the source reports that the metric is not configured, and
+`no-data` otherwise, including non-finite values. A zero value renders as zero.
 
 Reliability, usage, and adoption dashboard sources are documented below. They
 load through separate control-plane methods and must not be added to the
@@ -534,8 +537,10 @@ priced at zero. Missing days in daily series stay `null`.
 Cost metrics refresh every 15 minutes (`costDashboardRefreshMilliseconds`). Each
 source fails independently and is listed in `failedSources`; the UI keeps the
 last good value of a failed source. With no rate card the routes answer
-`{status: "not-configured"}` and every widget shows the not-configured state,
-never `$0`. An invalid rate card fails `/health/ready` and the routes answer 503.
+`{status: "not-configured"}` and every widget shows the unavailable state with
+the `not-configured` reason, never `$0`. A widget whose route is in
+`failedSources` and has no last good value uses `load-failed`; any other missing
+value uses `no-data`. An invalid rate card fails `/health/ready` and the routes answer 503.
 
 ## Adding a new source
 

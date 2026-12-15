@@ -40,6 +40,7 @@ As a platform administrator, I want to see current hub-cluster capacity, node an
 1. **Given** an authenticated user has the `platform:admin` role, **when** the user navigates to `/dashboard/provisioning`, **then** the Provisioning dashboard renders with hub-cluster infrastructure metrics and platform-wide gateway provisioning metrics.
 2. **Given** an authenticated user does not have the `platform:admin` role, **when** the user navigates to `/dashboard/provisioning`, **then** the web console redirects the user to `/dashboard`.
 3. **Given** OIDC is enabled and the user is unauthenticated, **when** the user requests `/dashboard/provisioning`, **then** the BFF denies access and the SPA does not expose platform metrics.
+4. **Given** a loaded metric value is `NaN`, `Infinity`, or `-Infinity`, **when** its widget renders, **then** the widget shows the localized metric-unavailable state with the `no-data` reason and never shows the raw value (FR-022).
 
 ### User Story 2 - Compare historical ranges (Priority: P1)
 
@@ -97,10 +98,10 @@ As a platform administrator, I want trend direction and percentile information t
 - **FR-017**: The dashboard SHALL show a trend indicator only when the first and last available daily values differ by at least 5 percent.
 - **FR-017a**: The dashboard SHALL show Memory and CPU trend indicators in both the System summary and their individual widgets.
 - **FR-018**: The dashboard SHALL preserve missing historical samples as gaps and SHALL NOT replace them with zero values or interpolated values.
-- **FR-019**: When an individual metric source fails, the dashboard SHALL show a localized unavailable state for the affected widget and SHALL keep unaffected widgets usable.
-- **FR-020**: When all initial metric sources fail, the dashboard SHALL show a localized total-failure state with recovery guidance.
+- **FR-019**: When an individual metric source fails, the dashboard SHALL show a localized unavailable state for the affected widget, with the reason that WEB-OPS-08 assigns, and SHALL keep unaffected widgets usable.
+- **FR-020**: When all initial metric sources fail, the dashboard SHALL show a localized total-failure danger alert whose title names the provisioning dashboard, with a Retry action that refetches the metrics (`operational-dashboard.spec.md`, WEB-OPS-35).
 - **FR-021**: The dashboard SHALL show an initial loading spinner with a localized accessible label before any metrics are available.
-- **FR-022**: The dashboard SHALL not render `NaN`, `Infinity`, or `-Infinity`; non-finite values SHALL use the localized metric-unavailable state.
+- **FR-022**: The dashboard SHALL not render `NaN`, `Infinity`, or `-Infinity`; a widget whose metric value is not finite SHALL use the localized metric-unavailable state with the `no-data` reason (`operational-dashboard.spec.md`, WEB-OPS-08), and a System summary row whose value is not finite SHALL show a dash.
 - **FR-023**: All user-visible strings, chart labels, trend descriptions, error states, and accessible names SHALL use the web console localization system.
 - **FR-024**: The dashboard's design reference is the `Mockups/Dashboards/Provisioning` Storybook story at `specs/web-console/mockups/dashboards/hub-cluster-dashboard.stories.tsx`, sourced from GitHub issue #808 and pull request #816 (design intent, not a contract).
 

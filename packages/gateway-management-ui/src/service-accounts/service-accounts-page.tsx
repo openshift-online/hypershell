@@ -477,6 +477,21 @@ export function ServiceAccountsPage({
           <ResourceTable
             ariaLabel={intl.formatMessage(messages.serviceAccountsHeading)}
             columns={columns}
+            emptyAction={
+              // With no accounts yet, creating one is the next step for a
+              // caller who can; the toolbar's disabled Create explains a
+              // denial (WEB-GLIS-31).
+              page.capabilities.canCreate ? (
+                <Button
+                  onClick={() => {
+                    setIsCreateOpen(true);
+                  }}
+                  variant="primary"
+                >
+                  {intl.formatMessage(messages.createServiceAccount)}
+                </Button>
+              ) : undefined
+            }
             getRowKey={({ id }) => id}
             hasActiveFilters={
               currentState.search.trim().length > 0 ||

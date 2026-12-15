@@ -131,17 +131,17 @@ rows and only that group's foundation and pattern IDs as columns.
 
 | Surface | `empty-state` | `error-recovery` | `permission-gate` | `metric-unavailable` | `operation-result` |
 |---|---|---|---|---|---|
-| shell |  |  | match |  |  |
-| homepage |  |  | n/a |  |  |
-| gateways |  |  | n/a |  |  |
-| dashboard |  |  | exception [^pg-dashboard] |  |  |
-| platform policies |  |  | match |  |  |
-| platform service accounts |  |  | match |  |  |
-| terminal |  |  | n/a |  |  |
-| docs |  |  | n/a |  |  |
-| `packages/gateway-management-ui` |  |  | n/a |  |  |
-| `packages/operational-dashboard-ui` |  |  | n/a |  |  |
-| mockups |  |  | n/a |  |  |
+| shell | n/a | match | match | n/a | n/a |
+| homepage | n/a | exception [^er-homepage] | n/a | n/a | n/a |
+| gateways | n/a | n/a | n/a | n/a | n/a |
+| dashboard | n/a | mismatch [^er-dashboard] | exception [^pg-dashboard] | n/a | n/a |
+| platform policies | mismatch [^es-policies] | mismatch [^er-policies] | match | n/a | match |
+| platform service accounts | match | match | match | n/a | exception [^or-psa] |
+| terminal | n/a | match | n/a | n/a | n/a |
+| docs | n/a | mismatch [^er-docs] | n/a | n/a | n/a |
+| `packages/gateway-management-ui` | match | match | n/a | n/a | mismatch [^or-gmui] |
+| `packages/operational-dashboard-ui` | mismatch [^es-odui] | mismatch [^er-odui] | n/a | mismatch [^mu-odui] | n/a |
+| mockups | match | mismatch [^er-mockups] | n/a | n/a | n/a |
 
 [^pg-dashboard]: **Exception.** `/dashboard/provisioning` and
     `/dashboard/inventory` redirect a signed-out user, or a signed-in user
@@ -162,6 +162,91 @@ rows and only that group's foundation and pattern IDs as columns.
     Exception recorded in
     [`provisioning-dashboard.spec.md` FR-002a](../provisioning-dashboard.spec.md)
     and [`platform-inventory.spec.md` PLAT-INV-06](../../platform/platform-inventory.spec.md).
+
+The `empty-state`, `error-recovery`, `metric-unavailable`, and
+`operation-result` columns were audited for #1356. Line numbers in these
+footnotes are from `main` at `19261e44`, before the #1356 fixes. The #1356 pull
+request fixes the gateway load and empty states, the gateway metrics error, the
+dashboard Retry actions and metric-unavailable reasons, the homepage Retry, the
+gateway and platform policy delete toasts, and the gateway-list mockup stories.
+The cells above show the result after those fixes.
+
+[^er-homepage]: **Exception.** An unavailable homepage section shows a warning
+    alert with Retry instead of the danger alert the pattern uses for API
+    errors, because one unavailable section does not stop the user's task.
+    Evidence: `components/web-console/app/features/homepage/homepage.tsx`
+    (`UnavailableContent`); story `Production/Homepage`. Rule:
+    `error-recovery` (danger inline alert for API errors). Exception recorded
+    in [`homepage.spec.md` WEB-HOME-10](../homepage.spec.md).
+
+[^er-dashboard]: **Mismatch.** `/dashboard/inventory` has no error state: a
+    failed inventory query renders an empty page with no alert or Retry.
+    Evidence: `components/web-console/app/routes/dashboard-inventory.tsx:17-32`
+    (no `isError` branch). Rule: `error-recovery` (inline danger alert with
+    Retry). Fix: #1357.
+
+[^es-policies]: **Mismatch.** An empty policy gateways list on the policy
+    detail page renders plain text with no EmptyState. Evidence:
+    `components/web-console/app/features/platform-policies/platform-policy-detail-page.tsx:425`.
+    Rule: `empty-state` (EmptyState with a title and the next action). Fix:
+    #1441.
+
+[^er-policies]: **Mismatch.** Two policy detail sections show a failed load as
+    plain text with no alert and no Retry. Evidence:
+    `components/web-console/app/features/platform-policies/platform-policy-detail-page.tsx:398-402`
+    and `:739-743`. Rule: `error-recovery` (inline danger alert with Retry).
+    Fix: #1441.
+
+[^or-psa]: **Exception.** A failed enable on the platform service account row
+    shows a danger toast, because it is a one-click row action with no dialog
+    to hold an inline alert. A failed disable shows an inline alert in its
+    confirmation modal. Evidence:
+    `components/web-console/app/features/platform-service-accounts/platform-service-account-dialogs.tsx:1277-1286`.
+    Rule: `operation-result` (failures stay inline). Exception recorded in
+    [`platform-service-accounts.spec.md` WEB-PSA-14](../platform-service-accounts.spec.md).
+
+[^er-docs]: **Mismatch.** The runbook gateway step shows load failures as
+    plain text with no Retry. Evidence:
+    `components/web-console/app/features/docs/runbook-gateway-step.tsx:304-311`
+    and `:402-410`. Rule: `error-recovery` (inline danger alert with Retry).
+    Fix: #1441.
+
+[^or-gmui]: **Mismatch.** Removing a service account or an access grant shows
+    no success result, and a failed endpoint copy on a gateway row shows a
+    danger toast instead of inline feedback. Evidence:
+    `packages/gateway-management-ui/src/service-accounts/service-account-row-actions.tsx:67-72`,
+    `packages/gateway-management-ui/src/access/access-row-actions.tsx:223-228`,
+    and `packages/gateway-management-ui/src/gateways/gateway-row-actions.tsx:185-211`.
+    Rule: `operation-result` (confirm success with a toast; keep failures
+    inline). Fix: #1441.
+
+[^es-odui]: **Mismatch.** The cost dashboard Top gateways and By billing owner
+    widgets render an empty table instead of an empty state. Evidence:
+    `packages/operational-dashboard-ui/src/pages/cost-dashboard-page.tsx`
+    (Top gateways and By billing owner widgets); story
+    `Production/Dashboards/Cost`. Rule: `empty-state` (EmptyState with a title
+    and the reason). Fix: #1441.
+
+[^er-odui]: **Mismatch.** The platform inventory dashboard page has no error
+    alert for a failed inventory load. Evidence:
+    `packages/operational-dashboard-ui/src/pages/platform-inventory-dashboard-page.tsx`.
+    Rule: `error-recovery` (inline danger alert with Retry). Fix: #1357.
+
+[^mu-odui]: **Mismatch.** Some summary counts show `0` when the metric is
+    missing, instead of the metric-unavailable treatment. Evidence:
+    `AttentionRequiredCard` in
+    `packages/operational-dashboard-ui/src/pages/operational-dashboard-page.tsx`
+    (fix: #1357), and `ProvisioningSnapshotCard` and
+    `getResourceSummaryCounts` (`?? 0` fallbacks) in the same package (fix:
+    #1441). Rule: `metric-unavailable` (never show a missing value as zero).
+
+[^er-mockups]: **Mismatch.** Two mockups other than the canonical gateway list
+    still say to refresh the page and offer no Retry. Evidence:
+    `specs/web-console/mockups/dashboards/delivery-pipeline/delivery-pipeline-surface.tsx:1175-1177`
+    (story `Mockups/Glass/Delivery`, Error) and
+    `specs/web-console/mockups/homepage/homepage.tsx:254-270`, `:376`, and
+    `:529` (story `Mockups/Homepage`, PartialData). Rule: `error-recovery`
+    (Retry instead of refresh guidance). Fix: #1441.
 
 ### Dashboards
 
