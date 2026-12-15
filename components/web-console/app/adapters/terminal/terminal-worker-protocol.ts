@@ -1,7 +1,8 @@
 /*
  * Messages between the page and the dedicated hsctl worker (WEB-TERM-10).
  * The worker holds the `hsctl` WebAssembly module; the page sends it only an
- * asset location pair and argv arrays, and receives text results.
+ * asset location pair, argv arrays, and here-document bodies (WEB-TERM-15),
+ * and receives text results.
  */
 
 export type HsctlWorkerRequest =
@@ -13,6 +14,8 @@ export type HsctlWorkerRequest =
   | {
       readonly argv: readonly string[];
       readonly id: number;
+      /** The here-document body, given to the command as standard input. */
+      readonly stdin?: string;
       readonly type: "run";
     };
 
