@@ -34,6 +34,10 @@ Name | Type | Description | Notes
 **ImportSource** | Pointer to **string** | verified_commit, legacy, or none | [optional] [readonly]
 **ImportAllowed** | Pointer to **bool** | True when import_source is not none | [optional] [readonly]
 **VerificationRequestedAt** | Pointer to **NullableTime** | Time of the last accepted verification request | [optional] [readonly]
+**VerificationRequestAnsweredAt** | Pointer to **NullableTime** | The last_checked_at of the report that answered the verification request of verification_requested_at; null before the first answer. The request is unanswered while it is null or earlier than verification_requested_at (PLAT-DATA-43) | [optional] [readonly]
+**LastCheckedAt** | Pointer to **NullableTime** | Time at which the API server accepted the last observation report, whatever its result; null before the first one | [optional] [readonly]
+**LastCheckReason** | Pointer to **string** | Outcome of the last accepted report, Observed, ForgeUnavailable, or ForgeCredentialRejected; empty before the first report | [optional] [readonly]
+**LastCheckMessage** | Pointer to **string** | For a failed check, one plain-text sentence that names the failed read and its cause; empty otherwise. Show it only as text | [optional] [readonly]
 **VerificationMode** | Pointer to **string** | Verification mode of the instance, observe or enforce | [optional] [readonly]
 **EnforceWouldBlock** | Pointer to **[]string** | What the mode enforce blocks for this registration | [optional] [readonly]
 
@@ -831,6 +835,126 @@ HasVerificationRequestedAt returns a boolean if a field has been set.
 `func (o *Repository) UnsetVerificationRequestedAt()`
 
 UnsetVerificationRequestedAt ensures that no value is present for VerificationRequestedAt, not even an explicit nil
+### GetVerificationRequestAnsweredAt
+
+`func (o *Repository) GetVerificationRequestAnsweredAt() time.Time`
+
+GetVerificationRequestAnsweredAt returns the VerificationRequestAnsweredAt field if non-nil, zero value otherwise.
+
+### GetVerificationRequestAnsweredAtOk
+
+`func (o *Repository) GetVerificationRequestAnsweredAtOk() (*time.Time, bool)`
+
+GetVerificationRequestAnsweredAtOk returns a tuple with the VerificationRequestAnsweredAt field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetVerificationRequestAnsweredAt
+
+`func (o *Repository) SetVerificationRequestAnsweredAt(v time.Time)`
+
+SetVerificationRequestAnsweredAt sets VerificationRequestAnsweredAt field to given value.
+
+### HasVerificationRequestAnsweredAt
+
+`func (o *Repository) HasVerificationRequestAnsweredAt() bool`
+
+HasVerificationRequestAnsweredAt returns a boolean if a field has been set.
+
+### SetVerificationRequestAnsweredAtNil
+
+`func (o *Repository) SetVerificationRequestAnsweredAtNil(b bool)`
+
+ SetVerificationRequestAnsweredAtNil sets the value for VerificationRequestAnsweredAt to be an explicit nil
+
+### UnsetVerificationRequestAnsweredAt
+`func (o *Repository) UnsetVerificationRequestAnsweredAt()`
+
+UnsetVerificationRequestAnsweredAt ensures that no value is present for VerificationRequestAnsweredAt, not even an explicit nil
+### GetLastCheckedAt
+
+`func (o *Repository) GetLastCheckedAt() time.Time`
+
+GetLastCheckedAt returns the LastCheckedAt field if non-nil, zero value otherwise.
+
+### GetLastCheckedAtOk
+
+`func (o *Repository) GetLastCheckedAtOk() (*time.Time, bool)`
+
+GetLastCheckedAtOk returns a tuple with the LastCheckedAt field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetLastCheckedAt
+
+`func (o *Repository) SetLastCheckedAt(v time.Time)`
+
+SetLastCheckedAt sets LastCheckedAt field to given value.
+
+### HasLastCheckedAt
+
+`func (o *Repository) HasLastCheckedAt() bool`
+
+HasLastCheckedAt returns a boolean if a field has been set.
+
+### SetLastCheckedAtNil
+
+`func (o *Repository) SetLastCheckedAtNil(b bool)`
+
+ SetLastCheckedAtNil sets the value for LastCheckedAt to be an explicit nil
+
+### UnsetLastCheckedAt
+`func (o *Repository) UnsetLastCheckedAt()`
+
+UnsetLastCheckedAt ensures that no value is present for LastCheckedAt, not even an explicit nil
+### GetLastCheckReason
+
+`func (o *Repository) GetLastCheckReason() string`
+
+GetLastCheckReason returns the LastCheckReason field if non-nil, zero value otherwise.
+
+### GetLastCheckReasonOk
+
+`func (o *Repository) GetLastCheckReasonOk() (*string, bool)`
+
+GetLastCheckReasonOk returns a tuple with the LastCheckReason field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetLastCheckReason
+
+`func (o *Repository) SetLastCheckReason(v string)`
+
+SetLastCheckReason sets LastCheckReason field to given value.
+
+### HasLastCheckReason
+
+`func (o *Repository) HasLastCheckReason() bool`
+
+HasLastCheckReason returns a boolean if a field has been set.
+
+### GetLastCheckMessage
+
+`func (o *Repository) GetLastCheckMessage() string`
+
+GetLastCheckMessage returns the LastCheckMessage field if non-nil, zero value otherwise.
+
+### GetLastCheckMessageOk
+
+`func (o *Repository) GetLastCheckMessageOk() (*string, bool)`
+
+GetLastCheckMessageOk returns a tuple with the LastCheckMessage field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetLastCheckMessage
+
+`func (o *Repository) SetLastCheckMessage(v string)`
+
+SetLastCheckMessage sets LastCheckMessage field to given value.
+
+### HasLastCheckMessage
+
+`func (o *Repository) HasLastCheckMessage() bool`
+
+HasLastCheckMessage returns a boolean if a field has been set.
+
 ### GetVerificationMode
 
 `func (o *Repository) GetVerificationMode() string`

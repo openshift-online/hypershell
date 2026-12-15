@@ -3,13 +3,18 @@ import { useId } from "react";
 import { useIntl } from "react-intl";
 
 import { repositoryRegistrationMessages as messages } from "./repository-registration-messages";
-import type { VerifyNowState } from "./use-repository-registrations";
+import type {
+  VerificationRequestStatus,
+  VerifyNowMessage,
+  VerifyNowState,
+} from "./use-repository-registrations";
 
 const messageVariants = {
   accepted: "success",
   closed: "info",
   denied: "warning",
   failed: "danger",
+  "not-answered": "info",
   unavailable: "info",
 } as const;
 
@@ -18,17 +23,49 @@ const messageText = {
   closed: messages.verifyClosed,
   denied: messages.verifyDenied,
   failed: messages.verifyFailed,
+  "not-answered": messages.verifyNotAnswered,
   unavailable: messages.verifyUnavailable,
 } as const;
+
+/**
+ * The message of the control: after an accepted request, the success message
+ * while the page waits for the answer, none once the answer is shown on the
+ * page, and the not-answered message when the refetch limit passed without
+ * an answer (WEB-REPO-07).
+ */
+function visibleMessage(
+  message: VerifyNowMessage | undefined,
+  request: VerificationRequestStatus | undefined,
+): keyof typeof messageText | undefined {
+  if (message !== "accepted") {
+    return message;
+  }
+  switch (request?.status) {
+    case "answered":
+      return undefined;
+    case "unanswered":
+      return "not-answered";
+    default:
+      return message;
+  }
+}
 
 /**
  * The Verify now control (WEB-REPO-07). While a wait runs, the button stays
  * focusable (`isAriaDisabled`) and the countdown is its accessible
  * description; the live region announces only the start and the end of the
- * wait. The message region stays mounted so that a new message is announced.
+ * wait. The message region stays mounted so that a new message is announced,
+ * also the not-answered message of an accepted request (WEB-REPO-07).
  */
-export function RepositoryVerifyNow({ verify }: { verify: VerifyNowState }) {
+export function RepositoryVerifyNow({
+  request,
+  verify,
+}: Readonly<{
+  request?: VerificationRequestStatus | undefined;
+  verify: VerifyNowState;
+}>) {
   const intl = useIntl();
+  const message = visibleMessage(verify.message, request);
   const waitId = useId();
   const isWaiting = verify.waitSeconds > 0;
   let announcement = "";
@@ -42,12 +79,12 @@ export function RepositoryVerifyNow({ verify }: { verify: VerifyNowState }) {
   return (
     <Flex direction={{ default: "column" }} gap={{ default: "gapSm" }}>
       <FlexItem aria-live="polite">
-        {verify.message === undefined ? null : (
+        {message === undefined ? null : (
           <Alert
             isInline
             isPlain
-            title={intl.formatMessage(messageText[verify.message])}
-            variant={messageVariants[verify.message]}
+            title={intl.formatMessage(messageText[message])}
+            variant={messageVariants[message]}
           />
         )}
       </FlexItem>

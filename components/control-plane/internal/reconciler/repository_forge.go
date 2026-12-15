@@ -83,6 +83,16 @@ func (e *forgeError) Error() string {
 
 func (e *forgeError) Unwrap() error { return e.err }
 
+// invalidForgeResponse is the error of a forge response that arrived with a
+// success status but without the fields that the read needs: a failed read
+// with the read_failure INVALID_RESPONSE (CTRL-CORE-06, "Failed reads").
+func invalidForgeResponse(msg string, err error) error {
+	if err != nil {
+		msg = msg + ": " + err.Error()
+	}
+	return &forgeError{Status: http.StatusOK, msg: msg, err: err}
+}
+
 // forgeErrorStatus returns the HTTP status of a forge read error, or 0.
 func forgeErrorStatus(err error) int {
 	var fe *forgeError
@@ -134,12 +144,53 @@ func requestClass(endpoint string) string {
 	return rateLimitClassCore
 }
 
-// request sends one GET. It sends no request of a class in backoff, sends
+// request sends one GET with the rules of CTRL-CORE-06 "Rejected credential":
+// when the forge rejects token (a 401, or a 403 that is not a rate limit) and
+// the read scope of ctx allows it, the same read is sent once more with no
+// Authorization header and its response is the result. It publishes one fact
+// for each failed read: a rejected credential, a rate-limited response, a 5xx,
+// or no response. The anonymous retry adds no second fact.
+func (f *GitHubSubtreeFetcher) request(ctx context.Context, endpoint, accept, token, etag string, limit int64) (*forgeResponse, error) {
+	scope := forgeReadScopeFrom(ctx)
+	resp, err := f.send(ctx, endpoint, accept, token, etag, limit)
+	if token != "" && resp != nil && rejectsCredential(resp.status) {
+		f.limits.credentialRejected(ctx, token, scope)
+		f.limits.readFailed(ctx, scope.kind, forgeReadFailureCredentialRejected)
+		if !scope.allowAnonymous {
+			return resp, nil
+		}
+		// The ETag was cached for a response to the credential; an anonymous
+		// conditional read of the same endpoint returns the same content.
+		return f.send(ctx, endpoint, accept, "", etag, limit)
+	}
+	if token != "" && (resp != nil || responded(err)) {
+		f.limits.credentialAccepted(token)
+	}
+	if err != nil && countedByRequest(err, false) && !notSent(err) {
+		f.limits.readFailed(ctx, scope.kind, classifyForgeError(err))
+	}
+	return resp, err
+}
+
+// responded reports whether err is a failed read that got a response.
+func responded(err error) bool {
+	var fe *forgeError
+	return errors.As(err, &fe) && fe.Status != 0
+}
+
+// notSent reports whether err is a read that a backoff stopped before it was
+// sent.
+func notSent(err error) bool {
+	var fe *forgeError
+	return errors.As(err, &fe) && fe.RateLimited && fe.Status == 0
+}
+
+// send sends one GET. It sends no request of a class in backoff, sends
 // If-None-Match when etag is set, and starts a backoff when the response is
 // rate limited. A transport failure and a rate limit are a *forgeError; any
 // other response, 304 and 404 included, is returned for the caller to judge.
 // The body is read up to limit bytes; a longer body sets truncated.
-func (f *GitHubSubtreeFetcher) request(ctx context.Context, endpoint, accept, token, etag string, limit int64) (*forgeResponse, error) {
+func (f *GitHubSubtreeFetcher) send(ctx context.Context, endpoint, accept, token, etag string, limit int64) (*forgeResponse, error) {
 	class := requestClass(endpoint)
 	if until, blocked := f.limits.blocked(class); blocked {
 		return nil, &forgeError{Class: class, RateLimited: true, Until: until, msg: "no request sent during the backoff"}
@@ -190,6 +241,10 @@ type ForgeRateLimits struct {
 	mu      sync.Mutex
 	now     func() time.Time
 	classes map[string]*rateLimitBackoff
+
+	// health is the rejected-credential state and the observer of failed
+	// reads (CTRL-CORE-06, "Rejected credential" and "Forge read health").
+	health forgeReadHealth
 }
 
 type rateLimitBackoff struct {

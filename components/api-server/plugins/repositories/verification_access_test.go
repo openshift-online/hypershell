@@ -1,6 +1,7 @@
 package repositories
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -275,6 +276,71 @@ func TestVerificationRequestRateLimited(t *testing.T) {
 	})
 	if rec := f.do(t, "verify", "maint-2", r1.ID, ""); rec.Code != http.StatusAccepted {
 		t.Fatalf("verify 61 seconds later = %d, want 202 (reason %q)", rec.Code, vfReason(t, rec))
+	}
+}
+
+// A verification request whose read fails is answered by the failed check;
+// a report that carries an older request time does not answer a newer request.
+// Verifies: PLAT-DATA-43.05
+func TestVerificationRequestAnsweredByFailedCheck(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f := newVFFixture(vfValid("maint-1"))
+	r1 := f.vfPending(t, "https://github.com/acme/app", "user-a", "123", "456")
+	if _, err := f.svc.ReportObservation(context.Background(), r1.ID, vfFound("123", "456", "acme/app", vfShaC1, nil)); err != nil {
+		t.Fatalf("first report: %v", err)
+	}
+
+	rec := f.do(t, "verify", "user-a", r1.ID, "{}")
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("verify = %d, want 202", rec.Code)
+	}
+	shown := vfRepresentation(t, rec)
+	if answered, ok := shown.GetVerificationRequestAnsweredAtOk(); ok && answered != nil {
+		t.Fatal("verification_request_answered_at is set before any answer")
+	}
+	requested := *f.dao.stored(r1.ID).VerificationRequestedAt
+	o := vfReadFailed(ReadFailureServerError, FailedReadRepository)
+	// The control plane sends the time at microsecond precision.
+	at := requested.Truncate(time.Microsecond)
+	o.VerificationRequestedAt = &at
+	got, err := f.svc.ReportObservation(context.Background(), r1.ID, o)
+	if err != nil {
+		t.Fatalf("failed check: %v", err)
+	}
+	if got.VerificationRequestAnsweredAt == nil || !got.VerificationRequestAnsweredAt.Equal(*got.LastCheckedAt) ||
+		got.VerificationRequestAnsweredAt.Before(requested.Truncate(time.Microsecond)) {
+		t.Fatalf("verification_request_answered_at = %v, want last_checked_at %v", got.VerificationRequestAnsweredAt, got.LastCheckedAt)
+	}
+	if got.VerificationState != repoverify.StatePending || got.VerificationReason != repoverify.ReasonRegistrationFileMissing ||
+		got.LastCheckReason != CheckReasonForgeUnavailable {
+		t.Fatalf("state/reason/last_check_reason = %s/%s/%s", got.VerificationState, got.VerificationReason, got.LastCheckReason)
+	}
+
+	f.dao.mutate(r1.ID, func(r *Repository) {
+		at := time.Now().UTC().Add(-61 * time.Second)
+		r.VerificationRequestedAt = &at
+		answered := at.Add(-time.Second)
+		r.VerificationRequestAnsweredAt = &answered
+	})
+	if rec := f.do(t, "verify", "user-a", r1.ID, ""); rec.Code != http.StatusAccepted {
+		t.Fatalf("verify 61 seconds later = %d, want 202", rec.Code)
+	}
+	second := *f.dao.stored(r1.ID).VerificationRequestedAt
+	answeredBefore := *f.dao.stored(r1.ID).VerificationRequestAnsweredAt
+	stale := vfReadFailed(ReadFailureServerError, FailedReadRepository)
+	stale.VerificationRequestedAt = &at
+	if got, err = f.svc.ReportObservation(context.Background(), r1.ID, stale); err != nil {
+		t.Fatalf("report of the older request: %v", err)
+	}
+	if !got.VerificationRequestAnsweredAt.Equal(answeredBefore) || !got.VerificationRequestAnsweredAt.Before(second) {
+		t.Fatal("a report of an older request answered the newer request")
+	}
+	if got, err = f.svc.ReportObservation(context.Background(), r1.ID, vfFound("123", "456", "acme/app", vfShaC1, nil)); err != nil {
+		t.Fatalf("report of no request: %v", err)
+	}
+	if !got.VerificationRequestAnsweredAt.Equal(answeredBefore) {
+		t.Fatal("a report of no request changed verification_request_answered_at")
 	}
 }
 

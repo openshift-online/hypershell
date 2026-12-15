@@ -45,6 +45,9 @@ type fakeForge struct {
 	byPath map[string]forgeRepository
 	// idStatus answers a read by ID with this HTTP status (404, 451, 500).
 	idStatus map[string]int
+	// commitStatus, when set, answers every default-branch commit read with
+	// this HTTP status.
+	commitStatus int
 	// branches maps "<id>/<branch>" to the head commit; nextBranch, when set,
 	// is the commit the branch reaches after the first read.
 	branches map[string]string
@@ -151,6 +154,9 @@ func (f *fakeForge) RepositoryByPath(ctx context.Context, owner, name, _ string)
 func (f *fakeForge) BranchCommit(ctx context.Context, forgeID, branch, _ string) (string, error) {
 	if err := f.read(ctx, "commit", "GET /repositories/"+forgeID+"/commits/"+branch); err != nil {
 		return "", err
+	}
+	if f.commitStatus != 0 {
+		return "", &forgeError{Status: f.commitStatus, msg: fmt.Sprintf("status %d", f.commitStatus)}
 	}
 	sha, ok := f.branches[forgeID+"/"+branch]
 	if !ok {
@@ -774,12 +780,13 @@ func TestVerificationPass_DecoyPullRequestIsNotReported(t *testing.T) {
 	}
 }
 
-// A forge rate limit leads to a backoff: the core 403 of R1 sends no report,
-// the drift pass of R2 and its verification request 5 minutes later send no
-// core read and no report, and when the backoff ends the postponed passes run
-// with the verification request's fresh search. A search-only rate limit
-// still reports the commit with SKIPPED.
-// Verifies: CTRL-CORE-06.24, CTRL-CORE-06.18
+// A forge rate limit leads to a backoff: the core 403 of R1 sends a READ_FAILED
+// report of the repository read, the drift pass of R2 and its verification
+// request 5 minutes later send no core read, and the request is answered by a
+// READ_FAILED report with failed_read NONE. When the backoff ends the postponed
+// passes run with the verification request's fresh search. A search-only rate
+// limit still reports the commit with SKIPPED.
+// Verifies: CTRL-CORE-06.24
 func TestVerificationPass_RateLimitBackoff(t *testing.T) {
 	h := newVerifyHarness(t)
 	h.publicRepo(commitC1)
@@ -787,12 +794,13 @@ func TestVerificationPass_RateLimitBackoff(t *testing.T) {
 	r2 := h.registration("r2", verificationStateVerified, importSourceVerifiedCommit, true)
 	h.writer.owned["r2"] = map[ResourceRef]RenderedResource{{Kind: "SandboxTemplate", Name: "kept"}: {Kind: "SandboxTemplate", Name: "kept"}}
 
-	h.forge.rateLimit["commit"] = true
+	h.forge.rateLimit["repository"] = true
 	h.pass(r1, passOptions{verify: true})
-	h.forge.rateLimit["commit"] = false
-	if len(h.api.reports) != 0 {
-		t.Fatalf("reports = %d, want none during the backoff", len(h.api.reports))
+	h.forge.rateLimit["repository"] = false
+	if reports := h.api.reportsFor("r1"); len(reports) != 1 {
+		t.Fatalf("reports = %v, want one READ_FAILED report of R1", reports)
 	}
+	wantReadFailed(t, h.api.reportsFor("r1")[0], pb.RepositoryReadFailure_REPOSITORY_READ_FAILURE_RATE_LIMITED, pb.RepositoryFailedRead_REPOSITORY_FAILED_READ_REPOSITORY)
 	if until, blocked := h.limits.blocked(rateLimitClassCore); !blocked || !until.Equal(h.forge.resetAt.Truncate(time.Second)) {
 		t.Fatalf("core backoff until %v (%v), want %v", until, blocked, h.forge.resetAt)
 	}
@@ -806,9 +814,19 @@ func TestVerificationPass_RateLimitBackoff(t *testing.T) {
 	if err := h.r.Handle(context.Background(), watcher.Event[*pb.Repository]{Type: watcher.EventUpdated, Resource: requested}); err != nil {
 		t.Fatalf("Handle: %v", err)
 	}
-	if n := len(h.forge.callLog()); n != readsBefore || len(h.api.reports) != 0 {
-		t.Fatalf("reads %d (was %d), reports %d, want no core read and no report during the backoff", n, readsBefore, len(h.api.reports))
+	if n := len(h.forge.callLog()); n != readsBefore {
+		t.Fatalf("reads %d (was %d), want no core read during the backoff", n, readsBefore)
 	}
+	r2reports := h.api.reportsFor("r2")
+	if len(r2reports) == 0 {
+		t.Fatal("no report of R2, want the verification request answered during the backoff")
+	}
+	answered := r2reports[len(r2reports)-1]
+	wantReadFailed(t, answered, pb.RepositoryReadFailure_REPOSITORY_READ_FAILURE_RATE_LIMITED, pb.RepositoryFailedRead_REPOSITORY_FAILED_READ_NONE)
+	if !answered.GetVerificationRequestedAt().AsTime().Equal(h.now) {
+		t.Errorf("verification_requested_at = %v, want the request %v", answered.GetVerificationRequestedAt(), h.now)
+	}
+	reportsInBackoff := len(h.api.reports)
 	if len(h.writer.upserts) != 0 || len(h.writer.deletes) != 0 {
 		t.Fatalf("writes during the backoff: upserts %v deletes %v", h.upserted(), h.writer.deletes)
 	}
@@ -822,14 +840,21 @@ func TestVerificationPass_RateLimitBackoff(t *testing.T) {
 
 	// The backoff has not ended: nothing runs.
 	h.r.runPostponed(context.Background())
-	if len(h.api.reports) != 0 {
-		t.Fatalf("reports = %d before the backoff ended", len(h.api.reports))
+	if len(h.api.reports) != reportsInBackoff {
+		t.Fatalf("reports = %d before the backoff ended, want %d", len(h.api.reports), reportsInBackoff)
 	}
 
 	h.now = h.forge.resetAt.Add(time.Second)
+	r2Before := len(r2reports)
 	h.r.runPostponed(context.Background())
-	if len(h.api.reportsFor("r1")) != 1 || len(h.api.reportsFor("r2")) != 1 {
+	if len(h.api.reportsFor("r1")) != 2 || len(h.api.reportsFor("r2")) != r2Before+1 {
 		t.Fatalf("reports r1 %d r2 %d, want the postponed passes to report once each", len(h.api.reportsFor("r1")), len(h.api.reportsFor("r2")))
+	}
+	for _, id := range []string{"r1", "r2"} {
+		reports := h.api.reportsFor(id)
+		if got := reports[len(reports)-1]; got.GetResult() != pb.RepositoryObservationResult_REPOSITORY_OBSERVATION_RESULT_FOUND {
+			t.Errorf("%s: postponed report result %v, want FOUND", id, got.GetResult())
+		}
 	}
 	if !slices.Contains(h.upserted(), "verified-gw") {
 		t.Errorf("upserts = %v, want R2 imported at the reported commit", h.upserted())
@@ -875,17 +900,38 @@ func TestVerificationPass_PullRequestRateLimitStopsImportRead(t *testing.T) {
 	}
 }
 
-// A forge outage (a 5xx) sends no report, imports nothing, and changes no
-// imported resource.
+// A forge outage (a 5xx) of the default-branch commit read sends one
+// READ_FAILED report with SERVER_ERROR and SKIPPED, imports nothing, and
+// changes no imported resource.
 // Verifies: CTRL-CORE-06.18
-func TestVerificationPass_ForgeOutageSendsNoReport(t *testing.T) {
+func TestVerificationPass_ForgeOutageSendsReadFailedReport(t *testing.T) {
 	h := newVerifyHarness(t)
 	h.publicRepo(commitC2)
-	h.forge.idStatus[forgeID123] = http.StatusBadGateway
+	h.forge.commitStatus = http.StatusBadGateway
 	rp := h.registration("r1", verificationStateVerified, importSourceVerifiedCommit, true)
 	h.pass(rp, passOptions{verify: true})
-	if len(h.api.reports) != 0 || len(h.writer.upserts) != 0 || len(h.writer.deletes) != 0 {
-		t.Fatalf("reports %d upserts %v deletes %v, want none", len(h.api.reports), h.upserted(), h.writer.deletes)
+	reports := h.api.reportsFor("r1")
+	if len(reports) != 1 {
+		t.Fatalf("reports = %v, want one READ_FAILED report", reports)
+	}
+	wantReadFailed(t, reports[0], pb.RepositoryReadFailure_REPOSITORY_READ_FAILURE_SERVER_ERROR, pb.RepositoryFailedRead_REPOSITORY_FAILED_READ_DEFAULT_BRANCH_COMMIT)
+	if reports[0].GetVerificationRequestedAt() != nil {
+		t.Errorf("verification_requested_at = %v on a drift pass, want none", reports[0].GetVerificationRequestedAt())
+	}
+	if len(h.writer.upserts) != 0 || len(h.writer.deletes) != 0 || len(h.treeReads()) != 0 {
+		t.Fatalf("upserts %v deletes %v tree reads %v, want none", h.upserted(), h.writer.deletes, h.treeReads())
+	}
+}
+
+// wantReadFailed checks that req is a READ_FAILED report with failure and read,
+// and with the pull request search SKIPPED.
+func wantReadFailed(t *testing.T, req *pb.ReportRepositoryObservationRequest, failure pb.RepositoryReadFailure, read pb.RepositoryFailedRead) {
+	t.Helper()
+	if req.GetResult() != pb.RepositoryObservationResult_REPOSITORY_OBSERVATION_RESULT_READ_FAILED ||
+		req.GetReadFailure() != failure || req.GetFailedRead() != read ||
+		req.GetPullRequestSearch() != pb.RepositoryPullRequestSearch_REPOSITORY_PULL_REQUEST_SEARCH_SKIPPED {
+		t.Fatalf("report = result %v read_failure %v failed_read %v search %v, want READ_FAILED %v %v SKIPPED",
+			req.GetResult(), req.GetReadFailure(), req.GetFailedRead(), req.GetPullRequestSearch(), failure, read)
 	}
 }
 
@@ -1291,16 +1337,54 @@ func TestVerificationPass_PostponedPassAfterDelete(t *testing.T) {
 	}
 	h.now = h.forge.resetAt.Add(time.Second)
 	readsBefore := len(h.forge.callLog())
+	reportsBefore := len(h.api.reports)
 	if err := h.r.runPostponedPass(context.Background(), p); err != nil {
 		t.Fatalf("runPostponedPass: %v", err)
 	}
-	if n := len(h.forge.callLog()); n != readsBefore || len(h.api.reports) != 0 {
-		t.Fatalf("reads %d (was %d), reports %d, want no read and no report after the delete", n, readsBefore, len(h.api.reports))
+	if n := len(h.forge.callLog()); n != readsBefore || len(h.api.reports) != reportsBefore {
+		t.Fatalf("reads %d (was %d), reports %d (was %d), want no read and no report after the delete", n, readsBefore, len(h.api.reports), reportsBefore)
 	}
 	h.r.mu.Lock()
 	_, seen := h.r.lastSeen["r1"]
 	h.r.mu.Unlock()
 	if seen {
 		t.Error("the postponed pass added the deleted Repository back")
+	}
+}
+
+// A legacy import does not wait for verification: when the API server refuses
+// the report with Unavailable or FailedPrecondition, the legacy subtree is
+// still imported, and when the forge cannot be read the pass sends a
+// READ_FAILED report and still imports the legacy subtree.
+// Verifies: CTRL-CORE-06.20
+func TestVerificationPass_LegacyImportDoesNotWaitForVerification(t *testing.T) {
+	for _, code := range []codes.Code{codes.Unavailable, codes.FailedPrecondition} {
+		t.Run(code.String(), func(t *testing.T) {
+			h := newVerifyHarness(t)
+			h.publicRepo(commitC1)
+			rp := h.registration("r1", verificationStatePending, importSourceLegacy, true)
+			h.api.outcomes["r1"] = refuse(code)
+			h.pass(rp, passOptions{verify: true})
+			if len(h.api.reportsFor("r1")) != 1 {
+				t.Fatalf("reports = %d, want the refused report", len(h.api.reportsFor("r1")))
+			}
+			if !slices.Contains(h.upserted(), "legacy-gw") {
+				t.Errorf("upserts = %v, want the legacy import", h.upserted())
+			}
+		})
+	}
+
+	h := newVerifyHarness(t)
+	h.publicRepo(commitC1)
+	h.forge.idStatus[forgeID123] = http.StatusBadGateway
+	rp := h.registration("r1", verificationStatePending, importSourceLegacy, true)
+	h.pass(rp, passOptions{verify: true})
+	reports := h.api.reportsFor("r1")
+	if len(reports) != 1 {
+		t.Fatalf("reports = %v, want one READ_FAILED report", reports)
+	}
+	wantReadFailed(t, reports[0], pb.RepositoryReadFailure_REPOSITORY_READ_FAILURE_SERVER_ERROR, pb.RepositoryFailedRead_REPOSITORY_FAILED_READ_REPOSITORY)
+	if !slices.Contains(h.upserted(), "legacy-gw") {
+		t.Errorf("upserts = %v, want the legacy import", h.upserted())
 	}
 }

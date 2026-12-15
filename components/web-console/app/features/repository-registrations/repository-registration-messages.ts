@@ -445,6 +445,95 @@ export const repositoryRegistrationMessages = defineMessages({
     defaultMessage: "Unknown",
     description: "Shown when a registration has no verification reason.",
   },
+  lastCheckObservedLabel: {
+    id: "app.repositories.lastCheck.observed.label",
+    defaultMessage: "Repository read",
+    description: "Short label of the last check reason Observed.",
+  },
+  lastCheckObservedExplanation: {
+    id: "app.repositories.lastCheck.observed.explanation",
+    defaultMessage: "HyperShell read the repository.",
+    description: "One-sentence explanation of the last check reason Observed.",
+  },
+  lastCheckForgeUnavailableLabel: {
+    id: "app.repositories.lastCheck.forgeUnavailable.label",
+    defaultMessage: "Forge unavailable",
+    description: "Short label of the last check reason ForgeUnavailable.",
+  },
+  lastCheckForgeUnavailableExplanation: {
+    id: "app.repositories.lastCheck.forgeUnavailable.explanation",
+    defaultMessage: "HyperShell couldn't read the repository from the forge.",
+    description:
+      "One-sentence explanation of the last check reason ForgeUnavailable.",
+  },
+  lastCheckForgeCredentialRejectedLabel: {
+    id: "app.repositories.lastCheck.forgeCredentialRejected.label",
+    defaultMessage: "Forge credential rejected",
+    description:
+      "Short label of the last check reason ForgeCredentialRejected.",
+  },
+  lastCheckForgeCredentialRejectedExplanation: {
+    id: "app.repositories.lastCheck.forgeCredentialRejected.explanation",
+    defaultMessage:
+      "The forge rejected the HyperShell forge credential, HyperShell couldn't read the repository without it, and a platform operator needs to replace the credential.",
+    description:
+      "One-sentence explanation of the last check reason ForgeCredentialRejected.",
+  },
+  lastCheckUnknownExplanation: {
+    id: "app.repositories.lastCheck.unknown.explanation",
+    defaultMessage: "The console doesn't know the outcome of this check.",
+    description:
+      "Explanation of a last check reason that the console does not know.",
+  },
+  lastCheckNoneLabel: {
+    id: "app.repositories.lastCheck.none.label",
+    defaultMessage: "Unknown",
+    description: "Label of a last check that reports no reason.",
+  },
+  lastCheckTitle: {
+    id: "app.repositories.lastCheck.title",
+    defaultMessage: "Last check",
+    description:
+      "Label of the last check at the top of the Verification section and in the Details list.",
+  },
+  lastCheckNotYet: {
+    id: "app.repositories.lastCheck.notYet",
+    defaultMessage: "HyperShell hasn't checked the repository yet.",
+    description:
+      "Last check before HyperShell has checked the repository for the first time.",
+  },
+  lastCheckObservedText: {
+    id: "app.repositories.lastCheck.observedText",
+    defaultMessage: "HyperShell read the repository at {time}.",
+    description:
+      "Last check that read the repository. {time} is the localized date and time of the check.",
+  },
+  lastCheckStatus: {
+    id: "app.repositories.lastCheck.status",
+    defaultMessage: "{label} at {time}",
+    description:
+      "Status text of a last check that did not read the repository. {label} is the short label of the outcome, {time} the localized date and time of the check.",
+  },
+  lastCheckDetailsValue: {
+    id: "app.repositories.lastCheck.detailsValue",
+    defaultMessage: "{time} ({label})",
+    description:
+      "Value of the Last check item in the Details list. {time} is the localized date and time of the check, {label} the short label of its outcome.",
+  },
+  lastCheckRetry: {
+    id: "app.repositories.lastCheck.retry",
+    defaultMessage:
+      "HyperShell tries again at the next check: a verification request, the hourly re-check, or the end of a forge rate-limit wait.",
+    description:
+      "When HyperShell checks the repository again after a failed check.",
+  },
+  lastCheckStateSource: {
+    id: "app.repositories.lastCheck.stateSource",
+    defaultMessage:
+      "The state and the reason on this page come from the last check that read the repository.",
+    description:
+      "Says that a failed check did not change the state and the reason of the registration.",
+  },
   detailRefresh: {
     id: "app.repositories.detail.refresh",
     defaultMessage: "Refresh registration {name}",
@@ -897,5 +986,39 @@ export const repositoryRegistrationMessages = defineMessages({
     id: "app.repositories.verify.failed",
     defaultMessage: "The verification request failed. Try again.",
     description: "Message after another failure.",
+  },
+  verifyNotAnswered: {
+    id: "app.repositories.verify.notAnswered",
+    defaultMessage:
+      "HyperShell hasn't answered the verification request yet. This page shows the result when it arrives.",
+    description:
+      "Shown when the page stopped waiting for the answer to a verification request.",
+  },
+  verifyAnswerVerified: {
+    id: "app.repositories.verify.answer.verified",
+    defaultMessage:
+      "HyperShell checked the repository. The registration is Verified.",
+    description:
+      "Announcement when the answer to a verification request is a Verified registration.",
+  },
+  verifyAnswerNotVerified: {
+    id: "app.repositories.verify.answer.notVerified",
+    defaultMessage:
+      "HyperShell read the repository. The registration isn't Verified yet: {reason}.",
+    description:
+      "Announcement when the answer to a verification request read the repository and did not verify it. {reason} is the short label of the verification reason.",
+  },
+  verifyAnswerReadFailed: {
+    id: "app.repositories.verify.answer.readFailed",
+    defaultMessage: "HyperShell couldn't read the repository: {reason}.",
+    description:
+      "Announcement when the answer to a verification request is a failed check. {reason} is the short label of the last check reason.",
+  },
+  verifyAnswerUnknown: {
+    id: "app.repositories.verify.answer.unknown",
+    defaultMessage:
+      "HyperShell answered the verification request. The console doesn't know the outcome of the check: {reason}.",
+    description:
+      "Announcement when the answer to a verification request has a last check reason that the console does not know. {reason} is the raw value.",
   },
 });

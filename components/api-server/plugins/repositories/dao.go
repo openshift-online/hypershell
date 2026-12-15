@@ -358,7 +358,8 @@ var verificationColumns = []string{
 	"verification_state", "verification_reason", "owners", "forge_repository_id",
 	"forge_owner_id", "forge_full_name", "forge_default_branch", "verified_at",
 	"verified_commit_sha", "pull_request_number", "pull_request_url", "pull_request_title",
-	"pull_request_author", "updated_at",
+	"pull_request_author", "last_checked_at", "last_check_reason", "last_check_message",
+	"verification_request_answered_at", "updated_at",
 }
 
 func (d *sqlRepositoryDao) ApplyObservation(ctx context.Context, id string, apply ObservationApply) (ObservationResult, error) {

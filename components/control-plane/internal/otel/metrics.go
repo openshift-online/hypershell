@@ -57,6 +57,7 @@ var (
 	managedClusterHealth               metric.Int64Gauge
 	managedClusterHealthCheck          metric.Int64Gauge
 	psaNamespaceDrift                  metric.Int64Gauge
+	forgeReadFailures                  metric.Int64Counter
 )
 
 // ciBrokerOnlyExchangeValues holds the last broker-only exchange result per
@@ -442,6 +443,18 @@ func registerMetrics() error {
 		return err
 	}
 
+	// Forge read health (CTRL-CORE-06, "Forge read health"). Bounded: the one
+	// attribute reason has five values, and no token, URL, repository name, or
+	// Repository ID (OBS-CPL-06).
+	forgeReadFailures, err = meter.Int64Counter(
+		"hypershell.forge.read.failures",
+		metric.WithUnit("{read}"),
+		metric.WithDescription("Failed forge reads of the Repository verification, the pull request search, and the import, by cause"),
+	)
+	if err != nil {
+		return err
+	}
+
 	// Broker-only exchange check (PLAT-CITR-21). Bounded: one series per
 	// CIProvider name, removed when the provider is deleted.
 	// The callback reads ciBrokerOnlyExchangeValues, so no handle is kept.
@@ -781,6 +794,28 @@ func RecordPSANamespaceDrift(ctx context.Context, check string, drift bool) {
 		value = 1
 	}
 	psaNamespaceDrift.Record(ctx, value, metric.WithAttributes(attribute.String("check", check)))
+}
+
+// forgeReadFailureReasons maps each read_failure value to the reason attribute
+// of hypershell_forge_read_failures_total.
+var forgeReadFailureReasons = map[string]string{
+	"CREDENTIAL_REJECTED": "credential_rejected",
+	"RATE_LIMITED":        "rate_limited",
+	"SERVER_ERROR":        "server_error",
+	"TIMEOUT":             "timeout",
+	"INVALID_RESPONSE":    "invalid_response",
+}
+
+// RecordForgeReadFailure increments hypershell_forge_read_failures_total for
+// one failed forge read. reason is a read_failure value (CREDENTIAL_REJECTED,
+// RATE_LIMITED, SERVER_ERROR, TIMEOUT, or INVALID_RESPONSE); any other value is
+// dropped, so the attribute stays bounded.
+func RecordForgeReadFailure(ctx context.Context, reason string) {
+	attr, ok := forgeReadFailureReasons[reason]
+	if forgeReadFailures == nil || !ok {
+		return
+	}
+	forgeReadFailures.Add(ctx, 1, metric.WithAttributes(attribute.String("reason", attr)))
 }
 
 // RecordReconcileError increments the reconcile error counter.

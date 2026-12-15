@@ -1295,6 +1295,25 @@
           "type": "string"
         },
         {
+          "property": "last_check_message",
+          "label": "LAST CHECK MESSAGE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "last_check_reason",
+          "label": "LAST CHECK REASON",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "last_checked_at",
+          "label": "LAST CHECKED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
           "property": "pending_expires_at",
           "label": "PENDING EXPIRES AT",
           "priority": 0,
@@ -1349,6 +1368,13 @@
           "label": "VERIFICATION REASON",
           "priority": 0,
           "type": "string"
+        },
+        {
+          "property": "verification_request_answered_at",
+          "label": "VERIFICATION REQUEST ANSWERED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
         },
         {
           "property": "verification_requested_at",
@@ -1494,6 +1520,25 @@
           "type": "string"
         },
         {
+          "property": "last_check_message",
+          "label": "LAST CHECK MESSAGE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "last_check_reason",
+          "label": "LAST CHECK REASON",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "last_checked_at",
+          "label": "LAST CHECKED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
           "property": "pending_expires_at",
           "label": "PENDING EXPIRES AT",
           "priority": 0,
@@ -1548,6 +1593,13 @@
           "label": "VERIFICATION REASON",
           "priority": 0,
           "type": "string"
+        },
+        {
+          "property": "verification_request_answered_at",
+          "label": "VERIFICATION REQUEST ANSWERED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
         },
         {
           "property": "verification_requested_at",
@@ -4717,6 +4769,25 @@
           "type": "string"
         },
         {
+          "property": "last_check_message",
+          "label": "LAST CHECK MESSAGE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "last_check_reason",
+          "label": "LAST CHECK REASON",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "last_checked_at",
+          "label": "LAST CHECKED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
           "property": "pending_expires_at",
           "label": "PENDING EXPIRES AT",
           "priority": 0,
@@ -4771,6 +4842,13 @@
           "label": "VERIFICATION REASON",
           "priority": 0,
           "type": "string"
+        },
+        {
+          "property": "verification_request_answered_at",
+          "label": "VERIFICATION REQUEST ANSWERED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
         },
         {
           "property": "verification_requested_at",
