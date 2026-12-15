@@ -74,6 +74,11 @@ func (h *repositoryHandler) present(ctx context.Context, r *Repository) (openapi
 	if svcErr != nil {
 		return openapi.Repository{}, svcErr
 	}
+	return h.presentAs(ctx, c, r)
+}
+
+// presentAs renders r for the resolved caller c.
+func (h *repositoryHandler) presentAs(ctx context.Context, c caller, r *Repository) (openapi.Repository, *errors.ServiceError) {
 	statuses, vc, svcErr := h.service.Statuses(ctx)
 	if svcErr != nil {
 		return openapi.Repository{}, svcErr
@@ -151,7 +156,7 @@ func (h *repositoryHandler) Get(w http.ResponseWriter, r *http.Request) {
 				// (PLAT-DATA-41, SEC-RBAC-10).
 				return nil, notFound(id)
 			}
-			return h.present(ctx, item)
+			return h.presentAs(ctx, c, item)
 		},
 	}
 	handlers.HandleGet(w, r, cfg)

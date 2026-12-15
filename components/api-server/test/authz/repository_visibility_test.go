@@ -17,6 +17,9 @@ import (
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/api/openapi"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/ciProviders"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/ciTrusts"
+	psa "github.com/openshift-online/hypershell/components/api-server/plugins/platformServiceAccounts"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/repositories"
 	"github.com/openshift-online/hypershell/components/api-server/test"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
@@ -58,11 +61,18 @@ func repositoryGet(t *testing.T, p principal, id string) (int, string) {
 // rawExt issues a raw authenticated request against the ext surface as p.
 func rawExt(t *testing.T, p principal, method, pathSuffix, body string) (int, string) {
 	t.Helper()
+	return rawAPI(t, p, method, "ext/"+pathSuffix, body)
+}
+
+// rawAPI issues a raw authenticated request as p; path follows
+// /api/hypershell/.
+func rawAPI(t *testing.T, p principal, method, path, body string) (int, string) {
+	t.Helper()
 	var reader io.Reader
 	if body != "" {
 		reader = strings.NewReader(body)
 	}
-	req, err := http.NewRequest(method, "http://localhost:8000/api/hypershell/ext/"+pathSuffix, reader)
+	req, err := http.NewRequest(method, "http://localhost:8000/api/hypershell/"+path, reader)
 	Expect(err).NotTo(HaveOccurred())
 	req.Header.Set("Authorization", "Bearer "+p.token)
 	if body != "" {
@@ -179,12 +189,18 @@ func TestRepositoryListCountsOnlyVisible(t *testing.T) {
 	h, _ := test.RegisterIntegration(t)
 	userA := newPrincipal(t, h, "repo-vis-a-"+short(), realmRoles("gateway:creator"))
 
+	// By name: a-1..a-5 sort before o-1, o-2.
 	visible := map[string]bool{}
+	var registered, owned []string
 	for i := 1; i <= 5; i++ {
-		visible[seedRepository(t, h, fmt.Sprintf("a-%d", i), userA.name, "Pending").ID] = true
+		id := seedRepository(t, h, fmt.Sprintf("a-%d", i), userA.name, "Pending").ID
+		visible[id] = true
+		registered = append(registered, id)
 	}
 	for i := 1; i <= 2; i++ {
-		visible[seedRepository(t, h, fmt.Sprintf("o-%d", i), "someone-else", "Verified", userA.name).ID] = true
+		id := seedRepository(t, h, fmt.Sprintf("o-%d", i), "someone-else", "Verified", userA.name).ID
+		visible[id] = true
+		owned = append(owned, id)
 	}
 	for i := 1; i <= 23; i++ {
 		seedRepository(t, h, fmt.Sprintf("x-%02d", i), "someone-else", "Verified", "maint-1")
@@ -196,9 +212,10 @@ func TestRepositoryListCountsOnlyVisible(t *testing.T) {
 	page2, total := repositoryPage(t, userA, url.Values{"size": {"5"}, "page": {"2"}, "orderBy": {"name asc"}})
 	Expect(total).To(Equal(7))
 	Expect(page2).To(HaveLen(2))
-	for _, id := range append(page1, page2...) {
-		Expect(visible[id]).To(BeTrue(), "a page carries %s, which is not visible to user-a", id)
-	}
+	// The two pages are the seven visible registrations in name order, each
+	// once.
+	Expect(page1).To(Equal(registered), "page 1 by name")
+	Expect(page2).To(Equal(owned), "page 2 by name")
 
 	_, total = repositoryPage(t, userA, url.Values{"search": {"name like 'a-%'"}})
 	Expect(total).To(Equal(5))
@@ -278,4 +295,63 @@ func TestRepositoryGRPCReads(t *testing.T) {
 		Expect(err).NotTo(HaveOccurred(), "GetRepository as %s", p.name)
 		Expect(got.GetRepository().GetMetadata().GetId()).To(Equal(r1.ID))
 	}
+}
+
+// A PlatformServiceAccount and a CITrust that reference a registration
+// hidden from the caller show its id, url, and registration state, but none
+// of its registrant, owners, challenge, or forge identity; the registration
+// itself stays a 404.
+// Verifies: PLAT-DATA-41.13
+func TestRepositoryReferenceHidesRegistration(t *testing.T) {
+	h, client := test.RegisterIntegration(t)
+	ctx := context.Background()
+	session := h.DBFactory.New(ctx)
+	suffix := short()
+	userB := newPrincipal(t, h, "repo-vis-b-"+suffix, realmRoles("gateway:creator"))
+	cp := registerSpoke(t, h, client)
+	gw := createGateway(t, client, userB, cp.clusterID)
+	registrant, maintainer := "repo-vis-a-"+suffix, "repo-vis-m-"+suffix
+	r1 := seedRepository(t, h, "r1-"+suffix, registrant, "Verified", maintainer)
+
+	provider := &ciProviders.CIProvider{
+		Name: "github-" + suffix, Forge: "github", Issuer: "https://token.example.com/" + suffix,
+		JwksUrl: "https://token.example.com/" + suffix + "/jwks", Audience: "hypershell",
+	}
+	provider.ID = api.NewID()
+	Expect(session.Create(provider).Error).NotTo(HaveOccurred())
+	subject := r1.ForgeFullName
+	trust := &ciTrusts.CITrust{
+		Name: "trust-" + suffix, CIProviderID: provider.ID, GatewayID: gw.GetId(),
+		SubjectRepository: &subject, Role: "gateway:user", RegisteredRepositoryID: r1.ID,
+	}
+	trust.ID = api.NewID()
+	Expect(session.Create(trust).Error).NotTo(HaveOccurred())
+
+	account := &psa.PlatformServiceAccount{
+		Name: "ci-bot-" + suffix, Status: psa.StatusReady, RepositoryID: &r1.ID,
+		KeycloakClientID: "hs-psa-" + suffix, Subject: "subject-" + suffix,
+	}
+	Expect(session.Create(account).Error).NotTo(HaveOccurred())
+	Expect(session.Create(&psa.PlatformServiceAccountOwner{
+		ServiceAccountID: account.ID, UserID: userIDOf(t, client, userB),
+	}).Error).NotTo(HaveOccurred())
+
+	code, accountBody := rawAPI(t, userB, http.MethodGet, "v1/platform_service_accounts/"+account.ID, "")
+	Expect(code).To(Equal(http.StatusOK), "get ci-bot as user-b: %s", accountBody)
+	Expect(accountBody).To(ContainSubstring(r1.ID))
+	Expect(accountBody).To(ContainSubstring(r1.Url))
+
+	code, trustBody := rawExt(t, userB, http.MethodGet, "ci_trusts/"+trust.ID, "")
+	Expect(code).To(Equal(http.StatusOK), "get the CITrust as user-b: %s", trustBody)
+	Expect(trustBody).To(ContainSubstring(r1.ID))
+	Expect(trustBody).To(MatchRegexp(`"repository_registration":\s*"verified"`))
+
+	for name, body := range map[string]string{"ci-bot": accountBody, "the CITrust": trustBody} {
+		for _, leak := range []string{registrant, maintainer, r1.Challenge, r1.ForgeRepositoryID, r1.ForgeOwnerID} {
+			Expect(body).NotTo(ContainSubstring(leak), "the response for %s carries %q", name, leak)
+		}
+	}
+
+	code, body := repositoryGet(t, userB, r1.ID)
+	Expect(code).To(Equal(http.StatusNotFound), "get of R1 as user-b: %s", body)
 }

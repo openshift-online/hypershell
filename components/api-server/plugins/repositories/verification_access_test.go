@@ -82,6 +82,15 @@ func TestVerificationChallengeVisibility(t *testing.T) {
 			t.Fatalf("list by %s carries challenge = %v, want %v", user, seen, want)
 		}
 	}
+
+	// Another gateway:creator does not see R1 at all, so it never reads the
+	// challenge (PLAT-DATA-41, "Visible registrations").
+	if rec := f.do(t, "get", "user-b", r1.ID, ""); rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), r1.Challenge) {
+		t.Fatalf("get by user-b = %d %s, want a 404 without the challenge", rec.Code, rec.Body.String())
+	}
+	if _, listed := vfListChallenges(t, f.do(t, "list", "user-b", "", "").Body.Bytes())[r1.ID]; listed {
+		t.Fatal("list by user-b includes R1")
+	}
 }
 
 // The registrant and another gateway:creator cannot delete or PATCH a
