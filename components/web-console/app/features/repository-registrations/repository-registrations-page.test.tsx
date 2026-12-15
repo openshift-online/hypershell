@@ -24,8 +24,20 @@ import {
 } from "./repository-registrations-page";
 import { RepositoryRegistrationOperationsContext } from "./use-repository-registrations";
 
+const { session } = vi.hoisted(() => ({
+  session: {
+    authEnabled: true,
+    authenticated: true,
+    roles: ["gateway:creator"] as string[],
+    user: { preferredUsername: "srivera" },
+  },
+}));
+
 vi.mock("../../composition/repository-registration-composition", () => ({
   repositoryRegistrationOperations: {},
+}));
+vi.mock("../shell/use-session", () => ({
+  useSession: () => ({ data: session, isPending: false }),
 }));
 
 type Op<K extends keyof RepositoryRegistrationOperations> =
@@ -89,8 +101,18 @@ function renderPage(initial = defaultRepositoryRegistrationListRequest) {
   );
 }
 
+const ownEmptyTitle = "No registrations that you registered or own";
+const ownEmptyBody =
+  "Registrations of other people aren't listed. Register a public GitHub repository to connect it to HyperShell. You can also register one with hsctl register repository.";
+const allEmptyTitle = "No repository is registered";
+const allEmptyBody =
+  "Register a public GitHub repository to connect it to HyperShell. You can also register one with hsctl register repository.";
+
 beforeEach(() => {
   vi.clearAllMocks();
+  session.authEnabled = true;
+  session.roles = ["gateway:creator"];
+  session.user = { preferredUsername: "srivera" };
   operations.listRepositoryRegistrations.mockResolvedValue({
     items: [
       pendingRepositoryRegistration,
@@ -133,6 +155,7 @@ describe("repositoryDisplayName", () => {
 
 describe("RepositoryRegistrationsPage", () => {
   // Verifies: WEB-REPO-03, WEB-REPO-03.01, WEB-REPO-05
+  // The session user srivera registered `app` and owns `payments`.
   it("lists registrations with links, states, and unknown values", async () => {
     renderPage();
     const table = await screen.findByRole("grid", {
@@ -157,6 +180,17 @@ describe("RepositoryRegistrationsPage", () => {
       defaultRepositoryRegistrationListRequest,
       expect.anything(),
     );
+  });
+
+  // Verifies: WEB-REPO-03
+  it("says in the intro which registrations the list shows", async () => {
+    renderPage();
+    await screen.findByRole("grid", { name: "Repository registrations" });
+    expect(
+      screen.getByText(
+        /Register a repository here or with hsctl register repository\. This list shows the registrations that you registered or own, and a platform administrator sees every registration\./u,
+      ),
+    ).toBeTruthy();
   });
 
   // Verifies: WEB-REPO-03, WEB-REPO-03.02
@@ -230,9 +264,7 @@ describe("RepositoryRegistrationsPage", () => {
     const table = await screen.findByRole("grid");
     expect(within(table).getByRole("link", { name: "app" })).toBeTruthy();
     expect(listRequests().map(({ page }) => page)).toEqual([9, 2]);
-    expect(
-      screen.queryByRole("heading", { name: "No repository is registered" }),
-    ).toBeNull();
+    expect(screen.queryByRole("heading", { name: ownEmptyTitle })).toBeNull();
   });
 
   it("shows the loading state", () => {
@@ -247,15 +279,84 @@ describe("RepositoryRegistrationsPage", () => {
     ).toBeTruthy();
   });
 
-  it("shows the Empty state for an empty collection", async () => {
+  // Verifies: WEB-REPO-03, WEB-REPO-03.04
+  it("says a user without platform:admin has no own registration", async () => {
+    session.user = { preferredUsername: "user-b" };
     operations.listRepositoryRegistrations.mockResolvedValue(emptyPage);
     renderPage();
     expect(
-      await screen.findByRole("heading", {
-        name: "No repository is registered",
-      }),
+      await screen.findByRole("heading", { name: ownEmptyTitle }),
     ).toBeTruthy();
+    expect(screen.getByText(ownEmptyBody)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: allEmptyTitle })).toBeNull();
+    expect(screen.queryByRole("grid")).toBeNull();
     expect(screen.queryByLabelText("Search by name or URL")).toBeNull();
+  });
+
+  // Verifies: WEB-REPO-03, WEB-REPO-03.04
+  it.each<[string, boolean, string[]]>([
+    ["a platform admin", true, ["platform:admin"]],
+    ["no-auth development mode", false, []],
+  ])(
+    "says no repository is registered for %s",
+    async (_audience, authEnabled, roles) => {
+      session.authEnabled = authEnabled;
+      session.roles = roles;
+      session.user = { preferredUsername: authEnabled ? "admin-a" : "" };
+      operations.listRepositoryRegistrations.mockResolvedValue(emptyPage);
+      renderPage();
+      expect(
+        await screen.findByRole("heading", { name: allEmptyTitle }),
+      ).toBeTruthy();
+      expect(screen.getByText(allEmptyBody)).toBeTruthy();
+      expect(screen.queryByRole("heading", { name: ownEmptyTitle })).toBeNull();
+    },
+  );
+
+  // Verifies: WEB-REPO-03, WEB-REPO-03.04
+  it("shows the rows and the total of the API response to a platform admin", async () => {
+    session.roles = ["platform:admin"];
+    session.user = { preferredUsername: "admin-a" };
+    operations.listRepositoryRegistrations.mockResolvedValue({
+      items: [
+        { ...pendingRepositoryRegistration, registrant: "user-a" },
+        { ...verifiedRepositoryRegistration, owners: ["user-c"] },
+      ],
+      page: 1,
+      size: 20,
+      total: 2,
+    });
+    renderPage();
+    const table = await screen.findByRole("grid", {
+      name: "Repository registrations",
+    });
+    expect(within(table).getByRole("link", { name: "app" })).toBeTruthy();
+    expect(within(table).getByRole("link", { name: "payments" })).toBeTruthy();
+    expect(within(table).getByText("user-a")).toBeTruthy();
+  });
+
+  // Verifies: WEB-REPO-03
+  it("takes the rows and the total from the API without client-side counting", async () => {
+    operations.listRepositoryRegistrations.mockResolvedValue({
+      items: [{ ...pendingRepositoryRegistration, registrant: "user-a" }],
+      page: 1,
+      size: 20,
+      total: 45,
+    });
+    renderPage();
+    const table = await screen.findByRole("grid", {
+      name: "Repository registrations",
+    });
+    // A row whose registrant is not the session user is still shown: the API
+    // decides visibility (PLAT-DATA-41). Paging follows the API's total of
+    // 45, not the one row on screen.
+    expect(within(table).getAllByRole("link")).toHaveLength(1);
+    expect(within(table).getByText("user-a")).toBeTruthy();
+    const nextPage = screen.getAllByRole("button", { name: "Go to next page" });
+    expect(nextPage.length).toBeGreaterThan(0);
+    for (const button of nextPage) {
+      expect(button.hasAttribute("disabled")).toBe(false);
+    }
   });
 
   it("shows the filtered empty state with clear all", async () => {
@@ -285,7 +386,7 @@ describe("RepositoryRegistrationsPage", () => {
       ),
     );
 
-    await screen.findByRole("heading", { name: "No repository is registered" });
+    await screen.findByRole("heading", { name: ownEmptyTitle });
     const heading = screen.getByRole("heading", {
       level: 1,
       name: "Repositories",

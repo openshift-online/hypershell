@@ -20,6 +20,13 @@ The approved visual reference is the `Mockups/Dashboards/Adoption dashboard` sto
 
 The web console SPA SHALL expose the Adoption dashboard at `/dashboard/adoption` only to users with `platform:admin`. Non-administrators SHALL NOT see the Adoption destination in dashboard navigation and SHALL NOT be able to render its page content.
 
+The SPA route module SHALL wrap the Adoption dashboard page in the shared route permission gate (WEB-AUTH-05) with the dashboard-operator access rule (WEB-OPS-04). The gate values are:
+
+- **Area:** the Adoption dashboard.
+- **Signed-out explanation:** the dashboard is available to platform administrators and dashboard viewers.
+- **No-role explanation:** the user doesn't have access to the Adoption dashboard; it is available to platform administrators and dashboard viewers; ask a platform administrator for the `dashboard:viewer` role.
+- **Next action:** a link to the operational dashboard (`/dashboard`).
+
 When OIDC is enabled, the BFF SHALL enforce the same role requirement for browser navigations to `/dashboard/adoption` and for `GET /api/metrics/adoption`. Authenticated non-administrators SHALL receive HTTP `403` on the metrics route. Unauthenticated callers SHALL receive HTTP `401` or the standard BFF re-authentication response. When OIDC is disabled in no-auth development mode, both routes SHALL remain open.
 
 #### Scenario: ADO-DASH-01.01 -- Non-admin is turned away from the metrics route
@@ -36,6 +43,13 @@ When OIDC is enabled, the BFF SHALL enforce the same role requirement for browse
 - WHEN the browser requests `GET /dashboard/adoption`
 - THEN the BFF SHALL return the SPA shell
 - AND the SPA SHALL render the Adoption dashboard
+
+#### Scenario: ADO-DASH-01.03 -- SPA gate without the dashboard-operator role
+
+- GIVEN OIDC is enabled and the signed-in user has neither `dashboard:viewer` nor `platform:admin`
+- WHEN the SPA route for `/dashboard/adoption` mounts
+- THEN the gate SHALL show the No role state with a link to the operational dashboard
+- AND the console SHALL NOT request `GET /api/metrics/adoption`
 
 ---
 

@@ -131,7 +131,7 @@ listed in `specs/id-rename-map.md`, not here.
 | Prefix | File | Requirements |
 |--------|------|--------------|
 | `OSG-CON` | `platform/openshell-gateway-console.spec.md` | 10 |
-| `OSG-CORE` | `platform/openshell-gateway.spec.md` | 17 |
+| `OSG-CORE` | `platform/openshell-gateway.spec.md` | 20 |
 | `OSG-CRED` | `platform/openshell-gateway-credentials.spec.md` | 12 |
 | `OSG-DBS` | `platform/openshell-gateway-database.spec.md` | 12 |
 | `OSG-HELM` | `platform/openshell-gateway-helm-adoption.spec.md` | 4 |
@@ -178,7 +178,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `SDLC-CONF` | `standards/sdlc/kind-conformance.spec.md` | 13 |
 | `SDLC-HOOK` | `standards/sdlc/fullsend-lifecycle-label-hooks.spec.md` | 16 |
 | `SDLC-JIRA` | `standards/sdlc/jira-github-sync.spec.md` | 15 |
-| `SDLC-HOST` | `platform/hosted-sdlc-dispatch.spec.md` | 12 |
+| `SDLC-HOST` | `platform/hosted-sdlc-dispatch.spec.md` | 13 |
 | `SDLC-LOC` | `platform/local-sdlc-dispatch.spec.md` | 13 |
 | `SDLC-VIS` | `platform/agent-sdlc-visibility-dashboard.spec.md` | 26 |
 
@@ -228,7 +228,7 @@ the rest of `WEB` here for lookup convenience.
 | `WEB-ACC` | `web-console/gateway-access-management.spec.md` | 13 |
 | `WEB-API` | `web-console/architecture.spec.md` | 1 |
 | `WEB-ARCH` | `web-console/architecture.spec.md` | 3 |
-| `WEB-AUTH` | `web-console/architecture.spec.md` | 4 |
+| `WEB-AUTH` | `web-console/architecture.spec.md` | 5 |
 | `WEB-BFF` | `web-console/architecture.spec.md` | 1 |
 | `WEB-COST` | `web-console/cost-dashboard.spec.md` | 10 |
 | `WEB-DATA` | `web-console/architecture.spec.md` | 4 |

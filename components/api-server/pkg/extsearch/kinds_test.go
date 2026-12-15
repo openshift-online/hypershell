@@ -304,3 +304,42 @@ func TestExtKindDisallowedFieldNeverSearchable(t *testing.T) {
 		t.Errorf("a searchable field was refused: %v", serr)
 	}
 }
+
+// ValidateKindSearch checks a search on its own before a handler wraps it in
+// parentheses and adds a visibility restriction: a value that closes the
+// parentheses early, a field that is not searchable, and invalid syntax are
+// refused with 400; a complete expression and an empty search pass.
+// Verifies: SEC-RBAC-10, PLAT-DATA-41.10
+func TestValidateKindSearchAlone(t *testing.T) {
+	cases := []struct {
+		name    string
+		search  string
+		wantErr bool
+	}{
+		{name: "empty", search: ""},
+		{name: "blank", search: "   "},
+		{name: "complete expression", search: "name like 'a-%' or name like '%'"},
+		{name: "closes the parentheses early", search: "name = 'x') or (name like '%'", wantErr: true},
+		{name: "opens a parenthesis it does not close", search: "(name = 'x'", wantErr: true},
+		{name: "hidden column", search: "secret_hint like '%'", wantErr: true},
+		{name: "not a column", search: "owners like '%bob%'", wantErr: true},
+		{name: "syntax error", search: "name = ", wantErr: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateKindSearch(tc.search, &extModel{})
+			if !tc.wantErr {
+				if err != nil {
+					t.Fatalf("ValidateKindSearch(%q) = %v, want nil", tc.search, err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("ValidateKindSearch(%q) = nil, want a 400", tc.search)
+			}
+			if code := statusOf(t, err); code != http.StatusBadRequest {
+				t.Fatalf("ValidateKindSearch(%q) status = %d, want 400", tc.search, code)
+			}
+		})
+	}
+}

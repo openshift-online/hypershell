@@ -247,6 +247,13 @@ type Config struct {
 	// GATEWAY_SANDBOX_RUNTIME_CLASS; empty string uses the cluster default (runc).
 	// Set to "kata" or "kata-remote" for hardware-enforced VM isolation.
 	SandboxRuntimeClass string
+	// WorkspaceStorageClass is the Kubernetes StorageClass of every new sandbox
+	// workspace PersistentVolumeClaim, in every workspace mode (OSG-CORE-22).
+	// Sourced from GATEWAY_WORKSPACE_STORAGE_CLASS; empty omits
+	// server.workspaceStorageClass so new claims bind through the cluster's
+	// default StorageClass. A set value must be a DNS-1123 subdomain, or the
+	// controller fails to start.
+	WorkspaceStorageClass string
 	// AllowedPodLabels is the deployment-wide set of Pod label keys, or
 	// `<prefix>/*` patterns, gateway clients may set on their sandbox Pods.
 	// Sourced from GATEWAY_ALLOWED_POD_LABELS; empty allows none, which is the
@@ -473,6 +480,16 @@ func Load() (*Config, error) {
 		cfg.AllowedPodLabels = allowedPodLabels
 	}
 
+	// An invalid GATEWAY_WORKSPACE_STORAGE_CLASS fails startup rather than
+	// falling back to the cluster default: a silently ignored class would leave
+	// sandboxes on the binding mode the administrator chose to replace
+	// (OSG-CORE-22.03). Unset (or blank) keeps the cluster default StorageClass.
+	workspaceStorageClass, err := ParseWorkspaceStorageClass(os.Getenv(WorkspaceStorageClassSetting))
+	if err != nil {
+		return nil, err
+	}
+	cfg.WorkspaceStorageClass = workspaceStorageClass
+
 	// An invalid admission limit fails startup like GATEWAY_RESOURCES: a value
 	// the gateway rejects, or one silently dropped, leaves callers blocked with
 	// RESOURCE_EXHAUSTED and no signal (OSG-CORE-20.03).
@@ -530,6 +547,27 @@ func Load() (*Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// WorkspaceStorageClassSetting names the optional sandbox workspace
+// StorageClass setting (OSG-CORE-22).
+const WorkspaceStorageClassSetting = "GATEWAY_WORKSPACE_STORAGE_CLASS"
+
+// ParseWorkspaceStorageClass validates a GATEWAY_WORKSPACE_STORAGE_CLASS value.
+// A blank value is unset and returns "". A set value SHALL be a Kubernetes
+// StorageClass name, a DNS-1123 subdomain; otherwise the error names the
+// setting so the controller fails to start (OSG-CORE-22.03). Whether the class
+// exists on the cluster is not checked here.
+func ParseWorkspaceStorageClass(raw string) (string, error) {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return "", nil
+	}
+	if problems := validation.IsDNS1123Subdomain(value); len(problems) > 0 {
+		return "", fmt.Errorf("invalid %s %q: want a Kubernetes StorageClass name (a DNS-1123 subdomain): %s",
+			WorkspaceStorageClassSetting, value, strings.Join(problems, "; "))
+	}
+	return value, nil
 }
 
 // The forge settings of control-plane.spec.md CTRL-CORE-06 ("Forge settings").

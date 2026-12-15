@@ -170,7 +170,8 @@ func RefusalError(status int, body []byte) error {
 	case http.StatusConflict:
 		if code == codeURLConflict {
 			return fmt.Errorf("%s: the repository already has a Verified registration, so it cannot be registered again; "+
-				"hsctl list repositories lists it", withCode)
+				"hsctl list repositories lists it when you registered or own it, and only its registrant, "+
+				"its owners, and platform admins see it", withCode)
 		}
 	case http.StatusTooManyRequests:
 		if code == codePendingLimit {

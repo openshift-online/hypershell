@@ -122,6 +122,13 @@ export const repositoryRegisterMessages = defineMessages({
       "It cannot be registered again, so no registration was created.",
     description: "Body of the form alert after a 409 repository_url_conflict.",
   },
+  conflictNotVisibleBody: {
+    id: "app.repositories.register.conflictNotVisibleBody",
+    defaultMessage:
+      "It cannot be registered again, so no registration was created. Only the registrant, the owners, and platform administrators see a registration, so it might not be listed for you.",
+    description:
+      "Body of the form alert after a 409 repository_url_conflict when the verified registration is not visible to the user or not known (PLAT-DATA-41).",
+  },
   conflictFallbackLink: {
     id: "app.repositories.register.conflictFallbackLink",
     defaultMessage: "See the verified registrations",

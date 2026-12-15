@@ -77,9 +77,7 @@ describe("TerminalPrompt", () => {
 
     expect((input as HTMLInputElement).readOnly).toBe(true);
     expect(input.getAttribute("aria-describedby")).toBeTruthy();
-    expect(
-      screen.getByText("hsctl is not ready to run commands."),
-    ).toBeTruthy();
+    expect(screen.getByText("hsctl isn't ready to run commands.")).toBeTruthy();
     expect(screen.queryByText(/Enter an hsctl command/u)).toBeNull();
 
     // Line-editing shortcuts keep the browser default blocked (WEB-TERM-05):

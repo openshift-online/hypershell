@@ -809,7 +809,7 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 		// items array when there are none. Requiring a RoleBinding here
 		// 403s any caller without gateway:creator or a per-gateway binding
 		// (for example a developer whose Keycloak roles grant neither), and
-		// the web console shows "Gateways could not be loaded".
+		// the web console shows "Couldn't load gateways".
 		if method == http.MethodGet {
 			return true
 		}

@@ -150,6 +150,17 @@ const registerRoles = [
   ["no-auth development mode", [], false],
 ] as const;
 
+/** The conflict text for a registration that is not visible (PLAT-DATA-41). */
+const notVisibleConflictBody =
+  "It cannot be registered again, so no registration was created. Only the registrant, the owners, and platform administrators see a registration, so it might not be listed for you.";
+
+/** The Empty state title for each register role (WEB-REPO-03, PLAT-DATA-41). */
+const emptyTitleByRole: Record<(typeof registerRoles)[number][0], string> = {
+  "gateway:creator": "No registrations that you registered or own",
+  "no-auth development mode": "No repository is registered",
+  "platform:admin": "No repository is registered",
+};
+
 interface AlertRow {
   error: RepositoryRegistrationOperationError;
   link?: readonly [string, string];
@@ -248,7 +259,7 @@ describe("register action", () => {
   // Verifies: WEB-REPO-12.01, WEB-REPO-10
   it.each(registerRoles)(
     "is the Empty state action for %s and opens the form with focus in the URL field",
-    async (_label, roles, authEnabled) => {
+    async (label, roles, authEnabled) => {
       session.roles = [...roles];
       session.authEnabled = authEnabled;
       operations.listRepositoryRegistrations.mockResolvedValue({
@@ -258,9 +269,7 @@ describe("register action", () => {
         total: 0,
       });
       renderPage();
-      await screen.findByRole("heading", {
-        name: "No repository is registered",
-      });
+      await screen.findByRole("heading", { name: emptyTitleByRole[label] });
 
       const dialog = await openForm();
 
@@ -581,6 +590,7 @@ describe("register result", () => {
         "It cannot be registered again, so no registration was created.",
       ),
     ).toBeTruthy();
+    expect(screen.queryByText(notVisibleConflictBody)).toBeNull();
     expect(operations.findVerifiedRepositoryRegistration).toHaveBeenCalledTimes(
       1,
     );
@@ -592,7 +602,11 @@ describe("register result", () => {
   // Verifies: WEB-REPO-13, WEB-REPO-13.03
   it.each([
     ["the lookup fails", "https://github.com/acme/tools", "fails"],
-    ["the lookup finds none", "https://github.com/acme/tools", "none"],
+    [
+      "the lookup finds none, because it is not visible",
+      "https://github.com/acme/tools",
+      "none",
+    ],
     ["the error names no URL", undefined, "none"],
   ] as const)(
     "links a conflict to the verified registrations when %s",
@@ -617,6 +631,7 @@ describe("register result", () => {
         name: "See the verified registrations",
       });
       expect(link.getAttribute("href")).toBe("/repositories?state=Verified");
+      expect(screen.getByText(notVisibleConflictBody)).toBeTruthy();
       expect(
         operations.findVerifiedRepositoryRegistration,
       ).toHaveBeenCalledTimes(conflictUrl === undefined ? 0 : 1);

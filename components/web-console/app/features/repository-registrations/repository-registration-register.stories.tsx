@@ -24,6 +24,7 @@ import { RepositoryRegistrationOperationsContext } from "./use-repository-regist
 /** The response of the register request in a story (WEB-REPO-13). */
 type RegisterScenario =
   | "already-verified"
+  | "already-verified-not-visible"
   | "denied"
   | "forge-unavailable"
   | "host-not-supported"
@@ -75,6 +76,7 @@ function register(
 ): Promise<RepositoryRegistration> {
   switch (scenario) {
     case "already-verified":
+    case "already-verified-not-visible":
       return refusal("conflicted", {
         code: "repository_url_conflict",
         conflictUrl: "https://github.com/acme/app",
@@ -124,8 +126,14 @@ function fakeOperations(
   scenario: RegisterScenario | undefined,
 ): RepositoryRegistrationOperations {
   return {
+    // The lookup finds only a registration that is visible to the user
+    // (PLAT-DATA-41).
     findVerifiedRepositoryRegistration: () =>
-      Promise.resolve({ id: "r2", name: "acme-app" }),
+      Promise.resolve(
+        scenario === "already-verified-not-visible"
+          ? null
+          : { id: "r2", name: "acme-app" },
+      ),
     getRepositoryRegistration: () => Promise.resolve(created),
     listRepositoryRegistrations: (request) =>
       Promise.resolve({
@@ -289,6 +297,20 @@ export const AlreadyVerified: Story = {
     const body = await submit(canvasElement);
     await expect(
       await body.findByRole("link", { name: "acme-app" }),
+    ).toBeVisible();
+  },
+};
+
+export const AlreadyVerifiedNotVisible: Story = {
+  args: { register: "already-verified-not-visible" },
+  name: "Already verified (not visible)",
+  play: async ({ canvasElement }) => {
+    const body = await submit(canvasElement);
+    await expect(
+      await body.findByRole("link", { name: "See the verified registrations" }),
+    ).toBeVisible();
+    await expect(
+      body.getByText(/Only the registrant, the owners, and platform/u),
     ).toBeVisible();
   },
 };

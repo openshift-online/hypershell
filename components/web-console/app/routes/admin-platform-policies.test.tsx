@@ -96,23 +96,65 @@ beforeEach(() => {
 });
 
 describe("platform policy admin routes", () => {
-  // Verifies: WEB-PADM-01
-  it("renders the not-authorized state, not policy data, without the role", async () => {
+  // Verifies: WEB-PADM-01, WEB-AUTH-05.05
+  it("renders the No role state, not policy data, without the role", async () => {
     operations.checkAccess.mockResolvedValue("denied");
     renderRoute("/admin/platform-policies");
 
     expect(
-      await screen.findByText("You do not have access to platform policies"),
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "You don't have access to platform policies",
+      }),
     ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Ask a platform administrator for the platform-policy:admin role.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Go to gateways" }).getAttribute("href"),
+    ).toBe("/gateways");
     expect(operations.listPolicies).not.toHaveBeenCalled();
     expect(screen.queryByText("sandbox-resource-baseline")).toBeNull();
   });
 
-  it("offers a retry when the access check fails", async () => {
+  // Verifies: WEB-PADM-01, WEB-AUTH-05.04
+  it("renders the Signed out state without checking access when signed out", async () => {
+    getSession.mockResolvedValue({
+      authEnabled: true,
+      authenticated: false,
+      roles: [],
+    });
+    renderRoute("/admin/platform-policies");
+
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Log in to view platform policies",
+      }),
+    ).toBeTruthy();
+    const returnTo = encodeURIComponent("/admin/platform-policies");
+    expect(
+      screen.getByRole("link", { name: "Log in" }).getAttribute("href"),
+    ).toBe(`/auth/login?return_to=${returnTo}`);
+    expect(operations.checkAccess).not.toHaveBeenCalled();
+    expect(operations.listPolicies).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-AUTH-05.03
+  it("offers Try again when the access check fails", async () => {
     operations.checkAccess.mockRejectedValueOnce(
       new PlatformPolicyOperationError("unavailable"),
     );
     renderRoute("/admin/platform-policies");
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Couldn't check your access",
+      }),
+    ).toBeTruthy();
+    expect(operations.listPolicies).not.toHaveBeenCalled();
     await userEvent.click(
       await screen.findByRole("button", { name: "Try again" }),
     );
@@ -130,7 +172,7 @@ describe("platform policy admin routes", () => {
     queryClient.setQueryData(gatewayEffectivePoliciesQueryKey("gw-1"), {});
 
     await userEvent.click(
-      await screen.findByRole("button", { name: "Switch to Enforced..." }),
+      await screen.findByRole("button", { name: "Switch to Enforced" }),
     );
     expect(operations.setGlobalMode).not.toHaveBeenCalled();
     const dialog = screen.getByRole("dialog");
@@ -159,7 +201,7 @@ describe("platform policy admin routes", () => {
       expect(operations.getEnforcementImpact).toHaveBeenCalledTimes(2);
     });
     expect(
-      await screen.findByRole("button", { name: "Switch to Audit only..." }),
+      await screen.findByRole("button", { name: "Switch to Audit only" }),
     ).toBeTruthy();
     expect(
       queryClient.getQueryState(gatewayEffectivePoliciesQueryKey("gw-1"))
@@ -191,7 +233,9 @@ describe("platform policy admin routes", () => {
     );
 
     expect(
-      await screen.findByText("You are not allowed to make this change"),
+      await screen.findByText(
+        "You don't have permission to change platform policies",
+      ),
     ).toBeTruthy();
     expect(operations.updatePolicy).toHaveBeenCalledTimes(1);
     expect(operations.updatePolicy).toHaveBeenCalledWith("policy-baseline", {
@@ -209,7 +253,7 @@ describe("platform policy admin routes", () => {
     );
     await userEvent.click(
       within(screen.getByRole("dialog")).getByRole("button", {
-        name: "Delete policy",
+        name: "Delete",
       }),
     );
     expect(
@@ -226,7 +270,7 @@ describe("platform policy admin routes", () => {
     );
     await userEvent.click(
       within(screen.getByRole("dialog")).getByRole("button", {
-        name: "Delete policy",
+        name: "Delete",
       }),
     );
     await waitFor(() => {

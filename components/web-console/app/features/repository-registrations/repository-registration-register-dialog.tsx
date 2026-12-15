@@ -217,7 +217,13 @@ function FormAlert({
       return view(
         "danger",
         intl.formatMessage(messages.conflictTitle),
-        intl.formatMessage(messages.conflictBody),
+        // The 409 names nothing of the existing registration, and the lookup
+        // finds it only when it is visible to the user (PLAT-DATA-41).
+        intl.formatMessage(
+          alert.reference === null
+            ? messages.conflictNotVisibleBody
+            : messages.conflictBody,
+        ),
         alert.reference === null
           ? link(
               `${routePaths.repositories}?state=Verified`,

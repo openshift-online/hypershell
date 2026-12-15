@@ -174,7 +174,7 @@ func TestRegisterRepositoryResponses(t *testing.T) {
 		{name: "host not supported", status: http.StatusBadRequest, body: problem("HYPERSHELL-400", "repository_host_not_supported: gitlab.example.com"),
 			wantStderr: []string{"repository_host_not_supported", "only repositories on github.com"}},
 		{name: "conflict", status: http.StatusConflict, body: problem("HYPERSHELL-409", "repository_url_conflict: https://github.com/acme/tools"),
-			wantStderr: []string{"repository_url_conflict", "already has a Verified registration", "cannot be registered again", "hsctl list repositories"}},
+			wantStderr: []string{"repository_url_conflict", "already has a Verified registration", "cannot be registered again", "hsctl list repositories", "only its registrant, its owners, and platform admins see it"}},
 		{name: "pending limit", status: http.StatusTooManyRequests, body: problem("HYPERSHELL-429", "repository_pending_limit: you hold 10 pending registrations; delete one or verify it first"),
 			wantStderr: []string{"repository_pending_limit", "most Pending registrations", "delete one or verify it first"}},
 		{name: "forge unavailable", status: http.StatusServiceUnavailable, body: problem("HYPERSHELL-503", "forge_unavailable: github did not answer"),

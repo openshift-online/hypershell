@@ -6,11 +6,11 @@
 **Status:** Draft
 **Applies to:** `components/web-console` (host routes, primary navigation, the repository registrations feature, API adapter, composition root, terminal command paths), `packages/gateway-management-ui` (shared resource table, status, and command components that this area reuses through the package's public exports)
 **Parent:** `web-console/architecture.spec.md` -- console stack, routing, BFF, and SDK boundary
-**Related:** `platform/data-model.spec.md` (PLAT-DATA-10 `Repository` and its create, PLAT-DATA-37 create checks, PLAT-DATA-38 verification states and the pending limit, PLAT-DATA-39 registration file, PLAT-DATA-40 pull request, PLAT-DATA-41 access and challenge visibility, PLAT-DATA-43 verification request, PLAT-DATA-44 verification mode, PLAT-DATA-45 registration guidance); `platform/hsctl-repository-verification.spec.md` (CLI-RVER, the same guidance in `hsctl`, and `hsctl register repository`, CLI-RVER-06); `web-console/platform-service-accounts.spec.md` (WEB-PSA-01 navigation precedent, WEB-PSA-05 toolbar create action precedent, WEB-PSA-06 collection states precedent, WEB-PSA-09 create modal precedent); `web-console/platform-policy-admin.spec.md` (literal TSL search precedent); `web-console/gateway-list-detail.spec.md` (WEB-GLIS-01 primary navigation); `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/trust-performance.spec.md` (UIS-PERF-02), `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`, `standards/ui/patternfly.spec.md`; pattern library `specs/web-console/patterns/`
+**Related:** `platform/data-model.spec.md` (PLAT-DATA-10 `Repository` and its create, PLAT-DATA-37 create checks, PLAT-DATA-38 verification states and the pending limit, PLAT-DATA-39 registration file, PLAT-DATA-40 pull request, PLAT-DATA-41 access, visible registrations, and challenge visibility, PLAT-DATA-43 verification request, PLAT-DATA-44 verification mode, PLAT-DATA-45 registration guidance); `platform/hsctl-repository-verification.spec.md` (CLI-RVER, the same guidance in `hsctl`, and `hsctl register repository`, CLI-RVER-06); `web-console/platform-service-accounts.spec.md` (WEB-PSA-01 navigation precedent, WEB-PSA-05 toolbar create action precedent, WEB-PSA-06 collection states precedent, WEB-PSA-09 create modal precedent); `web-console/platform-policy-admin.spec.md` (literal TSL search precedent); `web-console/gateway-list-detail.spec.md` (WEB-GLIS-01 primary navigation); `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/trust-performance.spec.md` (UIS-PERF-02), `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`, `standards/ui/patternfly.spec.md`; pattern library `specs/web-console/patterns/`
 **Design reference:** none. No approved mockup exists for this area, so this specification is written from the work item text and the pattern library, and no mockup parity check applies. The story names below are the state vocabulary for this area.
 
-- **Collection:** Default, Empty, Filtered empty, Loading, Load error, No access.
-- **Register:** Form, Validation error, Submitting, Not public, URL not canonical, Host not supported, Already verified, Pending limit, Forge unavailable, Denied, Request failed, No response, Success.
+- **Collection:** Default, Empty, Empty for a platform admin, Filtered empty, Loading, Load error, No access.
+- **Register:** Form, Validation error, Submitting, Not public, URL not canonical, Host not supported, Already verified, Already verified (not visible), Pending limit, Forge unavailable, Denied, Request failed, No response, Success.
 - **Detail:** Add the file, Add the file in observe, Change the file, Invalid file, No valid owner, Pull request open, Hidden, Not read yet, Repository problem, Disabled, Closed, Verified, Verification requested, Rate limited, Loading, Not found.
 
 ---
@@ -33,10 +33,12 @@ once (WEB-REPO-12, WEB-REPO-13). `hsctl register repository` (CLI-RVER-06) and `
 apply` with a `Repository` manifest (CLI-RVER-01) create the same registration.
 
 The area is a presentation and workflow layer over the `Repository` API. It adds no
-authorization logic; the API server is authoritative. The console does not change or
-delete a registration, and it makes no request to a forge: the API server makes the
-public check of a create (PLAT-DATA-37), and the console builds the GitHub links from
-the `Repository` representation (PLAT-DATA-45).
+authorization logic; the API server is authoritative. The API returns only the
+registrations that are visible to the user: those that the user registered or owns,
+and every registration for a platform admin (PLAT-DATA-41, "Visible registrations").
+The console does not change or delete a registration, and it makes no request to a
+forge: the API server makes the public check of a create (PLAT-DATA-37), and the
+console builds the GitHub links from the `Repository` representation (PLAT-DATA-45).
 
 ## Terminology
 
@@ -60,8 +62,8 @@ Every value, list, and count in this area comes from the `Repository` API (UIS-P
 | Owners | `owners` embedded in the detail response (at most 20, PLAT-DATA-39) | Not paged; bounded by the owner maximum |
 | Verify now | `POST /api/hypershell/ext/repositories/{id}/verify` (`202`, `429` with `Retry-After`, `409`, `503`, `403`, `404`) | Not applicable |
 | Register | `POST /api/hypershell/ext/repositories` (`201` with the created `Repository`, `400`, `409`, `429`, `503`, `403`) | Not applicable |
-| The `Verified` registration that a `409 repository_url_conflict` names (WEB-REPO-13) | `GET /api/hypershell/ext/repositories` with `search` `url ilike '<url>' and verification_state = 'Verified'` and `size=1` | 1 |
-| Navigation, access gate, register action availability, Verify now availability, and the owners fallback of PLAT-DATA-45 | Session realm roles (`gateway:creator`, `platform:admin`) and the session username | Not applicable |
+| The `Verified` registration that a `409 repository_url_conflict` names, when it is visible to the user (WEB-REPO-13, PLAT-DATA-41) | `GET /api/hypershell/ext/repositories` with `search` `url ilike '<url>' and verification_state = 'Verified'` and `size=1` | 1 |
+| Navigation, access gate, the Empty state text, register action availability, Verify now availability, and the owners fallback of PLAT-DATA-45 | Session realm roles (`gateway:creator`, `platform:admin`) and the session username | Not applicable |
 
 ## Requirements
 
@@ -148,7 +150,9 @@ The collection page SHALL use the collection page layout (`patterns/collection-t
 `foundations/page-layout.md`). Its intro text SHALL explain that a registration
 connects a repository to HyperShell, that the repository proves control by committing a
 registration file, and that a user registers a repository with the register action
-(WEB-REPO-12) or with `hsctl register repository` (CLI-RVER-06). The header
+(WEB-REPO-12) or with `hsctl register repository` (CLI-RVER-06). It SHALL also say that
+the list shows the registrations that the user registered or owns, and that a platform
+admin sees every registration (PLAT-DATA-41). The header
 SHALL have a refresh control, with an accessible name that names the registrations, that
 refetches the list.
 
@@ -165,7 +169,9 @@ these columns, in this order:
 | Created | `created_at`, as a localized date | Unknown |
 
 The table SHALL request one page of the list from the API, and SHALL render pagination
-controls above and below the table with shared state.
+controls above and below the table with shared state. The rows and the total SHALL be
+those of the API response, which has only the registrations visible to the user. The
+console SHALL NOT hide, add, or count rows on the client.
 
 **Search and filter.** The toolbar SHALL have, from start to end, a search input, a
 state filter, the register action (WEB-REPO-12), and the top pagination control
@@ -194,15 +200,15 @@ for retained rows, focus after clearing filters, and a page after the last page:
 | State | Condition | Presentation |
 | --- | --- | --- |
 | Loading | The first list request is in flight | A small empty state with a named spinner |
-| Empty | The list is empty and no search or filter is active | A small empty state that says no repository is registered, explains that a registration is the first step to trust the CI of a repository, and has the register action (WEB-REPO-12) as its primary action; it has no toolbar (WEB-PSA-06) |
+| Empty | The list is empty and no search or filter is active | A small empty state that explains that a registration is the first step to trust the CI of a repository, and has the register action (WEB-REPO-12) as its primary action; it has no toolbar (WEB-PSA-06). For a user without `platform:admin`, it SHALL say that the user has no registration that the user registered or owns, and that registrations of other users are not listed. For a `platform:admin`, and in no-auth development mode, it SHALL say that no repository is registered. |
 | Filtered empty | The list is empty and a search or filter is active | A small empty state that says no registration matches, with a clear-all-filters action |
 | Load error | The list request failed | An inline danger alert that says the registrations could not be loaded, with a retry action |
 | Access denied | WEB-REPO-01 | The permission gate's access-denied state |
 
 #### Scenario: WEB-REPO-03.01 -- The table shows the state of each registration
 
-- GIVEN the `Pending` registration `app` for `acme/app` with `verification_reason` `RegistrationFileMissing`, and the `Verified` registration `tools` for `acme/tools`
-- WHEN a gateway creator opens the collection page
+- GIVEN the `Pending` registration `app` for `acme/app` with `verification_reason` `RegistrationFileMissing`, and the `Verified` registration `tools` for `acme/tools`, both registered by user-a
+- WHEN user-a, a gateway creator, opens the collection page
 - THEN the row of `app` SHALL show the Pending state and the short label of `RegistrationFileMissing`
 - AND the row of `tools` SHALL show the Verified state
 
@@ -219,6 +225,14 @@ for retained rows, focus after clearing filters, and a page after the last page:
 - WHEN the collection page loads, and the API returns no rows for page 9
 - THEN the page SHALL follow WEB-PSA-06: it SHALL replace the URL state with page 2, the last page that has rows, and SHALL NOT show the Empty state
 - AND when the user clears all filters from the Filtered empty state, focus SHALL move to the search input, or to the page heading when the unfiltered result is the Empty state, as WEB-PSA-06 requires (resolved gap of the spec review of #1348, source `platform-service-accounts.spec.md`, WEB-PSA-06)
+
+#### Scenario: WEB-REPO-03.04 -- A user sees only the user's own registrations
+
+- GIVEN user-a registered the registration R1, and user-b is a gateway creator who registered no registration and owns none
+- WHEN user-b opens the collection page, and the API returns no rows with `total` `0`
+- THEN the page SHALL show the Empty state, which says that user-b has no registration that user-b registered or owns, and that registrations of other users are not listed
+- AND the page SHALL NOT show R1
+- AND when a platform admin opens the collection page, the table SHALL show R1, and an empty list SHALL give the Empty state that says no repository is registered (resolved gap of the spec review of #1420, source `patterns/empty-state.md`, "Explain why the state is empty when it is not obvious")
 
 ---
 
@@ -257,16 +271,24 @@ a link of `url` only when its scheme is `https`; otherwise it SHALL show it as t
 | State | Condition | Presentation |
 | --- | --- | --- |
 | Loading | The first detail request is in flight | The detail page loading state with a named spinner |
-| Not found | `404` | A full-page empty state that says the registration does not exist or was deleted, with a link to the collection page |
+| Not found | `404` | A full-page empty state that says the registration does not exist, was deleted, or is not visible to the user, because only its registrant, its owners, and platform admins see it, with a link to the collection page. The text SHALL be the same for every `404` (PLAT-DATA-41). |
 | Load error | Another failure | An inline danger alert with a retry action; the header stays visible |
 | Access denied | `403`, or WEB-REPO-01 | The permission gate's access-denied state |
 
 #### Scenario: WEB-REPO-04.01 -- A registration from before verification
 
 - GIVEN the `Pending` registration R1 with an empty `registrant`, empty `owners`, and no forge identity
-- WHEN a gateway creator opens the detail page of R1
+- WHEN a platform admin opens the detail page of R1
 - THEN Registrant SHALL show the "none" value, Owners SHALL say that the owners come from the registration file, and Forge repository SHALL show Unknown
 - AND no value SHALL be blank
+
+#### Scenario: WEB-REPO-04.02 -- A registration of another user is not found
+
+- GIVEN the `Pending` registration R1 of user-a
+- WHEN user-b, a gateway creator who is not an owner of R1, opens `/repositories/{R1 id}`, and the API returns `404`
+- THEN the page SHALL show the Not found state with a link to the collection page
+- AND it SHALL show no registration data and no Verify now
+- AND the text SHALL be the same as for an ID that names no registration
 
 ---
 
@@ -381,9 +403,10 @@ placeholder.
 #### Scenario: WEB-REPO-06.04 -- Another user sees no file
 
 - GIVEN the registration R1 of PLAT-DATA-45.03
-- WHEN user-b opens the detail page
+- WHEN a platform admin who is not the registrant opens the detail page
 - THEN the section SHALL say that only the registrant and the owners see the file content
-- AND the page SHALL show no command block, no GitHub link other than the Repository URL, and no Verify now
+- AND the page SHALL show no command block and no GitHub link other than the Repository URL
+- AND it SHALL show Verify now (WEB-REPO-07)
 
 ---
 
@@ -436,7 +459,7 @@ second.
 
 - GIVEN the `Pending` registration R1 of user-a
 - WHEN user-b, a `gateway:creator`, opens its detail page, and a `platform:admin` opens it
-- THEN user-b SHALL see no Verify now button
+- THEN user-b SHALL see the Not found state (WEB-REPO-04.02) and no Verify now button
 - AND the `platform:admin` SHALL see the Verify now button
 
 #### Scenario: WEB-REPO-07.04 -- A 503 that is not the API server's refusal
@@ -622,12 +645,14 @@ The area SHALL have component and use-case tests, run against fake adapters, for
   user with neither role, and no-auth development mode;
 - the collection table, the state and reason mapping (including unknown values), the
   literal search, the state filter, sort, URL state with invalid values, and the empty,
-  filtered empty, loading, and error states;
+  filtered empty, loading, and error states, including the Empty state of a user who
+  sees no registration and of a platform admin (WEB-REPO-03.04);
 - the guidance function against every shared golden case of PLAT-DATA-45 ("Golden
   cases"), byte for byte;
 - the detail page for each guidance kind, in `observe` and in `enforce`, with and without
   `challenge`, and with and without `pull_request`, including a title with markup;
-- the detail states (loading, not found, load error, access denied);
+- the detail states (loading, not found, load error, access denied), including the Not
+  found state for a registration of another user (WEB-REPO-04.02);
 - each response row of Verify now, the countdown, the refetch and its stop conditions,
   and the availability of the button by user and state;
 - the register action in the toolbar and in the Empty state, for `gateway:creator`,
@@ -769,7 +794,7 @@ error SHALL be shown in a form alert above the fields.
 | `400` `repository_host_not_supported` | On the URL field: only repositories on `github.com` can be registered on this instance. |
 | `400` `invalid_url` | On the URL field: the error of WEB-REPO-12 that names the accepted forms. |
 | Another `400` | In the form alert: the API `reason`, as text. |
-| `409` `repository_url_conflict` | In the form alert: the repository already has a `Verified` registration, so it cannot be registered again, and a link to that registration (below). |
+| `409` `repository_url_conflict` | In the form alert: the repository already has a `Verified` registration, so it cannot be registered again, and a link to that registration when it is visible to the user (below). |
 | `429` `repository_pending_limit` | In the form alert: the user already holds the most `Pending` registrations that are allowed (PLAT-DATA-38), and must delete one or verify it before registering another, with a link to the collection page filtered to `Pending`. |
 | `503` `forge_unavailable` | In the form alert, as a danger alert: GitHub did not answer the check that the repository is public, so try again later. The submit action SHALL become a retry. |
 | `403 Forbidden` | In the form alert: the denied-operation message, which says that gateway creators and platform admins register repositories. |
@@ -785,14 +810,20 @@ The action SHALL send no request; the user submits the form again. Source: resol
 of the spec review of issue #1411, from UIS-A11Y-03 (keyboard and focus) and the field
 error behavior of WEB-PSA-09.
 
-**The conflicting registration.** After a `409` `repository_url_conflict` with a
-conflicting URL, the console SHALL call `findVerifiedRepositoryRegistration` once for
-that URL (WEB-REPO-09). When it returns a registration, the link SHALL open that
-registration's detail page and SHALL name it. When it returns none, when the request
-fails, or when the error carries no URL, the link SHALL open the collection page
-filtered to `Verified`. A registration can conflict by its forge repository ID and not
-by its URL (PLAT-DATA-10, "Unique among Verified registrations"); that case also uses
-the collection page link.
+**The conflicting registration.** The `409` body names only the URL of the request and
+nothing of the existing registration, and that registration is visible only to its
+registrant, its owners, and platform admins (PLAT-DATA-10.11, PLAT-DATA-41). After a
+`409` `repository_url_conflict` with a conflicting URL, the console SHALL call
+`findVerifiedRepositoryRegistration` once for that URL (WEB-REPO-09). The list returns
+only visible registrations, so the lookup finds the registration only when the user can
+already see it. When it returns a registration, the link SHALL open that registration's
+detail page and SHALL name it. When it returns none, when the request fails, or when the
+error carries no URL, the alert SHALL also say that only the registrant, the owners, and
+platform admins see a registration, and the link SHALL open the collection page filtered
+to `Verified`. A registration can conflict by its forge repository ID and not by its URL
+(PLAT-DATA-10, "Unique among Verified registrations"); that case also uses the
+collection page link. Source: reconciliation of this requirement with PLAT-DATA-41
+("Visible registrations") and PLAT-DATA-10.11 when `main` added them (#1420).
 
 A `Pending` registration of the same repository does not cause a `409`: the API server
 creates the new registration (PLAT-DATA-10.09), and the first registration that the
@@ -828,8 +859,8 @@ succeeds, and the detail page SHALL show the guidance kind Disabled.
 - GIVEN the `Verified` registration `tools` with the ID `r-7` for `https://github.com/acme/tools`
 - WHEN a user registers `https://github.com/acme/tools`, and the API returns `409` whose `reason` is `repository_url_conflict: https://github.com/acme/tools`
 - THEN the console SHALL send one list request whose `search` is `url ilike 'https://github.com/acme/tools' and verification_state = 'Verified'` with `size=1`
-- AND the form alert SHALL say that the repository already has a verified registration, with a link named `tools` to `/repositories/r-7`
-- AND when the list request fails, the link SHALL open `/repositories?state=Verified`
+- AND when the user can see `tools`, the form alert SHALL say that the repository already has a verified registration, with a link named `tools` to `/repositories/r-7`
+- AND when the list returns no row, because `tools` is not visible to the user (PLAT-DATA-41), or the list request fails, the form alert SHALL say that only the registrant, the owners, and platform admins see a registration, and the link SHALL open `/repositories?state=Verified`
 
 #### Scenario: WEB-REPO-13.04 -- A private repository is refused in enforce
 

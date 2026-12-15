@@ -382,8 +382,8 @@ export function ReliabilityDashboardPageSurface() {
             This dashboard answers: Is the platform serving requests reliably?
             Are reconciliations failing, retrying, or falling behind? Are there
             incidents or alerts requiring investigation? These platform-wide
-            operational signals are for system admins; production views should
-            scope them to permitted gateways where supported.
+            operational signals are for platform administrators; production
+            views should scope them to permitted gateways where supported.
           </DashboardPurpose>
           <DashboardFilters
             actions={
@@ -492,7 +492,7 @@ export function ReliabilityDashboardPageSurface() {
               icon={<CheckCircleIcon />}
               title="Stale resource status"
               value="22 count"
-              description="The current value is the number of resources whose observed status has not caught up with their desired state."
+              description="The current value is the number of resources whose observed status hasn't caught up with their desired state."
             />
           </MockupWidgetizedLayout>
         </div>

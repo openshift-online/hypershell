@@ -76,6 +76,14 @@ it writes the guidance kind Hidden only for such a registration, and the full gu
 for every other one (resolved gap of the spec review of #1348, source CLI-RVER-01 and
 CLI-WASM-04).
 
+**Not found.** When `hsctl get repository <id>` gets `404 Not Found`, it SHALL write to
+standard error an error that says that the repository registration `<id>` was not
+found, SHALL write nothing to standard output and no guidance, and SHALL exit with a
+non-zero status. The API server returns the same `404` for an ID that names no
+`Repository` and for a registration that is not visible to the caller
+(`data-model.spec.md`, PLAT-DATA-41, "Visible registrations"), so the error SHALL be the
+same for both and SHALL NOT say that the registration exists.
+
 The guidance SHALL NOT change the exit status: `hsctl get repository` and `hsctl
 apply` SHALL exit `0` for a `Repository` in any state when the request succeeded. In
 the verification mode `observe`, no line of the guidance SHALL start with `Error` or
@@ -107,7 +115,7 @@ the verification mode `observe`, no line of the guidance SHALL start with `Error
 #### Scenario: CLI-RVER-01.04 -- Another user sees the state but not the file
 
 - GIVEN the `Pending` `Repository` R1 of user-a
-- WHEN user-b, a `gateway:creator`, runs `hsctl get repository <R1 id>`
+- WHEN a `platform:admin` who is not the registrant runs `hsctl get repository <R1 id>`, and the representation has no `challenge`
 - THEN the guidance SHALL show the state line and say that only the registrant and the owners see the file content
 - AND it SHALL contain no file content, no entry, and no link
 
@@ -129,9 +137,18 @@ the verification mode `observe`, no line of the guidance SHALL start with `Error
 
 - GIVEN `hsctl` with no `preferred_username`, as in the browser build (CLI-WASM-04)
 - AND the `Pending` `Repository` R1 with `registrant` `user-a` and a `challenge`, and the `Pending` `Repository` R2 with an empty `registrant`, empty `owners`, and a `challenge` (PLAT-DATT-01)
-- WHEN `hsctl get repository` runs for each one
+- WHEN user-a runs `hsctl get repository` for R1, and a `platform:admin` runs it for R2
 - THEN the guidance of R1 SHALL have the file content with the owner `user-a`
 - AND the guidance of R2 SHALL be the guidance kind Hidden, with no file content and no link
+
+#### Scenario: CLI-RVER-01.08 -- A registration that the user cannot see is not found
+
+- GIVEN the `Pending` `Repository` R1 of user-a
+- WHEN user-b, a `gateway:creator` who is not an owner of R1, runs `hsctl get repository <R1 id>`, and the API server returns `404 Not Found`
+- THEN standard error SHALL say that the repository registration `<R1 id>` was not found
+- AND standard output SHALL be empty, and no guidance SHALL be written
+- AND the command SHALL exit with a non-zero status
+- AND the error for an ID that names no `Repository` SHALL be the same, apart from the ID
 
 ### Requirement: CLI-RVER-02 -- Verification Request Command
 
@@ -211,8 +228,8 @@ report an error that:
   `repository_not_registered`;
 - says that a `CITrust` on this instance needs a `Verified` `Repository` registration
   of that repository;
-- gives the steps: `hsctl list repositories` shows the existing registrations and
-  their state; when none exists, `hsctl register repository <url>` (CLI-RVER-06)
+- gives the steps: `hsctl list repositories` shows the registrations that the user
+  registered or owns, and their state; when none exists, `hsctl register repository <url>` (CLI-RVER-06)
   registers the repository; a maintainer commits the file that `hsctl get repository
   <id>` shows (CLI-RVER-01); `hsctl verify repository <id>` requests the check
   (CLI-RVER-02); then the trust is created again.
@@ -233,7 +250,9 @@ A `CITrust` carries `enforce_would_block` in both modes (PLAT-DATA-42), so `hsct
 say that the rule is not enforced only when it knows the instance is in `observe`: a
 successful create whose `enforce_would_block` has `repository_not_registered` (`enforce`
 refuses that create), or a `verification_mode` of `observe` read from the
-`registered_repository_id`. An update that keeps `repository_not_registered` succeeds in
+`registered_repository_id`. A get of the `registered_repository_id` that returns `404`,
+because that registration is not visible to the user (PLAT-DATA-41), leaves the mode not
+known. An update that keeps `repository_not_registered` succeeds in
 `enforce` too (PLAT-DATA-42.04), so for an update, or when the mode is not known, `hsctl`
 SHALL write a note that names the blocked values and the steps and claims neither mode.
 When `enforce_would_block` has `repository_not_registered`, the advisory or note SHALL
@@ -279,12 +298,14 @@ longer be read or verified.
 The default columns of `hsctl list repositories` SHALL be `id`, `name`, `url`,
 `provider`, `verification_state`, `verification_reason`, `status`, and `created_at`,
 so that a user sees which registrations still need a proof. The `--columns` flag SHALL
-still select other fields. The table SHALL NOT have a `challenge` column by default.
+still select other fields. The table SHALL NOT have a `challenge` column by default. The
+table SHALL show the rows that the API server returns, which are only the registrations
+visible to the user (PLAT-DATA-41), and `hsctl` SHALL NOT filter them further.
 
 #### Scenario: CLI-RVER-04.01 -- The list shows the state of each registration
 
 - GIVEN the `Pending` `Repository` R1 with `verification_reason` `RegistrationFileMissing`, and the `Verified` `Repository` R2
-- WHEN a `gateway:creator` runs `hsctl list repositories`
+- WHEN user-a, the registrant of R1 and R2, runs `hsctl list repositories`
 - THEN the table SHALL show `Pending` and `RegistrationFileMissing` for R1, and `Verified` and `Verified` for R2
 
 ### Requirement: CLI-RVER-05 -- Verification
@@ -299,6 +320,7 @@ The CLI unit tests SHALL cover, against a fake API server:
   title and author;
 - standard output of `hsctl get repository` and of `hsctl apply -o json` as one JSON
   document;
+- the not-found error of `hsctl get repository` for a `404` (CLI-RVER-01, "Not found");
 - each response row of CLI-RVER-02;
 - the `repository_not_registered` error and the `observe` advisory of CLI-RVER-03;
 - the default columns of CLI-RVER-04; and
@@ -353,7 +375,7 @@ API error code when the response has one.
 | `400` `repository_not_public` | Nothing | That the repository is not public on GitHub, or cannot be read without signing in, and that only a public repository can be registered on this instance | Non-zero |
 | `400` `repository_url_not_canonical` | Nothing | That the repository has moved, and the command `hsctl register repository <canonical url>` with the URL that the `reason` names, when it names one | Non-zero |
 | `400` `repository_host_not_supported` | Nothing | That only repositories on `github.com` can be registered on this instance | Non-zero |
-| `409` `repository_url_conflict` | Nothing | That the repository already has a `Verified` registration, so it cannot be registered again, and that `hsctl list repositories` lists it | Non-zero |
+| `409` `repository_url_conflict` | Nothing | That the repository already has a `Verified` registration, so it cannot be registered again, that `hsctl list repositories` lists it when the user registered or owns it, and that only its registrant, its owners, and platform admins see it (PLAT-DATA-41) | Non-zero |
 | `429` `repository_pending_limit` | Nothing | That the user already holds the most `Pending` registrations that are allowed (PLAT-DATA-38), and must delete one or verify it first | Non-zero |
 | `503` `forge_unavailable` | Nothing | That GitHub did not answer the check that the repository is public, and to try again later | Non-zero |
 | `403 Forbidden` | Nothing | A denied operation (`pkg/apierror`): gateway creators and platform admins register repositories | Non-zero |
@@ -402,6 +424,7 @@ row of this table, `pkg/apierror`, and WEB-REPO-13.
 - GIVEN a `Verified` `Repository` for `https://github.com/acme/tools`
 - WHEN user-a runs `hsctl register repository https://github.com/acme/tools`, and the API server returns `409` whose `reason` starts with `repository_url_conflict:`
 - THEN standard error SHALL say that the repository already has a verified registration, name `repository_url_conflict`, and name `hsctl list repositories`
+- AND standard error SHALL say that only the registrant, the owners, and platform admins see that registration, because the `409` names nothing of it and it need not be visible to user-a (PLAT-DATA-10.11, PLAT-DATA-41)
 - AND the command SHALL exit with a non-zero status
 
 #### Scenario: CLI-RVER-06.05 -- No response says that the registration may exist

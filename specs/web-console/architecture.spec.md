@@ -272,6 +272,91 @@ The React application SHALL distinguish unauthenticated, expired, forbidden, una
 
 **Verification:** Exercise initial load and mid-task expiry for read, edit, create, and destructive flows. Confirm correct recovery without disclosing protected content from a previous session.
 
+### Requirement: WEB-AUTH-05 -- Route Permission Gate
+
+Every SPA route that needs a signed-in user or a role before its content loads SHALL use one shared route permission gate, which implements the `permission-gate` pattern (`specs/web-console/patterns/patterns/permission-gate.md`). The gate SHALL own the states and their presentation. Each route SHALL supply only its access rule, the name of the protected area, its signed-out explanation, its no-role explanation, and an optional next-action destination. The owning feature spec of each route defines these values; the table below lists the routes and their owning requirements. A route SHALL keep its access rule when it moves to the shared gate.
+
+| Routes | Access rule | Owning requirement |
+| --- | --- | --- |
+| `/dashboard`, `/dashboard/cost`, `/dashboard/usage` | Any signed-in user | WEB-OPS-04, WEB-COST-02, WEB-USE-03 |
+| `/dashboard/reliability`, `/dashboard/adoption`, `/metrics`, and `/` on the dashboard host | Dashboard operator: `dashboard:viewer` or `platform:admin` (WEB-OPS-04) | REL-DASH-04, ADO-DASH-01, OBS-GMD-07, WEB-OPS-04 |
+| `/dashboard/provisioning`, `/dashboard/inventory` | Dashboard operator | FR-002a in `provisioning-dashboard.spec.md`, PLAT-INV-06 (gate exception: redirect instead of the no-role state) |
+| `/admin/platform-policies` and every route under it | `platform-policy:admin` or `platform:admin`, answered by the policy access check | WEB-PADM-01 |
+| `/platform-service-accounts` and every route under it | `gateway:creator` or `platform:admin` | WEB-PSA-01 |
+
+The gate SHALL present exactly one of these states. Every state except Allowed SHALL render inside a filled page section as a full-size empty state with a level-1 heading:
+
+| State | Condition | Presentation |
+| --- | --- | --- |
+| Checking | The session, or the route's own access check, has not resolved | A spinner whose accessible name says that access to the area is being checked |
+| Access check failed | The session request, or the route's own access check, failed | A title that says the console couldn't check the user's access, a body that names the area and tells the user to try again or refresh the page, and a primary Try again action that repeats the failed request |
+| Signed out | Authentication is enabled and the session is not authenticated | A title that asks the user to log in to view the area, the route's signed-out explanation, and a primary Log in action that opens the BFF login and returns the user to the current path and query |
+| No role | The user is signed in and does not meet the route's access rule | A lock icon, a title that says the user doesn't have access to the area, the route's no-role explanation, and the route's next-action link when it has one |
+| Allowed | The user meets the route's access rule, or the console runs in no-auth development mode (WEB-AUTH-04) and the route's rule admits that mode | The route content |
+
+The gate SHALL fail closed. It SHALL render the route content only after the access decision resolves to Allowed. A pending, failed, or unknown decision SHALL NOT render the route content. The Signed out state SHALL apply only when the session reports that authentication is enabled; in no-auth development mode the gate SHALL NOT offer a login. While the session store is unavailable (SEC-OIDC-16, SEC-OIDC-16.02), the application shell's session-unavailable state replaces the route, and the gate SHALL NOT render the route content or offer a login.
+
+A gated route SHALL NOT request its protected data before the gate resolves to Allowed. The route content, and every query that loads it, SHALL start only in the Allowed state.
+
+The gate's text SHALL use the localized message catalogs and the `voice-and-tone` foundation. The action that starts sign-in SHALL use the "Log in" wording, not "Sign in". The `permission-gate` pattern records the approved wording of the shared states.
+
+#### Scenario: WEB-AUTH-05.01 -- Session check in progress
+
+- GIVEN a user opens a gated route
+- AND the session request has not returned
+- WHEN the route renders
+- THEN the gate SHALL show the Checking state with a spinner whose accessible name names the area
+- AND the route content SHALL NOT render
+- AND the route SHALL NOT request its protected data
+
+#### Scenario: WEB-AUTH-05.02 -- Session request fails
+
+- GIVEN a user opens a gated route
+- WHEN the session request fails
+- THEN the gate SHALL show the Access check failed state
+- AND the route content SHALL NOT render
+- WHEN the user selects Try again
+- THEN the console SHALL request the session again
+- AND the gate SHALL show the state that matches the new result
+
+#### Scenario: WEB-AUTH-05.03 -- Route access check fails
+
+- GIVEN a signed-in user opens a platform policy route
+- WHEN the policy access check fails with an error that is not a denial
+- THEN the gate SHALL show the Access check failed state
+- AND Try again SHALL repeat the policy access check
+
+#### Scenario: WEB-AUTH-05.04 -- Signed-out user gets a login action
+
+- GIVEN authentication is enabled and the session is not authenticated
+- WHEN the user opens `/dashboard/usage?range=30`
+- THEN the gate SHALL show the Signed out state
+- AND the Log in action SHALL link to the BFF login with `return_to` set to `/dashboard/usage?range=30`
+
+#### Scenario: WEB-AUTH-05.05 -- Signed-in user without the role
+
+- GIVEN a signed-in user without `platform-policy:admin` or `platform:admin`
+- WHEN the user opens `/admin/platform-policies`
+- THEN the gate SHALL show the No role state with a lock icon and a level-1 heading
+- AND the route content SHALL NOT render
+- AND the console SHALL NOT request the policy list
+
+#### Scenario: WEB-AUTH-05.06 -- Allowed user sees the route content
+
+- GIVEN a signed-in user who meets the route's access rule
+- WHEN the gate resolves
+- THEN the route content SHALL render
+- AND the route SHALL then request its data
+
+#### Scenario: WEB-AUTH-05.07 -- No-auth development mode
+
+- GIVEN the console runs in no-auth development mode
+- WHEN the user opens `/dashboard/reliability` or `/platform-service-accounts`
+- THEN the gate SHALL NOT show the Signed out state
+- AND the route content SHALL render
+
+**Verification:** Unit-test the shared gate in every state, including a failed session request that leaves the route content unrendered. For each gated route, test that no protected data request starts before the gate resolves to Allowed. Review the canonical `permission-gate` Storybook story for each state.
+
 ### Requirement: WEB-BFF-01 -- Same-Origin Static and API Service
 
 The BFF SHALL use Node.js LTS and Fastify to provide:

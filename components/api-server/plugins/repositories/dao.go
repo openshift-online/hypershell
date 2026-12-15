@@ -2,8 +2,10 @@ package repositories
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -39,6 +41,11 @@ type RepositoryDao interface {
 	Delete(ctx context.Context, id string) error
 	FindByIDs(ctx context.Context, ids []string) (RepositoryList, error)
 	All(ctx context.Context) (RepositoryList, error)
+	// VisibleIDs returns the ids of the live Repositories that are visible
+	// to the user username without platform:admin: the user is the
+	// registrant or one element of owners, both compared exactly
+	// (PLAT-DATA-41, "Visible registrations"). An empty username sees none.
+	VisibleIDs(ctx context.Context, username string) ([]string, error)
 	// SecretSourceExists reports whether a live SecretSource with the given id exists.
 	SecretSourceExists(ctx context.Context, secretSourceID string) (bool, error)
 	// ReferencingAgentRuntimeIDs returns the ids of live AgentRuntimes that
@@ -183,6 +190,40 @@ func (d *sqlRepositoryDao) All(ctx context.Context) (RepositoryList, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+func (d *sqlRepositoryDao) VisibleIDs(ctx context.Context, username string) ([]string, error) {
+	if username == "" {
+		return []string{}, nil
+	}
+	// owners is stored as the JSON array that json.Marshal writes
+	// (ApplyObservation). The LIKE on the JSON string of the username only
+	// narrows the candidates in the database; the exact element match is
+	// done below on the parsed list, so the owner "bobby" never matches the
+	// user "bob", and a value that the LIKE pattern misses cannot be an owner.
+	encoded, err := json.Marshal(username)
+	if err != nil {
+		return nil, fmt.Errorf("encode username: %w", err)
+	}
+	g2 := (*d.sessionFactory).New(ctx)
+	var rows []Repository
+	if err := g2.Select("id", "registrant", "owners").
+		Where("registrant = ? OR owners LIKE ? ESCAPE '\\'", username, "%"+escapeLike(string(encoded))+"%").
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(rows))
+	for i := range rows {
+		if visibleWithoutAdmin(username, &rows[i]) {
+			ids = append(ids, rows[i].ID)
+		}
+	}
+	return ids, nil
+}
+
+// escapeLike escapes the LIKE wildcards and the escape character of s.
+func escapeLike(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
 func (d *sqlRepositoryDao) SecretSourceExists(ctx context.Context, secretSourceID string) (bool, error) {

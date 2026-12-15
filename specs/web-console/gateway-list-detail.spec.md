@@ -717,7 +717,7 @@ The console SHALL add a **Workspaces** column after **OpenShell role**. For an `
 
 When the service-account list reports `workspace_visibility.status` `unavailable` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-08.03), the table SHALL still render every row. `openshell-user` rows SHALL show **Unavailable** in the **Workspaces** column, and `openshell-admin` rows SHALL still show **All workspaces**. An inline warning titled **Workspace memberships can't be shown right now** SHALL appear above the table with a **Retry** action. Its body SHALL be the server's `workspace_visibility.message`, or the localized fallback **The list is accurate, but the Workspaces column can't be filled in. Try again in a moment.** when the server gives none. This is the same treatment the User access tab uses (WEB-ACC-02). This state has no approved mockup.
 
-An `openshell-user` row whose service-account representation carries `default_workspace` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-04) SHALL show the membership state under its workspaces in the **Workspaces** column, with the same status treatment and text as the User access tab (WEB-ACC-05): **Adding to the default workspace...** while `pending`, **Added to the default workspace** when `ready`, and **Not added to the default workspace** when `failed`, followed by the server's reason (or the localized fallback) and **HyperShell retries automatically.** The state comes from the database, so it SHALL also show when the column reads **Unavailable**. A row without `default_workspace` SHALL show no membership state. While any row on the page is `pending`, the table SHALL refresh the page at the same interval it uses for transitional statuses, and it SHALL stop when no row is `pending` or transitional. This state has no approved mockup.
+An `openshell-user` row whose service-account representation carries `default_workspace` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-04) SHALL show the membership state under its workspaces in the **Workspaces** column, with the same status treatment and text as the User access tab (WEB-ACC-05): **Adding to the default workspace** while `pending`, **Added to the default workspace** when `ready`, and **Not added to the default workspace** when `failed`, followed by the server's reason (or the localized fallback) and **HyperShell retries automatically.** The state comes from the database, so it SHALL also show when the column reads **Unavailable**. A row without `default_workspace` SHALL show no membership state. While any row on the page is `pending`, the table SHALL refresh the page at the same interval it uses for transitional statuses, and it SHALL stop when no row is `pending` or transitional. This state has no approved mockup.
 
 The console SHALL add a **Setup** column between **Service account name** and **OpenShell role**. Each row SHALL use a code icon that opens that account's setup instructions. The icon SHALL have a tooltip and screen-reader label such as **Open setup instructions for ci-pipeline**.
 
@@ -773,7 +773,7 @@ The console SHALL add a **Setup** column between **Service account name** and **
 
 - GIVEN the service-account list contains `openshell-user` rows whose `default_workspace` is `pending`, `failed` with a message, and absent
 - WHEN the Gateway service accounts table renders
-- THEN the pending row SHALL show **Adding to the default workspace...**
+- THEN the pending row SHALL show **Adding to the default workspace**
 - AND the failed row SHALL show **Not added to the default workspace** and the server's message followed by **HyperShell retries automatically.**
 - AND the row without `default_workspace` SHALL show no membership state
 - AND the table SHALL refresh while a row is `pending` and stop when none is
@@ -796,9 +796,9 @@ HyperShell adds a created `openshell-user` account to the default workspace afte
 
 | State | Result text |
 |-------|-------------|
-| `pending` | **Service account created. Adding it to the default workspace...** and the shared-workspace note |
+| `pending` | **Service account created. Adding it to the default workspace** and the shared-workspace note |
 | `ready` | **Service account created. It can now use the default workspace.** and the shared-workspace note |
-| `failed` | **Service account created. HyperShell could not add it to the default workspace yet. Reason: {reason}. HyperShell retries automatically.** The reason is the server's `default_workspace.message`, or the localized fallback |
+| `failed` | **Service account created. HyperShell couldn't add it to the default workspace yet. Reason: {reason}. HyperShell retries automatically.** The reason is the server's `default_workspace.message`, or the localized fallback |
 | Opted out at creation | **Service account created without default-workspace access.** |
 | Absent (not tracked) | **HyperShell does not track default-workspace access for this service account.** and the advanced-command note |
 
@@ -872,7 +872,7 @@ For an existing service account, the console SHALL show setup instructions witho
 - GIVEN a user creates an `openshell-user` service account with **Automatically add this service account to the default workspace** checked
 - AND creation answers with `default_workspace.status` `pending`
 - WHEN the setup modal opens
-- THEN it SHALL state **Service account created. Adding it to the default workspace...**
+- THEN it SHALL state **Service account created. Adding it to the default workspace**
 - AND it SHALL NOT say that the account can use the default workspace
 - AND it SHALL read the account every 3 seconds
 - AND when a read returns `ready` it SHALL state **Service account created. It can now use the default workspace.** and stop reading
@@ -882,7 +882,7 @@ For an existing service account, the console SHALL show setup instructions witho
 
 - GIVEN a created `openshell-user` service account whose `default_workspace` is `failed` with the message `OpenShell is not reachable.`
 - WHEN the setup modal shows the default-workspace result
-- THEN it SHALL state **Service account created. HyperShell could not add it to the default workspace yet. Reason: OpenShell is not reachable. HyperShell retries automatically.**
+- THEN it SHALL state **Service account created. HyperShell couldn't add it to the default workspace yet. Reason: OpenShell is not reachable. HyperShell retries automatically.**
 - AND it SHALL NOT read the account again
 
 ---
@@ -1225,7 +1225,7 @@ The gateway detail tab for OpenShellGatewayServiceAccounts SHALL be named **Gate
 
 Every message on the tab that names the kind of account SHALL call it a gateway service account: the refresh control's accessible name, the table's accessible name, the provisioning alert (WEB-GLIS-17), the empty state, the no-matches state, the load error, the no-access alert (WEB-GLIS-27), the create-denied message, the note that the list contains only the gateway service accounts the caller created, and the expiring alerts and their action (WEB-GLIS-14). Messages that name one account (for example the setup modal title, Revoke service account, and Delete service account) MAY keep their current wording, because the account name and the tab give the context.
 
-The tab intro SHALL say that gateway service accounts are for automation on this gateway and that each one exchanges client credentials for short-lived tokens that work only with this gateway. It SHALL then say that automation that spans gateways uses a platform service account that is granted access on the User access tab. The words "platform service account" SHALL be a link to `/platform-service-accounts` (WEB-PSA-02). The link SHALL be shown to every user who can see the tab; a user without `gateway:creator` or `platform:admin` who follows it reaches the access-denied state of WEB-PSA-01, which explains who can use platform service accounts.
+The tab intro SHALL say that gateway service accounts are for automation on this gateway and that each one exchanges client credentials for short-lived tokens that work only with this gateway. It SHALL then say that automation that spans gateways uses a platform service account that is granted access on the User access tab. The words "platform service account" SHALL be a link to `/platform-service-accounts` (WEB-PSA-02). The link SHALL be shown to every user who can see the tab; a user without `gateway:creator` or `platform:admin` who follows it reaches the No role state of the WEB-PSA-01 route permission gate, which explains who can use platform service accounts.
 
 #### Scenario: WEB-GLIS-28.01 -- Tab, heading, and create action use the gateway service account name
 
