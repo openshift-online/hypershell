@@ -125,14 +125,21 @@ provider's announcements before acting):
   1. Refresh the bundle file so it holds the old and the new CA, and deploy it
      (this updates the `rds-ca` ConfigMap).
   2. Write the same bundle into `sslrootcert` of `<cluster>/gateways-db`, keeping
-     the login fields as they are:
+     the login fields as they are. The payload holds the admin password, so it goes
+     into a private temporary file (`mktemp` creates it with mode `0600`) that is
+     removed on exit, even after a failure. The upload runs only if the read and
+     the JSON update both succeed:
      ```sh
-     aws secretsmanager get-secret-value --secret-id <cluster>/gateways-db \
-       --query SecretString --output text \
-       | jq --rawfile ca bundle.pem '.sslrootcert = $ca' > gateways-db.json
-     aws secretsmanager put-secret-value --secret-id <cluster>/gateways-db \
-       --secret-string file://gateways-db.json
-     shred -u gateways-db.json
+     (
+       set -euo pipefail
+       tmp=$(mktemp)
+       trap 'shred -u "$tmp"' EXIT
+       aws secretsmanager get-secret-value --secret-id <cluster>/gateways-db \
+         --query SecretString --output text \
+         | jq -e --rawfile ca bundle.pem '.sslrootcert = $ca' > "$tmp"
+       aws secretsmanager put-secret-value --secret-id <cluster>/gateways-db \
+         --secret-string "file://$tmp"
+     )
      ```
   3. Wait for External Secrets to sync. The `sslrootcert` key of
      `hypershell-gateway-database-admin` must match `bundle.pem`. Then finish step 3
@@ -171,18 +178,43 @@ provider's announcements before acting):
      apply Terraform once its output holds only the new CA. Then repeat the
      per-unit step 3.
 
-  The api-server reads its own copy of the CA from Secrets Manager through External
-  Secrets. Update it with the same bundle and `rollout restart` the api-server. It
-  reads the CA once at start, and a CA it cannot verify is fatal, not a plaintext
-  fallback.
+  The api-server connects to the application database, which may be a different
+  server from the gateway database, with its own CA. It mounts `db.rootcert` from
+  the `hypershell-db-app` Secret, which `2-db-and-secrets` writes directly in the
+  hub unit's namespace from the application database CA. External Secrets is not
+  involved, so changing Secrets Manager leaves the mounted CA unchanged. When the
+  application database's CA changes:
+
+  1. Patch an old-plus-new bundle for **that** server into `db.rootcert` of
+     `hypershell-db-app`. The same Terraform warning applies.
+  2. `rollout restart` the api-server and wait for it to become ready. It reads
+     the CA once at start, and a CA it cannot verify is fatal, not a plaintext
+     fallback.
+  3. Cut the application database over to the new CA.
+  4. Patch a bundle that holds only the new CA and restart the api-server again.
 
 ### What an invalid certificate looks like
 
 All of these fail closed. There is no plaintext or unverified fallback.
 
-| Server certificate | Gateway `DatabaseReady` / controller log | Gateway pod |
+Where the failure shows depends on whether the controller is provisioning the
+gateway or the gateway already exists.
+
+- **Provisioning** (a new gateway, or one being migrated from before verify-full).
+  The admin connection or the readiness probe fails. `DatabaseReady` goes to
+  `Failed` with a generic message, `Database provisioning failed - unable to
+  provision the gateway database`. The certificate detail is only in the controller
+  log, on the `Gateway database provisioning failed` line: the `tls_failed` category
+  and the x509 error below. The controller retries the reconcile.
+- **An existing gateway.** The converged reconcile does not connect to the
+  database. It only copies the admin bundle into the `openshell-gateway-db-ca`
+  ConfigMap, so the gateway keeps its previous conditions and `DatabaseReady` does
+  not change. The failure shows only in the gateway pod: it crash-loops with the
+  x509 error in its log.
+
+| Server certificate | Controller log (provisioning) | Gateway pod log (existing gateway) |
 |---|---|---|
-| Expired | `tls_failed`, `x509: certificate has expired` | `CrashLoopBackOff`, same x509 error |
+| Expired | `tls_failed`, `x509: certificate has expired` | same x509 error, `CrashLoopBackOff` |
 | Name does not match `host` | `tls_failed`, `x509: certificate is valid for ..., not ...` | same |
 | CA missing from the bundle | `tls_failed`, `x509: certificate signed by unknown authority` (the readiness probe accepts a CA that is a system root) | same, unless the CA is a system root |
 | Revoked, otherwise valid | Not detected: the driver does not check CRL or OCSP | Connects. Removing the CA from the bundle cuts it off only if the chain does not reach a system root |
@@ -191,8 +223,16 @@ The admin connection trusts only the bundle. The readiness probe and the gateway
 trust the bundle plus the system roots (OSG-DBS-05.02).
 
 Fix by supplying the correct bundle (keeping old and new CA during a rotation) or
-by renewing the server certificate. Gateways recover on the next reconcile (the CA
-ConfigMap refresh) or pod restart.
+by renewing the server certificate. Recovery then also depends on the path:
+
+- **Provisioning** recovers on the controller's next retry. The controller re-reads
+  the admin files, so it needs no restart, and `DatabaseReady` goes to `Complete`.
+- **An existing gateway** needs its pod restarted. First get the new bundle into
+  its CA ConfigMap and mounted file (step 3 of the rotation procedure: restart
+  the controller to trigger the reconcile, then check the mounted file). A
+  crash-looping pod picks up the file on its next container restart. A running
+  pod keeps its cached root store until `kubectl rollout restart
+  deploy/openshell-gateway`.
 
 ## Changing the admin password
 
