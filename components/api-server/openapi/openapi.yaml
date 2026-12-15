@@ -228,8 +228,6 @@ components:
       $ref: 'openapi.gateways.yaml#/components/schemas/ServiceRestartRequest'
     SandboxServicePatch:
       $ref: 'openapi.gateways.yaml#/components/schemas/SandboxServicePatch'
-    SandboxServicePolicyResult:
-      $ref: 'openapi.gateways.yaml#/components/schemas/SandboxServicePolicyResult'
     SandboxServiceList:
       $ref: 'openapi.gateways.yaml#/components/schemas/SandboxServiceList'
     SandboxServiceInventory:

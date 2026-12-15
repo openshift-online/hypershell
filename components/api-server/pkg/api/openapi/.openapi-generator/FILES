@@ -138,7 +138,6 @@ docs/SandboxService.md
 docs/SandboxServiceInventory.md
 docs/SandboxServiceList.md
 docs/SandboxServicePatch.md
-docs/SandboxServicePolicyResult.md
 docs/SandboxTemplate.md
 docs/SandboxTemplateList.md
 docs/SandboxTemplatePatchRequest.md
@@ -287,7 +286,6 @@ model_sandbox_service.go
 model_sandbox_service_inventory.go
 model_sandbox_service_list.go
 model_sandbox_service_patch.go
-model_sandbox_service_policy_result.go
 model_sandbox_template.go
 model_sandbox_template_list.go
 model_sandbox_template_patch_request.go

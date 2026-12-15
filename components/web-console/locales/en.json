@@ -8847,6 +8847,10 @@
     "defaultMessage": "Services",
     "description": "Services exposed through the selected gateway"
   },
+  "sandboxServices.accepted": {
+    "defaultMessage": "Access change requested for {host}. It shows as applying until the gateway applies it.",
+    "description": "Sandbox services, access change accepted and waiting for the controller"
+  },
   "sandboxServices.access": {
     "defaultMessage": "Access",
     "description": "Sandbox services, access"
@@ -8854,6 +8858,10 @@
   "sandboxServices.actions": {
     "defaultMessage": "Actions",
     "description": "Sandbox services, actions"
+  },
+  "sandboxServices.active": {
+    "defaultMessage": "Active",
+    "description": "Sandbox services, access applied status"
   },
   "sandboxServices.cancel": {
     "defaultMessage": "Cancel",
@@ -8912,8 +8920,8 @@
     "description": "Sandbox services, loading"
   },
   "sandboxServices.login": {
-    "defaultMessage": "Login required",
-    "description": "Sandbox services, login"
+    "defaultMessage": "Sign-in required",
+    "description": "Sandbox services, sign-in required access label"
   },
   "sandboxServices.makePublic": {
     "defaultMessage": "Make public",
@@ -8936,7 +8944,7 @@
     "description": "Sandbox services, placeholder"
   },
   "sandboxServices.protected": {
-    "defaultMessage": "Login required for {host}.",
+    "defaultMessage": "Sign-in required for {host}.",
     "description": "Sandbox services, protected"
   },
   "sandboxServices.public": {
@@ -8952,8 +8960,8 @@
     "description": "Sandbox services, refresh"
   },
   "sandboxServices.require": {
-    "defaultMessage": "Require login",
-    "description": "Sandbox services, require"
+    "defaultMessage": "Require sign-in",
+    "description": "Sandbox services, require sign-in action"
   },
   "sandboxServices.retry": {
     "defaultMessage": "Retry",
@@ -8974,6 +8982,14 @@
   "sandboxServices.stale": {
     "defaultMessage": "The service changed. Cancel and refresh.",
     "description": "Sandbox services, stale"
+  },
+  "sandboxServices.staleVersion": {
+    "defaultMessage": "The service changed after you reviewed it. Refresh and review the current service.",
+    "description": "Sandbox services, the service changed before the access change"
+  },
+  "sandboxServices.status": {
+    "defaultMessage": "Status",
+    "description": "Sandbox services, status column"
   },
   "sandboxServices.subtitle": {
     "defaultMessage": "Services exposed through OpenShell require sign-in by default.",
@@ -9000,7 +9016,7 @@
     "description": "Gateway exposure action"
   },
   "services.disableBody": {
-    "defaultMessage": "This restarts the gateway and blocks new connections to all public and protected services once the controller applies the change. OpenShell service declarations remain. Re-enabling exposure requires sign-in by default.",
+    "defaultMessage": "The gateway may restart, and every public and sign-in-protected service on it stops being reachable once the controller applies the change. OpenShell service declarations remain. Re-enabling exposure requires sign-in by default.",
     "description": "Consequences of turning off exposure"
   },
   "services.disableCancel": {
@@ -9019,6 +9035,10 @@
     "defaultMessage": "Disable service exposure for this gateway?",
     "description": "Gateway shutdown confirmation"
   },
+  "services.disabling": {
+    "defaultMessage": "Disabling service exposure. Services stop being reachable once the gateway applies the change.",
+    "description": "Pending gateway exposure shutdown"
+  },
   "services.enable": {
     "defaultMessage": "Enable service exposure",
     "description": "Gateway exposure action"
@@ -9031,9 +9051,49 @@
     "defaultMessage": "Could not enable service exposure. Check gateway health and try again.",
     "description": "Enable exposure failure"
   },
+  "services.ineligible": {
+    "defaultMessage": "Service exposure needs a managed gateway.",
+    "description": "Gateway workspace mode does not support services"
+  },
+  "services.reason.evaluation": {
+    "defaultMessage": "The cluster controller has not evaluated this gateway.",
+    "description": "Exposure reason, controller has not evaluated"
+  },
+  "services.reason.gateway": {
+    "defaultMessage": "The application gateway is not configured on this cluster.",
+    "description": "Exposure reason, application gateway missing"
+  },
+  "services.reason.ingress": {
+    "defaultMessage": "Application ingress is not configured on this cluster.",
+    "description": "Exposure reason, application ingress missing"
+  },
+  "services.reason.mode": {
+    "defaultMessage": "Service exposure needs a managed gateway.",
+    "description": "Exposure reason, gateway is not managed"
+  },
+  "services.reason.other": {
+    "defaultMessage": "Reason: {code}",
+    "description": "Exposure reason, unrecognized code"
+  },
+  "services.reason.routes": {
+    "defaultMessage": "Application routes are not ready yet.",
+    "description": "Exposure reason, routes not ready"
+  },
+  "services.reason.tls": {
+    "defaultMessage": "The ingress TLS enforcement that service exposure needs is not approved on this cluster.",
+    "description": "Exposure reason, TLS enforcement not approved"
+  },
+  "services.retry": {
+    "defaultMessage": "Retry",
+    "description": "Retry reading the service exposure state"
+  },
   "services.unavailable": {
-    "defaultMessage": "Service exposure is unavailable. Check the cluster controller and application ingress configuration.",
+    "defaultMessage": "Service exposure is unavailable.",
     "description": "Service exposure not configured"
+  },
+  "services.unsupported": {
+    "defaultMessage": "This gateway cannot expose services. Create a new compatible gateway with service exposure enabled.",
+    "description": "Gateway cannot expose services"
   },
   "supervisors.cancel": {
     "defaultMessage": "Cancel",

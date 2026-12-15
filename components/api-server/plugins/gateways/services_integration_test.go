@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Verifies: OSG-ROUT-18.02
+// Verifies: OSG-SVCX-14.01, OSG-SVCX-16.02
 func TestSandboxServicePolicyLifecycle(t *testing.T) {
 	h, client := test.RegisterIntegration(t)
 	ctx := h.NewAuthenticatedContext(h.NewRandAccount())
@@ -105,7 +105,7 @@ func TestSandboxServicePolicyLifecycle(t *testing.T) {
 	Expect(update()).To(Equal(409))
 }
 
-// Verifies: OSG-ROUT-18.09, SEC-RBAC-40.03
+// Verifies: OSG-SVCX-17, SEC-RBAC-40.03
 func TestSupervisorRestartAdmission(t *testing.T) {
 	h, client := test.RegisterIntegration(t)
 	ctx := h.NewAuthenticatedContext(h.NewRandAccount())

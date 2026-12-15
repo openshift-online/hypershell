@@ -8188,7 +8188,7 @@ Name | Type | Description  | Notes
 
 ## UpdateSandboxService
 
-> SandboxServicePolicyResult UpdateSandboxService(ctx, id, serviceId).SandboxServicePatch(sandboxServicePatch).Execute()
+> SandboxService UpdateSandboxService(ctx, id, serviceId).SandboxServicePatch(sandboxServicePatch).Execute()
 
 Change the sign-in requirement on a current service installation
 
@@ -8216,7 +8216,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.UpdateSandboxService``: %v\n", err)
 		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
 	}
-	// response from `UpdateSandboxService`: SandboxServicePolicyResult
+	// response from `UpdateSandboxService`: SandboxService
 	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.UpdateSandboxService`: %v\n", resp)
 }
 ```
@@ -8243,7 +8243,7 @@ Name | Type | Description  | Notes
 
 ### Return type
 
-[**SandboxServicePolicyResult**](SandboxServicePolicyResult.md)
+[**SandboxService**](SandboxService.md)
 
 ### Authorization
 

@@ -10,7 +10,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 )
 
-// Verifies: OSG-ROUT-18.09
+// Verifies: OSG-SVCX-17.02
 func TestSupervisorIdentityAndReplacement(t *testing.T) {
 	const id = "deadbeefdeadbeef"
 	g, _ := discoveryGateway("openshell-"+id, "managed")
@@ -20,7 +20,7 @@ func TestSupervisorIdentityAndReplacement(t *testing.T) {
 	if !ok || s.listener || s.name != "demo" {
 		t.Fatal("missing supervisor not detected")
 	}
-	// Verifies: OSG-ROUT-18.11
+	// Verifies: OSG-SVCX-17.04
 	p.Spec.Containers[0].Image = "supervisor:v1"
 	for _, tc := range []struct {
 		image   string

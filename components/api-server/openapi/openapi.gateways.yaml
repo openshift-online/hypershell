@@ -420,7 +420,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SandboxServicePolicyResult'
+                $ref: '#/components/schemas/SandboxService'
         '400':
           description: Invalid update or missing public confirmation
         '409':
@@ -821,15 +821,6 @@ components:
         confirm:
           type: boolean
           description: Required and true for public access.
-    SandboxServicePolicyResult:
-      type: object
-      required: [access, applied]
-      properties:
-        access:
-          type: string
-          enum: *id001
-        applied:
-          type: boolean
     ServiceRestartRequest:
       type: object
       required: [sandbox, version, confirm]

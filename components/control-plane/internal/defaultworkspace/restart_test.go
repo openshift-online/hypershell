@@ -31,7 +31,7 @@ func (c *restartClient) StartSandbox(_ context.Context, r *os.StartSandboxReques
 	return c.response(), nil
 }
 
-// Verifies: OSG-ROUT-18.10
+// Verifies: OSG-SVCX-17.01
 func TestResumeAfterLostRestartAcknowledgments(t *testing.T) {
 	c := &restartClient{id: "original", phase: os.SandboxPhase_SANDBOX_PHASE_READY}
 	check := func(phase, want string, stop bool) {

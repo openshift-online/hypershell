@@ -336,7 +336,6 @@ Class | Method | HTTP request | Description
  - [SandboxServiceInventory](docs/SandboxServiceInventory.md)
  - [SandboxServiceList](docs/SandboxServiceList.md)
  - [SandboxServicePatch](docs/SandboxServicePatch.md)
- - [SandboxServicePolicyResult](docs/SandboxServicePolicyResult.md)
  - [SandboxTemplate](docs/SandboxTemplate.md)
  - [SandboxTemplateList](docs/SandboxTemplateList.md)
  - [SandboxTemplatePatchRequest](docs/SandboxTemplatePatchRequest.md)

@@ -521,7 +521,8 @@ func (h *gatewayHandler) listServices(w http.ResponseWriter, r *http.Request, co
 }
 
 // changePolicy stores the desired access policy for the reviewed service
-// version and returns 202 with whether it is applied (OSG-SVCX-14, 16).
+// version and returns 202 with the service, whose access and applied fields
+// report the desired policy and whether it is applied (OSG-SVCX-14, 16).
 func changePolicy(w http.ResponseWriter, r *http.Request, conn *gorm.DB, id, serviceID string) {
 	var change struct {
 		Version string `json:"version"`
@@ -579,7 +580,7 @@ func changePolicy(w http.ResponseWriter, r *http.Request, conn *gorm.DB, id, ser
 		serviceError(w, http.StatusServiceUnavailable, "inventory_unavailable", "The service inventory could not be updated. Retry later.")
 	default:
 		w.WriteHeader(http.StatusAccepted)
-		_ = json.NewEncoder(w).Encode(map[string]any{"access": result.Access, "applied": result.Applied})
+		_ = json.NewEncoder(w).Encode(result)
 	}
 }
 

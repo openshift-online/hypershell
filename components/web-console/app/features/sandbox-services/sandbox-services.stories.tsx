@@ -6,7 +6,16 @@ const meta = {
   args: {
     refresh: () => undefined,
     copy: () => Promise.resolve(),
-    change: () => Promise.resolve(),
+    change: () => Promise.resolve({ applied: true }),
+    onStateChange: () => undefined,
+    state: {
+      query: "",
+      page: 1,
+      pageSize: 20,
+      sortColumnId: "name",
+      sortDirection: "asc",
+    },
+    total: 1,
     rows: [
       {
         url: "https://demo.apps.hypershell.localhost/",

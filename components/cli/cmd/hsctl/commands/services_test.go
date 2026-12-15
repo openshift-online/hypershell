@@ -7,7 +7,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// Verifies: OSG-ROUT-18.02
+// Verifies: OSG-SVCX-20
 func TestServiceVerbs(t *testing.T) {
 	list, get, update := &cobra.Command{Use: "list"}, &cobra.Command{Use: "get"}, &cobra.Command{Use: "update"}
 	root := tree(list, get, update)

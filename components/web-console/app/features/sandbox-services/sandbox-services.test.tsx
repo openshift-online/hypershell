@@ -2,7 +2,11 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
 import { it, expect, vi } from "vitest";
-import { SandboxServices, type Service } from "./sandbox-services";
+import {
+  type AccessChange,
+  SandboxServices,
+  type Service,
+} from "./sandbox-services";
 
 const service: Service = {
   host: "demo.apps.hypershell.localhost",
@@ -16,12 +20,13 @@ const service: Service = {
 };
 function setup() {
   const change = vi
-    .fn<(row: Service) => Promise<void>>()
-    .mockResolvedValue(undefined);
+    .fn<(row: Service) => Promise<AccessChange>>()
+    .mockResolvedValue({ applied: true });
   const copy = vi
     .fn<(url: string) => Promise<void>>()
     .mockResolvedValue(undefined);
   const refresh = vi.fn();
+  const onStateChange = vi.fn();
   const view = (
     rows: Service[] | undefined,
     error?: "forbidden" | "unavailable",
@@ -29,6 +34,15 @@ function setup() {
     <IntlProvider locale="en">
       <SandboxServices
         rows={rows}
+        total={rows?.length}
+        state={{
+          query: "",
+          page: 1,
+          pageSize: 20,
+          sortColumnId: "name",
+          sortDirection: "asc",
+        }}
+        onStateChange={onStateChange}
         error={error}
         change={change}
         copy={copy}
@@ -42,6 +56,7 @@ function setup() {
     change,
     copy,
     refresh,
+    onStateChange,
     update: (
       rows: Service[] | undefined,
       error?: "forbidden" | "unavailable",
@@ -56,14 +71,18 @@ it("requires confirmation for the observed service and restores login directly",
   const { user, change, update } = setup();
   await user.click(button("Make public"));
   const dialog = within(screen.getByRole("dialog"));
-  expect(dialog.getByText(service.host)).toBeTruthy();
+  expect(dialog.getByText(service.name)).toBeTruthy();
+  expect(dialog.getByText(service.url)).toBeTruthy();
   expect(dialog.getByText(/identity headers/)).toBeTruthy();
   expect(change).not.toHaveBeenCalled();
   await user.click(dialog.getByRole("button", { name: "Make public" }));
   expect(change).toHaveBeenCalledWith(service);
   const open = { ...service, access: "public" as const };
   update([open]);
-  await user.click(button("Require login"));
+  expect(screen.getByRole("status").textContent).toContain(
+    "Public access enabled",
+  );
+  await user.click(button("Require sign-in"));
   expect(change).toHaveBeenLastCalledWith(open);
 });
 // Verifies: WEB-GLIS-29.02
@@ -94,4 +113,38 @@ it("distinguishes inventory states and does not infer protocol from a service na
   expect(screen.getByRole("link")).toBeTruthy();
   await user.click(button("Copy address"));
   expect(copy).toHaveBeenCalledWith(service.url);
+});
+// Verifies: WEB-GLIS-29.01
+it("reports a stale version without claiming success", async () => {
+  const { user, change } = setup();
+  change.mockRejectedValueOnce(
+    Object.assign(new Error("conflict"), {
+      statusCode: 409,
+      body: { code: "stale_version" },
+    }),
+  );
+  await user.click(button("Make public"));
+  await user.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Make public",
+    }),
+  );
+  const status = await screen.findByText(/changed after you reviewed it/);
+  expect(status).toBeTruthy();
+  expect(screen.queryByText(/Public access enabled/)).toBeNull();
+});
+// Verifies: WEB-GLIS-29
+it("shows an accepted change as applying and keeps the server page", async () => {
+  const { user, change, update } = setup();
+  change.mockResolvedValueOnce({ applied: false });
+  await user.click(button("Make public"));
+  await user.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Make public",
+    }),
+  );
+  await screen.findByText(/shows as applying/);
+  update([{ ...service, applied: false }]);
+  expect(screen.getByText("Applying change…")).toBeTruthy();
+  expect(button("Make public").hasAttribute("disabled")).toBe(true);
 });

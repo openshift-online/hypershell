@@ -30,66 +30,49 @@ export interface Service {
   workspace: string;
   sandbox: string;
   name: string;
+  protocol?: string;
   access: "public" | "authenticated";
   version: string;
   applied?: boolean;
 }
+export interface AccessChange {
+  applied: boolean;
+}
 interface Props {
   headingAction?: ReactNode;
+  /** Exposure state shown below the heading (WEB-GLIS-29 States). */
+  status?: ReactNode;
+  /** Whether the inventory table is shown; false while exposure is not enabled. */
+  showInventory?: boolean;
+  warning?: ReactNode;
   rows?: Service[];
+  total?: number;
+  state: ResourceTableState;
+  onStateChange: (state: ResourceTableState) => void;
   error?: "forbidden" | "unavailable";
   refresh: () => void;
-  change: (service: Service) => Promise<void>;
+  change: (service: Service) => Promise<AccessChange>;
   copy: (url: string) => Promise<void>;
 }
 const address = (service: Service) => service.url;
 export function SandboxServices({
   headingAction,
+  status,
+  showInventory = true,
+  warning,
   rows,
+  total,
+  state,
+  onStateChange,
   error,
   refresh,
   change,
   copy,
 }: Props) {
   const intl = useIntl();
-  const [state, setState] = useState<ResourceTableState>({
-    query: "",
-    page: 1,
-    pageSize: 10,
-    sortColumnId: "name",
-    sortDirection: "asc",
-  });
   const [selected, select] = useState<Service>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; failed?: boolean }>();
-  const matches = (rows ?? []).filter((r) =>
-    [r.gateway, r.workspace, r.sandbox, r.name, r.host, r.access].some((v) =>
-      v.toLowerCase().includes(state.query.trim().toLowerCase()),
-    ),
-  );
-  function sortKey(row: Service) {
-    switch (state.sortColumnId) {
-      case "workspace":
-        return [row.workspace, row.sandbox].join("/");
-      case "endpoint":
-        return row.host;
-      case "name":
-        return row.name;
-      case "access":
-        return row.access;
-      default:
-        return row.gateway;
-    }
-  }
-  matches.sort(
-    (a, b) =>
-      sortKey(a).localeCompare(sortKey(b)) *
-      (state.sortDirection === "asc" ? 1 : -1),
-  );
-  const page = Math.min(
-    state.page,
-    Math.max(1, Math.ceil(matches.length / state.pageSize)),
-  );
   const current = rows?.find(
     (r) =>
       r.host === selected?.host &&
@@ -99,15 +82,25 @@ export function SandboxServices({
   async function update(row: Service) {
     setBusy(true);
     try {
-      await change(row);
+      const result = await change(row);
       setNotice({
-        text:
-          row.access === "public"
+        text: !result.applied
+          ? intl.formatMessage(
+              {
+                id: "sandboxServices.accepted",
+                description:
+                  "Sandbox services, access change accepted and waiting for the controller",
+                defaultMessage:
+                  "Access change requested for {host}. It shows as applying until the gateway applies it.",
+              },
+              { host: row.host },
+            )
+          : row.access === "public"
             ? intl.formatMessage(
                 {
                   id: "sandboxServices.protected",
                   description: "Sandbox services, protected",
-                  defaultMessage: "Login required for {host}.",
+                  defaultMessage: "Sign-in required for {host}.",
                 },
                 { host: row.host },
               )
@@ -120,14 +113,28 @@ export function SandboxServices({
                 { host: row.host },
               ),
       });
-    } catch {
+    } catch (failure) {
+      const stale =
+        typeof failure === "object" &&
+        failure !== null &&
+        "body" in failure &&
+        (failure as { body?: { code?: unknown } }).body?.code ===
+          "stale_version";
       setNotice({
-        text: intl.formatMessage({
-          id: "sandboxServices.conflict",
-          description: "Sandbox services, conflict",
-          defaultMessage:
-            "Access could not be updated. Refresh and check the current service.",
-        }),
+        text: stale
+          ? intl.formatMessage({
+              id: "sandboxServices.staleVersion",
+              description:
+                "Sandbox services, the service changed before the access change",
+              defaultMessage:
+                "The service changed after you reviewed it. Refresh and review the current service.",
+            })
+          : intl.formatMessage({
+              id: "sandboxServices.conflict",
+              description: "Sandbox services, conflict",
+              defaultMessage:
+                "Access could not be updated. Refresh and check the current service.",
+            }),
         failed: true,
       });
     } finally {
@@ -153,11 +160,13 @@ export function SandboxServices({
         <>
           <strong>{r.name}</strong>
           <div>
-            {intl.formatMessage({
-              id: "sandboxServices.web",
-              description: "Sandbox services, web",
-              defaultMessage: "HTTPS",
-            })}
+            {r.protocol
+              ? r.protocol.toUpperCase()
+              : intl.formatMessage({
+                  id: "sandboxServices.web",
+                  description: "Sandbox services, web",
+                  defaultMessage: "HTTPS",
+                })}
           </div>
         </>
       ),
@@ -180,15 +189,7 @@ export function SandboxServices({
         defaultMessage: "Access",
       }),
       render: (r) =>
-        r.applied === false ? (
-          <Label>
-            {intl.formatMessage({
-              id: "sandboxServices.pending",
-              description: "Waiting for a service access change",
-              defaultMessage: "Applying change…",
-            })}
-          </Label>
-        ) : r.access === "public" ? (
+        r.access === "public" ? (
           <Label color="orange">
             {intl.formatMessage({
               id: "sandboxServices.public",
@@ -200,8 +201,8 @@ export function SandboxServices({
           <Label color="blue">
             {intl.formatMessage({
               id: "sandboxServices.login",
-              description: "Sandbox services, login",
-              defaultMessage: "Login required",
+              description: "Sandbox services, sign-in required access label",
+              defaultMessage: "Sign-in required",
             })}
           </Label>
         ),
@@ -259,6 +260,31 @@ export function SandboxServices({
       ),
     },
     {
+      id: "status",
+      sortable: false,
+      label: intl.formatMessage({
+        id: "sandboxServices.status",
+        description: "Sandbox services, status column",
+        defaultMessage: "Status",
+      }),
+      render: (r) =>
+        r.applied === false ? (
+          <Label>
+            {intl.formatMessage({
+              id: "sandboxServices.pending",
+              description: "Waiting for a service access change",
+              defaultMessage: "Applying change…",
+            })}
+          </Label>
+        ) : (
+          intl.formatMessage({
+            id: "sandboxServices.active",
+            description: "Sandbox services, access applied status",
+            defaultMessage: "Active",
+          })
+        ),
+    },
+    {
       id: "actions",
       label: actions,
       sortable: false,
@@ -275,8 +301,8 @@ export function SandboxServices({
           {r.access === "public"
             ? intl.formatMessage({
                 id: "sandboxServices.require",
-                description: "Sandbox services, require",
-                defaultMessage: "Require login",
+                description: "Sandbox services, require sign-in action",
+                defaultMessage: "Require sign-in",
               })
             : makePublic}
         </Button>
@@ -298,6 +324,7 @@ export function SandboxServices({
       <StackItem>
         <Flex
           justifyContent={{ default: "justifyContentSpaceBetween" }}
+          flexWrap={{ default: "wrap" }}
           alignItems={{ default: "alignItemsCenter" }}
         >
           <div>
@@ -316,127 +343,131 @@ export function SandboxServices({
           {headingAction}
         </Flex>
       </StackItem>
-      {notice && (
-        <StackItem>
-          <Alert
-            isInline
-            variant={notice.failed ? "danger" : "success"}
-            title={notice.text}
-          />
-        </StackItem>
-      )}
       <StackItem>
-        <Card>
-          <CardBody>
-            {error ? (
-              <Alert
-                isInline
-                variant="danger"
-                title={
-                  error === "forbidden"
-                    ? intl.formatMessage({
-                        id: "sandboxServices.forbidden",
-                        description: "Sandbox services, forbidden",
-                        defaultMessage:
-                          "You do not have permission to manage services.",
-                      })
-                    : intl.formatMessage({
-                        id: "sandboxServices.error",
-                        description: "Sandbox services, error",
-                        defaultMessage: "Service inventory unavailable.",
-                      })
-                }
-              >
-                <Button variant="link" isInline onClick={refresh}>
-                  {intl.formatMessage({
-                    id: "sandboxServices.retry",
-                    description: "Sandbox services, retry",
-                    defaultMessage: "Retry",
-                  })}
-                </Button>
-              </Alert>
-            ) : !rows ? (
-              <Spinner
-                aria-label={intl.formatMessage({
-                  id: "sandboxServices.loading",
-                  description: "Sandbox services, loading",
-                  defaultMessage: "Loading services",
-                })}
-              />
-            ) : (
-              <ResourceTable
-                id="sandbox-services"
-                ariaLabel={title}
-                columns={columns}
-                getRowKey={(r) => r.host}
-                itemCount={matches.length}
-                rows={matches.slice(
-                  (page - 1) * state.pageSize,
-                  page * state.pageSize,
-                )}
-                state={{ ...state, page }}
-                pageSizeOptions={[10, 20, 50]}
-                onStateChange={setState}
-                onClearFilters={() => {
-                  setState({ ...state, query: "", page: 1 });
-                }}
-                labels={{
-                  actions: actions,
-                  clearFilters: intl.formatMessage({
-                    id: "sandboxServices.clear",
-                    description: "Sandbox services, clear",
-                    defaultMessage: "Clear filters",
-                  }),
-                  emptyBody: intl.formatMessage({
-                    id: "sandboxServices.emptyBody",
-                    description: "Sandbox services, empty body",
-                    defaultMessage: "Expose a service using the OpenShell CLI.",
-                  }),
-                  emptyTitle: intl.formatMessage({
-                    id: "sandboxServices.empty",
-                    description: "Sandbox services, empty",
-                    defaultMessage: "No exposed services",
-                  }),
-                  noResultsBody: intl.formatMessage({
-                    id: "sandboxServices.noResultsBody",
-                    description: "Sandbox services, no results body",
-                    defaultMessage: "Try another search.",
-                  }),
-                  noResultsTitle: intl.formatMessage({
-                    id: "sandboxServices.noResults",
-                    description: "Sandbox services, no results",
-                    defaultMessage: "No matching services",
-                  }),
-                  resultsCountContext: intl.formatMessage({
-                    id: "sandboxServices.count",
-                    description: "Sandbox services, count",
-                    defaultMessage: "services",
-                  }),
-                  searchAriaLabel: intl.formatMessage({
-                    id: "sandboxServices.search",
-                    description: "Sandbox services, search",
-                    defaultMessage: "Search services",
-                  }),
-                  searchPlaceholder: intl.formatMessage({
-                    id: "sandboxServices.placeholder",
-                    description: "Sandbox services, placeholder",
-                    defaultMessage: "Search services",
-                  }),
-                }}
-                primaryAction={
-                  <Button variant="secondary" onClick={refresh}>
+        <div role="status" aria-live="polite">
+          {notice && (
+            <Alert
+              isInline
+              variant={notice.failed ? "danger" : "success"}
+              title={notice.text}
+            />
+          )}
+        </div>
+      </StackItem>
+      {status && <StackItem>{status}</StackItem>}
+      {showInventory && warning && <StackItem>{warning}</StackItem>}
+      {showInventory && (
+        <StackItem>
+          <Card>
+            <CardBody>
+              {error ? (
+                <Alert
+                  isInline
+                  variant="danger"
+                  title={
+                    error === "forbidden"
+                      ? intl.formatMessage({
+                          id: "sandboxServices.forbidden",
+                          description: "Sandbox services, forbidden",
+                          defaultMessage:
+                            "You do not have permission to manage services.",
+                        })
+                      : intl.formatMessage({
+                          id: "sandboxServices.error",
+                          description: "Sandbox services, error",
+                          defaultMessage: "Service inventory unavailable.",
+                        })
+                  }
+                >
+                  <Button variant="link" isInline onClick={refresh}>
                     {intl.formatMessage({
-                      id: "sandboxServices.refresh",
-                      description: "Sandbox services, refresh",
-                      defaultMessage: "Refresh",
+                      id: "sandboxServices.retry",
+                      description: "Sandbox services, retry",
+                      defaultMessage: "Retry",
                     })}
                   </Button>
-                }
-              />
-            )}
-          </CardBody>
-        </Card>
-      </StackItem>
+                </Alert>
+              ) : !rows ? (
+                <Spinner
+                  aria-label={intl.formatMessage({
+                    id: "sandboxServices.loading",
+                    description: "Sandbox services, loading",
+                    defaultMessage: "Loading services",
+                  })}
+                />
+              ) : (
+                <ResourceTable
+                  id="sandbox-services"
+                  ariaLabel={title}
+                  columns={columns}
+                  getRowKey={(r) => r.host}
+                  itemCount={total ?? rows.length}
+                  rows={rows}
+                  state={state}
+                  pageSizeOptions={[20, 50, 100]}
+                  onStateChange={onStateChange}
+                  onClearFilters={() => {
+                    onStateChange({ ...state, query: "", page: 1 });
+                  }}
+                  labels={{
+                    actions: actions,
+                    clearFilters: intl.formatMessage({
+                      id: "sandboxServices.clear",
+                      description: "Sandbox services, clear",
+                      defaultMessage: "Clear filters",
+                    }),
+                    emptyBody: intl.formatMessage({
+                      id: "sandboxServices.emptyBody",
+                      description: "Sandbox services, empty body",
+                      defaultMessage:
+                        "Expose a service using the OpenShell CLI.",
+                    }),
+                    emptyTitle: intl.formatMessage({
+                      id: "sandboxServices.empty",
+                      description: "Sandbox services, empty",
+                      defaultMessage: "No exposed services",
+                    }),
+                    noResultsBody: intl.formatMessage({
+                      id: "sandboxServices.noResultsBody",
+                      description: "Sandbox services, no results body",
+                      defaultMessage: "Try another search.",
+                    }),
+                    noResultsTitle: intl.formatMessage({
+                      id: "sandboxServices.noResults",
+                      description: "Sandbox services, no results",
+                      defaultMessage: "No matching services",
+                    }),
+                    resultsCountContext: intl.formatMessage({
+                      id: "sandboxServices.count",
+                      description: "Sandbox services, count",
+                      defaultMessage: "services",
+                    }),
+                    searchAriaLabel: intl.formatMessage({
+                      id: "sandboxServices.search",
+                      description: "Sandbox services, search",
+                      defaultMessage: "Search services",
+                    }),
+                    searchPlaceholder: intl.formatMessage({
+                      id: "sandboxServices.placeholder",
+                      description: "Sandbox services, placeholder",
+                      defaultMessage: "Search services",
+                    }),
+                  }}
+                  primaryAction={
+                    <Button variant="secondary" onClick={refresh}>
+                      {intl.formatMessage({
+                        id: "sandboxServices.refresh",
+                        description: "Sandbox services, refresh",
+                        defaultMessage: "Refresh",
+                      })}
+                    </Button>
+                  }
+                />
+              )}
+            </CardBody>
+          </Card>
+        </StackItem>
+      )}
       <Modal
         isOpen={!!selected}
         variant="small"
@@ -455,7 +486,10 @@ export function SandboxServices({
           labelId="publish-title"
         />
         <ModalBody>
-          <strong style={{ overflowWrap: "anywhere" }}>{selected?.host}</strong>
+          <p>
+            <strong>{selected?.name}</strong>
+          </p>
+          <p style={{ overflowWrap: "anywhere" }}>{selected?.url}</p>
           <p>
             {intl.formatMessage({
               id: "sandboxServices.risk",

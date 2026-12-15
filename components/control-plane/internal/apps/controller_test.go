@@ -92,7 +92,7 @@ func TestHybrid(t *testing.T) {
 	}
 }
 
-// Verifies: OSG-ROUT-18.08
+// Verifies: OSG-SVCX-01.01
 func TestExistingGatewayDiscovery(t *testing.T) {
 	const ns = "openshell-deadbeefdeadbeef"
 	c := &controller{kube: fake.NewSimpleClientset()}

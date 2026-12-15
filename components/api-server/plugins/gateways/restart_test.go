@@ -8,7 +8,7 @@ import (
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 )
 
-// Verifies: OSG-ROUT-18.10, SEC-RBAC-40.03
+// Verifies: OSG-SVCX-17.01, SEC-RBAC-40.03
 func TestRestartRecoveryWindow(t *testing.T) {
 	now := time.Unix(5000, 0)
 	for _, tc := range []struct {

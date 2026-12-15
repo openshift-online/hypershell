@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import GatewayServices from "./gateway-services";
 
 const api = vi.hoisted(() => ({
@@ -13,6 +13,12 @@ const api = vi.hoisted(() => ({
 vi.mock("../../composition/sandbox-service-composition", () => ({
   serviceOperations: () => api,
 }));
+
+beforeEach(() => {
+  api.list.mockReset();
+  api.setEnabled.mockReset();
+  api.restart.mockReset();
+});
 
 function setup() {
   const client = new QueryClient();
@@ -128,3 +134,71 @@ it("withholds restart when image compatibility changes during review", async () 
   await screen.findByText(/could not be confirmed/i, {}, { timeout: 8000 });
   expect(confirm.hasAttribute("disabled")).toBe(true);
 }, 10000);
+
+// Verifies: WEB-GLIS-29, OSG-SVCX-16.01
+it("requests the first server page sorted by service name", async () => {
+  api.list.mockResolvedValue({ state: "enabled", items: [], total: 0 });
+  setup();
+  await screen.findByText("No exposed services");
+  expect(api.list.mock.calls[0]?.[0]).toEqual({
+    page: 1,
+    size: 20,
+    search: "",
+    orderBy: "name",
+    direction: "asc",
+  });
+});
+
+// Verifies: WEB-GLIS-29.02, WEB-GLIS-29.04, OSG-SVCX-21
+it("shows why exposure is unavailable with a retry and no inventory", async () => {
+  api.list.mockResolvedValue({
+    state: "unavailable",
+    exposure_enabled: true,
+    reason: "tls_enforcement_not_approved",
+    items: [],
+  });
+  setup();
+  await screen.findByText(/TLS enforcement that service exposure needs/);
+  expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+  expect(screen.queryByText("No exposed services")).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Disable service exposure" }),
+  ).toBeTruthy();
+});
+
+// Verifies: WEB-GLIS-29.02, OSG-SVCX-04
+it("guides an unsupported gateway to a new compatible gateway", async () => {
+  api.list.mockResolvedValue({ state: "unsupported", items: [] });
+  setup();
+  await screen.findByText(/Create a new compatible gateway/);
+  expect(
+    screen.queryByRole("button", { name: "Enable service exposure" }),
+  ).toBeNull();
+});
+
+// Verifies: WEB-GLIS-29.05
+it("shows a pending opt-out until the inventory reports disabled", async () => {
+  api.list.mockResolvedValue({
+    state: "disabling",
+    exposure_enabled: false,
+    pending: true,
+    items: [],
+  });
+  setup();
+  await screen.findByText(/Disabling service exposure/);
+  expect(
+    screen.queryByRole("button", { name: "Disable service exposure" }),
+  ).toBeNull();
+});
+
+// Verifies: WEB-GLIS-29.04, OSG-SVCX-02.01
+it("offers enable for a gateway whose setting was never recorded", async () => {
+  api.list.mockResolvedValue({
+    state: "not_evaluated",
+    exposure_enabled: null,
+    reason: "evaluation_pending",
+    items: [],
+  });
+  setup();
+  await screen.findByRole("button", { name: "Enable service exposure" });
+});

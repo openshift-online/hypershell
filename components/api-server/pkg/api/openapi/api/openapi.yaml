@@ -613,7 +613,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/SandboxServicePolicyResult"
+                $ref: "#/components/schemas/SandboxService"
           description: Desired policy saved. applied reports whether the control plane
             has applied it.
         "400":
@@ -7060,22 +7060,6 @@ components:
       required:
       - access
       - version
-      type: object
-    SandboxServicePolicyResult:
-      example:
-        access: authenticated
-        applied: true
-      properties:
-        access:
-          enum:
-          - authenticated
-          - public
-          type: string
-        applied:
-          type: boolean
-      required:
-      - access
-      - applied
       type: object
     SandboxServiceList:
       example:

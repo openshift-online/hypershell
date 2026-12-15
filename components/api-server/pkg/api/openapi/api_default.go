@@ -16621,7 +16621,7 @@ func (r ApiUpdateSandboxServiceRequest) SandboxServicePatch(sandboxServicePatch 
 	return r
 }
 
-func (r ApiUpdateSandboxServiceRequest) Execute() (*SandboxServicePolicyResult, *http.Response, error) {
+func (r ApiUpdateSandboxServiceRequest) Execute() (*SandboxService, *http.Response, error) {
 	return r.ApiService.UpdateSandboxServiceExecute(r)
 }
 
@@ -16644,13 +16644,13 @@ func (a *DefaultAPIService) UpdateSandboxService(ctx context.Context, id string,
 
 // Execute executes the request
 //
-//	@return SandboxServicePolicyResult
-func (a *DefaultAPIService) UpdateSandboxServiceExecute(r ApiUpdateSandboxServiceRequest) (*SandboxServicePolicyResult, *http.Response, error) {
+//	@return SandboxService
+func (a *DefaultAPIService) UpdateSandboxServiceExecute(r ApiUpdateSandboxServiceRequest) (*SandboxService, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPatch
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *SandboxServicePolicyResult
+		localVarReturnValue *SandboxService
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DefaultAPIService.UpdateSandboxService")
