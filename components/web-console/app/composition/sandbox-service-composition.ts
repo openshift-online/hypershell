@@ -1,5 +1,21 @@
 import { z } from "zod";
-import { createPolicyTransportFor } from "./gateway-composition";
+import { createSandboxServiceWorkflow } from "../application/sandbox-services/sandbox-service-workflow";
+import { classifySandboxServiceFailure } from "../adapters/api/sandbox-service-failures";
+import { createSandboxServiceObservability } from "../adapters/observability/sandbox-service-observability";
+import {
+  createPolicyTransportFor,
+  gatewayObservability,
+} from "./gateway-composition";
+
+export const sandboxServiceObservability = createSandboxServiceObservability();
+
+// Every request runs as one use case invocation that publishes its domain
+// facts and carries that invocation's correlation ID (UIS-OBS-01/08).
+const workflow = createSandboxServiceWorkflow({
+  classifyFailure: classifySandboxServiceFailure,
+  probes: sandboxServiceObservability.probes,
+  runtime: gatewayObservability.runtime,
+});
 
 const httpsScheme = "https:";
 
@@ -124,7 +140,6 @@ export const defaultServiceListRequest: ServiceListRequest = {
 };
 export function serviceOperations(gatewayId: string) {
   const path = "/api/hypershell/v1/gateways/" + encodeURIComponent(gatewayId);
-  const transport = () => createPolicyTransportFor(crypto.randomUUID());
   async function list(
     request: ServiceListRequest = defaultServiceListRequest,
     signal?: AbortSignal,
@@ -136,17 +151,27 @@ export function serviceOperations(gatewayId: string) {
     });
     const search = request.search.trim().slice(0, 256);
     if (search) query.set("search", search);
-    const result = snapshot.parse(
-      await transport().request("GET", path + "/services?" + query.toString(), {
-        signal,
-      }),
+    const result = await workflow.run(
+      "list",
+      async (context) => {
+        const parsed = snapshot.parse(
+          await createPolicyTransportFor(context.correlationId).request(
+            "GET",
+            path + "/services?" + query.toString(),
+            { signal: context.signal },
+          ),
+        );
+        if (
+          parsed.items.some(
+            (r) =>
+              r.gateway_id !== gatewayId || !r.host.startsWith(r.id + "."),
+          )
+        )
+          throw new Error("Mismatched service");
+        return parsed;
+      },
+      signal,
     );
-    if (
-      result.items.some(
-        (r) => r.gateway_id !== gatewayId || !r.host.startsWith(r.id + "."),
-      )
-    )
-      throw new Error("Mismatched service");
     return {
       ...result,
       items: result.items.map((r) => ({
@@ -158,38 +183,55 @@ export function serviceOperations(gatewayId: string) {
   return {
     list,
     restart: (item: RestartTarget) =>
-      transport().request("POST", path + "/services/restart", {
-        body: { sandbox: item.sandbox, version: item.version, confirm: true },
-      }),
-    // The reviewed cutover version with the explicit confirmation
-    // (OSG-SVXT-02); the inventory query shows progress.
-    async cutover(version: string) {
-      return cutoverResult.parse(
-        await transport().request("POST", path + "/services/cutover", {
-          body: { version, confirm: true },
-        }),
-      );
-    },
-    setEnabled: (enabled: boolean) =>
-      transport().request("PATCH", path, {
-        body: { service_discovery_enabled: enabled },
-      }),
-    // The API accepts the reviewed version with 202 and reports whether the
-    // controller has applied it; the inventory query shows progress.
-    async change(item: { host: string; version: string; access: string }) {
-      const access = item.access === "public" ? "authenticated" : "public";
-      const id = item.host.split(".")[0];
-      return accessResult.parse(
-        await transport().request(
-          "PATCH",
-          path + "/services/" + encodeURIComponent(id ?? ""),
+      workflow.run("restart", (context) =>
+        createPolicyTransportFor(context.correlationId).request(
+          "POST",
+          path + "/services/restart",
           {
             body: {
-              access,
+              sandbox: item.sandbox,
               version: item.version,
-              confirm: access === "public",
+              confirm: true,
             },
           },
+        ),
+      ),
+    // The reviewed cutover version with the explicit confirmation
+    // (OSG-SVXT-02); the inventory query shows progress.
+    cutover: (version: string) =>
+      workflow.run("cutover", async (context) =>
+        cutoverResult.parse(
+          await createPolicyTransportFor(context.correlationId).request(
+            "POST",
+            path + "/services/cutover",
+            { body: { version, confirm: true } },
+          ),
+        ),
+      ),
+    setEnabled: (enabled: boolean) =>
+      workflow.run("set-enabled", (context) =>
+        createPolicyTransportFor(context.correlationId).request("PATCH", path, {
+          body: { service_discovery_enabled: enabled },
+        }),
+      ),
+    // The API accepts the reviewed version with 202 and reports whether the
+    // controller has applied it; the inventory query shows progress.
+    change: (item: { host: string; version: string; access: string }) => {
+      const access = item.access === "public" ? "authenticated" : "public";
+      const id = item.host.split(".")[0];
+      return workflow.run("change-access", async (context) =>
+        accessResult.parse(
+          await createPolicyTransportFor(context.correlationId).request(
+            "PATCH",
+            path + "/services/" + encodeURIComponent(id ?? ""),
+            {
+              body: {
+                access,
+                version: item.version,
+                confirm: access === "public",
+              },
+            },
+          ),
         ),
       );
     },
