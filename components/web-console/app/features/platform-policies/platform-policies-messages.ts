@@ -547,6 +547,22 @@ export const platformPoliciesMessages = defineMessages({
     defaultMessage: "Close",
     description: "Accessible name of the alert close button.",
   },
+  deletedToastTitle: {
+    id: "app.platformPolicies.toast.deletedTitle",
+    defaultMessage: "Policy {name} deleted",
+    description:
+      "Success toast title on the policies list after a policy is deleted.",
+  },
+  notifications: {
+    id: "app.platformPolicies.toast.region",
+    defaultMessage: "Platform policy notifications",
+    description: "Accessible name of the toast notification region.",
+  },
+  closeNotification: {
+    id: "app.platformPolicies.toast.close",
+    defaultMessage: "Close notification",
+    description: "Accessible name of the control that closes a toast.",
+  },
   detailTabsLabel: {
     id: "app.platformPolicies.detail.tabsLabel",
     defaultMessage: "Policy overview, gateways, and audit findings",

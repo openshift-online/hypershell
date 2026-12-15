@@ -9,7 +9,9 @@ import {
   DropdownItem,
   DropdownList,
   EmptyState,
+  EmptyStateActions,
   EmptyStateBody,
+  EmptyStateFooter,
   EmptyStateVariant,
   Content,
   List,
@@ -46,7 +48,7 @@ import {
 } from "./gateway-mockup-support";
 import { HealthStatus } from "../common/health-status";
 
-export type GatewayListState = "loaded" | "empty" | "error";
+export type GatewayListState = "loaded" | "empty" | "error" | "error-retrying";
 
 export type GatewayBulkScenario =
   "none" | "selection" | "confirm" | "partial-failure";
@@ -516,16 +518,34 @@ function EmptyGatewayList() {
         variant={EmptyStateVariant.sm}
       >
         <EmptyStateBody>Provisioned gateways will appear here.</EmptyStateBody>
+        <EmptyStateFooter>
+          <EmptyStateActions>
+            <ProvisionGatewayButton />
+          </EmptyStateActions>
+        </EmptyStateFooter>
       </EmptyState>
     </>
   );
 }
 
-function ErrorGatewayList() {
+// A failed list load keeps the page header and the toolbar, so Provision
+// gateway stays available, and replaces only the table with a danger alert.
+// Retry loads the list again and is disabled while that load runs.
+function ErrorGatewayList({ isRetrying }: { isRetrying: boolean }) {
   return (
     <>
-      <Alert isInline title="Couldn't load gateways" variant="danger">
-        Refresh the page, or try again later.
+      <GatewayToolbar />
+      <Alert
+        actionLinks={
+          <AlertActionLink isDisabled={isRetrying} isLoading={isRetrying}>
+            Retry
+          </AlertActionLink>
+        }
+        isInline
+        title="Couldn't load gateways"
+        variant="danger"
+      >
+        The gateways couldn't be loaded. Try again.
       </Alert>
     </>
   );
@@ -555,7 +575,8 @@ export function GatewayListContent({
         />
       ) : null}
       {state === "empty" ? <EmptyGatewayList /> : null}
-      {state === "error" ? <ErrorGatewayList /> : null}
+      {state === "error" ? <ErrorGatewayList isRetrying={false} /> : null}
+      {state === "error-retrying" ? <ErrorGatewayList isRetrying /> : null}
     </>
   );
 }
@@ -575,32 +596,30 @@ export function GatewayListPageSurface({
 }) {
   return (
     <IntlProvider locale="en">
-      {state === "error" ? null : (
-        <PageSection
-          data-page-region="header"
-          hasBodyWrapper={false}
-          variant="default"
+      <PageSection
+        data-page-region="header"
+        hasBodyWrapper={false}
+        variant="default"
+      >
+        <Flex
+          alignItems={{ default: "alignItemsCenter" }}
+          justifyContent={{ default: "justifyContentSpaceBetween" }}
         >
-          <Flex
-            alignItems={{ default: "alignItemsCenter" }}
-            justifyContent={{ default: "justifyContentSpaceBetween" }}
-          >
-            <FlexItem>
-              <Content>
-                <Title headingLevel="h1" size="2xl">
-                  OpenShell gateways
-                </Title>
-              </Content>
-            </FlexItem>
-            <FlexItem>
-              <ResourceRefreshButton
-                ariaLabel="Refresh gateways"
-                onRefresh={() => undefined}
-              />
-            </FlexItem>
-          </Flex>
-        </PageSection>
-      )}
+          <FlexItem>
+            <Content>
+              <Title headingLevel="h1" size="2xl">
+                OpenShell gateways
+              </Title>
+            </Content>
+          </FlexItem>
+          <FlexItem>
+            <ResourceRefreshButton
+              ariaLabel="Refresh gateways"
+              onRefresh={() => undefined}
+            />
+          </FlexItem>
+        </Flex>
+      </PageSection>
       <PageSection
         data-page-region="body"
         hasBodyWrapper={false}
