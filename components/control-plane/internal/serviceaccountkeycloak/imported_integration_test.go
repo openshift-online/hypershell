@@ -46,7 +46,10 @@ const psaIdentityITRequireVar = "HYPERSHELL_REQUIRE_PSA_IDENTITY_IT"
 // and uses it as the audience of the ServiceAccount tokens, so a Keycloak with
 // a fixed frontend hostname works through any backchannel URL.
 //
-// Verifies: PLAT-PSA-29.02, PLAT-PSA-29.03
+// The realm has Keycloak's built-in client scopes service_account, basic, and
+// organization (PLAT-PSA-18.02), and the test shows PLAT-PSA-29.22 on it.
+//
+// Verifies: PLAT-PSA-29.02, PLAT-PSA-29.03, PLAT-PSA-29.22
 func TestIntegrationImportedClientsAuthenticateOnlyWithTheirOwnServiceAccount(t *testing.T) {
 	base := strings.TrimRight(os.Getenv("KEYCLOAK_INTEGRATION_URL"), "/")
 	kubeconfig := os.Getenv("HYPERSHELL_PSA_IDENTITY_IT_KUBECONFIG")
@@ -117,6 +120,69 @@ func TestIntegrationImportedClientsAuthenticateOnlyWithTheirOwnServiceAccount(t 
 			t.Fatalf("converge imported client: %v", err)
 		}
 	}
+
+	// PLAT-PSA-29.22: the realm has Keycloak's built-in service_account scope
+	// (PLAT-PSA-18.02), which Keycloak links as a default client scope on each
+	// write of a client with service accounts enabled. Each client is enabled,
+	// has no default client scope, and has the management and telemetry scopes
+	// as optional client scopes, also after a disable and an enable.
+	for _, name := range []string{builtInServiceAccountScope, "basic", "organization"} {
+		scope, err := keycloak.findClientScope(t.Context(), name)
+		if err != nil {
+			t.Fatalf("read realm client scope %s: %v", name, err)
+		}
+		if scope == nil {
+			t.Fatalf("the realm has no client scope %s; PLAT-PSA-29.22 needs the built-in scopes of a deployed realm (PLAT-PSA-18.02)", name)
+		}
+	}
+	assertImportedClientScopes := func(acct *account, step string) {
+		t.Helper()
+		client, err := keycloak.getClient(t.Context(), acct.result.ClientUUID)
+		if err != nil {
+			t.Fatalf("%s: read client of %s: %v", step, acct.id, err)
+		}
+		if !client.Enabled {
+			t.Fatalf("%s: client of %s is not enabled", step, acct.id)
+		}
+		defaults, err := keycloak.clientScopeLinks(t.Context(), acct.result.ClientUUID, "default")
+		if err != nil {
+			t.Fatalf("%s: read default client scopes of %s: %v", step, acct.id, err)
+		}
+		if len(defaults) != 0 {
+			t.Fatalf("%s: client of %s: %v", step, acct.id, remainingDefaultScopesError(defaults))
+		}
+		optional, err := keycloak.clientScopeLinks(t.Context(), acct.result.ClientUUID, "optional")
+		if err != nil {
+			t.Fatalf("%s: read optional client scopes of %s: %v", step, acct.id, err)
+		}
+		names := map[string]bool{}
+		for _, scope := range optional {
+			names[scope.Name] = true
+		}
+		if !names[ManagementScopeName] || !names[TelemetryScopeName] {
+			t.Fatalf("%s: client of %s lacks the management or telemetry optional scope", step, acct.id)
+		}
+	}
+	for _, acct := range accounts {
+		assertImportedClientScopes(acct, "provision")
+	}
+	toggled := accounts[0]
+	for _, enabled := range []bool{false, true} {
+		if err := keycloak.SetPlatformServiceAccountEnabled(t.Context(), toggled.result.ClientUUID, toggled.id, enabled); err != nil {
+			t.Fatalf("set enabled %v on the client of %s: %v", enabled, toggled.id, err)
+		}
+	}
+	pass, err := keycloak.ConvergeImportedClient(t.Context(), ImportedClientSpec{
+		AccountID: toggled.id, DisplayName: "integration " + toggled.id, Enabled: true, ExpectedIssuer: issuer,
+		Subject: "system:serviceaccount:" + namespace + ":" + toggled.serviceAccount,
+	})
+	if err != nil {
+		t.Fatalf("pass after disable and enable: %v", err)
+	}
+	if pass.Changed {
+		t.Fatalf("the pass after disable and enable of %s changed the client; SetEnabled left drift", toggled.id)
+	}
+	assertImportedClientScopes(toggled, "disable and enable")
 
 	token := func(namespace, name string) string {
 		t.Helper()
