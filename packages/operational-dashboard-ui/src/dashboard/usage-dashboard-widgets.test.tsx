@@ -191,9 +191,9 @@ describe("usage dashboard widgets", () => {
     );
 
     expect(screen.getAllByText("Metric unavailable")).toHaveLength(4);
-    expect(
-      screen.getAllByText("This metric couldn't be loaded."),
-    ).toHaveLength(2);
+    expect(screen.getAllByText("This metric couldn't be loaded.")).toHaveLength(
+      2,
+    );
     expect(screen.getAllByText("No data is available yet.")).toHaveLength(2);
   });
 });

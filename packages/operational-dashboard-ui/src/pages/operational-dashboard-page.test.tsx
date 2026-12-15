@@ -144,9 +144,9 @@ describe("OperationalDashboardPage", () => {
       },
     });
 
-    expect(
-      screen.getAllByText("This metric couldn't be loaded."),
-    ).toHaveLength(1);
+    expect(screen.getAllByText("This metric couldn't be loaded.")).toHaveLength(
+      1,
+    );
     expect(screen.getAllByText("No data is available yet.")).toHaveLength(1);
   });
 

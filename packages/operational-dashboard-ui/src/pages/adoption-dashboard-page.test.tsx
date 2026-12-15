@@ -167,9 +167,9 @@ describe("AdoptionDashboardPage", () => {
       metrics: [],
     });
 
-    expect(
-      screen.getAllByText("This metric couldn't be loaded."),
-    ).toHaveLength(3);
+    expect(screen.getAllByText("This metric couldn't be loaded.")).toHaveLength(
+      3,
+    );
     expect(screen.queryByText("No data is available yet.")).toBeNull();
   });
 

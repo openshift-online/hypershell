@@ -51,6 +51,7 @@ import {
 import { ResourceRefreshButton } from "../shared/resource-refresh-button";
 import { GatewayCreatedBy } from "../shared/service-account-marker";
 import { useDebouncedValue } from "../shared/use-debounced-value";
+import { useRetry } from "../shared/use-retry";
 import { messages } from "../messages";
 import { GatewayCreatedDate, GatewaySuccessAlerts } from "./gateway-page-parts";
 import styles from "./gateway-pages.module.css";
@@ -156,6 +157,7 @@ export function GatewaysPage({
       state.data?.shouldPollStatus ? gatewayStatusPollMilliseconds : false,
     refetchIntervalInBackground: false,
   });
+  const listRetry = useRetry(() => gatewayQuery.refetch());
   const visiblePage = gateways
     ? {
         items: gateways,
@@ -389,10 +391,14 @@ export function GatewaysPage({
       : baseColumns;
 
   // Until the first page arrives, only the table region shows the load state;
-  // the header and the toolbar with Provision gateway stay (WEB-GLIS-30).
+  // the header and the toolbar with Provision gateway stay (WEB-GLIS-30). A
+  // Retry refetch resets the query to pending, so the recoverable state stays
+  // until the refetch settles; only the first request shows the spinner.
   let listLoadStatus: GatewayLoadStatus | undefined;
   if (!visiblePage && gatewayQuery.isError) {
     listLoadStatus = gatewayLoadFailureStatus("list", gatewayQuery.error);
+  } else if (!visiblePage && listRetry.isRetrying) {
+    listLoadStatus = "recoverable";
   } else if (!visiblePage && gatewayQuery.isPending) {
     listLoadStatus = "loading";
   }
@@ -612,8 +618,8 @@ export function GatewaysPage({
           statusContent={
             listLoadStatus ? (
               <GatewayLoadState
-                isRetrying={gatewayQuery.isFetching}
-                onRetry={() => gatewayQuery.refetch()}
+                isRetrying={listRetry.isRetrying}
+                onRetry={listRetry.retry}
                 page="list"
                 status={listLoadStatus}
               />

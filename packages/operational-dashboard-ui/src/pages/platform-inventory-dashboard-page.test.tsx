@@ -225,9 +225,9 @@ describe("PlatformInventoryDashboardPage", () => {
     );
 
     expect(screen.getAllByText("Metric unavailable").length).toBe(3);
-    expect(
-      screen.getAllByText("This metric couldn't be loaded."),
-    ).toHaveLength(3);
+    expect(screen.getAllByText("This metric couldn't be loaded.")).toHaveLength(
+      3,
+    );
     expect(screen.queryByText("Recently added (7d)")).toBeNull();
   });
 });

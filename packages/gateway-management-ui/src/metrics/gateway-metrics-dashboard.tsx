@@ -130,13 +130,17 @@ function PhaseCard({
 
 export function GatewayMetricsDashboard() {
   const intl = useIntl();
-  const { data, isError, isFetching, isLoading, refetch } = useQuery({
-    queryKey: gatewayMetricsQueryKey,
-    queryFn: ({ signal }) => fetchGatewayMetrics(signal),
-    refetchInterval: 30_000,
-  });
+  const { data, errorUpdateCount, isError, isFetching, isLoading, refetch } =
+    useQuery({
+      queryKey: gatewayMetricsQueryKey,
+      queryFn: ({ signal }) => fetchGatewayMetrics(signal),
+      refetchInterval: 30_000,
+    });
 
-  if (isLoading) {
+  // Only the first request shows the spinner. A refetch after a failure resets
+  // a query that has no data to pending, so the error state stays on screen,
+  // with Retry disabled, until the refetch settles (OBS-GMD-06).
+  if (isLoading && errorUpdateCount === 0) {
     return (
       <PageSection>
         <Spinner aria-label={intl.formatMessage(messages.loadingAriaLabel)} />

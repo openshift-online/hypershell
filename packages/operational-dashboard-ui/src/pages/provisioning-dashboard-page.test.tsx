@@ -293,9 +293,9 @@ describe("ProvisioningDashboardPage", () => {
     renderProvisioningDashboard([], { failedSources: ["gateway-metrics"] });
 
     // provision-time and provision-reliability come from gateway-metrics.
-    expect(
-      screen.getAllByText("This metric couldn't be loaded."),
-    ).toHaveLength(2);
+    expect(screen.getAllByText("This metric couldn't be loaded.")).toHaveLength(
+      2,
+    );
     // memory, CPU, nodes, and pods come from sources that did not fail.
     expect(screen.getAllByText("No data is available yet.")).toHaveLength(4);
   });
@@ -419,9 +419,7 @@ describe("ProvisioningDashboardPage", () => {
       screen.queryByText("Operational dashboard metrics are unavailable"),
     ).toBeNull();
     expect(
-      screen.getByText(
-        "The dashboard metrics couldn't be loaded. Try again.",
-      ),
+      screen.getByText("The dashboard metrics couldn't be loaded. Try again."),
     ).toBeTruthy();
   });
 

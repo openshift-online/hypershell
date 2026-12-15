@@ -1523,6 +1523,42 @@ describe("gateway shell pages", () => {
     expect(gatewayOperations.getGateway).toHaveBeenCalledTimes(2);
   });
 
+  // Verifies: WEB-GLIS-30.05
+  it("keeps the gateway alert with Retry disabled while a retry is in flight", async () => {
+    const user = userEvent.setup();
+    let rejectRetry: (reason: Error) => void = () => undefined;
+    gatewayOperations.getGateway
+      .mockRejectedValueOnce(new GatewayOperationError("unknown"))
+      .mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          rejectRetry = reject;
+        }),
+      );
+
+    renderPage(() => <GatewayPage gatewayId="gw-1" />);
+
+    const alert = await screen.findByRole("alert");
+    const retry = within(alert).getByRole<HTMLButtonElement>("button", {
+      name: "Retry",
+    });
+    await user.click(retry);
+
+    await waitFor(() => {
+      expect(retry.disabled).toBe(true);
+    });
+    expect(within(retry).getByRole("progressbar")).toBeTruthy();
+    expect(screen.queryByLabelText("Loading the gateway")).toBeNull();
+    expect(screen.getByRole("link", { name: "Go to gateways" })).toBeTruthy();
+
+    rejectRetry(new GatewayOperationError("unknown"));
+
+    await waitFor(() => {
+      expect(retry.disabled).toBe(false);
+    });
+    expect(screen.getByText("Couldn't load the gateway")).toBeTruthy();
+    expect(gatewayOperations.getGateway).toHaveBeenCalledTimes(2);
+  });
+
   // Verifies: WEB-GLIS-30.06
   it("distinguishes a denied gateway from a missing one", async () => {
     gatewayOperations.getGateway.mockRejectedValue(

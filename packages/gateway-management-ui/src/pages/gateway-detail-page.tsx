@@ -59,12 +59,14 @@ import {
 import {
   gatewayLoadFailureStatus,
   GatewayLoadState,
+  type GatewayLoadStatus,
 } from "../gateways/gateway-load-state";
 import { GatewayStatus } from "../gateways/gateway-status";
 import { AccessPage } from "../access/access-page";
 import { type ResourceTableStateChangeReason } from "../shared/resource-table";
 import { ServiceAccountsPage } from "../service-accounts/service-accounts-page";
 import { GatewayCreatedBy } from "../shared/service-account-marker";
+import { useRetry } from "../shared/use-retry";
 import { type ServiceAccountLeaveGuard } from "../service-accounts/service-account-create-dialog";
 import {
   isServiceAccountExpiringSoon,
@@ -269,6 +271,7 @@ export function GatewayPage({
     },
     refetchIntervalInBackground: false,
   });
+  const gatewayRetry = useRetry(() => gatewayQuery.refetch());
   // The Connection tab's sandbox command uses the fleet default resources
   // from the effective policies read (WEB-GLIS-11, WEB-GLIS-26.02).
   const connectionPoliciesQuery = useQuery({
@@ -289,21 +292,25 @@ export function GatewayPage({
   const visibleGateway = gateway ?? gatewayQuery.data;
 
   // Without the gateway record the page shows only the load state and a link
-  // back to the gateway list: no heading, tabs, or actions (WEB-GLIS-30).
+  // back to the gateway list: no heading, tabs, or actions (WEB-GLIS-30). A
+  // Retry refetch resets the query to pending, so the recoverable state stays
+  // until the refetch settles; only the first request shows the spinner.
   if (!visibleGateway) {
+    let detailLoadStatus: GatewayLoadStatus = "not-found";
+    if (gatewayQuery.isError) {
+      detailLoadStatus = gatewayLoadFailureStatus("detail", gatewayQuery.error);
+    } else if (gatewayRetry.isRetrying) {
+      detailLoadStatus = "recoverable";
+    } else if (gatewayQuery.isPending) {
+      detailLoadStatus = "loading";
+    }
     return (
       <PageSection hasBodyWrapper={false} isFilled variant="secondary">
         <GatewayLoadState
-          isRetrying={gatewayQuery.isFetching}
-          onRetry={() => gatewayQuery.refetch()}
+          isRetrying={gatewayRetry.isRetrying}
+          onRetry={gatewayRetry.retry}
           page="detail"
-          status={
-            gatewayQuery.isError
-              ? gatewayLoadFailureStatus("detail", gatewayQuery.error)
-              : gatewayQuery.isPending
-                ? "loading"
-                : "not-found"
-          }
+          status={detailLoadStatus}
         />
       </PageSection>
     );

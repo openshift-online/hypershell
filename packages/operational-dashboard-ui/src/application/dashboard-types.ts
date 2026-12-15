@@ -88,9 +88,7 @@ export interface OperationalMetricProvisionOutcomes {
  * - `load-failed`: the metric source failed to load.
  */
 export type DashboardMetricUnavailableReason =
-  | "no-data"
-  | "not-configured"
-  | "load-failed";
+  "no-data" | "not-configured" | "load-failed";
 
 export interface OperationalMetric {
   createdLast7Days?: string;

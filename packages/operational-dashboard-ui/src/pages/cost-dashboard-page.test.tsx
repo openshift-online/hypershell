@@ -200,9 +200,9 @@ describe("CostDashboardPage", () => {
     });
 
     // Summary, idle, and per-user widgets read the failed cost-summary route.
-    expect(
-      screen.getAllByText("This metric couldn't be loaded."),
-    ).toHaveLength(3);
+    expect(screen.getAllByText("This metric couldn't be loaded.")).toHaveLength(
+      3,
+    );
     // Top gateways has no data, but its route did not fail.
     expect(screen.getAllByText("No data is available yet.")).toHaveLength(1);
     expect(screen.queryByText("This metric isn't configured.")).toBeNull();

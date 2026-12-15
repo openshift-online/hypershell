@@ -283,109 +283,111 @@ export function ResourceTable<Row>({
 
       {banner}
 
-      {statusContent ? (
-        statusContent
-      ) : rows.length > 0 ? (
-        <>
-          <Table aria-label={ariaLabel} variant="compact">
-            <Thead>
-              <Tr>
-                {renderRowSelection ? (
-                  <Th
-                    modifier="fitContent"
-                    screenReaderText={selectionColumnLabel}
-                  />
-                ) : null}
-                {columns.map((column, columnIndex) => (
-                  <Th
-                    key={column.id}
-                    sort={
-                      column.sortable === false
-                        ? undefined
-                        : getSortParams(columnIndex)
-                    }
-                    width={column.width}
-                  >
-                    {column.label}
-                  </Th>
-                ))}
-                {renderRowAction ? (
-                  <Th screenReaderText={labels.actions} />
-                ) : null}
-              </Tr>
-            </Thead>
-            <Tbody>
-              {rows.map((row) => (
-                <Tr key={getRowKey(row)}>
+      {statusContent ??
+        (rows.length > 0 ? (
+          <>
+            <Table aria-label={ariaLabel} variant="compact">
+              <Thead>
+                <Tr>
                   {renderRowSelection ? (
-                    <Td dataLabel={selectionColumnLabel} modifier="fitContent">
-                      {renderRowSelection(row)}
-                    </Td>
+                    <Th
+                      modifier="fitContent"
+                      screenReaderText={selectionColumnLabel}
+                    />
                   ) : null}
-                  {columns.map((column) => (
-                    <Td dataLabel={column.label} key={column.id}>
-                      {column.render(row)}
-                    </Td>
+                  {columns.map((column, columnIndex) => (
+                    <Th
+                      key={column.id}
+                      sort={
+                        column.sortable === false
+                          ? undefined
+                          : getSortParams(columnIndex)
+                      }
+                      width={column.width}
+                    >
+                      {column.label}
+                    </Th>
                   ))}
                   {renderRowAction ? (
-                    <Td isActionCell modifier="fitContent">
-                      {renderRowAction(row)}
-                    </Td>
+                    <Th screenReaderText={labels.actions} />
                   ) : null}
                 </Tr>
-              ))}
-            </Tbody>
-          </Table>
-          {/* Bottom pagination for long lists (WEB-GLIS-02.03) */}
-          {showBottomPagination ? (
-            <div className={styles.bottomPagination}>
-              <Pagination
-                isCompact
-                itemCount={itemCount}
-                onSetPage={(_event, nextPage) => {
-                  onStateChange({ ...state, page: nextPage }, "page");
-                }}
-                onPerPageSelect={(_event, nextPageSize) => {
-                  onStateChange(
-                    { ...state, page: 1, pageSize: nextPageSize },
-                    "page-size",
-                  );
-                }}
-                page={state.page}
-                perPage={state.pageSize}
-                perPageOptions={pageSizeOptions.map((value) => ({
-                  title: String(value),
-                  value,
-                }))}
-                titles={{
-                  paginationAriaLabel: `${ariaLabel} bottom pagination`,
-                }}
-                variant="bottom"
-                widgetId={`${id}-bottom-pagination`}
-              />
-            </div>
-          ) : null}
-        </>
-      ) : (
-        <EmptyState
-          headingLevel="h2"
-          titleText={hasFilter ? labels.noResultsTitle : labels.emptyTitle}
-          variant={EmptyStateVariant.sm}
-        >
-          <EmptyStateBody>
-            {hasFilter ? labels.noResultsBody : labels.emptyBody}
-          </EmptyStateBody>
-          {hasFilter ? (
-            <Button onClick={clearFilter} variant="link">
-              {labels.clearFilters}
-            </Button>
-          ) : emptyAction ? (
-            <EmptyStateFooter>
-              <EmptyStateActions>{emptyAction}</EmptyStateActions>
-            </EmptyStateFooter>
-          ) : null}
-        </EmptyState>
-      )}
+              </Thead>
+              <Tbody>
+                {rows.map((row) => (
+                  <Tr key={getRowKey(row)}>
+                    {renderRowSelection ? (
+                      <Td
+                        dataLabel={selectionColumnLabel}
+                        modifier="fitContent"
+                      >
+                        {renderRowSelection(row)}
+                      </Td>
+                    ) : null}
+                    {columns.map((column) => (
+                      <Td dataLabel={column.label} key={column.id}>
+                        {column.render(row)}
+                      </Td>
+                    ))}
+                    {renderRowAction ? (
+                      <Td isActionCell modifier="fitContent">
+                        {renderRowAction(row)}
+                      </Td>
+                    ) : null}
+                  </Tr>
+                ))}
+              </Tbody>
+            </Table>
+            {/* Bottom pagination for long lists (WEB-GLIS-02.03) */}
+            {showBottomPagination ? (
+              <div className={styles.bottomPagination}>
+                <Pagination
+                  isCompact
+                  itemCount={itemCount}
+                  onSetPage={(_event, nextPage) => {
+                    onStateChange({ ...state, page: nextPage }, "page");
+                  }}
+                  onPerPageSelect={(_event, nextPageSize) => {
+                    onStateChange(
+                      { ...state, page: 1, pageSize: nextPageSize },
+                      "page-size",
+                    );
+                  }}
+                  page={state.page}
+                  perPage={state.pageSize}
+                  perPageOptions={pageSizeOptions.map((value) => ({
+                    title: String(value),
+                    value,
+                  }))}
+                  titles={{
+                    paginationAriaLabel: `${ariaLabel} bottom pagination`,
+                  }}
+                  variant="bottom"
+                  widgetId={`${id}-bottom-pagination`}
+                />
+              </div>
+            ) : null}
+          </>
+        ) : (
+          <EmptyState
+            headingLevel="h2"
+            titleText={hasFilter ? labels.noResultsTitle : labels.emptyTitle}
+            variant={EmptyStateVariant.sm}
+          >
+            <EmptyStateBody>
+              {hasFilter ? labels.noResultsBody : labels.emptyBody}
+            </EmptyStateBody>
+            {hasFilter ? (
+              <Button onClick={clearFilter} variant="link">
+                {labels.clearFilters}
+              </Button>
+            ) : emptyAction ? (
+              <EmptyStateFooter>
+                <EmptyStateActions>{emptyAction}</EmptyStateActions>
+              </EmptyStateFooter>
+            ) : null}
+          </EmptyState>
+        ))}
     </>
   );
 }
