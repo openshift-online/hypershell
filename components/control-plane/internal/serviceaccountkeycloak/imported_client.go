@@ -68,24 +68,30 @@ func telemetryScopeMappers() []managedProtocolMapper {
 	return mappers
 }
 
-// KubernetesIdentityProviderExists reads the realm identity provider
-// "kubernetes". Only a 404 means absent; every other failure is an error.
-func (c *Client) KubernetesIdentityProviderExists(ctx context.Context) (bool, error) {
-	if !c.Configured() {
-		return false, errors.New("keycloak service-account provisioner is not configured")
+// identityProviderRefusal reports whether a 400 Bad Request body of a client
+// write names the kubernetes identity provider or the jwt.credential.issuer
+// attribute (PLAT-PSA-29). The body is matched as text, so that a change of the
+// JSON error field names keeps working. Keycloak 26.7 does not validate the
+// issuer alias when it stores a federated-jwt client, so there a missing
+// provider fails closed at the first federated exchange instead; this branch
+// keeps a Keycloak that refuses the write on the defined outcome.
+func identityProviderRefusal(status int, body []byte) bool {
+	if status != http.StatusBadRequest {
+		return false
 	}
-	_, status, err := c.admin(ctx, http.MethodGet, fmt.Sprintf("/admin/realms/%s/identity-provider/instances/%s", c.realm, url.PathEscape(KubernetesIdentityProviderAlias)), nil)
-	if err != nil {
-		return false, fmt.Errorf("read %s identity provider: %w", KubernetesIdentityProviderAlias, err)
+	text := strings.ToLower(string(body))
+	if strings.Contains(text, jwtCredentialIssuerAttribute) {
+		return true
 	}
-	switch status {
-	case http.StatusOK:
-		return true, nil
-	case http.StatusNotFound:
-		return false, nil
-	default:
-		return false, statusError("read "+KubernetesIdentityProviderAlias+" identity provider", status)
+	if !strings.Contains(text, KubernetesIdentityProviderAlias) {
+		return false
 	}
+	for _, name := range []string{"identity provider", "identity-provider", "identityprovider"} {
+		if strings.Contains(text, name) {
+			return true
+		}
+	}
+	return false
 }
 
 // EnsureTelemetryScope creates or converges the realm client scope
@@ -240,13 +246,9 @@ func (c *Client) ConvergeImportedClient(ctx context.Context, spec ImportedClient
 		}
 	}()
 
-	exists, err := c.KubernetesIdentityProviderExists(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if !exists {
-		return nil, ErrIdentityProviderMissing
-	}
+	// The realm kubernetes identity provider is not read: a missing provider
+	// shows as a refused client write (ErrIdentityProviderMissing), or fails
+	// closed at the first federated exchange (PLAT-PSA-29).
 
 	// Check the origin before any write, so that a client of the other origin
 	// changes nothing.
@@ -306,7 +308,9 @@ func (c *Client) ConvergeImportedClient(ctx context.Context, spec ImportedClient
 		return nil, fmt.Errorf("set service-account realm role: %w", err)
 	}
 	if created && spec.Enabled {
-		if err := c.setEnabled(ctx, clientUUID, true); err != nil {
+		// The enable is a full write of the client representation, so it
+		// recognises an identity-provider refusal like the first write.
+		if err := c.restoreImportedClient(ctx, clientUUID, spec); err != nil {
 			return nil, fmt.Errorf("enable imported platform service-account client: %w", err)
 		}
 	}
@@ -378,9 +382,12 @@ func (c *Client) createImportedClient(ctx context.Context, spec ImportedClientSp
 		return nil, false, fmt.Errorf("encode client: %w", err)
 	}
 	clientID := PlatformServiceAccountClientIDPrefix + spec.AccountID
-	_, status, headers, err := c.adminRaw(ctx, http.MethodPost, fmt.Sprintf("/admin/realms/%s/clients", c.realm), body)
+	responseBody, status, headers, err := c.adminRaw(ctx, http.MethodPost, fmt.Sprintf("/admin/realms/%s/clients", c.realm), body)
 	if err != nil {
 		return nil, false, fmt.Errorf("create imported platform service-account client: %w", err)
+	}
+	if identityProviderRefusal(status, responseBody) {
+		return nil, false, fmt.Errorf("create client %s: %w", clientID, ErrIdentityProviderMissing)
 	}
 	switch status {
 	case http.StatusCreated:
@@ -459,12 +466,15 @@ func (c *Client) restoreImportedClient(ctx context.Context, clientUUID string, s
 	if err != nil {
 		return fmt.Errorf("encode client: %w", err)
 	}
-	_, status, err = c.admin(ctx, http.MethodPut, path, payload)
+	responseBody, status, err := c.admin(ctx, http.MethodPut, path, payload)
 	if err != nil {
 		return err
 	}
 	if status == http.StatusNotFound {
 		return ErrNotFound
+	}
+	if identityProviderRefusal(status, responseBody) {
+		return ErrIdentityProviderMissing
 	}
 	if status >= 300 {
 		return statusError("restore imported platform service-account client", status)
