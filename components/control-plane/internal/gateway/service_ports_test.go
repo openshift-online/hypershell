@@ -39,15 +39,6 @@ func serviceValuesBuilders() map[string]*helm.ValuesBuilder {
 		Name:    "openshell-deadbeefdeadbeef",
 		Gateway: GatewayConfig{WorkspaceMode: "shared", Image: "quay.io/test/gateway:v1"},
 	}
-	operator := NamespaceConfig{
-		Name:    "openshell-deadbeefdeadbeef",
-		Gateway: GatewayConfig{WorkspaceMode: "operator", Image: "quay.io/test/gateway:v1"},
-	}
-	operatorOpts := ReconcileOpts{
-		HasCertManager:            true,
-		OperatorWorkspace:         &helm.OperatorWorkspaceConfig{NamespaceLabelKey: "hypershell.io/gateway"},
-		OperatorNamespaceLabelKey: "hypershell.io/gateway",
-	}
 	fullOpts := ReconcileOpts{
 		HasCertManager:        true,
 		IsOpenShift:           true,
@@ -60,7 +51,6 @@ func serviceValuesBuilders() map[string]*helm.ValuesBuilder {
 		"managed":                         newValuesBuilder(managed, ReconcileOpts{HasCertManager: true}, false, false, ""),
 		"managed with deployment options": newValuesBuilder(managed, fullOpts, true, true, "extra-ca"),
 		"shared":                          newValuesBuilder(shared, ReconcileOpts{HasCertManager: true}, false, false, ""),
-		"operator":                        newValuesBuilder(operator, operatorOpts, false, false, ""),
 	}
 }
 

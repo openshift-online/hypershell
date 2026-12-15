@@ -14,7 +14,7 @@
 const pageSize = 100;
 const accessConcurrency = 8;
 
-export type WorkspaceMode = "managed" | "operator" | "shared";
+export type WorkspaceMode = "managed" | "shared";
 export type GatewayAccessRole = "admin" | "owner" | "user";
 
 export interface CostGateway {
@@ -84,7 +84,7 @@ async function getJson<T>(
 }
 
 function workspaceMode(value: string | undefined): WorkspaceMode {
-  return value === "shared" || value === "operator" ? value : "managed";
+  return value === "shared" ? value : "managed";
 }
 
 /** List the gateways visible to the caller (every gateway for an admin). */

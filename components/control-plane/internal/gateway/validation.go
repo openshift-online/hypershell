@@ -84,9 +84,9 @@ func ValidateGatewayConfig(config GatewayConfig) error {
 	// fall back to the chart default (openshell-gateway.spec.md, "Gateway
 	// Workspace Mode").
 	switch config.WorkspaceMode {
-	case "shared", "managed", "operator":
+	case "shared", "managed":
 	default:
-		return fmt.Errorf("invalid workspaceMode %q: must be one of shared, managed, operator", config.WorkspaceMode)
+		return fmt.Errorf("invalid workspaceMode %q: must be one of shared, managed", config.WorkspaceMode)
 	}
 
 	for i, dns := range config.ServerDnsNames {

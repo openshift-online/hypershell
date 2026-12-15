@@ -111,11 +111,10 @@ func TestRESTCreatePinnedClusterRequiresAdmin(t *testing.T) {
 			lookup := fakeBindingLookup{bindings: pinGateBindings(tc.roles...)}
 			clusters := &recordingClusterLookup{}
 			h := gatewayHandler{
-				clusters:          clusters.lookup,
-				enforceRBAC:       true,
-				dedicatedRoute:    newDedicatedRouteAuthorizer(lookup, true),
-				operatorWorkspace: newOperatorWorkspaceAuthorizer(lookup, true),
-				clusterTargeting:  newClusterTargetingAuthorizer(lookup, true),
+				clusters:         clusters.lookup,
+				enforceRBAC:      true,
+				dedicatedRoute:   newDedicatedRouteAuthorizer(lookup, true),
+				clusterTargeting: newClusterTargetingAuthorizer(lookup, true),
 			}
 			body := bytes.NewBufferString(`{"name":"pinned","cluster_id":"cluster-1"}`)
 			req := httptest.NewRequest(http.MethodPost, "/api/hypershell/v1/gateways", body).WithContext(pinGateUser())
@@ -153,10 +152,9 @@ func TestGRPCCreatePinnedClusterRequiresAdmin(t *testing.T) {
 			lookup := fakeBindingLookup{bindings: pinGateBindings(tc.roles...)}
 			clusters := &recordingClusterLookup{}
 			h := &gatewayGRPCHandler{
-				clusters:          clusters.lookup,
-				dedicatedRoute:    newDedicatedRouteAuthorizer(lookup, true),
-				operatorWorkspace: newOperatorWorkspaceAuthorizer(lookup, true),
-				clusterTargeting:  newClusterTargetingAuthorizer(lookup, true),
+				clusters:         clusters.lookup,
+				dedicatedRoute:   newDedicatedRouteAuthorizer(lookup, true),
+				clusterTargeting: newClusterTargetingAuthorizer(lookup, true),
 			}
 			_, err := h.CreateGateway(pinGateUser(), &pb.CreateGatewayRequest{Name: "pinned", ClusterId: "cluster-1"})
 			if status.Code(err) != tc.wantCode {

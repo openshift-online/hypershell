@@ -11,18 +11,16 @@ import (
 
 // ConvertGateway maps a user create request to a Gateway model. The create contract is
 // restricted to the user-writable allowlist -- name, plus placement/cluster_id resolved
-// by the handler before persistence, the create-only dedicated_route request, and the
-// create-only workspace_mode operator opt-in (PLAT-DATA-23 / OSG-OPWS-01). Every other
-// gateway field is platform-managed and set only by the control plane, so none is copied
-// here. The workspace_mode value is validated and entitlement-gated downstream (the
-// operator authorizer and the service funnel).
+// by the handler before persistence, and the create-only dedicated_route request
+// (PLAT-DATA-23). Every other gateway field is platform-managed and set only by the
+// control plane, so none is copied here.
 func ConvertGateway(gateway openapi.GatewayCreateRequest) *Gateway {
 	// additional_ca_bundle is the one workload-relevant field on the create
-	// allowlist besides name/placement/dedicated_route/workspace_mode
+	// allowlist besides name/placement/dedicated_route
 	// (PLAT-DATA-23): user-authored trust material, validated by the handler
 	// before persistence. The property is nullable: an explicit null and an
 	// omitted field both resolve to no user trust.
-	return &Gateway{Name: gateway.Name, DedicatedRoute: gateway.DedicatedRoute, WorkspaceMode: gateway.WorkspaceMode, AdditionalCABundle: gateway.AdditionalCaBundle.Get()}
+	return &Gateway{Name: gateway.Name, DedicatedRoute: gateway.DedicatedRoute, AdditionalCABundle: gateway.AdditionalCaBundle.Get()}
 }
 
 // PresentGateway converts a Gateway model to its REST representation.

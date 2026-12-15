@@ -180,14 +180,6 @@ var builtInRoleSeeds = []roleSeed{
 		},
 	},
 	{
-		Name:        RoleGatewayOperatorWorkspaceCreator,
-		DisplayName: "Gateway Operator Workspace Creator",
-		Description: "Allows selecting operator workspace mode at gateway create; operator mode gives a trusted external operator ownership of the gateway's workspace namespaces, so it is not granted to every gateway:creator.",
-		Permissions: map[string]interface{}{
-			"gateways": []string{"request_operator_workspace"},
-		},
-	},
-	{
 		Name:        RoleGatewayClusterTargeting,
 		DisplayName: gatewayClusterTargetingDisplayName,
 		Description: gatewayClusterTargetingDescription,
@@ -448,16 +440,13 @@ func migrationAddGatewayDedicatedRouteCreatorRole() *gormigrate.Migration {
 	}
 }
 
-// migrationAddGatewayOperatorWorkspaceCreatorRole seeds the
-// gateway:operator-workspace-creator built-in role idempotently (SEC-RBAC-28).
-// It is a platform-wide (global-scope) entitlement that gates selecting
-// operator workspace mode at gateway create (GatewayCreateRequest.workspace_mode
-// = operator, OSG-OPWS-01); operator mode widens a gateway's access to external,
-// operator-owned namespaces, so it is separate from gateway:creator. Like
-// platform:admin and gateway:dedicated-route-creator it is JWT-synced (assigned
-// through the identity provider), and no existing binding is touched. Re-running
-// is safe: an existing row short-circuits.
+// migrationAddGatewayOperatorWorkspaceCreatorRole seeded the
+// gateway:operator-workspace-creator built-in role, which entitled a caller to
+// select the since-removed operator workspace mode at gateway create.
+// migrationRemoveGatewayOperatorWorkspaceCreatorRole deletes it again; this
+// migration stays so recorded migration IDs keep their history.
 func migrationAddGatewayOperatorWorkspaceCreatorRole() *gormigrate.Migration {
+	const retiredRoleGatewayOperatorWorkspaceCreator = "gateway:operator-workspace-creator"
 	type Role struct {
 		db.Model
 		Name        string `gorm:"uniqueIndex"`
@@ -471,28 +460,28 @@ func migrationAddGatewayOperatorWorkspaceCreatorRole() *gormigrate.Migration {
 		ID: "2026111000000002",
 		Migrate: func(tx *gorm.DB) error {
 			var existing Role
-			lookupErr := tx.Where("name = ?", RoleGatewayOperatorWorkspaceCreator).First(&existing).Error
+			lookupErr := tx.Where("name = ?", retiredRoleGatewayOperatorWorkspaceCreator).First(&existing).Error
 			if lookupErr == nil {
 				return nil
 			}
 			// Only a missing row means "seed it"; a real lookup failure must not be
 			// swallowed into a duplicate-key create error.
 			if !stderrors.Is(lookupErr, gorm.ErrRecordNotFound) {
-				return fmt.Errorf("look up role %s: %w", RoleGatewayOperatorWorkspaceCreator, lookupErr)
+				return fmt.Errorf("look up role %s: %w", retiredRoleGatewayOperatorWorkspaceCreator, lookupErr)
 			}
 			permissions := map[string]interface{}{
 				"gateways": []string{"request_operator_workspace"},
 			}
 			permJSON, err := json.Marshal(permissions)
 			if err != nil {
-				return fmt.Errorf("marshal permissions for %s: %w", RoleGatewayOperatorWorkspaceCreator, err)
+				return fmt.Errorf("marshal permissions for %s: %w", retiredRoleGatewayOperatorWorkspaceCreator, err)
 			}
 			permStr := string(permJSON)
 			displayName := "Gateway Operator Workspace Creator"
 			description := "Allows selecting operator workspace mode at gateway create; operator mode gives a trusted external operator ownership of the gateway's workspace namespaces, so it is not granted to every gateway:creator."
 			role := Role{
 				Model:       db.Model{ID: api.NewID()},
-				Name:        RoleGatewayOperatorWorkspaceCreator,
+				Name:        retiredRoleGatewayOperatorWorkspaceCreator,
 				DisplayName: &displayName,
 				Description: &description,
 				Permissions: &permStr,
@@ -501,7 +490,7 @@ func migrationAddGatewayOperatorWorkspaceCreatorRole() *gormigrate.Migration {
 			return tx.Create(&role).Error
 		},
 		Rollback: func(tx *gorm.DB) error {
-			return tx.Where("name = ?", RoleGatewayOperatorWorkspaceCreator).Delete(&Role{}).Error
+			return tx.Where("name = ?", retiredRoleGatewayOperatorWorkspaceCreator).Delete(&Role{}).Error
 		},
 	}
 }
@@ -879,6 +868,30 @@ func migrationAddDashboardViewerRole() *gormigrate.Migration {
 		},
 		Rollback: func(tx *gorm.DB) error {
 			return tx.Where("name = ?", RoleDashboardViewer).Delete(&Role{}).Error
+		},
+	}
+}
+
+// migrationRemoveGatewayOperatorWorkspaceCreatorRole deletes the retired
+// gateway:operator-workspace-creator role and every binding of it. The gateway
+// operator workspace mode it entitled was removed, so the role grants nothing.
+// The bindings go first because they reference the role by id. Rollback
+// re-seeds nothing: migrationAddGatewayOperatorWorkspaceCreatorRole owns the seed.
+func migrationRemoveGatewayOperatorWorkspaceCreatorRole() *gormigrate.Migration {
+	const retiredRole = "gateway:operator-workspace-creator"
+	return &gormigrate.Migration{
+		ID: "2026121512000101",
+		Migrate: func(tx *gorm.DB) error {
+			if err := tx.Exec("DELETE FROM role_bindings WHERE role_id IN (SELECT id FROM roles WHERE name = ?)", retiredRole).Error; err != nil {
+				return fmt.Errorf("delete bindings of role %s: %w", retiredRole, err)
+			}
+			if err := tx.Exec("DELETE FROM roles WHERE name = ?", retiredRole).Error; err != nil {
+				return fmt.Errorf("delete role %s: %w", retiredRole, err)
+			}
+			return nil
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return nil
 		},
 	}
 }

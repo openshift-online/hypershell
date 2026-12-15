@@ -30,9 +30,7 @@ func ParseAllowedPodLabels(raw string) ([]string, error) {
 }
 
 // validateAllowedPodLabels rejects a pattern that is neither a Kubernetes
-// qualified label name nor a `<DNS-1123 subdomain>/*` prefix. The same rule
-// validates the operator trust configuration (OSG-OPWS-08) and the
-// deployment-wide setting, so an administrator sees one vocabulary.
+// qualified label name nor a `<DNS-1123 subdomain>/*` prefix.
 func validateAllowedPodLabels(labels []string) error {
 	for _, label := range labels {
 		name := strings.TrimSuffix(label, "/*")

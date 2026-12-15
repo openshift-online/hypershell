@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/environments"
 )
 
@@ -83,62 +84,73 @@ func TestDedicatedRouteCreatorRoleSeedIsIdempotent(t *testing.T) {
 	}
 }
 
-// TestOperatorWorkspaceCreatorRoleSeedIsIdempotent proves the built-in role
-// migration creates gateway:operator-workspace-creator with the expected built-in
-// properties, that re-running it is a no-op, that the runtime seed list covers it,
-// and that it is JWT-synced (SEC-RBAC-28).
-func TestOperatorWorkspaceCreatorRoleSeedIsIdempotent(t *testing.T) {
+// TestRemoveOperatorWorkspaceCreatorRole proves the removal migration deletes
+// the retired gateway:operator-workspace-creator role together with its
+// bindings, leaves other bindings alone, and is safe to re-run.
+func TestRemoveOperatorWorkspaceCreatorRole(t *testing.T) {
 	env := environments.Environment()
 	if env == nil || env.Database.SessionFactory == nil {
 		t.Fatal("test environment is not initialized")
 	}
 	session := env.Database.SessionFactory.New(context.Background())
+	const retired = "gateway:operator-workspace-creator"
 
-	if err := session.Unscoped().Where("name = ?", RoleGatewayOperatorWorkspaceCreator).Delete(&Role{}).Error; err != nil {
-		t.Fatalf("clear the seeded role: %s", err)
+	// Re-create the retired role through its original seed migration, as a
+	// deployment that ran it before the removal would have it.
+	if err := session.Unscoped().Where("name = ?", retired).Delete(&Role{}).Error; err != nil {
+		t.Fatalf("clear the retired role: %s", err)
 	}
-
-	migration := migrationAddGatewayOperatorWorkspaceCreatorRole()
-	if err := migration.Migrate(session); err != nil {
-		t.Fatalf("first migration run: %s", err)
+	if err := migrationAddGatewayOperatorWorkspaceCreatorRole().Migrate(session); err != nil {
+		t.Fatalf("seed the retired role: %s", err)
 	}
-	if err := migration.Migrate(session); err != nil {
-		t.Fatalf("second migration run must be a no-op: %s", err)
-	}
-
-	var seeded []Role
-	if err := session.Where("name = ?", RoleGatewayOperatorWorkspaceCreator).Find(&seeded).Error; err != nil {
+	var seeded Role
+	if err := session.Where("name = ?", retired).First(&seeded).Error; err != nil {
 		t.Fatalf("read the seeded role: %s", err)
 	}
-	if len(seeded) != 1 {
-		t.Fatalf("seeded role rows = %d, want exactly 1", len(seeded))
+	var kept Role
+	if err := session.Where("name = ?", RoleGatewayCreator).First(&kept).Error; err != nil {
+		t.Fatalf("read %s: %s", RoleGatewayCreator, err)
 	}
-	role := seeded[0]
-	if !role.BuiltIn {
-		t.Error("seeded role must be built-in")
-	}
-	if role.DisplayName == nil || *role.DisplayName == "" {
-		t.Error("seeded role must have a display name")
-	}
-	if role.Description == nil || !strings.Contains(*role.Description, "operator") {
-		t.Errorf("seeded role description must explain the entitlement, got %v", role.Description)
-	}
-	if role.Permissions == nil || !strings.Contains(*role.Permissions, "request_operator_workspace") {
-		t.Errorf("seeded role permissions must carry the marker permission, got %v", role.Permissions)
-	}
-
-	found := false
-	for _, seed := range builtInRoleSeeds {
-		if seed.Name == RoleGatewayOperatorWorkspaceCreator {
-			found = true
+	retiredBinding, keptBinding := api.NewID(), api.NewID()
+	for _, b := range []struct{ id, roleID string }{{retiredBinding, seeded.ID}, {keptBinding, kept.ID}} {
+		if err := session.Exec("INSERT INTO role_bindings (id, created_at, updated_at, role_id, scope) VALUES (?, now(), now(), ?, 'global')", b.id, b.roleID).Error; err != nil {
+			t.Fatalf("insert binding: %s", err)
 		}
 	}
-	if !found {
-		t.Errorf("builtInRoleSeeds must include %s", RoleGatewayOperatorWorkspaceCreator)
+	t.Cleanup(func() {
+		session.Exec("DELETE FROM role_bindings WHERE id IN (?, ?)", retiredBinding, keptBinding)
+	})
+
+	migration := migrationRemoveGatewayOperatorWorkspaceCreatorRole()
+	for run := 1; run <= 2; run++ {
+		if err := migration.Migrate(session); err != nil {
+			t.Fatalf("removal migration run %d: %s", run, err)
+		}
 	}
 
-	if !JWTSyncedRoles[RoleGatewayOperatorWorkspaceCreator] {
-		t.Errorf("%s must be JWT-synced", RoleGatewayOperatorWorkspaceCreator)
+	count := func(query string, args ...interface{}) int64 {
+		var n int64
+		if err := session.Raw(query, args...).Scan(&n).Error; err != nil {
+			t.Fatalf("count: %s", err)
+		}
+		return n
+	}
+	if n := count("SELECT count(*) FROM roles WHERE name = ?", retired); n != 0 {
+		t.Errorf("retired role rows = %d, want 0", n)
+	}
+	if n := count("SELECT count(*) FROM role_bindings WHERE id = ?", retiredBinding); n != 0 {
+		t.Errorf("bindings of the retired role = %d, want 0", n)
+	}
+	if n := count("SELECT count(*) FROM role_bindings WHERE id = ?", keptBinding); n != 1 {
+		t.Errorf("binding of %s = %d, want 1 (untouched)", RoleGatewayCreator, n)
+	}
+	for _, seed := range builtInRoleSeeds {
+		if seed.Name == retired {
+			t.Errorf("builtInRoleSeeds must not include %s", retired)
+		}
+	}
+	if JWTSyncedRoles[retired] {
+		t.Errorf("%s must not be JWT-synced", retired)
 	}
 }
 

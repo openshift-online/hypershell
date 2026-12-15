@@ -65,4 +65,5 @@ func init() {
 	db.RegisterMigration(migrationAddPlatformPolicyAdminRole())
 	db.RegisterMigration(migrationAddGatewayClusterTargetingRole())
 	db.RegisterMigration(migrationAddDashboardViewerRole())
+	db.RegisterMigration(migrationRemoveGatewayOperatorWorkspaceCreatorRole())
 }
