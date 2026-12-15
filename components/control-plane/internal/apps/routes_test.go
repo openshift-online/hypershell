@@ -492,3 +492,34 @@ func TestPolicyAcceptanceBeforeAndAfterAttachment(t *testing.T) {
 		})
 	}
 }
+
+// Verifies: OSG-SVCX-25.01, OSG-SVCX-25.03, OSG-SVCX-25.05
+func TestWaitForAppliedWithdrawal(t *testing.T) {
+	g := testGateway()
+	s := testService(g, "web", "10.0.0.2")
+	k := newCluster(t, trustSecret(g))
+	f := confirmedFor(g, s)
+	in := &ingress{cfg: testConfig(), d: k, confirm: f, authzCA: "ca"}
+	ctx := t.Context()
+	if res, err := in.reconcileGateway(ctx, g, []appService{s}, true); err != nil || !res.Served[s.Host] {
+		t.Fatalf("setup: %v %v", res, err)
+	}
+	f.state.Routes = map[string]bool{s.Host: true}
+	k.ClearActions()
+	if _, err := in.reconcileGateway(ctx, g, nil, false); err == nil {
+		t.Fatal("removed controls before replica drained")
+	}
+	if err := in.cleanup(ctx, map[string]bool{}); err == nil {
+		t.Fatal("orphan cleanup skipped active replica")
+	}
+	if w := k.writes(); len(w) != 1 || w[0] != "delete httproutes/"+serviceObjectName(s.Host) {
+		t.Fatalf("unexpected writes while draining: %v", w)
+	}
+	f.state.Routes = nil
+	if _, err := in.reconcileGateway(ctx, g, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if indexOf(k.writes(), "delete envoyfilters/"+gatewayFilterName(g.GatewayNamespace)) < 0 {
+		t.Fatal("did not resume filter release")
+	}
+}

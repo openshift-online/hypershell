@@ -41,7 +41,7 @@ func activeEnvoyConfig(ctx context.Context, config *rest.Config, endpoint *url.U
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 	configs := []json.RawMessage{}
-	for n, resource := range []string{"dynamic_listeners", "dynamic_active_clusters"} {
+	for n, resource := range []string{"dynamic_listeners", "dynamic_active_clusters", "dynamic_route_configs"} {
 		h := http.Header{}
 		h.Set(v1.StreamType, v1.StreamTypeError)
 		h.Set(v1.PortHeader, "15000")
@@ -93,6 +93,7 @@ func readActiveResources(ctx context.Context, stream io.ReadWriter, resource str
 			ActiveState *struct {
 				Listener json.RawMessage `json:"listener"`
 			} `json:"active_state"`
+			Route   json.RawMessage `json:"route_config"`
 			Cluster json.RawMessage `json:"cluster"`
 		} `json:"configs"`
 	}
@@ -103,6 +104,9 @@ func readActiveResources(ctx context.Context, stream io.ReadWriter, resource str
 	for _, entry := range response.Configs {
 		if resource == "dynamic_listeners" && entry.ActiveState != nil && len(entry.ActiveState.Listener) > 0 {
 			result = append(result, entry.ActiveState.Listener)
+		}
+		if resource == "dynamic_route_configs" && len(entry.Route) > 0 {
+			result = append(result, entry.Route)
 		}
 		if resource == "dynamic_active_clusters" && len(entry.Cluster) > 0 {
 			result = append(result, entry.Cluster)
@@ -123,10 +127,18 @@ func parseEnvoyDump(raw []byte, cfg Config) (EnvoyState, error) {
 	if err := json.Unmarshal(raw, &dump); err != nil {
 		return EnvoyState{}, err
 	}
-	state := EnvoyState{Upstreams: map[string]bool{}}
+	state := EnvoyState{Routes: map[string]bool{}, Upstreams: map[string]bool{}}
 	authz := authzService + "." + cfg.SystemNamespace
 	checked, chains := false, 0
 	for _, obj := range dump.Configs {
+		for _, vh := range entries(obj, "virtual_hosts") {
+			for _, domain := range entries(vh, "domains") {
+				host, _ := domain.(string)
+				if strings.HasSuffix(host, "."+cfg.Domain) {
+					state.Routes[host] = true
+				}
+			}
+		}
 		if nested(obj, "address", "socket_address", "port_value") == float64(443) {
 			for _, chain := range entries(obj, "filter_chains") {
 				names := entries(chain, "filter_chain_match", "server_names")
