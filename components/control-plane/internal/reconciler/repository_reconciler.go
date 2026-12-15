@@ -445,7 +445,8 @@ func (r *RepositoryReconciler) listRepositories(ctx context.Context) ([]*pb.Repo
 // of the report of the same pass, and only when the response shows the
 // Repository Verified at that commit. A Superseded or Expired registration gets
 // no forge read and imports nothing. During a core rate-limit backoff the pass
-// is postponed, with no forge read and no report, and runs when it ends.
+// makes no forge read, a verification pass sends a READ_FAILED report with
+// failed_read NONE, and the pass is postponed and runs when the backoff ends.
 func (r *RepositoryReconciler) reconcileRepository(ctx context.Context, repo *pb.Repository, opts passOptions) error {
 	repoID := repo.GetMetadata().GetId()
 	if repoID == "" {
@@ -496,6 +497,10 @@ func (r *RepositoryReconciler) reconcileLocked(ctx context.Context, repoID strin
 		// holds; it does not depend on the report (CTRL-CORE-06.20).
 		postponed, importErr := r.importContent(ctx, repo, token, opts.force, r.heldSource(repo))
 		if postponed {
+			// The import read met a core rate limit, so the verification reads
+			// of this pass would start in the backoff: answer with a failed
+			// check and run the pass when the backoff ends.
+			r.reportInBackoff(ctx, repo, opts)
 			r.postpone(repo, opts)
 			return nil
 		}
