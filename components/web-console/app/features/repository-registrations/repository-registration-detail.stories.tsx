@@ -124,6 +124,24 @@ export const AddTheFile: Story = {
   name: "Add the file",
 };
 
+export const AddTheFileManually: Story = {
+  args: { repository: base },
+  name: "Add the file manually",
+  play: async ({ canvasElement }) => {
+    // Expands the manual alternative, which holds the file content
+    // (WEB-REPO-06.06).
+    const canvas = within(canvasElement);
+    const toggle = await canvas.findByRole("button", {
+      name: "Add the file manually",
+    });
+    await userEvent.click(toggle);
+    await expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    await expect(
+      canvas.getByRole("button", { name: "Copy the file content" }),
+    ).toBeVisible();
+  },
+};
+
 export const AddTheFileInObserve: Story = {
   args: {
     repository: {

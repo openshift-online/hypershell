@@ -726,9 +726,12 @@ function LoadedDetailPage({
             </StackItem>
           )}
           <StackItem>
+            {/* Keyed by registration: the expanded state of its sections
+                belongs to one registration (WEB-REPO-06, "Alternatives"). */}
             <RepositoryRegistrationGuidance
               deleteAction={guidanceDeleteAction}
               guidance={guidance}
+              key={repository.id}
               repository={repository}
               verifyNow={verifyNow}
             />

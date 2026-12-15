@@ -11,7 +11,7 @@
 
 - **Collection:** Default, Empty, Empty for a platform admin, Filtered empty, Loading, Load error, No access.
 - **Register:** Form, Validation error, Submitting, Not public, URL not canonical, Host not supported, Already verified, Already verified (not visible), Pending limit, Forge unavailable, Denied, Request failed, No response, Success.
-- **Detail:** Add the file, Add the file in observe, Change the file, Invalid file, No valid owner, Pull request open, Hidden, Not read yet, Repository problem, Disabled, Closed, Verified, Verification requested, Rate limited, Not checked yet, Last check failed, Forge credential rejected, Request not answered yet, Loading, Not found.
+- **Detail:** Add the file, Add the file manually, Add the file in observe, Change the file, Invalid file, No valid owner, Pull request open, Hidden, Not read yet, Repository problem, Disabled, Closed, Verified, Verification requested, Rate limited, Not checked yet, Last check failed, Forge credential rejected, Request not answered yet, Loading, Not found.
 - **Delete:** Allowed, Not allowed, No imported resources, Imported resources, Linked CI trusts in observe, Linked CI trusts in enforce, Refused before confirm, Impact unknown, Impact loading, Impact load error, Deleting, In use, Denied, Already deleted, Incomplete, Request failed, No response, Deleted.
 
 ---
@@ -400,7 +400,7 @@ SHALL render `last_check_message` only as React text.
 
 | Guidance kind (PLAT-DATA-45) | Content |
 | --- | --- |
-| Add the file | Ordered steps: (1) the file content in the shared read-only command block, with a copy action; (2) a link button that opens the new-file link in a new tab; (3) Verify now (WEB-REPO-07). The owners note of PLAT-DATA-45. For `AwaitingProof`, a collapsed expandable section for a repository that already has the file, with the entry in a command block with a copy action and a link that opens the edit link in a new tab. |
+| Add the file | Two ordered steps (see "Steps" below): (1) create the registration file on GitHub: a link button, the primary action of the section, that opens the new-file link in a new tab, with helper text that says that GitHub opens with the file content filled in, that a user who cannot push to the repository proposes the change as a pull request from a fork, which verifies the registration only when it is merged, and the owners note of PLAT-DATA-45; (2) request a verification: Verify now (WEB-REPO-07) with its one-hour note. Below the steps, the manual alternative: a collapsed expandable section for a user who adds the file by hand, with the file content in the shared read-only command block, a copy action, and the owners note next to the content. For `AwaitingProof`, below the manual alternative, a collapsed expandable section for a repository that already has the file, with the entry in a command block with a copy action and a link that opens the edit link in a new tab. |
 | Change the file | The reason explanation and the edit text of PLAT-DATA-45 ("Edit link"); the entry in the shared read-only command block, with a copy action; a link button that opens the edit link in a new tab; Verify now. For `InvalidRegistrationFile`, a collapsed expandable section with the file content as an example of a valid file. The owners note. |
 | Hidden | Text that says only the registrant and the owners see the file content. No content and no link. Verify now when WEB-REPO-07 allows it. |
 | Not read yet | Text that HyperShell has not read the repository yet, and Verify now. |
@@ -411,6 +411,26 @@ SHALL render `last_check_message` only as React text.
 
 The file content and the entry SHALL be shown as their exact lines (WEB-REPO-10), and
 each copy action SHALL copy exactly the shown text.
+
+**Steps.** The ordered steps SHALL be a PatternFly ordered list (`List` with
+`component="ol"`). Each step SHALL start with its title as text on the first line of
+the list item, so that the list marker aligns with the first line of the step. The
+button and the helper text of a step SHALL be stacked below the title, with the same
+left edge as the title text and a uniform vertical gap from the PatternFly spacing
+scale. In the guidance kinds without steps, the buttons, Verify now, and their helper
+text SHALL have the same left edge as the text of the section. The new-file link
+button SHALL use the PatternFly `primary` variant; Verify now and the edit link
+button SHALL use the `secondary` variant. The layout SHALL hold in the light and the
+dark theme.
+
+**Alternatives.** Each expandable section of the guidance (the manual alternative, the
+section for a repository that already has the file, and the example of a valid file)
+SHALL start collapsed when the page loads, SHALL keep the expanded state that the user
+chose while the page stays open, also when the registration refetches, and SHALL NOT
+store that state in the URL. The expanded state SHALL belong to one registration: when
+the user opens the detail page of another registration, each expandable section SHALL
+start collapsed again (source: spec review of issue #1408, from this rule and the local
+per-component state of the guidance).
 
 **Pull request.** When `pull_request` is not `null`, the section SHALL show, above the
 steps, an inline status (`patterns/inline-status.md`) that pull request `number` is open,
@@ -426,9 +446,10 @@ placeholder.
 - GIVEN the registration R1 of PLAT-DATA-45.01 on an instance in the mode `enforce`
 - WHEN user-a opens the detail page of R1
 - THEN a `warning` alert SHALL say what the Pending state blocks, with the expiry time
-- AND the command block SHALL show the file content of PLAT-DATA-45.01, and its copy action SHALL copy those exact bytes
-- AND a link button SHALL open the new-file link of PLAT-DATA-45.01 in a new tab
-- AND a collapsed section SHALL hold the entry and the edit link
+- AND the ordered list SHALL have two steps: first the step to create the file on GitHub, whose primary link button opens the new-file link of PLAT-DATA-45.01 in a new tab, then the step to request a verification, with Verify now
+- AND the helper text of the first step SHALL say that GitHub opens with the content filled in, that a user without push access gets a pull request from a fork that verifies only when it is merged, and that the users that the entry lists become the owners
+- AND the manual alternative SHALL be collapsed, its toggle SHALL expose the collapsed state, and no file content SHALL be visible
+- AND a second collapsed section SHALL hold the entry and the edit link
 
 #### Scenario: WEB-REPO-06.02 -- Observe is advisory
 
@@ -461,6 +482,24 @@ placeholder.
 - AND the mode and state alert SHALL still be the `info` alert of `observe`, the page SHALL show no `danger` alert or status, and the section SHALL still show the Add the file guidance
 - AND the Details section SHALL show Last check with the time of `last_checked_at`
 - AND for the registration R2 with `last_checked_at` `null`, the section SHALL say that HyperShell has not checked the repository yet
+
+#### Scenario: WEB-REPO-06.06 -- The manual alternative holds the file content
+
+- GIVEN the detail page of R1 of PLAT-DATA-45.01, opened by user-a
+- WHEN user-a expands the manual alternative with the keyboard
+- THEN its toggle SHALL expose the expanded state
+- AND the command block SHALL show the file content of PLAT-DATA-45.01, and its copy action SHALL copy those exact bytes
+- AND the owners note SHALL be next to the file content
+- AND the two steps SHALL keep their order, and the new-file link button SHALL stay the primary action
+- AND when R1 refetches, the manual alternative SHALL stay expanded
+
+#### Scenario: WEB-REPO-06.07 -- Another registration starts collapsed
+
+- GIVEN the detail page of R1 of PLAT-DATA-45.01, opened by user-a, with the manual alternative expanded
+- AND a registration R2 in the state `Pending` with the reason `AwaitingProof`, registered by user-a
+- WHEN user-a opens the detail page of R2 without reloading the console
+- THEN the manual alternative of R2 SHALL be collapsed, and its toggle SHALL expose the collapsed state
+- AND no file content SHALL be visible
 
 ---
 
@@ -729,7 +768,8 @@ The area SHALL meet the accessibility baseline (`standards/ui/accessibility.spec
   in name). A link whose visible text is a URL, such as the pull request link, SHALL use
   that URL as the start of its accessible name.
 - A state SHALL never be shown by color or icon alone.
-- The ordered steps of the guidance SHALL be an ordered list.
+- The ordered steps of the guidance SHALL be an ordered list, and each list marker SHALL
+  align with the first line of its step (WEB-REPO-06, "Steps").
 - The expandable sections SHALL be operable with the keyboard and SHALL expose their
   expanded state.
 - In the register form, each field SHALL have a visible label that is associated with
@@ -756,7 +796,8 @@ The area SHALL meet the accessibility baseline (`standards/ui/accessibility.spec
   and SHALL NOT take focus.
 
 At narrow widths the steps, the command blocks, the buttons, the register form fields
-and buttons, and the actions of the delete confirmation SHALL stack, and the
+and buttons, and the actions of the delete confirmation SHALL stack, and the guidance
+buttons and the helper text SHALL keep the left edge of their step text. The delete
 confirmation SHALL stay inside the viewport, with a long repository path or resource
 name wrapped, not cut off. A command block SHALL NOT insert characters or wrap a line in
 a way that changes the copied text;
@@ -766,9 +807,16 @@ region SHALL be reachable with the keyboard.
 #### Scenario: WEB-REPO-10.01 -- The file content is copied unchanged at a narrow width
 
 - GIVEN the detail page of R1 of PLAT-DATA-45.01 at a viewport width of 320 CSS pixels
-- WHEN the user copies the file content
+- WHEN the user expands the manual alternative and copies the file content
 - THEN the clipboard SHALL hold the exact file content of PLAT-DATA-45.01
 - AND a live region SHALL announce that the file content was copied
+
+#### Scenario: WEB-REPO-10.02 -- The steps align in both themes
+
+- GIVEN the detail page of R1 of PLAT-DATA-45.01, in the light theme and in the dark theme, at a desktop width and at a viewport width of 320 CSS pixels
+- WHEN the guidance steps render
+- THEN each list marker SHALL be on the first line of its step title
+- AND the button and the helper text of each step SHALL start at the left edge of the step title text
 
 ---
 
@@ -786,6 +834,9 @@ The area SHALL have component and use-case tests, run against fake adapters, for
   cases"), byte for byte;
 - the detail page for each guidance kind, in `observe` and in `enforce`, with and without
   `challenge`, and with and without `pull_request`, including a title with markup;
+- the order of the Add the file steps, the primary new-file link, the collapsed default
+  of each expandable section, also after opening another registration, and the expanded
+  manual alternative;
 - the detail states (loading, not found, load error, access denied), including the Not
   found state for a registration of another user (WEB-REPO-04.02);
 - each response row of Verify now, the countdown, the refetch and its stop conditions,
@@ -827,7 +878,10 @@ The collection page, the register form, the detail page, and the delete confirma
 SHALL have production Storybook stories for the states named in the design reference
 (the Empty story shows the register action, and the Success story shows the detail page
 of the new registration with its guidance), and SHALL pass the web-console checks, including
-accessibility and `make check-forbidden-dom-injection`. The collection page SHALL have a
+accessibility and `make check-forbidden-dom-injection`. The Add the file manually story
+SHALL show the manual alternative expanded. The stories with guidance steps or guidance
+buttons SHALL be inspected in the light and the dark theme for the alignment of
+WEB-REPO-10.02. The collection page SHALL have a
 high-volume test with a fixture of 500 registrations that asserts one list request with
 `size=20` on cold load, at most 20 rows transferred, and a longest request URL shorter
 than 2 KiB. The browser end-to-end suite of the console SHALL have one test in which a

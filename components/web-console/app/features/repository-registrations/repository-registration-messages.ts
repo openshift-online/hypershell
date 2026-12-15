@@ -762,21 +762,33 @@ export const repositoryRegistrationMessages = defineMessages({
       "It stayed Pending for 14 days. A new registration starts again.",
     description: "Body of the Expired alert.",
   },
-  stepAddFile: {
-    id: "app.repositories.guidance.stepAddFile",
-    defaultMessage: "Copy the file content.",
-    description: "Step 1 of the add-the-file guidance.",
+  stepCreateFile: {
+    id: "app.repositories.guidance.stepCreateFile",
+    defaultMessage: "Create the registration file on GitHub.",
+    description: "Title of step 1 of the add-the-file guidance.",
   },
-  stepOpenNewFile: {
-    id: "app.repositories.guidance.stepOpenNewFile",
+  prefilledNote: {
+    id: "app.repositories.guidance.prefilledNote",
     defaultMessage:
-      "Create .hypershell/registration.yaml on the default branch with this content, and commit it.",
-    description: "Step 2 of the add-the-file guidance.",
+      "GitHub opens a new .hypershell/registration.yaml on the default branch with the file content filled in. Commit the file.",
+    description: "Helper text of the new-file link in step 1.",
   },
   stepVerify: {
     id: "app.repositories.guidance.stepVerify",
     defaultMessage: "Request a verification.",
-    description: "Step 3 of the add-the-file guidance.",
+    description: "Title of step 2 of the add-the-file guidance.",
+  },
+  manualToggle: {
+    id: "app.repositories.guidance.manualToggle",
+    defaultMessage: "Add the file manually",
+    description:
+      "Toggle of the expandable section with the file content to copy by hand.",
+  },
+  manualText: {
+    id: "app.repositories.guidance.manualText",
+    defaultMessage:
+      "Create .hypershell/registration.yaml on the default branch with this content, and commit it.",
+    description: "Text of the manual alternative of the add-the-file guidance.",
   },
   openNewFile: {
     id: "app.repositories.guidance.openNewFile",

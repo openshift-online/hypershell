@@ -8139,6 +8139,14 @@
     "defaultMessage": "The whole file must be a valid registration file.",
     "description": "Extra edit text for InvalidRegistrationFile."
   },
+  "app.repositories.guidance.manualText": {
+    "defaultMessage": "Create .hypershell/registration.yaml on the default branch with this content, and commit it.",
+    "description": "Text of the manual alternative of the add-the-file guidance."
+  },
+  "app.repositories.guidance.manualToggle": {
+    "defaultMessage": "Add the file manually",
+    "description": "Toggle of the expandable section with the file content to copy by hand."
+  },
   "app.repositories.guidance.nextStep.repositoryAlreadyVerified": {
     "defaultMessage": "Another registration of the repository is Verified. This one cannot verify while that one exists.",
     "description": "Next step of the Repository problem guidance for RepositoryAlreadyVerified."
@@ -8183,17 +8191,17 @@
     "defaultMessage": "The users that the entry lists become the owners of this registration. Before you commit it, you can change the list to 1 to 20 HyperShell usernames.",
     "description": "Owners note of the registration guidance."
   },
-  "app.repositories.guidance.stepAddFile": {
-    "defaultMessage": "Copy the file content.",
-    "description": "Step 1 of the add-the-file guidance."
+  "app.repositories.guidance.prefilledNote": {
+    "defaultMessage": "GitHub opens a new .hypershell/registration.yaml on the default branch with the file content filled in. Commit the file.",
+    "description": "Helper text of the new-file link in step 1."
   },
-  "app.repositories.guidance.stepOpenNewFile": {
-    "defaultMessage": "Create .hypershell/registration.yaml on the default branch with this content, and commit it.",
-    "description": "Step 2 of the add-the-file guidance."
+  "app.repositories.guidance.stepCreateFile": {
+    "defaultMessage": "Create the registration file on GitHub.",
+    "description": "Title of step 1 of the add-the-file guidance."
   },
   "app.repositories.guidance.stepVerify": {
     "defaultMessage": "Request a verification.",
-    "description": "Step 3 of the add-the-file guidance."
+    "description": "Title of step 2 of the add-the-file guidance."
   },
   "app.repositories.guidance.validFileToggle": {
     "defaultMessage": "Example of a valid file",
