@@ -36,6 +36,21 @@ export const repositoryVerificationReasons = [
 export type RepositoryVerificationReason =
   (typeof repositoryVerificationReasons)[number];
 
+/** The `last_check_reason` values of PLAT-DATA-38 ("Verification fields"). */
+export const repositoryLastCheckReasons = [
+  "Observed",
+  "ForgeUnavailable",
+  "ForgeCredentialRejected",
+] as const;
+
+export type RepositoryLastCheckReason =
+  (typeof repositoryLastCheckReasons)[number];
+
+/** True for a failed check: the control plane could not read the repository. */
+export function isFailedRepositoryCheck(reason: string): boolean {
+  return reason === "ForgeUnavailable" || reason === "ForgeCredentialRejected";
+}
+
 export const repositoryRegistrationSortFields = ["name", "created_at"] as const;
 export type RepositoryRegistrationSortField =
   (typeof repositoryRegistrationSortFields)[number];
@@ -95,6 +110,16 @@ export interface RepositoryRegistration {
   importAllowed?: boolean;
   importSource: string;
   instanceUrl: string;
+  /** The time of the last accepted observation report; absent before one. */
+  lastCheckedAt?: string;
+  /**
+   * Plain text that the API server builds for a failed check; empty
+   * otherwise. It is shown only as text and never enters a probe, log, URL,
+   * or query key.
+   */
+  lastCheckMessage: string;
+  /** The outcome of the last check; empty before the first report. */
+  lastCheckReason: string;
   name: string;
   owners: readonly string[];
   pendingExpiresAt?: string;
@@ -104,10 +129,91 @@ export interface RepositoryRegistration {
   url: string;
   verificationMode: string;
   verificationReason: string;
+  /** The check time of the report that answered the last request. */
+  verificationRequestAnsweredAt?: string;
   verificationRequestedAt?: string;
   verificationState: string;
   verifiedAt?: string;
   verifiedCommitSha: string;
+}
+
+/**
+ * The `202 Accepted` result of a verification request (PLAT-DATA-43). An
+ * absent `verificationRequestedAt` makes the request count as unanswered.
+ */
+export interface AcceptedRepositoryVerification {
+  verificationRequestedAt?: string;
+}
+
+/**
+ * An API timestamp as a comparable pair: whole milliseconds since the epoch
+ * and the microseconds below them, so that a comparison keeps the
+ * microsecond precision of PLAT-DATA-40. Undefined when the value does not
+ * parse.
+ */
+function timestampParts(
+  value: string | undefined,
+): readonly [number, number] | undefined {
+  if (value === undefined || value === "") {
+    return undefined;
+  }
+  const milliseconds = Date.parse(value);
+  if (Number.isNaN(milliseconds)) {
+    return undefined;
+  }
+  const fraction = /T\d{2}:\d{2}:\d{2}\.(\d+)/u.exec(value)?.[1] ?? "";
+  const micros = Number.parseInt(fraction.slice(3, 6).padEnd(3, "0"), 10);
+  return [milliseconds, micros];
+}
+
+/**
+ * Whether the verification request of `requestedAt` is answered
+ * (PLAT-DATA-43, WEB-REPO-07): `verification_request_answered_at` is not
+ * earlier than it. A request without a time is never answered.
+ */
+export function isRepositoryVerificationAnswered(
+  repository: Pick<RepositoryRegistration, "verificationRequestAnsweredAt">,
+  requestedAt: string | undefined,
+): boolean {
+  const requested = timestampParts(requestedAt);
+  const answered = timestampParts(repository.verificationRequestAnsweredAt);
+  if (requested === undefined || answered === undefined) {
+    return false;
+  }
+  return (
+    answered[0] > requested[0] ||
+    (answered[0] === requested[0] && answered[1] >= requested[1])
+  );
+}
+
+/**
+ * The outcome of an answered verification request (WEB-REPO-07): verified, a
+ * read that did not verify (with its `verification_reason`), a failed check
+ * (with its `last_check_reason`), or a check outcome that the console does not
+ * know (with the raw `last_check_reason`), which is never reported as a
+ * successful read.
+ */
+export interface RepositoryVerificationAnswer {
+  kind: "not-verified" | "read-failed" | "unknown" | "verified";
+  reason: string;
+}
+
+export function repositoryVerificationAnswer(
+  repository: Pick<
+    RepositoryRegistration,
+    "lastCheckReason" | "verificationReason" | "verificationState"
+  >,
+): RepositoryVerificationAnswer {
+  const lastCheckReason = repository.lastCheckReason;
+  if (isFailedRepositoryCheck(lastCheckReason)) {
+    return { kind: "read-failed", reason: lastCheckReason };
+  }
+  if (lastCheckReason !== "Observed") {
+    return { kind: "unknown", reason: lastCheckReason };
+  }
+  return repository.verificationState === "Verified"
+    ? { kind: "verified", reason: repository.verificationReason }
+    : { kind: "not-verified", reason: repository.verificationReason };
 }
 
 export interface RepositoryRegistrationPage {
@@ -277,7 +383,7 @@ export interface RepositoryRegistrationControlPlane {
   requestVerification(
     repositoryId: string,
     context: RepositoryRegistrationInvocationContext,
-  ): Promise<void>;
+  ): Promise<AcceptedRepositoryVerification>;
   createRepository(
     request: RepositoryRegistrationCreateRequest,
     context: RepositoryRegistrationInvocationContext,
@@ -307,7 +413,7 @@ export interface RepositoryRegistrationOperations {
   requestRepositoryVerification(
     repositoryId: string,
     signal?: AbortSignal,
-  ): Promise<void>;
+  ): Promise<AcceptedRepositoryVerification>;
   /** Creates a registration with one request (WEB-REPO-12, WEB-REPO-13). */
   registerRepository(
     request: RepositoryRegistrationCreateRequest,

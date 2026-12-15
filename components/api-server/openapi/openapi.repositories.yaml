@@ -350,6 +350,26 @@ components:
               nullable: true
               readOnly: true
               description: Time of the last accepted verification request
+            verification_request_answered_at:
+              type: string
+              format: date-time
+              nullable: true
+              readOnly: true
+              description: The last_checked_at of the report that answered the verification request of verification_requested_at; null before the first answer. The request is unanswered while it is null or earlier than verification_requested_at (PLAT-DATA-43)
+            last_checked_at:
+              type: string
+              format: date-time
+              nullable: true
+              readOnly: true
+              description: Time at which the API server accepted the last observation report, whatever its result; null before the first one
+            last_check_reason:
+              type: string
+              readOnly: true
+              description: Outcome of the last accepted report, Observed, ForgeUnavailable, or ForgeCredentialRejected; empty before the first report
+            last_check_message:
+              type: string
+              readOnly: true
+              description: For a failed check, one plain-text sentence that names the failed read and its cause; empty otherwise. Show it only as text
             verification_mode:
               type: string
               readOnly: true

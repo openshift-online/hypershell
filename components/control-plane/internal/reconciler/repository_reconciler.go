@@ -14,6 +14,7 @@ import (
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/cli/pkg/kustomize"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/watcher"
+	"google.golang.org/protobuf/proto"
 	"sigs.k8s.io/kustomize/kyaml/filesys"
 )
 
@@ -195,6 +196,10 @@ type RepositoryReconciler struct {
 type seenState struct {
 	key       string
 	requested string
+	// rest is every field of the Repository except the check fields and the
+	// write metadata (checkFreeKey), so an update event that changes only the
+	// check fields can be recognized (CTRL-CORE-06.33).
+	rest string
 }
 
 // defaultDriftInterval is the periodic drift re-check cadence when the caller passes
@@ -287,9 +292,12 @@ func (r *RepositoryReconciler) Handle(ctx context.Context, event watcher.Event[*
 		r.forget(repoID)
 		return nil
 	}
-	opts := passOptions{force: true, verify: true}
+	opts := firstPassOptions(repo)
 	if event.Type == watcher.EventUpdated {
 		opts = r.classifyUpdate(repoID, repo)
+		if opts.skip {
+			return nil
+		}
 	}
 	// Return the error without logging it here: WatchRepositories logs a failed
 	// event-driven import once, so logging again would double-report it.
@@ -304,13 +312,68 @@ func (r *RepositoryReconciler) classifyUpdate(repoID string, repo *pb.Repository
 	prev, ok := r.lastSeen[repoID]
 	switch {
 	case !ok:
-		return passOptions{force: true, verify: true}
+		return firstPassOptions(repo)
 	case prev.requested != requestedAt(repo):
 		return passOptions{force: true, verify: true, freshSearch: true}
 	case prev.key != contentKey(repo):
 		return passOptions{force: true}
+	case prev.rest != "" && prev.rest == checkFreeKey(repo):
+		// Only the check fields changed: the API server wrote them from a
+		// report of this reconciler, so the event causes no forge read and
+		// no import (CTRL-CORE-06.33).
+		return passOptions{skip: true}
 	}
 	return passOptions{}
+}
+
+// firstPassOptions selects the pass of a Repository that the reconciler has no
+// record of (a create event, or the first event after a restart): a
+// verification pass without the conditional fetch. When the Repository holds
+// an unanswered verification request, for example one sent before a restart
+// of the control plane or before the upgrade that added
+// verification_request_answered_at, the pass is that request's pass: it skips
+// the cached pull request search and its report carries the
+// verification_requested_at, so the request is answered (CTRL-CORE-06,
+// "Verification requests"; CTRL-CORE-06.34).
+func firstPassOptions(repo *pb.Repository) passOptions {
+	return passOptions{force: true, verify: true, freshSearch: requestUnanswered(repo)}
+}
+
+// requestUnanswered reports whether repo holds a verification request with no
+// answer: verification_requested_at is set and
+// verification_request_answered_at is unset or earlier (PLAT-DATA-43).
+func requestUnanswered(repo *pb.Repository) bool {
+	requested := repo.GetVerificationRequestedAt()
+	if requested == nil {
+		return false
+	}
+	answered := repo.GetVerificationRequestAnsweredAt()
+	return answered == nil || answered.AsTime().Before(requested.AsTime())
+}
+
+// checkFreeKey is the deterministic encoding of repo without the check fields
+// (last_checked_at, last_check_reason, last_check_message, and
+// verification_request_answered_at; PLAT-DATA-38) and without the write
+// metadata (updated_at and the trace context), or "" when it cannot be encoded.
+func checkFreeKey(repo *pb.Repository) string {
+	c, ok := proto.Clone(repo).(*pb.Repository)
+	if !ok || c == nil {
+		return ""
+	}
+	c.LastCheckedAt = nil
+	c.LastCheckReason = ""
+	c.LastCheckMessage = ""
+	c.VerificationRequestAnsweredAt = nil
+	if c.Metadata != nil {
+		c.Metadata.UpdatedAt = nil
+		c.Metadata.Traceparent = nil
+		c.Metadata.Tracestate = nil
+	}
+	b, err := proto.MarshalOptions{Deterministic: true}.Marshal(c)
+	if err != nil {
+		return ""
+	}
+	return string(b)
 }
 
 // requestedAt is the verification_requested_at of repo as a comparable string,
@@ -407,7 +470,8 @@ func (r *RepositoryReconciler) listRepositories(ctx context.Context) ([]*pb.Repo
 // of the report of the same pass, and only when the response shows the
 // Repository Verified at that commit. A Superseded or Expired registration gets
 // no forge read and imports nothing. During a core rate-limit backoff the pass
-// is postponed, with no forge read and no report, and runs when it ends.
+// makes no forge read, a verification pass sends a READ_FAILED report with
+// failed_read NONE, and the pass is postponed and runs when the backoff ends.
 func (r *RepositoryReconciler) reconcileRepository(ctx context.Context, repo *pb.Repository, opts passOptions) error {
 	repoID := repo.GetMetadata().GetId()
 	if repoID == "" {
@@ -428,6 +492,12 @@ func (r *RepositoryReconciler) reconcileLocked(ctx context.Context, repoID strin
 		return nil
 	}
 	if r.coreBlocked() {
+		// A verification pass that starts in a core backoff makes no forge
+		// read and answers with a failed check (CTRL-CORE-06, "Forge rate
+		// limits"); the pass runs when the backoff ends.
+		if opts.verify && r.verificationApplies(repo) {
+			r.reportInBackoff(ctx, repo, opts)
+		}
 		r.postpone(repo, opts)
 		return nil
 	}
@@ -452,6 +522,10 @@ func (r *RepositoryReconciler) reconcileLocked(ctx context.Context, repoID strin
 		// holds; it does not depend on the report (CTRL-CORE-06.20).
 		postponed, importErr := r.importContent(ctx, repo, token, opts.force, r.heldSource(repo))
 		if postponed {
+			// The import read met a core rate limit, so the verification reads
+			// of this pass would start in the backoff: answer with a failed
+			// check and run the pass when the backoff ends.
+			r.reportInBackoff(ctx, repo, opts)
 			r.postpone(repo, opts)
 			return nil
 		}
@@ -469,17 +543,19 @@ func (r *RepositoryReconciler) reconcileLocked(ctx context.Context, repoID strin
 	if err != nil {
 		return err
 	}
+	if res.reported {
+		r.markReported(repoID, res.repo, repo)
+	}
 	if res.postponed {
 		r.postpone(repo, opts)
 		return nil
 	}
-	if !res.reported {
-		// No report: the forge could not be read or the API server refused the
-		// report. Nothing is imported at a new verified commit (CTRL-CORE-06.18).
+	if !res.reported || res.readFailed {
+		// A failed check, or a report that the API server refused: nothing is
+		// imported at a new verified commit (CTRL-CORE-06.18).
 		return nil
 	}
 	cur := res.repo
-	r.markReported(repoID, cur, repo)
 	src := r.reportedSource(cur, res)
 	postponed, err := r.importContent(ctx, cur, token, opts.force, src)
 	if postponed {
@@ -532,6 +608,13 @@ func (r *RepositoryReconciler) heldSource(repo *pb.Repository) contentSource {
 	return contentSource{}
 }
 
+// recordedPublic reports whether the platform records repo as public: it has a
+// recorded forge identity, and its last report did not find the repository
+// missing or not public (CTRL-CORE-06, "Rejected credential").
+func recordedPublic(repo *pb.Repository) bool {
+	return repo.GetForgeRepositoryId() != "" && !forgeUnreadable(repo)
+}
+
 // forgeUnreadable reports whether the last report found that the forge does not
 // serve the repository anonymously: RepositoryNotFound or RepositoryNotPublic.
 func forgeUnreadable(repo *pb.Repository) bool {
@@ -573,6 +656,10 @@ func (r *RepositoryReconciler) importContent(ctx context.Context, repo *pb.Repos
 		return false, nil
 	}
 	key := contentKey(repo)
+	// An import read of a Repository that the platform records as public is
+	// sent again anonymously when the forge rejects its credential
+	// (CTRL-CORE-06, "Rejected credential").
+	ctx = withForgeReadScope(ctx, forgeReadKindImport, recordedPublic(repo), credentialSource(repo.GetSecretSourceId()))
 
 	var (
 		forge    *forgeDefaultLookup
@@ -606,6 +693,7 @@ func (r *RepositoryReconciler) importContent(ctx context.Context, repo *pb.Repos
 			case isCoreRateLimited(revErr):
 				return true, nil
 			case revErr != nil:
+				r.countImportReadFailure(ctx, revErr, token)
 				slog.WarnContext(ctx, "Repository import: head revision probe failed, reading in full",
 					"name", repo.GetName(),
 					"repository_id", repoID,
@@ -630,6 +718,7 @@ func (r *RepositoryReconciler) importContent(ctx context.Context, repo *pb.Repos
 		if isCoreRateLimited(err) {
 			return true, nil
 		}
+		r.countImportReadFailure(ctx, err, token)
 		return false, fmt.Errorf("fetch import subtree: %w", err)
 	}
 
@@ -664,21 +753,26 @@ func (r *RepositoryReconciler) importContent(ctx context.Context, repo *pb.Repos
 		psa = r.importPlatformServiceAccounts(wctx, repo, psaDocs, forge)
 	}
 	r.recordPSAState(repoID, psa)
-	errs = append(errs, psa.errs...)
+	if len(psa.importErrs) > 0 {
+		// Each import error is logged here once, with its fields; the pass
+		// error only counts them, so the caller's log of the pass does not
+		// repeat them (PLAT-PSA-27, "Logs").
+		logImportErrors(ctx, repoID, psa.importErrs)
+		errs = append(errs, fmt.Errorf("%s import: %d import error(s), written to the Repository status", psaKind, len(psa.importErrs)))
+	}
 
-	// Write the Repository status only from a PSA phase that evaluated every
-	// declaration, and only when the value changes (PLAT-PSA-27, "Status format").
-	if len(psa.errs) == 0 {
-		next := formatPSAStatus(psa.reports)
-		if next != repo.GetStatus() {
-			if _, err := r.repos.UpdateRepository(withOwnership(ctx, repoID), &pb.UpdateRepositoryRequest{Id: repoID, Status: &next}); err != nil {
-				errs = append(errs, fmt.Errorf("write repository status: %w", err))
-			}
+	// Write the Repository status from every pass that runs the PSA phase, also
+	// when it has import errors, so the status keeps no reason of an earlier
+	// pass; write only when the value changes (PLAT-PSA-27, "Status format").
+	next := formatPSAStatus(psa.reports, psa.importErrs)
+	if next != repo.GetStatus() {
+		if _, err := r.repos.UpdateRepository(withOwnership(ctx, repoID), &pb.UpdateRepositoryRequest{Id: repoID, Status: &next}); err != nil {
+			errs = append(errs, fmt.Errorf("write repository status: %w", err))
 		}
 	}
 
 	// Record the imported revision only after a fully successful pass with no
-	// PlatformServiceAccount report, so any failure or refusal leaves the cache stale
+	// PlatformServiceAccount report or import error, so any failure or refusal leaves the cache stale
 	// and the next pass reads again rather than skipping (PLAT-PSA-27, "Re-evaluation").
 	if revision != "" && len(errs) == 0 && len(psa.reports) == 0 {
 		r.recordRevision(repoID, revision, key)
@@ -757,7 +851,7 @@ func (r *RepositoryReconciler) known(repoID string) bool {
 func (r *RepositoryReconciler) markSeen(repoID string, repo *pb.Repository) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.lastSeen[repoID] = seenState{key: contentKey(repo), requested: requestedAt(repo)}
+	r.lastSeen[repoID] = seenState{key: contentKey(repo), requested: requestedAt(repo), rest: checkFreeKey(repo)}
 }
 
 // markReported records the content fields of the report response, so the
@@ -768,7 +862,7 @@ func (r *RepositoryReconciler) markSeen(repoID string, repo *pb.Repository) {
 func (r *RepositoryReconciler) markReported(repoID string, response, started *pb.Repository) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.lastSeen[repoID] = seenState{key: contentKey(response), requested: requestedAt(started)}
+	r.lastSeen[repoID] = seenState{key: contentKey(response), requested: requestedAt(started), rest: checkFreeKey(started)}
 }
 
 // recordPSAState stores whether repoID owns or declares a PlatformServiceAccount
@@ -1012,4 +1106,18 @@ func extractSpec(doc map[string]interface{}) (map[string]interface{}, error) {
 		return nil, fmt.Errorf("spec is not a mapping")
 	}
 	return spec, nil
+}
+
+// countImportReadFailure publishes the INVALID_RESPONSE fact of a failed import
+// read that request did not already publish: a forge response that is not a
+// success, or a success without the fields that the read needs (CTRL-CORE-06,
+// "Forge read health"). An error with no forge response, such as an import path
+// with no files, is no failed read.
+func (r *RepositoryReconciler) countImportReadFailure(ctx context.Context, err error, token string) {
+	if forgeErrorStatus(err) == 0 || countedByRequest(err, false) {
+		return
+	}
+	if r.limits.classifyReadFailure(err, token) == forgeReadFailureInvalidResponse {
+		r.limits.readFailed(ctx, forgeReadKindImport, forgeReadFailureInvalidResponse)
+	}
 }

@@ -143,7 +143,7 @@ function fakeOperations(
         total: registrations.length,
       }),
     registerRepository: () => register(scenario),
-    requestRepositoryVerification: () => Promise.resolve(),
+    requestRepositoryVerification: () => Promise.resolve({}),
   };
 }
 

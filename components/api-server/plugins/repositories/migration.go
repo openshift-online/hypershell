@@ -137,3 +137,37 @@ func pullRequestDisplayMigration() *gormigrate.Migration {
 		},
 	}
 }
+
+// lastCheckMigration adds the check fields of the last accepted observation
+// report and the answer to a verification request (PLAT-DATA-38, PLAT-DATA-40
+// "Check fields"). It is additive and makes no backfill: last_checked_at and
+// verification_request_answered_at are NULL and the reason and the message are
+// empty until the first report after the upgrade.
+func lastCheckMigration() *gormigrate.Migration {
+	columns := []string{
+		"last_checked_at timestamptz",
+		"verification_request_answered_at timestamptz",
+		"last_check_reason text NOT NULL DEFAULT ''",
+		"last_check_message text NOT NULL DEFAULT ''",
+	}
+	return &gormigrate.Migration{
+		ID: "2026121500000001",
+		Migrate: func(tx *gorm.DB) error {
+			for _, c := range columns {
+				if err := tx.Exec("ALTER TABLE repositories ADD COLUMN IF NOT EXISTS " + c).Error; err != nil {
+					return fmt.Errorf("add repositories column %q: %w", c, err)
+				}
+			}
+			return nil
+		},
+		Rollback: func(tx *gorm.DB) error {
+			for _, c := range columns {
+				name := strings.Fields(c)[0]
+				if err := tx.Exec("ALTER TABLE repositories DROP COLUMN IF EXISTS " + name).Error; err != nil {
+					return fmt.Errorf("drop repositories column %s: %w", name, err)
+				}
+			}
+			return nil
+		},
+	}
+}

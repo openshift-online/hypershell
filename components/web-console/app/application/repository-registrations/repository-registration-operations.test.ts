@@ -15,6 +15,8 @@ import {
 import {
   RepositoryRegistrationOperationError,
   repositoryRegistrationTslSearch,
+  isRepositoryVerificationAnswered,
+  repositoryVerificationAnswer,
   retryAfterSeconds,
   verifiedRepositoryRegistrationTslSearch,
   type RepositoryRegistration,
@@ -34,6 +36,9 @@ const repository: RepositoryRegistration = {
   importAllowed: false,
   importSource: "none",
   instanceUrl: "https://api.hyp0.infra.hypershell.app",
+  lastCheckedAt: "2026-12-01T00:00:05Z",
+  lastCheckMessage: "",
+  lastCheckReason: "Observed",
   name: "app",
   owners: [],
   provider: "github",
@@ -63,7 +68,9 @@ function setup(overrides: Partial<RepositoryRegistrationControlPlane> = {}) {
         total: 2,
       }),
     ),
-    requestVerification: vi.fn(() => Promise.resolve()),
+    requestVerification: vi.fn(() =>
+      Promise.resolve({ verificationRequestedAt: "2026-12-11T20:53:27Z" }),
+    ),
     createRepository: vi.fn(() => Promise.resolve(repository)),
     findVerifiedRepository: vi.fn(() =>
       Promise.resolve({ id: "r-7", name: "tools" }),
@@ -194,7 +201,9 @@ describe("repository registration operations", () => {
     const controller = new AbortController();
     const { controlPlane, operations } = setup();
     await operations.getRepositoryRegistration("r1", controller.signal);
-    await operations.requestRepositoryVerification("r1");
+    await expect(
+      operations.requestRepositoryVerification("r1"),
+    ).resolves.toEqual({ verificationRequestedAt: "2026-12-11T20:53:27Z" });
     expect(controlPlane.getRepository).toHaveBeenCalledWith("r1", {
       correlationId: "correlation-1",
       signal: controller.signal,
@@ -355,6 +364,60 @@ describe("register operations", () => {
 });
 
 describe("repository registration helpers", () => {
+  // Verifies: WEB-REPO-07, PLAT-DATA-43
+  it("answers a request when the answer is not earlier than the request", () => {
+    const requested = "2026-12-11T20:53:27.123456Z";
+    const answered = (verificationRequestAnsweredAt?: string) =>
+      isRepositoryVerificationAnswered(
+        verificationRequestAnsweredAt === undefined
+          ? {}
+          : { verificationRequestAnsweredAt },
+        requested,
+      );
+    expect(answered("2026-12-11T20:53:29Z")).toBe(true);
+    expect(answered(requested)).toBe(true);
+    expect(answered("2026-12-11T20:53:27.123457Z")).toBe(true);
+    expect(answered("2026-12-11T20:53:27.123455Z")).toBe(false);
+    expect(answered("2026-12-11T20:53:27.123Z")).toBe(false);
+    expect(answered("2026-12-11T20:53:26Z")).toBe(false);
+    expect(answered(undefined)).toBe(false);
+    expect(answered("not a time")).toBe(false);
+    // A 202 without verification_requested_at counts as unanswered.
+    expect(
+      isRepositoryVerificationAnswered(
+        { verificationRequestAnsweredAt: "2026-12-11T20:53:29Z" },
+        undefined,
+      ),
+    ).toBe(false);
+  });
+
+  // Verifies: WEB-REPO-05, WEB-REPO-07
+  it("never reports an unknown check outcome as a successful read", () => {
+    const answer = (lastCheckReason: string, verificationState = "Pending") =>
+      repositoryVerificationAnswer({
+        lastCheckReason,
+        verificationReason: "RegistrationFileMissing",
+        verificationState,
+      });
+    expect(answer("ForgeUnavailable")).toEqual({
+      kind: "read-failed",
+      reason: "ForgeUnavailable",
+    });
+    expect(answer("ForgeCredentialRejected", "Verified").kind).toBe(
+      "read-failed",
+    );
+    expect(answer("Observed")).toEqual({
+      kind: "not-verified",
+      reason: "RegistrationFileMissing",
+    });
+    expect(answer("Observed", "Verified").kind).toBe("verified");
+    expect(answer("SomethingNew", "Verified")).toEqual({
+      kind: "unknown",
+      reason: "SomethingNew",
+    });
+    expect(answer("").kind).toBe("unknown");
+  });
+
   // Verifies: WEB-REPO-07
   it("reads Retry-After as whole seconds, else 60", () => {
     expect(retryAfterSeconds("17")).toBe(17);

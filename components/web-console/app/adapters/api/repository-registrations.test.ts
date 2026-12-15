@@ -17,6 +17,7 @@ import {
   createRepositoryRegistrationControlPlaneAdapter,
   repositoryListQuery,
   repositoryRegistrationFailureKindForStatus,
+  toAcceptedRepositoryVerification,
   toRepositoryRegistration,
 } from "./repository-registrations";
 
@@ -38,6 +39,9 @@ const apiRepository = {
   import_source: "none",
   instance_url: "https://api.hyp0.infra.hypershell.app",
   kind: "Repository",
+  last_check_message: "",
+  last_check_reason: "Observed",
+  last_checked_at: "2026-12-01T00:00:05Z",
   name: "app",
   owners: [],
   pending_expires_at: "2026-12-25T06:00:00Z",
@@ -52,6 +56,7 @@ const apiRepository = {
   url: "https://github.com/acme/app",
   verification_mode: "enforce",
   verification_reason: "AwaitingProof",
+  verification_request_answered_at: null,
   verification_requested_at: null,
   verification_state: "Pending",
   verified_at: null,
@@ -182,6 +187,49 @@ describe("repository registration adapter", () => {
     expect(repository.verificationRequestedAt).toBeUndefined();
   });
 
+  // Verifies: WEB-REPO-09
+  it("maps the last check and the answer to the last request", () => {
+    const repository = toRepositoryRegistration({
+      ...apiRepository,
+      last_check_message:
+        "The forge rejected the credential <b>[link](https://evil.example)</b>",
+      last_check_reason: "ForgeCredentialRejected",
+      last_checked_at: "2026-12-11T20:54:02.123456Z",
+      verification_request_answered_at: "2026-12-11T20:54:02.123456Z",
+      verification_requested_at: "2026-12-11T20:53:27Z",
+    });
+    expect(repository).toMatchObject({
+      lastCheckMessage:
+        "The forge rejected the credential <b>[link](https://evil.example)</b>",
+      lastCheckReason: "ForgeCredentialRejected",
+      lastCheckedAt: "2026-12-11T20:54:02.123456Z",
+      verificationRequestAnsweredAt: "2026-12-11T20:54:02.123456Z",
+      verificationRequestedAt: "2026-12-11T20:53:27Z",
+    });
+    const unchecked = toRepositoryRegistration({
+      ...apiRepository,
+      last_check_message: null,
+      last_check_reason: null,
+      last_checked_at: null,
+    });
+    expect(unchecked.lastCheckedAt).toBeUndefined();
+    expect(unchecked.lastCheckMessage).toBe("");
+    expect(unchecked.lastCheckReason).toBe("");
+    expect(unchecked.verificationRequestAnsweredAt).toBeUndefined();
+  });
+
+  // Verifies: WEB-REPO-07, WEB-REPO-09
+  it("keeps only the request time of a 202 body", () => {
+    expect(
+      toAcceptedRepositoryVerification({
+        ...apiRepository,
+        verification_requested_at: "2026-12-11T20:53:27.000001Z",
+      }),
+    ).toEqual({ verificationRequestedAt: "2026-12-11T20:53:27.000001Z" });
+    expect(toAcceptedRepositoryVerification(apiRepository)).toEqual({});
+    expect(toAcceptedRepositoryVerification(undefined)).toEqual({});
+  });
+
   it("tolerates a pull request without title and author", () => {
     const repository = toRepositoryRegistration({
       ...apiRepository,
@@ -261,8 +309,15 @@ describe("repository registration adapter", () => {
 
   // Verifies: WEB-REPO-07, WEB-REPO-08
   it("posts a verification request", async () => {
-    const { adapter, request } = setup(json(202, apiRepository));
-    await adapter.requestVerification("r1", context);
+    const { adapter, request } = setup(
+      json(202, {
+        ...apiRepository,
+        verification_requested_at: "2026-12-11T20:53:27Z",
+      }),
+    );
+    await expect(adapter.requestVerification("r1", context)).resolves.toEqual({
+      verificationRequestedAt: "2026-12-11T20:53:27Z",
+    });
     expect(request()).toEqual({ method: "POST", url: `${base}/r1/verify` });
   });
 

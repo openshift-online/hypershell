@@ -6,6 +6,7 @@ import {
   repositoryRegistrationTslSearch,
   retryAfterSeconds,
   verifiedRepositoryRegistrationTslSearch,
+  type AcceptedRepositoryVerification,
   type RepositoryPullRequest,
   type RepositoryRegistration,
   type RepositoryRegistrationControlPlane,
@@ -227,6 +228,10 @@ export function toRepositoryRegistration(
     record.verification_requested_at,
   );
   const verifiedAt = asOptionalString(record.verified_at);
+  const lastCheckedAt = asOptionalString(record.last_checked_at);
+  const verificationRequestAnsweredAt = asOptionalString(
+    record.verification_request_answered_at,
+  );
   return {
     ...(challenge === undefined || challenge === "" ? {} : { challenge }),
     challengeId: asString(record.challenge_id),
@@ -244,6 +249,9 @@ export function toRepositoryRegistration(
       : {}),
     importSource: asString(record.import_source),
     instanceUrl: asString(record.instance_url),
+    ...(lastCheckedAt === undefined ? {} : { lastCheckedAt }),
+    lastCheckMessage: asString(record.last_check_message),
+    lastCheckReason: asString(record.last_check_reason),
     name: asString(record.name),
     owners: asArray(record.owners).map(asString).filter(Boolean),
     ...(pendingExpiresAt === undefined ? {} : { pendingExpiresAt }),
@@ -253,6 +261,9 @@ export function toRepositoryRegistration(
     url: asString(record.url),
     verificationMode: asString(record.verification_mode),
     verificationReason: asString(record.verification_reason),
+    ...(verificationRequestAnsweredAt === undefined
+      ? {}
+      : { verificationRequestAnsweredAt }),
     ...(verificationRequestedAt === undefined
       ? {}
       : { verificationRequestedAt }),
@@ -260,6 +271,23 @@ export function toRepositoryRegistration(
     ...(verifiedAt === undefined ? {} : { verifiedAt }),
     verifiedCommitSha: asString(record.verified_commit_sha),
   };
+}
+
+/**
+ * The `202 Accepted` body of a verification request (PLAT-DATA-43). Only
+ * `verification_requested_at` is kept: it identifies the request whose
+ * answer the page waits for (WEB-REPO-07). A body without it leaves the
+ * request unanswered.
+ */
+export function toAcceptedRepositoryVerification(
+  value: unknown,
+): AcceptedRepositoryVerification {
+  const verificationRequestedAt = asOptionalString(
+    asRecord(value).verification_requested_at,
+  );
+  return verificationRequestedAt === undefined
+    ? {}
+    : { verificationRequestedAt };
 }
 
 /** The list query string (WEB-REPO-03); it never names `challenge`. */
@@ -359,13 +387,16 @@ export function createRepositoryRegistrationControlPlaneAdapter(
           : { id: registration.id, name: registration.name };
       }),
     requestVerification: (repositoryId, context) =>
-      mapFailure(async () => {
-        // `202 Accepted` returns the registration; the page refetches it.
-        await transportFor(context.correlationId).request(
-          "POST",
-          repositoryPath(repositoryId, "/verify"),
-          { signal: context.signal },
-        );
-      }),
+      mapFailure(async () =>
+        // `202 Accepted` returns the registration; the page refetches it and
+        // waits for the answer to `verification_requested_at`.
+        toAcceptedRepositoryVerification(
+          await transportFor(context.correlationId).request(
+            "POST",
+            repositoryPath(repositoryId, "/verify"),
+            { signal: context.signal },
+          ),
+        ),
+      ),
   };
 }

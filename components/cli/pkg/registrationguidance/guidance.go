@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // Kind is a guidance kind of PLAT-DATA-45 ("Guidance kind"). The values are the
@@ -47,6 +48,14 @@ const (
 	ReasonInvalidRegistrationFile    = "InvalidRegistrationFile"
 	ReasonRegistrationEntryMismatch  = "RegistrationEntryMismatch"
 	ReasonNoValidOwner               = "NoValidOwner"
+)
+
+// The outcomes of the last check of a registration (PLAT-DATA-38,
+// last_check_reason).
+const (
+	CheckObserved                = "Observed"
+	CheckForgeUnavailable        = "ForgeUnavailable"
+	CheckForgeCredentialRejected = "ForgeCredentialRejected"
 )
 
 // The verification modes of PLAT-DATA-44.
@@ -89,6 +98,13 @@ type Repository struct {
 	VerifiedAt         string       `json:"verified_at"`
 	PendingExpiresAt   string       `json:"pending_expires_at"`
 	ImportAllowed      *bool        `json:"import_allowed"`
+	// The verification request and the last check (PLAT-DATA-38, PLAT-DATA-45
+	// "Last check"). A null timestamp gives "".
+	VerificationRequestedAt       string `json:"verification_requested_at"`
+	VerificationRequestAnsweredAt string `json:"verification_request_answered_at"`
+	LastCheckedAt                 string `json:"last_checked_at"`
+	LastCheckReason               string `json:"last_check_reason"`
+	LastCheckMessage              string `json:"last_check_message"`
 }
 
 // Parse reads the REST representation of a Repository.
@@ -136,6 +152,38 @@ func (r Repository) HasChallenge() bool {
 // request (PLAT-DATA-45, "Verification request").
 func (r Repository) CanRequestVerification() bool {
 	return (r.VerificationState == StatePending || r.VerificationState == StateUnverified) && r.InstanceURL != ""
+}
+
+// ShowsLastCheck reports whether the guidance shows the last check
+// (PLAT-DATA-45, "Last check"): for a registration that is not Superseded or
+// Expired and has an instance URL, with every guidance kind.
+func (r Repository) ShowsLastCheck() bool {
+	return r.VerificationState != StateSuperseded && r.VerificationState != StateExpired && r.InstanceURL != ""
+}
+
+// VerificationRequestUnanswered reports whether the last verification request
+// is unanswered (PLAT-DATA-38, verification_request_answered_at): it is set,
+// and verification_request_answered_at is null or earlier than it. An answer
+// that is not an RFC 3339 time counts as no answer; a request that is not one
+// counts as no request, so the guidance claims nothing about it.
+func (r Repository) VerificationRequestUnanswered() bool {
+	requested, ok := parseTime(r.VerificationRequestedAt)
+	if !ok {
+		return false
+	}
+	answered, ok := parseTime(r.VerificationRequestAnsweredAt)
+	return !ok || answered.Before(requested)
+}
+
+func parseTime(v string) (time.Time, bool) {
+	if v == "" {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339Nano, v)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return t, true
 }
 
 // Guidance is the registration guidance of a Repository. The text fields are

@@ -46,6 +46,9 @@ function registration(
     importAllowed: false,
     importSource: "none",
     instanceUrl: "https://api.hyp0.infra.hypershell.app",
+    lastCheckedAt: "2026-12-01T00:00:05Z",
+    lastCheckMessage: "",
+    lastCheckReason: "Observed",
     name: "app",
     owners: [],
     pendingExpiresAt: "2026-12-25T06:00:00Z",
@@ -114,10 +117,41 @@ beforeEach(() => {
   session.roles = ["gateway:creator"];
   session.user = { preferredUsername: "user-a" };
   operations.getRepositoryRegistration.mockResolvedValue(registration());
-  operations.requestRepositoryVerification.mockResolvedValue(undefined);
+  operations.requestRepositoryVerification.mockResolvedValue({
+    verificationRequestedAt: requestedAt,
+  });
 });
 
 const collectionHeading = "Collection";
+/** The `verification_requested_at` of the `202` response. */
+const requestedAt = "2026-12-11T20:53:27Z";
+const notAnswered =
+  "HyperShell hasn't answered the verification request yet. This page shows the result when it arrives.";
+const stateSource =
+  /The state and the reason on this page come from the last check that read the repository\./u;
+
+/** A registration whose last check could not read the forge. */
+function failedCheck(
+  overrides: Partial<RepositoryRegistration> = {},
+): RepositoryRegistration {
+  return registration({
+    lastCheckMessage:
+      "Reading the default branch failed: the forge returned a server error.",
+    lastCheckReason: "ForgeUnavailable",
+    lastCheckedAt: "2026-12-11T20:53:29Z",
+    verificationReason: "RegistrationFileMissing",
+    ...overrides,
+  });
+}
+
+/** Advances fake time in steps, so that each refetch can settle. */
+async function advance(milliseconds: number) {
+  for (let elapsed = 0; elapsed < milliseconds; elapsed += 1_000) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+  }
+}
 
 /** Enabled and focusable: neither `disabled` nor `aria-disabled`. */
 function isEnabled(button: HTMLElement): boolean {
@@ -619,7 +653,7 @@ describe("RepositoryRegistrationDetailPage", () => {
   });
 
   // Verifies: WEB-REPO-07, WEB-REPO-08
-  it("refetches every 5 seconds after a request until the state changes", async () => {
+  it("refetches every 5 seconds after a request until it is answered", async () => {
     vi.useFakeTimers({
       shouldAdvanceTime: true,
       toFake: ["Date", "setInterval", "clearInterval"],
@@ -632,24 +666,270 @@ describe("RepositoryRegistrationDetailPage", () => {
     await waitFor(() => {
       expect(operations.getRepositoryRegistration).toHaveBeenCalledTimes(2);
     });
+    // A change of state alone does not answer the request.
+    operations.getRepositoryRegistration.mockResolvedValue(
+      registration({ verificationReason: "RegistrationFileMissing" }),
+    );
+    await advance(5_000);
+    await waitFor(() => {
+      expect(operations.getRepositoryRegistration).toHaveBeenCalledTimes(3);
+    });
     operations.getRepositoryRegistration.mockResolvedValue(
       registration({
+        lastCheckedAt: "2026-12-11T20:53:29Z",
         verificationReason: "Verified",
+        verificationRequestAnsweredAt: "2026-12-11T20:53:29Z",
         verificationState: "Verified",
         verifiedCommitSha: "4f2c9e1b7a3d5c6e8f9a0b1c2d3e4f5a6b7c8d9e",
       }),
     );
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(5_000);
-    });
+    await advance(5_000);
     expect(
       await screen.findByText("The repository verified this registration."),
     ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "HyperShell checked the repository. The registration is Verified.",
+      ),
+    ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Verify now" })).toBeNull();
     const calls = operations.getRepositoryRegistration.mock.calls.length;
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(15_000);
-    });
+    await advance(15_000);
     expect(operations.getRepositoryRegistration).toHaveBeenCalledTimes(calls);
+  });
+
+  // Verifies: WEB-REPO-06, WEB-REPO-06.05, WEB-REPO-10
+  it("shows a failed check above the unchanged guidance", async () => {
+    operations.getRepositoryRegistration.mockResolvedValue(
+      failedCheck({
+        lastCheckMessage:
+          "The forge rejected the credential: <b>Bad credentials</b> [link](https://evil.example)",
+        lastCheckReason: "ForgeCredentialRejected",
+        lastCheckedAt: "2026-12-11T20:54:02Z",
+        verificationMode: "observe",
+      }),
+    );
+    renderPage();
+    expect(
+      await screen.findByText(/^Forge credential rejected at .+/u),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "The forge rejected the HyperShell forge credential, HyperShell couldn't read the repository without it, and a platform operator needs to replace the credential.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "The forge rejected the credential: <b>Bad credentials</b> [link](https://evil.example)",
+      ),
+    ).toBeTruthy();
+    expect(document.querySelector("b")).toBeNull();
+    expect(screen.queryByRole("link", { name: /evil/u })).toBeNull();
+    expect(screen.getByText(stateSource)).toBeTruthy();
+    expect(
+      screen.getByText(/HyperShell tries again at the next check/u),
+    ).toBeTruthy();
+    // The mode alert stays the info alert of observe; nothing is danger.
+    expect(
+      screen.getByText("Verification is not enforced on this instance."),
+    ).toBeTruthy();
+    expect(document.querySelector(".pf-m-danger")).toBeNull();
+    expect(document.querySelector(".pf-m-warning")).not.toBeNull();
+    // The guidance kind still comes from verification_reason: Add the file.
+    expect(
+      screen.getByRole("button", { name: "Copy the file content" }),
+    ).toBeTruthy();
+    expect(screen.getByText("File missing")).toBeTruthy();
+    // Details: Last check with the time and the outcome.
+    expect(screen.getAllByText("Last check")).toHaveLength(2);
+    expect(
+      screen.getByText(/^.+ \(Forge credential rejected\)$/u),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-REPO-06.05, WEB-REPO-04
+  it("says HyperShell has not checked a repository yet", async () => {
+    const unchecked = registration({ lastCheckReason: "" });
+    delete unchecked.lastCheckedAt;
+    operations.getRepositoryRegistration.mockResolvedValue(unchecked);
+    renderPage();
+    await screen.findByRole("heading", { level: 1, name: "app" });
+    // At the top of the Verification section and in the Details list.
+    expect(
+      screen.getAllByText("HyperShell hasn't checked the repository yet."),
+    ).toHaveLength(2);
+    expect(screen.queryByText(stateSource)).toBeNull();
+  });
+
+  // Verifies: WEB-REPO-06
+  it("shows a check that read the repository with its time and no warning", async () => {
+    renderPage();
+    expect(
+      await screen.findByText(/^HyperShell read the repository at .+\.$/u),
+    ).toBeTruthy();
+    expect(screen.getByText(/^.+ \(Repository read\)$/u)).toBeTruthy();
+    expect(screen.queryByText(stateSource)).toBeNull();
+    expect(document.querySelector(".pf-m-danger")).toBeNull();
+  });
+
+  // Verifies: WEB-REPO-05, WEB-REPO-06
+  it("shows an unknown check outcome as raw text, never as a read", async () => {
+    operations.getRepositoryRegistration.mockResolvedValue(
+      registration({
+        lastCheckMessage: "Not shown",
+        lastCheckReason: "constructor",
+        lastCheckedAt: "2026-12-11T20:53:29Z",
+      }),
+    );
+    renderPage();
+    expect(await screen.findByText(/^constructor at .+/u)).toBeTruthy();
+    expect(
+      screen.getByText("The console doesn't know the outcome of this check."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/^HyperShell read the repository/u)).toBeNull();
+    expect(screen.queryByText("Repository read")).toBeNull();
+    expect(screen.queryByText("Not shown")).toBeNull();
+    expect(document.querySelector(".pf-m-danger")).toBeNull();
+  });
+
+  // Verifies: WEB-REPO-06
+  it.each([
+    ["disabled", { instanceUrl: "" }],
+    [
+      "closed",
+      {
+        verificationReason: "RepositoryAlreadyVerified",
+        verificationState: "Superseded",
+      },
+    ],
+  ] as const)(
+    "shows no last check at the top of a %s registration",
+    async (_kind, overrides) => {
+      operations.getRepositoryRegistration.mockResolvedValue(
+        failedCheck(overrides),
+      );
+      renderPage();
+      await screen.findByRole("heading", { level: 1, name: "app" });
+      expect(screen.queryByText(/^Forge unavailable at /u)).toBeNull();
+      expect(screen.queryByText(stateSource)).toBeNull();
+      // Only the Details item remains.
+      expect(screen.getAllByText("Last check")).toHaveLength(1);
+    },
+  );
+
+  // Verifies: WEB-REPO-07, WEB-REPO-07.05, WEB-REPO-10
+  it("answers a request whose check fails on the page", async () => {
+    vi.useFakeTimers({
+      shouldAdvanceTime: true,
+      toFake: ["Date", "setInterval", "clearInterval"],
+    });
+    const before = failedCheck({
+      lastCheckMessage: "",
+      lastCheckReason: "Observed",
+      lastCheckedAt: "2026-12-11T20:00:00Z",
+    });
+    operations.getRepositoryRegistration.mockResolvedValue(before);
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Verify now" }),
+    );
+    expect(await screen.findByText(/Verification requested/u)).toBeTruthy();
+    await waitFor(() => {
+      expect(operations.getRepositoryRegistration).toHaveBeenCalledTimes(2);
+    });
+    operations.getRepositoryRegistration.mockResolvedValue(
+      failedCheck({
+        verificationRequestAnsweredAt: "2026-12-11T20:53:29Z",
+        verificationRequestedAt: requestedAt,
+      }),
+    );
+    await advance(5_000);
+    const announcement =
+      "HyperShell couldn't read the repository: Forge unavailable.";
+    expect(await screen.findByText(announcement)).toBeTruthy();
+    expect(screen.getByText(/^Forge unavailable at .+/u)).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Reading the default branch failed: the forge returned a server error.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText(stateSource)).toBeTruthy();
+    expect(screen.getByText("File missing")).toBeTruthy();
+    expect(screen.queryByText(/Verification requested/u)).toBeNull();
+    expect(document.querySelector(".pf-m-danger")).toBeNull();
+    // The refetch stops.
+    const calls = operations.getRepositoryRegistration.mock.calls.length;
+    await advance(15_000);
+    expect(operations.getRepositoryRegistration).toHaveBeenCalledTimes(calls);
+    // A later read does not announce again.
+    operations.getRepositoryRegistration.mockResolvedValue(
+      failedCheck({
+        lastCheckReason: "Observed",
+        lastCheckedAt: "2026-12-11T21:00:00Z",
+        verificationRequestAnsweredAt: "2026-12-11T20:53:29Z",
+        verificationRequestedAt: requestedAt,
+      }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Refresh registration app" }),
+    );
+    expect(
+      await screen.findByText(/^HyperShell read the repository at .+\.$/u),
+    ).toBeTruthy();
+    expect(screen.getAllByText(announcement)).toHaveLength(1);
+    // Verify now is available again 60 seconds after the request.
+    expect(isVerifyNowEnabled()).toBe(false);
+    await advance(40_000);
+    await waitFor(() => {
+      expect(isVerifyNowEnabled()).toBe(true);
+    });
+  });
+
+  // Verifies: WEB-REPO-07, WEB-REPO-07.06, WEB-REPO-10
+  it("says the request is not answered after a minute", async () => {
+    vi.useFakeTimers({
+      shouldAdvanceTime: true,
+      toFake: ["Date", "setInterval", "clearInterval"],
+    });
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Verify now" }),
+    );
+    expect(await screen.findByText(/Verification requested/u)).toBeTruthy();
+    await advance(30_000);
+    expect(screen.queryByText(notAnswered)).toBeNull();
+    await advance(31_000);
+    expect(await screen.findByText(notAnswered)).toBeTruthy();
+    expect(screen.queryByText(/Verification requested/u)).toBeNull();
+    await waitFor(() => {
+      expect(isVerifyNowEnabled()).toBe(true);
+    });
+    // The refetch stopped after 60 seconds.
+    const calls = operations.getRepositoryRegistration.mock.calls.length;
+    await advance(15_000);
+    expect(operations.getRepositoryRegistration).toHaveBeenCalledTimes(calls);
+  });
+
+  // Verifies: WEB-REPO-07
+  it("counts a 202 without a request time as unanswered", async () => {
+    vi.useFakeTimers({
+      shouldAdvanceTime: true,
+      toFake: ["Date", "setInterval", "clearInterval"],
+    });
+    operations.requestRepositoryVerification.mockResolvedValue({});
+    operations.getRepositoryRegistration.mockResolvedValue(
+      registration({ verificationRequestAnsweredAt: "2026-12-11T20:53:29Z" }),
+    );
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Verify now" }),
+    );
+    expect(await screen.findByText(/Verification requested/u)).toBeTruthy();
+    await advance(15_000);
+    expect(
+      operations.getRepositoryRegistration.mock.calls.length,
+    ).toBeGreaterThanOrEqual(4);
+    await advance(46_000);
+    expect(await screen.findByText(notAnswered)).toBeTruthy();
   });
 });

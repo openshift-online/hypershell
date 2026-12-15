@@ -478,3 +478,78 @@ func TestGitHubPublicCheckRefusesOtherPaths(t *testing.T) {
 		t.Fatalf("requests = %d, want 0", n)
 	}
 }
+
+// A token that the forge rejects does not change the result: the request is
+// sent once more anonymously, with one warning in 10 minutes. A rate-limited
+// 403 is not a rejection and sends no anonymous request.
+// Verifies: PLAT-DATA-37.13
+func TestGitHubPublicCheckRejectedTokenFallsBackToAnonymous(t *testing.T) {
+	const token = "fake-token-rejected"
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(tokenFile, []byte(token+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resetTokenWarningForTest()
+	t.Cleanup(resetTokenWarningForTest)
+	logs := captureLogs(t)
+	fake := startFakeGitHub(t, tokenFile, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			statusBody(http.StatusUnauthorized, `{"message":"Bad credentials"}`)(w, r)
+			return
+		}
+		jsonBody(publicAcmeApp)(w, r)
+	})
+
+	for i := 0; i < 2; i++ {
+		got := NewGitHubClient().PublicCheck(context.Background(), "acme/app")
+		if got.Outcome != ForgePublic || got.Identity == nil || got.Identity.RepositoryID != "123" {
+			t.Fatalf("check %d: result = %+v, want ForgePublic with the identity of the anonymous response", i, got)
+		}
+	}
+	reqs := fake.recorded()
+	if len(reqs) != 4 {
+		t.Fatalf("forge requests = %d, want 4 (token then anonymous, twice)", len(reqs))
+	}
+	for i, r := range reqs {
+		_, hasAuth := r.Header["Authorization"]
+		if hasAuth != (i%2 == 0) {
+			t.Fatalf("request %d: Authorization set = %t", i, hasAuth)
+		}
+	}
+	out := logs.String()
+	if n := strings.Count(out, "the forge rejected the GitHub token"); n != 1 {
+		t.Fatalf("warnings = %d, want 1 within 10 minutes", n)
+	}
+	if !strings.Contains(out, EnvGitHubToken) || strings.Contains(out, token) {
+		t.Fatalf("the warning does not name %s or contains the token", EnvGitHubToken)
+	}
+
+	// A 403 without Retry-After and with remaining requests is a rejection too.
+	resp := &http.Response{StatusCode: http.StatusForbidden, Header: http.Header{}}
+	if !CredentialRejected(resp) {
+		t.Fatal("a 403 that is not a rate limit is not a rejection")
+	}
+	resp.Header.Set("Retry-After", "60")
+	if CredentialRejected(resp) {
+		t.Fatal("a 403 with Retry-After is a rejection")
+	}
+
+	// A rate-limited 403 sends no anonymous request.
+	limited := startFakeGitHub(t, tokenFile, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-RateLimit-Remaining", "0")
+		statusBody(http.StatusForbidden, `{"message":"API rate limit exceeded"}`)(w, r)
+	})
+	if got := NewGitHubClient().PublicCheck(context.Background(), "acme/app"); got.Outcome != ForgeUnavailable {
+		t.Fatalf("outcome = %d, want ForgeUnavailable", got.Outcome)
+	}
+	if n := len(limited.recorded()); n != 1 {
+		t.Fatalf("forge requests on a rate limit = %d, want 1", n)
+	}
+
+	// After 10 minutes a rejection warns again.
+	logs.Reset()
+	warnTokenRejected(context.Background(), time.Now().Add(11*time.Minute))
+	if !strings.Contains(logs.String(), "the forge rejected the GitHub token") {
+		t.Fatal("no warning after 10 minutes")
+	}
+}
