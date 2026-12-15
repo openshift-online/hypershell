@@ -226,12 +226,12 @@ func (c *controller) watch(ctx context.Context, g Gateway) error {
 		}
 	}
 	if err != nil {
-		return err
+		return fmt.Errorf("load discovery reader credentials for gateway %s: %w", g.Name, err)
 	}
 	tc := &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool, Certificates: []tls.Certificate{cert}, VerifyConnection: hybridtls.Verify}
 	conn, err := grpc.NewClient(g.Endpoint, grpc.WithTransportCredentials(credentials.NewTLS(tc)))
 	if err != nil {
-		return err
+		return fmt.Errorf("connect to gateway %s discovery: %w", g.Name, err)
 	}
 	defer func() { _ = conn.Close() }()
 	scope := &dm.WorkspaceSelector{Selection: &dm.WorkspaceSelector_AllWorkspaces{AllWorkspaces: &dm.AllWorkspaces{}}}
@@ -240,15 +240,15 @@ func (c *controller) watch(ctx context.Context, g Gateway) error {
 	}
 	stream, err := pb.NewServiceDiscoveryClient(conn).WatchServiceRoutes(ctx, &pb.WatchServiceRoutesRequest{WorkspaceScope: scope})
 	if err != nil {
-		return err
+		return fmt.Errorf("watch service routes of gateway %s: %w", g.Name, err)
 	}
 	for {
 		msg, err := stream.Recv()
 		if err != nil {
-			return err
+			return fmt.Errorf("receive service routes of gateway %s: %w", g.Name, err)
 		}
 		if err = c.replace(ctx, g, msg.Snapshot); err != nil {
-			return err
+			return fmt.Errorf("apply service routes of gateway %s: %w", g.Name, err)
 		}
 	}
 }
