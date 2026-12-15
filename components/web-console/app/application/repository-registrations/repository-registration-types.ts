@@ -129,6 +129,12 @@ export interface RepositoryRegistration {
   /** Absent when the response does not carry it (PLAT-DATA-46). */
   importedResources?: RepositoryImportedResources;
   importSource: string;
+  /**
+   * The read-only import status of the `Repository` (PLAT-PSA-27, "Status
+   * format"); the empty string when the response has no `status` or `null`
+   * (WEB-REPO-17).
+   */
+  importStatus: string;
   instanceUrl: string;
   /** The time of the last accepted observation report; absent before one. */
   lastCheckedAt?: string;
