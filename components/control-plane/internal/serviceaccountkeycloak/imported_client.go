@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync/atomic"
 )
@@ -313,6 +314,16 @@ func (c *Client) ConvergeImportedClient(ctx context.Context, spec ImportedClient
 		if err := c.restoreImportedClient(ctx, clientUUID, spec); err != nil {
 			return nil, fmt.Errorf("enable imported platform service-account client: %w", err)
 		}
+		// Keycloak can link a default client scope, such as the built-in
+		// service_account scope, when it accepts a write of the client
+		// representation with service accounts enabled. Converge the scope
+		// links again after this last write (PLAT-PSA-29, Default client
+		// scopes).
+		written, err := c.convergeImportedScopeLinks(ctx, clientUUID, managementScopeID, telemetryScopeID)
+		if err != nil {
+			return nil, fmt.Errorf("converge client scopes of %s: %w", clientID, err)
+		}
+		scopesWritten = scopesWritten || written
 	}
 	if created || clientWritten || scopesWritten {
 		if err := c.verifyImportedClient(ctx, clientUUID, spec, managementScopeID, telemetryScopeID); err != nil {
@@ -502,23 +513,9 @@ func (c *Client) clientScopeLinks(ctx context.Context, clientUUID, kind string) 
 // the gateway scopes of PLAT-PSA-09, stay. It reports whether it wrote.
 func (c *Client) convergeImportedScopeLinks(ctx context.Context, clientUUID, managementScopeID, telemetryScopeID string) (bool, error) {
 	base := fmt.Sprintf("/admin/realms/%s/clients/%s", c.realm, url.PathEscape(clientUUID))
-	written := false
-	defaults, err := c.clientScopeLinks(ctx, clientUUID, "default")
+	written, err := c.removeDefaultScopeLinks(ctx, clientUUID)
 	if err != nil {
 		return false, err
-	}
-	for _, scope := range defaults {
-		if scope.ID == "" {
-			return false, errors.New("keycloak returned a default client scope without an identifier")
-		}
-		_, status, err := c.admin(ctx, http.MethodDelete, base+"/default-client-scopes/"+url.PathEscape(scope.ID), nil)
-		if err != nil {
-			return false, err
-		}
-		if status >= 300 && status != http.StatusNotFound {
-			return false, statusError("unlink default client scope", status)
-		}
-		written = true
 	}
 	optional, err := c.clientScopeLinks(ctx, clientUUID, "optional")
 	if err != nil {
@@ -538,6 +535,76 @@ func (c *Client) convergeImportedScopeLinks(ctx context.Context, clientUUID, man
 		written = true
 	}
 	return written, nil
+}
+
+// removeDefaultScopeLinks unlinks every default client scope of the client. It
+// removes only the link: the realm client scope stays, because other clients
+// use it (PLAT-PSA-29, Default client scopes). It reports whether it wrote.
+func (c *Client) removeDefaultScopeLinks(ctx context.Context, clientUUID string) (bool, error) {
+	base := fmt.Sprintf("/admin/realms/%s/clients/%s", c.realm, url.PathEscape(clientUUID))
+	defaults, err := c.clientScopeLinks(ctx, clientUUID, "default")
+	if err != nil {
+		return false, err
+	}
+	written := false
+	for _, scope := range defaults {
+		if scope.ID == "" {
+			return false, errors.New("keycloak returned a default client scope without an identifier")
+		}
+		_, status, err := c.admin(ctx, http.MethodDelete, base+"/default-client-scopes/"+url.PathEscape(scope.ID), nil)
+		if err != nil {
+			return false, err
+		}
+		if status >= 300 && status != http.StatusNotFound {
+			return false, statusError("unlink default client scope", status)
+		}
+		written = true
+	}
+	return written, nil
+}
+
+// remainingDefaultScopesError names each default client scope that a client
+// still has after the removal and the read-back (PLAT-PSA-29).
+func remainingDefaultScopesError(scopes []kcClientScope) error {
+	names := make([]string, 0, len(scopes))
+	for _, scope := range scopes {
+		name := scope.Name
+		if name == "" {
+			name = scope.ID
+		}
+		names = append(names, strconv.Quote(name))
+	}
+	noun := "scope"
+	if len(names) > 1 {
+		noun = "scopes"
+	}
+	return fmt.Errorf("imported platform service-account client still has default client %s %s", noun, strings.Join(names, ", "))
+}
+
+// requireNoDefaultScopeLinks reads the default client scopes of the client
+// back. When one remains, it removes the default client scopes once more and
+// reads them back again. It fails, naming each remaining scope, when a default
+// client scope remains after that second read-back (PLAT-PSA-29, Default
+// client scopes).
+func (c *Client) requireNoDefaultScopeLinks(ctx context.Context, clientUUID string) error {
+	defaults, err := c.clientScopeLinks(ctx, clientUUID, "default")
+	if err != nil {
+		return fmt.Errorf("read back client scopes: %w", err)
+	}
+	if len(defaults) == 0 {
+		return nil
+	}
+	if _, err := c.removeDefaultScopeLinks(ctx, clientUUID); err != nil {
+		return fmt.Errorf("remove default client scopes again: %w", err)
+	}
+	defaults, err = c.clientScopeLinks(ctx, clientUUID, "default")
+	if err != nil {
+		return fmt.Errorf("read back client scopes: %w", err)
+	}
+	if len(defaults) != 0 {
+		return remainingDefaultScopesError(defaults)
+	}
+	return nil
 }
 
 func scopeLinked(scopes []kcClientScope, scopeID string) bool {
@@ -576,7 +643,8 @@ func (c *Client) ensurePlatformUserRealmRole(ctx context.Context, subject string
 }
 
 // verifyImportedClient reads the client and its scope links back and fails
-// when they do not have the values of PLAT-PSA-29.
+// when they do not have the values of PLAT-PSA-29. A default client scope that
+// the read-back finds is removed once more before the check fails.
 func (c *Client) verifyImportedClient(ctx context.Context, clientUUID string, spec ImportedClientSpec, managementScopeID, telemetryScopeID string) error {
 	client, err := c.getClient(ctx, clientUUID)
 	if err != nil {
@@ -585,12 +653,8 @@ func (c *Client) verifyImportedClient(ctx context.Context, clientUUID string, sp
 	if !importedClientConverged(client, spec) {
 		return errors.New("imported platform service-account client does not have the written configuration")
 	}
-	defaults, err := c.clientScopeLinks(ctx, clientUUID, "default")
-	if err != nil {
-		return fmt.Errorf("read back client scopes: %w", err)
-	}
-	if len(defaults) != 0 {
-		return errors.New("imported platform service-account client still has a default client scope")
+	if err := c.requireNoDefaultScopeLinks(ctx, clientUUID); err != nil {
+		return err
 	}
 	optional, err := c.clientScopeLinks(ctx, clientUUID, "optional")
 	if err != nil {

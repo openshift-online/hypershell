@@ -60,6 +60,14 @@ type importedKeycloak struct {
 	clientGrants   int
 	failMatch      func(method, path string) bool
 	searchQueries  []string
+	// relinkScopeID, when set, is a realm client scope that Keycloak links as
+	// a default client scope each time it accepts a write of the client
+	// representation with serviceAccountsEnabled true, like the built-in
+	// service_account scope (PLAT-PSA-29.22).
+	relinkScopeID string
+	// relinkRemovals is the number of removals of the relinkScopeID link after
+	// which Keycloak links the scope again at once.
+	relinkRemovals int
 }
 
 func newImportedKeycloak(t *testing.T) *importedKeycloak {
@@ -361,6 +369,7 @@ func (f *importedKeycloak) serveClients(w http.ResponseWriter, r *http.Request, 
 			rep.ID = f.id("client")
 			rep.DefaultClientScopes, rep.OptionalClientScopes = nil, nil
 			f.clients[rep.ID] = &importedFakeClient{rep: rep, userID: f.id("user")}
+			f.relinkOnWrite(f.clients[rep.ID])
 			// Keycloak gives a new service-account user the default realm roles.
 			f.userRealmRoles[f.clients[rep.ID].userID] = []kcRole{{ID: "default-role-id", Name: "default-roles-realm"}}
 			w.Header().Set("Location", f.server.URL+"/admin/realms/realm/clients/"+rep.ID)
@@ -395,6 +404,7 @@ func (f *importedKeycloak) serveClients(w http.ResponseWriter, r *http.Request, 
 		}
 		rep.ID = client.rep.ID
 		client.rep = rep
+		f.relinkOnWrite(client)
 		w.WriteHeader(http.StatusNoContent)
 	case rest == "" && r.Method == http.MethodDelete:
 		delete(f.clients, client.rep.ID)
@@ -407,6 +417,10 @@ func (f *importedKeycloak) serveClients(w http.ResponseWriter, r *http.Request, 
 		f.write(w, f.scopeList(client.optional))
 	case len(parts) == 4 && parts[2] == "default-client-scopes" && r.Method == http.MethodDelete:
 		client.defaults = slices.DeleteFunc(client.defaults, func(id string) bool { return id == parts[3] })
+		if parts[3] == f.relinkScopeID && f.relinkRemovals > 0 {
+			f.relinkRemovals--
+			client.defaults = append(client.defaults, parts[3])
+		}
 		w.WriteHeader(http.StatusNoContent)
 	case len(parts) == 4 && parts[2] == "optional-client-scopes" && r.Method == http.MethodPut:
 		if !slices.Contains(client.optional, parts[3]) {
@@ -417,6 +431,33 @@ func (f *importedKeycloak) serveClients(w http.ResponseWriter, r *http.Request, 
 		f.t.Errorf("unexpected client request %s %s", r.Method, r.URL.Path)
 		http.Error(w, "not found", http.StatusNotFound)
 	}
+}
+
+// relinkOnWrite links relinkScopeID as a default client scope of a client
+// with service accounts enabled, as Keycloak does with its built-in
+// service_account scope on every accepted write of the representation.
+func (f *importedKeycloak) relinkOnWrite(client *importedFakeClient) {
+	if f.relinkScopeID == "" || !client.rep.ServiceAccountsEnabled || slices.Contains(client.defaults, f.relinkScopeID) {
+		return
+	}
+	client.defaults = append(client.defaults, f.relinkScopeID)
+}
+
+// addBuiltInScopes adds Keycloak's built-in realm client scopes service_account,
+// basic, and organization, and makes Keycloak link service_account on each
+// client write. relinkRemovals is the number of removals after which Keycloak
+// links it again.
+func (f *importedKeycloak) addBuiltInScopes(relinkRemovals int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, name := range []string{builtInServiceAccountScope, "basic", "organization"} {
+		f.scopes[name] = &importedFakeScope{
+			rep:     kcClientScope{ID: name, Name: name, Protocol: "openid-connect"},
+			mappers: map[string]kcScopeMapper{}, clientRoles: map[string][]kcRole{},
+		}
+	}
+	f.relinkScopeID = builtInServiceAccountScope
+	f.relinkRemovals = relinkRemovals
 }
 
 func assertImportedClientConfiguration(t *testing.T, f *importedKeycloak, client *importedFakeClient, enabled bool) {
@@ -1011,5 +1052,176 @@ func TestConvergeImportedClientMarksWriteFailures(t *testing.T) {
 	_, err = f.client().ConvergeImportedClient(t.Context(), f.spec())
 	if err == nil || errors.Is(err, ErrImportedClientWrite) {
 		t.Fatalf("ConvergeImportedClient() error = %v, want a read failure without ErrImportedClientWrite", err)
+	}
+}
+
+// Keycloak links its built-in service_account scope as a default client scope
+// on each accepted write of a client representation with service accounts
+// enabled, including the write that enables a new client. The provision, a
+// SetEnabled, and a later pass leave the client with no default client scope,
+// and the realm client scope stays.
+// Verifies: PLAT-PSA-29.22
+func TestConvergeImportedClientRemovesDefaultScopeLinkedOnTheLastWrite(t *testing.T) {
+	f := newImportedKeycloak(t)
+	f.addBuiltInScopes(0)
+	client := f.client()
+	result, err := client.ConvergeImportedClient(t.Context(), f.spec())
+	if err != nil {
+		t.Fatalf("ConvergeImportedClient() error = %v", err)
+	}
+	f.mu.Lock()
+	created := f.clientByClientID(importedTestClientID)
+	if created == nil || created.rep.ID != result.ClientUUID {
+		f.mu.Unlock()
+		t.Fatalf("client was not created: result %#v", result)
+	}
+	assertImportedClientConfiguration(t, f, created, true)
+	for _, name := range []string{builtInServiceAccountScope, "basic", "organization"} {
+		if f.scopeByName(name) == nil {
+			t.Errorf("realm client scope %s was deleted", name)
+		}
+	}
+	f.mu.Unlock()
+
+	// An owner disables and enables the account: each enabled-state write
+	// links service_account again, and SetEnabled removes the link.
+	for _, enabled := range []bool{false, true} {
+		if err := client.SetPlatformServiceAccountEnabled(t.Context(), result.ClientUUID, importedTestAccountID, enabled); err != nil {
+			t.Fatalf("SetPlatformServiceAccountEnabled(%v) error = %v", enabled, err)
+		}
+		f.mu.Lock()
+		assertImportedClientConfiguration(t, f, f.clients[result.ClientUUID], enabled)
+		f.mu.Unlock()
+	}
+
+	// The next pass finds the client converged and writes nothing, so the
+	// link that Keycloak adds on a write cannot make the pass loop.
+	f.resetWrites()
+	pass, err := client.ConvergeImportedClient(t.Context(), f.spec())
+	if err != nil {
+		t.Fatalf("pass ConvergeImportedClient() error = %v", err)
+	}
+	if pass.Changed || pass.Created {
+		t.Errorf("pass result = %#v, want no change", pass)
+	}
+	if writes := f.writeLog(); len(writes) != 0 {
+		t.Errorf("pass wrote %v", writes)
+	}
+}
+
+// A pass that repairs the client representation removes the default client
+// scope that Keycloak links on that write.
+// Verifies: PLAT-PSA-29.22
+func TestConvergeImportedClientPassRemovesDefaultScopeLinkedOnRepair(t *testing.T) {
+	f := newImportedKeycloak(t)
+	f.addBuiltInScopes(0)
+	client := f.client()
+	result, err := client.ConvergeImportedClient(t.Context(), f.spec())
+	if err != nil {
+		t.Fatalf("ConvergeImportedClient() error = %v", err)
+	}
+	f.mu.Lock()
+	f.clients[result.ClientUUID].rep.DirectAccessGrantsEnabled = true
+	f.mu.Unlock()
+	pass, err := client.ConvergeImportedClient(t.Context(), f.spec())
+	if err != nil {
+		t.Fatalf("repair ConvergeImportedClient() error = %v", err)
+	}
+	if !pass.Changed {
+		t.Errorf("repair result = %#v, want a change", pass)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	assertImportedClientConfiguration(t, f, f.clients[result.ClientUUID], true)
+}
+
+// When the read-back still finds a default client scope, the control plane
+// removes the default client scopes once more and reads the client back again.
+// Verifies: PLAT-PSA-29.22
+func TestConvergeImportedClientRemovesARemainingDefaultScopeOnceMore(t *testing.T) {
+	f := newImportedKeycloak(t)
+	// Keycloak links service_account again after the first two removals: the
+	// first read-back finds it, and the second removal in the read-back holds.
+	f.addBuiltInScopes(2)
+	if _, err := f.client().ConvergeImportedClient(t.Context(), f.spec()); err != nil {
+		t.Fatalf("ConvergeImportedClient() error = %v", err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.relinkRemovals != 0 {
+		t.Fatalf("relink removals left = %d; the test did not reach the second read-back", f.relinkRemovals)
+	}
+	assertImportedClientConfiguration(t, f, f.clientByClientID(importedTestClientID), true)
+}
+
+// A default client scope that remains after the second read-back fails the
+// provision with an error that names the scope, and the provision deletes
+// the client that it created.
+// Verifies: PLAT-PSA-29.22, PLAT-PSA-03.02
+func TestConvergeImportedClientFailsNamingADefaultScopeThatRemains(t *testing.T) {
+	f := newImportedKeycloak(t)
+	f.addBuiltInScopes(1 << 20)
+	_, err := f.client().ConvergeImportedClient(t.Context(), f.spec())
+	if err == nil {
+		t.Fatal("ConvergeImportedClient() error = nil, want the remaining default scope")
+	}
+	if !strings.Contains(err.Error(), `still has default client scope "service_account"`) {
+		t.Errorf("ConvergeImportedClient() error = %q, want it to name the scope", err)
+	}
+	if !errors.Is(err, ErrImportedClientWrite) {
+		t.Errorf("ConvergeImportedClient() error = %v, want ErrImportedClientWrite (KeycloakClientPending)", err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.clients) != 0 {
+		t.Errorf("the created client remained after the failure: %v", f.clients)
+	}
+	if f.scopeByName(builtInServiceAccountScope) == nil {
+		t.Error("the failure deleted the realm client scope service_account")
+	}
+}
+
+// A SetEnabled whose write leaves a default client scope after the second
+// read-back fails with an error that names the scope, and keeps the client.
+// Verifies: PLAT-PSA-29.22
+func TestSetPlatformServiceAccountEnabledFailsNamingADefaultScopeThatRemains(t *testing.T) {
+	f := newImportedKeycloak(t)
+	f.addBuiltInScopes(0)
+	client := f.client()
+	result, err := client.ConvergeImportedClient(t.Context(), f.spec())
+	if err != nil {
+		t.Fatalf("ConvergeImportedClient() error = %v", err)
+	}
+	f.mu.Lock()
+	f.relinkRemovals = 1 << 20
+	f.mu.Unlock()
+	err = client.SetPlatformServiceAccountEnabled(t.Context(), result.ClientUUID, importedTestAccountID, false)
+	if err == nil || !strings.Contains(err.Error(), `still has default client scope "service_account"`) {
+		t.Fatalf("SetPlatformServiceAccountEnabled() error = %v, want it to name the scope", err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	remaining, ok := f.clients[result.ClientUUID]
+	if !ok {
+		t.Fatal("SetEnabled deleted the client")
+	}
+	if remaining.rep.Enabled {
+		t.Error("SetEnabled did not write the enabled state")
+	}
+}
+
+func TestRemainingDefaultScopesErrorNamesEachScope(t *testing.T) {
+	cases := []struct {
+		scopes []kcClientScope
+		want   string
+	}{
+		{[]kcClientScope{{ID: "1", Name: "service_account"}}, `still has default client scope "service_account"`},
+		{[]kcClientScope{{ID: "1", Name: "service_account"}, {ID: "2", Name: "basic"}}, `still has default client scopes "service_account", "basic"`},
+		{[]kcClientScope{{ID: "scope-id"}}, `still has default client scope "scope-id"`},
+	}
+	for _, tc := range cases {
+		if got := remainingDefaultScopesError(tc.scopes).Error(); !strings.HasSuffix(got, tc.want) {
+			t.Errorf("remainingDefaultScopesError(%v) = %q, want suffix %q", tc.scopes, got, tc.want)
+		}
 	}
 }
