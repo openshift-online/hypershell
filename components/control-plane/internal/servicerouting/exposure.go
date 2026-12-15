@@ -125,7 +125,9 @@ func ActivateExposure(ctx context.Context, deps ExposureDeps, s helm.ServiceExpo
 	if err != nil {
 		return failed(ReasonReleaseUnreadable, fmt.Errorf("render exposure values: %w", err))
 	}
-	if done {
+	// Configured keys count only where routing is effectively off; anything
+	// else goes through the proof, which reports it.
+	if done && helm.EffectiveGatewayServiceRouting(rel) == helm.RoutingOff {
 		return ExposureOutcome{State: ExposureEnabled}, nil
 	}
 	values, reason, err := proveChange(ctx, deps, rel, ch)

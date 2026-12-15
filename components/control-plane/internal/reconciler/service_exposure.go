@@ -65,6 +65,11 @@ func (r *GatewayReconciler) reconcileServiceExposureActivation(ctx context.Conte
 func (r *GatewayReconciler) finishExposure(ctx context.Context, namespace string, out servicerouting.ExposureOutcome, cause error) error {
 	apps.RecordActivation(namespace, apps.Activation{State: out.State, Reason: out.Reason})
 	rep, report := exposureReport(out)
+	if !report {
+		// The application Gateway runtime reports the state from here on, so
+		// a later outcome is compared with nothing stale.
+		r.exposureReported.Delete(namespace)
+	}
 	if report {
 		key := rep.ExposureState + "/" + rep.ExposureReason
 		if last, ok := r.exposureReported.Load(namespace); !ok || last != key {
@@ -116,4 +121,29 @@ func (d *exposureDeps) ApplyExposure(ctx context.Context, values map[string]inte
 	h.SetServiceRoutingDecision(d.namespace, false)
 	defer h.ClearServiceRoutingDecision(d.namespace)
 	return h.Upgrade(ctx, d.namespace, values)
+}
+
+// keepsActivatedExposure reports whether a gateway without a recorded
+// exposure choice already runs the exposure configuration for s that its
+// configuration-only activation applied (OSG-SVCX-04), so a full
+// provisioning pass renders it again instead of removing it. A release that
+// cannot be read returns an error so the pass retries rather than strips the
+// configuration.
+func (r *GatewayReconciler) keepsActivatedExposure(ctx context.Context, gw *pb.Gateway, s helm.ServiceExposure) (bool, error) {
+	h := r.routingHelm()
+	if gw.ServiceDiscoveryEnabled != nil || h == nil {
+		return false, nil
+	}
+	rel, err := h.GetDeployedRelease(ctx, gw.GetNamespace())
+	if err != nil {
+		return false, fmt.Errorf("read deployed release in %s: %w", gw.GetNamespace(), err)
+	}
+	if rel == nil {
+		return false, nil
+	}
+	ok, err := servicerouting.ExposureConfigured(rel.Values, s)
+	if err != nil {
+		return false, fmt.Errorf("compare deployed exposure configuration in %s: %w", gw.GetNamespace(), err)
+	}
+	return ok, nil
 }

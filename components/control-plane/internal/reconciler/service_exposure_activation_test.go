@@ -2,6 +2,7 @@ package reconciler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/apps"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/helm"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/servicerouting"
@@ -123,7 +125,7 @@ func exposureReports(client *applyRecordingGatewayClient) []string {
 	return out
 }
 
-// Verifies: OSG-SVCX-04.01, OSG-SVCX-03.01, OSG-SVCX-03.05
+// Verifies: OSG-SVCX-04.01, OSG-SVCX-03.01
 func TestAbsentChoiceGatewayActivatesThroughTheProof(t *testing.T) {
 	writeAppsConfig(t, configuredIngress)
 	h := &fakeExposureHelm{release: olderManagedRelease()}
@@ -267,3 +269,44 @@ func TestLegacyRecordGetsNoExposureConfiguration(t *testing.T) {
 }
 
 func ptrString(s string) *string { return &s }
+
+// Verifies: OSG-SVCX-04.01
+func TestProvisioningKeepsActivatedExposureOfAbsentChoice(t *testing.T) {
+	s := helm.ServiceExposure{AppDomain: "apps.example.test", DiscoveryName: "gw"}
+	activated := olderManagedRelease()
+	servicerouting.ExposureChange(s).Apply(activated.Values)
+	// Helm returns stored values as JSON.
+	raw, err := json.Marshal(activated.Values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	activated.Values = map[string]interface{}{}
+	if err := json.Unmarshal(raw, &activated.Values); err != nil {
+		t.Fatal(err)
+	}
+	routing := servicerouting.RecordDisabled
+	enabled := true
+	cases := []struct {
+		name    string
+		release *helm.DeployedRelease
+		readErr error
+		choice  *bool
+		want    bool
+		wantErr bool
+	}{
+		{name: "activated absent choice keeps its configuration", release: activated, want: true},
+		{name: "never activated absent choice renders nothing", release: olderManagedRelease()},
+		{name: "recorded choice is rendered by its own value", release: activated, choice: &enabled},
+		{name: "unreadable release retries instead of stripping", release: activated, readErr: errors.New("helm unavailable"), wantErr: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &GatewayReconciler{serviceRoutingHelmOverride: &fakeExposureHelm{release: tc.release, readErr: tc.readErr}}
+			gw := &pb.Gateway{Namespace: rolloutNamespace, GatewayServiceRouting: &routing, ServiceDiscoveryEnabled: tc.choice}
+			got, err := r.keepsActivatedExposure(context.Background(), gw, s)
+			if (err != nil) != tc.wantErr || got != tc.want {
+				t.Fatalf("keepsActivatedExposure = %v, %v; want %v, error %v", got, err, tc.want, tc.wantErr)
+			}
+		})
+	}
+}

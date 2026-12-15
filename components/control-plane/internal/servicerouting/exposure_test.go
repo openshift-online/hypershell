@@ -112,7 +112,7 @@ func sortedDiff(a, b map[string]interface{}) []string {
 	return d
 }
 
-// Verifies: OSG-SVCX-04.01, OSG-SVCX-03.01, OSG-SVCX-03.05
+// Verifies: OSG-SVCX-04.01, OSG-SVCX-03.01
 func TestCompatibleOlderGatewayActivatesWithOnlyApprovedKeys(t *testing.T) {
 	rel := disabledRelease()
 	before, err := deepCopy(rel.Values)

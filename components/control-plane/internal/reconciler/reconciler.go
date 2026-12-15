@@ -746,6 +746,7 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 			// Activate or repair service exposure only through a proven
 			// configuration-only change (OSG-SVCX-03, OSG-SVCX-04).
 			if err := r.reconcileServiceExposureActivation(ctx, gw); err != nil {
+				err = errors.Join(err, routingErr)
 				outcome = cpotel.OutcomeRetryable
 				reason = cpotel.ReasonDependencyNotReady
 				reconcileErr = err
@@ -856,14 +857,29 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 	// A gateway that still has gateway-mediated routing, or whose cutover is
 	// in progress, keeps how it issues and serves service URLs: no
 	// application-domain host or listener keys (OSG-SVXT-01).
-	if gw.GetWorkspaceMode() == "managed" && gw.GetServiceDiscoveryEnabled() && servesApplicationRoutes(gw) && os.Getenv("HYPERSHELL_APPS_CONFIG") != "" {
+	wantsExposure := gw.ServiceDiscoveryEnabled == nil || gw.GetServiceDiscoveryEnabled()
+	if gw.GetWorkspaceMode() == "managed" && wantsExposure && servesApplicationRoutes(gw) && os.Getenv("HYPERSHELL_APPS_CONFIG") != "" {
 		// Missing application ingress configuration leaves exposure
 		// unavailable; it never fails gateway provisioning (OSG-SVCX-04.02).
 		if domain, name, err := apps.Settings(os.Getenv("HYPERSHELL_APPS_CONFIG"), gw.GetNamespace()); err != nil {
 			slog.InfoContext(ctx, "Application ingress not configured; service listener not rendered", "gateway_id", gw.GetMetadata().GetId(), "error", err)
 		} else {
-			gwConfig.AppDomain = domain
-			gwConfig.DiscoveryName = name
+			render := gw.GetServiceDiscoveryEnabled()
+			if !render {
+				// A gateway without a recorded choice keeps the exposure
+				// configuration its activation applied (OSG-SVCX-04); the
+				// full pass resets values, so it must render it again.
+				keep, err := r.keepsActivatedExposure(ctx, gw, helm.ServiceExposure{AppDomain: domain, DiscoveryName: name})
+				if err != nil {
+					reconcileErr = fmt.Errorf("check activated service exposure for gateway %s: %w", gw.Name, err)
+					return reconcileErr
+				}
+				render = keep
+			}
+			if render {
+				gwConfig.AppDomain = domain
+				gwConfig.DiscoveryName = name
+			}
 		}
 	}
 	// Select the direct image or platform default before Helm values are built.
