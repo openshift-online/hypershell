@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 const gateway = {
   cluster_id: "cluster-east",
   created_at: "2026-08-10T14:30:00Z",
+  exposed_service_count: 3,
   external_dns: "gateway.example.test",
   href: "/api/hypershell/v1/gateways/openshell-gateway-test",
   id: "openshell-gateway-test",
@@ -166,6 +167,10 @@ test("makes gateway management the primary HyperShell experience", async ({
   ).toBeVisible();
   const gatewayGrid = page.getByRole("grid", { name: "OpenShell gateways" });
   await expect(gatewayGrid.getByText("Not available")).toBeVisible();
+  await expect(
+    gatewayGrid.getByRole("columnheader", { name: "Services", exact: true }),
+  ).toBeVisible();
+  await expect(gatewayGrid.getByText("3", { exact: true })).toBeVisible();
   await expect(
     gatewayGrid.getByRole("columnheader", { name: "Created", exact: true }),
   ).toBeVisible();
