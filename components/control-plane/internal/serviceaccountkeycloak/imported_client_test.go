@@ -45,7 +45,11 @@ type importedKeycloak struct {
 	nextID int
 	// idpRefusal, when set, is the 400 Bad Request body of every client create
 	// and update, like a realm without the kubernetes identity provider.
-	idpRefusal     string
+	idpRefusal string
+	// updateRefusal, when set, is the 400 Bad Request body of every client
+	// update only, like a Keycloak that accepts the create and refuses a later
+	// write of the same representation.
+	updateRefusal  string
 	idpRequests    int
 	searchAllowed  bool
 	clients        map[string]*importedFakeClient
@@ -380,6 +384,10 @@ func (f *importedKeycloak) serveClients(w http.ResponseWriter, r *http.Request, 
 			http.Error(w, f.idpRefusal, http.StatusBadRequest)
 			return
 		}
+		if f.updateRefusal != "" {
+			http.Error(w, f.updateRefusal, http.StatusBadRequest)
+			return
+		}
 		encoded, _ := json.Marshal(raw)
 		var rep kcClient
 		if err := json.Unmarshal(encoded, &rep); err != nil {
@@ -629,6 +637,30 @@ func TestConvergeImportedClientUpdateRefusedForTheKubernetesIdentityProvider(t *
 	defer f.mu.Unlock()
 	if f.clientByClientID(importedTestClientID) == nil {
 		t.Fatal("a refused update of an existing client deleted it")
+	}
+}
+
+// A create that Keycloak accepts and whose final enable write it refuses with
+// the identity-provider error is also ErrIdentityProviderMissing, and the
+// partial client is deleted.
+// Verifies: PLAT-PSA-29.15
+func TestConvergeImportedClientEnableRefusedForTheKubernetesIdentityProvider(t *testing.T) {
+	f := newImportedKeycloak(t)
+	f.updateRefusal = `{"errorMessage":"Invalid value of jwt.credential.issuer"}`
+	_, err := f.client().ConvergeImportedClient(t.Context(), f.spec())
+	if !errors.Is(err, ErrIdentityProviderMissing) {
+		t.Fatalf("ConvergeImportedClient() error = %v, want ErrIdentityProviderMissing", err)
+	}
+	if errors.Is(err, ErrImportedClientWrite) {
+		t.Fatalf("ConvergeImportedClient() error = %v; a refusal is a known outcome, not a pending write", err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.clients) != 0 {
+		t.Errorf("a refused enable left clients %v", f.clients)
+	}
+	if f.idpRequests != 0 {
+		t.Errorf("identity-provider requests = %d, want 0", f.idpRequests)
 	}
 }
 

@@ -308,7 +308,9 @@ func (c *Client) ConvergeImportedClient(ctx context.Context, spec ImportedClient
 		return nil, fmt.Errorf("set service-account realm role: %w", err)
 	}
 	if created && spec.Enabled {
-		if err := c.setEnabled(ctx, clientUUID, true); err != nil {
+		// The enable is a full write of the client representation, so it
+		// recognises an identity-provider refusal like the first write.
+		if err := c.restoreImportedClient(ctx, clientUUID, spec); err != nil {
 			return nil, fmt.Errorf("enable imported platform service-account client: %w", err)
 		}
 	}

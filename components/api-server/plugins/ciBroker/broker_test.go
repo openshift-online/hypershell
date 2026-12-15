@@ -1333,6 +1333,7 @@ func TestNoRefusalFactWithoutAccountAssertionRefusal(t *testing.T) {
 		{"scope refused", "ci-bot", &OAuthError{Status: http.StatusBadRequest, Code: "invalid_scope"}},
 		{"form refused", "ci-bot", &OAuthError{Status: http.StatusBadRequest, Code: "invalid_request"}},
 		{"rate limited", "ci-bot", &OAuthError{Status: http.StatusTooManyRequests, Code: "invalid_client"}},
+		{"no OAuth error code", "ci-bot", &OAuthError{Status: http.StatusUnauthorized}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -658,15 +658,17 @@ const maxKeycloakErrorLen = 64
 // Keycloak OAuth error answer that refuses the client credentials request:
 // status 400 or 401 with an error code other than invalid_scope or
 // invalid_request, which name a problem of the requested scope or of the form,
-// not of the client assertion. A transport failure, another status, or such a
-// code returns nil. Only the error code is kept, never error_description.
+// not of the client assertion. A transport failure, another status, such a
+// code, or an answer with no OAuth error code (for example an HTML page from a
+// proxy in front of Keycloak) returns nil. Only the error code is kept, never
+// error_description.
 func assertionRefusal(accountID, audience string, err error) *AssertionRefusal {
 	var oe *OAuthError
 	if !errors.As(err, &oe) || (oe.Status != http.StatusBadRequest && oe.Status != http.StatusUnauthorized) {
 		return nil
 	}
 	switch oe.Code {
-	case "invalid_scope", "invalid_request":
+	case "", "invalid_scope", "invalid_request":
 		return nil
 	}
 	label := AssertionErrorOther
