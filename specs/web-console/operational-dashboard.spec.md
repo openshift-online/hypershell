@@ -591,6 +591,8 @@ Every dashboard page in `packages/operational-dashboard-ui` SHALL offer recovery
 - The **total initial-load error** (no data has ever loaded and every source failed, WEB-OPS-09.01) SHALL be a danger `Alert` whose title names that page's dashboard, with a **Retry** `AlertActionLink`.
 - The **partial initial-load warning** (some sources failed on the first load, WEB-OPS-09.02) SHALL be a warning `Alert` with a **Retry** `AlertActionLink`.
 
+On the partial initial-load warning, the retry action SHALL keep the label **Refresh all data now** that the adoption, reliability, usage, and cost pages already use for this warning, so the same warning has the same action on every dashboard. In the table below, "Retry" names the retry action, not its label.
+
 Retry SHALL call the page's metrics query `refetch`, which reloads every source of the page. While the query is fetching, Retry SHALL be disabled. When the refetch succeeds, the alert SHALL go away and the grid SHALL render the loaded metrics. When it fails, the page SHALL show the state that the new result selects (WEB-OPS-09). Each alert SHALL have one Retry action; a page that already has one SHALL NOT get a second.
 
 This applies to these pages and alerts:

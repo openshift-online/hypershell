@@ -1,11 +1,11 @@
 import type {
   DashboardMetricSourceId,
+  DashboardMetricUnavailableReason,
   OperationalDashboardMetrics,
   ReliabilityMetricSourceId,
   UsageDashboardMetrics,
   UsageMetricSourceId,
 } from "../application/dashboard-types";
-import type { DashboardMetricUnavailableReason } from "../pages/dashboard-widget";
 
 export type { DashboardMetricSourceId };
 

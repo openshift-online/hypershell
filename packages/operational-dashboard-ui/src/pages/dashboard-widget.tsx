@@ -40,7 +40,10 @@ import {
   type MessageDescriptor,
 } from "react-intl";
 
-import type { OperationalMetric } from "../application/dashboard-types";
+import type {
+  DashboardMetricUnavailableReason,
+  OperationalMetric,
+} from "../application/dashboard-types";
 import {
   getMetricTrendChange,
   type MetricTrendChange,
@@ -111,17 +114,7 @@ export function DashboardWidgetContent({
   );
 }
 
-/**
- * Why a dashboard metric has no value to show (WEB-OPS-08).
- *
- * - `no-data`: the metric source loaded but returned no usable value.
- * - `not-configured`: the metric source reports that it is not configured.
- * - `load-failed`: the metric source failed to load.
- */
-export type DashboardMetricUnavailableReason =
-  | "no-data"
-  | "not-configured"
-  | "load-failed";
+export type { DashboardMetricUnavailableReason };
 
 const METRIC_UNAVAILABLE_BODY_MESSAGES = {
   "load-failed": messages.metricUnavailableLoadFailedBody,
