@@ -31,12 +31,7 @@ export type SandboxServiceFailureKind =
   | "unknown";
 
 export type SandboxServiceOutcome =
-  | "cancelled"
-  | "conflicted"
-  | "denied"
-  | "failed"
-  | "started"
-  | "succeeded";
+  "cancelled" | "conflicted" | "denied" | "failed" | "started" | "succeeded";
 
 type Context = DomainProbe["context"];
 
@@ -81,10 +76,7 @@ const consumers = [
 export const sandboxServiceProbeCatalog = Object.freeze(
   (
     [
-      [
-        "sandbox-service.workflow.started",
-        "A sandbox service use case starts",
-      ],
+      ["sandbox-service.workflow.started", "A sandbox service use case starts"],
       [
         "sandbox-service.workflow.completed",
         "A sandbox service use case reaches one terminal outcome",

@@ -469,9 +469,7 @@ export function LegacyRoutingPanel({
     <div {...panelProps}>
       <Alert
         isInline
-        variant={
-          unavailable || review.phase === "blocked" ? "warning" : "info"
-        }
+        variant={unavailable || review.phase === "blocked" ? "warning" : "info"}
         title={
           <span id={titleId}>
             <FormattedMessage
@@ -674,7 +672,11 @@ export function LegacyRoutingPanel({
                 defaultMessage="Cut over"
               />
             </Button>
-            <Button variant="link" isDisabled={action.isPending} onClick={close}>
+            <Button
+              variant="link"
+              isDisabled={action.isPending}
+              onClick={close}
+            >
               <FormattedMessage
                 id="services.cutover.cancel"
                 description="Cancel the cutover"

@@ -163,8 +163,7 @@ export function serviceOperations(gatewayId: string) {
         );
         if (
           parsed.items.some(
-            (r) =>
-              r.gateway_id !== gatewayId || !r.host.startsWith(r.id + "."),
+            (r) => r.gateway_id !== gatewayId || !r.host.startsWith(r.id + "."),
           )
         )
           throw new Error("Mismatched service");
