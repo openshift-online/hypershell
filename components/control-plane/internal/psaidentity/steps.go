@@ -85,8 +85,9 @@ func (i *Identity) Ensure(ctx context.Context, account Account) (*serviceaccount
 			return nil, &StepError{Reason: ReasonServiceAccountConflict, Message: conflict.Error(), Err: err}
 		case errors.As(err, &mismatch):
 			// The message names the ServiceAccount and each check that fails,
-			// and holds no Secret data (PLAT-PSA-29, ServiceAccountPending).
-			return nil, &StepError{Reason: ReasonServiceAccountPending, Message: mismatch.Error(), Err: err}
+			// and holds no Secret data (PLAT-PSA-29, ServiceAccountPending). Err
+			// stays nil, because the message already is the mismatch.
+			return nil, &StepError{Reason: ReasonServiceAccountPending, Message: mismatch.Error()}
 		case errors.Is(err, ErrNamespaceUnavailable):
 			return nil, &StepError{Reason: ReasonNamespaceUnavailable,
 				Message: fmt.Sprintf("namespace %s is missing, or the control plane has no rights in it", ns), Err: err}
