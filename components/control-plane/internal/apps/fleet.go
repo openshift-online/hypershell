@@ -107,7 +107,7 @@ func (c *controller) manage(ctx context.Context, d dynamic.Interface, admin *key
 	tick := time.NewTicker(2 * time.Second)
 	defer tick.Stop()
 	var watchStop, proxyStop context.CancelFunc
-	var refresh, prepareAt time.Time
+	var refresh, prepareAt, revokeAt time.Time
 	// Allow fresh snapshots to arrive after controller restarts.
 	idleAt := time.Now().Add(30 * time.Second)
 	var cleaned bool
@@ -136,6 +136,7 @@ func (c *controller) manage(ctx context.Context, d dynamic.Interface, admin *key
 		case now := <-tick.C:
 			c.mu.RLock()
 			enabled, disabled := c.enabled[g.Name], c.disabled[g.Name]
+			desired := c.records[g.Name].desired
 			demand := false
 			for _, r := range c.views[g.Name] {
 				if now.Before(r.Until) {
@@ -148,6 +149,18 @@ func (c *controller) manage(ctx context.Context, d dynamic.Interface, admin *key
 				watchStop()
 				watchStop = nil
 				prepareAt = time.Time{}
+			}
+			if enabled {
+				revokeAt = time.Time{}
+			}
+			if disabled && desired != nil && !*desired && !now.Before(revokeAt) {
+				// Retry independently of proxy cleanup. An idle gateway may already
+				// have no proxy when the user opts out.
+				if err := revokeReader(ctx, c.kube, g.GatewayNamespace); err != nil {
+					slog.WarnContext(ctx, "Could not revoke discovery reader", "gateway", g.Name, "error", err)
+				} else {
+					revokeAt = now.Add(30 * time.Second)
+				}
 			}
 			if enabled && !now.Before(prepareAt) {
 				if err := prepare(ctx, c.kube, d, g); err != nil {

@@ -267,3 +267,31 @@ func removeProxy(ctx context.Context, d dynamic.Interface, admin *keycloak.Clien
 	}
 	return nil
 }
+
+// revokeReader removes the fingerprint grant while retaining the CA and
+// mounted file. OpenShell reloads this mapping and accepts an empty list.
+// Deleting the mounted secret could prevent an otherwise healthy gateway
+// from starting when the configuration-only Helm proof is unavailable.
+func revokeReader(ctx context.Context, k kubernetes.Interface, namespace string) error {
+	secrets := k.CoreV1().Secrets(namespace)
+	grant, err := secrets.Get(ctx, "hypershell-service-reader", meta.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if grant.Labels["app.kubernetes.io/managed-by"] != "hypershell-services" {
+		return errors.New("unexpected reader grant owner")
+	}
+	const empty = `{"readers":[]}`
+	if string(grant.Data["grants.json"]) == empty {
+		return nil
+	}
+	patch, err := json.Marshal(object{"metadata": object{"resourceVersion": grant.ResourceVersion}, "data": map[string][]byte{"grants.json": []byte(empty)}})
+	if err != nil {
+		return err
+	}
+	_, err = secrets.Patch(ctx, grant.Name, types.MergePatchType, patch, meta.PatchOptions{})
+	return err
+}
