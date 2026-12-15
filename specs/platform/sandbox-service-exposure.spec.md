@@ -124,6 +124,7 @@ The state SHALL use this vocabulary:
 | `unavailable` | A dependency is missing or temporarily failing (for example, application ingress is not configured, an ingress gate is not met (OSG-SVCX-21), an ingress control is missing (OSG-SVCX-25), the gateway is disconnected, or verification could not complete). The reason names the dependency. The controller retries. |
 | `unsupported` | The installation is confirmed incompatible (OSG-SVCX-01) or its image equivalence cannot be verified (OSG-SVCX-03). The reason tells the user to create a new compatible gateway with service exposure enabled. |
 | `ineligible` | The workspace mode is not `managed`. |
+| `legacy_routing` | Transitional (OSG-SVXT-01). The gateway still has gateway-mediated routing from before this feature. No application route is served; the reason is `cutover_available` or names the unmet cutover precondition. Removed with the other OSG-SVXT items. |
 
 The absent value is permanent behavior, not a transition: a gateway that no
 owner or administrator has changed keeps the absent value for its lifetime, and

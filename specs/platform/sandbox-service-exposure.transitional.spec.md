@@ -217,12 +217,26 @@ OSG-SVXT-04, that changes a `legacy` gateway's routing.
   the deployed gateway configuration that the review describes;
 - the number of discovered services that the cutover affects;
 - for each service row, `legacy_url`: the gateway-mediated URL that the gateway
-  serves for it now, as the controller reports it.
+  serves for it now, as the controller reports it;
+- `restart_required`: the names of the sandboxes whose supervisor has no
+  application listener (OSG-SVCX-17). Their services stop answering at the
+  cutover, because their legacy URLs stop working, and stay unreachable until
+  each sandbox is restarted under OSG-SVCX-17 after the cutover completes.
+  OSG-SVCX-17 allows a restart only when exposure is `enabled`, so these
+  sandboxes cannot be restarted before the cutover.
 
 The review SHALL state that the cutover turns off every gateway-mediated URL of
 the gateway permanently, including in-cluster `*.openshell.localhost` URLs,
 that services then get hosts under the application domain with sign-in
-required, and that the gateway workload restarts once.
+required, and that the gateway workload restarts once. When `restart_required`
+is not empty, the review SHALL also state the number and names of those
+sandboxes and that their services stay unreachable until each one is restarted
+after the cutover completes.
+
+Source of the `restart_required` content: the spec-review resolved gap on #1435,
+derived from OSG-SVCX-17, the review content of this requirement, and the
+issue ("Show the old URL impact", "List eligible sandboxes by name in
+Services").
 
 **Request.** `POST /api/hypershell/v1/gateways/{id}/services/cutover` SHALL take
 the reviewed `version` and `confirm: true`. The API SHALL:
@@ -269,6 +283,15 @@ API restart, or a closed browser, the controller SHALL continue from the
 committed phase and SHALL NOT repeat a completed step. When a precondition
 fails during `switching`, the controller SHALL stay in `switching`, report the
 reason, retry with backoff, and SHALL NOT start a Helm upgrade or render `true`.
+The reason SHALL be a stable code stored in `service_routing_cutover_reason`
+with recovery text, as OSG-SVCX-16 requires. For a digest mismatch or an image
+equivalence that cannot be verified (`image_equivalence_unverified`), the
+recovery text SHALL be the `unsupported` guidance of OSG-SVCX-04: create a new
+compatible gateway with service exposure enabled. No recovery step, console
+action or CLI command SHALL render `true` or upgrade the gateway. Source: the
+spec-review resolved gap on #1435, derived from OSG-SVCX-16, OSG-SVCX-04.03,
+and the issue ("If safe recovery cannot be proved, surface a recovery action
+without silently upgrading").
 
 While the phase is `requested` or `switching`, `service_exposure_state` SHALL be
 `enabling` with a reason that names the cutover step. When the cutover
@@ -315,6 +338,14 @@ with service exposure. Running sandboxes SHALL NOT be restarted by the cutover.
 - THEN the controller SHALL apply nothing, stay in `switching` and report the reason
 - AND no Helm upgrade SHALL be started
 - AND the routing record SHALL remain `disabled`
+- AND the reported reason SHALL carry recovery text that tells the owner to create a new compatible gateway, and no offered action SHALL render `true` or upgrade the gateway
+
+#### Scenario: OSG-SVXT-02.08 -- Review names sandboxes that need a restart
+
+- GIVEN a `legacy` gateway with sandbox `a` whose supervisor has an application listener and sandbox `b` whose supervisor has none
+- WHEN its owner reads the cutover review
+- THEN the review SHALL list `b` in `restart_required` and SHALL NOT list `a`
+- AND the console dialog and the CLI review SHALL state that the services of `b` stay unreachable until `b` is restarted after the cutover completes
 
 #### Scenario: OSG-SVXT-02.06 -- Repeated confirmation
 
@@ -411,6 +442,9 @@ affected services, list or link to their current addresses, and explain that
 those addresses stop working permanently (including in-cluster addresses),
 that services move to new addresses under the application domain with sign-in
 required, that the gateway restarts once, and that the change cannot be undone.
+When the review lists `restart_required` sandboxes, the dialog SHALL state their
+number and names and that their services stay unreachable until each one is
+restarted after the cutover completes.
 Cancelling SHALL send no request and return focus to the action. Confirming
 SHALL send the reviewed version with the confirmation and prevent a duplicate
 submission. A `409` stale-version response SHALL disable confirmation and ask
@@ -445,13 +479,17 @@ them.
 `hsctl update gateway GATEWAY_ID --service-routing=direct --confirm-cutover`
 SHALL request the cutover. Without `--confirm-cutover`, the CLI SHALL exit
 non-zero without calling the API and SHALL print the cutover review: the
-affected services with their current gateway URLs and the effect of the
-cutover. With `--confirm-cutover`, the CLI SHALL read the review, send its
+affected services with their current gateway URLs, the effect of the
+cutover, and the `restart_required` sandboxes by name with the statement that
+their services stay unreachable until each one is restarted after the cutover
+completes. With `--confirm-cutover`, the CLI SHALL read the review, send its
 `version` with the confirmation, and report a `409` with its reason and recovery
 step. The CLI SHALL reject any other `--service-routing` value without calling
 the API. `hsctl get gateway` SHALL show `gateway_service_routing` and the
 cutover phase, and `hsctl list services` SHALL show the status `legacy routing`
-for services on a `legacy` gateway.
+for services on a `legacy` gateway. When the user turns exposure off with
+`hsctl update gateway` on a `legacy` gateway, the CLI SHALL print to standard
+error that the gateway's current gateway URLs stop working permanently.
 
 #### Scenario: OSG-SVXT-06.01 -- Cutover without confirmation
 

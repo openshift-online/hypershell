@@ -72,6 +72,21 @@ entitlement.
    hook keeps an existing TLS Secret, so without cert-manager create a new
    gateway for OCE.
 
+   **Gateway service routing is off on new managed gateways.** OCE's
+   `<workspace>--<sandbox>.openshell.localhost` path is served by OpenShell
+   gateway service routing (`enable_gateway_service_routing`). A managed
+   gateway created by a control plane that has the routing record
+   (OSG-ROUT-13, OSG-SVXT-01 in
+   [`sandbox-service-exposure.transitional.spec.md`](../../specs/platform/sandbox-service-exposure.transitional.spec.md))
+   renders that value `false` from its first pass, so OCE cannot reach its
+   agents through that path on a new gateway. A managed gateway that already
+   serves gateway service routing keeps it (`gateway_service_routing` is
+   `legacy`) until its owner confirms a cutover or turns service exposure off;
+   both are permanent. Do not cut over or opt out a gateway that OCE uses.
+   Until #1435 names a replacement path for OCE, run OCE against an existing
+   `legacy` gateway, and check `hsctl get gateway GATEWAY_ID` for
+   `gateway_service_routing: legacy` first.
+
 2. **Opt the environment into the label list.** Nothing in `deploy/base`,
    `deploy/kind`, `deploy/openshift`, `deploy/hub` or `deploy/gitops*` sets
    `GATEWAY_ALLOWED_POD_LABELS`: the value is a trust decision about what a
