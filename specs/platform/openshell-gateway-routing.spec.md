@@ -127,7 +127,7 @@ for the declarative `.hypershell` import. The control-plane-authored route path 
 unchanged: `route.certificate` remains the platform-managed opt-in the control
 plane keys on, and an explicitly authored route wins over the request flag.
 
-Sandbox service URLs on a `managed` gateway with direct application ingress follow OSG-ROUT-18, whether or not the gateway has this opt-in. For `shared` and `operator` gateways, the opt-in exists to make OpenShell sandbox service exposure (ExposeService HTTP virtual-hosting) work: a shared spoke-level wildcard certificate covers only one DNS label, so `<sandbox>--<service>.gw-<ns>.<base-domain>` URLs are neither certificate-valid nor routable through the shared Gateway. An opted-in Gateway gets its own domain subtree, its own certificate, and its own load balancer.
+Sandbox service URLs on a `managed` gateway follow OSG-ROUT-18, whether or not the gateway has this opt-in. For `shared` and `operator` gateways, the opt-in exists to make OpenShell sandbox service exposure (ExposeService HTTP virtual-hosting) work: a shared spoke-level wildcard certificate covers only one DNS label, so `<sandbox>--<service>.gw-<ns>.<base-domain>` URLs are neither certificate-valid nor routable through the shared Gateway. An opted-in Gateway gets its own domain subtree, its own certificate, and its own load balancer.
 
 The opt-in's shape is validated at the API boundary, not only during provisioning: a create or update whose route document combines `certificate` with `host`, or whose `certificate` value carries fields, SHALL be rejected with an immediate 400 naming the problem - an invalid shape must not be accepted with a 201 and discovered later as an asynchronously failing provisioning pass.
 
@@ -570,12 +570,16 @@ build or unit test fails.
 
 For `managed` gateways the control plane SHALL render
 `enable_gateway_service_routing: false`. Application traffic for a managed
-gateway uses direct application ingress (OSG-ROUT-18) and SHALL NOT fall back to
+gateway uses the application Gateway (OSG-ROUT-18) and SHALL NOT fall back to
 gateway-mediated forwarding or to the dedicated sandbox HTTPRoute. The control
 plane SHALL NOT apply a change to an existing gateway only to switch this value.
 An existing managed gateway receives the value through the configuration-only
 exposure change (`sandbox-service-exposure.spec.md`, OSG-SVCX-03) or through its
-next full provisioning pass for another desired change.
+next full provisioning pass for another desired change. When a managed gateway
+receives this value, OpenShell stops serving its gateway-mediated service URLs
+(`<sandbox>--<service>.gw-<ns>.<base-domain>`). Its services are then reachable
+only through the application Gateway (OSG-ROUT-18), and only while exposure is
+`enabled` for the gateway.
 
 **Why a second port is required.** Sandbox-service traffic includes plain HTTP and
 WebSocket. A WebSocket upgrade is an HTTP/1.1 mechanism (RFC 6455); HTTP/2 removed
@@ -700,69 +704,109 @@ the reconcile pass retries, rather than being logged and discarded.
 
 ---
 
-### Requirement: OSG-ROUT-18 -- Direct Application Ingress
+### Requirement: OSG-ROUT-18 -- Dedicated Application Gateway for Sandbox Services
 
 Application traffic to services that users expose in sandboxes on a `managed`
-gateway SHALL enter through one application ingress per cluster and SHALL be
-forwarded directly to the supervisor application listener of the owning sandbox.
-This path is separate from the gateway's control endpoint (OSG-ROUT-03 to
-OSG-ROUT-08) and from the dedicated route and certificate of OSG-ROUT-12. The
-full behavior (discovery, host validation, authentication, encryption, and safe
-activation) is defined in
+gateway SHALL enter through one dedicated **application Gateway** per cluster
+and SHALL be forwarded directly to the supervisor application listener of the
+owning sandbox. This path is separate from the gateway's control endpoint
+(OSG-ROUT-03 to OSG-ROUT-08) and from the dedicated route and certificate of
+OSG-ROUT-12. The full behavior (discovery, host validation, authentication,
+encryption, fail-closed controls and safe activation) is defined in
 [`sandbox-service-exposure.spec.md`](sandbox-service-exposure.spec.md); this
-requirement fixes the routing boundary.
+requirement fixes the ingress boundary.
 
-- Service hosts SHALL be single hashed DNS labels under the cluster's
-  application domain (OSG-SVCX-08), covered by one public wildcard certificate
-  per cluster (OSG-SVCX-15). Exposing a service SHALL NOT issue a new public
-  certificate, create an OpenShift Route, or create a per-service HTTPRoute.
-- The application ingress SHALL accept only TLS 1.3 with a post-quantum hybrid
-  key exchange from clients and SHALL reject classical-only clients
-  (OSG-SVCX-15). The control plane SHALL deploy exactly one application ingress
-  path per cluster. It SHALL NOT depend on the `TLSRoute` API, on wildcard
-  OpenShift Routes, on a cluster-wide change of the default IngressController
-  wildcard policy, or on a second route controller.
-- When the cluster's native Gateway API implementation can terminate client TLS
-  with these properties, the application ingress SHALL use a shared listener for
-  the application domain, exact-host `HTTPRoute`s, selectorless Services with
-  EndpointSlices, and a `BackendTLSPolicy` that verifies each supervisor's
-  certificate. Otherwise it SHALL pass client TLS through an L4 entry point to
-  the HyperShell application proxy, which terminates it. In both cases the
-  supervisor hop SHALL be verified TLS (OSG-SVCX-15).
-- When no configured path meets these properties on a cluster, the control plane
-  SHALL serve no application traffic on that cluster and SHALL report exposure as
-  `unavailable` with a reason that names application ingress (OSG-SVCX-04).
+- **One separate Gateway.** The application Gateway SHALL be a Gateway API
+  `Gateway` of the `openshift-default` GatewayClass, served by the OpenShift
+  Gateway controller (`openshift.io/gateway-controller/v1`) with its own
+  operator-managed Envoy deployment. It SHALL NOT share a listener or an Envoy
+  deployment with the shared OpenShell Gateway (`GATEWAY_API_GATEWAY_NAME`). The
+  platform deployment provides it, named by the service-exposure configuration
+  (OSG-SVCX-21). The control plane SHALL verify it and SHALL NOT create, change
+  or delete it.
+- **Existing ingress unchanged.** Service exposure SHALL NOT change the shared
+  OpenShell Gateway, its listeners or the routes attached to it, the
+  OpenShift Routes of the web console, API server and Keycloak, the default
+  IngressController, or the operator-owned mesh configuration.
+- **Listener.** The application Gateway SHALL terminate HTTPS on port 443 for
+  `*.<application domain>` with the cluster's public application wildcard
+  certificate (OSG-SVCX-15). Its listener SHALL admit `HTTPRoute`s only from
+  trusted namespaces that the control plane manages.
+- **Per-service resources.** For each exposed service that passes route
+  validation (OSG-SVCX-08), the control plane SHALL reconcile one `HTTPRoute`
+  whose only hostname is the exact service host, attached to the application
+  Gateway listener. Its backend SHALL be a selectorless `Service` with a
+  control-plane-owned `EndpointSlice` that lists only the verified supervisor
+  pod IP and the supervisor application listener port (normally 9443). Each
+  backend SHALL have a `BackendTLSPolicy` (OSG-SVCX-23). A cross-namespace
+  reference SHALL exist only where an object requires it, and each SHALL be
+  permitted by a `ReferenceGrant` scoped to that object. When the service is
+  withdrawn, the control plane SHALL delete these resources.
+- **One path, no fallback.** Exposing a service SHALL NOT issue a new public
+  certificate or create an OpenShift Route. The control plane SHALL NOT use the
+  `TLSRoute` API, a wildcard OpenShift Route, a cluster-wide change of the
+  IngressController wildcard policy, a TLS passthrough entry point, a HyperShell
+  application proxy or sidecar, or a second route controller. When the
+  application Gateway cannot serve a service with every required control, the
+  control plane SHALL serve no application traffic for it and SHALL report
+  exposure as `unavailable` with a reason that names application ingress
+  (OSG-SVCX-21, OSG-SVCX-25).
 - Application traffic SHALL NOT pass through the OpenShell gateway
-  (OSG-ROUT-13).
+  (OSG-ROUT-13), including during an outage of the application Gateway.
 
 #### Scenario: OSG-ROUT-18.01 -- One wildcard for many services
 
 - GIVEN two managed gateways on one cluster, each with two exposed services
 - WHEN the services are discovered
 - THEN each service SHALL be served under the one wildcard certificate of the cluster's application domain
-- AND no new public certificate, OpenShift Route or per-service HTTPRoute SHALL be created
+- AND no new public certificate or OpenShift Route SHALL be created
+- AND each service SHALL have exactly one exact-host `HTTPRoute` attached to the application Gateway
 
 #### Scenario: OSG-ROUT-18.02 -- Hybrid-only client accepted, classical-only client rejected
 
-- GIVEN the application ingress of a cluster
+- GIVEN the application Gateway of a cluster
 - WHEN a client offers only `X25519MLKEM768`
 - THEN the TLS 1.3 handshake SHALL succeed with that group and ALPN `h2`
 - AND WHEN a client offers only `X25519`
 - THEN the handshake SHALL fail
 
-#### Scenario: OSG-ROUT-18.03 -- No qualifying ingress path
+#### Scenario: OSG-ROUT-18.03 -- Application Gateway not ready
 
-- GIVEN a cluster where neither the native Gateway path nor the passthrough path meets the TLS requirements
+- GIVEN a cluster whose configured application Gateway is absent, not accepted or not programmed
 - WHEN a managed gateway on that cluster has exposure enabled
 - THEN no application route SHALL be served
 - AND the gateway's exposure state SHALL be `unavailable` with a reason that names application ingress
+- AND the control plane SHALL NOT create or change a Gateway to repair it
 
 #### Scenario: OSG-ROUT-18.04 -- No gateway fallback during an ingress outage
 
 - GIVEN a managed gateway with exposed services
-- WHEN the application ingress is unavailable
+- WHEN the application Gateway is unavailable
 - THEN requests for the service hosts SHALL fail
 - AND no request SHALL be forwarded through the OpenShell gateway
+
+#### Scenario: OSG-ROUT-18.05 -- Existing Gateway and Routes stay unchanged
+
+- GIVEN a cluster with the shared OpenShell Gateway, its attached `GRPCRoute`s and `HTTPRoute`s, and the web console, API server and Keycloak Routes
+- WHEN service exposure becomes `enabled` on a gateway and users expose services
+- THEN the shared OpenShell Gateway's spec, listeners and attached routes SHALL be unchanged
+- AND the platform Routes SHALL be unchanged
+- AND a client of a shared OpenShell Gateway listener SHALL negotiate TLS exactly as before
+
+#### Scenario: OSG-ROUT-18.06 -- Route from an untrusted namespace is not admitted
+
+- GIVEN the application Gateway listener
+- WHEN an `HTTPRoute` in a namespace that the control plane does not manage names a service host
+- THEN the application Gateway SHALL NOT admit that route
+- AND requests for the host SHALL reach only the backend of the control-plane-owned route
+
+#### Scenario: OSG-ROUT-18.07 -- Backend lists only the verified supervisor
+
+- GIVEN an exposed service with a verified supervisor pod
+- WHEN its backend is inspected
+- THEN the `Service` SHALL have no selector
+- AND its `EndpointSlice` SHALL list only the verified supervisor pod IP and the application listener port
+- AND after the supervisor is replaced the `EndpointSlice` SHALL list only the new verified pod
 
 ---
 

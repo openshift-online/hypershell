@@ -1288,6 +1288,13 @@ operation SHALL go through the gateway application ports and emit domain probes
 (WEB-GLIS-22). Localized wording belongs in the message catalog; the
 requirements below name the semantic action.
 
+**Visual source.** The five local console screenshots attached to issue #1435
+(gateway list with service counts, Services tab with protected services and
+the disable action, exposure disabled, restart review, and restart not allowed)
+show the intended layout and states. They are static screenshots, not an
+interactive mockup. This requirement and WEB-GLIS-02.07 capture what they show;
+states that they do not show come from the patterns named above.
+
 **Section heading.** The tab SHALL show a **Sandbox services** heading with a
 description that services exposed through OpenShell require sign-in by default.
 While exposure is `enabled`, `enabling` or `unavailable`, the heading row SHALL

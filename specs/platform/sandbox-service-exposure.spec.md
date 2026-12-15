@@ -11,7 +11,8 @@ A user exposes an HTTP service in a sandbox with the standard OpenShell CLI
 (`openshell service expose <service> <port> <sandbox>`) and receives a working
 HTTPS address for it. This spec defines how HyperShell discovers those services
 on a managed gateway, routes application traffic directly to the sandbox's
-OpenShell supervisor through one wildcard entry point per cluster, protects each
+OpenShell supervisor through one dedicated application Gateway per cluster with
+one wildcard certificate, protects each
 service with Red Hat SSO sign-in by default, and lets the owners and
 administrators of the gateway manage access, turn exposure off, and restart a
 sandbox whose supervisor predates the feature.
@@ -21,7 +22,9 @@ endpoints. The OpenShell gateway handles control calls and service discovery
 only; it never carries application traffic for a managed gateway. The gateway
 API, console and CLI connection paths in
 [`openshell-gateway-routing.spec.md`](openshell-gateway-routing.spec.md) stay
-separate from application ingress (OSG-ROUT-18).
+separate from the application Gateway (OSG-ROUT-18), which is a second
+Gateway on the OpenShift Gateway controller. The existing shared OpenShell
+Gateway and the platform Routes stay unchanged.
 
 Service exposure SHALL never upgrade an OpenShell gateway, supervisor, sandbox
 runtime or OpenShell release bundle. Enabling exposure on an existing gateway is
@@ -35,7 +38,8 @@ a configuration-only change that is proven safe before it is applied
 | **Service** | One OpenShell service declaration on a sandbox, as published by the gateway's service route snapshot and updates (`WatchServiceRoutes`). One sandbox MAY have several services. |
 | **Installation** | One observed instance of a service: the owning gateway, workspace, sandbox ID, service name and the route version OpenShell reports. A service that is deleted and declared again is a new installation. |
 | **Supervisor application listener** | The OpenShell supervisor listener (normally TCP 9443) that terminates verified TLS for application traffic and forwards it to the declared workload port. |
-| **Application ingress** | The cluster-level entry point that serves the application domain, terminates or passes through client TLS, enforces the access policy, and forwards to supervisor application listeners. |
+| **Application Gateway** (application ingress) | The one dedicated Gateway API `Gateway` per cluster for application traffic (OSG-ROUT-18). It uses the `openshift-default` GatewayClass and its own operator-managed Envoy deployment. It terminates client TLS for the application domain, enforces the access policy and the TLS controls, and forwards verified requests to supervisor application listeners. In this spec, "application ingress" means this Gateway and the controls that the controller reconciles for it. |
+| **Ingress controls** | The resources and conditions that the application Gateway needs to serve a service host safely: the admitted exact-host route and verified backend (OSG-SVCX-08), the authorization check (OSG-SVCX-24), the hybrid TLS enforcement on both connections (OSG-SVCX-22), the backend TLS verification (OSG-SVCX-23), the NetworkPolicy (OSG-SVCX-09), and a valid wildcard certificate (OSG-SVCX-15). |
 | **Application domain** | The configured per-cluster wildcard DNS domain for service hosts, for example `apps.hyp0.infra.hypershell.app`. |
 | **Discovery reader** | The per-gateway client identity the controller uses to read service routes. It has no gateway administration privilege. |
 | **Exposure setting** | The persisted user intent for the gateway (`service_discovery_enabled`). |
@@ -110,9 +114,13 @@ The state SHALL use this vocabulary:
 | `enabled` | Discovery runs and eligible routes are served. |
 | `disabling` | Exposure is turned off and withdrawal is in progress. New application requests are denied. |
 | `disabled` | Exposure is off. No route, public grant or authentication resource exists for the gateway. |
-| `unavailable` | A dependency is missing or temporarily failing (for example, application ingress is not configured, the gateway is disconnected, or verification could not complete). The reason names the dependency. The controller retries. |
+| `unavailable` | A dependency is missing or temporarily failing (for example, application ingress is not configured, an ingress gate is not met (OSG-SVCX-21), an ingress control is missing (OSG-SVCX-25), the gateway is disconnected, or verification could not complete). The reason names the dependency. The controller retries. |
 | `unsupported` | The installation is confirmed incompatible (OSG-SVCX-01) or its image equivalence cannot be verified (OSG-SVCX-03). The reason tells the user to create a new compatible gateway with service exposure enabled. |
 | `ineligible` | The workspace mode is not `managed`. |
+
+The absent value is permanent behavior, not a transition: a gateway that no
+owner or administrator has changed keeps the absent value for its lifetime, and
+the controller evaluates it under OSG-SVCX-04.
 
 The REST representation SHALL report `service_discovery_enabled` as stored,
 including absent. Changing `service_discovery_enabled` SHALL NOT advance
@@ -245,7 +253,8 @@ of the gateway workload.
 For a managed gateway whose `service_discovery_enabled` is absent, the
 controller SHALL evaluate whether exposure can be activated. It SHALL activate
 exposure only when the gateway is compatible (OSG-SVCX-01), application ingress
-is configured for the cluster, and the OSG-SVCX-03 proof succeeds. Activation
+is configured for the cluster and meets its gates (OSG-SVCX-21), and the
+OSG-SVCX-03 proof succeeds. Activation
 SHALL NOT write `service_discovery_enabled`; the stored value stays absent until
 an owner or administrator records a choice. The controller SHALL report the
 outcome through `service_exposure_state`:
@@ -254,7 +263,7 @@ outcome through `service_exposure_state`:
 |---|---|
 | Compatible, ingress configured, proof succeeds | Apply the configuration-only change. State `enabled`. Running sandboxes are not restarted. |
 | Confirmed incompatible or image equivalence not verifiable | Apply nothing. State `unsupported`. |
-| Application ingress not configured, gateway disconnected, or a read failed | Apply nothing. State `unavailable` with the dependency named. Retry with backoff. |
+| Application ingress not configured or a gate not met (OSG-SVCX-21), gateway disconnected, or a read failed | Apply nothing. State `unavailable` with the dependency named. Retry with backoff. |
 
 A new managed gateway (stored `true`) SHALL receive the exposure configuration
 in its initial provisioning, so its first provisioning pass needs no later
@@ -293,8 +302,8 @@ compatibility, image verification, and the availability of the authentication
 service. When `service_discovery_enabled` becomes `false`, or the gateway is deleted,
 the controller SHALL:
 
-1. stop serving every application route for the gateway at application ingress,
-   so new requests and WebSocket upgrades fail;
+1. stop serving every application route for the gateway at the application
+   Gateway, so new requests and WebSocket upgrades fail;
 2. revoke every public grant for the gateway (OSG-SVCX-14);
 3. stop the discovery subscription and revoke the discovery reader identity;
 4. reclaim the gateway's authentication resources (OSG-SVCX-11) and other owned
@@ -459,9 +468,9 @@ declared workload port. The controller SHALL update endpoints when a supervisor
 is replaced and SHALL withdraw stale endpoints within the route lease.
 
 Enforced NetworkPolicy SHALL allow traffic to a supervisor application listener
-only from application ingress, and SHALL deny cross-gateway and
-cross-namespace access to supervisor listeners, OAuth2 Proxy workloads, and
-ingress internals. The deployment SHALL require a NetworkPolicy-enforcing
+only from the Envoy pods of the application Gateway, and SHALL deny
+cross-gateway and cross-namespace access to supervisor listeners, OAuth2 Proxy
+workloads, and the internal endpoints of the application Gateway. The deployment SHALL require a NetworkPolicy-enforcing
 network plugin; local Kind environments that test this feature SHALL use one
 (for example Calico).
 
@@ -646,8 +655,9 @@ algorithm reported separately, and SHALL list each plaintext boundary, including
 the final hop from the supervisor to the workload port inside the sandbox pod.
 An unsupported required hop blocks rollout.
 
-Application ingress SHALL reject a client that offers only classical key
-exchange. Go code SHALL follow SEC-STD-05: TLS 1.3 minimum, curve and cipher
+The application Gateway SHALL reject a client that offers only classical key
+exchange, and SHALL require hybrid key exchange on its supervisor connections
+(OSG-SVCX-22). Go code SHALL follow SEC-STD-05: TLS 1.3 minimum, curve and cipher
 lists unset, and verification through `internal/hybridtls.Verify` with normal
 certificate verification.
 
@@ -655,8 +665,9 @@ The public application certificate SHALL be one wildcard certificate per
 cluster for the application domain, with automated DNS, issuance, renewal and
 reload. Its private key SHALL stay at the trusted edge. Each gateway SHALL have
 distinct private application certificates and a distinct trust root for the
-ingress-to-supervisor hop. Ingress SHALL NOT accept a supervisor certificate for
-another gateway because it matches a wildcard.
+ingress-to-supervisor hop. The application Gateway SHALL NOT accept a
+supervisor certificate for another gateway because it matches a wildcard
+(OSG-SVCX-23).
 
 #### Scenario: OSG-SVCX-15.01 -- Classical-only client is rejected
 
@@ -669,6 +680,291 @@ another gateway because it matches a wildcard.
 - GIVEN a supervisor that presents a certificate from another gateway's root, or with a wrong SAN
 - WHEN ingress connects to it
 - THEN ingress SHALL fail the connection before forwarding any application data
+
+### Requirement: OSG-SVCX-21 -- Application Ingress Configuration and Gates
+
+The controller SHALL read the application ingress settings for its cluster from
+the service-exposure configuration document named by the controller's
+`HYPERSHELL_APPS_CONFIG` setting:
+
+| Key | Required | Default | Meaning |
+|---|---|---|---|
+| `Domain` | Yes, to enable application ingress | none | The application domain. Service hosts are single labels under it. |
+| `GatewayName` | Yes, to enable application ingress | none | The name of the application Gateway (OSG-ROUT-18). |
+| `GatewayNamespace` | No | `openshift-ingress` | The namespace of the application Gateway and of its TLS enforcement configuration. |
+| `ListenerName` | No | `https` | The `sectionName` of the application Gateway listener for service routes. |
+| `TLSEnforcementApproval` | Yes, to enable application ingress | none | A non-empty reference to Red Hat's documented support for the custom Envoy configuration of OSG-SVCX-22, or to the approved support exception. |
+
+Application ingress is **not configured** on a cluster when the document is
+absent or when `Domain` or `GatewayName` is empty. A document that cannot be
+parsed, or a value that is not valid, SHALL be reported as a configuration error
+in the controller's logs and metrics. In both cases the controller SHALL create
+no application resources.
+
+The controller SHALL serve application traffic on a cluster only while all these
+gates are met, and SHALL check them again before each change and on each
+resync:
+
+1. Application ingress is configured, and `TLSEnforcementApproval` is not empty.
+2. The application Gateway exists, uses the `openshift-default` GatewayClass, and
+   reports `Accepted` and `Programmed`.
+3. Its listener `ListenerName` uses HTTPS on port 443 with TLS mode `Terminate`
+   and hostname `*.<Domain>`. It admits routes only from namespaces that the
+   controller manages, and it does not admit routes from all namespaces.
+4. The listener's certificate is valid for `*.<Domain>` and has not expired.
+
+When a gate is not met, each managed gateway on the cluster with exposure wanted
+SHALL report `service_exposure_state` `unavailable` with a reason that names
+application ingress and the unmet gate. The controller SHALL serve no
+application route on the cluster, SHALL apply no exposure configuration to a
+gateway, and SHALL retry with backoff. Discovery MAY continue on a gateway that
+already has the exposure configuration, so that its inventory stays current. The controller SHALL NOT create, change or delete a
+Gateway or the default IngressController to meet a gate.
+
+#### Scenario: OSG-SVCX-21.01 -- Application ingress not configured
+
+- GIVEN a cluster whose service-exposure configuration has no `Domain`
+- WHEN a managed gateway on that cluster has exposure enabled
+- THEN `service_exposure_state` SHALL be `unavailable` with a reason that names the application ingress configuration
+- AND the controller SHALL create no `HTTPRoute`, backend, TLS enforcement or authorization resource
+
+#### Scenario: OSG-SVCX-21.02 -- No support approval for the custom Envoy configuration
+
+- GIVEN a cluster with `Domain` and `GatewayName` set and an empty `TLSEnforcementApproval`
+- WHEN the controller evaluates exposure for a compatible managed gateway
+- THEN `service_exposure_state` SHALL be `unavailable` with a reason that names the TLS enforcement approval
+- AND the controller SHALL create no TLS enforcement configuration and serve no application route
+
+#### Scenario: OSG-SVCX-21.03 -- Listener admits routes from every namespace
+
+- GIVEN an application Gateway whose service listener admits `HTTPRoute`s from all namespaces
+- WHEN the controller checks the gates
+- THEN no application route SHALL be served on the cluster
+- AND the reason SHALL name the listener's route admission
+
+#### Scenario: OSG-SVCX-21.04 -- Expired wildcard certificate
+
+- GIVEN an enabled cluster whose application wildcard certificate has expired
+- WHEN the controller checks the gates
+- THEN each managed gateway with exposure wanted SHALL report `unavailable` with a reason that names the certificate
+- AND the controller SHALL report the certificate condition through the metrics of OSG-SVCX-19
+
+### Requirement: OSG-SVCX-22 -- Scoped Hybrid TLS Enforcement at the Application Gateway
+
+The application Gateway SHALL require TLS 1.3 and the `X25519MLKEM768` key
+exchange group on both of its connections for application traffic:
+
+- the client connection, on the port 443 filter chain for the exact wildcard SNI
+  `*.<Domain>`;
+- each supervisor connection, on the upstream for each service backend, selected
+  by the exact backend Service FQDN and port.
+
+`BackendTLSPolicy` does not set the TLS version or the key exchange, so the
+controller SHALL reconcile an `EnvoyFilter` for this enforcement. The
+`EnvoyFilter` SHALL be in `GatewayNamespace`, SHALL be pinned to the OpenShift
+Gateway control plane revision (`istio.io/rev=openshift-gateway`), and SHALL
+select only the Envoy workload of the application Gateway by its
+`gateway.networking.k8s.io/gateway-name` label. It SHALL merge TLS parameters
+into the generated configuration. It SHALL keep the CA and subjectAltName
+validation of OSG-SVCX-23. It SHALL NOT change any other Gateway, listener,
+filter chain or upstream. The controller SHALL NOT change the operator-owned
+mesh configuration.
+
+Before it serves a route, the controller SHALL confirm that the Envoy
+configuration generated for the application Gateway contains the enforcement
+for the client filter chain and for the upstream of that route. Enforcement on
+the client connection alone SHALL NOT be enough to serve a route.
+
+#### Scenario: OSG-SVCX-22.01 -- Hybrid key exchange on both connections
+
+- GIVEN a served service on the application Gateway
+- WHEN a client that offers `X25519MLKEM768` and `X25519` requests it
+- THEN the client connection SHALL negotiate TLS 1.3 with `X25519MLKEM768`
+- AND the connection from the application Gateway to the supervisor SHALL negotiate TLS 1.3 with `X25519MLKEM768`
+
+#### Scenario: OSG-SVCX-22.02 -- Classical-only and TLS 1.2 clients are rejected
+
+- GIVEN the application Gateway
+- WHEN a client offers only classical key exchange, or offers only TLS 1.2
+- THEN the handshake SHALL fail
+- AND no request SHALL be forwarded to a supervisor
+
+#### Scenario: OSG-SVCX-22.03 -- Classical-only supervisor connection fails
+
+- GIVEN a service backend that accepts only classical key exchange
+- WHEN a client requests the service
+- THEN the connection from the application Gateway to the supervisor SHALL fail
+- AND the client SHALL receive an error response, and no application data SHALL be sent to the backend
+
+#### Scenario: OSG-SVCX-22.04 -- Other listeners and backends are unchanged
+
+- GIVEN the shared OpenShell Gateway and the other backends on the cluster
+- WHEN the controller applies the TLS enforcement for the application Gateway
+- THEN a client of a shared OpenShell Gateway listener SHALL negotiate the same TLS version and key exchange as before
+- AND the generated Envoy configuration of every other Gateway SHALL be unchanged
+- AND the operator-owned mesh configuration SHALL be unchanged
+
+#### Scenario: OSG-SVCX-22.05 -- Client-side enforcement alone does not serve a route
+
+- GIVEN the enforcement is confirmed for the client filter chain but missing for the upstream of one service
+- WHEN the controller reconciles that service
+- THEN the controller SHALL NOT serve the service
+- AND the service status SHALL name the missing upstream TLS enforcement
+
+### Requirement: OSG-SVCX-23 -- Backend TLS Verification
+
+For each service backend the controller SHALL reconcile a `BackendTLSPolicy`
+that targets the backend Service and sets:
+
+- as the only trust anchor, the CA of the owning gateway's application trust
+  root (OSG-SVCX-15), never a root of another gateway or a system trust store;
+- the expected supervisor hostname, which the application Gateway sends as SNI;
+- explicit `subjectAltNames` entries of type hostname that match the expected
+  supervisor hostname.
+
+SNI alone SHALL NOT count as hostname verification. The controller SHALL write
+the CA material before the policy and SHALL NOT write the policy after a failed
+CA write (as in OSG-ROUT-15). It SHALL attach the route only after the
+OpenShift Gateway controller reports the policy as accepted for the application
+Gateway. The application Gateway SHALL verify the certificate that the
+supervisor actually presents.
+
+#### Scenario: OSG-SVCX-23.01 -- Wrong hostname with SNI alone is rejected
+
+- GIVEN a supervisor that presents a certificate from the correct gateway root for a different hostname
+- WHEN the application Gateway connects to it with the expected SNI
+- THEN the connection SHALL fail before any application data is sent
+- AND the client SHALL receive an error response
+
+#### Scenario: OSG-SVCX-23.02 -- Policy not accepted
+
+- GIVEN a service whose `BackendTLSPolicy` the OpenShift Gateway controller does not accept
+- WHEN the controller reconciles the service
+- THEN the controller SHALL NOT attach the route
+- AND the service status SHALL name backend TLS verification
+
+### Requirement: OSG-SVCX-24 -- Authorization at the Application Gateway
+
+The application Gateway SHALL make the access decision for every request to a
+service host before it forwards the request to a supervisor:
+
+- For a protected service, the application Gateway SHALL check each request with
+  the owning gateway's OAuth2 Proxy (OSG-SVCX-11) as an external authorization
+  service. It SHALL forward the request only when the proxy confirms a valid
+  session for that host. A request without a valid session SHALL receive the
+  proxy's sign-in response. The OAuth2 Proxy SHALL serve the sign-in and callback
+  paths of the host.
+- For a public service, the application Gateway SHALL forward the request only
+  while the public grant (OSG-SVCX-14) is current.
+- The identity headers of OSG-SVCX-13 SHALL come only from the authorization
+  result.
+
+The controller SHALL implement this only with resources that the OpenShift
+Gateway controller accepts. It SHALL confirm that each resource is accepted and
+present in the generated Envoy configuration before it serves the route. The
+controller SHALL NOT assume that Istio `AuthorizationPolicy` is enabled, and
+SHALL NOT depend on a resource whose enforcement it has not confirmed. When the
+OAuth2 Proxy cannot be reached or does not answer in time, the application
+Gateway SHALL deny the request. The application Gateway SHALL deny requests to a
+host while its authorization, identity, route or TLS controls are missing or
+stale.
+
+#### Scenario: OSG-SVCX-24.01 -- Unauthenticated request does not reach the supervisor
+
+- GIVEN a protected service
+- WHEN a request without a session arrives
+- THEN the client SHALL receive the sign-in response
+- AND the supervisor SHALL receive no request
+
+#### Scenario: OSG-SVCX-24.02 -- Authorization resource not accepted
+
+- GIVEN a protected service whose authorization resource the OpenShift Gateway controller does not accept or does not program
+- WHEN a request arrives for its host
+- THEN the request SHALL be denied
+- AND the service status SHALL name the authorization control
+
+#### Scenario: OSG-SVCX-24.03 -- OAuth2 Proxy unavailable
+
+- GIVEN a protected service whose OAuth2 Proxy is not reachable
+- WHEN a request with a previously valid session cookie arrives
+- THEN the application Gateway SHALL deny the request
+- AND SHALL NOT forward it to the supervisor
+
+#### Scenario: OSG-SVCX-24.04 -- No dependency on an unconfirmed AuthorizationPolicy
+
+- GIVEN a cluster where Istio `AuthorizationPolicy` is not enforced for the application Gateway
+- WHEN a request without a session arrives for a protected service
+- THEN the request SHALL still receive the sign-in response and SHALL NOT reach the supervisor
+
+### Requirement: OSG-SVCX-25 -- Fail Closed on Loss of an Ingress Control
+
+The application Gateway SHALL forward a request for a service host only while
+every ingress control for that host is present, accepted, confirmed in the
+generated Envoy configuration and current. When a control is missing, rejected,
+stale or not confirmed, no request for the affected hosts SHALL reach a
+supervisor. This SHALL hold when:
+
+- the TLS enforcement or authorization configuration is deleted, changed or
+  rejected;
+- the OpenShift Gateway controller rejects or does not program a resource;
+- the HyperShell controller is not running;
+- the OpenShift operator reconciles, restarts or replaces the Envoy deployment
+  of the application Gateway;
+- a certificate or trust root is rotated or expires;
+- a service or gateway is withdrawn or deleted.
+
+Detection, alerts and later repair alone SHALL NOT satisfy this requirement. No
+request SHALL be forwarded with fewer controls while the controller detects and
+repairs the loss.
+
+The controller SHALL order changes so that no request is served with a missing
+control. For a new service, it SHALL create and confirm the NetworkPolicy, the
+trust material, the `BackendTLSPolicy`, the TLS enforcement and the
+authorization before it attaches the route. On withdrawal or teardown, it SHALL
+detach the route before it removes any control. During a rotation, every
+control SHALL stay valid.
+
+The controller SHALL watch the controls and restore a removed or changed
+control. It SHALL report a gateway condition and a metric (OSG-SVCX-19). When a
+cluster-level control is missing, each affected gateway SHALL report
+`unavailable` with a reason that names application ingress. When a control for
+one service is missing, the controller SHALL withhold that service only and
+report the missing control in its status.
+
+#### Scenario: OSG-SVCX-25.01 -- TLS enforcement configuration deleted
+
+- GIVEN served services on the application Gateway
+- WHEN the TLS enforcement configuration is deleted from the cluster
+- THEN no request SHALL reach a supervisor over a client or supervisor connection without TLS 1.3 and `X25519MLKEM768`
+- AND the controller SHALL restore the configuration and report a condition
+- AND the services SHALL be served again only after the controller confirms the enforcement
+
+#### Scenario: OSG-SVCX-25.02 -- Rejected configuration
+
+- GIVEN an enabled gateway with exposed services
+- WHEN the OpenShift Gateway controller rejects the TLS enforcement or authorization configuration
+- THEN requests for the affected hosts SHALL NOT reach a supervisor
+- AND each affected gateway SHALL report `unavailable` with a reason that names application ingress
+
+#### Scenario: OSG-SVCX-25.03 -- Operator reconciliation while the controller is stopped
+
+- GIVEN served services and a stopped HyperShell controller
+- WHEN the OpenShift operator restarts or replaces the Envoy deployment of the application Gateway
+- THEN the restarted Envoy SHALL serve the hosts only with every control in effect, or deny them
+- AND requests SHALL be denied once the authoritative state is older than the route lease (OSG-SVCX-05)
+
+#### Scenario: OSG-SVCX-25.04 -- Controls before the route
+
+- GIVEN a newly discovered service
+- WHEN the controller provisions it
+- THEN the controller SHALL attach the `HTTPRoute` only after the NetworkPolicy, trust material, `BackendTLSPolicy`, TLS enforcement and authorization are confirmed
+- AND a request that arrives earlier SHALL NOT reach the workload
+
+#### Scenario: OSG-SVCX-25.05 -- Route before the controls on withdrawal
+
+- GIVEN a served service
+- WHEN it is withdrawn
+- THEN the controller SHALL detach the `HTTPRoute` before it removes any control for the service
 
 ### Requirement: OSG-SVCX-16 -- Management API
 
@@ -846,9 +1142,12 @@ applied policy, sign-in failures, callback drift, restart phase and age,
 reconciliation errors, certificate expiry and reload, TLS negotiation failures,
 and proxy resource use.
 
-The application ingress sidecar and each OAuth2 Proxy workload SHALL declare CPU
-and memory requests and limits and SHALL run with the restricted security
-context (SEC-STD-03). Capacity limits and alert thresholds SHALL be defined
+Each OAuth2 Proxy workload SHALL declare CPU and memory requests and limits and
+SHALL run with the restricted security context (SEC-STD-03). The Envoy
+deployment of the application Gateway SHALL have CPU and memory requests and
+limits set through the controls that the OpenShift Gateway controller supports
+for a Gateway, and the deployment SHALL verify that the running pods use them.
+HyperShell SHALL NOT edit the operator-managed Envoy deployment directly. Capacity limits and alert thresholds SHALL be defined
 from measured idle and active costs before production rollout.
 
 #### Scenario: OSG-SVCX-19.01 -- Discovery failure is visible
