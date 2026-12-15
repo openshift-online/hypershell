@@ -726,12 +726,7 @@ function GatewayDetailProductionPreview({
     return serviceAccountDefaultWorkspace === undefined
       ? granted
       : withReleaseBot(granted, serviceAccountDefaultWorkspace);
-  }, [
-    ciTrusts,
-    defaultWorkspace,
-    globalMode,
-    serviceAccountDefaultWorkspace,
-  ]);
+  }, [ciTrusts, defaultWorkspace, globalMode, serviceAccountDefaultWorkspace]);
   return (
     <IntlProvider locale="en">
       <QueryClientProvider client={queryClient}>

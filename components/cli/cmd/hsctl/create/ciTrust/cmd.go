@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -51,8 +52,8 @@ func init() {
 	fs.StringVar(&args.projectPath, "project-path", "", "GitLab project path (group/project) to match.")
 	fs.StringVar(&args.ref, "ref", "", "Optional ref constraint (e.g. refs/heads/main).")
 	fs.StringVar(&args.environment, "environment", "", "Optional environment that the CI job must run in (GitHub Environment, GitLab environment).")
-	fs.StringSliceVar(&args.events, "events", nil, "GitHub only: comma-separated event names whose runs the trust accepts; may be repeated. "+
-		"Without it the trust accepts push, schedule, workflow_dispatch. pull_request_target cannot be listed.")
+	fs.StringSliceVar(&args.events, "events", nil, "GitHub only: comma-separated event names whose runs the CI token broker accepts for this trust; may be repeated. "+
+		"Without it the broker accepts push, schedule, workflow_dispatch. The direct Keycloak exchange does not check events. pull_request_target cannot be listed.")
 	fs.BoolVar(&args.refProtected, "ref-protected", false, "Require protected ref (GitLab only).")
 	fs.StringVar(&args.bodyFile, "body", "", "File containing the request body as JSON.")
 }
@@ -102,7 +103,7 @@ func run(cmd *cobra.Command, argv []string) error {
 			subject["environment"] = args.environment
 		}
 		if cmd.Flags().Changed("events") {
-			subject["events"] = args.events
+			subject["events"] = eventNames(args.events)
 		}
 		if cmd.Flags().Changed("ref-protected") {
 			subject["ref_protected"] = args.refProtected
@@ -153,4 +154,17 @@ func run(cmd *cobra.Command, argv []string) error {
 		fmt.Fprintf(cmd.ErrOrStderr(), "The CI trust advisory is not available: %v\n", err)
 	}
 	return nil
+}
+
+// eventNames trims each --events entry and drops empty entries, so
+// `--events "issues, push"` sends ["issues","push"] and not " push". An empty
+// result is sent as an empty list, which the API refuses with a clear reason.
+func eventNames(raw []string) []string {
+	names := make([]string, 0, len(raw))
+	for _, name := range raw {
+		if trimmed := strings.TrimSpace(name); trimmed != "" {
+			names = append(names, trimmed)
+		}
+	}
+	return names
 }

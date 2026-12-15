@@ -272,9 +272,7 @@ function ProviderCell({
   return (
     <Stack>
       <StackItem>{provider?.name ?? trust.ciProviderId}</StackItem>
-      <StackItem>
-        {ciForgeLabel(intl, provider?.forge, notAvailable)}
-      </StackItem>
+      <StackItem>{ciForgeLabel(intl, provider?.forge, notAvailable)}</StackItem>
     </Stack>
   );
 }

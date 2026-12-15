@@ -400,8 +400,9 @@ func workflowHint(forge, exchangeEndpoint, audience, federationClientID, idpAlia
 var defaultGitHubEvents = []string{"push", "schedule", "workflow_dispatch"}
 
 // githubSubjectHint renders the part of the workflow hint of a github trust that
-// names the events the trust accepts and, when the trust sets environment, the
-// environment the job must declare (PLAT-CITR-06, PLAT-CITR-26). The CI token
+// names the events the CI token broker accepts and, when the trust sets
+// environment, the environment the job must declare (PLAT-CITR-06, PLAT-CITR-26).
+// It says that the direct Keycloak exchange does not apply the event list. The CI token
 // carries the environment claim only for a job that declares it. Other forges
 // have no event rule, so the suffix is empty for them. It contains no secret.
 func githubSubjectHint(forge string, trust *pb.CITrust) string {
@@ -412,11 +413,15 @@ func githubSubjectHint(forge string, trust *pb.CITrust) string {
 	if listed := trust.GetSubjectEvents(); listed != nil {
 		events := append([]string(nil), listed.GetNames()...)
 		sort.Strings(events)
-		fmt.Fprintf(&b, ". Accepted events: %s (subject.events); a run of any other event gets no token", strings.Join(events, ", "))
+		fmt.Fprintf(&b, ". Accepted events at the CI token broker: %s (subject.events)", strings.Join(events, ", "))
 	} else {
-		fmt.Fprintf(&b, ". Accepted events: %s (the default list; set subject.events to accept other events); a run of any other event gets no token",
+		fmt.Fprintf(&b, ". Accepted events at the CI token broker: %s (the default list; set subject.events to accept other events)",
 			strings.Join(defaultGitHubEvents, ", "))
 	}
+	// Only the broker applies the event rule. The direct Keycloak exchange keeps
+	// working for a stored trust and does not check the event (PLAT-DATA-25
+	// "Event rule", PLAT-CITR-26 "Ring safety"), so the hint must not promise more.
+	b.WriteString("; the broker issues no token for a run of any other event. The direct Keycloak token exchange does not check the event")
 	if env := trust.GetSubjectEnvironment(); env != "" {
 		fmt.Fprintf(&b, ". This trust requires the GitHub Environment %q: declare it on the job that requests the token with the line `environment: %s`", env, env)
 	}

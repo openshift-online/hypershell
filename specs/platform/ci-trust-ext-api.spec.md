@@ -361,6 +361,10 @@ or the default list of PLAT-DATA-25 when `events` is not set). When the trust se
 `environment`, the `workflow_hint` SHALL state that the trust requires that environment
 and SHALL show the job's `environment:` setting with that name, because the CI token
 carries the `environment` claim only for a job that declares it (PLAT-CITR-26).
+Only the CI token broker applies the event list. While a `workflow_hint` still names the
+direct Keycloak exchange (PLAT-CITT-03), it SHALL say that the broker accepts the named
+events and that the direct exchange does not check the event, and it SHALL NOT say that
+every run of another event gets no token.
 
 A `CITrust` SHALL be **Ready** when all of these hold:
 
@@ -388,6 +392,14 @@ only a Ready `CITrust` (PLAT-CITR-17).
 - WHEN a CI run whose token matches the trust posts it to the broker
 - THEN the broker SHALL return `403 Forbidden` with `ci_token_rejected`
 - AND it SHALL NOT call Keycloak
+
+#### Scenario: PLAT-CITR-06.03 -- The hint does not promise an event check on the direct exchange
+
+- GIVEN a Ready `CITrust` of a `github` provider with `events: [issues, workflow_run]` whose `workflow_hint` names the direct Keycloak exchange
+- WHEN the control plane writes its `workflow_hint`
+- THEN the hint SHALL name `issues, workflow_run` as the events that the CI token broker accepts
+- AND it SHALL say that the direct Keycloak token exchange does not check the event
+- AND it SHALL NOT say that a run of any other event gets no token
 
 ---
 

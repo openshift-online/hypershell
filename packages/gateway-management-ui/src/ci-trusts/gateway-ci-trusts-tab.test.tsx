@@ -56,9 +56,7 @@ function page(items: readonly CiTrustRecord[]): CiTrustPage {
   return { items, page: 1, size: 20, total: items.length };
 }
 
-function trustOptions(
-  overrides: Partial<CiTrustOptions> = {},
-): CiTrustOptions {
+function trustOptions(overrides: Partial<CiTrustOptions> = {}): CiTrustOptions {
   return {
     allowedRoles: ["openshell-user", "openshell-admin"],
     brokerAvailable: true,

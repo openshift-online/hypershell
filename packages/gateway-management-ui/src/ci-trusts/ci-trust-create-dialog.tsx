@@ -18,7 +18,7 @@ import {
   TextInput,
 } from "@patternfly/react-core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useId, useRef, useState } from "react";
+import { type SyntheticEvent, useId, useRef, useState } from "react";
 import { type IntlShape, useIntl } from "react-intl";
 
 import {
@@ -251,7 +251,7 @@ export function CiTrustCreateDialog({
     setValues((current) => ({ ...current, ...patch }));
   };
 
-  const submit = (event?: FormEvent) => {
+  const submit = (event?: SyntheticEvent) => {
     event?.preventDefault();
     const formErrors = validateCiTrustForm(values, forge);
     if (formErrors.length > 0 || !forge) {

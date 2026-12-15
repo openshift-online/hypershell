@@ -72,8 +72,9 @@ func assertOneLine(t *testing.T, stderr, want string) {
 func TestCITrustCreateSendsEventsAndEnvironment(t *testing.T) {
 	base := []string{"create", "ciTrust", "--ci-provider-id", "p1", "--gateway-id", "gw-1", "--role", "openshell-user", "--repository", "acme/app"}
 	for name, flags := range map[string][]string{
-		"comma-separated": {"--events", "issues,push", "--environment", "prod"},
-		"repeated":        {"--events", "issues", "--events", "push", "--environment", "prod"},
+		"comma-separated":  {"--events", "issues,push", "--environment", "prod"},
+		"repeated":         {"--events", "issues", "--events", "push", "--environment", "prod"},
+		"spaces and empty": {"--events", " issues, push ,", "--environment", "prod"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			requests, mu := repoServer(t, "user-a", map[string]func(http.ResponseWriter){
@@ -119,8 +120,8 @@ func TestCITrustCreateSendsEventsAndEnvironment(t *testing.T) {
 	})
 }
 
-// The help of --events names the default list and says that
-// pull_request_target cannot be listed.
+// The help of --events names the default list, says that pull_request_target
+// cannot be listed, and says that only the CI token broker applies the list.
 // Verifies: PLAT-CITR-26
 func TestCITrustCreateEventsHelp(t *testing.T) {
 	create := subcommand(root, "create")
@@ -135,7 +136,8 @@ func TestCITrustCreateEventsHelp(t *testing.T) {
 	if flag == nil {
 		t.Fatal("create ciTrust has no --events flag")
 	}
-	for _, want := range []string{"push, schedule, workflow_dispatch", "pull_request_target cannot be listed"} {
+	for _, want := range []string{"push, schedule, workflow_dispatch", "pull_request_target cannot be listed",
+		"CI token broker", "The direct Keycloak exchange does not check events"} {
 		if !strings.Contains(flag.Usage, want) {
 			t.Errorf("--events help %q does not contain %q", flag.Usage, want)
 		}

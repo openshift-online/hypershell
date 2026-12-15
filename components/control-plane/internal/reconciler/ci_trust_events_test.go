@@ -49,13 +49,22 @@ func TestCITrustWorkflowHint_EnvironmentAndDefaultEvents(t *testing.T) {
 
 // TestCITrustWorkflowHint_ListedEvents locks PLAT-CITR-06: the hint names the
 // trust's own event list, and says nothing about an environment it does not set.
+// Verifies: PLAT-CITR-06.03
 func TestCITrustWorkflowHint_ListedEvents(t *testing.T) {
 	trust := githubTrust()
 	trust.SubjectEvents = &pb.CISubjectEvents{Names: []string{"workflow_run", "issues"}}
 	hint, _ := upsertHint(t, githubProvider(), trust)
 
-	if !strings.Contains(hint, "Accepted events: issues, workflow_run (subject.events)") {
+	if !strings.Contains(hint, "Accepted events at the CI token broker: issues, workflow_run (subject.events)") {
 		t.Errorf("workflow_hint = %q, want it to name the listed events", hint)
+	}
+	// The direct Keycloak exchange does not apply the event rule (PLAT-DATA-25),
+	// so the hint must not promise that a run of another event gets no token there.
+	if !strings.Contains(hint, "The direct Keycloak token exchange does not check the event") {
+		t.Errorf("workflow_hint = %q, want it to say that the direct exchange does not check events", hint)
+	}
+	if strings.Contains(hint, "a run of any other event gets no token") {
+		t.Errorf("workflow_hint = %q, must not say that every exchange refuses other events", hint)
 	}
 	if strings.Contains(hint, "schedule") {
 		t.Errorf("workflow_hint = %q, must not name the default list for a trust with events", hint)

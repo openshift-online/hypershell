@@ -85,14 +85,19 @@ func TestImportedEventsOnTheRealDatabase(t *testing.T) {
 	Expect(code).To(Equal(codes.InvalidArgument))
 	Expect(reason).To(Equal("event_not_allowed"))
 	Expect(status.Convert(err).Message()).To(ContainSubstring(`"fullsend-main"`))
-	Expect(env().Where("service_account_id = ?", account.GetId()).Take(&stored).Error).To(Succeed())
-	Expect(*stored.SubjectEvents).To(Equal([]string{"issues", "push"}))
+	// An import update replaces the credential rows, so each read uses a fresh
+	// value: GORM would add a non-zero primary key of the destination as a filter.
+	var kept psa.FederatedCredential
+	Expect(env().Where("service_account_id = ?", account.GetId()).Take(&kept).Error).To(Succeed())
+	Expect(kept.SubjectEvents).NotTo(BeNil())
+	Expect(*kept.SubjectEvents).To(Equal([]string{"issues", "push"}))
 
 	// An update that omits events clears the stored list.
 	update.FederatedCredentials = []*pb.PlatformServiceAccountFederatedCredential{credential(providerID, "fullsend-main", trusted)}
 	cleared, err := handler.UpdatePlatformServiceAccount(ctx, update)
 	Expect(err).NotTo(HaveOccurred())
 	Expect(cleared.GetPlatformServiceAccount().GetFederatedCredentials()[0].GetSubjectEvents()).To(BeNil())
-	Expect(env().Where("service_account_id = ?", account.GetId()).Take(&stored).Error).To(Succeed())
-	Expect(stored.SubjectEvents).To(BeNil())
+	var clearedRow psa.FederatedCredential
+	Expect(env().Where("service_account_id = ?", account.GetId()).Take(&clearedRow).Error).To(Succeed())
+	Expect(clearedRow.SubjectEvents).To(BeNil())
 }
