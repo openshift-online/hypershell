@@ -92,7 +92,7 @@ func startFakeTLSPostgres(t *testing.T, cert tls.Certificate) (host, port string
 				return
 			}
 			go func() {
-				defer conn.Close()
+				defer func() { _ = conn.Close() }()
 				buf := make([]byte, 8) // SSLRequest
 				if _, err := conn.Read(buf); err != nil {
 					return
