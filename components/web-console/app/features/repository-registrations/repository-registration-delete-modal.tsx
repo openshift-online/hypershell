@@ -455,12 +455,20 @@ export function RepositoryRegistrationDeleteModal({
   const current = detail.data ?? repository;
   const name = current.name || repository.name;
   const path = repositoryRegistrationPath(current);
-  const confirmation: RepositoryDeleteConfirmationKind | undefined =
+  // After a `403` or a `409` `repository_in_use` result, the confirmation
+  // keeps the kind that it had when the user confirmed: the refetch after the
+  // result can change the impact (a user who may no longer delete reads no
+  // impact), but the modal does not change its form under the result alert
+  // (WEB-REPO-16).
+  const [pinnedConfirmation, setPinnedConfirmation] =
+    useState<RepositoryDeleteConfirmationKind>();
+  const readConfirmation: RepositoryDeleteConfirmationKind | undefined =
     loaded === undefined
       ? impactState === "error"
         ? "unavailable"
         : undefined
       : repositoryDeleteConfirmationKind(loaded);
+  const confirmation = pinnedConfirmation ?? readConfirmation;
   const isTyped = confirmation === "typed";
   const isRefused = confirmation === "refused";
   const matches = matchesRepositoryDeleteConfirmation(entry, path);
@@ -503,6 +511,17 @@ export function RepositoryRegistrationDeleteModal({
     }
   }, [isTyped]);
 
+  // After a `403` or no response, the console refetches the registration.
+  // When that refetch finds it gone (`404`), the delete applied or another
+  // user deleted it: the `404` row applies (WEB-REPO-16), and the modal does
+  // not wait for a retry.
+  const goneAfterResult =
+    (result?.kind === "denied" || result?.kind === "no-response") &&
+    detail.isError &&
+    !detail.isFetching &&
+    classifyDeleteFailure(detail.error).kind === "already-deleted";
+  const finishedRef = useRef(false);
+
   let disabledDescription: string | undefined;
   let isConfirmDisabled = impactState !== "loaded";
   if (result?.kind === "in-use" || result?.kind === "denied") {
@@ -536,6 +555,14 @@ export function RepositoryRegistrationDeleteModal({
     onClose("deleted");
   };
 
+  useEffect(() => {
+    if (!goneAfterResult || finishedRef.current) {
+      return;
+    }
+    finishedRef.current = true;
+    void finish("already-deleted");
+  });
+
   const confirm = async () => {
     if (isPending || isConfirmDisabled) {
       return;
@@ -552,11 +579,19 @@ export function RepositoryRegistrationDeleteModal({
           await finish("already-deleted");
           return;
         case "in-use":
+          setPinnedConfirmation(confirmation);
+          setResult(failure);
+          void cache.refresh(repository.id, { lists: false });
+          return;
         case "incomplete":
           setResult(failure);
           void cache.refresh(repository.id, { lists: false });
           return;
         case "denied":
+          setPinnedConfirmation(confirmation);
+          setResult(failure);
+          void cache.refresh(repository.id, { lists: true });
+          return;
         case "no-response":
           setResult(failure);
           void cache.refresh(repository.id, { lists: true });

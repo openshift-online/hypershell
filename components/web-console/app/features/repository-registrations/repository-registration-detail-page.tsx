@@ -443,14 +443,21 @@ function DetailHeader({
 
 function LoadedDetailPage({
   collectionHref,
+  deleteEntryPoint,
   isRefreshing,
+  onDeleteEntryPointChange: setDeleteEntryPoint,
   onRefresh,
   onVerifyAccepted,
   refreshError,
   repository,
 }: Readonly<{
   collectionHref: string;
+  /** The entry point of the open delete confirmation; none when closed. */
+  deleteEntryPoint: RepositoryDeleteEntryPoint | undefined;
   isRefreshing: boolean;
+  onDeleteEntryPointChange: (
+    entryPoint: RepositoryDeleteEntryPoint | undefined,
+  ) => void;
   onRefresh: () => Promise<unknown>;
   onVerifyAccepted: (baseline: RepositoryRegistration | undefined) => void;
   refreshError: React.ReactNode;
@@ -470,8 +477,6 @@ function LoadedDetailPage({
   const navigate = useNavigate();
   const mayDelete = useRepositoryDeleteRule()(repository);
   const headingId = useId();
-  const [deleteEntryPoint, setDeleteEntryPoint] =
-    useState<RepositoryDeleteEntryPoint>();
   const openerRef = useRef<HTMLElement | null>(null);
   const openDelete = (
     entryPoint: RepositoryDeleteEntryPoint,
@@ -598,9 +603,17 @@ export function RepositoryRegistrationDetailPage({
 }: RepositoryRegistrationDetailPageProps) {
   const intl = useIntl();
   const { query, startPolling } = useRepositoryRegistration(repositoryId);
-  const errorKind = query.isError
-    ? repositoryRegistrationError(query.error)?.kind
-    : undefined;
+  // The delete confirmation is owned here, so that a refetch that fails while
+  // it is open (`403` or `404` after a delete result) keeps the loaded page and
+  // the modal mounted; the modal handles that result (WEB-REPO-16).
+  const [deleteEntryPoint, setDeleteEntryPoint] =
+    useState<RepositoryDeleteEntryPoint>();
+  const keepsDelete =
+    deleteEntryPoint !== undefined && query.data !== undefined;
+  const errorKind =
+    query.isError && !keepsDelete
+      ? repositoryRegistrationError(query.error)?.kind
+      : undefined;
 
   if (query.isPending) {
     return (
@@ -667,7 +680,9 @@ export function RepositoryRegistrationDetailPage({
     return (
       <LoadedDetailPage
         collectionHref={collectionHref}
+        deleteEntryPoint={deleteEntryPoint}
         isRefreshing={query.isFetching}
+        onDeleteEntryPointChange={setDeleteEntryPoint}
         onRefresh={() => query.refetch()}
         onVerifyAccepted={startPolling}
         refreshError={errorAlert}

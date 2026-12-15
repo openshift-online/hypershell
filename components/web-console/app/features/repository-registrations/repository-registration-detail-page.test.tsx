@@ -776,4 +776,37 @@ describe("RepositoryRegistrationDetailPage delete entry points", () => {
       readsBeforeDelete,
     );
   });
+
+  // Verifies: WEB-REPO-16
+  it("keeps the modal through a 404 refetch after 403 and shows already deleted", async () => {
+    operations.getRepositoryRegistration.mockResolvedValue(
+      registration({ importedResources: noImportedResources }),
+    );
+    operations.deleteRepositoryRegistration.mockRejectedValue(
+      new RepositoryRegistrationOperationError("denied", { statusCode: 403 }),
+    );
+    const { router } = renderPage();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Delete" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText(/removes only the registration/u);
+    operations.getRepositoryRegistration.mockRejectedValue(
+      new RepositoryRegistrationOperationError("not-found", {
+        statusCode: 404,
+      }),
+    );
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Delete" }),
+    );
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: collectionHeading }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("Registration app was already deleted"),
+    ).toBeTruthy();
+    expect(router.state.location.pathname).toBe("/repositories");
+    expect(screen.queryByText(/doesn't exist, was deleted/u)).toBeNull();
+  });
 });

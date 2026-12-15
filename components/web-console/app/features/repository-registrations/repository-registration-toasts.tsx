@@ -1,17 +1,11 @@
-import {
-  Alert,
-  AlertActionCloseButton,
-  AlertGroup,
-} from "@patternfly/react-core";
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useRef,
-  useState,
-} from "react";
 import { useIntl } from "react-intl";
 
+import {
+  AreaNavigationToast,
+  AreaToastProvider,
+  areaToastFromNavigationState,
+  useAreaToasts,
+} from "../shell/area-toasts";
 import { repositoryRegistrationMessages as messages } from "./repository-registration-messages";
 
 export interface RepositoryRegistrationToast {
@@ -20,70 +14,30 @@ export interface RepositoryRegistrationToast {
   variant: "info" | "success";
 }
 
-interface ToastEntry extends RepositoryRegistrationToast {
-  key: number;
-}
-
 type PushToast = (toast: RepositoryRegistrationToast) => void;
 
-const ToastContext = createContext<PushToast>(() => undefined);
-
 /**
- * Toasts for the area (WEB-REPO-16): a live region that closes manually or
- * times out and never takes focus. Toast text names a registration; it never
- * carries an API reason.
+ * Toasts for the area (WEB-REPO-16): the shared area toast group, a live
+ * region that closes manually or times out and never takes focus. Toast text
+ * names a registration; it never carries an API reason.
  */
 export function RepositoryRegistrationToastProvider({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   const intl = useIntl();
-  const [toasts, setToasts] = useState<readonly ToastEntry[]>([]);
-  const nextKey = useRef(1);
-  const push = useCallback<PushToast>((toast) => {
-    const key = nextKey.current;
-    nextKey.current += 1;
-    setToasts((current) => [...current, { ...toast, key }]);
-  }, []);
-  const dismiss = (key: number) => {
-    setToasts((current) => current.filter((toast) => toast.key !== key));
-  };
   return (
-    <ToastContext.Provider value={push}>
+    <AreaToastProvider
+      closeLabel={intl.formatMessage(messages.closeNotification)}
+      groupLabel={intl.formatMessage(messages.notifications)}
+    >
       {children}
-      <AlertGroup
-        aria-label={intl.formatMessage(messages.notifications)}
-        isLiveRegion
-        isToast
-      >
-        {toasts.map((toast) => (
-          <Alert
-            actionClose={
-              <AlertActionCloseButton
-                aria-label={intl.formatMessage(messages.closeNotification)}
-                onClose={() => {
-                  dismiss(toast.key);
-                }}
-              />
-            }
-            key={toast.key}
-            onTimeout={() => {
-              dismiss(toast.key);
-            }}
-            timeout={8000}
-            title={toast.title}
-            variant={toast.variant}
-          >
-            {toast.body}
-          </Alert>
-        ))}
-      </AlertGroup>
-    </ToastContext.Provider>
+    </AreaToastProvider>
   );
 }
 
 /** Returns the function that shows a toast in the nearest provider. */
 export function useRepositoryRegistrationToasts(): PushToast {
-  return useContext(ToastContext);
+  return useAreaToasts();
 }
 
 /**
@@ -94,21 +48,25 @@ export interface RepositoryRegistrationToastNavigationState {
   repositoryRegistrationToast?: RepositoryRegistrationToast;
 }
 
+const navigationStateKey: keyof RepositoryRegistrationToastNavigationState =
+  "repositoryRegistrationToast";
+
 /** Reads a toast from navigation state, if one is present and well formed. */
 export function repositoryToastFromNavigationState(
   state: unknown,
 ): RepositoryRegistrationToast | undefined {
-  if (typeof state !== "object" || state === null) {
-    return undefined;
-  }
-  const navigationState = state as RepositoryRegistrationToastNavigationState;
-  const candidate = navigationState.repositoryRegistrationToast;
-  if (
-    candidate === undefined ||
-    typeof candidate.title !== "string" ||
-    !["info", "success"].includes(candidate.variant)
-  ) {
-    return undefined;
-  }
-  return candidate;
+  return areaToastFromNavigationState<RepositoryRegistrationToast>(
+    state,
+    navigationStateKey,
+    ["info", "success"],
+  );
+}
+
+/**
+ * Shows a toast handed over in navigation state after a delete on the detail
+ * page (WEB-REPO-16), then clears the state so a refresh or Back does not
+ * show it again.
+ */
+export function RepositoryRegistrationNavigationToast() {
+  return <AreaNavigationToast read={repositoryToastFromNavigationState} />;
 }

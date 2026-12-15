@@ -463,6 +463,63 @@ describe("RepositoryRegistrationDeleteModal results", () => {
     expect(isAriaDisabled(confirmButton(dialog))).toBe(true);
   });
 
+  // Verifies: WEB-REPO-16
+  it("keeps the confirmation kind after 403 when the refetch reads no impact", async () => {
+    const repository = withImpact(noImportedResources);
+    operations.deleteRepositoryRegistration.mockRejectedValue(
+      new RepositoryRegistrationOperationError("denied", { statusCode: 403 }),
+    );
+    renderModal(repository);
+    const dialog = await openDialog();
+    await within(dialog).findByText(/removes only the registration/u);
+    // A user who may no longer delete reads the registration without its
+    // impact, which alone would ask for the typed path.
+    const reads = operations.getRepositoryRegistration.mock.calls.length;
+    operations.getRepositoryRegistration.mockResolvedValue(
+      deletableRepositoryRegistration(undefined),
+    );
+    await userEvent.click(confirmButton(dialog));
+    expect(
+      await within(dialog).findByText("payments was not deleted"),
+    ).toBeTruthy();
+    await waitFor(() => {
+      expect(
+        operations.getRepositoryRegistration.mock.calls.length,
+      ).toBeGreaterThan(reads);
+    });
+    await waitFor(() => {
+      expect(
+        within(dialog).queryByText(/removes only the registration/u),
+      ).toBeNull();
+    });
+    expect(within(dialog).queryByRole("textbox")).toBeNull();
+    expect(isAriaDisabled(confirmButton(dialog))).toBe(true);
+  });
+
+  // Verifies: WEB-REPO-16
+  it("treats a 404 refetch after no response as already deleted", async () => {
+    const repository = withImpact(noImportedResources);
+    operations.deleteRepositoryRegistration.mockRejectedValue(
+      new RepositoryRegistrationOperationError("unavailable", {
+        noResponse: true,
+      }),
+    );
+    const { onClose } = renderModal(repository);
+    const dialog = await openDialog();
+    await within(dialog).findByText(/removes only the registration/u);
+    operations.getRepositoryRegistration.mockRejectedValue(
+      new RepositoryRegistrationOperationError("not-found", {
+        statusCode: 404,
+      }),
+    );
+    await userEvent.click(confirmButton(dialog));
+    expect(
+      await screen.findByText("Registration payments was already deleted"),
+    ).toBeTruthy();
+    expect(onClose).toHaveBeenCalledWith("deleted");
+    expect(operations.deleteRepositoryRegistration).toHaveBeenCalledTimes(1);
+  });
+
   // Verifies: WEB-REPO-16.05
   it("keeps the typed entry and offers Try again after an incomplete delete", async () => {
     const repository = withImpact(someImportedResources);
