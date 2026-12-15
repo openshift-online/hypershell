@@ -567,6 +567,24 @@ upstream PR 5672 (gateway 0.1.10), the chart turns it off for Kubernetes when
 the value is not set. Without it, every sandbox service URL stops working, and no build or
 unit test fails.
 
+Gateway service routing SHALL be the only path that the control plane configures
+for sandbox-service traffic. The control plane SHALL leave the OpenShell
+supervisor's direct application listener unset: it SHALL NOT set any key under
+`gatewayConfig."openshell.supervisor.app_listener"` or
+`gatewayConfig."openshell.drivers.kubernetes.sandbox_runtime.app_listener"`, so the
+chart default (listener disabled) applies. OpenShell marks direct supervisor
+application ingress and its service-discovery protocol as experimental and can
+change them between releases without a mixed-version window. Keeping sandbox
+service URLs on gateway service routing keeps them independent of that protocol.
+
+A sandbox keeps the supervisor that it started with until the sandbox restarts.
+So, when a Gateway moves to a newer pinned OpenShell release through its target
+bundle (PLAT-DATA-33), the upgraded gateway SHALL continue to serve the services
+of sandboxes that were created on the previous release, as well as those of
+sandboxes created after the upgrade. The live OpenShell upgrade test
+(`skills/tooling/test-openshell-upgrade/SKILL.md`) verifies this for each
+OpenShell version bump.
+
 **Why a second port is required.** Sandbox-service traffic includes plain HTTP and
 WebSocket. A WebSocket upgrade is an HTTP/1.1 mechanism (RFC 6455); HTTP/2 removed
 the `Upgrade` mechanism (RFC 7540 sections 8.1.1 and 8.1.2.2), and its only HTTP/2
@@ -610,6 +628,21 @@ Service port aliasing the gRPC pod port (see istio/istio#36185).
 - GIVEN any gateway the control plane renders, in any workspace mode
 - WHEN the chart renders its `gateway.toml`
 - THEN `[openshell.gateway]` SHALL contain `enable_gateway_service_routing = true`
+
+#### Scenario: OSG-ROUT-13.05 -- Supervisor direct application listener stays disabled
+
+- GIVEN any gateway the control plane renders, in any workspace mode
+- WHEN the control plane builds its Helm values
+- THEN the values SHALL contain no key under `gatewayConfig."openshell.supervisor.app_listener"`
+- AND the values SHALL contain no key under `gatewayConfig."openshell.drivers.kubernetes.sandbox_runtime.app_listener"`
+- AND sandbox-service traffic SHALL reach sandboxes only through gateway service routing (OSG-ROUT-13.04)
+
+#### Scenario: OSG-ROUT-13.06 -- Services exposed before an OpenShell upgrade keep working
+
+- GIVEN a Gateway on the previous pinned OpenShell release with a running sandbox that exposes an HTTP service
+- WHEN the Gateway is upgraded in place to the newly pinned release through its target bundle (PLAT-DATA-33)
+- THEN a request to that service URL through the gateway SHALL succeed after the upgrade, while the sandbox still runs the supervisor that it started with
+- AND a sandbox created after the upgrade SHALL serve an exposed HTTP service through the same gateway
 
 ---
 
