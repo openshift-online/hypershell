@@ -201,6 +201,13 @@ export const messages = defineMessages({
     description:
       "Heading for the gateway cluster type column showing the derived placement category.",
   },
+  commandCopyFailed: {
+    id: "app.command.copyFailed",
+    defaultMessage:
+      "Couldn't copy to the clipboard. Select the command and copy it manually, or try again.",
+    description:
+      "Inline error and live announcement when a command could not be copied to the clipboard.",
+  },
   connect: {
     id: "app.gateway.column.connect",
     defaultMessage: "Connect",
@@ -415,6 +422,13 @@ export const messages = defineMessages({
     defaultMessage: "Copy all commands",
     description: "Action that copies every visible connection command.",
   },
+  copyAllConnectionCommandsFailed: {
+    id: "app.gateway.connection.copyAllFailed",
+    defaultMessage:
+      "Couldn't copy to the clipboard. Copy each command manually, or try again.",
+    description:
+      "Live announcement when the full connection command sequence could not be copied.",
+  },
   copyCliConnectionCommand: {
     id: "app.gateway.copyCliConnectionCommand",
     defaultMessage: "Copy CLI connection command",
@@ -618,6 +632,12 @@ export const messages = defineMessages({
     id: "app.gateway.endpoint.copyFailed",
     defaultMessage: "Couldn't copy the endpoint for {gatewayName}",
     description: "Error shown when copying a gateway endpoint fails.",
+  },
+  gatewayEndpointFor: {
+    id: "app.gateway.endpoint.for",
+    defaultMessage: "Gateway endpoint for {gatewayName}",
+    description:
+      "Accessible name of the read-only endpoint value of the named gateway.",
   },
   gatewayLoadError: {
     id: "app.gateway.load.error.title",
@@ -1326,6 +1346,18 @@ export const messages = defineMessages({
     id: "app.gateway.serviceAccounts.subject",
     defaultMessage: "Service account subject",
     description: "Label for the stable OIDC subject of a service account.",
+  },
+  subjectOf: {
+    id: "app.gateway.serviceAccounts.subjectOf",
+    defaultMessage: "Service account subject of {name}",
+    description:
+      "Accessible name of the read-only subject value of the named service account.",
+  },
+  copySubjectOf: {
+    id: "app.gateway.serviceAccounts.copySubjectOf",
+    defaultMessage: "Copy service account subject of {name}",
+    description:
+      "Accessible name of the control that copies the subject of the named service account.",
   },
   subjectHelp: {
     id: "app.gateway.serviceAccounts.subjectHelp",

@@ -75,6 +75,10 @@
     "defaultMessage": "Copy failed",
     "description": "Failure feedback shown when text could not be copied to the clipboard."
   },
+  "app.command.copyFailed": {
+    "defaultMessage": "Couldn't copy to the clipboard. Select the command and copy it manually, or try again.",
+    "description": "Inline error and live announcement when a command could not be copied to the clipboard."
+  },
   "app.dashboard.addWidgets": {
     "defaultMessage": "Add widgets",
     "description": "Label for the button that opens the widget drawer."
@@ -3319,6 +3323,10 @@
     "defaultMessage": "Copy all commands",
     "description": "Action that copies every visible connection command."
   },
+  "app.gateway.connection.copyAllFailed": {
+    "defaultMessage": "Couldn't copy to the clipboard. Copy each command manually, or try again.",
+    "description": "Live announcement when the full connection command sequence could not be copied."
+  },
   "app.gateway.connection.copyInstallCommand": {
     "defaultMessage": "Copy the OpenShell installation command",
     "description": "Accessible label for copying the version-matched OpenShell installation command."
@@ -3611,6 +3619,10 @@
     "defaultMessage": "Couldn't copy the endpoint for {gatewayName}",
     "description": "Error shown when copying a gateway endpoint fails."
   },
+  "app.gateway.endpoint.for": {
+    "defaultMessage": "Gateway endpoint for {gatewayName}",
+    "description": "Accessible name of the read-only endpoint value of the named gateway."
+  },
   "app.gateway.load.error.body": {
     "defaultMessage": "Refresh the page to try again.",
     "description": "Recovery guidance when gateway data cannot be loaded."
@@ -3707,13 +3719,9 @@
     "defaultMessage": "Would reject, last 24 hours",
     "description": "Column heading for audit-only rejections in the last day."
   },
-  "app.gateway.policies.copied": {
-    "defaultMessage": "Copied",
-    "description": "Tip shown after the command was copied."
-  },
-  "app.gateway.policies.copy": {
-    "defaultMessage": "Copy",
-    "description": "Hover tip of the copy command button."
+  "app.gateway.policies.copyFittingCommand": {
+    "defaultMessage": "Copy fitting sandbox command for {gatewayName}",
+    "description": "Accessible name of the copy action of the sandbox create command that fits the limits of the named gateway."
   },
   "app.gateway.policies.createFitsTitle": {
     "defaultMessage": "Create a sandbox that fits",
@@ -3970,6 +3978,10 @@
   "app.gateway.serviceAccounts.copyFailed": {
     "defaultMessage": "Couldn't copy to the clipboard. Copy the value manually or try again.",
     "description": "Recovery guidance when copying service-account setup data fails."
+  },
+  "app.gateway.serviceAccounts.copySubjectOf": {
+    "defaultMessage": "Copy service account subject of {name}",
+    "description": "Accessible name of the control that copies the subject of the named service account."
   },
   "app.gateway.serviceAccounts.create": {
     "defaultMessage": "Create gateway service account",
@@ -4314,6 +4326,10 @@
   "app.gateway.serviceAccounts.subjectHelp": {
     "defaultMessage": "This stable ID is the JWT subject (sub). Gateway admins use it to grant workspace access.",
     "description": "Explains the service-account subject identifier."
+  },
+  "app.gateway.serviceAccounts.subjectOf": {
+    "defaultMessage": "Service account subject of {name}",
+    "description": "Accessible name of the read-only subject value of the named service account."
   },
   "app.gateway.serviceAccounts.tab": {
     "defaultMessage": "Gateway service accounts",
@@ -6627,6 +6643,10 @@
     "defaultMessage": "Client ID",
     "description": "Label of the client ID value."
   },
+  "app.platformServiceAccounts.dialog.clientIdFor": {
+    "defaultMessage": "Client ID for {name}",
+    "description": "Accessible name of the client ID value of the named platform service account."
+  },
   "app.platformServiceAccounts.dialog.clientSecret": {
     "defaultMessage": "Client secret",
     "description": "Heading above the client secret field."
@@ -6648,8 +6668,8 @@
     "description": "Feedback after a value was copied."
   },
   "app.platformServiceAccounts.dialog.copyClientId": {
-    "defaultMessage": "Copy client ID",
-    "description": "Accessible name of the control that copies the client ID."
+    "defaultMessage": "Copy client ID for {name}",
+    "description": "Accessible name of the control that copies the client ID of the named platform service account."
   },
   "app.platformServiceAccounts.dialog.costCenterLookupLink": {
     "defaultMessage": "Find a cost center",

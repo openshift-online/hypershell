@@ -247,3 +247,8 @@
   gap: var(--pf-t--global--spacer--sm);
   padding: var(--pf-t--global--spacer--md);
 }
+
+/* The copy failure alert sits below the command it refers to. */
+.copyFailure {
+  margin-block-start: var(--pf-t--global--spacer--sm);
+}

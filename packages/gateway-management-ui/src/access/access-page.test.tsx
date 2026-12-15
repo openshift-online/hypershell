@@ -659,22 +659,23 @@ describe("AccessPage", () => {
     const resultDialog = screen.getByRole("dialog", { name: "Access granted" });
     expect(within(resultDialog).getByText("Access granted.")).toBeTruthy();
     expect(resultDialog.textContent).not.toContain("can now use");
-    const collapsedCommand = within(resultDialog).getByText(
-      /openshell workspace member add/u,
-    );
+    // The command text may be split into highlighted tokens, so the tests
+    // locate the block by its copy action and read the text content.
+    const collapsedCommand = within(resultDialog).getByRole("button", {
+      hidden: true,
+      name: "Copy workspace access command",
+    });
     expect(collapsedCommand.closest("[hidden]")).toBeTruthy();
     await user1.click(
       within(resultDialog).getByRole("button", {
         name: "Advanced: add to another workspace",
       }),
     );
-    expect(
-      within(resultDialog).getByText(/openshell workspace member add/u),
-    ).toBeTruthy();
-    expect(within(resultDialog).getByText(/--subject sub-dana/u)).toBeTruthy();
-    expect(
-      within(resultDialog).getByText(/WORKSPACE_NAME='default'/u),
-    ).toBeTruthy();
+    expect(resultDialog.textContent).toContain(
+      "openshell workspace member add",
+    );
+    expect(resultDialog.textContent).toContain("--subject sub-dana");
+    expect(resultDialog.textContent).toContain("WORKSPACE_NAME='default'");
   });
 
   it("shows grant success while the access list refresh is pending", async () => {
@@ -998,6 +999,47 @@ describe("AccessPage", () => {
     });
   });
 
+  // Verifies: WEB-GLIS-29.05
+  it("reports a refused clipboard write for the workspace-access command", async () => {
+    const user1 = userEvent.setup();
+    const clipboardWrite = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockRejectedValue(new Error("denied"));
+    mocks.list.mockResolvedValue(
+      accessPage([creator, admin, user], ownerCapabilities, ["default"]),
+    );
+    mocks.search.mockResolvedValue([
+      { name: "Uma User", subject: "sub-uma", username: "user1" },
+    ]);
+    renderPage();
+    await user1.click(
+      await screen.findByRole("button", {
+        name: "Copy workspace access command",
+      }),
+    );
+    const commandDialog = screen.getByRole("dialog", {
+      name: "Add workspace access",
+    });
+    await user1.click(
+      await within(commandDialog).findByRole("button", {
+        name: "Copy workspace access command",
+      }),
+    );
+
+    // The shared command block shows the inline failure alert and announces
+    // the same text, and never claims success.
+    expect(
+      await within(commandDialog).findAllByText(
+        "Couldn't copy to the clipboard. Select the command and copy it manually, or try again.",
+      ),
+    ).toHaveLength(2);
+    expect(within(commandDialog).queryByText("Copied")).toBeNull();
+    expect(clipboardWrite).toHaveBeenCalledWith(
+      expect.stringContaining("--subject sub-uma"),
+    );
+    clipboardWrite.mockRestore();
+  });
+
   it("re-opens the workspace-access command from a row icon", async () => {
     const user1 = userEvent.setup();
     mocks.list.mockResolvedValue(
@@ -1032,10 +1074,10 @@ describe("AccessPage", () => {
     expect(commandDialog.textContent).toContain(
       "Available workspaces: default, research",
     );
-    expect(
-      within(commandDialog).getByText(/openshell workspace member add/u),
-    ).toBeTruthy();
-    expect(screen.getByText(/--subject sub-uma/u)).toBeTruthy();
+    expect(commandDialog.textContent).toContain(
+      "openshell workspace member add",
+    );
+    expect(commandDialog.textContent).toContain("--subject sub-uma");
     expect(mocks.search).toHaveBeenCalledWith(
       "gateway-1",
       "user1",
@@ -1877,7 +1919,9 @@ describe("AccessPage", () => {
       }
       await user1.click(viewableIcon);
       const viewable = await screen.findByRole("dialog");
-      expect(await within(viewable).findByText(/sub-nightly/u)).toBeTruthy();
+      await waitFor(() => {
+        expect(viewable.textContent).toContain("sub-nightly");
+      });
       expect(mocks.accountSubject).toHaveBeenCalledWith(
         "Ne4Qz2",
         expect.any(AbortSignal),
