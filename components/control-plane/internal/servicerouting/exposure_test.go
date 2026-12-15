@@ -41,7 +41,7 @@ func newFakeExposureDeps(rel *helm.DeployedRelease) *fakeExposureDeps {
 	return &fakeExposureDeps{fakeDeps: newFakeDeps(rel), applyStores: true, compat: Compatibility{Known: true, WatchServiceRoutes: true, SupervisorAppListener: true}}
 }
 
-func (f *fakeExposureDeps) Compatibility(context.Context) (Compatibility, error) {
+func (f *fakeExposureDeps) Compatibility(context.Context, *helm.DeployedRelease) (Compatibility, error) {
 	return f.compat, f.compatErr
 }
 
@@ -333,5 +333,25 @@ func TestExposureNeverOverwritesGatewayIdentityOrAccess(t *testing.T) {
 				t.Fatalf("outcome %+v with %d upgrades, want unsupported %s and nothing applied", out, len(deps.applied), ReasonRenderedDiffNotApproved)
 			}
 		})
+	}
+}
+
+// Verifies: OSG-SVCX-01.02
+func TestListenerQualification(t *testing.T) {
+	rel := disabledRelease()
+	if ListenerQualified(rel) {
+		t.Fatal("unknown build accepted")
+	}
+	helm.SetValue(rel.Computed, "sha256:9eab502ad5f4c117f16d64682de1c69e647e7453d0080d1fe430234ce4457aa0", "supervisor", "image", "digest")
+	if ListenerQualified(rel) {
+		t.Fatal("unverified runtime accepted")
+	}
+	helm.SetValue(rel.Computed, "sha256:26ae56f3af00a79734d5f4212fc83f37bd37b4b9c30eaf847a6383e982ec215b", "sandboxRuntime", "image", "digest")
+	if !ListenerQualified(rel) {
+		t.Fatal("qualified pair rejected")
+	}
+	helm.SetValue(rel.Computed, "example.com/other:latest", "gatewayConfig", "openshell.drivers.kubernetes", "supervisor_image")
+	if ListenerQualified(rel) {
+		t.Fatal("driver override accepted")
 	}
 }

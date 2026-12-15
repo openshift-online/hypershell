@@ -13,6 +13,7 @@ import (
 	cpotel "github.com/openshift-online/hypershell/components/control-plane/internal/otel"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/servicerouting"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/watcher"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 )
@@ -285,12 +286,25 @@ func (d *routingDeps) GatewayPodImageIDs(ctx context.Context) ([][]string, error
 		return nil, fmt.Errorf("kubernetes client not configured")
 	}
 	dep, err := kube.AppsV1().Deployments(d.namespace).Get(ctx, helm.ReleaseName, metav1.GetOptions{})
-	if err != nil {
+	var labels *metav1.LabelSelector
+	switch {
+	case apierrors.IsNotFound(err):
+		sts, getErr := kube.AppsV1().StatefulSets(d.namespace).Get(ctx, helm.ReleaseName, metav1.GetOptions{})
+		if getErr != nil {
+			return nil, fmt.Errorf("get gateway stateful set: %w", getErr)
+		}
+		labels = sts.Spec.Selector
+	case err != nil:
 		return nil, fmt.Errorf("get gateway deployment: %w", err)
+	default:
+		labels = dep.Spec.Selector
 	}
-	selector, err := metav1.LabelSelectorAsSelector(dep.Spec.Selector)
+	if labels == nil {
+		return nil, errors.New("gateway workload selector missing")
+	}
+	selector, err := metav1.LabelSelectorAsSelector(labels)
 	if err != nil || selector.Empty() {
-		return nil, fmt.Errorf("gateway deployment selector unusable: %v", err)
+		return nil, fmt.Errorf("gateway workload selector unusable: %v", err)
 	}
 	pods, err := kube.CoreV1().Pods(d.namespace).List(ctx, metav1.ListOptions{LabelSelector: selector.String()})
 	if err != nil {
@@ -303,7 +317,7 @@ func (d *routingDeps) GatewayPodImageIDs(ctx context.Context) ([][]string, error
 		}
 		var podIDs []string
 		for _, cs := range pod.Status.ContainerStatuses {
-			if cs.ImageID != "" {
+			if cs.Name == "openshell-gateway" && cs.ImageID != "" {
 				podIDs = append(podIDs, cs.ImageID)
 			}
 		}

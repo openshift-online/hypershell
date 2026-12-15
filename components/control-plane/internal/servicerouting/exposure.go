@@ -54,7 +54,7 @@ type ExposureDeps interface {
 	ReleaseReader
 	// Compatibility reads the deployed gateway's capabilities and build
 	// identity (OSG-SVCX-01).
-	Compatibility(ctx context.Context) (Compatibility, error)
+	Compatibility(ctx context.Context, release *helm.DeployedRelease) (Compatibility, error)
 	// ApplyExposure upgrades the release with values through the deployed
 	// chart: the deployed values with only the approved exposure keys
 	// changed. It never starts a full provisioning pass.
@@ -154,7 +154,7 @@ func ActivateExposure(ctx context.Context, deps ExposureDeps, s helm.ServiceExpo
 	// Only a gateway confirmed compatible is changed: an unread capability
 	// report is a dependency to retry, a missing capability is unsupported
 	// (OSG-SVCX-01, OSG-SVCX-04.03).
-	compat, err := deps.Compatibility(ctx)
+	compat, err := deps.Compatibility(ctx, rel)
 	if err != nil {
 		return failed(ReasonCapabilitiesUnverified, fmt.Errorf("read gateway capabilities: %w", err))
 	}
@@ -181,7 +181,7 @@ func ActivateExposure(ctx context.Context, deps ExposureDeps, s helm.ServiceExpo
 	if reason != "" {
 		return failed(reason, err)
 	}
-	if again.Revision != rel.Revision || !reflect.DeepEqual(recheck, values) {
+	if again.Revision != rel.Revision || !reflect.DeepEqual(again.Computed, rel.Computed) || !reflect.DeepEqual(recheck, values) {
 		return failed(ReasonReleaseChanged, nil)
 	}
 	if err := deps.ApplyExposure(ctx, recheck); err != nil {
@@ -223,4 +223,21 @@ func proveChange(ctx context.Context, deps ReleaseReader, rel *helm.DeployedRele
 	}
 	values, reason := ProveChange(ProofInput{Release: rel, Reread: reread, ChartName: name, ChartVersion: version, GatewayPodImageIDs: ids}, ch)
 	return values, reason, nil
+}
+
+// ListenerQualified checks both amd64 manifests exercised with the managed
+// application listener. An OCI index can select an untested build. The chart
+// also permits driver overrides that take precedence over the image fields.
+func ListenerQualified(release *helm.DeployedRelease) bool {
+	const (
+		supervisor = "sha256:9eab502ad5f4c117f16d64682de1c69e647e7453d0080d1fe430234ce4457aa0"
+		runtime    = "sha256:26ae56f3af00a79734d5f4212fc83f37bd37b4b9c30eaf847a6383e982ec215b"
+	)
+	for _, key := range []string{"supervisor_image", "sandbox_runtime_image"} {
+		if _, ok := helm.LookupValue(release.Computed, "gatewayConfig", "openshell.drivers.kubernetes", key); ok {
+			return false
+		}
+	}
+	return imageDigest(release.Computed, "supervisor", "image") == supervisor &&
+		imageDigest(release.Computed, "sandboxRuntime", "image") == runtime
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -110,7 +111,7 @@ func exposureReconciler(t *testing.T, h *fakeExposureHelm, runningDigest string)
 	}
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Name: "openshell-gateway-0", Namespace: rolloutNamespace, Labels: map[string]string{"app": "openshell-gateway"}},
-		Status:     corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: "gateway", ImageID: "quay.io/openshell/gateway@" + runningDigest}}},
+		Status:     corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: "openshell-gateway", ImageID: "quay.io/openshell/gateway@" + runningDigest}}},
 	}
 	if _, err := kube.CoreV1().Pods(rolloutNamespace).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
@@ -334,5 +335,33 @@ func TestUnreportedCapabilitiesLeaveTheGatewayUntouched(t *testing.T) {
 	want := servicerouting.ExposureUnavailable + "/" + servicerouting.ReasonCapabilitiesUnverified
 	if got := exposureReports(client); len(got) != 1 || got[0] != want {
 		t.Fatalf("reports %v, want %s", got, want)
+	}
+}
+
+// Verifies: OSG-SVCX-03
+func TestGatewayImageEvidenceFromStatefulSet(t *testing.T) {
+	r, _ := exposureReconciler(t, &fakeExposureHelm{}, exposureGatewayDigest)
+	k := r.routingKube()
+	ctx := t.Context()
+	if err := k.AppsV1().Deployments(rolloutNamespace).Delete(ctx, helm.ReleaseName, metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	sts := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: helm.ReleaseName}, Spec: appsv1.StatefulSetSpec{Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "openshell-gateway"}}}}
+	if _, err := k.AppsV1().StatefulSets(rolloutNamespace).Create(ctx, sts, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	pods := k.CoreV1().Pods(rolloutNamespace)
+	pod, err := pods.Get(ctx, "openshell-gateway-0", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pod.Status.ContainerStatuses = append(pod.Status.ContainerStatuses, corev1.ContainerStatus{Name: "sidecar", ImageID: "example.com/unrelated@" + exposureSupDigest})
+	if _, err = pods.UpdateStatus(ctx, pod, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	deps := routingDeps{r: r, namespace: rolloutNamespace}
+	ids, err := deps.GatewayPodImageIDs(ctx)
+	if err != nil || len(ids) != 1 || len(ids[0]) != 1 || ids[0][0] != "quay.io/openshell/gateway@"+exposureGatewayDigest {
+		t.Fatalf("gateway image IDs %v, err %v", ids, err)
 	}
 }
