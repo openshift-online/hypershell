@@ -701,6 +701,8 @@ def evaluate_if(expression, event, repository='openshift-online/hypershell'):
             return all(values) if isinstance(node.op, ast.And) else any(values)
         if isinstance(node, ast.Compare) and len(node.ops) == 1:
             left, right = value(node.left), value(node.comparators[0])
+            # GitHub compares strings without regard to case.
+            left, right = (v.lower() if isinstance(v, str) else v for v in (left, right))
             if isinstance(node.ops[0], ast.Eq):
                 return left == right
             if isinstance(node.ops[0], ast.NotEq):
@@ -758,6 +760,17 @@ class WorkflowTriggerTests(unittest.TestCase):
             with self.subTest(event=event):
                 self.assertFalse(self.runs(event))
                 self.assertFalse(self.selects(event))
+
+    def test_unblock_runs_in_the_serialized_item_group(self):
+        # Verifies: SDLC-HOST-05, SDLC-HOST-14.06
+        # An unblock run plans the item like any other trigger; its item job joins the
+        # item's concurrency group, which replaces a pending run and never cancels an active one.
+        text = (ROOT/'.github/workflows/fullsend.yml').read_text()
+        item_job = text[text.index('\n  item:\n'):]
+        self.assertIn('    concurrency:\n      group: fullsend-item-${{ github.repository }}-'
+                      "${{ vars.FULLSEND_SCOPE || 'agent/scope/hyp0' }}-${{ matrix.item }}\n"
+                      '      cancel-in-progress: false\n', item_job)
+        self.assertNotIn('concurrency:', text[:text.index('\n  item:\n')])
 
     def test_other_triggers_keep_their_filter(self):
         self.assertTrue(self.runs(self.event('labeled', 'agent/workable', sender='Bot')))
