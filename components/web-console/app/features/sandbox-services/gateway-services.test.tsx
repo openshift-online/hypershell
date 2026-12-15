@@ -310,6 +310,14 @@ it("reviews the cutover, cancels without a request and confirms the reviewed ver
     screen.getByText("Moving services to the application domain"),
   ).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Review cutover" })).toBeNull();
+  // The opener is gone, so focus lands on the cutover panel, not the body.
+  await waitFor(() => {
+    expect(document.activeElement).toBe(
+      screen.getByRole("group", {
+        name: "Moving services to the application domain",
+      }),
+    );
+  });
 });
 
 // Verifies: OSG-SVXT-05.01

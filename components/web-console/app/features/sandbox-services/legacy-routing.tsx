@@ -9,7 +9,7 @@ import {
   Stack,
 } from "@patternfly/react-core";
 import { useMutation } from "@tanstack/react-query";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { FormattedMessage, useIntl, type IntlShape } from "react-intl";
 import type {
   CutoverPhase,
@@ -326,16 +326,43 @@ export function LegacyRoutingPanel({
 }: PanelProps) {
   const intl = useIntl();
   const opener = useRef<HTMLButtonElement>(null);
+  // The panel stays mounted while the cutover moves from the review to its
+  // progress, so focus can land on it when the dialog closes without Cancel.
+  const panel = useRef<HTMLDivElement>(null);
+  const titleId = useId();
   // The review version the user opened; undefined while the dialog is closed.
   const [reviewed, setReviewed] = useState<string>();
+  // Set when the dialog closed because the cutover was accepted or started
+  // elsewhere; the opener then unmounts, so focus moves to the panel.
+  const [focusPanel, setFocusPanel] = useState(false);
   const action = useMutation({
     mutationFn: cutover,
     retry: false,
     onSuccess: () => {
       setReviewed(undefined);
+      setFocusPanel(true);
     },
     onSettled: refresh,
   });
+  const active = isCutoverActive(review.phase);
+  useEffect(() => {
+    // A cutover started elsewhere closes an open review.
+    if (active && reviewed !== undefined && !action.isPending) {
+      setReviewed(undefined);
+      setFocusPanel(true);
+    }
+  }, [active, reviewed, action.isPending]);
+  useEffect(() => {
+    if (!focusPanel || reviewed !== undefined) return undefined;
+    // After the dialog's own focus return, like close() below.
+    const timer = window.setTimeout(() => {
+      setFocusPanel(false);
+      panel.current?.focus();
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [focusPanel, reviewed]);
   const restart = review.restart_required ?? [];
   const affected = review.affected_services;
   const close = () => {
@@ -370,9 +397,15 @@ export function LegacyRoutingPanel({
       )}
     </>
   );
-  if (isCutoverActive(review.phase)) {
-    // A cutover started elsewhere closes an open review.
-    if (reviewed !== undefined && !action.isPending) setReviewed(undefined);
+  // The same container wraps the review and the progress, so it keeps focus
+  // when the cutover starts (focusPanel above).
+  const panelProps = {
+    ref: panel,
+    tabIndex: -1,
+    role: "group",
+    "aria-labelledby": titleId,
+  } as const;
+  if (active) {
     // The controller's stall reason, or a step reason other than the step
     // itself, is a stalled precondition.
     const stallCode = review.cutover_reason ?? reason;
@@ -383,32 +416,36 @@ export function LegacyRoutingPanel({
         ? cutoverReasonText(intl, stallCode, describeReason)
         : undefined;
     return (
-      <Alert
-        isInline
-        variant={stalled ? "warning" : "info"}
-        title={
-          <FormattedMessage
-            id="services.cutover.activeTitle"
-            description="Cutover panel title while the cutover runs"
-            defaultMessage="Moving services to the application domain"
-          />
-        }
-      >
-        <Stack hasGutter>
-          <p>
-            <FormattedMessage
-              id="services.cutover.activeBody"
-              description="Cutover panel while the cutover runs"
-              defaultMessage="The current gateway addresses stop working when the switch starts. The gateway restarts once, and its services then get addresses under the application domain with sign-in required. This can take several minutes."
-            />
-          </p>
-          {stalled && (
+      <div {...panelProps}>
+        <Alert
+          isInline
+          variant={stalled ? "warning" : "info"}
+          title={
+            <span id={titleId}>
+              <FormattedMessage
+                id="services.cutover.activeTitle"
+                description="Cutover panel title while the cutover runs"
+                defaultMessage="Moving services to the application domain"
+              />
+            </span>
+          }
+        >
+          <Stack hasGutter>
             <p>
-              {stalled.reason} {stalled.recovery}
+              <FormattedMessage
+                id="services.cutover.activeBody"
+                description="Cutover panel while the cutover runs"
+                defaultMessage="The current gateway addresses stop working when the switch starts. The gateway restarts once, and its services then get addresses under the application domain with sign-in required. This can take several minutes."
+              />
             </p>
-          )}
-        </Stack>
-      </Alert>
+            {stalled && (
+              <p>
+                {stalled.reason} {stalled.recovery}
+              </p>
+            )}
+          </Stack>
+        </Alert>
+      </div>
     );
   }
   // A blocked cutover names the controller's reason (OSG-SVXT-05).
@@ -429,18 +466,20 @@ export function LegacyRoutingPanel({
     : undefined;
   const addresses = rows.filter((r) => r.legacy_url);
   return (
-    <>
+    <div {...panelProps}>
       <Alert
         isInline
         variant={
           unavailable || review.phase === "blocked" ? "warning" : "info"
         }
         title={
-          <FormattedMessage
-            id="services.cutover.title"
-            description="Cutover panel title for a gateway with legacy routing"
-            defaultMessage="This gateway still uses its current gateway addresses"
-          />
+          <span id={titleId}>
+            <FormattedMessage
+              id="services.cutover.title"
+              description="Cutover panel title for a gateway with legacy routing"
+              defaultMessage="This gateway still uses its current gateway addresses"
+            />
+          </span>
         }
       >
         <Stack hasGutter>
@@ -645,6 +684,6 @@ export function LegacyRoutingPanel({
           </ModalFooter>
         </Modal>
       )}
-    </>
+    </div>
   );
 }
