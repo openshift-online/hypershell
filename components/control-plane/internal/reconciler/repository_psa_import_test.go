@@ -31,15 +31,19 @@ type fakePSAWriter struct {
 	accounts  map[string]*pb.PlatformServiceAccount
 	providers []*pb.CIProvider
 	listErr   error
-	createErr map[string]error
-	updateErr map[string]error
-	deleteErr map[string]error
-	creates   []string
-	updates   []string
-	deletes   []string
-	disables  []string
-	owners    []string // import metadata of every PSA call
-	nextID    int
+	// providersErr fails ListCIProviders; providerLists counts its calls.
+	providersErr  error
+	providerLists int
+	createErr     map[string]error
+	updateErr     map[string]error
+	deleteErr     map[string]error
+	disableErr    map[string]error
+	creates       []string
+	updates       []string
+	deletes       []string
+	disables      []string
+	owners        []string // import metadata of every PSA call
+	nextID        int
 }
 
 func newFakePSAWriter() *fakePSAWriter {
@@ -50,9 +54,10 @@ func newFakePSAWriter() *fakePSAWriter {
 			{Metadata: &pb.ObjectReference{Id: "cip-gh"}, Name: "github-actions", Forge: "github"},
 			{Metadata: &pb.ObjectReference{Id: "cip-gl"}, Name: "gitlab-ci", Forge: "gitlab"},
 		},
-		createErr: map[string]error{},
-		updateErr: map[string]error{},
-		deleteErr: map[string]error{},
+		createErr:  map[string]error{},
+		updateErr:  map[string]error{},
+		deleteErr:  map[string]error{},
+		disableErr: map[string]error{},
 	}
 }
 
@@ -100,6 +105,10 @@ func (w *fakePSAWriter) ListOwnedPlatformServiceAccounts(ctx context.Context, re
 }
 
 func (w *fakePSAWriter) ListCIProviders(ctx context.Context) ([]*pb.CIProvider, error) {
+	w.providerLists++
+	if w.providersErr != nil {
+		return nil, w.providersErr
+	}
 	return w.providers, nil
 }
 
@@ -142,6 +151,9 @@ func (w *fakePSAWriter) DisablePlatformServiceAccount(ctx context.Context, repoI
 	w.record(ctx)
 	account := w.accounts[id]
 	w.disables = append(w.disables, account.GetName())
+	if err := w.disableErr[account.GetName()]; err != nil {
+		return err
+	}
 	account.Status = psaStatusDisabled
 	return nil
 }
@@ -245,6 +257,18 @@ func (h *psaHarness) pass() {
 	if len(h.repos.statusWrites) > writes {
 		h.repo.Status = h.repos.statusWrites[len(h.repos.statusWrites)-1].Status
 	}
+}
+
+// passErr runs one periodic pass that may fail, stores any status write on the
+// Repository, and returns the pass error.
+func (h *psaHarness) passErr() error {
+	h.t.Helper()
+	writes := len(h.repos.statusWrites)
+	err := h.r.reconcileRepository(context.Background(), h.repo, passOptions{})
+	if len(h.repos.statusWrites) > writes {
+		h.repo.Status = h.repos.statusWrites[len(h.repos.statusWrites)-1].Status
+	}
+	return err
 }
 
 func (h *psaHarness) setDocs(docs ...string) {
@@ -639,7 +663,7 @@ func TestPSAImport_EmptyOptionalFieldMakesNoUpdate(t *testing.T) {
 // A repository-authored name cannot add a status line or a control character.
 // Verifies: PLAT-PSA-27
 func TestFormatPSAStatus_OneLinePerReport(t *testing.T) {
-	got := formatPSAStatus([]psaReport{{Name: "bad\nPlatformServiceAccount/x", Reason: "invalid_manifest", Detail: "key \x1b[31mred"}})
+	got := formatPSAStatus([]psaReport{{Name: "bad\nPlatformServiceAccount/x", Reason: "invalid_manifest", Detail: "key \x1b[31mred"}}, nil)
 	want := "PlatformServiceAccount/bad PlatformServiceAccount/x: invalid_manifest: key [31mred"
 	if got != want {
 		t.Errorf("formatPSAStatus() = %q, want %q", got, want)
@@ -850,15 +874,41 @@ func TestPSAImport_StatusUnchangedWhenContentUnreadable(t *testing.T) {
 }
 
 // Verifies: PLAT-PSA-27
-func TestPSAImport_ListFailureLeavesStatus(t *testing.T) {
+//
+// A failed list of the owned accounts is an import error: the pass writes no
+// account, and its phase line replaces the reason of an earlier pass and is the
+// only line (PLAT-PSA-27, "Import errors").
+func TestPSAImport_ListFailureWritesPhaseLine(t *testing.T) {
 	h := newPSAHarness(t, psaManifest("ci-bot", "user-a"))
+	h.writer.seed("r1", "old-bot", "ready")
 	h.repo.Status = strPtrTest("PlatformServiceAccount/ci-bot: name_taken: taken")
 	h.writer.listErr = status.Error(codes.Unavailable, "realm directory unavailable")
-	if err := h.r.reconcileRepository(context.Background(), h.repo, passOptions{}); err == nil {
+	if err := h.passErr(); err == nil {
 		t.Fatal("reconcile returned no error for a failed account list")
 	}
-	if len(h.repos.statusWrites) != 0 {
-		t.Errorf("status writes = %d, want 0 after an infrastructure failure", len(h.repos.statusWrites))
+	if h.writer.writes() != 0 {
+		t.Errorf("PSA writes = creates %v updates %v deletes %v disables %v, want none",
+			h.writer.creates, h.writer.updates, h.writer.deletes, h.writer.disables)
+	}
+	want := "PlatformServiceAccount: import_error: list owned accounts failed (Unavailable): realm directory unavailable"
+	if h.repo.GetStatus() != want {
+		t.Errorf("status = %q, want %q", h.repo.GetStatus(), want)
+	}
+}
+
+// Verifies: PLAT-PSA-27
+//
+// A Repository that declares no account still reports a failed list: the
+// status must not hide a failed pass.
+func TestPSAImport_ListFailureWithoutDeclarations(t *testing.T) {
+	h := newPSAHarness(t, psaSandboxTemplate)
+	h.writer.listErr = status.Error(codes.DeadlineExceeded, "context deadline exceeded")
+	if err := h.passErr(); err == nil {
+		t.Fatal("reconcile returned no error for a failed account list")
+	}
+	want := "PlatformServiceAccount: import_error: list owned accounts failed (DeadlineExceeded): context deadline exceeded"
+	if h.repo.GetStatus() != want {
+		t.Errorf("status = %q, want %q", h.repo.GetStatus(), want)
 	}
 }
 
@@ -870,14 +920,14 @@ func TestFormatPSAStatus(t *testing.T) {
 		{Name: "zeta", Reason: "name_taken", Detail: "z"},
 		{Name: "alpha", Reason: "prune_refused", Detail: "line one\nline two"},
 		{Name: "alpha", Reason: "invalid_owner", Detail: "a"},
-	})
+	}, nil)
 	want := "PlatformServiceAccount/alpha: invalid_owner: a\n" +
 		"PlatformServiceAccount/alpha: prune_refused: line one line two\n" +
 		"PlatformServiceAccount/zeta: name_taken: z"
 	if got != want {
 		t.Errorf("formatPSAStatus() = %q, want %q", got, want)
 	}
-	if formatPSAStatus(nil) != "" {
+	if formatPSAStatus(nil, nil) != "" {
 		t.Error("no report must format as the empty string")
 	}
 }
@@ -980,5 +1030,235 @@ func TestPSARefusal_ReadsErrorInfo(t *testing.T) {
 	other, _ := status.New(codes.InvalidArgument, "x").WithDetails(&errdetails.ErrorInfo{Domain: "other", Reason: "invalid_owner"})
 	if _, _, ok := psaRefusal(other.Err()); ok {
 		t.Error("an ErrorInfo of another domain is not a refusal")
+	}
+}
+
+// ---- PLAT-PSA-27, "Import errors" ----
+
+// psaManifestWithoutOwners declares an account that breaks PLAT-PSA-26.
+func psaManifestWithoutOwners(name string) string {
+	return fmt.Sprintf(`apiVersion: hypershell.redhat.io/v1
+kind: PlatformServiceAccount
+metadata:
+  name: %s
+spec:
+  federated_credentials:
+    - name: main
+      provider: github-actions
+      subject:
+        repository: openshift-online/hypershell
+`, name)
+}
+
+// Verifies: PLAT-PSA-27.18
+func TestPSAImport_CIProviderRegistryUnreadable(t *testing.T) {
+	h := newPSAHarness(t, psaManifest("fullsend-hosted", "user-a"), psaManifestWithoutOwners("ci-bot"))
+	// The production writer wraps the registry error; the line keeps only the
+	// gRPC status message, not the chain of wrapped errors.
+	h.writer.providersErr = fmt.Errorf("list CI providers: %w", status.Error(codes.DeadlineExceeded, "context deadline exceeded"))
+	if err := h.passErr(); err == nil {
+		t.Fatal("reconcile returned no error for an unreadable CIProvider registry")
+	}
+	lines := h.statusLines()
+	if len(lines) != 2 ||
+		lines[0] != "PlatformServiceAccount: import_error: list CI providers failed (DeadlineExceeded): context deadline exceeded" ||
+		lines[1] != "PlatformServiceAccount/ci-bot: invalid_manifest: spec.owners is required" {
+		t.Errorf("status = %q, want the list CI providers phase line, then the ci-bot invalid_manifest line", h.repo.GetStatus())
+	}
+	if len(h.writer.creates) != 0 || len(h.writer.updates) != 0 {
+		t.Errorf("creates = %v updates = %v, want no write for fullsend-hosted", h.writer.creates, h.writer.updates)
+	}
+}
+
+// Verifies: PLAT-PSA-27
+//
+// A failed registry read stops every later declaration, but the pass reads the
+// registry once and writes one phase line for it.
+func TestPSAImport_CIProviderFailureIsOnePhaseLine(t *testing.T) {
+	h := newPSAHarness(t, psaManifest("alpha-bot", "user-a"), psaManifest("beta-bot", "user-a"))
+	h.writer.providersErr = status.Error(codes.Unavailable, "")
+	if err := h.passErr(); err == nil {
+		t.Fatal("reconcile returned no error for an unreadable CIProvider registry")
+	}
+	if h.writer.providerLists != 1 {
+		t.Errorf("ListCIProviders calls = %d, want 1", h.writer.providerLists)
+	}
+	want := "PlatformServiceAccount: import_error: list CI providers failed (Unavailable)"
+	if h.repo.GetStatus() != want {
+		t.Errorf("status = %q, want %q (an empty message adds no suffix)", h.repo.GetStatus(), want)
+	}
+}
+
+// Verifies: PLAT-PSA-27.20
+func TestPSAImport_ImportErrorMessageHoldsNoSecret(t *testing.T) {
+	h := newPSAHarness(t, psaManifest("fullsend-hosted", "user-a"))
+	planted := "token=s3cr3t-value Bearer abc.def dial tcp 10.0.0.5:9000 hypershell-api.hypershell.svc " +
+		strings.Repeat("filler ", 1000/len("filler ")+1)
+	h.writer.createErr["fullsend-hosted"] = status.Error(codes.Internal, planted)
+	if err := h.passErr(); err == nil {
+		t.Fatal("reconcile returned no error for a failed create")
+	}
+	line := h.repo.GetStatus()
+	prefix := "PlatformServiceAccount/fullsend-hosted: import_error: create failed (Internal): "
+	if !strings.HasPrefix(line, prefix) || strings.Contains(line, "\n") {
+		t.Fatalf("status = %q, want one import_error line with prefix %q", line, prefix)
+	}
+	for _, leak := range []string{"s3cr3t-value", "abc.def", "10.0.0.5", "9000", "hypershell-api.hypershell.svc"} {
+		if strings.Contains(line, leak) {
+			t.Errorf("status %q contains %q", line, leak)
+		}
+	}
+	message := strings.TrimPrefix(line, prefix)
+	if n := len([]rune(message)); n > importErrorMessageMax || !strings.HasSuffix(message, "...") {
+		t.Errorf("message has %d code points and suffix %q, want at most %d ending with ...", n, message[len(message)-3:], importErrorMessageMax)
+	}
+}
+
+// Verifies: PLAT-PSA-27.21
+func TestPSAImport_RefusalKeepsReasonCode(t *testing.T) {
+	h := newPSAHarness(t, psaManifest("fullsend-hosted", "ghost"))
+	h.writer.createErr["fullsend-hosted"] = refusal(codes.InvalidArgument, "invalid_owner",
+		`owner "ghost" does not exist in the identity directory`)
+	h.pass()
+	want := `PlatformServiceAccount/fullsend-hosted: invalid_owner: owner "ghost" does not exist in the identity directory`
+	if h.repo.GetStatus() != want {
+		t.Errorf("status = %q, want %q", h.repo.GetStatus(), want)
+	}
+	if strings.Contains(h.repo.GetStatus(), "import_error") {
+		t.Error("a refusal was written as an import_error")
+	}
+}
+
+// Verifies: PLAT-PSA-27
+//
+// Each failed account call names its operation; an error without a gRPC
+// status has the code Unknown and its text as the message.
+func TestPSAImport_AccountImportErrorOperations(t *testing.T) {
+	h := newPSAHarness(t, psaManifest("ci-bot", "user-b"), psaSandboxTemplate)
+	h.writer.seed("r1", "ci-bot", "ready")
+	h.writer.seed("r1", "old-bot", "ready")
+	h.writer.seed("r1", "stuck-bot", "ready")
+	h.writer.updateErr["ci-bot"] = errors.New("connection reset by peer")
+	h.writer.deleteErr["old-bot"] = status.Error(codes.Unavailable, "database is starting")
+	h.writer.deleteErr["stuck-bot"] = refusal(codes.FailedPrecondition, "prune_refused", "sole owner of fs-1")
+	h.writer.disableErr["stuck-bot"] = status.Error(codes.Aborted, "retry")
+	if err := h.passErr(); err == nil {
+		t.Fatal("reconcile returned no error for failed account calls")
+	}
+	want := "PlatformServiceAccount/ci-bot: import_error: update failed (Unknown): connection reset by peer\n" +
+		"PlatformServiceAccount/old-bot: import_error: delete failed (Unavailable): database is starting\n" +
+		"PlatformServiceAccount/stuck-bot: import_error: disable failed (Aborted): retry\n" +
+		"PlatformServiceAccount/stuck-bot: prune_refused: sole owner of fs-1"
+	if h.repo.GetStatus() != want {
+		t.Errorf("status =\n%s\nwant\n%s", h.repo.GetStatus(), want)
+	}
+}
+
+// Verifies: PLAT-PSA-27.22
+//
+// A control-plane failure before the first call is a phase line with the
+// operation it stops and the code Unknown.
+func TestPSAImport_WriterWithoutPSACapability(t *testing.T) {
+	repos := &fakeRepoClient{}
+	fetcher := &fakeForgeFetcher{fakeConditionalFetcher: fakeConditionalFetcher{fsys: psaFS(t, psaManifest("ci-bot", "user-a")), root: "/", revision: "sha-1"}, forgeBranch: "main"}
+	r := newReconciler(repos, &fakeResolver{token: "t"}, fetcher, newFakeImportWriter())
+	repo := psaRepo()
+	repo.Status = strPtrTest("PlatformServiceAccount/ci-bot: invalid_owner: old")
+	if err := r.reconcileRepository(context.Background(), repo, passOptions{}); err == nil {
+		t.Fatal("reconcile returned no error for a writer that cannot write the Kind")
+	}
+	if len(repos.statusWrites) != 1 {
+		t.Fatalf("status writes = %d, want 1", len(repos.statusWrites))
+	}
+	want := "PlatformServiceAccount: import_error: list owned accounts failed (Unknown): the import writer cannot write PlatformServiceAccount"
+	if got := repos.statusWrites[0].GetStatus(); got != want {
+		t.Errorf("status = %q, want %q", got, want)
+	}
+}
+
+// Verifies: PLAT-PSA-27
+func TestFormatPSAStatus_ImportErrors(t *testing.T) {
+	got := formatPSAStatus(
+		[]psaReport{{Name: "beta", Reason: "name_taken", Detail: "taken"}, {Name: "alpha", Reason: "invalid_owner", Detail: "x"}},
+		[]psaImportError{
+			{Name: "beta", Operation: psaOpCreate, Code: codes.Unavailable, Message: "down"},
+			{Operation: psaOpListOwnedAccounts, Code: codes.Unknown},
+			{Operation: psaOpListCIProviders, Code: codes.DeadlineExceeded, Message: "slow"},
+		})
+	want := "PlatformServiceAccount: import_error: list CI providers failed (DeadlineExceeded): slow\n" +
+		"PlatformServiceAccount: import_error: list owned accounts failed (Unknown)\n" +
+		"PlatformServiceAccount/alpha: invalid_owner: x\n" +
+		"PlatformServiceAccount/beta: import_error: create failed (Unavailable): down\n" +
+		"PlatformServiceAccount/beta: name_taken: taken"
+	if got != want {
+		t.Errorf("formatPSAStatus() =\n%s\nwant\n%s", got, want)
+	}
+}
+
+// Verifies: PLAT-PSA-27.20
+func TestSanitizeImportErrorMessage(t *testing.T) {
+	jwt := "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl"
+	for _, c := range []struct {
+		name, in, want string
+		leaks          []string
+	}{
+		{name: "plain message stays", in: "realm directory unavailable", want: "realm directory unavailable"},
+		{name: "one line", in: "first\nsecond\r\n\tthird \x1b[0m", want: "first second third [0m"},
+		{name: "url", in: "Post https://user:pw@keycloak.example.com/realms/x?code=1 failed", want: "Post [redacted] failed"},
+		{name: "bearer and basic end at white space", in: "Bearer abc.def and basic dXNlcjpwdw== sent", want: "Bearer [redacted] and basic [redacted] sent"},
+		{name: "jwt", in: "token " + jwt + " expired", want: "token [redacted] expired", leaks: []string{"eyJ"}},
+		{name: "secret key value pairs", in: `token=s3cr3t client_secret: hunter2 Password=pw "api_key":"k1" authorization: x`, want: `token=[redacted] client_secret: [redacted] Password=[redacted] "api_key":[redacted] authorization: [redacted]`},
+		{name: "ipv4 with port", in: "dial tcp 10.0.0.5:9000: refused, from 192.168.1.1", want: "dial tcp [redacted]: refused, from [redacted]"},
+		{name: "ipv6", in: "dial [fd00::1]:5432 and 2001:db8::8a2e:370:7334 down", want: "dial [redacted] and [redacted] down"},
+		{name: "host with port", in: "connect postgres:5432 and db.example.com:443 failed", want: "connect [redacted] and [redacted] failed"},
+		{name: "internal host names", in: "lookup hypershell-api.hypershell.svc and api.svc.cluster.local and vm.corp.internal", want: "lookup [redacted] and [redacted] and [redacted]"},
+		{name: "long run", in: "key AAAAB3NzaC1yc2EAAAADAQABAAABAQC7 used", want: "key [redacted] used"},
+		{name: "timestamps and codes stay", in: "at 12:30:45 code 13", want: "at 12:30:45 code 13"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := sanitizeImportErrorMessage(c.in)
+			if got != c.want {
+				t.Errorf("sanitizeImportErrorMessage(%q) = %q, want %q", c.in, got, c.want)
+			}
+			for _, leak := range c.leaks {
+				if strings.Contains(got, leak) {
+					t.Errorf("result %q contains %q", got, leak)
+				}
+			}
+		})
+	}
+}
+
+// Verifies: PLAT-PSA-27.20
+func TestSanitizeImportErrorMessage_Cut(t *testing.T) {
+	exact := strings.Repeat("é", importErrorMessageMax)
+	if got := sanitizeImportErrorMessage(exact); got != exact {
+		t.Errorf("a message of exactly %d code points was changed", importErrorMessageMax)
+	}
+	long := strings.Repeat("é", importErrorMessageMax+1)
+	got := sanitizeImportErrorMessage(long)
+	if n := len([]rune(got)); n != importErrorMessageMax || !strings.HasSuffix(got, "...") {
+		t.Errorf("cut message has %d code points, want %d ending with ...", n, importErrorMessageMax)
+	}
+	// Redaction runs before the cut, so a secret across the limit never leaves
+	// a partial value.
+	secret := strings.Repeat("a ", 145) + "token=" + strings.Repeat("s", 40)
+	if got := sanitizeImportErrorMessage(secret); strings.Contains(got, "ssss") {
+		t.Errorf("cut message %q holds part of the secret", got)
+	}
+}
+
+// Verifies: PLAT-PSA-27.23
+func TestPSAImport_RedactedValuesEndAtWhiteSpace(t *testing.T) {
+	h := newPSAHarness(t, psaManifest("fullsend-hosted", "user-a"))
+	h.writer.createErr["fullsend-hosted"] = status.Error(codes.Unavailable,
+		"token=s3cr3t-value Bearer abc.def client_secret: hunter2 retry later")
+	if err := h.passErr(); err == nil {
+		t.Fatal("reconcile returned no error for a failed create")
+	}
+	want := "PlatformServiceAccount/fullsend-hosted: import_error: create failed (Unavailable): " +
+		"token=[redacted] Bearer [redacted] client_secret: [redacted] retry later"
+	if h.repo.GetStatus() != want {
+		t.Errorf("status = %q, want %q", h.repo.GetStatus(), want)
 	}
 }

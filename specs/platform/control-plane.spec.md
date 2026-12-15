@@ -561,8 +561,8 @@ changed, the reconciler SHALL skip the heavy git-tree and per-file reads and the
 re-render, and SHALL make no API write. Only when the conditional check reports a
 change (or no prior import state exists for that `Repository`) SHALL the reconciler
 perform the full read, render, and reconcile described below. A pass that ends with
-a `PlatformServiceAccount` report is not a successful import for this check
-([`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md),
+a `PlatformServiceAccount` report or import error is not a successful import for
+this check ([`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md),
 PLAT-PSA-27, "Re-evaluation"). This conditional fetch
 removes the rate-limit pressure even on the anonymous public read path, where the
 unauthenticated GitHub API allows only roughly 60 requests per hour, and it is what
@@ -870,7 +870,11 @@ report the `ErrorInfo` reason of the refusal (PLAT-PSA-28) for that account on t
 writer SHALL write a `PlatformServiceAccount` only from the `.hypershell` root of the
 forge-reported default branch, whatever the `Repository`'s `default_branch` and
 `import_path` say, and SHALL write each refusal reason to the `Repository` `status`
-(PLAT-PSA-27). It SHALL write `status` in the format of PLAT-PSA-27 ("Status format"),
+(PLAT-PSA-27). When a write or a read of the `PlatformServiceAccount` phase fails
+without a refusal reason, the writer SHALL write that failure to the `Repository`
+`status` as an `import_error` line with the gRPC code and a sanitized message, in
+place of the reason of an earlier pass (PLAT-PSA-27, "Import errors"). It SHALL
+write `status` in the format of PLAT-PSA-27 ("Status format"),
 through the status-only `UpdateRepository` of
 [`security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md)
 SEC-RBAC-38 ("Repository status write"), and only when the value changes.
