@@ -669,6 +669,84 @@ describe("RepositoryRegistrationDetailPage", () => {
     expect(isVerifyNowEnabled()).toBe(true);
   });
 
+  // Verifies: WEB-REPO-06.08, PLAT-DATA-45.02
+  it("shows the view link before the edit link of Change the file", async () => {
+    operations.getRepositoryRegistration.mockResolvedValue(
+      registration({
+        forgeDefaultBranch: "release/2.x",
+        verificationReason: "RegistrationEntryMismatch",
+        verificationState: "Unverified",
+      }),
+    );
+    renderPage();
+    const viewLink = await screen.findByRole("link", {
+      name: "View the file on GitHub (opens in a new tab)",
+    });
+    expect(viewLink.getAttribute("href")).toBe(
+      "https://github.com/acme/app/blob/release/2.x/.hypershell/registration.yaml",
+    );
+    expect(viewLink.getAttribute("target")).toBe("_blank");
+    expect(viewLink.getAttribute("rel")).toBe("noopener noreferrer");
+    const editLink = screen.getByRole("link", {
+      name: "Edit the file on GitHub (opens in a new tab)",
+    });
+    expect(editLink.getAttribute("href")).toBe(
+      "https://github.com/acme/app/edit/release/2.x/.hypershell/registration.yaml",
+    );
+    expect(
+      viewLink.compareDocumentPosition(editLink) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-REPO-06.08, PLAT-DATA-45.10
+  it("links a Verified registration to the file that verified it", async () => {
+    const commit = "4f2c9e1b7a3d5c6e8f9a0b1c2d3e4f5a6b7c8d9e";
+    operations.getRepositoryRegistration.mockResolvedValue(
+      registration({
+        enforceWouldBlock: [],
+        owners: ["user-a"],
+        verificationReason: "Verified",
+        verificationState: "Verified",
+        verifiedAt: "2026-12-02T10:00:00Z",
+        verifiedCommitSha: commit,
+      }),
+    );
+    renderPage();
+    expect(
+      await screen.findByText(/The owners are listed in the registration file/u),
+    ).toBeTruthy();
+    expect(screen.getByText(".hypershell/registration.yaml")).toBeTruthy();
+    const viewLink = screen.getByRole("link", {
+      name: "View the file on GitHub (opens in a new tab)",
+    });
+    expect(viewLink.getAttribute("href")).toBe(
+      `https://github.com/acme/app/blob/${commit}/.hypershell/registration.yaml`,
+    );
+    const editLink = screen.getByRole("link", {
+      name: "Edit the file on GitHub (opens in a new tab)",
+    });
+    expect(editLink.getAttribute("href")).toBe(
+      "https://github.com/acme/app/edit/main/.hypershell/registration.yaml",
+    );
+  });
+
+  // Verifies: WEB-REPO-06.08, PLAT-DATA-45.10
+  it("shows no view link when the registration file is missing", async () => {
+    operations.getRepositoryRegistration.mockResolvedValue(
+      registration({ verificationReason: "RegistrationFileMissing" }),
+    );
+    renderPage();
+    expect(
+      await screen.findByRole("link", {
+        name: "Create the file on GitHub (opens in a new tab)",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("link", { name: /View the file on GitHub/u }),
+    ).toBeNull();
+  });
+
   // Verifies: WEB-REPO-06, WEB-REPO-07
   it("shows the next step of a repository problem with Verify now", async () => {
     operations.getRepositoryRegistration.mockResolvedValue(

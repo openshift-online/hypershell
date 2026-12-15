@@ -15,6 +15,7 @@ import {
 import { englishMessages } from "../../i18n/catalog";
 import {
   deletableRepositoryRegistration,
+  importedResourcesWithoutSourceFile,
   noImportedResources,
   refusedImportedResources,
   someImportedResources,
@@ -139,6 +140,99 @@ beforeEach(() => {
   // Some tests leave the detail read in flight; start each one clean.
   operations.getRepositoryRegistration.mockReset();
   operations.deleteRepositoryRegistration.mockResolvedValue(undefined);
+});
+
+describe("RepositoryRegistrationDeleteModal source files", () => {
+  const commit = "4f2c9e1b7a3d5c6e8f9a0b1c2d3e4f5a6b7c8d9e";
+  const base = "https://github.com/acme/payments";
+
+  function resourceItem(dialog: HTMLElement, name: string): HTMLElement {
+    const item = within(dialog).getByText(name).closest("li");
+    if (item === null) {
+      throw new Error(`The list item of ${name} is missing`);
+    }
+    return item;
+  }
+
+  // Verifies: WEB-REPO-15.07, WEB-UIEX-10.01
+  it("follows each named resource with its declaring file", async () => {
+    const repository = withImpact(someImportedResources);
+    renderModal(repository);
+    const dialog = await openDialog();
+    await within(dialog).findByText(
+      "The 18 resources imported from this repository are removed:",
+    );
+
+    const gateway = resourceItem(dialog, "payments-gw-1");
+    expect(
+      within(gateway).getByText(".hypershell/gateways/payments-gw-1.yaml"),
+    ).toBeTruthy();
+    const view = within(gateway).getByRole("link", {
+      name: "View file payments-gw-1.yaml in the repository (opens in a new tab)",
+    });
+    expect(view.getAttribute("href")).toBe(
+      `${base}/blob/${commit}/.hypershell/gateways/payments-gw-1.yaml`,
+    );
+    expect(view.getAttribute("target")).toBe("_blank");
+    const edit = within(gateway).getByRole("link", {
+      name: "Edit file payments-gw-1.yaml in the repository (opens in a new tab)",
+    });
+    expect(edit.getAttribute("href")).toBe(
+      `${base}/edit/main/.hypershell/gateways/payments-gw-1.yaml`,
+    );
+    const account = resourceItem(dialog, "payments-ci");
+    expect(
+      within(account).getByText(".hypershell/platform/payments-ci-psa.yaml"),
+    ).toBeTruthy();
+    // The typed confirmation is unchanged, and only the detail is read.
+    expect(
+      within(dialog).getByRole("textbox", {
+        name: "Type the repository path to confirm",
+      }),
+    ).toBeTruthy();
+    expect(operations.getRepositoryRegistration).toHaveBeenCalledTimes(1);
+    expect(operations.listRepositoryRegistrations).not.toHaveBeenCalled();
+    expect(
+      operations.findVerifiedRepositoryRegistration,
+    ).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-REPO-15.07, WEB-UIEX-10.02
+  it("links the import root of a resource that no file declares", async () => {
+    const repository = withImpact(importedResourcesWithoutSourceFile);
+    renderModal(repository);
+    const dialog = await openDialog();
+    await within(dialog).findByText(
+      "The 18 resources imported from this repository are removed:",
+    );
+
+    const account = resourceItem(dialog, "payments-ci");
+    expect(
+      within(account).getByText(/No file of the repository declares this/u),
+    ).toBeTruthy();
+    const root = within(account).getByRole("link", {
+      name: "View import root .hypershell in the repository (opens in a new tab)",
+    });
+    expect(root.getAttribute("href")).toBe(
+      `${base}/tree/${commit}/.hypershell`,
+    );
+    expect(
+      within(account).queryByRole("link", { name: /Edit file/u }),
+    ).toBeNull();
+  });
+
+  // Verifies: WEB-REPO-15.07
+  it("shows a name without a source entry as text only", async () => {
+    const repository = withImpact({ ...someImportedResources, sources: [] });
+    renderModal(repository);
+    const dialog = await openDialog();
+    await within(dialog).findByText(
+      "The 18 resources imported from this repository are removed:",
+    );
+
+    expect(within(dialog).getByText("payments-gw-1")).toBeTruthy();
+    expect(within(dialog).queryByRole("link", { name: /View/u })).toBeNull();
+  });
 });
 
 describe("RepositoryRegistrationDeleteModal impact", () => {

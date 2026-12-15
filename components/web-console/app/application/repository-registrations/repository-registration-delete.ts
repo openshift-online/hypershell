@@ -102,22 +102,23 @@ export function matchesRepositoryDeleteConfirmation(
   return entry.trim() === repositoryPath;
 }
 
+/** The registration fields that the source links read (WEB-UIEX-10). */
+type RepositoryLinkField =
+  | "forgeDefaultBranch"
+  | "forgeFullName"
+  | "importPath"
+  | "importSource"
+  | "provider"
+  | "url"
+  | "verifiedCommitSha";
+
 /**
  * The `Repository` fields of the source link rules (WEB-UIEX-10), taken from
  * the registration that the detail query already holds, so that the delete
  * confirmation sends no second request.
  */
 export function repositoryRegistrationLinkContext(
-  repository: Pick<
-    RepositoryRegistration,
-    | "forgeDefaultBranch"
-    | "forgeFullName"
-    | "importPath"
-    | "importSource"
-    | "provider"
-    | "url"
-    | "verifiedCommitSha"
-  >,
+  repository: Pick<RepositoryRegistration, RepositoryLinkField>,
 ): RepositoryLinkContext {
   return {
     forgeDefaultBranch: repository.forgeDefaultBranch,
@@ -137,7 +138,10 @@ export function repositoryRegistrationLinkContext(
  * object gets no link.
  */
 export function repositoryDeleteSourceLinks(
-  repository: RepositoryRegistration,
+  repository: Pick<
+    RepositoryRegistration,
+    RepositoryLinkField | "importedResources"
+  >,
   kind: RepositoryImportedResourceKind,
   name: string,
 ): RepositorySourceLinks {

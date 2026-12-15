@@ -56,6 +56,7 @@ import {
   platformServiceAccountError,
   platformServiceAccountFederationOnlyCode,
 } from "./platform-service-account-errors";
+import { PlatformServiceAccountSourceFile } from "./platform-service-account-source-file";
 import { usePlatformServiceAccountToasts } from "./platform-service-account-toasts";
 import { platformServiceAccountsMessages as sharedMessages } from "./platform-service-accounts-messages";
 import {
@@ -94,6 +95,11 @@ type FieldErrors = Partial<Record<FieldName, string>>;
 
 interface DialogAlert {
   body?: string;
+  /**
+   * The repository-managed account whose source file links follow the body
+   * (WEB-PSA-25).
+   */
+  sourceAccount?: PlatformServiceAccount;
   title: string;
   variant: "danger" | "warning";
 }
@@ -206,27 +212,30 @@ function deniedOrGoneAlert(
  * The alert for a refusal of a change to a repository-managed account
  * (WEB-PSA-25): `409 service_account_managed_by_repository` or
  * `409 service_account_federation_only`. Refreshes the account, whose menus
- * then show the actions as disabled.
+ * then show the actions as disabled. The managed refusal links the declaring
+ * file of the account after its text.
  */
 function repositoryRefusalAlert(
   intl: IntlShape,
   error: unknown,
   invalidate: (accountId?: string) => Promise<void>,
-  accountId: string,
+  account: PlatformServiceAccount,
 ): DialogAlert | undefined {
   if (!isPlatformServiceAccountRepositoryRefusal(error)) {
     return undefined;
   }
-  void invalidate(accountId);
+  void invalidate(account.id);
+  const federationOnly = hasPlatformServiceAccountErrorCode(
+    error,
+    platformServiceAccountFederationOnlyCode,
+  );
   return {
     body: intl.formatMessage(
-      hasPlatformServiceAccountErrorCode(
-        error,
-        platformServiceAccountFederationOnlyCode,
-      )
+      federationOnly
         ? sharedMessages.repositoryFederationOnlyRefusal
         : sharedMessages.repositoryManagedRefusal,
     ),
+    sourceAccount: federationOnly ? undefined : account,
     title: intl.formatMessage(sharedMessages.repositoryRefusalTitle),
     variant: "danger",
   };
@@ -259,6 +268,9 @@ function DialogAlertView({ alert }: { alert: DialogAlert | undefined }) {
   return alert ? (
     <Alert isInline title={alert.title} variant={alert.variant}>
       {alert.body}
+      {alert.sourceAccount ? (
+        <PlatformServiceAccountSourceFile account={alert.sourceAccount} />
+      ) : null}
     </Alert>
   ) : null;
 }
@@ -712,7 +724,7 @@ function EditDialog({
           intl,
           error,
           invalidate,
-          account.id,
+          account,
         );
         if (refusal) {
           form.setAlert(refusal);
@@ -1019,12 +1031,7 @@ function RegenerateDialog({
         setAlert(unknown);
         return;
       }
-      const refusal = repositoryRefusalAlert(
-        intl,
-        error,
-        invalidate,
-        account.id,
-      );
+      const refusal = repositoryRefusalAlert(intl, error, invalidate, account);
       if (refusal) {
         setAlert(refusal);
         return;
@@ -1455,7 +1462,7 @@ function DeleteDialog({
         intl,
         error,
         invalidate,
-        account.id,
+        account,
       );
       if (repositoryRefusal) {
         setAlert(repositoryRefusal);

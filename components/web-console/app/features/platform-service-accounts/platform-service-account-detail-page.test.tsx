@@ -201,6 +201,9 @@ beforeEach(() => {
     gatewayPage([]),
   );
   operations.searchPlatformServiceAccountOwnerDirectory.mockResolvedValue([]);
+  operations.getPlatformServiceAccountRepositoryLinkContext.mockRejectedValue(
+    new PlatformServiceAccountOperationError("not-found", { statusCode: 404 }),
+  );
 });
 
 describe("PlatformServiceAccountDetailPage", () => {
@@ -1225,6 +1228,106 @@ describe("PlatformServiceAccountDetailPage repository-managed accounts", () => {
         "The owners come from the repository declaration. Change them there.",
       ),
     ).toHaveLength(2);
+  });
+
+  describe("source file links", () => {
+    const sourcePath = ".hypershell/base/platform/fullsend-hosted-psa.yaml";
+    const sourceCommitSha = "0123456789abcdef0123456789abcdef01234567";
+    const viewName =
+      "View file fullsend-hosted-psa.yaml in the repository (opens in a new tab)";
+    const editName =
+      "Edit file fullsend-hosted-psa.yaml in the repository (opens in a new tab)";
+
+    function sourceAccount() {
+      return repositoryAccount({
+        federatedCredentials: [],
+        sourceCommitSha,
+        sourcePath,
+      });
+    }
+
+    // Verifies: WEB-PSA-25.11, WEB-UIEX-10.01
+    it("links the declaring file in the alert, the Owners tab, and the empty state", async () => {
+      operations.getPlatformServiceAccount.mockResolvedValue(sourceAccount());
+      operations.getPlatformServiceAccountRepositoryLinkContext.mockResolvedValue(
+        {
+          forgeDefaultBranch: "main",
+          forgeFullName: "openshift-online/hypershell",
+          importPath: "",
+          importSource: "verified_commit",
+          provider: "github",
+          url: repositoryUrl,
+          verifiedCommitSha: sourceCommitSha,
+        },
+      );
+      renderPage("owners");
+
+      // The repository alert and the Owners tab description.
+      expect(await screen.findAllByText(sourcePath)).toHaveLength(2);
+      const views = screen.getAllByRole("link", { name: viewName });
+      const edits = screen.getAllByRole("link", { name: editName });
+      expect(views).toHaveLength(2);
+      expect(edits).toHaveLength(2);
+      for (const view of views) {
+        expect(view.getAttribute("href")).toBe(
+          `${repositoryUrl}/blob/${sourceCommitSha}/${sourcePath}`,
+        );
+        expect(view.getAttribute("target")).toBe("_blank");
+        expect(view.getAttribute("rel")).toBe("noopener noreferrer");
+      }
+      for (const edit of edits) {
+        expect(edit.getAttribute("href")).toBe(
+          `${repositoryUrl}/edit/main/${sourcePath}`,
+        );
+      }
+      // The disabled Add owner reason stays text without a link.
+      const add = await screen.findByRole("button", { name: "Add owner" });
+      expect(add.getAttribute("aria-disabled")).toBe("true");
+      const reasons = screen.getAllByText(
+        "The owners come from the repository declaration. Change them there.",
+      );
+      for (const reason of reasons) {
+        expect(within(reason).queryByRole("link")).toBeNull();
+      }
+
+      await userEvent.click(screen.getByRole("tab", { name: "Details" }));
+      // The repository alert and the empty Federated credentials section.
+      await waitFor(() => {
+        expect(screen.getAllByText(sourcePath)).toHaveLength(2);
+      });
+      expect(screen.getAllByRole("link", { name: viewName })).toHaveLength(2);
+      // Every place shares one read of the Repository.
+      expect(
+        operations.getPlatformServiceAccountRepositoryLinkContext,
+      ).toHaveBeenCalledTimes(1);
+      expect(
+        operations.getPlatformServiceAccountRepositoryLinkContext,
+      ).toHaveBeenCalledWith("repo-1", expect.anything());
+    });
+
+    // Verifies: WEB-PSA-25.12, WEB-UIEX-10.03
+    it("shows no source file without access to the repository", async () => {
+      operations.getPlatformServiceAccount.mockResolvedValue(sourceAccount());
+      renderPage();
+
+      expect(
+        await screen.findByText("fullsend-hosted is managed by a repository"),
+      ).toBeTruthy();
+      await waitFor(() => {
+        expect(
+          operations.getPlatformServiceAccountRepositoryLinkContext,
+        ).toHaveBeenCalled();
+      });
+      const link = screen.getByRole("link", { name: repositoryLinkName });
+      expect(link.getAttribute("href")).toBe(repositoryUrl);
+      expect(screen.queryByText(sourcePath)).toBeNull();
+      expect(screen.queryByRole("link", { name: /View file/u })).toBeNull();
+      expect(screen.queryByRole("link", { name: /Edit file/u })).toBeNull();
+      // A `404` is not retried.
+      expect(
+        operations.getPlatformServiceAccountRepositoryLinkContext,
+      ).toHaveBeenCalledTimes(1);
+    });
   });
 
   // Verifies: WEB-PSA-25.04
