@@ -71,6 +71,14 @@ function renderTable({
   );
 }
 
+/** The header's sort state; a header without `aria-sort` is not sorted. */
+function columnSortState(name: string): string {
+  return (
+    screen.getByRole("columnheader", { name }).getAttribute("aria-sort") ??
+    "none"
+  );
+}
+
 describe("ResourceTable", () => {
   it("fits selection and action columns to their controls", () => {
     render(
@@ -241,25 +249,15 @@ describe("ResourceTable", () => {
   it("marks the sorted column header as the active sort", () => {
     renderTable({ sortColumnId: "id", tableRows: rows });
 
-    expect(
-      screen
-        .getByRole("columnheader", { name: "ID" })
-        .getAttribute("aria-sort"),
-    ).toBe("ascending");
-    expect(
-      screen
-        .getByRole("columnheader", { name: "Name" })
-        .getAttribute("aria-sort"),
-    ).toBe("none");
+    expect(columnSortState("ID")).toBe("ascending");
+    expect(columnSortState("Name")).toBe("none");
   });
 
   it("marks no column header as active when the sort is not a sortable column", () => {
     renderTable({ sortColumnId: "granted_at", tableRows: rows });
 
     for (const name of ["Name", "ID"]) {
-      expect(
-        screen.getByRole("columnheader", { name }).getAttribute("aria-sort"),
-      ).toBe("none");
+      expect(columnSortState(name)).toBe("none");
     }
   });
 
@@ -267,9 +265,7 @@ describe("ResourceTable", () => {
     renderTable({ sortColumnId: "note", tableRows: rows });
 
     for (const name of ["Name", "ID"]) {
-      expect(
-        screen.getByRole("columnheader", { name }).getAttribute("aria-sort"),
-      ).toBe("none");
+      expect(columnSortState(name)).toBe("none");
     }
   });
 

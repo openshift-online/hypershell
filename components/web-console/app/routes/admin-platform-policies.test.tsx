@@ -13,6 +13,7 @@ import {
   baselineGatewaysPage,
   baselinePolicy,
   globalEnforcementImpact,
+  manyPlatformPolicies,
   platformPolicies,
   platformPolicySettings,
 } from "../features/platform-policies/fixtures/platform-policy-fixtures";
@@ -293,6 +294,7 @@ describe("platform policy admin routes", () => {
     expect(operations.deletePolicy).toHaveBeenCalledWith("policy-baseline");
   });
 
+  // Verifies: WEB-PADM-04.05, WEB-DATA-05.04
   it("keeps detail tabs and findings filters in the URL", async () => {
     const { router } = renderRoute(
       "/admin/platform-policies/policy-baseline?tab=findings",
@@ -301,19 +303,166 @@ describe("platform policy admin routes", () => {
       await screen.findByRole("button", { name: "Would add defaults" }),
     );
     await waitFor(() => {
-      expect(router.state.location.search).toContain(
-        "outcome=would-add-defaults",
+      expect(router.state.location.search).toBe(
+        "?tab=findings&findings-outcome=would-add-defaults",
       );
     });
-    expect(operations.listFindings).toHaveBeenLastCalledWith(
-      "policy-baseline",
-      { outcome: "would-add-defaults", page: 1, size: 20 },
-      expect.anything(),
-    );
+    expect(router.state.historyAction).toBe("REPLACE");
+    await waitFor(() => {
+      expect(operations.listFindings).toHaveBeenLastCalledWith(
+        "policy-baseline",
+        { order: "desc", outcome: "would-add-defaults", page: 1, size: 20 },
+        expect.anything(),
+      );
+    });
     await userEvent.click(screen.getByRole("tab", { name: "Gateways" }));
     await waitFor(() => {
-      expect(router.state.location.search).toContain("tab=gateways");
+      expect(router.state.location.search).toBe(
+        "?tab=gateways&findings-outcome=would-add-defaults",
+      );
     });
+    expect(router.state.historyAction).toBe("PUSH");
+
+    await act(async () => {
+      await router.navigate(-1);
+    });
+
+    expect(router.state.location.search).toBe(
+      "?tab=findings&findings-outcome=would-add-defaults",
+    );
+    expect(
+      await screen.findByRole("grid", {
+        name: "Audit findings for this policy",
+      }),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-PADM-04.04
+  it("orders the findings by time from the URL and pushes a sort change", async () => {
+    const { router } = renderRoute(
+      "/admin/platform-policies/policy-baseline?tab=findings&findings-order=asc",
+    );
+    await screen.findByRole("grid", { name: "Audit findings for this policy" });
+    expect(operations.listFindings).toHaveBeenLastCalledWith(
+      "policy-baseline",
+      { order: "asc", page: 1, size: 20 },
+      expect.anything(),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Time" }));
+
+    await waitFor(() => {
+      expect(router.state.location.search).toBe("?tab=findings");
+    });
+    expect(router.state.historyAction).toBe("PUSH");
+    await waitFor(() => {
+      expect(operations.listFindings).toHaveBeenLastCalledWith(
+        "policy-baseline",
+        { order: "desc", page: 1, size: 20 },
+        expect.anything(),
+      );
+    });
+  });
+
+  // Verifies: WEB-PADM-04.05, WEB-DATA-05.04
+  it("pushes a Gateways tab page and replaces a Gateways tab search", async () => {
+    operations.listPolicyGateways.mockResolvedValue({
+      ...baselineGatewaysPage(),
+      total: 45,
+    });
+    const { router } = renderRoute(
+      "/admin/platform-policies/policy-baseline?tab=gateways",
+    );
+    await screen.findByRole("link", { name: "payments-gateway" });
+    const [nextPage] = screen.getAllByRole("button", {
+      name: "Go to next page",
+    });
+    expect(nextPage).toBeDefined();
+    await userEvent.click(nextPage as HTMLElement);
+
+    await waitFor(() => {
+      expect(router.state.location.search).toBe(
+        "?tab=gateways&gateways-page=2",
+      );
+    });
+    expect(router.state.historyAction).toBe("PUSH");
+    await waitFor(() => {
+      expect(operations.listPolicyGateways).toHaveBeenLastCalledWith(
+        "policy-baseline",
+        expect.objectContaining({ page: 2 }),
+        expect.anything(),
+      );
+    });
+
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    expect(router.state.location.search).toBe("?tab=gateways");
+
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Search gateways by name or ID" }),
+      "pay",
+    );
+    await waitFor(() => {
+      expect(router.state.location.search).toBe(
+        "?tab=gateways&gateways-search=pay",
+      );
+    });
+    expect(router.state.historyAction).toBe("REPLACE");
+  });
+
+  // Verifies: WEB-PADM-04.06
+  it("replaces a Gateways tab page past the end with the last page", async () => {
+    const items = baselineGatewaysPage().items;
+    operations.listPolicyGateways.mockImplementation(
+      (_policyId: string, request: { page: number; size: number }) =>
+        Promise.resolve({
+          items: request.page > 3 ? [] : items,
+          page: request.page,
+          size: request.size,
+          total: 45,
+        }),
+    );
+    const { router } = renderRoute(
+      "/admin/platform-policies/policy-baseline?tab=gateways&gateways-page=40",
+    );
+
+    await waitFor(() => {
+      expect(router.state.location.search).toBe(
+        "?tab=gateways&gateways-page=3",
+      );
+    });
+    expect(router.state.historyAction).toBe("REPLACE");
+    expect(
+      await screen.findByRole("link", { name: "payments-gateway" }),
+    ).toBeTruthy();
+    expect(operations.listPolicyGateways).toHaveBeenLastCalledWith(
+      "policy-baseline",
+      expect.objectContaining({ page: 3 }),
+      expect.anything(),
+    );
+  });
+
+  // Verifies: WEB-PADM-04.06
+  it("replaces an Audit findings tab page past the end with the last page", async () => {
+    operations.listFindings.mockImplementation(
+      (_policyId: string, request: { page: number; size: number }) =>
+        Promise.resolve({
+          items: request.page > 1 ? [] : baselineFindings,
+          page: request.page,
+          size: request.size,
+          total: 12,
+        }),
+    );
+    const { router } = renderRoute(
+      "/admin/platform-policies/policy-baseline?tab=findings&findings-page=5",
+    );
+
+    await waitFor(() => {
+      expect(router.state.location.search).toBe("?tab=findings");
+    });
+    expect(router.state.historyAction).toBe("REPLACE");
+    expect(await screen.findByText("lin.chen")).toBeTruthy();
   });
 
   // Verifies: WEB-PADM-14.01
@@ -405,6 +554,7 @@ describe("platform policy admin routes", () => {
     ).toBeNull();
   });
 
+  // Verifies: WEB-PADM-02.03
   it("filters the list through the URL", async () => {
     const { router } = renderRoute("/admin/platform-policies");
     await userEvent.type(
@@ -412,10 +562,60 @@ describe("platform policy admin routes", () => {
       "gpu",
     );
     await waitFor(() => {
-      expect(router.state.location.search).toContain("q=gpu");
+      expect(router.state.location.search).toBe("?q=gpu");
     });
+    expect(router.state.historyAction).toBe("REPLACE");
     expect(
       screen.queryByRole("link", { name: "sandbox-resource-baseline" }),
     ).toBeNull();
+    expect(operations.listPolicies).toHaveBeenCalledTimes(1);
+  });
+
+  // Verifies: WEB-PADM-02.03, WEB-PADM-02.04
+  it("sorts and pages the list in the browser and pushes each change", async () => {
+    operations.listPolicies.mockResolvedValue(manyPlatformPolicies(25, 5));
+    const { router } = renderRoute("/admin/platform-policies?size=10");
+    const table = await screen.findByRole("grid", {
+      name: "Platform policies",
+    });
+    expect(within(table).getByRole("link", { name: "policy-10" })).toBeTruthy();
+
+    await userEvent.click(
+      within(table).getByRole("button", { name: "Would reject" }),
+    );
+    await waitFor(() => {
+      expect(router.state.location.search).toBe("?size=10&sort=would_reject");
+    });
+    expect(router.state.historyAction).toBe("PUSH");
+
+    const [nextPage] = screen.getAllByRole("button", {
+      name: "Go to next page",
+    });
+    expect(nextPage).toBeDefined();
+    await userEvent.click(nextPage as HTMLElement);
+    await waitFor(() => {
+      expect(router.state.location.search).toBe(
+        "?size=10&sort=would_reject&page=2",
+      );
+    });
+    expect(router.state.historyAction).toBe("PUSH");
+
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    expect(router.state.location.search).toBe("?size=10&sort=would_reject");
+    expect(operations.listPolicies).toHaveBeenCalledTimes(1);
+  });
+
+  // Verifies: WEB-PADM-02.03
+  it("replaces a list page past the end with the last page", async () => {
+    operations.listPolicies.mockResolvedValue(manyPlatformPolicies(25, 5));
+    const { router } = renderRoute("/admin/platform-policies?size=10&page=9");
+
+    await waitFor(() => {
+      expect(router.state.location.search).toBe("?size=10&page=3");
+    });
+    expect(router.state.historyAction).toBe("REPLACE");
+    expect(await screen.findByRole("link", { name: "policy-25" })).toBeTruthy();
   });
 });

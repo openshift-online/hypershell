@@ -54,6 +54,13 @@ export type PlatformPolicyGatewaySortField =
 
 export type PlatformPolicyGatewaySortDirection = "asc" | "desc";
 
+/**
+ * Longest gateway search text the console accepts and the adapter sends. With
+ * quote doubling and percent-encoding of multi-byte characters the search
+ * stays well inside the 2 KiB URL bound for every input (UIS-PERF-02 rule 1).
+ */
+export const platformPolicyGatewaySearchMaxLength = 50;
+
 /** One page request of the policy gateways sub-collection (PLAT-PGP-23). */
 export interface PlatformPolicyGatewaysRequest {
   condition?: PolicyRolloutCondition;
@@ -176,6 +183,8 @@ export interface PlatformPolicyEvaluation {
 
 export interface PlatformPolicyFindingsRequest {
   gatewayId?: string;
+  /** Direction of the `occurred_at` order; newest first by default. */
+  order?: PlatformPolicyGatewaySortDirection;
   outcome?: PolicyFindingOutcome;
   page: number;
   size: number;

@@ -13,9 +13,29 @@ import {
 } from "./fixtures/platform-policy-fixtures";
 import {
   PlatformPolicyDetailPage,
-  toPlatformPolicyDetailTab,
   type PlatformPolicyDetailPageProps,
 } from "./platform-policy-detail-page";
+import type {
+  PlatformPolicyFindingsState,
+  PlatformPolicyGatewaysState,
+} from "./platform-policy-url-state";
+
+const defaultGatewaysState: PlatformPolicyGatewaysState = {
+  condition: undefined,
+  order: "asc",
+  page: 1,
+  search: "",
+  size: 20,
+  sort: "gateway_name",
+};
+
+const defaultFindingsState: PlatformPolicyFindingsState = {
+  gatewayId: undefined,
+  order: "desc",
+  outcome: undefined,
+  page: 1,
+  size: 20,
+};
 
 function renderPage(overrides: Partial<PlatformPolicyDetailPageProps> = {}) {
   const props: PlatformPolicyDetailPageProps = {
@@ -29,11 +49,9 @@ function renderPage(overrides: Partial<PlatformPolicyDetailPageProps> = {}) {
       isError: false,
       isLoading: false,
       items: baselineFindings,
-      page: 1,
-      size: 20,
       total: 12,
     },
-    findingsFilter: {},
+    findingsState: defaultFindingsState,
     gatewayOptions: { isLoading: false, items: baselineGateways() },
     gateways: {
       isError: false,
@@ -41,13 +59,7 @@ function renderPage(overrides: Partial<PlatformPolicyDetailPageProps> = {}) {
       items: baselineGateways(),
       total: 4,
     },
-    gatewaysState: {
-      direction: "asc",
-      page: 1,
-      search: "",
-      size: 20,
-      sortField: "gateway_name",
-    },
+    gatewaysState: defaultGatewaysState,
     isError: false,
     isLoading: false,
     isNotFound: false,
@@ -61,8 +73,7 @@ function renderPage(overrides: Partial<PlatformPolicyDetailPageProps> = {}) {
     onConfirmDialog: vi.fn(),
     onDialogChange: vi.fn(),
     onDismissWriteFailure: vi.fn(),
-    onFindingsFilterChange: vi.fn(),
-    onFindingsPageChange: vi.fn(),
+    onFindingsStateChange: vi.fn(),
     onGatewayOptionsSearchChange: vi.fn(),
     onGatewaysStateChange: vi.fn(),
     onRetry: vi.fn(),
@@ -173,32 +184,64 @@ describe("PlatformPolicyDetailPage", () => {
         total: 500,
       },
     });
-    await userEvent.click(
-      screen.getByRole("button", { name: "Go to next page" }),
+    const [nextPage] = screen.getAllByRole("button", {
+      name: "Go to next page",
+    });
+    expect(nextPage).toBeDefined();
+    await userEvent.click(nextPage as HTMLElement);
+    expect(props.onGatewaysStateChange).toHaveBeenCalledWith(
+      { ...defaultGatewaysState, page: 2 },
+      "page",
     );
-    expect(props.onGatewaysStateChange).toHaveBeenCalledWith({ page: 2 });
     await userEvent.type(
       screen.getByRole("textbox", { name: "Search gateways by name or ID" }),
       "a",
     );
-    expect(props.onGatewaysStateChange).toHaveBeenCalledWith({
-      page: 1,
-      search: "a",
-    });
+    expect(props.onGatewaysStateChange).toHaveBeenCalledWith(
+      { ...defaultGatewaysState, search: "a" },
+      "filter",
+    );
     await userEvent.selectOptions(
       screen.getByRole("combobox", { name: "Rollout condition" }),
       "pending",
     );
-    expect(props.onGatewaysStateChange).toHaveBeenCalledWith({
-      condition: "pending",
-      page: 1,
-    });
+    expect(props.onGatewaysStateChange).toHaveBeenCalledWith(
+      { ...defaultGatewaysState, condition: "pending" },
+      "filter",
+    );
     await userEvent.click(screen.getByRole("button", { name: "Gateway" }));
-    expect(props.onGatewaysStateChange).toHaveBeenCalledWith({
-      direction: "desc",
-      page: 1,
-      sortField: "gateway_name",
+    expect(props.onGatewaysStateChange).toHaveBeenCalledWith(
+      { ...defaultGatewaysState, order: "desc" },
+      "sort",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Would reject" }));
+    expect(props.onGatewaysStateChange).toHaveBeenCalledWith(
+      { ...defaultGatewaysState, sort: "would_reject_24h" },
+      "sort",
+    );
+  });
+
+  // Verifies: WEB-PADM-04.02
+  it("shows a filtered empty state that clears the search and condition", async () => {
+    const props = renderPage({
+      activeTab: "gateways",
+      gateways: { isError: false, isLoading: false, items: [], total: 0 },
+      gatewaysState: {
+        ...defaultGatewaysState,
+        condition: "pending",
+        search: "nothing",
+      },
     });
+    expect(
+      screen.getByRole("heading", { name: "No gateways match these filters" }),
+    ).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Clear filters" }),
+    );
+    expect(props.onGatewaysStateChange).toHaveBeenCalledWith(
+      defaultGatewaysState,
+      "filter",
+    );
   });
 
   // Verifies: WEB-PADM-04.03
@@ -241,9 +284,10 @@ describe("PlatformPolicyDetailPage", () => {
       within(table).getByText("CPU request 100m (sandbox-resource-baseline)"),
     ).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Would reject" }));
-    expect(props.onFindingsFilterChange).toHaveBeenCalledWith({
-      outcome: "would-reject",
-    });
+    expect(props.onFindingsStateChange).toHaveBeenCalledWith(
+      { ...defaultFindingsState, outcome: "would-reject" },
+      "filter",
+    );
     expect(within(table).getAllByText("payments-gateway").length).toBe(3);
     await userEvent.type(
       screen.getByRole("combobox", { name: "Gateway" }),
@@ -253,9 +297,45 @@ describe("PlatformPolicyDetailPage", () => {
     await userEvent.click(
       await screen.findByRole("option", { name: /payments-gateway/u }),
     );
-    expect(props.onFindingsFilterChange).toHaveBeenCalledWith({
-      gatewayId: "payments-gateway",
+    expect(props.onFindingsStateChange).toHaveBeenCalledWith(
+      { ...defaultFindingsState, gatewayId: "payments-gateway" },
+      "filter",
+    );
+  });
+
+  // Verifies: WEB-PADM-04.04
+  it("sorts the findings only by time and pages them on the server", async () => {
+    const props = renderPage({
+      activeTab: "findings",
+      findings: {
+        isError: false,
+        isLoading: false,
+        items: baselineFindings,
+        total: 120,
+      },
     });
+    const table = screen.getByRole("grid", {
+      name: "Audit findings for this policy",
+    });
+    for (const name of ["Gateway", "User", "Outcome", "Detail"]) {
+      const header = within(table).getByRole("columnheader", { name });
+      expect(within(header).queryByRole("button")).toBeNull();
+    }
+    expect(screen.queryByRole("textbox", { name: /Search/u })).toBeNull();
+    await userEvent.click(within(table).getByRole("button", { name: "Time" }));
+    expect(props.onFindingsStateChange).toHaveBeenCalledWith(
+      { ...defaultFindingsState, order: "asc" },
+      "sort",
+    );
+    const [nextPage] = screen.getAllByRole("button", {
+      name: "Go to next page",
+    });
+    expect(nextPage).toBeDefined();
+    await userEvent.click(nextPage as HTMLElement);
+    expect(props.onFindingsStateChange).toHaveBeenCalledWith(
+      { ...defaultFindingsState, page: 2 },
+      "page",
+    );
   });
 
   it("shows empty, loading, and error findings", () => {
@@ -265,8 +345,6 @@ describe("PlatformPolicyDetailPage", () => {
         isError: false,
         isLoading: false,
         items: [],
-        page: 1,
-        size: 20,
         total: 0,
       },
     });
@@ -280,8 +358,6 @@ describe("PlatformPolicyDetailPage", () => {
         isError: true,
         isLoading: false,
         items: [],
-        page: 1,
-        size: 20,
         total: 0,
       },
     });
@@ -338,9 +414,10 @@ describe("PlatformPolicyDetailPage", () => {
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
-  it("normalizes unknown tabs to the overview", () => {
-    expect(toPlatformPolicyDetailTab("gateways")).toBe("gateways");
-    expect(toPlatformPolicyDetailTab("other")).toBe("overview");
-    expect(toPlatformPolicyDetailTab(null)).toBe("overview");
+  // Verifies: WEB-DATA-05.04
+  it("reports a tab change", async () => {
+    const props = renderPage();
+    await userEvent.click(screen.getByRole("tab", { name: "Gateways" }));
+    expect(props.onTabChange).toHaveBeenCalledWith("gateways");
   });
 });

@@ -14,9 +14,7 @@ import {
   type GatewayOperations,
 } from "../application/gateway-types";
 import { GatewayUiProvider } from "../gateway-ui-provider";
-import {
-  type GatewayCollectionStateChangeReason,
-} from "../shared/resource-table";
+import type { GatewayCollectionStateChangeReason } from "../shared/resource-table";
 import { AccessPage, type AccessPageProps } from "./access-page";
 
 const creator: GatewayAccessGrantRecord = {
@@ -216,6 +214,14 @@ function renderPage(
   return { ...view, queryClient };
 }
 
+/** The header's sort state; a header without `aria-sort` is not sorted. */
+function columnSortState(name: string): string {
+  return (
+    screen.getByRole("columnheader", { name }).getAttribute("aria-sort") ??
+    "none"
+  );
+}
+
 describe("AccessPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -411,11 +417,9 @@ describe("AccessPage", () => {
     await screen.findByText("Olivia Owner");
 
     // The default sort, newest grant first, has no column, so no column header
-    // is the active sort. Workspaces cannot be sorted (GTW-ACC-03).
+    // is the active sort. Workspaces cannot be sorted (WEB-ACC-03).
     for (const name of ["Name", "User ID", "Gateway role"]) {
-      expect(
-        screen.getByRole("columnheader", { name }).getAttribute("aria-sort"),
-      ).toBe("none");
+      expect(columnSortState(name)).toBe("none");
     }
     const workspacesHeader = screen.getByRole("columnheader", {
       name: "Workspaces",

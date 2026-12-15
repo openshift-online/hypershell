@@ -247,9 +247,11 @@ describe("platform policy admin on a 500-gateway fleet", () => {
     // The pagination toggle splits "1 - 20 of 500" across elements.
     expect(document.body.textContent).toMatch(/of\s*500/u);
 
-    await userEvent.click(
-      screen.getByRole("button", { name: "Go to next page" }),
-    );
+    const [nextPage] = screen.getAllByRole("button", {
+      name: "Go to next page",
+    });
+    expect(nextPage).toBeDefined();
+    await userEvent.click(nextPage as HTMLElement);
     await waitFor(() => {
       expect(requestsTo("/gateways?")).toHaveLength(2);
     });
@@ -262,7 +264,9 @@ describe("platform policy admin on a 500-gateway fleet", () => {
     await waitFor(() => {
       expect(requestsTo("/gateways?")).toHaveLength(3);
     });
-    expect(router.state.location.search).toContain("gq=gw-04");
+    expect(router.state.location.search).toBe(
+      "?tab=gateways&gateways-search=gw-04",
+    );
     expect(requestsTo("/gateways?")[2]?.path).toContain("search=");
 
     await userEvent.click(screen.getByRole("button", { name: "Gateway" }));

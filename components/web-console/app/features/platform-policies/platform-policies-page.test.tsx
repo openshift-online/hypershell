@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { englishMessages } from "../../i18n/catalog";
 import {
   globalEnforcementImpact,
+  manyPlatformPolicies,
   platformPolicies,
   platformPolicySettings,
 } from "./fixtures/platform-policy-fixtures";
@@ -13,6 +14,15 @@ import {
   PlatformPoliciesPage,
   type PlatformPoliciesPageProps,
 } from "./platform-policies-page";
+import type { PlatformPolicyListState } from "./platform-policy-url-state";
+
+const defaultListState: PlatformPolicyListState = {
+  order: "asc",
+  page: 1,
+  query: "",
+  size: 20,
+  sort: "name",
+};
 
 function renderPage(overrides: Partial<PlatformPoliciesPageProps> = {}) {
   const impact = {
@@ -22,7 +32,6 @@ function renderPage(overrides: Partial<PlatformPoliciesPageProps> = {}) {
   };
   const props: PlatformPoliciesPageProps = {
     dialogImpact: impact,
-    filterText: "",
     globalImpact: impact,
     isError: false,
     isLoading: false,
@@ -34,15 +43,14 @@ function renderPage(overrides: Partial<PlatformPoliciesPageProps> = {}) {
       gatewaysHref: (id) => `/admin/platform-policies/${id}?tab=gateways`,
       onNavigate: vi.fn(),
     },
+    listState: defaultListState,
     onConfirmDialog: vi.fn(),
     onDialogChange: vi.fn(),
     onDismissWriteFailure: vi.fn(),
-    onFilterTextChange: vi.fn(),
+    onListStateChange: vi.fn(),
     onRetry: vi.fn(),
-    onSortDirectionChange: vi.fn(),
     policies: platformPolicies("audit"),
     settings: platformPolicySettings("audit"),
-    sortDirection: "asc",
     ...overrides,
   };
   render(
@@ -87,13 +95,22 @@ describe("PlatformPoliciesPage", () => {
     );
   });
 
+  // Verifies: WEB-PADM-02.03
   it("filters by name, sorts, and offers the global switch", async () => {
-    const props = renderPage({ filterText: "gpu" });
+    const props = renderPage({
+      listState: { ...defaultListState, query: "gpu" },
+    });
     expect(
       screen.queryByRole("link", { name: "sandbox-resource-baseline" }),
     ).toBeNull();
+    expect(
+      screen.getByRole("textbox", { name: "Filter policies by name" }),
+    ).toHaveProperty("value", "gpu");
     await userEvent.click(screen.getByRole("button", { name: "Policy" }));
-    expect(props.onSortDirectionChange).toHaveBeenCalledWith("desc");
+    expect(props.onListStateChange).toHaveBeenCalledWith(
+      { ...defaultListState, order: "desc", query: "gpu" },
+      "sort",
+    );
     await userEvent.click(
       screen.getByRole("button", { name: "Switch to Enforced" }),
     );
@@ -109,9 +126,69 @@ describe("PlatformPoliciesPage", () => {
   });
 
   it("shows a no-match state with a clear action", async () => {
-    const props = renderPage({ filterText: "nothing" });
+    const props = renderPage({
+      listState: { ...defaultListState, query: "nothing" },
+    });
+    expect(
+      screen.getByRole("heading", { name: "No policies match this filter" }),
+    ).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Clear filter" }));
-    expect(props.onFilterTextChange).toHaveBeenCalledWith("");
+    expect(props.onListStateChange).toHaveBeenCalledWith(
+      defaultListState,
+      "filter",
+    );
+  });
+
+  // Verifies: WEB-PADM-02.03, WEB-PADM-02.04
+  it("sorts the four scalar columns and leaves Applies to and Rules unsorted", async () => {
+    const props = renderPage({
+      listState: { ...defaultListState, page: 2, sort: "would_reject" },
+    });
+    const table = screen.getByRole("grid", { name: "Platform policies" });
+    for (const name of ["Policy", "Enforcement", "Applied", "Would reject"]) {
+      expect(within(table).getByRole("button", { name })).toBeTruthy();
+    }
+    for (const name of ["Applies to", "Rules"]) {
+      const header = within(table).getByRole("columnheader", { name });
+      expect(within(header).queryByRole("button")).toBeNull();
+    }
+    await userEvent.click(
+      within(table).getByRole("button", { name: "Applied" }),
+    );
+    expect(props.onListStateChange).toHaveBeenCalledWith(
+      { ...defaultListState, sort: "applied" },
+      "sort",
+    );
+  });
+
+  // Verifies: WEB-PADM-02.03
+  it("pages the loaded list in the browser", async () => {
+    const props = renderPage({
+      listState: { ...defaultListState, size: 10 },
+      policies: manyPlatformPolicies(25, 5),
+    });
+    const table = screen.getByRole("grid", { name: "Platform policies" });
+    expect(within(table).getByRole("link", { name: "policy-10" })).toBeTruthy();
+    expect(within(table).queryByRole("link", { name: "policy-11" })).toBeNull();
+    const [nextPage] = screen.getAllByRole("button", {
+      name: "Go to next page",
+    });
+    expect(nextPage).toBeDefined();
+    await userEvent.click(nextPage as HTMLElement);
+    expect(props.onListStateChange).toHaveBeenCalledWith(
+      { ...defaultListState, page: 2, size: 10 },
+      "page",
+    );
+  });
+
+  // Verifies: WEB-PADM-02.03
+  it("replaces a page past the end with the last page", () => {
+    const props = renderPage({ listState: { ...defaultListState, page: 5 } });
+    expect(screen.getByRole("progressbar")).toBeTruthy();
+    expect(props.onListStateChange).toHaveBeenCalledWith(
+      defaultListState,
+      "page-correction",
+    );
   });
 
   // Verifies: WEB-PADM-03

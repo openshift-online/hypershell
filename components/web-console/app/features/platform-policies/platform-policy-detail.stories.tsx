@@ -8,13 +8,13 @@ import {
   baselinePolicy,
   platformPolicySettings,
 } from "./fixtures/platform-policy-fixtures";
-import {
-  PlatformPolicyDetailPage,
-  type PlatformPolicyDetailTab,
-  type PlatformPolicyFindingsFilter,
-  type PlatformPolicyGatewaysState,
-} from "./platform-policy-detail-page";
+import { PlatformPolicyDetailPage } from "./platform-policy-detail-page";
 import type { PlatformPolicyDialog } from "./platform-policy-summary";
+import type {
+  PlatformPolicyDetailTab,
+  PlatformPolicyFindingsState,
+  PlatformPolicyGatewaysState,
+} from "./platform-policy-url-state";
 
 const links = {
   editHref: (policyId: string) => `/admin/platform-policies/${policyId}/edit`,
@@ -30,14 +30,22 @@ function PlatformPolicyDetailProductionPreview({
 }) {
   const [activeTab, setActiveTab] = useState(initialTab);
   const [dialog, setDialog] = useState<PlatformPolicyDialog>();
-  const [filter, setFilter] = useState<PlatformPolicyFindingsFilter>({});
+  const [findingsState, setFindingsState] =
+    useState<PlatformPolicyFindingsState>({
+      gatewayId: undefined,
+      order: "desc",
+      outcome: undefined,
+      page: 1,
+      size: 20,
+    });
   const [gatewaysState, setGatewaysState] =
     useState<PlatformPolicyGatewaysState>({
-      direction: "asc",
+      condition: undefined,
+      order: "asc",
       page: 1,
       search: "",
       size: 20,
-      sortField: "gateway_name",
+      sort: "gateway_name",
     });
   const gateways = baselineGateways().filter(
     (gateway) =>
@@ -45,10 +53,14 @@ function PlatformPolicyDetailProductionPreview({
         gateway.condition === gatewaysState.condition) &&
       gateway.gatewayId.includes(gatewaysState.search.trim()),
   );
+  const isFindingsFiltered =
+    findingsState.gatewayId !== undefined ||
+    findingsState.outcome !== undefined;
   const items = baselineFindings.filter(
     (finding) =>
-      (!filter.gatewayId || finding.gatewayId === filter.gatewayId) &&
-      (!filter.outcome || finding.outcome === filter.outcome),
+      (!findingsState.gatewayId ||
+        finding.gatewayId === findingsState.gatewayId) &&
+      (!findingsState.outcome || finding.outcome === findingsState.outcome),
   );
   return (
     <PlatformPolicyDetailPage
@@ -63,11 +75,9 @@ function PlatformPolicyDetailProductionPreview({
         isError: false,
         isLoading: false,
         items,
-        page: 1,
-        size: 20,
-        total: filter.gatewayId || filter.outcome ? items.length : 12,
+        total: isFindingsFiltered ? items.length : 12,
       }}
-      findingsFilter={filter}
+      findingsState={findingsState}
       gatewayOptions={{ isLoading: false, items: baselineGateways() }}
       gateways={{
         isError: false,
@@ -86,11 +96,12 @@ function PlatformPolicyDetailProductionPreview({
       }}
       onDialogChange={setDialog}
       onDismissWriteFailure={() => undefined}
-      onFindingsFilterChange={setFilter}
-      onFindingsPageChange={() => undefined}
+      onFindingsStateChange={(state) => {
+        setFindingsState(state);
+      }}
       onGatewayOptionsSearchChange={() => undefined}
-      onGatewaysStateChange={(change) => {
-        setGatewaysState((current) => ({ ...current, ...change }));
+      onGatewaysStateChange={(state) => {
+        setGatewaysState(state);
       }}
       onRetry={() => undefined}
       onTabChange={setActiveTab}
