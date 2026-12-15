@@ -287,8 +287,7 @@ that the repository is not public or cannot be read anonymously.
 
 The console SHALL also have a localized short label and a one-sentence explanation for
 each `last_check_reason` of PLAT-DATA-38: `Observed` (HyperShell read the repository),
-`ForgeUnavailable` (HyperShell could not read the repository, and tries again at the
-next check), and `ForgeCredentialRejected` (the forge rejected the HyperShell forge
+`ForgeUnavailable` (HyperShell could not read the repository from the forge), and `ForgeCredentialRejected` (the forge rejected the HyperShell forge
 credential, HyperShell could not read the repository without it, and a platform
 operator needs to replace the credential). An unknown `last_check_reason` SHALL show the
 raw value as text, with the explanation that the console does not know the outcome, and
@@ -337,7 +336,7 @@ check") as an inline status (`patterns/inline-status.md`):
 | --- | --- |
 | `last_checked_at` is `null` | `pending` appearance, with text that HyperShell has not checked the repository yet |
 | `last_check_reason` is `Observed` | Text with the localized time of `last_checked_at`, with no status icon |
-| `last_check_reason` is `ForgeUnavailable` or `ForgeCredentialRejected` | `warning` appearance, with the label and the explanation of `last_check_reason` (WEB-REPO-05), the localized time of `last_checked_at`, `last_check_message` as text, and text that the state and the reason above come from the last check that read the repository |
+| `last_check_reason` is `ForgeUnavailable` or `ForgeCredentialRejected` | `warning` appearance, with the label and the explanation of `last_check_reason` (WEB-REPO-05), the localized time of `last_checked_at`, `last_check_message` as text, text that says when HyperShell checks again (a verification request, the hourly re-check, or the end of a forge rate-limit wait), and text that the state and the reason above come from the last check that read the repository |
 | Any other `last_check_reason` | `unknown` appearance, with the raw value as text and the localized time of `last_checked_at` |
 
 A failed check SHALL use the `warning` appearance in both verification modes, and never

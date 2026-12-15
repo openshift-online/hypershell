@@ -155,6 +155,13 @@ const lastCheckText: Readonly<
   ],
 };
 
+/** Own keys only, so that a raw value such as `constructor` stays unknown. */
+function lastCheckTextFor(reason: string) {
+  return Object.hasOwn(lastCheckText, reason)
+    ? lastCheckText[reason]
+    : undefined;
+}
+
 /**
  * The localized short label of a `last_check_reason` (WEB-REPO-05); an
  * unknown reason shows its raw value and is never labeled as a read.
@@ -163,7 +170,7 @@ export function repositoryLastCheckReasonLabel(
   intl: IntlShape,
   reason: string,
 ): string {
-  const text = lastCheckText[reason];
+  const text = lastCheckTextFor(reason);
   if (text !== undefined) {
     return intl.formatMessage(text[0]);
   }
@@ -177,7 +184,7 @@ export function repositoryLastCheckReasonExplanation(
   intl: IntlShape,
   reason: string,
 ): string {
-  const text = lastCheckText[reason];
+  const text = lastCheckTextFor(reason);
   return text === undefined
     ? intl.formatMessage(messages.lastCheckUnknownExplanation)
     : intl.formatMessage(text[1]);

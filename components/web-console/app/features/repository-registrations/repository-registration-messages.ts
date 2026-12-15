@@ -446,8 +446,7 @@ export const repositoryRegistrationMessages = defineMessages({
   },
   lastCheckForgeUnavailableExplanation: {
     id: "app.repositories.lastCheck.forgeUnavailable.explanation",
-    defaultMessage:
-      "HyperShell couldn't read the repository, and tries again at the next check.",
+    defaultMessage: "HyperShell couldn't read the repository from the forge.",
     description:
       "One-sentence explanation of the last check reason ForgeUnavailable.",
   },
@@ -467,7 +466,8 @@ export const repositoryRegistrationMessages = defineMessages({
   lastCheckUnknownExplanation: {
     id: "app.repositories.lastCheck.unknown.explanation",
     defaultMessage: "The console doesn't know the outcome of this check.",
-    description: "Explanation of a last check reason that the console does not know.",
+    description:
+      "Explanation of a last check reason that the console does not know.",
   },
   lastCheckNoneLabel: {
     id: "app.repositories.lastCheck.none.label",
@@ -508,7 +508,8 @@ export const repositoryRegistrationMessages = defineMessages({
     id: "app.repositories.lastCheck.retry",
     defaultMessage:
       "HyperShell tries again at the next check: a verification request, the hourly re-check, or the end of a forge rate-limit wait.",
-    description: "When HyperShell checks the repository again after a failed check.",
+    description:
+      "When HyperShell checks the repository again after a failed check.",
   },
   lastCheckStateSource: {
     id: "app.repositories.lastCheck.stateSource",
@@ -977,7 +978,8 @@ export const repositoryRegistrationMessages = defineMessages({
   },
   verifyAnswerVerified: {
     id: "app.repositories.verify.answer.verified",
-    defaultMessage: "HyperShell checked the repository. The registration is Verified.",
+    defaultMessage:
+      "HyperShell checked the repository. The registration is Verified.",
     description:
       "Announcement when the answer to a verification request is a Verified registration.",
   },
