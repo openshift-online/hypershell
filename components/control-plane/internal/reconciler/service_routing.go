@@ -106,21 +106,33 @@ func (r *GatewayReconciler) resolveServiceRouting(ctx context.Context, gw *pb.Ga
 		return false, nil
 	}
 	rel, deployed, readErr := r.readDeployedRouting(ctx, namespace)
+	cutover := servicerouting.Active(cutoverState(gw))
 	if !serviceExposureConfigured(gw) {
 		// Do not depend on new RPCs during a routine rollout. Preserve the
 		// deployed setting, but never restore legacy forwarding on a new install.
 		if provisioning && readErr == nil && rel == nil && r.installationAbsent(ctx, namespace) {
 			return false, nil
 		}
-		if deployed == helm.RoutingUnknown || servicerouting.Active(cutoverState(gw)) {
+		// A failed or interrupted first install has no legacy routing to
+		// keep. Render off so the install recovery runs (OSG-SVXT-01.08).
+		if provisioning && readErr == nil && !cutover && r.neverDeployedOff(ctx, rel, namespace) {
+			return false, nil
+		}
+		if deployed == helm.RoutingUnknown || cutover {
 			return false, errors.Join(errServiceRoutingUnknown, readErr)
 		}
 		return deployed == helm.RoutingOn, nil
 	}
-	// An interrupted install can leave no release. Only a separately
-	// requested provisioning pass may recover it. Exposure reconciliation
-	// alone must never install or upgrade OpenShell.
-	if provisioning && readErr == nil && rel == nil && !servicerouting.Active(cutoverState(gw)) && r.installationAbsent(ctx, namespace) {
+	// A release whose every attempt rendered routing off runs no legacy
+	// forwarding, whatever its workload state (OSG-SVXT-01.08).
+	if provisioning && readErr == nil && !cutover && neverDeployedAttemptedOff(rel) {
+		deployed = helm.RoutingOff
+	}
+	// An interrupted install can leave no release, or a release that never
+	// reached deployed. Only a separately requested provisioning pass may
+	// recover it. Exposure reconciliation alone must never install or
+	// upgrade OpenShell.
+	if provisioning && readErr == nil && (rel == nil || rel.NeverDeployed) && deployed == helm.RoutingUnknown && !cutover && r.installationAbsent(ctx, namespace) {
 		if record == nil {
 			deployed = helm.RoutingOff
 		} else if *record == servicerouting.RecordLegacy {
@@ -196,16 +208,39 @@ func recordDisabled(record *string) bool {
 	return record != nil && *record == servicerouting.RecordDisabled
 }
 
-// deferServiceRouting reports a deferred change:exposure unavailable with
+// neverDeployedAttemptedOff reports whether rel never reached deployed and
+// every revision attempted routing off.
+func neverDeployedAttemptedOff(rel *helm.DeployedRelease) bool {
+	return rel != nil && rel.NeverDeployed && rel.AttemptedRouting == helm.RoutingOff
+}
+
+// neverDeployedOff reports whether the release in namespace never reached
+// deployed and has no legacy routing to keep: every revision attempted
+// routing off, or the cluster confirms that no gateway workload survives.
+// A pass may then render off and let the Helm install recovery run
+// (OSG-SVXT-01.08).
+func (r *GatewayReconciler) neverDeployedOff(ctx context.Context, rel *helm.DeployedRelease, namespace string) bool {
+	if rel == nil || !rel.NeverDeployed {
+		return false
+	}
+	return rel.AttemptedRouting == helm.RoutingOff || r.installationAbsent(ctx, namespace)
+}
+
+// deferServiceRouting reports a deferred change: exposure unavailable with
 // service_routing_state_unknown and a gateway condition. The caller returns
 // the retryable error so the queue retries with bounded, jittered backoff;
-// nothing is applied and observed_generation is not advanced.
+// nothing is applied and observed_generation is not advanced. A controller
+// without service exposure, or a gateway on a cluster that is not enabled,
+// sends no exposure report: the API refuses it, and a routine rollout must
+// not depend on the new RPC. The condition is still reported.
 func (r *GatewayReconciler) deferServiceRouting(ctx context.Context, gatewayID string, gw *pb.Gateway, namespace string, cause error) error {
-	if _, err := r.reportServiceRouting(ctx, namespace, servicerouting.Report{
-		ExposureState:  servicerouting.ExposureUnavailable,
-		ExposureReason: servicerouting.ReasonStateUnknown,
-	}); err != nil {
-		cause = errors.Join(cause, err)
+	if serviceExposureConfigured(gw) {
+		if _, err := r.reportServiceRouting(ctx, namespace, servicerouting.Report{
+			ExposureState:  servicerouting.ExposureUnavailable,
+			ExposureReason: servicerouting.ReasonStateUnknown,
+		}); err != nil {
+			cause = errors.Join(cause, err)
+		}
 	}
 	if err := r.routingCondition(ctx, gatewayID, gw, false); err != nil {
 		cause = errors.Join(cause, err)

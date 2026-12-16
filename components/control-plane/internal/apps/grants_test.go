@@ -524,3 +524,52 @@ func TestGrantCache(t *testing.T) {
 		t.Fatal("grant not applied again after removal")
 	}
 }
+
+// A candidate whose listener check keeps failing serves no host, but the
+// route passes must not release the EndpointSlice grant that the pending
+// probe depends on and bind it again on the next pass.
+// Verifies: OSG-SVCX-27.07
+func TestFailingProbeKeepsEndpointGrant(t *testing.T) {
+	g, ns, p, _ := listenerFixture(t, "deadbeefdeadbeef")
+	ca := newTestIssuer(t)
+	served := ca.leaf(t, "*."+testDomain, time.Now().Add(60*24*time.Hour))
+	trust := &core.Secret{ObjectMeta: meta.ObjectMeta{Namespace: g.GatewayNamespace, Name: listener}, Data: map[string][]byte{"tls.crt": pemCert(served.Leaf), "ca.crt": pemCert(ca.cert)}}
+	host := "web-demo." + testDomain
+	r := route{Host: host, IP: "10.0.0.5", PodName: p.Name, PodUID: string(p.UID), Gateway: g, Until: time.Now().Add(time.Hour)}
+	c := &controller{
+		kube: fake.NewSimpleClientset(ns, p, trust),
+		listenerProbe: func(context.Context, *core.Pod, string, *x509.CertPool) ([]*x509.Certificate, error) {
+			return nil, errListenerVerification
+		},
+		clusterChecked: true,
+		records:        map[string]routingRecord{g.Name: {known: true, record: routingDisabled}},
+		enabled:        map[string]bool{g.Name: true},
+		proxies:        map[string]Gateway{g.Name: g},
+		index:          map[string]route{host: r},
+		exposure:       map[string][2]string{},
+		served:         map[string]bool{},
+		servedBy:       map[string]string{},
+	}
+	k := newCluster(t)
+	in := &ingress{cfg: testConfig(), d: k, confirm: confirmedFor(g), authz: testAuthz("ca")}
+	for pass := 0; pass < 4; pass++ {
+		c.reconcileRoutes(t.Context(), in, g, time.Now())
+		if pass == 0 {
+			waitListener(t, c, p.UID, listenerInvalid)
+		}
+		recheckListener(c, p.UID)
+	}
+	for _, w := range k.writes() {
+		if strings.HasPrefix(w, "delete rolebindings/") {
+			t.Fatalf("grant released while a check is pending: %v", k.writes())
+		}
+	}
+	if grantFor(t, k, g.GatewayNamespace, EndpointGrantRole) == nil || grantFor(t, k, g.Namespace, ProbeGrantRole) == nil {
+		t.Fatal("grant missing while a check is pending")
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.served[host] {
+		t.Fatal("host served with a failing listener check")
+	}
+}

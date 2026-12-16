@@ -406,7 +406,9 @@ func (c *controller) reconcileRoutes(ctx context.Context, in *ingress, g Gateway
 		set(observe(rec, unmet))
 		return
 	}
-	res, err := in.reconcileGateway(ctx, g, services, authReady)
+	// probedServices holds the grants while a candidate waits for its
+	// listener check; keep them until no candidate remains.
+	res, err := in.reconcileGatewayGrant(ctx, g, services, authReady, len(candidates) > 0)
 	if err != nil {
 		cpotel.ServiceEvent(ctx, "route_error", 1)
 		slog.WarnContext(ctx, "Application route reconcile incomplete", "gateway", g.Name, "error", err)

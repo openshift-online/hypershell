@@ -1261,7 +1261,11 @@ namespace whose only subject is its own ServiceAccount:
 
 - the EndpointSlice role in a gateway namespace (`openshell-<id>`), before the
   first EndpointSlice write or delete there, and removed once that namespace
-  holds no EndpointSlice the controller owns;
+  holds no EndpointSlice the controller owns and no service of the gateway
+  waits for its served-certificate check. Admission checks this parent
+  permission when the controller binds the probe role, so the controller
+  SHALL keep the binding, and SHALL NOT delete and create it again on each
+  pass, while a check is pending or keeps failing;
 - the probe role in that gateway's workspace namespace
   (`openshell-<id>-default`), before the first check, only while the gateway
   serves application routes and has a service to check, and removed otherwise.
@@ -1336,6 +1340,18 @@ residual and the namespace-wide reach of the pod stream.
 - WHEN its supervisor is replaced, removed, or a route names a pod that is not its supervisor or a pod of another gateway
 - THEN the controller SHALL check the replacement afresh and drop the old result
 - AND it SHALL NOT open a stream to the removed pod, the disallowed pod or the other gateway's pod, and SHALL withhold their hosts
+
+#### Scenario: OSG-SVCX-27.07 -- A failing check keeps the EndpointSlice grant
+
+Source: the code review of #1449 at `1840fb6d` (the EndpointSlice RoleBinding
+was deleted and created again every 3 seconds while a candidate failed its
+listener check).
+
+- GIVEN a gateway that serves application routes, with one service whose supervisor fails its served-certificate check
+- WHEN the controller reconciles the gateway's routes on several consecutive passes
+- THEN the EndpointSlice and probe RoleBindings SHALL stay bound
+- AND the controller SHALL NOT delete either RoleBinding
+- AND the host SHALL stay withheld
 
 ### Requirement: OSG-SVCX-16 -- Management API
 

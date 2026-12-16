@@ -74,7 +74,22 @@ type DeployedRelease struct {
 	// ever deployed. After a failed upgrade the previous deployed revision
 	// stays what Helm considers released.
 	LastDeployed *DeployedRelease
+	// NeverDeployed is true when the newest revision failed or is pending
+	// and no revision of the release ever reached deployed: no revision is
+	// deployed or superseded. The interrupted or failed first install of a
+	// new gateway looks like this (OSG-SVXT-01.08).
+	NeverDeployed bool
+	// AttemptedRouting is set only when NeverDeployed: the routing value
+	// that every revision of the release attempted, or RoutingUnknown when
+	// the revisions disagree, a value cannot be read, or the history is
+	// longer than maxAttemptsRead. The newest revision may rely on its chart
+	// default; an earlier revision counts only with an explicit value.
+	AttemptedRouting RoutingSetting
 }
+
+// maxAttemptsRead bounds the revisions read for AttemptedRouting. A longer
+// history of failed attempts leaves the value unknown.
+const maxAttemptsRead = 10
 
 // ReleaseStatusDeployed is the Helm status of a settled, released revision.
 const ReleaseStatusDeployed = "deployed"
@@ -82,6 +97,23 @@ const ReleaseStatusDeployed = "deployed"
 // releaseStatusFailed is the Helm status of a revision whose operation
 // failed; the previous deployed revision, if any, stays released.
 const releaseStatusFailed = "failed"
+
+// releaseStatusSuperseded is the Helm status of a revision that was deployed
+// and then replaced by a newer deployed revision.
+const releaseStatusSuperseded = "superseded"
+
+// releasePending reports whether status is pending-install, pending-upgrade
+// or pending-rollback: an operation that has not finished, for example
+// because the controller restarted during it.
+func releasePending(status string) bool {
+	return strings.HasPrefix(status, "pending-")
+}
+
+// releaseUnfinished reports whether rel's newest revision failed or is
+// pending.
+func releaseUnfinished(rel *DeployedRelease) bool {
+	return rel != nil && (rel.Status == releaseStatusFailed || releasePending(rel.Status))
+}
 
 // ReleaseSettled reports whether rel is a settled, deployed revision. Only a
 // settled revision's values confirm what the gateway runs: a failed or
@@ -95,18 +127,59 @@ func ReleaseSettled(rel *DeployedRelease) bool {
 // DecisionGatewayServiceRouting returns the deployed routing value that the
 // OSG-SVXT-01 rendering table decides from. It comes from the last deployed
 // revision: the newest revision when it is settled, or the previous deployed
-// revision when the newest failed. A pending revision, or a failed one with
-// no deployed revision before it, is unknown, so the change is deferred.
+// revision when the newest failed. A pending upgrade or rollback, for example
+// one interrupted by a controller restart, uses the previous deployed
+// revision only when the pending revision attempted the same routing value,
+// so the gateway runs that value whichever revision its workload has. Any
+// other pending revision, and a failed one with no deployed revision before
+// it, is unknown, so the change is deferred.
 func DecisionGatewayServiceRouting(rel *DeployedRelease) RoutingSetting {
 	switch {
 	case rel == nil:
 		return RoutingUnknown
 	case ReleaseSettled(rel):
 		return EffectiveGatewayServiceRouting(rel)
-	case rel.Status == releaseStatusFailed && rel.LastDeployed != nil && rel.LastDeployed.Status == ReleaseStatusDeployed:
+	case rel.LastDeployed == nil || rel.LastDeployed.Status != ReleaseStatusDeployed:
+		return RoutingUnknown
+	case rel.Status == releaseStatusFailed:
 		return EffectiveGatewayServiceRouting(rel.LastDeployed)
+	case releasePending(rel.Status):
+		last := EffectiveGatewayServiceRouting(rel.LastDeployed)
+		if last != RoutingUnknown && AttemptedGatewayServiceRouting(rel) == last {
+			return last
+		}
+		return RoutingUnknown
 	default:
 		return RoutingUnknown
+	}
+}
+
+// AttemptedGatewayServiceRouting returns the routing value that rel's
+// revision rendered, whatever its status: the explicit value, otherwise the
+// chart default of its chart version. It says what a failed or pending
+// revision tried to apply, not what the gateway runs.
+func AttemptedGatewayServiceRouting(rel *DeployedRelease) RoutingSetting {
+	if rel == nil {
+		return RoutingUnknown
+	}
+	return EffectiveGatewayServiceRouting(&DeployedRelease{ChartVersion: rel.ChartVersion, Values: rel.Values})
+}
+
+// explicitRouting returns the explicit routing value in values, or
+// RoutingUnknown when values do not set a boolean.
+func explicitRouting(values map[string]interface{}) RoutingSetting {
+	raw, ok := lookupNested(values, GatewayServiceRoutingPath...)
+	if !ok {
+		return RoutingUnknown
+	}
+	v, ok := raw.(bool)
+	switch {
+	case !ok:
+		return RoutingUnknown
+	case v:
+		return RoutingOn
+	default:
+		return RoutingOff
 	}
 }
 
@@ -269,15 +342,45 @@ func (c *ShellClient) applyServiceRoutingDecision(namespace string, values map[s
 
 // GetDeployedRelease reads the deployed gateway release in namespace. It
 // returns nil and no error when no release exists. When the newest revision
-// failed, LastDeployed holds the newest revision whose status is deployed.
+// failed or is pending, LastDeployed holds the newest revision whose status
+// is deployed; when no revision ever reached deployed, NeverDeployed and
+// AttemptedRouting describe the attempts instead.
 func (c *ShellClient) GetDeployedRelease(ctx context.Context, namespace string) (*DeployedRelease, error) {
 	rel, err := c.readRevision(ctx, namespace, 0)
-	if err != nil || rel == nil || rel.Status != releaseStatusFailed {
+	if err != nil || !releaseUnfinished(rel) {
 		return rel, err
 	}
-	revision, err := c.lastDeployedRevision(ctx, namespace, rel.Revision)
-	if err != nil || revision == 0 {
-		return rel, err
+	history, err := c.releaseHistory(ctx, namespace)
+	if err != nil {
+		return nil, err
+	}
+	revision, ever := 0, false
+	var earlier []int
+	for _, h := range history {
+		if h.Revision >= rel.Revision {
+			continue
+		}
+		switch h.Status {
+		case ReleaseStatusDeployed:
+			ever = true
+			if h.Revision > revision {
+				revision = h.Revision
+			}
+		case releaseStatusSuperseded:
+			ever = true
+		}
+		earlier = append(earlier, h.Revision)
+	}
+	if !ever {
+		rel.NeverDeployed = true
+		rel.AttemptedRouting, err = c.attemptedRouting(ctx, namespace, rel, earlier)
+		if err != nil {
+			return nil, err
+		}
+		return rel, nil
+	}
+	if revision == 0 {
+		return rel, nil
 	}
 	last, err := c.readRevision(ctx, namespace, revision)
 	if err != nil {
@@ -290,30 +393,46 @@ func (c *ShellClient) GetDeployedRelease(ctx context.Context, namespace string) 
 	return rel, nil
 }
 
-// lastDeployedRevision returns the newest revision below newest whose status
-// is deployed, or 0 when there is none.
-func (c *ShellClient) lastDeployedRevision(ctx context.Context, namespace string, newest int) (int, error) {
-	out, found, err := c.helmJSON(ctx, "history", ReleaseName, "--namespace", namespace, "--output", "json")
-	if err != nil {
-		return 0, err
+// attemptedRouting returns the routing value that newest and every earlier
+// revision of a release that never reached deployed attempted. An earlier
+// revision counts only with an explicit value; disagreement, an unreadable
+// value or more than maxAttemptsRead earlier revisions is unknown.
+func (c *ShellClient) attemptedRouting(ctx context.Context, namespace string, newest *DeployedRelease, earlier []int) (RoutingSetting, error) {
+	value := AttemptedGatewayServiceRouting(newest)
+	if value == RoutingUnknown || len(earlier) > maxAttemptsRead {
+		return RoutingUnknown, nil
 	}
-	if !found {
-		return 0, fmt.Errorf("helm release %s in %s disappeared while it was read", ReleaseName, namespace)
-	}
-	var history []struct {
-		Revision int    `json:"revision"`
-		Status   string `json:"status"`
-	}
-	if err := json.Unmarshal(bytes.TrimSpace(out), &history); err != nil {
-		return 0, fmt.Errorf("parse helm history of %s in %s: %w", ReleaseName, namespace, err)
-	}
-	last := 0
-	for _, h := range history {
-		if h.Status == ReleaseStatusDeployed && h.Revision < newest && h.Revision > last {
-			last = h.Revision
+	for _, revision := range earlier {
+		values, err := c.releaseValues(ctx, namespace, false, []string{"--revision", strconv.Itoa(revision)})
+		if err != nil {
+			return RoutingUnknown, err
+		}
+		if explicitRouting(values) != value {
+			return RoutingUnknown, nil
 		}
 	}
-	return last, nil
+	return value, nil
+}
+
+type releaseRevision struct {
+	Revision int    `json:"revision"`
+	Status   string `json:"status"`
+}
+
+// releaseHistory returns the revisions of the release and their status.
+func (c *ShellClient) releaseHistory(ctx context.Context, namespace string) ([]releaseRevision, error) {
+	out, found, err := c.helmJSON(ctx, "history", ReleaseName, "--namespace", namespace, "--output", "json")
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, fmt.Errorf("helm release %s in %s disappeared while it was read", ReleaseName, namespace)
+	}
+	var history []releaseRevision
+	if err := json.Unmarshal(bytes.TrimSpace(out), &history); err != nil {
+		return nil, fmt.Errorf("parse helm history of %s in %s: %w", ReleaseName, namespace, err)
+	}
+	return history, nil
 }
 
 // readRevision reads one revision of the release; revision 0 is the newest.

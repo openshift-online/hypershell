@@ -399,6 +399,16 @@ func (in *ingress) removeServiceControls(ctx context.Context, ns, name string) e
 // is reported served only after the route is accepted. Failures are
 // collected per service; one failing service never withholds another.
 func (in *ingress) reconcileGateway(ctx context.Context, g Gateway, services []appService, authReady bool) (gatewayResult, error) {
+	return in.reconcileGatewayGrant(ctx, g, services, authReady, false)
+}
+
+// reconcileGatewayGrant is reconcileGateway. holdEndpointGrant keeps the
+// EndpointSlice grant when no service is served, because a listener check
+// for a pending candidate still needs it: admission checks that parent
+// permission when it binds the probe grant. Releasing it on each pass would
+// delete and recreate the RoleBinding every few seconds while a candidate
+// fails its check (OSG-SVCX-27.07).
+func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, services []appService, authReady, holdEndpointGrant bool) (gatewayResult, error) {
 	res := gatewayResult{Served: map[string]bool{}, Withheld: map[string]string{}}
 	var errs []error
 	want := map[string]bool{}
@@ -452,6 +462,9 @@ func (in *ingress) reconcileGateway(ctx context.Context, g Gateway, services []a
 	if len(services) == 0 {
 		if err := in.removeGatewayControls(ctx, g); err != nil {
 			return res, err
+		}
+		if holdEndpointGrant {
+			return res, nil
 		}
 		return res, in.releaseEndpointGrant(ctx, g)
 	}
