@@ -400,24 +400,33 @@ db_dump() {
     return
   fi
   # A pod that runs to completion, then its log. Attaching to such a short pod
-  # instead loses the output when the container ends before the attach.
+  # instead loses the output when the container ends before the attach. The CA
+  # is optional for older gateways, but verify-full requires it when configured.
   pod="up-psql-$(date +%s)-${RANDOM}"
   jq -n --arg pod "${pod}" --arg ns "${ns}" --arg img "${UPGRADE_TEST_PSQL_IMAGE}" --arg s "${DB_SECRET}" \
     --arg t "${DB_SQL_TABLES}" --arg m "${DB_SQL_MIGRATIONS}" --arg h "select '# migrations'" \
     '{apiVersion:"v1",kind:"Pod",metadata:{name:$pod,namespace:$ns},spec:{restartPolicy:"Never",
       securityContext:{runAsNonRoot:true,seccompProfile:{type:"RuntimeDefault"}},
+      volumes:[{name:"db-ca",configMap:{name:"openshell-gateway-db-ca",optional:true}}],
       containers:[{name:"psql",image:$img,
+        volumeMounts:[{name:"db-ca",mountPath:"/etc/openshell-db-ca",readOnly:true}],
         command:["psql","-At","-c",$t,"-c",$h,"-c",$m],
         env:[{name:"PGHOST",valueFrom:{secretKeyRef:{name:$s,key:"host"}}},
              {name:"PGPORT",valueFrom:{secretKeyRef:{name:$s,key:"port"}}},
              {name:"PGDATABASE",valueFrom:{secretKeyRef:{name:$s,key:"dbname"}}},
              {name:"PGUSER",valueFrom:{secretKeyRef:{name:$s,key:"user"}}},
              {name:"PGPASSWORD",valueFrom:{secretKeyRef:{name:$s,key:"password"}}},
-             {name:"PGSSLMODE",valueFrom:{secretKeyRef:{name:$s,key:"sslmode"}}}],
+             {name:"PGSSLMODE",valueFrom:{secretKeyRef:{name:$s,key:"sslmode"}}},
+             {name:"PGSSLROOTCERT",value:"/etc/openshell-db-ca/ca.pem"}],
         securityContext:{allowPrivilegeEscalation:false,capabilities:{drop:["ALL"]}}}]}}' \
     | kubectl apply -f - >/dev/null || { echo "cannot create the psql pod in ${ns}"; return 1; }
-  kubectl -n "${ns}" wait --for=jsonpath='{.status.phase}'=Succeeded "pod/${pod}" --timeout=180s >/dev/null 2>&1 \
-    || echo "psql pod ended as $(kubectl -n "${ns}" get pod "${pod}" -o jsonpath='{.status.phase}' 2>/dev/null)"
+  if ! kubectl -n "${ns}" wait --for=jsonpath='{.status.phase}'=Succeeded "pod/${pod}" --timeout=180s >/dev/null 2>&1; then
+    local phase reason
+    phase=$(kubectl -n "${ns}" get pod "${pod}" -o jsonpath='{.status.phase}' 2>/dev/null)
+    reason=$(kubectl -n "${ns}" get pod "${pod}" -o jsonpath='{.status.containerStatuses[0].state.waiting.reason}{.status.containerStatuses[0].state.terminated.reason}' 2>/dev/null)
+    log "database snapshot failed for $1: pod phase=${phase:-unknown}, reason=${reason:-unknown}; details in the snapshot"
+    echo "psql pod ended as ${phase:-unknown} (${reason:-unknown})"
+  fi
   kubectl -n "${ns}" logs "${pod}" 2>&1
   kubectl -n "${ns}" delete pod "${pod}" --wait=true >/dev/null 2>&1
 }
@@ -425,6 +434,7 @@ db_dump() {
 gateway_pod_uid() { # gateway_pod_uid <namespace>
   kubectl -n "$1" get pods -o json | jq -r '[.items[]
     | select(.metadata.name|startswith("openshell-gateway-"))
+    | select(any(.metadata.ownerReferences[]?; .kind == "ReplicaSet" or .kind == "StatefulSet"))
     | select(.metadata.deletionTimestamp==null) | .metadata.uid] | sort | join(",")'
 }
 

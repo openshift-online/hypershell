@@ -661,7 +661,7 @@ cmd_current() {
 
 cmd_reapply() {
   load_env
-  local ns uid0 rev0 ok=1 target
+  local ns uid0 uid1 rev0 ok=1 target
   ns=$(gwfield "${GW_MAIN}" .namespace)
   uid0=$(gateway_pod_uid "${ns}")
   rev0=$(helm_revisions "${ns}")
@@ -673,8 +673,9 @@ cmd_reapply() {
     sleep 3
   done
   check reapply "token forces a new Helm revision" "${ok}" "revisions ${rev0} -> $(helm_revisions "${ns}")"
+  uid1=$(gateway_pod_uid "${ns}")
   check reapply "reapply at the same version keeps the pod" \
-    "$([[ "$(gateway_pod_uid "${ns}")" == "${uid0}" ]]; echo $?)" "${uid0}"
+    "$([[ -n "${uid0}" && "${uid1}" == "${uid0}" ]]; echo $?)" "before=${uid0:-none}; after=${uid1:-none}"
 }
 
 # A brand-new install on the upgraded stack: a gateway that never ran the old
