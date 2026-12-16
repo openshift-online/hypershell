@@ -27,7 +27,6 @@ import (
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/enable"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/extgroup"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/get"
-	getgateway "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/get/gateway"
 	getserviceaccount "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/get/serviceAccount"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list"
 	listgatewayaccess "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/gatewayAccess"
@@ -111,9 +110,8 @@ func wireSubcommands() {
 
 		wireServices(list.Cmd, get.Cmd, update.Cmd)
 		updategateway.Cmd.MarkFlagsMutuallyExclusive("body", "service-discovery-enabled")
-		// The cutover of a legacy gateway, the opt-out warning and the routing
-		// summary (OSG-SVXT-06).
-		wireServiceRouting(updategateway.Cmd, getgateway.Cmd)
+		// Legacy gateway cutover and opt-out warning (OSG-SVXT-06).
+		wireServiceRouting(updategateway.Cmd)
 
 		// Split the help of each parent into core and extension sections. Every
 		// command, generated or hand-written, must be registered before this.
