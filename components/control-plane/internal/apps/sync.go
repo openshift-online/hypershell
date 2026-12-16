@@ -135,8 +135,8 @@ func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g 
 			nextRead = time.Now().Add(12 * time.Second)
 			if err == nil {
 				for _, s := range list {
-					if !s.listener {
-						item := &pb.SupervisorRestart{Sandbox: s.name, Version: s.reviewVersion(), RestartAllowed: s.restartAllowed}
+					if !s.listener || s.certificate != "" {
+						item := &pb.SupervisorRestart{Sandbox: s.name, Version: s.reviewVersion(), RestartAllowed: s.restartAllowed, Reason: s.certificate}
 						if !s.restartAllowed {
 							item.Reason = "unsupported"
 						}

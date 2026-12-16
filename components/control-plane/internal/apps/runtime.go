@@ -21,6 +21,7 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/keepalive"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 )
@@ -231,13 +232,25 @@ func (c *controller) reconcileRoutes(ctx context.Context, in *ingress, g Gateway
 	rec, checked, unmet := c.records[g.Name], c.clusterChecked, c.clusterReason
 	enabled := c.enabled[g.Name]
 	_, authReady := c.proxies[g.Name]
-	var services []appService
+	var candidates []route
 	for _, r := range c.index {
 		if r.Gateway.Name == g.Name && now.Before(r.Until) {
-			services = append(services, appService{Host: r.Host, IP: r.IP})
+			candidates = append(candidates, r)
 		}
 	}
 	c.mu.RUnlock()
+	// Serve a host only while its supervisor serves a verified listener
+	// certificate that stays valid beyond the minimum window (OSG-SVCX-26).
+	var services []appService
+	withheld := map[string]string{}
+	for _, r := range candidates {
+		state := c.listenerStateFor(g, r.PodName, types.UID(r.PodUID), r.Host, now)
+		if !state.serves() {
+			withheld[r.Host] = ReasonListenerCertificate
+			continue
+		}
+		services = append(services, appService{Host: r.Host, IP: r.IP})
+	}
 	if !checked {
 		return
 	}
@@ -273,6 +286,12 @@ func (c *controller) reconcileRoutes(ctx context.Context, in *ingress, g Gateway
 	res, err := in.reconcileGateway(ctx, g, services, authReady)
 	if err != nil {
 		slog.WarnContext(ctx, "Application route reconcile incomplete", "gateway", g.Name, "error", err)
+	}
+	for host, reason := range withheld {
+		if res.Withheld == nil {
+			res.Withheld = map[string]string{}
+		}
+		res.Withheld[host] = reason
 	}
 	c.mu.Lock()
 	for host := range c.served {

@@ -59,6 +59,12 @@ func certificate(ctx context.Context, k kubernetes.Interface, d dynamic.Interfac
 		spec["dnsNames"] = []string{dns}
 		spec["usages"] = []string{"server auth", "digital signature"}
 	}
+	if name == listener {
+		// Running supervisors keep the leaf they loaded at start. Overlap
+		// old and new leaves so owners can restart before expiry (OSG-SVCX-26).
+		spec["duration"] = listenerCertificateDuration
+		spec["renewBefore"] = listenerCertificateRenewBefore
+	}
 	if err := apply(ctx, d, ns, "cert-manager.io", "certificates", "Certificate", name, spec); err != nil {
 		return nil, err
 	}

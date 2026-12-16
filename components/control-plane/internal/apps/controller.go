@@ -34,6 +34,7 @@ import (
 	"google.golang.org/grpc/credentials"
 
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
@@ -95,6 +96,9 @@ type controller struct {
 	exposure       map[string][2]string
 	served         map[string]bool
 	servedBy       map[string]string
+	// Served supervisor listener certificates (OSG-SVCX-26), by pod UID.
+	listenerProbe  ListenerProbe
+	listenerChecks map[types.UID]*listenerCheck
 }
 
 func roots(path string) (*x509.CertPool, error) {
@@ -416,6 +420,6 @@ func newController(ctx context.Context, kube kubernetes.Interface, cfg Config, c
 		return nil, nil, nil, errors.New("invalid Keycloak issuer")
 	}
 	admin := keycloak.NewAppsClient(serverURL, realm, cfg.AdminID, strings.TrimSpace(string(secret)), client)
-	c := &controller{restart: restart, managed: conn != nil, proxies: map[string]Gateway{}, disabled: map[string]bool{}, connected: map[string]bool{}, enabled: map[string]bool{}, public: map[string]string{}, kube: kube, domain: cfg.Domain, views: map[string][]route{}, verifiers: map[string]*oidc.IDTokenVerifier{}, records: map[string]routingRecord{}, exposure: map[string][2]string{}, served: map[string]bool{}, servedBy: map[string]string{}}
+	c := &controller{restart: restart, managed: conn != nil, proxies: map[string]Gateway{}, disabled: map[string]bool{}, connected: map[string]bool{}, enabled: map[string]bool{}, public: map[string]string{}, kube: kube, domain: cfg.Domain, views: map[string][]route{}, verifiers: map[string]*oidc.IDTokenVerifier{}, records: map[string]routingRecord{}, exposure: map[string][2]string{}, served: map[string]bool{}, servedBy: map[string]string{}, listenerProbe: newListenerProbe(kube), listenerChecks: map[types.UID]*listenerCheck{}}
 	return c, admin, keys, nil
 }

@@ -26,6 +26,7 @@ const (
 	ReasonUpstreamTLSMissing   = "upstream_tls_enforcement_unconfirmed"
 	ReasonRouteNotAccepted     = "application_route_not_accepted"
 	ReasonBackendApplyFailed   = "application_backend_unavailable"
+	ReasonListenerCertificate  = "supervisor_listener_certificate_unverified"
 )
 
 // EnvoyState is what the generated Envoy configuration of the application

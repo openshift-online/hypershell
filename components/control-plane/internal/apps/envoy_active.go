@@ -9,12 +9,9 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
-	"strconv"
 	"strings"
 
-	v1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/rest"
-	"k8s.io/client-go/transport/spdy"
 )
 
 // activeEnvoyConfig reads only active listener and cluster configuration.
@@ -22,38 +19,14 @@ import (
 // opened on the controller and Envoy's admin port stays on pod loopback.
 // Grant pods/portforward only in the dedicated application Gateway namespace.
 func activeEnvoyConfig(ctx context.Context, config *rest.Config, endpoint *url.URL) ([]byte, error) {
-	transport, upgrader, err := spdy.RoundTripperFor(config)
-	if err != nil {
-		return nil, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-	const protocol = "portforward.k8s.io"
-	conn, negotiated, err := spdy.Negotiate(upgrader, &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, req, protocol)
+	conn, err := dialPortForward(ctx, config, endpoint)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = conn.Close() }()
-	if negotiated != protocol {
-		return nil, errors.New("unexpected Kubernetes streaming protocol")
-	}
-	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	defer stop()
 	configs := []json.RawMessage{}
 	for n, resource := range []string{"dynamic_listeners", "dynamic_active_clusters", "dynamic_route_configs"} {
-		h := http.Header{}
-		h.Set(v1.StreamType, v1.StreamTypeError)
-		h.Set(v1.PortHeader, "15000")
-		h.Set(v1.PortForwardRequestIDHeader, strconv.Itoa(n))
-		errs, err := conn.CreateStream(h)
-		if err != nil {
-			return nil, err
-		}
-		_ = errs.Close()
-		h.Set(v1.StreamType, v1.StreamTypeData)
-		stream, err := conn.CreateStream(h)
+		stream, err := forwardStream(conn, 15000, n)
 		if err != nil {
 			return nil, err
 		}

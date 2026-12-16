@@ -15,6 +15,7 @@ import (
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	core "k8s.io/api/core/v1"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 type RestartSandbox func(context.Context, string, string, string, string, string, bool) (string, error)
@@ -23,6 +24,9 @@ type observedSupervisor struct {
 	name, id, version, image, pod string
 	restartAllowed                bool
 	listener                      bool
+	// certificate is the OSG-SVCX-26 reason a supervisor with the listener
+	// needs a same-image restart to load the renewed certificate.
+	certificate string
 }
 
 // digestID encodes the immutable OCI manifest in the durable restart
@@ -124,7 +128,10 @@ func (c *controller) supervisors(ctx context.Context, g Gateway) ([]observedSupe
 	checked := false
 	for i := range pods.Items {
 		if s, ok := identifySupervisor(&pods.Items[i], g); ok {
-			if !s.listener {
+			if s.listener {
+				s.certificate = c.listenerStateOf(types.UID(s.version)).restartReason()
+			}
+			if !s.listener || s.certificate != "" {
 				if !checked {
 					image = digestID(c.configuredSupervisorImage(ctx, g))
 					checked = true
@@ -180,7 +187,9 @@ func (c *controller) restartOne(ctx context.Context, g Gateway, cmd *pb.Supervis
 			out.State = "ready"
 			return
 		}
-		if s.version != uid || s.listener {
+		// A supervisor with the listener is restarted only to load a
+		// renewed listener certificate (OSG-SVCX-26).
+		if s.version != uid || (s.listener && s.certificate == "") {
 			out.State = "failed"
 			return
 		}
