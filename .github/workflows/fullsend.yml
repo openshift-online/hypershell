@@ -5,8 +5,10 @@
 #   plan  Resolve the items a trigger affects, apply the authorization gate,
 #         and route them with `fullsend dispatch` (read-only).
 #   item  One serialized job per item (SDLC-HOST-05): converge code state,
-#         select agents, create a gateway, run each agent with its role's
-#         GitHub App identity and keyless Vertex, and always remove the gateway.
+#         select agents, create a gateway as the imported PlatformServiceAccount
+#         fullsend-hosted (CI token broker, no stored secret), run each agent with
+#         its role's GitHub App identity and keyless Vertex, and always remove the
+#         gateway.
 #
 # Only the default-branch revision is checked out and executed (SDLC-HOST-01).
 name: Fullsend
@@ -38,7 +40,7 @@ permissions:
   pull-requests: read
   checks: read
   actions: read
-  id-token: write # GitHub OIDC: Keycloak exchange (gateway) and AWS STS (credentials)
+  id-token: write # GitHub OIDC: CI token broker (gateway, telemetry) and AWS STS (credentials)
 
 env:
   FULLSEND_VERSION: v0.55.0
@@ -177,14 +179,14 @@ jobs:
       MODE: ${{ matrix.mode }}
       FORCED_AGENT: ${{ matrix.agent }}
       KEY_DIR: ${{ github.workspace }}/../keys
-      # Keyless federation + gateway placement (SDLC-HOST-08).
+      # CI token broker identity + gateway placement (SDLC-HOST-08). The run acts
+      # as the imported PlatformServiceAccount FULLSEND_SERVICE_ACCOUNT; every
+      # HyperShell and gateway token comes from the broker on HYPERSHELL_API_URL.
       OPENSHELL_VERSION: ${{ vars.FULLSEND_OPENSHELL_VERSION || 'v0.1.11-rhaiv.1' }}
       HYPERSHELL_API_URL: ${{ vars.FULLSEND_API_URL || 'https://api.hyp0.infra.hypershell.app' }}
-      KEYCLOAK_URL: ${{ vars.FULLSEND_KEYCLOAK_URL || 'https://keycloak.hyp0.infra.hypershell.app' }}
-      REALM: ${{ vars.FULLSEND_REALM || 'hypershell' }}
+      FULLSEND_CI_PROVIDER: ${{ vars.FULLSEND_CI_PROVIDER || 'github-actions' }}
+      FULLSEND_SERVICE_ACCOUNT: ${{ vars.FULLSEND_SERVICE_ACCOUNT || 'fullsend-hosted' }}
       FLEET_AUD: ${{ vars.FULLSEND_FLEET_AUDIENCE || 'openshell-fleet' }}
-      REQUESTER: ${{ vars.FULLSEND_REQUESTER_CLIENT || 'ci-federation' }}
-      IDP_ALIAS: ${{ vars.FULLSEND_IDP_ALIAS || 'github-actions' }}
       GATEWAY_PLACEMENT: ${{ vars.FULLSEND_GATEWAY_PLACEMENT || 'network/public,provider/ibm' }}
       # Capability labels a gateway cluster must NOT advertise; a selector alone
       # does not exclude clusters with extra labels such as runtime/kata. "none" disables.
@@ -273,17 +275,27 @@ jobs:
           # github_provider.py prepare rewrites harness YAML.
           python3 -c 'import yaml' 2>/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq python3-yaml; }
 
-      - name: Create gateway + admin SA (keyless)
+      - name: Create gateway (CI token broker)
         if: steps.select.outputs.run == 'true'
         id: gw
         run: |
           set -euo pipefail
-          # Keyless exchange with retries for transient failures (keyless-exchange.sh).
+          # Management token from the CI token broker as FULLSEND_SERVICE_ACCOUNT
+          # (SDLC-HOST-08 step 1), retried on transient failures with a new GitHub
+          # OIDC token per attempt (ci-broker-exchange.sh). A 403 means the account
+          # is disabled or does not trust this run: fail before any gateway exists.
           relogin() {
-            local f="${RUNNER_TEMP}/kc-access"
-            bash .hypershell/execute-sdlc/keyless-exchange.sh "$f" || return 1
-            hsctl login --token-file "$f" --url "${HYPERSHELL_API_URL}" >/dev/null
+            local f="${RUNNER_TEMP}/hs-access" rc=0
+            CI_PROVIDER="${FULLSEND_CI_PROVIDER}" BROKER_AUDIENCE=hypershell-api BROKER_SERVICE_ACCOUNT="${FULLSEND_SERVICE_ACCOUNT}" \
+              bash .hypershell/execute-sdlc/ci-broker-exchange.sh "$f" || rc=$?
+            if [ "$rc" -eq 3 ]; then
+              echo "::error::the CI token broker refused the management token: the PlatformServiceAccount ${FULLSEND_SERVICE_ACCOUNT} is disabled or does not trust this run"
+              return 3
+            fi
+            [ "$rc" -eq 0 ] || return "$rc"
+            hsctl login --token-file "$f" --url "${HYPERSHELL_API_URL}" >/dev/null || { rm -f "$f"; return 1; }
             rm -f "$f"
+            login_at=$SECONDS
           }
           relogin
           GW_NAME="fs-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${ITEM}"
@@ -297,33 +309,39 @@ jobs:
           GW_ID="$(hsctl list gateways -o json | jq -r --arg n "$GW_NAME" '(.items//.)[] | select(.name==$n) | .id' | head -1)"
           [ -n "$GW_ID" ] || { echo "could not resolve gateway id" >&2; exit 1; }
           echo "name=$GW_NAME" >> "$GITHUB_OUTPUT"; echo "id=$GW_ID" >> "$GITHUB_OUTPUT"
-          sa_ok=false
+          # Wait for the gateway's route and OIDC client, then log the CLI in with a
+          # broker gateway token: the gateway ID as audience, same service account
+          # (SDLC-HOST-08 step 3). The run mints no gateway service account.
+          # A broker token lives at most 180s, so renew the management login at 120s.
+          # A broker refusal (exit 3) is final; other failures wait for the gateway.
+          ok=false
           for i in $(seq 1 40); do
-            if hsctl create serviceAccount --gateway-id "$GW_ID" --role openshell-admin \
-                 --name "${GW_NAME}-admin" --output-file "${RUNNER_TEMP}/gw-admin.json" 2>"${RUNNER_TEMP}/sa.err"; then
-              sa_ok=true; echo "admin SA minted at t=$((i*15))s"; break
+            if [ $((SECONDS - login_at)) -ge 120 ]; then
+              rc=0; relogin || rc=$?
+              if [ "$rc" -eq 3 ]; then exit 3; fi
             fi
-            grep -q "gateway_not_ready" "${RUNNER_TEMP}/sa.err" || { cat "${RUNNER_TEMP}/sa.err"; break; }
-            [ $((i % 8)) -eq 0 ] && { relogin || true; }
+            rc=0
+            if hsctl get gateway "$GW_ID" > "${RUNNER_TEMP}/gateway.json" 2>"${RUNNER_TEMP}/gw.err"; then
+              ${DISPATCH} gateway-login --gateway "$GW_NAME" --gateway-file "${RUNNER_TEMP}/gateway.json" 2>>"${RUNNER_TEMP}/gw.err" || rc=$?
+              if [ "$rc" -eq 0 ]; then ok=true; echo "gateway token issued at t=$((i*15))s"; break; fi
+              if [ "$rc" -eq 3 ]; then echo "::error::$(tail -n1 "${RUNNER_TEMP}/gw.err")"; exit 3; fi
+            fi
+            echo "  waiting for gateway ${GW_ID} (attempt ${i}/40): $(tail -n1 "${RUNNER_TEMP}/gw.err")"
             sleep 15
           done
-          [ "$sa_ok" = true ] || { echo "admin SA not minted" >&2; exit 1; }
+          [ "$ok" = true ] || { echo "::error::gateway ${GW_ID} did not become ready for a broker gateway token" >&2; exit 1; }
 
-      - name: openshell login (admin SA)
+      - name: Wait for the gateway to answer
         if: steps.select.outputs.run == 'true'
         env:
           GW_NAME: ${{ steps.gw.outputs.name }}
         run: |
           set -euo pipefail
-          ok=false
-          # The control plane realizes the new service-account client in Keycloak
-          # asynchronously; allow up to 5 minutes, and show why each attempt failed.
-          for i in $(seq 1 30); do
-            if ${DISPATCH} gateway-login --bundle "${RUNNER_TEMP}/gw-admin.json" --gateway "${GW_NAME}" >/dev/null; then ok=true; break; fi
-            echo "  waiting for the service-account token endpoint (attempt ${i}/30)..."; sleep 10
-          done
-          [ "$ok" = true ] || { echo "could not log in to the gateway" >&2; exit 1; }
+          # Each attempt renews the gateway token: it lives at most 180s.
           for i in $(seq 1 24); do
+            rc=0
+            ${DISPATCH} gateway-login --gateway "${GW_NAME}" --gateway-file "${RUNNER_TEMP}/gateway.json" >/dev/null || rc=$?
+            if [ "$rc" -eq 3 ]; then exit 3; fi
             openshell -g "${GW_NAME}" status >/dev/null 2>&1 && { echo "gateway answering at t=$((i*15))s"; break; }
             sleep 15
           done
@@ -334,6 +352,12 @@ jobs:
           GW_NAME: ${{ steps.gw.outputs.name }}
         run: |
           set -euo pipefail
+          # SDLC-HOST-08: a fresh broker gateway token, renewed in the background while
+          # the provider is configured (the loop starts renewing 120s from now).
+          ${DISPATCH} gateway-login --gateway "${GW_NAME}" --gateway-file "${RUNNER_TEMP}/gateway.json" >/dev/null
+          ${DISPATCH} gateway-login --gateway "${GW_NAME}" --gateway-file "${RUNNER_TEMP}/gateway.json" --loop 120 &
+          gw_login=$!
+          trap 'kill "${gw_login}" 2>/dev/null || true' EXIT
           python3 .hypershell/execute-sdlc/vertex_provider.py ensure --fullsend-dir .fullsend \
             --credentials-file "${HYPERSHELL_VERTEX_CREDENTIALS_FILE}" \
             --project "${ANTHROPIC_VERTEX_PROJECT_ID}" --region "${CLOUD_ML_REGION}" --gateway "${GW_NAME}"
@@ -378,8 +402,11 @@ jobs:
           export GITHUB_ISSUE_URL="${FULLSEND_WORK_ITEM_URL}"
           results=()
           rc=0
-          # SDLC-HOST-08: keep the gateway CLI login valid for long agent runs.
-          ${DISPATCH} gateway-login --bundle "${RUNNER_TEMP}/gw-admin.json" --gateway "${OPENSHELL_GATEWAY}" --loop 120 >/dev/null &
+          # SDLC-HOST-08: a fresh broker gateway token now (a refusal or an outage
+          # fails the step here), then renewed in the background every 120s (a
+          # broker token lives at most 180s) for long agent runs.
+          ${DISPATCH} gateway-login --gateway "${OPENSHELL_GATEWAY}" --gateway-file "${RUNNER_TEMP}/gateway.json" >/dev/null
+          ${DISPATCH} gateway-login --gateway "${OPENSHELL_GATEWAY}" --gateway-file "${RUNNER_TEMP}/gateway.json" --loop 120 &
           gw_login=$!
           trap 'kill "${gw_login}" 2>/dev/null || true' EXIT
           while IFS=$'\t' read -r agent role; do
@@ -505,9 +532,11 @@ jobs:
         if: always() && steps.gw.outputs.id != ''
         run: |
           set -euo pipefail
-          # Same retried exchange as gateway creation; a leaked gateway costs more than a slow teardown.
-          f="${RUNNER_TEMP}/kc-access"
-          if bash .hypershell/execute-sdlc/keyless-exchange.sh "$f"; then
+          # Same retried broker exchange as gateway creation (management token as
+          # FULLSEND_SERVICE_ACCOUNT); a leaked gateway costs more than a slow teardown.
+          f="${RUNNER_TEMP}/hs-access"
+          if CI_PROVIDER="${FULLSEND_CI_PROVIDER}" BROKER_AUDIENCE=hypershell-api BROKER_SERVICE_ACCOUNT="${FULLSEND_SERVICE_ACCOUNT}" \
+               bash .hypershell/execute-sdlc/ci-broker-exchange.sh "$f"; then
             hsctl login --token-file "$f" --url "${HYPERSHELL_API_URL}" >/dev/null
           fi
           rm -f "$f"
@@ -516,7 +545,7 @@ jobs:
 
       - name: Remove staged credentials (always)
         if: always()
-        run: rm -rf "${KEY_DIR}" "${RUNNER_TEMP}"/gh-* "${RUNNER_TEMP}/gw-admin.json" "${HOME}/.config/openshell"
+        run: rm -rf "${KEY_DIR}" "${RUNNER_TEMP}"/gh-* "${RUNNER_TEMP}/hs-access" "${RUNNER_TEMP}/gateway.json" "${HOME}/.config/openshell"
 
       - name: Summary
         if: always()
