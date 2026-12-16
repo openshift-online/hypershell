@@ -1128,6 +1128,9 @@ async function createReleaseBot({ canvasElement }: PlayContext) {
   const [createButton] = await canvas.findAllByRole("button", {
     name: "Create gateway service account",
   });
+  if (!createButton) {
+    throw new Error("Create gateway service account button was not found");
+  }
   await userEvent.click(createButton);
   const dialog = within(
     await body.findByRole("dialog", {
