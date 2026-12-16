@@ -269,14 +269,12 @@ func runsDigest(imageIDs []string, digest string) bool {
 	return false
 }
 
-// render applies ch to a copy of deployed and normalizes the result to the
-// JSON types Helm reads back, so equal values compare equal.
 // retryBase returns the last deployed revision when rel is a failed revision
 // whose chart is that revision's chart and whose values are exactly that
 // revision's values with ch applied: a failed attempt of ch. It returns nil
-// for every other release.
+// for every other release, and for a change that cannot move routing.
 func retryBase(rel *helm.DeployedRelease, ch Change) *helm.DeployedRelease {
-	if rel == nil || rel.Status != "failed" || rel.LastDeployed == nil || rel.LastDeployed.Status != helm.ReleaseStatusDeployed {
+	if !ch.RoutingMayChange || rel == nil || rel.Status != "failed" || rel.LastDeployed == nil || rel.LastDeployed.Status != helm.ReleaseStatusDeployed {
 		return nil
 	}
 	base := rel.LastDeployed
@@ -290,6 +288,8 @@ func retryBase(rel *helm.DeployedRelease, ch Change) *helm.DeployedRelease {
 	return base
 }
 
+// render applies ch to a copy of deployed and normalizes the result to the
+// JSON types Helm reads back, so equal values compare equal.
 func render(deployed map[string]interface{}, ch Change) (map[string]interface{}, error) {
 	values, err := deepCopy(deployed)
 	if err != nil {

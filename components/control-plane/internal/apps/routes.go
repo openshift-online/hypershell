@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"sync"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -62,6 +63,11 @@ type ingress struct {
 	// readiness publishes each cluster evaluation to the gateway reconciler
 	// (OSG-SVXT-02 precondition 3); nil publishes nothing.
 	readiness *Readiness
+	// grants caches the last known state of the namespace-scoped grants,
+	// so the 3-second route loop does not write RoleBindings on every pass
+	// (OSG-SVCX-27).
+	grantMu sync.Mutex
+	grants  map[string]grantState
 }
 
 // gatewayResult is the outcome of one gateway reconcile.
@@ -584,9 +590,6 @@ func (in *ingress) cleanup(ctx context.Context, live map[string]bool) error {
 			errs = append(errs, err)
 			if gvr == gvrEndpointSlice {
 				// Unknown EndpointSlices may still need the grant.
-				for gw := range granted {
-					blocked[gw] = true
-				}
 				blockAll = true
 			}
 			continue

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -25,7 +26,16 @@ const (
 	ProbeGrantRole = "hypershell-services-supervisor-probe"
 
 	defaultControllerServiceAccount = "hypershell-controller"
+
+	// A known grant state is reused for this long before the controller
+	// applies or reads the RoleBinding again.
+	grantCacheTTL = time.Minute
 )
+
+type grantState struct {
+	present bool
+	at      time.Time
+}
 
 var (
 	gvrRoleBinding = schema.GroupVersionResource{Group: "rbac.authorization.k8s.io", Version: "v1", Resource: "rolebindings"}
@@ -68,8 +78,32 @@ func buildGrant(cfg Config, g Gateway, role string) (*unstructured.Unstructured,
 	}), nil
 }
 
+// cachedGrant reports whether the binding is known to be in state present
+// within grantCacheTTL.
+func (in *ingress) cachedGrant(key string, present bool) bool {
+	in.grantMu.Lock()
+	defer in.grantMu.Unlock()
+	s, ok := in.grants[key]
+	return ok && s.present == present && time.Since(s.at) < grantCacheTTL
+}
+
+func (in *ingress) recordGrant(key string, present, known bool) {
+	in.grantMu.Lock()
+	defer in.grantMu.Unlock()
+	if !known {
+		delete(in.grants, key)
+		return
+	}
+	if in.grants == nil {
+		in.grants = map[string]grantState{}
+	}
+	in.grants[key] = grantState{present: present, at: time.Now()}
+}
+
 // ensureGrant creates or repairs role's binding for g before the first
-// write or pod stream that needs it.
+// write or pod stream that needs it. A binding applied within grantCacheTTL is
+// not applied again; if someone deletes it meanwhile, the writes it allows
+// fail and the routes are withheld until the next apply (fail closed).
 func (in *ingress) ensureGrant(ctx context.Context, g Gateway, role string) error {
 	if in.d == nil {
 		return errors.New("no Kubernetes client")
@@ -78,9 +112,15 @@ func (in *ingress) ensureGrant(ctx context.Context, g Gateway, role string) erro
 	if err != nil {
 		return err
 	}
+	key := o.GetNamespace() + "/" + role
+	if in.cachedGrant(key, true) {
+		return nil
+	}
 	if _, err := in.apply(ctx, gvrRoleBinding, o); err != nil {
+		in.recordGrant(key, false, false)
 		return fmt.Errorf("grant %s: %w", role, err)
 	}
+	in.recordGrant(key, true, true)
 	return nil
 }
 
@@ -94,7 +134,16 @@ func (in *ingress) removeGrant(ctx context.Context, g Gateway, role string) erro
 	if !ok {
 		return nil
 	}
-	return in.remove(ctx, gvrRoleBinding, ns, grantName(role, in.cfg.SystemNamespace))
+	key := ns + "/" + role
+	if in.cachedGrant(key, false) {
+		return nil
+	}
+	if err := in.remove(ctx, gvrRoleBinding, ns, grantName(role, in.cfg.SystemNamespace)); err != nil {
+		in.recordGrant(key, false, false)
+		return err
+	}
+	in.recordGrant(key, false, true)
+	return nil
 }
 
 // releaseEndpointGrant removes the EndpointSlice grant once the gateway

@@ -476,18 +476,22 @@ func TestBoundOffline(t *testing.T) {
 		name              string
 		state             listenerState
 		verified, failing time.Time
+		podSide           bool
 		want              listenerState
 	}{
-		{"recent cached current", listenerCurrent, recent, recent, listenerCurrent},
-		{"recent cached renewed", listenerRenewed, recent, recent, listenerRenewed},
-		{"old cached current", listenerCurrent, old, recent, listenerInvalid},
-		{"cached without handshake", listenerRenewed, time.Time{}, recent, listenerInvalid},
-		{"new failures", listenerUnknown, time.Time{}, recent, listenerUnknown},
-		{"lasting failures", listenerUnknown, time.Time{}, old, listenerInvalid},
-		{"invalid stays", listenerInvalid, recent, recent, listenerInvalid},
+		{"recent cached current", listenerCurrent, recent, recent, true, listenerCurrent},
+		{"recent cached renewed", listenerRenewed, recent, recent, true, listenerRenewed},
+		{"old cached current", listenerCurrent, old, recent, true, listenerInvalid},
+		{"cached without handshake", listenerRenewed, time.Time{}, recent, true, listenerInvalid},
+		{"new failures", listenerUnknown, time.Time{}, recent, true, listenerUnknown},
+		{"lasting failures", listenerUnknown, time.Time{}, old, true, listenerInvalid},
+		{"invalid stays", listenerInvalid, recent, recent, true, listenerInvalid},
+		{"old cached, controller side", listenerCurrent, old, recent, false, listenerUnknown},
+		{"lasting failures, controller side", listenerUnknown, time.Time{}, old, false, listenerUnknown},
+		{"recent cached, controller side", listenerCurrent, recent, recent, false, listenerCurrent},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := boundOffline(tc.state, tc.verified, tc.failing, now); got != tc.want {
+			if got := boundOffline(tc.state, tc.verified, tc.failing, now, tc.podSide); got != tc.want {
 				t.Fatalf("state %s, want %s", got, tc.want)
 			}
 		})
@@ -517,8 +521,11 @@ func TestListenerFailuresBecomeInvalid(t *testing.T) {
 	ca := newTestIssuer(t)
 	served := ca.leaf(t, "*."+testDomain, time.Now().Add(60*24*time.Hour))
 	trust := &core.Secret{ObjectMeta: meta.ObjectMeta{Namespace: g.GatewayNamespace, Name: listener}, Data: map[string][]byte{"tls.crt": pemCert(served.Leaf), "ca.crt": pemCert(ca.cert)}}
-	var fail atomic.Bool
+	var fail, denied atomic.Bool
 	c := &controller{kube: fake.NewSimpleClientset(ns, p, trust), listenerProbe: func(context.Context, *core.Pod, string, *x509.CertPool) ([]*x509.Certificate, error) {
+		if denied.Load() {
+			return nil, errors.Join(errListenerStream, errors.New("pods \"supervisor\" is forbidden"))
+		}
 		if fail.Load() {
 			return nil, errors.New("remote error: tls: internal error")
 		}
@@ -561,4 +568,21 @@ func TestListenerFailuresBecomeInvalid(t *testing.T) {
 	}
 	recheckListener(c, p.UID)
 	run(listenerInvalid)
+
+	// A denied pod stream is a controller-side fault: the host is withheld
+	// past the limit, but no restart is offered.
+	fail.Store(false)
+	recheckListener(c, p.UID)
+	run(listenerCurrent)
+	denied.Store(true)
+	recheckListener(c, p.UID)
+	run(listenerCurrent)
+	ageListener(c, p.UID, listenerCertificateOfflineMax)
+	run(listenerUnknown)
+	if c.listenerStateOf(p.UID).restartReason() != "" {
+		t.Fatal("restart offered for a controller-side failure")
+	}
+	if services, _ := c.verifiedServices(t.Context(), g, []route{r}, time.Now()); len(services) != 0 {
+		t.Fatal("host served past the offline limit after denied streams")
+	}
 }

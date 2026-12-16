@@ -109,6 +109,11 @@ var listenerSlots = make(chan struct{}, 8)
 // exchange was rejected, as opposed to a check that could not run.
 var errListenerVerification = errors.New("supervisor listener certificate rejected")
 
+// errListenerStream marks a pod stream that could not be opened, for example
+// one that the API server denies. The fault is on the controller side, so it
+// never leads to a restart offer.
+var errListenerStream = errors.New("supervisor pod stream unavailable")
+
 // classifyListener compares the served leaf with the current listener leaf.
 func classifyListener(served *x509.Certificate, current []byte, now time.Time) listenerState {
 	if served == nil || len(current) == 0 {
@@ -218,13 +223,16 @@ func (c *controller) checkListener(ctx context.Context, g Gateway, podName strin
 	// handshake: the pod completed a handshake that was classified.
 	// settled: the failure says nothing about the pod (it is gone, or the
 	// gateway has no trust material), so it never escalates to invalid.
-	var handshake, settled bool
+	// local: the check failed on the controller side (trust material or pod
+	// unreadable, pod stream not opened); a restart would not help.
+	var handshake, settled, local bool
 	switch {
 	case errors.Is(err, errListenerMaterialMissing):
 		// Nothing verifies without a trust root: withhold and forget.
 		chain = nil
 		settled = true
 	case err != nil:
+		local = true
 		if chain != nil {
 			state = reverifyListener(ctx, g, chain, verifiedSNI, nil, nil, previous)
 		}
@@ -232,7 +240,7 @@ func (c *controller) checkListener(ctx context.Context, g Gateway, podName strin
 		probeCtx, cancel := context.WithTimeout(ctx, listenerCertificateTimeout)
 		var served []*x509.Certificate
 		var gone bool
-		state, served, gone = c.probeListener(probeCtx, g, podName, uid, sni, current, pool)
+		state, served, gone, local = c.probeListener(probeCtx, g, podName, uid, sni, current, pool)
 		cancel()
 		handshake = served != nil || state == listenerInvalid
 		if gone {
@@ -258,7 +266,7 @@ func (c *controller) checkListener(ctx context.Context, g Gateway, podName strin
 			check.failingSince = now
 		}
 		if !handshake && !settled {
-			state = boundOffline(state, check.verifiedAt, check.failingSince, now)
+			state = boundOffline(state, check.verifiedAt, check.failingSince, now, !local)
 		}
 		if check.state != state {
 			slog.InfoContext(ctx, "Supervisor listener certificate checked", "gateway", g.Name, "pod", podName, "state", state.String())
@@ -272,29 +280,30 @@ func (c *controller) checkListener(ctx context.Context, g Gateway, podName strin
 }
 
 // probeListener returns the state and the verified chain of one handshake.
-// gone reports that the pod no longer is the supervisor that was routed.
-func (c *controller) probeListener(ctx context.Context, g Gateway, podName string, uid types.UID, sni string, current []byte, pool *x509.CertPool) (state listenerState, chain []*x509.Certificate, gone bool) {
+// gone reports that the pod no longer is the supervisor that was routed;
+// local reports a failure on the controller side.
+func (c *controller) probeListener(ctx context.Context, g Gateway, podName string, uid types.UID, sni string, current []byte, pool *x509.CertPool) (state listenerState, chain []*x509.Certificate, gone, local bool) {
 	pod, err := c.kube.CoreV1().Pods(g.Namespace).Get(ctx, podName, meta.GetOptions{})
 	if apierrors.IsNotFound(err) || (err == nil && pod.UID != uid) {
-		return listenerUnknown, nil, true
+		return listenerUnknown, nil, true, false
 	}
 	if err != nil {
 		slog.WarnContext(ctx, "Supervisor listener certificate check will retry", "gateway", g.Name, "pod", podName, "error", err)
-		return listenerUnknown, nil, false
+		return listenerUnknown, nil, false, true
 	}
 	if _, ok := identifySupervisor(pod, g); !ok {
-		return listenerUnknown, nil, true
+		return listenerUnknown, nil, true, false
 	}
 	served, err := c.listenerProbe(ctx, pod, sni, pool)
 	if errors.Is(err, errListenerVerification) {
 		slog.WarnContext(ctx, "Supervisor serves a listener certificate that fails verification", "gateway", g.Name, "pod", podName, "error", err)
-		return listenerInvalid, nil, false
+		return listenerInvalid, nil, false, false
 	}
 	if err != nil || len(served) == 0 {
 		slog.WarnContext(ctx, "Supervisor listener certificate check will retry", "gateway", g.Name, "pod", podName, "error", err)
-		return listenerUnknown, nil, false
+		return listenerUnknown, nil, false, errors.Is(err, errListenerStream)
 	}
-	return classifyListener(served[0], current, time.Now()), served, false
+	return classifyListener(served[0], current, time.Now()), served, false, false
 }
 
 // errListenerMaterialMissing reports that the listener Secret, its current
@@ -347,19 +356,22 @@ func reverifyListener(ctx context.Context, g Gateway, chain []*x509.Certificate,
 	return classifyListener(leaf, current, now)
 }
 
-// boundOffline limits how long a pod whose handshakes fail keeps its result.
+// boundOffline limits how long a pod whose checks fail keeps its result.
 // A re-verified cached chain serves for listenerCertificateOfflineMax after
 // the last completed handshake. After that, and for a pod whose checks have
-// failed that long, the pod is invalid: its routes stay withheld and the
-// owner is offered a restart (OSG-SVCX-26.06).
-func boundOffline(state listenerState, verifiedAt, failingSince time.Time, now time.Time) listenerState {
+// failed that long, its routes stay withheld. When the last failure reached
+// the pod (podSide), the pod is invalid and the owner is offered a restart;
+// a controller-side failure leaves it unknown (OSG-SVCX-26.06).
+func boundOffline(state listenerState, verifiedAt, failingSince time.Time, now time.Time, podSide bool) listenerState {
+	lasting := state.serves() && (verifiedAt.IsZero() || now.Sub(verifiedAt) >= listenerCertificateOfflineMax) ||
+		state == listenerUnknown && !failingSince.IsZero() && now.Sub(failingSince) >= listenerCertificateOfflineMax
 	switch {
-	case state.serves() && (verifiedAt.IsZero() || now.Sub(verifiedAt) >= listenerCertificateOfflineMax):
-		return listenerInvalid
-	case state == listenerUnknown && !failingSince.IsZero() && now.Sub(failingSince) >= listenerCertificateOfflineMax:
+	case !lasting:
+		return state
+	case podSide:
 		return listenerInvalid
 	}
-	return state
+	return listenerUnknown
 }
 
 func (s listenerState) String() string {
@@ -407,7 +419,7 @@ var newListenerProbe = func(kube kubernetes.Interface) ListenerProbe {
 func servedListenerCertificate(ctx context.Context, config *rest.Config, endpoint *url.URL, sni string, roots *x509.CertPool) ([]*x509.Certificate, error) {
 	conn, done, err := dialPortForward(ctx, config, endpoint)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(errListenerStream, err)
 	}
 	defer done()
 	stream, err := forwardStream(conn, supervisorPort, 0)

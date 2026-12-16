@@ -235,7 +235,7 @@ func TestProbeGrantAndScope(t *testing.T) {
 	var probed []string
 	c := &controller{kube: kube, listenerProbe: func(_ context.Context, pod *core.Pod, _ string, _ *x509.CertPool) ([]*x509.Certificate, error) {
 		mu.Lock()
-		probed = append(probed, pod.Namespace+"/"+pod.Name)
+		probed = append(probed, string(pod.UID))
 		mu.Unlock()
 		return []*x509.Certificate{served.Leaf}, nil
 	}}
@@ -284,9 +284,9 @@ func TestProbeGrantAndScope(t *testing.T) {
 		}
 	}
 	mu.Lock()
-	for _, name := range probed {
-		if name != g.Namespace+"/"+p.Name {
-			t.Fatalf("probed %s", name)
+	for _, uid := range probed {
+		if uid != string(p.UID) && uid != "new" {
+			t.Fatalf("probed pod %s", uid)
 		}
 	}
 	mu.Unlock()
@@ -472,5 +472,48 @@ func TestGrantAdmissionPolicy(t *testing.T) {
 		if !strings.Contains(rules, want) {
 			t.Fatalf("policy lacks %s", want)
 		}
+	}
+}
+
+// A grant applied within the cache window is not applied again, a failed
+// apply is not cached, and a removal is applied after an ensure.
+// Verifies: OSG-SVCX-27.01
+func TestGrantCache(t *testing.T) {
+	g := testGateway()
+	k := newCluster(t)
+	in := &ingress{cfg: testConfig(), d: k}
+	applies := func() int {
+		n := 0
+		for _, w := range k.writes() {
+			if strings.HasPrefix(w, "apply rolebindings/") {
+				n++
+			}
+		}
+		return n
+	}
+	k.fail = func(resource, _ string) bool { return resource == "rolebindings" }
+	if err := in.ensureGrant(t.Context(), g, EndpointGrantRole); err == nil {
+		t.Fatal("failed apply reported success")
+	}
+	k.fail = nil
+	for range 3 {
+		if err := in.ensureGrant(t.Context(), g, EndpointGrantRole); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := applies(); n != 2 {
+		t.Fatalf("applied %d times, want the failed apply and one more", n)
+	}
+	if err := in.removeGrant(t.Context(), g, EndpointGrantRole); err != nil {
+		t.Fatal(err)
+	}
+	if grantFor(t, k, g.GatewayNamespace, EndpointGrantRole) != nil {
+		t.Fatal("grant kept after removal")
+	}
+	if err := in.ensureGrant(t.Context(), g, EndpointGrantRole); err != nil {
+		t.Fatal(err)
+	}
+	if grantFor(t, k, g.GatewayNamespace, EndpointGrantRole) == nil {
+		t.Fatal("grant not applied again after removal")
 	}
 }
