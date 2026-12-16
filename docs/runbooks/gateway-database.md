@@ -99,6 +99,13 @@ refresh.
    >
    > Re-check this behavior when bumping OpenShell, since a different sqlx version
    > could change it.
+   >
+   > **Upstream fix proposed.** [ai-openshell/openshell#6626](https://github.com/ai-openshell/openshell/issues/6626)
+   > proposes an opt-in gateway setting, `database_tls_reload_interval_seconds`.
+   > It re-reads the `sslrootcert` file at that interval and applies a changed
+   > bundle to new connections without a restart. Until an OpenShell release with
+   > it is pinned here, and the controller sets it on gateways, keep the restarts in
+   > this step and in step 6.
 
    > **Possible automation (not implemented).** The controller could do the restart
    > itself: stamp a hash of the admin CA bundle on the gateway pod template as an
