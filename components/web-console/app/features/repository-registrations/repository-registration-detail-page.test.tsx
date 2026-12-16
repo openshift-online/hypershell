@@ -169,7 +169,7 @@ const ownersNote =
 
 function newFileLink(): HTMLElement {
   return screen.getByRole("link", {
-    name: "Create the file on GitHub (opens in a new tab)",
+    name: "Create the file on GitHub: .hypershell/registration.yaml (opens in a new tab)",
   });
 }
 
@@ -656,7 +656,7 @@ describe("RepositoryRegistrationDetailPage", () => {
     expect(await screen.findByText("Invalid file")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Copy the entry" })).toBeTruthy();
     const editLink = screen.getByRole("link", {
-      name: "Edit the file on GitHub (opens in a new tab)",
+      name: "Edit the file on GitHub: .hypershell/registration.yaml (opens in a new tab)",
     });
     expect(editLink.getAttribute("href")).toBe(
       "https://github.com/acme/app/edit/main/.hypershell/registration.yaml",
@@ -680,7 +680,7 @@ describe("RepositoryRegistrationDetailPage", () => {
     );
     renderPage();
     const viewLink = await screen.findByRole("link", {
-      name: "View the file on GitHub (opens in a new tab)",
+      name: "View the file on GitHub: .hypershell/registration.yaml (opens in a new tab)",
     });
     expect(viewLink.getAttribute("href")).toBe(
       "https://github.com/acme/app/blob/release/2.x/.hypershell/registration.yaml",
@@ -688,7 +688,7 @@ describe("RepositoryRegistrationDetailPage", () => {
     expect(viewLink.getAttribute("target")).toBe("_blank");
     expect(viewLink.getAttribute("rel")).toBe("noopener noreferrer");
     const editLink = screen.getByRole("link", {
-      name: "Edit the file on GitHub (opens in a new tab)",
+      name: "Edit the file on GitHub: .hypershell/registration.yaml (opens in a new tab)",
     });
     expect(editLink.getAttribute("href")).toBe(
       "https://github.com/acme/app/edit/release/2.x/.hypershell/registration.yaml",
@@ -720,13 +720,13 @@ describe("RepositoryRegistrationDetailPage", () => {
     ).toBeTruthy();
     expect(screen.getByText(".hypershell/registration.yaml")).toBeTruthy();
     const viewLink = screen.getByRole("link", {
-      name: "View the file on GitHub (opens in a new tab)",
+      name: "View the file on GitHub: .hypershell/registration.yaml (opens in a new tab)",
     });
     expect(viewLink.getAttribute("href")).toBe(
       `https://github.com/acme/app/blob/${commit}/.hypershell/registration.yaml`,
     );
     const editLink = screen.getByRole("link", {
-      name: "Edit the file on GitHub (opens in a new tab)",
+      name: "Edit the file on GitHub: .hypershell/registration.yaml (opens in a new tab)",
     });
     expect(editLink.getAttribute("href")).toBe(
       "https://github.com/acme/app/edit/main/.hypershell/registration.yaml",
@@ -741,7 +741,7 @@ describe("RepositoryRegistrationDetailPage", () => {
     renderPage();
     expect(
       await screen.findByRole("link", {
-        name: "Create the file on GitHub (opens in a new tab)",
+        name: "Create the file on GitHub: .hypershell/registration.yaml (opens in a new tab)",
       }),
     ).toBeTruthy();
     expect(

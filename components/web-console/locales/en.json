@@ -8291,6 +8291,10 @@
     "defaultMessage": "GitHub opens a new .hypershell/registration.yaml on the default branch with the file content filled in. Commit the file.",
     "description": "Helper text of the new-file link in step 1."
   },
+  "app.repositories.guidance.registrationFileLink": {
+    "defaultMessage": "{label}: {path} (opens in a new tab)",
+    "description": "Accessible name of a link that creates, views, or edits the registration file on GitHub and opens in a new tab. label is the visible link text; path is the repository path of the registration file and is data."
+  },
   "app.repositories.guidance.stepCreateFile": {
     "defaultMessage": "Create the registration file on GitHub.",
     "description": "Title of step 1 of the add-the-file guidance."
@@ -8908,8 +8912,8 @@
     "description": "Visible text of the link that opens the declaring file for editing on the default branch of the repository."
   },
   "app.repositorySourceFile.editFileAriaLabel": {
-    "defaultMessage": "Edit file {fileName} in the repository (opens in a new tab)",
-    "description": "Accessible name of the link that opens the declaring file for editing on the default branch. fileName is the file name and is data."
+    "defaultMessage": "Edit file {path} in the repository (opens in a new tab)",
+    "description": "Accessible name of the link that opens the declaring file for editing on the default branch. path is the repository-relative path of the file and is data."
   },
   "app.repositorySourceFile.noDeclaringFile": {
     "defaultMessage": "No file of the repository declares this resource, for example because a remote base or a generator produces it.",
@@ -8920,8 +8924,8 @@
     "description": "Visible text of the link that opens the declaring file at the imported commit in the repository."
   },
   "app.repositorySourceFile.viewFileAriaLabel": {
-    "defaultMessage": "View file {fileName} in the repository (opens in a new tab)",
-    "description": "Accessible name of the link that opens the declaring file at the imported commit. fileName is the file name and is data."
+    "defaultMessage": "View file {path} in the repository (opens in a new tab)",
+    "description": "Accessible name of the link that opens the declaring file at the imported commit. path is the repository-relative path of the file and is data."
   },
   "app.repositorySourceFile.viewImportRoot": {
     "defaultMessage": "View import root",

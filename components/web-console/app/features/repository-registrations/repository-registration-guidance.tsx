@@ -184,8 +184,9 @@ function ViewFileLink({ href }: Readonly<{ href: string }>) {
   const intl = useIntl();
   return (
     <ExternalLink
-      ariaLabel={intl.formatMessage(messages.externalLinkName, {
+      ariaLabel={intl.formatMessage(messages.registrationFileLinkName, {
         label: intl.formatMessage(messages.openViewFile),
+        path: registrationFilePath,
       })}
       href={href}
     >
@@ -202,8 +203,9 @@ function EditFileLink({
   const intl = useIntl();
   return (
     <ExternalLink
-      ariaLabel={intl.formatMessage(messages.externalLinkName, {
+      ariaLabel={intl.formatMessage(messages.registrationFileLinkName, {
         label: intl.formatMessage(messages.openEditFile),
+        path: registrationFilePath,
       })}
       href={href}
       variant={variant}
@@ -380,9 +382,13 @@ export function RepositoryRegistrationGuidance({
               <StepBody>
                 <FlexItem>
                   <ExternalLink
-                    ariaLabel={intl.formatMessage(messages.externalLinkName, {
-                      label: intl.formatMessage(messages.openNewFile),
-                    })}
+                    ariaLabel={intl.formatMessage(
+                      messages.registrationFileLinkName,
+                      {
+                        label: intl.formatMessage(messages.openNewFile),
+                        path: registrationFilePath,
+                      },
+                    )}
                     href={newFileLink}
                     variant="primary"
                   >

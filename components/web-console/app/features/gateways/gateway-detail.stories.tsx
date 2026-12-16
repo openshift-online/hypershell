@@ -904,7 +904,7 @@ export const CiTrustRepositoryManagedSourceFile: Story = {
     );
     await expect(
       await canvas.findByRole("link", {
-        name: "View file fullsend-main-ci-trust.yaml in the repository (opens in a new tab)",
+        name: "View file .hypershell/platform/fullsend-main-ci-trust.yaml in the repository (opens in a new tab)",
       }),
     ).toHaveAttribute(
       "href",
@@ -912,7 +912,7 @@ export const CiTrustRepositoryManagedSourceFile: Story = {
     );
     await expect(
       canvas.getByRole("link", {
-        name: "Edit file fullsend-main-ci-trust.yaml in the repository (opens in a new tab)",
+        name: "Edit file .hypershell/platform/fullsend-main-ci-trust.yaml in the repository (opens in a new tab)",
       }),
     ).toHaveAttribute(
       "href",

@@ -168,14 +168,14 @@ describe("RepositoryRegistrationDeleteModal source files", () => {
       within(gateway).getByText(".hypershell/gateways/payments-gw-1.yaml"),
     ).toBeTruthy();
     const view = within(gateway).getByRole("link", {
-      name: "View file payments-gw-1.yaml in the repository (opens in a new tab)",
+      name: "View file .hypershell/gateways/payments-gw-1.yaml in the repository (opens in a new tab)",
     });
     expect(view.getAttribute("href")).toBe(
       `${base}/blob/${commit}/.hypershell/gateways/payments-gw-1.yaml`,
     );
     expect(view.getAttribute("target")).toBe("_blank");
     const edit = within(gateway).getByRole("link", {
-      name: "Edit file payments-gw-1.yaml in the repository (opens in a new tab)",
+      name: "Edit file .hypershell/gateways/payments-gw-1.yaml in the repository (opens in a new tab)",
     });
     expect(edit.getAttribute("href")).toBe(
       `${base}/edit/main/.hypershell/gateways/payments-gw-1.yaml`,

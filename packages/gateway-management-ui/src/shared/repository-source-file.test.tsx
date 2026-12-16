@@ -13,7 +13,6 @@ const editUrl = `${base}/edit/main/${path}`;
 
 const fileLinks: RepositorySourceLinks = {
   editUrl,
-  fileName: "fullsend-hosted-psa.yaml",
   kind: "file",
   path,
   viewUrl,
@@ -58,17 +57,17 @@ describe("RepositorySourceFile", () => {
   });
 
   // Verifies: WEB-UIEX-10.01
-  it("names the action, the file name, and the new tab", () => {
+  it("names the action, the file path, and the new tab", () => {
     renderLinks(fileLinks);
 
     expect(
       screen.getByRole("link", {
-        name: "View file fullsend-hosted-psa.yaml in the repository (opens in a new tab)",
+        name: "View file .hypershell/base/platform/fullsend-hosted-psa.yaml in the repository (opens in a new tab)",
       }),
     ).toBeTruthy();
     expect(
       screen.getByRole("link", {
-        name: "Edit file fullsend-hosted-psa.yaml in the repository (opens in a new tab)",
+        name: "Edit file .hypershell/base/platform/fullsend-hosted-psa.yaml in the repository (opens in a new tab)",
       }),
     ).toBeTruthy();
   });

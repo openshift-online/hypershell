@@ -397,6 +397,7 @@ components:
         - counts
         - gateways
         - platform_service_accounts
+        - sources
         - registered_ci_trusts
       properties:
         total:

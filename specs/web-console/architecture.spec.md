@@ -985,7 +985,8 @@ take its links from it. It SHALL take only the `Repository` fields that the rule
 `import_path`, `verified_commit_sha`) and the `source_path` and `source_commit_sha` of the
 resource, and SHALL return typed links: view the file, edit the file, or view the import
 root, each with its URL, or none. It SHALL write each path segment and ref with `Encode`
-and `Path` of PLAT-DATA-45. It SHALL parse each result and return none for a URL that is
+and `Path` of PLAT-DATA-45, and SHALL apply the "Import root" and "Segments" rules of
+PLAT-DATA-11 ("Source links"). It SHALL parse each result and return none for a URL that is
 not `https`, has user information, or has a host other than `github.com` for `provider`
 `github` or the host of `url` for `provider` `forgejo`. The GitHub base SHALL come from
 the external link registry (`gitHub`), so that browser source has no other forge URL
@@ -1018,8 +1019,9 @@ the message; they never replace it.
 link SHALL use the external-link treatment of WEB-PSA-10: the PatternFly inline link
 button rendered as an anchor, a new browser tab with `noopener` and `noreferrer`, the
 external-link icon (`foundations/icon-status-tokens.md`, `ExternalLinkAltIcon`), and an
-accessible name that names the action, the file name (or the import root), and that the
-link opens in a new tab. The view link SHALL come before the edit link, in the reading
+accessible name that names the action, the repository-relative path of the file (or
+the import root), and that the link opens in a new tab, so that the links of two files
+with the same file name in different directories have different names. The view link SHALL come before the edit link, in the reading
 order and the focus order. One shared presentation component that
 `packages/gateway-management-ui` exports SHALL render the path and the links of an
 imported resource in every place (WEB-PSA-25, WEB-CIT-06, WEB-REPO-15). It SHALL take

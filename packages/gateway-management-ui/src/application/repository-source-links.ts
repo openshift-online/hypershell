@@ -44,10 +44,8 @@ export type RepositorySourceLinks =
   | {
       /** The edit link on the default branch, or null. */
       editUrl: string | null;
-      /** The last segment of `path`, for accessible names. */
-      fileName: string;
       kind: "file";
-      /** The repository-relative path, shown as text. */
+      /** The repository-relative path, shown as text and in link names. */
       path: string;
       /** The view link at the imported commit, or null. */
       viewUrl: string | null;
@@ -77,6 +75,7 @@ export const registrationFilePath = ".hypershell/registration.yaml";
 const verifiedImportRoot = ".hypershell";
 const githubHost = "github.com";
 const commitSha = /^[0-9a-fA-F]{40}$/u;
+const unsafeSegments = new Set(["", ".", ".."]);
 const fullNamePart = /^[A-Za-z0-9._-]{1,100}$/u;
 const utf8 = new TextEncoder();
 
@@ -207,15 +206,12 @@ interface ViewRef {
   ref: string;
 }
 
-function viewRefOf(
-  sourceCommitSha: string,
-  repository: RepositoryLinkContext,
-): ViewRef | null {
+function viewRefOf(sourceCommitSha: string, branch: string): ViewRef | null {
   if (commitSha.test(sourceCommitSha)) {
     return { kind: "commit", ref: sourceCommitSha };
   }
-  if (repository.forgeDefaultBranch !== "") {
-    return { kind: "branch", ref: repository.forgeDefaultBranch };
+  if (branch !== "") {
+    return { kind: "branch", ref: branch };
   }
   return null;
 }
@@ -247,13 +243,35 @@ function editUrlOf(base: ForgeBase, branch: string, path: string): string {
   return `${base.base}/${segment}/${encodeForgePath(branch)}/${encodeForgePath(path)}`;
 }
 
-/** The import root of PLAT-DATA-11 ("Source links"). */
+/**
+ * The import root of PLAT-DATA-11 ("Source links", "Import root"): the legacy
+ * `import_path` or `.hypershell`, without a leading or trailing `/`, and
+ * `.hypershell` when that is empty. It is the subtree that the import reads.
+ */
 export function repositoryImportRoot(
   repository: RepositoryLinkContext,
 ): string {
-  return repository.importSource === "legacy"
-    ? repository.importPath
-    : verifiedImportRoot;
+  if (repository.importSource !== "legacy") {
+    return verifiedImportRoot;
+  }
+  const root = trimSlashes(repository.importPath);
+  return root === "" ? verifiedImportRoot : root;
+}
+
+function trimSlashes(value: string): string {
+  return value.replace(/^\/+/u, "").replace(/\/+$/u, "");
+}
+
+/**
+ * Whether a source path, import root, or branch can be part of a link
+ * (PLAT-DATA-11, "Source links", "Segments"): not empty, no empty, `.`, or `..`
+ * segment, and no `\`.
+ */
+function isSafeForgePath(value: string): boolean {
+  if (value === "" || value.includes("\\")) {
+    return false;
+  }
+  return value.split("/").every((segment) => !unsafeSegments.has(segment));
 }
 
 /**
@@ -269,33 +287,34 @@ export function buildRepositorySourceLinks(
   if (base === null) {
     return { kind: "none" };
   }
-  const ref = viewRefOf(source.sourceCommitSha, repository);
+  const branch = isSafeForgePath(repository.forgeDefaultBranch)
+    ? repository.forgeDefaultBranch
+    : "";
+  const ref = viewRefOf(source.sourceCommitSha, branch);
   if (source.sourcePath !== "") {
+    if (!isSafeForgePath(source.sourcePath)) {
+      return { kind: "none" };
+    }
     const viewUrl =
       ref === null
         ? null
         : safeUrl(viewUrlOf(base, ref, source.sourcePath), base.host);
     const editUrl =
-      repository.forgeDefaultBranch === ""
+      branch === ""
         ? null
-        : safeUrl(
-            editUrlOf(base, repository.forgeDefaultBranch, source.sourcePath),
-            base.host,
-          );
+        : safeUrl(editUrlOf(base, branch, source.sourcePath), base.host);
     if (viewUrl === null && editUrl === null) {
       return { kind: "none" };
     }
-    const segments = source.sourcePath.split("/");
     return {
       editUrl,
-      fileName: segments[segments.length - 1] ?? source.sourcePath,
       kind: "file",
       path: source.sourcePath,
       viewUrl,
     };
   }
   const importRoot = repositoryImportRoot(repository);
-  if (ref === null || importRoot === "") {
+  if (ref === null || !isSafeForgePath(importRoot)) {
     return { kind: "none" };
   }
   const viewUrl = safeUrl(treeUrlOf(base, ref, importRoot), base.host);
@@ -338,7 +357,7 @@ export function buildRegistrationFileLinks(
         githubHost,
       )
     : null;
-  if (input.forgeDefaultBranch === "") {
+  if (!isSafeForgePath(input.forgeDefaultBranch)) {
     return { ...none, viewAtVerifiedCommitUrl };
   }
   const branch = encodeForgePath(input.forgeDefaultBranch);

@@ -29,10 +29,9 @@ const messages = defineMessages({
   },
   viewFileAriaLabel: {
     id: "app.repositorySourceFile.viewFileAriaLabel",
-    defaultMessage:
-      "View file {fileName} in the repository (opens in a new tab)",
+    defaultMessage: "View file {path} in the repository (opens in a new tab)",
     description:
-      "Accessible name of the link that opens the declaring file at the imported commit. fileName is the file name and is data.",
+      "Accessible name of the link that opens the declaring file at the imported commit. path is the repository-relative path of the file and is data.",
   },
   editFile: {
     id: "app.repositorySourceFile.editFile",
@@ -42,10 +41,9 @@ const messages = defineMessages({
   },
   editFileAriaLabel: {
     id: "app.repositorySourceFile.editFileAriaLabel",
-    defaultMessage:
-      "Edit file {fileName} in the repository (opens in a new tab)",
+    defaultMessage: "Edit file {path} in the repository (opens in a new tab)",
     description:
-      "Accessible name of the link that opens the declaring file for editing on the default branch. fileName is the file name and is data.",
+      "Accessible name of the link that opens the declaring file for editing on the default branch. path is the repository-relative path of the file and is data.",
   },
   viewImportRoot: {
     id: "app.repositorySourceFile.viewImportRoot",
@@ -144,7 +142,7 @@ export function RepositorySourceFile({ links }: RepositorySourceFileProps) {
         <FlexItem>
           <SourceLink
             ariaLabel={intl.formatMessage(messages.viewFileAriaLabel, {
-              fileName: links.fileName,
+              path: links.path,
             })}
             href={links.viewUrl}
           >
@@ -156,7 +154,7 @@ export function RepositorySourceFile({ links }: RepositorySourceFileProps) {
         <FlexItem>
           <SourceLink
             ariaLabel={intl.formatMessage(messages.editFileAriaLabel, {
-              fileName: links.fileName,
+              path: links.path,
             })}
             href={links.editUrl}
           >

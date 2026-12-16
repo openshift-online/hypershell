@@ -1234,9 +1234,9 @@ describe("PlatformServiceAccountDetailPage repository-managed accounts", () => {
     const sourcePath = ".hypershell/base/platform/fullsend-hosted-psa.yaml";
     const sourceCommitSha = "0123456789abcdef0123456789abcdef01234567";
     const viewName =
-      "View file fullsend-hosted-psa.yaml in the repository (opens in a new tab)";
+      "View file .hypershell/base/platform/fullsend-hosted-psa.yaml in the repository (opens in a new tab)";
     const editName =
-      "Edit file fullsend-hosted-psa.yaml in the repository (opens in a new tab)";
+      "Edit file .hypershell/base/platform/fullsend-hosted-psa.yaml in the repository (opens in a new tab)";
 
     function sourceAccount() {
       return repositoryAccount({

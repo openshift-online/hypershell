@@ -476,14 +476,14 @@ describe("GatewayCiTrustsTab", () => {
     }
 
     const viewLinks = await screen.findAllByRole("link", {
-      name: "View file ci-trust.yaml in the repository (opens in a new tab)",
+      name: "View file .hypershell/base/platform/ci-trust.yaml in the repository (opens in a new tab)",
     });
     expect(viewLinks).toHaveLength(3);
     expect(viewLinks[0]?.getAttribute("href")).toBe(
       `https://github.com/openshift-online/hypershell/blob/${sourceCommit}/.hypershell/base/platform/ci-trust.yaml`,
     );
     const editLinks = screen.getAllByRole("link", {
-      name: "Edit file ci-trust.yaml in the repository (opens in a new tab)",
+      name: "Edit file .hypershell/base/platform/ci-trust.yaml in the repository (opens in a new tab)",
     });
     expect(editLinks[0]?.getAttribute("href")).toBe(
       "https://github.com/openshift-online/hypershell/edit/main/.hypershell/base/platform/ci-trust.yaml",

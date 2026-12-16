@@ -8,7 +8,7 @@ Name | Type | Description | Notes
 **Counts** | **map[string]int32** | That number for each Kind, keyed by Kind name. A Kind with no such resource is absent. |
 **Gateways** | **[]string** | Names of the imported Gateways, ascending, at most 10 |
 **PlatformServiceAccounts** | **[]string** | Names of the imported PlatformServiceAccounts, ascending, at most 10 |
-**Sources** | Pointer to [**[]RepositoryImportedResourceSource**](RepositoryImportedResourceSource.md) | One object for each name in gateways and in platform_service_accounts, in the same order, gateways first, at most 20. Each object gives the source_path and source_commit_sha of that resource (PLAT-DATA-11, \&quot;Source path\&quot;), so that a client can link each listed resource to its declaration (PLAT-DATA-11, \&quot;Source links\&quot;). | [optional]
+**Sources** | [**[]RepositoryImportedResourceSource**](RepositoryImportedResourceSource.md) | One object for each name in gateways and in platform_service_accounts, in the same order, gateways first, at most 20. Each object gives the source_path and source_commit_sha of that resource (PLAT-DATA-11, \&quot;Source path\&quot;), so that a client can link each listed resource to its declaration (PLAT-DATA-11, \&quot;Source links\&quot;). |
 **RegisteredCiTrusts** | **int32** | Number of non-deleted CITrusts that the repository did not import and whose registered_repository_id names it |
 **DeleteRefusal** | Pointer to **string** | Present only when a delete would be refused at read time. The text of the reason of that 409 after the repository_in_use prefix. | [optional]
 
@@ -16,7 +16,7 @@ Name | Type | Description | Notes
 
 ### NewRepositoryImportedResources
 
-`func NewRepositoryImportedResources(total int32, counts map[string]int32, gateways []string, platformServiceAccounts []string, registeredCiTrusts int32, ) *RepositoryImportedResources`
+`func NewRepositoryImportedResources(total int32, counts map[string]int32, gateways []string, platformServiceAccounts []string, sources []RepositoryImportedResourceSource, registeredCiTrusts int32, ) *RepositoryImportedResources`
 
 NewRepositoryImportedResources instantiates a new RepositoryImportedResources object
 This constructor will assign default values to properties that have it defined,
@@ -130,11 +130,6 @@ and a boolean to check if the value has been set.
 
 SetSources sets Sources field to given value.
 
-### HasSources
-
-`func (o *RepositoryImportedResources) HasSources() bool`
-
-HasSources returns a boolean if a field has been set.
 
 ### GetRegisteredCiTrusts
 

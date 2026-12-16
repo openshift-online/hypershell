@@ -3615,7 +3615,12 @@ PLAT-DATA-45 ("Encoding").
 - **Ref.** The view ref is `source_commit_sha` when it is 40 hexadecimal characters, and
   otherwise `forge_default_branch`. The edit branch is `forge_default_branch`.
 - **Import root.** `import_path` when `import_source` is `legacy`, and otherwise
-  `.hypershell`.
+  `.hypershell`, without a leading or trailing `/`; `.hypershell` when the result is
+  empty. This is the subtree that the import reads (CTRL-CORE-06), so the control
+  plane, the web console, and `hsctl` name the same import root.
+- **Segments.** A link SHALL NOT be built from a `source_path`, an import root, or a
+  branch that has an empty, `.`, or `..` segment or contains `\`, so that a link never
+  leaves the repository path on the host.
 
 | Link | When | `github` | `forgejo` |
 | --- | --- | --- | --- |

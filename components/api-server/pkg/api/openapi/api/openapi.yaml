@@ -11290,6 +11290,7 @@ components:
       - gateways
       - platform_service_accounts
       - registered_ci_trusts
+      - sources
       - total
       type: object
     RepositoryImportedResourceSource:

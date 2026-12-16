@@ -221,7 +221,6 @@ describe("repositoryDeleteSourceLinks", () => {
     const file = repositoryDeleteSourceLinks(repository, "Gateway", "gw-a");
     expect(file).toEqual({
       editUrl: `${base}/edit/main/.hypershell/gateway.yaml`,
-      fileName: "gateway.yaml",
       kind: "file",
       path: ".hypershell/gateway.yaml",
       viewUrl: `${base}/blob/${commit}/.hypershell/gateway.yaml`,

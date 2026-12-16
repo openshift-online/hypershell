@@ -677,6 +677,12 @@ export const repositoryRegistrationMessages = defineMessages({
     defaultMessage: "{label} (opens in a new tab)",
     description: "Accessible name of a link that opens in a new tab.",
   },
+  registrationFileLinkName: {
+    id: "app.repositories.guidance.registrationFileLink",
+    defaultMessage: "{label}: {path} (opens in a new tab)",
+    description:
+      "Accessible name of a link that creates, views, or edits the registration file on GitHub and opens in a new tab. label is the visible link text; path is the repository path of the registration file and is data.",
+  },
   observeTitle: {
     id: "app.repositories.alert.observeTitle",
     defaultMessage: "Verification is not enforced on this instance.",

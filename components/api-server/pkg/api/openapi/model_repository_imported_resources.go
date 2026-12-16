@@ -30,7 +30,7 @@ type RepositoryImportedResources struct {
 	// Names of the imported PlatformServiceAccounts, ascending, at most 10
 	PlatformServiceAccounts []string `json:"platform_service_accounts"`
 	// One object for each name in gateways and in platform_service_accounts, in the same order, gateways first, at most 20. Each object gives the source_path and source_commit_sha of that resource (PLAT-DATA-11, \"Source path\"), so that a client can link each listed resource to its declaration (PLAT-DATA-11, \"Source links\").
-	Sources []RepositoryImportedResourceSource `json:"sources,omitempty"`
+	Sources []RepositoryImportedResourceSource `json:"sources"`
 	// Number of non-deleted CITrusts that the repository did not import and whose registered_repository_id names it
 	RegisteredCiTrusts int32 `json:"registered_ci_trusts"`
 	// Present only when a delete would be refused at read time. The text of the reason of that 409 after the repository_in_use prefix.
@@ -43,12 +43,13 @@ type _RepositoryImportedResources RepositoryImportedResources
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewRepositoryImportedResources(total int32, counts map[string]int32, gateways []string, platformServiceAccounts []string, registeredCiTrusts int32) *RepositoryImportedResources {
+func NewRepositoryImportedResources(total int32, counts map[string]int32, gateways []string, platformServiceAccounts []string, sources []RepositoryImportedResourceSource, registeredCiTrusts int32) *RepositoryImportedResources {
 	this := RepositoryImportedResources{}
 	this.Total = total
 	this.Counts = counts
 	this.Gateways = gateways
 	this.PlatformServiceAccounts = platformServiceAccounts
+	this.Sources = sources
 	this.RegisteredCiTrusts = registeredCiTrusts
 	return &this
 }
@@ -157,34 +158,26 @@ func (o *RepositoryImportedResources) SetPlatformServiceAccounts(v []string) {
 	o.PlatformServiceAccounts = v
 }
 
-// GetSources returns the Sources field value if set, zero value otherwise.
+// GetSources returns the Sources field value
 func (o *RepositoryImportedResources) GetSources() []RepositoryImportedResourceSource {
-	if o == nil || IsNil(o.Sources) {
+	if o == nil {
 		var ret []RepositoryImportedResourceSource
 		return ret
 	}
+
 	return o.Sources
 }
 
-// GetSourcesOk returns a tuple with the Sources field value if set, nil otherwise
+// GetSourcesOk returns a tuple with the Sources field value
 // and a boolean to check if the value has been set.
 func (o *RepositoryImportedResources) GetSourcesOk() ([]RepositoryImportedResourceSource, bool) {
-	if o == nil || IsNil(o.Sources) {
+	if o == nil {
 		return nil, false
 	}
 	return o.Sources, true
 }
 
-// HasSources returns a boolean if a field has been set.
-func (o *RepositoryImportedResources) HasSources() bool {
-	if o != nil && !IsNil(o.Sources) {
-		return true
-	}
-
-	return false
-}
-
-// SetSources gets a reference to the given []RepositoryImportedResourceSource and assigns it to the Sources field.
+// SetSources sets field value
 func (o *RepositoryImportedResources) SetSources(v []RepositoryImportedResourceSource) {
 	o.Sources = v
 }
@@ -259,9 +252,7 @@ func (o RepositoryImportedResources) ToMap() (map[string]interface{}, error) {
 	toSerialize["counts"] = o.Counts
 	toSerialize["gateways"] = o.Gateways
 	toSerialize["platform_service_accounts"] = o.PlatformServiceAccounts
-	if !IsNil(o.Sources) {
-		toSerialize["sources"] = o.Sources
-	}
+	toSerialize["sources"] = o.Sources
 	toSerialize["registered_ci_trusts"] = o.RegisteredCiTrusts
 	if !IsNil(o.DeleteRefusal) {
 		toSerialize["delete_refusal"] = o.DeleteRefusal
@@ -278,6 +269,7 @@ func (o *RepositoryImportedResources) UnmarshalJSON(data []byte) (err error) {
 		"counts",
 		"gateways",
 		"platform_service_accounts",
+		"sources",
 		"registered_ci_trusts",
 	}
 

@@ -117,6 +117,47 @@ func TestBuildURLFallbackAndLegacyRoot(t *testing.T) {
 	}
 }
 
+// The import root of a legacy import with an empty import_path, or one that
+// is only '/', is .hypershell, the subtree that the import reads.
+// Verifies: PLAT-DATA-11
+func TestBuildLegacyEmptyImportPathIsHypershell(t *testing.T) {
+	for _, importPath := range []string{"", "/", "//"} {
+		repo := r1()
+		repo.ImportSource = "legacy"
+		repo.ImportPath = importPath
+		got := Build(repo, Source{CommitSHA: commit})
+		if got.ImportRoot != ".hypershell" || got.ImportRootView != githubURL+"/tree/"+commit+"/.hypershell" {
+			t.Errorf("import_path %q gives %+v", importPath, got)
+		}
+	}
+}
+
+// A source path, import root, or branch with an empty, '.', or '..' segment,
+// or with '\', gives no link that uses it.
+// Verifies: PLAT-DATA-11
+func TestBuildRefusesUnsafeSegments(t *testing.T) {
+	for _, bad := range []string{"../x.yaml", ".hypershell/../../x.yaml", "./x.yaml", ".hypershell//x.yaml", `a\b.yaml`, ".hypershell/.."} {
+		if got := Build(r1(), Source{Path: bad, CommitSHA: commit}); got.View != "" || got.Edit != "" || got.ImportRootView != "" {
+			t.Errorf("source_path %q gives %+v", bad, got)
+		}
+		repo := r1()
+		repo.ImportSource = "legacy"
+		repo.ImportPath = bad
+		if got := Build(repo, Source{CommitSHA: commit}); got.ImportRootView != "" {
+			t.Errorf("import_path %q gives %+v", bad, got)
+		}
+		repo = r1()
+		repo.ForgeDefaultBranch = bad
+		got := Build(repo, Source{Path: psaPath, CommitSHA: commit})
+		if got.Edit != "" || got.View != githubURL+"/blob/"+commit+"/"+psaPath {
+			t.Errorf("branch %q gives %+v", bad, got)
+		}
+		if got := Build(repo, Source{Path: psaPath}); got.View != "" || got.Edit != "" {
+			t.Errorf("branch %q without a commit gives %+v", bad, got)
+		}
+	}
+}
+
 // Unsafe inputs give no link: a github url on another host, a url that is not
 // https, an unknown provider, and a repository name that is not two valid
 // segments, which also names no repository.

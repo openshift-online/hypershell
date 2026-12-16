@@ -39,7 +39,6 @@ describe("repository source links", () => {
       }),
     ).toEqual({
       editUrl: `${base}/edit/main/.hypershell/base/platform/fullsend-hosted-psa.yaml`,
-      fileName: "fullsend-hosted-psa.yaml",
       kind: "file",
       path: ".hypershell/base/platform/fullsend-hosted-psa.yaml",
       viewUrl: `${base}/blob/${commit}/.hypershell/base/platform/fullsend-hosted-psa.yaml`,
@@ -82,6 +81,75 @@ describe("repository source links", () => {
     });
   });
 
+  // Verifies: WEB-UIEX-10.02
+  it("uses .hypershell for a legacy import path that is empty or only slashes", () => {
+    for (const importPath of ["", "/", "//"]) {
+      expect(
+        repositoryImportRoot({
+          ...repository,
+          importPath,
+          importSource: "legacy",
+        }),
+      ).toBe(".hypershell");
+    }
+    expect(
+      repositoryImportRoot({
+        ...repository,
+        importPath: "/deploy/hypershell/",
+        importSource: "legacy",
+      }),
+    ).toBe("deploy/hypershell");
+  });
+
+  // Verifies: WEB-UIEX-10.04
+  it("builds no link from a path with an empty, dot, or dot-dot segment or a backslash", () => {
+    const unsafe = [
+      "../x.yaml",
+      ".hypershell/../../x.yaml",
+      "./x.yaml",
+      ".hypershell//x.yaml",
+      ".hypershell/..",
+      "a\\b.yaml",
+    ];
+    for (const path of unsafe) {
+      expect(
+        buildRepositorySourceLinks(repository, {
+          sourceCommitSha: commit,
+          sourcePath: path,
+        }),
+      ).toEqual({ kind: "none" });
+      expect(
+        buildRepositorySourceLinks(
+          { ...repository, importPath: path, importSource: "legacy" },
+          { sourceCommitSha: commit, sourcePath: "" },
+        ),
+      ).toEqual({ kind: "none" });
+      expect(
+        buildRepositorySourceLinks(
+          { ...repository, forgeDefaultBranch: path },
+          { sourceCommitSha: commit, sourcePath: ".hypershell/a.yaml" },
+        ),
+      ).toEqual({
+        editUrl: null,
+        kind: "file",
+        path: ".hypershell/a.yaml",
+        viewUrl: `${base}/blob/${commit}/.hypershell/a.yaml`,
+      });
+      expect(
+        buildRegistrationFileLinks({
+          forgeDefaultBranch: path,
+          forgeFullName: "openshift-online/hypershell",
+          verifiedCommitSha: "",
+        }),
+      ).toEqual({
+        editUrl: null,
+        newFileUrl: null,
+        viewAtVerifiedCommitUrl: null,
+        viewUrl: null,
+      });
+    }
+  });
+
   // Verifies: WEB-UIEX-10.04
   it("builds no link for a github repository on another host", () => {
     for (const forgeFullName of ["", "acme/app"]) {
@@ -119,7 +187,6 @@ describe("repository source links", () => {
       }),
     ).toEqual({
       editUrl: `${base}/edit/main/.hypershell/my%20file%231.yaml`,
-      fileName: "my file#1.yaml",
       kind: "file",
       path: ".hypershell/my file#1.yaml",
       viewUrl: `${base}/blob/${commit}/.hypershell/my%20file%231.yaml`,
@@ -169,7 +236,6 @@ describe("repository source links", () => {
         ),
       ).toEqual({
         editUrl: `${base}/edit/release/2.x/.hypershell/a.yaml`,
-        fileName: "a.yaml",
         kind: "file",
         path: ".hypershell/a.yaml",
         viewUrl: `${base}/blob/release/2.x/.hypershell/a.yaml`,
@@ -201,7 +267,6 @@ describe("repository source links", () => {
       }),
     ).toEqual({
       editUrl: null,
-      fileName: "a.yaml",
       kind: "file",
       path: ".hypershell/a.yaml",
       viewUrl: `${base}/blob/${commit}/.hypershell/a.yaml`,
@@ -230,7 +295,6 @@ describe("repository source links", () => {
     ).toEqual({
       editUrl:
         "https://forge.example.test/acme/app/_edit/main/.hypershell/a.yaml",
-      fileName: "a.yaml",
       kind: "file",
       path: ".hypershell/a.yaml",
       viewUrl: `https://forge.example.test/acme/app/src/commit/${commit}/.hypershell/a.yaml`,

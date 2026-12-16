@@ -81,6 +81,9 @@ func Build(repo Repository, src Source) Links {
 		commit = src.CommitSHA
 	}
 	branch := repo.ForgeDefaultBranch
+	if !safePath(branch) {
+		branch = ""
+	}
 	// view is the view link of target, with githubKind blob for a file and
 	// tree for a directory; forgejo uses one form for both.
 	view := func(githubKind, target string) string {
@@ -99,6 +102,9 @@ func Build(repo Repository, src Source) Links {
 	}
 
 	if src.Path != "" {
+		if !safePath(src.Path) {
+			return links
+		}
 		links.View = view("blob", src.Path)
 		if branch != "" {
 			edit := "/edit/"
@@ -109,8 +115,25 @@ func Build(repo Repository, src Source) Links {
 		}
 		return links
 	}
-	links.ImportRootView = view("tree", links.ImportRoot)
+	if safePath(links.ImportRoot) {
+		links.ImportRootView = view("tree", links.ImportRoot)
+	}
 	return links
+}
+
+// safePath reports whether v can name a link target or ref (PLAT-DATA-11,
+// "Source links", "Segments"): not empty, no empty, '.', or '..' segment, and
+// no '\'.
+func safePath(v string) bool {
+	if v == "" || strings.Contains(v, "\\") {
+		return false
+	}
+	for _, segment := range strings.Split(v, "/") {
+		if segment == "" || segment == "." || segment == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 // p is Path of PLAT-DATA-45, "Encoding".
@@ -200,10 +223,14 @@ func isHost(h string) bool {
 }
 
 // importRoot is "Import root": import_path for the import_source legacy, and
-// otherwise .hypershell, without a leading or trailing '/'.
+// otherwise .hypershell, without a leading or trailing '/', and .hypershell
+// when that is empty. It is the subtree that the import reads (CTRL-CORE-06).
 func importRoot(repo Repository) string {
-	if repo.ImportSource == "legacy" {
-		return strings.Trim(repo.ImportPath, "/")
+	if repo.ImportSource != "legacy" {
+		return DefaultImportRoot
+	}
+	if root := strings.Trim(repo.ImportPath, "/"); root != "" {
+		return root
 	}
 	return DefaultImportRoot
 }
