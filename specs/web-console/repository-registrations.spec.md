@@ -147,7 +147,9 @@ WEB-DATA-05; WEB-DATA-02, `patterns/url-state-persistence.md`):
 
 The console SHALL omit parameters that equal their default, and SHALL replace an invalid
 value with the default. Typing in the search input SHALL replace the history entry
-rather than add one per keystroke. A change to search or the state filter SHALL return
+rather than add one per keystroke. A change of the state filter, the removal of its chip,
+and Clear all SHALL also replace the history entry, and a change of sort, page, or page
+size SHALL add one (WEB-DATA-05). A change to search or the state filter SHALL return
 to page 1. No URL of the area SHALL contain a challenge.
 
 #### Scenario: WEB-REPO-02.01 -- Invalid URL state falls back to defaults

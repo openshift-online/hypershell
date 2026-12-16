@@ -151,7 +151,7 @@ The collection page SHALL keep its table state in validated URL search parameter
 | `page` | Integer from 1 to 999999999 | `1` |
 | `size` | `10`, `20`, `50`, `100` | `20` |
 
-The console SHALL omit parameters that equal their default. It SHALL replace an invalid value with the default. A `cost_center` outside the cost center format can never match an account, so it is invalid. These limits keep every request URL that the collection sends shorter than 2 KiB (UIS-PERF-02 rule 1). Typing in a text filter SHALL replace the history entry rather than add one per keystroke. A change to search or a filter SHALL return to page 1.
+The console SHALL omit parameters that equal their default. It SHALL replace an invalid value with the default. A `cost_center` outside the cost center format can never match an account, so it is invalid. These limits keep every request URL that the collection sends shorter than 2 KiB (UIS-PERF-02 rule 1). Typing in a text filter SHALL replace the history entry rather than add one per keystroke. A change of the Status filter, the removal of a filter chip, and Clear all SHALL also replace the history entry, and a change of sort, page, or page size SHALL add one (WEB-DATA-05). A change to search or a filter SHALL return to page 1.
 
 The collection page and the detail page SHALL read and write their URL state through the shared URL-state module (`architecture.spec.md`, WEB-DATA-05).
 
