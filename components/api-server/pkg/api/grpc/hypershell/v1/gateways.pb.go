@@ -311,9 +311,18 @@ type Gateway struct {
 	// an import create or update, never from a REST body. Empty for a resource
 	// created through the REST API and for an imported resource that no file of the
 	// repository declares (a remote base or a generator).
-	SourcePath    *string `protobuf:"bytes,36,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	SourcePath *string `protobuf:"bytes,36,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
+	// allowed_pod_labels is this gateway's own sandbox Pod label allowlist: the
+	// label keys or "<prefix>/*" patterns a gateway client may set on the sandbox
+	// Pods it creates on THIS gateway (data-model.spec.md PLAT-DATA-47,
+	// OSG-CORE-21). Platform-admin desired state: accepted only from a
+	// platform:admin REST PATCH, never from UpdateGateway, a user gRPC write, or
+	// the declarative import. Absent (or empty) means "inherit the deployment-wide
+	// GATEWAY_ALLOWED_POD_LABELS"; an operator gateway's
+	// GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels is still unioned on top.
+	AllowedPodLabels []string `protobuf:"bytes,37,rep,name=allowed_pod_labels,json=allowedPodLabels,proto3" json:"allowed_pod_labels,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Gateway) Reset() {
@@ -547,6 +556,13 @@ func (x *Gateway) GetSourcePath() string {
 		return *x.SourcePath
 	}
 	return ""
+}
+
+func (x *Gateway) GetAllowedPodLabels() []string {
+	if x != nil {
+		return x.AllowedPodLabels
+	}
+	return nil
 }
 
 type CreateGatewayRequest struct {
@@ -2047,7 +2063,7 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\tplacement\"f\n" +
 	"\x1bCapabilitySelectorPlacement\x12\x1a\n" +
 	"\bselector\x18\x01 \x03(\tR\bselector\x12+\n" +
-	"\x11excluded_selector\x18\x02 \x03(\tR\x10excludedSelector\"\xba\f\n" +
+	"\x11excluded_selector\x18\x02 \x03(\tR\x10excludedSelector\"\xe8\f\n" +
 	"\aGateway\x12:\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
@@ -2083,7 +2099,8 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\rtarget_bundle\x18\" \x01(\tH\x13R\ftargetBundle\x88\x01\x01\x12/\n" +
 	"\x11source_commit_sha\x18# \x01(\tH\x14R\x0fsourceCommitSha\x88\x01\x01\x12$\n" +
 	"\vsource_path\x18$ \x01(\tH\x15R\n" +
-	"sourcePath\x88\x01\x01B\x0f\n" +
+	"sourcePath\x88\x01\x01\x12,\n" +
+	"\x12allowed_pod_labels\x18% \x03(\tR\x10allowedPodLabelsB\x0f\n" +
 	"\r_external_dnsB\v\n" +
 	"\t_tls_modeB\x0f\n" +
 	"\r_service_typeB\t\n" +

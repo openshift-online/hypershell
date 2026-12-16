@@ -47,6 +47,7 @@ func PresentGateway(gateway *Gateway, creator rbac.GatewayCreator, canDelete boo
 		GatewayVersion:     gateway.GatewayVersion,
 		DeployedBundle:     gateway.DeployedBundle,
 		TargetBundle:       gateway.TargetBundle,
+		AllowedPodLabels:   decodeAllowedPodLabels(gateway.AllowedPodLabels),
 		Oidc:               gateway.Oidc,
 		Route:              gateway.Route,
 		DedicatedRoute:     gateway.DedicatedRoute,

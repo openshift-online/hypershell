@@ -214,6 +214,7 @@ func newValuesBuilder(
 		SandboxRuntimeClass:         opts.SandboxRuntimeClass,
 		WorkspaceStorageClass:       opts.WorkspaceStorageClass,
 		AllowedPodLabels:            opts.AllowedPodLabels,
+		GatewayAllowedPodLabels:     opts.GatewayAllowedPodLabels,
 		OperatorWorkspace:           opts.OperatorWorkspace,
 		OperatorNamespaceLabelKey:   opts.OperatorNamespaceLabelKey,
 		OperatorSandboxRuntimeClass: opts.OperatorSandboxRuntimeClass,
