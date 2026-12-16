@@ -1,9 +1,11 @@
 package apps
 
 import (
+	"testing"
+	"time"
+
 	"k8s.io/apimachinery/pkg/types"
 	clienttesting "k8s.io/client-go/testing"
-	"testing"
 
 	core "k8s.io/api/core/v1"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -109,5 +111,27 @@ func TestSettingTransitionObservation(t *testing.T) {
 		if matchesSetting(&stale, state) || !matchesSetting(&want, state) || !matchesSetting(nil, state) {
 			t.Errorf("wrong generation acknowledgement for %s", state)
 		}
+	}
+}
+
+// Verifies: OSG-SVCX-05.03
+func TestReenableWaitsForLazyProxy(t *testing.T) {
+	now := time.Now()
+	c := controller{connected: map[string]bool{"g": true}, views: map[string][]route{"g": {{Host: "a", Until: now.Add(time.Minute)}, {Host: "b", Until: now.Add(time.Minute)}}}}
+	if c.discoveryReadyLocked("g", now) {
+		t.Fatal("ready before the proxy exists")
+	}
+	c.served = map[string]bool{"a": true}
+	c.servedBy = map[string]string{"a": "other"}
+	if c.discoveryReadyLocked("g", now) {
+		t.Fatal("another gateway satisfied readiness")
+	}
+	c.servedBy["a"] = "g"
+	if !c.discoveryReadyLocked("g", now) {
+		t.Fatal("withheld sibling hid an active route")
+	}
+	delete(c.served, "a")
+	if !c.discoveryReadyLocked("g", now.Add(time.Hour)) {
+		t.Fatal("expired demand prevented idle readiness")
 	}
 }

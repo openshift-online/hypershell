@@ -301,10 +301,30 @@ func (c *controller) observation(name string) (string, string, bool) {
 	o, ok := c.exposure[name]
 	// Ingress can be ready while the gateway still sees the revoked reader
 	// grant in its projected volume. Wait for a live discovery snapshot.
-	if ok && o[0] == "enabled" && !c.connected[name] {
+	if ok && o[0] == "enabled" && !c.discoveryReadyLocked(name, time.Now()) {
 		return "enabling", ReasonRoutesPending, true
 	}
 	return o[0], o[1], ok
+}
+
+// Discovery sees services before the lazy proxy is ready. An empty
+// routing index alone cannot distinguish that interval from an idle gateway.
+// A withheld service must not hide its already served siblings.
+func (c *controller) discoveryReadyLocked(name string, now time.Time) bool {
+	if !c.connected[name] {
+		return false
+	}
+	idle := true
+	for _, r := range c.views[name] {
+		if !now.Before(r.Until) {
+			continue
+		}
+		idle = false
+		if c.servedBy[r.Host] == name && c.served[r.Host] {
+			return true
+		}
+	}
+	return idle
 }
 
 // runManaged runs service exposure for a managed cluster: discovery, lazy
