@@ -325,9 +325,10 @@ describe("PlatformPolicyDetailPage", () => {
       "filter",
     );
     expect(props.onGatewayOptionsSearchChange).toHaveBeenLastCalledWith("");
-    expect(
-      screen.getByRole("combobox", { name: "Gateway" }),
-    ).toHaveProperty("value", "");
+    expect(screen.getByRole("combobox", { name: "Gateway" })).toHaveProperty(
+      "value",
+      "",
+    );
   });
 
   // Verifies: WEB-PADM-04.04
