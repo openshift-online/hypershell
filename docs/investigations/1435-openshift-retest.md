@@ -126,3 +126,60 @@ These times include request scheduling. They exclude the browser, network
 ingress, identity checks and competing discovery traffic. Distinct pods
 still need distinct reads. Measure tail latency and discovery renewal under
 mixed traffic on the target spoke before setting production capacity limits.
+
+## Managed restart and recovery in Kind, 16 December UTC
+
+The test used a disposable Kind v1.35.0 cluster, agent-sandbox v0.5.6, the
+repository Helm chart in managed mode, v0.1.11-rhaiv.1 and the two immutable
+manifests above. The test gateway used local mTLS. The gateway certificate
+must cover the Kubernetes Service DNS name. Omitting that name initially
+prevented the supervisor from connecting. Creating a fresh test gateway
+with the correct SAN resolved this without changing verification.
+
+1. Create a sandbox with a persistent workspace before enabling the listener.
+   Write markers to /sandbox and /tmp. Record the sandbox ID, pod UIDs and
+   image IDs. The controller reported one eligible supervisor.
+2. Enable the application listener and mount temporary application TLS
+   material. The gateway rolled. A stop attempted while the supervisor was
+   reconnecting failed safely. Wait for the original supervisor to be ready.
+3. Run the controller's restartOne and reconcileRestart against the live
+   Kubernetes API and OpenShell gRPC service. Use a new process for each
+   step. Discard the stop reply, confirm Stopped and replay restarting with
+   permission to stop withdrawn. The result was starting. Both pods were
+   gone and the workspace PVC was bound.
+4. Supply a different reviewed digest. The controller refused the start
+   and the sandbox stayed stopped. Replay with the original review. The
+   operation moved through verifying to ready. The new supervisor had the
+   listener. Both pod UIDs changed, the sandbox ID and image IDs matched,
+   the workspace marker survived and the /tmp marker was gone.
+5. Start a test HTTP server and run openshell service expose restart-test
+   7070 web. The returned URL was https://nowkiw3vd4olsn6e.apps.invalid/.
+   A direct TLS 1.3 connection with X25519MLKEM768 and the returned SNI
+   reached the sandbox. A request with the wrong SNI did not.
+
+An independent API database test lost the operation after opt-out on
+f82421c92 and preserved it on 781aebbb2. The Kind harness supplied that
+operation separately and used local client certificates in place of the
+workspace manager's OIDC login. The test did not run the full UI-to-hub
+workflow or measure uninterrupted restart duration.
+
+### Private listener certificate replacement
+
+At 00:50:08 UTC I replaced the application TLS Secret in the disposable
+workspace. By 00:50:24 the certificate in the supervisor pod's mounted
+volume had the new SHA-256 fingerprint. At 00:52:19 a fresh TLS handshake
+still returned the old fingerprint. A normal OpenShell sandbox stop and
+start loaded the new certificate. The image IDs and service URL stayed
+the same. After restarting the test application from its persistent
+workspace, a verified request to the service hostname returned HTTP/2
+status 200 with TLS 1.3 and X25519MLKEM768. The backend used HTTP/1.1.
+
+Treat rotation as a release blocker. Watching only the Secret misses the
+certificate that the process serves. Until live reload is qualified, renew
+early and keep overlapping valid trust. Identify supervisors still using
+old material and obtain explicit confirmation for a same-image restart.
+Verify the served certificate before retiring old trust. A compromised,
+expired or untrusted certificate must stop traffic immediately. Do not
+silently restart a sandbox or bypass verification to restore service.
+The test used temporary certificates, local TCP forwarding and a local
+gateway. The test cluster and client keys were removed.
