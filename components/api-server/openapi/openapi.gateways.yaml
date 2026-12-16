@@ -746,6 +746,11 @@ components:
               nullable: true
               readOnly: true
               description: The 40-hex commit from which the declarative .hypershell import last created or changed this resource (PLAT-DATA-11, "Source commit"). Null for a resource created directly through the REST API or hsctl apply. Set server-side from the import metadata only; read-only in the client contract.
+            source_path:
+              type: string
+              nullable: true
+              readOnly: true
+              description: The path, relative to the repository root, of the file that declared this resource at source_commit_sha (PLAT-DATA-11, "Source path"). Empty for an imported resource that no file of the repository declares (a remote base or a generator), and null for a resource created directly through the REST API or hsctl apply. Set server-side only by an import write; read-only in the client contract. A REST value is ignored.
             can_manage_services:
               type: boolean
               readOnly: true

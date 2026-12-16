@@ -182,7 +182,7 @@ jobs:
       # CI token broker identity + gateway placement (SDLC-HOST-08). The run acts
       # as the imported PlatformServiceAccount FULLSEND_SERVICE_ACCOUNT; every
       # HyperShell and gateway token comes from the broker on HYPERSHELL_API_URL.
-      OPENSHELL_VERSION: ${{ vars.FULLSEND_OPENSHELL_VERSION || 'v0.1.11-rhaiv.1' }}
+      OPENSHELL_VERSION: ${{ vars.FULLSEND_OPENSHELL_VERSION || 'v0.1.12-rhaiv.2' }}
       HYPERSHELL_API_URL: ${{ vars.FULLSEND_API_URL || 'https://api.hyp0.infra.hypershell.app' }}
       FULLSEND_CI_PROVIDER: ${{ vars.FULLSEND_CI_PROVIDER || 'github-actions' }}
       FULLSEND_SERVICE_ACCOUNT: ${{ vars.FULLSEND_SERVICE_ACCOUNT || 'fullsend-hosted' }}

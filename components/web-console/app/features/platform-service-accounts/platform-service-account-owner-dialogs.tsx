@@ -42,11 +42,13 @@ import {
   type PlatformServiceAccountOwner,
 } from "../../application/platform-service-accounts/platform-service-account-types";
 import {
+  hasPlatformServiceAccountErrorCode,
   platformServiceAccountError,
   platformServiceAccountManagedByRepositoryCode,
 } from "./platform-service-account-errors";
 import { platformServiceAccountOwnerMessages as messages } from "./platform-service-account-owner-messages";
 import { platformServiceAccountQueryKeys } from "./platform-service-account-query-keys";
+import { PlatformServiceAccountSourceFile } from "./platform-service-account-source-file";
 import {
   usePlatformServiceAccountToasts,
   type PlatformServiceAccountToastNavigationState,
@@ -419,7 +421,9 @@ export function AddPlatformServiceAccountOwnerDialog({
               isInline
               title={failure.message}
               variant="danger"
-            />
+            >
+              <ManagedRefusalSourceFile account={account} error={add.error} />
+            </Alert>
           ) : null}
         </Form>
       </ModalBody>
@@ -440,6 +444,25 @@ export function AddPlatformServiceAccountOwnerDialog({
       </ModalFooter>
     </Modal>
   );
+}
+
+/**
+ * The source file links after the `409 service_account_managed_by_repository`
+ * refusal (WEB-PSA-25); nothing for any other failure.
+ */
+function ManagedRefusalSourceFile({
+  account,
+  error,
+}: {
+  account: PlatformServiceAccount;
+  error: unknown;
+}) {
+  return hasPlatformServiceAccountErrorCode(
+    error,
+    platformServiceAccountManagedByRepositoryCode,
+  ) ? (
+    <PlatformServiceAccountSourceFile account={account} />
+  ) : null;
 }
 
 /** The Remove owner response mapping (WEB-PSA-19). */
@@ -587,7 +610,9 @@ export function RemovePlatformServiceAccountOwnerDialog({
             isInline
             title={removeOwnerFailure(intl, remove.error)}
             variant="danger"
-          />
+          >
+            <ManagedRefusalSourceFile account={account} error={remove.error} />
+          </Alert>
         ) : null}
       </ModalBody>
       <ModalFooter>

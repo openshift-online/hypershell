@@ -6957,6 +6957,17 @@ components:
             nullable: true
             readOnly: true
             type: string
+          source_path:
+            description: "The path, relative to the repository root, of the file that\
+              \ declared this resource at source_commit_sha (PLAT-DATA-11, \"Source\
+              \ path\"). Empty for an imported resource that no file of the repository\
+              \ declares (a remote base or a generator), and null for a resource created\
+              \ directly through the REST API or hsctl apply. Set server-side only\
+              \ by an import write; read-only in the client contract. A REST value\
+              \ is ignored."
+            nullable: true
+            readOnly: true
+            type: string
           can_manage_services:
             description: Whether the caller is an owner or administrator of this gateway
               and can manage service exposure.
@@ -6986,11 +6997,8 @@ components:
         server_dns_names:
         - server_dns_names
         - server_dns_names
-        created_at: 2000-01-23T04:56:07.000+00:00
         credential_driver: credential_driver
         service_routing_cutover_reason: service_routing_cutover_reason
-        cluster_id: cluster_id
-        updated_at: 2000-01-23T04:56:07.000+00:00
         service_exposure_reason: service_exposure_reason
         gateway_service_routing: legacy
         can_delete: true
@@ -7000,9 +7008,7 @@ components:
         id: id
         href: href
         gateway_version: gateway_version
-        external_dns: external_dns
         dedicated_route: true
-        observed_generation: 3
         phase: phase
         generation: 9
         image: image
@@ -7015,29 +7021,35 @@ components:
         - condition_status: Pending
           type: type
           message: message
-        exposed_service_count: 2
         kind: kind
-        console_address: console_address
         workspace_mode: shared
-        can_edit: true
-        service_routing_cutover_phase: requested
         route_address: route_address
-        oidc: oidc
         created_by: created_by
-        supervisor_image: supervisor_image
         service_exposure_generation: 5
-        service_type: service_type
         tls_mode: tls_mode
         route: route
         name: name
+        source_commit_sha: source_commit_sha
+        source_path: source_path
+        service_routing_cutover_requested_at: 2000-01-23T04:56:07.000+00:00
+        status: status
+        created_at: 2000-01-23T04:56:07.000+00:00
+        cluster_id: cluster_id
+        updated_at: 2000-01-23T04:56:07.000+00:00
+        external_dns: external_dns
+        observed_generation: 3
+        exposed_service_count: 2
+        console_address: console_address
+        can_edit: true
+        service_routing_cutover_phase: requested
+        oidc: oidc
+        supervisor_image: supervisor_image
+        service_type: service_type
         namespace: namespace
         created_by_service_account_id: created_by_service_account_id
-        source_commit_sha: source_commit_sha
         service_exposure_state: not_evaluated
         can_manage_services: true
         service_discovery_enabled: true
-        service_routing_cutover_requested_at: 2000-01-23T04:56:07.000+00:00
-        status: status
     SandboxService:
       example:
         workspace: workspace
@@ -7530,11 +7542,8 @@ components:
           server_dns_names:
           - server_dns_names
           - server_dns_names
-          created_at: 2000-01-23T04:56:07.000+00:00
           credential_driver: credential_driver
           service_routing_cutover_reason: service_routing_cutover_reason
-          cluster_id: cluster_id
-          updated_at: 2000-01-23T04:56:07.000+00:00
           service_exposure_reason: service_exposure_reason
           gateway_service_routing: legacy
           can_delete: true
@@ -7544,9 +7553,7 @@ components:
           id: id
           href: href
           gateway_version: gateway_version
-          external_dns: external_dns
           dedicated_route: true
-          observed_generation: 3
           phase: phase
           generation: 9
           image: image
@@ -7559,38 +7566,41 @@ components:
           - condition_status: Pending
             type: type
             message: message
-          exposed_service_count: 2
           kind: kind
-          console_address: console_address
           workspace_mode: shared
-          can_edit: true
-          service_routing_cutover_phase: requested
           route_address: route_address
-          oidc: oidc
           created_by: created_by
-          supervisor_image: supervisor_image
           service_exposure_generation: 5
-          service_type: service_type
           tls_mode: tls_mode
           route: route
           name: name
+          source_commit_sha: source_commit_sha
+          source_path: source_path
+          service_routing_cutover_requested_at: 2000-01-23T04:56:07.000+00:00
+          status: status
+          created_at: 2000-01-23T04:56:07.000+00:00
+          cluster_id: cluster_id
+          updated_at: 2000-01-23T04:56:07.000+00:00
+          external_dns: external_dns
+          observed_generation: 3
+          exposed_service_count: 2
+          console_address: console_address
+          can_edit: true
+          service_routing_cutover_phase: requested
+          oidc: oidc
+          supervisor_image: supervisor_image
+          service_type: service_type
           namespace: namespace
           created_by_service_account_id: created_by_service_account_id
-          source_commit_sha: source_commit_sha
           service_exposure_state: not_evaluated
           can_manage_services: true
           service_discovery_enabled: true
-          service_routing_cutover_requested_at: 2000-01-23T04:56:07.000+00:00
-          status: status
         - deployed_bundle: deployed_bundle
           server_dns_names:
           - server_dns_names
           - server_dns_names
-          created_at: 2000-01-23T04:56:07.000+00:00
           credential_driver: credential_driver
           service_routing_cutover_reason: service_routing_cutover_reason
-          cluster_id: cluster_id
-          updated_at: 2000-01-23T04:56:07.000+00:00
           service_exposure_reason: service_exposure_reason
           gateway_service_routing: legacy
           can_delete: true
@@ -7600,9 +7610,7 @@ components:
           id: id
           href: href
           gateway_version: gateway_version
-          external_dns: external_dns
           dedicated_route: true
-          observed_generation: 3
           phase: phase
           generation: 9
           image: image
@@ -7615,29 +7623,35 @@ components:
           - condition_status: Pending
             type: type
             message: message
-          exposed_service_count: 2
           kind: kind
-          console_address: console_address
           workspace_mode: shared
-          can_edit: true
-          service_routing_cutover_phase: requested
           route_address: route_address
-          oidc: oidc
           created_by: created_by
-          supervisor_image: supervisor_image
           service_exposure_generation: 5
-          service_type: service_type
           tls_mode: tls_mode
           route: route
           name: name
+          source_commit_sha: source_commit_sha
+          source_path: source_path
+          service_routing_cutover_requested_at: 2000-01-23T04:56:07.000+00:00
+          status: status
+          created_at: 2000-01-23T04:56:07.000+00:00
+          cluster_id: cluster_id
+          updated_at: 2000-01-23T04:56:07.000+00:00
+          external_dns: external_dns
+          observed_generation: 3
+          exposed_service_count: 2
+          console_address: console_address
+          can_edit: true
+          service_routing_cutover_phase: requested
+          oidc: oidc
+          supervisor_image: supervisor_image
+          service_type: service_type
           namespace: namespace
           created_by_service_account_id: created_by_service_account_id
-          source_commit_sha: source_commit_sha
           service_exposure_state: not_evaluated
           can_manage_services: true
           service_discovery_enabled: true
-          service_routing_cutover_requested_at: 2000-01-23T04:56:07.000+00:00
-          status: status
         has_other_owned_gateways: true
     GatewayPatchRequest:
       description: "Gateway owners and administrators may rename their gateway and\
@@ -8360,6 +8374,7 @@ components:
         source_commit_sha: source_commit_sha
         repository_id: repository_id
         id: id
+        source_path: source_path
         repository_url: repository_url
         last_error: last_error
         conditions:
@@ -8437,6 +8452,16 @@ components:
             ). Null for a resource created directly through the REST API or hsctl\
             \ apply. Set server-side from the import metadata only; read-only in the\
             \ client contract. A change of it alone does not increment generation."
+          nullable: true
+          readOnly: true
+          type: string
+        source_path:
+          description: "The path, relative to the repository root, of the file that\
+            \ declared this resource at source_commit_sha (PLAT-DATA-11, \"Source\
+            \ path\"). Empty for an imported resource that no file of the repository\
+            \ declares (a remote base or a generator), and null for a resource created\
+            \ directly through the REST API or hsctl apply. Set server-side only by\
+            \ an import write; read-only in the client contract. A REST value is ignored."
           nullable: true
           readOnly: true
           type: string
@@ -8701,6 +8726,7 @@ components:
           client_id: client_id
           token_endpoint: https://openapi-generator.tech
         id: id
+        source_path: source_path
         repository_url: repository_url
         last_error: last_error
         conditions:
@@ -8854,6 +8880,7 @@ components:
         source_commit_sha: source_commit_sha
         repository_id: repository_id
         id: id
+        source_path: source_path
         repository_url: repository_url
         last_error: last_error
         conditions:
@@ -8995,6 +9022,7 @@ components:
           source_commit_sha: source_commit_sha
           repository_id: repository_id
           id: id
+          source_path: source_path
           repository_url: repository_url
           last_error: last_error
           conditions:
@@ -9130,6 +9158,7 @@ components:
           source_commit_sha: source_commit_sha
           repository_id: repository_id
           id: id
+          source_path: source_path
           repository_url: repository_url
           last_error: last_error
           conditions:
@@ -10034,6 +10063,17 @@ components:
             nullable: true
             readOnly: true
             type: string
+          source_path:
+            description: "The path, relative to the repository root, of the file that\
+              \ declared this resource at source_commit_sha (PLAT-DATA-11, \"Source\
+              \ path\"). Empty for an imported resource that no file of the repository\
+              \ declares (a remote base or a generator), and null for a resource created\
+              \ directly through the REST API or hsctl apply. Set server-side only\
+              \ by an import write; read-only in the client contract. A REST value\
+              \ is ignored."
+            nullable: true
+            readOnly: true
+            type: string
           selector:
             description: Labels selecting repository work items to scan (match-any);
               requires repository_id
@@ -10085,6 +10125,7 @@ components:
         - selector
         id: id
         href: href
+        source_path: source_path
         parameters: parameters
         status: status
     AgentRuntimeList:
@@ -10125,6 +10166,7 @@ components:
           - selector
           id: id
           href: href
+          source_path: source_path
           parameters: parameters
           status: status
         - cron: cron
@@ -10146,6 +10188,7 @@ components:
           - selector
           id: id
           href: href
+          source_path: source_path
           parameters: parameters
           status: status
     AgentRuntimePatchRequest:
@@ -10218,6 +10261,17 @@ components:
             nullable: true
             readOnly: true
             type: string
+          source_path:
+            description: "The path, relative to the repository root, of the file that\
+              \ declared this resource at source_commit_sha (PLAT-DATA-11, \"Source\
+              \ path\"). Empty for an imported resource that no file of the repository\
+              \ declares (a remote base or a generator), and null for a resource created\
+              \ directly through the REST API or hsctl apply. Set server-side only\
+              \ by an import write; read-only in the client contract. A REST value\
+              \ is ignored."
+            nullable: true
+            readOnly: true
+            type: string
           status:
             readOnly: true
             type: string
@@ -10227,15 +10281,16 @@ components:
         type: object
       example:
         image: image
+        kind: kind
+        created_at: 2000-01-23T04:56:07.000+00:00
         name_prefix: name_prefix
         updated_at: 2000-01-23T04:56:07.000+00:00
-        kind: kind
         name: name
         source_commit_sha: source_commit_sha
-        created_at: 2000-01-23T04:56:07.000+00:00
         repository_id: repository_id
         id: id
         href: href
+        source_path: source_path
         policy: policy
         status: status
     SandboxTemplateList:
@@ -10258,27 +10313,29 @@ components:
         href: href
         items:
         - image: image
+          kind: kind
+          created_at: 2000-01-23T04:56:07.000+00:00
           name_prefix: name_prefix
           updated_at: 2000-01-23T04:56:07.000+00:00
-          kind: kind
           name: name
           source_commit_sha: source_commit_sha
-          created_at: 2000-01-23T04:56:07.000+00:00
           repository_id: repository_id
           id: id
           href: href
+          source_path: source_path
           policy: policy
           status: status
         - image: image
+          kind: kind
+          created_at: 2000-01-23T04:56:07.000+00:00
           name_prefix: name_prefix
           updated_at: 2000-01-23T04:56:07.000+00:00
-          kind: kind
           name: name
           source_commit_sha: source_commit_sha
-          created_at: 2000-01-23T04:56:07.000+00:00
           repository_id: repository_id
           id: id
           href: href
+          source_path: source_path
           policy: policy
           status: status
     SandboxTemplatePatchRequest:
@@ -10331,6 +10388,17 @@ components:
             nullable: true
             readOnly: true
             type: string
+          source_path:
+            description: "The path, relative to the repository root, of the file that\
+              \ declared this resource at source_commit_sha (PLAT-DATA-11, \"Source\
+              \ path\"). Empty for an imported resource that no file of the repository\
+              \ declares (a remote base or a generator), and null for a resource created\
+              \ directly through the REST API or hsctl apply. Set server-side only\
+              \ by an import write; read-only in the client contract. A REST value\
+              \ is ignored."
+            nullable: true
+            readOnly: true
+            type: string
           status:
             readOnly: true
             type: string
@@ -10339,16 +10407,17 @@ components:
         - name
         type: object
       example:
-        capability: capability
-        updated_at: 2000-01-23T04:56:07.000+00:00
         kind: kind
         profile: profile
+        created_at: 2000-01-23T04:56:07.000+00:00
+        capability: capability
+        updated_at: 2000-01-23T04:56:07.000+00:00
         name: name
         source_commit_sha: source_commit_sha
-        created_at: 2000-01-23T04:56:07.000+00:00
         repository_id: repository_id
         id: id
         href: href
+        source_path: source_path
         category: inference
         status: status
     ProviderSpecList:
@@ -10370,28 +10439,30 @@ components:
         id: id
         href: href
         items:
-        - capability: capability
-          updated_at: 2000-01-23T04:56:07.000+00:00
-          kind: kind
+        - kind: kind
           profile: profile
+          created_at: 2000-01-23T04:56:07.000+00:00
+          capability: capability
+          updated_at: 2000-01-23T04:56:07.000+00:00
           name: name
           source_commit_sha: source_commit_sha
-          created_at: 2000-01-23T04:56:07.000+00:00
           repository_id: repository_id
           id: id
           href: href
+          source_path: source_path
           category: inference
           status: status
-        - capability: capability
-          updated_at: 2000-01-23T04:56:07.000+00:00
-          kind: kind
+        - kind: kind
           profile: profile
+          created_at: 2000-01-23T04:56:07.000+00:00
+          capability: capability
+          updated_at: 2000-01-23T04:56:07.000+00:00
           name: name
           source_commit_sha: source_commit_sha
-          created_at: 2000-01-23T04:56:07.000+00:00
           repository_id: repository_id
           id: id
           href: href
+          source_path: source_path
           category: inference
           status: status
     ProviderSpecPatchRequest:
@@ -10437,6 +10508,17 @@ components:
             nullable: true
             readOnly: true
             type: string
+          source_path:
+            description: "The path, relative to the repository root, of the file that\
+              \ declared this resource at source_commit_sha (PLAT-DATA-11, \"Source\
+              \ path\"). Empty for an imported resource that no file of the repository\
+              \ declares (a remote base or a generator), and null for a resource created\
+              \ directly through the REST API or hsctl apply. Set server-side only\
+              \ by an import write; read-only in the client contract. A REST value\
+              \ is ignored."
+            nullable: true
+            readOnly: true
+            type: string
           status:
             readOnly: true
             type: string
@@ -10458,6 +10540,7 @@ components:
         repository_id: repository_id
         id: id
         href: href
+        source_path: source_path
         status: status
     ProviderBindingList:
       allOf:
@@ -10490,6 +10573,7 @@ components:
           repository_id: repository_id
           id: id
           href: href
+          source_path: source_path
           status: status
         - secret_source_id: secret_source_id
           provider_spec_id: provider_spec_id
@@ -10503,6 +10587,7 @@ components:
           repository_id: repository_id
           id: id
           href: href
+          source_path: source_path
           status: status
     ProviderBindingPatchRequest:
       example:
@@ -10548,6 +10633,17 @@ components:
             nullable: true
             readOnly: true
             type: string
+          source_path:
+            description: "The path, relative to the repository root, of the file that\
+              \ declared this resource at source_commit_sha (PLAT-DATA-11, \"Source\
+              \ path\"). Empty for an imported resource that no file of the repository\
+              \ declares (a remote base or a generator), and null for a resource created\
+              \ directly through the REST API or hsctl apply. Set server-side only\
+              \ by an import write; read-only in the client contract. A REST value\
+              \ is ignored."
+            nullable: true
+            readOnly: true
+            type: string
         required:
         - model
         - provider_binding_id
@@ -10564,6 +10660,7 @@ components:
         repository_id: repository_id
         id: id
         href: href
+        source_path: source_path
         provider_binding_id: provider_binding_id
     InferenceRouteList:
       allOf:
@@ -10594,6 +10691,7 @@ components:
           repository_id: repository_id
           id: id
           href: href
+          source_path: source_path
           provider_binding_id: provider_binding_id
         - workspace_id: workspace_id
           updated_at: 2000-01-23T04:56:07.000+00:00
@@ -10605,6 +10703,7 @@ components:
           repository_id: repository_id
           id: id
           href: href
+          source_path: source_path
           provider_binding_id: provider_binding_id
     SecretSource:
       allOf:
@@ -10656,6 +10755,17 @@ components:
             nullable: true
             readOnly: true
             type: string
+          source_path:
+            description: "The path, relative to the repository root, of the file that\
+              \ declared this resource at source_commit_sha (PLAT-DATA-11, \"Source\
+              \ path\"). Empty for an imported resource that no file of the repository\
+              \ declares (a remote base or a generator), and null for a resource created\
+              \ directly through the REST API or hsctl apply. Set server-side only\
+              \ by an import write; read-only in the client contract. A REST value\
+              \ is ignored."
+            nullable: true
+            readOnly: true
+            type: string
         required:
         - agent_runtime_id
         - backend
@@ -10675,6 +10785,7 @@ components:
         repository_id: repository_id
         id: id
         href: href
+        source_path: source_path
         value: value
         agent_runtime_id: agent_runtime_id
     SecretSourceList:
@@ -10708,6 +10819,7 @@ components:
           repository_id: repository_id
           id: id
           href: href
+          source_path: source_path
           value: value
           agent_runtime_id: agent_runtime_id
         - purpose: purpose
@@ -10722,6 +10834,7 @@ components:
           repository_id: repository_id
           id: id
           href: href
+          source_path: source_path
           value: value
           agent_runtime_id: agent_runtime_id
     SecretSourcePatchRequest:
@@ -11651,6 +11764,15 @@ components:
             - gateways
             total: 5
             delete_refusal: delete_refusal
+            sources:
+            - kind: Gateway
+              name: name
+              source_commit_sha: source_commit_sha
+              source_path: source_path
+            - kind: Gateway
+              name: name
+              source_commit_sha: source_commit_sha
+              source_path: source_path
             registered_ci_trusts: 7
             counts:
               key: 2
@@ -11707,6 +11829,15 @@ components:
             - gateways
             total: 5
             delete_refusal: delete_refusal
+            sources:
+            - kind: Gateway
+              name: name
+              source_commit_sha: source_commit_sha
+              source_path: source_path
+            - kind: Gateway
+              name: name
+              source_commit_sha: source_commit_sha
+              source_path: source_path
             registered_ci_trusts: 7
             counts:
               key: 2
@@ -11915,6 +12046,15 @@ components:
           - gateways
           total: 5
           delete_refusal: delete_refusal
+          sources:
+          - kind: Gateway
+            name: name
+            source_commit_sha: source_commit_sha
+            source_path: source_path
+          - kind: Gateway
+            name: name
+            source_commit_sha: source_commit_sha
+            source_path: source_path
           registered_ci_trusts: 7
           counts:
             key: 2
@@ -11996,6 +12136,15 @@ components:
         - gateways
         total: 5
         delete_refusal: delete_refusal
+        sources:
+        - kind: Gateway
+          name: name
+          source_commit_sha: source_commit_sha
+          source_path: source_path
+        - kind: Gateway
+          name: name
+          source_commit_sha: source_commit_sha
+          source_path: source_path
         registered_ci_trusts: 7
         counts:
           key: 2
@@ -12023,6 +12172,15 @@ components:
           items:
             type: string
           type: array
+        sources:
+          description: "One object for each name in gateways and in platform_service_accounts,\
+            \ in the same order, gateways first, at most 20. Each object gives the\
+            \ source_path and source_commit_sha of that resource (PLAT-DATA-11, \"\
+            Source path\"), so that a client can link each listed resource to its\
+            \ declaration (PLAT-DATA-11, \"Source links\")."
+          items:
+            $ref: "#/components/schemas/RepositoryImportedResourceSource"
+          type: array
         registered_ci_trusts:
           description: Number of non-deleted CITrusts that the repository did not
             import and whose registered_repository_id names it
@@ -12038,7 +12196,42 @@ components:
       - gateways
       - platform_service_accounts
       - registered_ci_trusts
+      - sources
       - total
+      type: object
+    RepositoryImportedResourceSource:
+      description: The declaration of one imported resource that imported_resources
+        names (PLAT-DATA-46).
+      example:
+        kind: Gateway
+        name: name
+        source_commit_sha: source_commit_sha
+        source_path: source_path
+      properties:
+        kind:
+          description: The Kind of the resource
+          enum:
+          - Gateway
+          - PlatformServiceAccount
+          type: string
+        name:
+          description: "The name of the resource, as listed in gateways or platform_service_accounts"
+          type: string
+        source_path:
+          description: "The repository-relative path of the file that declared the\
+            \ resource at source_commit_sha (PLAT-DATA-11, \"Source path\"). Empty\
+            \ or null when no file of the repository declares it."
+          nullable: true
+          type: string
+        source_commit_sha:
+          description: "The commit of the import that last created or changed the\
+            \ resource (PLAT-DATA-11, \"Source commit\")"
+          nullable: true
+          type: string
+      readOnly: true
+      required:
+      - kind
+      - name
       type: object
     RepositoryPatchRequest:
       description: Only secret_source_id changes after create; the other fields are
@@ -12299,6 +12492,7 @@ components:
           repository_registration: repository_registration
           id: id
           href: href
+          source_path: source_path
           enforce_would_block:
           - enforce_would_block
           - enforce_would_block
@@ -12329,6 +12523,7 @@ components:
           repository_registration: repository_registration
           id: id
           href: href
+          source_path: source_path
           enforce_would_block:
           - enforce_would_block
           - enforce_would_block
@@ -12368,6 +12563,17 @@ components:
               \ commit\"). Null for a resource created directly through the REST API\
               \ or hsctl apply. Set server-side from the import metadata only; read-only\
               \ in the client contract."
+            nullable: true
+            readOnly: true
+            type: string
+          source_path:
+            description: "The path, relative to the repository root, of the file that\
+              \ declared this resource at source_commit_sha (PLAT-DATA-11, \"Source\
+              \ path\"). Empty for an imported resource that no file of the repository\
+              \ declares (a remote base or a generator), and null for a resource created\
+              \ directly through the REST API or hsctl apply. Set server-side only\
+              \ by an import write; read-only in the client contract. A REST value\
+              \ is ignored."
             nullable: true
             readOnly: true
             type: string
@@ -12421,6 +12627,7 @@ components:
         repository_registration: repository_registration
         id: id
         href: href
+        source_path: source_path
         enforce_would_block:
         - enforce_would_block
         - enforce_would_block

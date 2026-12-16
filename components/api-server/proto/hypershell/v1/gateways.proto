@@ -81,9 +81,16 @@ message Gateway {
   // x-hypershell-import-commit-sha metadata of an import write, never from a
   // request body. Empty for a resource created through the REST API.
   optional string source_commit_sha = 35;
+  // source_path is the path, relative to the repository root, of the file that
+  // declared the resource at source_commit_sha (data-model.spec.md PLAT-DATA-11,
+  // "Source path"). Read-only: the API server sets it only from the source_path of
+  // an import create or update, never from a REST body. Empty for a resource
+  // created through the REST API and for an imported resource that no file of the
+  // repository declares (a remote base or a generator).
+  optional string source_path = 36;
   // Sandbox service exposure intent (OSG-SVCX-02). Absent means no choice was
   // recorded. A control-plane UpdateGateway never changes it.
-  optional bool service_discovery_enabled = 36;
+  optional bool service_discovery_enabled = 44;
   // Advanced by the API server on each change of service_discovery_enabled.
   int64 service_exposure_generation = 37;
   // Control-plane latch for service_exposure_generation (monotonic).
@@ -122,6 +129,10 @@ message CreateGatewayRequest {
   optional string workspace_mode = 19;
   // dedicated_route requests the dedicated route and per-gateway wildcard certificate path.
   optional bool dedicated_route = 20;
+  // source_path is the repository-relative path of the file that declared the
+  // resource (data-model.spec.md PLAT-DATA-11, "Source path"). The API server
+  // stores it only for an import write and ignores it on any other write.
+  optional string source_path = 21;
 }
 
 message CreateGatewayResponse {
@@ -171,6 +182,10 @@ message UpdateGatewayRequest {
   // deployed_bundle is written by the control plane together with
   // observed_generation after a successful pass (PLAT-DATA-34).
   optional string deployed_bundle = 25;
+  // source_path is the repository-relative path of the file that declared the
+  // resource (data-model.spec.md PLAT-DATA-11, "Source path"). The API server
+  // stores it only for an import write and ignores it on any other write.
+  optional string source_path = 26;
 }
 
 message UpdateGatewayResponse {

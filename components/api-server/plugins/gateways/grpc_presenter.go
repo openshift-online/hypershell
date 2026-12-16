@@ -51,6 +51,7 @@ func gatewayToProto(d *Gateway) *pb.Gateway {
 		SourceCommitSha:                   d.SourceCommitSha,
 		Generation:                        d.Generation,
 		ObservedGeneration:                &d.ObservedGeneration,
+		SourcePath:                        d.SourcePath,
 		ActiveSandboxCount: func() *int32 {
 			if d.ActiveSandboxCount != nil {
 				v := int32(*d.ActiveSandboxCount)

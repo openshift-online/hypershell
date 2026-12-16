@@ -42,5 +42,6 @@ func PresentSecretSource(ss *SecretSource) openapi.SecretSource {
 		KeyMappings:     ss.KeyMappings,
 		RepositoryId:    ss.RepositoryId,
 		SourceCommitSha: *openapi.NewNullableString(ss.SourceCommitSha),
+		SourcePath:      *openapi.NewNullableString(ss.SourcePath),
 	}
 }

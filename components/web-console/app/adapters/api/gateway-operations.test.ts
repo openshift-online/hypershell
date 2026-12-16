@@ -102,6 +102,7 @@ function gateway(overrides: Partial<Gateway> = {}): Gateway {
     service_routing_cutover_requested_by: "",
     service_type: "",
     source_commit_sha: null,
+    source_path: null,
     status: "Ready",
     supervisor_image: "",
     target_bundle: "",
@@ -1939,8 +1940,116 @@ describe("gateway CI trusts adapter", () => {
     ).rejects.toMatchObject({ kind: "not-found" });
   });
 
+  // Verifies: WEB-CIT-06, WEB-UIEX-10
+  it("maps the source path and commit of a repository-managed CI trust", async () => {
+    const sha = "4f2c9e1b7a3d5c6e8f9a0b1c2d3e4f5a6b7c8d9e";
+    const trust = (source: Record<string, unknown>) => ({
+      ci_provider_id: "prov-1",
+      created_at: "2026-12-01T00:00:00Z",
+      gateway_id: "gw-1",
+      id: "cit-1",
+      name: "acme-app-ci",
+      repository_id: "R1",
+      role: "openshell-user",
+      status: {},
+      subject: { repository: "acme/app" },
+      updated_at: "2026-12-01T00:00:00Z",
+      ...source,
+    });
+    const adapter = createGatewayControlPlaneAdapter(gatewayApiFactory, () => ({
+      request: () =>
+        Promise.resolve({
+          items: [
+            trust({
+              source_commit_sha: sha,
+              source_path: ".hypershell/ci/acme-app-ci.yaml",
+            }),
+            trust({ source_commit_sha: null, source_path: null }),
+          ],
+          page: 1,
+          size: 20,
+          total: 2,
+        }),
+    }));
+
+    const page = await adapter.listCiTrusts?.(
+      "gw-1",
+      { page: 1, size: 20 },
+      context,
+    );
+
+    expect(page?.items[0]).toMatchObject({
+      repositoryId: "R1",
+      sourceCommitSha: sha,
+      sourcePath: ".hypershell/ci/acme-app-ci.yaml",
+    });
+    expect(page?.items[1]?.sourcePath).toBeUndefined();
+    expect(page?.items[1]?.sourceCommitSha).toBeUndefined();
+  });
+
+  // Verifies: WEB-UIEX-10
+  it("reads only the link fields of a Repository by ID", async () => {
+    const controller = new AbortController();
+    const request = vi.fn(() =>
+      Promise.resolve({
+        challenge: "hsrc_not_mapped",
+        forge_default_branch: "main",
+        forge_full_name: "openshift-online/hypershell",
+        id: "R1",
+        import_path: null,
+        import_source: "verified_commit",
+        owners: ["maint-1"],
+        provider: "github",
+        url: "https://github.com/openshift-online/hypershell",
+        verified_commit_sha: "4f2c9e1b7a3d5c6e8f9a0b1c2d3e4f5a6b7c8d9e",
+      }),
+    );
+    const adapter = createGatewayControlPlaneAdapter(gatewayApiFactory, () => ({
+      request,
+    }));
+
+    const linkContext = await adapter.getRepositoryLinkContext?.("R/1", {
+      ...context,
+      signal: controller.signal,
+    });
+
+    expect(request).toHaveBeenCalledWith(
+      "GET",
+      "/api/hypershell/ext/repositories/R%2F1",
+      { signal: controller.signal },
+    );
+    expect(linkContext).toStrictEqual({
+      forgeDefaultBranch: "main",
+      forgeFullName: "openshift-online/hypershell",
+      importPath: "",
+      importSource: "verified_commit",
+      provider: "github",
+      url: "https://github.com/openshift-online/hypershell",
+      verifiedCommitSha: "4f2c9e1b7a3d5c6e8f9a0b1c2d3e4f5a6b7c8d9e",
+    });
+  });
+
+  // Verifies: WEB-UIEX-10
+  it.each([
+    [403, "denied"],
+    [404, "not-found"],
+    [503, "unavailable"],
+  ] as const)("maps a %s Repository read to %s", async (statusCode, kind) => {
+    const adapter = createGatewayControlPlaneAdapter(gatewayApiFactory, () => ({
+      request: () => Promise.reject(sdkError(statusCode)),
+    }));
+
+    const failure: unknown = await adapter
+      .getRepositoryLinkContext?.("R1", context)
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(GatewayOperationError);
+    expect(failure).toMatchObject({ kind });
+  });
+
   it("omits the CI trust operations without a policy transport", () => {
     expect("listCiTrusts" in controlPlane).toBe(false);
     expect("createCiTrust" in controlPlane).toBe(false);
+    expect("getRepositoryLinkContext" in controlPlane).toBe(false);
   });
 });

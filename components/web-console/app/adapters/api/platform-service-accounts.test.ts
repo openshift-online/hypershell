@@ -1039,6 +1039,82 @@ describe("repository-managed platform service accounts", () => {
     expect(detail.federatedCredentials).toStrictEqual([]);
   });
 
+  // Verifies: WEB-PSA-25, PLAT-DATA-11
+  it("maps the source path and the source commit", async () => {
+    const { adapter } = setup(
+      json(200, {
+        ...apiRepositoryAccount,
+        source_commit_sha: "4f2c9e1b7a3d5c6e8f9a0b1c2d3e4f5a6b7c8d9e",
+        source_path: ".hypershell/platform/fleet-bot.yaml",
+      }),
+      json(200, {
+        ...apiRepositoryAccount,
+        source_commit_sha: null,
+        source_path: null,
+      }),
+    );
+
+    const declared = await adapter.getAccount("psa-1", context);
+    const undeclared = await adapter.getAccount("psa-1", context);
+
+    expect(declared.sourcePath).toBe(".hypershell/platform/fleet-bot.yaml");
+    expect(declared.sourceCommitSha).toBe(
+      "4f2c9e1b7a3d5c6e8f9a0b1c2d3e4f5a6b7c8d9e",
+    );
+    expect("sourcePath" in undeclared).toBe(false);
+    expect("sourceCommitSha" in undeclared).toBe(false);
+  });
+
+  // Verifies: WEB-PSA-25
+  it("reads the repository link context with the signal", async () => {
+    const controller = new AbortController();
+    const { adapter, request } = setup(
+      json(200, {
+        forge_default_branch: "main",
+        forge_full_name: "openshift-online/hypershell",
+        id: "repo/1",
+        import_path: "",
+        import_source: "verified_commit",
+        owners: ["ada"],
+        provider: "github",
+        url: "https://github.com/openshift-online/hypershell",
+        verified_commit_sha: "4f2c9e1b7a3d5c6e8f9a0b1c2d3e4f5a6b7c8d9e",
+      }),
+    );
+
+    const linkContext = await adapter.getRepositoryLinkContext("repo/1", {
+      ...context,
+      signal: controller.signal,
+    });
+
+    expect(request().method).toBe("GET");
+    expect(request().url).toBe("/api/hypershell/ext/repositories/repo%2F1");
+    expect(request().signal).toBe(controller.signal);
+    expect(linkContext).toStrictEqual({
+      forgeDefaultBranch: "main",
+      forgeFullName: "openshift-online/hypershell",
+      importPath: "",
+      importSource: "verified_commit",
+      provider: "github",
+      url: "https://github.com/openshift-online/hypershell",
+      verifiedCommitSha: "4f2c9e1b7a3d5c6e8f9a0b1c2d3e4f5a6b7c8d9e",
+    });
+  });
+
+  // Verifies: WEB-PSA-25
+  it.each([
+    { kind: "denied", status: 403 },
+    { kind: "not-found", status: 404 },
+  ])("maps a $status repository read to $kind", async ({ kind, status }) => {
+    const { adapter } = setup(apiError(status, "error"));
+
+    const error = await failure(
+      adapter.getRepositoryLinkContext("repo-1", context),
+    );
+
+    expect(error).toMatchObject({ kind, statusCode: status });
+  });
+
   // Verifies: WEB-PSA-25
   it("never sends federated credentials on create or update", async () => {
     const { adapter, request } = setup(

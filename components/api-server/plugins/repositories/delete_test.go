@@ -356,6 +356,7 @@ func TestImportedResourcesEmptyForPendingRegistrant(t *testing.T) {
 	}
 	want := map[string]string{
 		"total": "0", "counts": "{}", "gateways": "[]", "platform_service_accounts": "[]", "registered_ci_trusts": "0",
+		"sources": "[]",
 	}
 	for key, value := range want {
 		if got := string(body.ImportedResources[key]); got != value {
@@ -377,10 +378,12 @@ func TestImportedResourcesShape(t *testing.T) {
 	vfUseForge(t, nil)
 	f, _ := newDeleteFixture(vfValid("maint-1"))
 	r1 := f.vfVerified(t, "https://github.com/acme/app", "user-a", "123", "456", "maint-1")
+	gatewayPath, accountPath := ".hypershell/base/gateways/gw-a.yaml", ".hypershell/base/platform/fullsend-hosted-psa.yaml"
+	commit := strings.Repeat("c1", 20)
 	f.importInto(r1.ID,
-		ImportedResource{Kind: kindGateway, ID: "gw-1", Name: "gw-a"},
+		ImportedResource{Kind: kindGateway, ID: "gw-1", Name: "gw-a", SourcePath: &gatewayPath, SourceCommitSha: &commit},
 		ImportedResource{Kind: kindCITrust, ID: "ct-1", Name: "ci-main"},
-		ImportedResource{Kind: kindPlatformServiceAccount, ID: "psa-1", Name: "fullsend-hosted"},
+		ImportedResource{Kind: kindPlatformServiceAccount, ID: "psa-1", Name: "fullsend-hosted", SourcePath: &accountPath, SourceCommitSha: &commit},
 	)
 	f.dao.registeredTrusts[r1.ID] = 1
 
@@ -394,6 +397,21 @@ func TestImportedResourcesShape(t *testing.T) {
 		!reflect.DeepEqual(got.PlatformServiceAccounts, []string{"fullsend-hosted"}) ||
 		got.RegisteredCiTrusts != 1 || got.DeleteRefusal != nil {
 		t.Fatalf("imported_resources = %+v", *got)
+	}
+	// sources has one object per listed name, Gateways first, with the source
+	// file and commit of each declaration.
+	wantSources := []struct{ kind, name, path string }{
+		{"Gateway", "gw-a", gatewayPath},
+		{"PlatformServiceAccount", "fullsend-hosted", accountPath},
+	}
+	if len(got.Sources) != len(wantSources) {
+		t.Fatalf("imported_resources.sources = %+v, want %d entries", got.Sources, len(wantSources))
+	}
+	for i, want := range wantSources {
+		source := got.Sources[i]
+		if source.Kind != want.kind || source.Name != want.name || source.GetSourcePath() != want.path || source.GetSourceCommitSha() != commit {
+			t.Fatalf("imported_resources.sources[%d] = %+v, want %s %s at %s@%s", i, source, want.kind, want.name, want.path, commit)
+		}
 	}
 
 	rec := f.do(t, "list", "maint-1", "", "")
@@ -415,6 +433,43 @@ func TestImportedResourcesNameLimit(t *testing.T) {
 	got := PresentImportedResources(NewDeleteImpact(resources, nil, nil, 0), "R1")
 	if got.Total != 12 || got.Counts["Gateway"] != 12 || len(got.Gateways) != 10 || got.Gateways[0] != "gw-01" || got.Gateways[9] != "gw-10" {
 		t.Fatalf("imported_resources = %+v", *got)
+	}
+}
+
+// sources follows the name lists: at most 10 Gateways in ascending name order,
+// then the PlatformServiceAccounts; a resource with no recorded source has a
+// null source_path and source_commit_sha.
+// Verifies: PLAT-DATA-46.06
+func TestImportedResourcesSources(t *testing.T) {
+	var resources []ImportedResource
+	for i := 12; i >= 1; i-- {
+		path := fmt.Sprintf(".hypershell/gateways/gw-%02d.yaml", i)
+		resources = append(resources, ImportedResource{Kind: kindGateway, ID: fmt.Sprintf("gw-%02d", i), Name: fmt.Sprintf("gw-%02d", i), SourcePath: &path})
+	}
+	resources = append(resources,
+		ImportedResource{Kind: kindPlatformServiceAccount, ID: "psa-1", Name: "legacy"},
+		ImportedResource{Kind: kindCITrust, ID: "ct-1", Name: "ci-main"},
+	)
+	got := PresentImportedResources(NewDeleteImpact(resources, nil, nil, 0), "R1")
+	if len(got.Sources) != 11 {
+		t.Fatalf("imported_resources.sources has %d entries, want 11", len(got.Sources))
+	}
+	for i := 0; i < 10; i++ {
+		source := got.Sources[i]
+		name := fmt.Sprintf("gw-%02d", i+1)
+		if source.Kind != "Gateway" || source.Name != name || source.GetSourcePath() != ".hypershell/gateways/"+name+".yaml" {
+			t.Fatalf("imported_resources.sources[%d] = %+v, want Gateway %s", i, source, name)
+		}
+	}
+	last := got.Sources[10]
+	if last.Kind != "PlatformServiceAccount" || last.Name != "legacy" {
+		t.Fatalf("imported_resources.sources[10] = %+v, want PlatformServiceAccount legacy", last)
+	}
+	if path, set := last.GetSourcePathOk(); path != nil || !set {
+		t.Fatalf("legacy source_path = %v (set %v), want explicit null", path, set)
+	}
+	if commit, set := last.GetSourceCommitShaOk(); commit != nil || !set {
+		t.Fatalf("legacy source_commit_sha = %v (set %v), want explicit null", commit, set)
 	}
 }
 

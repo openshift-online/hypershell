@@ -729,3 +729,22 @@ ALTER TABLE gateways DROP COLUMN IF EXISTS service_routing_cutover_requested_at,
  DROP COLUMN IF EXISTS service_routing_cutover_phase, DROP COLUMN IF EXISTS gateway_service_routing`).Error
 	}}
 }
+
+// migrationAddSourcePath adds the nullable source_path column (PLAT-DATA-11,
+// "Source path"): the repository-relative path of the file that declared the
+// gateway at source_commit_sha. Only an import write sets it; it is NULL for a
+// gateway created directly through the REST API or hsctl apply, and for an imported
+// gateway that no import has written since the column was added.
+// A change of it alone never advances generation. Raw idempotent
+// ALTER TABLE is used instead of AutoMigrate, as for source_commit_sha.
+func migrationAddSourcePath() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "2026121512000004",
+		Migrate: func(tx *gorm.DB) error {
+			return tx.Exec("ALTER TABLE gateways ADD COLUMN IF NOT EXISTS source_path text").Error
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Exec("ALTER TABLE gateways DROP COLUMN IF EXISTS source_path").Error
+		},
+	}
+}

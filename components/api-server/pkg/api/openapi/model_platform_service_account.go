@@ -35,6 +35,8 @@ type PlatformServiceAccount struct {
 	RepositoryId NullableString `json:"repository_id"`
 	// The 40-hex commit from which the declarative .hypershell import last created or changed this resource (PLAT-DATA-11, \"Source commit\"). Null for a resource created directly through the REST API or hsctl apply. Set server-side from the import metadata only; read-only in the client contract. A change of it alone does not increment generation.
 	SourceCommitSha NullableString `json:"source_commit_sha,omitempty"`
+	// The path, relative to the repository root, of the file that declared this resource at source_commit_sha (PLAT-DATA-11, \"Source path\"). Empty for an imported resource that no file of the repository declares (a remote base or a generator), and null for a resource created directly through the REST API or hsctl apply. Set server-side only by an import write; read-only in the client contract. A REST value is ignored.
+	SourcePath NullableString `json:"source_path,omitempty"`
 	// The url of the importing Repository, read at response time; null when repository_id is null or the Repository no longer exists
 	RepositoryUrl NullableString `json:"repository_url"`
 	// The federated credentials of an imported account, ordered by name; empty for a REST-created account. Only the account's .hypershell declaration can set them (PLAT-PSA-24).
@@ -377,6 +379,49 @@ func (o *PlatformServiceAccount) SetSourceCommitShaNil() {
 // UnsetSourceCommitSha ensures that no value is present for SourceCommitSha, not even an explicit nil
 func (o *PlatformServiceAccount) UnsetSourceCommitSha() {
 	o.SourceCommitSha.Unset()
+}
+
+// GetSourcePath returns the SourcePath field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *PlatformServiceAccount) GetSourcePath() string {
+	if o == nil || IsNil(o.SourcePath.Get()) {
+		var ret string
+		return ret
+	}
+	return *o.SourcePath.Get()
+}
+
+// GetSourcePathOk returns a tuple with the SourcePath field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *PlatformServiceAccount) GetSourcePathOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.SourcePath.Get(), o.SourcePath.IsSet()
+}
+
+// HasSourcePath returns a boolean if a field has been set.
+func (o *PlatformServiceAccount) HasSourcePath() bool {
+	if o != nil && o.SourcePath.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetSourcePath gets a reference to the given NullableString and assigns it to the SourcePath field.
+func (o *PlatformServiceAccount) SetSourcePath(v string) {
+	o.SourcePath.Set(&v)
+}
+
+// SetSourcePathNil sets the value for SourcePath to be an explicit nil
+func (o *PlatformServiceAccount) SetSourcePathNil() {
+	o.SourcePath.Set(nil)
+}
+
+// UnsetSourcePath ensures that no value is present for SourcePath, not even an explicit nil
+func (o *PlatformServiceAccount) UnsetSourcePath() {
+	o.SourcePath.Unset()
 }
 
 // GetRepositoryUrl returns the RepositoryUrl field value
@@ -736,6 +781,9 @@ func (o PlatformServiceAccount) ToMap() (map[string]interface{}, error) {
 	toSerialize["repository_id"] = o.RepositoryId.Get()
 	if o.SourceCommitSha.IsSet() {
 		toSerialize["source_commit_sha"] = o.SourceCommitSha.Get()
+	}
+	if o.SourcePath.IsSet() {
+		toSerialize["source_path"] = o.SourcePath.Get()
 	}
 	toSerialize["repository_url"] = o.RepositoryUrl.Get()
 	toSerialize["federated_credentials"] = o.FederatedCredentials

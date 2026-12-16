@@ -43,7 +43,9 @@ type fakePSAWriter struct {
 	deletes       []string
 	disables      []string
 	owners        []string // import metadata of every PSA call
-	nextID        int
+	// sourcePaths records "<name>=<source_path>" for every create and update.
+	sourcePaths []string
+	nextID      int
 }
 
 func newFakePSAWriter() *fakePSAWriter {
@@ -121,6 +123,8 @@ func (w *fakePSAWriter) CreatePlatformServiceAccount(ctx context.Context, repoID
 	account := w.seed(repoID, req.GetName(), "ready")
 	account.Description, account.CostCenter = req.Description, req.CostCenter
 	account.Owners, account.FederatedCredentials = req.GetOwners(), req.GetFederatedCredentials()
+	account.SourcePath = req.SourcePath
+	w.sourcePaths = append(w.sourcePaths, req.GetName()+"="+req.GetSourcePath())
 	return nil
 }
 
@@ -133,6 +137,8 @@ func (w *fakePSAWriter) UpdatePlatformServiceAccount(ctx context.Context, repoID
 	}
 	account.Description, account.CostCenter = req.Description, req.CostCenter
 	account.Owners, account.FederatedCredentials = req.GetOwners(), req.GetFederatedCredentials()
+	account.SourcePath = req.SourcePath
+	w.sourcePaths = append(w.sourcePaths, account.GetName()+"="+req.GetSourcePath())
 	return nil
 }
 

@@ -71,6 +71,12 @@ type Gateway struct {
 	// resource created directly through the REST API or hsctl apply. Server-owned in
 	// the field policy; a change of it alone never advances generation.
 	SourceCommitSha *string `json:"source_commit_sha"`
+	// SourcePath is the repository-relative path of the file that declared this
+	// resource at SourceCommitSha (PLAT-DATA-11, "Source path"). It is read-only:
+	// set server-side only from the source_path of an import write, never from a
+	// client body; empty when no file of the repository declared it, and nil for a
+	// resource created directly through the REST API or hsctl apply.
+	SourcePath *string `json:"source_path"`
 	// TargetBundle is the release bundle a platform administrator wants this
 	// gateway to run, "<bundle>[#<token>]" (data-model.spec.md PLAT-DATA-33).
 	// Desired state, writable by platform:admin only; the control plane applies

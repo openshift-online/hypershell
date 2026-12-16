@@ -590,6 +590,14 @@ turns exposure off; see
 [`sandbox-service-exposure.transitional.spec.md`](sandbox-service-exposure.transitional.spec.md)
 (OSG-SVXT-01 to OSG-SVXT-04).
 
+A sandbox keeps the supervisor that it started with until the sandbox restarts.
+So, when a Gateway moves to a newer pinned OpenShell release through its target
+bundle (PLAT-DATA-33), the upgraded gateway SHALL continue to serve the services
+of sandboxes that were created on the previous release, as well as those of
+sandboxes created after the upgrade. The live OpenShell upgrade test
+(`skills/tooling/test-openshell-upgrade/SKILL.md`) verifies this for each
+OpenShell version bump.
+
 **Why a second port is required.** Sandbox-service traffic includes plain HTTP and
 WebSocket. A WebSocket upgrade is an HTTP/1.1 mechanism (RFC 6455); HTTP/2 removed
 the `Upgrade` mechanism (RFC 7540 sections 8.1.1 and 8.1.2.2), and its only HTTP/2
@@ -635,7 +643,14 @@ Service port aliasing the gRPC pod port (see istio/istio#36185).
 - THEN `[openshell.gateway]` SHALL contain `enable_gateway_service_routing = true` for `shared` and `operator` modes
 - AND it SHALL contain `enable_gateway_service_routing = false` for `managed` mode, from the first provisioning pass
 
-#### Scenario: OSG-ROUT-13.05 -- Managed gateway routing stays off
+#### Scenario: OSG-ROUT-13.05 -- Services exposed before an OpenShell upgrade keep working
+
+- GIVEN a Gateway on the previous pinned OpenShell release with a running sandbox that exposes an HTTP service
+- WHEN the Gateway is upgraded in place to the newly pinned release through its target bundle (PLAT-DATA-33)
+- THEN a request to that service URL through the gateway's sandbox-service ingress SHALL succeed after the upgrade, while the sandbox still runs the supervisor that it started with
+- AND a sandbox created after the upgrade SHALL serve an exposed HTTP service through the same ingress
+
+#### Scenario: OSG-ROUT-13.06 -- Managed gateway routing stays off
 
 - GIVEN a managed gateway whose deployed `gateway.toml` contains `enable_gateway_service_routing = false`
 - WHEN a full provisioning pass runs for a `target_bundle` change with a controller whose defaults differ, the controller restarts, and the application Gateway is unavailable

@@ -94,6 +94,11 @@ var gatewayFieldOwnership = map[string]gatewayFieldClass{
 	// metadata, like repository_id; it is not in gatewayUpdateViolation, so an
 	// import write that records a new commit is not rejected.
 	"source_commit_sha": fieldServerOwned,
+	// source_path (PLAT-DATA-11, "Source path") is set by the import handler from the
+	// source_path of an import write only; like source_commit_sha it is not in
+	// gatewayUpdateViolation or desiredStateChanged, so an import write that records
+	// a moved file is not rejected and does not advance generation.
+	"source_path": fieldServerOwned,
 	// The transitional routing record and cutover (OSG-SVXT-01, OSG-SVXT-02)
 	// are never written through the Replace funnel: every writer there keeps
 	// the stored values, and only the dedicated, locked writers change them

@@ -43,7 +43,7 @@ spec:
   # (specs/platform/openshell-image-auto-update.spec.md, CICD-IMG-02).
   - name: build-args
     value:
-    - OPENSHELL_TAG=v0.1.11-rhaiv.1
+    - OPENSHELL_TAG=v0.1.12-rhaiv.2
   pipelineSpec:
     description: |
       Build native Linux AMD64 and ARM64 control-plane images and publish their combined image index.
@@ -625,7 +625,7 @@ spec:
         - name: name
           value: sast-crypto-scan-oci-ta
         - name: bundle
-          value: quay.io/konflux-ci/tekton-catalog/task-sast-crypto-scan-oci-ta:0.4.0@sha256:7eacd6d980d5bf1a3ecc9a70a54dcdb0524e7fec99f87098b693fa4bc00c7509
+          value: quay.io/konflux-ci/tekton-catalog/task-sast-crypto-scan-oci-ta:0.4.0@sha256:143132d80988af674530e38ec74cdf3ddec7f5b0768f07ab6f9fdecef1867812
       params:
       - name: image-digest
         value: $(tasks.build-image-index.results.IMAGE_DIGEST)
