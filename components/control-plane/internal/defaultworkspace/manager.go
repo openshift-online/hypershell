@@ -60,6 +60,7 @@ type Provider interface {
 	ListManagedClients(context.Context, string) ([]serviceaccountkeycloak.ManagedClient, error)
 	GetManagedClient(context.Context, string, string, string) (*serviceaccountkeycloak.ManagedClient, error)
 	ClientSecret(ctx context.Context, clientUUID string) (string, error)
+	ServiceAccountSubject(ctx context.Context, clientUUID string) (string, error)
 }
 
 type OpenShellClient interface {
@@ -261,7 +262,10 @@ func (m *Manager) ensureAdmin(ctx context.Context, spec AdminSpec) (*bootstrapAd
 			if admin.ClientID == liveClient.ClientID && admin.ClientUUID == liveClient.UUID {
 				return admin, nil
 			}
-			return nil, errBootstrapAdminCredentialMissing
+			// The stored credential no longer matches the live client (for example
+			// a credential Secret restored from a different gateway). Rebuild it
+			// from the authoritative Keycloak client rather than failing.
+			return m.rebuildAdminFromLiveClient(ctx, spec, liveClient)
 		}
 		if err := m.kube.CoreV1().Secrets(spec.GatewayNamespace).Delete(
 			ctx, bootstrapAdminSecretName, metav1.DeleteOptions{},
@@ -269,7 +273,10 @@ func (m *Manager) ensureAdmin(ctx context.Context, spec AdminSpec) (*bootstrapAd
 			return nil, fmt.Errorf("remove stale gateway bootstrap admin secret: %w", err)
 		}
 	} else if liveClient != nil {
-		return nil, errBootstrapAdminCredentialMissing
+		// The credential Secret is gone but the Keycloak client survives (the
+		// gateway namespace was lost and rebuilt, HYPERSHELL-537). Rebuild the
+		// Secret from the live client instead of giving up.
+		return m.rebuildAdminFromLiveClient(ctx, spec, liveClient)
 	}
 
 	provisioned, err := m.provider.ProvisionServiceAccount(ctx, serviceaccountkeycloak.ServiceAccountSpec{
@@ -291,6 +298,40 @@ func (m *Manager) ensureAdmin(ctx context.Context, spec AdminSpec) (*bootstrapAd
 		return nil, fmt.Errorf("store gateway bootstrap admin credential: %w", err)
 	}
 	m.recordAdminEvent(ctx, spec.GatewayNamespace, spec.GatewayID, "BootstrapAdminCreated", corev1.EventTypeNormal, "HyperShell created the gateway bootstrap admin")
+	return admin, nil
+}
+
+// rebuildAdminFromLiveClient restores the bootstrap-admin credential Secret from
+// the authoritative Keycloak client when the Secret is lost or stale but the
+// client survives (a rebuilt gateway namespace, HYPERSHELL-537). It READS the
+// client secret and subject from Keycloak - it never rotates the secret or
+// changes the client's roles - so no other holder is invalidated and the
+// restored Secret equals what Keycloak already serves. The caller holds the
+// per-gateway lock.
+func (m *Manager) rebuildAdminFromLiveClient(ctx context.Context, spec AdminSpec, liveClient *serviceaccountkeycloak.ManagedClient) (*bootstrapAdmin, error) {
+	secret, err := m.provider.ClientSecret(ctx, liveClient.UUID)
+	if err != nil {
+		return nil, fmt.Errorf("read gateway bootstrap admin client secret: %w", err)
+	}
+	subject, err := m.provider.ServiceAccountSubject(ctx, liveClient.UUID)
+	if err != nil {
+		return nil, fmt.Errorf("read gateway bootstrap admin subject: %w", err)
+	}
+	admin := &bootstrapAdmin{
+		ClientID: liveClient.ClientID, ClientUUID: liveClient.UUID,
+		ClientSecret: secret, Subject: subject,
+	}
+	// writeAdmin is create-only, so remove any stale Secret first (the mismatch
+	// path); a missing Secret makes this a no-op (the lost-namespace path).
+	if err := m.kube.CoreV1().Secrets(spec.GatewayNamespace).Delete(
+		ctx, bootstrapAdminSecretName, metav1.DeleteOptions{},
+	); err != nil && !apierrors.IsNotFound(err) {
+		return nil, fmt.Errorf("remove stale gateway bootstrap admin secret: %w", err)
+	}
+	if err := m.writeAdmin(ctx, spec.GatewayNamespace, admin); err != nil {
+		return nil, fmt.Errorf("restore gateway bootstrap admin credential: %w", err)
+	}
+	m.recordAdminEvent(ctx, spec.GatewayNamespace, spec.GatewayID, "BootstrapAdminRecovered", corev1.EventTypeNormal, "HyperShell rebuilt the gateway bootstrap admin credential from the surviving Keycloak client")
 	return admin, nil
 }
 
