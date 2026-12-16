@@ -175,14 +175,19 @@ export function UtilizationChart({
           {valueLabel}
         </Title>
         <small>{capacitySubtitle}</small>
-        <div className="hypershell-dashboard-utilization-chart__status">
-          <StatusIcon appearance={statusAppearance} />{" "}
+        <Flex
+          alignItems={{ default: "alignItemsCenter" }}
+          className="hypershell-dashboard-utilization-chart__status"
+          flexWrap={{ default: "nowrap" }}
+          gap={{ default: "gapSm" }}
+        >
+          <StatusIcon appearance={statusAppearance} />
           <span>
             {intl.formatMessage(UTILIZATION_LEVEL_MESSAGES[statusLevel], {
               percentage,
             })}
           </span>
-        </div>
+        </Flex>
       </FlexItem>
     </Flex>
   );
