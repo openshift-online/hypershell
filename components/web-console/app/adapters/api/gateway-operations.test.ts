@@ -90,6 +90,7 @@ function gateway(overrides: Partial<Gateway> = {}): Gateway {
     server_dns_names: [],
     service_type: "",
     source_commit_sha: null,
+    source_path: null,
     status: "Ready",
     supervisor_image: "",
     target_bundle: "",
