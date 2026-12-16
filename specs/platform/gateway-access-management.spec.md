@@ -223,7 +223,7 @@ The API SHALL return `400 Bad Request` for a `role`, `type`, `sort`, or `order` 
 
 A rename of a PlatformServiceAccount SHALL show in `name`, `search`, and the `name` sort on the next read, without a change to the account user record.
 
-Any caller with a binding on the gateway (owner, admin, or viewer) or `platform:admin` SHALL be authorized to read the access list. Callers with no access to the gateway SHALL receive `404` (existence not disclosed, per `security/rbac-enforcement.spec.md`).
+Any caller with a binding on the gateway (owner, admin, or viewer), `platform:admin`, `dashboard:viewer` (`security/rbac-enforcement.spec.md` SEC-RBAC-37), or `fleet:reader` (SEC-RBAC-29) SHALL be authorized to read the access list. `dashboard:viewer` and `fleet:reader` read it without management capability: unless a per-gateway binding grants more, the capabilities returned to them SHALL report `can_manage_access` and `can_manage_owners` as `false`, and every access-management operation (GTW-ACC-08) SHALL refuse them. Callers with no access to the gateway SHALL receive `404` (existence not disclosed, per `security/rbac-enforcement.spec.md`).
 
 #### Scenario: GTW-ACC-03.01 -- Owner lists access
 
@@ -292,6 +292,15 @@ Any caller with a binding on the gateway (owner, admin, or viewer) or `platform:
 - AND rows of people SHALL NOT contain `can_view_service_account`
 - WHEN a `platform:admin` lists access on gw-1
 - THEN both rows SHALL have `can_view_service_account` `true`
+
+#### Scenario: GTW-ACC-03.10 -- Fleet reader reads the access list without management capability
+
+- GIVEN user F holds only `fleet:reader` and has no binding on gw-1
+- AND gw-1 has one `gateway:owner` and two `gateway:viewer` grants
+- WHEN user F calls `GET /api/hypershell/v1/gateways/gw-1/access`
+- THEN the response SHALL be `200` with three items
+- AND `can_manage_access` and `can_manage_owners` SHALL be `false`
+- AND a grant, role change, or revoke on gw-1 by user F SHALL be refused
 
 ---
 
