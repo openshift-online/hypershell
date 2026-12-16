@@ -4,11 +4,12 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "${tmp}"' EXIT
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
-mkdir -p "${tmp}/repo/components/control-plane" "${tmp}/repo/.tekton" "${tmp}/bin"
+mkdir -p "${tmp}/repo/components/control-plane" "${tmp}/repo/components/api-server/pkg" "${tmp}/repo/.tekton" "${tmp}/bin"
 git -C "${tmp}/repo" init -q
 git -C "${tmp}/repo" config user.name test
 git -C "${tmp}/repo" config user.email test@example.com
 printf 'source\n' > "${tmp}/repo/components/control-plane/app"
+printf 'api source\n' > "${tmp}/repo/components/api-server/pkg/app"
 git -C "${tmp}/repo" add .
 git -C "${tmp}/repo" commit -qm 'source'
 source_sha=$(git -C "${tmp}/repo" rev-parse HEAD)
@@ -28,6 +29,22 @@ ref=$(main_image "${tmp}/repo" hypershell-control-plane-main components/control-
 export PUBLISHED_SHA="${pipeline_sha}"
 ref=$(main_image "${tmp}/repo" hypershell-control-plane-main components/control-plane .tekton/controller.yaml)
 [[ "${ref}" == "${KONFLUX_REGISTRY}/hypershell-control-plane-main:${pipeline_sha}" ]]
+# A main commit can change only agent documentation under api-server. The
+# controller Dockerfile does not copy it, so the prior image remains valid.
+printf 'agent rules\n' > "${tmp}/repo/components/api-server/AGENTS.md"
+git -C "${tmp}/repo" add .
+git -C "${tmp}/repo" commit -qm 'api documentation only'
+ref=$(main_image "${tmp}/repo" hypershell-control-plane-main components/control-plane .tekton/controller.yaml)
+[[ "${ref}" == "${KONFLUX_REGISTRY}/hypershell-control-plane-main:${pipeline_sha}" ]]
+# In contrast, copied API code is a real image input and cannot be crossed.
+printf 'changed API source\n' > "${tmp}/repo/components/api-server/pkg/app"
+git -C "${tmp}/repo" add .
+git -C "${tmp}/repo" commit -qm 'unpublished api source change'
+if main_image "${tmp}/repo" hypershell-control-plane-main components/control-plane .tekton/controller.yaml; then
+  echo 'incorrectly accepted an image with different API source' >&2
+  exit 1
+fi
+git -C "${tmp}/repo" reset -q --hard HEAD~1
 printf 'changed source\n' > "${tmp}/repo/components/control-plane/app"
 git -C "${tmp}/repo" add .
 git -C "${tmp}/repo" commit -qm 'unpublished source change'

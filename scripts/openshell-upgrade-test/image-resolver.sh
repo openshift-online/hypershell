@@ -7,8 +7,13 @@ main_image() {
   local -a inputs
   case "${name}" in
     hypershell-control-plane-main)
-      inputs=(components/control-plane components/api-server components/cli/go.mod components/cli/go.sum
-        components/cli/pkg/kustomize charts/openshell OPENSHELL_VERSION Dockerfile) ;;
+      # Match the API paths COPY'd by components/control-plane/Dockerfile;
+      # docs alongside those paths do not change the controller image.
+      inputs=(components/control-plane components/api-server/go.mod components/api-server/go.sum
+        components/api-server/cmd components/api-server/pkg components/api-server/plugins
+        components/api-server/openapi components/api-server/proto
+        components/cli/go.mod components/cli/go.sum components/cli/pkg/kustomize
+        charts/openshell OPENSHELL_VERSION Dockerfile) ;;
     hypershell-api-server-main)
       inputs=(components/api-server) ;;
     *) echo "unsupported image ${name}" >&2; return 1 ;;
