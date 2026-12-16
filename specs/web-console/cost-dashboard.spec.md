@@ -144,7 +144,9 @@ headline uses a 730-hour month.
   namespace (HyperShell control plane, observability, operators, platform).
 - **Cost per gateway** = Σ gateway cost / current gateway count.
 - **Cost per sandbox** = Σ workspace cost / mean active sandboxes over the range
-  (managed-mode gateways only).
+  (managed-mode gateways only). Mean active sandboxes is the average over the
+  range of the hub-total canonical form of the API-server active-sandbox gauge
+  (`platform/gateway-managed-cluster-attribution.spec.md` GTW-ATTR-04, GTW-ATTR-07).
 - **Cost by billing owner** = Σ gateway cost grouped by each gateway's billing
   owner (see "Attribution to users"). Sums to the total gateway cost.
 - **Cost per active user** = total estimated cost / active users in the range

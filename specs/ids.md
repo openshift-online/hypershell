@@ -96,7 +96,7 @@ listed in `specs/id-rename-map.md`, not here.
 | Prefix | File | Requirements |
 |--------|------|--------------|
 | `GTW-ACC` | `platform/gateway-access-management.spec.md` | 19 |
-| `GTW-ATTR` | `platform/gateway-managed-cluster-attribution.spec.md` | 6 |
+| `GTW-ATTR` | `platform/gateway-managed-cluster-attribution.spec.md` | 7 |
 | `GTW-BOOT` | `platform/default-workspace-membership-bootstrap.spec.md` | 8 |
 | `GTW-CFG` | `platform/generated-gateway-config-validation.spec.md` | 4 |
 | `GTW-CONC` | `platform/gateway-reconcile-concurrency.spec.md` | 3 |

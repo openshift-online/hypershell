@@ -11,7 +11,7 @@ Add **dual-window usage trends** for fleet-wide **active sandbox counts** on the
 1. **Hourly** samples for the **last 24 hours** (recent bursts and session churn)
 2. **Daily** samples for the **last 7 days** (recent week-level load patterns; aligns with default Prometheus retention)
 
-Each series plots the fleet-wide active sandbox total from Prometheus TSDB samples of `hypershell_gateways_active_sandboxes_total` (`platform/openshell-gateway-sandbox-count.spec.md`). The count is the sum of each gateway's advisory `active_sandbox_count` at the sample timestamp, not a cumulative create/delete counter.
+Each series plots the fleet-wide active sandbox total from Prometheus TSDB samples of `hypershell_gateways_active_sandboxes_total` (`platform/openshell-gateway-sandbox-count.spec.md`). The count is the sum of each gateway's advisory `active_sandbox_count` at the sample timestamp, not a cumulative create/delete counter. The gauge has one series for each managed cluster and Gateway namespace, so the BFF evaluates the hub-total canonical form of `platform/gateway-managed-cluster-attribution.spec.md` GTW-ATTR-04, which removes API-server replica copies and then adds every gateway.
 
 The standalone `provisioned-sandboxes` grid widget remains retired (WEB-OPS-25). Trends render in the **`usage-summary` sandboxes row** only. There is no separate sandbox sparkline widget in version 1.
 
@@ -50,8 +50,8 @@ Each trend point SHALL represent the **fleet active sandbox total at the range s
 
 | Series | Unit | Meaning at each point |
 | --- | --- | --- |
-| Hourly (`hourly_active_sandboxes`) | sandboxes (non-negative integers) | `hypershell_gateways_active_sandboxes_total` at the end of each hourly bucket |
-| Daily (`daily_active_sandboxes`) | sandboxes (non-negative integers) | `hypershell_gateways_active_sandboxes_total` at the end of each daily bucket |
+| Hourly (`hourly_active_sandboxes`) | sandboxes (non-negative integers) | The hub-total canonical form (GTW-ATTR-04) at the end of each hourly bucket |
+| Daily (`daily_active_sandboxes`) | sandboxes (non-negative integers) | The hub-total canonical form (GTW-ATTR-04) at the end of each daily bucket |
 
 Trend points SHALL NOT break down counts per gateway, namespace, or sandbox phase.
 
@@ -59,7 +59,7 @@ Daily values SHALL use the same display rounding as the instant `active_sandboxe
 
 #### Scenario: OBS-SBXT-02.01 -- Hourly point reflects fleet total not session creates
 
-- GIVEN Prometheus returns `hypershell_gateways_active_sandboxes_total = 12` at an hourly sample timestamp
+- GIVEN the hub-total canonical form (GTW-ATTR-04) evaluates to `12` at an hourly sample timestamp
 - WHEN the BFF maps that sample into `hourly_active_sandboxes`
 - THEN the corresponding entry SHALL have `count: 12`
 - AND it SHALL NOT represent the number of sandboxes created during that hour
@@ -113,13 +113,15 @@ The BFF SHALL query Prometheus `GET {PROMETHEUS_URL}/api/v1/query_range` (via `f
 
 | Parameter | Value |
 | --- | --- |
-| PromQL | `hypershell_gateways_active_sandboxes_total` (with the same optional namespace selector as the instant query when configured) |
+| PromQL | `sum(max by (managed_cluster, gateway_namespace) (hypershell_gateways_active_sandboxes_total{<sel>}))`, where `<sel>` is the same optional namespace selector as the instant query |
 | Lookback | Rolling last 24 hours ending at current time (UTC) |
 | Step | `3600s` (one sample per hour) |
 | End timestamp | Current time (UTC), Unix seconds |
 | Start timestamp | End minus `86400` seconds |
 
 Each range sample SHALL map to an `hour` label (`YYYY-MM-DDTHH:00` UTC) derived from the sample timestamp using the same formatting convention as `formatHourLabel` in `metrics-gateway-provision-outcomes.ts`. The sample value SHALL be rounded to a non-negative integer before inclusion in `hourly_active_sandboxes`.
+
+The instant `active_sandboxes` query, the hourly range query, and the daily range query (OBS-SBXT-05) SHALL use the same PromQL expression. This expression is the hub-total canonical form of GTW-ATTR-04.
 
 The BFF SHALL export the PromQL string, step, and lookback constants from `components/web-console/bff/src/metrics-gateway-sandboxes.ts` so unit tests assert the documented query contract.
 
@@ -129,6 +131,14 @@ The BFF SHALL export the PromQL string, step, and lookback constants from `compo
 - WHEN the BFF maps the sample into `hourly_active_sandboxes`
 - THEN the entry SHALL use `hour: "2026-09-15T14:00"`
 
+#### Scenario: OBS-SBXT-04.02 -- Instant value and trend points count every gateway
+
+- GIVEN two API-server replicas each emit `hypershell_gateways_active_sandboxes_total` series `{managed_cluster="hyp0-spoke0",gateway_namespace="ns-a"}` = `3`, `{managed_cluster="hyp0-spoke0",gateway_namespace="ns-b"}` = `1`, and `{managed_cluster="hyp0-spoke1",gateway_namespace="ns-c"}` = `1` for the whole lookback
+- WHEN an authorized caller sends `GET /api/metrics/gateway-sandboxes`
+- THEN `active_sandboxes` SHALL be `5`
+- AND every `hourly_active_sandboxes` entry SHALL have `count: 5`
+- AND every `daily_active_sandboxes` entry SHALL have `count: 5`
+
 ---
 
 ### Requirement: OBS-SBXT-05 -- Daily Range Query
@@ -137,7 +147,7 @@ The BFF SHALL query Prometheus `query_range` to build `daily_active_sandboxes`.
 
 | Parameter | Value |
 | --- | --- |
-| PromQL | `hypershell_gateways_active_sandboxes_total` (with the same optional namespace selector as the instant query when configured) |
+| PromQL | `sum(max by (managed_cluster, gateway_namespace) (hypershell_gateways_active_sandboxes_total{<sel>}))`, the same expression as the instant and hourly queries (OBS-SBXT-04) |
 | Lookback | 7 UTC calendar days inclusive of today |
 | Step | `86400s` (one sample per day) |
 | End timestamp | Current time (UTC) |
@@ -273,7 +283,7 @@ The web console SHALL include unit tests for the dashboard adapter mapping histo
 
 The operational dashboard package SHALL update `mockOperationalDashboardMetrics` with representative `hourlyTrend` and `trend` points on `provisioned-sandboxes` for Storybook and SHALL add or extend Storybook states showing the usage summary with both sparklines visible.
 
-`packages/operational-dashboard-ui/DATA_SOURCES.md` SHALL document both range-query PromQL expressions and note that instant and historical series share the same fleet-wide gauge semantics.
+`packages/operational-dashboard-ui/DATA_SOURCES.md` SHALL document the hub-total canonical PromQL expression (GTW-ATTR-04) for the instant value and both range queries, and SHALL note that instant and historical series share the same expression.
 
 #### Scenario: OBS-SBXT-09.01 -- CI exercises sandbox adapter hourly trend mapping
 
