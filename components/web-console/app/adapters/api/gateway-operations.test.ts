@@ -71,6 +71,7 @@ function gateway(overrides: Partial<Gateway> = {}): Gateway {
     credential_driver: "",
     dedicated_route: false,
     deployed_bundle: "",
+    enable_sandbox_updates: false,
     external_dns: "gateway.example.com",
     gateway_version: "",
     generation: 1,
