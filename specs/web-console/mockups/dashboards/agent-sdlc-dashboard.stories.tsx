@@ -6,4 +6,9 @@ const meta = {
   parameters: { layout: "fullscreen" },
 } satisfies Meta<typeof AgentSdlcDashboardMockup>;
 export default meta;
-export const Default: StoryObj<typeof meta> = {};
+type Story = StoryObj<typeof meta>;
+export const Default: Story = {};
+export const Loading: Story = { args: { state: "loading" } };
+export const LoadError: Story = { args: { state: "loadError" } };
+export const Stale: Story = { args: { state: "stale" } };
+export const EmptyEscalationLane: Story = { args: { state: "emptyLane" } };

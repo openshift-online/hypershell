@@ -78,7 +78,6 @@ import "./dashboard-widget.css";
 import "./cost-dashboard-page.css";
 import { useGetCostMetricsData } from "./get-cost-metrics-data";
 
-const NO_VALUE = "-";
 const SPACE = " ";
 
 type Money = (value: number | undefined) => string | undefined;
@@ -420,7 +419,7 @@ function platformWidgets(
                     costMessages.costColumnBillingOwner,
                   )}
                 >
-                  {row.billingOwner ?? NO_VALUE}
+                  {row.billingOwner ?? intl.formatMessage(messages.unknown)}
                 </Td>
                 <Td
                   dataLabel={intl.formatMessage(costMessages.costColumnMonthly)}
@@ -459,7 +458,7 @@ function platformWidgets(
                     costMessages.costColumnBillingOwner,
                   )}
                 >
-                  {row.key || NO_VALUE}
+                  {row.key || intl.formatMessage(messages.unknown)}
                 </Td>
                 <Td
                   dataLabel={intl.formatMessage(
@@ -605,7 +604,7 @@ function myCostWidgets(
                         {intl.formatMessage(costMessages.costChargedToMeLabel)}
                       </Label>
                     ) : (
-                      (row.billingOwner ?? NO_VALUE)
+                      (row.billingOwner ?? intl.formatMessage(messages.unknown))
                     )}
                   </Td>
                   <Td

@@ -74,17 +74,57 @@ rows and only that group's foundation and pattern IDs as columns.
 
 | Surface | `page-layout` | `status-vocabulary` | `icon-status-tokens` | `state-coverage` | `responsive-behavior` | `content-and-data` | `terminology` | `voice-and-tone` |
 |---|---|---|---|---|---|---|---|---|
-| shell |  |  |  |  |  |  |  | match |
-| homepage |  |  |  |  |  |  |  | match |
-| gateways |  |  |  |  |  |  |  | match |
-| dashboard |  |  |  |  |  |  |  | match |
-| platform policies |  |  |  |  |  |  |  | match |
-| platform service accounts |  |  |  |  |  |  |  | match |
-| terminal |  |  |  |  |  |  |  | match |
-| docs |  |  |  |  |  |  |  | match |
-| `packages/gateway-management-ui` |  |  |  |  |  |  |  | match |
-| `packages/operational-dashboard-ui` |  |  |  |  |  |  |  | match |
-| mockups |  |  |  |  |  |  |  | exception [^voice-mockups] |
+| shell | match | match | match | match | match | match | match | match |
+| homepage | match | match | mismatch [^icon-homepage] | match | match | match | match | match |
+| gateways | match | match | match | match | match | match | match | match |
+| dashboard | match | match | match | match | match | match | match | match |
+| platform policies | match | match | match | match | match | match | match | match |
+| platform service accounts | match | match | match | match | match | match | match | match |
+| terminal | match | match | match | match | match | match | match | match |
+| docs | match | match | match | match | match | match | match | match |
+| `packages/gateway-management-ui` | match | match | match | match | match | match | match | match |
+| `packages/operational-dashboard-ui` | match | match | match | mismatch [^state-inventory] | match | match | match | match |
+| mockups | match | match | exception [^icon-mockups] | match | exception [^responsive-mockups] | match | match | exception [^voice-mockups] |
+
+The issue #1353 pull request
+([#1478](https://github.com/openshift-online/hypershell/pull/1478)) fixed the
+drift that this audit found in these columns. Each `match` cell above records
+the state after that fix: the header and single `h1` on the homepage, breadcrumbs
+on docs articles, the shared status mapping, icons, and chart color tokens in
+the dashboards and mockups, the required Storybook states, localized dates with
+the time zone, and `Unknown` or `Not applicable` instead of a bare hyphen.
+
+[^icon-homepage]: **Mismatch.** The homepage gateway and sandbox health cards
+    still color their donut segments and tone with hex values. Evidence:
+    `components/web-console/app/features/homepage/homepage.tsx` (the health-card
+    color maps), story `Production/Homepage`. Rule: `icon-status-tokens`
+    "Chart status colors" requires the shared PatternFly chart color tokens.
+    Fix: [#1357](https://github.com/openshift-online/hypershell/issues/1357),
+    which owns the homepage health-card tone and donut.
+
+[^state-inventory]: **Mismatch.** The Platform inventory dashboard page takes
+    no load-error flag and renders no danger or partial-warning `Alert`, so its
+    Load error story shows the failed query without the error alert and Retry
+    that PLAT-INV-09.02 and PLAT-INV-08.01 require. Evidence:
+    `packages/operational-dashboard-ui/src/pages/platform-inventory-dashboard-page.tsx`,
+    story `Production/Dashboards/Platform inventory`, Load error. Rule:
+    `state-coverage` and `error-recovery`. Fix:
+    [#1357](https://github.com/openshift-online/hypershell/issues/1357), which
+    adds the inventory failure alerts.
+
+[^icon-mockups]: **Exception.** The delivery-pipeline mockup shows a static
+    in-progress icon for a running stage instead of a Spinner. Evidence:
+    `specs/web-console/mockups/dashboards/delivery-pipeline/delivery-pipeline-surface.tsx`,
+    story `Mockups/Glass/Delivery`. Rule: `icon-status-tokens`
+    uses a Spinner for work in progress. Exception recorded in
+    [`fleet-dashboard-delivery-pipeline.spec.md` FLT-DLV-04](../../platform/fleet-dashboard-delivery-pipeline.spec.md).
+
+[^responsive-mockups]: **Exception.** The delivery-pipeline mockup keeps the
+    sideways-scrolling Changes on main strip. Evidence:
+    `specs/web-console/mockups/dashboards/delivery-pipeline/delivery-pipeline.module.css`,
+    story `Mockups/Glass/Delivery`. Rule: `responsive-behavior`
+    lets content wrap instead of scrolling sideways. Exception recorded in
+    [`fleet-dashboard-delivery-pipeline.spec.md` FLT-DLV-03](../../platform/fleet-dashboard-delivery-pipeline.spec.md).
 
 [^voice-mockups]: **Exception.** The delivery-pipeline mockup keeps
     `Refreshing...` because it is the design reference for the fleet dashboard,

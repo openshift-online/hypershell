@@ -1,4 +1,5 @@
 import {
+  formatDate,
   ResourceRefreshButton,
   ResourceTable,
   type ResourceTableColumn,
@@ -296,10 +297,7 @@ export function PlatformServiceAccountsPage({
     {
       id: "created_at",
       label: intl.formatMessage(messages.columnCreated),
-      render: (account) =>
-        Number.isNaN(Date.parse(account.createdAt))
-          ? intl.formatMessage(sharedMessages.unknownValue)
-          : intl.formatDate(account.createdAt, { dateStyle: "medium" }),
+      render: (account) => formatDate(intl, account.createdAt),
     },
   ];
 

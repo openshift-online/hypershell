@@ -122,6 +122,26 @@ function failingGatewayOperations(
   } as unknown as GatewayOperations;
 }
 
+// The list request never settles, so the page shows its initial loading
+// spinner in place of the table (WEB-GLIS-30.07).
+const pendingGatewayOperations = {
+  listGateways: () => new Promise<never>(() => undefined),
+} as unknown as GatewayOperations;
+
+export const Loading: Story = {
+  render: () => (
+    <IntlProvider locale="en">
+      <GatewayUiProvider
+        currentUser={{ isPlatformAdmin: true }}
+        gateways={pendingGatewayOperations}
+        navigation={navigation}
+      >
+        <GatewaysPage onRefresh={() => undefined} />
+      </GatewayUiProvider>
+    </IntlProvider>
+  ),
+};
+
 // Initial empty list: the empty state offers Provision gateway (WEB-GLIS-31).
 export const Empty: Story = {
   render: () => (

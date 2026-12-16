@@ -1,3 +1,4 @@
+import { chartStatusColors } from "@openshift-online/hypershell-gateway-management-ui/status";
 import { describe, expect, it } from "vitest";
 
 import type { OperationalMetric } from "../application/dashboard-types";
@@ -6,7 +7,6 @@ import {
   getProvisionSuccessColor,
   parseProvisionReliabilityStats,
 } from "./provision-reliability-data";
-import { STATUS_DONUT_COLORS } from "./status-donut-colors";
 
 const provisionReliabilityMetric: OperationalMetric = {
   id: "provision-reliability",
@@ -35,8 +35,8 @@ describe("provision reliability data", () => {
   });
 
   it("colors the success slice by threshold", () => {
-    expect(getProvisionSuccessColor(99)).toBe(STATUS_DONUT_COLORS.healthy);
-    expect(getProvisionSuccessColor(97)).toBe(STATUS_DONUT_COLORS.degraded);
-    expect(getProvisionSuccessColor(90)).toBe(STATUS_DONUT_COLORS.failed);
+    expect(getProvisionSuccessColor(99)).toBe(chartStatusColors.success);
+    expect(getProvisionSuccessColor(97)).toBe(chartStatusColors.warning);
+    expect(getProvisionSuccessColor(90)).toBe(chartStatusColors.danger);
   });
 });

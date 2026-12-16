@@ -1,4 +1,7 @@
-import { ResourceRefreshButton } from "@openshift-online/hypershell-gateway-management-ui";
+import {
+  formatDate,
+  ResourceRefreshButton,
+} from "@openshift-online/hypershell-gateway-management-ui";
 import {
   Alert,
   AlertActionLink,
@@ -338,11 +341,7 @@ export function PlatformServiceAccountOwnersTab({
                     {owner.username}
                   </Td>
                   <Td dataLabel={intl.formatMessage(messages.columnAdded)}>
-                    {Number.isNaN(Date.parse(owner.createdAt))
-                      ? null
-                      : intl.formatDate(owner.createdAt, {
-                          dateStyle: "medium",
-                        })}
+                    {formatDate(intl, owner.createdAt)}
                   </Td>
                   <Td isActionCell modifier="fitContent">
                     <OwnerRowActions

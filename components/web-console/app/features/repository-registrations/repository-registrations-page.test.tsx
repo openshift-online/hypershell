@@ -94,7 +94,7 @@ function renderPage(initial = defaultRepositoryRegistrationListRequest) {
     defaultOptions: { queries: { retry: false } },
   });
   render(
-    <IntlProvider locale="en" messages={englishMessages}>
+    <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
       <QueryClientProvider client={queryClient}>
         <RepositoryRegistrationOperationsContext.Provider value={operations}>
           <RepositoryRegistrationToastProvider>
@@ -163,6 +163,22 @@ describe("repositoryDisplayName", () => {
 const importProblemsCell = 'td[data-label="Import problems"]';
 
 describe("RepositoryRegistrationsPage", () => {
+  // Verifies: WEB-I18N-01.02
+  it("shows Unknown, never the raw value, for an invalid created date", async () => {
+    operations.listRepositoryRegistrations.mockResolvedValue({
+      items: [{ ...pendingRepositoryRegistration, createdAt: "not-a-date" }],
+      page: 1,
+      size: 20,
+      total: 1,
+    });
+    renderPage();
+    const table = await screen.findByRole("grid", {
+      name: "Repository registrations",
+    });
+    expect(within(table).getByText("Unknown")).toBeTruthy();
+    expect(within(table).queryByText("not-a-date")).toBeNull();
+  });
+
   // Verifies: WEB-REPO-03, WEB-REPO-03.01, WEB-REPO-05
   // The session user srivera registered `app` and owns `payments`.
   it("lists registrations with links, states, and unknown values", async () => {
@@ -184,6 +200,7 @@ describe("RepositoryRegistrationsPage", () => {
       within(table).getByText("None (created before verification)"),
     ).toBeTruthy();
     expect(within(table).getByText("Unknown")).toBeTruthy();
+    expect(within(table).getAllByText("Dec 1, 2026")).toHaveLength(2);
     expect(listRequests()).toEqual([defaultRepositoryRegistrationListRequest]);
     expect(operations.listRepositoryRegistrations).toHaveBeenCalledWith(
       defaultRepositoryRegistrationListRequest,

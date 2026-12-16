@@ -109,7 +109,7 @@ function renderPage() {
     { initialEntries: ["/repositories/r1"] },
   );
   render(
-    <IntlProvider locale="en" messages={englishMessages}>
+    <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
       <QueryClientProvider client={queryClient}>
         <RepositoryRegistrationOperationsContext.Provider value={operations}>
           <RouterProvider router={router} />
@@ -539,6 +539,40 @@ describe("RepositoryRegistrationDetailPage", () => {
     expect(
       screen.getByText("Unknown. HyperShell has not read the repository yet."),
     ).toBeTruthy();
+  });
+
+  // Verifies: WEB-REPO-04, WEB-I18N-01.01
+  it("shows detail times with their time zone", async () => {
+    renderPage();
+    const details = await screen.findByRole("heading", { name: "Details" });
+    const list = details.closest("section") ?? document.body;
+    const created = within(list).getByText("Created").closest("div");
+    expect(created).not.toBeNull();
+    // Intl may separate the time and the day period with a narrow space.
+    expect(
+      within(created as HTMLElement).getByText(/^Dec 1, 2026, 12:00\sAM UTC$/u),
+    ).toBeTruthy();
+    const expires = within(list).getByText("Expires").closest("div");
+    expect(expires).not.toBeNull();
+    expect(
+      within(expires as HTMLElement).getByText(/^Dec 25, 2026, 6:00\sAM UTC$/u),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-REPO-04, WEB-I18N-01.02
+  it("shows Unknown, never the raw value, for an invalid time", async () => {
+    operations.getRepositoryRegistration.mockResolvedValue(
+      registration({ createdAt: "not-a-date", verifiedAt: "not-a-date" }),
+    );
+    renderPage();
+    const details = await screen.findByRole("heading", { name: "Details" });
+    const list = details.closest("section") ?? document.body;
+    for (const term of ["Created", "Verified"]) {
+      const group = within(list).getByText(term).closest("div");
+      expect(group).not.toBeNull();
+      expect(within(group as HTMLElement).getByText("Unknown")).toBeTruthy();
+    }
+    expect(screen.queryByText(/not-a-date/u)).toBeNull();
   });
 
   // Verifies: WEB-REPO-04, WEB-REPO-10

@@ -38,8 +38,6 @@ import {
   CodeIcon,
   CompassIcon,
   CubesIcon,
-  ExclamationCircleIcon,
-  ExclamationTriangleIcon,
   HashtagIcon,
   RocketIcon,
   ServerAltIcon,
@@ -51,7 +49,10 @@ import { Link, useNavigate } from "react-router";
 import { useId, useState } from "react";
 
 import styles from "./homepage.module.css";
-import { externalLinkUrls } from "@openshift-online/hypershell-gateway-management-ui";
+import {
+  externalLinkUrls,
+  GatewayStatus,
+} from "@openshift-online/hypershell-gateway-management-ui";
 import type {
   HomepagePlatformOverview,
   HomepageSummary,
@@ -105,28 +106,6 @@ const chartColors: Record<string, string> = {
   orphaned: "#c9190b",
 };
 
-function statusTone(status: string): StatusTone {
-  const normalized = status.trim().toLowerCase();
-  if (["failed", "error", "orphaned"].includes(normalized)) {
-    return "danger";
-  }
-  if (["degraded", "expiring", "unavailable", "warning"].includes(normalized)) {
-    return "warning";
-  }
-  return "success";
-}
-
-function StatusIcon({ status }: { status: string }) {
-  const tone = statusTone(status);
-  const IconComponent =
-    tone === "danger" ? ExclamationCircleIcon : ExclamationTriangleIcon;
-  return (
-    <Icon status={tone === "success" ? "success" : tone} title={status}>
-      <IconComponent aria-hidden />
-    </Icon>
-  );
-}
-
 function HomepageCard({
   children,
   footer,
@@ -147,7 +126,7 @@ function HomepageCard({
         >
           <FlexItem>{icon}</FlexItem>
           <FlexItem>
-            <CardTitle>{title}</CardTitle>
+            <CardTitle component="h2">{title}</CardTitle>
           </FlexItem>
         </Flex>
       </CardHeader>
@@ -454,13 +433,7 @@ function GatewayHealthCard({
                           <Content component="small">{gateway.reason}</Content>
                         </FlexItem>
                         <FlexItem>
-                          <Flex
-                            alignItems={{ default: "alignItemsCenter" }}
-                            gap={{ default: "gapXs" }}
-                          >
-                            <StatusIcon status={gateway.status} />
-                            <span>{gateway.status}</span>
-                          </Flex>
+                          <GatewayStatus status={gateway.status} />
                         </FlexItem>
                       </Flex>
                     </ListItem>
@@ -694,17 +667,17 @@ function PlatformOverviewCard({
                 >
                   <FlexItem>{cluster.name}</FlexItem>
                   <FlexItem>
-                    <Flex
-                      alignItems={{ default: "alignItemsCenter" }}
-                      gap={{ default: "gapXs" }}
-                    >
-                      <StatusIcon status={cluster.status} />
-                      <span>
+                    {/* The BFF lists only clusters whose heartbeat is stale,
+                        so every entry is unavailable; the API status string
+                        never chooses the icon (WEB-HOME-08). */}
+                    <GatewayStatus
+                      label={
                         <FormattedMessage
                           {...messages.homepageClusterUnavailableStatus}
                         />
-                      </span>
-                    </Flex>
+                      }
+                      status="unavailable"
+                    />
                   </FlexItem>
                 </Flex>
                 <Content component="small">{cluster.reason}</Content>
@@ -892,81 +865,94 @@ export function HomepagePageSurface({
   summaryIsRetrying: boolean;
 }>) {
   return (
-    <PageSection
-      hasBodyWrapper={false}
-      isFilled
-      style={{
-        backgroundColor:
-          "var(--pf-t--global--background--color--secondary--default)",
-      }}
-      variant="secondary"
-    >
-      {announcement ? (
-        <Alert
-          className="pf-v6-u-mb-lg"
-          isInline
-          title={<FormattedMessage {...announcement.title} />}
-          variant="info"
-        >
-          <FormattedMessage {...announcement.body} />
-        </Alert>
-      ) : null}
-      <Grid hasGutter>
-        <GridItem xl={8}>
-          <Stack hasGutter>
-            <StackItem>
-              <WelcomeCard
-                onQuickCreate={quickCreate}
-                quickCreatePlacement={quickCreatePlacement}
-                quickCreateError={quickCreateError}
-                quickCreateIsPending={quickCreateIsPending}
-                quickCreateOpen={quickCreateOpen}
-                setQuickCreateOpen={setQuickCreateOpen}
-              />
-            </StackItem>
-            <StackItem>
-              <GatewayHealthCard
-                isLoading={summaryIsLoading}
-                isRetrying={summaryIsRetrying}
-                onRetry={onRetrySummary}
-                summary={summary}
-              />
-            </StackItem>
-            <StackItem>
-              <SupportCard />
-            </StackItem>
-          </Stack>
-        </GridItem>
-        <GridItem xl={4}>
-          <Stack hasGutter>
-            <StackItem>
-              {sessionIsLoading ? (
-                <HomepageCard
-                  icon={<ChartLineIcon />}
-                  title={
-                    <FormattedMessage {...messages.homepageRoleLoadingTitle} />
-                  }
-                >
-                  <LoadingContent label={messages.homepageRoleLoading} />
-                </HomepageCard>
-              ) : isAdmin ? (
-                <PlatformOverviewCard
-                  isLoading={platformOverviewIsLoading}
-                  isRetrying={platformOverviewIsRetrying}
-                  onRetry={onRetryPlatformOverview}
-                  overview={platformOverview}
+    <>
+      <PageSection
+        data-page-region="header"
+        hasBodyWrapper={false}
+        variant="default"
+      >
+        <Title headingLevel="h1" size="2xl">
+          <FormattedMessage {...messages.homepageTitle} />
+        </Title>
+        <Content component="p">
+          <FormattedMessage {...messages.homepageMetaDescription} />
+        </Content>
+      </PageSection>
+      <PageSection
+        data-page-region="body"
+        hasBodyWrapper={false}
+        isFilled
+        variant="secondary"
+      >
+        {announcement ? (
+          <Alert
+            className="pf-v6-u-mb-lg"
+            isInline
+            title={<FormattedMessage {...announcement.title} />}
+            variant="info"
+          >
+            <FormattedMessage {...announcement.body} />
+          </Alert>
+        ) : null}
+        <Grid hasGutter>
+          <GridItem xl={8}>
+            <Stack hasGutter>
+              <StackItem>
+                <WelcomeCard
+                  onQuickCreate={quickCreate}
+                  quickCreatePlacement={quickCreatePlacement}
+                  quickCreateError={quickCreateError}
+                  quickCreateIsPending={quickCreateIsPending}
+                  quickCreateOpen={quickCreateOpen}
+                  setQuickCreateOpen={setQuickCreateOpen}
                 />
-              ) : (
-                <DashboardCard />
-              )}
-            </StackItem>
-            <StackItem>
-              <LearnCard />
-            </StackItem>
-          </Stack>
-        </GridItem>
-      </Grid>
-    </PageSection>
+              </StackItem>
+              <StackItem>
+                <GatewayHealthCard
+                  isLoading={summaryIsLoading}
+                  isRetrying={summaryIsRetrying}
+                  onRetry={onRetrySummary}
+                  summary={summary}
+                />
+              </StackItem>
+              <StackItem>
+                <SupportCard />
+              </StackItem>
+            </Stack>
+          </GridItem>
+          <GridItem xl={4}>
+            <Stack hasGutter>
+              <StackItem>
+                {sessionIsLoading ? (
+                  <HomepageCard
+                    icon={<ChartLineIcon />}
+                    title={
+                      <FormattedMessage
+                        {...messages.homepageRoleLoadingTitle}
+                      />
+                    }
+                  >
+                    <LoadingContent label={messages.homepageRoleLoading} />
+                  </HomepageCard>
+                ) : isAdmin ? (
+                  <PlatformOverviewCard
+                    isLoading={platformOverviewIsLoading}
+                    isRetrying={platformOverviewIsRetrying}
+                    onRetry={onRetryPlatformOverview}
+                    overview={platformOverview}
+                  />
+                ) : (
+                  <DashboardCard />
+                )}
+              </StackItem>
+              <StackItem>
+                <LearnCard />
+              </StackItem>
+            </Stack>
+          </GridItem>
+        </Grid>
+      </PageSection>
+    </>
   );
 }
 

@@ -217,7 +217,7 @@ function TrustDetails({
   const status = ciTrustStatus(trust, options);
   const body = statusBody(intl, status);
   const registration = ciTrustRegistrationState(trust.repositoryRegistration);
-  const notAvailable = intl.formatMessage(commonMessages.notAvailable);
+  const unknownValue = intl.formatMessage(commonMessages.unknownValue);
   return (
     <ExpandableSection
       isExpanded={isExpanded}
@@ -236,7 +236,7 @@ function TrustDetails({
                 {intl.formatMessage(messages.workspace)}
               </DescriptionListTerm>
               <DescriptionListDescription>
-                {trust.status.workspace ?? notAvailable}
+                {trust.status.workspace ?? unknownValue}
               </DescriptionListDescription>
             </DescriptionListGroup>
             <DescriptionListGroup>
@@ -244,7 +244,7 @@ function TrustDetails({
                 {intl.formatMessage(messages.exchangeEndpoint)}
               </DescriptionListTerm>
               <DescriptionListDescription>
-                {trust.status.exchangeEndpoint ?? notAvailable}
+                {trust.status.exchangeEndpoint ?? unknownValue}
               </DescriptionListDescription>
             </DescriptionListGroup>
             {body ? (
@@ -316,11 +316,11 @@ function ProviderCell({
   const provider = options?.providers.find(
     ({ id }) => id === trust.ciProviderId,
   );
-  const notAvailable = intl.formatMessage(commonMessages.notAvailable);
+  const unknownValue = intl.formatMessage(commonMessages.unknownValue);
   return (
     <Stack>
       <StackItem>{provider?.name ?? trust.ciProviderId}</StackItem>
-      <StackItem>{ciForgeLabel(intl, provider?.forge, notAvailable)}</StackItem>
+      <StackItem>{ciForgeLabel(intl, provider?.forge, unknownValue)}</StackItem>
     </Stack>
   );
 }

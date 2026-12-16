@@ -1,10 +1,15 @@
+import type { DashboardMockupState } from "../common/dashboard-states";
 import { ReliabilityDashboardPageSurface } from "./reliability-dashboard";
 import { MockupShell } from "../shell/mockup-template";
 
-export function ReliabilityDashboardMockup() {
+export function ReliabilityDashboardMockup({
+  state = "default",
+}: {
+  state?: DashboardMockupState;
+}) {
   return (
     <MockupShell>
-      <ReliabilityDashboardPageSurface />
+      <ReliabilityDashboardPageSurface state={state} />
     </MockupShell>
   );
 }

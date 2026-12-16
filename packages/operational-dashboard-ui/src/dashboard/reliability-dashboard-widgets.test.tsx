@@ -141,10 +141,12 @@ describe("ReliabilitySummaryCard", () => {
     ).toBeTruthy();
   });
 
-  it("shows a dash when a summary metric is omitted", () => {
+  // Verifies: REL-DASH-11
+  it("shows Unknown when a summary metric is omitted", () => {
     renderWithIntl(<ReliabilitySummaryCard metrics={[requestRateMetric]} />);
 
-    expect(screen.getAllByText("-")).toHaveLength(10);
+    expect(screen.getAllByText("Unknown")).toHaveLength(10);
+    expect(screen.queryByText("-")).toBeNull();
   });
 });
 

@@ -171,6 +171,15 @@ Only the strip scrolls sideways; the page SHALL NOT. The strip SHALL be
 reachable and scrollable by keyboard, and SHALL show that more panels exist
 past each edge.
 
+The sideways strip is an approved departure from the web console
+`responsive-behavior` foundation, which avoids horizontal scrolling
+(`specs/web-console/patterns/foundations/responsive-behavior.md`). The panels
+form one timeline ordered by merge time, and the user compares the same stage
+across neighboring changes; stacking the panels would break that comparison.
+The scroll stays inside the strip, which is keyboard reachable and shows its
+edges, so the page itself never scrolls sideways. The audit file
+`specs/web-console/audits/pattern-conformance.md` links this exception.
+
 Each panel SHALL carry a progress stepper (FLT-DLV-19) with one step per
 stage, in this order: **Merged**, **Build**, **Policy check**, **Release**,
 **Renovate**, then one step per environment group. Environment-group steps
@@ -224,6 +233,14 @@ rule (twice the typical duration): replayed over 3-13 November it raised 73
 flags with 45 false alarms, while slowest-of-5 plus 5 minutes raised 31 flags
 with 6 false alarms and caught 22 of 23 real stalls.
 Unknown SHALL never be rendered as Passed.
+
+The static info in-progress icon for Running is an approved departure from the
+web console `icon-status-tokens` foundation, which shows progress with an
+inline spinner (`specs/web-console/patterns/foundations/icon-status-tokens.md`).
+The strip can show many running stages at once, and many spinning indicators
+would add motion that the user cannot stop. The elapsed time next to the icon
+shows that the stage is moving. The audit file
+`specs/web-console/audits/pattern-conformance.md` links this exception.
 
 #### Scenario: FLT-DLV-04.01 -- Overdue stage is flagged
 

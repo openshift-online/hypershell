@@ -15,7 +15,6 @@ import {
 } from "@patternfly/react-core";
 import {
   EllipsisVIcon,
-  ExclamationCircleIcon,
   GripVerticalIcon,
   TrendDownIcon,
   TrendUpIcon,
@@ -29,6 +28,12 @@ import {
 } from "@patternfly/widgetized-dashboard";
 import "@patternfly/widgetized-dashboard/dist/esm/styles.css";
 import "./dashboard-widget.css";
+import {
+  chartCategoricalColor,
+  chartNeutralColor,
+  chartStatusColor,
+} from "./chart-colors";
+import { HealthStatusIcon } from "./health-status";
 import {
   Children,
   cloneElement,
@@ -56,8 +61,8 @@ export type DashboardSummaryItem = Readonly<{
 function DashboardSummaryRow({ item }: { item: DashboardSummaryItem }) {
   const TrendIcon =
     item.trend?.direction === "down" ? TrendDownIcon : TrendUpIcon;
-  const indicatorColor =
-    item.trend?.tone === "negative" || item.indicator === "attention"
+  const trendColor =
+    item.trend?.tone === "negative"
       ? "var(--pf-t--global--icon--color--status--danger--default)"
       : "var(--pf-t--global--icon--color--status--success--default)";
 
@@ -79,13 +84,14 @@ function DashboardSummaryRow({ item }: { item: DashboardSummaryItem }) {
             width: 20,
           }}
         >
-          {item.trend || item.indicator ? (
-            <span style={{ color: indicatorColor }}>
-              {item.indicator === "attention" ? (
-                <ExclamationCircleIcon />
-              ) : item.trend ? (
-                <TrendIcon />
-              ) : null}
+          {item.indicator === "attention" ? (
+            <HealthStatusIcon
+              accessibleName="Attention required"
+              appearance="danger"
+            />
+          ) : item.trend ? (
+            <span style={{ color: trendColor }}>
+              <TrendIcon />
             </span>
           ) : null}
         </span>
@@ -272,8 +278,10 @@ export function DashboardWidget({
         <div
           style={{
             alignItems: "center",
-            background: "#f0f0f0",
-            borderBottom: "1px solid #d2d2d2",
+            background:
+              "var(--pf-t--global--background--color--secondary--default)",
+            borderBottom:
+              "1px solid var(--pf-t--global--border--color--default)",
             boxSizing: "border-box",
             display: "flex",
             flex: "0 0 40px",
@@ -400,7 +408,7 @@ export function DashboardTrendChart({
 export function DashboardDonut({
   value,
   label,
-  color = "#3e8635",
+  color = chartStatusColor("success"),
   segments,
 }: {
   value: string;
@@ -442,7 +450,7 @@ export function DashboardUtilization({
   value,
   total,
   unit,
-  color = "#b6380b",
+  color = chartCategoricalColor(0),
 }: {
   value: number;
   total: number;
@@ -461,11 +469,11 @@ export function DashboardUtilization({
     >
       <ChartDonutUtilization
         ariaTitle={`${value} ${unit} of ${total} ${unit}`}
+        colorScale={[color, chartNeutralColor]}
         data={{ x: unit, y: Math.round((value / total) * 100) }}
         height={130}
         labels={() => `${Math.round((value / total) * 100)}%`}
         padding={{ bottom: 10, left: 16, right: 10, top: 10 }}
-        thresholds={[{ value: 60 }, { value: 90 }]}
         width={130}
       />
       <div>
