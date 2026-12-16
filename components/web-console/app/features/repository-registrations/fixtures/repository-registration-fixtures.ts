@@ -20,6 +20,7 @@ export const pendingRepositoryRegistration: RepositoryRegistration = {
   importAllowed: false,
   importPath: "",
   importSource: "none",
+  importStatus: "",
   instanceUrl: "https://api.hyp0.infra.hypershell.app",
   lastCheckedAt: "2026-12-01T09:31:12Z",
   lastCheckMessage: "",
