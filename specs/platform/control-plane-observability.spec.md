@@ -175,7 +175,7 @@ When the control plane makes a Kubernetes API call during a reconcile, the Kuber
 
 Trace spans, span events, and metric attributes SHALL NOT include sensitive data. Bearer tokens, OIDC client secrets, Keycloak credentials, kubeconfig contents, database connection strings, and secret references SHALL NOT appear in telemetry. Raw resource identifiers (KSUIDs, namespace names derived from KSUIDs) SHALL NOT become span-name segments; stable kind names and bounded enumerations SHALL replace raw values. This aligns with `standards/security/security.spec.md`.
 
-Resource identifiers MAY appear as bounded span attributes (for example `hypershell.resource_id`) for per-trace debugging, but SHALL NOT be metric label values or span-name segments.
+Resource identifiers MAY appear as bounded span attributes (for example `hypershell.resource_id`) for per-trace debugging, but SHALL NOT be metric label values or span-name segments. The one exception is the `gateway_namespace` attribute on `gateway.sandbox.total` and `gateway.sandbox.lifetime` (OBS-CPL-13), whose values are bounded by the number of gateways on the cluster.
 
 **Verification:** Run redaction checks with seeded secrets and OIDC credentials; confirm none appear in spans or metric attributes. Confirm span names use kind names with identifiers collapsed.
 

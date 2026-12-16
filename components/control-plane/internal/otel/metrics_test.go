@@ -364,3 +364,49 @@ func TestRecordForgeReadFailure(t *testing.T) {
 		t.Fatalf("counter = %v, want %v", got, want)
 	}
 }
+
+// gateway.sandbox.total and gateway.sandbox.lifetime carry the owning gateway
+// namespace as gateway_namespace, never as namespace.
+// Verifies: OBS-CPL-13.05
+func TestSandboxPopulationMetricsUseGatewayNamespaceAttribute(t *testing.T) {
+	reader := testMetricsReader(t)
+	ctx := context.Background()
+	RecordSandboxTotal(ctx, "cluster-a", "openshell-ef4a6f126afad10a", 3)
+	RecordSandboxLifetime(ctx, "cluster-a", "openshell-ef4a6f126afad10a", time.Hour)
+
+	var collected metricdata.ResourceMetrics
+	if err := reader.Collect(ctx, &collected); err != nil {
+		t.Fatalf("Collect() returned an error: %v", err)
+	}
+	var sets []attribute.Set
+	for _, scope := range collected.ScopeMetrics {
+		for _, got := range scope.Metrics {
+			switch got.Name {
+			case "gateway.sandbox.total":
+				for _, point := range got.Data.(metricdata.Gauge[int64]).DataPoints {
+					if point.Value != 3 {
+						t.Fatalf("gateway.sandbox.total = %d, want 3", point.Value)
+					}
+					sets = append(sets, point.Attributes)
+				}
+			case "gateway.sandbox.lifetime":
+				for _, point := range got.Data.(metricdata.Histogram[float64]).DataPoints {
+					sets = append(sets, point.Attributes)
+				}
+			}
+		}
+	}
+	if len(sets) != 2 {
+		t.Fatalf("collected %d sandbox population data points, want 2", len(sets))
+	}
+	for _, set := range sets {
+		assertAttribute(t, set, "gateway_namespace", "openshell-ef4a6f126afad10a")
+		assertAttribute(t, set, "hypershell.cluster_id", "cluster-a")
+		if _, ok := set.Value(attribute.Key("namespace")); ok {
+			t.Fatalf("sandbox population metric carries a namespace attribute: %v", set)
+		}
+		if set.Len() != 2 {
+			t.Fatalf("sandbox population metric attributes = %v, want only gateway_namespace and hypershell.cluster_id", set)
+		}
+	}
+}

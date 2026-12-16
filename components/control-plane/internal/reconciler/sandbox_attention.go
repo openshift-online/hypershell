@@ -27,10 +27,14 @@ const (
 
 // SandboxAttentionReconciler periodically derives cluster-local attention counts
 // (orphaned, expiring-soon, idle) by observing active sandbox pods in managed
-// gateway namespaces together with Sandbox CR lifecycle fields, then exports
-// those counts as OTLP gauges for the platform metrics pipeline.
+// gateway namespaces and their workspace namespaces, plus orphaned workspace
+// namespaces, together with Sandbox CR lifecycle fields, then exports those
+// counts as OTLP gauges for the platform metrics pipeline. It also exports the
+// provisioned, ready, and lifetime sandbox metrics. Every observation resolves
+// sandbox ownership through gateway.SandboxOwnership (OSG-SBX-08).
 //
-// See gateway-sandbox-attention-status.spec.md.
+// See gateway-sandbox-attention-status.spec.md and
+// control-plane-observability.spec.md OBS-CPL-13.
 type SandboxAttentionReconciler struct {
 	client          kubernetes.Interface
 	dynamicClient   dynamic.Interface
@@ -50,7 +54,7 @@ type SandboxAttentionReconciler struct {
 	activeSandboxes                map[string]gateway.SandboxObservation
 	publishedUsageNamespaces       map[string]struct{}
 	publishUsage                   func(ctx context.Context, counts map[string]int)
-	recordLifetime                 func(ctx context.Context, namespace string, lifetime time.Duration)
+	recordLifetime                 func(ctx context.Context, gatewayNamespace string, lifetime time.Duration)
 	publishReadiness               func(ctx context.Context, ready int)
 	publishReadinessUnavailable    func(ctx context.Context)
 	publishCertificates            func(ctx context.Context, health certificateHealth)
@@ -87,7 +91,7 @@ func NewSandboxAttentionReconciler(
 	r.liveNamespaces = r.grpcLiveNamespaces
 	r.listPods = r.listSandboxPods
 	r.listSandboxes = r.listSandboxCRs
-	r.listNamespaces = r.listManagedNamespaces
+	r.listNamespaces = r.listClusterNamespaces
 	r.publishUsage = r.exportUsage
 	r.recordLifetime = r.exportLifetime
 	r.publishReadiness = r.exportReadiness
@@ -142,17 +146,16 @@ func (r *SandboxAttentionReconciler) reconcileOnce(ctx context.Context) {
 	namespaces, err := r.listNamespaces(listCtx)
 	if err != nil {
 		tickErr = err
-		slog.WarnContext(ctx, "Sandbox attention: list managed namespaces failed", "error", err)
+		slog.WarnContext(ctx, "Sandbox attention: list namespaces failed", "error", err)
 		r.publishDashboardHealthUnavailable(ctx)
 		r.publishZero(ctx)
 		return
 	}
-	eligible := make(map[string]struct{}, len(namespaces))
-	for _, ns := range namespaces {
-		if gateway.IsGatewayNamespaceForGC(ns, r.instance) {
-			eligible[ns.Name] = struct{}{}
-		}
-	}
+	// One ownership rule for every sandbox observation below (OSG-SBX-08):
+	// the managed gateway namespaces are the eligible set, and their workspace
+	// namespaces are keyed to them.
+	ownership := gateway.NewSandboxOwnership(namespaces, r.instance)
+	eligible := ownership.ManagedGatewayNamespaces()
 
 	pods, err := r.listPods(listCtx)
 	if err != nil {
@@ -174,10 +177,10 @@ func (r *SandboxAttentionReconciler) reconcileOnce(ctx context.Context) {
 		sandboxes = nil
 	}
 
-	observations := gateway.BuildAttentionObservations(pods, gateway.IndexSandboxes(sandboxes), eligible)
-	r.recordUsage(ctx, eligible, sandboxes, observations, crListFailed)
+	observations := gateway.BuildAttentionObservations(pods, gateway.IndexSandboxes(sandboxes), ownership)
+	r.recordUsage(ctx, ownership, sandboxes, observations, crListFailed)
 	if !crListFailed && r.publishReadiness != nil {
-		r.publishReadiness(ctx, readySandboxCount(sandboxes, eligible))
+		r.publishReadiness(ctx, readySandboxCount(sandboxes, ownership))
 	} else if crListFailed && r.publishReadinessUnavailable != nil {
 		r.publishReadinessUnavailable(ctx)
 	}
@@ -214,20 +217,20 @@ func (r *SandboxAttentionReconciler) reconcileOnce(ctx context.Context) {
 		"observations", len(observations))
 }
 
+// recordUsage exports gateway.sandbox.total with one series per managed gateway
+// namespace (zero-count gateways included, never a workspace namespace) and
+// records gateway.sandbox.lifetime for sandboxes of the population that left
+// the active set, each attributed to its owning gateway namespace (OBS-CPL-13).
 func (r *SandboxAttentionReconciler) recordUsage(
 	ctx context.Context,
-	eligible map[string]struct{},
+	ownership gateway.SandboxOwnership,
 	sandboxes []*unstructured.Unstructured,
 	observations []gateway.SandboxObservation,
 	crListFailed bool,
 ) {
+	eligible := ownership.ManagedGatewayNamespaces()
 	if !crListFailed && r.publishUsage != nil {
-		counts := gateway.ProvisionedSandboxCounts(sandboxes, eligible)
-		for namespace := range eligible {
-			if _, ok := counts[namespace]; !ok {
-				counts[namespace] = 0
-			}
-		}
+		counts := gateway.ProvisionedSandboxCounts(sandboxes, ownership)
 		for namespace := range r.publishedUsageNamespaces {
 			if _, ok := eligible[namespace]; !ok {
 				counts[namespace] = 0
@@ -240,7 +243,9 @@ func (r *SandboxAttentionReconciler) recordUsage(
 		}
 	}
 
-	current, departed := gateway.ReconcileActiveSandboxes(r.activeSandboxes, observations)
+	// Sandboxes in an orphaned workspace namespace are outside the population,
+	// so they never record a lifetime.
+	current, departed := gateway.ReconcileActiveSandboxes(r.activeSandboxes, gateway.SandboxPopulation(observations))
 	r.activeSandboxes = current
 	if r.recordLifetime == nil {
 		return
@@ -251,18 +256,18 @@ func (r *SandboxAttentionReconciler) recordUsage(
 		if !ok {
 			continue
 		}
-		r.recordLifetime(ctx, obs.Namespace, lifetime)
+		r.recordLifetime(ctx, obs.GatewayNamespace, lifetime)
 	}
 }
 
 func (r *SandboxAttentionReconciler) exportUsage(ctx context.Context, counts map[string]int) {
-	for namespace, count := range counts {
-		cpotel.RecordSandboxTotal(ctx, r.clusterID, namespace, count)
+	for gatewayNamespace, count := range counts {
+		cpotel.RecordSandboxTotal(ctx, r.clusterID, gatewayNamespace, count)
 	}
 }
 
-func (r *SandboxAttentionReconciler) exportLifetime(ctx context.Context, namespace string, lifetime time.Duration) {
-	cpotel.RecordSandboxLifetime(ctx, r.clusterID, namespace, lifetime)
+func (r *SandboxAttentionReconciler) exportLifetime(ctx context.Context, gatewayNamespace string, lifetime time.Duration) {
+	cpotel.RecordSandboxLifetime(ctx, r.clusterID, gatewayNamespace, lifetime)
 }
 
 func (r *SandboxAttentionReconciler) exportReadiness(ctx context.Context, ready int) {
@@ -379,14 +384,18 @@ func (r *SandboxAttentionReconciler) listSandboxCRs(ctx context.Context) ([]*uns
 	return out, nil
 }
 
-func (r *SandboxAttentionReconciler) listManagedNamespaces(ctx context.Context) ([]*corev1.Namespace, error) {
-	selector, err := gateway.ManagedNamespaceSelector(r.instance)
-	if err != nil {
-		return nil, err
+// listClusterNamespaces lists every namespace on the cluster. The sandbox
+// ownership rule needs the namespaces this instance manages and also whether a
+// workspace namespace's gateway namespace exists at all: a gateway namespace of
+// another instance owns its workspace namespaces (OSG-SBX-08.04), while an
+// absent one makes them orphaned workspace namespaces (OBS-SBXA-01.04).
+func (r *SandboxAttentionReconciler) listClusterNamespaces(ctx context.Context) ([]*corev1.Namespace, error) {
+	if r.instance == "" {
+		return nil, fmt.Errorf("instance identity is empty; refusing to resolve sandbox ownership")
 	}
-	list, err := r.client.CoreV1().Namespaces().List(ctx, metav1.ListOptions{LabelSelector: selector})
+	list, err := r.client.CoreV1().Namespaces().List(ctx, metav1.ListOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("list managed namespaces: %w", err)
+		return nil, fmt.Errorf("list namespaces: %w", err)
 	}
 	out := make([]*corev1.Namespace, 0, len(list.Items))
 	for i := range list.Items {
