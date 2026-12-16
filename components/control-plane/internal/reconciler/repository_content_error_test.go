@@ -245,3 +245,99 @@ func TestContentFailed_DeletedRepositoryEndsPass(t *testing.T) {
 		t.Errorf("contentFailed = %v, want errRepositoryDeleted", err)
 	}
 }
+
+// A content line goes away when its cause goes away at the commit of the last
+// successful import: the failed pass drops the recorded revision, so a later
+// periodic pass at that commit reads the content again and writes the value of
+// that pass.
+// Verifies: PLAT-PSA-27, CTRL-CORE-06.38
+func TestImportContent_RecoveryAtImportedCommitReadsAgain(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		cause func(h *psaHarness)
+		fix   func(h *psaHarness)
+		line  string
+	}{
+		{
+			name: "fetch failure during a forge outage",
+			cause: func(h *psaHarness) {
+				h.fetcher.revErr = errors.New("probe 502")
+				h.fetcher.fetchErr = errors.New("fetch 502")
+			},
+			fix: func(h *psaHarness) {
+				h.fetcher.revErr = nil
+				h.fetcher.fetchErr = nil
+			},
+			line: "Repository: import_error: fetch failed: fetch 502",
+		},
+		{
+			name: "render failure, then the branch is reset to the imported commit",
+			cause: func(h *psaHarness) {
+				h.fetcher.revision = contentCommit2
+				h.fetcher.fsys = inMemFS(t, map[string]string{
+					"/kustomization.yaml": "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - gateway.yaml\n",
+				})
+			},
+			fix: func(h *psaHarness) {
+				h.fetcher.revision = contentCommit1
+				h.setDocs(psaManifest("ci-bot", "user-a"))
+			},
+			line: "Repository: import_error: render failed at " + contentCommit2 + ": ",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := contentHarness(t)
+			h.pass()
+			if h.repo.GetStatus() != "" {
+				t.Fatalf("status = %q after the first import, want the empty string", h.repo.GetStatus())
+			}
+
+			tc.cause(h)
+			if err := h.passErr(); err == nil {
+				t.Fatal("reconcile returned no error for a failed content pass")
+			}
+			if got := h.repo.GetStatus(); !strings.HasPrefix(got, tc.line) {
+				t.Fatalf("status = %q, want a content line starting %q", got, tc.line)
+			}
+
+			tc.fix(h)
+			fetches := h.fetcher.fetchCount
+			h.pass()
+			if h.fetcher.fetchCount != fetches+1 {
+				t.Errorf("fetchCount = %d, want %d: the pass at the imported commit must read the content again",
+					h.fetcher.fetchCount, fetches+1)
+			}
+			if h.repo.GetStatus() != "" {
+				t.Errorf("status = %q, want the content line replaced by the empty string", h.repo.GetStatus())
+			}
+		})
+	}
+}
+
+// A PlatformServiceAccount import error of a forced pass at the recorded
+// commit does not stay after its cause is gone: the next periodic pass at that
+// commit reads again and replaces the import_error line.
+// Verifies: PLAT-PSA-27
+func TestImportContent_PSAImportErrorAtImportedCommitReadsAgain(t *testing.T) {
+	h := contentHarness(t)
+	h.pass()
+
+	h.writer.listErr = status.Error(codes.Unavailable, "realm directory unavailable")
+	if err := h.r.reconcileRepository(context.Background(), h.repo, passOptions{force: true}); err == nil {
+		t.Fatal("reconcile returned no error for a failed account list")
+	}
+	h.repo.Status = h.repos.statusWrites[len(h.repos.statusWrites)-1].Status
+	if !strings.HasPrefix(h.repo.GetStatus(), "PlatformServiceAccount: import_error: ") {
+		t.Fatalf("status = %q, want the phase import_error line", h.repo.GetStatus())
+	}
+
+	h.writer.listErr = nil
+	fetches := h.fetcher.fetchCount
+	h.pass()
+	if h.fetcher.fetchCount != fetches+1 {
+		t.Errorf("fetchCount = %d, want %d: the pass at the recorded commit must read again", h.fetcher.fetchCount, fetches+1)
+	}
+	if h.repo.GetStatus() != "" {
+		t.Errorf("status = %q, want the import_error line replaced by the empty string", h.repo.GetStatus())
+	}
+}

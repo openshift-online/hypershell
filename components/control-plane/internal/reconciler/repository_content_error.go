@@ -49,10 +49,13 @@ func contentStatusLine(operation, commit, message string) string {
 // the registrant what to do (PLAT-PSA-27, "Refused import"). Otherwise the
 // failure is logged once with its fields and written to the status as the one
 // content line, only when the value changes (PLAT-PSA-27, "Status format"). The
-// pass imports and prunes nothing, and does not record the revision, so the
-// next pass reads the content again (PLAT-PSA-27, "Re-evaluation").
+// pass imports and prunes nothing. In both cases the pass drops the revision
+// of an earlier successful import, so the next pass reads the content again,
+// also at that revision, and replaces the line when the cause is gone
+// (PLAT-PSA-27, "Re-evaluation").
 func (r *RepositoryReconciler) contentFailed(ctx context.Context, repo *pb.Repository, operation, commit string, cause error) error {
 	repoID := repo.GetMetadata().GetId()
+	r.forgetRevision(repoID)
 	if importRefused(repo) {
 		return fmt.Errorf("%s import subtree: %w", operation, cause)
 	}

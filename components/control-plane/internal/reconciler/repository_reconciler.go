@@ -850,9 +850,14 @@ func (r *RepositoryReconciler) importContent(ctx context.Context, repo *pb.Repos
 	}
 
 	// Record the imported revision only after a fully successful pass with no
-	// PlatformServiceAccount report or import error, so any failure or refusal leaves the cache stale
-	// and the next pass reads again rather than skipping (PLAT-PSA-27, "Re-evaluation").
-	if revision != "" && len(errs) == 0 && len(psa.reports) == 0 {
+	// PlatformServiceAccount report or import error. Any failure or refusal
+	// drops the revision of an earlier successful import, so the next pass
+	// reads again rather than skipping, also at that revision (PLAT-PSA-27,
+	// "Re-evaluation").
+	switch {
+	case len(errs) > 0 || len(psa.reports) > 0:
+		r.forgetRevision(repoID)
+	case revision != "":
 		r.recordRevision(repoID, revision, key)
 	}
 
@@ -1059,6 +1064,15 @@ func (r *RepositoryReconciler) recordRevision(repoID, rev, key string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.lastRevision[repoID] = rev + "\x00" + key
+}
+
+// forgetRevision drops the revision recorded for repoID, so the next pass
+// reads the content in full whatever its head revision (PLAT-PSA-27,
+// "Re-evaluation").
+func (r *RepositoryReconciler) forgetRevision(repoID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.lastRevision, repoID)
 }
 
 // forget drops all per-Repository state (cached revision, last seen fields,

@@ -567,8 +567,10 @@ changed, the reconciler SHALL skip the heavy git-tree and per-file reads and the
 re-render, and SHALL make no API write. Only when the conditional check reports a
 change (or no prior import state exists for that `Repository`) SHALL the reconciler
 perform the full read, render, and reconcile described below. A pass that ends with
-a `PlatformServiceAccount` report or import error is not a successful import for
-this check ([`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md),
+a `PlatformServiceAccount` report or import error, or with a failed read or render of
+the content, is not a successful import for this check, and SHALL drop the SHA recorded
+at an earlier successful import, so the next pass reads in full also at that SHA
+([`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md),
 PLAT-PSA-27, "Re-evaluation"). This conditional fetch
 removes the rate-limit pressure even on the anonymous public read path, where the
 unauthenticated GitHub API allows only roughly 60 requests per hour, and it is what
@@ -1376,6 +1378,7 @@ The authorization contract is specified in
 - AND it SHALL NOT record the pass as a successful import, so the next pass reads the content again (PLAT-PSA-27, "Re-evaluation")
 - AND a next pass that fails in the same way SHALL NOT write the `status` of R1
 - AND a pass for which a forge rate limit postpones the read SHALL NOT write the `status` of R1
+- AND when a pass imported commit C1 of R1 with no report before the failed pass, a later periodic pass whose branch head is C1 again and whose read succeeds SHALL read the content in full and SHALL write the value of that pass, the empty string when it finds no report
 
 ### Requirement: CTRL-CORE-14 -- Import Writer Maps Gateway Placement
 
