@@ -672,3 +672,21 @@ func TestDeletedBackendPolicyDetachesRouteBeforeItIsRemoved(t *testing.T) {
 		})
 	}
 }
+
+// Verifies: OSG-SVCX-23
+func TestPolicyApplyRetriesStatusConflict(t *testing.T) {
+	c := newCluster(t)
+	in := &ingress{cfg: testConfig(), d: c}
+	attempts := 0
+	c.PrependReactor("patch", gvrBackendTLS.Resource, func(a k8stesting.Action) (bool, runtime.Object, error) {
+		attempts++
+		if attempts == 1 {
+			return true, nil, apierrors.NewConflict(gvrBackendTLS.GroupResource(), "hsapp-auth", errors.New("status changed"))
+		}
+		return false, nil, nil
+	})
+	policy := buildProxyBackendTLSPolicy(Gateway{GatewayNamespace: "openshell-test"})
+	if _, err := in.apply(t.Context(), gvrBackendTLS, policy); err != nil || attempts != 2 {
+		t.Fatalf("attempts=%d err=%v", attempts, err)
+	}
+}

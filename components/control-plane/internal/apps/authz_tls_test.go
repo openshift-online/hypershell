@@ -7,6 +7,8 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
+	"encoding/json"
 	"encoding/pem"
 	"math/big"
 	"net"
@@ -219,7 +221,7 @@ func TestClusterControlsPublishEnvoyClientCertificate(t *testing.T) {
 			continue
 		}
 		sds := entries(nested(p, "patch", "value"), "transport_socket", "typed_config", "common_tls_context", "tls_certificate_sds_secret_configs")
-		found = len(sds) == 1 && nested(sds[0], "name") == "kubernetes://"+authzClientSecret(cfg)
+		found = len(sds) == 1 && nested(sds[0], "name") == authzClientSecret(cfg)
 	}
 	if !found {
 		t.Fatal("authorization cluster presents no client certificate")
@@ -234,8 +236,14 @@ func TestClusterControlsPublishEnvoyClientCertificate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(secretBytes(secret, "tls.crt")) != "client-cert" || string(secretBytes(secret, "tls.key")) != "client-key" || len(secretBytes(secret, "ca.crt")) != 0 {
-		t.Fatalf("client secret %v", secret.Object)
+	var response map[string]any
+	if err := json.Unmarshal(secretBytes(secret, "sds.json"), &response); err != nil {
+		t.Fatal(err)
+	}
+	resource := only(response, "resources")
+	cert := nested(resource, "tls_certificate")
+	if nested(resource, "name") != authzClientSecret(cfg) || nested(cert, "certificate_chain", "inline_bytes") != base64.StdEncoding.EncodeToString([]byte("client-cert")) || nested(cert, "private_key", "inline_bytes") != base64.StdEncoding.EncodeToString([]byte("client-key")) || len(secretBytes(secret, "ca.crt")) != 0 {
+		t.Fatal("invalid authorization client SDS document")
 	}
 	if err := in.withdrawAll(t.Context()); err != nil {
 		t.Fatal(err)

@@ -14,6 +14,7 @@ func TestReadActiveResources(t *testing.T) {
 	for _, tc := range []struct{ name, resource, status, body, want string }{
 		{"listener", "dynamic_listeners", "200 OK", `{"configs":[{"warming_state":{"listener":{"name":"pending"}},"active_state":{"listener":{"name":"live"}}},{"draining_state":{"listener":{"name":"old"}}}]}`, `{"name":"live"}`},
 		{"cluster", "dynamic_active_clusters", "200 OK", `{"configs":[{"cluster":{"name":"active"}}]}`, `{"name":"active"}`},
+		{"SDS names", "dynamic_active_secrets&mask=name", "200 OK", `{"configs":[{"name":"cert"}]}`, `{"active_secret":"cert"}`},
 		{"warming", "dynamic_listeners", "200 OK", `{"configs":[{"warming_state":{"listener":{"name":"pending"}}}]}`, ""},
 		{"unauthorized", "dynamic_active_clusters", "401 Unauthorized", "sensitive error", ""},
 		{"invalid", "dynamic_listeners", "200 OK", "sensitive error", ""},
@@ -61,7 +62,9 @@ func TestParseEnvoyDump(t *testing.T) {
 		{"X25519MLKEM768", "X25519", false, true},
 		{"hypershell-service-authz.hyp0", "hypershell-service-authz.hyp0-spoke1", false, true},
 		{"hsapp-hyp0-cacert", "other", false, true},
-		{"kubernetes://hsapp-hyp0-client", "kubernetes://other", false, true},
+		{"hsapp-hyp0-client", "other", false, true},
+		{"active_secret", "warming_secret", false, true},
+		{"hyp0.json", "other.json", false, true},
 		{"connection_keepalive", "missing", false, true},
 		{"authorized", "other", false, true},
 		{"envoy.filters.http.ext_proc", "missing", false, true},

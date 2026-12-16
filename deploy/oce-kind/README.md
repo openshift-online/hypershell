@@ -102,7 +102,8 @@ All components run in the Docker kind cluster **`hypershell-oce`**:
 `dev-gateway` is a new managed gateway, so it renders OpenShell gateway
 service routing off from its first pass (OSG-ROUT-13, OSG-SVXT-01). OCE paths
 that depend on `<workspace>--<sandbox>.openshell.localhost` URLs served by the
-gateway do not work on it. The replacement path is an open decision on #1435;
+gateway do not work on it. New gateways have no service URL until application ingress is available.
+Keep legacy routing off, as agreed in [#1435](https://github.com/openshift-online/hypershell/issues/1435#issuecomment-7774131178). For OCE compatibility,
 see [Path A of the OCE runbook](../../docs/runbooks/oce-gateway.md#path-a-a-managed-gateway).
 
 The cluster uses kind's built-in networking and NetworkPolicy enforcement.

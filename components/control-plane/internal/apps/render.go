@@ -2,6 +2,7 @@ package apps
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -15,6 +16,7 @@ import (
 // reconcile order and cleanup can be tested without a cluster.
 
 const (
+	clientMount         = "/etc/hypershell/clients"
 	upstreamHTTPOptions = "envoy.extensions.upstreams.http.v3.HttpProtocolOptions"
 	appManagedBy        = "hypershell-services"
 	labelController     = "hypershell.io/app-controller"
@@ -265,7 +267,7 @@ func buildClusterEnvoyFilter(cfg Config) *unstructured.Unstructured {
 							"tls_params": tlsParams(),
 							// The authorization listener requires this client
 							// certificate (mutual TLS).
-							"tls_certificate_sds_secret_configs": []any{map[string]any{"name": "kubernetes://" + authzClientSecret(cfg), "sds_config": map[string]any{"ads": map[string]any{}, "resource_api_version": "V3"}}},
+							"tls_certificate_sds_secret_configs": []any{map[string]any{"name": authzClientSecret(cfg), "sds_config": map[string]any{"path_config_source": map[string]any{"path": clientMount + "/" + cfg.SystemNamespace + ".json", "watched_directory": map[string]any{"path": clientMount}}, "resource_api_version": "V3"}}},
 							"combined_validation_context": map[string]any{
 								"default_validation_context":           map[string]any{"match_typed_subject_alt_names": []any{map[string]any{"san_type": "DNS", "matcher": map[string]any{"exact": fqdn(authzService, cfg.SystemNamespace)}}}},
 								"validation_context_sds_secret_config": map[string]any{"name": "kubernetes://" + authzCASecret(cfg), "sds_config": map[string]any{"ads": map[string]any{}, "resource_api_version": "V3"}},
@@ -350,13 +352,21 @@ func buildAuthzCASecret(cfg Config, ca string) *unstructured.Unstructured {
 	return newObject("v1", "Secret", cfg.GatewayNamespace, authzCASecret(cfg), appLabels("", ""), map[string]any{"type": "Opaque", "data": map[string]any{"ca.crt": base64.StdEncoding.EncodeToString([]byte(ca))}})
 }
 
-// buildAuthzClientSecret gives the application Gateway, through Istio SDS,
-// the client certificate and key it presents to the controller's
-// authorization listener. It carries no ca.crt, so Istio never reads a trust
-// root from it.
-func buildAuthzClientSecret(cfg Config, cert, key []byte) *unstructured.Unstructured {
-	return newObject("v1", "Secret", cfg.GatewayNamespace, authzClientSecret(cfg), appLabels("", ""), map[string]any{"type": "kubernetes.io/tls", "data": map[string]any{
-		"tls.crt": base64.StdEncoding.EncodeToString(cert),
-		"tls.key": base64.StdEncoding.EncodeToString(key),
-	}})
+// Publish a single atomic SDS response. A projected update must never
+// reference key files that have not reached this replica yet.
+func buildAuthzClientSecret(cfg Config, cert, key []byte) (*unstructured.Unstructured, error) {
+	payload, err := json.Marshal(map[string]any{"resources": []any{map[string]any{
+		"@type": "type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.Secret",
+		"name":  authzClientSecret(cfg),
+		"tls_certificate": map[string]any{
+			"certificate_chain": map[string]any{"inline_bytes": cert},
+			"private_key":       map[string]any{"inline_bytes": key},
+		},
+	}}})
+	if err != nil {
+		return nil, err
+	}
+	return newObject("v1", "Secret", cfg.GatewayNamespace, authzClientSecret(cfg), appLabels("", ""), map[string]any{"type": "Opaque", "data": map[string]any{
+		"sds.json": base64.StdEncoding.EncodeToString(payload),
+	}}), nil
 }

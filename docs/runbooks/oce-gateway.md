@@ -83,7 +83,9 @@ entitlement.
    serves gateway service routing keeps it (`gateway_service_routing` is
    `legacy`) until its owner confirms a cutover or turns service exposure off;
    both are permanent. Do not cut over or opt out a gateway that OCE uses.
-   Until #1435 names a replacement path for OCE, run OCE against an existing
+   New gateways have no service URL until application ingress is available.
+   Keep legacy routing off on new and migrated gateways. Until OCE can use
+   the authenticated application endpoint, run OCE against an existing
    `legacy` gateway, and check `hsctl get gateway GATEWAY_ID` for
    `gateway_service_routing: legacy` first.
 

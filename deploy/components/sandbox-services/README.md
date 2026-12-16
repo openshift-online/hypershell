@@ -162,10 +162,23 @@ request on the application listener. `authz.yaml` ships what that path needs:
 * While application ingress is configured, the controller publishes the
   serving root as `hsapp-<SystemNamespace>-cacert` and Envoy's client
   certificate as `hsapp-<SystemNamespace>-client` in `GatewayNamespace`, and
-  Envoy reads both through SDS. While a gate is unmet it removes both.
+  Envoy reads the serving root through Istio SDS. The client Secret is
+  opaque. It carries a single filesystem SDS response in `sds.json` with
+  the certificate and key together. Never log its contents.
+* Configure the Gateway infrastructure parameters with an Istio deployment
+  overlay. Mount a read-only projected volume at `/etc/hypershell/clients`
+  on `istio-proxy`. Project a ConfigMap with one empty SDS response
+  (`{"resources":[]}`) per `<SystemNamespace>.json` first. Then project each
+  optional client Secret's `sds.json` onto its corresponding file. Keep the
+  directory mount intact for atomic updates. Do not use subPath or grant
+  the Gateway service account permission to list Secrets.
+* Check every replica's active SDS names before declaring readiness. A
+  warming reference cannot authorize requests. Allow for kubelet projection
+  delay during startup and rotation. Verify the renewed client serial on
+  every replica and check container restart counts.
 
 When a client root renewal replaces the root, Envoy can present the earlier
-client certificate for a few seconds after the controller reads the new root.
+client certificate until the projection catches up after the controller reads the new root.
 Those authorization calls fail and Envoy denies the requests (fail closed).
 
 ## Gates (OSG-SVCX-21)

@@ -15,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/util/retry"
 )
 
 // Per-service reasons a service is withheld while its gateway is served
@@ -93,6 +94,18 @@ func (r gatewayResult) reason() string {
 const filterFinalizer = "hypershell.io/routes-detached"
 
 func (in *ingress) apply(ctx context.Context, gvr schema.GroupVersionResource, o *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+	// Gateway status updates can race the first apply. Re-read ownership,
+	// deletion and resourceVersion on every attempt before forcing fields.
+	var result *unstructured.Unstructured
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		var err error
+		result, err = in.applyOnce(ctx, gvr, o.DeepCopy())
+		return err
+	})
+	return result, err
+}
+
+func (in *ingress) applyOnce(ctx context.Context, gvr schema.GroupVersionResource, o *unstructured.Unstructured) (*unstructured.Unstructured, error) {
 	if in.cfg.SystemNamespace == "" {
 		return nil, errors.New("missing application controller namespace")
 	}
@@ -310,7 +323,11 @@ func (in *ingress) ensureCluster(ctx context.Context) (string, error) {
 	}
 	// The listener requires a client certificate; Envoy presents this one
 	// through SDS (OSG-SVCX-24).
-	if _, err := in.apply(ctx, gvrSecret, buildAuthzClientSecret(in.cfg, pub.ClientCert, pub.ClientKey)); err != nil {
+	client, err := buildAuthzClientSecret(in.cfg, pub.ClientCert, pub.ClientKey)
+	if err != nil {
+		return ReasonControlsFailed, err
+	}
+	if _, err := in.apply(ctx, gvrSecret, client); err != nil {
 		return ReasonControlsFailed, err
 	}
 	if _, err := in.apply(ctx, gvrEnvoyFilter, buildClusterEnvoyFilter(in.cfg)); err != nil {

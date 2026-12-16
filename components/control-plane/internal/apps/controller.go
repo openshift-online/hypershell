@@ -233,6 +233,12 @@ func (c *controller) watch(ctx context.Context, g Gateway) error {
 	if c.managed {
 		defer func() { c.mu.Lock(); c.connected[g.Name] = false; c.mu.Unlock() }()
 	}
+	return rotateDiscovery(ctx, func(ctx context.Context, send func(*pb.ServiceRouteSnapshot) error) error {
+		return c.readDiscovery(ctx, g, send)
+	}, func(s *pb.ServiceRouteSnapshot) error { return c.replace(ctx, g, s) })
+}
+
+func (c *controller) readDiscovery(ctx context.Context, g Gateway, send func(*pb.ServiceRouteSnapshot) error) error {
 	var cert tls.Certificate
 	var pool *x509.CertPool
 	var err error
@@ -266,7 +272,7 @@ func (c *controller) watch(ctx context.Context, g Gateway) error {
 		if err != nil {
 			return fmt.Errorf("receive service routes of gateway %s: %w", g.Name, err)
 		}
-		if err = c.replace(ctx, g, msg.Snapshot); err != nil {
+		if err = send(msg.Snapshot); err != nil {
 			return fmt.Errorf("apply service routes of gateway %s: %w", g.Name, err)
 		}
 	}

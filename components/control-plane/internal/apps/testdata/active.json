@@ -1,5 +1,6 @@
 {
   "configs": [
+    {"active_secret":"hsapp-hyp0-client"},
     {
       "address": {
         "socket_address": {
@@ -165,7 +166,7 @@
       "transport_socket": {
         "typed_config": {
           "common_tls_context": {
-            "tls_certificate_sds_secret_configs": [{"name": "kubernetes://hsapp-hyp0-client"}],
+            "tls_certificate_sds_secret_configs": [{"name": "hsapp-hyp0-client", "sds_config":{"path_config_source":{"path":"/etc/hypershell/clients/hyp0.json","watched_directory":{"path":"/etc/hypershell/clients"}}}}],
             "tls_params": {
               "tls_minimum_protocol_version": "TLSv1_3",
               "tls_maximum_protocol_version": "TLSv1_3",
