@@ -19,10 +19,10 @@ import (
 	core "k8s.io/api/core/v1"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/util/httpstream"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/transport/spdy"
+	"k8s.io/streaming/pkg/httpstream"
 )
 
 // Supervisor listener certificate renewal (OSG-SVCX-26). A running
@@ -310,7 +310,7 @@ func dialPortForward(ctx context.Context, config *rest.Config, endpoint *url.URL
 		return nil, err
 	}
 	const protocol = "portforward.k8s.io"
-	conn, negotiated, err := spdy.Negotiate(upgrader, &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, req, protocol)
+	conn, negotiated, err := spdy.NegotiateStreaming(upgrader, &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, req, protocol)
 	if err != nil {
 		return nil, err
 	}
