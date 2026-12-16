@@ -303,11 +303,6 @@ func transientSync(err error) bool {
 // service name (OSG-SVCX-07).
 const maxReportedField = 253
 
-// reportableNames reports whether the API accepts the names of a discovered
-// route. The API rejects a whole inventory snapshot that holds one
-// out-of-bounds service, so such a route is dropped at discovery: it is
-// neither routed nor listed, and the other services of the gateway stay
-// manageable.
 // unreportableLogInterval bounds how often a gateway logs a dropped route
 // whose names the API would reject.
 const unreportableLogInterval = 10 * time.Minute
@@ -341,6 +336,11 @@ func logSafeName(v string) string {
 	return strconv.Quote(v)
 }
 
+// reportableNames reports whether the API accepts the names of a discovered
+// route. The API rejects a whole inventory snapshot that holds one
+// out-of-bounds service, so such a route is dropped at discovery: it is
+// neither routed nor listed, and the other services of the gateway stay
+// manageable.
 func reportableNames(names ...string) bool {
 	for _, v := range names {
 		if len(v) > maxReportedField || !utf8.ValidString(v) || strings.IndexFunc(v, unicode.IsControl) >= 0 {
