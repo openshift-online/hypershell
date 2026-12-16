@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/openshift-online/hypershell/components/control-plane/internal/hybridtls"
+	cpotel "github.com/openshift-online/hypershell/components/control-plane/internal/otel"
 
 	auth "github.com/envoyproxy/go-control-plane/envoy/service/auth/v3"
 	ep "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
@@ -239,11 +241,15 @@ func (a *authzSource) material() (*authzMaterial, error) {
 	m, err := loadAuthzMaterial(a.dir)
 	if err != nil {
 		if a.cur != nil {
+			cpotel.ServiceEvent(context.Background(), "reload_failed", 1)
 			slog.Warn("Could not reload authorization TLS material; keeping the loaded material", "error", err)
 			a.loaded = time.Now()
 			return a.cur, nil
 		}
 		return nil, err
+	}
+	if a.cur != nil && (!bytes.Equal(a.cur.server.Certificate[0], m.server.Certificate[0]) || !bytes.Equal(a.cur.publishing.ClientCert, m.publishing.ClientCert)) {
+		cpotel.ServiceEvent(context.Background(), "certificate_reloaded", 1)
 	}
 	a.cur, a.loaded = m, time.Now()
 	return m, nil
@@ -402,6 +408,7 @@ func (c *controller) reconcileRoutes(ctx context.Context, in *ingress, g Gateway
 	}
 	res, err := in.reconcileGateway(ctx, g, services, authReady)
 	if err != nil {
+		cpotel.ServiceEvent(ctx, "route_error", 1)
 		slog.WarnContext(ctx, "Application route reconcile incomplete", "gateway", g.Name, "error", err)
 	}
 	for host, reason := range withheld {
@@ -465,6 +472,14 @@ func (c *controller) observation(name string) (string, string, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	o, ok := c.exposure[name]
+	if h := c.health[name]; h != nil && c.enabled[name] && c.clusterReason == "" && ok && (o[0] == "enabled" || o[0] == "enabling") {
+		if h.preparation != "" {
+			return "unavailable", h.preparation, true
+		}
+		if h.disconnected {
+			return "unavailable", "service_discovery_disconnected", true
+		}
+	}
 	// Ingress can be ready while the gateway still sees the revoked reader
 	// grant in its projected volume. Wait for a live discovery snapshot.
 	if ok && o[0] == "enabled" && !c.discoveryReadyLocked(name, time.Now()) {
@@ -526,6 +541,7 @@ func runManaged(ctx context.Context, kube kubernetes.Interface, cfg Config, conn
 		return err
 	}
 	c.appGateway = true
+	go c.reportServiceLevels(ctx)
 	go c.clusterLoop(ctx, in)
 	go c.fleet(ctx, in.d, conn, clusterID, admin, cfg, keys, in)
 	l, err := net.Listen("tcp", fmt.Sprintf(":%d", authzPort))

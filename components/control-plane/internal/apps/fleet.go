@@ -10,6 +10,7 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/keycloak"
+	cpotel "github.com/openshift-online/hypershell/components/control-plane/internal/otel"
 	"google.golang.org/grpc"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/dynamic"
@@ -160,6 +161,7 @@ func (c *controller) manage(ctx context.Context, d dynamic.Interface, admin *key
 	// Allow fresh snapshots to arrive after controller restarts.
 	idleAt := time.Now().Add(30 * time.Second)
 	var cleaned bool
+	var prepareFailures int
 	defer func() {
 		if watchStop != nil {
 			watchStop()
@@ -169,6 +171,7 @@ func (c *controller) manage(ctx context.Context, d dynamic.Interface, admin *key
 		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
+		delete(c.health, g.Name)
 		delete(c.views, g.Name)
 		delete(c.verifiers, g.Name)
 		delete(c.enabled, g.Name)
@@ -215,13 +218,23 @@ func (c *controller) manage(ctx context.Context, d dynamic.Interface, admin *key
 			}
 			if enabled && !now.Before(prepareAt) {
 				if err := prepare(ctx, c.kube, d, g); err != nil {
-					slog.WarnContext(ctx, "Could not prepare service discovery", "gateway", g.Name, "error", err)
+					c.prepared(g.Name, "service_preparation_failed")
+					prepareFailures++
+					prepareAt = now.Add(retryDelay(prepareFailures))
+					cpotel.ServiceEvent(ctx, "preparation_error", 1)
+					slog.WarnContext(ctx, "Could not prepare service discovery", "gateway", g.Name, "error", redactError(err))
 					continue
 				}
 				if err := c.workspace(ctx, d, g); err != nil {
-					slog.WarnContext(ctx, "Could not prepare the discovery workspace", "gateway", g.Name, "error", err)
+					c.prepared(g.Name, "service_workspace_failed")
+					prepareFailures++
+					prepareAt = now.Add(retryDelay(prepareFailures))
+					cpotel.ServiceEvent(ctx, "workspace_error", 1)
+					slog.WarnContext(ctx, "Could not prepare the discovery workspace", "gateway", g.Name, "error", redactError(err))
 					continue
 				}
+				c.prepared(g.Name, "")
+				prepareFailures = 0
 				prepareAt = now.Add(10 * time.Second)
 				if watchStop == nil {
 					watchStop = c.startDiscovery(ctx, g)
@@ -286,14 +299,25 @@ func (c *controller) manage(ctx context.Context, d dynamic.Interface, admin *key
 }
 
 func (c *controller) discover(ctx context.Context, g Gateway) {
+	failures := 0
 	for ctx.Err() == nil {
+		started := time.Now()
 		if err := c.watch(ctx, g); err != nil && ctx.Err() == nil {
-			slog.WarnContext(ctx, "Service discovery disconnected", "gateway", g.Name, "error", err)
+			c.mu.Lock()
+			h := c.healthLocked(g.Name)
+			h.disconnected = true
+			if !h.last.Before(started) {
+				failures = 0
+			}
+			c.mu.Unlock()
+			cpotel.ServiceEvent(ctx, "discovery_error", 1)
+			slog.WarnContext(ctx, "Service discovery disconnected", "gateway", g.Name, "error", redactError(err))
 		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(2 * time.Second):
+		case <-time.After(retryDelay(failures + 1)):
+			failures++
 		}
 	}
 }
@@ -309,6 +333,7 @@ func discoveryGateway(ns, mode string) (Gateway, bool) {
 // deferred cleanup in manage stops it on every exit path.
 func (c *controller) startDiscovery(ctx context.Context, g Gateway) context.CancelFunc {
 	watchCtx, stop := context.WithCancel(ctx)
-	go c.discover(watchCtx, g)
-	return stop
+	done := make(chan struct{})
+	go func() { defer close(done); c.discover(watchCtx, g) }()
+	return func() { stop(); <-done }
 }

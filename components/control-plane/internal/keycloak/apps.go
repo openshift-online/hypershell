@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+
+	cpotel "github.com/openshift-online/hypershell/components/control-plane/internal/otel"
 )
 
 // NewAppsClient uses the caller's verified transport for the Keycloak broker.
@@ -50,6 +52,7 @@ func (c *Client) ReconcileAppRedirects(ctx context.Context, id, installation str
 	if slices.Equal(current, urls) {
 		return nil
 	}
+	cpotel.ServiceEvent(ctx, "callback_update", 1)
 	rep["redirectUris"] = urls
 	delete(rep, "secret")
 	body, err := json.Marshal(rep)

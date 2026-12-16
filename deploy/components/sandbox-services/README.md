@@ -315,3 +315,21 @@ provisioning (OSG-SVCX-03).
 Only a `gateway:owner` or `gateway:admin` binding on the target gateway grants
 management access. The CLI equivalent of the Services tab switch is
 `hsctl update gateway ID --service-discovery-enabled=false`.
+
+## Availability and sizing
+
+One active controller serves authorization for each instance. Restarting the
+controller can interrupt existing application URLs until it restores discovery,
+authorization and routes. On IBM 107 a spoke rollout interrupted anonymous
+requests for about 75 seconds. The hub stayed available. Schedule a maintenance
+window, roll one instance at a time and wait for authenticated requests and
+WebSockets to succeed before continuing. The observation is not a recovery bound.
+
+Start with one canary gateway per instance. Reserve 100m CPU and 128 MiB per
+Envoy replica (limits 2 CPU and 1 GiB) through the Gateway infrastructure
+parameters. Reserve 10m CPU and 32 MiB for each active gateway's OAuth2 Proxy
+(limits 200m and 128 MiB). Check actual pod resources after reconciliation.
+Stop expansion if sustained CPU or memory exceeds requests for five minutes,
+or if errors, throttling, eviction or unexpected denials occur. Measure an
+authenticated workload and long-lived sockets at the intended concurrency
+before increasing that cap. See the IBM 107 investigation for sampled costs.

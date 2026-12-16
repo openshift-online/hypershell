@@ -298,6 +298,25 @@ controllers stopped and starting each controller with fresh caches recreated
 the bindings. Confirm that no other role grants cluster-wide EndpointSlice
 creation before relying on the parent permission check.
 
-The private CA, synthetic broker, single physical cluster and locally built
-controller limitations still apply. A public wildcard and real SSO remain
-release checks. This run does not authorize production activation.
+## Follow-up on IBM 107, 16 December 2026
+
+The later run used [Konflux PR images](https://github.com/openshift-online/hypershell/issues/1435#issuecomment-7775252391)
+and publicly trusted wildcard certificates. [Real RH SSO](https://github.com/openshift-online/hypershell/issues/1435#issuecomment-7776130226)
+returned to the original application with HTTP 200 after certificate renewal.
+The temporary client, registration job and DNS permissions were removed.
+The hub and spoke shared one cluster. Remote spoke routing and promoted images
+still need verification before release.
+
+During a restart of the single spoke controller, 130 anonymous HTTPS samples
+gave 70 redirects, five 403s, eight 404s and 47 HTTP 500s. About 75 seconds
+elapsed between successful redirects across the gap. All 130 hub samples
+redirected. Include the interruption in the maintenance notice.
+
+In a separate test, 200 sequential fresh hybrid TLS connections to the spoke
+(300 ms pause between requests) all returned a 302. Pod metrics before the
+test showed 30 and 38 millicores, 85 and 86 MiB for the two Envoys and 1
+millicore, 13 MiB for OAuth2 Proxy. During the test the highest observed
+values were 42 millicores and 86 MiB per Envoy and 2 millicores and 13 MiB
+for OAuth2 Proxy. This measures sign-in redirects only. Both Envoy pods
+reported the documented requests and limits after the infrastructure
+ConfigMap change. No operator-managed Deployment was edited.

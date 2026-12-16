@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
+	cpotel "github.com/openshift-online/hypershell/components/control-plane/internal/otel"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -155,6 +156,7 @@ func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g 
 		reply, err := limitedSnapshot(call, client, req)
 		cancel()
 		if err != nil && ctx.Err() == nil {
+			cpotel.ServiceEvent(ctx, "inventory_error", 1)
 			slog.WarnContext(ctx, "Service inventory sync failed", "gateway", g.Name, "error", err)
 		}
 		if err != nil {
@@ -194,6 +196,9 @@ func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g 
 		c.disabled[g.Name] = err == nil && !enabled && !pending
 		if !enabled {
 			delete(c.views, g.Name)
+			if h := c.health[g.Name]; h != nil {
+				h.disconnected, h.last, h.preparation = false, time.Time{}, ""
+			}
 			delete(c.connected, g.Name)
 			c.reindexLocked(time.Now())
 		}
@@ -212,6 +217,7 @@ func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g 
 		c.mu.Unlock()
 		if err == nil {
 			result = nil
+			c.restartPhase(g.Name, reply.GetRestart().GetState(), time.Now())
 			if cmd := reply.GetRestart(); cmd != nil && !busy {
 				busy = true
 				go c.restartOne(ctx, g, cmd, done)
@@ -278,10 +284,18 @@ func limitedSnapshot(ctx context.Context, client pb.GatewayServiceClient, req *p
 	}
 }
 
-func waitForSync(ctx context.Context, delay time.Duration) bool {
+func retryDelay(failures int) time.Duration {
+	return jitterDelay(time.Second << min(max(1, failures), 5))
+}
+
+func jitterDelay(delay time.Duration) time.Duration {
 	if offset, err := rand.Int(rand.Reader, big.NewInt(int64(delay/4))); err == nil {
 		delay -= time.Duration(offset.Int64())
 	}
+	return delay
+}
+func waitForSync(ctx context.Context, delay time.Duration) bool {
+	delay = jitterDelay(delay)
 	select {
 	case <-ctx.Done():
 		return false

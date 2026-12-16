@@ -83,6 +83,7 @@ type controller struct {
 	syncExpiry map[string]time.Time
 	auth.UnimplementedAuthorizationServer
 	mu        sync.RWMutex
+	health    map[string]*discoveryHealth
 	connected map[string]bool
 	managed   bool
 	enabled   map[string]bool
@@ -159,6 +160,8 @@ func (c *controller) replace(ctx context.Context, g Gateway, s *pb.ServiceRouteS
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.managed {
+		h := c.healthLocked(g.Name)
+		h.disconnected, h.last = false, time.Now()
 		c.connected[g.Name] = c.enabled[g.Name]
 		if !c.enabled[g.Name] {
 			next = nil

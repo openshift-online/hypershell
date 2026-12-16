@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/openshift-online/hypershell/components/control-plane/internal/keycloak"
+	cpotel "github.com/openshift-online/hypershell/components/control-plane/internal/otel"
 )
 
 // Reconcile only exact callbacks. Newly discovered hosts remain protected while
@@ -36,6 +37,7 @@ func (c *controller) callbacks(ctx context.Context, client *keycloak.Client, gat
 				if err := client.ReconcileAppRedirects(ctx, g.ClientID, g.Name, urls); err != nil {
 					// Admin API errors may contain sensitive response data;
 					// log the cause without the response body.
+					cpotel.ServiceEvent(ctx, "callback_error", 1)
 					slog.WarnContext(ctx, "Could not reconcile application redirects", "gateway", g.Name, "error", redactError(err))
 					continue
 				}

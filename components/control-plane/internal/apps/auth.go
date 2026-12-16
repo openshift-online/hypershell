@@ -11,6 +11,7 @@ import (
 	core "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
 	auth "github.com/envoyproxy/go-control-plane/envoy/service/auth/v3"
 	tp "github.com/envoyproxy/go-control-plane/envoy/type/v3"
+	cpotel "github.com/openshift-online/hypershell/components/control-plane/internal/otel"
 	"google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -131,6 +132,9 @@ func (c *controller) Check(ctx context.Context, in *auth.CheckRequest) (*auth.Ch
 	if !public {
 		i, valid := c.authenticate(ctx, r, h)
 		if !valid {
+			if h["authorization"] != "" || h["cookie"] != "" {
+				cpotel.ServiceEvent(ctx, "auth_failure", 1)
+			}
 			if strings.HasPrefix(h["content-type"], "application/grpc") || h["authorization"] != "" || req.Method != "GET" || h["upgrade"] != "" {
 				return deny(tp.StatusCode_Unauthorized), nil
 			}

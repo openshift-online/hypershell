@@ -9,6 +9,7 @@ import (
 	"sort"
 	"sync"
 
+	cpotel "github.com/openshift-online/hypershell/components/control-plane/internal/otel"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -378,6 +379,7 @@ func (in *ingress) detachRoutes(ctx context.Context, selector string, keep map[s
 		}
 		detached = append(detached, r)
 	}
+	cpotel.ServiceEvent(ctx, "withdrawal", int64(len(detached)))
 	return detached, errors.Join(errs...)
 }
 

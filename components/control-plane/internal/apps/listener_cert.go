@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/openshift-online/hypershell/components/control-plane/internal/hybridtls"
+	cpotel "github.com/openshift-online/hypershell/components/control-plane/internal/otel"
 
 	core "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -456,6 +457,7 @@ func verifiedLeaf(ctx context.Context, raw net.Conn, sni string, roots *x509.Cer
 	}})
 	defer func() { _ = client.Close() }()
 	if err := client.HandshakeContext(ctx); err != nil {
+		cpotel.ServiceEvent(ctx, "supervisor_tls_failure", 1)
 		var verify *tls.CertificateVerificationError
 		if errors.As(err, &verify) {
 			return nil, errors.Join(errListenerVerification, err)
