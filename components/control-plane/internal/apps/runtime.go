@@ -21,7 +21,6 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/keepalive"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 )
@@ -239,18 +238,7 @@ func (c *controller) reconcileRoutes(ctx context.Context, in *ingress, g Gateway
 		}
 	}
 	c.mu.RUnlock()
-	// Serve a host only while its supervisor serves a verified listener
-	// certificate that stays valid beyond the minimum window (OSG-SVCX-26).
-	var services []appService
-	withheld := map[string]string{}
-	for _, r := range candidates {
-		state := c.listenerStateFor(g, r.PodName, types.UID(r.PodUID), r.Host, now)
-		if !state.serves() {
-			withheld[r.Host] = ReasonListenerCertificate
-			continue
-		}
-		services = append(services, appService{Host: r.Host, IP: r.IP})
-	}
+	services, withheld := c.verifiedServices(g, candidates, now)
 	if !checked {
 		return
 	}

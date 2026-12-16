@@ -1,0 +1,300 @@
+package apps
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"errors"
+	"math/big"
+	"net"
+	"strings"
+	"testing"
+	"time"
+
+	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
+	core "k8s.io/api/core/v1"
+	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes/fake"
+)
+
+type testIssuer struct {
+	cert *x509.Certificate
+	key  *ecdsa.PrivateKey
+}
+
+func newTestIssuer(t *testing.T) testIssuer {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "gateway CA"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(365 * 24 * time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return testIssuer{cert, key}
+}
+
+func (i testIssuer) leaf(t *testing.T, dns string, notAfter time.Time) tls.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), DNSNames: []string{dns}, NotBefore: time.Now().Add(-time.Hour), NotAfter: notAfter, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, KeyUsage: x509.KeyUsageDigitalSignature}
+	der, err := x509.CreateCertificate(rand.Reader, tpl, i.cert, &key.PublicKey, i.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}
+}
+
+func (i testIssuer) pool() *x509.CertPool {
+	p := x509.NewCertPool()
+	p.AddCert(i.cert)
+	return p
+}
+
+// Verifies: OSG-SVCX-26.01
+func TestClassifyListener(t *testing.T) {
+	now := time.Now()
+	ca := newTestIssuer(t)
+	current := ca.leaf(t, "*."+testDomain, now.Add(60*24*time.Hour))
+	earlier := ca.leaf(t, "*."+testDomain, now.Add(20*24*time.Hour))
+	expiring := ca.leaf(t, "*."+testDomain, now.Add(23*time.Hour))
+	future := ca.leaf(t, "*."+testDomain, now.Add(60*24*time.Hour))
+	future.Leaf.NotBefore = now.Add(time.Hour)
+	for _, tc := range []struct {
+		name    string
+		served  *x509.Certificate
+		current []byte
+		want    listenerState
+	}{
+		{"current leaf", current.Leaf, current.Leaf.Raw, listenerCurrent},
+		{"earlier leaf still valid", earlier.Leaf, current.Leaf.Raw, listenerRenewed},
+		{"leaf expires inside the window", expiring.Leaf, current.Leaf.Raw, listenerInvalid},
+		{"current leaf expires inside the window", expiring.Leaf, expiring.Leaf.Raw, listenerInvalid},
+		{"leaf not yet valid", future.Leaf, current.Leaf.Raw, listenerInvalid},
+		{"no served leaf", nil, current.Leaf.Raw, listenerUnknown},
+		{"no current leaf", current.Leaf, nil, listenerUnknown},
+	} {
+		if got := classifyListener(tc.served, tc.current, now); got != tc.want {
+			t.Errorf("%s: got %s want %s", tc.name, got, tc.want)
+		}
+	}
+	if !listenerCurrent.serves() || !listenerRenewed.serves() || listenerInvalid.serves() || listenerUnknown.serves() {
+		t.Fatal("only current and renewed listeners serve")
+	}
+	if listenerCurrent.restartReason() != "" || listenerUnknown.restartReason() != "" || listenerRenewed.restartReason() != ReasonListenerCertificateRenewed || listenerInvalid.restartReason() != ReasonListenerCertificateUnverified {
+		t.Fatal("restart reasons")
+	}
+}
+
+// The check completes a real TLS 1.3 handshake and separates a rejected
+// certificate or key exchange from a check that could not run.
+// Verifies: OSG-SVCX-26.01
+func TestVerifiedLeafHandshake(t *testing.T) {
+	ca, other := newTestIssuer(t), newTestIssuer(t)
+	sni := "web-demo." + testDomain
+	good := ca.leaf(t, "*."+testDomain, time.Now().Add(48*time.Hour))
+	for _, tc := range []struct {
+		name     string
+		cert     tls.Certificate
+		roots    *x509.CertPool
+		curves   []tls.CurveID
+		rejected bool
+	}{
+		{name: "verified hybrid", cert: good, roots: ca.pool()},
+		{name: "untrusted issuer", cert: other.leaf(t, "*."+testDomain, time.Now().Add(48*time.Hour)), roots: ca.pool(), rejected: true},
+		{name: "wrong name", cert: ca.leaf(t, "*.other.example", time.Now().Add(48*time.Hour)), roots: ca.pool(), rejected: true},
+		{name: "classical key exchange", cert: good, roots: ca.pool(), curves: []tls.CurveID{tls.X25519}, rejected: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// A buffered connection, like the port-forward stream; an
+			// unbuffered pipe deadlocks when the client sends an alert.
+			l, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = l.Close() }()
+			go func() {
+				server, err := l.Accept()
+				if err != nil {
+					return
+				}
+				s := tls.Server(server, &tls.Config{Certificates: []tls.Certificate{tc.cert}, MinVersion: tls.VersionTLS13, CurvePreferences: tc.curves})
+				_ = s.Handshake()
+				_ = s.Close()
+			}()
+			client, err := net.Dial("tcp", l.Addr().String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = client.Close() }()
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			leaf, err := verifiedLeaf(ctx, client, sni, tc.roots)
+			if tc.rejected {
+				if !errors.Is(err, errListenerVerification) {
+					t.Fatalf("want rejection, got %v", err)
+				}
+				return
+			}
+			if err != nil || leaf == nil || !leaf.Equal(tc.cert.Leaf) {
+				t.Fatalf("leaf %v err %v", leaf, err)
+			}
+		})
+	}
+	// A transport failure is not a certificate rejection.
+	client, server := net.Pipe()
+	_ = server.Close()
+	if _, err := verifiedLeaf(t.Context(), client, sni, ca.pool()); err == nil || errors.Is(err, errListenerVerification) {
+		t.Fatalf("transport failure classified as rejection: %v", err)
+	}
+}
+
+func listenerFixture(t *testing.T, gid string) (Gateway, *core.Namespace, *core.Pod, string) {
+	t.Helper()
+	g, _ := discoveryGateway("openshell-"+gid, "managed")
+	ns := &core.Namespace{ObjectMeta: meta.ObjectMeta{Name: g.Namespace, Labels: map[string]string{"openshell.ai/managed-by": "openshell", "openshell.ai/gateway-id": gid, "openshell.ai/sandbox-workspace": "default"}}}
+	image := "registry.example/supervisor@sha256:" + strings.Repeat("a", 64)
+	p := &core.Pod{ObjectMeta: meta.ObjectMeta{Namespace: g.Namespace, Name: "supervisor", UID: "old", Labels: map[string]string{"openshell.ai/boundary-role": "supervisor", "openshell.ai/managed-by": "openshell", "openshell.ai/gateway-id": gid, "openshell.ai/sandbox-id": "stable"}, OwnerReferences: []meta.OwnerReference{{Kind: "Sandbox", APIVersion: "agents.x-k8s.io/v1beta1", Name: "demo"}}}, Spec: core.PodSpec{Containers: []core.Container{{Name: "supervisor", Env: []core.EnvVar{{Name: "OPENSHELL_APP_LISTENER_ENABLED", Value: "true"}}}}}, Status: core.PodStatus{Conditions: []core.PodCondition{{Type: core.PodReady, Status: core.ConditionTrue}}, ContainerStatuses: []core.ContainerStatus{{Name: "supervisor", Ready: true, ImageID: image}}}}
+	return g, ns, p, image
+}
+
+// A host is served only after its supervisor's served certificate is
+// verified; an unverified or unchecked listener withholds the host.
+// Verifies: OSG-SVCX-26.02
+func TestVerifiedServicesWithholdUntilChecked(t *testing.T) {
+	const gid = "deadbeefdeadbeef"
+	g, ns, p, _ := listenerFixture(t, gid)
+	ca := newTestIssuer(t)
+	current := ca.leaf(t, "*."+testDomain, time.Now().Add(60*24*time.Hour))
+	trust := &core.Secret{ObjectMeta: meta.ObjectMeta{Namespace: g.GatewayNamespace, Name: listener}, Data: map[string][]byte{"tls.crt": pemCert(current.Leaf), "ca.crt": pemCert(ca.cert)}}
+	host := "web-demo." + testDomain
+	r := route{Host: host, IP: "10.0.0.5", PodName: p.Name, PodUID: string(p.UID), Gateway: g}
+	for _, tc := range []struct {
+		name   string
+		served *x509.Certificate
+		err    error
+		serve  bool
+		state  listenerState
+	}{
+		{name: "current", served: current.Leaf, serve: true, state: listenerCurrent},
+		{name: "renewed", served: ca.leaf(t, "*."+testDomain, time.Now().Add(20*24*time.Hour)).Leaf, serve: true, state: listenerRenewed},
+		{name: "expiring", served: ca.leaf(t, "*."+testDomain, time.Now().Add(time.Hour)).Leaf, state: listenerInvalid},
+		{name: "rejected", err: errListenerVerification, state: listenerInvalid},
+		{name: "unreachable", err: errors.New("stream reset"), state: listenerUnknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			probed := make(chan string, 4)
+			c := &controller{kube: fake.NewSimpleClientset(ns, p, trust), listenerProbe: func(_ context.Context, pod *core.Pod, sni string, _ *x509.CertPool) (*x509.Certificate, error) {
+				probed <- pod.Name + "/" + sni
+				return tc.served, tc.err
+			}}
+			services, withheld := c.verifiedServices(g, []route{r}, time.Now())
+			if len(services) != 0 || withheld[host] != ReasonListenerCertificate {
+				t.Fatalf("served before the check: %v %v", services, withheld)
+			}
+			if got := <-probed; got != p.Name+"/"+host {
+				t.Fatalf("probe target %s", got)
+			}
+			deadline := time.Now().Add(5 * time.Second)
+			for c.listenerStateOf(p.UID) != tc.state || checkRunning(c, p.UID) {
+				if time.Now().After(deadline) {
+					t.Fatalf("state %s, want %s", c.listenerStateOf(p.UID), tc.state)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			services, withheld = c.verifiedServices(g, []route{r}, time.Now())
+			if tc.serve != (len(services) == 1 && len(withheld) == 0) || (!tc.serve && withheld[host] != ReasonListenerCertificate) {
+				t.Fatalf("serve %v: %v %v", tc.serve, services, withheld)
+			}
+			// A replaced pod is checked again; results for pods that back
+			// no route are dropped.
+			c.verifiedServices(g, nil, time.Now())
+			if c.listenerStateOf(p.UID) != listenerUnknown {
+				t.Fatal("result for a pod without a route kept")
+			}
+		})
+	}
+}
+
+// A supervisor that serves a renewed or unverified certificate is reported
+// for a same-image restart, and the restart treats it as the original pod.
+// Verifies: OSG-SVCX-26.03
+func TestListenerCertificateRestart(t *testing.T) {
+	const gid = "deadbeefdeadbeef"
+	g, ns, p, image := listenerFixture(t, gid)
+	cm := &core.ConfigMap{ObjectMeta: meta.ObjectMeta{Namespace: g.GatewayNamespace, Name: "openshell-gateway-config"}, Data: map[string]string{"gateway.toml": "[openshell.drivers.kubernetes]\nsupervisor_image = \"" + image + "\""}}
+	reviewed := "stable:old:" + digestID(image)
+	for _, tc := range []struct {
+		state  listenerState
+		reason string
+	}{{listenerRenewed, ReasonListenerCertificateRenewed}, {listenerInvalid, ReasonListenerCertificateUnverified}, {listenerCurrent, ""}, {listenerUnknown, ""}} {
+		t.Run(tc.state.String(), func(t *testing.T) {
+			stopped := false
+			c := &controller{kube: fake.NewSimpleClientset(ns, p, cm), enabled: map[string]bool{g.Name: true}, connected: map[string]bool{g.Name: true},
+				listenerChecks: map[types.UID]*listenerCheck{p.UID: {gateway: g.Name, state: tc.state, at: time.Now()}},
+				restart: func(_ context.Context, _, _, _, _, _ string, mayStop bool) (string, error) {
+					stopped = mayStop
+					return "starting", nil
+				}}
+			list, err := c.supervisors(t.Context(), g)
+			if err != nil || len(list) != 1 || list[0].certificate != tc.reason || list[0].restartAllowed != (tc.reason != "") {
+				t.Fatalf("observed %+v %v", list, err)
+			}
+			done := make(chan *pb.SupervisorRestart, 1)
+			c.restartOne(t.Context(), g, &pb.SupervisorRestart{Version: reviewed, Sandbox: "demo", Operation: "op", State: "restarting"}, done)
+			out := <-done
+			if tc.reason != "" && (out.State != "starting" || !stopped) {
+				t.Fatalf("certificate restart not issued: %+v", out)
+			}
+			if tc.reason == "" && (out.State != "failed" || stopped) {
+				t.Fatalf("listener with a current certificate restarted: %+v", out)
+			}
+		})
+	}
+}
+
+// The listener Certificate overlaps old and new leaves.
+// Verifies: OSG-SVCX-26.04
+func TestListenerCertificateLifetime(t *testing.T) {
+	d, err := time.ParseDuration(listenerCertificateDuration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	renew, err := time.ParseDuration(listenerCertificateRenewBefore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if renew < 7*24*time.Hour || renew >= d || renew <= listenerCertificateMinValid {
+		t.Fatalf("renewBefore %s must leave restart time inside duration %s", renew, d)
+	}
+}
+
+func pemCert(c *x509.Certificate) []byte {
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.Raw})
+}
+
+func checkRunning(c *controller, uid types.UID) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	check := c.listenerChecks[uid]
+	return check != nil && check.running
+}

@@ -75,6 +75,7 @@ func (s listenerState) restartReason() string {
 }
 
 type listenerCheck struct {
+	gateway string
 	state   listenerState
 	at      time.Time
 	running bool
@@ -116,7 +117,26 @@ func leafDER(pemBytes []byte) []byte {
 	}
 }
 
-// listenerState returns the last result for the pod and starts a check when
+// verifiedServices keeps a host only while its supervisor serves a verified
+// listener certificate that stays valid beyond the minimum window. Every
+// other host is withheld (OSG-SVCX-26).
+func (c *controller) verifiedServices(g Gateway, candidates []route, now time.Time) ([]appService, map[string]string) {
+	var services []appService
+	withheld := map[string]string{}
+	live := map[types.UID]bool{}
+	for _, r := range candidates {
+		live[types.UID(r.PodUID)] = true
+		if !c.listenerStateFor(g, r.PodName, types.UID(r.PodUID), r.Host, now).serves() {
+			withheld[r.Host] = ReasonListenerCertificate
+			continue
+		}
+		services = append(services, appService{Host: r.Host, IP: r.IP})
+	}
+	c.forgetListenerChecks(g, live)
+	return services, withheld
+}
+
+// listenerStateFor returns the last result for the pod and starts a check when
 // none is current. Callers treat every state except current and renewed as
 // "do not serve".
 func (c *controller) listenerStateFor(g Gateway, pod string, uid types.UID, sni string, now time.Time) listenerState {
@@ -130,7 +150,7 @@ func (c *controller) listenerStateFor(g Gateway, pod string, uid types.UID, sni 
 	}
 	check := c.listenerChecks[uid]
 	if check == nil {
-		check = &listenerCheck{}
+		check = &listenerCheck{gateway: g.Name}
 		c.listenerChecks[uid] = check
 	}
 	wait := listenerCertificateRetry
@@ -211,12 +231,13 @@ func (s listenerState) String() string {
 	return "unknown"
 }
 
-// forgetListenerChecks drops results for pods that no longer serve a route.
-func (c *controller) forgetListenerChecks(live map[types.UID]bool) {
+// forgetListenerChecks drops this gateway's results for pods that no longer
+// back a route.
+func (c *controller) forgetListenerChecks(g Gateway, live map[types.UID]bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for uid, check := range c.listenerChecks {
-		if !live[uid] && !check.running {
+		if check.gateway == g.Name && !live[uid] && !check.running {
 			delete(c.listenerChecks, uid)
 		}
 	}
