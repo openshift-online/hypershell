@@ -53,8 +53,15 @@ type SecretSource struct {
 	// x-hypershell-import-commit-sha metadata of an import write, never from a
 	// request body. Empty for a resource created through the REST API.
 	SourceCommitSha *string `protobuf:"bytes,9,opt,name=source_commit_sha,json=sourceCommitSha,proto3,oneof" json:"source_commit_sha,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// source_path is the path, relative to the repository root, of the file that
+	// declared the resource at source_commit_sha (data-model.spec.md PLAT-DATA-11,
+	// "Source path"). Read-only: the API server sets it only from the source_path of
+	// an import create or update, never from a REST body. Empty for a resource
+	// created through the REST API and for an imported resource that no file of the
+	// repository declares (a remote base or a generator).
+	SourcePath    *string `protobuf:"bytes,10,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SecretSource) Reset() {
@@ -146,6 +153,13 @@ func (x *SecretSource) GetRepositoryId() string {
 func (x *SecretSource) GetSourceCommitSha() string {
 	if x != nil && x.SourceCommitSha != nil {
 		return *x.SourceCommitSha
+	}
+	return ""
+}
+
+func (x *SecretSource) GetSourcePath() string {
+	if x != nil && x.SourcePath != nil {
+		return *x.SourcePath
 	}
 	return ""
 }
@@ -247,8 +261,12 @@ type CreateSecretSourceRequest struct {
 	Path           string                 `protobuf:"bytes,5,opt,name=path,proto3" json:"path,omitempty"`
 	KeyMappings    *string                `protobuf:"bytes,6,opt,name=key_mappings,json=keyMappings,proto3,oneof" json:"key_mappings,omitempty"`
 	RepositoryId   *string                `protobuf:"bytes,7,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// source_path is the repository-relative path of the file that declared the
+	// resource (data-model.spec.md PLAT-DATA-11, "Source path"). The API server
+	// stores it only for an import write and ignores it on any other write.
+	SourcePath    *string `protobuf:"bytes,8,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateSecretSourceRequest) Reset() {
@@ -330,6 +348,13 @@ func (x *CreateSecretSourceRequest) GetRepositoryId() string {
 	return ""
 }
 
+func (x *CreateSecretSourceRequest) GetSourcePath() string {
+	if x != nil && x.SourcePath != nil {
+		return *x.SourcePath
+	}
+	return ""
+}
+
 type CreateSecretSourceResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SecretSource  *SecretSource          `protobuf:"bytes,1,opt,name=secret_source,json=secretSource,proto3" json:"secret_source,omitempty"`
@@ -375,13 +400,17 @@ func (x *CreateSecretSourceResponse) GetSecretSource() *SecretSource {
 }
 
 type UpdateSecretSourceRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Name          *string                `protobuf:"bytes,2,opt,name=name,proto3,oneof" json:"name,omitempty"`
-	Purpose       *string                `protobuf:"bytes,3,opt,name=purpose,proto3,oneof" json:"purpose,omitempty"`
-	Backend       *string                `protobuf:"bytes,4,opt,name=backend,proto3,oneof" json:"backend,omitempty"`
-	Path          *string                `protobuf:"bytes,5,opt,name=path,proto3,oneof" json:"path,omitempty"`
-	KeyMappings   *string                `protobuf:"bytes,6,opt,name=key_mappings,json=keyMappings,proto3,oneof" json:"key_mappings,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Id          string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name        *string                `protobuf:"bytes,2,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Purpose     *string                `protobuf:"bytes,3,opt,name=purpose,proto3,oneof" json:"purpose,omitempty"`
+	Backend     *string                `protobuf:"bytes,4,opt,name=backend,proto3,oneof" json:"backend,omitempty"`
+	Path        *string                `protobuf:"bytes,5,opt,name=path,proto3,oneof" json:"path,omitempty"`
+	KeyMappings *string                `protobuf:"bytes,6,opt,name=key_mappings,json=keyMappings,proto3,oneof" json:"key_mappings,omitempty"`
+	// source_path is the repository-relative path of the file that declared the
+	// resource (data-model.spec.md PLAT-DATA-11, "Source path"). The API server
+	// stores it only for an import write and ignores it on any other write.
+	SourcePath    *string `protobuf:"bytes,7,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -454,6 +483,13 @@ func (x *UpdateSecretSourceRequest) GetPath() string {
 func (x *UpdateSecretSourceRequest) GetKeyMappings() string {
 	if x != nil && x.KeyMappings != nil {
 		return *x.KeyMappings
+	}
+	return ""
+}
+
+func (x *UpdateSecretSourceRequest) GetSourcePath() string {
+	if x != nil && x.SourcePath != nil {
+		return *x.SourcePath
 	}
 	return ""
 }
@@ -786,7 +822,7 @@ var File_hypershell_v1_secret_sources_proto protoreflect.FileDescriptor
 
 const file_hypershell_v1_secret_sources_proto_rawDesc = "" +
 	"\n" +
-	"\"hypershell/v1/secret_sources.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\x8c\x03\n" +
+	"\"hypershell/v1/secret_sources.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\xc2\x03\n" +
 	"\fSecretSource\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\apurpose\x18\x02 \x01(\tR\apurpose\x12\x18\n" +
@@ -796,14 +832,18 @@ const file_hypershell_v1_secret_sources_proto_rawDesc = "" +
 	"\bmetadata\x18\x06 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12(\n" +
 	"\x10agent_runtime_id\x18\a \x01(\tR\x0eagentRuntimeId\x12(\n" +
 	"\rrepository_id\x18\b \x01(\tH\x01R\frepositoryId\x88\x01\x01\x12/\n" +
-	"\x11source_commit_sha\x18\t \x01(\tH\x02R\x0fsourceCommitSha\x88\x01\x01B\x0f\n" +
+	"\x11source_commit_sha\x18\t \x01(\tH\x02R\x0fsourceCommitSha\x88\x01\x01\x12$\n" +
+	"\vsource_path\x18\n" +
+	" \x01(\tH\x03R\n" +
+	"sourcePath\x88\x01\x01B\x0f\n" +
 	"\r_key_mappingsB\x10\n" +
 	"\x0e_repository_idB\x14\n" +
-	"\x12_source_commit_sha\"(\n" +
+	"\x12_source_commit_shaB\x0e\n" +
+	"\f_source_path\"(\n" +
 	"\x16GetSecretSourceRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"[\n" +
 	"\x17GetSecretSourceResponse\x12@\n" +
-	"\rsecret_source\x18\x01 \x01(\v2\x1b.hypershell.v1.SecretSourceR\fsecretSource\"\x96\x02\n" +
+	"\rsecret_source\x18\x01 \x01(\v2\x1b.hypershell.v1.SecretSourceR\fsecretSource\"\xcc\x02\n" +
 	"\x19CreateSecretSourceRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12(\n" +
 	"\x10agent_runtime_id\x18\x02 \x01(\tR\x0eagentRuntimeId\x12\x18\n" +
@@ -811,25 +851,31 @@ const file_hypershell_v1_secret_sources_proto_rawDesc = "" +
 	"\abackend\x18\x04 \x01(\tR\abackend\x12\x12\n" +
 	"\x04path\x18\x05 \x01(\tR\x04path\x12&\n" +
 	"\fkey_mappings\x18\x06 \x01(\tH\x00R\vkeyMappings\x88\x01\x01\x12(\n" +
-	"\rrepository_id\x18\a \x01(\tH\x01R\frepositoryId\x88\x01\x01B\x0f\n" +
+	"\rrepository_id\x18\a \x01(\tH\x01R\frepositoryId\x88\x01\x01\x12$\n" +
+	"\vsource_path\x18\b \x01(\tH\x02R\n" +
+	"sourcePath\x88\x01\x01B\x0f\n" +
 	"\r_key_mappingsB\x10\n" +
-	"\x0e_repository_id\"^\n" +
+	"\x0e_repository_idB\x0e\n" +
+	"\f_source_path\"^\n" +
 	"\x1aCreateSecretSourceResponse\x12@\n" +
-	"\rsecret_source\x18\x01 \x01(\v2\x1b.hypershell.v1.SecretSourceR\fsecretSource\"\xfe\x01\n" +
+	"\rsecret_source\x18\x01 \x01(\v2\x1b.hypershell.v1.SecretSourceR\fsecretSource\"\xb4\x02\n" +
 	"\x19UpdateSecretSourceRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01\x12\x1d\n" +
 	"\apurpose\x18\x03 \x01(\tH\x01R\apurpose\x88\x01\x01\x12\x1d\n" +
 	"\abackend\x18\x04 \x01(\tH\x02R\abackend\x88\x01\x01\x12\x17\n" +
 	"\x04path\x18\x05 \x01(\tH\x03R\x04path\x88\x01\x01\x12&\n" +
-	"\fkey_mappings\x18\x06 \x01(\tH\x04R\vkeyMappings\x88\x01\x01B\a\n" +
+	"\fkey_mappings\x18\x06 \x01(\tH\x04R\vkeyMappings\x88\x01\x01\x12$\n" +
+	"\vsource_path\x18\a \x01(\tH\x05R\n" +
+	"sourcePath\x88\x01\x01B\a\n" +
 	"\x05_nameB\n" +
 	"\n" +
 	"\b_purposeB\n" +
 	"\n" +
 	"\b_backendB\a\n" +
 	"\x05_pathB\x0f\n" +
-	"\r_key_mappings\"^\n" +
+	"\r_key_mappingsB\x0e\n" +
+	"\f_source_path\"^\n" +
 	"\x1aUpdateSecretSourceResponse\x12@\n" +
 	"\rsecret_source\x18\x01 \x01(\v2\x1b.hypershell.v1.SecretSourceR\fsecretSource\"+\n" +
 	"\x19DeleteSecretSourceRequest\x12\x0e\n" +

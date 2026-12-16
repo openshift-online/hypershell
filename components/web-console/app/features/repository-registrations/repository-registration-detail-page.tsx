@@ -52,6 +52,7 @@ import {
   RepositoryPullRequestStatus,
   RepositoryRegistrationGuidance,
 } from "./repository-registration-guidance";
+import { RepositoryImportSection } from "./repository-registration-import";
 import { repositoryRegistrationMessages as messages } from "./repository-registration-messages";
 import {
   repositoryLastCheckReasonExplanation,
@@ -735,6 +736,9 @@ function LoadedDetailPage({
               repository={repository}
               verifyNow={verifyNow}
             />
+          </StackItem>
+          <StackItem>
+            <RepositoryImportSection repository={repository} />
           </StackItem>
           <StackItem>
             <Title headingLevel="h2" size="xl">

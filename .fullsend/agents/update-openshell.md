@@ -290,7 +290,7 @@ grep -rn  "<OLD_VERSION>" . | grep -v '\.git/'      # must return only intention
 | `specs/platform/openshell-gateway-database.spec.md` | none since the 2026-09-16 rewrite (no gateway image refs remain) | Keep in the discovery grep; historically **was pinned to a git SHA, not a semver tag** |
 | `scripts/kind/lib.sh`, `scripts/kind/up.sh` | Defaults sourced from `OPENSHELL_VERSION` | Kind preload must use the same workload image as e2e |
 | `tests/e2e/{suite.go,phases.go,access_phases.go,smoke.sh}` | Shared workload pin passed explicitly with `sandbox create --from` | No independent image literal; Go suite reads the file, smoke sources it through `lib.sh` |
-| `skills/deploy/ibm-cluster/SKILL.md` | mirror + `openshell gateway add` commands + `v1beta1` API-version note | ROKS mirror docs |
+| `skills/deploy/ibm-cluster/SKILL.md` | mirror + `openshell gateway add` commands + `v1beta1` API-version note | ROKS mirror docs. When the run cannot reach Quay, drop the old digests, keep tag-only references, and say so in the comment above the commands |
 | `skills/deploy/gcp-cluster/SKILL.md` | gateway image in the example REST calls | Pin, not a fixture |
 | `skills/deploy/deploy-cluster/SKILL.md` | gateway and supervisor image examples | Pin |
 | `specs/platform/openshell-image-auto-update.spec.md` | example gateway tag | Pin citation |
@@ -821,6 +821,34 @@ If a run produced no new lessons, that is itself worth a one-line log entry
 
 Newest first. Each entry: version, date, what happened, what changed in the repo.
 
+- **v0.1.12-rhaiv.2 (2026-12-15, v0.1.11-rhaiv.1 -> v0.1.12-rhaiv.2, Fullsend
+  code phase of #1442 on spec PR #1443):** Mechanical bump, no control-plane
+  code change. 35 commits.
+  - **Superseded PR.** #1341 (v0.1.12-rhaiv.0) was still open. From rhaiv.0 to
+    rhaiv.2 the only changes are midstream CI, `ubi-minimal-pqc` base image
+    digests in the four Konflux Dockerfiles, OWNERS and the RHOAI installer
+    (`deploy/rhoai/`). The vendored chart is byte for byte the same as in
+    #1341, and the proto, migration and `routes.rs` diffs are empty. So the
+    #1341 triage and its live upgrade result (46 of 46) still describe the
+    gateway code. Reuse an open superseded PR's triage this way, but still
+    run the live test on the new PR.
+  - **Images.** The sandbox could not reach `quay.io`, but the GitHub check
+    runs on the tag commit show the four `Red Hat Konflux / odh-openshell-*-on-tag`
+    builds (gateway, supervisor, sandbox, CLI) passed:
+    `gh api repos/opendatahub-io/openshell/commits/<sha>/check-runs`. Their
+    output has no digest. The ROKS mirror commands in `ibm-cluster/SKILL.md`
+    are tag-only until a run with Quay access pins them.
+  - **Console.** v0.1.6 is still the newest release on line 0.1. Its digest
+    came from #1341, which read it from Quay. The v0.1.5 to v0.1.6 env
+    contract changed only the `AUTH_DISABLED` description.
+  - **Upgrade test.** OSG-ROUT-13.05 asks that a sandbox created after the
+    upgrade serves a service through the upgraded gateway. `run.sh after` now
+    exposes and fetches a service in `s-new` as well as in `s-web`.
+  - **Bot accounts cannot start the live test.** `/pr-extend` from a GitHub
+    App account is skipped (`comment.user.type != 'Bot'`). A person with write
+    access comments `/pr-extend`, then pushes to the PR with the
+    `pr-environment/upgrade-test` label.
+
 - **v0.1.11-rhaiv.1 (2026-12-08, v0.1.11-rhaiv.0 -> v0.1.11-rhaiv.1, interactive
   no-arg run):** Mechanical bump, no code change. 27 commits, same NVIDIA base.
   `go build/vet/test` and `make check` pass.
@@ -1153,7 +1181,7 @@ Newest first. Each entry: version, date, what happened, what changed in the repo
   branch-naming pattern that earlier runs never closed or even flagged:
   `#810` (`rhaiv.4`), `#822` (`rhaiv.0`), `#845` (`rhaiv.1`) - each superseded by
   the next day's run, none mentioning the others. This is the
-  create-and-ignore anti-pattern the repo's own CLAUDE.md warns against
+  create-and-ignore anti-pattern the repo's own AGENTS.md warns against
   ("Reconcile, don't create-or-skip"), just applied to PRs instead of resources.
   Fix: added a "check for an already-open PR" step right after the version
   exit-condition (see above) that greps open PRs for the

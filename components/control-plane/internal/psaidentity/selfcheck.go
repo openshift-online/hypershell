@@ -100,6 +100,9 @@ var requiredSelfRights = []right{
 	{verb: "create", resource: "serviceaccounts"},
 	{verb: "patch", resource: "serviceaccounts"},
 	{verb: "delete", resource: "serviceaccounts"},
+	// The metadata-only check of an OpenShift registry pull secret (PLAT-PSA-29,
+	// Account ServiceAccount match). No get or watch of a Secret is needed.
+	{verb: "list", resource: "secrets"},
 	{verb: "get", resource: "resourcequotas", name: ResourceQuotaName},
 	{verb: "get", group: "networking.k8s.io", resource: "networkpolicies", name: NetworkPolicyName},
 }

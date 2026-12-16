@@ -8279,6 +8279,10 @@
     "defaultMessage": "Create the file on GitHub",
     "description": "Link button that opens the new-file page."
   },
+  "app.repositories.guidance.openViewFile": {
+    "defaultMessage": "View the file on GitHub",
+    "description": "Link that opens the registration file on GitHub, shown before the link that edits it."
+  },
   "app.repositories.guidance.ownersNote": {
     "defaultMessage": "The users that the entry lists become the owners of this registration. Before you commit it, you can change the list to 1 to 20 HyperShell usernames.",
     "description": "Owners note of the registration guidance."
@@ -8286,6 +8290,10 @@
   "app.repositories.guidance.prefilledNote": {
     "defaultMessage": "GitHub opens a new .hypershell/registration.yaml on the default branch with the file content filled in. Commit the file.",
     "description": "Helper text of the new-file link in step 1."
+  },
+  "app.repositories.guidance.registrationFileLink": {
+    "defaultMessage": "{label}: {path} (opens in a new tab)",
+    "description": "Accessible name of a link that creates, views, or edits the registration file on GitHub and opens in a new tab. label is the visible link text; path is the repository path of the registration file and is data."
   },
   "app.repositories.guidance.stepCreateFile": {
     "defaultMessage": "Create the registration file on GitHub.",
@@ -8303,6 +8311,14 @@
     "defaultMessage": "Verified commit: {sha}",
     "description": "Verified commit of a Verified registration."
   },
+  "app.repositories.guidance.verifiedFile": {
+    "defaultMessage": "The registration file {path} verified this registration.",
+    "description": "Names the registration file of a Verified registration before the link that views it. path is the file path, shown as code; it is data and is not translated."
+  },
+  "app.repositories.guidance.verifiedFileOwnersChange": {
+    "defaultMessage": "The owners are listed in the registration file {path}. To change them, change that file.",
+    "description": "Names the registration file of a Verified registration before the links that view and edit it. path is the file path, shown as code; it is data and is not translated."
+  },
   "app.repositories.guidance.verifiedOwners": {
     "defaultMessage": "Owners: {owners}",
     "description": "Owners of a Verified registration."
@@ -8310,6 +8326,138 @@
   "app.repositories.guidance.verifiedText": {
     "defaultMessage": "The repository verified this registration.",
     "description": "Guidance text of the Verified kind."
+  },
+  "app.repositories.import.noProblem": {
+    "defaultMessage": "No import problem is reported.",
+    "description": "Import section text when the import status of a registration that may import is empty. It does not say that resources were imported."
+  },
+  "app.repositories.import.problem.title": {
+    "defaultMessage": "{subject}: {reason}",
+    "description": "Title of an import problem alert. {subject} is the account name, or the Kind of the subject when it has no name (API data). {reason} is the short label of the reason."
+  },
+  "app.repositories.import.problemCount": {
+    "defaultMessage": "{count, plural, one {# problem} other {# problems}}",
+    "description": "Visible text of the Import problems cell of a registration row: the number of lines of its import status."
+  },
+  "app.repositories.import.problemCountLink": {
+    "defaultMessage": "{count, plural, one {# problem} other {# problems}}, import of {name}",
+    "description": "Accessible name of the link from the Import problems cell to the Import section. It starts with the visible count text. {name} is the registration name."
+  },
+  "app.repositories.import.reason.eventNotAllowed.explanation": {
+    "defaultMessage": "A federated credential lists an event that HyperShell does not allow.",
+    "description": "One-sentence explanation of the import reason event_not_allowed."
+  },
+  "app.repositories.import.reason.eventNotAllowed.label": {
+    "defaultMessage": "Event not allowed",
+    "description": "Short label of the import reason event_not_allowed."
+  },
+  "app.repositories.import.reason.fieldNotSupportedByProvider.explanation": {
+    "defaultMessage": "A federated credential uses a subject key that the forge of its provider does not define.",
+    "description": "One-sentence explanation of the import reason field_not_supported_by_provider."
+  },
+  "app.repositories.import.reason.fieldNotSupportedByProvider.label": {
+    "defaultMessage": "Subject key not supported",
+    "description": "Short label of the import reason field_not_supported_by_provider."
+  },
+  "app.repositories.import.reason.foreignRepository.explanation": {
+    "defaultMessage": "A federated credential trusts another repository, or a provider of another forge; a repository declares an identity only for its own CI.",
+    "description": "One-sentence explanation of the import reason foreign_repository."
+  },
+  "app.repositories.import.reason.foreignRepository.label": {
+    "defaultMessage": "Other repository trusted",
+    "description": "Short label of the import reason foreign_repository."
+  },
+  "app.repositories.import.reason.importError.callExplanation": {
+    "defaultMessage": "A call of the import failed; HyperShell tries again at the next import pass.",
+    "description": "One-sentence explanation of the import reason import_error for a subject other than Repository."
+  },
+  "app.repositories.import.reason.importError.contentExplanation": {
+    "defaultMessage": "HyperShell could not read or render the content of the repository, so the import pass imported and removed nothing; HyperShell reads the content again at the next import pass.",
+    "description": "One-sentence explanation of the import reason import_error for the subject Repository (the content line)."
+  },
+  "app.repositories.import.reason.importError.label": {
+    "defaultMessage": "Import error",
+    "description": "Short label of the import reason import_error."
+  },
+  "app.repositories.import.reason.invalidContent.explanation": {
+    "defaultMessage": "A declared field is not valid.",
+    "description": "One-sentence explanation of the import reason invalid_content."
+  },
+  "app.repositories.import.reason.invalidContent.label": {
+    "defaultMessage": "Invalid field",
+    "description": "Short label of the import reason invalid_content."
+  },
+  "app.repositories.import.reason.invalidManifest.explanation": {
+    "defaultMessage": "The manifest breaks the rules for a declared account, for example a required field is missing or a field is not defined.",
+    "description": "One-sentence explanation of the import reason invalid_manifest."
+  },
+  "app.repositories.import.reason.invalidManifest.label": {
+    "defaultMessage": "Invalid manifest",
+    "description": "Short label of the import reason invalid_manifest."
+  },
+  "app.repositories.import.reason.invalidOwner.explanation": {
+    "defaultMessage": "An entry of spec.owners is not a HyperShell user, or is the user of an account.",
+    "description": "One-sentence explanation of the import reason invalid_owner."
+  },
+  "app.repositories.import.reason.invalidOwner.label": {
+    "defaultMessage": "Invalid owner",
+    "description": "Short label of the import reason invalid_owner."
+  },
+  "app.repositories.import.reason.nameTaken.explanation": {
+    "defaultMessage": "An account with this name exists that this registration did not import, and HyperShell does not take it over.",
+    "description": "One-sentence explanation of the import reason name_taken."
+  },
+  "app.repositories.import.reason.nameTaken.label": {
+    "defaultMessage": "Name taken",
+    "description": "Short label of the import reason name_taken."
+  },
+  "app.repositories.import.reason.notDefaultBranchRoot.explanation": {
+    "defaultMessage": "The declaration is not in the .hypershell directory of the default branch that the forge reports.",
+    "description": "One-sentence explanation of the import reason not_default_branch_root."
+  },
+  "app.repositories.import.reason.notDefaultBranchRoot.label": {
+    "defaultMessage": "Not on the default branch",
+    "description": "Short label of the import reason not_default_branch_root."
+  },
+  "app.repositories.import.reason.pruneRefused.explanation": {
+    "defaultMessage": "The declaration was removed, but the account is the only owner of a gateway, so HyperShell disabled the account and kept it.",
+    "description": "One-sentence explanation of the import reason prune_refused."
+  },
+  "app.repositories.import.reason.pruneRefused.label": {
+    "defaultMessage": "Removal refused",
+    "description": "Short label of the import reason prune_refused."
+  },
+  "app.repositories.import.reason.repositoryNotVerified.explanation": {
+    "defaultMessage": "This registration may not import, so HyperShell imports none of its accounts.",
+    "description": "One-sentence explanation of the import reason repository_not_verified."
+  },
+  "app.repositories.import.reason.repositoryNotVerified.label": {
+    "defaultMessage": "Import not allowed",
+    "description": "Short label of the import reason repository_not_verified."
+  },
+  "app.repositories.import.reason.unknown.explanation": {
+    "defaultMessage": "The console does not know this reason.",
+    "description": "Explanation of an import reason that the console does not know. The raw reason is shown as its label."
+  },
+  "app.repositories.import.refused": {
+    "defaultMessage": "This registration does not import now. The Verification section above says what it needs.",
+    "description": "Import section text when the registration may not import (import_allowed false)."
+  },
+  "app.repositories.import.title": {
+    "defaultMessage": "Import",
+    "description": "Heading of the Import section of the repository registration detail page."
+  },
+  "app.repositories.import.unknownStatus": {
+    "defaultMessage": "Unknown",
+    "description": "Label of the unknown status of the Import section when the response does not say whether the registration imports."
+  },
+  "app.repositories.import.unknownText": {
+    "defaultMessage": "The console cannot tell whether this registration imports.",
+    "description": "Import section text when the response does not say whether the registration imports and the import status is empty."
+  },
+  "app.repositories.import.unrecognized.title": {
+    "defaultMessage": "The console does not recognize the form of this line",
+    "description": "Title of an import problem alert for a line that does not have the form subject: reason: detail."
   },
   "app.repositories.lastCheck.detailsValue": {
     "defaultMessage": "{time} ({label})",
@@ -8389,6 +8537,10 @@
   },
   "app.repositories.list.column.created": {
     "defaultMessage": "Created",
+    "description": "Registrations table column header."
+  },
+  "app.repositories.list.column.importProblems": {
+    "defaultMessage": "Import problems",
     "description": "Registrations table column header."
   },
   "app.repositories.list.column.name": {
@@ -8886,6 +9038,38 @@
   "app.repositories.verify.waitStarted": {
     "defaultMessage": "The next check is possible in {seconds, plural, one {# second} other {# seconds}}.",
     "description": "Live announcement when the wait starts."
+  },
+  "app.repositorySourceFile.declaredIn": {
+    "defaultMessage": "Declared in {path}",
+    "description": "Names the repository file that declares an imported resource. path is the repository-relative path, shown as code; it is data and is not translated."
+  },
+  "app.repositorySourceFile.editFile": {
+    "defaultMessage": "Edit file",
+    "description": "Visible text of the link that opens the declaring file for editing on the default branch of the repository."
+  },
+  "app.repositorySourceFile.editFileAriaLabel": {
+    "defaultMessage": "Edit file {path} in the repository (opens in a new tab)",
+    "description": "Accessible name of the link that opens the declaring file for editing on the default branch. path is the repository-relative path of the file and is data."
+  },
+  "app.repositorySourceFile.noDeclaringFile": {
+    "defaultMessage": "No file of the repository declares this resource, for example because a remote base or a generator produces it.",
+    "description": "Shown for an imported resource whose declaration has no file in the repository, before the link that views the import root."
+  },
+  "app.repositorySourceFile.viewFile": {
+    "defaultMessage": "View file",
+    "description": "Visible text of the link that opens the declaring file at the imported commit in the repository."
+  },
+  "app.repositorySourceFile.viewFileAriaLabel": {
+    "defaultMessage": "View file {path} in the repository (opens in a new tab)",
+    "description": "Accessible name of the link that opens the declaring file at the imported commit. path is the repository-relative path of the file and is data."
+  },
+  "app.repositorySourceFile.viewImportRoot": {
+    "defaultMessage": "View import root",
+    "description": "Visible text of the link that opens the import root directory of the repository at the imported commit."
+  },
+  "app.repositorySourceFile.viewImportRootAriaLabel": {
+    "defaultMessage": "View import root {importRoot} in the repository (opens in a new tab)",
+    "description": "Accessible name of the link that opens the import root directory at the imported commit. importRoot is a repository path and is data."
   },
   "app.session.unavailable.body": {
     "defaultMessage": "HyperShell can't verify your session right now. The console retries automatically, or you can retry now.",

@@ -16,8 +16,10 @@ import {
   conflictUrlOfReason,
   createRepositoryRegistrationControlPlaneAdapter,
   repositoryListQuery,
+  readRepositoryLinkContext,
   repositoryRegistrationFailureKindForStatus,
   toAcceptedRepositoryVerification,
+  toRepositoryLinkContext,
   toRepositoryRegistration,
 } from "./repository-registrations";
 
@@ -307,6 +309,36 @@ describe("repository registration adapter", () => {
     );
   });
 
+  // Verifies: WEB-REPO-09, WEB-REPO-11, WEB-REPO-17, WEB-REPO-18
+  it("maps status as the import status in a detail and a list response", async () => {
+    const status = [
+      "PlatformServiceAccount: import_error: list CI providers failed",
+      "PlatformServiceAccount/ci-bot: name_taken: <b>taken</b>",
+    ].join("\n");
+    const withStatus = { ...apiRepository, status };
+    const { adapter } = setup(
+      json(200, withStatus),
+      json(200, {
+        items: [withStatus, { ...apiRepository, id: "r2", status: null }],
+        page: 1,
+        size: 20,
+        total: 2,
+      }),
+    );
+    const repository = await adapter.getRepository("r1", context);
+    expect(repository.importStatus).toBe(status);
+    const page = await adapter.listRepositories(listRequest, context);
+    expect(page.items.map((item) => item.importStatus)).toEqual([status, ""]);
+  });
+
+  // Verifies: WEB-REPO-09, WEB-REPO-17
+  it("maps an absent or non-string status to the empty import status", () => {
+    expect(toRepositoryRegistration(apiRepository).importStatus).toBe("");
+    expect(
+      toRepositoryRegistration({ ...apiRepository, status: 3 }).importStatus,
+    ).toBe("");
+  });
+
   // Verifies: WEB-REPO-07, WEB-REPO-08
   it("posts a verification request", async () => {
     const { adapter, request } = setup(
@@ -340,8 +372,103 @@ describe("repository registration adapter", () => {
       gateways: ["gw-a"],
       platformServiceAccounts: ["fullsend-hosted"],
       registeredCiTrusts: 2,
+      sources: [],
       total: 3,
     });
+  });
+
+  // Verifies: WEB-REPO-15.07, PLAT-DATA-46
+  it("maps the source of each listed resource and drops unusable ones", () => {
+    const sha = "4f2c9e1b7a3d5c6e8f9a0b1c2d3e4f5a6b7c8d9e";
+    const repository = toRepositoryRegistration({
+      ...apiRepository,
+      import_path: "deploy/hypershell",
+      imported_resources: {
+        counts: { Gateway: 1, PlatformServiceAccount: 1 },
+        gateways: ["gw-a"],
+        platform_service_accounts: ["fullsend-hosted"],
+        registered_ci_trusts: 0,
+        sources: [
+          {
+            kind: "Gateway",
+            name: "gw-a",
+            source_commit_sha: sha,
+            source_path: ".hypershell/gateway.yaml",
+          },
+          {
+            kind: "PlatformServiceAccount",
+            name: "fullsend-hosted",
+            source_commit_sha: sha,
+            source_path: null,
+          },
+          { kind: "CITrust", name: "trust-a" },
+          { kind: "Gateway", name: "" },
+          "not an object",
+        ],
+        total: 2,
+      },
+    });
+    expect(repository.importPath).toBe("deploy/hypershell");
+    expect(repository.importedResources?.sources).toEqual([
+      {
+        kind: "Gateway",
+        name: "gw-a",
+        sourceCommitSha: sha,
+        sourcePath: ".hypershell/gateway.yaml",
+      },
+      {
+        kind: "PlatformServiceAccount",
+        name: "fullsend-hosted",
+        sourceCommitSha: sha,
+        sourcePath: "",
+      },
+    ]);
+  });
+
+  // Verifies: WEB-UIEX-10
+  it("maps only the link fields of a Repository", () => {
+    expect(
+      toRepositoryLinkContext({
+        ...apiRepository,
+        import_path: "deploy",
+        import_source: "legacy",
+        verified_commit_sha: null,
+      }),
+    ).toStrictEqual({
+      forgeDefaultBranch: "main",
+      forgeFullName: "acme/app",
+      importPath: "deploy",
+      importSource: "legacy",
+      provider: "github",
+      url: "https://github.com/acme/app",
+      verifiedCommitSha: "",
+    });
+    expect(toRepositoryLinkContext(null)).toStrictEqual({
+      forgeDefaultBranch: "",
+      forgeFullName: "",
+      importPath: "",
+      importSource: "",
+      provider: "",
+      url: "",
+      verifiedCommitSha: "",
+    });
+  });
+
+  // Verifies: WEB-UIEX-10
+  it("reads the link context by ID with the abort signal", async () => {
+    const request = vi.fn(() => Promise.resolve(apiRepository));
+    const controller = new AbortController();
+
+    const linkContext = await readRepositoryLinkContext(
+      { request },
+      "r 1",
+      controller.signal,
+    );
+
+    expect(request).toHaveBeenCalledWith("GET", `${base}/r%201`, {
+      signal: controller.signal,
+    });
+    expect(linkContext.forgeFullName).toBe("acme/app");
   });
 
   // Verifies: WEB-REPO-09, WEB-REPO-15
@@ -362,6 +489,7 @@ describe("repository registration adapter", () => {
       gateways: [],
       platformServiceAccounts: [],
       registeredCiTrusts: 0,
+      sources: [],
       total: 0,
     });
     const absent = toRepositoryRegistration(apiRepository);

@@ -2,17 +2,17 @@
 
 **ID prefix:** WEB-REPO
 
-**Date:** 2026-12-14
+**Date:** 2026-12-15
 **Status:** Draft
 **Applies to:** `components/web-console` (host routes, primary navigation, the repository registrations feature, API adapter, composition root, terminal command paths), `packages/gateway-management-ui` (shared resource table, status, and command components that this area reuses through the package's public exports)
 **Parent:** `web-console/architecture.spec.md` -- console stack, routing, BFF, and SDK boundary
-**Related:** `platform/data-model.spec.md` (PLAT-DATA-10 `Repository` and its create, PLAT-DATA-37 create checks, PLAT-DATA-38 verification states and the pending limit, PLAT-DATA-39 registration file, PLAT-DATA-40 pull request, PLAT-DATA-41 access, visible registrations, and challenge visibility, PLAT-DATA-43 verification request, PLAT-DATA-44 verification mode, PLAT-DATA-45 registration guidance, PLAT-DATA-46 delete and imported resources); `platform/hsctl-repository-verification.spec.md` (CLI-RVER, the same guidance in `hsctl`, and `hsctl register repository`, CLI-RVER-06); `web-console/platform-service-accounts.spec.md` (WEB-PSA-01 navigation precedent, WEB-PSA-05 toolbar create action precedent, WEB-PSA-06 collection states precedent, WEB-PSA-08 disabled action precedent, WEB-PSA-09 create modal precedent, WEB-PSA-15 delete result precedent, WEB-PSA-23 focus after a delete precedent); `web-console/architecture.spec.md` (WEB-UIEX-03 gateway delete precedent); `web-console/platform-policy-admin.spec.md` (literal TSL search precedent); `web-console/gateway-list-detail.spec.md` (WEB-GLIS-01 primary navigation, WEB-GLIS-20 danger confirmation); `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/trust-performance.spec.md` (UIS-PERF-02), `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`, `standards/ui/patternfly.spec.md`; pattern library `specs/web-console/patterns/`
+**Related:** `platform/data-model.spec.md` (PLAT-DATA-10 `Repository` and its create, PLAT-DATA-37 create checks, PLAT-DATA-38 verification states and the pending limit, PLAT-DATA-39 registration file, PLAT-DATA-40 pull request, PLAT-DATA-41 access, visible registrations, and challenge visibility, PLAT-DATA-43 verification request, PLAT-DATA-44 verification mode, PLAT-DATA-45 registration guidance, PLAT-DATA-46 delete and imported resources); `platform/platform-service-accounts.spec.md` (PLAT-PSA-27, the import status format: "Reporting", "Import errors", and "Status format"); `platform/hsctl-extension-commands.spec.md` (CLI-EXT-03, the same import status in `hsctl get repository`); `platform/hsctl-repository-verification.spec.md` (CLI-RVER, the same guidance in `hsctl`, and `hsctl register repository`, CLI-RVER-06); `web-console/platform-service-accounts.spec.md` (WEB-PSA-01 navigation precedent, WEB-PSA-05 toolbar create action precedent, WEB-PSA-06 collection states precedent, WEB-PSA-08 disabled action precedent, WEB-PSA-09 create modal precedent, WEB-PSA-15 delete result precedent, WEB-PSA-23 focus after a delete precedent); `web-console/architecture.spec.md` (WEB-UIEX-03 gateway delete precedent, WEB-UIEX-10 repository source links); `web-console/platform-policy-admin.spec.md` (literal TSL search precedent); `web-console/gateway-list-detail.spec.md` (WEB-GLIS-01 primary navigation, WEB-GLIS-20 danger confirmation); `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/trust-performance.spec.md` (UIS-PERF-02), `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`, `standards/ui/patternfly.spec.md`; pattern library `specs/web-console/patterns/`
 **Design reference:** none. No approved mockup exists for this area, so this specification is written from the work item text and the pattern library, and no mockup parity check applies. The story names below are the state vocabulary for this area.
 
-- **Collection:** Default, Empty, Empty for a platform admin, Filtered empty, Loading, Load error, No access.
+- **Collection:** Default, Empty, Empty for a platform admin, Filtered empty, Loading, Load error, No access, Import problems.
 - **Register:** Form, Validation error, Submitting, Not public, URL not canonical, Host not supported, Already verified, Already verified (not visible), Pending limit, Forge unavailable, Denied, Request failed, No response, Success.
-- **Detail:** Add the file, Add the file manually, Add the file in observe, Change the file, Invalid file, No valid owner, Pull request open, Hidden, Not read yet, Repository problem, Disabled, Closed, Verified, Verification requested, Rate limited, Not checked yet, Last check failed, Forge credential rejected, Request not answered yet, Loading, Not found.
-- **Delete:** Allowed, Not allowed, No imported resources, Imported resources, Linked CI trusts in observe, Linked CI trusts in enforce, Refused before confirm, Impact unknown, Impact loading, Impact load error, Deleting, In use, Denied, Already deleted, Incomplete, Request failed, No response, Deleted.
+- **Detail:** Add the file, Add the file manually, Add the file in observe, Change the file, Invalid file, No valid owner, Pull request open, Hidden, Not read yet, Repository problem, Disabled, Closed, Verified, Verification requested, Rate limited, Not checked yet, Last check failed, Forge credential rejected, Request not answered yet, Loading, Not found, Import no problems, Import not allowed, Import refusal, Import several problems, Import error, Import unknown line, Import long detail, Import unknown.
+- **Delete:** Allowed, Not allowed, No imported resources, Imported resources, Imported resources without a source file, Linked CI trusts in observe, Linked CI trusts in enforce, Refused before confirm, Impact unknown, Impact loading, Impact load error, Deleting, In use, Denied, Already deleted, Incomplete, Request failed, No response, Deleted.
 
 ---
 
@@ -31,6 +31,15 @@ the delete removes (WEB-REPO-14 to WEB-REPO-16): a wrong URL, a repository that 
 or was deleted, an expired or test registration, or an abusive registration that a
 platform admin removes. A `Pending` registration keeps no other user from registering
 the repository (PLAT-DATA-10), but its registrant can withdraw it.
+
+The import of a registration can be refused or fail: a declared account breaks a
+rule, a call of the import fails, or the import cannot read or render the content of
+the repository (PLAT-PSA-27). The API carries these problems in the read-only
+`status` of the registration, which `hsctl get repository` also shows (CLI-EXT-03).
+The detail page shows each problem with its reason and its detail, and the
+collection page shows in each row how many problems the registration has
+(WEB-REPO-17, WEB-REPO-18), so that the people who fix the repository see the reason
+where they manage the registration, and the console and the CLI show the same facts.
 
 Registration is the entry point for all CI trust, so the area also starts a
 registration: a register action on the collection page opens a short form, creates the
@@ -62,6 +71,9 @@ check of a create (PLAT-DATA-37), and the console builds the GitHub links from t
   resources that the registration imported (PLAT-DATA-46).
 - **Imported resource** is a resource whose `repository_id` names the registration
   (PLAT-DATA-11).
+- **Import status** is the read-only `status` of the registration (PLAT-DATA-10,
+  PLAT-PSA-27, "Status format").
+- **Import problem** is one line of the import status (WEB-REPO-17, "Lines").
 
 ## Data Sources
 
@@ -72,10 +84,12 @@ Every value, list, and count in this area comes from the `Repository` API (UIS-P
 | Registration collection rows and total | `GET /api/hypershell/ext/repositories` (`page`, `size`, `search`, `orderBy`; `total`) | 20 by default; options 10, 20, 50, 100 |
 | Registration detail, state, reason, mode, guidance inputs, pull request, last check (`last_checked_at`, `last_check_reason`, `last_check_message`), and the answer to a verification request (`verification_requested_at`, `verification_request_answered_at`) | `GET /api/hypershell/ext/repositories/{id}` | Not applicable |
 | Owners | `owners` embedded in the detail response (at most 20, PLAT-DATA-39) | Not paged; bounded by the owner maximum |
+| Import status of the detail page (WEB-REPO-17) | `status` of `GET /api/hypershell/ext/repositories/{id}` | Not paged; one field of the response |
+| Import problem count and severity of a row (WEB-REPO-18) | The lines of the `status` of that row in the list response, counted by the parser of WEB-REPO-17. The count describes one field of one row; it is not a tally of fetched rows (UIS-PERF-02 rule 5). | The rows of the page; no other request |
 | Verify now | `POST /api/hypershell/ext/repositories/{id}/verify` (`202`, `429` with `Retry-After`, `409`, `503`, `403`, `404`) | Not applicable |
 | Register | `POST /api/hypershell/ext/repositories` (`201` with the created `Repository`, `400`, `409`, `429`, `503`, `403`) | Not applicable |
 | The `Verified` registration that a `409 repository_url_conflict` names, when it is visible to the user (WEB-REPO-13, PLAT-DATA-41) | `GET /api/hypershell/ext/repositories` with `search` `url ilike '<url>' and verification_state = 'Verified'` and `size=1` | 1 |
-| What a delete removes: the imported resource total, the counts by Kind, the gateway and platform service account names, the linked CI trust count, and the refusal that a delete would get | `imported_resources` of `GET /api/hypershell/ext/repositories/{id}`, computed by the API server and carried only for a caller who may delete the registration (PLAT-DATA-46) | Not paged; at most 10 names for each named Kind, with the server counts for the rest |
+| What a delete removes: the imported resource total, the counts by Kind, the gateway and platform service account names with the source of each (`sources`), the linked CI trust count, and the refusal that a delete would get | `imported_resources` of `GET /api/hypershell/ext/repositories/{id}`, computed by the API server and carried only for a caller who may delete the registration (PLAT-DATA-46) | Not paged; at most 10 names for each named Kind, with the server counts for the rest |
 | Delete | `DELETE /api/hypershell/ext/repositories/{id}` (`204`, `409` `repository_in_use`, `403`, `404`, `503` `repository_delete_incomplete`) | Not applicable |
 | Navigation, access gate, the Empty state text, register action availability, Verify now availability, delete action availability, and the owners fallback of PLAT-DATA-45 | Session realm roles (`gateway:creator`, `platform:admin`), the session username, and `registrant` and `owners` of the registration | Not applicable |
 
@@ -179,6 +193,7 @@ these columns, in this order:
 | Repository | `forge_full_name`; when it is empty, the path of `url` without the leading `/` | Not applicable |
 | State | `verification_state`, through WEB-REPO-05 | Unknown status treatment |
 | Reason | `verification_reason`, as its localized short label (WEB-REPO-05) | Unknown |
+| Import problems | The number and the severity of the lines of `status` (WEB-REPO-18) | A localized "none" value, when `status` is empty or absent |
 | Registrant | `registrant` | A localized "none" value, for a registration created before verification |
 | Created | `created_at`, as a localized date | Unknown |
 
@@ -259,7 +274,8 @@ SHALL show the registration `name` as the page heading, its state through WEB-RE
 a refresh control that refetches the registration, and the delete button of WEB-REPO-14
 for a user who may delete the registration. The page SHALL have no tabs. It
 SHALL show, in this order, the mode and state alert of WEB-REPO-06, a Verification
-section (WEB-REPO-06, WEB-REPO-07), and a Details section.
+section (WEB-REPO-06, WEB-REPO-07), an Import section (WEB-REPO-17), and a Details
+section.
 
 The Details section SHALL be a description list with these items:
 
@@ -400,17 +416,27 @@ SHALL render `last_check_message` only as React text.
 
 | Guidance kind (PLAT-DATA-45) | Content |
 | --- | --- |
-| Add the file | Two ordered steps (see "Steps" below): (1) create the registration file on GitHub: a link button, the primary action of the section, that opens the new-file link in a new tab, with helper text that says that GitHub opens with the file content filled in, that a user who cannot push to the repository proposes the change as a pull request from a fork, which verifies the registration only when it is merged, and the owners note of PLAT-DATA-45; (2) request a verification: Verify now (WEB-REPO-07) with its one-hour note. Below the steps, the manual alternative: a collapsed expandable section for a user who adds the file by hand, with the file content in the shared read-only command block, a copy action, and the owners note next to the content. For `AwaitingProof`, below the manual alternative, a collapsed expandable section for a repository that already has the file, with the entry in a command block with a copy action and a link that opens the edit link in a new tab. |
-| Change the file | The reason explanation and the edit text of PLAT-DATA-45 ("Edit link"); the entry in the shared read-only command block, with a copy action; a link button that opens the edit link in a new tab; Verify now. For `InvalidRegistrationFile`, a collapsed expandable section with the file content as an example of a valid file. The owners note. |
+| Add the file | Two ordered steps (see "Steps" below): (1) create the registration file on GitHub: a link button, the primary action of the section, that opens the new-file link in a new tab, with helper text that says that GitHub opens with the file content filled in, that a user who cannot push to the repository proposes the change as a pull request from a fork, which verifies the registration only when it is merged, and the owners note of PLAT-DATA-45; (2) request a verification: Verify now (WEB-REPO-07) with its one-hour note. Below the steps, the manual alternative: a collapsed expandable section for a user who adds the file by hand, with the file content in the shared read-only command block, a copy action, and the owners note next to the content. For `AwaitingProof`, below the manual alternative, a collapsed expandable section for a repository that already has the file, with the entry in a command block with a copy action, a link that opens the view link in a new tab, and a link that opens the edit link in a new tab. |
+| Change the file | The reason explanation and the edit text of PLAT-DATA-45 ("Edit link"); the entry in the shared read-only command block, with a copy action; a link button that opens the view link in a new tab; a link button that opens the edit link in a new tab; Verify now. For `InvalidRegistrationFile`, a collapsed expandable section with the file content as an example of a valid file. The owners note. |
 | Hidden | Text that says only the registrant and the owners see the file content. No content and no link. Verify now when WEB-REPO-07 allows it. |
 | Not read yet | Text that HyperShell has not read the repository yet, and Verify now. |
 | Repository problem | The next step of PLAT-DATA-45 ("Next steps"). For `RepositoryUrlNotCanonical` with a `forge_full_name`, the current URL as an external link. For `RepositoryNotFound`, the delete action of WEB-REPO-14 for a user who may delete the registration. Verify now. No file content and no GitHub link. |
 | Disabled | Text that verification is disabled on this instance. No Verify now. |
 | Closed | No content other than the alert above. No Verify now. |
-| Verified | Text that the repository verified the registration, with the owners and the verified commit. No file content and no Verify now. |
+| Verified | Text that the repository verified the registration, with the owners and the verified commit; the path `.hypershell/registration.yaml` as text, a link that opens the view link at the verified commit in a new tab, and a link that opens the edit link in a new tab, with the text that the owners change in that file (PLAT-DATA-45, "View link"). Each link is shown only when PLAT-DATA-45 gives it. No file content and no Verify now. |
 
 The file content and the entry SHALL be shown as their exact lines (WEB-REPO-10), and
 each copy action SHALL copy exactly the shown text.
+
+**Links of the registration file.** The guidance function SHALL take the new-file
+link, the edit link, and the view link of PLAT-DATA-45 from the link function of
+WEB-UIEX-10. Each of them SHALL use the external-link treatment of WEB-UIEX-10 (a new
+tab, `noopener` and `noreferrer`, the external-link icon, and an accessible name that
+names the action, the registration file, and the new tab). The view link SHALL come
+before the edit link in the reading order and the focus order, and SHALL use the
+`link` variant, so that the edit link button and the new-file link button keep the
+variants of "Steps" below. The guidance SHALL show no view link for the reason
+`RegistrationFileMissing` or for any guidance kind for which PLAT-DATA-45 gives none.
 
 **Steps.** The ordered steps SHALL be a PatternFly ordered list (`List` with
 `component="ol"`). Each step SHALL start with its title as text on the first line of
@@ -456,7 +482,7 @@ placeholder.
 - GIVEN the registration R1 of PLAT-DATA-45.05 on an instance in the mode `observe`
 - WHEN its registrant opens the detail page
 - THEN an `info` alert SHALL say that verification is not enforced on this instance and that `enforce` would block the import and the CI trusts of R1
-- AND the page SHALL show no `warning` or `danger` alert and no danger status
+- AND the mode and state alert and the Verification section SHALL show no `warning` or `danger` alert and no danger status; only the Import section shows import problems, with their own severity (WEB-REPO-17)
 
 #### Scenario: WEB-REPO-06.03 -- A pull request title is text
 
@@ -479,7 +505,7 @@ placeholder.
 - WHEN user-a opens the detail page of R1
 - THEN the Verification section SHALL start with a `warning` inline status that says HyperShell could not read the repository at the time of `last_checked_at`, that the forge rejected the HyperShell forge credential and a platform operator needs to replace it, and shows `last_check_message` as text
 - AND it SHALL say that the state and the reason come from the last check that read the repository
-- AND the mode and state alert SHALL still be the `info` alert of `observe`, the page SHALL show no `danger` alert or status, and the section SHALL still show the Add the file guidance
+- AND the mode and state alert SHALL still be the `info` alert of `observe`, the mode and state alert and the Verification section SHALL show no `danger` alert or status, and the section SHALL still show the Add the file guidance
 - AND the Details section SHALL show Last check with the time of `last_checked_at`
 - AND for the registration R2 with `last_checked_at` `null`, the section SHALL say that HyperShell has not checked the repository yet
 
@@ -500,6 +526,14 @@ placeholder.
 - WHEN user-a opens the detail page of R2 without reloading the console
 - THEN the manual alternative of R2 SHALL be collapsed, and its toggle SHALL expose the collapsed state
 - AND no file content SHALL be visible
+
+#### Scenario: WEB-REPO-06.08 -- The guidance links to the registration file
+
+- GIVEN the registration R1 of PLAT-DATA-45.02
+- WHEN maint-1 opens the detail page of R1
+- THEN the Change the file guidance SHALL show a link that opens `https://github.com/acme/app/blob/release/2.x/.hypershell/registration.yaml` in a new tab, before the edit link button that opens `https://github.com/acme/app/edit/release/2.x/.hypershell/registration.yaml`
+- AND for the registration R1 of PLAT-DATA-45.10, the Verified guidance SHALL show `.hypershell/registration.yaml`, a link that opens it at C1, and the edit link, with the text that the owners change in that file
+- AND for the registration R2 of PLAT-DATA-45.10, the guidance SHALL keep the new-file link button and SHALL show no view link
 
 ---
 
@@ -650,16 +684,18 @@ named in domain language: `listRepositoryRegistrations`, `getRepositoryRegistrat
 `requestRepositoryVerification`, `registerRepository`,
 `findVerifiedRepositoryRegistration`, and `deleteRepositoryRegistration`. The guidance
 function of WEB-REPO-06, the register form functions of WEB-REPO-12 (URL validation, URL
-normalization, and the default name), the delete rule of WEB-REPO-14, and the typed
-confirmation match of WEB-REPO-15 SHALL be part of the application core. React, TanStack
+normalization, and the default name), the delete rule of WEB-REPO-14, the typed
+confirmation match of WEB-REPO-15, and the import status parser and the reason mapping
+of WEB-REPO-17 SHALL be part of the application core. React, TanStack
 Query, routing, the generated SDK, and the BFF SHALL stay outside the application core
 (`standards/ui/hexagonal-architecture.spec.md`).
 
 The host API adapter SHALL map the `Repository` endpoints to domain types, including
 every field that PLAT-DATA-45 uses, `pull_request` with `number`, `url`, `title`, and
 `author`, `last_checked_at`, `last_check_reason`, `last_check_message`,
-`verification_request_answered_at`, and `imported_resources` with each field of
-PLAT-DATA-46, or none when the response does not carry it. It SHALL map transport errors
+`verification_request_answered_at`, `status` as the import status, with an absent or
+`null` value mapped to the empty string (WEB-REPO-17), and `imported_resources` with
+each field of PLAT-DATA-46, or none when the response does not carry it. It SHALL map transport errors
 to typed operation errors: `403` to denied, `404` to not found, `409` to conflicted with
 the API error code, `429` to rate limited with the API error code and the `Retry-After`
 seconds, `503` to unavailable with the API error code, and a `400` of a register request
@@ -710,8 +746,9 @@ The delete workflow SHALL publish these facts through the same port:
 New action values, including `register`, `find-verified`, and `delete`, and the new
 fact SHALL be added to the action catalog and the probe catalog, and kept in agreement
 with the probe schema. No probe SHALL contain a repository URL, a registration name, a
-canonical URL, a repository path, the typed entry, the name of an imported resource, or
-the text of an API `reason` or of `delete_refusal`. No probe, log, error, URL, browser
+canonical URL, a repository path, the typed entry, the name of an imported resource,
+the text of an API `reason` or of `delete_refusal`, or the import status or a part of
+it (an account name, a reason, a detail, or a line). No probe, log, error, URL, browser
 storage entry, or query key SHALL contain a challenge, the file content, the entry, the
 new-file link, a pull request title, or a pull request author. No `console.*` call or
 vendor telemetry SHALL appear in production code.
@@ -749,14 +786,18 @@ The web console's bounded terminal command paths SHALL include `verify repositor
 All user-visible text in the area, including the navigation entry, titles, intro text,
 column headers, filter labels, state and reason labels and explanations, guidance text,
 alerts, button labels, the register form labels, helper text, and errors, the delete
-confirmation, the Kind labels of its impact, its results and toasts, and empty, loading,
-and error states, SHALL be React Intl message descriptors extracted into the web-console
+confirmation, the Kind labels of its impact, its results and toasts, the Import section
+text, the reason labels and explanations of WEB-REPO-17, the Import problems column and
+its count, and empty, loading, and error states, SHALL be React Intl message descriptors extracted into the web-console
 locale catalog (`standards/ui/content-localization.spec.md`). Registration names,
 repository names, and usernames SHALL be passed to messages as values, and so SHALL the
 repository URLs of the register form, and the counts, the names of imported resources,
-and the repository path of the delete confirmation, with ICU plural forms for each
-count. The file content, the entry, the commit
-message, and the links are data of PLAT-DATA-45 and SHALL NOT be localized.
+and the repository path of the delete confirmation, and the import problem count of
+WEB-REPO-18, with ICU plural forms for each count. The file content, the entry, the commit
+message, and the links are data of PLAT-DATA-45 and SHALL NOT be localized. The parts of
+an import problem (`<Kind>`, `<name>`, `<reason>`, `<detail>`, and an unrecognized line,
+WEB-REPO-17) are API data: they SHALL be passed to messages as values and SHALL NOT be
+localized.
 
 The area SHALL meet the accessibility baseline (`standards/ui/accessibility.spec.md`):
 
@@ -794,12 +835,22 @@ The area SHALL meet the accessibility baseline (`standards/ui/accessibility.spec
   repository path to type SHALL be part of its accessible description. The inline alert
   of a delete result SHALL be announced when it appears. A toast SHALL use a live region
   and SHALL NOT take focus.
+- Each import problem alert SHALL state its severity in text to assistive technology, as
+  the PatternFly `Alert` does for its variant, and SHALL have its title as a heading one
+  level below the heading of the Import section. The alerts SHALL NOT be live regions,
+  because they show the stored import status and not the result of a user action.
+- The accessible name of the import problem link of a row SHALL start with its visible
+  count text and SHALL name the registration (WEB-REPO-18).
+- When the detail page opens with the fragment `#import`, focus SHALL move to the
+  heading of the Import section once the registration renders (WEB-REPO-17).
 
 At narrow widths the steps, the command blocks, the buttons, the register form fields
 and buttons, and the actions of the delete confirmation SHALL stack, and the guidance
 buttons and the helper text SHALL keep the left edge of their step text. The delete
 confirmation SHALL stay inside the viewport, with a long repository path or resource
-name wrapped, not cut off. A command block SHALL NOT insert characters or wrap a line in
+name wrapped, not cut off. The import problem alerts SHALL stay inside the viewport,
+with a long `<detail>`, account name, or unrecognized line wrapped, not cut off, and with
+no horizontal scroll (WEB-REPO-17). A command block SHALL NOT insert characters or wrap a line in
 a way that changes the copied text;
 when a line is wider than the block, the block SHALL scroll horizontally and its scroll
 region SHALL be reachable with the keyboard.
@@ -834,6 +885,9 @@ The area SHALL have component and use-case tests, run against fake adapters, for
   cases"), byte for byte;
 - the detail page for each guidance kind, in `observe` and in `enforce`, with and without
   `challenge`, and with and without `pull_request`, including a title with markup;
+- the view link and the edit link of the registration file for Change the file,
+  `AwaitingProof`, and Verified, their order, and no view link for
+  `RegistrationFileMissing` (WEB-REPO-06.08);
 - the order of the Add the file steps, the primary new-file link, the collapsed default
   of each expandable section, also after opening another registration, and the expanded
   manual alternative;
@@ -859,18 +913,34 @@ The area SHALL have component and use-case tests, run against fake adapters, for
   no-auth development mode, and the delete action on the row, on the detail page, and in
   the `RepositoryNotFound` guidance;
 - the delete confirmation for each row of the table "Impact" of WEB-REPO-15, including
-  more names than shown, both verification modes, a refusal before confirmation, the
+  more names than shown, the source file links of each name with a source path,
+  without one, and without a matching object in `sources` (WEB-REPO-15.07), both
+  verification modes, a refusal before confirmation, the
   conditions of the typed confirmation, the typed confirmation match
   (letter case and surrounding whitespace), focus on open and close, and the submitting
   state;
 - each response row of WEB-REPO-16, including the cache changes, the navigation and
-  toast from the detail page, and focus after a delete; and
+  toast from the detail page, and focus after a delete;
+- the import status parser of WEB-REPO-17: an empty value, one
+  account line, a phase line, a content line, several lines in order, a line feed with
+  a carriage return, empty and white-space lines, a `<detail>` that contains `: `, a
+  reason that the console does not know, and lines that are not recognized (no
+  subject, a subject with white space, an upper-case reason, an empty detail), each
+  kept whole;
+- the Import section for each row of WEB-REPO-17 ("Presentation"), the severity and
+  the reason label and explanation of each reason, the subject of a content line, a
+  detail with markup, which SHALL appear as text, and focus after the fragment
+  `#import`;
+- the Import problems column of WEB-REPO-18 for no line, one refusal, and lines with
+  an `import_error`, and its link and accessible name; and
 - probe emission, including the `429` refusal, the delete facts and refusals, the
-  absence of the challenge from probes, URLs, and query keys, and the absence of names,
-  paths, and reason text from the delete facts.
+  absence of the challenge from probes, URLs, and query keys, the absence of names,
+  paths, and reason text from the delete facts, and the absence of the import status
+  from probes and query keys.
 
 The host API adapter SHALL have contract tests for every endpoint, field, and error code
-in this specification, including the URLs that it takes from a register `reason` and a
+in this specification, including `status` in the list and the detail response, an
+absent `status`, and the URLs that it takes from a register `reason` and a
 `reason` without them, and SHALL show that the longest search gives a request URL shorter
 than 2 KiB (UIS-PERF-02 rule 1).
 
@@ -878,7 +948,15 @@ The collection page, the register form, the detail page, and the delete confirma
 SHALL have production Storybook stories for the states named in the design reference
 (the Empty story shows the register action, and the Success story shows the detail page
 of the new registration with its guidance), and SHALL pass the web-console checks, including
-accessibility and `make check-forbidden-dom-injection`. The Add the file manually story
+accessibility and `make check-forbidden-dom-injection`. The Import stories SHALL show:
+an empty status (Import no problems); a refused import with a `repository_not_verified`
+line (Import not allowed); one refusal (Import refusal); a phase line and two account
+lines (Import several problems); a content line (Import error); a reason that the
+console does not know and a line that is not recognized (Import unknown line); a
+`<detail>` of 300 characters, also at a viewport width of 320 CSS pixels (Import long
+detail); and an empty status with no `import_allowed` (Import unknown). The Import
+problems story of the collection SHALL have rows with no line, with one refusal, and
+with an `import_error` line. The Add the file manually story
 SHALL show the manual alternative expanded. The stories with guidance steps or guidance
 buttons SHALL be inspected in the light and the dark theme for the alignment of
 WEB-REPO-10.02. The collection page SHALL have a
@@ -887,7 +965,13 @@ high-volume test with a fixture of 500 registrations that asserts one list reque
 than 2 KiB. The browser end-to-end suite of the console SHALL have one test in which a
 user who may delete a registration under WEB-REPO-14 deletes it from the collection page,
 and the row disappears. The test MAY use the registrant of a registration that has no
-owners, because a live environment cannot verify a repository that names owners.
+owners, because a live environment cannot verify a repository that names owners. The
+browser end-to-end suite with fulfilled API responses (`components/web-console/e2e`)
+SHALL have one test in which the collection page shows a row whose `status` has an
+`import_error` line and a refusal, with the `danger` count of 2, the user opens the
+count link, and the detail page shows both alerts in order, with focus on the heading
+of the Import section. A live environment cannot produce a chosen import status, so
+this test uses fulfilled responses.
 
 #### Scenario: WEB-REPO-11.01 -- The collection page stays bounded with 500 registrations
 
@@ -1219,7 +1303,7 @@ the console holds is out of date, for example after its owners changed.
 | `imported_resources` is absent from the detail | Text that says the console cannot tell which imported resources the delete removes. The typed confirmation applies. |
 | `delete_refusal` is present | A warning alert that says the registration cannot be deleted now because it is in use, with the text of `delete_refusal` as its detail, and that says to remove those agent runtimes, or to give those gateways another owner, first. It is the same alert as the `409` `repository_in_use` result of WEB-REPO-16. The modal SHALL also show the other rows of this table that apply, SHALL have no text field, and the confirm action SHALL be disabled and focusable (`aria-disabled`), with the alert text as its accessible description. Source: a delete that is known to be blocked shows the block before the user confirms (`web-console/platform-service-accounts.spec.md`, WEB-PSA-15). |
 | `total` is `0` | Text that says that no resource was imported from this repository, so the delete removes only the registration. |
-| `total` is more than `0` | Text with `total` that says these resources imported from the repository are removed. A list of each Kind in `counts` with its count and its localized Kind label. The names in `gateways`, with the text that each gateway is removed from its cluster with its sandboxes. The names in `platform_service_accounts`, with the text that CI jobs that use these platform service accounts stop working. When a count is larger than the number of names, the text that says how many more there are. |
+| `total` is more than `0` | Text with `total` that says these resources imported from the repository are removed. A list of each Kind in `counts` with its count and its localized Kind label. The names in `gateways`, with the text that each gateway is removed from its cluster with its sandboxes. The names in `platform_service_accounts`, with the text that CI jobs that use these platform service accounts stop working. After each name, the source file links of WEB-UIEX-10, built from the matching object of `sources` and the registration that the detail query holds; a name with no matching object in `sources` shows no path or links. When a count is larger than the number of names, the text that says how many more there are. |
 | `registered_ci_trusts` is more than `0` | In the mode `enforce`: text with the count that says that these CI trusts, which are linked to this registration, are refused and stop working. In the mode `observe`: text with the count that says these CI trusts keep working now and that the mode `enforce` would refuse them (PLAT-DATA-42, PLAT-DATA-46 "Other effects"). |
 
 The impact SHALL be a list that assistive technology reads in full; the names SHALL be
@@ -1292,6 +1376,15 @@ close (WEB-UIEX-03). Cancel and the close control SHALL be disabled during that 
 - AND the modal SHALL have no text field, the confirm action SHALL be disabled and focusable, and Cancel SHALL close the modal
 - AND the console SHALL send no delete request
 
+#### Scenario: WEB-REPO-15.07 -- Each listed resource links to its file
+
+- GIVEN the registration `hs` of WEB-REPO-15.01, with `forge_full_name` `openshift-online/hypershell` and `forge_default_branch` `main`, and `sources` with `gw-a` (`source_path` `.hypershell/gateway.yaml`, `source_commit_sha` C1) and `fullsend-hosted` (an empty `source_path`, `source_commit_sha` C1)
+- WHEN an owner of `hs` opens its delete confirmation
+- THEN `gw-a` SHALL be followed by `.hypershell/gateway.yaml`, a link that views it at C1, and a link that edits it on `main`
+- AND `fullsend-hosted` SHALL be followed by the text that no file of the repository declares it, and a link that views `.hypershell` at C1
+- AND the console SHALL send no request other than the detail request of `hs`
+- AND the typed confirmation SHALL be unchanged
+
 ---
 
 ### Requirement: WEB-REPO-16 -- Delete Result
@@ -1359,3 +1452,232 @@ that state when the toast is dismissed (`patterns/operation-result.md`, WEB-PSA-
 
 - WHEN the delete returns `409` whose `reason` is `repository_in_use: R1 is referenced by agent runtimes <b>x</b> (ar-1).`
 - THEN the alert SHALL show the literal text `<b>x</b>`, and the page SHALL contain no `b` element from it
+
+---
+
+### Requirement: WEB-REPO-17 -- Import Status on the Detail Page
+
+The detail page SHALL show the import status of the registration in an Import section,
+between the Verification section and the Details section (WEB-REPO-04). The import
+status is the read-only `status` of the `Repository`. The `RepositoryReconciler` writes
+in it one line for each import refusal and import error of the last import pass that
+wrote it, or the one content line of a pass that could not read or render the content,
+and the empty string when that pass found none (PLAT-PSA-27, "Status format" and "Import errors").
+`hsctl get repository` shows the same value (CLI-EXT-03). The console SHALL treat an
+absent or `null` `status` as the empty value, because the reconciler writes the value
+only when it changes (PLAT-PSA-27). The section SHALL take the value from the detail
+query (WEB-REPO-08) and SHALL make no other request.
+
+**Lines.** One application function with no React dependency SHALL parse the value
+(WEB-REPO-09):
+
+1. Split the value at each line feed. Remove one carriage return at the end of a line.
+   Skip a line that is empty or has only white space.
+2. A line is recognized when it has the form `<subject>: <reason>: <detail>`.
+   `<subject>` ends at the first `: ` of the line, and is `<Kind>` or `<Kind>/<name>`:
+   `<Kind>` is an ASCII letter followed by ASCII letters and digits, and `<name>` is one
+   or more characters other than white space, `:`, and `/`. `<reason>` ends at the next
+   `: `, and is a lowercase ASCII letter followed by lowercase ASCII letters, digits,
+   and `_`. `<detail>` is the rest of the line, and is not empty.
+3. Every other line is unrecognized. The function SHALL keep it whole, as text.
+
+The function SHALL return every line that step 1 does not skip, in the order of the
+value. Every line form of PLAT-PSA-27 is recognized: an account line
+(`PlatformServiceAccount/<name>`), a phase line (`PlatformServiceAccount`), and a content
+line (`Repository`).
+
+**Severity.** A recognized line whose `<reason>` is `import_error` SHALL have the
+`danger` severity. Every other line SHALL have the `warning` severity, also a line with
+a reason that the console does not know and an unrecognized line. Every line of the
+value reports a problem (PLAT-PSA-27), so no line SHALL be shown as healthy or as
+information (`foundations/status-vocabulary.md`).
+
+**Reasons.** The console SHALL have a localized short label and a one-sentence
+explanation for each reason of PLAT-PSA-27 ("Reporting" and "Import errors"), mapped in
+one place:
+
+| Reason | The explanation says |
+| --- | --- |
+| `invalid_manifest` | The manifest breaks the rules of PLAT-PSA-26, for example a required field is missing or a field is not defined. |
+| `foreign_repository` | A federated credential trusts another repository, or a provider of another forge; a repository declares an identity only for its own CI. |
+| `invalid_owner` | An entry of `spec.owners` is not a HyperShell user, or is the user of an account. |
+| `name_taken` | An account with this name exists that this registration did not import, and HyperShell does not take it over. |
+| `repository_not_verified` | This registration may not import, so HyperShell imports none of its accounts. |
+| `invalid_content` | A declared field is not valid. |
+| `field_not_supported_by_provider` | A federated credential uses a subject key that the forge of its provider does not define. |
+| `event_not_allowed` | A federated credential lists an event that HyperShell does not allow. |
+| `not_default_branch_root` | The declaration is not in the `.hypershell` directory of the default branch that the forge reports. |
+| `prune_refused` | The declaration was removed, but the account is the only owner of a gateway, so HyperShell disabled the account and kept it. |
+| `import_error`, subject `Repository` | HyperShell could not read or render the content of the repository, so the import pass imported and removed nothing; HyperShell reads the content again at the next import pass. |
+| `import_error`, another subject | A call of the import failed; HyperShell tries again at the next import pass. |
+
+A recognized line with another reason SHALL show the raw reason as its label, with an
+explanation that the console does not know the reason (the precedent of WEB-REPO-05).
+
+**Presentation.** The section SHALL have a heading at the level of the other sections of
+the page and the element ID `import`, the target of WEB-REPO-18. Its content SHALL
+depend on the lines and on `import_allowed` (PLAT-DATA-38):
+
+| Lines | `import_allowed` | Content |
+| --- | --- | --- |
+| One or more | `true`, or absent | One alert for each line |
+| One or more | `false` | The text of a refused import, then one alert for each line |
+| None | `true` | Text that no import problem is reported |
+| None | `false` | The text of a refused import |
+| None | Absent | The `unknown` appearance of the shared status component, with text that the console cannot tell whether the registration imports (`foundations/content-and-data.md`) |
+
+- **Alert.** Each line SHALL be one inline alert (PatternFly `Alert`, `isInline`), in the
+  order of the lines, with the variant of its severity, and with no close action,
+  because it shows stored server state. For a recognized line, the title SHALL name the
+  subject (`<name>` when the subject has one, and `<Kind>` otherwise) and the short
+  label of the reason. The body SHALL show the raw `<reason>` in a compact PatternFly
+  `Label`, the explanation of the reason, and `<detail>`. For an unrecognized line, the
+  title SHALL say that the console does not recognize the form of the line, and the body
+  SHALL show the whole line.
+- **Text of a refused import.** Text that the registration does not import now, and that
+  the Verification section above says what it needs (PLAT-DATA-38, PLAT-DATA-44).
+- **No problem.** The text SHALL say only that no import problem is reported. It SHALL
+  NOT say that resources were imported, and SHALL name no commit: the value is also
+  empty before the first import pass and for a repository that declares nothing, and
+  the API carries no commit of the last import pass. The Details section shows the
+  verified commit (WEB-REPO-04).
+
+The console SHALL render each part of a line (`<Kind>`, `<name>`, `<reason>`,
+`<detail>`) and each unrecognized line only as React text, never as markup, Markdown, or
+a link. It SHALL show `<detail>` and an unrecognized line in full, with no truncation;
+a long value SHALL wrap, also inside a word, so that the page has no horizontal scroll.
+
+**Fragment.** When the detail page opens with the URL fragment `#import`, the page SHALL
+scroll the Import section into view and move focus to its heading once, when the
+registration first renders. A refetch SHALL NOT move focus again. In the loading, not
+found, load error, and access denied states (WEB-REPO-04), the fragment SHALL have no
+effect.
+
+Sources for the states that the work item does not show: the missing-value rule
+(`foundations/content-and-data.md`) for an absent `import_allowed`, the unknown and
+severity rules of `foundations/status-vocabulary.md`, the unknown reason of WEB-REPO-05,
+and the import gate of PLAT-DATA-38 and the refusal 5 of PLAT-PSA-27 for a refused
+import.
+
+**States and visibility.** The section SHALL render only when the detail page renders
+the registration, and SHALL make no request of its own. In the loading, load error, not
+found, and access denied states of WEB-REPO-04, the page SHALL show that state and no
+Import section (resolved gap of the spec review of #1464, source WEB-REPO-04,
+WEB-REPO-08). The import status SHALL come only from the list and detail responses,
+which apply the `Repository` access rule, so only a caller who can read the
+registration sees it (resolved gap of the spec review of #1464, source PLAT-DATA-41,
+WEB-REPO-08).
+
+#### Scenario: WEB-REPO-17.01 -- No problem is reported
+
+- GIVEN the `Verified` registration R1 with `import_allowed` `true` and the `status` `""`, and the registration R2 with `import_allowed` `true` and no `status` in the response
+- WHEN its registrant opens the detail page of R1 or of R2
+- THEN the Import section SHALL say that no import problem is reported, and SHALL show no alert
+- AND it SHALL NOT say that resources were imported, and SHALL name no commit
+
+#### Scenario: WEB-REPO-17.02 -- One refusal
+
+- GIVEN the registration R1 with the `status` `PlatformServiceAccount/ci-bot: invalid_owner: spec.owners entry "ghost" is not a user in the realm directory`
+- WHEN an owner of R1 opens the detail page
+- THEN the Import section SHALL show one `warning` alert whose title names `ci-bot` and the short label of `invalid_owner`
+- AND its body SHALL show the label `invalid_owner`, the explanation of `invalid_owner`, and the text `spec.owners entry "ghost" is not a user in the realm directory`
+
+#### Scenario: WEB-REPO-17.03 -- Several lines keep their order
+
+- GIVEN the registration R1 with the `status` of two lines, `PlatformServiceAccount: import_error: list CI providers failed (DeadlineExceeded)` and `PlatformServiceAccount/ci-bot: invalid_manifest: spec.owners is required`
+- WHEN its registrant opens the detail page
+- THEN the Import section SHALL show two alerts in this order: a `danger` alert whose title names `PlatformServiceAccount` and the short label of `import_error`, with the detail `list CI providers failed (DeadlineExceeded)`, and a `warning` alert for `ci-bot` and `invalid_manifest`
+
+#### Scenario: WEB-REPO-17.04 -- Content that the import could not read
+
+- GIVEN the registration R1 with `import_allowed` `true` and the `status` `Repository: import_error: fetch failed at 4f2a9c1e8b7d6a5f4e3d2c1b0a9f8e7d6c5b4a39: no files found under import path ".hypershell" in acme/app@[redacted]`
+- WHEN its registrant opens the detail page
+- THEN the Import section SHALL show one `danger` alert whose title names `Repository` and the short label of `import_error`
+- AND its explanation SHALL say that HyperShell could not read or render the content of the repository and reads it again at the next import pass
+- AND its detail SHALL be the text `fetch failed at 4f2a9c1e8b7d6a5f4e3d2c1b0a9f8e7d6c5b4a39: no files found under import path ".hypershell" in acme/app@[redacted]`
+
+#### Scenario: WEB-REPO-17.05 -- Unknown lines are kept as text
+
+- GIVEN the registration R1 with the `status` of two lines, `PlatformServiceAccount/ci-bot: quota_exceeded: too many accounts` and `import paused by an operator`
+- WHEN its registrant opens the detail page
+- THEN the first alert SHALL be a `warning` alert with the label `quota_exceeded` and the explanation that the console does not know the reason
+- AND the second alert SHALL be a `warning` alert that says the console does not recognize the form of the line, with the text `import paused by an operator`
+- AND no line SHALL be shown as healthy or left out
+
+#### Scenario: WEB-REPO-17.06 -- A detail with markup is text
+
+- GIVEN the registration R1 with the `status` `PlatformServiceAccount/ci-bot: invalid_content: <img src=x onerror=alert(1)> is not valid`
+- WHEN its registrant opens the detail page
+- THEN the alert SHALL show the literal text `<img src=x onerror=alert(1)> is not valid`
+- AND the page SHALL contain no `img` element from it
+
+#### Scenario: WEB-REPO-17.07 -- A long detail wraps at a narrow width
+
+- GIVEN the registration R1 with one `import_error` line whose detail has 300 characters, among them a run of 120 characters with no space
+- WHEN its registrant opens the detail page at a viewport width of 320 CSS pixels
+- THEN the alert SHALL show the whole detail, wrapped inside the viewport
+- AND the page SHALL have no horizontal scroll
+
+#### Scenario: WEB-REPO-17.08 -- A refused import
+
+- GIVEN the `Pending` registration R1 with `import_allowed` `false` and the `status` `PlatformServiceAccount/ci-bot: repository_not_verified: <detail>`
+- WHEN its registrant opens the detail page
+- THEN the Import section SHALL say that R1 does not import now and that the Verification section says what it needs, followed by one `warning` alert for `ci-bot` and `repository_not_verified`
+- AND for the `Pending` registration R2 with `import_allowed` `false` and the `status` `""`, the section SHALL show only that text, and SHALL NOT say that no import problem is reported
+
+#### Scenario: WEB-REPO-17.09 -- The section follows the states of the detail page
+
+- GIVEN the registration R1 with a one-line `status`
+- WHEN the detail request of R1 is pending, fails with `503`, or returns `404` because the user may not read R1 (PLAT-DATA-41)
+- THEN the page SHALL show the loading, load error, or not found state of WEB-REPO-04, and no Import section and no part of the `status`
+- AND when R1 renders, the console SHALL have made the detail request of R1 and no other request for its import status (resolved gap of the spec review of #1464, source WEB-REPO-04, WEB-REPO-08, PLAT-DATA-41)
+
+---
+
+### Requirement: WEB-REPO-18 -- Import Problems in the Collection
+
+The collection table SHALL show the import problems of each row in the Import problems
+column (WEB-REPO-03). The value is the number of lines that the parser of WEB-REPO-17
+returns for the `status` of the row in the list response, so that it needs no other
+request. It describes one field of one row; it is not a tally of fetched rows
+(UIS-PERF-02 rule 5).
+
+| Lines | Presentation |
+| --- | --- |
+| None | A localized "none" value as text, with no status icon |
+| One or more | The shared status component, with the `danger` appearance when one of the lines has the `danger` severity of WEB-REPO-17 and the `warning` appearance otherwise (the highest severity, `foundations/status-vocabulary.md`), and the localized count, with an ICU plural form, as its visible text. The status SHALL be a link to the Import section of the detail page: `/repositories/{id}#import` (WEB-REPO-17, "Fragment"). |
+
+The accessible name of the link SHALL start with its visible text and SHALL name the
+registration (WEB-REPO-10). The column SHALL NOT be sortable (WEB-REPO-03), and the
+console SHALL NOT filter rows by it, because the API has no search field for it.
+
+The column SHALL add no state of its own: while the collection loads, is empty, or
+fails, the page SHALL show the collection states of WEB-REPO-03 (resolved gap of the
+spec review of #1464, source WEB-REPO-03, `patterns/collection-table.md`).
+
+#### Scenario: WEB-REPO-18.01 -- The column counts the lines of each row
+
+- GIVEN the registration `app` with the `status` `PlatformServiceAccount: import_error: list CI providers failed (DeadlineExceeded)` and `PlatformServiceAccount/ci-bot: invalid_manifest: spec.owners is required`, the registration `tools` with the `status` `""`, and the registration `docs` with no `status` in the response
+- WHEN their registrant opens the collection page
+- THEN the row of `app` SHALL show the `danger` appearance with the count 2, as a link to `/repositories/{app id}#import` whose accessible name starts with the count text and names `app`
+- AND the rows of `tools` and `docs` SHALL show the "none" value with no status icon
+
+#### Scenario: WEB-REPO-18.02 -- A refusal only gives the warning appearance
+
+- GIVEN the registration `app` with the one-line `status` `PlatformServiceAccount/ci-bot: name_taken: <detail>`
+- WHEN its registrant opens the collection page
+- THEN the row of `app` SHALL show the `warning` appearance with the count 1
+
+#### Scenario: WEB-REPO-18.03 -- The count opens the Import section
+
+- GIVEN the collection page with the row of `app` of WEB-REPO-18.01
+- WHEN the user activates its count link with the keyboard
+- THEN the console SHALL open the detail page of `app` with the fragment `#import`
+- AND once `app` renders, the Import section SHALL be in view with focus on its heading, and SHALL show the two alerts of WEB-REPO-17.03
+
+#### Scenario: WEB-REPO-18.04 -- The column adds no state of its own
+
+- GIVEN the collection page
+- WHEN the list request is pending, returns no registration, or fails
+- THEN the page SHALL show the loading, empty, or load error state of WEB-REPO-03, with no Import problems cell and no count link
+- AND the console SHALL make no request for the import problems of a row (resolved gap of the spec review of #1464, source WEB-REPO-03, `patterns/collection-table.md`)

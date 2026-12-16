@@ -567,8 +567,10 @@ changed, the reconciler SHALL skip the heavy git-tree and per-file reads and the
 re-render, and SHALL make no API write. Only when the conditional check reports a
 change (or no prior import state exists for that `Repository`) SHALL the reconciler
 perform the full read, render, and reconcile described below. A pass that ends with
-a `PlatformServiceAccount` report or import error is not a successful import for
-this check ([`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md),
+a `PlatformServiceAccount` report or import error, or with a failed read or render of
+the content, is not a successful import for this check, and SHALL drop the SHA recorded
+at an earlier successful import, so the next pass reads in full also at that SHA
+([`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md),
 PLAT-PSA-27, "Re-evaluation"). This conditional fetch
 removes the rate-limit pressure even on the anonymous public read path, where the
 unauthenticated GitHub API allows only roughly 60 requests per hour, and it is what
@@ -882,7 +884,11 @@ For each `Repository` that passes the verification gate the control plane SHALL:
    stack. The library SHALL render through an in-memory
    filesystem built from the fetched subtree. The control plane SHALL NOT invoke an
    external `kustomize` or `hsctl` binary, SHALL NOT embed a second, divergent
-   Kustomize implementation, and SHALL NOT dispatch a `Job` to render.
+   Kustomize implementation, and SHALL NOT dispatch a `Job` to render. The render
+   SHALL enable the kustomize origin annotations, so that the reconciler can find the
+   file of each rendered object, and SHALL remove the annotation before it compares or
+   writes an object ([`data-model.spec.md`](./data-model.spec.md), PLAT-DATA-11,
+   "Source path").
 4. Reconcile the rendered ext resources into the API over the generated gRPC write
    path - create new declarations, update changed declarations, and prune
    declarations removed from the repository. Each written resource SHALL be
@@ -890,8 +896,11 @@ For each `Repository` that passes the verification gate the control plane SHALL:
    and update SHALL carry the commit that the import read in the metadata
    `x-hypershell-import-commit-sha`, so the API server records it as the resource's
    `source_commit_sha` ([`data-model.spec.md`](./data-model.spec.md), PLAT-DATA-11,
-   "Source commit"). The import SHALL make no update for a resource whose rendered
-   content did not change.
+   "Source commit"). Each create and update SHALL also carry the repository-relative
+   path of the file that declared the resource, or an empty path when no file of the
+   repository declared it, in its `source_path` field (PLAT-DATA-11, "Source path").
+   The import SHALL make no update for a resource whose rendered content and source
+   path did not change.
 
 **Tests.** The control-plane tests SHALL use a fake forge and a fake API server. They
 SHALL include one table test of the verification pass that, for each state (`Pending`,
@@ -927,9 +936,15 @@ cases, which name the API-server outcome that the fake returns:
   retry is rate limited is (CTRL-CORE-06.31);
 - the counter and the warning of a rejected credential (CTRL-CORE-06.32);
 - an event that changes only the check fields causes no forge read (CTRL-CORE-06.33);
-  and
 - the first pass of a `Repository` with an unanswered request answers it
-  (CTRL-CORE-06.34).
+  (CTRL-CORE-06.34); and
+- the source path of an object from the root kustomization, from nested local bases,
+  from a remote base, from a plain remote file URL, and from a generator, its
+  normalization, a path outside the subtree root, the removal of the origin annotation, and an update after a file moved
+  with no content change (CTRL-CORE-06.37); and
+- a failed read or render of the content writes the content line of PLAT-PSA-27 once
+  for a `Repository` whose import is allowed, and no line for a refused import
+  (CTRL-CORE-06.38).
 
 **Deleted Repository.** The API server removes the resources that a `Repository`
 imported as part of its delete ([`data-model.spec.md`](./data-model.spec.md),
@@ -1005,7 +1020,12 @@ forge-reported default branch, whatever the `Repository`'s `default_branch` and
 (PLAT-PSA-27). When a write or a read of the `PlatformServiceAccount` phase fails
 without a refusal reason, the writer SHALL write that failure to the `Repository`
 `status` as an `import_error` line with the gRPC code and a sanitized message, in
-place of the reason of an earlier pass (PLAT-PSA-27, "Import errors"). It SHALL
+place of the reason of an earlier pass (PLAT-PSA-27, "Import errors"). When the
+reconciler cannot read or render the content of a `Repository` whose `import_allowed`
+is `true` (steps 2 and 3 above), it SHALL write the content line of PLAT-PSA-27
+("Import errors", "Content line") in place of the value of an earlier pass; for a
+`Repository` whose `import_allowed` is `false` it SHALL leave the value unchanged
+(PLAT-PSA-27, "Refused import"). It SHALL
 write `status` in the format of PLAT-PSA-27 ("Status format"),
 through the status-only `UpdateRepository` of
 [`security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md)
@@ -1340,6 +1360,25 @@ The authorization contract is specified in
 - WHEN a periodic drift re-check lists no R1, and a read of R1 by its ID finds it
 - THEN the reconciler SHALL keep its state for R1
 - AND it SHALL drop that state only after a read of R1 returns `NotFound`
+
+#### Scenario: CTRL-CORE-06.37 -- The import records the file of each resource
+
+- GIVEN the `Verified` `Repository` R1 whose `.hypershell/kustomization.yaml` at the verified commit C1 lists `gateway.yaml` and the local base `base/platform`, and `.hypershell/base/platform/kustomization.yaml` lists `ci-trust.yaml`
+- WHEN the reconciler imports R1 at C1
+- THEN the create of the `Gateway` SHALL carry `source_path` `.hypershell/gateway.yaml`, and the create of the `CITrust` SHALL carry `source_path` `.hypershell/base/platform/ci-trust.yaml`
+- AND neither request SHALL carry the annotation `config.kubernetes.io/origin`
+- AND a second pass over C1 SHALL make no write
+- AND when commit C2 only moves `base/platform/ci-trust.yaml` to `ci-trusts/main.yaml` (and changes the two kustomizations to match), and a report verifies C2, the reconciler SHALL update the `CITrust` with `source_path` `.hypershell/ci-trusts/main.yaml` and the commit C2, and SHALL make no write for the `Gateway`
+
+#### Scenario: CTRL-CORE-06.38 -- A failed content read is written to the status once
+
+- GIVEN the `Repository` R1 has `import_allowed` `true`, and the forge returns no file under the path that its `import_source` selects
+- WHEN the reconciler runs a pass for R1
+- THEN it SHALL write the `status` of R1 once, through the status-only `UpdateRepository` of SEC-RBAC-38, as the one content line of PLAT-PSA-27 (`Repository: import_error: fetch failed ...`), and SHALL make no other API write
+- AND it SHALL NOT record the pass as a successful import, so the next pass reads the content again (PLAT-PSA-27, "Re-evaluation")
+- AND a next pass that fails in the same way SHALL NOT write the `status` of R1
+- AND a pass for which a forge rate limit postpones the read SHALL NOT write the `status` of R1
+- AND when a pass imported commit C1 of R1 with no report before the failed pass, a later periodic pass whose branch head is C1 again and whose read succeeds SHALL read the content in full and SHALL write the value of that pass, the empty string when it finds no report
 
 ### Requirement: CTRL-CORE-14 -- Import Writer Maps Gateway Placement
 

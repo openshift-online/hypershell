@@ -23,5 +23,6 @@ func inferenceRouteToProto(ir *InferenceRoute) *pb.InferenceRoute {
 		Model:             ir.Model,
 		RepositoryId:      ir.RepositoryId,
 		SourceCommitSha:   ir.SourceCommitSha,
+		SourcePath:        ir.SourcePath,
 	}
 }

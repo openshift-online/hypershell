@@ -62,6 +62,7 @@ func PresentAgentRuntime(ar *AgentRuntime) openapi.AgentRuntime {
 	}
 	result.RepositoryId = ar.RepositoryId
 	result.SourceCommitSha = *openapi.NewNullableString(ar.SourceCommitSha)
+	result.SourcePath = *openapi.NewNullableString(ar.SourcePath)
 	result.Selector = ar.Selector
 	if ar.LoginRefreshSeconds != nil {
 		result.LoginRefreshSeconds = ar.LoginRefreshSeconds

@@ -965,6 +965,123 @@ The tests SHALL also check that the options have no ancestor with `aria-hidden="
 - AND focus SHALL move to the next control in the dialog, not into the menu
 - AND the dialog SHALL stay open
 
+### Requirement: WEB-UIEX-10 -- Repository Source Links
+
+Wherever the console tells the user to change something in a repository, it SHALL point
+at the file: an imported resource's declaration (PLAT-DATA-11) or the registration file
+(PLAT-DATA-39). Each feature specification names its places: the repository-managed
+platform service account (WEB-PSA-25), the repository-managed CI trust (WEB-CIT-06), and
+the registration guidance and delete confirmation of a registration (WEB-REPO-06,
+WEB-REPO-15). Those places SHALL use the rules of this requirement.
+
+**One link function.** One application function with no React dependency SHALL build
+every forge link of these places: the source links of PLAT-DATA-11 ("Source links") and
+the view, edit, and new-file links of the registration file (PLAT-DATA-45). It SHALL be
+part of the application layer of `packages/gateway-management-ui` and exported through
+the package's public exports (WEB-PKG-04), so that the CI trusts tab and the host
+features use the same function. The registration guidance function of WEB-REPO-06 SHALL
+take its links from it. It SHALL take only the `Repository` fields that the rules name
+(`provider`, `url`, `forge_full_name`, `forge_default_branch`, `import_source`,
+`import_path`, `verified_commit_sha`) and the `source_path` and `source_commit_sha` of the
+resource, and SHALL return typed links: view the file, edit the file, or view the import
+root, each with its URL, or none. It SHALL write each path segment and ref with `Encode`
+and `Path` of PLAT-DATA-45, and SHALL apply the "Import root" and "Segments" rules of
+PLAT-DATA-11 ("Source links"). It SHALL parse each result and return none for a URL that is
+not `https`, has user information, or has a host other than `github.com` for `provider`
+`github` or the host of `url` for `provider` `forgejo`. The GitHub base SHALL come from
+the external link registry (`gitHub`), so that browser source has no other forge URL
+literal (`pnpm run external-links:static`).
+
+**Repository read.** For an imported resource, the console SHALL get the `Repository`
+fields through an application port operation, `getRepositoryLinkContext`, that the host
+adapter implements with `GET /api/hypershell/ext/repositories/{id}` and maps to only the
+fields above. The query key SHALL be the `Repository` ID. The query SHALL have a
+5-minute stale time, SHALL be retried at most once, SHALL NOT be retried after `403` or
+`404`, and SHALL be cancelled when no place that needs it is rendered. It SHALL run only
+while a place that shows the links is rendered; a table SHALL NOT read the `Repository`
+of each row on load (UIS-PERF-02). On the registration pages the console SHALL use the
+registration detail query it already holds (WEB-REPO-08) and SHALL send no second
+request.
+
+**States.** The message of each place keeps its text in every state. The links add to
+the message; they never replace it.
+
+| Condition | Presentation |
+| --- | --- |
+| The `Repository` read is loading | The message without a path or links. No spinner and no placeholder. |
+| The read returns `403` or `404` | The message without a path or links, and no field of the `Repository`, because the user cannot read the registration (PLAT-DATA-41). Source: `patterns/permission-gate.md` (no content beyond the user's access). |
+| The read fails for another reason | The message without a path or links, and no error alert, because the message is still correct and complete. The failure is published as a dependency fact (below). |
+| The function returns the file links | The repository-relative path of the file as selectable literal text, then a link that views the file at the imported commit and a link that edits it on the default branch, when the function returns each. |
+| The function returns only the import root link | Text that says that no file of the repository declares the resource (for example a remote base or a generator), then a link that views the import root at the imported commit. |
+| The function returns no link | The message without a path or links. |
+
+**Presentation.** The path SHALL be React text in a code element, never a link. Each
+link SHALL use the external-link treatment of WEB-PSA-10: the PatternFly inline link
+button rendered as an anchor, a new browser tab with `noopener` and `noreferrer`, the
+external-link icon (`foundations/icon-status-tokens.md`, `ExternalLinkAltIcon`), and an
+accessible name that names the action, the repository-relative path of the file (or
+the import root), and that the link opens in a new tab, so that the links of two files
+with the same file name in different directories have different names. The view link SHALL come before the edit link, in the reading
+order and the focus order. One shared presentation component that
+`packages/gateway-management-ui` exports SHALL render the path and the links of an
+imported resource in every place (WEB-PSA-25, WEB-CIT-06, WEB-REPO-15). It SHALL take
+the typed links and the path as props and SHALL fetch nothing. The registration
+guidance keeps the button layout of WEB-REPO-06 and takes its links from the link
+function. At
+narrow widths the path SHALL wrap at any character and the links SHALL wrap below it
+(`foundations/responsive-behavior.md`).
+
+**Security and probes.** The console SHALL build a link only through the link function,
+and SHALL take no URL, host, or path from a manifest value, a status message, or any
+field other than those the function takes. It SHALL NOT use raw HTML injection (`make
+check-forbidden-dom-injection`). Each `Repository` read SHALL run through the shared
+use-case executor and publish its dependency facts through the fan-out probe port
+(`standards/ui/domain-observability.spec.md`). No probe, log, URL, or query key SHALL
+contain a source path, a link, or a `Repository` field other than its ID.
+
+**Localization.** All new text SHALL be React Intl message descriptors in the
+web-console locale catalog. Paths, repository names, and refs are data and SHALL be
+passed to messages as values.
+
+#### Scenario: WEB-UIEX-10.01 -- A message links to the declaring file
+
+- GIVEN the imported resource X of the `Repository` R1, with `source_path` `.hypershell/base/platform/fullsend-hosted-psa.yaml` and `source_commit_sha` C1
+- AND R1 has `provider` `github`, `forge_full_name` `openshift-online/hypershell`, and `forge_default_branch` `main`, and the user can read R1
+- WHEN a place of this requirement shows its message for X
+- THEN the message SHALL show `.hypershell/base/platform/fullsend-hosted-psa.yaml` as text
+- AND a view link SHALL open `https://github.com/openshift-online/hypershell/blob/<C1>/.hypershell/base/platform/fullsend-hosted-psa.yaml` in a new tab with `rel` `noopener noreferrer`
+- AND an edit link SHALL open `https://github.com/openshift-online/hypershell/edit/main/.hypershell/base/platform/fullsend-hosted-psa.yaml` in a new tab with `rel` `noopener noreferrer`
+- AND each link SHALL have an accessible name that names its action, `fullsend-hosted-psa.yaml`, and the new tab
+
+#### Scenario: WEB-UIEX-10.02 -- No file falls back to the import root
+
+- GIVEN the imported resource Y of R1 with an empty `source_path` and `source_commit_sha` C1, and R1 has `import_source` `verified_commit`
+- WHEN a place of this requirement shows its message for Y
+- THEN the message SHALL say that no file of the repository declares the resource
+- AND the only link SHALL open `https://github.com/openshift-online/hypershell/tree/<C1>/.hypershell` in a new tab
+
+#### Scenario: WEB-UIEX-10.03 -- A user who cannot read the Repository gets the text only
+
+- GIVEN the imported resource X of WEB-UIEX-10.01, and the read of R1 returns `404` for the user
+- WHEN a place of this requirement shows its message for X
+- THEN the message SHALL keep its text
+- AND the page SHALL show no source path, no link to a file of R1, and no field of R1
+- AND the console SHALL NOT retry the read
+
+#### Scenario: WEB-UIEX-10.04 -- The function builds no unsafe link
+
+- GIVEN a `Repository` with `provider` `github` and `url` `https://example.com/acme/app`, and another with an unknown `provider`
+- WHEN the link function runs for a resource of each of them
+- THEN it SHALL return no link
+- AND for R1 and a `source_path` `.hypershell/my file#1.yaml`, the view link SHALL end with `/.hypershell/my%20file%231.yaml`
+
+#### Scenario: WEB-UIEX-10.05 -- A table reads no Repository on load
+
+- GIVEN a gateway whose first page of CI trusts has 20 repository-managed trusts of R1
+- WHEN the CI trusts tab cold-loads
+- THEN the console SHALL send no `Repository` request
+- AND when the user expands three of those rows, the console SHALL send one `Repository` request for R1
+
 ### Requirement: WEB-I18N-01 -- Localization from First Implementation
 
 React Intl / FormatJS SHALL own user-facing application messages from the first implementation. Messages SHALL use complete ICU expressions; concatenated translatable fragments and ad hoc pluralization are prohibited. CI SHALL extract and validate message catalogs and reject missing or malformed messages for supported release locales.

@@ -108,9 +108,39 @@ CURL_TLS=()
 [[ "${UPGRADE_TEST_INSECURE_TLS}" == true ]] && CURL_TLS=(-k)
 
 # Fixture names. The test owns these and nothing else.
-GW_MAIN=up-plain      # upgraded through a target bundle; carries the sandboxes
-GW_IDLE=up-idle       # no target: must stay behind until asked
-GW_FRESH=up-fresh     # created after the upgrade: a brand-new install on the new stack
+# Read an existing run identity on every invocation, including cleanup and report.
+# Old state directories without one retain their original names for safe cleanup.
+set_gateway_names() {
+  local suffix=${1:-}
+  GW_MAIN="up-plain${suffix:+-${suffix}}"
+  GW_IDLE="up-idle${suffix:+-${suffix}}"
+  GW_FRESH="up-fresh${suffix:+-${suffix}}"
+}
+run_identity_file="${UPGRADE_TEST_DIR}/identity"
+set_gateway_names "$(cat "${run_identity_file}" 2>/dev/null || true)"
+
+# A build begins a new run after successful cleanup. Resuming a build or a phase
+# retains the identity, even after a failed cleanup. GitHub attempts differ too.
+ensure_run_identity() {
+  local suffix
+  if [[ -f "${run_identity_file}" && ! -f "${UPGRADE_TEST_DIR}/cleanup-complete" ]]; then
+    suffix=$(cat "${run_identity_file}")
+  else
+    suffix=$(python3 - <<'PYCODE'
+import hashlib, os, secrets
+run = os.environ.get("GITHUB_RUN_ID")
+if run:
+    print(hashlib.sha256((run + ":" + os.environ.get("GITHUB_RUN_ATTEMPT", "1")).encode()).hexdigest()[:10])
+else:
+    print(secrets.token_hex(5))
+PYCODE
+    ) || return 1
+    printf '%s\n' "${suffix}" > "${run_identity_file}" || return 1
+    rm -f "${UPGRADE_TEST_DIR}/cleanup-complete"
+  fi
+  [[ "${suffix}" =~ ^[0-9a-f]{10}$ ]] || { echo "invalid upgrade test identity" >&2; return 1; }
+  set_gateway_names "${suffix}"
+}
 ECHO_NS=${UPGRADE_TEST_ECHO_NAMESPACE:-up-echo}
 ECHO_SECRET=upgrade-secret-123
 : "${UPGRADE_TEST_EGRESS_HOST:=www.redhat.com}"
@@ -191,6 +221,19 @@ wait_gw() {
     sleep 3
   done
   return 1
+}
+
+# Show only gateway status and container state: never dump pod specs or Secrets.
+# Call this before cleanup removes the resources needed to explain a timeout.
+gateway_diagnostics() {
+  local name=$1 gw ns
+  gw=$(gwjson "${name}")
+  log "gateway ${name} status: $(jq -c '{name,namespace,phase,generation,observed_generation,gateway_version,provisioning_conditions}' <<<"${gw}" 2>/dev/null || echo unavailable)"
+  ns=$(jq -r '.namespace // empty' <<<"${gw}" 2>/dev/null)
+  [[ -n "${ns}" ]] || return 0
+  kubectl -n "${ns}" get pods -o json 2>/dev/null | jq -c '.items[] |
+    {name:.metadata.name,phase:.status.phase,reason:.status.reason,
+     containers:[.status.containerStatuses[]? | {name,ready,restartCount,state}]}' >&2 || true
 }
 
 # placement: the capability the test gateways ask for. Without an input, the
@@ -400,24 +443,33 @@ db_dump() {
     return
   fi
   # A pod that runs to completion, then its log. Attaching to such a short pod
-  # instead loses the output when the container ends before the attach.
+  # instead loses the output when the container ends before the attach. The CA
+  # is optional for older gateways, but verify-full requires it when configured.
   pod="up-psql-$(date +%s)-${RANDOM}"
   jq -n --arg pod "${pod}" --arg ns "${ns}" --arg img "${UPGRADE_TEST_PSQL_IMAGE}" --arg s "${DB_SECRET}" \
     --arg t "${DB_SQL_TABLES}" --arg m "${DB_SQL_MIGRATIONS}" --arg h "select '# migrations'" \
     '{apiVersion:"v1",kind:"Pod",metadata:{name:$pod,namespace:$ns},spec:{restartPolicy:"Never",
       securityContext:{runAsNonRoot:true,seccompProfile:{type:"RuntimeDefault"}},
+      volumes:[{name:"db-ca",configMap:{name:"openshell-gateway-db-ca",optional:true}}],
       containers:[{name:"psql",image:$img,
+        volumeMounts:[{name:"db-ca",mountPath:"/etc/openshell-db-ca",readOnly:true}],
         command:["psql","-At","-c",$t,"-c",$h,"-c",$m],
         env:[{name:"PGHOST",valueFrom:{secretKeyRef:{name:$s,key:"host"}}},
              {name:"PGPORT",valueFrom:{secretKeyRef:{name:$s,key:"port"}}},
              {name:"PGDATABASE",valueFrom:{secretKeyRef:{name:$s,key:"dbname"}}},
              {name:"PGUSER",valueFrom:{secretKeyRef:{name:$s,key:"user"}}},
              {name:"PGPASSWORD",valueFrom:{secretKeyRef:{name:$s,key:"password"}}},
-             {name:"PGSSLMODE",valueFrom:{secretKeyRef:{name:$s,key:"sslmode"}}}],
+             {name:"PGSSLMODE",valueFrom:{secretKeyRef:{name:$s,key:"sslmode"}}},
+             {name:"PGSSLROOTCERT",value:"/etc/openshell-db-ca/ca.pem"}],
         securityContext:{allowPrivilegeEscalation:false,capabilities:{drop:["ALL"]}}}]}}' \
     | kubectl apply -f - >/dev/null || { echo "cannot create the psql pod in ${ns}"; return 1; }
-  kubectl -n "${ns}" wait --for=jsonpath='{.status.phase}'=Succeeded "pod/${pod}" --timeout=180s >/dev/null 2>&1 \
-    || echo "psql pod ended as $(kubectl -n "${ns}" get pod "${pod}" -o jsonpath='{.status.phase}' 2>/dev/null)"
+  if ! kubectl -n "${ns}" wait --for=jsonpath='{.status.phase}'=Succeeded "pod/${pod}" --timeout=180s >/dev/null 2>&1; then
+    local phase reason
+    phase=$(kubectl -n "${ns}" get pod "${pod}" -o jsonpath='{.status.phase}' 2>/dev/null)
+    reason=$(kubectl -n "${ns}" get pod "${pod}" -o jsonpath='{.status.containerStatuses[0].state.waiting.reason}{.status.containerStatuses[0].state.terminated.reason}' 2>/dev/null)
+    log "database snapshot failed for $1: pod phase=${phase:-unknown}, reason=${reason:-unknown}; details in the snapshot"
+    echo "psql pod ended as ${phase:-unknown} (${reason:-unknown})"
+  fi
   kubectl -n "${ns}" logs "${pod}" 2>&1
   kubectl -n "${ns}" delete pod "${pod}" --wait=true >/dev/null 2>&1
 }
@@ -425,6 +477,7 @@ db_dump() {
 gateway_pod_uid() { # gateway_pod_uid <namespace>
   kubectl -n "$1" get pods -o json | jq -r '[.items[]
     | select(.metadata.name|startswith("openshell-gateway-"))
+    | select(any(.metadata.ownerReferences[]?; .kind == "ReplicaSet" or .kind == "StatefulSet"))
     | select(.metadata.deletionTimestamp==null) | .metadata.uid] | sort | join(",")'
 }
 

@@ -64,6 +64,13 @@ message AgentRuntime {
   // x-hypershell-import-commit-sha metadata of an import write, never from a
   // request body. Empty for a resource created through the REST API.
   optional string source_commit_sha = 21;
+  // source_path is the path, relative to the repository root, of the file that
+  // declared the resource at source_commit_sha (data-model.spec.md PLAT-DATA-11,
+  // "Source path"). Read-only: the API server sets it only from the source_path of
+  // an import create or update, never from a REST body. Empty for a resource
+  // created through the REST API and for an imported resource that no file of the
+  // repository declares (a remote base or a generator).
+  optional string source_path = 22;
 }
 
 message WatchAgentRuntimesRequest {
@@ -131,6 +138,10 @@ message CreateAgentRuntimeRequest {
   optional string concurrency_policy = 9;
   optional int32 login_refresh_seconds = 10;
   optional string parameters = 11;
+  // source_path is the repository-relative path of the file that declared the
+  // resource (data-model.spec.md PLAT-DATA-11, "Source path"). The API server
+  // stores it only for an import write and ignores it on any other write.
+  optional string source_path = 12;
 }
 
 message CreateAgentRuntimeResponse {
@@ -155,6 +166,10 @@ message UpdateAgentRuntimeRequest {
   optional string concurrency_policy = 10;
   optional int32 login_refresh_seconds = 11;
   optional string parameters = 12;
+  // source_path is the repository-relative path of the file that declared the
+  // resource (data-model.spec.md PLAT-DATA-11, "Source path"). The API server
+  // stores it only for an import write and ignores it on any other write.
+  optional string source_path = 13;
 }
 
 message UpdateAgentRuntimeResponse {

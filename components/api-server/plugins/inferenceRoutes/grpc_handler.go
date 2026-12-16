@@ -48,12 +48,19 @@ func (h *inferenceRouteGRPCHandler) CreateInferenceRoute(ctx context.Context, re
 	if err := grpcutil.ValidateStringField("model", req.Model, true); err != nil {
 		return nil, err
 	}
+	// PLAT-DATA-11 source path: only an import write sets it, from the request;
+	// an invalid path is refused before anything is written.
+	sourcePath, pathErr := pkgrbac.ImportSourcePath(ctx, req.SourcePath, nil)
+	if pathErr != nil {
+		return nil, pathErr
+	}
 	item := &InferenceRoute{
 		WorkspaceId:       req.WorkspaceId,
 		ProviderBindingId: req.ProviderBindingId,
 		Model:             req.Model,
 		RepositoryId:      pkgrbac.ImportOwnershipMark(ctx),     // import ownership set server-side; a client-supplied repository_id is ignored
 		SourceCommitSha:   pkgrbac.ImportSourceCommit(ctx, nil), // PLAT-DATA-11 source commit, from the import metadata only
+		SourcePath:        sourcePath,
 	}
 	created, svcErr := h.service.Create(ctx, item)
 	if svcErr != nil {

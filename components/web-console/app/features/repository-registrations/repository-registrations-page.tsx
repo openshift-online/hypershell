@@ -40,6 +40,8 @@ import {
   type RepositoryRegistrationListRequest,
   type RepositoryVerificationState as VerificationState,
 } from "../../application/repository-registrations/repository-registration-types";
+import { RepositoryImportProblemsCell } from "./repository-registration-import";
+import { repositoryImportMessages as importMessages } from "./repository-registration-import-messages";
 import { repositoryRegistrationMessages as messages } from "./repository-registration-messages";
 import { RepositoryRegisterDialog } from "./repository-registration-register-dialog";
 import { repositoryRegisterMessages as registerMessages } from "./repository-registration-register-messages";
@@ -328,6 +330,17 @@ export function RepositoryRegistrationsPage({
               intl,
               repository.verificationReason,
             ),
+      sortable: false,
+    },
+    {
+      id: "import_problems",
+      label: intl.formatMessage(importMessages.columnImportProblems),
+      render: (repository) => (
+        <RepositoryImportProblemsCell
+          detailHref={detailHref(repository.id)}
+          repository={repository}
+        />
+      ),
       sortable: false,
     },
     {

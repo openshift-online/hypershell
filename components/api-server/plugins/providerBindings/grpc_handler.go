@@ -48,6 +48,12 @@ func (h *providerBindingGRPCHandler) CreateProviderBinding(ctx context.Context, 
 	if err := grpcutil.ValidateStringField("provider_spec_id", req.ProviderSpecId, true); err != nil {
 		return nil, err
 	}
+	// PLAT-DATA-11 source path: only an import write sets it, from the request;
+	// an invalid path is refused before anything is written.
+	sourcePath, pathErr := pkgrbac.ImportSourcePath(ctx, req.SourcePath, nil)
+	if pathErr != nil {
+		return nil, pathErr
+	}
 	item := &ProviderBinding{
 		Name:            req.Name,
 		WorkspaceId:     req.WorkspaceId,
@@ -55,6 +61,7 @@ func (h *providerBindingGRPCHandler) CreateProviderBinding(ctx context.Context, 
 		RefreshStrategy: req.RefreshStrategy,
 		RepositoryId:    pkgrbac.ImportOwnershipMark(ctx),     // import ownership set server-side; a client-supplied repository_id is ignored
 		SourceCommitSha: pkgrbac.ImportSourceCommit(ctx, nil), // PLAT-DATA-11 source commit, from the import metadata only
+		SourcePath:      sourcePath,
 	}
 	if req.SecretSourceId != nil {
 		item.SecretSourceId = *req.SecretSourceId
@@ -80,6 +87,13 @@ func (h *providerBindingGRPCHandler) UpdateProviderBinding(ctx context.Context, 
 	// PLAT-DATA-11 source commit: an import write stores its metadata commit (nil
 	// for a legacy import); a non-import write keeps the stored value.
 	found.SourceCommitSha = pkgrbac.ImportSourceCommit(ctx, found.SourceCommitSha)
+	// PLAT-DATA-11 source path: an import write stores the request's path (validated
+	// before any write); a non-import write ignores it and keeps the stored value.
+	sourcePath, pathErr := pkgrbac.ImportSourcePath(ctx, req.SourcePath, found.SourcePath)
+	if pathErr != nil {
+		return nil, pathErr
+	}
+	found.SourcePath = sourcePath
 	if req.Name != nil {
 		found.Name = *req.Name
 	}
