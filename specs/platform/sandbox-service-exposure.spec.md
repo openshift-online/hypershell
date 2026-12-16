@@ -1064,6 +1064,95 @@ report the missing control in its status.
 - THEN it SHALL preserve the other controller's routes, authorization service, trust material and TLS enforcement
 - AND a decision for one listener SHALL NOT authorize a request on the other listener
 
+### Requirement: OSG-SVCX-26 -- Supervisor Listener Certificate Renewal
+
+Source: [issue #1435 comment of 16 Dec 2026](https://github.com/openshift-online/hypershell/issues/1435#issuecomment-7755110547).
+An OpenShell supervisor (v0.1.11-rhaiv.1) keeps the listener certificate it
+loaded at start. It does not reload the certificate when the mounted Secret
+changes, so a renewed Secret alone does not change what the supervisor serves.
+
+The controller SHALL check the certificate that each supervisor process serves
+on its application listener, independently of the Secret. For each check it
+SHALL complete a TLS 1.3 handshake with the supervisor, with these rules:
+
+- the SNI SHALL be a host that the supervisor serves;
+- the only trust anchor SHALL be the owning gateway's application trust root
+  (OSG-SVCX-15);
+- the hostname SHALL be verified;
+- the key exchange SHALL be hybrid post-quantum (SEC-STD-05);
+- the controller SHALL send no application data;
+- the check SHALL NOT widen the supervisor's NetworkPolicy (OSG-SVCX-09).
+
+The controller SHALL compare the served leaf with the current leaf of the
+listener Secret, and SHALL classify each supervisor as follows:
+
+- `current`: the served leaf is the current leaf and stays valid for more than
+  24 hours.
+- `renewed`: the served leaf verifies, differs from the current leaf and stays
+  valid for more than 24 hours.
+- `unverified`: the handshake rejects the certificate or the key exchange, the
+  served leaf is not yet valid, or it expires within 24 hours.
+- `unknown`: the check has not run or could not complete.
+
+The controller SHALL serve a host only while its supervisor is `current` or
+`renewed`. It SHALL withhold every other host with the
+`supervisor_listener_certificate_unverified` reason (OSG-SVCX-25). It SHALL
+check again at least every 5 minutes, and retry a check that failed or could
+not complete within one minute. A replaced supervisor pod SHALL be checked
+before its hosts are served.
+
+The listener certificate SHALL be valid for 90 days and SHALL be renewed 30
+days before it expires. This lets old and new leaves verify against the same
+trust root during renewal. Emergency revocation SHALL rotate the gateway's
+application trust root. A supervisor that serves a leaf from the old root then
+fails verification and its hosts are withheld until it restarts.
+
+The controller SHALL NOT restart a workload automatically. It SHALL report a
+supervisor that is `renewed` or `unverified` in `missing_listeners`
+(OSG-SVCX-17), with the reason `listener_certificate_renewed` or
+`listener_certificate_unverified`. The restart rules of OSG-SVCX-17 SHALL
+apply unchanged, including the same-image proof and the `unsupported` reason
+when equality cannot be proven. The console SHALL show the affected owner or
+admin an explicit same-image restart with its downtime information. A restart
+for a renewed certificate SHALL succeed when a new ready supervisor for the
+same sandbox ID with the application listener replaces the original pod.
+
+#### Scenario: OSG-SVCX-26.01 -- Served certificate checked independently of the Secret
+
+- GIVEN a supervisor that serves its original leaf after the listener Secret was renewed
+- WHEN the controller checks the supervisor
+- THEN it SHALL classify the supervisor as `renewed` from the served leaf, not from the Secret
+- AND a served leaf from another trust root, for another hostname, or negotiated without a hybrid key exchange SHALL be classified as `unverified`
+
+#### Scenario: OSG-SVCX-26.02 -- Hosts withheld until the served certificate verifies
+
+- GIVEN a supervisor whose served certificate has not been checked, fails verification, or expires within 24 hours
+- WHEN the controller reconciles its hosts
+- THEN the controller SHALL withhold the hosts with the `supervisor_listener_certificate_unverified` reason
+- AND no request for those hosts SHALL reach the supervisor
+
+#### Scenario: OSG-SVCX-26.03 -- Explicit restart before expiry
+
+- GIVEN a supervisor classified as `renewed` whose image is proven identical to the configured supervisor image
+- WHEN the console shows the gateway's services to an owner or admin
+- THEN it SHALL list the sandbox with the `listener_certificate_renewed` reason and offer a same-image restart with downtime information
+- AND the controller SHALL NOT restart the sandbox until the owner or admin confirms it
+
+#### Scenario: OSG-SVCX-26.04 -- Overlapping validity during renewal
+
+- GIVEN the listener certificate
+- WHEN cert-manager renews it
+- THEN the renewal SHALL happen 30 days before the old leaf expires
+- AND the old and new leaves SHALL both verify against the gateway's application trust root until the old leaf expires
+
+#### Scenario: OSG-SVCX-26.05 -- Emergency revocation
+
+- GIVEN a gateway whose application trust root is rotated because a listener key may be compromised
+- WHEN a supervisor still serves a leaf from the old root
+- THEN the application Gateway SHALL reject that leaf once its backend trust holds only the new root (OSG-SVCX-23)
+- AND the controller SHALL classify the supervisor as `unverified` at its next check and withhold its hosts
+- AND the hosts SHALL be served again only after a restart loads a leaf from the new root
+
 ### Requirement: OSG-SVCX-16 -- Management API
 
 The API SHALL expose these endpoints under `/api/hypershell/v1`. All require an

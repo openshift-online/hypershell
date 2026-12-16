@@ -65,9 +65,8 @@ Until every gate is met, the controller reports service exposure as
 `legacy_routing` for an existing gateway that keeps gateway-mediated routing),
 with the reason code of the unmet gate. It creates no route, Service,
 EndpointSlice, TLS policy, Envoy configuration or identity-provider client.
-The application Gateway route renderer is not in this change. With every
-gate met, the controller reports `enabling` with the reason
-`application_routes_pending` and serves no route.
+With every gate met, the controller reports `enabling` until it confirms each
+control for a service (OSG-SVCX-22 to -25), then attaches the service route.
 
 ## Deployment inputs
 
@@ -108,12 +107,45 @@ While a gate is unmet, the controller reports `unavailable` (or
 `not_evaluated` for a gateway with no recorded choice) with the reason code,
 and creates no Kubernetes or identity-provider resource.
 
-When every gate is met, a gateway with exposure on reports `enabling` with
-`application_routes_pending`. The application Gateway route renderer and its
-controls (OSG-SVCX-22 to -25) are not implemented yet, so the controller
-still starts no per-gateway proxy, identity-provider client or authorization
-runtime, and no service URL is served. The `Issuer`, `IssuerCA`, `AdminID`
-and `AdminSecretFile` keys are read only by that future runtime.
+When every gate is met, a gateway with exposure on reports `enabling`. The
+controller then starts the per-gateway OAuth2 Proxy and identity-provider
+client from the `Issuer`, `IssuerCA`, `AdminID` and `AdminSecretFile` keys,
+and serves a service URL only after it confirms every control for that
+service in each application Gateway replica (OSG-SVCX-22 to -25).
+
+## Permissions
+
+`rbac.yaml` adds what only service exposure needs. Kustomize includes it with
+the component.
+
+* EndpointSlices in gateway namespaces, including `endpointslices/restricted`
+  create. Without that grant, OpenShift rejects EndpointSlices that name
+  supervisor pod addresses.
+* `pods/portforward` create, cluster-scoped. The controller reads the active
+  Envoy configuration of the application Gateway and checks the certificate
+  each supervisor serves. It uses authenticated pod streams, so no
+  NetworkPolicy is widened. The base controller role can already create and
+  delete pods in any namespace.
+* EnvoyFilters in `openshift-ingress`. Change the Role and RoleBinding
+  namespace when `GatewayNamespace` differs.
+
+## Listener certificate renewal (OSG-SVCX-26)
+
+A running OpenShell supervisor keeps the listener certificate it loaded at
+start. The listener Certificate lasts 90 days and cert-manager renews it 30
+days before expiry, so the old and new leaves overlap. The controller checks
+the leaf each supervisor serves and handles it as follows:
+
+* It serves a host only while that leaf verifies against the gateway trust
+  root with TLS 1.3 and X25519MLKEM768, and stays valid for more than 24 hours.
+* It lists a supervisor that still serves the earlier leaf in
+  `missing_listeners` with the reason `listener_certificate_renewed`. The
+  console offers the owner an explicit same-image restart.
+* It never restarts a workload automatically.
+
+For emergency revocation, rotate the gateway application trust root. Hosts
+whose supervisor still serves a leaf from the old root are denied until the
+sandbox restarts.
 
 ## Operation
 

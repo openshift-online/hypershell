@@ -1,0 +1,66 @@
+# Permissions that only managed sandbox service exposure needs
+# (specs/platform/sandbox-service-exposure.spec.md). The base controller
+# ClusterRole already manages Services, BackendTLSPolicies, HTTPRoutes,
+# NetworkPolicies and cert-manager resources.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: hypershell-services-controller
+rules:
+  # One selectorless Service and EndpointSlice per service host, in the
+  # owning gateway namespace (OSG-SVCX-09). OpenShift admits EndpointSlices
+  # that name pod addresses only with create on endpointslices/restricted.
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices/restricted"]
+    verbs: ["create"]
+  # Authenticated pod streams with no new listening socket or NetworkPolicy
+  # grant. They read the application Gateway Envoy admin configuration
+  # (OSG-SVCX-24) and check the listener certificate each supervisor serves
+  # (OSG-SVCX-26). Supervisors run in per-gateway workspace namespaces, so the
+  # grant is cluster-scoped. The base role can already create and delete pods
+  # in any namespace.
+  - apiGroups: [""]
+    resources: ["pods/portforward"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: hypershell-services-controller
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: hypershell-services-controller
+subjects:
+  - kind: ServiceAccount
+    name: hypershell-controller
+    namespace: hypershell-system
+---
+# TLS enforcement and authorization filters on the application Gateway
+# (OSG-SVCX-22, OSG-SVCX-24). Change the namespace with GatewayNamespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: hypershell-services-controller
+  namespace: openshift-ingress
+rules:
+  - apiGroups: ["networking.istio.io"]
+    resources: ["envoyfilters"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: hypershell-services-controller
+  namespace: openshift-ingress
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: hypershell-services-controller
+subjects:
+  - kind: ServiceAccount
+    name: hypershell-controller
+    namespace: hypershell-system

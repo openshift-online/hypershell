@@ -17,7 +17,7 @@ import (
 // activeEnvoyConfig reads only active listener and cluster configuration.
 // The Kubernetes API authenticates the stream. No listening socket is
 // opened on the controller and Envoy's admin port stays on pod loopback.
-// Grant pods/portforward only in the dedicated application Gateway namespace.
+// pods/portforward is granted by deploy/components/sandbox-services.
 func activeEnvoyConfig(ctx context.Context, config *rest.Config, endpoint *url.URL) ([]byte, error) {
 	conn, err := dialPortForward(ctx, config, endpoint)
 	if err != nil {
