@@ -480,7 +480,7 @@ function LoadedGatewayList({
               <Td dataLabel="Created">{gateway.created}</Td>
               {isPlatformAdmin ? (
                 <Td dataLabel="Created by">
-                  {gateway.createdBy ?? "Not available"}
+                  {gateway.createdBy ?? "Unknown"}
                 </Td>
               ) : null}
               <Td isActionCell modifier="fitContent">

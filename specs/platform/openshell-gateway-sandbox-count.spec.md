@@ -167,8 +167,12 @@ The web console SHALL display `active_sandbox_count` as a column in the main
 gateways table, adjacent to the gateway name, so an operator can see the active
 sandbox load of every gateway at a glance. The value SHALL be presented as an
 advisory recent count. When the count is not available for a gateway (unset), the
-console SHALL render a localized not-available fallback rather than a misleading
-zero or a blank cell.
+console SHALL render the localized **Unknown** value (the shared missing-value
+text defined in `specs/web-console/patterns/foundations/content-and-data.md`)
+rather than a misleading zero or a blank cell. The count is missing data, not a
+value hidden by authorization, so "Not available" does not apply. (Source: the
+missing-value table in `content-and-data.md` and WEB-I18N-01, recorded as a
+resolved gap in the issue #1353 spec review.)
 
 #### Scenario: OSG-SBX-05.01 -- Count shown in the gateways table
 
@@ -181,8 +185,8 @@ zero or a blank cell.
 
 - GIVEN a Gateway whose `active_sandbox_count` has not been reported (unset)
 - WHEN the gateways table is rendered
-- THEN the active sandboxes cell SHALL show a localized not-available fallback,
-  not `0`
+- THEN the active sandboxes cell SHALL show the localized `Unknown` value, not
+  `0` and not a bare hyphen
 
 ### Requirement: OSG-SBX-06 -- Advisory Semantics
 
