@@ -716,9 +716,7 @@ export function RepositoryRegistrationDeleteModal({
                 variant="danger"
               />
             ) : null}
-            {loaded === undefined ? null : (
-              <DeleteImpact repository={loaded} />
-            )}
+            {loaded === undefined ? null : <DeleteImpact repository={loaded} />}
           </StackItem>
           {isTyped ? (
             <StackItem>
