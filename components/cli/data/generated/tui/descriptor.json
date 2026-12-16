@@ -123,6 +123,12 @@
           "type": "string"
         },
         {
+          "property": "source_path",
+          "label": "SOURCE PATH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "status",
           "label": "STATUS",
           "priority": 0,
@@ -435,6 +441,12 @@
           "type": "string"
         },
         {
+          "property": "source_path",
+          "label": "SOURCE PATH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "updated_at",
           "label": "UPDATED AT",
           "priority": 0,
@@ -513,6 +525,12 @@
         {
           "property": "source_commit_sha",
           "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
           "priority": 0,
           "type": "string"
         },
@@ -1107,6 +1125,12 @@
           "type": "string"
         },
         {
+          "property": "source_path",
+          "label": "SOURCE PATH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "status",
           "label": "STATUS",
           "priority": 0,
@@ -1203,6 +1227,12 @@
         {
           "property": "source_commit_sha",
           "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
           "priority": 0,
           "type": "string"
         },
@@ -1751,6 +1781,12 @@
           "type": "string"
         },
         {
+          "property": "source_path",
+          "label": "SOURCE PATH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "status",
           "label": "STATUS",
           "priority": 0,
@@ -1857,6 +1893,12 @@
           "type": "string"
         },
         {
+          "property": "source_path",
+          "label": "SOURCE PATH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "updated_at",
           "label": "UPDATED AT",
           "priority": 0,
@@ -1953,6 +1995,12 @@
         {
           "property": "source_commit_sha",
           "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
           "priority": 0,
           "type": "string"
         },
@@ -2847,6 +2895,12 @@
           "type": "string"
         },
         {
+          "property": "source_path",
+          "label": "SOURCE PATH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "status",
           "label": "STATUS",
           "priority": 0,
@@ -3146,6 +3200,12 @@
           "type": "string"
         },
         {
+          "property": "source_path",
+          "label": "SOURCE PATH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "status",
           "label": "STATUS",
           "priority": 0,
@@ -3268,6 +3328,12 @@
         {
           "property": "source_commit_sha",
           "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
           "priority": 0,
           "type": "string"
         },
@@ -3540,6 +3606,12 @@
           "type": "string"
         },
         {
+          "property": "source_path",
+          "label": "SOURCE PATH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "status",
           "label": "STATUS",
           "priority": 0,
@@ -3662,6 +3734,12 @@
         {
           "property": "source_commit_sha",
           "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
           "priority": 0,
           "type": "string"
         },
@@ -4027,6 +4105,12 @@
           "type": "string"
         },
         {
+          "property": "source_path",
+          "label": "SOURCE PATH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "status",
           "label": "STATUS",
           "priority": 0,
@@ -4303,6 +4387,12 @@
           "type": "string"
         },
         {
+          "property": "source_path",
+          "label": "SOURCE PATH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "updated_at",
           "label": "UPDATED AT",
           "priority": 0,
@@ -4383,6 +4473,12 @@
         {
           "property": "source_commit_sha",
           "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
           "priority": 0,
           "type": "string"
         },
@@ -4583,6 +4679,12 @@
           "type": "string"
         },
         {
+          "property": "source_path",
+          "label": "SOURCE PATH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "status",
           "label": "STATUS",
           "priority": 0,
@@ -4681,6 +4783,12 @@
         {
           "property": "source_commit_sha",
           "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
           "priority": 0,
           "type": "string"
         },
@@ -5008,6 +5116,12 @@
           "type": "string"
         },
         {
+          "property": "source_path",
+          "label": "SOURCE PATH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "status",
           "label": "STATUS",
           "priority": 0,
@@ -5112,6 +5226,12 @@
         {
           "property": "source_commit_sha",
           "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
           "priority": 0,
           "type": "string"
         },
@@ -5600,6 +5720,12 @@
           "type": "string"
         },
         {
+          "property": "source_path",
+          "label": "SOURCE PATH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "status",
           "label": "STATUS",
           "priority": 0,
@@ -5879,6 +6005,12 @@
         {
           "property": "source_commit_sha",
           "label": "SOURCE COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "source_path",
+          "label": "SOURCE PATH",
           "priority": 0,
           "type": "string"
         },

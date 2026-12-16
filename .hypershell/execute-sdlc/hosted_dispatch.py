@@ -15,7 +15,9 @@ workflow .github/workflows/fullsend.yml calls these subcommands:
   record-failure  Record a failed agent attempt; block after repeated failures.
   app-token       Mint a role GitHub App installation token into a file.
   refresh-token   Keep a role token (file and gateway provider) current.
-  gateway-login   Write (and optionally keep renewing) the gateway CLI login.
+  gateway-login   Write the gateway CLI login with a CI token broker gateway
+                  token (exit 3 when the broker refuses it); with --loop N,
+                  renew it every N seconds from now on, after a plain login.
 
 Phase routing, PR linking and code-state convergence reuse the local
 dispatcher's implementation (funnel_dispatch.GitHub), so both schedulers apply
@@ -62,6 +64,11 @@ ACTOR_ID = 'hypershell-hosted-dispatch'
 
 class HostedError(Exception):
     pass
+
+
+class BrokerRefused(HostedError):
+    """The CI token broker refused a token request with 403: the account is
+    disabled or does not trust this run. Retrying gets the same answer."""
 
 
 def log(message):
@@ -630,13 +637,18 @@ def mint(role, repo):
     return token['token'], token['expires_at'], login
 
 
-def write_secret(path, value):
+def write_atomic(path, value, mode):
+    """Replace a file in one step, so a concurrent reader never sees it partly written."""
     path = Path(path)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix='.tok-')
     with os.fdopen(fd, 'w') as handle:
         handle.write(value)
-    os.chmod(tmp, 0o600)
+    os.chmod(tmp, mode)
     os.replace(tmp, path)
+
+
+def write_secret(path, value):
+    write_atomic(path, value, 0o600)
 
 
 def cmd_app_token(args, _forge):
@@ -685,64 +697,138 @@ def cmd_refresh_token(args, _forge):
         args.interval = args.refresh_seconds
 
 
-# --- Gateway service-account login (SDLC-HOST-08) ----------------------------
+# --- Gateway login with a broker gateway token (SDLC-HOST-08) -----------------
 
-def gateway_login(bundle_path, gateway):
-    """Mint a gateway SA access token and write the OpenShell CLI config.
+EXCHANGE_SCRIPT = Path(__file__).with_name('ci-broker-exchange.sh')
 
-    The CLI reads the token file on every call, so rewriting it keeps a long
-    run authenticated after a short-lived Keycloak token expires.
+
+def gateway_endpoint(route_address):
+    """Return the OpenShell CLI endpoint of a gateway route address."""
+    endpoint = (route_address or '').strip()
+    if endpoint.startswith('grpcs://'):
+        return 'https://' + endpoint[len('grpcs://'):]
+    if endpoint.startswith('grpc://'):
+        return 'http://' + endpoint[len('grpc://'):]
+    return endpoint
+
+
+def gateway_connection(record):
+    """Return (gateway ID, CLI endpoint, OIDC config) of a gateway API record.
+
+    Raises HostedError while the gateway has no route address or OIDC client yet,
+    so a caller can wait for it.
     """
-    from urllib.parse import urlencode
-    cred = (json.loads(Path(bundle_path).read_text()) or {}).get('credential') or {}
-    for key in ('gateway_endpoint', 'issuer', 'token_endpoint', 'client_id', 'client_secret'):
-        if not cred.get(key):
-            raise HostedError(f'gateway service-account bundle lacks {key}')
-    form = dict(grant_type='client_credentials', client_id=cred['client_id'], client_secret=cred['client_secret'])
-    if cred.get('audience'):
-        form['audience'] = cred['audience']
-    request = Request(cred['token_endpoint'], data=urlencode(form).encode(), method='POST',
-                      headers={'Content-Type': 'application/x-www-form-urlencoded'})
-    try:
-        with urlopen(request, timeout=30) as response:
-            access = json.loads(response.read()).get('access_token')
-    except HTTPError as exc:
-        # Report Keycloak's error code and description only; the response never
-        # carries a token when the grant fails.
+    if not isinstance(record, dict) or not record.get('id'):
+        raise HostedError('gateway record has no id')
+    oidc = record.get('oidc') or {}
+    if isinstance(oidc, str):
         try:
-            detail = json.loads(exc.read() or b'{}')
+            oidc = json.loads(oidc)
         except ValueError:
-            detail = {}
-        reason = ': '.join(str(detail[k]) for k in ('error', 'error_description') if detail.get(k))
-        raise HostedError(f'gateway service-account token request failed: HTTP {exc.code}'
-                          + (f' ({reason})' if reason else '')) from None
-    except (OSError, ValueError) as exc:
-        raise HostedError(f'gateway service-account token request failed: {exc.__class__.__name__}') from None
+            raise HostedError('gateway oidc is not valid JSON') from None
+    endpoint = gateway_endpoint(record.get('route_address'))
+    missing = [key for key in ('issuer', 'client_id', 'audience') if not (isinstance(oidc, dict) and oidc.get(key))]
+    if not endpoint:
+        missing.insert(0, 'route_address')
+    if missing:
+        raise HostedError(f'gateway not ready (phase {record.get("phase") or "-"}, status {record.get("status") or "-"}): '
+                          f'no {", ".join(missing)}')
+    return record['id'], endpoint, oidc
+
+
+# A renewal must finish while the current token is still valid: it starts
+# GATEWAY_RENEW_SECONDS after the last one and the token lives at most 180
+# seconds, so a renewal gets two quick attempts and a hard time limit, and the
+# renewal loop tries again soon after a failure.
+GATEWAY_RENEW_SECONDS = 120
+GATEWAY_RENEW_RETRY_SECONDS = 15
+RENEWAL_EXCHANGE = dict(attempts=2, delay=2, timeout=45)
+
+
+def broker_gateway_token(gateway_id, attempts=None, delay=None, timeout=600):
+    """Get a gateway token for the hosted account from the CI token broker.
+
+    Runs ci-broker-exchange.sh with the gateway ID as audience and the hosted
+    PlatformServiceAccount (PLAT-PSA-25). It mints a new GitHub OIDC token for
+    every attempt and masks both tokens in the Actions log. attempts and delay
+    override the script's retry budget; timeout bounds the whole request.
+    """
+    with tempfile.TemporaryDirectory(prefix='gw-token-') as directory:
+        out = Path(directory, 'token')
+        env = dict(os.environ, BROKER_AUDIENCE=gateway_id,
+                   CI_PROVIDER=os.environ.get('FULLSEND_CI_PROVIDER') or 'github-actions',
+                   BROKER_SERVICE_ACCOUNT=os.environ.get('FULLSEND_SERVICE_ACCOUNT') or 'fullsend-hosted')
+        if attempts is not None:
+            env['FULLSEND_EXCHANGE_ATTEMPTS'] = str(attempts)
+        if delay is not None:
+            env['FULLSEND_EXCHANGE_DELAY'] = str(delay)
+        try:
+            result = subprocess.run(['bash', str(EXCHANGE_SCRIPT), str(out)], env=env, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            raise HostedError(f'CI token broker gateway token request timed out after {timeout}s') from None
+        if result.returncode == 3:
+            raise BrokerRefused('the CI token broker refused the gateway token (HTTP 403): the PlatformServiceAccount '
+                                f'{env["BROKER_SERVICE_ACCOUNT"]} is disabled or does not trust this run')
+        if result.returncode:
+            raise HostedError(f'CI token broker gateway token request failed (exit {result.returncode})')
+        access = out.read_text().strip() if out.is_file() else ''
     if not access:
-        raise HostedError('gateway service-account token response had no access_token')
+        raise HostedError('CI token broker returned no gateway token')
+    return access
+
+
+def gateway_login(gateway, record, token_fn=broker_gateway_token):
+    """Get a broker gateway token and write the OpenShell CLI config.
+
+    The CLI reads the token file on every call, so rewriting it keeps a long run
+    authenticated after a short-lived broker token expires.
+    """
+    gateway_id, endpoint, oidc = gateway_connection(record)
+    access = token_fn(gateway_id)
     if os.environ.get('GITHUB_ACTIONS') == 'true':
         print(f'::add-mask::{access}', flush=True)
     directory = Path.home()/'.config/openshell/gateways'/gateway
     directory.mkdir(parents=True, exist_ok=True)
-    metadata = dict(name=gateway, gateway_endpoint=cred['gateway_endpoint'], is_remote=True, gateway_port=0,
-                    auth_mode='oidc', oidc_issuer=cred['issuer'], oidc_client_id=cred['client_id'],
-                    oidc_audience=cred.get('audience') or cred['client_id'])
-    (directory/'metadata.json').write_text(json.dumps(metadata))
+    metadata = dict(name=gateway, gateway_endpoint=endpoint, is_remote=True, gateway_port=0,
+                    auth_mode='oidc', oidc_issuer=oidc['issuer'], oidc_client_id=oidc['client_id'],
+                    oidc_audience=oidc['audience'])
+    # Atomic writes: a renewal loop rewrites these while openshell reads them.
+    write_atomic(directory/'metadata.json', json.dumps(metadata), 0o644)
     write_secret(directory/'oidc_token.json', json.dumps(dict(
-        access_token=access, issuer=cred['issuer'], client_id=cred['client_id'])))
-    (directory.parent.parent/'active_gateway').write_text(gateway)
+        access_token=access, issuer=oidc['issuer'], client_id=oidc['client_id'])))
+    write_atomic(directory.parent.parent/'active_gateway', gateway, 0o644)
+    return gateway_id
 
 
-def cmd_gateway_login(args, _forge):
-    gateway_login(args.bundle, args.gateway)
+def read_gateway_record(path):
+    try:
+        return json.loads(Path(path).read_text())
+    except (OSError, ValueError) as exc:
+        raise HostedError(f'cannot read the gateway record {path}: {exc.__class__.__name__}') from None
+
+
+def renewal_token(gateway_id):
+    return broker_gateway_token(gateway_id, **RENEWAL_EXCHANGE)
+
+
+def cmd_gateway_login(args, _forge, sleep=time.sleep, login=gateway_login):
+    record = read_gateway_record(args.gateway_file)
     if not args.loop:
-        return dict(gateway=args.gateway)
+        return dict(gateway=args.gateway, gateway_id=login(args.gateway, record))
+    # Renewal mode runs in the background after a plain gateway-login, which
+    # reports a refusal or an outage at once. A broker token lives at most 180
+    # seconds and has no refresh token, so renew it every --loop seconds, and
+    # sooner after a failed renewal. A failure never ends the loop: the next
+    # renewal may succeed, and nothing would restart a loop that exited.
+    wait = args.loop
     while True:
-        time.sleep(args.loop)
+        sleep(wait)
         try:
-            gateway_login(args.bundle, args.gateway)
+            login(args.gateway, record, token_fn=renewal_token)
+            wait = args.loop
         except HostedError as exc:
-            log(f'gateway token refresh failed: {exc}; retrying')
+            log(f'gateway token renewal failed: {exc}; retrying in {GATEWAY_RENEW_RETRY_SECONDS}s')
+            wait = GATEWAY_RENEW_RETRY_SECONDS
 
 
 def parse_args(argv=None):
@@ -793,9 +879,10 @@ def parse_args(argv=None):
     refresh.add_argument('--gateway', default='')
     refresh.add_argument('--refresh-seconds', type=int, default=2700)
     login = sub.add_parser('gateway-login')
-    login.add_argument('--bundle', required=True)
-    login.add_argument('--gateway', required=True)
-    login.add_argument('--loop', type=int, default=0, help='keep renewing every N seconds')
+    login.add_argument('--gateway', required=True, help='OpenShell CLI gateway name')
+    login.add_argument('--gateway-file', required=True, help='the gateway record from `hsctl get gateway ID`')
+    login.add_argument('--loop', type=int, default=0,
+                       help='renew every N seconds, starting N seconds from now (run a plain gateway-login first)')
     args = parser.parse_args(argv)
     if args.command == 'refresh-token':
         args.interval = args.refresh_seconds
@@ -812,6 +899,9 @@ def main(argv=None):
     forge = Forge(args.repo, args.scope, args.fullsend_dir)
     try:
         result = COMMANDS[args.command](args, forge)
+    except BrokerRefused as exc:
+        log(f'error: {exc}')
+        return 3
     except (HostedError, DispatchError) as exc:
         log(f'error: {exc}')
         return 1

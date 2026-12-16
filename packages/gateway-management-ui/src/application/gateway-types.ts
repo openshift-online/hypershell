@@ -6,6 +6,7 @@ import type {
   CiTrustRecord,
 } from "./ci-trust-types";
 import type { GatewayEffectivePolicies } from "./policy-types";
+import type { RepositoryLinkContext } from "./repository-source-links";
 
 export type ProvisioningConditionStatus =
   "Complete" | "Failed" | "InProgress" | "Pending";
@@ -557,6 +558,14 @@ export interface GatewayControlPlane {
     ciTrustId: string,
     context: GatewayInvocationContext,
   ): Promise<void>;
+  /**
+   * Reads the `Repository` fields of the source links of an imported resource
+   * (WEB-UIEX-10), mapped to only those fields.
+   */
+  getRepositoryLinkContext?(
+    repositoryId: string,
+    context: GatewayInvocationContext,
+  ): Promise<RepositoryLinkContext>;
   getOpenShellGatewayServiceAccount(
     gatewayId: string,
     serviceAccountId: string,
@@ -683,6 +692,10 @@ export interface GatewayOperations {
     signal?: AbortSignal,
   ): Promise<CiTrustRecord>;
   deleteCiTrust?(ciTrustId: string, signal?: AbortSignal): Promise<void>;
+  getRepositoryLinkContext?(
+    repositoryId: string,
+    signal?: AbortSignal,
+  ): Promise<RepositoryLinkContext>;
   getOpenShellGatewayServiceAccount(
     gatewayId: string,
     serviceAccountId: string,

@@ -11,6 +11,7 @@ import (
 	"github.com/openshift-online/hypershell/components/cli/pkg/connection"
 	"github.com/openshift-online/hypershell/components/cli/pkg/dump"
 	"github.com/openshift-online/hypershell/components/cli/pkg/requiredenvironment"
+	"github.com/openshift-online/hypershell/components/cli/pkg/sourcelink"
 	"github.com/openshift-online/hypershell/components/cli/pkg/urls"
 )
 
@@ -60,5 +61,8 @@ func run(cmd *cobra.Command, argv []string) error {
 	if err := requiredenvironment.WriteCITrust(cmd.ErrOrStderr(), body); err != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(), "The required environment of the CI trust is not available: %v\n", err)
 	}
+	// The source lines of an imported resource go to standard error and do not
+	// change standard output or the exit status (CLI-EXT-07).
+	sourcelink.WriteForConnection(cmd.ErrOrStderr(), conn, body)
 	return nil
 }

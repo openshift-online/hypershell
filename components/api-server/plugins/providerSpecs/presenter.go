@@ -38,6 +38,7 @@ func PresentProviderSpec(ps *ProviderSpec) openapi.ProviderSpec {
 		Profile:         ps.Profile,
 		RepositoryId:    ps.RepositoryId,
 		SourceCommitSha: *openapi.NewNullableString(ps.SourceCommitSha),
+		SourcePath:      *openapi.NewNullableString(ps.SourcePath),
 		Status:          ps.Status,
 	}
 }

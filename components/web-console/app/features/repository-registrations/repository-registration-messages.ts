@@ -677,6 +677,12 @@ export const repositoryRegistrationMessages = defineMessages({
     defaultMessage: "{label} (opens in a new tab)",
     description: "Accessible name of a link that opens in a new tab.",
   },
+  registrationFileLinkName: {
+    id: "app.repositories.guidance.registrationFileLink",
+    defaultMessage: "{label}: {path} (opens in a new tab)",
+    description:
+      "Accessible name of a link that creates, views, or edits the registration file on GitHub and opens in a new tab. label is the visible link text; path is the repository path of the registration file and is data.",
+  },
   observeTitle: {
     id: "app.repositories.alert.observeTitle",
     defaultMessage: "Verification is not enforced on this instance.",
@@ -800,6 +806,12 @@ export const repositoryRegistrationMessages = defineMessages({
     defaultMessage: "Edit the file on GitHub",
     description: "Link button that opens the edit page.",
   },
+  openViewFile: {
+    id: "app.repositories.guidance.openViewFile",
+    defaultMessage: "View the file on GitHub",
+    description:
+      "Link that opens the registration file on GitHub, shown before the link that edits it.",
+  },
   forkNote: {
     id: "app.repositories.guidance.forkNote",
     defaultMessage:
@@ -880,6 +892,19 @@ export const repositoryRegistrationMessages = defineMessages({
     id: "app.repositories.guidance.verifiedCommit",
     defaultMessage: "Verified commit: {sha}",
     description: "Verified commit of a Verified registration.",
+  },
+  verifiedFile: {
+    id: "app.repositories.guidance.verifiedFile",
+    defaultMessage: "The registration file {path} verified this registration.",
+    description:
+      "Names the registration file of a Verified registration before the link that views it. path is the file path, shown as code; it is data and is not translated.",
+  },
+  verifiedFileOwnersChange: {
+    id: "app.repositories.guidance.verifiedFileOwnersChange",
+    defaultMessage:
+      "The owners are listed in the registration file {path}. To change them, change that file.",
+    description:
+      "Names the registration file of a Verified registration before the links that view and edit it. path is the file path, shown as code; it is data and is not translated.",
   },
   nextStepRepositoryHostNotSupported: {
     id: "app.repositories.guidance.nextStep.repositoryHostNotSupported",

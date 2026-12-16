@@ -667,6 +667,25 @@ func migrationAddSourceCommit() *gormigrate.Migration {
 	}
 }
 
+// migrationAddSourcePath adds the nullable source_path column (PLAT-DATA-11,
+// "Source path"): the repository-relative path of the file that declared the
+// gateway at source_commit_sha. Only an import write sets it; it is NULL for a
+// gateway created directly through the REST API or hsctl apply, and for an imported
+// gateway that no import has written since the column was added.
+// A change of it alone never advances generation. Raw idempotent
+// ALTER TABLE is used instead of AutoMigrate, as for source_commit_sha.
+func migrationAddSourcePath() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "2026121512000004",
+		Migrate: func(tx *gorm.DB) error {
+			return tx.Exec("ALTER TABLE gateways ADD COLUMN IF NOT EXISTS source_path text").Error
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Exec("ALTER TABLE gateways DROP COLUMN IF EXISTS source_path").Error
+		},
+	}
+}
+
 // migrationAddEnableSandboxUpdates adds the nullable enable_sandbox_updates
 // column (PLAT-DATA-48): the platform-admin opt-in for OpenShell's in-place
 // sandbox updates. NULL and false mean the same thing - OpenShell's disabled

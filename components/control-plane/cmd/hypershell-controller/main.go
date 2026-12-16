@@ -762,7 +762,7 @@ func main() {
 			return watcher.WatchCIProviders(ctx, conn, ciProviderReconciler, cfg.WatchIdleTimeout, cfg.CIProviderResyncInterval)
 		})
 		ciTrustReconciler := reconciler.NewCITrustReconciler(kcClient, conn, clusterID, keycloak.TokenExchangeMode(cfg.CITokenExchangeMode),
-			cfg.CIWorkspaceProvisioningEnabled, cfg.GatewayInsecureTLS, os.Getenv("GATEWAY_API_BASE_DOMAIN"))
+			cfg.CIWorkspaceProvisioningEnabled, cfg.GatewayInsecureTLS, os.Getenv("GATEWAY_API_BASE_DOMAIN"), cfg.PublicAPIURL)
 		supervise("CITrust watch", func(ctx context.Context) error {
 			return watcher.WatchCITrusts(ctx, conn, ciTrustReconciler, cfg.WatchIdleTimeout, cfg.CITrustResyncInterval)
 		})

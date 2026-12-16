@@ -56,6 +56,29 @@ export type {
 } from "./application/gateway-types";
 export { externalLinkUrls } from "./application/external-links";
 export {
+  buildRegistrationFileLinks,
+  buildRepositorySourceLinks,
+  encodeForgeComponent,
+  encodeForgePath,
+  registrationFilePath,
+  repositoryImportRoot,
+} from "./application/repository-source-links";
+export type {
+  RegistrationFileLinkInput,
+  RegistrationFileLinks,
+  RepositoryLinkContext,
+  RepositoryResourceSource,
+  RepositorySourceLinks,
+} from "./application/repository-source-links";
+export {
+  RepositorySourceFile,
+  type RepositorySourceFileProps,
+} from "./shared/repository-source-file";
+export {
+  repositoryLinkContextQueryKey,
+  repositoryLinkContextStaleMilliseconds,
+} from "./ci-trusts/ci-trust-data";
+export {
   kataRuntimeSelector,
   kindPlacementSelector,
   defaultGatewayAccessListRequest,

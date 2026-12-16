@@ -348,7 +348,7 @@ func (p *Prometheus) Fleet(ctx context.Context) (any, error) {
 
 	// Each sub-query below is best-effort: a partially-failing Prometheus must
 	// still yield a usable snapshot (data-architecture.spec §5.2). But we must
-	// not silently swallow those failures (CLAUDE.md), so collect them and
+	// not silently swallow those failures (AGENTS.md), so collect them and
 	// surface the degradation via a single Warn once the snapshot is assembled.
 	var subErrs []error
 	var subTotal int

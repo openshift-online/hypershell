@@ -18,7 +18,9 @@ export const pendingRepositoryRegistration: RepositoryRegistration = {
   forgeRepositoryId: "123456789",
   id: "r1",
   importAllowed: false,
+  importPath: "",
   importSource: "none",
+  importStatus: "",
   instanceUrl: "https://api.hyp0.infra.hypershell.app",
   lastCheckedAt: "2026-12-01T09:31:12Z",
   lastCheckMessage: "",
@@ -81,6 +83,7 @@ export const noImportedResources: RepositoryImportedResources = {
   gateways: [],
   platformServiceAccounts: [],
   registeredCiTrusts: 0,
+  sources: [],
   total: 0,
 };
 
@@ -101,7 +104,34 @@ export const someImportedResources: RepositoryImportedResources = {
   ),
   platformServiceAccounts: ["payments-ci"],
   registeredCiTrusts: 0,
+  sources: [
+    ...Array.from({ length: 10 }, (_, index) => ({
+      kind: "Gateway" as const,
+      name: `payments-gw-${String(index + 1)}`,
+      sourceCommitSha: "4f2c9e1b7a3d5c6e8f9a0b1c2d3e4f5a6b7c8d9e",
+      sourcePath: `.hypershell/gateways/payments-gw-${String(index + 1)}.yaml`,
+    })),
+    {
+      kind: "PlatformServiceAccount" as const,
+      name: "payments-ci",
+      sourceCommitSha: "4f2c9e1b7a3d5c6e8f9a0b1c2d3e4f5a6b7c8d9e",
+      sourcePath: ".hypershell/platform/payments-ci-psa.yaml",
+    },
+  ],
   total: 18,
+};
+
+/**
+ * Imported resources that no file of the repository declares (for example a
+ * remote base or a generator), so each name links to the import root
+ * (WEB-REPO-15.07, WEB-UIEX-10.02).
+ */
+export const importedResourcesWithoutSourceFile: RepositoryImportedResources = {
+  ...someImportedResources,
+  sources: someImportedResources.sources.map((source) => ({
+    ...source,
+    sourcePath: "",
+  })),
 };
 
 /**

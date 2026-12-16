@@ -102,3 +102,20 @@ func TestDesiredStateChangedIgnoresSourceCommit(t *testing.T) {
 		t.Fatal("changed source_commit_sha reported as a desired-state change")
 	}
 }
+
+// source_path is server-owned import metadata, not desired state: a change of it
+// alone, or of it together with source_commit_sha, never advances generation.
+// Verifies: PLAT-DATA-11.09, PLAT-DATA-23
+func TestDesiredStateChangedIgnoresSourcePath(t *testing.T) {
+	p1, p2 := ".hypershell/base/gateway.yaml", ".hypershell/moved/gateway.yaml"
+	c1, c2 := strings.Repeat("c1", 20), strings.Repeat("c2", 20)
+	if desiredStateChanged(&Gateway{}, &Gateway{SourcePath: &p1}) {
+		t.Fatal("first source_path reported as a desired-state change")
+	}
+	if desiredStateChanged(&Gateway{SourcePath: &p1}, &Gateway{SourcePath: &p2}) {
+		t.Fatal("changed source_path reported as a desired-state change")
+	}
+	if desiredStateChanged(&Gateway{SourcePath: &p1, SourceCommitSha: &c1}, &Gateway{SourcePath: &p2, SourceCommitSha: &c2}) {
+		t.Fatal("changed source_path and source_commit_sha reported as a desired-state change")
+	}
+}

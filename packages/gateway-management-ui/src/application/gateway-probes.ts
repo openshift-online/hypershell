@@ -20,6 +20,7 @@ export type GatewayAction =
   | "get-placement"
   | "get-placements"
   | "get-platform-service-account-subject"
+  | "get-repository-link-context"
   | "grant-access"
   | "list"
   | "list-access"

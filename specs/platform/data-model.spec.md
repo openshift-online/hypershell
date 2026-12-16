@@ -104,6 +104,7 @@ erDiagram
         string sandbox_template_id FK
         string repository_id FK
         string source_commit_sha "nullable; the commit of the last import write (PLAT-DATA-11)"
+        string source_path "nullable; the declaring file at that commit (PLAT-DATA-11)"
         string[] selector
         string description
         string cron
@@ -553,7 +554,7 @@ selected per sandbox through OpenShell; they are not Gateway resource fields.
 
 | Field | Type | Description |
 |---|---|---|
-| `image` | string | Gateway container image reference (e.g., `quay.io/opendatahub/odh-openshell-gateway:v0.1.11-rhaiv.1@sha256:...`) |
+| `image` | string | Gateway container image reference (e.g., `quay.io/opendatahub/odh-openshell-gateway:v0.1.12-rhaiv.2@sha256:...`) |
 | `supervisor_image` | string | Supervisor sidecar container image (default supplied by `GATEWAY_SUPERVISOR_IMAGE` env var on the control-plane deployment; see `deploy/base/platform-resources/controller.yaml`) |
 | `server_dns_names` | string[] | DNS names for TLS certificate SANs |
 | `oidc` | JSONB | OIDC authentication config: `{issuer, audience, jwks_ttl, roles_claim, admin_role, user_role, scopes_claim}` |
@@ -836,8 +837,9 @@ pattern.
   `deployed_bundle` (PLAT-DATA-34) is also in this class.
 - **Server-owned (no caller writes):** `namespace`, `generation`, `repository_id`,
   `source_commit_sha` (set only from the import metadata, PLAT-DATA-11, "Source
-  commit"), and the timestamps. A change of `source_commit_sha` alone SHALL NOT advance
-  `generation`.
+  commit"), `source_path` (set only by an import write, PLAT-DATA-11, "Source path"),
+  and the timestamps. A change of `source_commit_sha` or `source_path` alone SHALL NOT
+  advance `generation`.
 
 **Default-deny guarantee.** Because the policy is an allowlist, a newly added Gateway
 model field SHALL be control-plane-only automatically, with no per-field change. The
@@ -1374,7 +1376,7 @@ Read-only fields:
 
 | Field | Type | Description |
 |---|---|---|
-| `status` | string | Import health, including each `PlatformServiceAccount` import refusal and import error (PLAT-PSA-27, "Status format" and "Import errors"). Only the `RepositoryReconciler` writes it, through the status-only write of SEC-RBAC-38; no REST request sets it |
+| `status` | string | Import health: each `PlatformServiceAccount` import refusal and import error, or the one line that says the import could not read or render the content (PLAT-PSA-27, "Status format" and "Import errors"). The web console shows it (`web-console/repository-registrations.spec.md`, WEB-REPO-17 and WEB-REPO-18). Only the `RepositoryReconciler` writes it, through the status-only write of SEC-RBAC-38; no REST request sets it |
 | `forge_repository_id`, `forge_owner_id`, `forge_full_name`, `forge_default_branch` | string | The forge identity and metadata (PLAT-DATA-37) |
 | `registrant`, `owners`, `verification_state`, `verification_reason`, `challenge_id`, `challenge`, `instance_url`, `pending_expires_at`, `verified_at`, `verified_commit_sha`, `pull_request`, `import_source`, `import_allowed`, `verification_requested_at` | see PLAT-DATA-38, PLAT-DATA-43, and PLAT-DATA-44 | The verification state, the proof, its owners, the import source, and the last verification request |
 | `verification_mode`, `enforce_would_block` | see PLAT-DATA-44 | The verification mode of the instance, and what the mode `enforce` blocks for this registration |
@@ -2898,14 +2900,14 @@ table that holds:
 
 | Step | Condition | Guidance kind |
 | --- | --- | --- |
-| 1 | `verification_state` is `Verified` | **Verified.** No file guidance. Show the owners, `verified_at`, and `verified_commit_sha`. |
+| 1 | `verification_state` is `Verified` | **Verified.** No file guidance. Show the owners, `verified_at`, and `verified_commit_sha`, and the links to the registration file of "View link" below. |
 | 2 | `verification_state` is `Superseded` or `Expired` | **Closed.** No file guidance and no verification request. A `Superseded` registration lost to another registration of the repository that verified first. An `Expired` registration stayed `Pending` for 14 days; a new registration starts again. |
 | 3 | `instance_url` is empty | **Disabled.** Verification is disabled on this instance (PLAT-DATA-44, "Verification disabled"). No file guidance and no verification request. |
 | 4 | `verification_reason` is `RepositoryHostNotSupported`, `RepositoryNotPublic`, `RepositoryNotFound`, `RepositoryOwnerChanged`, or `RepositoryAlreadyVerified`, or it is `RepositoryUrlNotCanonical` and `forge_repository_id` is empty | **Repository problem.** No file guidance, because no file change can verify the registration. Show the next step of the table "Next steps" below. |
 | 5 | The representation has no `challenge` | **Hidden.** Only the registrant and the owners see the file content (PLAT-DATA-41). Say so, and show no file content and no link. |
 | 6 | `forge_full_name` or `forge_default_branch` is empty, or `forge_repository_id` is not one or more decimal digits (`0` to `9`), for example empty | **Not read yet.** HyperShell has not read the repository yet, so the file content cannot be complete. Offer the verification request, which makes the control plane read the repository (PLAT-DATA-43). |
-| 7 | `verification_reason` is `InvalidRegistrationFile`, `RegistrationEntryMismatch`, or `NoValidOwner` | **Change the file.** The default branch has the file, and its content does not verify this registration. Show the entry and the edit link below. |
-| 8 | Any other case (`AwaitingProof`, `RegistrationFileMissing`, or a reason that the client does not know) | **Add the file.** Show the file content and the new-file link below. For `AwaitingProof`, no read has shown whether the file exists, so also show the entry and the edit link for a repository that already has the file, for example for another HyperShell instance. |
+| 7 | `verification_reason` is `InvalidRegistrationFile`, `RegistrationEntryMismatch`, or `NoValidOwner` | **Change the file.** The default branch has the file, and its content does not verify this registration. Show the entry, the view link, and the edit link below. |
+| 8 | Any other case (`AwaitingProof`, `RegistrationFileMissing`, or a reason that the client does not know) | **Add the file.** Show the file content and the new-file link below. For `AwaitingProof`, no read has shown whether the file exists, so also show the entry, the view link, and the edit link for a repository that already has the file, for example for another HyperShell instance. |
 
 **Next steps.** For the guidance kind Repository problem, a client SHALL give this next
 step:
@@ -2992,6 +2994,21 @@ this instance is replaced. For `InvalidRegistrationFile` it SHALL also say that 
 whole file must be valid (PLAT-DATA-39), and show the file content as an example of a
 valid file. For `NoValidOwner` it SHALL say that none of the listed owners can own the
 registration, and that the list needs HyperShell usernames of people.
+
+**View link.** The view link SHALL be
+`https://github.com/<Path(forge_full_name)>/blob/<Path(forge_default_branch)>/.hypershell/registration.yaml`.
+It shows the file on the forge-reported default branch. The client SHALL show it with
+each edit link, so that a user can read the file before changing it. For the guidance
+kind Verified, when `forge_full_name` is not empty and `verified_commit_sha` is 40
+hexadecimal characters, the client SHALL show the view link at the verified commit,
+`https://github.com/<Path(forge_full_name)>/blob/<Path(verified_commit_sha)>/.hypershell/registration.yaml`,
+which shows the file that verified the registration and that lists its owners. When
+`forge_default_branch` is also not empty, it SHALL show the edit link with it, and say
+that the owners change in that file. The client SHALL show no view link for the
+guidance kinds Add the file (other than for `AwaitingProof`, above), Repository problem,
+Hidden, Not read yet, Disabled, and Closed: the file is missing, or the client cannot
+build the link. The new-file link of Add the file stays the only link to create a
+missing file.
 
 **Pull request.** When `pull_request` is not `null`, the client SHALL show that pull
 request `number` is open and adds the registration file, with a link to
@@ -3090,6 +3107,7 @@ and each row of the table "Guidance kind".
 - THEN the guidance kind SHALL be Change the file
 - AND the entry SHALL end with the line `      owners: ["maint-1", "maint-2"]`
 - AND the edit link SHALL be `https://github.com/acme/app/edit/release/2.x/.hypershell/registration.yaml`
+- AND the view link SHALL be `https://github.com/acme/app/blob/release/2.x/.hypershell/registration.yaml`
 - AND no new-file link SHALL be shown
 
 #### Scenario: PLAT-DATA-45.03 -- A caller who cannot see the challenge gets no file content
@@ -3148,6 +3166,15 @@ and each row of the table "Guidance kind".
 - AND it SHALL say that the state and the reason come from the last check that read the repository
 - AND the guidance kind SHALL still be Add the file, with the file content and the new-file link of PLAT-DATA-45.01
 - AND for the `Pending` `Repository` R2 with `last_checked_at` `null`, the client SHALL say that HyperShell has not checked the repository yet
+
+#### Scenario: PLAT-DATA-45.10 -- A verified registration links to the file that verified it
+
+- GIVEN the `Verified` `Repository` R1 with `owners` `[maint-1]`, `forge_full_name` `acme/app`, `forge_default_branch` `main`, and `verified_commit_sha` C1
+- WHEN maint-1 reads R1 in `hsctl` or in the web console
+- THEN the guidance kind SHALL be Verified, with the owners and C1
+- AND the view link SHALL be `https://github.com/acme/app/blob/<C1>/.hypershell/registration.yaml`
+- AND the edit link SHALL be `https://github.com/acme/app/edit/main/.hypershell/registration.yaml`, with the text that the owners change in that file
+- AND for the `Pending` `Repository` R2 with `verification_reason` `RegistrationFileMissing`, the client SHALL show the new-file link and no view link
 
 ---
 
@@ -3280,6 +3307,7 @@ Kinds do not show those names to that caller (PLAT-PSA-06, PLAT-PSA-19).
 | `counts` | object | That number for each Kind, with the Kind name as the key. A Kind with no such resource is absent. |
 | `gateways` | array of strings | The `name` of each such `Gateway`, in ascending order, at most 10 |
 | `platform_service_accounts` | array of strings | The `name` of each such `PlatformServiceAccount`, in ascending order, at most 10 |
+| `sources` | array of objects | One object for each name in `gateways` and in `platform_service_accounts`, in the same order, `gateways` first, at most 20. Each object has the `kind` (`Gateway` or `PlatformServiceAccount`), the `name`, and the `source_path` and `source_commit_sha` of that resource (PLAT-DATA-11, "Source path"), so that a client can link each listed resource to its declaration (PLAT-DATA-11, "Source links"). |
 | `registered_ci_trusts` | integer | The number of non-deleted `CITrust` resources that the `Repository` did not import and whose `registered_repository_id` names the `Repository` (see "Other effects") |
 | `delete_refusal` | string | Present only when a refusal of "Refusals" applies at read time. The text that the `reason` of that `409` would carry after the `repository_in_use:` prefix, with the same sentences, names, order, and limits. Absent when no refusal applies. |
 
@@ -3325,7 +3353,7 @@ even when the read had no `delete_refusal`.
 
 - GIVEN the `Pending` `Repository` R1 with `registrant` `user-a`, no `owners`, and no imported resource
 - WHEN user-a reads R1, and then deletes it
-- THEN the read SHALL carry `imported_resources` with `total` `0`, empty `counts`, `gateways`, and `platform_service_accounts`, and `registered_ci_trusts` `0`
+- THEN the read SHALL carry `imported_resources` with `total` `0`, empty `counts`, `gateways`, `platform_service_accounts`, and `sources`, and `registered_ci_trusts` `0`
 - AND the delete SHALL return `204 No Content`
 
 #### Scenario: PLAT-DATA-46.06 -- A read states what a delete removes
@@ -3333,6 +3361,7 @@ even when the read had no `delete_refusal`.
 - GIVEN the `Verified` `Repository` R1, which imported the `Gateway` `gw-a`, the `CITrust` `ci-main`, and the `PlatformServiceAccount` `fullsend-hosted`, and the `CITrust` `ci-other`, created over REST, whose `registered_repository_id` names R1
 - WHEN an owner of R1 reads R1 by its ID
 - THEN `imported_resources` SHALL have `total` `3`, `counts` `{"CITrust": 1, "Gateway": 1, "PlatformServiceAccount": 1}`, `gateways` `["gw-a"]`, `platform_service_accounts` `["fullsend-hosted"]`, and `registered_ci_trusts` `1`
+- AND `sources` SHALL have two objects: `gw-a` of kind `Gateway`, then `fullsend-hosted` of kind `PlatformServiceAccount`, each with its `source_path` and `source_commit_sha`
 - AND the list response that contains R1 SHALL NOT carry `imported_resources`
 - AND after R1 is deleted, `ci-other` SHALL still exist and SHALL read with `enforce_would_block` `[repository_not_registered]`
 
@@ -3485,7 +3514,10 @@ the control plane SHALL:
    plane's `RepositoryReconciler`. The render
    SHALL use an in-memory filesystem built from the fetched subtree. The import SHALL
    NOT invoke an external `kustomize` or `hsctl` binary and SHALL NOT embed a second,
-   divergent Kustomize implementation.
+   divergent Kustomize implementation. When the read of step 2 or the render of step 3
+   fails for a `Repository` whose `import_allowed` is `true`, the pass imports and
+   prunes nothing, and the import writes the failure to the `Repository` `status`
+   (`platform-service-accounts.spec.md`, PLAT-PSA-27, "Import errors", "Content line").
 4. Reconcile (create / update / prune) the rendered ext resources and
    PlatformServiceAccounts into the API over the generated gRPC write path, marking each written resource with its
    owning `Repository` (`repository_id`). For an imported `Gateway`, the writer SHALL
@@ -3602,6 +3634,94 @@ metadata. The import SHALL NOT rewrite a resource whose rendered content did not
 change only to change its `source_commit_sha`, so a new commit that changes nothing
 in a resource makes no write for it.
 
+**Source path.** Every importable Kind SHALL carry a nullable, read-only `source_path`
+next to `source_commit_sha`, in its stored row and in its REST (OpenAPI) and gRPC
+(proto) representations, also where this spec gives no field table for the Kind: the
+path, relative to the repository root, of the file that declared the resource at
+`source_commit_sha`. It is empty for a resource created directly through the REST API
+or `hsctl apply`, for an imported resource whose declaration is not a file of the
+repository (see below), and for an imported resource that no import has written since
+the field was added. The import SHALL compute it as follows:
+
+1. The in-memory render of step 3 SHALL enable the kustomize origin annotations (the
+   kustomize `buildMetadata: [originAnnotations]` option), so that kustomize annotates
+   each rendered object with `config.kubernetes.io/origin`. The shared `pkg/kustomize`
+   `Build` SHALL take this as an option that is off by default, so that `hsctl` renders
+   as before. The option SHALL NOT change a file that the import read.
+2. When the origin annotation of an object has a `path` and no `repo`, and that `path`
+   names a file of the fetched subtree, the object came from that file. Its source
+   path SHALL be the subtree root that the import read (`.hypershell` for the
+   `import_source` `verified_commit`, and `import_path` for `legacy`; PLAT-DATA-44,
+   "Import source") joined with that `path`, then normalized: `/` as the only
+   separator, no leading `/`, and no empty, `.`, or `..` segment. When the normalized
+   path is not inside the subtree root, the source path SHALL be empty.
+3. When the annotation has a `repo` (a remote base), has no `path` (for example an
+   object that a generator made), has a `path` that names no file of the fetched
+   subtree (for example an object from a plain remote file URL, for which kustomize
+   sets the URL as the `path` and no `repo`), or is absent, the object has no file in
+   the repository, and its source path SHALL be empty.
+4. The import SHALL remove the annotation `config.kubernetes.io/origin` from each object
+   before it compares the object with the stored resource and before it writes it. The
+   annotation SHALL NOT reach the API, and the comparison of rendered content SHALL be
+   the same as without the option.
+
+The import SHALL send the source path in the `source_path` field of each import create
+and update. The API server SHALL store `source_path` only from an import write
+(`security/rbac-enforcement.spec.md`, SEC-RBAC-09), and SHALL ignore a client value of
+the field in a REST create or `PATCH` and in a gRPC write that is not an import write.
+An import write whose `source_path` is longer than 1024 bytes, starts with `/`, contains
+`\`, a character from U+0000 to U+001F, or U+007F, or has an empty, `.`, or `..`
+segment SHALL get `InvalidArgument` and SHALL change nothing. The import SHALL update a
+resource whose computed source path differs from its stored `source_path`, also when
+its rendered content did not change, because the file to change has moved; that update
+carries the commit metadata as every import update does. An `InferenceRoute` is the
+exception: it is immutable and has no update, so its create carries the source path and
+the import SHALL NOT delete and create a live route only to change it; a route whose
+tuple is unchanged keeps the source path of its create, and its source links fall back
+to the import root when that path is empty. A change of `source_path` or
+`source_commit_sha` alone SHALL NOT advance the `generation` of a Kind that has one.
+
+**Source links.** A client that points a user at the declaration of an imported
+resource (the web console, `web-console/architecture.spec.md` WEB-UIEX-10, and `hsctl`,
+`hsctl-extension-commands.spec.md` CLI-EXT-07) SHALL build its links with this rule,
+only from the `Repository` representation (PLAT-DATA-10) and the `source_path` and
+`source_commit_sha` of the resource. It SHALL take no host, path, or ref from any other
+value. It SHALL build a link only when the caller can read the `Repository`
+(PLAT-DATA-41): when the read of the `Repository` returns `403` or `404`, the client
+SHALL show no link and no field of the `Repository`. `Encode` and `Path` are those of
+PLAT-DATA-45 ("Encoding").
+
+- **Repository base.** `<repo>` is `forge_full_name` when it is set, and otherwise the
+  repository path of the normalized `url` (PLAT-DATA-10, "Normalized URL"). `<repo>`
+  SHALL have exactly two segments, each one as PLAT-DATA-40 requires of
+  `forge_full_name`. For `provider` `github`, the base is
+  `https://github.com/<Path(repo)>`, and the host of `url` SHALL be `github.com`
+  (PLAT-DATA-37, "Accepted host"). For `provider` `forgejo`, the base is
+  `https://<host of url>/<Path(repo)>`, where `url` SHALL be an `https` URL. The
+  `Repository` provider set has only `github` today (this requirement, PLAT-DATA-10);
+  the `forgejo` forms apply when that set includes `forgejo`. For any other provider,
+  or when these conditions do not hold, the client SHALL build no link.
+- **Ref.** The view ref is `source_commit_sha` when it is 40 hexadecimal characters, and
+  otherwise `forge_default_branch`. The edit branch is `forge_default_branch`.
+- **Import root.** `import_path` when `import_source` is `legacy`, and otherwise
+  `.hypershell`, without a leading or trailing `/`; `.hypershell` when the result is
+  empty. This is the subtree that the import reads (CTRL-CORE-06), so the control
+  plane, the web console, and `hsctl` name the same import root.
+- **Segments.** A link SHALL NOT be built from a `source_path`, an import root, or a
+  branch that has an empty, `.`, or `..` segment or contains `\`, so that a link never
+  leaves the repository path on the host.
+
+| Link | When | `github` | `forgejo` |
+| --- | --- | --- | --- |
+| View the file | `source_path` is not empty and a view ref exists | `<base>/blob/<Path(view ref)>/<Path(source_path)>` | `<base>/src/commit/<Path(sha)>/<Path(source_path)>` for a commit, `<base>/src/branch/<Path(branch)>/<Path(source_path)>` for a branch |
+| Edit the file | `source_path` is not empty and `forge_default_branch` is not empty | `<base>/edit/<Path(forge_default_branch)>/<Path(source_path)>` | `<base>/_edit/<Path(forge_default_branch)>/<Path(source_path)>` |
+| View the import root | `source_path` is empty and a view ref exists | `<base>/tree/<Path(view ref)>/<Path(import root)>` | `<base>/src/commit/<Path(sha)>/<Path(import root)>` for a commit, `<base>/src/branch/<Path(branch)>/<Path(import root)>` for a branch |
+
+The view link at `source_commit_sha` shows the exact content that HyperShell imported.
+The edit link opens the file on the default branch, where a change goes; the next import
+of a commit with the change updates the resource (CTRL-CORE-06). When no row applies,
+the client SHALL build no link.
+
 The control-plane import SHALL render declared YAML and SHALL NOT invoke scripts
 found in the repository.
 
@@ -3665,6 +3785,29 @@ found in the repository.
 - AND when commit C2 changes only `st-1` and a report verifies C2, the import SHALL update `st-1` with `source_commit_sha` C2 and SHALL make no write for `gw-a`, which keeps C1
 - AND an import update for R1 with `x-hypershell-import-commit-sha` C3, which no report verified, SHALL return `FailedPrecondition` whose message starts with `repository_commit_not_verified`, and SHALL change nothing
 - AND a `SandboxTemplate` created through the REST API with a `source_commit_sha` in its body SHALL have an empty `source_commit_sha`
+
+#### Scenario: PLAT-DATA-11.09 -- Imported resources record their source path
+
+- GIVEN an instance in the verification mode `enforce`, and the `Verified` `Repository` R1 with `verified_commit_sha` C1
+- AND at C1, `.hypershell/kustomization.yaml` lists the local base `base/platform` and a remote base from another repository
+- AND `.hypershell/base/platform/kustomization.yaml` lists `fullsend-hosted-psa.yaml`, which declares the `PlatformServiceAccount` `fullsend-hosted`, the remote base declares the `SandboxTemplate` `st-remote`, and the root kustomization also lists the plain file URL `https://example.com/st.yaml`, which declares the `SandboxTemplate` `st-url`
+- WHEN the import writes the resources at C1
+- THEN `fullsend-hosted` SHALL have `source_path` `.hypershell/base/platform/fullsend-hosted-psa.yaml` and `source_commit_sha` C1
+- AND `st-remote` and `st-url` SHALL have an empty `source_path`
+- AND no written resource SHALL carry the annotation `config.kubernetes.io/origin`
+- AND when commit C2 moves the file to `.hypershell/platform/fullsend-hosted.yaml` with the same content, and a report verifies C2, the import SHALL update `fullsend-hosted` with that `source_path` and `source_commit_sha` C2, and its `generation` SHALL NOT change
+- AND a `SandboxTemplate` created through the REST API with a `source_path` in its body SHALL have an empty `source_path`
+
+#### Scenario: PLAT-DATA-11.10 -- Clients build source links from the Repository
+
+- GIVEN the `Repository` R1 with `provider` `github`, `forge_full_name` `openshift-online/hypershell`, `forge_default_branch` `main`, and `import_source` `verified_commit`
+- AND the imported `PlatformServiceAccount` `fullsend-hosted` of R1 with `source_path` `.hypershell/base/platform/fullsend-hosted-psa.yaml` and `source_commit_sha` C1
+- WHEN a caller who can read R1 asks a client for the links of `fullsend-hosted`
+- THEN the view link SHALL be `https://github.com/openshift-online/hypershell/blob/<C1>/.hypershell/base/platform/fullsend-hosted-psa.yaml`
+- AND the edit link SHALL be `https://github.com/openshift-online/hypershell/edit/main/.hypershell/base/platform/fullsend-hosted-psa.yaml`
+- AND for the imported `SandboxTemplate` `st-remote` of R1 with an empty `source_path` and `source_commit_sha` C1, the only link SHALL be `https://github.com/openshift-online/hypershell/tree/<C1>/.hypershell`
+- AND a `source_path` `.hypershell/my file#1.yaml` SHALL appear in the links as `.hypershell/my%20file%231.yaml`
+- AND a caller whose read of R1 returns `404` SHALL get no link
 
 ---
 
@@ -5131,6 +5274,7 @@ hsctl create gateway --name api-gateway --placement-selector provider/aws
 | The control plane reads; the API server decides | The control plane has the forge access and reads the registration file, and the API server owns the state machine, the challenge, and the uniqueness transaction. The control plane reports what it read (PLAT-DATA-40), and the API server matches the entry and applies the transition. Thus the challenge goes only to the registrant and the owners, and the state machine has one owner that API server tests cover. |
 | A pull request is shown only when it adds the entry, and never verifies | A pull request is not a proof of control: anyone can open one, also from a fork. It is shown only to help the user merge the change that verifies the registration. A pull request that only mentions the public `challenge_id` could put a decoy link on the registration, so the API server shows a pull request only when its registration file holds an entry with the registration's challenge and `repository_id`, builds the link from the recorded repository and the number, and clients show the title and the author as plain text (PLAT-DATA-40, "Pull request detection"). |
 | Imported resources record their source commit | Each imported resource carries the commit that it came from (`source_commit_sha`), and for an import at a verified commit the API server accepts a write only at the `verified_commit_sha` of the `Repository`. Thus the proof and the imported content come from one commit, and an operator can trace each imported resource to that commit (PLAT-DATA-11, "Source commit"). |
+| Imported resources record their source file | The web console and `hsctl` tell a user to change an imported resource in its repository. The import already reads the file of each resource, so it records the path (`source_path`) from the kustomize origin annotation, next to the commit, and clients link to the file at that commit and to its edit page on the default branch. The links come only from the `Repository` representation and the two fields, and only a caller who can read the `Repository` gets them, so no client follows a URL that a manifest supplies, and a link shows no more of a registration than the caller can read (PLAT-DATA-11, "Source path" and "Source links"; PLAT-DATA-41). |
 | AgentRuntime.selector as a label list (match-any) | Declarative repository scanning needs no repository script. A simple label list is enough to express "scan these items" (e.g. `agent/reviewable`); an item matching any label yields one sandbox from the runtime's SandboxTemplate. Requires `repository_id`. |
 | Declarative `.hypershell` import over script invocation | Rendering declared Kustomize YAML into the API is safer and more predictable than executing scripts found in an arbitrary repo. Imported resources are owned and pruned by the Repository (reconcile, don't create-or-skip). |
 | `.hypershell` import hosted by the control plane, not the api-server | The import must read each `Repository`'s `secret_source_id` credential and read the `.hypershell` root over the GitHub API. The control plane has read-only secret-store access (`pkg/secretstore`) and the platform GitHub App credential; the api-server has no store read access and reads no repository content (it reads only the public repository metadata of PLAT-DATA-37). Hosting the import in the control plane places it where the credential read and repository access already live and removes the in-process-secret-resolution blocker. The import is the single bounded control-plane path that writes API desired state (over the gRPC write path, `Repository`-scoped), scoped to create/update/prune of `Repository`-owned ext resources. The api-server's only secret role is a write-only POST endpoint that stores the submitted value in the secret store and its reference (a `SecretSource`) in the database. |

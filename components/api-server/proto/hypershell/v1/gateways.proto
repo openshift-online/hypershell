@@ -81,13 +81,20 @@ message Gateway {
   // x-hypershell-import-commit-sha metadata of an import write, never from a
   // request body. Empty for a resource created through the REST API.
   optional string source_commit_sha = 35;
+  // source_path is the path, relative to the repository root, of the file that
+  // declared the resource at source_commit_sha (data-model.spec.md PLAT-DATA-11,
+  // "Source path"). Read-only: the API server sets it only from the source_path of
+  // an import create or update, never from a REST body. Empty for a resource
+  // created through the REST API and for an imported resource that no file of the
+  // repository declares (a remote base or a generator).
+  optional string source_path = 36;
   // enable_sandbox_updates opts this Gateway in to OpenShell's in-place sandbox
   // updates (openshell.v1.SandboxUpdates/UpdateSandbox), which can change the
   // image, command, environment, labels, and annotations of a stopped sandbox
   // (data-model.spec.md PLAT-DATA-48; openshell-gateway.spec.md OSG-CORE-23).
   // Set through REST PATCH by platform:admin only; not writable through
   // UpdateGateway. Absent or false keeps OpenShell's disabled default.
-  optional bool enable_sandbox_updates = 36;
+  optional bool enable_sandbox_updates = 37;
 }
 
 message CreateGatewayRequest {
@@ -109,6 +116,10 @@ message CreateGatewayRequest {
   optional string workspace_mode = 19;
   // dedicated_route requests the dedicated route and per-gateway wildcard certificate path.
   optional bool dedicated_route = 20;
+  // source_path is the repository-relative path of the file that declared the
+  // resource (data-model.spec.md PLAT-DATA-11, "Source path"). The API server
+  // stores it only for an import write and ignores it on any other write.
+  optional string source_path = 21;
 }
 
 message CreateGatewayResponse {
@@ -158,6 +169,10 @@ message UpdateGatewayRequest {
   // deployed_bundle is written by the control plane together with
   // observed_generation after a successful pass (PLAT-DATA-34).
   optional string deployed_bundle = 25;
+  // source_path is the repository-relative path of the file that declared the
+  // resource (data-model.spec.md PLAT-DATA-11, "Source path"). The API server
+  // stores it only for an import write and ignores it on any other write.
+  optional string source_path = 26;
 }
 
 message UpdateGatewayResponse {
