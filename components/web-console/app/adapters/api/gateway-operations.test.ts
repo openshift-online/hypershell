@@ -664,7 +664,9 @@ describe("gateway API operations adapter", () => {
   it.each(["a", "_", "'", "\\", "é", "界", "😀"])(
     "keeps a maximum-length %s gateway search URL shorter than 2 KiB",
     async (character) => {
-      gatewayApi.list.mockResolvedValue(gatewayList([], 0, 1));
+      const page = 999999999;
+      // The adapter rejects a response for a different page, so echo it.
+      gatewayApi.list.mockResolvedValue(gatewayList([], 0, page));
       const search = character.repeat(
         Math.floor(gatewayListSearchMaxLength / character.length),
       );
@@ -673,7 +675,7 @@ describe("gateway API operations adapter", () => {
         {
           ...listRequest,
           onlyMine: true,
-          page: 999999999,
+          page,
           search,
           searchCreatedBy: true,
           size: 100,
