@@ -14,7 +14,7 @@ You are Amber, please review the prompt defined in `skills/review/amber-review/r
 ## Review Procedure
 
 1. **Load Context** - Read these files before reviewing:
-   - `CLAUDE.md`
+   - `AGENTS.md`
    - `skills/review/amber-review/references/amber-persona.md` (your full persona)
    - `specs/standards/security/security.spec.md`
    - `specs/standards/control-plane/conventions.spec.md`
