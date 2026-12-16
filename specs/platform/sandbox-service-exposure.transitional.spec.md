@@ -398,6 +398,14 @@ failed cutover SHALL show the reason and the recovery step") and OSG-SVXT-02.05.
 Before this field, the review carried only the exposure reason, which does not
 name a stalled `switching` step.
 
+#### Scenario: OSG-SVXT-02.10 -- Review bounds the sandboxes that need a restart
+
+- GIVEN a legacy gateway with a fresh inventory and 120 sandboxes whose supervisor has no application listener
+- WHEN the caller reads the cutover review
+- THEN `restart_required` SHALL list the first 100 sandbox names in byte order
+- AND `restart_required_total` SHALL be 120
+- AND the console and CLI SHALL state 120 and that 20 are not listed
+
 ### Legacy compatibility: OSG-SVXT-03 -- No Return to Legacy Routing
 
 When a gateway's routing record is `disabled`, no path SHALL render, apply or

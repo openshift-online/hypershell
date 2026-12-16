@@ -334,3 +334,76 @@ func TestServiceCollectionPagesInSQL(t *testing.T) {
 	}
 	Expect(counts).To(Equal(map[string]int32{"collection-a": 100, "collection-b": 50}))
 }
+
+// A non-final snapshot page keeps the last complete inventory and its
+// connected flag. A policy change that lands between the pages of an upload
+// is kept: the final page never writes back a public grant the owner revoked
+// meanwhile (OSG-SVCX-14).
+//
+// Verifies: OSG-SVCX-07.03, OSG-SVCX-14
+func TestMultiPageSnapshotKeepsPolicyChangedMidUpload(t *testing.T) {
+	h, client := test.RegisterIntegration(t)
+	ctx := h.NewAuthenticatedContext(h.NewRandAccount())
+	cp, cluster := newControlPlaneGatewayClient(t, h)
+	created, err := cp.CreateGateway(t.Context(), &pb.CreateGatewayRequest{Name: "multi-page", ClusterId: cluster})
+	Expect(err).NotTo(HaveOccurred())
+	id := created.Gateway.Metadata.Id
+	api := client.DefaultAPI
+	_, _, err = api.UpdateGateway(ctx, id).GatewayPatchRequest(openapi.GatewayPatchRequest{ServiceDiscoveryEnabled: openapi.PtrBool(true)}).Execute()
+	Expect(err).NotTo(HaveOccurred())
+	const domain = "apps.example.test"
+	expires := time.Now().Add(time.Minute).Unix()
+	x := &pb.SandboxService{Host: "abcdefghijklmnop." + domain, Workspace: "default", Sandbox: "demo", Name: "web", Version: "v1", ExpiresUnix: expires}
+	y := &pb.SandboxService{Host: "bcdefghijklmnopq." + domain, Workspace: "default", Sandbox: "demo", Name: "docs", Version: "v1", ExpiresUnix: expires}
+	report := func(services ...*pb.SandboxService) *pb.SyncServicesRequest {
+		return &pb.SyncServicesRequest{Namespace: created.Gateway.Namespace, Domain: domain, Connected: true, ExposureState: "enabled", ObservedExposureGeneration: 1, Services: services}
+	}
+	publicOf := func(reply *pb.SyncServicesResponse, host string) bool {
+		for _, s := range reply.Services {
+			if s.Host == host {
+				return s.PublicAccess
+			}
+		}
+		return false
+	}
+	_, err = cp.SyncServices(t.Context(), report(x, y))
+	Expect(err).NotTo(HaveOccurred())
+	patch := func(access string) int {
+		p := openapi.SandboxServicePatch{Access: access, Version: "v1", Confirm: openapi.PtrBool(true)}
+		_, resp, _ := api.UpdateSandboxService(ctx, id, "abcdefghijklmnop").SandboxServicePatch(p).Execute()
+		Expect(resp).NotTo(BeNil())
+		return resp.StatusCode
+	}
+	Expect(patch("public")).To(Equal(202))
+	reply, err := cp.SyncServices(t.Context(), report(x, y))
+	Expect(err).NotTo(HaveOccurred())
+	Expect(publicOf(reply, x.Host)).To(BeTrue())
+	// Page 0 of a two-page upload stages x as public.
+	first := report(x)
+	first.PageCount, first.PageIndex, first.SnapshotId = 2, 0, "snapshot-1"
+	first.Services[0].PublicAccess = true
+	reply, err = cp.SyncServices(t.Context(), first)
+	Expect(err).NotTo(HaveOccurred())
+	Expect(publicOf(reply, x.Host)).To(BeTrue())
+	// Meanwhile the inventory stays connected and complete.
+	list, _, err := api.GetGatewayServices(ctx, id).Execute()
+	Expect(err).NotTo(HaveOccurred())
+	Expect(list.GetState()).To(Equal("enabled"))
+	Expect(list.Items).To(HaveLen(2))
+	// The owner revokes public access between the pages.
+	Expect(patch("authenticated")).To(Equal(202))
+	last := report(y)
+	last.PageCount, last.PageIndex, last.SnapshotId = 2, 1, "snapshot-1"
+	_, err = cp.SyncServices(t.Context(), last)
+	Expect(err).NotTo(HaveOccurred())
+	list, _, err = api.GetGatewayServices(ctx, id).Search("name = 'web'").Execute()
+	Expect(err).NotTo(HaveOccurred())
+	Expect(list.Items).To(HaveLen(1))
+	Expect(list.Items[0].GetAccess()).To(Equal("authenticated"))
+	// The controller reported x public, so the revocation is not applied yet.
+	Expect(list.Items[0].GetApplied()).To(BeFalse())
+	x.PublicAccess = true
+	reply, err = cp.SyncServices(t.Context(), report(x, y))
+	Expect(err).NotTo(HaveOccurred())
+	Expect(publicOf(reply, x.Host)).To(BeFalse())
+}

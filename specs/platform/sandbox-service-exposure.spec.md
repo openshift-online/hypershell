@@ -473,6 +473,12 @@ inventory as incomplete and report it as unavailable rather than partial. The
 inventory mirror SHALL record its report time; the API SHALL treat an inventory
 older than the route lease, or from a disconnected controller, as stale.
 
+While the pages of a new snapshot arrive, the API SHALL keep serving the last
+complete snapshot and its connection state, and SHALL accept access policy
+changes. When the snapshot completes, the access of every service in it SHALL
+be decided from the policies stored at that moment, so a policy change made
+during the upload, including a revoked public grant, is never overwritten.
+
 #### Scenario: OSG-SVCX-07.01 -- Cross-cluster report is rejected
 
 - GIVEN a controller authenticated for cluster A
@@ -486,6 +492,14 @@ older than the route lease, or from a disconnected controller, as stale.
 - WHEN the controller syncs it
 - THEN the API server SHALL store every service from the complete snapshot
 - AND an incomplete snapshot SHALL be reported as unavailable, not as a shorter list
+
+#### Scenario: OSG-SVCX-07.03 -- Policy change during a multi-page upload
+
+- GIVEN a public service X and a controller that has sent page 1 of a two-page snapshot that lists X as public
+- WHEN the owner changes X to `authenticated` and the controller then sends the final page
+- THEN the stored inventory SHALL list X as `authenticated` with the change not yet applied
+- AND the next snapshot reply SHALL NOT grant X public access
+- AND between the pages the collection SHALL still list the last complete snapshot
 
 ### Requirement: OSG-SVCX-08 -- Service Hosts and Route Validation
 
@@ -1085,8 +1099,8 @@ compute search, order, pagination and `total` in the data store, not by loading
 every service of the scope into memory (STD-API-03). The API SHALL apply
 authorization before search, counts and pagination, and SHALL NOT return rows,
 counts or internal operation IDs for gateways the caller cannot manage. Request
-URLs SHALL stay under 2 KiB; the console and `hsctl` SHALL shorten a free-text
-search term rather than exceed it.
+URLs SHALL stay under 2 KiB; the console SHALL shorten a free-text search term
+rather than exceed it.
 
 The Gateway list and Gateway representation SHALL carry the read-only
 `can_manage_services` capability and the server-computed
@@ -1210,6 +1224,7 @@ controller cannot protect the identity for a call, it SHALL block that restart.
 - WHEN an owner disables exposure
 - THEN the controller SHALL still start the sandbox it stopped
 - AND it SHALL NOT leave a stopped sandbox unattended
+- AND the API SHALL keep a restart in phase `restarting`, `starting` or `verifying` when exposure is disabled, and SHALL drop only a `queued` restart, whose stop was never dispatched
 
 #### Scenario: OSG-SVCX-17.04 -- Unproven image blocks restart
 

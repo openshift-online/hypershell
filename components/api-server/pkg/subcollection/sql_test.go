@@ -95,13 +95,14 @@ func TestParseRejectsNamingTheParameter(t *testing.T) {
 		"orderBy": {"orderBy": {"host asc"}},
 		"size":    {"size": {"101"}},
 		"page":    {"page": {"0"}},
+		"page ":   {"page": {"999999999999999999"}},
 	}
 	for param, values := range cases {
 		_, err := Parse(values, testSpec)
 		if err == nil {
 			t.Fatalf("%s: accepted %v", param, values)
 		}
-		if !strings.Contains(err.Reason, param) {
+		if !strings.Contains(err.Reason, strings.TrimSpace(param)) {
 			t.Errorf("%s: reason %q does not name the parameter", param, err.Reason)
 		}
 	}

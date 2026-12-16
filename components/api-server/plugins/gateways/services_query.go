@@ -1,12 +1,9 @@
 package gateways
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"sort"
 	"strings"
 	"time"
 
@@ -121,7 +118,7 @@ func pageServices(conn *gorm.DB, scope string, scopeArgs []any, q serviceQuery) 
 		order = append(order, serviceColumns[t.Field]+` COLLATE "C"`+dir)
 	}
 	// The gateway and service IDs make the order stable.
-	order = append(order, "g.id ASC", `live.item->>'id' COLLATE "C" ASC`)
+	order = append(order, `g.id COLLATE "C" ASC`, `live.item->>'id' COLLATE "C" ASC`)
 	var rows []serviceRow
 	err = conn.Raw("SELECT g.id AS gateway_id, g.name AS gateway, COALESCE(g.gateway_service_routing, '') AS routing, live.item::text AS item, count(*) OVER () AS total "+
 		cond+" ORDER BY "+strings.Join(order, ", ")+" LIMIT ? OFFSET ?", append(args, q.Size, q.Offset())...).Scan(&rows).Error
@@ -216,25 +213,6 @@ type reviewInput struct {
 	Digest       string
 	Restart      []string
 	RestartTotal int64
-}
-
-// reviewRowSeparator and reviewFieldSeparator join the digested rows; text
-// cannot hold NUL.
-const (
-	reviewRowSeparator   = "\x1e"
-	reviewFieldSeparator = "\x1f"
-)
-
-// digestReviewRows is the Go form of the SQL review digest: the hex SHA-256
-// of the rows in byte order, joined by reviewRowSeparator.
-func digestReviewRows(rows []string) string {
-	if len(rows) == 0 {
-		return ""
-	}
-	sorted := append([]string(nil), rows...)
-	sort.Strings(sorted)
-	sum := sha256.Sum256([]byte(strings.Join(sorted, reviewRowSeparator)))
-	return hex.EncodeToString(sum[:])
 }
 
 // loadReviewInput reads the cutover review input of one gateway. The services

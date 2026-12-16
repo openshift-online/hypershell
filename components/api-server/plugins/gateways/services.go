@@ -218,6 +218,14 @@ func (h *gatewayGRPCHandler) SyncServices(ctx context.Context, req *pb.SyncServi
 				}
 			}
 		}
+		if req.GetPageIndex() == pages-1 && pages > 1 {
+			// A policy change may have landed between the pages of this
+			// upload (a non-final page keeps the inventory connected). The
+			// access of every staged item is decided again from the
+			// policies stored now, so a revoked public grant is never
+			// written back (OSG-SVCX-14).
+			restagePolicies(staged, policies)
+		}
 		data, err := json.Marshal(staged)
 		if err != nil {
 			return err
@@ -531,6 +539,22 @@ func changePolicy(w http.ResponseWriter, r *http.Request, conn *gorm.DB, id, ser
 	default:
 		w.WriteHeader(http.StatusAccepted)
 		_ = json.NewEncoder(w).Encode(result)
+	}
+}
+
+// restagePolicies sets the access of each staged item from the current public
+// grants. Applied stays true only when the public access the controller
+// reported for the item matches the new decision; the reported value is
+// recovered from the staged access and applied flag.
+func restagePolicies(staged []serviceItem, policies map[string]string) {
+	for i, v := range staged {
+		reported := (v.Access == "public") == v.Applied
+		public := policies[v.Host] == v.Version
+		staged[i].Access = "authenticated"
+		if public {
+			staged[i].Access = "public"
+		}
+		staged[i].Applied = reported == public
 	}
 }
 

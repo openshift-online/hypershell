@@ -21,9 +21,17 @@ describe("serviceSearchExpression", () => {
   });
 
   it("shortens long text to keep the request URL under 2 KiB", () => {
-    const expression = serviceSearchExpression("%".repeat(256));
-    const encoded = encodeURIComponent(expression ?? "");
+    for (const char of ["%", "'", "(", "!", "a", "\u{1F600}"]) {
+      const expression = serviceSearchExpression(char.repeat(256));
+      const encoded = new URLSearchParams({ search: expression ?? "" });
+      expect(expression).toBeDefined();
+      expect(encoded.toString().length).toBeLessThanOrEqual(1600);
+    }
+  });
+
+  it("never splits a character when it shortens the text", () => {
+    const expression = serviceSearchExpression("a" + "\u{1F600}".repeat(200));
     expect(expression).toBeDefined();
-    expect(encoded.length).toBeLessThanOrEqual(1600);
+    expect(() => encodeURIComponent(expression ?? "")).not.toThrow();
   });
 });

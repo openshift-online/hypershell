@@ -457,7 +457,7 @@ it("states how many sandboxes needing a restart are not listed", async () => {
   ).toBeTruthy();
 });
 
-// Verifies: OSG-SVXT-02.08
+// Verifies: OSG-SVXT-02.10
 it("states the total of a cut restart list in the cutover review", async () => {
   api.list.mockResolvedValue(
     legacySnapshot({

@@ -16,6 +16,9 @@ import (
 const (
 	DefaultSize = 20
 	MaxSize     = 100
+	// MaxPage keeps the row offset of every page within the range the data
+	// store accepts.
+	MaxPage = 10_000_000
 )
 
 // OrderTerm is one validated orderBy term.
@@ -57,8 +60,8 @@ func Parse(q url.Values, spec Spec) (Query, *errors.ServiceError) {
 	out := Query{Page: 1, Size: DefaultSize}
 	if raw, ok := q["page"]; ok && len(raw) > 0 {
 		n, err := strconv.Atoi(strings.TrimSpace(raw[0]))
-		if err != nil || n < 1 {
-			return out, errors.Validation("page must be an integer of 1 or greater")
+		if err != nil || n < 1 || n > MaxPage {
+			return out, errors.Validation("page must be an integer from 1 to %d", MaxPage)
 		}
 		out.Page = n
 	}

@@ -2,9 +2,12 @@ package gateways
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -200,7 +203,7 @@ func reviewInputOf(items []serviceItem, missing []supervisor) reviewInput {
 
 // The review lists at most the first 100 sandboxes that need a restart and
 // reports the full number only when the list is cut (STD-API-01).
-// Verifies: OSG-SVXT-02.03
+// Verifies: OSG-SVXT-02.10, STD-API-01.02
 func TestCutoverReviewBoundsRestartRequired(t *testing.T) {
 	legacy := serviceRoutingLegacy
 	rec := inventoryRecord{Routing: &legacy}
@@ -215,4 +218,24 @@ func TestCutoverReviewBoundsRestartRequired(t *testing.T) {
 	if got := rec.cutoverReview(reviewInput{Restart: names[:2], RestartTotal: 2}); got.RestartRequiredTotal != 0 {
 		t.Fatalf("total set for a complete list: %d", got.RestartRequiredTotal)
 	}
+}
+
+// reviewRowSeparator and reviewFieldSeparator join the rows of the SQL review
+// digest (chr(30) and chr(31) in loadReviewInput); text cannot hold NUL.
+const (
+	reviewRowSeparator   = "\x1e"
+	reviewFieldSeparator = "\x1f"
+)
+
+// digestReviewRows is the Go form of the SQL review digest in
+// loadReviewInput: the hex SHA-256 of the rows in byte order, joined by
+// reviewRowSeparator.
+func digestReviewRows(rows []string) string {
+	if len(rows) == 0 {
+		return ""
+	}
+	sorted := append([]string(nil), rows...)
+	sort.Strings(sorted)
+	sum := sha256.Sum256([]byte(strings.Join(sorted, reviewRowSeparator)))
+	return hex.EncodeToString(sum[:])
 }

@@ -79,7 +79,7 @@ func TestReviewNamesTheReasonOfAStalledCutover(t *testing.T) {
 
 // A review cut at 100 names states the full number and how many are not
 // listed (STD-API-01).
-// Verifies: OSG-SVXT-02.08
+// Verifies: OSG-SVXT-02.10
 func TestReviewStatesTheTotalOfACutRestartList(t *testing.T) {
 	var b strings.Builder
 	review := &Review{Allowed: true, Version: "v", RestartRequired: []string{"a", "b"}, RestartRequiredTotal: 120}
