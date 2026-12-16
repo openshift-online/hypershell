@@ -2021,29 +2021,22 @@ describe("gateway CI trusts adapter", () => {
     [403, "denied"],
     [404, "not-found"],
     [503, "unavailable"],
-  ] as const)(
-    "maps a %s Repository read to %s",
-    async (statusCode, kind) => {
-      const adapter = createGatewayControlPlaneAdapter(
-        gatewayApiFactory,
-        () => ({
-          request: () => Promise.reject(sdkError(statusCode)),
-        }),
-      );
+  ] as const)("maps a %s Repository read to %s", async (statusCode, kind) => {
+    const adapter = createGatewayControlPlaneAdapter(gatewayApiFactory, () => ({
+      request: () => Promise.reject(sdkError(statusCode)),
+    }));
 
-      const failure: unknown = await adapter
-        .getRepositoryLinkContext?.("R1", context)
-        .catch((error: unknown) => error);
+    const failure: unknown = await adapter
+      .getRepositoryLinkContext?.("R1", context)
+      .catch((error: unknown) => error);
 
-      expect(failure).toBeInstanceOf(GatewayOperationError);
-      expect(failure).toMatchObject({ kind });
-    },
-  );
+    expect(failure).toBeInstanceOf(GatewayOperationError);
+    expect(failure).toMatchObject({ kind });
+  });
 
   it("omits the CI trust operations without a policy transport", () => {
     expect("listCiTrusts" in controlPlane).toBe(false);
     expect("createCiTrust" in controlPlane).toBe(false);
     expect("getRepositoryLinkContext" in controlPlane).toBe(false);
   });
-
 });

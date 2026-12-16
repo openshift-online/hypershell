@@ -125,14 +125,13 @@ export const someImportedResources: RepositoryImportedResources = {
  * remote base or a generator), so each name links to the import root
  * (WEB-REPO-15.07, WEB-UIEX-10.02).
  */
-export const importedResourcesWithoutSourceFile: RepositoryImportedResources =
-  {
-    ...someImportedResources,
-    sources: someImportedResources.sources.map((source) => ({
-      ...source,
-      sourcePath: "",
-    })),
-  };
+export const importedResourcesWithoutSourceFile: RepositoryImportedResources = {
+  ...someImportedResources,
+  sources: someImportedResources.sources.map((source) => ({
+    ...source,
+    sourcePath: "",
+  })),
+};
 
 /**
  * The reason of a refused delete of `payments`. The API gives the same text

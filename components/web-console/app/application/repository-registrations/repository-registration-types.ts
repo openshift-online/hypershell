@@ -97,8 +97,7 @@ export interface RepositoryPullRequest {
 
 /** The Kinds that `imported_resources.sources` names (PLAT-DATA-46). */
 export type RepositoryImportedResourceKind =
-  | "Gateway"
-  | "PlatformServiceAccount";
+  "Gateway" | "PlatformServiceAccount";
 
 /**
  * The declaration of one listed imported resource (PLAT-DATA-46, PLAT-DATA-11

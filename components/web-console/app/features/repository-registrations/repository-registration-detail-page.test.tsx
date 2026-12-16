@@ -714,7 +714,9 @@ describe("RepositoryRegistrationDetailPage", () => {
     );
     renderPage();
     expect(
-      await screen.findByText(/The owners are listed in the registration file/u),
+      await screen.findByText(
+        /The owners are listed in the registration file/u,
+      ),
     ).toBeTruthy();
     expect(screen.getByText(".hypershell/registration.yaml")).toBeTruthy();
     const viewLink = screen.getByRole("link", {

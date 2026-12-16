@@ -77,9 +77,8 @@ describe("RepositorySourceFile", () => {
   it("shows only the links that the function returns", () => {
     renderLinks({ ...fileLinks, editUrl: null });
 
-    expect(
-      screen.getAllByRole("link").map((link) => link.textContent),
-    ).toEqual(["View file"]);
+    const links = screen.getAllByRole("link");
+    expect(links.map((link) => link.textContent)).toEqual(["View file"]);
   });
 
   // Verifies: WEB-UIEX-10.02
