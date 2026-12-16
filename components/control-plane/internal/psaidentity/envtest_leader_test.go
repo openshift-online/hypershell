@@ -170,7 +170,7 @@ func TestEnvtestOnlyLeaderRunsReconciler(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Items) != 1 || !Matches(&list.Items[0], testID) {
+	if len(list.Items) != 1 || !matches(&list.Items[0], testID) {
 		t.Fatalf("want one matching ServiceAccount, got %d", len(list.Items))
 	}
 }

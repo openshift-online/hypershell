@@ -346,15 +346,16 @@ rules:
   path: ".hypershell/execute-sdlc/hosted-keys.sh"
   reason: "Runner-side staging reads the site's public tenant_info cloud ID; secret values are written only to mode-0600 files and never transmitted or printed."
 
-# Retried keyless exchange shared by gateway creation and teardown (PR #1309).
+# Retried CI token broker exchange shared by hosted Fullsend and the CI federation
+# test workflows (PLAT-CITR-22; replaces keyless-exchange.sh of PR #1309).
 - id: "PE3"
-  path: ".hypershell/execute-sdlc/keyless-exchange.sh"
-  reason: "Workflow-side keyless exchange: mints the job's own GitHub OIDC token and exchanges it at the platform Keycloak; the access token is masked, written only to a mode-0600 file, and never printed or sent elsewhere."
+  path: ".hypershell/execute-sdlc/ci-broker-exchange.sh"
+  reason: "Workflow-side broker exchange: mints the job's own GitHub OIDC token and posts it to the HyperShell CI token broker; the access token is masked, written only to a mode-0600 file, and never printed or sent elsewhere."
 - id: "E1"
-  path: ".hypershell/execute-sdlc/keyless-exchange.sh"
-  reason: "Sends the job's own OIDC token only to GitHub's OIDC endpoint and the platform Keycloak token endpoint, both set by the workflow; no other destination and no repository data leave the runner."
+  path: ".hypershell/execute-sdlc/ci-broker-exchange.sh"
+  reason: "Sends the job's own OIDC token only to GitHub's OIDC endpoint and the HyperShell CI token broker on the API URL the workflow sets; no other destination and no repository data leave the runner."
 - id: "PE2"
-  path: ".hypershell/execute-sdlc/keyless-exchange.sh"
-  reason: "Obtaining a short-lived access token is the purpose of the keyless exchange; the token is masked, kept in a mode-0600 file, and grants only what the platform federation gives the workflow identity."
+  path: ".hypershell/execute-sdlc/ci-broker-exchange.sh"
+  reason: "Obtaining a short-lived access token is the purpose of the broker exchange; the token is masked, kept in a mode-0600 file, and grants only what the trust or service account gives the workflow identity."
 
 fingerprints: []

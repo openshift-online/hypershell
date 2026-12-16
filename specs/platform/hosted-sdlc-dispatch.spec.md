@@ -72,6 +72,7 @@ Fullsend agents for this repository. It SHALL subscribe to:
 | Trigger | Purpose |
 |---------|---------|
 | `issues`: `labeled`, `reopened` | Phase routing (SDLC-HOST-03) |
+| `issues`: `unlabeled` | Human unblock (SDLC-HOST-14), then state routing (SDLC-HOST-03) |
 | `workflow_run` of `Checks` and `Tests`: `completed` | Code-state convergence after CI (SDLC-HOST-04), then state routing (SDLC-HOST-03) |
 | `push` to the default branch | Code-state convergence for conflicts caused by base movement (SDLC-HOST-04), then state routing (SDLC-HOST-03) |
 | `schedule` | Sweep (SDLC-HOST-06) |
@@ -156,7 +157,7 @@ labels.
   `reconcile` (scheduled separately, SDLC-HOST-10), less the agents held by
   failure backoff (SDLC-HOST-06) or by an attempt claim (SDLC-HOST-13), is the
   item's agent set.
-- **Native label events.** For a native `issues` label event, the workflow
+- **Native label events.** For a native `issues.labeled` event, the workflow
   SHALL pass the native event to `fullsend dispatch` through its GitHub Actions
   event input driver, so Fullsend normalizes the actor, labels and transition
   itself. While the event's label is still on the item, the native route and
@@ -166,10 +167,10 @@ labels.
   claims (SDLC-HOST-13) SHALL hold the native route's agents as they hold the
   state route's, so a label event queued behind a run that already attempted
   the agent does not start it again at once.
-- **Sweeps, operator runs, CI completion and default-branch pushes** SHALL use
-  the state route. For CI completion, default-branch pushes and sweeps, the
-  run first converges the item's code state (SDLC-HOST-04) and then routes the
-  labels that result.
+- **Sweeps, operator runs, human unblock events (SDLC-HOST-14), `reopened`
+  events, CI completion and default-branch pushes** SHALL use the state route.
+  For CI completion, default-branch pushes and sweeps, the run first converges
+  the item's code state (SDLC-HOST-04) and then routes the labels that result.
 
 For each selected review or implementation agent, the workflow SHALL resolve
 the item's linked pull request with the local dispatcher's rule (SDLC-LOC: the
@@ -324,10 +325,14 @@ outcome, run URL, and the item's phase labels at launch. A later attempt of
 the same agent SHALL be held by every route (SDLC-HOST-03) for a backoff period, which
 doubles with each consecutive failure starting at one sweep interval. When an
 agent reaches `FULLSEND_MAX_FAILURES` consecutive failures on an item, with no
-successful phase transition since the first of them, the workflow SHALL apply
-`agent/blocked` and post a comment that names the failures and links their
-runs. A successful phase transition SHALL reset the count. Failure markers
-SHALL NOT count as review rejections.
+successful phase transition and no removal of `agent/blocked` since the first
+of them, the workflow SHALL apply `agent/blocked` and post a comment that names
+the failures and links their runs. A successful phase transition, or the most
+recent removal of `agent/blocked` from the item, SHALL reset the count and end
+the backoff. This is the counting rule SDLC-HOOK-12 uses for review
+rejections, so a person who removes `agent/blocked` after fixing the cause gets
+a new attempt at once (SDLC-HOST-14). Failure markers SHALL NOT count as review
+rejections.
 
 #### Scenario: SDLC-HOST-06.01 -- Crashed run is retried
 
@@ -341,6 +346,14 @@ SHALL NOT count as review rejections.
 - WHEN the third failure is recorded
 - THEN the item SHALL carry `agent/blocked`
 - AND a comment SHALL link the three failed runs
+
+#### Scenario: SDLC-HOST-06.03 -- Removing the block ends the backoff
+
+- GIVEN an item that SDLC-HOST-06.02 blocked after three failed `code-review` attempts
+- WHEN a person removes `agent/blocked` and a run routes the item
+- THEN failure backoff SHALL NOT hold `code-review`
+- AND the run SHALL start `code-review` when the item's labels require it
+- AND a later failure SHALL count as the first consecutive failure
 
 ### Requirement: SDLC-HOST-07 -- Role-scoped GitHub App identities
 
@@ -605,7 +618,8 @@ gateway. Every run SHALL write a step summary listing each considered item,
 the reason it was skipped or the agents selected, the gateway created (if
 any), and each agent's outcome. For each item, the summary SHALL also show the
 kind of trigger that started the item's run (`event` for a native label event,
-`state` for a sweep, operator run or other issue event, `refresh` for a CI
+`state` for a sweep, operator run or other issue event, including a human
+unblock event (SDLC-HOST-14), `refresh` for a CI
 completion or default-branch push), the item labels the run read when it
 selected agents, and each agent it chose or the reason it chose none.
 Credentials SHALL never appear in logs, summaries, matrix data or job outputs.
@@ -729,3 +743,82 @@ and the group keeps two runs for one item from executing at once.
 - WHEN the job's always-run steps execute
 - THEN the attempt's claim SHALL record the outcome `interrupted`
 - AND a failure marker for `code-implementation` SHALL be recorded on the item
+
+### Requirement: SDLC-HOST-14 -- Human unblock starts a run
+
+A person unblocks a work item by removing a label: `agent/blocked` after a
+decision, or `agent/needs-input` after an answer. The workflow SHALL treat that
+removal as a trigger, so the phase that the item's labels now require starts
+without waiting for the sweep (SDLC-HOST-06).
+
+An `issues.unlabeled` event SHALL proceed to planning only when both of these
+are true:
+
+1. the removed label (`github.event.label.name`) is `agent/blocked` or
+   `agent/needs-input`; and
+2. the event's sender is a user account (`github.event.sender.type` is
+   `User`).
+
+The workflow SHALL evaluate both conditions in the `plan` job's `if:`, so any
+other `unlabeled` event ends with the job skipped, before a runner step runs,
+the `fullsend` environment is entered, or a credential is read. The `plan`
+command SHALL apply the same two conditions to the event it reads, and SHALL
+select no item for an `unlabeled` event that does not meet them.
+
+A removal by a GitHub App, including the role Apps (SDLC-HOST-07), SHALL start
+no run. The transition contract only adds `agent/blocked` and never removes it
+(SDLC-HOOK-12), and a transition that advances a phase adds a phase label,
+which starts a run through `issues.labeled` (SDLC-HOST-03). The next sweep
+routes any other App-made change.
+
+The removal SHALL NOT change authorization. The run SHALL apply SDLC-HOST-02
+unchanged, so the item must still carry `FULLSEND_SCOPE` and an `agent/allowed`
+grant by a human writer. The workflow SHALL NOT check the permission of the
+person who removed the label: removing a label already needs triage access to
+the repository, and the sweep would route the same live labels. The event only
+shortens the delay. The run SHALL route the item's live labels by state
+(SDLC-HOST-03), report the trigger kind `state` (SDLC-HOST-11), and execute in
+the item's serialized concurrency group (SDLC-HOST-05).
+
+#### Scenario: SDLC-HOST-14.01 -- Removing agent/blocked starts the next phase
+
+- GIVEN an authorized, scoped issue labeled `agent/workable` and `agent/blocked`
+- AND no failure backoff or attempt claim holds `spec-implementation`
+- WHEN a maintainer removes `agent/blocked`
+- THEN a workflow run SHALL plan the issue with the trigger kind `state`
+- AND it SHALL select and start `spec-implementation` without waiting for the sweep
+
+#### Scenario: SDLC-HOST-14.02 -- Removing agent/needs-input starts triage again
+
+- GIVEN an authorized, scoped issue whose only phase label is `agent/needs-input`
+- WHEN a person adds the requested information and removes `agent/needs-input`
+- THEN a workflow run SHALL select and start `triage` without waiting for the sweep
+
+#### Scenario: SDLC-HOST-14.03 -- Removing another label starts nothing
+
+- GIVEN an authorized, scoped issue
+- WHEN a person removes `bug`, or removes an `agent/*` label other than `agent/blocked` and `agent/needs-input`
+- THEN the `plan` job SHALL be skipped by its `if:`, with no step run and no credential read
+- AND the `plan` command, given the same event, SHALL select no item
+
+#### Scenario: SDLC-HOST-14.04 -- Removal by a GitHub App starts nothing
+
+- GIVEN an issue labeled `agent/blocked`
+- WHEN a GitHub App removes `agent/blocked`, so the event's sender type is `Bot`
+- THEN the `plan` job SHALL be skipped by its `if:`
+- AND the `plan` command, given the same event, SHALL select no item
+- AND the next sweep SHALL route the item's live labels
+
+#### Scenario: SDLC-HOST-14.05 -- Unauthorized item stays inert
+
+- GIVEN an issue labeled `agent/blocked` that lacks `agent/allowed` or the `FULLSEND_SCOPE` label
+- WHEN a person removes `agent/blocked`
+- THEN the run SHALL skip the item as SDLC-HOST-02 requires
+- AND no gateway SHALL be created
+
+#### Scenario: SDLC-HOST-14.06 -- Unblock while another run is pending
+
+- GIVEN an active run for an item and a pending sweep run for the same item
+- WHEN a person removes `agent/needs-input` from the item
+- THEN the unblock run SHALL replace the pending run, and the active run SHALL NOT be canceled
+- AND the run that executes SHALL route the item's live labels (SDLC-HOST-03, SDLC-HOST-05)
