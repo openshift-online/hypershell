@@ -8,8 +8,7 @@ import {
   type SandboxServiceWorkflowDependencies,
 } from "./sandbox-service-workflow";
 
-export interface SandboxServiceOperationDependencies
-  extends SandboxServiceWorkflowDependencies {
+export interface SandboxServiceOperationDependencies extends SandboxServiceWorkflowDependencies {
   controlPlane: SandboxServiceControlPlane;
 }
 
