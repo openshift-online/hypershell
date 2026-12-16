@@ -174,11 +174,14 @@ func (d *sqlGatewayDao) Replace(ctx context.Context, gateway *Gateway) (*Gateway
 		db.MarkForRollback(ctx, err)
 		return nil, err
 	}
-	// Revoke grants and drop a pending restart in the same transaction when
-	// exposure turns off, even if it is turned back on before the next
-	// controller heartbeat.
+	// Revoke grants in the same transaction when exposure turns off, even if
+	// it is turned back on before the next controller heartbeat. A restart
+	// that may already have stopped its sandbox (restarting, starting or
+	// verifying) keeps its operation ID and reviewed version so the controller
+	// still starts the sandbox it stopped (OSG-SVCX-17.03). Only an
+	// undispatched (queued) or finished restart is dropped.
 	if gateway.ServiceDiscoveryEnabled != nil && !*gateway.ServiceDiscoveryEnabled {
-		if err := g2.Exec("UPDATE gateway_services SET items='[]', supervisors='[]', restart='{}', connected=false WHERE gateway_id=?", gateway.ID).Error; err != nil {
+		if err := g2.Exec(disableExposureSQL, gateway.ID).Error; err != nil {
 			db.MarkForRollback(ctx, err)
 			return nil, err
 		}
@@ -199,6 +202,12 @@ func (d *sqlGatewayDao) Replace(ctx context.Context, gateway *Gateway) (*Gateway
 	}
 	return gateway, nil
 }
+
+// disableExposureSQL revokes the inventory and public grants of one gateway
+// and keeps only a restart whose stop may already have been dispatched.
+const disableExposureSQL = `UPDATE gateway_services SET items='[]', supervisors='[]', connected=false,
+ restart = CASE WHEN restart::jsonb->>'state' IN ('restarting','starting','verifying') THEN restart ELSE '{}' END
+ WHERE gateway_id=?`
 
 // Delete soft-deletes the gateway row and, in the same transaction, deletes
 // the gateway's platform gateway policy rollout entries from every policy

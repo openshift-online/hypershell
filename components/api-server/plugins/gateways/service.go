@@ -294,6 +294,19 @@ func (s *sqlGatewayService) Replace(ctx context.Context, gateway *Gateway) (*Gat
 	if svcErr := enforceGatewayCredentialDriverUpdateSemantics(current, gateway); svcErr != nil {
 		return nil, svcErr
 	}
+	// An owner/admin exposure PATCH changes the setting only when it differs
+	// from the value stored under this lock. Deciding here, not from the
+	// handler's earlier read, keeps concurrent PATCHes from skipping the
+	// generation increment, the grant and restart cleanup, or the opt-out
+	// (OSG-SVCX-03, OSG-SVXT-04). The DAO advances
+	// service_exposure_generation in SQL.
+	if ctx.Value(serviceManagerKey{}) == true {
+		changed := gateway.ServiceDiscoveryEnabled != nil && !boolPtrEq(current.ServiceDiscoveryEnabled, gateway.ServiceDiscoveryEnabled)
+		if gateway.ServiceDiscoveryEnabled == nil {
+			gateway.ServiceDiscoveryEnabled = current.ServiceDiscoveryEnabled
+		}
+		ctx = context.WithValue(ctx, exposureChangedKey{}, changed)
+	}
 	newGeneration := current.Generation
 	if desiredStateChanged(current, gateway) {
 		newGeneration = current.Generation + 1

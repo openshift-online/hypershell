@@ -374,14 +374,13 @@ func (h gatewayHandler) Patch(w http.ResponseWriter, r *http.Request) {
 				}
 				// The change is desired state: accept it while the controller
 				// is offline and show it as pending (OSG-SVCX-02.04).
+				// Whether the setting changes is decided by the service under
+				// the gateway's advisory lock against the stored value, so
+				// concurrent PATCHes cannot skip an increment or an opt-out
+				// (OSG-SVCX-03, OSG-SVXT-04).
 				ctx = context.WithValue(ctx, serviceManagerKey{}, true)
-				if !boolPtrEq(found.ServiceDiscoveryEnabled, patch.ServiceDiscoveryEnabled) {
-					enabled := *patch.ServiceDiscoveryEnabled
-					found.ServiceDiscoveryEnabled = &enabled
-					// The DAO advances service_exposure_generation in SQL so
-					// concurrent changes never lose an increment.
-					ctx = context.WithValue(ctx, exposureChangedKey{}, true)
-				}
+				enabled := *patch.ServiceDiscoveryEnabled
+				found.ServiceDiscoveryEnabled = &enabled
 			}
 			if patch.TargetBundle != nil {
 				if h.callerIsPlatformAdmin(ctx) {

@@ -158,3 +158,67 @@ func TestSupervisorRestartAdmission(t *testing.T) {
 	Expect(list.Restart.GetState()).To(Equal("ready"))
 	Expect(submit()).To(Equal(409))
 }
+
+// Turning exposure off while a restart has already stopped its sandbox keeps
+// the operation, with the same operation ID and reviewed version, until the
+// controller reports it ready or failed. A restart that was never dispatched
+// is dropped (review finding 1).
+//
+// Verifies: OSG-SVCX-17.03
+func TestDisableExposureKeepsDispatchedRestart(t *testing.T) {
+	h, client := test.RegisterIntegration(t)
+	ctx := h.NewAuthenticatedContext(h.NewRandAccount())
+	cp, cluster := newControlPlaneGatewayClient(t, h)
+	api := client.DefaultAPI
+	for _, phase := range []string{"queued", "restarting", "starting", "verifying"} {
+		created, err := cp.CreateGateway(t.Context(), &pb.CreateGatewayRequest{Name: "restart-off-" + phase, ClusterId: cluster})
+		Expect(err).NotTo(HaveOccurred())
+		id := created.Gateway.Metadata.Id
+		report := &pb.SyncServicesRequest{Namespace: created.Gateway.Namespace, Connected: true, ExposureState: "enabled", ObservedExposureGeneration: 1, MissingListeners: []*pb.SupervisorRestart{{Sandbox: "demo", Version: "observed", RestartAllowed: true}}}
+		sync := func() *pb.SyncServicesResponse {
+			resp, err := cp.SyncServices(t.Context(), report)
+			Expect(err).NotTo(HaveOccurred())
+			return resp
+		}
+		sync()
+		_, resp, _ := api.RestartServiceSandbox(ctx, id).ServiceRestartRequest(openapi.ServiceRestartRequest{Sandbox: "demo", Version: "observed", Confirm: true}).Execute()
+		Expect(resp.StatusCode).To(Equal(202), "phase %s", phase)
+		var operation string
+		if phase != "queued" {
+			cmd := sync().Restart
+			Expect(cmd).NotTo(BeNil(), "phase %s", phase)
+			operation = cmd.Operation
+			if phase != "restarting" {
+				report.Result = &pb.SupervisorRestart{Sandbox: "demo", Version: "observed", State: phase, Operation: operation}
+				Expect(sync().Restart.State).To(Equal(phase))
+			}
+		}
+
+		off, _, err := api.UpdateGateway(ctx, id).GatewayPatchRequest(openapi.GatewayPatchRequest{ServiceDiscoveryEnabled: openapi.PtrBool(false)}).Execute()
+		Expect(err).NotTo(HaveOccurred())
+		// The controller applies the disable and reports the gateway inactive
+		// with no prior result.
+		report.Connected = false
+		report.ExposureState = "disabled"
+		report.ObservedExposureGeneration = off.GetServiceExposureGeneration()
+		report.MissingListeners = nil
+		report.Result = nil
+		cmd := sync().Restart
+		if phase == "queued" {
+			Expect(cmd).To(BeNil(), "an undispatched restart must not run after the opt-out")
+			continue
+		}
+		Expect(cmd).NotTo(BeNil(), "phase %s: the stopped sandbox must still be started", phase)
+		Expect(cmd.Operation).To(Equal(operation), "phase %s", phase)
+		Expect(cmd.Sandbox).To(Equal("demo"))
+		Expect(cmd.Version).To(Equal("observed"))
+		Expect(cmd.State).To(Equal(phase))
+		// A repeated inactive heartbeat keeps returning the same operation.
+		Expect(sync().GetRestart().GetOperation()).To(Equal(operation))
+		// The controller completes the restart it started.
+		report.Result = &pb.SupervisorRestart{Sandbox: "demo", Version: "observed", State: "ready", Operation: operation}
+		Expect(sync().Restart).To(BeNil(), "phase %s", phase)
+		report.Result = nil
+		Expect(sync().Restart).To(BeNil(), "phase %s", phase)
+	}
+}

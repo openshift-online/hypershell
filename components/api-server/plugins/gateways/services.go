@@ -227,6 +227,12 @@ func (h *gatewayGRPCHandler) SyncServices(ctx context.Context, req *pb.SyncServi
 			// The snapshot is complete: replace the inventory atomically.
 			update["seen"] = now
 			update["items"] = string(data)
+			if !active && len(policies) > 0 {
+				// Losing authoritative state revokes every public grant
+				// (OSG-SVCX-14); a reconnect restores sign-in, never public
+				// access. Record the revocation so it is auditable.
+				slog.InfoContext(ctx, "Revoked public service access grants: inventory not active", "gateway_id", gw.ID, "grants", len(policies), "connected", req.Connected, "exposure_wanted", wanted)
+			}
 			update["staged"] = "[]"
 			update["connected"] = active
 			missing, action, err := syncRestarts(row, req, active, &reply, now)
@@ -236,8 +242,10 @@ func (h *gatewayGRPCHandler) SyncServices(ctx context.Context, req *pb.SyncServi
 			update["supervisors"] = missing
 			update["restart"] = action
 		} else {
+			// A non-final page leaves the last complete snapshot and its
+			// connected flag in place, so a multi-page upload does not show
+			// the gateway unavailable or refuse policy changes meanwhile.
 			update["snapshot_id"] = snapshotCursor(req, pages, req.GetPageIndex()+1, gw.ServiceExposureGeneration)
-			update["connected"] = false
 			update["staged"] = string(data)
 		}
 		return tx.Table("gateway_services").Where("gateway_id = ?", gw.ID).Updates(update).Error
