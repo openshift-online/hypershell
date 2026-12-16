@@ -138,3 +138,23 @@ func TestFieldPolicyTargetBundleNeedsPlatformAdmin(t *testing.T) {
 		t.Fatalf("platform:admin target_bundle change rejected: %v", err)
 	}
 }
+
+// enable_sandbox_updates is checked before the control-plane bypass, exactly
+// like target_bundle: only a request marked as a platform:admin caller may
+// change it, for every writer class.
+// Verifies: SEC-RBAC-36.04, SEC-RBAC-36.05, PLAT-DATA-48.05
+func TestFieldPolicyEnableSandboxUpdatesNeedsPlatformAdmin(t *testing.T) {
+	off, on := false, true
+	stored := &Gateway{Name: "gw", ClusterId: "c1", EnableSandboxUpdates: &off}
+	changed := &Gateway{Name: "gw", ClusterId: "c1", EnableSandboxUpdates: &on}
+	for _, kind := range []rbac.GatewayWriterKind{rbac.GatewayWriterUser, rbac.GatewayWriterImport, rbac.GatewayWriterControlPlane} {
+		err := enforceGatewayFieldPolicyUpdate(context.Background(), kind, stored, changed)
+		assertFieldPolicy(t, err, "enable_sandbox_updates")
+		if err := enforceGatewayFieldPolicyUpdate(context.Background(), kind, stored, stored); err != nil {
+			t.Fatalf("%s resend of stored enable_sandbox_updates rejected: %v", kind, err)
+		}
+	}
+	if err := enforceGatewayFieldPolicyUpdate(withEnableSandboxUpdatesWriter(context.Background()), rbac.GatewayWriterUser, stored, changed); err != nil {
+		t.Fatalf("platform:admin enable_sandbox_updates change rejected: %v", err)
+	}
+}

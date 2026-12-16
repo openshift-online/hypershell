@@ -75,6 +75,14 @@ type Gateway struct {
 	// Desired state, writable by platform:admin only; the control plane applies
 	// it only when the bundle (without the token) is its own.
 	TargetBundle *string `json:"target_bundle"`
+	// EnableSandboxUpdates opts this gateway in to OpenShell's in-place sandbox
+	// updates (openshell.v1.SandboxUpdates/UpdateSandbox), letting a caller that
+	// already holds sandbox:write on a stopped sandbox change its workload image,
+	// command, environment overrides, labels, and annotations together
+	// (data-model.spec.md PLAT-DATA-48; openshell-gateway.spec.md OSG-CORE-23).
+	// Desired state, writable by platform:admin only; absent or false keeps
+	// OpenShell's disabled default. A change rolls exactly this gateway.
+	EnableSandboxUpdates *bool `json:"enable_sandbox_updates"`
 	// DeployedBundle names the control-plane build that ran the last successful
 	// provisioning pass (PLAT-DATA-34). Control-plane-observed; never advances
 	// generation.

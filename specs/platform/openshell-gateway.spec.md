@@ -612,6 +612,7 @@ rendered ConfigMap.
 | `server.defaultRuntimeClassName` | `GATEWAY_SANDBOX_RUNTIME_CLASS`; omitted when unset | `[openshell.gateway].default_runtime_class_name` |
 | `server.workspaceStorageClass` | `GATEWAY_WORKSPACE_STORAGE_CLASS`; omitted when unset (OSG-CORE-22) | Kubernetes driver `workspace_storage_class`, the `storageClassName` of each new sandbox workspace PVC |
 | `gatewayConfig."openshell.drivers.kubernetes".allowed_pod_labels` | `GATEWAY_ALLOWED_POD_LABELS` in every workspace mode, plus an operator gateway's `GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels`; omitted when neither supplies a pattern (OSG-CORE-21) | Kubernetes driver `allowed_pod_labels` |
+| `gatewayConfig."openshell.gateway".enable_sandbox_updates` | Gateway `enable_sandbox_updates`, only when true (OSG-CORE-23) | `[openshell.gateway]` `enable_sandbox_updates`, gating `openshell.v1.SandboxUpdates/UpdateSandbox` |
 | `server.drivers.kubernetes.workspaceMode` | Gateway `workspace_mode` (see OSG-CORE-18) | Kubernetes driver `workspace_mode` |
 | `server.sandboxJwt.gatewayId` | Derived from the namespace, `managed` mode only (see OSG-CORE-18) | Gateway JWT `gateway_id` |
 | `server.oidc.*` | Gateway `oidc` fields (see [`openshell-gateway-oidc.spec.md`](./openshell-gateway-oidc.spec.md)) | `[openshell.gateway.oidc]` section |
@@ -1137,6 +1138,75 @@ HyperShell gateway. The control plane SHALL NOT expose a setting for it.
 - THEN a sandbox created after that upgrade SHALL get a workspace claim with `storageClassName: B`
 - AND the existing workspace claim SHALL keep StorageClass `A` and its data
 
+### Requirement: OSG-CORE-23 -- Per-Gateway Sandbox Updates Opt-In
+
+OpenShell gates the separate `openshell.v1.SandboxUpdates/UpdateSandbox` RPC -
+which changes a stopped sandbox's workload image, command, environment
+overrides, labels, and annotations together - behind
+`[openshell.gateway] enable_sandbox_updates`, disabled by default. The Gateway
+SHALL carry the opt-in as its own `enable_sandbox_updates` boolean
+([`data-model.spec.md`](./data-model.spec.md), PLAT-DATA-48), writable by
+`platform:admin` only (SEC-RBAC-36).
+
+**Rendering.** The control plane SHALL pass the Gateway's opt-in to the chart as
+`gatewayConfig."openshell.gateway".enable_sandbox_updates` - only when the
+Gateway's value is `true`. Absent and `false` SHALL omit the key entirely, so a
+Gateway that never set the field keeps a byte-identical rendered `gateway.toml`
+and does not roll when the feature ships. The chart renders the key into
+`[openshell.gateway]` in `gateway.toml`; the enabled key lets an authenticated,
+authorized caller's `UpdateSandbox` call through, where a disabled gateway
+returns `FAILED_PRECONDITION` ("sandbox updates are disabled; complete the
+compatible deployment rollout before activating them").
+
+**Rollout.** Enabling the flag is an operator attestation that the Gateway's
+deployment uniformly supports OpenShell's image-update protocol
+(`openshell.compute.update-sandbox-configuration`, gateway membership
+sandbox-update protocol 1). In HyperShell each Gateway has its own provisioned
+PostgreSQL database and a single-replica Deployment, the controller pins the
+gateway, supervisor, and sandbox runtime images to the same OpenShell build
+(`OPENSHELL_TAG`), and the opt-in's own generation bump rolls exactly that
+Gateway's pod (the rendered configuration checksum changes), retiring the
+previous process. OpenShell still fails closed at mutation time when a live
+gateway membership record does not advertise sandbox-update protocol 1. The
+attestation therefore concerns Gateways pinned by `target_bundle` to older
+OpenShell builds: an administrator SHALL enable the field only on Gateways
+running a compatible build.
+
+**Authorization is unchanged.** The RPC keeps its own OpenShell authorization
+(bearer auth, `sandbox:write` scope, workspace user role, active workspace
+membership), and the HyperShell policy interceptor keeps its existing
+fail-closed binding for `openshell.v1.SandboxUpdates/UpdateSandbox`
+(PLAT-PGP-10, PLAT-PGP-11); enabling the opt-in changes neither. Disabling the
+opt-in (`false`) stops new updates; previously accepted updates recover
+automatically on the next start.
+
+#### Scenario: OSG-CORE-23.01 -- An opted-in Gateway renders the key
+
+- GIVEN a Gateway whose `enable_sandbox_updates` is `true`
+- WHEN the control plane reconciles the Gateway
+- THEN the Helm values SHALL carry
+  `gatewayConfig."openshell.gateway".enable_sandbox_updates = true`
+- AND the rendered `gateway.toml` SHALL carry `enable_sandbox_updates = true`
+- AND the Gateway's pod SHALL roll because the rendered configuration checksum
+  changed
+
+#### Scenario: OSG-CORE-23.02 -- An unset Gateway renders nothing
+
+- GIVEN a Gateway whose `enable_sandbox_updates` is absent or `false`
+- WHEN the control plane reconciles the Gateway
+- THEN the Helm values SHALL NOT carry the key
+- AND the rendered `gateway.toml` SHALL NOT carry `enable_sandbox_updates`
+- AND a Gateway whose value was already absent or `false` SHALL NOT roll because
+  of this key
+
+#### Scenario: OSG-CORE-23.03 -- The interceptor registration is unchanged
+
+- GIVEN a Gateway reconciled with `enable_sandbox_updates` true or false
+- WHEN the control plane renders the policy interceptor registration
+- THEN `openshell.v1.SandboxUpdates/UpdateSandbox` SHALL remain bound with
+  failure policy `fail_closed`
+- AND the binding SHALL NOT depend on the opt-in's value
+
 ## Configuration
 
 ### Gateway Resource Schema (Consolidated)
@@ -1164,6 +1234,7 @@ HyperShell gateway. The control plane SHALL NOT expose a setting for it.
 | `routeAddress` | - | - | Read-only. External address populated by the control plane |
 | `dev_build` | No | `false` | Marks this as a dev/branch build. Control plane passes `hypershell.redhat.io/openshell-dev-build` via Helm `podLabels` onto the gateway workload |
 | `dev_build_metadata` | No | - | Dev build provenance (JSONB): `{ref, sha, repo}`. Control plane passes the SHA/ref/repo via Helm `podAnnotations` |
+| `enable_sandbox_updates` | No | `false` | Per-gateway opt-in for OpenShell in-place sandbox updates (`openshell.v1.SandboxUpdates/UpdateSandbox`). Writable by `platform:admin` only through REST PATCH (PLAT-DATA-48, SEC-RBAC-36). Rendered as `gatewayConfig."openshell.gateway".enable_sandbox_updates` only when true (OSG-CORE-23) |
 
 > **Database provisioning:** Gateway databases are provisioned automatically by the control plane as a per-gateway database and login role on the platform's gateway database server, using the admin credential Secret mounted into the controller. The Gateway resource carries no database field and gateway creation performs no database placement. See [`openshell-gateway-database.spec.md`](./openshell-gateway-database.spec.md).
 
@@ -1276,6 +1347,7 @@ Each row names a chart value and the HyperShell input that sets it:
 | `server.workspaceStorageClass` | `GATEWAY_WORKSPACE_STORAGE_CLASS` env var; omitted from values when unset. The chart renders it into `gateway.toml` `workspace_storage_class`, the `storageClassName` of new sandbox workspace PVCs (OSG-CORE-22) | `internal/config/config.go`, `internal/helm/values.go` |
 | `gatewayConfig."openshell.drivers.kubernetes".allowed_pod_labels` | `GATEWAY_ALLOWED_POD_LABELS` env var in every workspace mode, plus an operator gateway's `GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels`; omitted from values when neither is set, so the driver allows no client-settable Pod labels (OSG-CORE-21) | `internal/helm/values.go` |
 | `gatewayConfig."openshell.gateway".mutation_admission_limit_per_caller` | `GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER` env var, default `50000` (OSG-CORE-20) | `internal/config/config.go`, `internal/helm/values.go` |
+| `gatewayConfig."openshell.gateway".enable_sandbox_updates` | `enable_sandbox_updates` field on the Gateway API resource, set only when true (OSG-CORE-23, PLAT-DATA-48) | `internal/gateway/config.go`, `internal/gateway/helm_deploy.go`, `internal/helm/values.go` |
 | `podLabels["hypershell.redhat.io/openshell-dev-build"]` | `Gateway.dev_build`; set only when true | `internal/helm/values.go` |
 | `podAnnotations["hypershell.redhat.io/openshell-dev-build-*"]` | `Gateway.dev_build_metadata.{ref,sha,repo}` | `internal/helm/values.go` |
 | `pkiInitJob.serverDnsNames={...}` | `serverDnsNames` field on the Gateway API resource. When cert-manager is present, the same names also go to `certManager.serverDnsNames`, because the chart then ignores `pkiInitJob.serverDnsNames` | `internal/helm/values.go` |

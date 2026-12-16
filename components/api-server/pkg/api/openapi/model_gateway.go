@@ -58,6 +58,8 @@ type Gateway struct {
 	DeployedBundle *string `json:"deployed_bundle,omitempty"`
 	// Release bundle a platform administrator wants this gateway to run, \"<bundle>[#<token>]\"; the token only forces a reapply, and \"current\" means the controller's own bundle (PLAT-DATA-33). Set through GatewayPatchRequest by platform:admin only.
 	TargetBundle *string `json:"target_bundle,omitempty"`
+	// Whether this gateway accepts OpenShell in-place sandbox updates (openshell.v1.SandboxUpdates/UpdateSandbox), which can change the image, command, environment, labels, and annotations of a stopped sandbox (PLAT-DATA-48, OSG-CORE-23). Absent or false keeps OpenShell's disabled default. Set through GatewayPatchRequest by platform:admin only.
+	EnableSandboxUpdates *bool `json:"enable_sandbox_updates,omitempty"`
 	// JSON-encoded OIDC authentication configuration (auto-populated by Keycloak provisioning)
 	Oidc *string `json:"oidc,omitempty"`
 	// JSON-encoded route configuration; platform-managed, control-plane-only (PLAT-DATA-23). The optional certificate sub-key (an empty object) marks a gateway opted in to dedicated per-gateway certificate provisioning; it is provision-time only and cannot be added, removed, or changed after creation.
@@ -760,6 +762,38 @@ func (o *Gateway) SetTargetBundle(v string) {
 	o.TargetBundle = &v
 }
 
+// GetEnableSandboxUpdates returns the EnableSandboxUpdates field value if set, zero value otherwise.
+func (o *Gateway) GetEnableSandboxUpdates() bool {
+	if o == nil || IsNil(o.EnableSandboxUpdates) {
+		var ret bool
+		return ret
+	}
+	return *o.EnableSandboxUpdates
+}
+
+// GetEnableSandboxUpdatesOk returns a tuple with the EnableSandboxUpdates field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Gateway) GetEnableSandboxUpdatesOk() (*bool, bool) {
+	if o == nil || IsNil(o.EnableSandboxUpdates) {
+		return nil, false
+	}
+	return o.EnableSandboxUpdates, true
+}
+
+// HasEnableSandboxUpdates returns a boolean if a field has been set.
+func (o *Gateway) HasEnableSandboxUpdates() bool {
+	if o != nil && !IsNil(o.EnableSandboxUpdates) {
+		return true
+	}
+
+	return false
+}
+
+// SetEnableSandboxUpdates gets a reference to the given bool and assigns it to the EnableSandboxUpdates field.
+func (o *Gateway) SetEnableSandboxUpdates(v bool) {
+	o.EnableSandboxUpdates = &v
+}
+
 // GetOidc returns the Oidc field value if set, zero value otherwise.
 func (o *Gateway) GetOidc() string {
 	if o == nil || IsNil(o.Oidc) {
@@ -1317,6 +1351,9 @@ func (o Gateway) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.TargetBundle) {
 		toSerialize["target_bundle"] = o.TargetBundle
+	}
+	if !IsNil(o.EnableSandboxUpdates) {
+		toSerialize["enable_sandbox_updates"] = o.EnableSandboxUpdates
 	}
 	if !IsNil(o.Oidc) {
 		toSerialize["oidc"] = o.Oidc

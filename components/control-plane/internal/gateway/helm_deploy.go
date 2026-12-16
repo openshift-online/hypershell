@@ -198,8 +198,9 @@ func newValuesBuilder(
 			Route: helm.RouteConfig{
 				Host: nsConfig.Gateway.Route.Host,
 			},
-			CredentialDriver: convertCredentialDriver(nsConfig.Gateway.CredentialDriver, nsConfig.Name),
-			WorkspaceMode:    nsConfig.Gateway.WorkspaceMode,
+			CredentialDriver:     convertCredentialDriver(nsConfig.Gateway.CredentialDriver, nsConfig.Name),
+			WorkspaceMode:        nsConfig.Gateway.WorkspaceMode,
+			EnableSandboxUpdates: nsConfig.Gateway.EnableSandboxUpdates,
 		},
 		Namespace:                   nsConfig.Name,
 		HasCertManager:              opts.HasCertManager,

@@ -305,8 +305,15 @@ type Gateway struct {
 	// x-hypershell-import-commit-sha metadata of an import write, never from a
 	// request body. Empty for a resource created through the REST API.
 	SourceCommitSha *string `protobuf:"bytes,35,opt,name=source_commit_sha,json=sourceCommitSha,proto3,oneof" json:"source_commit_sha,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// enable_sandbox_updates opts this Gateway in to OpenShell's in-place sandbox
+	// updates (openshell.v1.SandboxUpdates/UpdateSandbox), which can change the
+	// image, command, environment, labels, and annotations of a stopped sandbox
+	// (data-model.spec.md PLAT-DATA-48; openshell-gateway.spec.md OSG-CORE-23).
+	// Set through REST PATCH by platform:admin only; not writable through
+	// UpdateGateway. Absent or false keeps OpenShell's disabled default.
+	EnableSandboxUpdates *bool `protobuf:"varint,36,opt,name=enable_sandbox_updates,json=enableSandboxUpdates,proto3,oneof" json:"enable_sandbox_updates,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *Gateway) Reset() {
@@ -533,6 +540,13 @@ func (x *Gateway) GetSourceCommitSha() string {
 		return *x.SourceCommitSha
 	}
 	return ""
+}
+
+func (x *Gateway) GetEnableSandboxUpdates() bool {
+	if x != nil && x.EnableSandboxUpdates != nil {
+		return *x.EnableSandboxUpdates
+	}
+	return false
 }
 
 type CreateGatewayRequest struct {
@@ -2011,7 +2025,7 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\tplacement\"f\n" +
 	"\x1bCapabilitySelectorPlacement\x12\x1a\n" +
 	"\bselector\x18\x01 \x03(\tR\bselector\x12+\n" +
-	"\x11excluded_selector\x18\x02 \x03(\tR\x10excludedSelector\"\x84\f\n" +
+	"\x11excluded_selector\x18\x02 \x03(\tR\x10excludedSelector\"\xda\f\n" +
 	"\aGateway\x12:\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
@@ -2045,7 +2059,8 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\x0fdedicated_route\x18  \x01(\bH\x11R\x0ededicatedRoute\x88\x01\x01\x12,\n" +
 	"\x0fdeployed_bundle\x18! \x01(\tH\x12R\x0edeployedBundle\x88\x01\x01\x12(\n" +
 	"\rtarget_bundle\x18\" \x01(\tH\x13R\ftargetBundle\x88\x01\x01\x12/\n" +
-	"\x11source_commit_sha\x18# \x01(\tH\x14R\x0fsourceCommitSha\x88\x01\x01B\x0f\n" +
+	"\x11source_commit_sha\x18# \x01(\tH\x14R\x0fsourceCommitSha\x88\x01\x01\x129\n" +
+	"\x16enable_sandbox_updates\x18$ \x01(\bH\x15R\x14enableSandboxUpdates\x88\x01\x01B\x0f\n" +
 	"\r_external_dnsB\v\n" +
 	"\t_tls_modeB\x0f\n" +
 	"\r_service_typeB\t\n" +
@@ -2066,7 +2081,8 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\x10_dedicated_routeB\x12\n" +
 	"\x10_deployed_bundleB\x10\n" +
 	"\x0e_target_bundleB\x14\n" +
-	"\x12_source_commit_sha\"\x9e\x06\n" +
+	"\x12_source_commit_shaB\x19\n" +
+	"\x17_enable_sandbox_updates\"\x9e\x06\n" +
 	"\x14CreateGatewayRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +

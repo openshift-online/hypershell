@@ -47,6 +47,10 @@ type GatewayConfig struct {
 	OIDC                OIDCConfig
 	Route               RouteConfig
 	CredentialDriver    *CredentialDriverConfig
+	// EnableSandboxUpdates is the per-Gateway opt-in for OpenShell's in-place
+	// sandbox updates (PLAT-DATA-48). Nil or false omits the key; true renders
+	// gatewayConfig."openshell.gateway".enable_sandbox_updates (OSG-CORE-23).
+	EnableSandboxUpdates *bool
 	// WorkspaceMode selects how the OpenShell Kubernetes driver maps workspaces
 	// to namespaces (shared/managed/operator). Empty omits the Helm value so the
 	// chart default (shared) applies (legacy gateways). "managed" also derives a
@@ -372,6 +376,16 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 	// builder callers and leaves OpenShell's default.
 	if b.MutationAdmissionLimitPerCaller > 0 {
 		setNestedValue(values, b.MutationAdmissionLimitPerCaller, "gatewayConfig", "openshell.gateway", "mutation_admission_limit_per_caller")
+	}
+
+	// Per-gateway in-place sandbox-update opt-in (OSG-CORE-23, PLAT-DATA-48).
+	// The key is set only when the Gateway opted in: nil and false both omit it,
+	// so a gateway that never set the field keeps a byte-identical rendered
+	// gateway.toml and does not roll. The chart renders the key into
+	// [openshell.gateway] in gateway.toml, which gates the
+	// openshell.v1.SandboxUpdates/UpdateSandbox RPC.
+	if b.Gateway.EnableSandboxUpdates != nil && *b.Gateway.EnableSandboxUpdates {
+		setNestedValue(values, true, "gatewayConfig", "openshell.gateway", "enable_sandbox_updates")
 	}
 
 	// cert-manager configuration

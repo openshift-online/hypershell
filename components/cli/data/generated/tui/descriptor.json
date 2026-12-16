@@ -2743,6 +2743,12 @@
           "type": "string"
         },
         {
+          "property": "enable_sandbox_updates",
+          "label": "ENABLE SANDBOX UPDATES",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
           "property": "external_dns",
           "label": "EXTERNAL DNS",
           "priority": 0,
@@ -5488,6 +5494,12 @@
           "label": "DEPLOYED BUNDLE",
           "priority": 0,
           "type": "string"
+        },
+        {
+          "property": "enable_sandbox_updates",
+          "label": "ENABLE SANDBOX UPDATES",
+          "priority": 0,
+          "type": "boolean"
         },
         {
           "property": "external_dns",
@@ -13792,6 +13804,12 @@
         "required": true,
         "contentType": "application/json",
         "fields": [
+          {
+            "name": "enable_sandbox_updates",
+            "type": "boolean",
+            "required": false,
+            "description": "Opt this gateway in to OpenShell in-place sandbox updates (PLAT-DATA-48, OSG-CORE-23). platform:admin only. false disables them again and rolls the gateway."
+          },
           {
             "name": "name",
             "type": "string",

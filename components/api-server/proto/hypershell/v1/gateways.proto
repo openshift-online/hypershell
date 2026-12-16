@@ -81,6 +81,13 @@ message Gateway {
   // x-hypershell-import-commit-sha metadata of an import write, never from a
   // request body. Empty for a resource created through the REST API.
   optional string source_commit_sha = 35;
+  // enable_sandbox_updates opts this Gateway in to OpenShell's in-place sandbox
+  // updates (openshell.v1.SandboxUpdates/UpdateSandbox), which can change the
+  // image, command, environment, labels, and annotations of a stopped sandbox
+  // (data-model.spec.md PLAT-DATA-48; openshell-gateway.spec.md OSG-CORE-23).
+  // Set through REST PATCH by platform:admin only; not writable through
+  // UpdateGateway. Absent or false keeps OpenShell's disabled default.
+  optional bool enable_sandbox_updates = 36;
 }
 
 message CreateGatewayRequest {

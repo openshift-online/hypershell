@@ -563,6 +563,7 @@ selected per sandbox through OpenShell; they are not Gateway resource fields.
 | `gateway_version` | string | Read-only runtime version from the last successful gateway health response |
 | `deployed_bundle` | string | Read-only identity of the control-plane build that ran the last successful provisioning pass. See PLAT-DATA-34 |
 | `target_bundle` | string | Release bundle a platform administrator wants this Gateway to run, optionally with a `#token` that forces a reapply; `current` means the controller's own bundle. Writable by `platform:admin` only. See PLAT-DATA-33 |
+| `enable_sandbox_updates` | boolean | Per-gateway opt-in for OpenShell in-place sandbox updates (`openshell.v1.SandboxUpdates/UpdateSandbox`): when true, a caller that already holds `sandbox:write` on a stopped sandbox may change its workload image, command, environment overrides, labels, and annotations together. Absent/NULL and false mean the same thing: OpenShell's disabled default. Writable by `platform:admin` only. See PLAT-DATA-48 and [`openshell-gateway.spec.md`](./openshell-gateway.spec.md) OSG-CORE-23 |
 | `credential_driver` | JSONB | Credential storage driver config: `{type, kubernetes_secrets, vault}`. `type` is one of `vault`, `kubernetes-secrets`, `kek-db`. When omitted/null it resolves to `vault` (the default; convention-addressed per-cluster Vault, no sub-fields required). See [`openshell-gateway-credentials.spec.md`](./openshell-gateway-credentials.spec.md) |
 | `workspace_mode` | text | How the OpenShell Kubernetes driver maps workspaces to namespaces: `shared`, `managed`, or `operator`. Platform-managed with a create-only exception: the API server defaults it to `managed` at create, and the only caller-settable value is `operator`, accepted only from a `gateway:operator-workspace-creator` caller while the `HYPERSHELL_ENABLE_OPERATOR_WORKSPACE_MODE` API server feature flag is enabled (the per-gateway operator-managed workspace opt-in). Immutable after create; the service funnel enforces the vocabulary and immutability for every writer class. Required: every stored Gateway carries a value. See [`openshell-gateway.spec.md`](./openshell-gateway.spec.md), "OSG-CORE-18 -- Gateway Workspace Mode", and [`gateway-operator-workspaces.spec.md`](./gateway-operator-workspaces.spec.md), "OSG-OPWS-01" |
 | `dev_build` | boolean | Marks this Gateway as a dev/branch build (default: false). Control plane passes `hypershell.redhat.io/openshell-dev-build` via Helm `podLabels`. See [`openshell-branch-build.spec.md`](./openshell-branch-build.spec.md) |
@@ -598,8 +599,9 @@ desired spec changes: the platform-managed workload fields `image`,
 `cluster_id` (including the first time the API server assigns a `cluster_id` to a
 late-bound Gateway). Only the control plane may write the platform-managed fields
 (PLAT-DATA-23), so after creation only a control-plane write advances
-`generation`. `target_bundle` (PLAT-DATA-33) is also desired state: a
-`platform:admin` change of it advances `generation`. It SHALL NOT increment `generation` for changes to the identity
+`generation`. `target_bundle` (PLAT-DATA-33) and `enable_sandbox_updates`
+(PLAT-DATA-48) are also desired state: a `platform:admin` change of either
+advances `generation`. It SHALL NOT increment `generation` for changes to the identity
 fields `name` and `namespace`, which do not alter the deployed workload, or to
 control-plane-owned observed fields (`status`, `phase`, `route_address`,
 `observed_generation`). The same holds for `deployed_bundle` (PLAT-DATA-34):
@@ -774,7 +776,8 @@ control-plane gRPC write WITHOUT import metadata) retains full write access.
 **Allowlist (the ONLY non-privileged-writable fields).**
 
 - UPDATE (REST `PATCH`, gRPC `UpdateGateway`): `name`. A `platform:admin`
-  REST `PATCH` may also change `target_bundle` (PLAT-DATA-33).
+  REST `PATCH` may also change `target_bundle` (PLAT-DATA-33) and
+  `enable_sandbox_updates` (PLAT-DATA-48).
 - CREATE (REST create, gRPC `CreateGateway`): `name`, exactly one of `placement`
   or `cluster_id` (per "Requirement: Gateway Placement and Late Binding"), the
   create-only `dedicated_route` request flag (PLAT-DATA-26), and the create-only
@@ -807,9 +810,11 @@ pattern.
   see PLAT-DATA-26); `workspace_mode` (create only, and only the `operator` value,
   only for a `gateway:operator-workspace-creator` caller; otherwise server-defaulted
   to `managed` and immutable after create - see OSG-CORE-18 and OSG-OPWS-01).
-- **Platform-admin desired field:** `target_bundle` (update only, and only for a
+- **Platform-admin desired fields:** `target_bundle` (update only, and only for a
   `platform:admin` caller; rejected for every other writer class, the control
-  plane included - see PLAT-DATA-33 and SEC-RBAC-36).
+  plane included - see PLAT-DATA-33 and SEC-RBAC-36) and `enable_sandbox_updates`
+  (same write path and the same rejection for every other writer class - see
+  PLAT-DATA-48 and SEC-RBAC-36).
 - **Platform-managed (control-plane-only desired workload spec):** `image`,
   `supervisor_image`, `server_dns_names`, `oidc`, `route`, `tls_mode`,
   `service_type`, `external_dns`, `credential_driver`, `dev_build`,
@@ -1039,6 +1044,87 @@ SHALL NOT advance `generation`. It is a control-plane-observed field
 - GIVEN a Gateway whose `deployed_bundle` is B1
 - WHEN a provisioning pass by a controller with bundle B2 fails
 - THEN `deployed_bundle` SHALL remain B1
+
+### Requirement: PLAT-DATA-48 -- Gateway Sandbox Updates Opt-In
+
+A Gateway SHALL carry an optional `enable_sandbox_updates` boolean: the
+per-gateway opt-in for OpenShell's in-place sandbox updates, the separate
+`openshell.v1.SandboxUpdates/UpdateSandbox` RPC that changes a stopped sandbox's
+workload image, command, environment overrides, labels, and annotations together
+([`openshell-gateway.spec.md`](./openshell-gateway.spec.md), OSG-CORE-23). It lets
+one Gateway - for example the gateway OpenClaw Enterprise's managed driver runs
+on - accept sandbox workload revisions without deleting and recreating the
+sandbox, while every other Gateway keeps OpenShell's disabled default.
+
+**Storage.** The field is a nullable boolean. Absent (NULL) and `false` mean the
+same thing - OpenShell's disabled default - and are never a desired-state change
+of each other. It is carried as an optional boolean on the gRPC `Gateway` message
+and a boolean on the REST `Gateway` response.
+
+**Writing.** Only a `platform:admin` caller SHALL set or change it, through REST
+`PATCH` - the write path `target_bundle` already uses (PLAT-DATA-33,
+SEC-RBAC-36). A caller that sends it through REST `PATCH` without
+`platform:admin` SHALL be rejected with `403 Forbidden` naming the field: a
+`gateway:owner`, `gateway:admin`, or `gateway:viewer` caller, and a `hsctl apply`
+of a `.hypershell` manifest that declares it. The gRPC `UpdateGateway` request
+SHALL NOT carry the field, so neither the control plane's whole-row write-back
+nor the `Repository` reconciler's import write can set or clear it. Re-sending
+the stored value is a no-op (PLAT-DATA-23).
+
+**Generation.** `enable_sandbox_updates` is desired state (PLAT-DATA-06). A
+change SHALL advance the Gateway's `generation`, so the next provisioning pass
+re-renders that Gateway's `gateway.toml` and rolls exactly that Gateway's pod
+(the rendered configuration checksum changes in both directions: enabling adds
+the key, disabling removes it). A Gateway whose field is unchanged, including
+one that never sets it, SHALL NOT advance `generation` because of this field.
+
+**Activation is an operator attestation.** Setting the field to `true` is a
+platform assertion that this Gateway's deployment is compatible with OpenShell's
+sandbox-update protocol (see OSG-CORE-23's rollout conditions): the Gateway runs
+an OpenShell build that advertises sandbox-update protocol 1, and no older
+Gateway process can still write its database. OpenShell itself fails closed at
+mutation time when a live gateway membership record does not advertise the
+protocol.
+
+#### Scenario: PLAT-DATA-48.01 -- An administrator opts a Gateway in
+- GIVEN a converged Gateway with `generation` N and no `enable_sandbox_updates`
+- WHEN a `platform:admin` caller PATCHes `enable_sandbox_updates` to `true`
+- THEN the API server SHALL store the value and advance `generation` to N+1
+- AND `observed_generation` SHALL remain N
+
+#### Scenario: PLAT-DATA-48.02 -- An administrator disables the opt-in
+- GIVEN a Gateway whose `enable_sandbox_updates` is `true`
+- WHEN a `platform:admin` caller PATCHes `enable_sandbox_updates` to `false`
+- THEN the stored value SHALL be `false`
+- AND `generation` SHALL advance, so the Gateway re-renders without the key and
+  rolls back to OpenShell's disabled default
+
+#### Scenario: PLAT-DATA-48.03 -- false over absent is not a change
+- GIVEN a Gateway with no `enable_sandbox_updates`
+- WHEN a `platform:admin` caller PATCHes `enable_sandbox_updates` to `false`
+- THEN the API server SHALL store the value
+- AND `generation` SHALL NOT advance, because the rendered configuration does
+  not change
+
+#### Scenario: PLAT-DATA-48.04 -- Re-sending the stored value is a no-op
+- GIVEN a Gateway whose `enable_sandbox_updates` is `true`
+- WHEN a `platform:admin` caller PATCHes `enable_sandbox_updates` to `true`
+- THEN the request SHALL succeed
+- AND `generation` SHALL be unchanged
+
+#### Scenario: PLAT-DATA-48.05 -- Only platform:admin may change the opt-in
+- GIVEN an existing Gateway
+- WHEN a caller holding `gateway:owner` or `gateway:admin` but not
+  `platform:admin` PATCHes `enable_sandbox_updates`
+- THEN the API server SHALL return `403 Forbidden` naming the field
+- AND the Gateway's `generation` SHALL be unchanged
+
+#### Scenario: PLAT-DATA-48.06 -- Control-plane and import writes cannot change the opt-in
+- GIVEN a Gateway whose `enable_sandbox_updates` is `true`
+- WHEN a control-plane internal gRPC `UpdateGateway` or a `.hypershell` import
+  write re-sends or changes the Gateway
+- THEN the stored value SHALL be unchanged
+- AND a control-plane write-back that omits the field SHALL NOT clear it
 
 ### Requirement: PLAT-DATA-26 -- Gateway Dedicated Route Request Field
 
@@ -4749,6 +4835,7 @@ The `hsctl` CLI mirrors the REST API 1-for-1 except where a feature explicitly d
 | `PATCH /api/hypershell/v1/gateways/{id}` | `hsctl update gateway <id> --name <n>` (rename only, per PLAT-DATA-23) | 🔲 planned |
 | `DELETE /api/hypershell/v1/gateways/{id}` | `hsctl delete gateway <id>` | ✅ implemented |
 | `PATCH /api/hypershell/v1/gateways/{id}` with `target_bundle` | `hsctl update gateway <id> --target-bundle <bundle>[#<token>]` (`platform:admin` only; `current` on clusters without a bundle name; PLAT-DATA-33) | ✅ implemented |
+| `PATCH /api/hypershell/v1/gateways/{id}` with `enable_sandbox_updates` | `hsctl update gateway <id> --enable-sandbox-updates` / `--enable-sandbox-updates=false` (`platform:admin` only; PLAT-DATA-48) | ✅ implemented |
 | `GET /api/hypershell/v1/gateways/{gateway_id}/sandbox_events` | -- | planned (REST only; see [`gateway-sandbox-events.spec.md`](gateway-sandbox-events.spec.md)) |
 
 #### OpenShellGatewayServiceAccounts

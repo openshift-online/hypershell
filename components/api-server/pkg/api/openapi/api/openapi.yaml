@@ -6465,6 +6465,15 @@ components:
               \ through GatewayPatchRequest by platform:admin only."
             readOnly: true
             type: string
+          enable_sandbox_updates:
+            description: "Whether this gateway accepts OpenShell in-place sandbox\
+              \ updates (openshell.v1.SandboxUpdates/UpdateSandbox), which can change\
+              \ the image, command, environment, labels, and annotations of a stopped\
+              \ sandbox (PLAT-DATA-48, OSG-CORE-23). Absent or false keeps OpenShell's\
+              \ disabled default. Set through GatewayPatchRequest by platform:admin\
+              \ only."
+            readOnly: true
+            type: boolean
           oidc:
             description: JSON-encoded OIDC authentication configuration (auto-populated
               by Keycloak provisioning)
@@ -6576,6 +6585,7 @@ components:
         type: object
       example:
         deployed_bundle: deployed_bundle
+        enable_sandbox_updates: true
         server_dns_names:
         - server_dns_names
         - server_dns_names
@@ -6650,6 +6660,7 @@ components:
         href: href
         items:
         - deployed_bundle: deployed_bundle
+          enable_sandbox_updates: true
           server_dns_names:
           - server_dns_names
           - server_dns_names
@@ -6694,6 +6705,7 @@ components:
           source_commit_sha: source_commit_sha
           status: status
         - deployed_bundle: deployed_bundle
+          enable_sandbox_updates: true
           server_dns_names:
           - server_dns_names
           - server_dns_names
@@ -6744,8 +6756,10 @@ components:
         \ is not part of the update contract and is rejected if a user or import caller\
         \ changes it (data-model.spec.md \"Requirement: Gateway Field Ownership and\
         \ Write Policy\", PLAT-DATA-23). A platform:admin caller may also set target_bundle\
-        \ (PLAT-DATA-33, SEC-RBAC-36); an empty string clears it."
+        \ (PLAT-DATA-33, SEC-RBAC-36) and enable_sandbox_updates (PLAT-DATA-48); an\
+        \ empty string clears target_bundle, and false clears enable_sandbox_updates."
       example:
+        enable_sandbox_updates: true
         name: name
         target_bundle: target_bundle
       properties:
@@ -6756,6 +6770,11 @@ components:
             \ only. The token is ignored for matching and only forces a reapply; \"\
             current\" means the bundle the gateway's controller runs."
           type: string
+        enable_sandbox_updates:
+          description: "Opt this gateway in to OpenShell in-place sandbox updates\
+            \ (PLAT-DATA-48, OSG-CORE-23). platform:admin only. false disables them\
+            \ again and rolls the gateway."
+          type: boolean
       type: object
     GatewayPlacementIntent:
       description: Late-bound placement by ManagedCluster capability-label selector.

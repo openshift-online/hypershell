@@ -322,6 +322,9 @@ type gatewayPatchRequest struct {
 	// TargetBundle is writable by platform:admin only (PLAT-DATA-33,
 	// SEC-RBAC-36).
 	TargetBundle *string `json:"target_bundle,omitempty"`
+	// EnableSandboxUpdates is writable by platform:admin only (PLAT-DATA-48,
+	// SEC-RBAC-36).
+	EnableSandboxUpdates *bool `json:"enable_sandbox_updates,omitempty"`
 }
 
 // UnmarshalJSON decodes the PATCH body and rejects any field outside the update
@@ -378,6 +381,12 @@ func (h gatewayHandler) Patch(w http.ResponseWriter, r *http.Request) {
 					target := strings.TrimSpace(*patch.TargetBundle)
 					found.TargetBundle = &target
 				}
+			}
+			if patch.EnableSandboxUpdates != nil {
+				if h.callerIsPlatformAdmin(ctx) {
+					ctx = withEnableSandboxUpdatesWriter(ctx)
+				}
+				found.EnableSandboxUpdates = patch.EnableSandboxUpdates
 			}
 
 			gatewayModel, err := h.gateway.Replace(ctx, found)

@@ -25,6 +25,7 @@ Name | Type | Description | Notes
 **GatewayVersion** | Pointer to **string** | Runtime version from the last successful gateway health response | [optional] [readonly]
 **DeployedBundle** | Pointer to **string** | Control-plane build (release bundle name, or controller image) that ran the last successful provisioning pass (PLAT-DATA-34) | [optional] [readonly]
 **TargetBundle** | Pointer to **string** | Release bundle a platform administrator wants this gateway to run, \&quot;&lt;bundle&gt;[#&lt;token&gt;]\&quot;; the token only forces a reapply, and \&quot;current\&quot; means the controller&#39;s own bundle (PLAT-DATA-33). Set through GatewayPatchRequest by platform:admin only. | [optional] [readonly]
+**EnableSandboxUpdates** | Pointer to **bool** | Whether this gateway accepts OpenShell in-place sandbox updates (openshell.v1.SandboxUpdates/UpdateSandbox), which can change the image, command, environment, labels, and annotations of a stopped sandbox (PLAT-DATA-48, OSG-CORE-23). Absent or false keeps OpenShell&#39;s disabled default. Set through GatewayPatchRequest by platform:admin only. | [optional] [readonly]
 **Oidc** | Pointer to **string** | JSON-encoded OIDC authentication configuration (auto-populated by Keycloak provisioning) | [optional] [readonly]
 **Route** | Pointer to **string** | JSON-encoded route configuration; platform-managed, control-plane-only (PLAT-DATA-23). The optional certificate sub-key (an empty object) marks a gateway opted in to dedicated per-gateway certificate provisioning; it is provision-time only and cannot be added, removed, or changed after creation. | [optional] [readonly]
 **DedicatedRoute** | Pointer to **bool** | Whether the gateway requested the dedicated per-gateway route and wildcard certificate path at creation. | [optional] [readonly]
@@ -569,6 +570,31 @@ SetTargetBundle sets TargetBundle field to given value.
 `func (o *Gateway) HasTargetBundle() bool`
 
 HasTargetBundle returns a boolean if a field has been set.
+
+### GetEnableSandboxUpdates
+
+`func (o *Gateway) GetEnableSandboxUpdates() bool`
+
+GetEnableSandboxUpdates returns the EnableSandboxUpdates field if non-nil, zero value otherwise.
+
+### GetEnableSandboxUpdatesOk
+
+`func (o *Gateway) GetEnableSandboxUpdatesOk() (*bool, bool)`
+
+GetEnableSandboxUpdatesOk returns a tuple with the EnableSandboxUpdates field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetEnableSandboxUpdates
+
+`func (o *Gateway) SetEnableSandboxUpdates(v bool)`
+
+SetEnableSandboxUpdates sets EnableSandboxUpdates field to given value.
+
+### HasEnableSandboxUpdates
+
+`func (o *Gateway) HasEnableSandboxUpdates() bool`
+
+HasEnableSandboxUpdates returns a boolean if a field has been set.
 
 ### GetOidc
 

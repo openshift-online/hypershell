@@ -6,6 +6,7 @@ Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **Name** | Pointer to **string** |  | [optional]
 **TargetBundle** | Pointer to **string** | Release bundle to run, \&quot;&lt;bundle&gt;[#&lt;token&gt;]\&quot;. platform:admin only. The token is ignored for matching and only forces a reapply; \&quot;current\&quot; means the bundle the gateway&#39;s controller runs. | [optional]
+**EnableSandboxUpdates** | Pointer to **bool** | Opt this gateway in to OpenShell in-place sandbox updates (PLAT-DATA-48, OSG-CORE-23). platform:admin only. false disables them again and rolls the gateway. | [optional]
 
 ## Methods
 
@@ -75,6 +76,31 @@ SetTargetBundle sets TargetBundle field to given value.
 `func (o *GatewayPatchRequest) HasTargetBundle() bool`
 
 HasTargetBundle returns a boolean if a field has been set.
+
+### GetEnableSandboxUpdates
+
+`func (o *GatewayPatchRequest) GetEnableSandboxUpdates() bool`
+
+GetEnableSandboxUpdates returns the EnableSandboxUpdates field if non-nil, zero value otherwise.
+
+### GetEnableSandboxUpdatesOk
+
+`func (o *GatewayPatchRequest) GetEnableSandboxUpdatesOk() (*bool, bool)`
+
+GetEnableSandboxUpdatesOk returns a tuple with the EnableSandboxUpdates field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetEnableSandboxUpdates
+
+`func (o *GatewayPatchRequest) SetEnableSandboxUpdates(v bool)`
+
+SetEnableSandboxUpdates sets EnableSandboxUpdates field to given value.
+
+### HasEnableSandboxUpdates
+
+`func (o *GatewayPatchRequest) HasEnableSandboxUpdates() bool`
+
+HasEnableSandboxUpdates returns a boolean if a field has been set.
 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)

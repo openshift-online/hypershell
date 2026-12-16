@@ -96,6 +96,12 @@ type GatewayConfig struct {
 	OIDC                OIDCConfig              `yaml:"oidc"`
 	Route               RouteConfig             `yaml:"route"`
 	CredentialDriver    *CredentialDriverConfig `yaml:"credentialDriver"`
+	// EnableSandboxUpdates is the platform-admin opt-in for OpenShell's in-place
+	// sandbox updates (openshell.v1.SandboxUpdates/UpdateSandbox), carried on the
+	// Gateway resource (PLAT-DATA-48). Nil or false omits the gateway.toml key so
+	// OpenShell's disabled default applies; true renders
+	// enable_sandbox_updates = true, which rolls the gateway pod (OSG-CORE-23).
+	EnableSandboxUpdates *bool `yaml:"enableSandboxUpdates"`
 	// WorkspaceMode selects how the OpenShell Kubernetes driver maps workspaces
 	// to namespaces (shared/managed/operator). Empty means unset: the Helm
 	// chart default (shared) applies, which is how legacy gateways with a NULL

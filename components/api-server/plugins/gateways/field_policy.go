@@ -38,8 +38,9 @@ const (
 	// fieldServerOwned is owned by the API server/DB and written by no caller.
 	fieldServerOwned
 	// fieldPlatformAdmin is desired state that only a platform:admin REST
-	// caller may change (target_bundle, PLAT-DATA-33 / SEC-RBAC-36); every
-	// other writer class, the control plane included, is rejected.
+	// caller may change (target_bundle, PLAT-DATA-33 / SEC-RBAC-36;
+	// enable_sandbox_updates, PLAT-DATA-48); every other writer class, the
+	// control plane included, is rejected.
 	fieldPlatformAdmin
 )
 
@@ -54,7 +55,8 @@ var gatewayFieldOwnership = map[string]gatewayFieldClass{
 	"workspace_mode":  fieldUserWritable,
 
 	// Platform-admin desired state.
-	"target_bundle": fieldPlatformAdmin, // create-only, operator value only, gated by gateway:operator-workspace-creator (OSG-OPWS-01); otherwise server-defaulted to managed and immutable
+	"target_bundle":          fieldPlatformAdmin, // release bundle the gateway should run, "<bundle>[#<token>]" (PLAT-DATA-33)
+	"enable_sandbox_updates": fieldPlatformAdmin, // the OpenShell in-place sandbox-update opt-in (PLAT-DATA-48)
 
 	// Platform-managed (control-plane-only desired workload spec).
 	"external_dns":      fieldPlatformManaged,
@@ -137,11 +139,15 @@ func enforceGatewayFieldPolicyCreate(kind rbac.GatewayWriterKind, incoming *Gate
 // so idempotent clients that resend the whole object still work (PLAT-DATA-23.03). A
 // control-plane internal write retains full access.
 func enforceGatewayFieldPolicyUpdate(ctx context.Context, kind rbac.GatewayWriterKind, current, incoming *Gateway) *errors.ServiceError {
-	// target_bundle is checked before the control-plane bypass: only a
-	// platform:admin REST caller, marked by the handler, may change it
-	// (SEC-RBAC-36). Re-sending the stored value is a no-op.
+	// target_bundle and enable_sandbox_updates are checked before the
+	// control-plane bypass: only a platform:admin REST caller, marked by the
+	// handler, may change them (SEC-RBAC-36). Re-sending the stored value is a
+	// no-op.
 	if !strEq(current.TargetBundle, incoming.TargetBundle) && !targetBundleWriterFromContext(ctx) {
 		return errors.Forbidden("field %q can be changed only by a platform:admin caller", "target_bundle")
+	}
+	if !boolPtrEq(current.EnableSandboxUpdates, incoming.EnableSandboxUpdates) && !enableSandboxUpdatesWriterFromContext(ctx) {
+		return errors.Forbidden("field %q can be changed only by a platform:admin caller", "enable_sandbox_updates")
 	}
 	if kind.Privileged() {
 		return nil
@@ -227,6 +233,17 @@ func intPtrEq(a, b *int) bool {
 	return *a == *b
 }
 
+// boolPtrEq reports whether two optional booleans have the same effective
+// value, treating nil as false. nil and false are distinct in storage
+// (PLAT-DATA-48) but mean the same thing operationally - OpenShell's disabled
+// default - so a PATCH that writes false over an absent field (or vice versa)
+// never counts as a desired-state change and never rolls the gateway; only a
+// real true/false transition does.
+func boolPtrEq(a, b *bool) bool {
+	effective := func(p *bool) bool { return p != nil && *p }
+	return effective(a) == effective(b)
+}
+
 // defaultGatewayWorkspaceMode is applied by the API server to every gateway
 // created without a workspace_mode (openshell-gateway.spec.md, "OSG-CORE-18 --
 // Gateway Workspace Mode").
@@ -299,5 +316,20 @@ func withTargetBundleWriter(ctx context.Context) context.Context {
 
 func targetBundleWriterFromContext(ctx context.Context) bool {
 	allowed, _ := ctx.Value(targetBundleWriterKey{}).(bool)
+	return allowed
+}
+
+type enableSandboxUpdatesWriterKey struct{}
+
+// withEnableSandboxUpdatesWriter marks a request whose caller holds
+// platform:admin, so the update funnel accepts an enable_sandbox_updates change
+// (PLAT-DATA-48, SEC-RBAC-36). Only the REST PATCH handler sets it, after its
+// role check.
+func withEnableSandboxUpdatesWriter(ctx context.Context) context.Context {
+	return context.WithValue(ctx, enableSandboxUpdatesWriterKey{}, true)
+}
+
+func enableSandboxUpdatesWriterFromContext(ctx context.Context) bool {
+	allowed, _ := ctx.Value(enableSandboxUpdatesWriterKey{}).(bool)
 	return allowed
 }

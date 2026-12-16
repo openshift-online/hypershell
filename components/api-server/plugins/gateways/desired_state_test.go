@@ -66,6 +66,30 @@ func TestDesiredStateChangedTargetAndDeployedBundle(t *testing.T) {
 	}
 }
 
+// A changed enable_sandbox_updates is desired state (PLAT-DATA-48): the control
+// plane renders it into gateway.toml, so the change must advance generation and
+// roll the gateway. nil and false must not count as a change of each other: a
+// PATCH that clears the field or re-sends false must not roll the gateway
+// through a spurious generation bump.
+// Verifies: PLAT-DATA-48.01, PLAT-DATA-48.04
+func TestDesiredStateChangedEnableSandboxUpdates(t *testing.T) {
+	if !desiredStateChanged(&Gateway{}, &Gateway{EnableSandboxUpdates: boolPtr(true)}) {
+		t.Fatal("first enable_sandbox_updates=true not reported as a desired-state change")
+	}
+	if !desiredStateChanged(&Gateway{EnableSandboxUpdates: boolPtr(true)}, &Gateway{EnableSandboxUpdates: boolPtr(false)}) {
+		t.Fatal("clearing enable_sandbox_updates not reported as a desired-state change")
+	}
+	if desiredStateChanged(&Gateway{EnableSandboxUpdates: boolPtr(true)}, &Gateway{EnableSandboxUpdates: boolPtr(true)}) {
+		t.Fatal("unchanged enable_sandbox_updates reported as a change")
+	}
+	if desiredStateChanged(&Gateway{}, &Gateway{EnableSandboxUpdates: boolPtr(false)}) {
+		t.Fatal("nil -> false reported as a desired-state change")
+	}
+	if desiredStateChanged(&Gateway{EnableSandboxUpdates: boolPtr(false)}, &Gateway{}) {
+		t.Fatal("false -> nil reported as a desired-state change")
+	}
+}
+
 // source_commit_sha is server-owned import metadata, not desired state: a change
 // of it alone never advances generation.
 // Verifies: PLAT-DATA-11.08, PLAT-DATA-23

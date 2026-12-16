@@ -364,7 +364,8 @@ func (s *sqlGatewayService) SetGatewayVersion(ctx context.Context, id, version s
 
 // desiredStateChanged reports whether any workload-altering (desired-spec) field
 // differs between the persisted Gateway and the incoming update. A changed
-// target_bundle (PLAT-DATA-33) also counts; deployed_bundle (PLAT-DATA-34)
+// target_bundle (PLAT-DATA-33) or enable_sandbox_updates (PLAT-DATA-48) also
+// counts; deployed_bundle (PLAT-DATA-34)
 // never does. Observed fields
 // (status, phase, route_address, generation, observed_generation) and identity
 // fields (name, namespace) are excluded: they do not alter the live
@@ -382,7 +383,8 @@ func desiredStateChanged(current, next *Gateway) bool {
 		!jsonEq(current.Route, next.Route) ||
 		!strEq(current.CredentialDriver, next.CredentialDriver) ||
 		!strEq(current.WorkspaceMode, next.WorkspaceMode) ||
-		!strEq(current.TargetBundle, next.TargetBundle)
+		!strEq(current.TargetBundle, next.TargetBundle) ||
+		!boolPtrEq(current.EnableSandboxUpdates, next.EnableSandboxUpdates)
 }
 
 // jsonEq compares two optional JSON documents semantically. Oidc and Route are

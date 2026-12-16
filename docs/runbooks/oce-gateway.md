@@ -17,7 +17,8 @@ Contents:
 2. [Path A: a managed gateway](#path-a-a-managed-gateway)
 3. [Path B: an operator gateway (removed from OCE)](#path-b-an-operator-gateway-removed-from-oce)
 4. [Changing the list on a deployment that already runs gateways](#changing-the-list-on-a-deployment-that-already-runs-gateways)
-5. [Verifying a gateway](#verifying-a-gateway)
+5. [In-place sandbox updates](#in-place-sandbox-updates)
+6. [Verifying a gateway](#verifying-a-gateway)
 
 ## What the gateway must allow
 
@@ -211,6 +212,39 @@ material are unchanged and tokens the gateway already minted keep validating.
 What is not safe is deleting the sandbox JWT signing Secret: that mints a new
 key and invalidates every running sandbox token.
 
+## In-place sandbox updates
+
+OCE's managed driver calls the gateway's separate
+`openshell.v1.SandboxUpdates/UpdateSandbox` RPC whenever an agent revision
+changes a sandbox workload's image, command, or environment. OpenShell gates
+that RPC behind `[openshell.gateway] enable_sandbox_updates`, disabled by
+default; a disabled gateway answers
+`FAILED_PRECONDITION: sandbox updates are disabled; complete the compatible
+deployment rollout before activating them`, and OCE falls back to deleting and
+recreating the sandbox.
+
+HyperShell carries the opt-in as a per-gateway field
+(`enable_sandbox_updates`, PLAT-DATA-48 / OSG-CORE-23): a `platform:admin`
+enables it on exactly the gateway OCE runs on:
+
+```sh
+hsctl update gateway <gateway id> --enable-sandbox-updates
+```
+
+The change advances the gateway's `generation`, re-renders its `gateway.toml`,
+and rolls exactly that gateway's pod (the same single-gateway restart as a
+`target_bundle` reapply above). `--enable-sandbox-updates=false` disables it
+again. Only `platform:admin` may set it; gateway owners, viewers, and
+`.hypershell` imports are refused.
+
+Setting it is an operator attestation that the gateway runs an OpenShell build
+that supports the sandbox-update protocol (every default HyperShell bundle does
+- the protocol landed in `v0.1.6-rhaiv.3` and HyperShell pins `v0.1.11-rhaiv.1`
+at the time of writing). Check the bundle of a gateway pinned with
+`target_bundle` before opting it in. The RPC keeps its own authorization
+(`sandbox:write`, workspace user) and the policy interceptor keeps its
+fail-closed binding; enabling the field changes neither.
+
 ## Verifying a gateway
 
 The rendered configuration is in the gateway namespace, in the ConfigMap the
@@ -238,3 +272,15 @@ remaining permission is OCE's Workspace creation (step 4), and OCE's `service`
 integration is still its own prototype. The real check is one OCE sandbox
 created through OCE, with no `SANDBOX_POD_LABELS_NOT_PERMITTED` in its
 controller log.
+
+With sandbox updates enabled, the same ConfigMap's `[openshell.gateway]`
+section carries the opt-in:
+
+```sh
+kubectl -n <gateway namespace> get configmap openshell-gateway-config \
+  -o jsonpath='{.data.gateway\.toml}' | sed -n '/^\[openshell.gateway\]/,/\[openshell.drivers/p' | grep enable_sandbox_updates
+```
+
+Expect `enable_sandbox_updates = true`. A gateway that never set the field has
+no such line, which is correct (OSG-CORE-23.02): the key is rendered only when
+the gateway opted in.

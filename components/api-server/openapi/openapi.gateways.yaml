@@ -337,6 +337,16 @@ components:
                 "<bundle>[#<token>]"; the token only forces a reapply, and "current"
                 means the controller's own bundle (PLAT-DATA-33). Set through
                 GatewayPatchRequest by platform:admin only.
+            enable_sandbox_updates:
+              type: boolean
+              readOnly: true
+              description: >-
+                Whether this gateway accepts OpenShell in-place sandbox updates
+                (openshell.v1.SandboxUpdates/UpdateSandbox), which can change the
+                image, command, environment, labels, and annotations of a stopped
+                sandbox (PLAT-DATA-48, OSG-CORE-23). Absent or false keeps
+                OpenShell's disabled default. Set through GatewayPatchRequest by
+                platform:admin only.
             oidc:
               type: string
               readOnly: true
@@ -559,7 +569,9 @@ components:
         update contract and is rejected if a user or import caller changes it
         (data-model.spec.md "Requirement: Gateway Field Ownership and Write Policy",
         PLAT-DATA-23). A platform:admin caller may also set target_bundle
-        (PLAT-DATA-33, SEC-RBAC-36); an empty string clears it.
+        (PLAT-DATA-33, SEC-RBAC-36) and enable_sandbox_updates (PLAT-DATA-48);
+        an empty string clears target_bundle, and false clears
+        enable_sandbox_updates.
       properties:
         name:
           type: string
@@ -569,6 +581,12 @@ components:
             Release bundle to run, "<bundle>[#<token>]". platform:admin only. The
             token is ignored for matching and only forces a reapply; "current"
             means the bundle the gateway's controller runs.
+        enable_sandbox_updates:
+          type: boolean
+          description: >-
+            Opt this gateway in to OpenShell in-place sandbox updates
+            (PLAT-DATA-48, OSG-CORE-23). platform:admin only. false disables them
+            again and rolls the gateway.
   parameters:
       id:
         name: id

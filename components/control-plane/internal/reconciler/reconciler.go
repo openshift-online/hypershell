@@ -785,9 +785,10 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 	}
 
 	gwConfig := gateway.GatewayConfig{
-		ServerDnsNames: dnsNames,
-		ExternalDns:    externalDns,
-		WorkspaceMode:  gw.GetWorkspaceMode(),
+		ServerDnsNames:       dnsNames,
+		ExternalDns:          externalDns,
+		WorkspaceMode:        gw.GetWorkspaceMode(),
+		EnableSandboxUpdates: gw.EnableSandboxUpdates,
 	}
 
 	// Select the direct image or platform default before Helm values are built.

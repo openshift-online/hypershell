@@ -392,6 +392,13 @@ func (s *E2ESuite) assertGatewayInfraDetails(t *testing.T, ns string) {
 	cfg, err := s.clients.Kube.CoreV1().ConfigMaps(ns).Get(vaultCtx, "openshell-gateway-config", metav1.GetOptions{})
 	s.Require().NoError(err, "get gateway config ConfigMap")
 	s.Assert().Contains(cfg.Data["gateway.toml"], "[openshell.credential_drivers.vault]", "gateway.toml selects the vault credential driver")
+	// The primary gateway never opts in, so its gateway.toml must carry no
+	// sandbox-update key at all: a gateway that never set the field keeps a
+	// byte-identical rendered config and does not roll when the feature ships
+	// (OSG-CORE-23.02). The opted-in render is covered by unit tests and the
+	// helm chart render test; e2e coverage of a live UpdateSandbox round-trip is
+	// a follow-up.
+	s.Assert().NotContains(cfg.Data["gateway.toml"], "enable_sandbox_updates", "gateway.toml must not enable sandbox updates without the per-gateway opt-in")
 	_, caErr := s.clients.Kube.CoreV1().ConfigMaps(ns).Get(vaultCtx, "openshell-gateway-vault-ca", metav1.GetOptions{})
 	s.Assert().NoError(caErr, "vault serving CA mirrored into the tenant namespace")
 	_, kekErr := s.clients.Kube.CoreV1().Secrets(ns).Get(vaultCtx, "openshell-gateway-credential-kek", metav1.GetOptions{})

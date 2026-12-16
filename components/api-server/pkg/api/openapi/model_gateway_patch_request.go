@@ -17,11 +17,13 @@ import (
 // checks if the GatewayPatchRequest type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &GatewayPatchRequest{}
 
-// GatewayPatchRequest The only user-writable gateway field on update is name (rename). Every other gateway field is platform-managed and control-plane-only; it is not part of the update contract and is rejected if a user or import caller changes it (data-model.spec.md \"Requirement: Gateway Field Ownership and Write Policy\", PLAT-DATA-23). A platform:admin caller may also set target_bundle (PLAT-DATA-33, SEC-RBAC-36); an empty string clears it.
+// GatewayPatchRequest The only user-writable gateway field on update is name (rename). Every other gateway field is platform-managed and control-plane-only; it is not part of the update contract and is rejected if a user or import caller changes it (data-model.spec.md \"Requirement: Gateway Field Ownership and Write Policy\", PLAT-DATA-23). A platform:admin caller may also set target_bundle (PLAT-DATA-33, SEC-RBAC-36) and enable_sandbox_updates (PLAT-DATA-48); an empty string clears target_bundle, and false clears enable_sandbox_updates.
 type GatewayPatchRequest struct {
 	Name *string `json:"name,omitempty"`
 	// Release bundle to run, \"<bundle>[#<token>]\". platform:admin only. The token is ignored for matching and only forces a reapply; \"current\" means the bundle the gateway's controller runs.
 	TargetBundle *string `json:"target_bundle,omitempty"`
+	// Opt this gateway in to OpenShell in-place sandbox updates (PLAT-DATA-48, OSG-CORE-23). platform:admin only. false disables them again and rolls the gateway.
+	EnableSandboxUpdates *bool `json:"enable_sandbox_updates,omitempty"`
 }
 
 // NewGatewayPatchRequest instantiates a new GatewayPatchRequest object
@@ -105,6 +107,38 @@ func (o *GatewayPatchRequest) SetTargetBundle(v string) {
 	o.TargetBundle = &v
 }
 
+// GetEnableSandboxUpdates returns the EnableSandboxUpdates field value if set, zero value otherwise.
+func (o *GatewayPatchRequest) GetEnableSandboxUpdates() bool {
+	if o == nil || IsNil(o.EnableSandboxUpdates) {
+		var ret bool
+		return ret
+	}
+	return *o.EnableSandboxUpdates
+}
+
+// GetEnableSandboxUpdatesOk returns a tuple with the EnableSandboxUpdates field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *GatewayPatchRequest) GetEnableSandboxUpdatesOk() (*bool, bool) {
+	if o == nil || IsNil(o.EnableSandboxUpdates) {
+		return nil, false
+	}
+	return o.EnableSandboxUpdates, true
+}
+
+// HasEnableSandboxUpdates returns a boolean if a field has been set.
+func (o *GatewayPatchRequest) HasEnableSandboxUpdates() bool {
+	if o != nil && !IsNil(o.EnableSandboxUpdates) {
+		return true
+	}
+
+	return false
+}
+
+// SetEnableSandboxUpdates gets a reference to the given bool and assigns it to the EnableSandboxUpdates field.
+func (o *GatewayPatchRequest) SetEnableSandboxUpdates(v bool) {
+	o.EnableSandboxUpdates = &v
+}
+
 func (o GatewayPatchRequest) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -120,6 +154,9 @@ func (o GatewayPatchRequest) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.TargetBundle) {
 		toSerialize["target_bundle"] = o.TargetBundle
+	}
+	if !IsNil(o.EnableSandboxUpdates) {
+		toSerialize["enable_sandbox_updates"] = o.EnableSandboxUpdates
 	}
 	return toSerialize, nil
 }

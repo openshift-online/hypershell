@@ -666,3 +666,20 @@ func migrationAddSourceCommit() *gormigrate.Migration {
 		},
 	}
 }
+
+// migrationAddEnableSandboxUpdates adds the nullable enable_sandbox_updates
+// column (PLAT-DATA-48): the platform-admin opt-in for OpenShell's in-place
+// sandbox updates. NULL and false mean the same thing - OpenShell's disabled
+// default - so existing gateways need no backfill; the control plane renders the
+// gateway.toml key only when the value is true.
+func migrationAddEnableSandboxUpdates() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "2026121612000001",
+		Migrate: func(tx *gorm.DB) error {
+			return tx.Exec("ALTER TABLE gateways ADD COLUMN IF NOT EXISTS enable_sandbox_updates boolean").Error
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Exec("ALTER TABLE gateways DROP COLUMN IF EXISTS enable_sandbox_updates").Error
+		},
+	}
+}
