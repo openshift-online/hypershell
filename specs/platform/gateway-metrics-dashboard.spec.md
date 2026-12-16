@@ -332,9 +332,9 @@ and `CLUSTER_PROMETHEUS_CA_FILE`: the BFF SHALL read them again for each request
 SHALL require an `https` `FLEET_PROMETHEUS_URL` when either file is set (else a
 configuration error at startup), SHALL NOT follow redirects with the token, and
 SHALL NOT log file paths, token values, or credential errors with their values.
-`FLEET_PROMETHEUS_TOKEN_FILE`, `FLEET_PROMETHEUS_CA_FILE`, or
-`FLEET_PROMETHEUS_INSTANCE` set without `FLEET_PROMETHEUS_URL` SHALL be a
-configuration error.
+`FLEET_PROMETHEUS_TOKEN_FILE`, `FLEET_PROMETHEUS_CA_FILE`,
+`FLEET_PROMETHEUS_INSTANCE`, or `FLEET_PROMETHEUS_INSTANCE_LABEL` set without
+`FLEET_PROMETHEUS_URL` SHALL be a configuration error that names the setting.
 
 When `FLEET_PROMETHEUS_URL` is set, the BFF SHALL read these series from the
 fleet source:
@@ -354,6 +354,14 @@ fleet source:
 This specification calls the source of the series in this table the **metrics
 source for control-plane and gateway series**: the fleet source when
 `FLEET_PROMETHEUS_URL` is set, and otherwise `PROMETHEUS_URL`.
+
+When the BFF reads these series from `PROMETHEUS_URL` and `PROMETHEUS_NAMESPACE`
+is set, it SHALL scope control-plane series with
+`k8s_namespace_name="<PROMETHEUS_NAMESPACE>"`, the OTLP resource label every
+control-plane series carries (`platform/control-plane-observability.spec.md`
+OBS-CPL-07, `platform/gateway-sandbox-attention-status.spec.md` OBS-SBXA-06).
+Gateway request series carry the gateway namespace, not the instance namespace,
+so they take only the caller scoping of the route, as before this requirement.
 
 API-server series (for example `hypershell_gateways_total` and
 `hypershell_gateways_active_sandboxes_total`) SHALL stay on `PROMETHEUS_URL`.
@@ -378,7 +386,10 @@ gateway namespace label; gateway namespaces are unique within an instance.
 **Failure.** When `FLEET_PROMETHEUS_URL` is set and a fleet query fails, the
 affected value SHALL be unavailable under the existing failure rules of its route.
 The BFF SHALL NOT retry that query against `PROMETHEUS_URL`, because the result
-would silently cover only part of the instance.
+would silently cover only part of the instance. The same applies when the fleet
+source answers but holds no series for a query: the value SHALL follow the
+absent-series rule of its route (unavailable, not zero, where the route defines
+it so) and the BFF SHALL NOT query `PROMETHEUS_URL` for it.
 
 #### Scenario: OBS-GMD-09.01 -- Control-plane series of every physical cluster are counted
 
@@ -421,6 +432,32 @@ would silently cover only part of the instance.
 - WHEN the BFF handles `GET /api/metrics/certificate-health`
 - THEN the route SHALL report certificate health as unavailable under its failure rules
 - AND the BFF SHALL NOT send the certificate queries to `PROMETHEUS_URL`
+
+#### Scenario: OBS-GMD-09.07 -- An absent fleet series is unavailable, not zero
+
+Source: resolved gap from the spec review of this requirement; the absent-series
+rules of each route (`platform/gateway-sandbox-attention-status.spec.md`
+OBS-SBXA-07, `web-console/operational-dashboard.spec.md` WEB-OPS-33,
+`web-console/reliability-dashboard.spec.md` REL-DASH-15) and the no-fallback
+rule above.
+
+- GIVEN `FLEET_PROMETHEUS_URL` is set and the fleet source is reachable
+- AND it holds no `gateway_sandbox_idle`, `gateway_sandbox_ready`, or `oidc_client_*` series for the instance
+- WHEN the BFF handles `GET /api/metrics/gateway-sandboxes`, `GET /api/metrics/resource-readiness`, and `GET /api/metrics/oidc-client-sync`
+- THEN `idle_sandboxes` SHALL be omitted (OBS-SBXA-07)
+- AND sandbox readiness SHALL be unavailable (WEB-OPS-33)
+- AND OIDC client sync accuracy SHALL be unknown (REL-DASH-15)
+- AND none of these values SHALL be reported as `0`
+- AND the BFF SHALL NOT send these queries to `PROMETHEUS_URL`
+
+#### Scenario: OBS-GMD-09.08 -- Instance label without a fleet source is a configuration error
+
+Source: resolved gap from the spec review of this requirement; the rule above
+for the other `FLEET_PROMETHEUS_*` settings.
+
+- GIVEN `FLEET_PROMETHEUS_INSTANCE_LABEL` is set and `FLEET_PROMETHEUS_URL` is not set
+- WHEN the BFF starts
+- THEN configuration validation SHALL fail and name `FLEET_PROMETHEUS_INSTANCE_LABEL`
 
 ---
 

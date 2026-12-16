@@ -45,10 +45,7 @@ async function readCredential(
   if (!value) {
     throw new Error(`Could not read metrics credentials: ${variable} is empty`);
   }
-  if (
-    variable.endsWith("_TOKEN_FILE") &&
-    !/^[a-z0-9._~+/=-]+$/iu.test(value)
-  ) {
+  if (variable.endsWith("_TOKEN_FILE") && !/^[a-z0-9._~+/=-]+$/iu.test(value)) {
     throw new Error(
       `Could not read metrics credentials: ${variable} has an invalid token format`,
     );
@@ -277,7 +274,9 @@ function fleetSource(
     credentialPrefix: "FLEET_PROMETHEUS",
     // The instance matcher replaces PROMETHEUS_NAMESPACE scoping and is added
     // to every selector of every query (OBS-GMD-09.03).
-    seriesMatchers: [`${fleet.instanceLabel}=${JSON.stringify(fleet.instance)}`],
+    seriesMatchers: [
+      `${fleet.instanceLabel}=${JSON.stringify(fleet.instance)}`,
+    ],
   };
 }
 

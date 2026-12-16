@@ -324,7 +324,7 @@ describe("usage metrics queries", () => {
 
     try {
       const response = await queryUsageSandboxMetrics(
-        prometheus.origin,
+        { prometheusUrl: prometheus.origin },
         5_000,
         7,
         { namespaces: ["openshell-gateway-1"] },
@@ -341,12 +341,10 @@ describe("usage metrics queries", () => {
           (point) => point.value === null,
         ),
       ).toHaveLength(6);
+      // Both the API-server and the control-plane gauges carry the owning
+      // gateway namespace in `gateway_namespace` (GTW-ATTR-04, OBS-CPL-13).
       for (const query of queries) {
-        if (query.includes("hypershell_gateways_active_sandboxes_total")) {
-          expect(query).toContain('gateway_namespace=~"openshell-gateway-1"');
-        } else {
-          expect(query).toContain('namespace=~"openshell-gateway-1"');
-        }
+        expect(query).toContain('gateway_namespace=~"openshell-gateway-1"');
       }
     } finally {
       prometheus.close();
