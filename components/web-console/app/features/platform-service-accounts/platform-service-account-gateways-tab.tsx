@@ -110,11 +110,13 @@ export function PlatformServiceAccountGatewaysTab({
     (soleOwner.isFetching && !soleOwner.isPending);
   // A page after the last page (roles removed before a refresh, or a shared
   // link) moves to the last page instead of showing an empty table body. The
-  // correction replaces the history entry (WEB-PSA-20).
+  // correction replaces the history entry (WEB-PSA-20). It waits for a refetch
+  // to settle, as the gateway User access and Service accounts tables do.
   const visibleTotal = gateways.data?.total ?? 0;
   const lastPage = lastUrlStatePage(visibleTotal, paging.size);
   const isPastLastPage =
     !gateways.isPlaceholderData &&
+    !gateways.isFetching &&
     gateways.data?.items.length === 0 &&
     visibleTotal > 0 &&
     paging.page > lastPage;

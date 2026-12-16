@@ -109,7 +109,7 @@ rows and only that group's foundation and pattern IDs as columns.
 | docs | n/a | n/a | n/a | match | n/a | n/a | n/a |
 | `packages/gateway-management-ui` | match | match | match | match | exception [^is-policy-labels] | n/a | n/a |
 | `packages/operational-dashboard-ui` | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
-| mockups | match | match | match | n/a | match | match | match |
+| mockups | match | match | match | n/a | exception [^is-policy-labels] | match | match |
 
 These columns were audited for #1354. The cells show the result after the #1354
 pull request, which makes these changes:
@@ -166,8 +166,9 @@ not apply.
     `packages/gateway-management-ui/src/policies/policy-presentation.tsx`
     (mode and outcome labels), used by the gateway Policies tab and the admin
     panel; stories `Production/Gateways/Gateway detail` and
-    `Production/Administration/Platform policies`. Rule: `inline-status` (no
-    chip around a status). Exception recorded in
+    `Production/Administration/Platform policies`; mockup
+    `specs/web-console/mockups/admin/platform-policies.tsx` (`ModeLabel`).
+    Rule: `inline-status` (no chip around a status). Exception recorded in
     [`platform-policy-admin.spec.md` WEB-PADM-15](../platform-policy-admin.spec.md)
     and its Approved Departures.
 

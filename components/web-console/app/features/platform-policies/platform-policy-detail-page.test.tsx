@@ -305,6 +305,31 @@ describe("PlatformPolicyDetailPage", () => {
     );
   });
 
+  // Verifies: WEB-PADM-04
+  it("clears typed gateway text with the findings filters", async () => {
+    const props = renderPage({
+      activeTab: "findings",
+      findings: { isError: false, isLoading: false, items: [], total: 0 },
+      findingsState: { ...defaultFindingsState, outcome: "would-reject" },
+    });
+    const gateway = screen.getByRole("combobox", { name: "Gateway" });
+    await userEvent.type(gateway, "pay");
+    expect(gateway).toHaveProperty("value", "pay");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Clear filters" }),
+    );
+
+    expect(props.onFindingsStateChange).toHaveBeenLastCalledWith(
+      defaultFindingsState,
+      "filter",
+    );
+    expect(props.onGatewayOptionsSearchChange).toHaveBeenLastCalledWith("");
+    expect(
+      screen.getByRole("combobox", { name: "Gateway" }),
+    ).toHaveProperty("value", "");
+  });
+
   // Verifies: WEB-PADM-04.04
   it("sorts the findings only by time and pages them on the server", async () => {
     const props = renderPage({

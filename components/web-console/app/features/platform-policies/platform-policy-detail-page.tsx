@@ -673,6 +673,9 @@ function FindingsTab({
   state: PlatformPolicyFindingsState;
 }) {
   const intl = useIntl();
+  // Clear filters remounts the gateway typeahead, so text that was typed but
+  // not selected leaves the input with the filter (WEB-PADM-04).
+  const [gatewayFilterKey, setGatewayFilterKey] = useState(0);
   const outcomes: readonly (readonly [
     PolicyFindingOutcome | undefined,
     string,
@@ -773,6 +776,7 @@ function FindingsTab({
             <FindingsGatewayFilter
               findings={findings}
               gatewayId={state.gatewayId}
+              key={gatewayFilterKey}
               onChange={(gatewayId) => {
                 onStateChange({ ...state, gatewayId, page: 1 }, "filter");
               }}
@@ -822,6 +826,7 @@ function FindingsTab({
         searchPlaceholder: tableLabel,
       }}
       onClearFilters={() => {
+        setGatewayFilterKey((key) => key + 1);
         onGatewayOptionsSearchChange("");
         onStateChange(
           { ...state, gatewayId: undefined, outcome: undefined, page: 1 },

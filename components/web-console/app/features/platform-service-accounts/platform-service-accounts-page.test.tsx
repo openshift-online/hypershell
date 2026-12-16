@@ -91,12 +91,19 @@ const initialListState: PlatformServiceAccountListRequest = {
   ...defaultPlatformServiceAccountListRequest,
 };
 
+type ListStateChange = (
+  next: PlatformServiceAccountListRequest,
+  options: { replace: boolean },
+) => void;
+
 function Harness({
   initial,
   isPlatformAdmin,
+  onListStateChange,
 }: {
   initial: PlatformServiceAccountListRequest;
   isPlatformAdmin: boolean;
+  onListStateChange?: ListStateChange | undefined;
 }) {
   const [listState, setListState] = useState(initial);
   return (
@@ -105,7 +112,8 @@ function Harness({
       gatewaysHref="/gateways"
       isPlatformAdmin={isPlatformAdmin}
       listState={listState}
-      onListStateChange={(next) => {
+      onListStateChange={(next, options) => {
+        onListStateChange?.(next, options);
         setListState(next);
       }}
     />
@@ -125,9 +133,11 @@ function LocationProbe() {
 function renderPage({
   isPlatformAdmin = false,
   listState = initialListState,
+  onListStateChange,
 }: {
   isPlatformAdmin?: boolean;
   listState?: PlatformServiceAccountListRequest;
+  onListStateChange?: ListStateChange;
 } = {}) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -136,7 +146,11 @@ function renderPage({
     [
       {
         element: (
-          <Harness initial={listState} isPlatformAdmin={isPlatformAdmin} />
+          <Harness
+            initial={listState}
+            isPlatformAdmin={isPlatformAdmin}
+            onListStateChange={onListStateChange}
+          />
         ),
         path: "/platform-service-accounts",
       },
@@ -307,6 +321,67 @@ describe("PlatformServiceAccountsPage", () => {
     expect(
       screen.getByRole("button", { name: "Remove filter cc-1042" }),
     ).toBeTruthy();
+  });
+
+  // Verifies: WEB-DATA-05, WEB-DATA-05.02, WEB-PSA-02
+  it("replaces history for filter changes and Clear all, and adds it for a sort", async () => {
+    const onListStateChange = vi.fn<ListStateChange>();
+    renderPage({ onListStateChange });
+    await screen.findByRole("grid");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Filter by status" }),
+    );
+    await userEvent.click(screen.getByRole("option", { name: "Disabled" }));
+    expect(onListStateChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, status: "disabled" }),
+      { replace: true },
+    );
+
+    await userEvent.type(
+      screen.getByLabelText("Filter by exact cost center"),
+      "c",
+    );
+    expect(onListStateChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ costCenter: "c", status: "disabled" }),
+      { replace: true },
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove filter Disabled" }),
+    );
+    expect(onListStateChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ costCenter: "c", status: undefined }),
+      { replace: true },
+    );
+
+    await userEvent.click(
+      within(screen.getByRole("group", { name: "Active filters" })).getByRole(
+        "button",
+        { name: "Clear all filters" },
+      ),
+    );
+    expect(onListStateChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        costCenter: "",
+        search: "",
+        status: undefined,
+      }),
+      { replace: true },
+    );
+
+    await userEvent.click(
+      within(screen.getByRole("grid")).getByRole("button", { name: "Name" }),
+    );
+    await waitFor(() => {
+      expect(onListStateChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ order: "asc", sort: "name" }),
+        { replace: false },
+      );
+    });
+    expect(
+      onListStateChange.mock.calls.filter(([, options]) => !options.replace),
+    ).toHaveLength(1);
   });
 
   it("sorts by name on the server", async () => {
