@@ -183,3 +183,24 @@ expired or untrusted certificate must stop traffic immediately. Do not
 silently restart a sandbox or bypass verification to restore service.
 The test used temporary certificates, local TCP forwarding and a local
 gateway. The test cluster and client keys were removed.
+
+### Repeat the certificate check
+
+Run `scripts/test-verify-supervisor-certificate.sh` with OpenSSL 3.5 or later
+to test the probe on loopback. For each supervisor use an approved isolated
+test path to its listener, with no TLS termination along that path. Do not
+open the production NetworkPolicy to a test client. Supply only the public
+gateway CA bundle and expected public listener certificate. The final
+argument is the required remaining lifetime in seconds.
+
+```sh
+scripts/verify-supervisor-certificate.sh 127.0.0.1:39435 \
+  nowkiw3vd4olsn6e.apps.invalid gateway-ca.pem renewed-leaf.pem 86400
+```
+
+Check the expected leaf against the old process after renewal and confirm
+that a stale process fails. After an explicitly approved restart, confirm
+the replacement leaf passes, then repeat the service request through the
+public gateway. Check every replica before removing overlapping trust.
+The probe checks one TLS connection. It does not test application readiness,
+change any resource, or implement automatic rotation.
