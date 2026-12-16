@@ -3,6 +3,7 @@ package apps
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -33,8 +34,8 @@ func TestClientDeletionResumesFromInventory(t *testing.T) {
 	if err := cleanupClients(ctx, k, admin, "spoke", map[string]bool{ns: true}); err != nil || admin.calls != 0 {
 		t.Fatal("attempted live deletion")
 	}
-	if cleanupClients(ctx, k, admin, "spoke", nil) == nil {
-		t.Fatal("lost deletion failure")
+	if err := cleanupClients(ctx, k, admin, "spoke", nil); err == nil || !strings.Contains(err.Error(), "not removed") {
+		t.Fatalf("lost deletion failure cause: %v", err)
 	}
 	if _, err := k.CoreV1().ConfigMaps("spoke").Get(ctx, cleanupPrefix+ns, meta.GetOptions{}); err != nil {
 		t.Fatal(err)

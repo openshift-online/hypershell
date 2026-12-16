@@ -74,7 +74,7 @@ func cleanupClients(ctx context.Context, k kubernetes.Interface, admin clientRem
 		err = admin.DeleteAppClient(call, "hypershell-services-"+ns, ns)
 		cancel()
 		if err != nil {
-			failures = append(failures, fmt.Errorf("client cleanup pending for %s", ns))
+			failures = append(failures, fmt.Errorf("client cleanup pending for %s: %w", ns, redactError(err)))
 			continue
 		}
 		err = cms.Delete(ctx, cm.Name, meta.DeleteOptions{Preconditions: &meta.Preconditions{UID: &cm.UID, ResourceVersion: &cm.ResourceVersion}})

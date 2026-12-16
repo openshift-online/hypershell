@@ -34,8 +34,9 @@ func (c *controller) callbacks(ctx context.Context, client *keycloak.Client, gat
 					continue
 				}
 				if err := client.ReconcileAppRedirects(ctx, g.ClientID, g.Name, urls); err != nil {
-					// Admin API errors may contain sensitive response data.
-					slog.WarnContext(ctx, "Could not reconcile application redirects", "gateway", g.Name)
+					// Admin API errors may contain sensitive response data;
+					// log the cause without the response body.
+					slog.WarnContext(ctx, "Could not reconcile application redirects", "gateway", g.Name, "error", redactError(err))
 					continue
 				}
 				last[g.Name] = urls
