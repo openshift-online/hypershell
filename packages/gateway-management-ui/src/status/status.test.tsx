@@ -22,6 +22,7 @@ const appearances: GatewayStatusAppearance[] = [
 ];
 
 describe("shared status module (icon-status-tokens)", () => {
+  // Verifies: WEB-OPS-36.01
   it.each([
     ["success", "var(--pf-t--global--color--status--success--default)"],
     ["warning", "var(--pf-t--global--color--status--warning--default)"],
@@ -35,6 +36,7 @@ describe("shared status module (icon-status-tokens)", () => {
     expect(chartStatusColors[appearance]).toBe(color);
   });
 
+  // Verifies: WEB-OPS-36.01
   it("uses only PatternFly tokens, never hex colors", () => {
     const colors = [
       ...Object.values(chartStatusColors),
@@ -47,6 +49,7 @@ describe("shared status module (icon-status-tokens)", () => {
     }
   });
 
+  // Verifies: WEB-OPS-36.01
   it("repeats the categorical colors in their fixed order", () => {
     const count = chartCategoricalColors.length;
     expect(chartCategoricalColor(0)).toBe(chartCategoricalColors[0]);
@@ -60,6 +63,7 @@ describe("shared status module (icon-status-tokens)", () => {
     expect(screen.queryByRole("img")).toBeNull();
   });
 
+  // Verifies: WEB-OPS-36.02
   it("names an icon that has no visible status text", () => {
     render(
       <StatusIcon accessibleName="2 clusters failed" appearance="danger" />,

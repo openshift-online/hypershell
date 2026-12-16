@@ -34,8 +34,7 @@ export function DashboardPurpose({ children }: { children: React.ReactNode }) {
   return (
     <div
       style={{
-        background:
-          "var(--pf-t--global--background--color--primary--default)",
+        background: "var(--pf-t--global--background--color--primary--default)",
         borderLeft: "4px solid var(--pf-t--global--color--brand--default)",
         fontSize: 13,
         padding: "8px 16px",

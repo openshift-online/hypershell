@@ -10,10 +10,12 @@ import "@patternfly/widgetized-dashboard/dist/esm/styles.css";
 import {
   Alert,
   AlertActionLink,
+  Button,
   Content,
   PageSection,
   Spinner,
   Title,
+  Tooltip,
 } from "@patternfly/react-core";
 import {
   ChartLineIcon,
@@ -452,6 +454,7 @@ function ProvisionTimeWidget({
     stats.p99Seconds !== undefined &&
     stats.targetSeconds !== undefined &&
     stats.p99Seconds > stats.targetSeconds;
+  const p99WarningLabel = intl.formatMessage(messages.provisionTimeP99Warning);
   const items = [
     {
       key: "mean",
@@ -476,12 +479,15 @@ function ProvisionTimeWidget({
               ? {
                   indicator: {
                     content: (
-                      <StatusIcon
-                        accessibleName={intl.formatMessage(
-                          messages.provisionTimeP99Warning,
-                        )}
-                        appearance="warning"
-                      />
+                      <Tooltip aria="labelledby" content={p99WarningLabel}>
+                        <Button
+                          aria-label={p99WarningLabel}
+                          isInline
+                          variant="plain"
+                        >
+                          <StatusIcon appearance="warning" />
+                        </Button>
+                      </Tooltip>
                     ),
                     tone: "warning" as const,
                   },

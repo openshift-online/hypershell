@@ -244,7 +244,7 @@ describe("ProvisioningDashboardPage", () => {
         ),
     ).toBeTruthy();
     expect(
-      screen.getByRole("img", { name: "P99 exceeds the 5-minute target" }),
+      screen.getByRole("button", { name: "P99 exceeds the 5-minute target" }),
     ).toBeTruthy();
     expect(
       screen.getByText("Last 7 days - daily P99 time to ready"),

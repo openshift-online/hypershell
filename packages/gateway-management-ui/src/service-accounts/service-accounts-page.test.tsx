@@ -207,7 +207,6 @@ describe("ServiceAccountsPage", () => {
     );
   });
 
-  // Verifies: GTW-BOOT-08.03
   // Verifies: WEB-I18N-01
   it("shows expirations with the time zone and Unknown when invalid", async () => {
     mocks.list.mockResolvedValue(
@@ -241,6 +240,7 @@ describe("ServiceAccountsPage", () => {
     expect(screen.queryByText("not-a-date")).toBeNull();
   });
 
+  // Verifies: GTW-BOOT-08.03
   it("shows service accounts with a warning when workspace memberships are unavailable", async () => {
     mocks.list.mockResolvedValue({
       ...page([

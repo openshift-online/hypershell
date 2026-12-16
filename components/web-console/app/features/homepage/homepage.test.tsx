@@ -143,9 +143,7 @@ function attentionEntry(name: string): HTMLElement {
 }
 
 function statusIconClass(element: HTMLElement): string | null | undefined {
-  return element
-    .querySelector(".pf-v6-c-icon__content")
-    ?.getAttribute("class");
+  return element.querySelector(".pf-v6-c-icon__content")?.getAttribute("class");
 }
 
 function expectPageHeader(container: HTMLElement) {
@@ -173,12 +171,14 @@ function expectPageHeader(container: HTMLElement) {
 }
 
 describe("HomepagePageSurface", () => {
+  // Verifies: WEB-HOME-03.03
   it("starts with a page header that owns the only h1", () => {
     const { container } = renderSurface();
 
     expectPageHeader(container);
   });
 
+  // Verifies: WEB-HOME-03.03
   it("keeps the page header while the homepage data loads", () => {
     const { container } = renderSurface({
       platformOverviewIsLoading: true,
@@ -189,6 +189,7 @@ describe("HomepagePageSurface", () => {
     expectPageHeader(container);
   });
 
+  // Verifies: WEB-HOME-03.03
   it("keeps the page header when the homepage data is unavailable", () => {
     const { container } = renderSurface({
       platformOverview: {
@@ -315,6 +316,7 @@ describe("HomepagePageSurface", () => {
     ).toBe(2);
   });
 
+  // Verifies: WEB-HOME-06.05
   it("shows attention statuses with the shared status treatment", () => {
     const { container } = renderSurface({
       summaryValue: {
@@ -374,6 +376,7 @@ describe("HomepagePageSurface", () => {
     expect(container.querySelector("li [title]")).toBeNull();
   });
 
+  // Verifies: WEB-HOME-08.02
   it("marks an unhealthy cluster unavailable whatever its API status", () => {
     renderSurface({
       platformOverview: {

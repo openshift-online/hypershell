@@ -384,7 +384,7 @@ describe("PlatformPolicyDetailPage", () => {
     );
     expect(research.getByText("Not applicable")).toBeTruthy();
     const cellTexts = Array.from(table.querySelectorAll("td"), (cell) =>
-      (cell.textContent ?? "").trim(),
+      cell.textContent.trim(),
     );
     expect(cellTexts).not.toContain("-");
   });
