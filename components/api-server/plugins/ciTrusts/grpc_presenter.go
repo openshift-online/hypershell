@@ -27,6 +27,7 @@ func ciTrustToProto(t *CITrust) *pb.CITrust {
 		Role:                   t.Role,
 		RepositoryId:           t.RepositoryID,
 		SourceCommitSha:        t.SourceCommitSha,
+		SourcePath:             t.SourcePath,
 		StatusExchangeEndpoint: t.StatusExchangeEndpoint,
 		StatusWorkspace:        t.StatusWorkspace,
 		StatusWorkflowHint:     t.StatusWorkflowHint,

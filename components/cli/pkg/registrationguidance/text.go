@@ -102,6 +102,15 @@ func (t *text) kindContent(repo Repository, g Guidance) {
 		if repo.VerifiedCommitSHA != "" {
 			t.line("Verified commit: " + Plain(repo.VerifiedCommitSHA))
 		}
+		if g.ViewLink != "" {
+			t.line("Open this link to view the registration file at the verified commit, which verified the registration and lists its owners:")
+			t.line(g.ViewLink)
+		}
+		if g.OwnersEditLink != "" {
+			t.line("The owners change in the file " + FilePath + " on the default branch " + Plain(repo.ForgeDefaultBranch) +
+				". Open this link to edit the file on GitHub:")
+			t.line(g.OwnersEditLink)
+		}
 	case KindClosed:
 		if repo.VerificationState == StateSuperseded {
 			t.line("This registration is closed: another registration of the repository verified first, so this one cannot verify.")
@@ -170,6 +179,8 @@ func (t *text) changeFile(repo Repository, g Guidance) {
 func (t *text) entryAndLink(g Guidance) {
 	t.block(g.Entry)
 	t.line("The entries for other HyperShell instances stay, and an earlier entry for this instance is replaced.")
+	t.line("Open this link to view the file on GitHub before you change it:")
+	t.line(g.ViewLink)
 	t.line("Open this link to edit the file on GitHub:")
 	t.line(g.EditLink)
 }

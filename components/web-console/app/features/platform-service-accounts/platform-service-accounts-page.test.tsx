@@ -28,6 +28,7 @@ const { operations } = vi.hoisted(() => ({
     disablePlatformServiceAccount: vi.fn(),
     enablePlatformServiceAccount: vi.fn(),
     getPlatformServiceAccount: vi.fn(),
+    getPlatformServiceAccountRepositoryLinkContext: vi.fn(),
     listPlatformServiceAccountGateways: vi.fn(),
     listPlatformServiceAccountOwners: vi.fn(),
     listPlatformServiceAccounts: vi.fn(),
@@ -723,7 +724,7 @@ describe("PlatformServiceAccountsPage repository-managed accounts", () => {
       ...overrides,
     });
 
-  // Verifies: WEB-PSA-25.01, WEB-PSA-08
+  // Verifies: WEB-PSA-25.01, WEB-PSA-08, WEB-PSA-25.12
   it("disables Edit, Regenerate secret, and Delete with repository reasons", async () => {
     operations.listPlatformServiceAccounts.mockResolvedValue(
       page([repositoryAccount()]),
@@ -760,6 +761,10 @@ describe("PlatformServiceAccountsPage repository-managed accounts", () => {
     expect(manageOwners.getAttribute("aria-disabled")).not.toBe("true");
     await userEvent.click(edit);
     expect(screen.queryByRole("dialog")).toBeNull();
+    // The collection page never reads the Repository for source file links.
+    expect(
+      operations.getPlatformServiceAccountRepositoryLinkContext,
+    ).not.toHaveBeenCalled();
   });
 
   // Verifies: WEB-PSA-25.06

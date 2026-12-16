@@ -62,6 +62,13 @@ type CITrust struct {
 	// subject_events is the GitHub event list (data-model.spec.md PLAT-DATA-25);
 	// unset means the broker's default list (push, schedule, workflow_dispatch).
 	SubjectEvents *CISubjectEvents `protobuf:"bytes,21,opt,name=subject_events,json=subjectEvents,proto3" json:"subject_events,omitempty"`
+	// source_path is the path, relative to the repository root, of the file that
+	// declared the resource at source_commit_sha (data-model.spec.md PLAT-DATA-11,
+	// "Source path"). Read-only: the API server sets it only from the source_path of
+	// an import create or update, never from a REST body. Empty for a resource
+	// created through the REST API and for an imported resource that no file of the
+	// repository declares (a remote base or a generator).
+	SourcePath    *string `protobuf:"bytes,22,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -243,6 +250,13 @@ func (x *CITrust) GetSubjectEvents() *CISubjectEvents {
 	return nil
 }
 
+func (x *CITrust) GetSourcePath() string {
+	if x != nil && x.SourcePath != nil {
+		return *x.SourcePath
+	}
+	return ""
+}
+
 type GetCITrustRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -352,6 +366,10 @@ type CreateCITrustRequest struct {
 	SubjectWorkflowRef *string `protobuf:"bytes,11,opt,name=subject_workflow_ref,json=subjectWorkflowRef,proto3,oneof" json:"subject_workflow_ref,omitempty"`
 	// subject_events is the GitHub event list (PLAT-DATA-25); unset sets no list.
 	SubjectEvents *CISubjectEvents `protobuf:"bytes,12,opt,name=subject_events,json=subjectEvents,proto3" json:"subject_events,omitempty"`
+	// source_path is the repository-relative path of the file that declared the
+	// resource (data-model.spec.md PLAT-DATA-11, "Source path"). The API server
+	// stores it only for an import write and ignores it on any other write.
+	SourcePath    *string `protobuf:"bytes,13,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -470,6 +488,13 @@ func (x *CreateCITrustRequest) GetSubjectEvents() *CISubjectEvents {
 	return nil
 }
 
+func (x *CreateCITrustRequest) GetSourcePath() string {
+	if x != nil && x.SourcePath != nil {
+		return *x.SourcePath
+	}
+	return ""
+}
+
 type CreateCITrustResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	CiTrust       *CITrust               `protobuf:"bytes,1,opt,name=ci_trust,json=ciTrust,proto3" json:"ci_trust,omitempty"`
@@ -540,8 +565,12 @@ type UpdateCITrustRequest struct {
 	// manifest that omits events clears the list (PLAT-CITR-10). It is refused
 	// together with subject_events.
 	ClearSubjectEvents bool `protobuf:"varint,14,opt,name=clear_subject_events,json=clearSubjectEvents,proto3" json:"clear_subject_events,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// source_path is the repository-relative path of the file that declared the
+	// resource (data-model.spec.md PLAT-DATA-11, "Source path"). The API server
+	// stores it only for an import write and ignores it on any other write.
+	SourcePath    *string `protobuf:"bytes,15,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UpdateCITrustRequest) Reset() {
@@ -670,6 +699,13 @@ func (x *UpdateCITrustRequest) GetClearSubjectEvents() bool {
 		return x.ClearSubjectEvents
 	}
 	return false
+}
+
+func (x *UpdateCITrustRequest) GetSourcePath() string {
+	if x != nil && x.SourcePath != nil {
+		return *x.SourcePath
+	}
+	return ""
 }
 
 type UpdateCITrustResponse struct {
@@ -1000,7 +1036,8 @@ var File_hypershell_v1_ci_trusts_proto protoreflect.FileDescriptor
 
 const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"\n" +
-	"\x1dhypershell/v1/ci_trusts.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\xfa\t\n" +
+	"\x1dhypershell/v1/ci_trusts.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\xb0\n" +
+	"\n" +
 	"\aCITrust\x12:\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12$\n" +
 	"\x0eci_provider_id\x18\x02 \x01(\tR\fciProviderId\x12\x1d\n" +
@@ -1026,7 +1063,9 @@ const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"\x17repository_registration\x18\x12 \x01(\tR\x16repositoryRegistration\x12.\n" +
 	"\x13enforce_would_block\x18\x13 \x03(\tR\x11enforceWouldBlock\x12/\n" +
 	"\x11source_commit_sha\x18\x14 \x01(\tH\vR\x0fsourceCommitSha\x88\x01\x01\x12E\n" +
-	"\x0esubject_events\x18\x15 \x01(\v2\x1e.hypershell.v1.CISubjectEventsR\rsubjectEventsB\x15\n" +
+	"\x0esubject_events\x18\x15 \x01(\v2\x1e.hypershell.v1.CISubjectEventsR\rsubjectEvents\x12$\n" +
+	"\vsource_path\x18\x16 \x01(\tH\fR\n" +
+	"sourcePath\x88\x01\x01B\x15\n" +
 	"\x13_subject_repositoryB\x17\n" +
 	"\x15_subject_project_pathB\x0e\n" +
 	"\f_subject_refB\x16\n" +
@@ -1038,11 +1077,12 @@ const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"\x15_status_workflow_hintB\x10\n" +
 	"\x0e_repository_idB\x17\n" +
 	"\x15_subject_workflow_refB\x14\n" +
-	"\x12_source_commit_sha\"#\n" +
+	"\x12_source_commit_shaB\x0e\n" +
+	"\f_source_path\"#\n" +
 	"\x11GetCITrustRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"G\n" +
 	"\x12GetCITrustResponse\x121\n" +
-	"\bci_trust\x18\x01 \x01(\v2\x16.hypershell.v1.CITrustR\aciTrust\"\xd6\x05\n" +
+	"\bci_trust\x18\x01 \x01(\v2\x16.hypershell.v1.CITrustR\aciTrust\"\x8c\x06\n" +
 	"\x14CreateCITrustRequest\x12$\n" +
 	"\x0eci_provider_id\x18\x01 \x01(\tR\fciProviderId\x12\x1d\n" +
 	"\n" +
@@ -1058,7 +1098,9 @@ const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"\rrepository_id\x18\n" +
 	" \x01(\tH\x06R\frepositoryId\x88\x01\x01\x125\n" +
 	"\x14subject_workflow_ref\x18\v \x01(\tH\aR\x12subjectWorkflowRef\x88\x01\x01\x12E\n" +
-	"\x0esubject_events\x18\f \x01(\v2\x1e.hypershell.v1.CISubjectEventsR\rsubjectEventsB\x15\n" +
+	"\x0esubject_events\x18\f \x01(\v2\x1e.hypershell.v1.CISubjectEventsR\rsubjectEvents\x12$\n" +
+	"\vsource_path\x18\r \x01(\tH\bR\n" +
+	"sourcePath\x88\x01\x01B\x15\n" +
 	"\x13_subject_repositoryB\x17\n" +
 	"\x15_subject_project_pathB\x0e\n" +
 	"\f_subject_refB\x16\n" +
@@ -1066,9 +1108,10 @@ const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"\x16_subject_ref_protectedB\a\n" +
 	"\x05_nameB\x10\n" +
 	"\x0e_repository_idB\x17\n" +
-	"\x15_subject_workflow_ref\"J\n" +
+	"\x15_subject_workflow_refB\x0e\n" +
+	"\f_source_path\"J\n" +
 	"\x15CreateCITrustResponse\x121\n" +
-	"\bci_trust\x18\x01 \x01(\v2\x16.hypershell.v1.CITrustR\aciTrust\"\x9c\a\n" +
+	"\bci_trust\x18\x01 \x01(\v2\x16.hypershell.v1.CITrustR\aciTrust\"\xd2\a\n" +
 	"\x14UpdateCITrustRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12$\n" +
 	"\vsubject_ref\x18\x02 \x01(\tH\x00R\n" +
@@ -1086,7 +1129,9 @@ const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"\x14subject_workflow_ref\x18\f \x01(\tH\n" +
 	"R\x12subjectWorkflowRef\x88\x01\x01\x12E\n" +
 	"\x0esubject_events\x18\r \x01(\v2\x1e.hypershell.v1.CISubjectEventsR\rsubjectEvents\x120\n" +
-	"\x14clear_subject_events\x18\x0e \x01(\bR\x12clearSubjectEventsB\x0e\n" +
+	"\x14clear_subject_events\x18\x0e \x01(\bR\x12clearSubjectEvents\x12$\n" +
+	"\vsource_path\x18\x0f \x01(\tH\vR\n" +
+	"sourcePath\x88\x01\x01B\x0e\n" +
 	"\f_subject_refB\x16\n" +
 	"\x14_subject_environmentB\x18\n" +
 	"\x16_subject_ref_protectedB\a\n" +
@@ -1097,7 +1142,8 @@ const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"\x15_status_workflow_hintB\x15\n" +
 	"\x13_subject_repositoryB\x17\n" +
 	"\x15_subject_project_pathB\x17\n" +
-	"\x15_subject_workflow_ref\"J\n" +
+	"\x15_subject_workflow_refB\x0e\n" +
+	"\f_source_path\"J\n" +
 	"\x15UpdateCITrustResponse\x121\n" +
 	"\bci_trust\x18\x01 \x01(\v2\x16.hypershell.v1.CITrustR\aciTrust\"&\n" +
 	"\x14DeleteCITrustRequest\x12\x0e\n" +

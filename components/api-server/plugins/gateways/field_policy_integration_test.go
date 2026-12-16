@@ -68,3 +68,27 @@ func TestGRPCImportGatewayWriteRejectsLockedFields(t *testing.T) {
 	Expect(status.Code(err)).To(Equal(codes.PermissionDenied), "import create with oidc: %v", err)
 	Expect(err.Error()).To(ContainSubstring("oidc"))
 }
+
+// TestGRPCImportGatewayCreateRefusesInvalidSourcePath proves an import create
+// whose source_path is not a normalized repository-relative path is refused with
+// InvalidArgument, before anything is written.
+// Verifies: PLAT-DATA-11.09, SEC-RBAC-09.13
+func TestGRPCImportGatewayCreateRefusesInvalidSourcePath(t *testing.T) {
+	h, _ := test.RegisterIntegration(t)
+	h.StartControllersServer()
+
+	client := newGRPCGatewayClient(t, h)
+	registerTestCluster(t)
+	ctx := metadata.AppendToOutgoingContext(context.Background(), rbac.ImportRepositoryMetadataKey, "repo-under-test")
+
+	invalid := "../outside.yaml"
+	_, err := client.CreateGateway(ctx, &pb.CreateGatewayRequest{
+		Name: "import-invalid-source-path",
+		Placement: &pb.GatewayPlacementIntent{Placement: &pb.GatewayPlacementIntent_CapabilitySelector{
+			CapabilitySelector: &pb.CapabilitySelectorPlacement{Selector: []string{"network/public", "provider/aws"}},
+		}},
+		SourcePath: &invalid,
+	})
+	Expect(status.Code(err)).To(Equal(codes.InvalidArgument), "import create with source_path %q: %v", invalid, err)
+	Expect(err.Error()).To(ContainSubstring("source_path"))
+}

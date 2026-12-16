@@ -65,6 +65,7 @@ func PresentCITrust(t *CITrust) openapi.CITrust {
 		Role:                   t.Role,
 		RepositoryId:           t.RepositoryID,
 		SourceCommitSha:        *openapi.NewNullableString(t.SourceCommitSha),
+		SourcePath:             *openapi.NewNullableString(t.SourcePath),
 		RegisteredRepositoryId: openapi.PtrString(t.RegisteredRepositoryID),
 		RepositoryRegistration: openapi.PtrString(t.RepositoryRegistration),
 		EnforceWouldBlock:      enforceWouldBlock(t),

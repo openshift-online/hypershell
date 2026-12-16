@@ -156,8 +156,15 @@ type PlatformServiceAccount struct {
 	// x-hypershell-import-commit-sha metadata of an import write, never from a
 	// request body. Empty for a resource created through the REST API.
 	SourceCommitSha *string `protobuf:"bytes,12,opt,name=source_commit_sha,json=sourceCommitSha,proto3,oneof" json:"source_commit_sha,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// source_path is the path, relative to the repository root, of the file that
+	// declared the resource at source_commit_sha (data-model.spec.md PLAT-DATA-11,
+	// "Source path"). Read-only: the API server sets it only from the source_path of
+	// an import create or update, never from a REST body. Empty for a resource
+	// created through the REST API and for an imported resource that no file of the
+	// repository declares (a remote base or a generator).
+	SourcePath    *string `protobuf:"bytes,13,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PlatformServiceAccount) Reset() {
@@ -270,6 +277,13 @@ func (x *PlatformServiceAccount) GetUpdatedAt() *timestamppb.Timestamp {
 func (x *PlatformServiceAccount) GetSourceCommitSha() string {
 	if x != nil && x.SourceCommitSha != nil {
 		return *x.SourceCommitSha
+	}
+	return ""
+}
+
+func (x *PlatformServiceAccount) GetSourcePath() string {
+	if x != nil && x.SourcePath != nil {
+		return *x.SourcePath
 	}
 	return ""
 }
@@ -473,8 +487,12 @@ type CreatePlatformServiceAccountRequest struct {
 	CostCenter           *string                                      `protobuf:"bytes,3,opt,name=cost_center,json=costCenter,proto3,oneof" json:"cost_center,omitempty"`
 	Owners               []string                                     `protobuf:"bytes,4,rep,name=owners,proto3" json:"owners,omitempty"`
 	FederatedCredentials []*PlatformServiceAccountFederatedCredential `protobuf:"bytes,5,rep,name=federated_credentials,json=federatedCredentials,proto3" json:"federated_credentials,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// source_path is the repository-relative path of the file that declared the
+	// resource (data-model.spec.md PLAT-DATA-11, "Source path"). The API server
+	// stores it only for an import write and ignores it on any other write.
+	SourcePath    *string `protobuf:"bytes,6,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreatePlatformServiceAccountRequest) Reset() {
@@ -542,6 +560,13 @@ func (x *CreatePlatformServiceAccountRequest) GetFederatedCredentials() []*Platf
 	return nil
 }
 
+func (x *CreatePlatformServiceAccountRequest) GetSourcePath() string {
+	if x != nil && x.SourcePath != nil {
+		return *x.SourcePath
+	}
+	return ""
+}
+
 type CreatePlatformServiceAccountResponse struct {
 	state                  protoimpl.MessageState  `protogen:"open.v1"`
 	PlatformServiceAccount *PlatformServiceAccount `protobuf:"bytes,1,opt,name=platform_service_account,json=platformServiceAccount,proto3" json:"platform_service_account,omitempty"`
@@ -595,8 +620,12 @@ type UpdatePlatformServiceAccountRequest struct {
 	CostCenter           *string                                      `protobuf:"bytes,3,opt,name=cost_center,json=costCenter,proto3,oneof" json:"cost_center,omitempty"`
 	Owners               []string                                     `protobuf:"bytes,4,rep,name=owners,proto3" json:"owners,omitempty"`
 	FederatedCredentials []*PlatformServiceAccountFederatedCredential `protobuf:"bytes,5,rep,name=federated_credentials,json=federatedCredentials,proto3" json:"federated_credentials,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// source_path is the repository-relative path of the file that declared the
+	// resource (data-model.spec.md PLAT-DATA-11, "Source path"). The API server
+	// stores it only for an import write and ignores it on any other write.
+	SourcePath    *string `protobuf:"bytes,6,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UpdatePlatformServiceAccountRequest) Reset() {
@@ -662,6 +691,13 @@ func (x *UpdatePlatformServiceAccountRequest) GetFederatedCredentials() []*Platf
 		return x.FederatedCredentials
 	}
 	return nil
+}
+
+func (x *UpdatePlatformServiceAccountRequest) GetSourcePath() string {
+	if x != nil && x.SourcePath != nil {
+		return *x.SourcePath
+	}
+	return ""
 }
 
 type UpdatePlatformServiceAccountResponse struct {
@@ -897,7 +933,7 @@ const file_hypershell_v1_platform_service_accounts_proto_rawDesc = "" +
 	"\f_subject_refB\x16\n" +
 	"\x14_subject_environmentB\x17\n" +
 	"\x15_subject_workflow_refB\x18\n" +
-	"\x16_subject_ref_protected\"\xfe\x04\n" +
+	"\x16_subject_ref_protected\"\xb4\x05\n" +
 	"\x16PlatformServiceAccount\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12%\n" +
@@ -915,11 +951,14 @@ const file_hypershell_v1_platform_service_accounts_proto_rawDesc = "" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
 	"\n" +
 	"updated_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12/\n" +
-	"\x11source_commit_sha\x18\f \x01(\tH\x03R\x0fsourceCommitSha\x88\x01\x01B\x0e\n" +
+	"\x11source_commit_sha\x18\f \x01(\tH\x03R\x0fsourceCommitSha\x88\x01\x01\x12$\n" +
+	"\vsource_path\x18\r \x01(\tH\x04R\n" +
+	"sourcePath\x88\x01\x01B\x0e\n" +
 	"\f_descriptionB\x0e\n" +
 	"\f_cost_centerB\x10\n" +
 	"\x0e_repository_idB\x14\n" +
-	"\x12_source_commit_sha\"L\n" +
+	"\x12_source_commit_shaB\x0e\n" +
+	"\f_source_path\"L\n" +
 	"\"ListPlatformServiceAccountsRequest\x12\x12\n" +
 	"\x04page\x18\x01 \x01(\x05R\x04page\x12\x12\n" +
 	"\x04size\x18\x02 \x01(\x05R\x04size\"\x97\x01\n" +
@@ -929,27 +968,33 @@ const file_hypershell_v1_platform_service_accounts_proto_rawDesc = "" +
 	" GetPlatformServiceAccountRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x84\x01\n" +
 	"!GetPlatformServiceAccountResponse\x12_\n" +
-	"\x18platform_service_account\x18\x01 \x01(\v2%.hypershell.v1.PlatformServiceAccountR\x16platformServiceAccount\"\xad\x02\n" +
+	"\x18platform_service_account\x18\x01 \x01(\v2%.hypershell.v1.PlatformServiceAccountR\x16platformServiceAccount\"\xe3\x02\n" +
 	"#CreatePlatformServiceAccountRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12%\n" +
 	"\vdescription\x18\x02 \x01(\tH\x00R\vdescription\x88\x01\x01\x12$\n" +
 	"\vcost_center\x18\x03 \x01(\tH\x01R\n" +
 	"costCenter\x88\x01\x01\x12\x16\n" +
 	"\x06owners\x18\x04 \x03(\tR\x06owners\x12m\n" +
-	"\x15federated_credentials\x18\x05 \x03(\v28.hypershell.v1.PlatformServiceAccountFederatedCredentialR\x14federatedCredentialsB\x0e\n" +
+	"\x15federated_credentials\x18\x05 \x03(\v28.hypershell.v1.PlatformServiceAccountFederatedCredentialR\x14federatedCredentials\x12$\n" +
+	"\vsource_path\x18\x06 \x01(\tH\x02R\n" +
+	"sourcePath\x88\x01\x01B\x0e\n" +
 	"\f_descriptionB\x0e\n" +
-	"\f_cost_center\"\x87\x01\n" +
+	"\f_cost_centerB\x0e\n" +
+	"\f_source_path\"\x87\x01\n" +
 	"$CreatePlatformServiceAccountResponse\x12_\n" +
-	"\x18platform_service_account\x18\x01 \x01(\v2%.hypershell.v1.PlatformServiceAccountR\x16platformServiceAccount\"\xa9\x02\n" +
+	"\x18platform_service_account\x18\x01 \x01(\v2%.hypershell.v1.PlatformServiceAccountR\x16platformServiceAccount\"\xdf\x02\n" +
 	"#UpdatePlatformServiceAccountRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12%\n" +
 	"\vdescription\x18\x02 \x01(\tH\x00R\vdescription\x88\x01\x01\x12$\n" +
 	"\vcost_center\x18\x03 \x01(\tH\x01R\n" +
 	"costCenter\x88\x01\x01\x12\x16\n" +
 	"\x06owners\x18\x04 \x03(\tR\x06owners\x12m\n" +
-	"\x15federated_credentials\x18\x05 \x03(\v28.hypershell.v1.PlatformServiceAccountFederatedCredentialR\x14federatedCredentialsB\x0e\n" +
+	"\x15federated_credentials\x18\x05 \x03(\v28.hypershell.v1.PlatformServiceAccountFederatedCredentialR\x14federatedCredentials\x12$\n" +
+	"\vsource_path\x18\x06 \x01(\tH\x02R\n" +
+	"sourcePath\x88\x01\x01B\x0e\n" +
 	"\f_descriptionB\x0e\n" +
-	"\f_cost_center\"\x87\x01\n" +
+	"\f_cost_centerB\x0e\n" +
+	"\f_source_path\"\x87\x01\n" +
 	"$UpdatePlatformServiceAccountResponse\x12_\n" +
 	"\x18platform_service_account\x18\x01 \x01(\v2%.hypershell.v1.PlatformServiceAccountR\x16platformServiceAccount\"5\n" +
 	"#DeletePlatformServiceAccountRequest\x12\x0e\n" +

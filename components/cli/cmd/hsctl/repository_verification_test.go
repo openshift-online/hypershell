@@ -278,6 +278,9 @@ func checkGuidance(t *testing.T, v variant, guidance string) {
 		fileContent, entry, newLink, editLink = *v.c.Expected.FileContent, *v.c.Expected.Entry, *v.c.Expected.NewFileLink, *v.c.Expected.EditLink
 	}
 	hasLine := func(s string) bool { return strings.Contains("\n"+guidance, "\n"+s+"\n") }
+	// The view link of PLAT-DATA-45 ("View link"); the golden repositories
+	// have names and branches that Path keeps as they are.
+	viewLink := "https://github.com/" + str(repo["forge_full_name"]) + "/blob/" + str(repo["forge_default_branch"]) + "/.hypershell/registration.yaml"
 	switch kind {
 	case "add_file":
 		if !strings.Contains(guidance, "\n\n"+fileContent+"\n") {
@@ -286,18 +289,35 @@ func checkGuidance(t *testing.T, v variant, guidance string) {
 		if !hasLine(newLink) {
 			t.Errorf("no new-file link on its own line:\n%s", guidance)
 		}
-		if str(repo["verification_reason"]) == "AwaitingProof" && (!strings.Contains(guidance, "\n\n"+entry+"\n") || !hasLine(editLink)) {
-			t.Errorf("AwaitingProof has no entry and edit link:\n%s", guidance)
+		if str(repo["verification_reason"]) == "AwaitingProof" {
+			if !strings.Contains(guidance, "\n\n"+entry+"\n") || !hasLine(editLink) || !hasLine(viewLink) {
+				t.Errorf("AwaitingProof has no entry, edit link, and view link:\n%s", guidance)
+			}
+		} else if strings.Contains(guidance, "/blob/") {
+			t.Errorf("add-the-file guidance for %s shows a view link:\n%s", str(repo["verification_reason"]), guidance)
 		}
 	case "change_file":
-		if !strings.Contains(guidance, "\n\n"+entry+"\n") || !hasLine(editLink) {
-			t.Errorf("no exact entry block and edit link:\n%s", guidance)
+		if !strings.Contains(guidance, "\n\n"+entry+"\n") || !hasLine(editLink) || !hasLine(viewLink) {
+			t.Errorf("no exact entry block, edit link, and view link:\n%s", guidance)
 		}
 		if strings.Contains(guidance, "/new/") {
 			t.Errorf("change-the-file guidance shows a new-file link:\n%s", guidance)
 		}
+	case "verified":
+		// PLAT-DATA-45.10: the view link at verified_commit_sha and the edit
+		// link on the default branch, where the owners change.
+		atCommit := "https://github.com/" + str(repo["forge_full_name"]) + "/blob/" + str(repo["verified_commit_sha"]) + "/.hypershell/registration.yaml"
+		edit := "https://github.com/" + str(repo["forge_full_name"]) + "/edit/" + str(repo["forge_default_branch"]) + "/.hypershell/registration.yaml"
+		if !hasLine(atCommit) || !hasLine(edit) || !strings.Contains(guidance, "The owners change in the file") {
+			t.Errorf("verified guidance has no view link at the verified commit and edit link:\n%s", guidance)
+		}
+		for _, forbidden := range []string{"apiVersion:", "- instance:", "https://github.com/acme/app/new/"} {
+			if strings.Contains(guidance, forbidden) {
+				t.Errorf("kind %s shows %q:\n%s", kind, forbidden, guidance)
+			}
+		}
 	default:
-		for _, forbidden := range []string{"apiVersion:", "- instance:", "https://github.com/acme/app/new/", "/edit/"} {
+		for _, forbidden := range []string{"apiVersion:", "- instance:", "https://github.com/acme/app/new/", "/edit/", "/blob/"} {
 			if strings.Contains(guidance, forbidden) {
 				t.Errorf("kind %s shows %q:\n%s", kind, forbidden, guidance)
 			}
@@ -372,7 +392,7 @@ func checkGuidance(t *testing.T, v variant, guidance string) {
 // hsctl get repository writes the JSON object to standard output and the
 // guidance to standard error, for each guidance kind, in observe and enforce,
 // with and without the challenge and the pull request, and exits 0.
-// Verifies: CLI-RVER-01, CLI-RVER-01.02, CLI-RVER-01.04, CLI-RVER-01.05, CLI-RVER-01.06, CLI-RVER-05, PLAT-DATA-45.03, PLAT-DATA-45.05, PLAT-DATA-45.06
+// Verifies: CLI-RVER-01, CLI-RVER-01.02, CLI-RVER-01.04, CLI-RVER-01.05, CLI-RVER-01.06, CLI-RVER-05, PLAT-DATA-45.02, PLAT-DATA-45.03, PLAT-DATA-45.05, PLAT-DATA-45.06, PLAT-DATA-45.10
 func TestGetRepositoryWritesJSONAndGuidance(t *testing.T) {
 	for _, v := range variants(t) {
 		t.Run(v.name(), func(t *testing.T) {
