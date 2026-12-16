@@ -683,6 +683,11 @@ bootstrap bypass:
   (`platform/data-model.spec.md`, PLAT-DATA-11, "Source commit"). The API server SHALL
   set the `source_commit_sha` of the written resource only from that metadata. This
   applies to every importable Kind. A delete is not gated by this rule.
+- The API server SHALL set the `source_path` of a written resource only from the
+  `source_path` field of an import create or update, and SHALL ignore a client value
+  of the field in a REST write and in a gRPC write that is not an import write
+  (`platform/data-model.spec.md`, PLAT-DATA-11, "Source path"). This applies to every
+  importable Kind.
 - The bootstrap-service-account allowlist exemption remains a distinct, pre-existing
   mechanism for fully-trusted internal identities; the import write authority derives
   from the control-plane identity and `Repository` ownership, not from that allowlist.
@@ -817,6 +822,14 @@ so these rules are the only boundary between tenants, and between clusters, on t
 - THEN each call SHALL return `FailedPrecondition` whose message starts with `repository_commit_not_verified`, and SHALL change nothing
 - AND the same calls with `x-hypershell-import-commit-sha` C1 SHALL be authorized and SHALL store `source_commit_sha` C1
 - AND `DeleteSandboxTemplate` for `st-1` with R1's import metadata and no commit metadata SHALL be authorized
+
+#### Scenario: SEC-RBAC-09.13 -- Only an import write sets the source path
+
+- GIVEN the import reconciler reconciling the `Verified` `Repository` R1 with `verified_commit_sha` C1
+- WHEN it calls `CreateSandboxTemplate` for `st-1` with R1's import metadata, `x-hypershell-import-commit-sha` C1, and `source_path` `.hypershell/templates/st-1.yaml`
+- THEN `st-1` SHALL have `source_path` `.hypershell/templates/st-1.yaml`
+- AND a REST create of the `SandboxTemplate` `st-2` whose body sets `source_path` SHALL store an empty `source_path`
+- AND an import update of `st-1` with `source_path` `../outside.yaml` SHALL return `InvalidArgument` and SHALL change nothing
 
 ### Requirement: SEC-RBAC-18 -- Gateway Field Write Policy
 

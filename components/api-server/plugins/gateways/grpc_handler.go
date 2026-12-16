@@ -259,6 +259,12 @@ func (h *gatewayGRPCHandler) CreateGateway(ctx context.Context, req *pb.CreateGa
 		serverDnsNamesJSON = &s
 	}
 
+	// PLAT-DATA-11 source path: only an import write sets it, from the request;
+	// an invalid path is refused before anything is written.
+	sourcePath, pathErr := pkgrbac.ImportSourcePath(ctx, req.SourcePath, nil)
+	if pathErr != nil {
+		return nil, pathErr
+	}
 	gateway := &Gateway{
 		Name:            req.Name,
 		ClusterId:       clusterID,
@@ -276,6 +282,7 @@ func (h *gatewayGRPCHandler) CreateGateway(ctx context.Context, req *pb.CreateGa
 		WorkspaceMode:   req.WorkspaceMode,                    // platform-managed; the service funnel defaults it to managed
 		RepositoryId:    pkgrbac.ImportOwnershipMark(ctx),     // import ownership set server-side; a client-supplied repository_id is ignored
 		SourceCommitSha: pkgrbac.ImportSourceCommit(ctx, nil), // PLAT-DATA-11 source commit, from the import metadata only
+		SourcePath:      sourcePath,
 	}
 	result, svcErr := h.service.Create(ctx, gateway)
 	if svcErr != nil {
@@ -345,6 +352,13 @@ func (h *gatewayGRPCHandler) UpdateGateway(ctx context.Context, req *pb.UpdateGa
 	// for a legacy import); a non-import write (the control-plane status
 	// write-back) keeps the stored value. It never advances generation.
 	gateway.SourceCommitSha = pkgrbac.ImportSourceCommit(ctx, gateway.SourceCommitSha)
+	// PLAT-DATA-11 source path: an import write stores the request's path (validated
+	// before any write); a non-import write ignores it and keeps the stored value.
+	sourcePath, pathErr := pkgrbac.ImportSourcePath(ctx, req.SourcePath, gateway.SourcePath)
+	if pathErr != nil {
+		return nil, pathErr
+	}
+	gateway.SourcePath = sourcePath
 	if req.Name != nil {
 		gateway.Name = *req.Name
 	}

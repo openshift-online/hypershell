@@ -722,18 +722,20 @@ func (r *RepositoryReconciler) importPlatformServiceAccounts(ctx context.Context
 		existing, exists := ownedByName[decl.Name]
 		operation := psaOpCreate
 		if exists {
-			if psaMatchesDeclaration(existing, decl, credentials) {
+			// The account is also updated when only its declaring file moved
+			// (PLAT-DATA-11, "Source path").
+			if psaMatchesDeclaration(existing, decl, credentials) && sourcePathUnchanged(existing.SourcePath, doc) {
 				continue
 			}
 			operation = psaOpUpdate
 			err = w.UpdatePlatformServiceAccount(ctx, repoID, &pb.UpdatePlatformServiceAccountRequest{
 				Id: existing.GetId(), Description: decl.Description, CostCenter: decl.CostCenter,
-				Owners: decl.Owners, FederatedCredentials: credentials,
+				Owners: decl.Owners, FederatedCredentials: credentials, SourcePath: sourcePathOf(doc),
 			})
 		} else {
 			err = w.CreatePlatformServiceAccount(ctx, repoID, &pb.CreatePlatformServiceAccountRequest{
 				Name: decl.Name, Description: decl.Description, CostCenter: decl.CostCenter,
-				Owners: decl.Owners, FederatedCredentials: credentials,
+				Owners: decl.Owners, FederatedCredentials: credentials, SourcePath: sourcePathOf(doc),
 			})
 		}
 		if err != nil {

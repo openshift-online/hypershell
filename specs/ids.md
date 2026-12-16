@@ -47,7 +47,7 @@ listed in `specs/id-rename-map.md`, not here.
 
 | Prefix | File | Requirements |
 |--------|------|--------------|
-| `CLI-EXT` | `platform/hsctl-extension-commands.spec.md` | 5 |
+| `CLI-EXT` | `platform/hsctl-extension-commands.spec.md` | 7 |
 | `CLI-GWC` | `platform/hsctl-gateway-connection.spec.md` | 2 |
 | `CLI-PLC` | `platform/hsctl-placement.spec.md` | 5 |
 | `CLI-REL` | `platform/hsctl-release.spec.md` | 6 |
@@ -178,7 +178,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `SDLC-CONF` | `standards/sdlc/kind-conformance.spec.md` | 13 |
 | `SDLC-HOOK` | `standards/sdlc/fullsend-lifecycle-label-hooks.spec.md` | 16 |
 | `SDLC-JIRA` | `standards/sdlc/jira-github-sync.spec.md` | 15 |
-| `SDLC-HOST` | `platform/hosted-sdlc-dispatch.spec.md` | 13 |
+| `SDLC-HOST` | `platform/hosted-sdlc-dispatch.spec.md` | 14 |
 | `SDLC-LOC` | `platform/local-sdlc-dispatch.spec.md` | 13 |
 | `SDLC-VIS` | `platform/agent-sdlc-visibility-dashboard.spec.md` | 26 |
 
@@ -245,13 +245,13 @@ the rest of `WEB` here for lookup convenience.
 | `WEB-PLC` | `web-console/gateway-provision-placement.spec.md` | 9 |
 | `WEB-PSA` | `web-console/platform-service-accounts.spec.md` | 25 |
 | `WEB-QUAL` | `web-console/architecture.spec.md` | 3 |
-| `WEB-REPO` | `web-console/repository-registrations.spec.md` | 16 |
+| `WEB-REPO` | `web-console/repository-registrations.spec.md` | 18 |
 | `WEB-SDK` | `web-console/architecture.spec.md` | 1 |
 | `WEB-SEC` | `web-console/architecture.spec.md` | 1 |
 | `WEB-TERM` | `web-console/hsctl-browser-terminal.spec.md` | 15 |
 | `WEB-TRC` | `web-console/tracing.spec.md` | 11 |
 | `WEB-UDOC` | `web-console/user-documentation.spec.md` | 13 |
-| `WEB-UIEX` | `web-console/architecture.spec.md` | 9 |
+| `WEB-UIEX` | `web-console/architecture.spec.md` | 10 |
 | `WEB-USE` | `web-console/usage-dashboard.spec.md` | 11 |
 | `WEB-VER` | `web-console/gateway-version-visibility.spec.md` | 4 |
 

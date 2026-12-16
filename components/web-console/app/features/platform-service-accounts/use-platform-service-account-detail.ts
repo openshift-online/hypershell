@@ -1,13 +1,19 @@
-import { useDebouncedValue } from "@openshift-online/hypershell-gateway-management-ui";
+import {
+  repositoryLinkContextQueryKey,
+  repositoryLinkContextStaleMilliseconds,
+  useDebouncedValue,
+} from "@openshift-online/hypershell-gateway-management-ui";
 import {
   keepPreviousData,
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { createContext, useContext } from "react";
 
 import {
   platformServiceAccountGatewayCheckPageSize,
+  type PlatformServiceAccount,
   type PlatformServiceAccountGatewayListRequest,
 } from "../../application/platform-service-accounts/platform-service-account-types";
 import {
@@ -47,6 +53,40 @@ export function usePlatformServiceAccountDetail(accountId: string) {
         : false,
     refetchIntervalInBackground: false,
     retry: retryPlatformServiceAccountQuery,
+  });
+}
+
+/**
+ * True only inside the detail page of an account, the one place that reads the
+ * `Repository` of a repository-managed account for its source file links. The
+ * collection page and its dialogs keep the default, so they never read it
+ * (WEB-PSA-25).
+ */
+export const PlatformServiceAccountSourceLinksContext = createContext(false);
+
+/**
+ * The link fields of the `Repository` that declares the account (WEB-PSA-25,
+ * WEB-UIEX-10). The query key and the stale time are the shared ones, so every
+ * place on the page and the gateway CI trusts tab share one request per
+ * `Repository`. It retries at most once and never after `403` or `404`, and it
+ * runs only on the detail page of a repository-managed account.
+ */
+export function usePlatformServiceAccountRepositoryLinkContext(
+  account: Pick<PlatformServiceAccount, "repositoryId">,
+) {
+  const operations = useOperations();
+  const onDetailPage = useContext(PlatformServiceAccountSourceLinksContext);
+  const repositoryId = account.repositoryId ?? "";
+  return useQuery({
+    enabled: onDetailPage && repositoryId !== "",
+    queryFn: ({ signal }) =>
+      operations.getPlatformServiceAccountRepositoryLinkContext(
+        repositoryId,
+        signal,
+      ),
+    queryKey: repositoryLinkContextQueryKey(repositoryId),
+    retry: retryPlatformServiceAccountQuery,
+    staleTime: repositoryLinkContextStaleMilliseconds,
   });
 }
 

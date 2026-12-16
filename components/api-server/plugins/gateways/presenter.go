@@ -55,6 +55,7 @@ func PresentGateway(gateway *Gateway, creator rbac.GatewayCreator, canDelete boo
 		WorkspaceMode:      gateway.WorkspaceMode,
 		RepositoryId:       gateway.RepositoryId,
 		SourceCommitSha:    *openapi.NewNullableString(gateway.SourceCommitSha),
+		SourcePath:         *openapi.NewNullableString(gateway.SourcePath),
 		Generation:         &gateway.Generation,
 		ObservedGeneration: &gateway.ObservedGeneration,
 		ActiveSandboxCount: func() *int32 {

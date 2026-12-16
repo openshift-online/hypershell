@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/proto"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 )
@@ -258,3 +259,10 @@ func (s *fakeStream) Header() (metadata.MD, error) { return nil, nil }
 func (s *fakeStream) Trailer() metadata.MD         { return nil }
 func (s *fakeStream) CloseSend() error             { return nil }
 func (s *fakeStream) Context() context.Context     { return s.ctx }
+
+// matches reports whether sa matches PLAT-PSA-29 for the account with no
+// Secret reference (case 1). It makes no Kubernetes request.
+func matches(sa *corev1.ServiceAccount, accountID string) bool {
+	problems, err := (&ServiceAccounts{}).Check(context.Background(), sa, accountID)
+	return err == nil && len(problems) == 0
+}

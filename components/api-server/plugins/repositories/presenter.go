@@ -150,13 +150,14 @@ func ImportSourceOf(r *Repository, statuses map[string]repoverify.Status, c repo
 }
 
 // PresentImportedResources renders imported_resources (PLAT-DATA-46, "What a
-// delete removes"). counts, gateways, and platform_service_accounts are always
-// present, also when empty.
+// delete removes"). counts, gateways, platform_service_accounts, and sources
+// are always present, also when empty.
 func PresentImportedResources(impact *DeleteImpact, repositoryName string) *openapi.RepositoryImportedResources {
 	out := &openapi.RepositoryImportedResources{
 		Counts:                  map[string]int32{},
 		Gateways:                []string{},
 		PlatformServiceAccounts: []string{},
+		Sources:                 []openapi.RepositoryImportedResourceSource{},
 	}
 	if impact == nil {
 		return out
@@ -169,9 +170,35 @@ func PresentImportedResources(impact *DeleteImpact, repositoryName string) *open
 	out.Total = int32(impact.Total)
 	out.Gateways = firstNames(impact.Gateways)
 	out.PlatformServiceAccounts = firstNames(impact.PlatformServiceAccounts)
+	out.Sources = append(presentSources(kindGateway, out.Gateways, impact.GatewaySources),
+		presentSources(kindPlatformServiceAccount, out.PlatformServiceAccounts, impact.AccountSources)...)
 	out.RegisteredCiTrusts = int32(impact.RegisteredCITrusts)
 	if refusal := impact.Refusal(repositoryName); refusal != "" {
 		out.DeleteRefusal = openapi.PtrString(refusal)
+	}
+	return out
+}
+
+// presentSources renders one imported_resources.sources object for each of
+// names, in that order (PLAT-DATA-46), with the source_path and
+// source_commit_sha of the matching declaration; both are null when the read
+// has no declaration of that name.
+func presentSources(kind string, names []string, sources []ResourceSource) []openapi.RepositoryImportedResourceSource {
+	byName := make(map[string]ResourceSource, len(sources))
+	for _, source := range sources {
+		if _, seen := byName[source.Name]; !seen {
+			byName[source.Name] = source
+		}
+	}
+	out := make([]openapi.RepositoryImportedResourceSource, 0, len(names))
+	for _, name := range names {
+		source := byName[name]
+		out = append(out, openapi.RepositoryImportedResourceSource{
+			Kind:            kind,
+			Name:            name,
+			SourcePath:      *openapi.NewNullableString(source.SourcePath),
+			SourceCommitSha: *openapi.NewNullableString(source.SourceCommitSha),
+		})
 	}
 	return out
 }

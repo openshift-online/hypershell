@@ -64,18 +64,9 @@ openshell_tag() { ( source "$1/OPENSHELL_VERSION" && echo "${OPENSHELL_TAG}" ); 
 # Where Konflux pushes the images of every main commit that changes a component.
 KONFLUX_REGISTRY=quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main
 
-# main_image <worktree> <image name> <paths...>: the Konflux image of the last
-# commit in that worktree's history that changed the component. The same rule CI
-# uses to pick main's image for a component a pull request does not change.
-main_image() {
-  local wt=$1 name=$2 sha ref
-  shift 2
-  sha=$(git -C "${wt}" log -1 --format=%H HEAD -- "$@")
-  [[ -n "${sha}" ]] || return 1
-  ref="${KONFLUX_REGISTRY}/${name}:${sha}"
-  skopeo inspect --raw "docker://${ref}" >/dev/null 2>&1 || return 1
-  echo "${ref}"
-}
+# Resolve published base images, allowing source-identical pipeline-only gaps.
+# shellcheck source=image-resolver.sh
+source "${SCRIPT_DIR}/image-resolver.sh"
 
 # deployed_image <deployment> <container>: the image that runs now. Before the
 # first roll that is what CI deployed; after it, the saved original.
@@ -105,6 +96,8 @@ cmd_build() {
     esac
   done
   [[ -n "${pr}" || -n "${new_ref}" ]] || die "build needs --pr <number> or --new-ref <ref>"
+  ensure_run_identity || die "cannot prepare a run identity"
+  log "run gateways: ${GW_MAIN}, ${GW_IDLE}, ${GW_FRESH}"
 
   local repo base_sha new_sha old_wt="${UPGRADE_TEST_DIR}/old" new_wt="${UPGRADE_TEST_DIR}/new"
   repo=$(git -C "${SCRIPT_DIR}" rev-parse --show-toplevel)
@@ -327,7 +320,7 @@ cmd_fixtures() {
   done
   for n in "${GW_MAIN}" "${GW_IDLE}"; do
     wait_gw "${n}" '.phase=="Running" and .gateway_version!=null and .observed_generation==.generation' 600 \
-      || die "gateway ${n} did not become Running with a reported version"
+      || { gateway_diagnostics "${n}"; die "gateway ${n} did not become Running with a reported version"; }
   done
 
   if ! kubectl get ns "${ECHO_NS}" >/dev/null 2>&1; then
@@ -622,8 +615,14 @@ cmd_after() {
   allow_egress s-new
   egress_checks after s-new "new sandbox"
   # The route exposed before the upgrade, served by the old supervisor through
-  # the upgraded gateway.
+  # the upgraded gateway, and a route exposed after it on the same gateway.
+  # route_probe calls the gateway Service's http port from inside the gateway
+  # namespace: it covers the gateway's service routing, which an OpenShell bump
+  # can change, but not the Route or Gateway listener in front of it (see Limits).
+  # Verifies: OSG-ROUT-13.05
   route_check after s-web "pre-upgrade sandbox service"
+  route_serve s-new
+  route_check after s-new "post-upgrade sandbox service"
 
   out=$(CLI_TAG="${OLD_TAG}" osh "${GW_MAIN}" sandbox list 2>&1 | quiet)
   check after "old CLI still works against the new gateway" "$(grep -q '^s-run' <<<"${out}"; echo $?)" \
@@ -664,7 +663,7 @@ cmd_current() {
 
 cmd_reapply() {
   load_env
-  local ns uid0 rev0 ok=1 target
+  local ns uid0 uid1 rev0 ok=1 target
   ns=$(gwfield "${GW_MAIN}" .namespace)
   uid0=$(gateway_pod_uid "${ns}")
   rev0=$(helm_revisions "${ns}")
@@ -676,8 +675,9 @@ cmd_reapply() {
     sleep 3
   done
   check reapply "token forces a new Helm revision" "${ok}" "revisions ${rev0} -> $(helm_revisions "${ns}")"
+  uid1=$(gateway_pod_uid "${ns}")
   check reapply "reapply at the same version keeps the pod" \
-    "$([[ "$(gateway_pod_uid "${ns}")" == "${uid0}" ]]; echo $?)" "${uid0}"
+    "$([[ -n "${uid0}" && "${uid1}" == "${uid0}" ]]; echo $?)" "before=${uid0:-none}; after=${uid1:-none}"
 }
 
 # A brand-new install on the upgraded stack: a gateway that never ran the old
@@ -834,7 +834,8 @@ compares. Then it uses the fixtures the way a user would after an upgrade:
   the policy still decides; it does not fail open.
 - It lists sandboxes with the old CLI version.
 - It fetches the service exposed before the upgrade, which the old supervisor
-  still serves, through the upgraded gateway.
+  still serves, through the upgraded gateway. Then it exposes a service in the
+  new sandbox and fetches that one through the same gateway.
 
 $(checks_table after)
 
@@ -948,7 +949,13 @@ cmd_report() {
 }
 
 cmd_cleanup() {
-  local n id ns namespaces=()
+  # A preflight failure can invoke cleanup before build initialized this run.
+  # Never fall back to deleting the old fixed names in that case.
+  if [[ ! -f "${run_identity_file}" && ! -f "${UPGRADE_TEST_DIR}/env" ]]; then
+    log "no upgrade run was initialized; nothing to clean up"
+    return 0
+  fi
+  local n id ns unclean=0 namespaces=()
   for n in "${GW_MAIN}" "${GW_IDLE}" "${GW_FRESH}"; do
     id=$(gwfield "${n}" .id)
     [[ -n "${id}" ]] || continue
@@ -958,12 +965,12 @@ cmd_cleanup() {
   done
   for n in "${GW_MAIN}" "${GW_IDLE}" "${GW_FRESH}"; do
     for _ in $(seq 1 100); do [[ -z "$(gwjson "${n}")" ]] && break; sleep 3; done
-    [[ -z "$(gwjson "${n}")" ]] || log "WARNING: gateway ${n} is still being deleted"
+    [[ -z "$(gwjson "${n}")" ]] || { log "WARNING: gateway ${n} is still being deleted"; unclean=1; }
   done
   # The controller that deployed the gateways also removes them, so wait for
   # their namespaces before swapping it out.
   for ns in ${namespaces[@]+"${namespaces[@]}"}; do
-    kubectl wait --for=delete "ns/${ns}" --timeout=300s >&2 || log "WARNING: namespace ${ns} is still terminating"
+    kubectl wait --for=delete "ns/${ns}" --timeout=300s >&2 || { log "WARNING: namespace ${ns} is still terminating"; unclean=1; }
   done
   if [[ -f "${UPGRADE_TEST_DIR}/created-echo-ns" ]]; then
     kubectl delete ns "${ECHO_NS}" --ignore-not-found --wait=false >&2
@@ -972,7 +979,13 @@ cmd_cleanup() {
     kubectl -n "${ECHO_NS}" delete pod/up-echo service/up-echo --ignore-not-found --wait=false >&2
   fi
   restore_originals
-  log "fixtures removed, original Deployments restored"
+  log "original Deployments restored"
+  if (( unclean )); then
+    log "WARNING: fixture cleanup timed out; inspect the gateway and namespace warnings above"
+    return 1
+  fi
+  log "fixtures removed"
+  touch "${UPGRADE_TEST_DIR}/cleanup-complete"
 }
 
 cmd_purge() {

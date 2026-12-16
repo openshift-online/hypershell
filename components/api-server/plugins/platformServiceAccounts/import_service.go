@@ -87,6 +87,9 @@ type importDeclaration struct {
 	CostCenter           *string
 	Owners               []string
 	FederatedCredentials []FederatedCredential
+	// SourcePath is the source_path of the import request (PLAT-DATA-11,
+	// "Source path"); nil when the request carries none.
+	SourcePath *string
 }
 
 // importService is the import write path (PLAT-PSA-28). It reuses the account
@@ -391,6 +394,11 @@ func (s *importService) Create(ctx context.Context, decl importDeclaration) (*Pl
 	if problem != nil {
 		return nil, problem
 	}
+	// PLAT-DATA-11 source path: validated before anything is written.
+	sourcePath, problem := importSourcePath(ctx, decl.SourcePath, nil)
+	if problem != nil {
+		return nil, problem
+	}
 	decl.Name = strings.TrimSpace(decl.Name)
 	// Step 2: no adoption.
 	if decl.Name != "" {
@@ -417,6 +425,7 @@ func (s *importService) Create(ctx context.Context, decl importDeclaration) (*Pl
 		Status: StatusProvisioning, RepositoryID: &repositoryID,
 		// PLAT-DATA-11 source commit, from the import metadata only.
 		SourceCommitSha: rbac.ImportSourceCommit(ctx, nil),
+		SourcePath:      sourcePath,
 	}
 	account.ID = api.NewID()
 	account.KeycloakClientID = "hs-psa-" + account.ID
@@ -525,6 +534,10 @@ func (s *importService) Update(ctx context.Context, id string, decl importDeclar
 		return nil, problem
 	}
 	decl.Name = account.Name
+	// PLAT-DATA-11 source path: validated before anything is written.
+	if _, problem := importSourcePath(ctx, decl.SourcePath, account.SourcePath); problem != nil {
+		return nil, problem
+	}
 	if problem := s.validate(ctx, false, &decl, repo); problem != nil {
 		return nil, problem
 	}
@@ -550,17 +563,22 @@ func (s *importService) Update(ctx context.Context, id string, decl importDeclar
 	if problem != nil {
 		return nil, problem
 	}
-	// PLAT-DATA-11 source commit: an import write stores its metadata commit
-	// (nil for a legacy import). It is not a declared field, so it is kept out
-	// of declarationEqual and a change of it alone does not increment the
-	// generation (PLAT-PSA-29).
+	// PLAT-DATA-11 source commit and source path: an import write stores its
+	// metadata commit (nil for a legacy import) and the path of its request.
+	// They are not declared fields, so they are kept out of declarationEqual
+	// and a change of them alone does not increment the generation
+	// (PLAT-PSA-29).
 	commit := rbac.ImportSourceCommit(ctx, account.SourceCommitSha)
+	sourcePath, problem := importSourcePath(ctx, decl.SourcePath, account.SourcePath)
+	if problem != nil {
+		return nil, problem
+	}
 	if declarationEqual(current, decl, owners) {
-		if equalOptional(account.SourceCommitSha, commit) {
+		if equalOptional(account.SourceCommitSha, commit) && equalOptional(account.SourcePath, sourcePath) {
 			return current, nil
 		}
-		if err := s.data.setSourceCommit(ctx, account, commit); err != nil {
-			slog.ErrorContext(ctx, "imported account source commit could not be updated", "service_account_id", account.ID, "error", err)
+		if err := s.data.setSource(ctx, account, commit, sourcePath); err != nil {
+			slog.ErrorContext(ctx, "imported account source commit and path could not be updated", "service_account_id", account.ID, "error", err)
 			return nil, importInternal()
 		}
 		return s.reload(ctx, account.ID)
@@ -572,6 +590,7 @@ func (s *importService) Update(ctx context.Context, id string, decl importDeclar
 	account.Description = decl.Description
 	account.CostCenter = decl.CostCenter
 	account.SourceCommitSha = commit
+	account.SourcePath = sourcePath
 	if err := s.data.replaceDeclared(ctx, account, ownerIDs, decl.FederatedCredentials); err != nil {
 		slog.ErrorContext(ctx, "imported account could not be updated", "service_account_id", account.ID, "error", err)
 		return nil, importInternal()
@@ -615,6 +634,16 @@ func declarationEqual(current *PlatformServiceAccount, decl importDeclaration, o
 		}
 	}
 	return true
+}
+
+// importSourcePath is rbac.ImportSourcePath as an importError: an invalid
+// source_path is InvalidArgument (PLAT-DATA-11, "Source path").
+func importSourcePath(ctx context.Context, requested, current *string) (*string, *importError) {
+	path, err := rbac.ImportSourcePath(ctx, requested, current)
+	if err != nil {
+		return nil, &importError{code: status.Code(err), message: status.Convert(err).Message()}
+	}
+	return path, nil
 }
 
 func equalOptional(a, b *string) bool {

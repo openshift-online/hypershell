@@ -191,6 +191,10 @@ export function createPlatformServiceAccountOperations(
           invocation.emitLoaded(1);
         },
       ),
+    getPlatformServiceAccountRepositoryLinkContext: (repositoryId, signal) =>
+      execute("get-repository-link-context", signal, (context) =>
+        controlPlane.getRepositoryLinkContext(repositoryId, context),
+      ),
     listPlatformServiceAccountGateways: (accountId, request, signal) =>
       execute(
         "list-gateways",
