@@ -204,3 +204,34 @@ the replacement leaf passes, then repeat the service request through the
 public gateway. Check every replica before removing overlapping trust.
 The probe checks one TLS connection. It does not test application readiness,
 change any resource, or implement automatic rotation.
+
+## Native hub and spoke on IBM 107, 16 December UTC
+
+This run used a second, independent installation on OpenShift 4.22.20.
+The hub and the remote-controller registration shared one physical cluster.
+Each had a managed gateway, workspace, supervisor and persistent sandbox.
+Separate application and OpenShell Gateway API resources served two test
+domains each. The existing hyp0 controllers and listeners were outside this test.
+The database and Keycloak were ephemeral. A synthetic identity provider
+exercised the hub broker and directory mapping. Public DNS worked, but Route 53
+refused DNS-01 writes for the nested test domains. Chromium trusted a test CA
+in an isolated profile. No browser certificate errors were bypassed.
+
+| Test | Observation |
+| --- | --- |
+| OpenShell CLI over the external gateway | Created a sandbox, ran a loopback server and received a hashed URL from service expose. |
+| Lazy provisioning | A new gateway with zero services had no service proxy. First exposure created the proxy and confidential client. |
+| OpenShift admission | The supervisor pod address needed create on endpointslices/restricted. After applying the GitOps role and removing the temporary namespace grant, a new route worked. Server dry runs denied a second controller and a port other than 9443. |
+| OIDC | Empty realm defaults reproduced invalid_scope on both gateways. The rebuilt controller attached basic, profile and email to an existing client. Chromium completed a fresh broker login and received HTTP 200. |
+| UI and CLI | The owner saw two services in the gateway list and in Services after Connection. hsctl listed the same services. |
+| Application data | Authenticated HTTP received user ID, name and email without session credentials. A second service echoed an authenticated browser WebSocket message. Public HTTP discarded test identity headers, cookies and authorization. |
+| Withdrawal | Disabling the spoke gateway closed a live socket 1.74 seconds after the CLI returned. Twelve requests to the hub service still redirected. The spoke routes and proxy disappeared. The sandbox and supervisor pod identities remained unchanged. |
+| Recovery | A server-side apply conflicted with the prior grant revocation. The repaired controller restored the grant using a conditional merge. The mounted grant took about 37 seconds to reach discovery. Both services returned without manual cleanup. A second cycle began with public HTTP 200 and restored sign-in on both services. |
+
+The custom controller image replaced the binary in the earlier test image.
+Repeat on release digests with real SSO and public wildcard issuance. Check
+availability during restart. While the controller or routes converged, probes
+received HTTP 500 or 404 before redirects resumed. These denials did not
+expose application data. They are an availability gap. This run does not
+establish certificate rotation, PQ protection of every hop, a cross-cluster
+network path, or safe migration of existing hyp0 traffic.
