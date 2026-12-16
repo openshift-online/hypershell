@@ -310,7 +310,7 @@ Both metrics SHALL use the OTel scope attributes `namespace` and `hypershell.clu
 
 The OTel collector Prometheus scrape SHALL honor exported labels so `namespace` remains the Gateway namespace rather than being renamed to `exported_namespace` by the scrape-target namespace.
 
-The API-server active-sandbox gauge SHALL retain `managed_cluster` and SHALL additionally expose the Gateway namespace as `gateway_namespace`. Authorized non-administrator sandbox queries SHALL filter by `gateway_namespace`, never by the API-server scrape-target namespace.
+The API-server active-sandbox gauge SHALL retain `managed_cluster` and SHALL additionally expose the Gateway namespace as `gateway_namespace`. Authorized non-administrator sandbox queries SHALL filter by `gateway_namespace`, never by the API-server scrape-target namespace. Active-sandbox values SHALL use the hub-total canonical form of `platform/gateway-managed-cluster-attribution.spec.md` GTW-ATTR-04, with the authorized `gateway_namespace` set as the selector (GTW-ATTR-07).
 
 `gateway.sandbox.total` SHALL count provisioned Sandbox custom resources, including sandboxes that are not currently active.
 

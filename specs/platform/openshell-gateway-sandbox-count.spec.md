@@ -202,13 +202,13 @@ It surfaces load to operators; it never blocks an action.
 
 ### Requirement: OSG-SBX-07 -- Operational Dashboard Fleet Aggregate
 
-The API server SHALL expose a Prometheus gauge `hypershell_gateways_active_sandboxes_total` that sums `active_sandbox_count` across all gateways on each scrape. The operational dashboard loads this fleet-wide total through BFF `GET /api/metrics/gateway-sandboxes` (`web-console/operational-dashboard.spec.md` WEB-OPS-06). Optional 24-hour hourly and 7-day daily fleet totals for trend sparklines in the usage summary are defined in `platform/gateway-sandbox-active-trends.spec.md`. This aggregate is dashboard-operator scoped and is independent of per-gateway RBAC visibility on the gateway collection table.
+The API server SHALL expose a Prometheus gauge `hypershell_gateways_active_sandboxes_total` that reports `active_sandbox_count` on each scrape, with one series for each managed cluster and Gateway namespace (`platform/gateway-managed-cluster-attribution.spec.md` GTW-ATTR-02). The fleet-wide total is the hub-total canonical form of GTW-ATTR-04, which removes API-server replica copies and then adds every gateway. The operational dashboard loads this fleet-wide total through BFF `GET /api/metrics/gateway-sandboxes` (`web-console/operational-dashboard.spec.md` WEB-OPS-06). Optional 24-hour hourly and 7-day daily fleet totals for trend sparklines in the usage summary are defined in `platform/gateway-sandbox-active-trends.spec.md`. This aggregate is dashboard-operator scoped and is independent of per-gateway RBAC visibility on the gateway collection table.
 
 #### Scenario: OSG-SBX-07.01 -- Fleet sandbox gauge reflects database sum
 
 - GIVEN three gateways report `active_sandbox_count` values of `2`, `0`, and `3`
 - WHEN Prometheus scrapes the API server `/metrics` endpoint
-- THEN `hypershell_gateways_active_sandboxes_total` SHALL report `5`
+- THEN the hub-total canonical form (GTW-ATTR-04) over `hypershell_gateways_active_sandboxes_total` SHALL evaluate to `5`
 
 ## Design Decisions
 

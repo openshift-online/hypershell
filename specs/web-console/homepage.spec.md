@@ -181,7 +181,7 @@ The all-healthy message SHALL use localized plurals: no gateways yet, one health
 
 ### Requirement: WEB-HOME-07 -- Platform Overview
 
-Platform overview SHALL show a gateway status donut and an active-sandbox status donut. Each donut SHALL show the total in its center, status labels and counts in its legend, and colors aligned with the approved status treatment. Running gateways and active sandboxes SHALL use the PatternFly success color. The BFF SHALL derive gateway and sandbox counts from authorized aggregate sources; the browser SHALL NOT combine paginated list pages to synthesize platform totals.
+Platform overview SHALL show a gateway status donut and an active-sandbox status donut. Each donut SHALL show the total in its center, status labels and counts in its legend, and colors aligned with the approved status treatment. Running gateways and active sandboxes SHALL use the PatternFly success color. The BFF SHALL derive gateway and sandbox counts from authorized aggregate sources; the browser SHALL NOT combine paginated list pages to synthesize platform totals. The active-sandbox total SHALL be the hub-total canonical form of `platform/gateway-managed-cluster-attribution.spec.md` GTW-ATTR-04, the same value that the operational dashboard reports (GTW-ATTR-07).
 
 Each donut SHALL omit legend entries whose count is zero. When a donut total is zero, it SHALL show only the zero total and no legend. Legend text SHALL remain normal body-text size and SHALL NOT scale as the card or window grows.
 
@@ -208,6 +208,14 @@ When one platform-overview source fails, the affected chart or cluster section S
 - WHEN an administrator opens the homepage
 - THEN both donuts SHALL show zero in their centers
 - AND no gateway or active-sandbox status legend SHALL be rendered
+
+#### Scenario: WEB-HOME-07.04 -- Active-sandbox total counts every gateway
+
+- GIVEN managed cluster `hyp0-spoke0` hosts one gateway with 3 active sandboxes and one gateway with 1 active sandbox
+- AND managed cluster `hyp0-spoke1` hosts one gateway with 1 active sandbox
+- AND each API-server replica reports the same active-sandbox series
+- WHEN an administrator opens the homepage
+- THEN the sandbox donut SHALL show 5 in its center
 
 ### Requirement: WEB-HOME-08 -- Cluster Availability
 
