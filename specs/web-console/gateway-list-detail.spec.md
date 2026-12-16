@@ -1689,10 +1689,10 @@ actions.
 
 - GIVEN the inventory reports sandboxes with the `listener_certificate_renewed` or `listener_certificate_unverified` reason (OSG-SVCX-26)
 - WHEN the owner opens the Services tab
-- THEN a separate inline warning SHALL say that these supervisors still use an earlier service certificate and need a same-image restart before it expires, and that HyperShell does not restart sandboxes automatically
-- AND it SHALL mark each sandbox with the `listener_certificate_unverified` reason as having its services offline
+- THEN a separate inline warning SHALL say that these supervisors still use an earlier or unverified service certificate and need a same-image restart before the earlier certificate expires, and that HyperShell does not restart sandboxes automatically
+- AND it SHALL mark each sandbox with the `listener_certificate_unverified` reason with a "Services offline" label
 - AND each sandbox whose restart is allowed SHALL offer the review-restart action and dialog of WEB-GLIS-33.06
-- AND the warning SHALL NOT say that these supervisors lack the service listener
+- AND neither the warning nor the truncation notice SHALL say that these supervisors lack the service listener
 
 ## Non-Goals
 

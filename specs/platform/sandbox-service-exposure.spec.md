@@ -1094,6 +1094,12 @@ listener Secret, and SHALL classify each supervisor as follows:
   served leaf is not yet valid, or it expires within 24 hours.
 - `unknown`: the check has not run or could not complete.
 
+When a check cannot complete for a supervisor pod that an earlier check
+verified, the controller SHALL verify that earlier served chain again against
+the current application trust root and the current listener leaf, and SHALL
+classify the supervisor from that result. A pod with no verified chain SHALL
+stay `unknown`.
+
 The controller SHALL serve a host only while its supervisor is `current` or
 `renewed`. It SHALL withhold every other host with the
 `supervisor_listener_certificate_unverified` reason (OSG-SVCX-25). It SHALL
@@ -1103,9 +1109,16 @@ before its hosts are served.
 
 The listener certificate SHALL be valid for 90 days and SHALL be renewed 30
 days before it expires. This lets old and new leaves verify against the same
-trust root during renewal. Emergency revocation SHALL rotate the gateway's
-application trust root. A supervisor that serves a leaf from the old root then
-fails verification and its hosts are withheld until it restarts.
+trust root during renewal.
+
+Emergency revocation SHALL rotate the gateway's application trust root and
+SHALL then reissue the listener certificate, so that the `ca.crt` of the
+listener Secret holds only the new root. The operator SHALL confirm that
+`ca.crt` no longer holds the old root before treating the revocation as
+complete. The issuer of the listener certificate also issues other gateway
+certificates, so rotating its root SHALL be planned as a gateway-wide change. A
+supervisor that serves a leaf from the old root then fails verification and its
+hosts are withheld until it restarts.
 
 The controller SHALL NOT restart a workload automatically. It SHALL report a
 supervisor that is `renewed` or `unverified` in `missing_listeners`
@@ -1148,9 +1161,10 @@ same sandbox ID with the application listener replaces the original pod.
 #### Scenario: OSG-SVCX-26.05 -- Emergency revocation
 
 - GIVEN a gateway whose application trust root is rotated because a listener key may be compromised
+- AND the listener certificate is reissued so that its `ca.crt` holds only the new root
 - WHEN a supervisor still serves a leaf from the old root
 - THEN the application Gateway SHALL reject that leaf once its backend trust holds only the new root (OSG-SVCX-23)
-- AND the controller SHALL classify the supervisor as `unverified` at its next check and withhold its hosts
+- AND the controller SHALL classify the supervisor as `unverified` at its next check and withhold its hosts, also when the check cannot reach the supervisor
 - AND the hosts SHALL be served again only after a restart loads a leaf from the new root
 
 ### Requirement: OSG-SVCX-16 -- Management API

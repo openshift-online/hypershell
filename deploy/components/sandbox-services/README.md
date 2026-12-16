@@ -137,15 +137,28 @@ days before expiry, so the old and new leaves overlap. The controller checks
 the leaf each supervisor serves and handles it as follows:
 
 * It serves a host only while that leaf verifies against the gateway trust
-  root with TLS 1.3 and X25519MLKEM768, and stays valid for more than 24 hours.
+  root with TLS 1.3 and a hybrid post-quantum key exchange, and stays valid
+  for more than 24 hours.
 * It lists a supervisor that still serves the earlier leaf in
   `missing_listeners` with the reason `listener_certificate_renewed`. The
   console offers the owner an explicit same-image restart.
 * It never restarts a workload automatically.
 
-For emergency revocation, rotate the gateway application trust root. Hosts
-whose supervisor still serves a leaf from the old root are denied until the
-sandbox restarts.
+* When a check cannot reach the supervisor, it verifies the chain from the
+  last successful check again against the current trust root.
+
+For emergency revocation, follow these steps:
+
+1. Rotate the CA behind the `openshell-gateway-ca-issuer` Issuer in the
+   gateway namespace. That Issuer also issues other gateway certificates, so
+   treat the rotation as a gateway-wide change.
+2. Reissue the listener certificate, for example
+   `cmctl renew -n <gateway-namespace> hypershell-service-listener`.
+3. Confirm that `ca.crt` in the `hypershell-service-listener` Secret no longer
+   contains the old root.
+
+Hosts whose supervisor still serves a leaf from the old root are then denied
+until the sandbox restarts.
 
 ## Operation
 

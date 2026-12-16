@@ -9612,7 +9612,7 @@
     "description": "Cancel sandbox restart"
   },
   "supervisors.certificateOffline": {
-    "defaultMessage": "Services in a sandbox whose certificate could not be verified stay offline until the sandbox restarts.",
+    "defaultMessage": "Sandboxes marked Services offline use a certificate that could not be verified. Their services stay offline until the sandbox restarts.",
     "description": "Services are withheld while a supervisor certificate cannot be verified"
   },
   "supervisors.certificateWarning": {
@@ -9620,8 +9620,8 @@
     "description": "Sandboxes whose supervisor serves an earlier service certificate"
   },
   "supervisors.certificateWhy": {
-    "defaultMessage": "The service certificate was renewed, but these supervisors still use the earlier one. Restart each sandbox with the same image before the earlier certificate expires. HyperShell does not restart sandboxes automatically.",
-    "description": "Why a renewed service certificate needs a sandbox restart"
+    "defaultMessage": "These supervisors still use an earlier or unverified service certificate. Restart each sandbox with the same image to load the current certificate before the earlier one expires. HyperShell does not restart sandboxes automatically.",
+    "description": "Why an earlier or unverified service certificate needs a sandbox restart"
   },
   "supervisors.downtime": {
     "defaultMessage": "Downtime",
@@ -9646,6 +9646,10 @@
   "supervisors.incompatible": {
     "defaultMessage": "Service exposure requires a new gateway",
     "description": "Service exposure requires a compatible supervisor"
+  },
+  "supervisors.offline": {
+    "defaultMessage": "Services offline",
+    "description": "Services of this sandbox are withheld until it restarts"
   },
   "supervisors.ready": {
     "defaultMessage": "{sandbox} restarted. Its supervisor is ready for service exposure.",
@@ -9684,7 +9688,7 @@
     "description": "Confirm one sandbox restart"
   },
   "supervisors.truncated": {
-    "defaultMessage": "Showing the first {shown} of {total} sandboxes whose supervisor lacks the service listener. Restart these to see the rest.",
+    "defaultMessage": "Showing the first {shown} of {total} sandboxes that need a supervisor restart. Restart these to see the rest.",
     "description": "Only the first sandboxes that need a restart are listed"
   },
   "supervisors.verifying": {

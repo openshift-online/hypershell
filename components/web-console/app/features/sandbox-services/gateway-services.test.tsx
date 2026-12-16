@@ -162,13 +162,54 @@ it("offers a restart for a renewed listener certificate", async () => {
   await screen.findByText(
     "One sandbox needs a restart to keep its services available",
   );
-  expect(screen.getByText(/still use the earlier one/)).toBeTruthy();
+  expect(
+    screen.getByText(/earlier or unverified service certificate/),
+  ).toBeTruthy();
   expect(screen.queryByText(/stay offline/)).toBeNull();
+  expect(screen.queryByText("Services offline")).toBeNull();
   expect(screen.queryByText(/restart to expose services/)).toBeNull();
   await user.click(
     screen.getByRole("button", { name: "Review restart for docs-site" }),
   );
   expect(screen.getByText("Downtime")).toBeTruthy();
+  expect(api.restart).not.toHaveBeenCalled();
+});
+
+// Verifies: WEB-GLIS-33.08, OSG-SVCX-26.02
+it("marks sandboxes whose service certificate is unverified as offline", async () => {
+  api.list.mockResolvedValue({
+    state: "enabled",
+    items: [],
+    missing_listeners: [
+      {
+        sandbox: "api-runner",
+        version: "a",
+        restart_allowed: true,
+        reason: "listener_certificate_unverified",
+      },
+      {
+        sandbox: "docs-site",
+        version: "b",
+        restart_allowed: true,
+        reason: "listener_certificate_renewed",
+      },
+    ],
+  });
+  setup();
+  await screen.findByText(
+    "2 sandboxes need a restart to keep their services available",
+  );
+  expect(screen.getAllByText("Services offline")).toHaveLength(1);
+  expect(
+    screen.getByText(/stay offline until the sandbox restarts/),
+  ).toBeTruthy();
+  expect(screen.queryByText(/lack(s)? the service listener/)).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Review restart for api-runner" }),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Review restart for docs-site" }),
+  ).toBeTruthy();
   expect(api.restart).not.toHaveBeenCalled();
 });
 
@@ -479,7 +520,7 @@ it("states how many sandboxes needing a restart are not listed", async () => {
   setup();
   expect(
     await screen.findByText(
-      "Showing the first 1 of 120 sandboxes whose supervisor lacks the service listener. Restart these to see the rest.",
+      "Showing the first 1 of 120 sandboxes that need a supervisor restart. Restart these to see the rest.",
     ),
   ).toBeTruthy();
 });

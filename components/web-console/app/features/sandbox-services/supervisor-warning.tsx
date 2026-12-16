@@ -2,6 +2,7 @@ import {
   Alert,
   Button,
   Flex,
+  Label,
   Modal,
   ModalHeader,
   ModalBody,
@@ -71,6 +72,15 @@ export function SupervisorWarning({
       spaceItems={{ default: "spaceItemsMd" }}
     >
       <strong style={{ overflowWrap: "anywhere" }}>{t.sandbox}</strong>
+      {t.reason === "listener_certificate_unverified" && (
+        <Label isCompact color="orange">
+          <FormattedMessage
+            id="supervisors.offline"
+            description="Services of this sandbox are withheld until it restarts"
+            defaultMessage="Services offline"
+          />
+        </Label>
+      )}
       <Button
         variant="secondary"
         size="sm"
@@ -106,7 +116,7 @@ export function SupervisorWarning({
           <FormattedMessage
             id="supervisors.truncated"
             description="Only the first sandboxes that need a restart are listed"
-            defaultMessage="Showing the first {shown} of {total} sandboxes whose supervisor lacks the service listener. Restart these to see the rest."
+            defaultMessage="Showing the first {shown} of {total} sandboxes that need a supervisor restart. Restart these to see the rest."
             values={{ shown: targets.length, total }}
           />
         </p>
@@ -229,8 +239,8 @@ export function SupervisorWarning({
             <p>
               <FormattedMessage
                 id="supervisors.certificateWhy"
-                description="Why a renewed service certificate needs a sandbox restart"
-                defaultMessage="The service certificate was renewed, but these supervisors still use the earlier one. Restart each sandbox with the same image before the earlier certificate expires. HyperShell does not restart sandboxes automatically."
+                description="Why an earlier or unverified service certificate needs a sandbox restart"
+                defaultMessage="These supervisors still use an earlier or unverified service certificate. Restart each sandbox with the same image to load the current certificate before the earlier one expires. HyperShell does not restart sandboxes automatically."
               />
             </p>
             {offline && (
@@ -238,7 +248,7 @@ export function SupervisorWarning({
                 <FormattedMessage
                   id="supervisors.certificateOffline"
                   description="Services are withheld while a supervisor certificate cannot be verified"
-                  defaultMessage="Services in a sandbox whose certificate could not be verified stay offline until the sandbox restarts."
+                  defaultMessage="Sandboxes marked Services offline use a certificate that could not be verified. Their services stay offline until the sandbox restarts."
                 />
               </p>
             )}
