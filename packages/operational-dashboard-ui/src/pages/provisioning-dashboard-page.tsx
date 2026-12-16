@@ -1,3 +1,4 @@
+import { StatusIcon } from "@openshift-online/hypershell-gateway-management-ui/status";
 import {
   GridLayout,
   WidgetDrawer,
@@ -17,7 +18,6 @@ import {
 import {
   ChartLineIcon,
   CubesIcon,
-  ExclamationCircleIcon,
   HourglassHalfIcon,
   MemoryIcon,
   MicrochipIcon,
@@ -77,7 +77,7 @@ function utilizationSummaryValue(metric: OperationalMetric | undefined) {
     !isDisplayableOperationalMetricValue(metric.total) ||
     Number(metric.total) <= 0
   ) {
-    return "-";
+    return <FormattedMessage {...messages.unknown} />;
   }
 
   return `${String(getUtilizationPercentage(metric.value, metric.total))}%`;
@@ -95,8 +95,13 @@ function hasFiniteValues(metric: OperationalMetric): boolean {
   );
 }
 
+/** FR-022: a missing or non-finite summary value shows "Unknown". */
 function summaryValue(metric: OperationalMetric | undefined) {
-  return metric && hasFiniteValues(metric) ? metric.value : "-";
+  return metric && hasFiniteValues(metric) ? (
+    metric.value
+  ) : (
+    <FormattedMessage {...messages.unknown} />
+  );
 }
 
 function UnavailableWidget({
@@ -327,11 +332,7 @@ function createWidgetMapping(
       renderWidget: () => {
         const value = finiteMetric("memory");
         return value ? (
-          <UtilizationCard
-            color="#f0ab00"
-            metric={value}
-            trendCaption={trendCaption}
-          />
+          <UtilizationCard metric={value} trendCaption={trendCaption} />
         ) : (
           unavailable("memory")
         );
@@ -347,11 +348,7 @@ function createWidgetMapping(
       renderWidget: () => {
         const value = finiteMetric("cpu");
         return value ? (
-          <UtilizationCard
-            color="#0066cc"
-            metric={value}
-            trendCaption={trendCaption}
-          />
+          <UtilizationCard metric={value} trendCaption={trendCaption} />
         ) : (
           unavailable("cpu")
         );
@@ -478,7 +475,14 @@ function ProvisionTimeWidget({
             ...(p99ExceedsTarget
               ? {
                   indicator: {
-                    content: <ExclamationCircleIcon aria-hidden />,
+                    content: (
+                      <StatusIcon
+                        accessibleName={intl.formatMessage(
+                          messages.provisionTimeP99Warning,
+                        )}
+                        appearance="warning"
+                      />
+                    ),
                     tone: "warning" as const,
                   },
                 }
@@ -532,6 +536,7 @@ function ProvisionReliabilityWidget({
   const intl = useIntl();
   const outcomes = metric.provisionOutcomes;
   const trendChange = getMetricTrendChange(metric);
+  const unknownValue = intl.formatMessage(messages.unknown);
   const successRateChange = trendChange
     ? intl.formatMessage(
         trendChange.direction === "increase"
@@ -539,7 +544,7 @@ function ProvisionReliabilityWidget({
           : messages.percentChangeDecrease,
         { percent: trendChange.percent },
       )
-    : "-";
+    : unknownValue;
 
   return (
     <DashboardWidgetContent>
@@ -557,12 +562,12 @@ function ProvisionReliabilityWidget({
             {
               key: "successful",
               label: <FormattedMessage {...messages.provisioningSuccessful} />,
-              value: outcomes?.successCount24h ?? "-",
+              value: outcomes?.successCount24h ?? unknownValue,
             },
             {
               key: "failed",
               label: <FormattedMessage {...messages.gatewayStatusFailed} />,
-              value: outcomes?.failureCount24h ?? "-",
+              value: outcomes?.failureCount24h ?? unknownValue,
             },
             {
               indicator: trendChange

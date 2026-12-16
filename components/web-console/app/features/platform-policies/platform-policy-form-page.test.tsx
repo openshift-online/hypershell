@@ -152,6 +152,21 @@ describe("PlatformPolicyFormPage", () => {
     expect(onSave).toHaveBeenCalledTimes(1);
   });
 
+  // Verifies: WEB-I18N-01
+  it("shows Unknown, not a hyphen, for a fleet default the server omits", () => {
+    render(
+      <Harness
+        cedar={validCedar}
+        evaluation={{ ...validEvaluation, defaults: { cpuRequest: "500m" } }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "The fleet defaults pass: CPU request 500m, memory request Unknown, GPUs 0.",
+      ),
+    ).toBeTruthy();
+  });
+
   // Verifies: WEB-PADM-06
   it("inserts a CPU request range rule from the snippet form", async () => {
     render(<Harness cedar="" evaluation={undefined} />);

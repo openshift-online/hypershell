@@ -1,3 +1,4 @@
+import { chartStatusColor } from "@openshift-online/hypershell-gateway-management-ui/status";
 import type { IntlShape, MessageDescriptor } from "react-intl";
 
 import type {
@@ -5,7 +6,6 @@ import type {
   ProvisionSuccessCountWindow,
 } from "../application/dashboard-types";
 import { messages } from "../messages";
-import { STATUS_DONUT_COLORS } from "./status-donut-colors";
 import {
   buildStatusDonutData,
   type StatusDonutSeries,
@@ -57,11 +57,11 @@ export function getProvisionReliabilityStatusLevel(
 export function getProvisionSuccessColor(successRatePercent: number): string {
   switch (getProvisionReliabilityStatusLevel(successRatePercent)) {
     case "healthy":
-      return STATUS_DONUT_COLORS.healthy;
+      return chartStatusColor("success");
     case "warning":
-      return STATUS_DONUT_COLORS.degraded;
+      return chartStatusColor("warning");
     case "danger":
-      return STATUS_DONUT_COLORS.failed;
+      return chartStatusColor("danger");
   }
 }
 
@@ -116,7 +116,7 @@ export function buildProvisionReliabilityData(
       }),
     },
     {
-      color: STATUS_DONUT_COLORS.failed,
+      color: chartStatusColor("danger"),
       count: stats.failureCount,
       label: failureLabel,
       legendName: intl.formatMessage(messages.statusDonutLegend, {

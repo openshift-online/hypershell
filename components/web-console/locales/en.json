@@ -619,6 +619,14 @@
     "defaultMessage": "Inventory exceptions",
     "description": "Managed cluster count in a failed, degraded, or pending state."
   },
+  "app.dashboard.inventory.exceptions.danger": {
+    "defaultMessage": "{count, plural, one {Failed: # cluster} other {Failed: # clusters}}",
+    "description": "Accessible name and tooltip of the danger icon in the inventory exceptions row. States the severity and the number of failed managed clusters."
+  },
+  "app.dashboard.inventory.exceptions.warning": {
+    "defaultMessage": "{count, plural, one {Warning: # cluster} other {Warning: # clusters}}",
+    "description": "Accessible name and tooltip of the warning icon in the inventory exceptions row. States the severity and the number of degraded or pending managed clusters."
+  },
   "app.dashboard.inventory.healthyClusters": {
     "defaultMessage": "Healthy clusters",
     "description": "Managed cluster count currently reporting Ready."
@@ -1754,10 +1762,6 @@
   "app.dashboardAccess.signedIn.signedOutBody": {
     "defaultMessage": "You need a HyperShell account to view this dashboard.",
     "description": "Shown to a signed-out user on a dashboard that every signed-in user can open."
-  },
-  "app.docs.backToDocs": {
-    "defaultMessage": "All documentation",
-    "description": "Link from a docs page back to the docs home"
   },
   "app.docs.copied": {
     "defaultMessage": "Copied",
@@ -3867,10 +3871,6 @@
     "defaultMessage": "No platform policies",
     "description": "Empty state title when no policy applies to the gateway."
   },
-  "app.gateway.policies.notApplicable": {
-    "defaultMessage": "-",
-    "description": "Placeholder for a count that does not apply because the policy is enforced."
-  },
   "app.gateway.policies.outcomeFilter": {
     "defaultMessage": "Outcome",
     "description": "Accessible name of the outcome filter."
@@ -5459,6 +5459,10 @@
     "defaultMessage": "Create policy",
     "description": "Button that creates the policy."
   },
+  "app.platformPolicies.editor.defaultUnknown": {
+    "defaultMessage": "Unknown",
+    "description": "Value of a fleet default request in the defaults helper text when the server did not report it."
+  },
   "app.platformPolicies.editor.defaultsForbidden": {
     "defaultMessage": "These rules reject the fleet defaults (CPU request {cpu}, memory request {memory}, GPUs 0). Every sandbox that omits a value would be rejected, so you can't save them.",
     "description": "Error when the draft would forbid the fleet default request."
@@ -6204,8 +6208,8 @@
     "description": "Empty state when the name filter matches nothing."
   },
   "app.platformPolicies.notApplicable": {
-    "defaultMessage": "-",
-    "description": "Placeholder when a value does not apply."
+    "defaultMessage": "Not applicable",
+    "description": "Value of a cell that does not apply, such as the Would reject count of an enforced policy or the revision of a gateway that has not reported one."
   },
   "app.platformPolicies.note.cannotEnforce": {
     "defaultMessage": "Can't enforce. {message}",

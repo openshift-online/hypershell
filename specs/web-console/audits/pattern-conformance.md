@@ -83,7 +83,7 @@ rows and only that group's foundation and pattern IDs as columns.
 | terminal | match | match | match | match | match | match | match | match |
 | docs | match | match | match | match | match | match | match | match |
 | `packages/gateway-management-ui` | match | match | match | match | match | match | match | match |
-| `packages/operational-dashboard-ui` | match | match | match | match | match | match | match | match |
+| `packages/operational-dashboard-ui` | match | match | match | mismatch [^state-inventory] | match | match | match | match |
 | mockups | match | match | exception [^icon-mockups] | match | exception [^responsive-mockups] | match | match | exception [^voice-mockups] |
 
 The issue #1353 pull request
@@ -101,6 +101,16 @@ the time zone, and `Unknown` or `Not applicable` instead of a bare hyphen.
     "Chart status colors" requires the shared PatternFly chart color tokens.
     Fix: [#1357](https://github.com/openshift-online/hypershell/issues/1357),
     which owns the homepage health-card tone and donut.
+
+[^state-inventory]: **Mismatch.** The Platform inventory dashboard page takes
+    no load-error flag and renders no danger or partial-warning `Alert`, so its
+    Load error story shows the failed query without the error alert and Retry
+    that PLAT-INV-09.02 and PLAT-INV-08.01 require. Evidence:
+    `packages/operational-dashboard-ui/src/pages/platform-inventory-dashboard-page.tsx`,
+    story `Production/Dashboards/Platform inventory`, Load error. Rule:
+    `state-coverage` and `error-recovery`. Fix:
+    [#1357](https://github.com/openshift-online/hypershell/issues/1357), which
+    adds the inventory failure alerts.
 
 [^icon-mockups]: **Exception.** The delivery-pipeline mockup shows a static
     in-progress icon for a running stage instead of a Spinner. Evidence:

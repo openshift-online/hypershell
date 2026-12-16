@@ -141,6 +141,44 @@ describe("PlatformInventoryDashboardPage", () => {
     ).toBeNull();
   });
 
+  // Verifies: WEB-OPS-36.02
+  it("names each inventory exception icon with its severity and count", () => {
+    renderPage(7, {
+      ...metrics,
+      metrics: [
+        {
+          ...managedClusterMetric,
+          inventoryStatus: { Degraded: 2, Failed: 1, Ready: 5 },
+        },
+      ],
+    });
+
+    const row = getSummaryValue("Inventory exceptions");
+    expect(row.getByRole("button", { name: "Failed: 1 cluster" })).toBeTruthy();
+    expect(
+      row.getByRole("button", { name: "Warning: 2 clusters" }),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-OPS-36.02
+  it("omits the danger icon when no inventory cluster has failed", () => {
+    renderPage(7, {
+      ...metrics,
+      metrics: [
+        {
+          ...managedClusterMetric,
+          inventoryStatus: { Pending: 1, Ready: 7 },
+        },
+      ],
+    });
+
+    const row = getSummaryValue("Inventory exceptions");
+    expect(
+      row.getByRole("button", { name: "Warning: 1 cluster" }),
+    ).toBeTruthy();
+    expect(row.queryByRole("button", { name: /^Failed/ })).toBeNull();
+  });
+
   it("omits the inventory exception row for healthy-only inventories", () => {
     renderPage(7, {
       ...metrics,

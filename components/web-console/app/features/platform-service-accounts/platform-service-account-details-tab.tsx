@@ -1,6 +1,8 @@
 import {
   CommandBlock,
   externalLinkUrls,
+  formatDateTime,
+  parseDateValue,
   shellArgument,
 } from "@openshift-online/hypershell-gateway-management-ui";
 import {
@@ -33,15 +35,16 @@ import { platformServiceAccountsMessages as sharedMessages } from "./platform-se
 const apiUrlMarker = "HYPERSHELL_API_URL";
 const defaultApiUrl = externalLinkUrls.hyperShellApiUrlPlaceholder;
 
-/** A localized date and time, or undefined for a missing or invalid value. */
+/**
+ * A localized date and time with the time zone (WEB-I18N-01), or undefined for
+ * a missing or invalid value so that the caller can choose its fallback.
+ */
 export function formatAccountDateTime(
   intl: IntlShape,
   value: string | undefined,
 ): string | undefined {
-  if (value === undefined || Number.isNaN(Date.parse(value))) {
-    return undefined;
-  }
-  return intl.formatDate(value, { dateStyle: "medium", timeStyle: "short" });
+  const date = parseDateValue(value);
+  return date === undefined ? undefined : formatDateTime(intl, date);
 }
 
 /** The client secret file read by the hsctl login command (WEB-PSA-11). */
@@ -138,7 +141,7 @@ export function PlatformServiceAccountDetailsTab({
   const { connection } = account;
   const clientId = connection.clientId ?? account.clientId;
   const lifetime = connection.accessTokenLifetimeSeconds;
-  const createdAt = formatAccountDateTime(intl, account.createdAt) ?? unknown;
+  const createdAt = formatDateTime(intl, account.createdAt);
   const secretGeneratedAt = repositoryManaged
     ? intl.formatMessage(messages.noClientSecret)
     : (formatAccountDateTime(intl, account.secretGeneratedAt) ??

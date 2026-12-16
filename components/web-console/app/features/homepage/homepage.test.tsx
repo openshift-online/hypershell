@@ -1,4 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { CheckCircleIcon, UnknownIcon } from "@patternfly/react-icons";
+import { render, screen, within } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { IntlProvider } from "react-intl";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
@@ -76,6 +78,7 @@ function renderSurface({
   announcement,
   isAdmin = true,
   platformOverview = overview,
+  platformOverviewIsLoading = false,
   sessionIsLoading = false,
   summaryIsLoading = false,
   summaryValue = summary,
@@ -86,6 +89,7 @@ function renderSurface({
   announcement?: HomepageAnnouncement | null;
   isAdmin?: boolean;
   platformOverview?: HomepagePlatformOverview;
+  platformOverviewIsLoading?: boolean;
   sessionIsLoading?: boolean;
   summaryValue?: HomepageSummary;
   summaryIsLoading?: boolean;
@@ -102,7 +106,7 @@ function renderSurface({
           onRetryPlatformOverview={() => undefined}
           onRetrySummary={() => undefined}
           platformOverview={platformOverview}
-          platformOverviewIsLoading={false}
+          platformOverviewIsLoading={platformOverviewIsLoading}
           platformOverviewIsRetrying={false}
           quickCreatePlacement={
             quickCreateUnavailable ? undefined : quickCreatePlacement
@@ -122,7 +126,82 @@ function renderSurface({
   );
 }
 
+/** The SVG path of a PatternFly icon, to tell status icons apart. */
+function iconPath(icon: ReactElement): string | null | undefined {
+  const { container, unmount } = render(icon);
+  const path = container.querySelector("path")?.getAttribute("d");
+  unmount();
+  return path;
+}
+
+function attentionEntry(name: string): HTMLElement {
+  const entry = screen.getByRole("link", { name }).closest("li");
+  if (!(entry instanceof HTMLElement)) {
+    throw new Error(`No attention entry for ${name}`);
+  }
+  return entry;
+}
+
+function statusIconClass(element: HTMLElement): string | null | undefined {
+  return element
+    .querySelector(".pf-v6-c-icon__content")
+    ?.getAttribute("class");
+}
+
+function expectPageHeader(container: HTMLElement) {
+  const headings = screen.getAllByRole("heading", { level: 1 });
+  expect(headings).toHaveLength(1);
+  expect(headings[0]?.textContent).toBe("HyperShell homepage");
+  expect(container.querySelectorAll("h1")).toHaveLength(1);
+
+  const header = container.querySelector("[data-page-region='header']");
+  const body = container.querySelector("[data-page-region='body']");
+  if (!(header instanceof HTMLElement) || !(body instanceof HTMLElement)) {
+    throw new Error("The homepage header and body sections must render");
+  }
+  expect(header.contains(headings[0] ?? null)).toBe(true);
+  expect(
+    within(header).getByText(
+      "Gateway health, quick gateway creation, dashboards, support, and learning resources.",
+    ),
+  ).toBeTruthy();
+  expect(
+    header.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(body.getAttribute("class")).toContain("pf-m-secondary");
+  expect(body.getAttribute("style")).toBeNull();
+}
+
 describe("HomepagePageSurface", () => {
+  it("starts with a page header that owns the only h1", () => {
+    const { container } = renderSurface();
+
+    expectPageHeader(container);
+  });
+
+  it("keeps the page header while the homepage data loads", () => {
+    const { container } = renderSurface({
+      platformOverviewIsLoading: true,
+      sessionIsLoading: true,
+      summaryIsLoading: true,
+    });
+
+    expectPageHeader(container);
+  });
+
+  it("keeps the page header when the homepage data is unavailable", () => {
+    const { container } = renderSurface({
+      platformOverview: {
+        clusters: { available: false },
+        gatewayStatuses: { available: false },
+        sandboxStatuses: { available: false },
+      },
+      summaryValue: { gatewayHealth: { available: false } },
+    });
+
+    expectPageHeader(container);
+  });
+
   it("renders a configured homepage announcement", () => {
     renderSurface({ announcement: homepageAnnouncementExample });
 
@@ -236,14 +315,97 @@ describe("HomepagePageSurface", () => {
     ).toBe(2);
   });
 
-  it("marks unavailable clusters with a warning icon", () => {
-    const { getByTitle } = renderSurface();
+  it("shows attention statuses with the shared status treatment", () => {
+    const { container } = renderSurface({
+      summaryValue: {
+        gatewayHealth: {
+          attention: [
+            {
+              gatewayId: "gateway-1",
+              name: "degraded-gateway",
+              reason: "Connection health is degraded",
+              status: "Degraded",
+            },
+            {
+              gatewayId: "gateway-2",
+              name: "failed-gateway",
+              reason: "Provisioning failed",
+              status: "Failed",
+            },
+            {
+              gatewayId: "gateway-3",
+              name: "initializing-gateway",
+              reason: "Gateway is starting",
+              status: "Initializing",
+            },
+          ],
+          attentionCount: 3,
+          healthy: 2,
+          total: 5,
+        },
+      },
+    });
 
+    const degraded = attentionEntry("degraded-gateway");
+    expect(statusIconClass(degraded)).toContain("pf-m-warning");
+    expect(within(degraded).getByText("Attention required")).toBeTruthy();
+    expect(within(degraded).queryByText("Degraded")).toBeNull();
+
+    const failed = attentionEntry("failed-gateway");
+    expect(statusIconClass(failed)).toContain("pf-m-danger");
+    expect(within(failed).getByText("Attention required")).toBeTruthy();
+    expect(within(failed).queryByText("Failed")).toBeNull();
+
+    const initializing = attentionEntry("initializing-gateway");
+    const initializingIcon = statusIconClass(initializing);
+    expect(initializingIcon).not.toContain("pf-m-success");
+    expect(initializingIcon).not.toContain("pf-m-warning");
+    expect(initializingIcon).not.toContain("pf-m-danger");
+    const initializingPath = initializing
+      .querySelector("path")
+      ?.getAttribute("d");
+    expect(initializingPath).toBe(iconPath(<UnknownIcon />));
+    expect(initializingPath).not.toBe(iconPath(<CheckCircleIcon />));
+    expect(within(initializing).getAllByText("Initializing")).toHaveLength(1);
+
+    for (const entry of [degraded, failed, initializing]) {
+      expect(entry.querySelector("[title]")).toBeNull();
+    }
+    expect(container.querySelector("li [title]")).toBeNull();
+  });
+
+  it("marks an unhealthy cluster unavailable whatever its API status", () => {
+    renderSurface({
+      platformOverview: {
+        ...overview,
+        clusters: {
+          healthy: 5,
+          total: 6,
+          unhealthyClusters: [
+            {
+              name: "production-central",
+              reason: "Cluster heartbeat is stale",
+              status: "Ready",
+            },
+          ],
+        },
+      },
+    });
+
+    const cluster = screen
+      .getByText("production-central")
+      .closest(".pf-v6-l-stack__item");
+    if (!(cluster instanceof HTMLElement)) {
+      throw new Error("No unhealthy cluster entry");
+    }
+    expect(statusIconClass(cluster)).toContain("pf-m-warning");
+    expect(cluster.querySelector(".pf-m-success")).toBeNull();
+    expect(within(cluster).getByText("Unavailable")).toBeTruthy();
     expect(
-      getByTitle("Unavailable")
-        .querySelector(".pf-v6-c-icon__content")
-        ?.getAttribute("class"),
-    ).toContain("pf-m-warning");
+      within(cluster).getByText("Cluster heartbeat is stale"),
+    ).toBeTruthy();
+    expect(within(cluster).queryByText("Ready")).toBeNull();
+    expect(cluster.querySelector("[title]")).toBeNull();
   });
 
   it("links gateway needs attention to the gateway context", () => {

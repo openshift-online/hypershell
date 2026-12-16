@@ -409,17 +409,6 @@
 
 .hypershell-dashboard-status-donut-chart {
   min-width: 0;
-  --hypershell-gateway-status-degraded-color: var(
-    --pf-t--global--icon--color--status--warning--default
-  );
-  --hypershell-gateway-status-failed-color: var(
-    --pf-t--global--icon--color--status--danger--default
-  );
-  --hypershell-gateway-status-provisioning-color: var(
-    --pf-t--global--icon--color--status--info--default
-  );
-  /* Chart green-100 reads better on large donut slices than success icon green. */
-  --hypershell-gateway-status-healthy-color: #63993d;
   /*
    * ChartDonut title, subtitle, and legend use chart label tokens that fall back
    * to dark gray. Re-map them to global text tokens so dark mode stays readable.

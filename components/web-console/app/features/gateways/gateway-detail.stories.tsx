@@ -1234,12 +1234,13 @@ export const RemoveServiceAccountAccess: Story = {
   },
 };
 
-// The gateway request fails with the given kind, so the page shows only its
-// load state and a link back to the gateway list (WEB-GLIS-30).
-function GatewayDetailLoadFailurePreview({
+// The gateway request never settles (`loading`) or fails with the given kind,
+// so the page shows only its load state and a link back to the gateway list
+// (WEB-GLIS-30).
+function GatewayDetailLoadStatePreview({
   kind,
 }: {
-  kind: "denied" | "not-found" | "unavailable";
+  kind: "denied" | "loading" | "not-found" | "unavailable";
 }) {
   const [queryClient] = useState(
     () =>
@@ -1252,7 +1253,10 @@ function GatewayDetailLoadFailurePreview({
   const operations = useMemo(
     () => ({
       ...gatewayOperations,
-      getGateway: () => Promise.reject(new GatewayOperationError(kind)),
+      getGateway: () =>
+        kind === "loading"
+          ? new Promise<never>(() => undefined)
+          : Promise.reject(new GatewayOperationError(kind)),
     }),
     [kind],
   );
@@ -1271,19 +1275,26 @@ function GatewayDetailLoadFailurePreview({
   );
 }
 
+// Loading: the first gateway request shows the spinner (WEB-GLIS-30).
+export const Loading: Story = {
+  // The custom render ignores args; meta requires activeTab on every story.
+  args: { activeTab: "details" },
+  render: () => <GatewayDetailLoadStatePreview kind="loading" />,
+};
+
 // Recoverable load failure: an inline danger alert with Retry (WEB-GLIS-30).
 export const LoadError: Story = {
   name: "Load error",
   // The custom render ignores args; meta requires activeTab on every story.
   args: { activeTab: "details" },
-  render: () => <GatewayDetailLoadFailurePreview kind="unavailable" />,
+  render: () => <GatewayDetailLoadStatePreview kind="unavailable" />,
 };
 
 // Denied: no Retry, because repeating the request cannot change the result.
 export const Denied: Story = {
   // The custom render ignores args; meta requires activeTab on every story.
   args: { activeTab: "details" },
-  render: () => <GatewayDetailLoadFailurePreview kind="denied" />,
+  render: () => <GatewayDetailLoadStatePreview kind="denied" />,
 };
 
 // Not found: no Retry, and Go to gateways leads back to the list.
@@ -1291,5 +1302,5 @@ export const NotFound: Story = {
   name: "Not found",
   // The custom render ignores args; meta requires activeTab on every story.
   args: { activeTab: "details" },
-  render: () => <GatewayDetailLoadFailurePreview kind="not-found" />,
+  render: () => <GatewayDetailLoadStatePreview kind="not-found" />,
 };

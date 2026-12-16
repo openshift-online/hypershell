@@ -35,6 +35,7 @@ import {
 import { useGatewayUi } from "../gateway-ui-provider";
 import { GatewayStatus } from "../gateways/gateway-status";
 import { messages } from "../messages";
+import { formatDateTime, parseDateValue } from "../shared/date-format";
 import {
   ResourceTable,
   type ResourceTableColumn,
@@ -83,16 +84,10 @@ function serviceAccountStatusLabel(
 
 function LocalDate({ value }: { value: string }) {
   const intl = useIntl();
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? (
+  return parseDateValue(value) === undefined ? (
     intl.formatMessage(messages.unknownValue)
   ) : (
-    <time dateTime={value}>
-      {intl.formatDate(date, {
-        dateStyle: "medium",
-        timeStyle: "short",
-      })}
-    </time>
+    <time dateTime={value}>{formatDateTime(intl, value)}</time>
   );
 }
 

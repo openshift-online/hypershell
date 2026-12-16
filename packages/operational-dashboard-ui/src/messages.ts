@@ -625,6 +625,20 @@ export const messages = defineMessages({
     description:
       "Managed cluster count in a failed, degraded, or pending state.",
   },
+  platformInventoryExceptionsDanger: {
+    id: "app.dashboard.inventory.exceptions.danger",
+    defaultMessage:
+      "{count, plural, one {Failed: # cluster} other {Failed: # clusters}}",
+    description:
+      "Accessible name and tooltip of the danger icon in the inventory exceptions row. States the severity and the number of failed managed clusters.",
+  },
+  platformInventoryExceptionsWarning: {
+    id: "app.dashboard.inventory.exceptions.warning",
+    defaultMessage:
+      "{count, plural, one {Warning: # cluster} other {Warning: # clusters}}",
+    description:
+      "Accessible name and tooltip of the warning icon in the inventory exceptions row. States the severity and the number of degraded or pending managed clusters.",
+  },
   platformInventoryHealthyClusters: {
     id: "app.dashboard.inventory.healthyClusters",
     defaultMessage: "Healthy clusters",

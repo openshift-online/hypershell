@@ -5,6 +5,9 @@ import { formatDate, formatDateTime, parseDateValue } from "./date-format";
 
 const intl = createIntl({ locale: "en", timeZone: "UTC" });
 
+// Some ICU versions put a narrow no-break space before the day period.
+const normalizeSpaces = (value: string) => value.replace(/\s/gu, " ");
+
 describe("shared date format (WEB-I18N-01)", () => {
   it("formats a date-only value as the localized medium date", () => {
     expect(formatDate(intl, "2026-10-05T21:35:00Z")).toBe("Oct 5, 2026");
@@ -14,9 +17,8 @@ describe("shared date format (WEB-I18N-01)", () => {
   });
 
   it("formats a time of day with its time zone", () => {
-    expect(formatDateTime(intl, "2026-10-05T21:35:00Z")).toBe(
-      "Oct 5, 2026, 9:35 PM UTC",
-    );
+    const value = formatDateTime(intl, "2026-10-05T21:35:00Z");
+    expect(normalizeSpaces(value)).toBe("Oct 5, 2026, 9:35 PM UTC");
   });
 
   it.each([undefined, null, "", "not-a-date"])(

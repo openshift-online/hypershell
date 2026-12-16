@@ -66,6 +66,7 @@ import { useGatewayUi } from "../gateway-ui-provider";
 import { CommandBlock } from "../gateways/editable-command";
 import commandStyles from "../gateways/gateway-connection-steps.module.css";
 import { GatewayStatus } from "../gateways/gateway-status";
+import { messages as commonMessages } from "../messages";
 import { ResourceRefreshButton } from "../shared/resource-refresh-button";
 import { gatewayPoliciesMessages as messages } from "./gateway-policies-messages";
 import {
@@ -346,7 +347,7 @@ function PoliciesTable({
               </Td>
               <Td dataLabel={rejectColumn}>
                 {enforced
-                  ? intl.formatMessage(messages.notApplicable)
+                  ? intl.formatMessage(commonMessages.notApplicableValue)
                   : wouldRejectCount(policy, findings)}
               </Td>
             </Tr>

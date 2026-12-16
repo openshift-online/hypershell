@@ -6,6 +6,7 @@ import type {
   ProvisioningConditionStatus,
 } from "../application/gateway-types";
 import { messages } from "../messages";
+import styles from "./gateway-provisioning-stepper.module.css";
 
 type ProgressStepVariant =
   "danger" | "default" | "info" | "pending" | "success" | "warning";
@@ -168,7 +169,7 @@ export function GatewayProvisioningStepper({
             titleId={`${condition.type}-title`}
             variant={variant}
           >
-            {title}
+            <span className={styles.stepTitle}>{title}</span>
           </ProgressStep>
         );
       })}

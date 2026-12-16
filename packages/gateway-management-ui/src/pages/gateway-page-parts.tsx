@@ -7,6 +7,7 @@ import type { ReactElement, ReactNode } from "react";
 import { useIntl } from "react-intl";
 
 import { messages } from "../messages";
+import { formatDate, parseDateValue } from "../shared/date-format";
 
 export function GatewayCreatedDate({
   createdAt,
@@ -14,21 +15,12 @@ export function GatewayCreatedDate({
   createdAt?: string;
 }): ReactNode {
   const intl = useIntl();
-  const createdDate = createdAt ? new Date(createdAt) : undefined;
 
-  if (!createdDate || Number.isNaN(createdDate.getTime())) {
+  if (parseDateValue(createdAt) === undefined) {
     return intl.formatMessage(messages.unknownValue);
   }
 
-  return (
-    <time dateTime={createdAt}>
-      {intl.formatDate(createdDate, {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      })}
-    </time>
-  );
+  return <time dateTime={createdAt}>{formatDate(intl, createdAt)}</time>;
 }
 
 export function GatewaySuccessAlerts({

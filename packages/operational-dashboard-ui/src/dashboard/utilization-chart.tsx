@@ -1,3 +1,7 @@
+import {
+  chartCategoricalColor,
+  chartNeutralColor,
+} from "@openshift-online/hypershell-gateway-management-ui/status";
 import { ChartDonutUtilization } from "@patternfly/react-charts/victory";
 import { Flex, FlexItem, Title } from "@patternfly/react-core";
 import { useIntl } from "react-intl";
@@ -29,11 +33,6 @@ interface UtilizationMetric {
 export const UTILIZATION_WARNING_THRESHOLD_PERCENT = 60;
 export const UTILIZATION_DANGER_THRESHOLD_PERCENT = 90;
 
-export const UTILIZATION_THRESHOLDS = [
-  { value: UTILIZATION_WARNING_THRESHOLD_PERCENT },
-  { value: UTILIZATION_DANGER_THRESHOLD_PERCENT },
-] as const;
-
 export type UtilizationStatusLevel = "danger" | "ok" | "warning";
 
 export function getUtilizationPercentage(value: string, total: string): number {
@@ -50,6 +49,18 @@ export function getUtilizationStatusLevel(
     return "warning";
   }
   return "ok";
+}
+
+/**
+ * WEB-OPS-13 and WEB-OPS-36: the used share takes a categorical chart color
+ * (memory and CPU differ) and the unused share takes the gray color. The
+ * utilization level is shown by the shared status icons, not by the fill.
+ */
+export function getUtilizationColorScale(metricId: string): string[] {
+  const usedColor =
+    metricId === "memory" ? chartCategoricalColor(1) : chartCategoricalColor(0);
+
+  return [usedColor, chartNeutralColor];
 }
 
 /** Rendered pixel size; must match the donut wrapper and ChartDonutUtilization height/width. */
@@ -71,8 +82,7 @@ export function isUtilizationMetric(
 
 export function UtilizationChart({
   metric,
-  color,
-}: Readonly<{ metric: OperationalMetric; color?: string }>) {
+}: Readonly<{ metric: OperationalMetric }>) {
   const intl = useIntl();
 
   if (!isUtilizationMetric(metric)) {
@@ -126,7 +136,7 @@ export function UtilizationChart({
             unit,
           })}
           constrainToVisibleArea
-          colorScale={color ? [color, "#d2d2d2"] : undefined}
+          colorScale={getUtilizationColorScale(metric.id)}
           data={data}
           height={UTILIZATION_CHART_SIZE}
           labels={({ datum }: { datum: UsageData }) =>
@@ -138,7 +148,6 @@ export function UtilizationChart({
               : null
           }
           padding={UTILIZATION_CHART_PADDING}
-          thresholds={color ? undefined : [...UTILIZATION_THRESHOLDS]}
           width={UTILIZATION_CHART_SIZE}
         />
       </FlexItem>

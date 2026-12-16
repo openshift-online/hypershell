@@ -618,11 +618,7 @@ export function GatewayPage({
                                 </DescriptionListTerm>
                                 <DescriptionListDescription>
                                   {connection.endpoint ? (
-                                    <div className={styles.endpointCopy}>
-                                      <GatewayEndpointCopy
-                                        gateway={connection}
-                                      />
-                                    </div>
+                                    <GatewayEndpointCopy gateway={connection} />
                                   ) : (
                                     <FormattedMessage
                                       {...messages.unknownValue}
