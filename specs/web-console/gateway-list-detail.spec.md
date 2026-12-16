@@ -626,7 +626,7 @@ User access is a HyperShell management-plane operation backed by RoleBindings an
 
 The **User access** tab SHALL keep search, role filtering, workspace filtering, sorting, and pagination server-side. The console SHALL add bottom pagination to the table. Refreshing SHALL only refresh the active User access query, not other tabs.
 
-The console SHALL show a workspace filter only when the gateway has more than one workspace. Filtering by a workspace SHALL include gateway roles with gateway-wide access, such as owners and gateway admins, as well as user rows attached to that workspace.
+The console SHALL show a workspace filter only when the gateway has more than one workspace, or when `access-workspace` (WEB-GLIS-33) selects a workspace, so an active filter always has a visible control (`gateway-access-management.spec.md`, WEB-ACC-03). Filtering by a workspace SHALL include gateway roles with gateway-wide access, such as owners and gateway admins, as well as user rows attached to that workspace.
 
 #### Scenario: WEB-GLIS-15.01 -- User access available during provisioning
 
@@ -1591,7 +1591,7 @@ The gateway detail page SHALL keep its selected tab, its attention target, and t
 | `sa-page` | Integer from 1 to 999999999 | `1` |
 | `sa-size` | `10`, `20`, `50`, `100` | `20` |
 
-The User access and Gateway service accounts search inputs SHALL accept at most 128 characters. A missing, unknown, malformed, or over-long value SHALL select the default. The `access-*` parameters are the User access table state that WEB-ACC-03 and WEB-GLIS-15 run on the server. Dismissing an attention alert SHALL remove `attention` and replace the current history entry. Selecting a tab SHALL remove `attention` and add a history entry. The history rules of WEB-DATA-05 apply to both collections.
+The User access and Gateway service accounts search inputs SHALL accept at most 128 characters. A missing, unknown, malformed, or over-long value SHALL select the default. The `access-*` parameters are the User access table state that WEB-ACC-03 and WEB-GLIS-15 run on the server. An `access-workspace` value keeps the workspace filter visible while it is set (WEB-ACC-03). Dismissing an attention alert SHALL remove `attention` and replace the current history entry. Selecting a tab SHALL remove `attention` and add a history entry. The history rules of WEB-DATA-05 apply to both collections.
 
 #### Scenario: WEB-GLIS-33.01 -- User access table state survives a shared URL
 

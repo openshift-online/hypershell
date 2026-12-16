@@ -91,7 +91,7 @@ The table SHALL show localized empty, loading, no-results, and error states and 
 
 For a `user` row, the **Workspaces** column SHALL show every gateway-scoped workspace name returned by GTW-ACC-03, regardless of the user's OpenShell workspace-level role. For `owner` and `admin` rows, the console SHALL show **All workspaces** and SHALL NOT list workspace memberships; admin-scope presentation takes precedence over user-scope membership.
 
-When the access list reports `workspace_visibility.status` `unavailable` (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-08.03), the table SHALL still render every row. `user` rows SHALL show **Unavailable** in the **Workspaces** column, the workspace filter SHALL be hidden, and an inline warning titled **Workspace memberships can't be shown right now** SHALL appear above the table with the server's reason (or a localized fallback) and a **Retry** action. It reuses the inline alert pattern of the table's error state.
+When the access list reports `workspace_visibility.status` `unavailable` (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-08.03), the table SHALL still render every row. `user` rows SHALL show **Unavailable** in the **Workspaces** column, the workspace filter SHALL be hidden unless `access-workspace` selects a workspace (WEB-ACC-03), and an inline warning titled **Workspace memberships can't be shown right now** SHALL appear above the table with the server's reason (or a localized fallback) and a **Retry** action. It reuses the inline alert pattern of the table's error state.
 
 #### Scenario: WEB-ACC-02.01 -- Access rows render user name, user ID, and role
 
@@ -132,6 +132,8 @@ The table toolbar SHALL provide a search input, a **gateway role** filter (All, 
 Search SHALL be debounced, SHALL cancel superseded in-flight requests, SHALL treat the entered text as a literal, and SHALL issue a bounded number of requests. Search, the gateway-role filter, the subject type filter, and the workspace filter SHALL be applied server-side via the access list query (GTW-ACC-03), so `total` and paging count only matching rows. Search SHALL match a name, a user ID, or a platform service account client ID, as the server defines. A change to search or a filter SHALL return to the first page. Filtering by a workspace SHALL include owner and admin rows because those gateway roles have gateway-wide access. A localized no-results state SHALL offer clearing the filters, and clearing SHALL reset the subject type filter to All types. The search input SHALL accept at most 128 characters.
 
 The search text, the filters, the sort, the page, and the page size SHALL be kept in the `access-` prefixed URL search parameters of the gateway detail page (`gateway-list-detail.spec.md`, WEB-GLIS-33), through the shared URL-state module (`architecture.spec.md`, WEB-DATA-05), so a shared URL, a refresh, and browser Back and Forward restore the table state.
+
+When `access-workspace` selects a workspace, for example from a shared URL, the workspace filter SHALL stay visible with that workspace selected, so the user can see and clear the active filter. This applies also when the gateway has one workspace or when workspace visibility is `unavailable` (WEB-ACC-02). The filter SHALL offer **All workspaces** and the workspaces that the access list returns; a selected workspace that the list does not return SHALL show as the selected value. When the user selects **All workspaces** or clears the filters, the filter SHALL follow the rule above again and hide when the gateway has one workspace or workspace visibility is `unavailable`.
 
 The **Name**, **User ID**, and **Role** columns SHALL be sortable on the server through the access list `sort` values `name`, `username`, and `role` (GTW-ACC-03). The **Workspaces** column SHALL NOT be sortable, because the access list query has no sort for it. The default order, newest grant first (`granted_at`, descending), is not a column, so no column header shows an active sort until the user sorts one.
 
@@ -175,6 +177,14 @@ When the `access-page` value is past the last page of the matching rows, for exa
 - THEN the table SHALL show its loading state
 - AND the URL SHALL be replaced with `access-page=2`, with no new history entry
 - AND the table SHALL show the last 5 grants
+
+#### Scenario: WEB-ACC-03.06 -- A workspace filter from the URL stays visible
+
+- GIVEN the access list of gw-1 reports `workspace_visibility.status` `unavailable` and no workspaces
+- WHEN a user opens a shared URL with `tab=user-access` and `access-workspace=team-a`
+- THEN the access list request SHALL include `workspace=team-a`
+- AND the workspace filter SHALL be visible with `team-a` selected
+- AND selecting **All workspaces** SHALL remove `access-workspace` and hide the workspace filter
 
 ---
 

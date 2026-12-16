@@ -190,7 +190,8 @@ function renderPage(
       queries: { retry: false },
     },
   });
-  const view = render(
+  const navigate = vi.fn();
+  const tree = (props: Omit<AccessPageProps, "gatewayId">) => (
     <IntlProvider locale="en">
       <QueryClientProvider client={queryClient}>
         <GatewayUiProvider
@@ -200,18 +201,23 @@ function renderPage(
             collectionHref: "/",
             createHref: "/gateways/new",
             detailHref: (id) => `/gateways/${id}`,
-            navigate: vi.fn(),
+            navigate,
             platformServiceAccountDetailHref: (id) =>
               `/platform-service-accounts/${id}`,
             platformServiceAccountsHref: "/platform-service-accounts",
           }}
         >
-          <AccessPage gatewayId="gateway-1" {...accessProps} />
+          <AccessPage gatewayId="gateway-1" {...props} />
         </GatewayUiProvider>
       </QueryClientProvider>
-    </IntlProvider>,
+    </IntlProvider>
   );
-  return { ...view, queryClient };
+  const view = render(tree(accessProps));
+  /** Renders the page with new props, as the host does after a URL change. */
+  const rerenderPage = (props: Omit<AccessPageProps, "gatewayId">) => {
+    view.rerender(tree(props));
+  };
+  return { ...view, queryClient, rerenderPage };
 }
 
 /** The header's sort state; a header without `aria-sort` is not sorted. */
@@ -323,6 +329,80 @@ describe("AccessPage", () => {
     expect(
       screen.queryByRole("button", { name: "Filter by workspace" }),
     ).toBeNull();
+  });
+
+  // Verifies: WEB-ACC-03.06
+  it("keeps a workspace filter from the URL visible when workspace memberships are unavailable", async () => {
+    const user1 = userEvent.setup();
+    const onCollectionStateChange = vi.fn<AccessCollectionStateChange>();
+    const collectionState: GatewayAccessListRequest = {
+      ...defaultGatewayAccessListRequest,
+      workspace: "team-a",
+    };
+    mocks.list.mockResolvedValue({
+      ...accessPage([creator, user], ownerCapabilities, []),
+      items: [creator, { ...user, workspaces: [] }],
+      workspaceVisibility: { status: "unavailable" },
+    });
+    const { rerenderPage } = renderPage(undefined, {
+      collectionState,
+      onCollectionStateChange,
+    });
+    await screen.findByText("Uma User");
+
+    expect(mocks.list).toHaveBeenCalledWith(
+      "gateway-1",
+      collectionState,
+      expect.any(AbortSignal),
+    );
+    const workspaceFilter = screen.getByRole("button", {
+      name: "Filter by workspace",
+    });
+    expect(workspaceFilter.textContent).toContain("team-a");
+
+    await user1.click(workspaceFilter);
+    await user1.click(screen.getByRole("option", { name: "All workspaces" }));
+    const cleared: GatewayAccessListRequest = {
+      ...collectionState,
+      page: 1,
+      workspace: undefined,
+    };
+    expect(onCollectionStateChange).toHaveBeenLastCalledWith(
+      cleared,
+      "filter",
+    );
+
+    rerenderPage({ collectionState: cleared, onCollectionStateChange });
+    await waitFor(() => {
+      expect(mocks.list).toHaveBeenLastCalledWith(
+        "gateway-1",
+        cleared,
+        expect.any(AbortSignal),
+      );
+    });
+    expect(await screen.findByText("Uma User")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Filter by workspace" }),
+    ).toBeNull();
+  });
+
+  // Verifies: WEB-ACC-03.06
+  it("keeps a workspace filter from the URL visible when the gateway has one workspace", async () => {
+    mocks.list.mockResolvedValue(
+      accessPage([user], ownerCapabilities, ["default"]),
+    );
+    renderPage(undefined, {
+      collectionState: {
+        ...defaultGatewayAccessListRequest,
+        workspace: "default",
+      },
+      onCollectionStateChange: vi.fn<AccessCollectionStateChange>(),
+    });
+    await screen.findByText("Uma User");
+
+    expect(
+      screen.getByRole("button", { name: "Filter by workspace" }).textContent,
+    ).toContain("default");
   });
 
   // Verifies: WEB-ACC-08.01
