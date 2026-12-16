@@ -39,6 +39,12 @@ type Prober struct {
 	// lock. It lets each cycle prune series for gateways that are no longer
 	// eligible, keeping gateway_id cardinality bounded by fleet size (OBS-PRB-07).
 	seenGateways map[string]struct{}
+
+	// seenJourneyGateways and seenJourneyClusters are the canary gateway ids and
+	// the ManagedClusters with a live journey metric series (OBS-PRB-13). They
+	// are touched only by the journey loop goroutine, so they need no lock.
+	seenJourneyGateways map[string]struct{}
+	seenJourneyClusters map[string]struct{}
 }
 
 // New builds a Prober from configuration. It wires the keyless identity, the API
@@ -73,6 +79,9 @@ func New(cfg *Config) *Prober {
 
 		tlsDial:         newTLSPostureDialer(nil),
 		seenTLSGateways: map[string]struct{}{},
+
+		seenJourneyGateways: map[string]struct{}{},
+		seenJourneyClusters: map[string]struct{}{},
 	}
 }
 
@@ -101,8 +110,9 @@ func (p *Prober) Run(ctx context.Context) error {
 
 	if p.apiClient != nil {
 		wg.Go(func() { p.runLoop(ctx, "gateway-health", p.gatewayHealthCycle) })
+		wg.Go(func() { p.runLoopEvery(ctx, "journeys", p.cfg.JourneyInterval, p.journeyCycle) })
 	} else {
-		slog.WarnContext(ctx, "Gateway health probe disabled: no gateway API URL configured (HYPERSHELL_PROBE_GATEWAY_API_URL)")
+		slog.WarnContext(ctx, "Gateway health and journey probes disabled: no gateway API URL configured (HYPERSHELL_PROBE_GATEWAY_API_URL)")
 	}
 
 	if len(p.cfg.ProductionInstances) > 0 {
@@ -135,8 +145,17 @@ func (p *Prober) Run(ctx context.Context) error {
 // results without waiting a full interval, and the fixed cadence keeps a newly
 // started outage inside the one-minute budget (OBS-PRB-09).
 func (p *Prober) runLoop(ctx context.Context, name string, cycle func(context.Context)) {
+	p.runLoopEvery(ctx, name, p.cfg.Interval, cycle)
+}
+
+// runLoopEvery runs cycle immediately and then every interval until ctx is
+// cancelled. The journey probes use their own, longer interval (OBS-PRB-13).
+func (p *Prober) runLoopEvery(ctx context.Context, name string, interval time.Duration, cycle func(context.Context)) {
+	if interval <= 0 {
+		interval = p.cfg.Interval
+	}
 	cycle(ctx)
-	ticker := time.NewTicker(p.cfg.Interval)
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
 		select {
