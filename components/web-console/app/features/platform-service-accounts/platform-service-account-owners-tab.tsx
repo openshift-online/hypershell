@@ -1,4 +1,5 @@
 import {
+  formatDate,
   ResourceRefreshButton,
   ResourceTable,
   type ResourceTableColumn,
@@ -308,10 +309,7 @@ export function PlatformServiceAccountOwnersTab({
     {
       id: "added",
       label: intl.formatMessage(messages.columnAdded),
-      render: (owner) =>
-        Number.isNaN(Date.parse(owner.createdAt))
-          ? null
-          : intl.formatDate(owner.createdAt, { dateStyle: "medium" }),
+      render: (owner) => formatDate(intl, owner.createdAt),
     },
   ];
   const tableState: ResourceTableState = {

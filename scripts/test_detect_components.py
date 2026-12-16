@@ -102,6 +102,9 @@ class DetectComponentsTest(unittest.TestCase):
             'scripts/openapi-ir/main.py': {'sdk_go', 'sdk_typescript', 'web_console'},
             'components/web-console/domain-probes/src/index.ts':
                 {'web_console', 'gateway_management_ui', 'operational_dashboard_ui'},
+            # The dashboards import the shared status module (WEB-OPS-36).
+            'packages/gateway-management-ui/src/status/chart-colors.ts':
+                {'web_console', 'gateway_management_ui', 'operational_dashboard_ui'},
             'scripts/generate-cli.sh': {'cli', 'control_plane', 'agents'},
             'components/sdk-typescript/src/client.ts': {'sdk_typescript', 'web_console'},
             # The shared registration guidance golden cases (PLAT-DATA-45.07).

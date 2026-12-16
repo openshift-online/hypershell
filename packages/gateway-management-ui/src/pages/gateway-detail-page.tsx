@@ -108,7 +108,7 @@ function GatewayDetailClusterName({ gateway }: { gateway: GatewayConnection }) {
   if (placementQuery.isError) {
     return (
       <>
-        {intl.formatMessage(messages.notAvailable)}{" "}
+        {intl.formatMessage(messages.unknownValue)}{" "}
         <Button
           isInline
           onClick={() => void placementQuery.refetch()}
@@ -557,7 +557,7 @@ export function GatewayPage({
                             <DescriptionListDescription>
                               {typeof connection.activeSandboxCount === "number"
                                 ? connection.activeSandboxCount
-                                : intl.formatMessage(messages.notAvailable)}
+                                : intl.formatMessage(messages.unknownValue)}
                             </DescriptionListDescription>
                           </DescriptionListGroup>
                           <DescriptionListGroup>
@@ -568,7 +568,7 @@ export function GatewayPage({
                               {connection.clusterType?.trim() ? (
                                 connection.clusterType
                               ) : (
-                                <FormattedMessage {...messages.notAvailable} />
+                                <FormattedMessage {...messages.unknownValue} />
                               )}
                             </DescriptionListDescription>
                           </DescriptionListGroup>
@@ -584,9 +584,7 @@ export function GatewayPage({
                               {connection.gatewayVersion?.trim() ? (
                                 connection.gatewayVersion
                               ) : (
-                                <FormattedMessage
-                                  {...messages.versionPlaceholder}
-                                />
+                                <FormattedMessage {...messages.unknownValue} />
                               )}
                             </DescriptionListDescription>
                           </DescriptionListGroup>
@@ -633,14 +631,10 @@ export function GatewayPage({
                                 </DescriptionListTerm>
                                 <DescriptionListDescription>
                                   {connection.endpoint ? (
-                                    <div className={styles.endpointCopy}>
-                                      <GatewayEndpointCopy
-                                        gateway={connection}
-                                      />
-                                    </div>
+                                    <GatewayEndpointCopy gateway={connection} />
                                   ) : (
                                     <FormattedMessage
-                                      {...messages.notAvailable}
+                                      {...messages.unknownValue}
                                     />
                                   )}
                                 </DescriptionListDescription>

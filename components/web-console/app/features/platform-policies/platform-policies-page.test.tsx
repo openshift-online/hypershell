@@ -95,6 +95,22 @@ describe("PlatformPoliciesPage", () => {
     );
   });
 
+  // Verifies: WEB-PADM-11, WEB-I18N-01.03
+  it("shows Not applicable, never a bare hyphen, for a value that does not apply", () => {
+    renderPage();
+    const table = screen.getByRole("grid", { name: "Platform policies" });
+    const gpu = within(
+      within(table)
+        .getByRole("link", { name: "gpu-sandbox-cap" })
+        .closest("tr") as HTMLElement,
+    );
+    expect(gpu.getByText("Not applicable")).toBeTruthy();
+    const cellTexts = Array.from(table.querySelectorAll("td"), (cell) =>
+      cell.textContent.trim(),
+    );
+    expect(cellTexts).not.toContain("-");
+  });
+
   // Verifies: WEB-PADM-02.03
   it("filters by name, sorts, and offers the global switch", async () => {
     const props = renderPage({

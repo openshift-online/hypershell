@@ -85,7 +85,6 @@ export function DashboardFilterToolbar({
         {showTimeRange && timeRange !== undefined && onTimeRangeChange ? (
           <FormSelect
             aria-label={intl.formatMessage(messages.timeRange)}
-            style={{ minWidth: 130 }}
             value={String(timeRange)}
             onChange={(_event, value) => {
               onTimeRangeChange(Number(value) as DashboardTimeRange);

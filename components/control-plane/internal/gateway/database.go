@@ -562,7 +562,7 @@ func verifyTenantConn(ctx context.Context, creds *adminCredentials, gatewayID, p
 			return fmt.Errorf("verify tenant connection for gateway %s: %w", gatewayID, ctx.Err())
 		}
 	}
-	return fmt.Errorf("verify tenant connection for gateway %s: %s (driver error redacted, %d attempts)", gatewayID, connErrorCategory(last), tenantProbeMaxAttempts)
+	return fmt.Errorf("verify tenant connection for gateway %s: %s (%s, %d attempts)", gatewayID, connErrorCategory(last), redactDriverError(last), tenantProbeMaxAttempts)
 }
 
 // pingTenant opens a short-lived tenant connection and pings it, always closing

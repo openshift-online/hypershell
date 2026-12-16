@@ -53,12 +53,6 @@ export const gatewayPoliciesMessages = defineMessages({
     description:
       "One additional rule: the policy message followed by a link to the policy.",
   },
-  notApplicable: {
-    id: "app.gateway.policies.notApplicable",
-    defaultMessage: "-",
-    description:
-      "Placeholder for a count that does not apply because the policy is enforced.",
-  },
   createFitsTitle: {
     id: "app.gateway.policies.createFitsTitle",
     defaultMessage: "Create a sandbox that fits",

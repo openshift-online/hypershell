@@ -19,6 +19,75 @@ export type HealthStatusAppearance =
   | "unknown"
   | "warning";
 
+function HealthStatusGlyph({
+  appearance,
+}: {
+  appearance: HealthStatusAppearance;
+}) {
+  switch (appearance) {
+    case "danger":
+      return (
+        <Icon isInline status="danger">
+          <ExclamationCircleIcon aria-hidden />
+        </Icon>
+      );
+    case "inactive":
+      return (
+        <Icon isInline>
+          <BanIcon aria-hidden />
+        </Icon>
+      );
+    case "pending":
+      return (
+        <Icon isInline status="info">
+          <PendingIcon aria-hidden />
+        </Icon>
+      );
+    case "progress":
+      return <Spinner aria-hidden isInline role="presentation" />;
+    case "success":
+      return (
+        <Icon isInline status="success">
+          <CheckCircleIcon aria-hidden />
+        </Icon>
+      );
+    case "unknown":
+      return (
+        <Icon isInline>
+          <UnknownIcon aria-hidden />
+        </Icon>
+      );
+    case "warning":
+      return (
+        <Icon isInline status="warning">
+          <ExclamationTriangleIcon aria-hidden />
+        </Icon>
+      );
+  }
+}
+
+/**
+ * The status icon of an appearance, without a label. Next to visible status
+ * text it is hidden from assistive technology. Pass `accessibleName` only when
+ * no visible text states the status.
+ */
+export function HealthStatusIcon({
+  accessibleName,
+  appearance,
+}: {
+  accessibleName?: string;
+  appearance: HealthStatusAppearance;
+}) {
+  if (accessibleName === undefined) {
+    return <HealthStatusGlyph appearance={appearance} />;
+  }
+  return (
+    <span aria-label={accessibleName} role="img">
+      <HealthStatusGlyph appearance={appearance} />
+    </span>
+  );
+}
+
 export function HealthStatus({
   appearance = "success",
   label = "Healthy",
@@ -26,55 +95,6 @@ export function HealthStatus({
   appearance?: HealthStatusAppearance;
   label?: React.ReactNode;
 }) {
-  let statusIcon: React.ReactNode;
-  switch (appearance) {
-    case "danger":
-      statusIcon = (
-        <Icon isInline status="danger">
-          <ExclamationCircleIcon aria-hidden />
-        </Icon>
-      );
-      break;
-    case "inactive":
-      statusIcon = (
-        <Icon isInline>
-          <BanIcon aria-hidden />
-        </Icon>
-      );
-      break;
-    case "pending":
-      statusIcon = (
-        <Icon isInline status="info">
-          <PendingIcon aria-hidden />
-        </Icon>
-      );
-      break;
-    case "progress":
-      statusIcon = <Spinner aria-hidden isInline role="presentation" />;
-      break;
-    case "success":
-      statusIcon = (
-        <Icon isInline status="success">
-          <CheckCircleIcon aria-hidden />
-        </Icon>
-      );
-      break;
-    case "unknown":
-      statusIcon = (
-        <Icon isInline>
-          <UnknownIcon aria-hidden />
-        </Icon>
-      );
-      break;
-    case "warning":
-      statusIcon = (
-        <Icon isInline status="warning">
-          <ExclamationTriangleIcon aria-hidden />
-        </Icon>
-      );
-      break;
-  }
-
   return (
     <span
       className={
@@ -83,7 +103,7 @@ export function HealthStatus({
           : styles.status
       }
     >
-      {statusIcon}
+      <HealthStatusGlyph appearance={appearance} />
       <span>{label}</span>
     </span>
   );

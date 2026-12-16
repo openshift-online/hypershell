@@ -1,6 +1,6 @@
 import {
   additionalRules,
-  formatPolicyTime,
+  formatDateTime,
   GatewayStatus,
   policyFindingDetail,
   policyMessages,
@@ -295,7 +295,7 @@ function OverviewTab({
                 {intl.formatMessage(messages.lastUpdated)}
               </DescriptionListTerm>
               <DescriptionListDescription>
-                {formatPolicyTime(intl, policy.updatedAt)}
+                {formatDateTime(intl, policy.updatedAt)}
               </DescriptionListDescription>
             </DescriptionListGroup>
           ) : null}
@@ -695,7 +695,7 @@ function FindingsTab({
     {
       id: findingsSortColumnId,
       label: intl.formatMessage(messages.columnTime),
-      render: (finding) => formatPolicyTime(intl, finding.occurredAt),
+      render: (finding) => formatDateTime(intl, finding.occurredAt),
       width: 20,
     },
     {

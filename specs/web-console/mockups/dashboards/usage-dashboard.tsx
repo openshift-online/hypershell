@@ -21,6 +21,13 @@ import {
   futureDashboards,
 } from "../common/dashboard-controls";
 import {
+  DashboardLoadError,
+  DashboardLoading,
+  DashboardMetricUnavailable,
+  DashboardPartialLoadWarning,
+  type DashboardMockupState,
+} from "../common/dashboard-states";
+import {
   DashboardUtilization,
   DashboardSparkline,
   DashboardWidget,
@@ -163,7 +170,8 @@ const usageLayout = createUsageLayout();
 
 export function UsageDashboardPageSurface({
   isAdmin = true,
-}: Readonly<{ isAdmin?: boolean }>) {
+  state = "default",
+}: Readonly<{ isAdmin?: boolean; state?: DashboardMockupState }>) {
   return (
     <>
       <PageSection data-page-region="header" hasBodyWrapper={false}>
@@ -199,80 +207,96 @@ export function UsageDashboardPageSurface({
             : "Metrics are scoped to the resources you can access."}
         </DashboardPurpose>
         <DashboardFilters timeRanges={[7, 30]} />
-        <MockupWidgetizedLayout template={usageLayout}>
-          <UsageCard
-            adminOnly={isAdmin}
-            icon={<ChartLineIcon />}
-            subtitle="Requests in the selected range"
-            title="Gateway request volume"
-            value="1.24M requests"
-          >
-            <DashboardSparkline
-              data={[42, 49, 52, 58, 55, 61, 67, 70, 75, 79, 84, 91]}
-              caption="Last 30 days - daily total"
-            />
-          </UsageCard>
-          <UsageCard
-            adminOnly={isAdmin}
-            icon={<ExclamationCircleIcon />}
-            subtitle="Errors as a percentage of requests"
-            title="Gateway error rate"
-            value="1.25%"
-          >
-            <DashboardSparkline
-              data={[8, 7, 9, 6, 7, 5, 6, 4, 5, 3, 4, 2]}
-              caption="Last 30 days - daily rate"
-            />
-          </UsageCard>
-          <UsageCard
-            adminOnly={isAdmin}
-            icon={<ContainerNodeIcon />}
-            title="Active gateways"
-            value="72"
-          >
-            <Row label="Provisioned gateways" value="97" />
-            <Row label="Active share" value="74%" />
-          </UsageCard>
-          <UsageCard
-            adminOnly={isAdmin}
-            icon={<HourglassHalfIcon />}
-            title="Provisioned but unused"
-            value="25"
-          >
-            <Content
-              component="small"
-              style={{ display: "block", marginTop: 16 }}
+        {state === "partial" ? <DashboardPartialLoadWarning /> : null}
+        {state === "loading" ? (
+          <DashboardLoading label="Loading usage dashboard metrics" />
+        ) : state === "loadError" ? (
+          <DashboardLoadError
+            body="The usage metrics couldn't be loaded. Try again."
+            title="Usage dashboard metrics are unavailable"
+          />
+        ) : (
+          <MockupWidgetizedLayout template={usageLayout}>
+            <UsageCard
+              adminOnly={isAdmin}
+              icon={<ChartLineIcon />}
+              subtitle="Requests in the selected range"
+              title="Gateway request volume"
+              value="1.24M requests"
             >
-              Gateways with no qualifying request activity in the selected
-              period.
-            </Content>
-          </UsageCard>
-          <DashboardWidget
-            adminOnly={isAdmin}
-            icon={<CubesIcon />}
-            title="Sandbox utilization"
-          >
-            <DashboardUtilization total={340} unit="sandboxes" value={214} />
-            <Row label="Active sandboxes" value="214" />
-            <Row label="Provisioned sandboxes" value="340" />
-          </DashboardWidget>
-          <DashboardWidget
-            adminOnly={isAdmin}
-            icon={<OutlinedClockIcon />}
-            title="Sandbox lifetime"
-          >
-            <UsageMetricValue
-              subtitle="Average sandbox lifetime"
-              value="18h 42m"
-            />
-            <DashboardSparkline
-              data={[20, 24, 23, 27, 25, 30, 28, 32, 34, 33, 36, 39]}
-              caption="Last 30 days"
-            />
-            <Row label="P50 lifetime" value="8h 12m" />
-            <Row label="P95 lifetime" value="4d 6h" />
-          </DashboardWidget>
-        </MockupWidgetizedLayout>
+              <DashboardSparkline
+                data={[42, 49, 52, 58, 55, 61, 67, 70, 75, 79, 84, 91]}
+                caption="Last 30 days - daily total"
+              />
+            </UsageCard>
+            <UsageCard
+              adminOnly={isAdmin}
+              icon={<ExclamationCircleIcon />}
+              subtitle="Errors as a percentage of requests"
+              title="Gateway error rate"
+              value="1.25%"
+            >
+              <DashboardSparkline
+                data={[8, 7, 9, 6, 7, 5, 6, 4, 5, 3, 4, 2]}
+                caption="Last 30 days - daily rate"
+              />
+            </UsageCard>
+            <UsageCard
+              adminOnly={isAdmin}
+              icon={<ContainerNodeIcon />}
+              title="Active gateways"
+              value="72"
+            >
+              <Row label="Provisioned gateways" value="97" />
+              <Row label="Active share" value="74%" />
+            </UsageCard>
+            <UsageCard
+              adminOnly={isAdmin}
+              icon={<HourglassHalfIcon />}
+              title="Provisioned but unused"
+              value="25"
+            >
+              <Content
+                component="small"
+                style={{ display: "block", marginTop: 16 }}
+              >
+                Gateways with no qualifying request activity in the selected
+                period.
+              </Content>
+            </UsageCard>
+            <DashboardWidget
+              adminOnly={isAdmin}
+              icon={<CubesIcon />}
+              title="Sandbox utilization"
+            >
+              <DashboardUtilization total={340} unit="sandboxes" value={214} />
+              <Row label="Active sandboxes" value="214" />
+              <Row label="Provisioned sandboxes" value="340" />
+            </DashboardWidget>
+            <DashboardWidget
+              adminOnly={isAdmin}
+              icon={<OutlinedClockIcon />}
+              title="Sandbox lifetime"
+            >
+              {state === "partial" ? (
+                <DashboardMetricUnavailable reason="load-failed" />
+              ) : (
+                <>
+                  <UsageMetricValue
+                    subtitle="Average sandbox lifetime"
+                    value="18h 42m"
+                  />
+                  <DashboardSparkline
+                    data={[20, 24, 23, 27, 25, 30, 28, 32, 34, 33, 36, 39]}
+                    caption="Last 30 days"
+                  />
+                  <Row label="P50 lifetime" value="8h 12m" />
+                  <Row label="P95 lifetime" value="4d 6h" />
+                </>
+              )}
+            </DashboardWidget>
+          </MockupWidgetizedLayout>
+        )}
       </PageSection>
     </>
   );
@@ -280,10 +304,11 @@ export function UsageDashboardPageSurface({
 
 export function UsageDashboardMockup({
   isAdmin = true,
-}: Readonly<{ isAdmin?: boolean }>) {
+  state = "default",
+}: Readonly<{ isAdmin?: boolean; state?: DashboardMockupState }>) {
   return (
     <MockupShell activeSection="dashboard">
-      <UsageDashboardPageSurface isAdmin={isAdmin} />
+      <UsageDashboardPageSurface isAdmin={isAdmin} state={state} />
     </MockupShell>
   );
 }

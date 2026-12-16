@@ -161,7 +161,7 @@ function renderPage({
     { initialEntries: ["/platform-service-accounts"] },
   );
   render(
-    <IntlProvider locale="en" messages={englishMessages}>
+    <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
       <QueryClientProvider client={queryClient}>
         <PlatformServiceAccountToastProvider>
           <RouterProvider router={router} />
@@ -252,6 +252,32 @@ describe("PlatformServiceAccountsPage", () => {
     expect(headers.indexOf("Owners")).toBe(headers.indexOf("Cost center") + 1);
     expect(within(table).getByText(/Ada Admin.*user-b/u)).toBeTruthy();
     expect(operations.listPlatformServiceAccountOwners).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-I18N-01, WEB-I18N-01.02
+  it("shows the created date, or Unknown for an invalid date", async () => {
+    operations.listPlatformServiceAccounts.mockResolvedValue(
+      page([
+        account(),
+        account({ createdAt: "not-a-date", id: "psa-2", name: "release-bot" }),
+      ]),
+    );
+    renderPage();
+
+    const table = await screen.findByRole("grid");
+    const fleetBot = within(
+      within(table)
+        .getByRole("link", { name: "fleet-bot" })
+        .closest("tr") as HTMLElement,
+    );
+    expect(fleetBot.getByText("Nov 2, 2026")).toBeTruthy();
+    const releaseBot = within(
+      within(table)
+        .getByRole("link", { name: "release-bot" })
+        .closest("tr") as HTMLElement,
+    );
+    expect(releaseBot.getByText("Unknown")).toBeTruthy();
+    expect(within(table).queryByText("not-a-date")).toBeNull();
   });
 
   it("maps every status to its visible text", async () => {

@@ -167,8 +167,9 @@ function renderPage(
     defaultOptions: { queries: { retry: false } },
   });
 
+  // A fixed time zone keeps date assertions stable on every machine.
   return render(
-    <IntlProvider locale="en">
+    <IntlProvider locale="en" timeZone="UTC">
       <QueryClientProvider client={queryClient}>
         <GatewayUiProvider
           currentUser={currentUser}
@@ -207,6 +208,13 @@ function getConnectionStepToggle(title: string) {
 
 function expandConnectionStep(title: string) {
   fireEvent.click(getConnectionStepToggle(title));
+}
+
+function descriptionValue(term: string): string | null | undefined {
+  const termElement = Array.from(document.querySelectorAll("dt")).find(
+    (element) => element.textContent === term,
+  );
+  return termElement?.nextElementSibling?.textContent;
 }
 
 describe("gateway shell pages", () => {
@@ -1771,6 +1779,36 @@ describe("gateway shell pages", () => {
     ).toBeTruthy();
   });
 
+  // Verifies: WEB-I18N-01
+  it("shows the created date in the shared format and Unknown when invalid", () => {
+    renderPage(() => (
+      <GatewaysPage
+        gateways={[
+          previewGateway,
+          {
+            ...previewGateway,
+            createdAt: "not-a-date",
+            id: "gw-bad-date",
+            name: "gw-bad-date",
+          },
+        ]}
+      />
+    ));
+
+    const validCell = screen
+      .getByRole("row", { name: /openshell-gateway-test/u })
+      .querySelector("[data-label='Created']");
+    expect(validCell?.querySelector("time")?.getAttribute("datetime")).toBe(
+      "2026-08-10T14:30:00Z",
+    );
+    expect(validCell?.textContent).toBe("Aug 10, 2026");
+    const invalidCell = screen
+      .getByRole("row", { name: /gw-bad-date/u })
+      .querySelector("[data-label='Created']");
+    expect(invalidCell?.textContent).toBe("Unknown");
+    expect(screen.queryByText("not-a-date")).toBeNull();
+  });
+
   it("links the gateway list to provisioning", () => {
     renderPage(() => <GatewaysPage gateways={previewGateways} />);
 
@@ -1784,7 +1822,7 @@ describe("gateway shell pages", () => {
   });
 
   // Verifies: OSG-SBX-05.01, OSG-SBX-05.02
-  it("shows the active sandbox count with a not-available fallback when unset", () => {
+  it("shows the active sandbox count with Unknown when unset", () => {
     renderPage(() => (
       <GatewaysPage
         gateways={[
@@ -1795,7 +1833,7 @@ describe("gateway shell pages", () => {
             name: "gw-busy",
           },
           // activeSandboxCount deliberately omitted: an unset count must render
-          // the not-available fallback rather than a misleading zero.
+          // the Unknown value rather than a misleading zero.
           { ...previewGateway, id: "gw-idle", name: "gw-idle" },
         ]}
       />
@@ -1810,7 +1848,7 @@ describe("gateway shell pages", () => {
 
     const idleRow = screen.getByRole("row", { name: /gw-idle/u });
     const sandboxCell = idleRow.querySelector("[data-label='Sandboxes']");
-    expect(sandboxCell?.textContent).toBe("Not available");
+    expect(sandboxCell?.textContent).toBe("Unknown");
   });
 
   it("sorts the gateway list by creation date", async () => {
@@ -1862,7 +1900,10 @@ describe("gateway shell pages", () => {
       screen.getByRole("columnheader", { name: "Created by" }),
     ).toBeTruthy();
     expect(screen.getByText("kim-developer")).toBeTruthy();
-    expect(screen.getAllByText("Not available").length).toBeGreaterThan(0);
+    const noCreatorRow = screen.getByRole("row", { name: /no-creator/u });
+    expect(
+      noCreatorRow.querySelector("[data-label='Created by']")?.textContent,
+    ).toBe("Unknown");
 
     adminPage.unmount();
     renderPage(() => <GatewaysPage gateways={previewGateways} />);
@@ -2271,7 +2312,7 @@ describe("gateway shell pages", () => {
   });
 
   // Verifies: WEB-VER-01.02
-  it("shows the running version as its own column with a placeholder (WEB-VER-01)", () => {
+  it("shows the running version as its own column with Unknown (WEB-VER-01)", () => {
     renderPage(() => (
       <GatewaysPage
         gateways={[
@@ -2291,8 +2332,10 @@ describe("gateway shell pages", () => {
     expect(versionCell?.getAttribute("data-label")).toBe("Version");
     // No chip on list rows (WEB-VER-01).
     expect(versionCell?.querySelector(".pf-v6-c-label")).toBeNull();
-    const placeholderRow = screen.getByText("no-version").closest("tr");
-    expect(within(placeholderRow as HTMLElement).getByText("-")).toBeTruthy();
+    const noVersionRow = screen.getByRole("row", { name: /no-version/u });
+    expect(
+      noVersionRow.querySelector("[data-label='Version']")?.textContent,
+    ).toBe("Unknown");
   });
 
   it("sorts the gateway list by the version column (WEB-VER-01)", async () => {
@@ -2360,7 +2403,7 @@ describe("gateway shell pages", () => {
   });
 
   // Verifies: WEB-VER-02.02
-  it("omits the header chip and shows a Details placeholder without a version (WEB-VER-02)", async () => {
+  it("omits the header chip and shows Unknown in Details without a version (WEB-VER-02)", async () => {
     const user = userEvent.setup();
     renderPage(() => (
       <GatewayPage
@@ -2379,10 +2422,7 @@ describe("gateway shell pages", () => {
     expect(screen.queryByLabelText(/Running version/)).toBeNull();
 
     await user.click(screen.getByRole("tab", { name: "Details" }));
-    const detailsList = screen
-      .getByText("Version", { exact: true })
-      .closest("dl");
-    expect(within(detailsList as HTMLElement).getByText("-")).toBeTruthy();
+    expect(descriptionValue("Version")).toBe("Unknown");
   });
 
   const bulkGateway = (
@@ -2948,7 +2988,7 @@ describe("gateway shell pages", () => {
         gatewayId="gateway-1"
       />
     ));
-    expect(screen.getAllByText("Not available").length).toBeGreaterThan(0);
+    expect(descriptionValue("Created by")).toBe("Unknown");
     expect(screen.queryByText("Service account")).toBeNull();
   });
 

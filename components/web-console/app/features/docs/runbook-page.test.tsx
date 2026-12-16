@@ -229,7 +229,7 @@ describe("runbook pages", () => {
     fetchSpy.mockRestore();
   });
 
-  // Verifies: WEB-UDOC-03, WEB-UDOC-03.01
+  // Verifies: WEB-UDOC-03, WEB-UDOC-03.01, WEB-UDOC-04.02
   it("renders every step for a signed-out reader with sign-in links and no API traffic", () => {
     const operations = fakeOperations();
     const queryClient = new QueryClient();
@@ -249,6 +249,18 @@ describe("runbook pages", () => {
         name: "GitHub and Jira sandbox",
       }),
     ).toBeTruthy();
+    // The runbook shows a breadcrumb to the docs home.
+    const breadcrumb = within(
+      screen.getByRole("navigation", { name: "Breadcrumb" }),
+    );
+    expect(
+      breadcrumb
+        .getByRole("link", { name: "Documentation" })
+        .getAttribute("href"),
+    ).toBe("/docs");
+    const current = breadcrumb.getByText("GitHub and Jira sandbox");
+    expect(current.closest("a")).toBeNull();
+    expect(current.getAttribute("aria-current")).toBe("page");
     const steps = within(screen.getByRole("list", { name: "Steps" }));
     expect(steps.getAllByRole("listitem")).toHaveLength(3);
     expect(

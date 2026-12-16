@@ -231,6 +231,39 @@ describe("ServiceAccountsPage", () => {
     );
   });
 
+  // Verifies: WEB-I18N-01
+  it("shows expirations with the time zone and Unknown when invalid", async () => {
+    mocks.list.mockResolvedValue(
+      page([
+        account,
+        {
+          ...account,
+          expiresAt: "not-a-date",
+          id: "account-2",
+          name: "broken-bot",
+        },
+      ]),
+    );
+    renderPage();
+
+    expect(await screen.findByText("deploy-bot")).toBeTruthy();
+    const validCell = screen
+      .getByRole("row", { name: /deploy-bot/u })
+      .querySelector("[data-label='Expiration']");
+    expect(validCell?.querySelector("time")?.getAttribute("datetime")).toBe(
+      "2026-11-19T12:00:00Z",
+    );
+    // A date, a time of day, and a time zone name, whatever the runner's zone.
+    expect(validCell?.textContent).toMatch(
+      /^[A-Z][a-z]{2} \d{1,2}, 2026, \d{1,2}:\d{2}\s[AP]M \S+$/u,
+    );
+    const invalidCell = screen
+      .getByRole("row", { name: /broken-bot/u })
+      .querySelector("[data-label='Expiration']");
+    expect(invalidCell?.textContent).toBe("Unknown");
+    expect(screen.queryByText("not-a-date")).toBeNull();
+  });
+
   // Verifies: GTW-BOOT-08.03
   // Verifies: WEB-ACC-03.05, WEB-GLIS-33
   it("asks the host to replace a page past the last page with the last page", async () => {

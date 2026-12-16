@@ -1560,7 +1560,7 @@ describe("AccessPage", () => {
       ).toBeTruthy();
     });
 
-    it("shows the not-available fallback when an account row has no client ID", async () => {
+    it("shows Unknown when an account row has no client ID", async () => {
       mocks.list.mockResolvedValue(
         accessPage(
           [creator, { ...fleetBot, clientId: undefined }],
@@ -1569,7 +1569,10 @@ describe("AccessPage", () => {
       );
       renderPage();
       await screen.findByText("fleet-bot");
-      expect(screen.getByText("Not available")).toBeTruthy();
+      const row = screen.getByRole("row", { name: /fleet-bot/u });
+      expect(row.querySelector("[data-label='User ID']")?.textContent).toBe(
+        "Unknown",
+      );
       expect(screen.queryByText("hs-psa-35GtY7")).toBeNull();
     });
 

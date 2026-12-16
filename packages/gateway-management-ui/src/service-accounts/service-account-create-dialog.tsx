@@ -38,6 +38,7 @@ import {
 } from "../application/gateway-types";
 import { useGatewayUi } from "../gateway-ui-provider";
 import { messages } from "../messages";
+import { formatDateTime } from "../shared/date-format";
 import {
   isServiceAccountDefaultWorkspacePending,
   serviceAccountDefaultWorkspaceRefreshMilliseconds,
@@ -665,12 +666,7 @@ export function ServiceAccountCreateDialog({
                           <HelperTextItem id="service-account-expiration-preview">
                             {intl.formatMessage(
                               messages.serviceAccountExpiresPreview,
-                              {
-                                expiration: intl.formatDate(expiration, {
-                                  dateStyle: "medium",
-                                  timeStyle: "long",
-                                }),
-                              },
+                              { expiration: formatDateTime(intl, expiration) },
                             )}
                           </HelperTextItem>
                           <HelperTextItem id="service-account-token-lifetime-note">

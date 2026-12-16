@@ -178,7 +178,7 @@ function renderPage(
     },
   );
   render(
-    <IntlProvider locale="en" messages={englishMessages}>
+    <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
       <QueryClientProvider client={queryClient}>
         <RouterProvider router={router} />
       </QueryClientProvider>
@@ -259,6 +259,35 @@ describe("PlatformServiceAccountDetailPage", () => {
     expect(
       operations.listPlatformServiceAccountGateways,
     ).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-PSA-16, WEB-I18N-01.01
+  it("shows the created and secret generated times with their time zone", async () => {
+    operations.getPlatformServiceAccount.mockResolvedValue(
+      account({
+        createdAt: "2026-10-05T21:35:00Z",
+        secretGeneratedAt: "2026-10-06T08:05:00Z",
+      }),
+    );
+    renderPage();
+    // Intl may separate the time and the day period with a narrow space.
+    expect(
+      await screen.findByText(/^Oct 5, 2026, 9:35\sPM UTC$/u),
+    ).toBeTruthy();
+    expect(screen.getByText(/^Oct 6, 2026, 8:05\sAM UTC$/u)).toBeTruthy();
+  });
+
+  // Verifies: WEB-PSA-16, WEB-I18N-01.02
+  it("shows Unknown for an invalid created time", async () => {
+    operations.getPlatformServiceAccount.mockResolvedValue(
+      account({ createdAt: "not-a-date" }),
+    );
+    renderPage();
+    await screen.findByRole("heading", { level: 1, name: "fleet-bot" });
+    const created = screen.getByText("Created").closest("div");
+    expect(created).not.toBeNull();
+    expect(within(created as HTMLElement).getByText("Unknown")).toBeTruthy();
+    expect(screen.queryByText("not-a-date")).toBeNull();
   });
 
   // Verifies: WEB-PSA-11, WEB-PSA-17
@@ -517,6 +546,29 @@ describe("PlatformServiceAccountDetailPage", () => {
       screen.queryByRole("navigation", { name: /pagination/u }),
     ).toBeNull();
     expect(screen.queryByRole("searchbox")).toBeNull();
+  });
+
+  // Verifies: WEB-PSA-18, WEB-I18N-01.02
+  it("shows the Added date, or Unknown for an invalid date", async () => {
+    operations.listPlatformServiceAccountOwners.mockResolvedValue([
+      owner("alovelace", "Ada Lovelace"),
+      owner("lokafor", "Lee Okafor", "not-a-date"),
+    ]);
+    renderPage("owners");
+    const table = await screen.findByRole("grid", {
+      name: "Owners of fleet-bot",
+    });
+    const ada = within(
+      within(table)
+        .getByText("Ada Lovelace (you)")
+        .closest("tr") as HTMLElement,
+    );
+    expect(ada.getByText("Nov 3, 2026")).toBeTruthy();
+    const lee = within(
+      within(table).getByText("lokafor").closest("tr") as HTMLElement,
+    );
+    expect(lee.getByText("Unknown")).toBeTruthy();
+    expect(within(table).queryByText("not-a-date")).toBeNull();
   });
 
   // Verifies: WEB-PSA-18.02

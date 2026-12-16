@@ -79,7 +79,7 @@ A row is a **platform service account row** when it carries `service_account_id`
 
 - in **Name**, the account's current `name`, followed by a compact PatternFly `Label` with the text marker "Service account". The marker SHALL be text, not color or an icon alone, and SHALL be read by screen readers together with the name (`standards/ui/accessibility.spec.md`).
 - the name as a link to the account's detail page, `/platform-service-accounts/{service_account_id}` (WEB-PSA-02), only when the row's `can_view_service_account` is `true` (the caller may read the account under PLAT-PSA-06, as GTW-ACC-03 defines). When it is `false` or absent, the name SHALL be plain text, so that the console never links to a page that would answer "not found".
-- in **User ID**, the account's `client_id`. When `client_id` is absent, the column SHALL show the localized not-available fallback (`patterns/foundations/content-and-data.md`); the console SHALL NOT build a client ID from `service_account_id`.
+- in **User ID**, the account's `client_id`. When `client_id` is absent, the column SHALL show the localized **Unknown** value (`patterns/foundations/content-and-data.md`); the console SHALL NOT build a client ID from `service_account_id`.
 
 The **Gateway role**, **Workspaces**, the user workspace command (WEB-GLIS-16), and the **Remove access** action SHALL behave for a platform service account row exactly as for a person with the same role and the same caller capabilities, including the owner-tier and last-owner rules (WEB-ACC-07, WEB-ACC-08).
 

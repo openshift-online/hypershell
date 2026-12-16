@@ -36,7 +36,7 @@ function TaskCard({
 export function DocsHomeSurface() {
   return (
     <DocsArticle
-      showBackLink={false}
+      showBreadcrumb={false}
       subtitle={<FormattedMessage {...docsMessages.pageDescriptionHome} />}
       title={<FormattedMessage {...docsMessages.pageTitleHome} />}
     >

@@ -83,7 +83,7 @@ function renderPage(overrides: Partial<PlatformPolicyDetailPageProps> = {}) {
     ...overrides,
   };
   render(
-    <IntlProvider locale="en" messages={englishMessages}>
+    <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
       <PlatformPolicyDetailPage {...props} />
     </IntlProvider>,
   );
@@ -447,5 +447,56 @@ describe("PlatformPolicyDetailPage", () => {
     const props = renderPage();
     await userEvent.click(screen.getByRole("tab", { name: "Gateways" }));
     expect(props.onTabChange).toHaveBeenCalledWith("gateways");
+  });
+
+  // Verifies: WEB-PADM-11, WEB-I18N-01.01
+  it("shows policy times with their time zone", () => {
+    renderPage();
+    // Intl may separate the time and the day period with a narrow space.
+    expect(screen.getByText(/^Nov 18, 2026, 3:00\sPM UTC$/u)).toBeTruthy();
+  });
+
+  // Verifies: WEB-PADM-11, WEB-I18N-01.01
+  it("shows audit finding times with their time zone", () => {
+    renderPage({ activeTab: "findings" });
+    const table = screen.getByRole("grid", {
+      name: "Audit findings for this policy",
+    });
+    expect(
+      within(table).getByText(/^Nov 20, 2026, 3:12\sPM UTC$/u),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-PADM-11, WEB-I18N-01.02
+  it("shows Unknown for an invalid updated time", () => {
+    renderPage({ policy: { ...baselinePolicy(), updatedAt: "not-a-date" } });
+    const updated = screen.getByText("Last updated").closest("div");
+    expect(updated).not.toBeNull();
+    expect(within(updated as HTMLElement).getByText("Unknown")).toBeTruthy();
+    expect(screen.queryByText("not-a-date")).toBeNull();
+  });
+
+  // Verifies: WEB-PADM-11, WEB-I18N-01.03
+  it("shows Not applicable for an unreported revision and detail", () => {
+    renderPage({ activeTab: "gateways" });
+    const table = screen.getByRole("grid", {
+      name: "Gateways this policy applies to",
+    });
+    const edge = within(
+      within(table)
+        .getByRole("link", { name: "edge-lab-gateway" })
+        .closest("tr") as HTMLElement,
+    );
+    expect(edge.getByText("Not applicable")).toBeTruthy();
+    const research = within(
+      within(table)
+        .getByRole("link", { name: "research-gateway" })
+        .closest("tr") as HTMLElement,
+    );
+    expect(research.getByText("Not applicable")).toBeTruthy();
+    const cellTexts = Array.from(table.querySelectorAll("td"), (cell) =>
+      cell.textContent.trim(),
+    );
+    expect(cellTexts).not.toContain("-");
   });
 });

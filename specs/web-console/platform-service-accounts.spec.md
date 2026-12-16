@@ -848,8 +848,8 @@ The Details tab SHALL have two sections.
 | Cost center | `cost_center` | "Not set" |
 | Status | `status` (WEB-PSA-07) | Unknown status treatment |
 | Platform role | Fixed text: the account can provision gateways, and its gateway roles come from each gateway's access list (PLAT-PSA-02) | Not applicable |
-| Created | `created_at` as a localized date and time | Unknown |
-| Secret generated | `secret_generated_at` as a localized date and time | For a repository-managed account: the account has no client secret (WEB-PSA-25). While `provisioning`: available when provisioning finishes. Otherwise: Unknown |
+| Created | `created_at` as a localized date and time with the time zone (WEB-I18N-01) | Unknown |
+| Secret generated | `secret_generated_at` as a localized date and time with the time zone (WEB-I18N-01) | For a repository-managed account: the account has no client secret (WEB-PSA-25). While `provisioning`: available when provisioning finishes. Otherwise: Unknown |
 
 For a repository-managed account, the Details tab SHALL show the Federated credentials section of WEB-PSA-25 in place of the Connection section.
 
@@ -887,7 +887,7 @@ When the account is not `provisioning` and the client ID is present, the section
 
 The Owners tab SHALL have a section header with a description and a refresh control scoped to the owners query. The description SHALL say that owners can edit, regenerate the secret, disable, and delete the account; that owning it gives no access to its gateways; and that an account always keeps at least one owner. For a repository-managed account (WEB-PSA-25), the description SHALL instead say that the owners come from the repository declaration and change only there, that owners can disable and enable the account, and that owning it gives no access to its gateways, followed by the source file links of WEB-PSA-25.
 
-The tab SHALL show the owners from `GET .../owners` in the shared resource table with these columns: Name (`name`, or `username` when `name` is `null`), User ID (`username`), Added (`created_at` as a localized date), and a row action menu. The row of the signed-in user, recognized by matching `username` to the session's preferred username, SHALL mark the name as the user's own. The owners list is bounded by the owner maximum (PLAT-PSA-05), so the table SHALL show every owner with no pagination controls, and SHALL sort in the browser by Name, User ID, and Added, the only data columns. The default order SHALL be Name, ascending. The sort SHALL stay in local component state and SHALL NOT be written to the URL (see Approved Departures).
+The tab SHALL show the owners from `GET .../owners` in the shared resource table with these columns: Name (`name`, or `username` when `name` is `null`), User ID (`username`), Added (`created_at` as a localized date, or the localized **Unknown** value when it is missing or invalid; WEB-I18N-01), and a row action menu. The row of the signed-in user, recognized by matching `username` to the session's preferred username, SHALL mark the name as the user's own. The owners list is bounded by the owner maximum (PLAT-PSA-05), so the table SHALL show every owner with no pagination controls, and SHALL sort in the browser by Name, User ID, and Added, the only data columns. The default order SHALL be Name, ascending. The sort SHALL stay in local component state and SHALL NOT be written to the URL (see Approved Departures).
 
 The toolbar SHALL have an Add owner action (WEB-PSA-19). Each row menu SHALL have a Remove owner action (WEB-PSA-19).
 

@@ -255,7 +255,7 @@ describe("GatewayPoliciesTab", () => {
     ).toBe("openshell sandbox create -g gw --name my-sandbox");
   });
 
-  // Verifies: WEB-GLIS-26
+  // Verifies: WEB-GLIS-26, WEB-PADM-11
   it("lists policies with mode, reason, and audit-only rejections", async () => {
     renderTab();
 
@@ -272,7 +272,9 @@ describe("GatewayPoliciesTab", () => {
     const gpuRow = within(table).getByRole("row", { name: /gpu-sandbox-cap/u });
     expect(within(gpuRow).getByText("Enforced")).toBeTruthy();
     expect(within(gpuRow).getByText("Additional rule")).toBeTruthy();
-    expect(within(gpuRow).getByText("-")).toBeTruthy();
+    // An enforced policy has no audit-only count (WEB-PADM-11).
+    expect(within(gpuRow).getByText("Not applicable")).toBeTruthy();
+    expect(within(gpuRow).queryByText("-")).toBeNull();
     expect(screen.getByText("Platform policies (2)")).toBeTruthy();
   });
 

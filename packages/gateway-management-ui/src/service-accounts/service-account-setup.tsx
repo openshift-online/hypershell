@@ -44,7 +44,7 @@ function CopyableValue({ label, value }: { label: string; value?: string }) {
       {value}
     </ClipboardCopy>
   ) : (
-    intl.formatMessage(messages.notAvailable)
+    intl.formatMessage(messages.unknownValue)
   );
 }
 
