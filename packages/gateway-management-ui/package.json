@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./status": "./src/status/index.ts"
   },
   "scripts": {
     "build": "tsc --project tsconfig.app.json --noEmit",

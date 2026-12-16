@@ -44,7 +44,7 @@ export function GatewayCreatedBy({
   const intl = useIntl();
   const name = createdBy?.trim();
   if (!name) {
-    return <>{intl.formatMessage(messages.notAvailable)}</>;
+    return <>{intl.formatMessage(messages.unknownValue)}</>;
   }
   return createdByServiceAccountId ? (
     <ServiceAccountName>{name}</ServiceAccountName>

@@ -582,6 +582,12 @@ export const messages = defineMessages({
     defaultMessage: "Services",
     description: "Number of exposed services on this gateway.",
   },
+  exposedServicesNotAvailable: {
+    id: "app.gateway.column.services.notAvailable",
+    defaultMessage: "Not available",
+    description:
+      "Shown in the gateway list Services cell when the API omits the count, because the inventory is unknown or stale or the caller cannot manage the gateway's services (WEB-GLIS-02.07).",
+  },
   filterGateways: {
     id: "app.page.gateways.filter",
     defaultMessage: "Filter by name, status, or endpoint",
@@ -832,10 +838,11 @@ export const messages = defineMessages({
     description:
       "Heading when the ownership filter is on but the user owns no gateways.",
   },
-  notAvailable: {
-    id: "app.value.notAvailable",
-    defaultMessage: "Not available",
-    description: "Shown when the API does not provide a value.",
+  notApplicableValue: {
+    id: "app.value.notApplicable",
+    defaultMessage: "Not applicable",
+    description:
+      "Shown in place of a value that the resource or its state cannot have.",
   },
   notifications: {
     id: "app.notifications",
@@ -874,6 +881,12 @@ export const messages = defineMessages({
     defaultMessage: "Sandboxes",
     description:
       "Heading for the gateways table column showing the active sandbox count.",
+  },
+  unknownValue: {
+    id: "app.value.unknown",
+    defaultMessage: "Unknown",
+    description:
+      "Shown when a value could exist but is missing, unread, invalid, or not recognized.",
   },
   viewConnectionCommand: {
     id: "app.gateway.column.viewConnectionCommand",
@@ -2485,12 +2498,6 @@ export const messages = defineMessages({
     defaultMessage: "Version",
     description:
       "Heading for the gateway running-version column and the Details tab version field.",
-  },
-  versionPlaceholder: {
-    id: "app.gateway.version.placeholder",
-    defaultMessage: "-",
-    description:
-      "Placeholder shown for a gateway that has no observed running version yet.",
   },
   versionChipAriaLabel: {
     id: "app.gateway.version.chipAriaLabel",

@@ -366,7 +366,7 @@ export function AccessPage({
         if (clientId) {
           return clientId;
         }
-        return intl.formatMessage(messages.notAvailable);
+        return intl.formatMessage(messages.unknownValue);
       },
       sortable: false,
       width: 25,

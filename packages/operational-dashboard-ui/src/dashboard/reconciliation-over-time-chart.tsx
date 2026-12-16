@@ -1,3 +1,4 @@
+import { chartStatusColor } from "@openshift-online/hypershell-gateway-management-ui/status";
 import { Card, CardBody } from "@patternfly/react-core";
 import { useEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
@@ -13,9 +14,9 @@ import {
 } from "../patternfly/victory-charts";
 import "../pages/dashboard-widget.css";
 
-const SUCCESSES_COLOR = "#3e8635";
-const RETRIES_COLOR = "#f0ab00";
-const FAILURES_COLOR = "#c9190b";
+const SUCCESSES_COLOR = chartStatusColor("success");
+const RETRIES_COLOR = chartStatusColor("warning");
+const FAILURES_COLOR = chartStatusColor("danger");
 const CHART_HEIGHT = 200;
 
 interface ChartDatum {

@@ -94,7 +94,7 @@ The console SHALL remove the raw cluster name column. It SHALL keep the **Versio
 
 The **Sandboxes** column SHALL use each Gateway's `active_sandbox_count`. The definition SHALL be an active agent-sandbox pod in a Running or Pending phase. Terminated pods SHALL NOT count. Orphaned sandboxes (active sandbox resources in namespaces with no live Gateway) SHALL NOT be included in the count.
 
-The **Created by** column SHALL be visible only to authenticated users with the `platform:admin` role. It SHALL display the API `created_by` value and use the localized not-available fallback when `created_by` is absent. The value is a username for a human creator and the current PlatformServiceAccount name for a gateway that a PlatformServiceAccount created (`platform/data-model.spec.md`, PLAT-DATA-36). When the gateway carries `created_by_service_account_id`, the cell SHALL show the `created_by` name followed by the compact "Service account" marker of the access table (`web-console/gateway-access-management.spec.md`, WEB-ACC-02), as plain text. The marker SHALL be text that screen readers announce with the name. The console SHALL decide the marker only from `created_by_service_account_id`, never from the shape of the name. The gateway details page SHALL continue to show **Created by** to all users who can access that gateway (WEB-GLIS-09). Generic gateway-list search SHALL match the `created_by` value for platform admins.
+The **Created by** column SHALL be visible only to authenticated users with the `platform:admin` role. It SHALL display the API `created_by` value and use the localized **Unknown** value when `created_by` is absent. The value is a username for a human creator and the current PlatformServiceAccount name for a gateway that a PlatformServiceAccount created (`platform/data-model.spec.md`, PLAT-DATA-36). When the gateway carries `created_by_service_account_id`, the cell SHALL show the `created_by` name followed by the compact "Service account" marker of the access table (`web-console/gateway-access-management.spec.md`, WEB-ACC-02), as plain text. The marker SHALL be text that screen readers announce with the name. The console SHALL decide the marker only from `created_by_service_account_id`, never from the shape of the name. The gateway details page SHALL continue to show **Created by** to all users who can access that gateway (WEB-GLIS-09). Generic gateway-list search SHALL match the `created_by` value for platform admins.
 
 Column widths SHALL be rebalanced so long values do not crowd out short values. The console SHALL keep pagination at the top and add a bottom pagination control for long lists.
 
@@ -122,7 +122,7 @@ Column widths SHALL be rebalanced so long values do not crowd out short values. 
 - GIVEN a user with the `platform:admin` role opens the gateway list
 - WHEN the table renders
 - THEN the **Created by** column SHALL appear and display each gateway's `created_by` value
-- AND a gateway without `created_by` SHALL display the localized not-available fallback
+- AND a gateway without `created_by` SHALL display the localized **Unknown** value
 
 - GIVEN a user without the `platform:admin` role opens the gateway list
 - WHEN the table renders
@@ -149,13 +149,24 @@ and deployments where no cluster has opted in. Keep the existing table
 order and accessible column headers. The Services tab requires the server
 capability even for a gateway owner.
 
+When the API omits a gateway's `exposed_service_count`, the **Services** cell
+SHALL show the localized **Not available** value. This is a named value with a
+recorded meaning under WEB-I18N-01 (`architecture.spec.md`): the API omits the
+count both when the inventory is unknown and when the caller cannot manage the
+gateway's services, so the console cannot tell missing data from a count
+hidden by authorization. It SHALL NOT show **Unknown**, which would claim the
+count is only missing. The **Sandboxes** cell keeps the **Unknown** value of
+OSG-SBX-05, because that count is never hidden by authorization. (Source:
+issue #1435, "What the user should be able to do", item 8, reconciled with the
+missing-value table in `patterns/foundations/content-and-data.md`.)
+
 #### Scenario: WEB-GLIS-02.07 -- Count services on each gateway
 
 - GIVEN a gateway list page with a service-management capability or a reported service count
 - WHEN a user loads or refreshes the page
 - THEN the **Services** cell SHALL show the server-computed `exposed_service_count` of each gateway (`platform/sandbox-service-exposure.spec.md`, OSG-SVCX-16): the unexpired public and sign-in-protected services from a fresh inventory, counting each service on a sandbox that has several
 - AND a gateway whose fresh inventory is empty, or whose exposure is disabled, SHALL show `0`
-- AND a gateway for which the API omits the count (unknown, stale, disconnected while enabled, unsupported, ineligible, or the caller cannot manage its services, including a platform administrator without a gateway role) SHALL show the localized not-available value with the same treatment as **Sandboxes**
+- AND a gateway for which the API omits the count (unknown, stale, disconnected while enabled, unsupported, ineligible, or the caller cannot manage its services, including a platform administrator without a gateway role) SHALL show the localized **Not available** value, not `0`, **Unknown** or a bare hyphen
 - AND the console SHALL take every count from the gateway list response for that page and SHALL NOT request a service collection per row
 - AND the column SHALL be read-only, not sortable, placed immediately after **Sandboxes**, and kept in the same position in stacked rows on narrow screens
 - AND the count SHALL agree with the gateway's Services tab (WEB-GLIS-33) for the same inventory
@@ -393,7 +404,7 @@ The card SHALL use PatternFly vertical description lists, with the label above t
 - GIVEN the platform service account `fleet-bot` created gw-1, so gw-1 has `created_by` `fleet-bot` and a `created_by_service_account_id`
 - WHEN any user who can access gw-1 opens the Details tab
 - THEN **Created by** SHALL show `fleet-bot` followed by a compact "Service account" label
-- AND when `created_by` is absent, **Created by** SHALL show the localized not-available fallback with no label
+- AND when `created_by` is absent, **Created by** SHALL show the localized **Unknown** value with no label
 
 ---
 
@@ -1143,7 +1154,7 @@ The gateway management UI package SHALL include unit/component tests (running th
 - Tab loading, refresh scoping, and stale cache behavior
 - Probe emission (one started + one terminal per operation)
 
-The production API adapter SHALL have contract tests mapping the gateway endpoints and their error codes to domain types. Storybook/fixtures SHALL include gateway list and detail examples with all states (provisioning, running, degraded, attention), and a gateway created by a platform service account in both the gateway list and the Details tab.
+The production API adapter SHALL have contract tests mapping the gateway endpoints and their error codes to domain types. Storybook/fixtures SHALL include gateway list and detail examples with all states (provisioning, running, degraded, attention), and a gateway created by a platform service account in both the gateway list and the Details tab. The production Storybook stories SHALL also cover every page-level state (`patterns/foundations/state-coverage.md`): for the gateway list, Loading, Recoverable error, Denied (WEB-GLIS-30), and Empty (WEB-GLIS-31); for the gateway detail, Loading, Recoverable error, Denied, and Not found (WEB-GLIS-30).
 
 The production pages SHALL keep their established icon choices, descriptions, card hierarchy, spacing, responsive stacking, and PatternFly dark-mode chart text treatment. Changing them is a spec change.
 
@@ -1318,6 +1329,7 @@ Every copyable command that the gateway management UI package shows SHALL use th
 `CommandBlock` SHALL follow the `command-output` state contract:
 
 - It SHALL show the command with shell syntax highlighting. Until the highlighting is ready, it SHALL show the same command as plain text. Both forms SHALL contain the same characters and line breaks.
+- Its highlighting colors SHALL be PatternFly palette tokens (`--pf-t--color--*`), with one light-theme and one dark-theme token for each highlighter color, each chosen to meet AA contrast on the code block background of its theme. The stylesheet SHALL contain no hex color (RD-013).
 - Its copy action SHALL copy exactly the command that is shown, with any edited value slots resolved.
 - **Copy success:** the copy action SHALL show visible success feedback, and a polite live region SHALL announce it. The feedback SHALL clear by itself.
 - **Copy failure:** when the clipboard write fails, an inline danger alert SHALL appear below the command and a live region SHALL announce it. The alert SHALL say that the copy failed and tell the user to select and copy the command manually or to try again. The command SHALL stay visible and selectable. The alert SHALL stay until the next copy attempt. A copy that does not succeed SHALL NOT show success feedback.
@@ -1475,6 +1487,13 @@ The alert SHALL use the alert role, and focus SHALL NOT move to it (`patterns/er
 - WHEN the gateway list page renders
 - THEN a spinner with a localized accessible label SHALL be shown in place of the table
 - AND the page heading and the **Provision gateway** action SHALL be visible
+
+#### Scenario: WEB-GLIS-30.08 -- Every load state has a story
+
+- GIVEN the production gateway list and gateway detail Storybook stories
+- WHEN a reviewer opens them
+- THEN the gateway list SHALL have Loading, Recoverable error, Denied, and Empty stories
+- AND the gateway detail SHALL have Loading, Recoverable error, Denied, and Not found stories
 
 ---
 

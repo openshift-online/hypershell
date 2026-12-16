@@ -338,13 +338,13 @@ export function GatewaysPage({
     {
       // The API orders this column directly; an unset (never observed)
       // count follows the database null-ordering convention and renders
-      // the localized not-available fallback rather than a misleading zero.
+      // the localized Unknown value rather than a misleading zero.
       id: "activeSandboxes",
       label: intl.formatMessage(messages.sandboxes),
       render: ({ activeSandboxCount }) =>
         typeof activeSandboxCount === "number"
           ? String(activeSandboxCount)
-          : intl.formatMessage(messages.notAvailable),
+          : intl.formatMessage(messages.unknownValue),
       width: 15,
     },
     {
@@ -352,7 +352,7 @@ export function GatewaysPage({
       label: intl.formatMessage(messages.exposedServices),
       render: ({ exposedServiceCount }) =>
         exposedServiceCount === undefined
-          ? intl.formatMessage(messages.notAvailable)
+          ? intl.formatMessage(messages.exposedServicesNotAvailable)
           : String(exposedServiceCount),
       sortable: false,
       width: 10,
@@ -371,7 +371,7 @@ export function GatewaysPage({
       render: ({ gatewayVersion }) =>
         gatewayVersion?.trim()
           ? gatewayVersion
-          : intl.formatMessage(messages.versionPlaceholder),
+          : intl.formatMessage(messages.unknownValue),
       width: 10,
     },
     {

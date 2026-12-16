@@ -3,9 +3,14 @@ import {
   createDashboardOperations,
   DashboardUiProvider,
   PlatformInventoryDashboardPage,
+  useGetMetricsData,
+  type DashboardInvocationContext,
+  type DashboardOperations,
   type DashboardUiNavigation,
 } from "@openshift-online/hypershell-operational-dashboard-ui";
+import { mockOperationalDashboardMetrics } from "@openshift-online/hypershell-operational-dashboard-ui/fixtures";
 import { IntlProvider } from "react-intl";
+import { expect, within } from "storybook/test";
 
 import { englishMessages } from "../../i18n/catalog";
 import { routePaths } from "../../../shared/routes";
@@ -57,6 +62,78 @@ const deterministicDashboard = createDashboardOperations({
       Promise.resolve({ lastSuccessfulRefresh: new Date(), metrics: [] }),
   },
 });
+
+function emptyMetrics(context: DashboardInvocationContext) {
+  context.signal?.throwIfAborted();
+  return Promise.resolve({ lastSuccessfulRefresh: new Date(), metrics: [] });
+}
+
+// PLAT-INV-08: every metric source failed, so the metrics request throws.
+const loadErrorDashboard = createDashboardOperations({
+  controlPlane: {
+    getAdoptionMetrics: emptyMetrics,
+    getOperationalMetrics: (context) => {
+      context.signal?.throwIfAborted();
+      return Promise.reject(
+        new Error("Unable to reach the operational metrics service."),
+      );
+    },
+    getReliabilityMetrics: emptyMetrics,
+  },
+});
+
+// PLAT-INV-08: the platform-inventory source failed while the other metric
+// sources succeeded.
+const partialFailureDashboard = createDashboardOperations({
+  controlPlane: {
+    getAdoptionMetrics: emptyMetrics,
+    getOperationalMetrics: (context) => {
+      context.signal?.throwIfAborted();
+      return Promise.resolve({
+        failedSources: ["platform-inventory"],
+        lastSuccessfulRefresh: new Date("2026-10-13T09:00:00.000Z"),
+        metrics: mockOperationalDashboardMetrics.metrics.filter(
+          (metric) => metric.id !== "managed-clusters",
+        ),
+      });
+    },
+    getReliabilityMetrics: emptyMetrics,
+  },
+});
+
+/** Loads metrics through the shared metrics query, as the route does. */
+function QueryInventoryContent() {
+  const metricsQuery = useGetMetricsData({ timeRange: 7 });
+
+  return (
+    <PlatformInventoryDashboardPage
+      isLoading={metricsQuery.isPending}
+      isRefreshing={metricsQuery.isFetching}
+      metrics={metricsQuery.data}
+      onRefresh={() => {
+        void metricsQuery.refetch();
+      }}
+      onTimeRangeChange={() => undefined}
+      timeRange={7}
+    />
+  );
+}
+
+function QueryInventoryPreview({
+  dashboard,
+}: Readonly<{ dashboard: DashboardOperations }>) {
+  return (
+    <IntlProvider locale="en" messages={englishMessages}>
+      <DashboardUiProvider
+        dashboard={dashboard}
+        isAdmin
+        navigation={stubNavigation}
+      >
+        <QueryInventoryContent />
+      </DashboardUiProvider>
+    </IntlProvider>
+  );
+}
 
 function InventoryPreview({
   isLoading = false,
@@ -113,4 +190,25 @@ export const Last7Days: Story = {
 export const Loading: Story = {
   args: { ...storyArgs, isLoading: true, timeRange: 7 },
   render: () => <InventoryPreview isLoading timeRange={7} />,
+};
+
+// PLAT-INV-09.02: every metric source failed on the initial load. The page
+// shows the inventory error alert with Retry once it renders one (#1357).
+export const LoadError: Story = {
+  args: { ...storyArgs, timeRange: 7 },
+  render: () => <QueryInventoryPreview dashboard={loadErrorDashboard} />,
+};
+
+// PLAT-INV-09.02: the inventory widgets show the metric-unavailable state
+// while the other metric sources load.
+export const PartialFailure: Story = {
+  args: { ...storyArgs, timeRange: 7 },
+  render: () => <QueryInventoryPreview dashboard={partialFailureDashboard} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(
+      await canvas.findAllByText("This metric couldn't be loaded."),
+    ).toHaveLength(3);
+  },
 };

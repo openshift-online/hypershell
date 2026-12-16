@@ -11,6 +11,7 @@ import { messages } from "../messages";
 import {
   CertificateHealthCard,
   DashboardMetricUnavailable,
+  SystemSummaryCard,
 } from "./dashboard-widget";
 import { OperationalDashboardPage } from "./operational-dashboard-page";
 
@@ -114,6 +115,34 @@ describe("OperationalDashboardPage", () => {
     expect(screen.getByText("Metric unavailable")).toBeTruthy();
     expect(screen.getByText("No data is available yet.")).toBeTruthy();
     expect(screen.queryByText("0 / 0")).toBeNull();
+  });
+
+  // Verifies: WEB-OPS-08
+  it("shows the localized Unknown value in summary rows without data", () => {
+    render(
+      <IntlProvider locale="en" messages={messageCatalog}>
+        <SystemSummaryCard metrics={[]} />
+      </IntlProvider>,
+    );
+
+    expect(screen.getAllByText("Unknown")).toHaveLength(6);
+    expect(screen.queryByText("-")).toBeNull();
+  });
+
+  // Verifies: WEB-OPS-36
+  it("shows the shared danger status icon for high utilization", () => {
+    const { container } = render(
+      <IntlProvider locale="en" messages={messageCatalog}>
+        <SystemSummaryCard
+          metrics={[{ id: "memory", total: "100", unit: "GiB", value: "95" }]}
+        />
+      </IntlProvider>,
+    );
+
+    const icon = container.querySelector(
+      ".hypershell-dashboard-summary-utilization-status .pf-v6-c-icon__content",
+    );
+    expect(icon?.classList.contains("pf-m-danger")).toBe(true);
   });
 
   // Verifies: WEB-OPS-08

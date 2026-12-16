@@ -2,17 +2,20 @@ import { describe, expect, it } from "vitest";
 
 import { buildStatusDonutData } from "./status-donut-data";
 
+const successColor = "var(--pf-t--global--color--status--success--default)";
+const dangerColor = "var(--pf-t--global--color--status--danger--default)";
+
 describe("buildStatusDonutData", () => {
   it("omits zero-count entries", () => {
     const result = buildStatusDonutData([
       {
-        color: "#63993d",
+        color: successColor,
         count: 5,
         label: "Ready",
         legendName: "Ready: 5",
       },
       {
-        color: "#b1380b",
+        color: dangerColor,
         count: 0,
         label: "Not ready",
         legendName: "Not ready: 0",
@@ -20,7 +23,7 @@ describe("buildStatusDonutData", () => {
     ]);
 
     expect(result).toEqual({
-      colorScale: ["#63993d"],
+      colorScale: [successColor],
       data: [{ x: "Ready", y: 5 }],
       legendData: [{ name: "Ready: 5" }],
     });
@@ -29,7 +32,7 @@ describe("buildStatusDonutData", () => {
   it("returns empty series when every entry is zero", () => {
     const result = buildStatusDonutData([
       {
-        color: "#63993d",
+        color: successColor,
         count: 0,
         label: "Ready",
         legendName: "Ready: 0",

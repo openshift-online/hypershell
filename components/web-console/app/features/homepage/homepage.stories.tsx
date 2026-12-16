@@ -65,14 +65,25 @@ const platformOverview: HomepagePlatformOverview = {
   },
 };
 
+const unavailableSummary: HomepageSummary = {
+  gatewayHealth: { available: false },
+};
+
 function HomepagePreview({
   announcement = homepageAnnouncement,
   isAdmin = true,
+  isLoading = false,
+  summaryUnavailable = false,
 }: Readonly<{
   announcement?: HomepageAnnouncement | null;
   isAdmin?: boolean;
+  /** The summary and platform-overview queries have not settled yet. */
+  isLoading?: boolean;
+  /** The summary query failed, so Gateway health offers Retry. */
+  summaryUnavailable?: boolean;
 }>) {
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
+  const loadedSummary = summaryUnavailable ? unavailableSummary : summary;
   return (
     <MemoryRouter>
       <HomepagePageSurface
@@ -80,8 +91,8 @@ function HomepagePreview({
         isAdmin={isAdmin}
         onRetryPlatformOverview={() => undefined}
         onRetrySummary={() => undefined}
-        platformOverview={platformOverview}
-        platformOverviewIsLoading={false}
+        platformOverview={isLoading ? undefined : platformOverview}
+        platformOverviewIsLoading={isLoading}
         platformOverviewIsRetrying={false}
         quickCreate={() => {
           setQuickCreateOpen(false);
@@ -91,8 +102,8 @@ function HomepagePreview({
         quickCreateOpen={quickCreateOpen}
         sessionIsLoading={false}
         setQuickCreateOpen={setQuickCreateOpen}
-        summary={summary}
-        summaryIsLoading={false}
+        summary={isLoading ? undefined : loadedSummary}
+        summaryIsLoading={isLoading}
         summaryIsRetrying={false}
       />
     </MemoryRouter>
@@ -103,9 +114,7 @@ const meta = {
   title: "Production/Homepage",
   component: HomepagePreview,
   parameters: { layout: "fullscreen" },
-  render: ({ isAdmin, announcement }) => (
-    <HomepagePreview announcement={announcement} isAdmin={isAdmin} />
-  ),
+  render: (args) => <HomepagePreview {...args} />,
 } satisfies Meta<typeof HomepagePreview>;
 
 export default meta;
@@ -119,6 +128,20 @@ export const Announcement: Story = {
 
 export const NonAdministrator: Story = {
   args: { isAdmin: false },
+};
+
+/** Every data-backed card shows its stable loading state (WEB-HOME-10). */
+export const Loading: Story = {
+  args: { isAdmin: true, isLoading: true },
+};
+
+/**
+ * The summary query failed: Gateway health shows its warning alert with Retry
+ * while the other cards render (WEB-HOME-10).
+ */
+export const GatewayHealthUnavailable: Story = {
+  args: { isAdmin: true, summaryUnavailable: true },
+  name: "Gateway health unavailable",
 };
 
 export const PartialPlatformData: Story = {

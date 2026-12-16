@@ -1,0 +1,9 @@
+/*
+ * Step titles use the small body size and reserve two lines, so one-line and
+ * two-line titles keep the step icons and descriptions aligned.
+ */
+.stepTitle {
+  display: block;
+  font-size: var(--pf-t--global--font--size--body--sm);
+  min-height: 2lh;
+}

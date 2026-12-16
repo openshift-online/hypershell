@@ -1,3 +1,4 @@
+import { StatusIcon } from "@openshift-online/hypershell-gateway-management-ui/status";
 import {
   Bullseye,
   Button,
@@ -19,19 +20,12 @@ import {
   EmptyStateVariant,
   Flex,
   FlexItem,
-  Icon,
   Stack,
   StackItem,
   Title,
   Tooltip,
 } from "@patternfly/react-core";
-import {
-  CheckCircleIcon,
-  ExclamationCircleIcon,
-  ExclamationTriangleIcon,
-  TrendDownIcon,
-  TrendUpIcon,
-} from "@patternfly/react-icons";
+import { TrendDownIcon, TrendUpIcon } from "@patternfly/react-icons";
 import type { PropsWithChildren, ReactNode } from "react";
 import {
   FormattedMessage,
@@ -73,6 +67,7 @@ import {
   getUtilizationPercentage,
   getUtilizationStatusLevel,
   isUtilizationMetric,
+  UTILIZATION_STATUS_APPEARANCES,
   UtilizationChart,
 } from "../dashboard/utilization-chart";
 import { getDashboardHelpMessage, messages } from "../messages";
@@ -602,7 +597,7 @@ export function ResourceReadinessCard({
               Number(readiness.unreadyResources) <= 0
                 ? undefined
                 : {
-                    content: <ExclamationCircleIcon />,
+                    content: <StatusIcon appearance="warning" />,
                     tone: "warning",
                   },
             value: readiness?.unreadyResources ?? (
@@ -645,7 +640,7 @@ export function CertificateHealthCard({
               Number(health.soonestDaysToExpiry) > 30
                 ? undefined
                 : {
-                    content: <ExclamationCircleIcon />,
+                    content: <StatusIcon appearance="warning" />,
                     tone: "warning",
                   },
             value:
@@ -823,10 +818,8 @@ function utilizationTrendTitle(
 export function UtilizationCard({
   trendCaption,
   metric,
-  color,
 }: Readonly<{
   metric: OperationalMetric;
-  color?: string;
   trendCaption?: string;
 }>) {
   const intl = useIntl();
@@ -838,7 +831,7 @@ export function UtilizationCard({
         <Stack hasGutter>
           {isUtilizationMetric(metric) ? (
             <StackItem>
-              <UtilizationChart color={color} metric={metric} />
+              <UtilizationChart metric={metric} />
             </StackItem>
           ) : null}
           {metric.trend && metric.trend.points.length >= 2 ? (
@@ -944,29 +937,6 @@ function UtilizationStatusIcon({
     },
   );
 
-  const statusIcon = (() => {
-    switch (statusLevel) {
-      case "ok":
-        return (
-          <Icon isInline status="success">
-            <CheckCircleIcon aria-hidden />
-          </Icon>
-        );
-      case "warning":
-        return (
-          <Icon isInline status="warning">
-            <ExclamationTriangleIcon aria-hidden />
-          </Icon>
-        );
-      case "danger":
-        return (
-          <Icon isInline status="danger">
-            <ExclamationCircleIcon aria-hidden />
-          </Icon>
-        );
-    }
-  })();
-
   return (
     <Tooltip content={tooltipContent} aria="labelledby">
       <Button
@@ -975,7 +945,7 @@ function UtilizationStatusIcon({
         isInline
         variant="plain"
       >
-        {statusIcon}
+        <StatusIcon appearance={UTILIZATION_STATUS_APPEARANCES[statusLevel]} />
       </Button>
     </Tooltip>
   );
@@ -991,7 +961,7 @@ function SummaryProvisionDurationValue({
   const intl = useIntl();
 
   if (!metric) {
-    return null;
+    return <SummaryUnavailableValue />;
   }
 
   const durationValue = metric.provisionDuration?.[valueKey];
@@ -1000,7 +970,7 @@ function SummaryProvisionDurationValue({
     durationValue === undefined ||
     !isDisplayableOperationalMetricValue(durationValue)
   ) {
-    return null;
+    return <SummaryUnavailableValue />;
   }
 
   return (
@@ -1076,12 +1046,11 @@ function SummaryUtilizationValue({
   );
 }
 
-const summaryUnavailableValue = "-";
-
+/** WEB-OPS-08: a summary row with a missing value shows "Unknown". */
 function SummaryUnavailableValue() {
   return (
     <span className="hypershell-dashboard-summary-unavailable">
-      {summaryUnavailableValue}
+      <FormattedMessage {...messages.unknown} />
     </span>
   );
 }
@@ -1127,16 +1096,6 @@ function SummaryGatewayStatusCount({
     count,
     status: statusLabel,
   });
-  const statusIcon =
-    variant === "danger" ? (
-      <Icon isInline status="danger">
-        <ExclamationCircleIcon aria-hidden />
-      </Icon>
-    ) : (
-      <Icon isInline status="warning">
-        <ExclamationTriangleIcon aria-hidden />
-      </Icon>
-    );
 
   return (
     <Flex
@@ -1153,7 +1112,7 @@ function SummaryGatewayStatusCount({
             isInline
             variant="plain"
           >
-            {statusIcon}
+            <StatusIcon appearance={variant} />
           </Button>
         </Tooltip>
       </FlexItem>
@@ -1275,6 +1234,54 @@ export function getInventoryExceptionCounts(
   }
 
   return { danger, warning };
+}
+
+/**
+ * PLAT-INV-06 and WEB-OPS-36.02: the shared danger and warning status icons of
+ * the inventory exceptions row. No visible text states their meaning, so each
+ * icon has a localized tooltip and button label with its severity and count.
+ */
+export function InventoryExceptionIndicators({
+  counts,
+}: Readonly<{ counts: InventoryExceptionCounts }>) {
+  const intl = useIntl();
+  const indicators = [
+    {
+      appearance: "danger",
+      count: counts.danger,
+      message: messages.platformInventoryExceptionsDanger,
+    },
+    {
+      appearance: "warning",
+      count: counts.warning,
+      message: messages.platformInventoryExceptionsWarning,
+    },
+  ] as const;
+
+  return (
+    <>
+      {indicators.map(({ appearance, count, message }) => {
+        if (count <= 0) {
+          return null;
+        }
+
+        const label = intl.formatMessage(message, { count });
+
+        return (
+          <Tooltip key={appearance} content={label} aria="labelledby">
+            <Button
+              aria-label={label}
+              className="hypershell-dashboard-summary-gateway-status__icon"
+              isInline
+              variant="plain"
+            >
+              <StatusIcon appearance={appearance} />
+            </Button>
+          </Tooltip>
+        );
+      })}
+    </>
+  );
 }
 
 function SummaryInventoryStatusCounts({
@@ -1476,7 +1483,7 @@ export function UsageSummaryCard({
             indicator:
               resourceSummary.attention > 0
                 ? {
-                    content: <ExclamationCircleIcon aria-hidden />,
+                    content: <StatusIcon appearance="danger" />,
                     tone: "negative",
                   }
                 : undefined,

@@ -166,7 +166,11 @@ test("makes gateway management the primary HyperShell experience", async ({
     page.getByRole("link", { name: "Provision gateway" }),
   ).toBeVisible();
   const gatewayGrid = page.getByRole("grid", { name: "OpenShell gateways" });
-  await expect(gatewayGrid.getByText("Not available")).toBeVisible();
+  // The fixture reports neither a sandbox count nor a version, so more than one
+  // cell shows the shared Unknown value.
+  await expect(
+    gatewayGrid.getByText("Unknown", { exact: true }).first(),
+  ).toBeVisible();
   await expect(
     gatewayGrid.getByRole("columnheader", { name: "Services", exact: true }),
   ).toBeVisible();
@@ -603,7 +607,7 @@ test("provisions a gateway on an existing managed cluster", async ({
   await expect(gatewayEndpoint).toBeVisible();
   await expect(
     gatewayEndpoint.locator("xpath=ancestor::dt[1]/following-sibling::dd[1]"),
-  ).toHaveText("Not available");
+  ).toHaveText("Unknown");
   expect(requestBody).toEqual({
     name: "team-gateway",
     placement: {

@@ -100,6 +100,12 @@ export const editorMessages = defineMessages({
     description:
       "Helper text confirming the fleet default request is not forbidden.",
   },
+  defaultUnknown: {
+    id: "app.platformPolicies.editor.defaultUnknown",
+    defaultMessage: "Unknown",
+    description:
+      "Value of a fleet default request in the defaults helper text when the server did not report it.",
+  },
   defaultsForbidden: {
     id: "app.platformPolicies.editor.defaultsForbidden",
     defaultMessage:

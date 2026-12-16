@@ -619,6 +619,14 @@
     "defaultMessage": "Inventory exceptions",
     "description": "Managed cluster count in a failed, degraded, or pending state."
   },
+  "app.dashboard.inventory.exceptions.danger": {
+    "defaultMessage": "{count, plural, one {Failed: # cluster} other {Failed: # clusters}}",
+    "description": "Accessible name and tooltip of the danger icon in the inventory exceptions row. States the severity and the number of failed managed clusters."
+  },
+  "app.dashboard.inventory.exceptions.warning": {
+    "defaultMessage": "{count, plural, one {Warning: # cluster} other {Warning: # clusters}}",
+    "description": "Accessible name and tooltip of the warning icon in the inventory exceptions row. States the severity and the number of degraded or pending managed clusters."
+  },
   "app.dashboard.inventory.healthyClusters": {
     "defaultMessage": "Healthy clusters",
     "description": "Managed cluster count currently reporting Ready."
@@ -1527,6 +1535,18 @@
     "defaultMessage": "{value} {unit}",
     "description": "Primary value label for a utilization donut chart."
   },
+  "app.dashboard.utilization.level.danger": {
+    "defaultMessage": "Critical utilization: {percentage}%",
+    "description": "Visible utilization level next to a utilization donut at or above 90%."
+  },
+  "app.dashboard.utilization.level.ok": {
+    "defaultMessage": "Normal utilization: {percentage}%",
+    "description": "Visible utilization level next to a utilization donut below 60%."
+  },
+  "app.dashboard.utilization.level.warning": {
+    "defaultMessage": "High utilization: {percentage}%",
+    "description": "Visible utilization level next to a utilization donut from 60% to below 90%."
+  },
   "app.dashboard.utilization.subtitle": {
     "defaultMessage": "of {total} {unit}",
     "description": "Subtitle for a utilization donut chart."
@@ -1754,10 +1774,6 @@
   "app.dashboardAccess.signedIn.signedOutBody": {
     "defaultMessage": "You need a HyperShell account to view this dashboard.",
     "description": "Shown to a signed-out user on a dashboard that every signed-in user can open."
-  },
-  "app.docs.backToDocs": {
-    "defaultMessage": "All documentation",
-    "description": "Link from a docs page back to the docs home"
   },
   "app.docs.copied": {
     "defaultMessage": "Copied",
@@ -3295,6 +3311,10 @@
     "defaultMessage": "Services",
     "description": "Number of exposed services on this gateway."
   },
+  "app.gateway.column.services.notAvailable": {
+    "defaultMessage": "Not available",
+    "description": "Shown in the gateway list Services cell when the API omits the count, because the inventory is unknown or stale or the caller cannot manage the gateway's services (WEB-GLIS-02.07)."
+  },
   "app.gateway.column.version": {
     "defaultMessage": "Version",
     "description": "Heading for the gateway running-version column and the Details tab version field."
@@ -3871,10 +3891,6 @@
     "defaultMessage": "No platform policies",
     "description": "Empty state title when no policy applies to the gateway."
   },
-  "app.gateway.policies.notApplicable": {
-    "defaultMessage": "-",
-    "description": "Placeholder for a count that does not apply because the policy is enforced."
-  },
   "app.gateway.policies.outcomeFilter": {
     "defaultMessage": "Outcome",
     "description": "Accessible name of the outcome filter."
@@ -4431,10 +4447,6 @@
     "defaultMessage": "Running version {version}",
     "description": "Accessible name for the running-version chip beside the gateway status indicator."
   },
-  "app.gateway.version.placeholder": {
-    "defaultMessage": "-",
-    "description": "Placeholder shown for a gateway that has no observed running version yet."
-  },
   "app.gateway.view.denied.body": {
     "defaultMessage": "You do not have permission to do this. Ask a platform admin for help.",
     "description": "Body shown when the caller lacks permission to read the gateway list or a gateway record."
@@ -4661,7 +4673,7 @@
   },
   "app.homepage.welcome.title": {
     "defaultMessage": "Pick a gateway. Ship your sandboxes.",
-    "description": "Primary heading on the HyperShell homepage."
+    "description": "Heading of the welcome card on the HyperShell homepage."
   },
   "app.logout": {
     "defaultMessage": "Log out",
@@ -5021,11 +5033,11 @@
   },
   "app.page.homepage.description": {
     "defaultMessage": "Gateway health, quick gateway creation, dashboards, support, and learning resources.",
-    "description": "Browser metadata description for the HyperShell homepage."
+    "description": "Browser metadata description and visible page description below the HyperShell homepage heading."
   },
   "app.page.homepage.title": {
     "defaultMessage": "HyperShell homepage",
-    "description": "Browser metadata title for the HyperShell homepage."
+    "description": "Browser metadata title and visible page heading of the HyperShell homepage."
   },
   "app.page.metrics.description": {
     "defaultMessage": "Gateway phase metrics dashboard showing running, provisioning, degraded, and failed gateway counts.",
@@ -5466,6 +5478,10 @@
   "app.platformPolicies.editor.createPolicy": {
     "defaultMessage": "Create policy",
     "description": "Button that creates the policy."
+  },
+  "app.platformPolicies.editor.defaultUnknown": {
+    "defaultMessage": "Unknown",
+    "description": "Value of a fleet default request in the defaults helper text when the server did not report it."
   },
   "app.platformPolicies.editor.defaultsForbidden": {
     "defaultMessage": "These rules reject the fleet defaults (CPU request {cpu}, memory request {memory}, GPUs 0). Every sandbox that omits a value would be rejected, so you can't save them.",
@@ -6212,8 +6228,8 @@
     "description": "Empty state when the name filter matches nothing."
   },
   "app.platformPolicies.notApplicable": {
-    "defaultMessage": "-",
-    "description": "Placeholder when a value does not apply."
+    "defaultMessage": "Not applicable",
+    "description": "Value of a cell that does not apply, such as the Would reject count of an enforced policy or the revision of a gateway that has not reported one."
   },
   "app.platformPolicies.note.cannotEnforce": {
     "defaultMessage": "Can't enforce. {message}",
@@ -9311,9 +9327,13 @@
     "defaultMessage": "Switch to light mode",
     "description": "Accessible label for the color scheme toggle when dark mode is active."
   },
-  "app.value.notAvailable": {
-    "defaultMessage": "Not available",
-    "description": "Shown when the API does not provide a value."
+  "app.value.notApplicable": {
+    "defaultMessage": "Not applicable",
+    "description": "Shown in place of a value that the resource or its state cannot have."
+  },
+  "app.value.unknown": {
+    "defaultMessage": "Unknown",
+    "description": "Shown when a value could exist but is missing, unread, invalid, or not recognized."
   },
   "app.version.api": {
     "defaultMessage": "API build: {version}",

@@ -52,11 +52,6 @@ export const docsMessages = defineMessages({
     defaultMessage: "View resource limit help",
     description: "Docs home link to the resource limit help page",
   },
-  backToDocs: {
-    id: "app.docs.backToDocs",
-    defaultMessage: "All documentation",
-    description: "Link from a docs page back to the docs home",
-  },
   signInToRun: {
     id: "app.docs.signInToRun",
     defaultMessage: "Log in to run this step here",

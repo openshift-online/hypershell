@@ -210,7 +210,7 @@ The dedicated Platform inventory summary SHALL include these rows:
 | Healthy clusters               | the count of `inventoryStatus` buckets whose key is case-insensitive `Ready`           |
 | Clusters needing attention     | `managed-clusters.value` minus the healthy-cluster count                               |
 
-When the managed cluster metric exposes non-zero failure or warning `inventoryStatus` buckets, the summary SHALL show an exception row beneath the total using the same danger/warning icon semantics as gateway and node summary rows: any bucket whose label matches `/fail/i` uses the danger icon; any bucket whose label matches `/degrad/i` or `/pending/i` uses the warning icon. Healthy-only inventories (no matching failure or warning buckets) SHALL omit the exception status row, including when multiple non-exception status buckets exist.
+When the managed cluster metric exposes non-zero failure or warning `inventoryStatus` buckets, the summary SHALL show an exception row beneath the total using the same danger/warning icon semantics as gateway and node summary rows: any bucket whose label matches `/fail/i` uses the danger icon; any bucket whose label matches `/degrad/i` or `/pending/i` uses the warning icon. The icons SHALL be the shared status icons of the danger and warning appearances, and each icon SHALL have a localized accessible name that states its severity and count (`web-console/operational-dashboard.spec.md` WEB-OPS-36). The page SHALL NOT render a bare icon with no accessible name. Healthy-only inventories (no matching failure or warning buckets) SHALL omit the exception status row, including when multiple non-exception status buckets exist.
 
 When a metric is absent from the adapter response, the corresponding inventory summary rows SHALL render the localized **Metric unavailable** empty-state message for that row group (not a silent zero).
 
@@ -302,8 +302,17 @@ The API server SHALL include RBAC tests for dashboard-operator List access to `m
 
 The operational dashboard package SHALL extend `mockOperationalDashboardMetrics` with representative inventory fields and add Storybook coverage for the inventory summary widget.
 
+The production Storybook stories for the Platform inventory dashboard SHALL cover loaded data for the 30-day and 7-day ranges, the initial loading state, the inventory load error with Retry (`patterns/error-recovery.md`), and a partial failure in which the inventory source fails while another metric source succeeds (PLAT-INV-08). Inventory provider and region donuts SHALL use the shared categorical chart colors, and an `unknown` bucket SHALL use the gray chart color (WEB-OPS-36).
+
 #### Scenario: PLAT-INV-09.01 -- CI exercises adapter mapping
 
 - GIVEN a `platform-inventory` BFF fixture with mixed inventory buckets
 - WHEN dashboard adapter unit tests run
 - THEN they SHALL assert the stringified total, `inventoryStatus` buckets, `createdLast7Days`, `createdLast30Days`, `inventoryProviders`, and `inventoryRegions` mapping
+
+#### Scenario: PLAT-INV-09.02 -- Stories cover the load error and partial failure
+
+- GIVEN the production Platform inventory dashboard Storybook stories
+- WHEN a reviewer opens them
+- THEN a Load error story SHALL show the inventory error alert with Retry
+- AND a Partial failure story SHALL show the inventory widgets in the metric-unavailable state while the other metrics render

@@ -1,10 +1,5 @@
 import { Content, PageSection, Spinner, Title } from "@patternfly/react-core";
-import {
-  ClusterIcon,
-  DatabaseIcon,
-  ExclamationCircleIcon,
-  ExclamationTriangleIcon,
-} from "@patternfly/react-icons";
+import { ClusterIcon, DatabaseIcon } from "@patternfly/react-icons";
 import {
   GridLayout,
   WidgetDrawer,
@@ -40,6 +35,7 @@ import { DashboardPurpose } from "./dashboard-purpose";
 import {
   DashboardMetricUnavailable,
   getInventoryExceptionCounts,
+  InventoryExceptionIndicators,
   ManagedClusterProvidersCard,
   ManagedClusterRegionsCard,
   DashboardSummaryList,
@@ -167,7 +163,8 @@ export function PlatformInventoryDashboardPage({
     [layout],
   );
   const mapping = useMemo<WidgetMapping>(() => {
-    const summaryValue = (value: string | undefined) => value ?? "-";
+    const unknownValue = intl.formatMessage(messages.unknown);
+    const summaryValue = (value: string | undefined) => value ?? unknownValue;
     const recentValue =
       timeRange === 7 ? metric?.createdLast7Days : metric?.createdLast30Days;
     const healthyClusters = metric ? getHealthyClusterCount(metric) : undefined;
@@ -216,14 +213,9 @@ export function PlatformInventoryDashboardPage({
                         {
                           indicator: {
                             content: (
-                              <>
-                                {inventoryExceptions.danger > 0 ? (
-                                  <ExclamationCircleIcon aria-hidden />
-                                ) : null}
-                                {inventoryExceptions.warning > 0 ? (
-                                  <ExclamationTriangleIcon aria-hidden />
-                                ) : null}
-                              </>
+                              <InventoryExceptionIndicators
+                                counts={inventoryExceptions}
+                              />
                             ),
                             tone:
                               inventoryExceptions.danger > 0
@@ -271,7 +263,7 @@ export function PlatformInventoryDashboardPage({
                     ),
                     value:
                       clustersNeedingAttention === undefined
-                        ? "-"
+                        ? unknownValue
                         : String(clustersNeedingAttention),
                   },
                 ]}
