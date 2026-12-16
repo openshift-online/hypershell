@@ -23,6 +23,9 @@ const httpsScheme = "https:";
 const target = z.object({
   sandbox: z.string().min(1),
   restart_allowed: z.boolean().optional(),
+  // Stable reason code, for example listener_certificate_renewed
+  // (OSG-SVCX-17, OSG-SVCX-26).
+  reason: z.string().optional(),
   version: z.string().min(1),
 });
 export type RestartTarget = z.infer<typeof target>;

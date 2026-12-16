@@ -26,6 +26,12 @@ interface Props {
   refresh: () => Promise<void>;
 }
 
+// A supervisor that serves an earlier or unverifiable listener certificate
+// needs a same-image restart to load the renewed one (OSG-SVCX-26).
+function needsCertificate(target: RestartTarget) {
+  return target.reason?.startsWith("listener_certificate_") === true;
+}
+
 export function SupervisorWarning({
   targets,
   total,
@@ -45,14 +51,54 @@ export function SupervisorWarning({
   });
   const pending =
     status && status.state !== "failed" && status.state !== "ready";
-  const eligible = targets.filter((t) => t.restart_allowed === true);
+  const restartable = targets.filter((t) => t.restart_allowed === true);
+  const eligible = restartable.filter((t) => !needsCertificate(t));
+  const renewals = restartable.filter(needsCertificate);
   const blocked = targets.filter((t) => t.restart_allowed !== true);
-  const valid = eligible.some(
+  const offline = renewals.some(
+    (t) => t.reason === "listener_certificate_unverified",
+  );
+  const valid = restartable.some(
     (t) => t.sandbox === selected?.sandbox && t.version === selected.version,
   );
   const busy = Boolean(pending) || action.isPending;
   if (!targets.length && !status && !selected) return null;
   const truncated = total !== undefined && total > targets.length;
+  const reviewRow = (t: RestartTarget) => (
+    <Flex
+      key={t.version}
+      alignItems={{ default: "alignItemsCenter" }}
+      spaceItems={{ default: "spaceItemsMd" }}
+    >
+      <strong style={{ overflowWrap: "anywhere" }}>{t.sandbox}</strong>
+      <Button
+        variant="secondary"
+        size="sm"
+        isDisabled={busy}
+        aria-label={intl.formatMessage(
+          {
+            id: "supervisors.reviewLabel",
+            description: "Review downtime for one sandbox",
+            defaultMessage: "Review restart for {sandbox}",
+          },
+          { sandbox: t.sandbox },
+        )}
+        onClick={() => {
+          action.reset();
+          select(t);
+          // Re-read compatibility so a change during review
+          // withholds the restart (WEB-GLIS-33.07).
+          void refresh();
+        }}
+      >
+        <FormattedMessage
+          id="supervisors.review"
+          description="Open restart confirmation"
+          defaultMessage="Review restart"
+        />
+      </Button>
+    </Flex>
+  );
   return (
     <Stack hasGutter>
       {truncated && (
@@ -162,43 +208,41 @@ export function SupervisorWarning({
                 defaultMessage="These supervisors started without the service listener. Restart each affected sandbox when you can interrupt its work."
               />
             </p>
-            {eligible.map((t) => (
-              <Flex
-                key={t.version}
-                alignItems={{ default: "alignItemsCenter" }}
-                spaceItems={{ default: "spaceItemsMd" }}
-              >
-                <strong style={{ overflowWrap: "anywhere" }}>
-                  {t.sandbox}
-                </strong>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  isDisabled={busy}
-                  aria-label={intl.formatMessage(
-                    {
-                      id: "supervisors.reviewLabel",
-                      description: "Review downtime for one sandbox",
-                      defaultMessage: "Review restart for {sandbox}",
-                    },
-                    { sandbox: t.sandbox },
-                  )}
-                  onClick={() => {
-                    action.reset();
-                    select(t);
-                    // Re-read compatibility so a change during review
-                    // withholds the restart (WEB-GLIS-33.07).
-                    void refresh();
-                  }}
-                >
-                  <FormattedMessage
-                    id="supervisors.review"
-                    description="Open restart confirmation"
-                    defaultMessage="Review restart"
-                  />
-                </Button>
-              </Flex>
-            ))}
+            {eligible.map(reviewRow)}
+          </Stack>
+        </Alert>
+      )}
+      {renewals.length > 0 && (
+        <Alert
+          isInline
+          variant="warning"
+          title={
+            <FormattedMessage
+              id="supervisors.certificateWarning"
+              description="Sandboxes whose supervisor serves an earlier service certificate"
+              defaultMessage="{count, plural, one {One sandbox needs a restart to keep its services available} other {# sandboxes need a restart to keep their services available}}"
+              values={{ count: renewals.length }}
+            />
+          }
+        >
+          <Stack hasGutter>
+            <p>
+              <FormattedMessage
+                id="supervisors.certificateWhy"
+                description="Why a renewed service certificate needs a sandbox restart"
+                defaultMessage="The service certificate was renewed, but these supervisors still use the earlier one. Restart each sandbox with the same image before the earlier certificate expires. HyperShell does not restart sandboxes automatically."
+              />
+            </p>
+            {offline && (
+              <p>
+                <FormattedMessage
+                  id="supervisors.certificateOffline"
+                  description="Services are withheld while a supervisor certificate cannot be verified"
+                  defaultMessage="Services in a sandbox whose certificate could not be verified stay offline until the sandbox restarts."
+                />
+              </p>
+            )}
+            {renewals.map(reviewRow)}
           </Stack>
         </Alert>
       )}

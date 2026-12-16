@@ -145,6 +145,33 @@ it("withholds restart when image compatibility changes during review", async () 
   expect(confirm.hasAttribute("disabled")).toBe(true);
 }, 10000);
 
+// Verifies: OSG-SVCX-26.03
+it("offers a restart for a renewed listener certificate", async () => {
+  const item = {
+    sandbox: "docs-site",
+    version: "original",
+    restart_allowed: true,
+    reason: "listener_certificate_renewed",
+  };
+  api.list.mockResolvedValue({
+    state: "enabled",
+    items: [],
+    missing_listeners: [item],
+  });
+  const user = setup();
+  await screen.findByText(
+    "One sandbox needs a restart to keep its services available",
+  );
+  expect(screen.getByText(/still use the earlier one/)).toBeTruthy();
+  expect(screen.queryByText(/stay offline/)).toBeNull();
+  expect(screen.queryByText(/restart to expose services/)).toBeNull();
+  await user.click(
+    screen.getByRole("button", { name: "Review restart for docs-site" }),
+  );
+  expect(screen.getByText("Downtime")).toBeTruthy();
+  expect(api.restart).not.toHaveBeenCalled();
+});
+
 // Verifies: WEB-GLIS-33, OSG-SVCX-16.01
 it("requests the first server page sorted by service name", async () => {
   api.list.mockResolvedValue({ state: "enabled", items: [], total: 0 });

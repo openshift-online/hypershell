@@ -9611,6 +9611,18 @@
     "defaultMessage": "Cancel",
     "description": "Cancel sandbox restart"
   },
+  "supervisors.certificateOffline": {
+    "defaultMessage": "Services in a sandbox whose certificate could not be verified stay offline until the sandbox restarts.",
+    "description": "Services are withheld while a supervisor certificate cannot be verified"
+  },
+  "supervisors.certificateWarning": {
+    "defaultMessage": "{count, plural, one {One sandbox needs a restart to keep its services available} other {# sandboxes need a restart to keep their services available}}",
+    "description": "Sandboxes whose supervisor serves an earlier service certificate"
+  },
+  "supervisors.certificateWhy": {
+    "defaultMessage": "The service certificate was renewed, but these supervisors still use the earlier one. Restart each sandbox with the same image before the earlier certificate expires. HyperShell does not restart sandboxes automatically.",
+    "description": "Why a renewed service certificate needs a sandbox restart"
+  },
   "supervisors.downtime": {
     "defaultMessage": "Downtime",
     "description": "Downtime heading"
