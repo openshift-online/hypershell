@@ -90,7 +90,7 @@ func (in *ingress) apply(ctx context.Context, gvr schema.GroupVersionResource, o
 	labels := o.GetLabels()
 	labels[labelController] = in.cfg.SystemNamespace
 	o.SetLabels(labels)
-	if gvr == gvrEnvoyFilter {
+	if detachGuarded(gvr) {
 		o.SetFinalizers([]string{filterFinalizer})
 	}
 	current, err := in.d.Resource(gvr).Namespace(o.GetNamespace()).Get(ctx, o.GetName(), meta.GetOptions{})
@@ -99,12 +99,11 @@ func (in *ingress) apply(ctx context.Context, gvr schema.GroupVersionResource, o
 			return nil, fmt.Errorf("refusing to adopt %s %s/%s", gvr.Resource, o.GetNamespace(), o.GetName())
 		}
 		if current.GetDeletionTimestamp() != nil {
-			if gvr == gvrEnvoyFilter {
-				selector := labelAppIngress + "=true"
-				if gw := current.GetLabels()[labelAppGateway]; gw != "" {
-					selector += "," + labelAppGateway + "=" + gw
-				}
-				if _, err := in.detachRoutes(ctx, selector, nil); err != nil {
+			// A deleted filter or backend policy first detaches every
+			// route that depends on it; the finalizer is released only
+			// after Envoy confirms the routes are gone.
+			if detachGuarded(gvr) {
+				if _, err := in.detachRoutes(ctx, dependentRoutes(current), nil); err != nil {
 					return nil, err
 				}
 				if err := in.remove(ctx, gvr, o.GetNamespace(), o.GetName()); err != nil {
@@ -144,8 +143,8 @@ func (in *ingress) remove(ctx context.Context, gvr schema.GroupVersionResource, 
 	if !in.owns(o) {
 		return fmt.Errorf("refusing to delete %s %s/%s: not owned by %s", gvr.Resource, ns, name, appManagedBy)
 	}
-	if gvr == gvrEnvoyFilter && slices.Contains(o.GetFinalizers(), filterFinalizer) {
-		if err := in.filterDetached(ctx, o); err != nil {
+	if detachGuarded(gvr) && slices.Contains(o.GetFinalizers(), filterFinalizer) {
+		if err := in.routesDetached(ctx, gvr, o); err != nil {
 			return err
 		}
 		o.SetFinalizers(slices.DeleteFunc(o.GetFinalizers(), func(s string) bool { return s == filterFinalizer }))
@@ -170,31 +169,96 @@ func (in *ingress) remove(ctx context.Context, gvr schema.GroupVersionResource, 
 	return nil
 }
 
-// A route deletion in the Kubernetes API can precede removal from Envoy.
-// Retain the filter through that interval, including after a controller restart.
-func (in *ingress) filterDetached(ctx context.Context, o *unstructured.Unstructured) error {
-	gw := o.GetLabels()[labelAppGateway]
+// detachGuarded reports whether objects of gvr carry the routes-detached
+// finalizer: the EnvoyFilters that enforce upstream and client TLS, and the
+// BackendTLSPolicies that verify each backend.
+func detachGuarded(gvr schema.GroupVersionResource) bool {
+	return gvr == gvrEnvoyFilter || gvr == gvrBackendTLS
+}
+
+// dependentRoutes selects the owned routes that depend on o: every route for
+// a cluster-level filter, the gateway's routes for a gateway-level object and
+// the one service's route for a per-service policy.
+func dependentRoutes(o *unstructured.Unstructured) string {
 	selector := labelAppIngress + "=true"
-	if gw != "" {
+	if gw := o.GetLabels()[labelAppGateway]; gw != "" {
 		selector += "," + labelAppGateway + "=" + gw
 	}
-	routes, err := in.listOwned(ctx, gvrHTTPRoute, "", selector)
+	if host := o.GetLabels()[labelAppHost]; host != "" {
+		selector += "," + labelAppHost + "=" + host
+	}
+	return selector
+}
+
+// A route deletion in the Kubernetes API can precede removal from Envoy.
+// Retain the filter or backend policy through that interval, including after
+// a controller restart. Without a confirmation it fails closed.
+func (in *ingress) routesDetached(ctx context.Context, gvr schema.GroupVersionResource, o *unstructured.Unstructured) error {
+	routes, err := in.listOwned(ctx, gvrHTTPRoute, "", dependentRoutes(o))
 	if err != nil {
 		return err
 	}
-	if len(routes) > 0 || in.confirm == nil || in.cfg.Domain == "" {
+	if len(routes) > 0 || in.confirm == nil || in.cfg.Domain == "" || in.cfg.GatewayName == "" {
 		return errors.New("cannot confirm route withdrawal")
 	}
 	state, err := in.confirm.Confirm(ctx, in.cfg)
 	if err != nil {
 		return err
 	}
+	if len(state.Routes) == 0 {
+		return nil
+	}
+	depends, err := in.dependentHosts(ctx, gvr, o)
+	if err != nil {
+		return err
+	}
 	for host := range state.Routes {
-		if gw == "" || filterCovers(o, upstreamCluster(serviceObjectName(host), gw, supervisorPort)) {
+		if depends(host) {
 			return errors.New("application route still active on Envoy")
 		}
 	}
 	return nil
+}
+
+// dependentHosts returns the test for an application host whose Envoy route
+// depends on o. A gateway's proxy policy serves the sign-in paths of every
+// host of the gateway: the hosts that still have backend objects or that its
+// upstream filter covers.
+func (in *ingress) dependentHosts(ctx context.Context, gvr schema.GroupVersionResource, o *unstructured.Unstructured) (func(string) bool, error) {
+	gw := o.GetLabels()[labelAppGateway]
+	if gw == "" {
+		return func(string) bool { return true }, nil
+	}
+	if gvr == gvrEnvoyFilter {
+		return func(host string) bool {
+			return filterCovers(o, upstreamCluster(serviceObjectName(host), gw, supervisorPort))
+		}, nil
+	}
+	if label := o.GetLabels()[labelAppHost]; label != "" {
+		return func(host string) bool { return hostLabel(host) == label }, nil
+	}
+	labels := map[string]bool{}
+	for _, kind := range []schema.GroupVersionResource{gvrService, gvrEndpointSlice, gvrBackendTLS} {
+		items, err := in.listOwned(ctx, kind, gw, labelAppIngress+"=true,"+labelAppGateway+"="+gw)
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range items {
+			if label := item.GetLabels()[labelAppHost]; label != "" {
+				labels[label] = true
+			}
+		}
+	}
+	filter, err := in.d.Resource(gvrEnvoyFilter).Namespace(in.cfg.GatewayNamespace).Get(ctx, gatewayFilterName(gw), meta.GetOptions{})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return nil, fmt.Errorf("read upstream filter of %s: %w", gw, err)
+	}
+	if err != nil {
+		filter = nil
+	}
+	return func(host string) bool {
+		return labels[hostLabel(host)] || (filter != nil && filterCovers(filter, upstreamCluster(serviceObjectName(host), gw, supervisorPort)))
+	}, nil
 }
 
 func filterCovers(o *unstructured.Unstructured, cluster string) bool {

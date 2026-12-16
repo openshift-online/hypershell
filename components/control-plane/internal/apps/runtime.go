@@ -142,27 +142,16 @@ func reportUnmet(ctx context.Context, conn grpc.ClientConnInterface, in *ingress
 	}
 }
 
-// forEachManaged pages through the managed gateways of this cluster. It
-// returns false when a page could not be read.
+// forEachManaged calls fn for each managed gateway of this cluster that was
+// read. It returns false when the list is partial (see listFleet).
 func forEachManaged(ctx context.Context, client pb.GatewayServiceClient, clusterID string, fn func(*pb.Gateway)) bool {
-	for page := int32(1); ctx.Err() == nil; page++ {
-		call, cancel := context.WithTimeout(ctx, 8*time.Second)
-		list, err := client.ListGateways(call, &pb.ListGatewaysRequest{Page: page, Size: 100, ClusterId: &clusterID})
-		cancel()
-		if err != nil {
-			slog.WarnContext(ctx, "List gateways for service exposure failed", "error", err)
-			return false
-		}
-		for _, gw := range list.Items {
-			if gw.GetClusterId() == clusterID && gw.GetWorkspaceMode() == "managed" {
-				fn(gw)
-			}
-		}
-		if len(list.Items) < 100 {
-			return true
+	gateways, complete := listFleet(ctx, client, clusterID)
+	for _, gw := range gateways {
+		if gw.GetClusterId() == clusterID && gw.GetWorkspaceMode() == "managed" {
+			fn(gw)
 		}
 	}
-	return false
+	return complete
 }
 
 // authorizationTLS loads the serving certificate of the controller's
@@ -313,6 +302,16 @@ func (c *controller) observation(name string) (string, string, bool) {
 // authentication resources, the authorization listener and the application
 // Gateway route renderer.
 func runManaged(ctx context.Context, kube kubernetes.Interface, cfg Config, conn grpc.ClientConnInterface, in *ingress, clusterID string, restart RestartSandbox) error {
+	// The confirmer is built before the gates: withdrawal while a gate is
+	// unmet releases a filter only after every Envoy replica is confirmed to
+	// have dropped the routes, and without a confirmer it fails closed.
+	var confirmErr error
+	if in.confirm == nil {
+		in.confirm, confirmErr = newEnvoyConfirmer(kube)
+		if confirmErr != nil {
+			slog.WarnContext(ctx, "Application Gateway confirmation unavailable", "error", confirmErr)
+		}
+	}
 	if gate := IngressGate(cfg); gate != "" {
 		return reportUnmet(ctx, conn, in, clusterID, gate)
 	}
@@ -325,11 +324,7 @@ func runManaged(ctx context.Context, kube kubernetes.Interface, cfg Config, conn
 	}
 	in.authzCA = ca
 	if in.confirm == nil {
-		config, err := rest.InClusterConfig()
-		if err != nil {
-			return fmt.Errorf("application Gateway API transport: %w", err)
-		}
-		in.confirm = activeConfirmer{kube: kube, config: config}
+		return fmt.Errorf("application Gateway API transport: %w", confirmErr)
 	}
 	c, admin, keys, err := newController(ctx, kube, cfg, conn, restart)
 	if err != nil {
@@ -357,6 +352,19 @@ func runManaged(ctx context.Context, kube kubernetes.Interface, cfg Config, conn
 		}
 		return err
 	}
+}
+
+// newEnvoyConfirmer builds the confirmer that reads the active configuration
+// of every Envoy replica of the application Gateway. Tests replace it.
+var newEnvoyConfirmer = func(kube kubernetes.Interface) (EnvoyConfirmer, error) {
+	if kube == nil {
+		return nil, errors.New("no Kubernetes client")
+	}
+	config, err := rest.InClusterConfig()
+	if err != nil {
+		return nil, err
+	}
+	return activeConfirmer{kube: kube, config: config}, nil
 }
 
 // activeConfirmer inspects each replica's applied configuration, excluding
