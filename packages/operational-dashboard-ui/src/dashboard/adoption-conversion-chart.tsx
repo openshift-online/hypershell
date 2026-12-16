@@ -1,10 +1,13 @@
+import {
+  chartCategoricalColor,
+  chartNeutralColor,
+} from "@openshift-online/hypershell-gateway-management-ui/status";
 import { useMemo } from "react";
 import { useIntl } from "react-intl";
 
 import type { OperationalMetric } from "../application/dashboard-types";
 import { messages } from "../messages";
 import { buildStatusDonutData } from "./status-donut-data";
-import { STATUS_DONUT_COLORS } from "./status-donut-colors";
 import { StatusDonutChart } from "./status-donut-chart";
 import type { StatusDonutDatum } from "./status-donut-data";
 
@@ -47,7 +50,7 @@ export function AdoptionConversionChart({
 
     return buildStatusDonutData([
       {
-        color: STATUS_DONUT_COLORS.provisioning,
+        color: chartCategoricalColor(0),
         count: counts.firstGatewayUsers,
         label: firstGatewayLabel,
         legendName: intl.formatMessage(messages.statusDonutLegend, {
@@ -56,7 +59,7 @@ export function AdoptionConversionChart({
         }),
       },
       {
-        color: STATUS_DONUT_COLORS.unused,
+        color: chartNeutralColor,
         count: counts.notConvertedUsers,
         label: notConvertedLabel,
         legendName: intl.formatMessage(messages.statusDonutLegend, {

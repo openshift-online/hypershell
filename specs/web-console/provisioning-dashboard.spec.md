@@ -3,7 +3,7 @@
 > **Dashboard-operator access (WEB-OPS-04, SEC-RBAC-37):** wherever this document uses `platform:admin` as the gate for a dashboard page, metric route, fleet-wide aggregate, navigation item, or badge, the gate SHALL admit a dashboard operator: a user with `dashboard:viewer` or `platform:admin` (`platform:admin` implies `dashboard:viewer`). Gateway-administration capabilities outside the dashboard keep requiring `platform:admin`.
 
 **Status**: Active
-**Version**: 0.3.0
+**Version**: 0.4.0
 **Created**: 2026-10-11
 **Applies to**: `components/web-console`, `packages/operational-dashboard-ui`
 
@@ -101,8 +101,9 @@ As a platform administrator, I want trend direction and percentile information t
 - **FR-019**: When an individual metric source fails, the dashboard SHALL show a localized unavailable state for the affected widget, with the reason that WEB-OPS-08 assigns, and SHALL keep unaffected widgets usable.
 - **FR-020**: When all initial metric sources fail, the dashboard SHALL show a localized total-failure danger alert whose title names the provisioning dashboard, with a Retry action that refetches the metrics (`operational-dashboard.spec.md`, WEB-OPS-35).
 - **FR-021**: The dashboard SHALL show an initial loading spinner with a localized accessible label before any metrics are available.
-- **FR-022**: The dashboard SHALL not render `NaN`, `Infinity`, or `-Infinity`; a widget whose metric value is not finite SHALL use the localized metric-unavailable state with the `no-data` reason (`operational-dashboard.spec.md`, WEB-OPS-08), and a System summary row whose value is not finite SHALL show a dash.
+- **FR-022**: The dashboard SHALL not render `NaN`, `Infinity`, or `-Infinity`; a widget whose metric value is not finite SHALL use the localized metric-unavailable state with the `no-data` reason (`operational-dashboard.spec.md`, WEB-OPS-08), and a System summary row whose value is not finite or missing SHALL show the localized **Unknown** value, never a bare hyphen (`patterns/foundations/content-and-data.md`).
 - **FR-023**: All user-visible strings, chart labels, trend descriptions, error states, and accessible names SHALL use the web console localization system.
+- **FR-025**: The production Storybook stories for the dashboard SHALL cover these states (`patterns/foundations/state-coverage.md`): loaded data, the initial loading state (FR-021), a partial load with one widget in the metric-unavailable state (FR-019), and the total initial-load failure with Retry (FR-020). Chart and status colors SHALL come from the shared status module (`operational-dashboard.spec.md`, WEB-OPS-36); the memory and CPU utilization widgets SHALL use categorical chart colors, not status or hex colors.
 - **FR-024**: The dashboard's design reference is the `Mockups/Dashboards/Provisioning` Storybook story at `specs/web-console/mockups/dashboards/hub-cluster-dashboard.stories.tsx`, sourced from GitHub issue #808 and pull request #816 (design intent, not a contract).
 
 ### Pattern Exceptions

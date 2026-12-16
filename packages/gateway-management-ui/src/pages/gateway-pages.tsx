@@ -344,7 +344,7 @@ export function GatewaysPage({
       render: ({ activeSandboxCount }) =>
         typeof activeSandboxCount === "number"
           ? String(activeSandboxCount)
-          : intl.formatMessage(messages.notAvailable),
+          : intl.formatMessage(messages.unknownValue),
       width: 15,
     },
     {
@@ -361,7 +361,7 @@ export function GatewaysPage({
       render: ({ gatewayVersion }) =>
         gatewayVersion?.trim()
           ? gatewayVersion
-          : intl.formatMessage(messages.versionPlaceholder),
+          : intl.formatMessage(messages.unknownValue),
       width: 10,
     },
     {

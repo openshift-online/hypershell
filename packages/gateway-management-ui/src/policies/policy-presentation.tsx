@@ -29,6 +29,7 @@ import type {
   PolicyRenderedRule,
   PolicyResourceKey,
 } from "../application/policy-types";
+import { formatDateTime } from "../shared/date-format";
 import { CedarCodeBlock } from "./cedar-code-block";
 import { policyMessages } from "./policy-messages";
 import {
@@ -357,10 +358,10 @@ export function policyOperationText(
     : operation;
 }
 
-/** Formats a timestamp the way policy tables show it. */
+/**
+ * Formats a policy timestamp with the shared date-and-time format, including
+ * the time zone. A missing or invalid time is the localized Unknown value.
+ */
 export function formatPolicyTime(intl: IntlShape, value: string): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? value
-    : intl.formatDate(date, { dateStyle: "medium", timeStyle: "short" });
+  return formatDateTime(intl, value);
 }

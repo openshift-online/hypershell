@@ -192,7 +192,10 @@ Read-only Cedar (policy detail, snippet preview, the gateway Policies tab, and t
 editor's loading placeholder) SHALL use the same Cedar syntax highlighting: one
 shared tokenizer whose keyword lists the editor's Monarch grammar reuses, rendered
 as React elements, with token colors that follow the PatternFly code editor theme
-and meet AA contrast.
+and meet AA contrast. The token colors SHALL be PatternFly palette tokens
+(`--pf-t--color--*`), one light-theme and one dark-theme token for each token
+role, each chosen to meet AA contrast on the code block background of its theme.
+The stylesheet SHALL contain no hex color (RD-013).
 
 #### Scenario: WEB-PADM-05.01 -- Inline Diagnostic Names the Line and Suggests a Fix
 
@@ -314,6 +317,15 @@ copy SHALL be externalized and localizable (UIS-CONT, UIS-I18N); rendered rule t
 and denial previews SHALL be composed from localizable messages rather than
 concatenated fragments.
 
+Policy times, such as the policy updated time and the audit finding time, SHALL
+use the shared date-and-time formatter: the localized medium date and time with
+the time zone, and the localized **Unknown** value for a missing or invalid time
+(`architecture.spec.md` WEB-I18N-01). A cell whose value does not apply, such as
+the Would reject count of an enforced policy or gateway, or the revision or
+detail message of a gateway that has not reported one, SHALL show the localized
+**Not applicable** value, not a bare hyphen. The gateway Policies tab uses the
+same formatter and values.
+
 #### Scenario: WEB-PADM-11.01 -- A Write Invalidates and Refreshes the View
 
 - GIVEN the admin changes a policy's mode
@@ -330,7 +342,9 @@ stories and SHALL pass the web-console checks, including accessibility. The
 policies list, the
 enforcement-toggle confirmation, the policy detail, and the Cedar editor states
 (default, validation problems, add-a-rule snippet, and test request) SHALL each have
-a governing story state. The list, the detail **Gateways** tab, the detail
+a governing story state. The policies list and the policy detail SHALL also each
+have stories for the Loading, Load error (with Retry), and No access states, and
+the policy detail SHALL have a Not found story (`patterns/foundations/state-coverage.md`). The list, the detail **Gateways** tab, the detail
 **Audit findings** tab, and the enforcement confirmation SHALL each have a
 high-volume test with a fixture of at least 500 gateways that asserts the cold-load
 request count, the rows transferred, and a longest request URL shorter than 2 KiB
@@ -342,6 +356,13 @@ request count, the rows transferred, and a longest request URL shorter than 2 Ki
 - WHEN the web-console checks run
 - THEN each governed state (list, toggle confirmation, policy detail, and the editor states) SHALL have a story
 - AND the production pages SHALL pass the web-console checks, including accessibility
+
+#### Scenario: WEB-PADM-12.02 -- Load and access states have stories
+
+- GIVEN the production Storybook stories for the policies list and the policy detail
+- WHEN a reviewer opens them
+- THEN each page SHALL have a Loading, a Load error, and a No access story
+- AND the policy detail SHALL have a Not found story
 
 ---
 

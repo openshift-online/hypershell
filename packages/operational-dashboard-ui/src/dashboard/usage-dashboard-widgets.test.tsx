@@ -129,6 +129,58 @@ describe("usage dashboard widgets", () => {
     ).toBeTruthy();
   });
 
+  // Verifies: WEB-OPS-13.02
+  it("shows the utilization level with the shared status icon", () => {
+    const { container } = renderWithIntl(
+      <UsageSandboxUtilizationCard
+        metric={sandboxUtilizationMetric}
+        unavailableReason="no-data"
+      />,
+    );
+
+    // 214 of 340 is 63%, which is at or above the 60% warning threshold.
+    expect(screen.getByText("High utilization: 63%")).toBeTruthy();
+    expect(
+      container.querySelector(
+        ".hypershell-dashboard-utilization-chart__status .pf-m-warning",
+      ),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-OPS-13.02
+  it("shows critical utilization at or above 90%", () => {
+    const { container } = renderWithIntl(
+      <UsageSandboxUtilizationCard
+        metric={{ ...sandboxUtilizationMetric, value: "323" }}
+        unavailableReason="no-data"
+      />,
+    );
+
+    expect(screen.getByText("Critical utilization: 95%")).toBeTruthy();
+    expect(
+      container.querySelector(
+        ".hypershell-dashboard-utilization-chart__status .pf-m-danger",
+      ),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-OPS-13.02
+  it("shows normal utilization below 60%", () => {
+    const { container } = renderWithIntl(
+      <UsageSandboxUtilizationCard
+        metric={{ ...sandboxUtilizationMetric, value: "34" }}
+        unavailableReason="no-data"
+      />,
+    );
+
+    expect(screen.getByText("Normal utilization: 10%")).toBeTruthy();
+    expect(
+      container.querySelector(
+        ".hypershell-dashboard-utilization-chart__status .pf-m-success",
+      ),
+    ).toBeTruthy();
+  });
+
   it("renders sandbox lifetime percentiles", () => {
     const { container } = renderWithIntl(
       <UsageSandboxLifetimeCard

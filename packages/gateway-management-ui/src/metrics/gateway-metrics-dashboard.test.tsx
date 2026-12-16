@@ -161,4 +161,27 @@ describe("GatewayMetricsDashboard", () => {
     expect(screen.getAllByText("1 gateway")).toHaveLength(2);
     expect(screen.getByText("0 gateways")).toBeTruthy();
   });
+
+  // Verifies: WEB-OPS-36.01
+  it("colors each phase from the shared status mapping", async () => {
+    vi.spyOn(gatewayMetricsData, "fetchGatewayMetrics").mockResolvedValue(
+      loadedCounts,
+    );
+
+    renderDashboard();
+
+    expect(await screen.findByText("Gateway metrics")).toBeTruthy();
+    const info = "var(--pf-t--global--color--status--info--default)";
+    expect(screen.getByText("Pending").style.color).toBe(info);
+    expect(screen.getByText("Provisioning").style.color).toBe(info);
+    expect(screen.getByText("Running").style.color).toBe(
+      "var(--pf-t--global--color--status--success--default)",
+    );
+    expect(screen.getByText("Degraded").style.color).toBe(
+      "var(--pf-t--global--color--status--warning--default)",
+    );
+    expect(screen.getByText("Failed").style.color).toBe(
+      "var(--pf-t--global--color--status--danger--default)",
+    );
+  });
 });

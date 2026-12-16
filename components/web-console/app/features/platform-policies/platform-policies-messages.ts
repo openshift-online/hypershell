@@ -235,8 +235,9 @@ export const platformPoliciesMessages = defineMessages({
   },
   notApplicable: {
     id: "app.platformPolicies.notApplicable",
-    defaultMessage: "-",
-    description: "Placeholder when a value does not apply.",
+    defaultMessage: "Not applicable",
+    description:
+      "Value of a cell that does not apply, such as the Would reject count of an enforced policy or the revision of a gateway that has not reported one.",
   },
   appliesTo: {
     id: "app.platformPolicies.appliesTo",

@@ -124,7 +124,7 @@ describe("ProvisioningDashboardPage", () => {
     const successfulValue = getSummaryValue("Successful").getByText("1");
     expect(screen.getByText("Successful").tagName).not.toBe("STRONG");
     expect(successfulValue.tagName).toBe("STRONG");
-    expect(getSuccessRateChangeValue().getByText("-")).toBeTruthy();
+    expect(getSuccessRateChangeValue().getByText("Unknown")).toBeTruthy();
     expect(screen.queryByText("+3%")).toBeNull();
   });
 
@@ -244,6 +244,9 @@ describe("ProvisioningDashboardPage", () => {
         ),
     ).toBeTruthy();
     expect(
+      screen.getByRole("button", { name: "P99 exceeds the 5-minute target" }),
+    ).toBeTruthy();
+    expect(
       screen.getByText("Last 7 days - daily P99 time to ready"),
     ).toBeTruthy();
   });
@@ -317,8 +320,8 @@ describe("ProvisioningDashboardPage", () => {
     expect(screen.getAllByText("No data is available yet.")).toHaveLength(6);
     expect(screen.queryByText("This metric couldn't be loaded.")).toBeNull();
     expect(screen.queryByText(/NaN|Infinity/u)).toBeNull();
-    expect(getSummaryTermValue("Nodes").getByText("-")).toBeTruthy();
-    expect(getSummaryTermValue("Pods").getByText("-")).toBeTruthy();
+    expect(getSummaryTermValue("Nodes").getByText("Unknown")).toBeTruthy();
+    expect(getSummaryTermValue("Pods").getByText("Unknown")).toBeTruthy();
   });
 
   // Verifies: WEB-OPS-08

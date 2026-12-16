@@ -109,18 +109,20 @@ export const messages = defineMessages({
   homepageTitle: {
     id: "app.page.homepage.title",
     defaultMessage: "HyperShell homepage",
-    description: "Browser metadata title for the HyperShell homepage.",
+    description:
+      "Browser metadata title and visible page heading of the HyperShell homepage.",
   },
   homepageMetaDescription: {
     id: "app.page.homepage.description",
     defaultMessage:
       "Gateway health, quick gateway creation, dashboards, support, and learning resources.",
-    description: "Browser metadata description for the HyperShell homepage.",
+    description:
+      "Browser metadata description and visible page description below the HyperShell homepage heading.",
   },
   homepageWelcomeTitle: {
     id: "app.homepage.welcome.title",
     defaultMessage: "Pick a gateway. Ship your sandboxes.",
-    description: "Primary heading on the HyperShell homepage.",
+    description: "Heading of the welcome card on the HyperShell homepage.",
   },
   homepageWelcomeBody: {
     id: "app.homepage.welcome.body",

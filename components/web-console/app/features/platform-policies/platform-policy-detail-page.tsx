@@ -1,6 +1,6 @@
 import {
   additionalRules,
-  formatPolicyTime,
+  formatDateTime,
   GatewayStatus,
   policyFindingDetail,
   policyMessages,
@@ -302,7 +302,7 @@ function OverviewTab({
                 {intl.formatMessage(messages.lastUpdated)}
               </DescriptionListTerm>
               <DescriptionListDescription>
-                {formatPolicyTime(intl, policy.updatedAt)}
+                {formatDateTime(intl, policy.updatedAt)}
               </DescriptionListDescription>
             </DescriptionListGroup>
           ) : null}
@@ -770,7 +770,7 @@ function FindingsTab({
           {findings.items.map((finding) => (
             <Tr key={finding.id}>
               <Td dataLabel={heading.time}>
-                {formatPolicyTime(intl, finding.occurredAt)}
+                {formatDateTime(intl, finding.occurredAt)}
               </Td>
               <Td dataLabel={heading.gateway}>{gatewayLabel(finding)}</Td>
               <Td dataLabel={heading.user}>{finding.principalSubject}</Td>

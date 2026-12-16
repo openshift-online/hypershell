@@ -19,10 +19,6 @@
   margin-block-start: var(--pf-t--global--spacer--xl);
 }
 
-.backLink {
-  margin-block-end: var(--pf-t--global--spacer--md);
-}
-
 /* Docs home cards: the title link covers the whole card, so each card is one
    link target with one visible focus indicator. */
 .cards {
@@ -38,7 +34,7 @@
 .card:focus-within {
   outline: var(--pf-t--global--border--width--strong) solid
     var(--pf-t--global--border--color--clicked);
-  outline-offset: 2px;
+  outline-offset: var(--pf-t--global--spacer--xs);
 }
 
 .cardLink {
@@ -163,7 +159,7 @@
 .diagramText {
   fill: var(--pf-t--global--text--color--regular);
   font-family: var(--pf-t--global--font--family--body);
-  font-size: 13px;
+  font-size: var(--pf-t--global--font--size--body--sm);
 }
 
 .diagramArrow {

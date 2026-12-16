@@ -3,7 +3,7 @@
 > **Dashboard-operator access (WEB-OPS-04, SEC-RBAC-37):** wherever this document uses `platform:admin` as the gate for a dashboard page, metric route, fleet-wide aggregate, navigation item, or badge, the gate SHALL admit a dashboard operator: a user with `dashboard:viewer` or `platform:admin` (`platform:admin` implies `dashboard:viewer`). Gateway-administration capabilities outside the dashboard keep requiring `platform:admin`.
 
 **Status:** Active
-**Version:** 0.5.0
+**Version:** 0.6.0
 **Created:** 2026-09-23
 **Applies to:** `packages/operational-dashboard-ui`, `components/web-console` SPA and BFF
 **Tracks:** [HYPERSHELL-286](https://redhat.atlassian.net/browse/HYPERSHELL-286), [HYPERSHELL-455](https://redhat.atlassian.net/browse/HYPERSHELL-455)
@@ -331,7 +331,7 @@ The repository SHALL include:
 
 - Unit tests for secondary nav selection and route targets on both dashboard pages
 - Unit tests for adapter mapping (covered jointly with OBS-REL-07)
-- Unit or component tests for reliability summary and trend widgets (present value; sparkline when trend exists; a dash in summary rows and a metric-unavailable empty state in whole widgets when metric omitted)
+- Unit or component tests for reliability summary and trend widgets (present value; sparkline when trend exists; the localized **Unknown** value in summary rows and a metric-unavailable empty state in whole widgets when metric omitted)
 - Storybook stories for default, loading, partial-load-warning, and total-initial-load-error states using a mock reliability control plane
 
 BFF and SPA access-control tests SHALL cover `/dashboard/reliability` and `GET /api/metrics/api-reliability` alongside existing operational dashboard admin tests.

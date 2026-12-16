@@ -1,4 +1,5 @@
 import {
+  formatDate,
   ResourceRefreshButton,
   ResourceTable,
   type ResourceTableColumn,
@@ -355,10 +356,7 @@ export function RepositoryRegistrationsPage({
     {
       id: "created_at",
       label: intl.formatMessage(messages.columnCreated),
-      render: (repository) =>
-        Number.isNaN(Date.parse(repository.createdAt))
-          ? unknown
-          : intl.formatDate(repository.createdAt, { dateStyle: "medium" }),
+      render: (repository) => formatDate(intl, repository.createdAt),
     },
   ];
   const tableState: ResourceTableState = {

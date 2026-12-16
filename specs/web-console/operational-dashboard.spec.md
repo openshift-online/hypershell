@@ -3,7 +3,7 @@
 > **Dashboard-operator access (WEB-OPS-04, SEC-RBAC-37):** wherever this document uses `platform:admin` as the gate for a dashboard page, metric route, fleet-wide aggregate, navigation item, or badge, the gate SHALL admit a dashboard operator: a user with `dashboard:viewer` or `platform:admin` (`platform:admin` implies `dashboard:viewer`). Gateway-administration capabilities outside the dashboard keep requiring `platform:admin`.
 
 **Status:** Active
-**Version:** 0.4.0
+**Version:** 0.5.0
 **Applies to:** `packages/operational-dashboard-ui`, `components/web-console` SPA and BFF, `packages/gateway-management-ui` (display-status aggregation), `components/sdk-typescript` (gateway list client)
 
 ## Purpose
@@ -364,7 +364,7 @@ When a connected metric is missing because its source failed (WEB-OPS-19), the
 affected widget SHALL render the localized "Metric unavailable" state instead
 of failing the entire dashboard.
 
-Summary rows that reference a missing metric SHALL render a dash in place of the value instead of omitting the row or showing a blank cell. Whole-widget unavailable states SHALL continue to render the localized metric-unavailable empty state.
+Summary rows that reference a missing metric SHALL render the localized **Unknown** value in place of the value instead of omitting the row, showing a blank cell, or showing a bare hyphen (`patterns/foundations/content-and-data.md`). Whole-widget unavailable states SHALL continue to render the localized metric-unavailable empty state.
 
 The package SHALL provide one shared whole-widget unavailable state, `DashboardMetricUnavailable`, and every dashboard page in the package SHALL use it rather than a local copy (`patterns/metric-unavailable.md`). It SHALL take a required `reason` that says why the metric is missing, and the page SHALL choose the reason from what it knows about the metric's source:
 
@@ -415,7 +415,7 @@ The summary SHALL calculate every row from the same authorized resource scope us
 
 The summary SHALL show an up or down trend indicator only for the Gateways and Sandboxes rows. The summary SHALL reserve the same value-column width for rows with and without an indicator so all numeric values align.
 
-The Resources needing attention row SHALL show a red danger icon when its value is greater than zero and SHALL show no danger icon when its value is zero.
+The Resources needing attention row SHALL show the shared danger status icon (WEB-OPS-36) when its value is greater than zero and SHALL show no danger icon when its value is zero.
 
 When the signed-in user has `platform:admin`, the widget title SHALL display an `Admin` badge. The badge SHALL identify the scope of the displayed data and SHALL NOT change the underlying authorization behavior.
 
@@ -565,7 +565,7 @@ The page SHALL expose a manual refresh control that calls `refetch()` on the que
 - WHEN at least one metric source succeeds and at least one metric source fails
 - THEN a warning `Alert` with localized title and body SHALL be shown indicating that some metrics could not be loaded and the dashboard may be incomplete
 - AND the widget grid SHALL render with every successfully loaded metric
-- AND widgets for omitted metrics SHALL render the localized metric-unavailable state while summary rows render a dash (WEB-OPS-08)
+- AND widgets for omitted metrics SHALL render the localized metric-unavailable state while summary rows render the localized **Unknown** value (WEB-OPS-08)
 
 #### Scenario: WEB-OPS-09.03 -- Refresh with partial failure preserves last data for failed sources
 
@@ -681,7 +681,7 @@ The dashboard page SHALL derive partial-failure warnings from the adapter result
 - WHEN `getOperationalMetrics` runs
 - THEN `provisioned-gateways` and `provisioned-sandboxes` SHALL still be emitted
 - AND `provision-time` SHALL be omitted
-- AND the Provisioning snapshot SHALL render a dash for provision time
+- AND the Provisioning snapshot SHALL render the localized **Unknown** value for provision time
 - AND the dashboard SHALL NOT enter the total load-error state
 
 #### Scenario: WEB-OPS-19.05 -- No qualifying provision-outcomes omit only provision reliability
@@ -691,7 +691,7 @@ The dashboard page SHALL derive partial-failure warnings from the adapter result
 - WHEN `getOperationalMetrics` runs
 - THEN `provisioned-gateways` SHALL still be emitted
 - AND `provision-reliability` SHALL be omitted
-- AND the Provisioning snapshot SHALL render a dash for provision reliability
+- AND the Provisioning snapshot SHALL render the localized **Unknown** value for provision reliability
 - AND the dashboard SHALL NOT enter the total load-error state
 
 #### Scenario: WEB-OPS-19.06 -- Gateway metrics failure does not hide release distribution
@@ -782,7 +782,7 @@ The default layout template SHALL place `gateway-status` at `GATEWAY_STATUS_WIDG
 The chart SHALL:
 
 - Include only buckets with count greater than zero
-- Use status colors aligned with PatternFly alert/label semantics (healthy: chart green, provisioning: chart blue, degraded: warning yellow, failed: danger red)
+- Use the shared chart status colors (WEB-OPS-36): healthy uses the success color, provisioning the info color, degraded the warning color, and failed the danger color
 - Resize with its container via `ResizeObserver`
 - Expose localized `ariaTitle` and `ariaDesc` attributes
 - Show the total gateway count as the chart title and a localized "Gateways" subtitle
@@ -809,10 +809,18 @@ Gateway and node inventory metrics that expose `OperationalMetric.value` plus `O
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
 | `StatusDonutChart`                               | Shared `ChartDonut` shell: resize handling, padding, legend layout, and dark-mode label tokens |
 | `buildStatusDonutData`                           | Shared series builder that omits zero-count buckets                                            |
-| `buildGatewayStatusData` / `buildNodeStatusData` | Domain-specific bucket order, colors, and localized labels                                     |
+| `buildGatewayStatusData` / `buildNodeStatusData` | Domain-specific bucket order, bucket appearances, and localized labels                         |
 | `GatewayStatusChart` / `NodeStatusChart`         | Thin wrappers that map each metric to the shared chart                                         |
 
 `GatewayStatusChart` SHALL remain the presentation for the `gateway-status` widget (`provisioned-gateways` metric). `NodeStatusChart` SHALL be the presentation for the `nodes` widget and metric.
+
+Each domain builder SHALL map its buckets to status appearances and SHALL take each bucket color from the shared chart status colors (WEB-OPS-36):
+
+| Donut | Success | Warning | Danger | Info | Gray |
+| --- | --- | --- | --- | --- | --- |
+| Gateway status | Healthy | Degraded | Failed | Provisioning | - |
+| Sandbox status | Active | Expiring | Orphaned | Idle | - |
+| Node status | Ready | - | Not ready | - | - |
 
 Node status donuts SHALL reuse the same `status.healthy` and `status.failed` keys as the adapter mapping in `platform/cluster-nodes.spec.md` OBS-NODE-05, but SHALL render localized **Ready** and **Not ready** labels instead of gateway vocabulary.
 
@@ -835,7 +843,7 @@ When `status` is absent or all bucket counts are zero, status donut charts SHALL
 
 The `pods` widget SHALL render `PodCapacityChart` when the metric includes `unit`, `total`, and `podPhases`. `PodCapacityCard` SHALL wrap `PodCapacityChart` with the same card shell used by `GatewayStatusCard` and `NodeStatusCard`.
 
-`PodCapacityChart` SHALL use the compact `StatusDonutChart` size. When a donut subtitle is rendered, the chart SHALL use expanded compact height and padding so the subtitle and legend are not clipped. The chart center title SHALL show **used** pods (`value`). The chart subtitle SHALL read "of {total} pods". Segments SHALL include Running, Pending, Failed, Succeeded, Unknown (from `podPhases`), plus an **Unused** segment (gray) for `total - value` (available capacity).
+`PodCapacityChart` SHALL use the compact `StatusDonutChart` size. When a donut subtitle is rendered, the chart SHALL use expanded compact height and padding so the subtitle and legend are not clipped. The chart center title SHALL show **used** pods (`value`). The chart subtitle SHALL read "of {total} pods". Segments SHALL include Running, Pending, Failed, Succeeded, Unknown (from `podPhases`), plus an **Unused** segment for `total - value` (available capacity). Segment colors SHALL come from the shared chart status colors (WEB-OPS-36): Running and Succeeded use the success color, because a succeeded pod completed normally; Pending uses the info color; Failed uses the danger color; Unknown and Unused use the gray color.
 
 The `pods` widget SHALL appear on the Provisioning dashboard (`web-console/provisioning-dashboard.spec.md` FR-011). The operational overview default layout and add-widgets drawer SHALL NOT offer a `pods` widget.
 
@@ -852,6 +860,14 @@ When `podPhases` is absent, `PodCapacityChart` SHALL render nothing while its wi
 - AND the chart subtitle SHALL read "of 2000 pods"
 - AND the widget title SHALL be localized "Pods"
 
+#### Scenario: WEB-OPS-17.04 -- Succeeded pods use the success color
+
+- GIVEN the `pods` metric has `podPhases: { running: 500, pending: 12, succeeded: 20, failed: 16, unknown: 3 }`
+- WHEN `PodCapacityChart` renders
+- THEN the Running and Succeeded segments SHALL use the shared success chart color
+- AND the Pending segment SHALL use the info color, the Failed segment the danger color, and the Unknown and Unused segments the gray color
+- AND no segment SHALL use the warning color
+
 #### Scenario: WEB-OPS-17.03 -- Pods widget shows capacity donut without a trend sparkline
 
 - GIVEN the `pods` metric has instant capacity and phase fields
@@ -866,7 +882,7 @@ When `podPhases` is absent, `PodCapacityChart` SHALL render nothing while its wi
 
 **Metric cards** (`MetricCard`) SHALL center a large heading with the metric value and an optional subtitle. When `trend.points` is present, a `TrendSparklineChart` SHALL render beneath the heading.
 
-**Utilization widgets** (`cpu`, `memory`) SHALL render `UtilizationCard`, which wraps `UtilizationChart` when the metric includes both `unit` and `total`. Utilization percentage SHALL be `round((value / total) * 100)`. Status icons SHALL use thresholds: warning at `>= 60%`, danger at `>= 90%`.
+**Utilization widgets** (`cpu`, `memory`) SHALL render `UtilizationCard`, which wraps `UtilizationChart` when the metric includes both `unit` and `total`. Utilization percentage SHALL be `round((value / total) * 100)`. Status icons SHALL use thresholds: warning at `>= 60%`, danger at `>= 90%`, and success below `60%`. The icon for each level SHALL come from the shared status icons (WEB-OPS-36). The utilization donut SHALL color the used share with a categorical chart color and the unused share with the gray color (WEB-OPS-36); a page SHALL NOT pass its own color. Because the fill does not change with the level, `UtilizationChart` SHALL show the level next to the donut: the shared status icon of the level, hidden from assistive technology, followed by visible localized text that names the level and the percentage (`Normal utilization: 45%`, `High utilization: 63%`, `Critical utilization: 95%`). Every widget that renders `UtilizationChart`, including the operational dashboard CPU and memory widgets and the usage dashboard sandbox utilization widget, SHALL therefore show the level inside the widget.
 
 When `trend.points` contains at least two entries, `UtilizationCard` SHALL render
 a `TrendSparklineChart` below the utilization chart with a caption matching the
@@ -886,6 +902,14 @@ count when `podPhases.failed` is non-zero.
 - THEN the utilization donut SHALL NOT render
 - AND the widget SHALL show the raw value only
 
+#### Scenario: WEB-OPS-13.02 -- Utilization level shows inside the widget
+
+- GIVEN the usage dashboard sandbox utilization metric has `value` `323` and `total` `340`
+- WHEN the sandbox utilization widget renders
+- THEN the donut SHALL color the used share with a categorical chart color
+- AND the widget SHALL show the shared danger status icon followed by the visible text `Critical utilization: 95%`
+- AND a value below `60%` SHALL show the success icon with `Normal utilization`, and a value from `60%` to below `90%` SHALL show the warning icon with `High utilization`
+
 ---
 
 ### Requirement: WEB-OPS-14 -- Localization and Accessibility
@@ -902,6 +926,39 @@ Loading states SHALL use a `Spinner` with a localized `aria-label` on the initia
 - WHEN the description paragraph renders
 - THEN it SHALL describe the current operational questions: what needs attention, whether gateways and sandboxes are healthy, and whether provisioning or capacity changed enough to investigate
 - AND the page controls SHALL provide a manual Refresh action and the selected historical range
+
+---
+
+### Requirement: WEB-OPS-36 -- Shared Status Colors and Icons
+
+Every dashboard page, widget, and chart in `packages/operational-dashboard-ui` SHALL take status icons, status colors, and chart colors from the shared status module that `packages/gateway-management-ui` exports next to `GatewayStatus` (`patterns/foundations/icon-status-tokens.md`). The operational dashboard package SHALL declare that package as a workspace dependency and SHALL import only its public exports. The package SHALL NOT keep its own status-to-icon or status-to-color map, and SHALL NOT pick a status icon in page code.
+
+- **Chart status colors.** A segment, bar, or line that shows a status SHALL use the chart status color of its appearance: success, warning, danger, info for pending and in-progress values, and the chart neutral color for unknown, inactive, unused, and neutral values. The colors are PatternFly tokens passed as CSS `var()` values.
+- **Categorical colors.** A series that is a category and not a status, such as a provider, a region, or the CPU and memory utilization fill, SHALL use the shared saturated PatternFly chart color tokens in this fixed order: blue, purple, teal, then black/neutral. Categorical colors SHALL NOT use red, yellow, green, or other status-like hues. An unknown category bucket SHALL use the chart neutral color.
+- **No hex values.** Production TypeScript and CSS in the package SHALL contain no hex color for a status, a category, or a chart, and no hex fallback.
+- **Status icons.** An icon that shows a status, such as the utilization level, a summary-row gateway status count, the attention danger icon, or the inventory exception indicator, SHALL be the shared status icon of its appearance. An icon that sits next to visible text with the same meaning SHALL be hidden from assistive technology. An indicator with no visible status text SHALL expose a localized name that states the severity and count through its `Tooltip` and button label (WEB-OPS-14).
+- **Legends.** Every colored series SHALL have a legend entry or label, so color is not the only carrier of meaning.
+
+#### Scenario: WEB-OPS-36.01 -- Charts use token colors
+
+- GIVEN the operational, provisioning, and platform inventory dashboards render with fixture metrics that include every status bucket
+- WHEN the chart color scales are inspected
+- THEN every status segment SHALL use the `var()` token of its appearance from the shared module
+- AND no chart color SHALL be a hex value
+
+#### Scenario: WEB-OPS-36.02 -- Inventory exception icons carry their meaning
+
+- GIVEN the managed cluster metric has 1 failed and 2 degraded `inventoryStatus` buckets
+- WHEN the Platform inventory exception row renders
+- THEN it SHALL show the shared danger and warning status icons
+- AND each icon SHALL have a localized accessible name that states its severity and count
+
+#### Scenario: WEB-OPS-36.03 -- The package keeps no local status map
+
+- GIVEN the package source
+- WHEN it is searched for status colors and status icon choices
+- THEN status icons and colors SHALL come only from the shared status module
+- AND no production file SHALL contain a hex color
 
 ---
 

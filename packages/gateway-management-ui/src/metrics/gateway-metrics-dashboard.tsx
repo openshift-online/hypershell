@@ -16,6 +16,8 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 
+import { chartStatusColor } from "../status/chart-colors";
+import { gatewayStatusAppearance } from "../status/status-appearance";
 import {
   fetchGatewayMetrics,
   gatewayMetricsQueryKey,
@@ -95,13 +97,13 @@ const phaseMessageKey = {
   Failed: messages.phaseFailed,
 } as const satisfies Record<keyof GatewayPhaseCounts, { id: string }>;
 
-const phaseColor: Record<keyof GatewayPhaseCounts, string> = {
-  Pending: "var(--pf-t--global--color--status--info--default)",
-  Running: "var(--pf-t--global--color--status--success--default)",
-  Provisioning: "var(--pf-t--global--color--status--info--default)",
-  Degraded: "var(--pf-t--global--color--status--warning--default)",
-  Failed: "var(--pf-t--global--color--status--danger--default)",
-};
+/**
+ * WEB-OPS-36 and `icon-status-tokens`: the phase color comes from the shared
+ * status mapping, not from a local status-to-color map.
+ */
+function phaseColor(phase: keyof GatewayPhaseCounts): string {
+  return chartStatusColor(gatewayStatusAppearance(phase));
+}
 
 function PhaseCard({
   phase,
@@ -114,7 +116,7 @@ function PhaseCard({
   return (
     <Card>
       <CardTitle>
-        <span style={{ color: phaseColor[phase] }}>
+        <span style={{ color: phaseColor(phase) }}>
           {intl.formatMessage(phaseMessageKey[phase])}
         </span>
       </CardTitle>

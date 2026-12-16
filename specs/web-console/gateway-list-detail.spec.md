@@ -93,7 +93,7 @@ The console SHALL remove the raw cluster name column. It SHALL keep the **Versio
 
 The **Sandboxes** column SHALL use each Gateway's `active_sandbox_count`. The definition SHALL be an active agent-sandbox pod in a Running or Pending phase. Terminated pods SHALL NOT count. Orphaned sandboxes (active sandbox resources in namespaces with no live Gateway) SHALL NOT be included in the count.
 
-The **Created by** column SHALL be visible only to authenticated users with the `platform:admin` role. It SHALL display the API `created_by` value and use the localized not-available fallback when `created_by` is absent. The value is a username for a human creator and the current PlatformServiceAccount name for a gateway that a PlatformServiceAccount created (`platform/data-model.spec.md`, PLAT-DATA-36). When the gateway carries `created_by_service_account_id`, the cell SHALL show the `created_by` name followed by the compact "Service account" marker of the access table (`web-console/gateway-access-management.spec.md`, WEB-ACC-02), as plain text. The marker SHALL be text that screen readers announce with the name. The console SHALL decide the marker only from `created_by_service_account_id`, never from the shape of the name. The gateway details page SHALL continue to show **Created by** to all users who can access that gateway (WEB-GLIS-09). Generic gateway-list search SHALL match the `created_by` value for platform admins.
+The **Created by** column SHALL be visible only to authenticated users with the `platform:admin` role. It SHALL display the API `created_by` value and use the localized **Unknown** value when `created_by` is absent. The value is a username for a human creator and the current PlatformServiceAccount name for a gateway that a PlatformServiceAccount created (`platform/data-model.spec.md`, PLAT-DATA-36). When the gateway carries `created_by_service_account_id`, the cell SHALL show the `created_by` name followed by the compact "Service account" marker of the access table (`web-console/gateway-access-management.spec.md`, WEB-ACC-02), as plain text. The marker SHALL be text that screen readers announce with the name. The console SHALL decide the marker only from `created_by_service_account_id`, never from the shape of the name. The gateway details page SHALL continue to show **Created by** to all users who can access that gateway (WEB-GLIS-09). Generic gateway-list search SHALL match the `created_by` value for platform admins.
 
 The **Created** column SHALL show the gateway's creation date and time from the API `created_at` value. The console SHALL format the value through its `react-intl` localization layer, in the user's locale and the browser's local time zone: the localized medium date, followed by the localized time to the second (hours, minutes, and seconds). In the `en-US` locale the value reads, for example, `Dec 16, 2026, 11:35:25 PM`. The locale, not a hard-coded pattern string, SHALL decide the order of the parts, the separators, and the 12-hour or 24-hour clock. The time is to the second because several gateways can be created on the same day, and the user must be able to tell which one is newest (`patterns/foundations/content-and-data.md`, keep precision appropriate to the user decision). The creation time records when a gateway was created; it is not a deadline or an expiry. So it is not a consequential timestamp, and the value shows the browser's local time without a time-zone name (`patterns/foundations/content-and-data.md`, UIS-I18N-03). The value SHALL be in a `<time>` element whose `dateTime` attribute holds the API `created_at` value unchanged, so the full timestamp stays machine-readable. When `created_at` is absent or does not parse as a date, the cell SHALL show the localized not-available fallback with no `<time>` element. The gateway list and the gateway details page (WEB-GLIS-09) SHALL use one shared presentation for this value, so both pages show the same text for the same gateway. The value SHALL NOT be truncated or clipped. When the column is narrow, the value MAY wrap between the date and the time.
 
@@ -125,7 +125,7 @@ Column widths SHALL be rebalanced so long values do not crowd out short values. 
 - GIVEN a user with the `platform:admin` role opens the gateway list
 - WHEN the table renders
 - THEN the **Created by** column SHALL appear and display each gateway's `created_by` value
-- AND a gateway without `created_by` SHALL display the localized not-available fallback
+- AND a gateway without `created_by` SHALL display the localized **Unknown** value
 
 - GIVEN a user without the `platform:admin` role opens the gateway list
 - WHEN the table renders
@@ -411,7 +411,7 @@ The card SHALL use PatternFly vertical description lists, with the label above t
 - GIVEN the platform service account `fleet-bot` created gw-1, so gw-1 has `created_by` `fleet-bot` and a `created_by_service_account_id`
 - WHEN any user who can access gw-1 opens the Details tab
 - THEN **Created by** SHALL show `fleet-bot` followed by a compact "Service account" label
-- AND when `created_by` is absent, **Created by** SHALL show the localized not-available fallback with no label
+- AND when `created_by` is absent, **Created by** SHALL show the localized **Unknown** value with no label
 
 #### Scenario: WEB-GLIS-09.05 -- Created shows the same date and time as the gateway list
 
@@ -1168,7 +1168,7 @@ The gateway management UI package SHALL include unit/component tests (running th
 - Tab loading, refresh scoping, and stale cache behavior
 - Probe emission (one started + one terminal per operation)
 
-The production API adapter SHALL have contract tests mapping the gateway endpoints and their error codes to domain types. Storybook/fixtures SHALL include gateway list and detail examples with all states (provisioning, running, degraded, attention), and a gateway created by a platform service account in both the gateway list and the Details tab.
+The production API adapter SHALL have contract tests mapping the gateway endpoints and their error codes to domain types. Storybook/fixtures SHALL include gateway list and detail examples with all states (provisioning, running, degraded, attention), and a gateway created by a platform service account in both the gateway list and the Details tab. The production Storybook stories SHALL also cover every page-level state (`patterns/foundations/state-coverage.md`): for the gateway list, Loading, Recoverable error, Denied (WEB-GLIS-30), and Empty (WEB-GLIS-31); for the gateway detail, Loading, Recoverable error, Denied, and Not found (WEB-GLIS-30).
 
 The production pages SHALL keep their established icon choices, descriptions, card hierarchy, spacing, responsive stacking, and PatternFly dark-mode chart text treatment. Changing them is a spec change.
 
@@ -1343,6 +1343,7 @@ Every copyable command that the gateway management UI package shows SHALL use th
 `CommandBlock` SHALL follow the `command-output` state contract:
 
 - It SHALL show the command with shell syntax highlighting. Until the highlighting is ready, it SHALL show the same command as plain text. Both forms SHALL contain the same characters and line breaks.
+- Its highlighting colors SHALL be PatternFly palette tokens (`--pf-t--color--*`), with one light-theme and one dark-theme token for each highlighter color, each chosen to meet AA contrast on the code block background of its theme. The stylesheet SHALL contain no hex color (RD-013).
 - Its copy action SHALL copy exactly the command that is shown, with any edited value slots resolved.
 - **Copy success:** the copy action SHALL show visible success feedback, and a polite live region SHALL announce it. The feedback SHALL clear by itself.
 - **Copy failure:** when the clipboard write fails, an inline danger alert SHALL appear below the command and a live region SHALL announce it. The alert SHALL say that the copy failed and tell the user to select and copy the command manually or to try again. The command SHALL stay visible and selectable. The alert SHALL stay until the next copy attempt. A copy that does not succeed SHALL NOT show success feedback.
@@ -1500,6 +1501,13 @@ The alert SHALL use the alert role, and focus SHALL NOT move to it (`patterns/er
 - WHEN the gateway list page renders
 - THEN a spinner with a localized accessible label SHALL be shown in place of the table
 - AND the page heading and the **Provision gateway** action SHALL be visible
+
+#### Scenario: WEB-GLIS-30.08 -- Every load state has a story
+
+- GIVEN the production gateway list and gateway detail Storybook stories
+- WHEN a reviewer opens them
+- THEN the gateway list SHALL have Loading, Recoverable error, Denied, and Empty stories
+- AND the gateway detail SHALL have Loading, Recoverable error, Denied, and Not found stories
 
 ---
 
