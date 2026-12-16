@@ -104,6 +104,9 @@ class DetectComponentsTest(unittest.TestCase):
                 {'web_console', 'gateway_management_ui', 'operational_dashboard_ui'},
             'scripts/generate-cli.sh': {'cli', 'control_plane', 'agents'},
             'components/sdk-typescript/src/client.ts': {'sdk_typescript', 'web_console'},
+            # The shared registration guidance golden cases (PLAT-DATA-45.07).
+            'tests/fixtures/registration-guidance/golden.json':
+                {'api_server', 'cli', 'web_console'},
         }
         for path, expected in cases.items():
             with self.subTest(path=path):

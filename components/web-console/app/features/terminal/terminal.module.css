@@ -179,6 +179,23 @@
   font-family: var(--pf-t--global--font--family--mono);
 }
 
+/* Here-document lines waiting above the input (WEB-TERM-15). A long body
+ * scrolls inside the block, so the input stays in view. */
+.pendingBlock {
+  color: var(--pf-t--global--text--color--regular);
+  font-family: var(--pf-t--global--font--family--mono);
+  font-size: var(--pf-t--global--font--size--body--sm);
+  margin-block-end: var(--pf-t--global--spacer--xs);
+  max-block-size: 10lh;
+  overflow: auto;
+}
+
+.pendingBlock:focus-visible {
+  outline: var(--pf-t--global--border--width--strong) solid
+    var(--pf-t--global--border--color--clicked);
+  outline-offset: calc(var(--pf-t--global--border--width--strong) * -1);
+}
+
 .hint {
   color: var(--pf-t--global--text--color--subtle);
   font-size: var(--pf-t--global--font--size--body--sm);

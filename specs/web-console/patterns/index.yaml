@@ -199,7 +199,8 @@ patterns:
         use: destructive-action
   - id: permission-gate
     path: patterns/permission-gate.md
-    status: candidate
+    status: approved
+    story: Production/Shell/Permission gate
     tags: [permissions, access, gate, empty-state]
     intent: Learn that a whole route needs sign-in or an administrative role.
     use_when: An entire route requires authentication or an administrative role before any content loads.
@@ -304,15 +305,16 @@ patterns:
   - id: command-output
     path: patterns/command-output.md
     status: approved
-    story: Mockups/Gateways/Gateway list
+    story: Production/Gateways/Gateway detail
     tags: [command, cli, copy, code]
     intent: Copy one command to run outside the console.
-    use_when: The UI gives the user a single command to run outside the web console.
+    use_when: The UI gives the user a single command to run outside the web console, including each copyable command in a docs page or runbook.
     not_when:
       - when: Several commands must run in order
         use: command-steps
       - when: A safe in-product action can complete the task
-      - when: Static documentation examples (use ordinary code formatting)
+      - when: A static code example in prose that the user does not copy and run (use ordinary code formatting)
+      - when: Copying a single value that is not a command, such as a client ID or endpoint (use read-only PatternFly ClipboardCopy with labels that name the value and its object)
   - id: command-steps
     path: patterns/command-steps.md
     status: approved
@@ -322,6 +324,8 @@ patterns:
     use_when: Users must run several commands in order outside the web console.
     not_when:
       - when: A single copyable command
+        use: command-output
+      - when: An in-product documentation page or runbook article (each copyable command in it uses command-output)
         use: command-output
   - id: one-time-secret
     path: patterns/one-time-secret.md

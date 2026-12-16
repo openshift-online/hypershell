@@ -23,6 +23,7 @@ func providerSpecToProto(ps *ProviderSpec) *pb.ProviderSpec {
 		Profile:         ps.Profile,
 		RepositoryId:    ps.RepositoryId,
 		SourceCommitSha: ps.SourceCommitSha,
+		SourcePath:      ps.SourcePath,
 		Status:          ps.Status,
 	}
 }

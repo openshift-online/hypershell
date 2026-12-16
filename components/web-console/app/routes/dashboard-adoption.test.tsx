@@ -51,7 +51,7 @@ describe("DashboardAdoptionRoute", () => {
   });
 
   // Verifies: ADO-DASH-01
-  it("shows access denied for an authenticated non-admin", async () => {
+  it("shows the No role state for an authenticated non-admin", async () => {
     getSessionMock.mockReturnValue({
       data: {
         authenticated: true,
@@ -64,7 +64,9 @@ describe("DashboardAdoptionRoute", () => {
     renderRoute();
 
     expect(
-      await screen.findByRole("heading", { name: "Access denied" }),
+      await screen.findByRole("heading", {
+        name: "You don't have access to the Adoption dashboard",
+      }),
     ).toBeTruthy();
     expect(screen.queryByTestId("adoption-page")).toBeNull();
   });

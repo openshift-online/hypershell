@@ -576,6 +576,11 @@ func extractResourceInfoFromRoute(r *http.Request) (resource string, resourceID 
 		// read (PLAT-PGP-24, SEC-RBAC-30/31), not a kind of its own.
 		return "platform_gateway_policies", "enforcement_impact"
 	}
+	if strings.HasSuffix(pathTemplate, "/ci_trusts/options") {
+		// The CI trust options of a gateway are a ci_trusts read (PLAT-CITR-27),
+		// not a kind of its own.
+		return "ci_trusts", "options"
+	}
 	if strings.HasSuffix(pathTemplate, "/gateways/placement-availability") {
 		return "gateway_placement_availability", ""
 	}
@@ -750,6 +755,14 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 			// per-gateway read access on reads. A bare gateway:creator with no
 			// binding on the referenced gateway is admitted here but rejected
 			// in-handler.
+			//
+			// The CI trust options of a gateway (PLAT-CITR-27) are admitted for
+			// every authenticated caller: the handler answers a caller who may not
+			// read the gateway with the same 404 as for an unknown gateway
+			// (SEC-RBAC-10), which a 403 here would break.
+			if method == http.MethodGet && resourceID == "options" {
+				return true
+			}
 			return hasAnyGatewayBinding(bindings) || hasGatewayCreator(bindings) || hasPlatformAdmin(bindings)
 		case "repositories":
 			// A Repository delete does not require gateway:creator: the owners
@@ -783,7 +796,10 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 		if method == http.MethodGet {
 			// dashboard:viewer reads ManagedClusters for the dashboard's
 			// platform overview (SEC-RBAC-37); it gains no write.
-			return hasDashboardInventoryAccess(bindings, jwtRoles) || hasDashboardViewer(bindings)
+			// fleet:reader reads them so the outside prober can attribute each
+			// gateway to its managed cluster (SEC-RBAC-29, OBS-PRB-02); it gains
+			// no write.
+			return hasDashboardInventoryAccess(bindings, jwtRoles) || hasDashboardViewer(bindings) || hasFleetReader(bindings)
 		}
 		return hasPlatformAdmin(bindings)
 	}
@@ -809,7 +825,7 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 		// items array when there are none. Requiring a RoleBinding here
 		// 403s any caller without gateway:creator or a per-gateway binding
 		// (for example a developer whose Keycloak roles grant neither), and
-		// the web console shows "Gateways could not be loaded".
+		// the web console shows "Couldn't load gateways".
 		if method == http.MethodGet {
 			return true
 		}

@@ -156,8 +156,8 @@ func (d importDao) replaceDeclared(ctx context.Context, account *PlatformService
 	err := d.session(ctx).Transaction(func(tx *gorm.DB) error {
 		err := tx.Model(&PlatformServiceAccount{}).Where("id = ?", account.ID).Updates(map[string]any{
 			"description": account.Description, "cost_center": account.CostCenter,
-			"source_commit_sha": account.SourceCommitSha,
-			"generation":        gorm.Expr("generation + 1"), "updated_at": time.Now().UTC(),
+			"source_commit_sha": account.SourceCommitSha, "source_path": account.SourcePath,
+			"generation": gorm.Expr("generation + 1"), "updated_at": time.Now().UTC(),
 		}).Error
 		if err != nil {
 			return fmt.Errorf("save account: %w", err)
@@ -185,17 +185,18 @@ func (d importDao) replaceDeclared(ctx context.Context, account *PlatformService
 	return publishImported(ctx, d.events, account, api.UpdateEventType)
 }
 
-// setSourceCommit records the import source commit of an imported account
-// whose declared state is unchanged (PLAT-DATA-11). The source commit is not a
+// setSource records the import source commit and source path of an imported
+// account whose declared state is unchanged (PLAT-DATA-11). Neither is a
 // declared field, so the generation is not incremented (PLAT-PSA-29).
-func (d importDao) setSourceCommit(ctx context.Context, account *PlatformServiceAccount, commit *string) error {
+func (d importDao) setSource(ctx context.Context, account *PlatformServiceAccount, commit, sourcePath *string) error {
 	err := d.session(ctx).Model(&PlatformServiceAccount{}).Where("id = ?", account.ID).Updates(map[string]any{
-		"source_commit_sha": commit, "updated_at": time.Now().UTC(),
+		"source_commit_sha": commit, "source_path": sourcePath, "updated_at": time.Now().UTC(),
 	}).Error
 	if err != nil {
-		return fmt.Errorf("save account source commit: %w", err)
+		return fmt.Errorf("save account source commit and path: %w", err)
 	}
 	account.SourceCommitSha = commit
+	account.SourcePath = sourcePath
 	return publishImported(ctx, d.events, account, api.UpdateEventType)
 }
 

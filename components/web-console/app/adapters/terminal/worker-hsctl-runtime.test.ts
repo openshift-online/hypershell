@@ -118,6 +118,16 @@ describe("worker hsctl runtime", () => {
       stderr: "",
       stdout: "NAME\n",
     });
+
+    // Only a command with a here-document posts a stdin field (WEB-TERM-15).
+    void runtime.run(["apply", "-f", "-"], "kind: Repository\n");
+    await Promise.resolve();
+    expect(workers[0]?.messages[2]).toEqual({
+      argv: ["apply", "-f", "-"],
+      id: 2,
+      stdin: "kind: Repository\n",
+      type: "run",
+    });
   });
 
   // Verifies: WEB-TERM-05.01

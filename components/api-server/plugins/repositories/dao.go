@@ -2,8 +2,10 @@ package repositories
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -39,11 +41,45 @@ type RepositoryDao interface {
 	Delete(ctx context.Context, id string) error
 	FindByIDs(ctx context.Context, ids []string) (RepositoryList, error)
 	All(ctx context.Context) (RepositoryList, error)
+	// VisibleIDs returns the ids of the live Repositories that are visible
+	// to the user username without platform:admin: the user is the
+	// registrant or one element of owners, both compared exactly
+	// (PLAT-DATA-41, "Visible registrations"). An empty username sees none.
+	VisibleIDs(ctx context.Context, username string) ([]string, error)
 	// SecretSourceExists reports whether a live SecretSource with the given id exists.
 	SecretSourceExists(ctx context.Context, secretSourceID string) (bool, error)
-	// ReferencingAgentRuntimeIDs returns the ids of live AgentRuntimes that
-	// reference the given repository via repository_id.
-	ReferencingAgentRuntimeIDs(ctx context.Context, repositoryID string) ([]string, error)
+	// ReferencingAgentRuntimes returns the id and name of each live
+	// AgentRuntime that references the given repository via repository_id,
+	// in ascending order of name.
+	ReferencingAgentRuntimes(ctx context.Context, repositoryID string) ([]NamedResource, error)
+	// ImportedResources returns every live resource that a delete of the
+	// repository removes (PLAT-DATA-46): its repository_id names the
+	// repository, of each importable Kind other than AgentRuntime.
+	ImportedResources(ctx context.Context, repositoryID string) ([]ImportedResource, error)
+	// SoleGatewayOwners returns each imported PlatformServiceAccount of the
+	// repository that is the only gateway:owner of one or more gateways, with
+	// the number of those gateways, in ascending order of name (PLAT-PSA-13).
+	SoleGatewayOwners(ctx context.Context, repositoryID string) ([]SoleOwnerAccount, error)
+	// RegisteredCITrustCount counts the live CITrusts that the repository did
+	// not import and whose registered_repository_id names it.
+	RegisteredCITrustCount(ctx context.Context, repositoryID string) (int64, error)
+	// DeleteImpactSummary is what a delete of the repository removes, and
+	// what would refuse it, for a read: counts, and at most refusalListLimit
+	// names of each list, so the read does not grow with the number of
+	// imported resources (PLAT-DATA-46, "What a delete removes"). Resources
+	// is nil.
+	DeleteImpactSummary(ctx context.Context, repositoryID string) (*DeleteImpact, error)
+	// LockForDelete takes the import lock of the repository exclusively in
+	// the transaction of ctx, until it ends (PLAT-DATA-46, "Import writes").
+	// It does not wait: when another delete holds the lock it returns
+	// errDeleteInProgress.
+	LockForDelete(ctx context.Context, id string) error
+	// GetForUpdate is Get with a row lock held until the transaction ends.
+	GetForUpdate(ctx context.Context, id string) (*Repository, error)
+	// LockForImportWrite takes the import lock of the repository shared in
+	// the transaction of ctx, until it ends, so the write waits for a delete
+	// that runs and a delete waits for the write.
+	LockForImportWrite(ctx context.Context, id string) error
 	// CreateWithUniqueURL inserts repository unless a live Verified Repository
 	// names the same repository (PLAT-DATA-10, "Unique among Verified
 	// registrations"); on a match it returns ErrURLConflict and writes nothing.
@@ -185,6 +221,40 @@ func (d *sqlRepositoryDao) All(ctx context.Context) (RepositoryList, error) {
 	return items, nil
 }
 
+func (d *sqlRepositoryDao) VisibleIDs(ctx context.Context, username string) ([]string, error) {
+	if username == "" {
+		return []string{}, nil
+	}
+	// owners is stored as the JSON array that json.Marshal writes
+	// (ApplyObservation). The LIKE on the JSON string of the username only
+	// narrows the candidates in the database; the exact element match is
+	// done below on the parsed list, so the owner "bobby" never matches the
+	// user "bob", and a value that the LIKE pattern misses cannot be an owner.
+	encoded, err := json.Marshal(username)
+	if err != nil {
+		return nil, fmt.Errorf("encode username: %w", err)
+	}
+	g2 := (*d.sessionFactory).New(ctx)
+	var rows []Repository
+	if err := g2.Select("id", "registrant", "owners").
+		Where("registrant = ? OR owners LIKE ? ESCAPE '\\'", username, "%"+escapeLike(string(encoded))+"%").
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(rows))
+	for i := range rows {
+		if visibleWithoutAdmin(username, &rows[i]) {
+			ids = append(ids, rows[i].ID)
+		}
+	}
+	return ids, nil
+}
+
+// escapeLike escapes the LIKE wildcards and the escape character of s.
+func escapeLike(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+}
+
 func (d *sqlRepositoryDao) SecretSourceExists(ctx context.Context, secretSourceID string) (bool, error) {
 	g2 := (*d.sessionFactory).New(ctx)
 	var count int64
@@ -194,17 +264,6 @@ func (d *sqlRepositoryDao) SecretSourceExists(ctx context.Context, secretSourceI
 		return false, err
 	}
 	return count > 0, nil
-}
-
-func (d *sqlRepositoryDao) ReferencingAgentRuntimeIDs(ctx context.Context, repositoryID string) ([]string, error) {
-	g2 := (*d.sessionFactory).New(ctx)
-	var ids []string
-	if err := g2.Table("agent_runtimes").
-		Where("repository_id = ? AND deleted_at IS NULL", repositoryID).
-		Pluck("id", &ids).Error; err != nil {
-		return nil, err
-	}
-	return ids, nil
 }
 
 func (d *sqlRepositoryDao) Registrations(ctx context.Context) ([]repoverify.Registration, error) {
@@ -317,7 +376,8 @@ var verificationColumns = []string{
 	"verification_state", "verification_reason", "owners", "forge_repository_id",
 	"forge_owner_id", "forge_full_name", "forge_default_branch", "verified_at",
 	"verified_commit_sha", "pull_request_number", "pull_request_url", "pull_request_title",
-	"pull_request_author", "updated_at",
+	"pull_request_author", "last_checked_at", "last_check_reason", "last_check_message",
+	"verification_request_answered_at", "updated_at",
 }
 
 func (d *sqlRepositoryDao) ApplyObservation(ctx context.Context, id string, apply ObservationApply) (ObservationResult, error) {

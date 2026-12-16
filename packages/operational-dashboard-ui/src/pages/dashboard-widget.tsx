@@ -33,9 +33,17 @@ import {
   TrendUpIcon,
 } from "@patternfly/react-icons";
 import type { PropsWithChildren, ReactNode } from "react";
-import { FormattedMessage, useIntl, type IntlShape } from "react-intl";
+import {
+  FormattedMessage,
+  useIntl,
+  type IntlShape,
+  type MessageDescriptor,
+} from "react-intl";
 
-import type { OperationalMetric } from "../application/dashboard-types";
+import type {
+  DashboardMetricUnavailableReason,
+  OperationalMetric,
+} from "../application/dashboard-types";
 import {
   getMetricTrendChange,
   type MetricTrendChange,
@@ -106,7 +114,20 @@ export function DashboardWidgetContent({
   );
 }
 
-export function DashboardMetricUnavailable() {
+export type { DashboardMetricUnavailableReason };
+
+const METRIC_UNAVAILABLE_BODY_MESSAGES = {
+  "load-failed": messages.metricUnavailableLoadFailedBody,
+  "no-data": messages.metricUnavailableNoDataBody,
+  "not-configured": messages.metricUnavailableNotConfiguredBody,
+} as const satisfies Record<
+  DashboardMetricUnavailableReason,
+  MessageDescriptor
+>;
+
+export function DashboardMetricUnavailable({
+  reason,
+}: Readonly<{ reason: DashboardMetricUnavailableReason }>) {
   return (
     <Bullseye>
       <EmptyState headingLevel="h3" variant={EmptyStateVariant.sm}>
@@ -114,7 +135,7 @@ export function DashboardMetricUnavailable() {
           <FormattedMessage {...messages.metricUnavailableTitle} />
         </Title>
         <EmptyStateBody>
-          <FormattedMessage {...messages.metricUnavailableBody} />
+          <FormattedMessage {...METRIC_UNAVAILABLE_BODY_MESSAGES[reason]} />
         </EmptyStateBody>
       </EmptyState>
     </Bullseye>
@@ -601,7 +622,7 @@ export function CertificateHealthCard({
   const intl = useIntl();
 
   if (!health) {
-    return <DashboardMetricUnavailable />;
+    return <DashboardMetricUnavailable reason="no-data" />;
   }
 
   return (

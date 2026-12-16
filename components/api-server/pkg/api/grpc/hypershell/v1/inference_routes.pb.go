@@ -43,8 +43,15 @@ type InferenceRoute struct {
 	// x-hypershell-import-commit-sha metadata of an import write, never from a
 	// request body. Empty for a resource created through the REST API.
 	SourceCommitSha *string `protobuf:"bytes,7,opt,name=source_commit_sha,json=sourceCommitSha,proto3,oneof" json:"source_commit_sha,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// source_path is the path, relative to the repository root, of the file that
+	// declared the resource at source_commit_sha (data-model.spec.md PLAT-DATA-11,
+	// "Source path"). Read-only: the API server sets it only from the source_path of
+	// an import create or update, never from a REST body. Empty for a resource
+	// created through the REST API and for an imported resource that no file of the
+	// repository declares (a remote base or a generator).
+	SourcePath    *string `protobuf:"bytes,8,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *InferenceRoute) Reset() {
@@ -122,6 +129,13 @@ func (x *InferenceRoute) GetName() string {
 func (x *InferenceRoute) GetSourceCommitSha() string {
 	if x != nil && x.SourceCommitSha != nil {
 		return *x.SourceCommitSha
+	}
+	return ""
+}
+
+func (x *InferenceRoute) GetSourcePath() string {
+	if x != nil && x.SourcePath != nil {
+		return *x.SourcePath
 	}
 	return ""
 }
@@ -220,8 +234,12 @@ type CreateInferenceRouteRequest struct {
 	ProviderBindingId string                 `protobuf:"bytes,2,opt,name=provider_binding_id,json=providerBindingId,proto3" json:"provider_binding_id,omitempty"`
 	Model             string                 `protobuf:"bytes,3,opt,name=model,proto3" json:"model,omitempty"`
 	RepositoryId      *string                `protobuf:"bytes,4,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// source_path is the repository-relative path of the file that declared the
+	// resource (data-model.spec.md PLAT-DATA-11, "Source path"). The API server
+	// stores it only for an import write and ignores it on any other write.
+	SourcePath    *string `protobuf:"bytes,5,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateInferenceRouteRequest) Reset() {
@@ -278,6 +296,13 @@ func (x *CreateInferenceRouteRequest) GetModel() string {
 func (x *CreateInferenceRouteRequest) GetRepositoryId() string {
 	if x != nil && x.RepositoryId != nil {
 		return *x.RepositoryId
+	}
+	return ""
+}
+
+func (x *CreateInferenceRouteRequest) GetSourcePath() string {
+	if x != nil && x.SourcePath != nil {
+		return *x.SourcePath
 	}
 	return ""
 }
@@ -610,7 +635,7 @@ var File_hypershell_v1_inference_routes_proto protoreflect.FileDescriptor
 
 const file_hypershell_v1_inference_routes_proto_rawDesc = "" +
 	"\n" +
-	"$hypershell/v1/inference_routes.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\xcc\x02\n" +
+	"$hypershell/v1/inference_routes.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\x82\x03\n" +
 	"\x0eInferenceRoute\x12:\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12!\n" +
 	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12.\n" +
@@ -618,19 +643,25 @@ const file_hypershell_v1_inference_routes_proto_rawDesc = "" +
 	"\x05model\x18\x04 \x01(\tR\x05model\x12(\n" +
 	"\rrepository_id\x18\x05 \x01(\tH\x00R\frepositoryId\x88\x01\x01\x12\x12\n" +
 	"\x04name\x18\x06 \x01(\tR\x04name\x12/\n" +
-	"\x11source_commit_sha\x18\a \x01(\tH\x01R\x0fsourceCommitSha\x88\x01\x01B\x10\n" +
+	"\x11source_commit_sha\x18\a \x01(\tH\x01R\x0fsourceCommitSha\x88\x01\x01\x12$\n" +
+	"\vsource_path\x18\b \x01(\tH\x02R\n" +
+	"sourcePath\x88\x01\x01B\x10\n" +
 	"\x0e_repository_idB\x14\n" +
-	"\x12_source_commit_sha\"*\n" +
+	"\x12_source_commit_shaB\x0e\n" +
+	"\f_source_path\"*\n" +
 	"\x18GetInferenceRouteRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"c\n" +
 	"\x19GetInferenceRouteResponse\x12F\n" +
-	"\x0finference_route\x18\x01 \x01(\v2\x1d.hypershell.v1.InferenceRouteR\x0einferenceRoute\"\xc2\x01\n" +
+	"\x0finference_route\x18\x01 \x01(\v2\x1d.hypershell.v1.InferenceRouteR\x0einferenceRoute\"\xf8\x01\n" +
 	"\x1bCreateInferenceRouteRequest\x12!\n" +
 	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12.\n" +
 	"\x13provider_binding_id\x18\x02 \x01(\tR\x11providerBindingId\x12\x14\n" +
 	"\x05model\x18\x03 \x01(\tR\x05model\x12(\n" +
-	"\rrepository_id\x18\x04 \x01(\tH\x00R\frepositoryId\x88\x01\x01B\x10\n" +
-	"\x0e_repository_id\"f\n" +
+	"\rrepository_id\x18\x04 \x01(\tH\x00R\frepositoryId\x88\x01\x01\x12$\n" +
+	"\vsource_path\x18\x05 \x01(\tH\x01R\n" +
+	"sourcePath\x88\x01\x01B\x10\n" +
+	"\x0e_repository_idB\x0e\n" +
+	"\f_source_path\"f\n" +
 	"\x1cCreateInferenceRouteResponse\x12F\n" +
 	"\x0finference_route\x18\x01 \x01(\v2\x1d.hypershell.v1.InferenceRouteR\x0einferenceRoute\"-\n" +
 	"\x1bDeleteInferenceRouteRequest\x12\x0e\n" +

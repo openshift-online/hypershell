@@ -27,9 +27,20 @@ type accessRow struct {
 	ServiceAccountID *string `gorm:"column:service_account_id"`
 	// ClientID is the stored client ID of that PlatformServiceAccount.
 	ClientID *string `gorm:"column:client_id"`
+	// ServiceAccountSubject is the stored OIDC subject of that
+	// PlatformServiceAccount. The list reads it in the same query, so the
+	// subjects of all account rows cost one statement (GTW-ACC-17).
+	ServiceAccountSubject *string `gorm:"column:service_account_subject"`
 	// CanViewServiceAccount tells whether the caller may read that
 	// PlatformServiceAccount under PLAT-PSA-06. It is NULL for people.
 	CanViewServiceAccount *bool `gorm:"column:can_view_service_account"`
+	// DefaultWorkspaceStatus, DefaultWorkspaceReason, and
+	// DefaultWorkspaceMessage are the tracked default-workspace membership of
+	// the grant. They are NULL when HyperShell tracks none (GTW-ACC-19). The
+	// list reads them in the same query (GTW-ACC-17).
+	DefaultWorkspaceStatus  *string `gorm:"column:default_workspace_status"`
+	DefaultWorkspaceReason  *string `gorm:"column:default_workspace_reason"`
+	DefaultWorkspaceMessage *string `gorm:"column:default_workspace_message"`
 }
 
 // accessViewer is the caller an access row is computed for. The
@@ -57,7 +68,13 @@ const shownName = "COALESCE(psa.name, u.name)"
 
 // accessColumns selects one enriched access row.
 const accessColumns = "rb.id AS role_binding_id, rb.user_id AS user_id, u.username AS username, " + shownName + " AS name, " +
-	"u.email AS email, r.name AS role_name, rb.created_at AS granted_at, psa.id AS service_account_id, psa.keycloak_client_id AS client_id"
+	"u.email AS email, r.name AS role_name, rb.created_at AS granted_at, psa.id AS service_account_id, psa.keycloak_client_id AS client_id, " +
+	"psa.subject AS service_account_subject, dwm.status AS default_workspace_status, " +
+	"dwm.reason_code AS default_workspace_reason, dwm.reason_message AS default_workspace_message"
+
+// defaultWorkspaceJoin adds the tracked default-workspace membership of each
+// grant. The unique index on (gateway_id, user_id) keeps one row per grant.
+const defaultWorkspaceJoin = "LEFT JOIN default_workspace_memberships dwm ON dwm.gateway_id = rb.gateway_id AND dwm.user_id = rb.user_id"
 
 // canViewServiceAccountColumn computes, in the list query itself, whether the
 // viewer may read the row's PlatformServiceAccount: a platform:admin, an owner
@@ -95,6 +112,7 @@ func (d *dao) filtered(ctx context.Context, gatewayID string, opts ListOptions) 
 		Joins("JOIN roles r ON r.id = rb.role_id AND r.deleted_at IS NULL").
 		Joins("JOIN users u ON u.id = rb.user_id AND u.deleted_at IS NULL").
 		Joins("LEFT JOIN platform_service_accounts psa ON psa.user_id = rb.user_id AND psa.deleted_at IS NULL").
+		Joins(defaultWorkspaceJoin).
 		Where("rb.gateway_id = ? AND rb.scope = ? AND rb.deleted_at IS NULL", gatewayID, roleBindings.ScopeGateway)
 
 	if roleName := tierToRoleName(opts.Role); roleName != "" {
@@ -156,6 +174,7 @@ func (d *dao) getForUser(ctx context.Context, gatewayID, userID string, viewer a
 		Joins("JOIN roles r ON r.id = rb.role_id AND r.deleted_at IS NULL").
 		Joins("JOIN users u ON u.id = rb.user_id AND u.deleted_at IS NULL").
 		Joins("LEFT JOIN platform_service_accounts psa ON psa.user_id = rb.user_id AND psa.deleted_at IS NULL").
+		Joins(defaultWorkspaceJoin).
 		Where("rb.gateway_id = ? AND rb.scope = ? AND rb.user_id = ? AND rb.deleted_at IS NULL", gatewayID, roleBindings.ScopeGateway, userID)
 	err := selectAccessRow(q, viewer).
 		Order("rb.created_at ASC").

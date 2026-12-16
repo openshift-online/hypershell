@@ -36,7 +36,13 @@
 > 4. Delete the `platform:admin` challenge visibility for a registration with no
 >    registrant, and the `legacy` import of a duplicate that is not the import holder,
 >    in the API server. Delete the reference to PLAT-DATT-01 in PLAT-DATA-44.
-> 5. Run `make check`. It fails on every `Verifies:` marker that still names a
+> 5. Delete the signed-in user fallback of PLAT-DATA-45 ("Owners of the entry") and
+>    the Hidden guidance kind for a missing username in
+>    `hsctl-repository-verification.spec.md` (CLI-RVER-01) and
+>    `web-console/repository-registrations.spec.md` (WEB-REPO-06), with their golden
+>    cases in `tests/fixtures/registration-guidance/golden.json` and the code in
+>    `hsctl` and the web console. Only a registration with no registrant needs them.
+> 6. Run `make check`. It fails on every `Verifies:` marker that still names a
 >    `PLAT-DATT` ID. Delete those test cases and the ID from each marker.
 
 ---
@@ -113,7 +119,7 @@ is not the rollout path.
 - GIVEN the `Pending` `Repository` R1 with an empty `registrant` and empty `owners`
 - WHEN a `platform:admin` gets R1, and user-b, a `gateway:creator`, gets R1
 - THEN the response to the `platform:admin` SHALL carry the `challenge` of R1
-- AND the response to user-b SHALL NOT carry it
+- AND user-b SHALL get `404 Not Found`, because R1 is visible only to a `platform:admin` (`data-model.spec.md`, PLAT-DATA-41, "Visible registrations")
 - AND after a matching observation makes R1 `Verified` with `owners` `[maint-1]`, the response to the `platform:admin` SHALL NOT carry the `challenge` (PLAT-DATA-41)
 
 #### Scenario: PLAT-DATT-01.03 -- A duplicate from before the unique-URL rule keeps its import in observe

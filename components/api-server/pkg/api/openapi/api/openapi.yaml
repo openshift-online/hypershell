@@ -4030,13 +4030,23 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
-          description: Repository is still referenced by one or more AgentRuntimes
+          description: "The delete is refused and nothing changed (PLAT-DATA-46):\
+            \ an AgentRuntime references the repository, or an imported PlatformServiceAccount\
+            \ is the only owner of a gateway. The reason starts with repository_in_use:"
         "500":
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
           description: Unexpected error occurred
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: "The removal of an imported resource failed or is pending;\
+            \ the repository and every imported resource not removed yet are kept\
+            \ (PLAT-DATA-46). The reason starts with repository_delete_incomplete:"
       security:
       - Bearer: []
       summary: Delete a repository
@@ -5052,6 +5062,51 @@ paths:
       security:
       - Bearer: []
       summary: Create a CI trust linking a CI provider to a gateway
+  /api/hypershell/ext/ci_trusts/options:
+    get:
+      description: Returns the facts that a client needs to show and create the CITrust
+        records of one gateway (PLAT-CITR-27). Answered only for a caller who may
+        read the gateway's CITrust records; every other caller and an unknown gateway
+        get 404.
+      operationId: getCITrustOptions
+      parameters:
+      - description: The gateway whose CI trust options are returned
+        in: query
+        name: gateway_id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CITrustOptions"
+          description: CI trust options
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: gateway_id is missing
+        "401":
+          description: Access token is missing or invalid
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: The gateway does not exist or the caller may not read its CI
+            trusts
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unexpected error occurred
+      security:
+      - Bearer: []
+      summary: CI trust options of a gateway
   /api/hypershell/ext/ci_trusts/{id}:
     delete:
       operationId: deleteCITrust
@@ -6500,6 +6555,17 @@ components:
             nullable: true
             readOnly: true
             type: string
+          source_path:
+            description: "The path, relative to the repository root, of the file that\
+              \ declared this resource at source_commit_sha (PLAT-DATA-11, \"Source\
+              \ path\"). Empty for an imported resource that no file of the repository\
+              \ declares (a remote base or a generator), and null for a resource created\
+              \ directly through the REST API or hsctl apply. Set server-side only\
+              \ by an import write; read-only in the client contract. A REST value\
+              \ is ignored."
+            nullable: true
+            readOnly: true
+            type: string
           can_delete:
             description: Whether the authenticated caller is authorized to delete
               this gateway (gateway owner or platform admin). Advertised so clients
@@ -6563,6 +6629,7 @@ components:
         namespace: namespace
         created_by_service_account_id: created_by_service_account_id
         source_commit_sha: source_commit_sha
+        source_path: source_path
         status: status
     GatewayList:
       allOf:
@@ -6637,6 +6704,7 @@ components:
           namespace: namespace
           created_by_service_account_id: created_by_service_account_id
           source_commit_sha: source_commit_sha
+          source_path: source_path
           status: status
         - deployed_bundle: deployed_bundle
           server_dns_names:
@@ -6681,6 +6749,7 @@ components:
           namespace: namespace
           created_by_service_account_id: created_by_service_account_id
           source_commit_sha: source_commit_sha
+          source_path: source_path
           status: status
         has_other_owned_gateways: true
     GatewayPatchRequest:
@@ -6793,8 +6862,9 @@ components:
           type: string
         skip_default_workspace_bootstrap:
           default: false
-          description: Skip adding an openshell-user service account to the gateway's
-            OpenShell default workspace
+          description: "Skip adding an openshell-user service account to the gateway's\
+            \ OpenShell default workspace. Without it, the account is added in the\
+            \ background after it is created; default_workspace reports the progress"
           type: boolean
       required:
       - name
@@ -6818,6 +6888,10 @@ components:
         - workspaces
         - workspaces
         last_error: last_error
+        default_workspace:
+          reason: reason
+          message: message
+          status: pending
         status: provisioning
       properties:
         id:
@@ -6849,6 +6923,8 @@ components:
           items:
             type: string
           type: array
+        default_workspace:
+          $ref: "#/components/schemas/OpenShellGatewayServiceAccountDefaultWorkspace"
         expires_at:
           format: date-time
           type: string
@@ -6973,6 +7049,33 @@ components:
       - issuer
       - token_endpoint
       type: object
+    OpenShellGatewayServiceAccountDefaultWorkspace:
+      description: "The state of the reserved default workspace membership of an openshell-user\
+        \ service account. Creation answers with status pending; a background worker\
+        \ then adds the account to the default workspace and moves the status to ready,\
+        \ or to failed with a reason, and retries a failed membership with backoff.\
+        \ Absent for openshell-admin accounts, for an account created with skip_default_workspace_bootstrap,\
+        \ and for a gateway that is not enrolled in the bootstrap."
+      example:
+        reason: reason
+        message: message
+        status: pending
+      properties:
+        status:
+          enum:
+          - pending
+          - ready
+          - failed
+          type: string
+        reason:
+          description: "Stable machine-readable reason, present when status is failed"
+          type: string
+        message:
+          description: "Human-readable reason, present when status is failed"
+          type: string
+      required:
+      - status
+      type: object
     OpenShellGatewayServiceAccountGetResponse:
       allOf:
       - $ref: "#/components/schemas/OpenShellGatewayServiceAccountListItem"
@@ -7009,6 +7112,10 @@ components:
         - workspaces
         - workspaces
         last_error: last_error
+        default_workspace:
+          reason: reason
+          message: message
+          status: pending
         status: provisioning
     OpenShellGatewayServiceAccountCreateResponse:
       allOf:
@@ -7047,6 +7154,10 @@ components:
         - workspaces
         - workspaces
         last_error: last_error
+        default_workspace:
+          reason: reason
+          message: message
+          status: pending
         status: provisioning
     OpenShellGatewayServiceAccountExpirationPolicy:
       example:
@@ -7134,6 +7245,10 @@ components:
           - workspaces
           - workspaces
           last_error: last_error
+          default_workspace:
+            reason: reason
+            message: message
+            status: pending
           status: provisioning
         - role: null
           subject: subject
@@ -7152,6 +7267,10 @@ components:
           - workspaces
           - workspaces
           last_error: last_error
+          default_workspace:
+            reason: reason
+            message: message
+            status: pending
           status: provisioning
       properties:
         page:
@@ -7290,6 +7409,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         - provider: provider
           subject:
@@ -7299,6 +7421,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         - provider: provider
           subject:
@@ -7308,6 +7433,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         - provider: provider
           subject:
@@ -7317,6 +7445,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         - provider: provider
           subject:
@@ -7326,6 +7457,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         updated_at: 2000-01-23T04:56:07.000+00:00
         cost_center: cost_center
@@ -7334,6 +7468,7 @@ components:
         source_commit_sha: source_commit_sha
         repository_id: repository_id
         id: id
+        source_path: source_path
         repository_url: repository_url
         last_error: last_error
         conditions:
@@ -7411,6 +7546,16 @@ components:
             ). Null for a resource created directly through the REST API or hsctl\
             \ apply. Set server-side from the import metadata only; read-only in the\
             \ client contract. A change of it alone does not increment generation."
+          nullable: true
+          readOnly: true
+          type: string
+        source_path:
+          description: "The path, relative to the repository root, of the file that\
+            \ declared this resource at source_commit_sha (PLAT-DATA-11, \"Source\
+            \ path\"). Empty for an imported resource that no file of the repository\
+            \ declares (a remote base or a generator), and null for a resource created\
+            \ directly through the REST API or hsctl apply. Set server-side only by\
+            \ an import write; read-only in the client contract. A REST value is ignored."
           nullable: true
           readOnly: true
           type: string
@@ -7609,6 +7754,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         - provider: provider
           subject:
@@ -7618,6 +7766,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         - provider: provider
           subject:
@@ -7627,6 +7778,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         - provider: provider
           subject:
@@ -7636,6 +7790,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         - provider: provider
           subject:
@@ -7645,6 +7802,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         updated_at: 2000-01-23T04:56:07.000+00:00
         cost_center: cost_center
@@ -7660,6 +7820,7 @@ components:
           client_id: client_id
           token_endpoint: https://openapi-generator.tech
         id: id
+        source_path: source_path
         repository_url: repository_url
         last_error: last_error
         conditions:
@@ -7746,6 +7907,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         - provider: provider
           subject:
@@ -7755,6 +7919,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         - provider: provider
           subject:
@@ -7764,6 +7931,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         - provider: provider
           subject:
@@ -7773,6 +7943,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         - provider: provider
           subject:
@@ -7782,6 +7955,9 @@ components:
             workflow_ref: workflow_ref
             ref_protected: true
             repository: repository
+            events:
+            - events
+            - events
           name: name
         updated_at: 2000-01-23T04:56:07.000+00:00
         credential:
@@ -7798,6 +7974,7 @@ components:
         source_commit_sha: source_commit_sha
         repository_id: repository_id
         id: id
+        source_path: source_path
         repository_url: repository_url
         last_error: last_error
         conditions:
@@ -7880,6 +8057,9 @@ components:
               workflow_ref: workflow_ref
               ref_protected: true
               repository: repository
+              events:
+              - events
+              - events
             name: name
           - provider: provider
             subject:
@@ -7889,6 +8069,9 @@ components:
               workflow_ref: workflow_ref
               ref_protected: true
               repository: repository
+              events:
+              - events
+              - events
             name: name
           - provider: provider
             subject:
@@ -7898,6 +8081,9 @@ components:
               workflow_ref: workflow_ref
               ref_protected: true
               repository: repository
+              events:
+              - events
+              - events
             name: name
           - provider: provider
             subject:
@@ -7907,6 +8093,9 @@ components:
               workflow_ref: workflow_ref
               ref_protected: true
               repository: repository
+              events:
+              - events
+              - events
             name: name
           - provider: provider
             subject:
@@ -7916,6 +8105,9 @@ components:
               workflow_ref: workflow_ref
               ref_protected: true
               repository: repository
+              events:
+              - events
+              - events
             name: name
           updated_at: 2000-01-23T04:56:07.000+00:00
           cost_center: cost_center
@@ -7924,6 +8116,7 @@ components:
           source_commit_sha: source_commit_sha
           repository_id: repository_id
           id: id
+          source_path: source_path
           repository_url: repository_url
           last_error: last_error
           conditions:
@@ -8000,6 +8193,9 @@ components:
               workflow_ref: workflow_ref
               ref_protected: true
               repository: repository
+              events:
+              - events
+              - events
             name: name
           - provider: provider
             subject:
@@ -8009,6 +8205,9 @@ components:
               workflow_ref: workflow_ref
               ref_protected: true
               repository: repository
+              events:
+              - events
+              - events
             name: name
           - provider: provider
             subject:
@@ -8018,6 +8217,9 @@ components:
               workflow_ref: workflow_ref
               ref_protected: true
               repository: repository
+              events:
+              - events
+              - events
             name: name
           - provider: provider
             subject:
@@ -8027,6 +8229,9 @@ components:
               workflow_ref: workflow_ref
               ref_protected: true
               repository: repository
+              events:
+              - events
+              - events
             name: name
           - provider: provider
             subject:
@@ -8036,6 +8241,9 @@ components:
               workflow_ref: workflow_ref
               ref_protected: true
               repository: repository
+              events:
+              - events
+              - events
             name: name
           updated_at: 2000-01-23T04:56:07.000+00:00
           cost_center: cost_center
@@ -8044,6 +8252,7 @@ components:
           source_commit_sha: source_commit_sha
           repository_id: repository_id
           id: id
+          source_path: source_path
           repository_url: repository_url
           last_error: last_error
           conditions:
@@ -8507,6 +8716,10 @@ components:
         - workspaces
         - workspaces
         service_account_id: service_account_id
+        default_workspace:
+          reason: reason
+          message: message
+          status: pending
         email: email
         client_id: client_id
         username: username
@@ -8545,6 +8758,8 @@ components:
           items:
             type: string
           type: array
+        default_workspace:
+          $ref: "#/components/schemas/GatewayAccessDefaultWorkspace"
       required:
       - granted_at
       - role
@@ -8567,6 +8782,10 @@ components:
         - workspaces
         - workspaces
         service_account_id: service_account_id
+        default_workspace:
+          reason: reason
+          message: message
+          status: pending
         email: email
         client_id: client_id
         username: username
@@ -8613,6 +8832,10 @@ components:
           - workspaces
           - workspaces
           service_account_id: service_account_id
+          default_workspace:
+            reason: reason
+            message: message
+            status: pending
           email: email
           client_id: client_id
           username: username
@@ -8626,6 +8849,10 @@ components:
           - workspaces
           - workspaces
           service_account_id: service_account_id
+          default_workspace:
+            reason: reason
+            message: message
+            status: pending
           email: email
           client_id: client_id
           username: username
@@ -8679,6 +8906,33 @@ components:
           type: string
         message:
           description: "Human-readable reason, present when status is unavailable"
+          type: string
+      required:
+      - status
+      type: object
+    GatewayAccessDefaultWorkspace:
+      description: "The state of the reserved default workspace membership of a user\
+        \ row. A grant or role change to the user tier answers with status pending;\
+        \ a background worker then adds the member and moves the status to ready,\
+        \ or to failed with a reason, and retries a failed membership with backoff.\
+        \ Absent for owner and admin rows, for a grant that skipped the bootstrap,\
+        \ and for a gateway that is not enrolled in the bootstrap."
+      example:
+        reason: reason
+        message: message
+        status: pending
+      properties:
+        status:
+          enum:
+          - pending
+          - ready
+          - failed
+          type: string
+        reason:
+          description: "Stable machine-readable reason, present when status is failed"
+          type: string
+        message:
+          description: "Human-readable reason, present when status is failed"
           type: string
       required:
       - status
@@ -8903,6 +9157,17 @@ components:
             nullable: true
             readOnly: true
             type: string
+          source_path:
+            description: "The path, relative to the repository root, of the file that\
+              \ declared this resource at source_commit_sha (PLAT-DATA-11, \"Source\
+              \ path\"). Empty for an imported resource that no file of the repository\
+              \ declares (a remote base or a generator), and null for a resource created\
+              \ directly through the REST API or hsctl apply. Set server-side only\
+              \ by an import write; read-only in the client contract. A REST value\
+              \ is ignored."
+            nullable: true
+            readOnly: true
+            type: string
           selector:
             description: Labels selecting repository work items to scan (match-any);
               requires repository_id
@@ -8954,6 +9219,7 @@ components:
         - selector
         id: id
         href: href
+        source_path: source_path
         parameters: parameters
         status: status
     AgentRuntimeList:
@@ -8994,6 +9260,7 @@ components:
           - selector
           id: id
           href: href
+          source_path: source_path
           parameters: parameters
           status: status
         - cron: cron
@@ -9015,6 +9282,7 @@ components:
           - selector
           id: id
           href: href
+          source_path: source_path
           parameters: parameters
           status: status
     AgentRuntimePatchRequest:
@@ -9087,6 +9355,17 @@ components:
             nullable: true
             readOnly: true
             type: string
+          source_path:
+            description: "The path, relative to the repository root, of the file that\
+              \ declared this resource at source_commit_sha (PLAT-DATA-11, \"Source\
+              \ path\"). Empty for an imported resource that no file of the repository\
+              \ declares (a remote base or a generator), and null for a resource created\
+              \ directly through the REST API or hsctl apply. Set server-side only\
+              \ by an import write; read-only in the client contract. A REST value\
+              \ is ignored."
+            nullable: true
+            readOnly: true
+            type: string
           status:
             readOnly: true
             type: string
@@ -9096,15 +9375,16 @@ components:
         type: object
       example:
         image: image
+        kind: kind
+        created_at: 2000-01-23T04:56:07.000+00:00
         name_prefix: name_prefix
         updated_at: 2000-01-23T04:56:07.000+00:00
-        kind: kind
         name: name
         source_commit_sha: source_commit_sha
-        created_at: 2000-01-23T04:56:07.000+00:00
         repository_id: repository_id
         id: id
         href: href
+        source_path: source_path
         policy: policy
         status: status
     SandboxTemplateList:
@@ -9127,27 +9407,29 @@ components:
         href: href
         items:
         - image: image
+          kind: kind
+          created_at: 2000-01-23T04:56:07.000+00:00
           name_prefix: name_prefix
           updated_at: 2000-01-23T04:56:07.000+00:00
-          kind: kind
           name: name
           source_commit_sha: source_commit_sha
-          created_at: 2000-01-23T04:56:07.000+00:00
           repository_id: repository_id
           id: id
           href: href
+          source_path: source_path
           policy: policy
           status: status
         - image: image
+          kind: kind
+          created_at: 2000-01-23T04:56:07.000+00:00
           name_prefix: name_prefix
           updated_at: 2000-01-23T04:56:07.000+00:00
-          kind: kind
           name: name
           source_commit_sha: source_commit_sha
-          created_at: 2000-01-23T04:56:07.000+00:00
           repository_id: repository_id
           id: id
           href: href
+          source_path: source_path
           policy: policy
           status: status
     SandboxTemplatePatchRequest:
@@ -9200,6 +9482,17 @@ components:
             nullable: true
             readOnly: true
             type: string
+          source_path:
+            description: "The path, relative to the repository root, of the file that\
+              \ declared this resource at source_commit_sha (PLAT-DATA-11, \"Source\
+              \ path\"). Empty for an imported resource that no file of the repository\
+              \ declares (a remote base or a generator), and null for a resource created\
+              \ directly through the REST API or hsctl apply. Set server-side only\
+              \ by an import write; read-only in the client contract. A REST value\
+              \ is ignored."
+            nullable: true
+            readOnly: true
+            type: string
           status:
             readOnly: true
             type: string
@@ -9208,16 +9501,17 @@ components:
         - name
         type: object
       example:
-        capability: capability
-        updated_at: 2000-01-23T04:56:07.000+00:00
         kind: kind
         profile: profile
+        created_at: 2000-01-23T04:56:07.000+00:00
+        capability: capability
+        updated_at: 2000-01-23T04:56:07.000+00:00
         name: name
         source_commit_sha: source_commit_sha
-        created_at: 2000-01-23T04:56:07.000+00:00
         repository_id: repository_id
         id: id
         href: href
+        source_path: source_path
         category: inference
         status: status
     ProviderSpecList:
@@ -9239,28 +9533,30 @@ components:
         id: id
         href: href
         items:
-        - capability: capability
-          updated_at: 2000-01-23T04:56:07.000+00:00
-          kind: kind
+        - kind: kind
           profile: profile
+          created_at: 2000-01-23T04:56:07.000+00:00
+          capability: capability
+          updated_at: 2000-01-23T04:56:07.000+00:00
           name: name
           source_commit_sha: source_commit_sha
-          created_at: 2000-01-23T04:56:07.000+00:00
           repository_id: repository_id
           id: id
           href: href
+          source_path: source_path
           category: inference
           status: status
-        - capability: capability
-          updated_at: 2000-01-23T04:56:07.000+00:00
-          kind: kind
+        - kind: kind
           profile: profile
+          created_at: 2000-01-23T04:56:07.000+00:00
+          capability: capability
+          updated_at: 2000-01-23T04:56:07.000+00:00
           name: name
           source_commit_sha: source_commit_sha
-          created_at: 2000-01-23T04:56:07.000+00:00
           repository_id: repository_id
           id: id
           href: href
+          source_path: source_path
           category: inference
           status: status
     ProviderSpecPatchRequest:
@@ -9306,6 +9602,17 @@ components:
             nullable: true
             readOnly: true
             type: string
+          source_path:
+            description: "The path, relative to the repository root, of the file that\
+              \ declared this resource at source_commit_sha (PLAT-DATA-11, \"Source\
+              \ path\"). Empty for an imported resource that no file of the repository\
+              \ declares (a remote base or a generator), and null for a resource created\
+              \ directly through the REST API or hsctl apply. Set server-side only\
+              \ by an import write; read-only in the client contract. A REST value\
+              \ is ignored."
+            nullable: true
+            readOnly: true
+            type: string
           status:
             readOnly: true
             type: string
@@ -9327,6 +9634,7 @@ components:
         repository_id: repository_id
         id: id
         href: href
+        source_path: source_path
         status: status
     ProviderBindingList:
       allOf:
@@ -9359,6 +9667,7 @@ components:
           repository_id: repository_id
           id: id
           href: href
+          source_path: source_path
           status: status
         - secret_source_id: secret_source_id
           provider_spec_id: provider_spec_id
@@ -9372,6 +9681,7 @@ components:
           repository_id: repository_id
           id: id
           href: href
+          source_path: source_path
           status: status
     ProviderBindingPatchRequest:
       example:
@@ -9417,6 +9727,17 @@ components:
             nullable: true
             readOnly: true
             type: string
+          source_path:
+            description: "The path, relative to the repository root, of the file that\
+              \ declared this resource at source_commit_sha (PLAT-DATA-11, \"Source\
+              \ path\"). Empty for an imported resource that no file of the repository\
+              \ declares (a remote base or a generator), and null for a resource created\
+              \ directly through the REST API or hsctl apply. Set server-side only\
+              \ by an import write; read-only in the client contract. A REST value\
+              \ is ignored."
+            nullable: true
+            readOnly: true
+            type: string
         required:
         - model
         - provider_binding_id
@@ -9433,6 +9754,7 @@ components:
         repository_id: repository_id
         id: id
         href: href
+        source_path: source_path
         provider_binding_id: provider_binding_id
     InferenceRouteList:
       allOf:
@@ -9463,6 +9785,7 @@ components:
           repository_id: repository_id
           id: id
           href: href
+          source_path: source_path
           provider_binding_id: provider_binding_id
         - workspace_id: workspace_id
           updated_at: 2000-01-23T04:56:07.000+00:00
@@ -9474,6 +9797,7 @@ components:
           repository_id: repository_id
           id: id
           href: href
+          source_path: source_path
           provider_binding_id: provider_binding_id
     SecretSource:
       allOf:
@@ -9525,6 +9849,17 @@ components:
             nullable: true
             readOnly: true
             type: string
+          source_path:
+            description: "The path, relative to the repository root, of the file that\
+              \ declared this resource at source_commit_sha (PLAT-DATA-11, \"Source\
+              \ path\"). Empty for an imported resource that no file of the repository\
+              \ declares (a remote base or a generator), and null for a resource created\
+              \ directly through the REST API or hsctl apply. Set server-side only\
+              \ by an import write; read-only in the client contract. A REST value\
+              \ is ignored."
+            nullable: true
+            readOnly: true
+            type: string
         required:
         - agent_runtime_id
         - backend
@@ -9544,6 +9879,7 @@ components:
         repository_id: repository_id
         id: id
         href: href
+        source_path: source_path
         value: value
         agent_runtime_id: agent_runtime_id
     SecretSourceList:
@@ -9577,6 +9913,7 @@ components:
           repository_id: repository_id
           id: id
           href: href
+          source_path: source_path
           value: value
           agent_runtime_id: agent_runtime_id
         - purpose: purpose
@@ -9591,6 +9928,7 @@ components:
           repository_id: repository_id
           id: id
           href: href
+          source_path: source_path
           value: value
           agent_runtime_id: agent_runtime_id
     SecretSourcePatchRequest:
@@ -9921,6 +10259,9 @@ components:
           workflow_ref: workflow_ref
           ref_protected: true
           repository: repository
+          events:
+          - events
+          - events
         name: name
       properties:
         name:
@@ -9945,6 +10286,9 @@ components:
         workflow_ref: workflow_ref
         ref_protected: true
         repository: repository
+        events:
+        - events
+        - events
       properties:
         repository:
           type: string
@@ -9958,6 +10302,13 @@ components:
           type: string
         ref_protected:
           type: boolean
+        events:
+          description: "GitHub only: the event names whose runs the credential accepts,\
+            \ sorted. When absent, the broker accepts push, schedule, and workflow_dispatch\
+            \ (PLAT-DATA-25, \"Event rule\")."
+          items:
+            type: string
+          type: array
       type: object
     PlatformServiceAccountCondition:
       example:
@@ -10497,10 +10848,33 @@ components:
           - owners
           forge_full_name: forge_full_name
           verification_state: verification_state
+          last_check_message: last_check_message
+          imported_resources:
+            platform_service_accounts:
+            - platform_service_accounts
+            - platform_service_accounts
+            gateways:
+            - gateways
+            - gateways
+            total: 5
+            delete_refusal: delete_refusal
+            sources:
+            - kind: Gateway
+              name: name
+              source_commit_sha: source_commit_sha
+              source_path: source_path
+            - kind: Gateway
+              name: name
+              source_commit_sha: source_commit_sha
+              source_path: source_path
+            registered_ci_trusts: 7
+            counts:
+              key: 2
           updated_at: 2000-01-23T04:56:07.000+00:00
           provider: provider
           verified_at: 2000-01-23T04:56:07.000+00:00
           import_allowed: true
+          last_check_reason: last_check_reason
           forge_repository_id: forge_repository_id
           id: id
           href: href
@@ -10514,6 +10888,7 @@ components:
           kind: kind
           verification_requested_at: 2000-01-23T04:56:07.000+00:00
           url: url
+          last_checked_at: 2000-01-23T04:56:07.000+00:00
           forge_owner_id: forge_owner_id
           import_path: import_path
           verification_mode: verification_mode
@@ -10526,6 +10901,7 @@ components:
           - enforce_would_block
           - enforce_would_block
           import_source: import_source
+          verification_request_answered_at: 2000-01-23T04:56:07.000+00:00
           status: status
         - secret_source_id: secret_source_id
           challenge_id: challenge_id
@@ -10537,10 +10913,33 @@ components:
           - owners
           forge_full_name: forge_full_name
           verification_state: verification_state
+          last_check_message: last_check_message
+          imported_resources:
+            platform_service_accounts:
+            - platform_service_accounts
+            - platform_service_accounts
+            gateways:
+            - gateways
+            - gateways
+            total: 5
+            delete_refusal: delete_refusal
+            sources:
+            - kind: Gateway
+              name: name
+              source_commit_sha: source_commit_sha
+              source_path: source_path
+            - kind: Gateway
+              name: name
+              source_commit_sha: source_commit_sha
+              source_path: source_path
+            registered_ci_trusts: 7
+            counts:
+              key: 2
           updated_at: 2000-01-23T04:56:07.000+00:00
           provider: provider
           verified_at: 2000-01-23T04:56:07.000+00:00
           import_allowed: true
+          last_check_reason: last_check_reason
           forge_repository_id: forge_repository_id
           id: id
           href: href
@@ -10554,6 +10953,7 @@ components:
           kind: kind
           verification_requested_at: 2000-01-23T04:56:07.000+00:00
           url: url
+          last_checked_at: 2000-01-23T04:56:07.000+00:00
           forge_owner_id: forge_owner_id
           import_path: import_path
           verification_mode: verification_mode
@@ -10566,6 +10966,7 @@ components:
           - enforce_would_block
           - enforce_would_block
           import_source: import_source
+          verification_request_answered_at: 2000-01-23T04:56:07.000+00:00
           status: status
     Repository:
       allOf:
@@ -10675,6 +11076,32 @@ components:
             nullable: true
             readOnly: true
             type: string
+          verification_request_answered_at:
+            description: The last_checked_at of the report that answered the verification
+              request of verification_requested_at; null before the first answer.
+              The request is unanswered while it is null or earlier than verification_requested_at
+              (PLAT-DATA-43)
+            format: date-time
+            nullable: true
+            readOnly: true
+            type: string
+          last_checked_at:
+            description: "Time at which the API server accepted the last observation\
+              \ report, whatever its result; null before the first one"
+            format: date-time
+            nullable: true
+            readOnly: true
+            type: string
+          last_check_reason:
+            description: "Outcome of the last accepted report, Observed, ForgeUnavailable,\
+              \ or ForgeCredentialRejected; empty before the first report"
+            readOnly: true
+            type: string
+          last_check_message:
+            description: "For a failed check, one plain-text sentence that names the\
+              \ failed read and its cause; empty otherwise. Show it only as text"
+            readOnly: true
+            type: string
           verification_mode:
             description: "Verification mode of the instance, observe or enforce"
             readOnly: true
@@ -10685,6 +11112,8 @@ components:
               type: string
             readOnly: true
             type: array
+          imported_resources:
+            $ref: "#/components/schemas/RepositoryImportedResources"
         required:
         - name
         - provider
@@ -10701,10 +11130,33 @@ components:
         - owners
         forge_full_name: forge_full_name
         verification_state: verification_state
+        last_check_message: last_check_message
+        imported_resources:
+          platform_service_accounts:
+          - platform_service_accounts
+          - platform_service_accounts
+          gateways:
+          - gateways
+          - gateways
+          total: 5
+          delete_refusal: delete_refusal
+          sources:
+          - kind: Gateway
+            name: name
+            source_commit_sha: source_commit_sha
+            source_path: source_path
+          - kind: Gateway
+            name: name
+            source_commit_sha: source_commit_sha
+            source_path: source_path
+          registered_ci_trusts: 7
+          counts:
+            key: 2
         updated_at: 2000-01-23T04:56:07.000+00:00
         provider: provider
         verified_at: 2000-01-23T04:56:07.000+00:00
         import_allowed: true
+        last_check_reason: last_check_reason
         forge_repository_id: forge_repository_id
         id: id
         href: href
@@ -10718,6 +11170,7 @@ components:
         kind: kind
         verification_requested_at: 2000-01-23T04:56:07.000+00:00
         url: url
+        last_checked_at: 2000-01-23T04:56:07.000+00:00
         forge_owner_id: forge_owner_id
         import_path: import_path
         verification_mode: verification_mode
@@ -10730,6 +11183,7 @@ components:
         - enforce_would_block
         - enforce_would_block
         import_source: import_source
+        verification_request_answered_at: 2000-01-23T04:56:07.000+00:00
         status: status
     RepositoryPullRequest:
       description: "Open pull request that adds or changes the registration file with\
@@ -10762,6 +11216,116 @@ components:
             \ by the API server. Clients take the link only from this field."
           type: string
       readOnly: true
+      type: object
+    RepositoryImportedResources:
+      description: "What a delete of the registration removes, and whether a delete\
+        \ would be refused (PLAT-DATA-46). Only in the response of a get by ID, and\
+        \ only to a caller who may delete the registration."
+      example:
+        platform_service_accounts:
+        - platform_service_accounts
+        - platform_service_accounts
+        gateways:
+        - gateways
+        - gateways
+        total: 5
+        delete_refusal: delete_refusal
+        sources:
+        - kind: Gateway
+          name: name
+          source_commit_sha: source_commit_sha
+          source_path: source_path
+        - kind: Gateway
+          name: name
+          source_commit_sha: source_commit_sha
+          source_path: source_path
+        registered_ci_trusts: 7
+        counts:
+          key: 2
+      properties:
+        total:
+          description: Number of non-deleted resources that a delete of the repository
+            removes (the imported resources of every importable Kind other than AgentRuntime)
+          format: int32
+          type: integer
+        counts:
+          additionalProperties:
+            format: int32
+            type: integer
+          description: "That number for each Kind, keyed by Kind name. A Kind with\
+            \ no such resource is absent."
+          type: object
+        gateways:
+          description: "Names of the imported Gateways, ascending, at most 10"
+          items:
+            type: string
+          type: array
+        platform_service_accounts:
+          description: "Names of the imported PlatformServiceAccounts, ascending,\
+            \ at most 10"
+          items:
+            type: string
+          type: array
+        sources:
+          description: "One object for each name in gateways and in platform_service_accounts,\
+            \ in the same order, gateways first, at most 20. Each object gives the\
+            \ source_path and source_commit_sha of that resource (PLAT-DATA-11, \"\
+            Source path\"), so that a client can link each listed resource to its\
+            \ declaration (PLAT-DATA-11, \"Source links\")."
+          items:
+            $ref: "#/components/schemas/RepositoryImportedResourceSource"
+          type: array
+        registered_ci_trusts:
+          description: Number of non-deleted CITrusts that the repository did not
+            import and whose registered_repository_id names it
+          format: int32
+          type: integer
+        delete_refusal:
+          description: Present only when a delete would be refused at read time. The
+            text of the reason of that 409 after the repository_in_use prefix.
+          type: string
+      readOnly: true
+      required:
+      - counts
+      - gateways
+      - platform_service_accounts
+      - registered_ci_trusts
+      - sources
+      - total
+      type: object
+    RepositoryImportedResourceSource:
+      description: The declaration of one imported resource that imported_resources
+        names (PLAT-DATA-46).
+      example:
+        kind: Gateway
+        name: name
+        source_commit_sha: source_commit_sha
+        source_path: source_path
+      properties:
+        kind:
+          description: The Kind of the resource
+          enum:
+          - Gateway
+          - PlatformServiceAccount
+          type: string
+        name:
+          description: "The name of the resource, as listed in gateways or platform_service_accounts"
+          type: string
+        source_path:
+          description: "The repository-relative path of the file that declared the\
+            \ resource at source_commit_sha (PLAT-DATA-11, \"Source path\"). Empty\
+            \ or null when no file of the repository declares it."
+          nullable: true
+          type: string
+        source_commit_sha:
+          description: "The commit of the import that last created or changed the\
+            \ resource (PLAT-DATA-11, \"Source commit\")"
+          nullable: true
+          type: string
+      readOnly: true
+      required:
+      - kind
+      - name
       type: object
     RepositoryPatchRequest:
       description: Only secret_source_id changes after create; the other fields are
@@ -11008,6 +11572,9 @@ components:
             ref_protected: true
             workflow_ref: workflow_ref
             repository: repository
+            events:
+            - events
+            - events
           created_at: 2000-01-23T04:56:07.000+00:00
           gateway_id: gateway_id
           ci_provider_id: ci_provider_id
@@ -11019,6 +11586,7 @@ components:
           repository_registration: repository_registration
           id: id
           href: href
+          source_path: source_path
           enforce_would_block:
           - enforce_would_block
           - enforce_would_block
@@ -11035,6 +11603,9 @@ components:
             ref_protected: true
             workflow_ref: workflow_ref
             repository: repository
+            events:
+            - events
+            - events
           created_at: 2000-01-23T04:56:07.000+00:00
           gateway_id: gateway_id
           ci_provider_id: ci_provider_id
@@ -11046,6 +11617,7 @@ components:
           repository_registration: repository_registration
           id: id
           href: href
+          source_path: source_path
           enforce_would_block:
           - enforce_would_block
           - enforce_would_block
@@ -11088,6 +11660,17 @@ components:
             nullable: true
             readOnly: true
             type: string
+          source_path:
+            description: "The path, relative to the repository root, of the file that\
+              \ declared this resource at source_commit_sha (PLAT-DATA-11, \"Source\
+              \ path\"). Empty for an imported resource that no file of the repository\
+              \ declares (a remote base or a generator), and null for a resource created\
+              \ directly through the REST API or hsctl apply. Set server-side only\
+              \ by an import write; read-only in the client contract. A REST value\
+              \ is ignored."
+            nullable: true
+            readOnly: true
+            type: string
           registered_repository_id:
             description: "The Repository registration of the repository that the subject\
               \ names, recorded at create and at a subject or ci_provider_id change\
@@ -11124,6 +11707,9 @@ components:
           ref_protected: true
           workflow_ref: workflow_ref
           repository: repository
+          events:
+          - events
+          - events
         created_at: 2000-01-23T04:56:07.000+00:00
         gateway_id: gateway_id
         ci_provider_id: ci_provider_id
@@ -11135,6 +11721,7 @@ components:
         repository_registration: repository_registration
         id: id
         href: href
+        source_path: source_path
         enforce_would_block:
         - enforce_would_block
         - enforce_would_block
@@ -11142,6 +11729,82 @@ components:
           workspace: workspace
           workflow_hint: workflow_hint
           exchange_endpoint: exchange_endpoint
+    CITrustOptions:
+      description: The facts a client needs to show and create the CITrust records
+        of one gateway without the ci-federation:admin role (PLAT-CITR-27).
+      example:
+        providers_total: 0
+        allowed_roles:
+        - allowed_roles
+        - allowed_roles
+        can_manage: true
+        broker_available: true
+        gateway_id: gateway_id
+        providers:
+        - forge: forge
+          ready: true
+          name: name
+          id: id
+        - forge: forge
+          ready: true
+          name: name
+          id: id
+      properties:
+        gateway_id:
+          type: string
+        can_manage:
+          description: True when the caller passes the SEC-RBAC-22 write check for
+            this gateway
+          type: boolean
+        allowed_roles:
+          description: Roles a CITrust the caller creates on this gateway may grant;
+            empty when can_manage is false
+          items:
+            type: string
+          type: array
+        broker_available:
+          description: False when the CI token broker is not configured on this instance
+            (PLAT-CITR-19)
+          type: boolean
+        providers:
+          description: "Non-deleted CIProviders ordered by name, at most 100"
+          items:
+            $ref: "#/components/schemas/CITrustOptionsProvider"
+          type: array
+        providers_total:
+          description: The number of non-deleted CIProvider records
+          format: int32
+          type: integer
+      required:
+      - allowed_roles
+      - broker_available
+      - can_manage
+      - gateway_id
+      - providers
+      - providers_total
+      type: object
+    CITrustOptionsProvider:
+      example:
+        forge: forge
+        ready: true
+        name: name
+        id: id
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        forge:
+          type: string
+        ready:
+          description: True when the provider's status.idp_alias is set
+          type: boolean
+      required:
+      - forge
+      - id
+      - name
+      - ready
+      type: object
     CITrustPatchRequest:
       example:
         role: role
@@ -11152,6 +11815,9 @@ components:
           ref_protected: true
           workflow_ref: workflow_ref
           repository: repository
+          events:
+          - events
+          - events
       properties:
         subject:
           $ref: "#/components/schemas/CITrustPatchRequest_subject"
@@ -12111,6 +12777,9 @@ components:
         ref_protected: true
         workflow_ref: workflow_ref
         repository: repository
+        events:
+        - events
+        - events
       properties:
         repository:
           description: "GitHub/Forgejo: owner/name repository identifier"
@@ -12122,7 +12791,9 @@ components:
           description: Optional git ref constraint (e.g. refs/heads/main)
           type: string
         environment:
-          description: Optional deployment environment constraint
+          description: "Optional GitHub Environment (GitLab: environment) that the\
+            \ CI job must run in; the broker requires the token's environment claim\
+            \ to equal it (PLAT-CITR-26)"
           type: string
         ref_protected:
           description: "GitHub/GitLab: require the ref_protected claim to equal this\
@@ -12131,6 +12802,14 @@ components:
         workflow_ref:
           description: "GitHub: require the job_workflow_ref claim (e.g. owner/repo/.github/workflows/ci.yml@refs/heads/main)"
           type: string
+        events:
+          description: "GitHub only: 1 to 20 distinct GitHub event names whose runs\
+            \ the trust accepts, stored sorted. When absent, the broker accepts push,\
+            \ schedule, and workflow_dispatch. pull_request_target can never be listed\
+            \ (PLAT-DATA-25)."
+          items:
+            type: string
+          type: array
       type: object
     CITrust_allOf_status:
       example:
@@ -12139,7 +12818,7 @@ components:
         exchange_endpoint: exchange_endpoint
       properties:
         exchange_endpoint:
-          description: The cluster Keycloak token endpoint for token exchange
+          description: The CI token broker URL to which CI posts its OIDC token (PLAT-CITR-06)
           type: string
         workspace:
           description: "The derived forge-namespaced workspace (e.g. gh-myorg, gl-mygroup)"
@@ -12158,6 +12837,9 @@ components:
         ref_protected: true
         workflow_ref: workflow_ref
         repository: repository
+        events:
+        - events
+        - events
       properties:
         repository:
           type: string
@@ -12171,6 +12853,12 @@ components:
           type: boolean
         workflow_ref:
           type: string
+        events:
+          description: Replaces the stored event list. Omit to keep it. JSON null
+            is refused with 400 (PLAT-DATA-25).
+          items:
+            type: string
+          type: array
       type: object
     PlatformGatewayPolicyStatus_rollout:
       description: Rollout counts computed on the server over live gateways (PLAT-PGP-22)

@@ -119,6 +119,10 @@ type GatewayReconciler struct {
 	// mutation admission cap rendered into every gateway (OSG-CORE-20); zero
 	// keeps OpenShell's default.
 	mutationAdmissionLimitPerCaller uint32
+	// workspaceStorageClass is the StorageClass of every new sandbox workspace
+	// claim (GATEWAY_WORKSPACE_STORAGE_CLASS, OSG-CORE-22); empty uses the
+	// cluster default StorageClass.
+	workspaceStorageClass string
 	// policyInterceptor, when set, renders the policy interceptor sidecar into
 	// every gateway's Helm values (OSG-CORE-19).
 	policyInterceptor PolicyInterceptorProvider
@@ -674,6 +678,22 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 			reconcileErr = fmt.Errorf("check destination TLS trust: %w", err)
 			return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(reconcileErr), reason)
 		}
+		// A gateway provisioned before verify-full has no verified uri Secret:
+		// re-provision it without a spec change. A rotated database CA is copied
+		// to the mounted ConfigMap here, with no Helm rollout.
+		var needsDBMigration bool
+		if r.database.AdminCredentialsDir != "" {
+			needsDBMigration, err = gateway.TenantDatabaseNeedsMigration(ctx, r.clientset, gw.GetNamespace())
+			if err == nil && !needsDBMigration {
+				err = gateway.RefreshDatabaseCA(ctx, r.clientset, gw.GetNamespace(), r.database)
+			}
+		}
+		if err != nil {
+			outcome = cpotel.OutcomeRetryable
+			reason = cpotel.ReasonDependencyNotReady
+			reconcileErr = fmt.Errorf("check gateway database migration: %w", err)
+			return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(reconcileErr), reason)
+		}
 		// A fleet-defaults change rolls gateway pods so the sidecar env matches
 		// the bundle (PLAT-PGP-08.04, CTRL-CORE-22.05).
 		needsDefaultsUpdate, err := r.policyDefaultsNeedUpdate(ctx, gw.GetNamespace())
@@ -688,13 +708,16 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		// converged generation behind a Failed outcome. Re-run provisioning until
 		// a pass succeeds, or the failure is reported forever (OSG-HLTH-03.08).
 		lastPassFailed := lastProvisioningPassFailed(gw)
-		if !needsTrustUpdate && !needsDefaultsUpdate && !lastPassFailed {
+		if !needsTrustUpdate && !needsDefaultsUpdate && !needsDBMigration && !lastPassFailed {
 			slog.DebugContext(ctx, "Gateway converged, skipping reconciliation", "gateway_id", event.ResourceID, "generation", gw.Generation)
 			outcome = cpotel.OutcomeNoop
 			return nil
 		}
 		if needsDefaultsUpdate {
 			slog.InfoContext(ctx, "Fleet policy defaults changed; re-rendering converged gateway", "gateway_id", event.ResourceID)
+		}
+		if needsDBMigration {
+			slog.InfoContext(ctx, "Gateway database uses the legacy connection; migrating to verify-full", "gateway_id", event.ResourceID)
 		}
 		if lastPassFailed {
 			slog.InfoContext(ctx, "Last provisioning pass failed; re-provisioning converged gateway", "gateway_id", event.ResourceID, "phase", gw.GetPhase())
@@ -839,6 +862,7 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		IngressBaseDomain:           r.ingressBaseDomain,
 		GatewayResources:            r.gatewayResources,
 		SandboxRuntimeClass:         r.sandboxRuntimeClass,
+		WorkspaceStorageClass:       r.workspaceStorageClass,
 		AllowedPodLabels:            r.allowedPodLabels,
 		OperatorWorkspace:           r.operatorWorkspace,
 		OperatorNamespaceLabelKey:   r.operatorNamespaceLabelKey,
@@ -1689,4 +1713,12 @@ func lastProvisioningPassFailed(gw *pb.Gateway) bool {
 // OpenShell's default.
 func (r *GatewayReconciler) SetMutationAdmissionLimitPerCaller(limit uint32) {
 	r.mutationAdmissionLimitPerCaller = limit
+}
+
+// SetWorkspaceStorageClass sets the StorageClass rendered as
+// server.workspaceStorageClass into every gateway's Helm values, in every
+// workspace mode (GATEWAY_WORKSPACE_STORAGE_CLASS, OSG-CORE-22). Empty omits the
+// key, so new sandbox workspace claims use the cluster default StorageClass.
+func (r *GatewayReconciler) SetWorkspaceStorageClass(class string) {
+	r.workspaceStorageClass = class
 }

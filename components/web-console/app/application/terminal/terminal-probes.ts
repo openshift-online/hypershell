@@ -20,7 +20,13 @@ export type TerminalExitStatusClass =
   "cancelled" | "non-zero" | "runtime-error" | "zero";
 
 export type TerminalRefusalReason =
-  "incomplete-line" | "not-hsctl" | "shell-operator";
+  | "here-document-expansion"
+  | "here-document-too-large"
+  | "incomplete-line"
+  | "not-hsctl"
+  | "paste-multiple-commands"
+  | "shell-operator"
+  | "unsupported-here-document";
 
 /** The drawer was opened; `signedIn` is false when only sign-in shows. */
 export type TerminalDrawerOpenedProbe = DomainProbe<

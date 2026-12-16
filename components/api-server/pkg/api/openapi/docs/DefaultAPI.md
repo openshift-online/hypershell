@@ -48,6 +48,7 @@ Method | HTTP request | Description
 [**GetAgentWorkspace**](DefaultAPI.md#GetAgentWorkspace) | **Get** /api/hypershell/ext/agent_workspaces/{id} | Get an agent workspace by ID
 [**GetCIProvider**](DefaultAPI.md#GetCIProvider) | **Get** /api/hypershell/ext/ci_providers/{id} | Get a CI provider by ID
 [**GetCITrust**](DefaultAPI.md#GetCITrust) | **Get** /api/hypershell/ext/ci_trusts/{id} | Get a CI trust by ID
+[**GetCITrustOptions**](DefaultAPI.md#GetCITrustOptions) | **Get** /api/hypershell/ext/ci_trusts/options | CI trust options of a gateway
 [**GetGateway**](DefaultAPI.md#GetGateway) | **Get** /api/hypershell/v1/gateways/{id} | Get an gateway by id
 [**GetGatewayEffectivePolicies**](DefaultAPI.md#GetGatewayEffectivePolicies) | **Get** /api/hypershell/v1/gateways/{gateway_id}/effective_policies | Read the platform policies, fleet defaults, global mode, and audit findings for one gateway
 [**GetGatewayPlacementAvailability**](DefaultAPI.md#GetGatewayPlacementAvailability) | **Post** /api/hypershell/v1/gateways/placement-availability | Returns current placement eligibility for a batch of selectors
@@ -3028,6 +3029,72 @@ Name | Type | Description  | Notes
 ### Return type
 
 [**CITrust**](CITrust.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
+## GetCITrustOptions
+
+> CITrustOptions GetCITrustOptions(ctx).GatewayId(gatewayId).Execute()
+
+CI trust options of a gateway
+
+
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	gatewayId := "gatewayId_example" // string | The gateway whose CI trust options are returned
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.GetCITrustOptions(context.Background()).GatewayId(gatewayId).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.GetCITrustOptions``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `GetCITrustOptions`: CITrustOptions
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.GetCITrustOptions`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiGetCITrustOptionsRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **gatewayId** | **string** | The gateway whose CI trust options are returned |
+
+### Return type
+
+[**CITrustOptions**](CITrustOptions.md)
 
 ### Authorization
 

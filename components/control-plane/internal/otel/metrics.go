@@ -57,7 +57,16 @@ var (
 	managedClusterHealth               metric.Int64Gauge
 	managedClusterHealthCheck          metric.Int64Gauge
 	psaNamespaceDrift                  metric.Int64Gauge
+	forgeReadFailures                  metric.Int64Counter
 )
+
+// ciBrokerOnlyExchangeValues holds the last broker-only exchange result per
+// CIProvider name (PLAT-CITR-21). The observable gauge reports one series per
+// entry, so removing an entry removes the series of a deleted provider.
+var ciBrokerOnlyExchangeValues = struct {
+	sync.Mutex
+	byProvider map[string]int64
+}{byProvider: make(map[string]int64)}
 
 // Reconciliation outcome taxonomy (OBS-CRM-06). These are the single source of
 // truth for all reconciliation outcome metrics.
@@ -430,7 +439,62 @@ func registerMetrics() error {
 		"hypershell.psa.namespace_drift",
 		metric.WithDescription("Platform service-account namespace self-check drift per check (1 drift, 0 match)"),
 	)
+	if err != nil {
+		return err
+	}
+
+	// Forge read health (CTRL-CORE-06, "Forge read health"). Bounded: the one
+	// attribute reason has five values, and no token, URL, repository name, or
+	// Repository ID (OBS-CPL-06).
+	forgeReadFailures, err = meter.Int64Counter(
+		"hypershell.forge.read.failures",
+		metric.WithUnit("{read}"),
+		metric.WithDescription("Failed forge reads of the Repository verification, the pull request search, and the import, by cause"),
+	)
+	if err != nil {
+		return err
+	}
+
+	// Broker-only exchange check (PLAT-CITR-21). Bounded: one series per
+	// CIProvider name, removed when the provider is deleted.
+	// The callback reads ciBrokerOnlyExchangeValues, so no handle is kept.
+	_, err = meter.Int64ObservableGauge(
+		"hypershell.ci.broker_only_exchange",
+		metric.WithDescription("CI broker-only exchange check per CIProvider (1 when only the confidential federation client can exchange, else 0)"),
+		metric.WithInt64Callback(observeCIBrokerOnlyExchange),
+	)
 	return err
+}
+
+func observeCIBrokerOnlyExchange(_ context.Context, observer metric.Int64Observer) error {
+	ciBrokerOnlyExchangeValues.Lock()
+	defer ciBrokerOnlyExchangeValues.Unlock()
+	for provider, value := range ciBrokerOnlyExchangeValues.byProvider {
+		observer.Observe(value, metric.WithAttributes(attribute.String("provider", provider)))
+	}
+	return nil
+}
+
+// RecordCIBrokerOnlyExchange sets the broker-only exchange gauge of one
+// CIProvider: 1 when the BrokerOnlyExchange condition is True, else 0.
+func RecordCIBrokerOnlyExchange(provider string, restricted bool) {
+	if provider == "" {
+		return
+	}
+	var value int64
+	if restricted {
+		value = 1
+	}
+	ciBrokerOnlyExchangeValues.Lock()
+	ciBrokerOnlyExchangeValues.byProvider[provider] = value
+	ciBrokerOnlyExchangeValues.Unlock()
+}
+
+// RemoveCIBrokerOnlyExchange removes the gauge series of a deleted CIProvider.
+func RemoveCIBrokerOnlyExchange(provider string) {
+	ciBrokerOnlyExchangeValues.Lock()
+	delete(ciBrokerOnlyExchangeValues.byProvider, provider)
+	ciBrokerOnlyExchangeValues.Unlock()
 }
 
 // RegisterClusterIdentityInfo exports this control plane's managed-cluster name,
@@ -730,6 +794,28 @@ func RecordPSANamespaceDrift(ctx context.Context, check string, drift bool) {
 		value = 1
 	}
 	psaNamespaceDrift.Record(ctx, value, metric.WithAttributes(attribute.String("check", check)))
+}
+
+// forgeReadFailureReasons maps each read_failure value to the reason attribute
+// of hypershell_forge_read_failures_total.
+var forgeReadFailureReasons = map[string]string{
+	"CREDENTIAL_REJECTED": "credential_rejected",
+	"RATE_LIMITED":        "rate_limited",
+	"SERVER_ERROR":        "server_error",
+	"TIMEOUT":             "timeout",
+	"INVALID_RESPONSE":    "invalid_response",
+}
+
+// RecordForgeReadFailure increments hypershell_forge_read_failures_total for
+// one failed forge read. reason is a read_failure value (CREDENTIAL_REJECTED,
+// RATE_LIMITED, SERVER_ERROR, TIMEOUT, or INVALID_RESPONSE); any other value is
+// dropped, so the attribute stays bounded.
+func RecordForgeReadFailure(ctx context.Context, reason string) {
+	attr, ok := forgeReadFailureReasons[reason]
+	if forgeReadFailures == nil || !ok {
+		return
+	}
+	forgeReadFailures.Add(ctx, 1, metric.WithAttributes(attribute.String("reason", attr)))
 }
 
 // RecordReconcileError increments the reconcile error counter.

@@ -28,6 +28,7 @@ const { operations } = vi.hoisted(() => ({
     disablePlatformServiceAccount: vi.fn(),
     enablePlatformServiceAccount: vi.fn(),
     getPlatformServiceAccount: vi.fn(),
+    getPlatformServiceAccountRepositoryLinkContext: vi.fn(),
     listPlatformServiceAccountGateways: vi.fn(),
     listPlatformServiceAccountOwners: vi.fn(),
     listPlatformServiceAccounts: vi.fn(),
@@ -447,7 +448,7 @@ describe("PlatformServiceAccountsPage", () => {
 
     expect(
       await screen.findByText(
-        "Platform service accounts could not be loaded",
+        "Couldn't load platform service accounts",
         undefined,
         { timeout: 4000 },
       ),
@@ -500,7 +501,9 @@ describe("PlatformServiceAccountsPage", () => {
     expect(operations.enablePlatformServiceAccount).toHaveBeenCalledWith(
       "psa-1",
     );
-    expect(await screen.findByText("payments-ci is enabled")).toBeTruthy();
+    expect(
+      await screen.findByText("Platform service account payments-ci enabled"),
+    ).toBeTruthy();
     expect(
       screen.getByText(
         "It can get tokens again with its existing client secret.",
@@ -533,13 +536,17 @@ describe("PlatformServiceAccountsPage", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: /^Enable/u }));
     await openRowMenu("release-bot");
     await userEvent.click(screen.getByRole("menuitem", { name: /^Enable/u }));
-    expect(await screen.findByText("release-bot is enabled")).toBeTruthy();
+    expect(
+      await screen.findByText("Platform service account release-bot enabled"),
+    ).toBeTruthy();
 
     resolveFirst({
       account: account({ name: "payments-ci" }),
       outcome: "applied",
     });
-    expect(await screen.findByText("payments-ci is enabled")).toBeTruthy();
+    expect(
+      await screen.findByText("Platform service account payments-ci enabled"),
+    ).toBeTruthy();
   });
 
   // Verifies: WEB-PSA-05.04, UIS-PERF-02
@@ -717,7 +724,7 @@ describe("PlatformServiceAccountsPage repository-managed accounts", () => {
       ...overrides,
     });
 
-  // Verifies: WEB-PSA-25.01, WEB-PSA-08
+  // Verifies: WEB-PSA-25.01, WEB-PSA-08, WEB-PSA-25.12
   it("disables Edit, Regenerate secret, and Delete with repository reasons", async () => {
     operations.listPlatformServiceAccounts.mockResolvedValue(
       page([repositoryAccount()]),
@@ -754,6 +761,10 @@ describe("PlatformServiceAccountsPage repository-managed accounts", () => {
     expect(manageOwners.getAttribute("aria-disabled")).not.toBe("true");
     await userEvent.click(edit);
     expect(screen.queryByRole("dialog")).toBeNull();
+    // The collection page never reads the Repository for source file links.
+    expect(
+      operations.getPlatformServiceAccountRepositoryLinkContext,
+    ).not.toHaveBeenCalled();
   });
 
   // Verifies: WEB-PSA-25.06
@@ -790,7 +801,11 @@ describe("PlatformServiceAccountsPage repository-managed accounts", () => {
     await openRowMenu("fullsend-hosted");
     await userEvent.click(screen.getByRole("menuitem", { name: /^Enable/u }));
 
-    expect(await screen.findByText("fullsend-hosted is enabled")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Platform service account fullsend-hosted enabled",
+      ),
+    ).toBeTruthy();
     expect(
       screen.getByText(
         "CI runs that match its federated credentials can get tokens again.",

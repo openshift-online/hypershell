@@ -40,6 +40,7 @@ import {
   type PolicyTransportFactory,
   type PolicyTransportResponse,
 } from "./policy-transport";
+import { readRepositoryLinkContext } from "./repository-registrations";
 
 /*
  * API adapter for the platform service accounts area (WEB-PSA-22). It maps the
@@ -161,6 +162,13 @@ function toFederatedSubject(
       if (typeof entry === "number" && Number.isFinite(entry)) {
         return [{ key, value: String(entry) }];
       }
+      if (Array.isArray(entry)) {
+        // A list of names such as `events`, kept in API order.
+        const names = entry.filter(
+          (name): name is string => typeof name === "string" && name !== "",
+        );
+        return names.length > 0 ? [{ key, value: names }] : [];
+      }
       return [];
     },
   );
@@ -187,6 +195,8 @@ export function toPlatformServiceAccount(
   const repositoryId = asOptionalString(record.repository_id);
   const repositoryUrl = asOptionalString(record.repository_url);
   const secretGeneratedAt = asOptionalString(record.secret_generated_at);
+  const sourceCommitSha = asOptionalString(record.source_commit_sha);
+  const sourcePath = asOptionalString(record.source_path);
   return {
     clientId: asString(record.client_id),
     ...(costCenter ? { costCenter } : {}),
@@ -203,6 +213,8 @@ export function toPlatformServiceAccount(
     ...(repositoryId ? { repositoryId } : {}),
     ...(repositoryUrl ? { repositoryUrl } : {}),
     ...(secretGeneratedAt ? { secretGeneratedAt } : {}),
+    ...(sourceCommitSha ? { sourceCommitSha } : {}),
+    ...(sourcePath ? { sourcePath } : {}),
     status: asString(record.status),
     subject: asString(record.subject),
     updatedAt: asString(record.updated_at),
@@ -424,6 +436,14 @@ export function createPlatformServiceAccountControlPlaneAdapter(
       mapFailure(async () =>
         toPlatformServiceAccountDetail(
           await read(context, "GET", accountPath(accountId)),
+        ),
+      ),
+    getRepositoryLinkContext: (repositoryId, context) =>
+      mapFailure(() =>
+        readRepositoryLinkContext(
+          transportFor(context.correlationId),
+          repositoryId,
+          context.signal,
         ),
       ),
     listAccounts: (request, context) =>

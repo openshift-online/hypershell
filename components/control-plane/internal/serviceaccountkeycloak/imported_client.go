@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync/atomic"
 )
@@ -68,24 +69,30 @@ func telemetryScopeMappers() []managedProtocolMapper {
 	return mappers
 }
 
-// KubernetesIdentityProviderExists reads the realm identity provider
-// "kubernetes". Only a 404 means absent; every other failure is an error.
-func (c *Client) KubernetesIdentityProviderExists(ctx context.Context) (bool, error) {
-	if !c.Configured() {
-		return false, errors.New("keycloak service-account provisioner is not configured")
+// identityProviderRefusal reports whether a 400 Bad Request body of a client
+// write names the kubernetes identity provider or the jwt.credential.issuer
+// attribute (PLAT-PSA-29). The body is matched as text, so that a change of the
+// JSON error field names keeps working. Keycloak 26.7 does not validate the
+// issuer alias when it stores a federated-jwt client, so there a missing
+// provider fails closed at the first federated exchange instead; this branch
+// keeps a Keycloak that refuses the write on the defined outcome.
+func identityProviderRefusal(status int, body []byte) bool {
+	if status != http.StatusBadRequest {
+		return false
 	}
-	_, status, err := c.admin(ctx, http.MethodGet, fmt.Sprintf("/admin/realms/%s/identity-provider/instances/%s", c.realm, url.PathEscape(KubernetesIdentityProviderAlias)), nil)
-	if err != nil {
-		return false, fmt.Errorf("read %s identity provider: %w", KubernetesIdentityProviderAlias, err)
+	text := strings.ToLower(string(body))
+	if strings.Contains(text, jwtCredentialIssuerAttribute) {
+		return true
 	}
-	switch status {
-	case http.StatusOK:
-		return true, nil
-	case http.StatusNotFound:
-		return false, nil
-	default:
-		return false, statusError("read "+KubernetesIdentityProviderAlias+" identity provider", status)
+	if !strings.Contains(text, KubernetesIdentityProviderAlias) {
+		return false
 	}
+	for _, name := range []string{"identity provider", "identity-provider", "identityprovider"} {
+		if strings.Contains(text, name) {
+			return true
+		}
+	}
+	return false
 }
 
 // EnsureTelemetryScope creates or converges the realm client scope
@@ -99,7 +106,9 @@ func (c *Client) EnsureTelemetryScope(ctx context.Context) error {
 }
 
 func (c *Client) ensureTelemetryScope(ctx context.Context) (string, error) {
-	c.scopeMu.Lock()
+	if err := c.scopeMu.Lock(ctx); err != nil {
+		return "", fmt.Errorf("wait for the telemetry client scope: %w", err)
+	}
 	defer c.scopeMu.Unlock()
 
 	scopeID, err := c.ensureClientScopeObject(ctx, kcClientScope{
@@ -238,13 +247,9 @@ func (c *Client) ConvergeImportedClient(ctx context.Context, spec ImportedClient
 		}
 	}()
 
-	exists, err := c.KubernetesIdentityProviderExists(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if !exists {
-		return nil, ErrIdentityProviderMissing
-	}
+	// The realm kubernetes identity provider is not read: a missing provider
+	// shows as a refused client write (ErrIdentityProviderMissing), or fails
+	// closed at the first federated exchange (PLAT-PSA-29).
 
 	// Check the origin before any write, so that a client of the other origin
 	// changes nothing.
@@ -304,9 +309,21 @@ func (c *Client) ConvergeImportedClient(ctx context.Context, spec ImportedClient
 		return nil, fmt.Errorf("set service-account realm role: %w", err)
 	}
 	if created && spec.Enabled {
-		if err := c.setEnabled(ctx, clientUUID, true); err != nil {
+		// The enable is a full write of the client representation, so it
+		// recognises an identity-provider refusal like the first write.
+		if err := c.restoreImportedClient(ctx, clientUUID, spec); err != nil {
 			return nil, fmt.Errorf("enable imported platform service-account client: %w", err)
 		}
+		// Keycloak can link a default client scope, such as the built-in
+		// service_account scope, when it accepts a write of the client
+		// representation with service accounts enabled. Converge the scope
+		// links again after this last write (PLAT-PSA-29, Default client
+		// scopes).
+		written, err := c.convergeImportedScopeLinks(ctx, clientUUID, managementScopeID, telemetryScopeID)
+		if err != nil {
+			return nil, fmt.Errorf("converge client scopes of %s: %w", clientID, err)
+		}
+		scopesWritten = scopesWritten || written
 	}
 	if created || clientWritten || scopesWritten {
 		if err := c.verifyImportedClient(ctx, clientUUID, spec, managementScopeID, telemetryScopeID); err != nil {
@@ -376,9 +393,12 @@ func (c *Client) createImportedClient(ctx context.Context, spec ImportedClientSp
 		return nil, false, fmt.Errorf("encode client: %w", err)
 	}
 	clientID := PlatformServiceAccountClientIDPrefix + spec.AccountID
-	_, status, headers, err := c.adminRaw(ctx, http.MethodPost, fmt.Sprintf("/admin/realms/%s/clients", c.realm), body)
+	responseBody, status, headers, err := c.adminRaw(ctx, http.MethodPost, fmt.Sprintf("/admin/realms/%s/clients", c.realm), body)
 	if err != nil {
 		return nil, false, fmt.Errorf("create imported platform service-account client: %w", err)
+	}
+	if identityProviderRefusal(status, responseBody) {
+		return nil, false, fmt.Errorf("create client %s: %w", clientID, ErrIdentityProviderMissing)
 	}
 	switch status {
 	case http.StatusCreated:
@@ -457,12 +477,15 @@ func (c *Client) restoreImportedClient(ctx context.Context, clientUUID string, s
 	if err != nil {
 		return fmt.Errorf("encode client: %w", err)
 	}
-	_, status, err = c.admin(ctx, http.MethodPut, path, payload)
+	responseBody, status, err := c.admin(ctx, http.MethodPut, path, payload)
 	if err != nil {
 		return err
 	}
 	if status == http.StatusNotFound {
 		return ErrNotFound
+	}
+	if identityProviderRefusal(status, responseBody) {
+		return ErrIdentityProviderMissing
 	}
 	if status >= 300 {
 		return statusError("restore imported platform service-account client", status)
@@ -490,23 +513,9 @@ func (c *Client) clientScopeLinks(ctx context.Context, clientUUID, kind string) 
 // the gateway scopes of PLAT-PSA-09, stay. It reports whether it wrote.
 func (c *Client) convergeImportedScopeLinks(ctx context.Context, clientUUID, managementScopeID, telemetryScopeID string) (bool, error) {
 	base := fmt.Sprintf("/admin/realms/%s/clients/%s", c.realm, url.PathEscape(clientUUID))
-	written := false
-	defaults, err := c.clientScopeLinks(ctx, clientUUID, "default")
+	written, err := c.removeDefaultScopeLinks(ctx, clientUUID)
 	if err != nil {
 		return false, err
-	}
-	for _, scope := range defaults {
-		if scope.ID == "" {
-			return false, errors.New("keycloak returned a default client scope without an identifier")
-		}
-		_, status, err := c.admin(ctx, http.MethodDelete, base+"/default-client-scopes/"+url.PathEscape(scope.ID), nil)
-		if err != nil {
-			return false, err
-		}
-		if status >= 300 && status != http.StatusNotFound {
-			return false, statusError("unlink default client scope", status)
-		}
-		written = true
 	}
 	optional, err := c.clientScopeLinks(ctx, clientUUID, "optional")
 	if err != nil {
@@ -526,6 +535,93 @@ func (c *Client) convergeImportedScopeLinks(ctx context.Context, clientUUID, man
 		written = true
 	}
 	return written, nil
+}
+
+// removeDefaultScopeLinks unlinks every default client scope of the client. It
+// removes only the link: the realm client scope stays, because other clients
+// use it (PLAT-PSA-29, Default client scopes). It reports whether it wrote.
+func (c *Client) removeDefaultScopeLinks(ctx context.Context, clientUUID string) (bool, error) {
+	base := fmt.Sprintf("/admin/realms/%s/clients/%s", c.realm, url.PathEscape(clientUUID))
+	defaults, err := c.clientScopeLinks(ctx, clientUUID, "default")
+	if err != nil {
+		return false, err
+	}
+	written := false
+	for _, scope := range defaults {
+		if scope.ID == "" {
+			return false, errors.New("keycloak returned a default client scope without an identifier")
+		}
+		_, status, err := c.admin(ctx, http.MethodDelete, base+"/default-client-scopes/"+url.PathEscape(scope.ID), nil)
+		if err != nil {
+			return false, err
+		}
+		if status >= 300 && status != http.StatusNotFound {
+			return false, statusError("unlink default client scope", status)
+		}
+		written = true
+	}
+	return written, nil
+}
+
+// remainingDefaultScopesError names each default client scope that a client
+// still has after the removal and the read-back (PLAT-PSA-29).
+func remainingDefaultScopesError(scopes []kcClientScope) error {
+	names := make([]string, 0, len(scopes))
+	for _, scope := range scopes {
+		name := scope.Name
+		if name == "" {
+			name = scope.ID
+		}
+		names = append(names, name)
+	}
+	return &DefaultScopesRemainError{Names: names}
+}
+
+// DefaultScopesRemainError reports the default client scopes that remain
+// linked to an imported client after the second read-back (PLAT-PSA-29,
+// Default client scopes). Its message names each scope. Scope names are realm
+// configuration, not secrets, so callers can surface the message in a
+// condition or a response.
+type DefaultScopesRemainError struct {
+	Names []string
+}
+
+func (e *DefaultScopesRemainError) Error() string {
+	quoted := make([]string, 0, len(e.Names))
+	for _, name := range e.Names {
+		quoted = append(quoted, strconv.Quote(name))
+	}
+	noun := "scope"
+	if len(quoted) > 1 {
+		noun = "scopes"
+	}
+	return fmt.Sprintf("imported platform service-account client still has default client %s %s", noun, strings.Join(quoted, ", "))
+}
+
+// requireNoDefaultScopeLinks reads the default client scopes of the client
+// back. When one remains, it removes the default client scopes once more and
+// reads them back again. It fails, naming each remaining scope, when a default
+// client scope remains after that second read-back (PLAT-PSA-29, Default
+// client scopes).
+func (c *Client) requireNoDefaultScopeLinks(ctx context.Context, clientUUID string) error {
+	defaults, err := c.clientScopeLinks(ctx, clientUUID, "default")
+	if err != nil {
+		return fmt.Errorf("read back client scopes: %w", err)
+	}
+	if len(defaults) == 0 {
+		return nil
+	}
+	if _, err := c.removeDefaultScopeLinks(ctx, clientUUID); err != nil {
+		return fmt.Errorf("remove default client scopes again: %w", err)
+	}
+	defaults, err = c.clientScopeLinks(ctx, clientUUID, "default")
+	if err != nil {
+		return fmt.Errorf("read back client scopes: %w", err)
+	}
+	if len(defaults) != 0 {
+		return remainingDefaultScopesError(defaults)
+	}
+	return nil
 }
 
 func scopeLinked(scopes []kcClientScope, scopeID string) bool {
@@ -564,7 +660,8 @@ func (c *Client) ensurePlatformUserRealmRole(ctx context.Context, subject string
 }
 
 // verifyImportedClient reads the client and its scope links back and fails
-// when they do not have the values of PLAT-PSA-29.
+// when they do not have the values of PLAT-PSA-29. A default client scope that
+// the read-back finds is removed once more before the check fails.
 func (c *Client) verifyImportedClient(ctx context.Context, clientUUID string, spec ImportedClientSpec, managementScopeID, telemetryScopeID string) error {
 	client, err := c.getClient(ctx, clientUUID)
 	if err != nil {
@@ -573,12 +670,8 @@ func (c *Client) verifyImportedClient(ctx context.Context, clientUUID string, sp
 	if !importedClientConverged(client, spec) {
 		return errors.New("imported platform service-account client does not have the written configuration")
 	}
-	defaults, err := c.clientScopeLinks(ctx, clientUUID, "default")
-	if err != nil {
-		return fmt.Errorf("read back client scopes: %w", err)
-	}
-	if len(defaults) != 0 {
-		return errors.New("imported platform service-account client still has a default client scope")
+	if err := c.requireNoDefaultScopeLinks(ctx, clientUUID); err != nil {
+		return err
 	}
 	optional, err := c.clientScopeLinks(ctx, clientUUID, "optional")
 	if err != nil {

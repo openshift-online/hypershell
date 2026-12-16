@@ -144,13 +144,13 @@ export const platformServiceAccountListMessages = defineMessages({
   },
   loadErrorTitle: {
     id: "app.platformServiceAccounts.list.loadErrorTitle",
-    defaultMessage: "Platform service accounts could not be loaded",
+    defaultMessage: "Couldn't load platform service accounts",
     description: "Title of the inline alert when the list request fails.",
   },
   loadErrorBody: {
     id: "app.platformServiceAccounts.list.loadErrorBody",
     defaultMessage:
-      "Your platform service accounts are not affected. Try again in a moment.",
+      "Your platform service accounts aren't affected. Try again in a moment.",
     description: "Body of the inline alert when the list request fails.",
   },
   retry: {

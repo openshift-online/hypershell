@@ -4,12 +4,13 @@ agent: agents/code-implementation.md
 description: "Implement the code change on the work item's pull request"
 role: coder
 slug: fullsend-code-implementation
-image: quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-agent-runtime-main@sha256:353ad7a3ed231363b20968a63f3b1d53ad4605a55924fb0eee5db31b69762aff
+image: quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-agent-runtime-main@sha256:640ea81733be01a84a80346c1b4e3ae8fa697bb96ba3b98b3ee18aa93b80f5b8
 policy: policies/base.yaml
 providers:
   - vertex-ai
   - github
   - package-registries
+  - providers/hypershell-quay-tags.yaml
   - providers/hypershell-vertex.yaml
 host_files:
   # Authorized issue images staged by scripts/lib/issue-images.sh (pre-script).
@@ -113,3 +114,4 @@ trigger: |
 openshell:
   profiles:
     - profiles/google-cloud.yaml
+    - profiles/hypershell-quay-tags.yaml

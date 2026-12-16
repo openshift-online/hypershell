@@ -18,9 +18,16 @@ export type TerminalEntrySource = "runbook" | "typed";
 export type TerminalNotice =
   | { readonly kind: "cancelled" }
   | { readonly kind: "exit-code"; readonly exitCode: number }
+  /** An unquoted here-document body holds `$`, a backtick, or a backslash. */
+  | { readonly kind: "here-document-expansion" }
+  /** `<<-`, `<<<`, a second here-document, or an unsupported delimiter. */
+  | { readonly kind: "here-document-forms" }
+  | { readonly kind: "here-document-too-large" }
   | { readonly kind: "incomplete-line" }
   | { readonly kind: "interrupted" }
   | { readonly kind: "not-hsctl"; readonly program: string }
+  /** A refused paste held more than one command (WEB-TERM-15). */
+  | { readonly kind: "paste-multiple-commands" }
   | { readonly kind: "runtime-error" }
   | { readonly kind: "session-expired" }
   | { readonly kind: "shell-operators" };
@@ -41,6 +48,11 @@ export type TerminalLine =
       readonly source: TerminalEntrySource;
       readonly text: string;
     })
+  /** A here-document body line or its delimiter line (WEB-TERM-15). */
+  | (LineBase & {
+      readonly kind: "here-document";
+      readonly text: string;
+    })
   | (LineBase & {
       readonly kind: "output";
       readonly stream: TerminalOutputStream;
@@ -53,6 +65,7 @@ export type TerminalLine =
 
 type NewLine =
   | { readonly kind: "command"; source: TerminalEntrySource; text: string }
+  | { readonly kind: "here-document"; text: string }
   | { readonly kind: "notice"; notice: TerminalNotice }
   | { readonly kind: "output"; stream: TerminalOutputStream; text: string };
 
@@ -138,6 +151,45 @@ export function startTerminalEntry(
       limit,
     ),
   };
+}
+
+/**
+ * Starts a new entry that holds only a notice, for a refusal that has no
+ * command line of its own (a refused paste, WEB-TERM-15).
+ */
+export function startTerminalNoticeEntry(
+  history: TerminalHistory,
+  notice: TerminalNotice,
+  limit = terminalHistoryLineLimit,
+): { entryId: string; history: TerminalHistory } {
+  const entryId = `entry-${String(history.nextEntryNumber)}`;
+  return {
+    entryId,
+    history: appendLines(
+      { ...history, nextEntryNumber: history.nextEntryNumber + 1 },
+      entryId,
+      [{ kind: "notice", notice }],
+      limit,
+    ),
+  };
+}
+
+/**
+ * Appends here-document lines to an entry: the body lines and, for a
+ * completed here-document, the delimiter line (WEB-TERM-15).
+ */
+export function appendTerminalHereDocument(
+  history: TerminalHistory,
+  entryId: string,
+  lines: readonly string[],
+  limit = terminalHistoryLineLimit,
+): TerminalHistory {
+  return appendLines(
+    history,
+    entryId,
+    lines.map((text) => ({ kind: "here-document", text }) as const),
+    limit,
+  );
 }
 
 /** Appends output lines (already split) to an entry. */

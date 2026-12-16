@@ -9,7 +9,6 @@ import (
 	"os/signal"
 	"runtime"
 	"runtime/debug"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -19,6 +18,7 @@ import (
 
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/metadata"
 	"k8s.io/client-go/rest"
 
 	provisionerpb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/provisioner/v1"
@@ -290,6 +290,7 @@ func main() {
 
 	var clientset *kubernetes.Clientset
 	var dynamicClient dynamic.Interface
+	var metadataClient metadata.Interface
 
 	if k8sConfig != nil {
 		clientset, err = kubernetes.NewForConfig(k8sConfig)
@@ -300,6 +301,14 @@ func main() {
 		dynamicClient, err = dynamic.NewForConfig(k8sConfig)
 		if err != nil {
 			fatal("Failed to create dynamic client", "error", err)
+		}
+
+		// The metadata client requests PartialObjectMetadataList, so the
+		// registry pull secret check of an account ServiceAccount reads no
+		// Secret data (PLAT-PSA-29, Metadata-only Secret check).
+		metadataClient, err = metadata.NewForConfig(k8sConfig)
+		if err != nil {
+			fatal("Failed to create metadata client", "error", err)
 		}
 	}
 
@@ -355,6 +364,12 @@ func main() {
 	var kcClient *keycloak.Client
 	var roleBindingReconciler watcher.Handler[*pb.RoleBinding]
 	var serviceAccountProvider *serviceaccountkeycloak.Client
+	// workspaceKeycloak serves the default-workspace calls of the access
+	// facade and identityKeycloak serves imported PlatformServiceAccounts.
+	// Each has its own administrator token and scope locks, so neither the
+	// identity reconciler nor provisioning makes an access facade call wait
+	// (GTW-ACC-18).
+	var workspaceKeycloak, identityKeycloak *serviceaccountkeycloak.Client
 	if keycloakConfig != nil {
 		kcClient = keycloak.NewClient(
 			keycloakConfig.ServerURL,
@@ -362,12 +377,17 @@ func main() {
 			keycloakConfig.ClientID,
 			keycloakConfig.ClientSecret,
 		)
-		serviceAccountProvider = serviceaccountkeycloak.NewClient(
-			keycloakConfig.ServerURL,
-			keycloakConfig.Realm,
-			keycloakConfig.ClientID,
-			keycloakConfig.ClientSecret,
-		)
+		newServiceAccountKeycloak := func() *serviceaccountkeycloak.Client {
+			return serviceaccountkeycloak.NewClient(
+				keycloakConfig.ServerURL,
+				keycloakConfig.Realm,
+				keycloakConfig.ClientID,
+				keycloakConfig.ClientSecret,
+			)
+		}
+		serviceAccountProvider = newServiceAccountKeycloak()
+		workspaceKeycloak = newServiceAccountKeycloak()
+		identityKeycloak = newServiceAccountKeycloak()
 		slog.InfoContext(ctx, "Role binding reconciler enabled with keycloak integration")
 	}
 
@@ -389,14 +409,14 @@ func main() {
 	if cfg.ServiceAccountProvisionerAddress != "" {
 		if serviceAccountProvider != nil && clientset != nil {
 			defaultWorkspaceBootstrapper = defaultworkspace.NewManager(
-				serviceAccountProvider, clientset, defaultworkspace.NewGRPCOpenShellClient(clientset),
+				workspaceKeycloak, clientset, defaultworkspace.NewGRPCOpenShellClient(clientset),
 			)
 		}
 		provisionerServer := serviceaccountprovisioner.NewServerWithDefaultWorkspace(serviceAccountProvider, defaultWorkspaceBootstrapper)
-		// PlatformServiceAccounts share the Keycloak client and the channel
-		// (specs/platform/platform-service-accounts.spec.md).
-		// Imported accounts (PLAT-PSA-29) share the per-account steps with the
-		// identity reconciler. The reconciler runs only on the Lease holder; the
+		// PlatformServiceAccounts share the provisioner Keycloak client and the
+		// channel (specs/platform/platform-service-accounts.spec.md).
+		// Imported accounts (PLAT-PSA-29) share the per-account steps and the
+		// identity Keycloak client with the identity reconciler. The reconciler runs only on the Lease holder; the
 		// provisioner serves on every replica.
 		// Without HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE the imported
 		// path makes no Keycloak admin call: the provisioner gets no imported
@@ -406,9 +426,11 @@ func main() {
 		identityAPI := pb.NewPlatformServiceAccountIdentityServiceClient(conn)
 		if serviceAccountProvider != nil && cfg.PlatformServiceAccountNamespace != "" && clientset != nil {
 			identity := &psaidentity.Identity{
-				ServiceAccounts: &psaidentity.ServiceAccounts{Kube: clientset, Namespace: cfg.PlatformServiceAccountNamespace},
-				Keycloak:        serviceAccountProvider,
-				ExpectedIssuer:  cfg.OIDCIssuer,
+				ServiceAccounts: &psaidentity.ServiceAccounts{
+					Kube: clientset, Metadata: metadataClient, Namespace: cfg.PlatformServiceAccountNamespace,
+				},
+				Keycloak:       identityKeycloak,
+				ExpectedIssuer: cfg.OIDCIssuer,
 			}
 			platformOptions = append(platformOptions, serviceaccountprovisioner.WithImportedIdentity(identity))
 			// The namespace self-check (#1294 Decision 24) runs at the start of
@@ -555,6 +577,7 @@ func main() {
 			deployedBundle := reconciler.DeployedBundle(cfg.ReleaseBundle, ownImage)
 			gr.SetDeployedBundle(deployedBundle)
 			gr.SetMutationAdmissionLimitPerCaller(cfg.MutationAdmissionLimitPerCaller)
+			gr.SetWorkspaceStorageClass(cfg.WorkspaceStorageClass)
 			slog.InfoContext(ctx, "Gateway deployed_bundle identity", "deployed_bundle", deployedBundle)
 			if cfg.PolicyEnabled {
 				if imgErr != nil {
@@ -730,11 +753,16 @@ func main() {
 		slog.WarnContext(ctx, "CI trust reconciler enabled but not started: running out-of-cluster, without Keycloak")
 	} else if cfg.CITrustEnabled {
 		ciProviderReconciler := reconciler.NewCIProviderReconciler(kcClient, conn, keycloak.TokenExchangeMode(cfg.CITokenExchangeMode))
+		ciProviderReconciler.SetBrokerOnlyExchangeProbe(reconciler.BrokerOnlyExchangeObserver{
+			Logger: slog.Default(),
+			Record: cpotel.RecordCIBrokerOnlyExchange,
+			Remove: cpotel.RemoveCIBrokerOnlyExchange,
+		})
 		supervise("CIProvider watch", func(ctx context.Context) error {
 			return watcher.WatchCIProviders(ctx, conn, ciProviderReconciler, cfg.WatchIdleTimeout, cfg.CIProviderResyncInterval)
 		})
 		ciTrustReconciler := reconciler.NewCITrustReconciler(kcClient, conn, clusterID, keycloak.TokenExchangeMode(cfg.CITokenExchangeMode),
-			cfg.CIWorkspaceProvisioningEnabled, cfg.GatewayInsecureTLS, os.Getenv("GATEWAY_API_BASE_DOMAIN"))
+			cfg.CIWorkspaceProvisioningEnabled, cfg.GatewayInsecureTLS, os.Getenv("GATEWAY_API_BASE_DOMAIN"), cfg.PublicAPIURL)
 		supervise("CITrust watch", func(ctx context.Context) error {
 			return watcher.WatchCITrusts(ctx, conn, ciTrustReconciler, cfg.WatchIdleTimeout, cfg.CITrustResyncInterval)
 		})
@@ -779,25 +807,21 @@ func main() {
 	// plane stays inert. See specs/platform/control-plane.spec.md.
 	if cfg.RepositoryImportEnabled {
 		cfg.LogUnsetForgeSettings(ctx)
-		platformToken := ""
-		if cfg.GitHubTokenFile != "" {
-			tokenBytes, tokenErr := os.ReadFile(cfg.GitHubTokenFile)
-			if tokenErr != nil {
-				slog.WarnContext(ctx, "Repository import: reading GitHub token file failed, default platform credential unavailable (private repositories with a secret_source_id still work)",
-					"path", cfg.GitHubTokenFile,
-					"error", tokenErr,
-				)
-			} else {
-				platformToken = strings.TrimSpace(string(tokenBytes))
-			}
-		} else {
+		if cfg.GitHubTokenFile == "" {
 			slog.InfoContext(ctx, "Repository import: no HYPERSHELL_GITHUB_TOKEN_FILE set, only repositories with a per-Repository secret_source_id credential (or public repositories) can be read")
 		}
-		importResolver := reconciler.NewSecretStoreCredentialResolverWithGitHubApp(secretReader, pb.NewSecretSourceServiceClient(conn), platformToken, nil, cfg.GitHubAPIBase)
+		// The token file is read at each pass, so a rotated platform token takes
+		// effect with no restart (CTRL-CORE-06, "Forge settings").
+		importResolver := reconciler.NewSecretStoreCredentialResolverWithGitHubApp(secretReader, pb.NewSecretSourceServiceClient(conn), "", nil, cfg.GitHubAPIBase).
+			WithPlatformTokenFile(cfg.GitHubTokenFile)
 		// One rate-limit backoff per forge class, shared by the import reads, the
 		// verification reads, and the pull request search (CTRL-CORE-06, "Forge
 		// rate limits").
-		forgeLimits := reconciler.NewForgeRateLimits(nil)
+		// Each failed forge read is a domain-probe fact and increments
+		// hypershell_forge_read_failures_total{reason} (CTRL-CORE-06, "Forge
+		// read health").
+		forgeLimits := reconciler.NewForgeRateLimits(nil).WithReadObserver(
+			reconciler.ForgeReadProbeObserver{Logger: slog.Default(), Record: cpotel.RecordForgeReadFailure})
 		importFetcher := reconciler.NewGitHubSubtreeFetcher(nil, cfg.GitHubAPIBase).WithRateLimits(forgeLimits)
 		importWriter := reconciler.NewGRPCImportWriter(conn)
 		repositoryReconciler := reconciler.NewRepositoryReconciler(

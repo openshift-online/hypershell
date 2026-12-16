@@ -14,7 +14,7 @@ Apply these standards when reviewing PRs in this repository.
 
 Before analyzing any PR, load:
 
-1. `CLAUDE.md`
+1. `AGENTS.md`
 2. `specs/standards/security/security.spec.md`
 3. `specs/standards/control-plane/conventions.spec.md`
 

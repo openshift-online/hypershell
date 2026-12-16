@@ -23,16 +23,23 @@ that person's local dispatcher, and the hosted workflow ignores them.
 | Trigger | What happens |
 |---------|--------------|
 | A label is added to an eligible issue | `fullsend dispatch` routes the event; matched agents run |
-| A PR update, `Checks`/`Tests` completion, or push to `main` | `refresh-code-state.py` converges code-stage labels (conflicts, CI failures). Agents run only from the resulting label events. |
+| A person removes `agent/blocked` or `agent/needs-input` from an eligible issue | The run routes the issue's current labels and starts the agents they require, without waiting for the sweep. Removing any other label, or a removal by a GitHub App, starts nothing (SDLC-HOST-14). |
+| A PR update, `Checks`/`Tests` completion, or push to `main` | `refresh-code-state.py` converges code-stage labels (conflicts, CI failures). The same run then starts the agents that the item's current labels require. |
 | Every 30 minutes | A sweep re-routes every eligible item, retrying crashed or lost runs |
 | Manual run (`workflow_dispatch`) | One item (optionally forcing one agent), or a sweep when `issue_number` is blank |
 
 Runs for one item are serialized: an active run always finishes, and later
-events queue behind it. After a failed attempt, the sweep waits 30 minutes,
-then 60, then 120, and so on before retrying. After three consecutive failures
+events queue behind it. GitHub keeps only the newest pending run, so every run
+starts the agents that the item's current labels require, whichever event
+started it. An attempt claim on the item stops a second run from starting an
+agent that is already in progress. After a failed attempt, every run waits 30 minutes,
+then 60, then 120, and so on before retrying, including a label event that was
+queued behind the failed run. A run step that fails before the attempt ends
+counts as a failed attempt; a cancelled run does not. After three consecutive failures
 of the same agent without a phase change, the item is labeled
 `agent/blocked` with links to the failed runs. Remove the label after fixing
-the cause.
+the cause. The removal starts a run at once and resets the failure count and
+backoff, so the agent gets a new attempt.
 
 ## One-time setup
 
@@ -155,23 +162,37 @@ required `FULLSEND_AWS_ROLE_ARN` is set in step 1a and has no default.
 | `FULLSEND_MAX_FAILURES` | `3` | Failures before an item is blocked |
 | `FULLSEND_AWS_REGION` | `us-east-1` | AWS region of the Secrets Manager secrets |
 | `FULLSEND_AWS_SECRET_PREFIX` | `hypershell/fullsend/github-app/` | Name prefix of the GitHub App secrets; the secret for a role is `<prefix><role>` |
-| `FULLSEND_OPENSHELL_VERSION` | `v0.1.11-rhaiv.1` | OpenShell release whose CLI the workflow installs to drive the gateway |
-| `FULLSEND_API_URL` | `https://api.hyp0.infra.hypershell.app` | HyperShell API server that creates and deletes the gateway |
-| `FULLSEND_KEYCLOAK_URL` | `https://keycloak.hyp0.infra.hypershell.app` | Platform Keycloak that exchanges the job's GitHub OIDC token |
-| `FULLSEND_REALM` | `hypershell` | Keycloak realm of the token exchange |
-| `FULLSEND_FLEET_AUDIENCE` | `openshell-fleet` | Audience requested for the job's GitHub OIDC token |
-| `FULLSEND_REQUESTER_CLIENT` | `ci-federation` | Keycloak client that requests the token exchange |
-| `FULLSEND_IDP_ALIAS` | `github-actions` | Keycloak identity provider alias for GitHub Actions tokens |
+| `FULLSEND_OPENSHELL_VERSION` | `v0.1.12-rhaiv.2` | OpenShell release whose CLI the workflow installs to drive the gateway |
+| `FULLSEND_API_URL` | `https://api.hyp0.infra.hypershell.app` | HyperShell API server that creates and deletes the gateway and serves the CI token broker |
+| `FULLSEND_SERVICE_ACCOUNT` | `fullsend-hosted` | PlatformServiceAccount the run acts as through the CI token broker |
+| `FULLSEND_CI_PROVIDER` | `github-actions` | `CIProvider` name the workflow sends to the CI token broker |
+| `FULLSEND_FLEET_AUDIENCE` | `openshell-fleet` | Audience requested for the job's GitHub OIDC token; it equals the `CIProvider` audience |
 | `FULLSEND_GATEWAY_PLACEMENT` | `network/public,provider/ibm` | Capability labels the gateway's cluster must have |
 | `FULLSEND_GATEWAY_EXCLUDED_PLACEMENT` | `runtime/kata` | Capability labels the gateway's cluster must not have. A selector alone still matches clusters with extra labels, such as the Kata spoke. `none` disables. |
 | `FULLSEND_VERTEX_PROJECT_ID` | `hypershell-976970` | Google Cloud project for Vertex inference (step 2) |
 | `FULLSEND_VERTEX_REGION` | `global` | Vertex region |
 | `FULLSEND_TELEMETRY_URL` | `https://otlp.hyp0.infra.hypershell.app/v1/metrics` | OTLP/HTTP endpoint for agent `sdlc_*` metrics. `none` disables. |
 
-Gateways are created keylessly. The job's GitHub OIDC token is exchanged at
-the platform Keycloak, whose `github-actions` identity provider grants CI
-identities `gateway:creator`. See
+Gateways are created keylessly. The workflow posts the job's GitHub OIDC token
+to the HyperShell CI token broker, `POST /api/hypershell/v1/ci/token` on
+`FULLSEND_API_URL`. It gets a management token (audience `hypershell-api`) to
+create and delete the gateway, gateway tokens (audience: the gateway ID) to
+drive it, and a telemetry token (audience `hypershell-sdlc-telemetry`) to push
+agent metrics. Each token lives at most 180 seconds, so the workflow repeats the
+exchange with a new GitHub OIDC token about every 120 seconds while it needs
+one. It never sends the GitHub OIDC token to Keycloak, and it mints no gateway
+service account. `make check` fails when a workflow or script exchanges a CI
+token at Keycloak directly (PLAT-CITR-22). See
 [CI federation](../how-to/ci-federation-from-github-actions.md).
+
+At the broker, the workflow acts as the imported PlatformServiceAccount
+`fullsend-hosted`
+([`.hypershell/base/platform/fullsend-hosted-psa.yaml`](../../.hypershell/base/platform/fullsend-hosted-psa.yaml)).
+Its federated credential requires the `fullsend` environment and lists the events
+`issues`, `workflow_run`, `push`, `schedule`, and `workflow_dispatch`. The broker
+refuses a run of any other event with `403 ci_token_rejected`, so when you add a
+trigger to `fullsend.yml`, add it to `events` in the same change.
+`pull_request_target` can never be listed.
 
 ## First run
 

@@ -36,7 +36,7 @@ Every top-level field becomes a Secret key.
 | `dbname` | no | Maintenance database for the admin session. Defaults to `postgres`. |
 | `sslmode` | no | If present it must be `verify-full`. The component pins it to `verify-full` via `template.data` regardless. |
 
-Do not put the `openshell-gateway-db-credentials` tenant values here; the
+Do not put the `openshell-gateway-db-uri` tenant values here; the
 controller derives them per gateway.
 
 ## Required PostgreSQL privileges
@@ -56,12 +56,14 @@ GRANT pg_signal_backend TO hypershell_admin;
 - **Password**: update the store; ESO rewrites the Secret on the next refresh.
   The controller re-reads the mounted file for every operation, so no restart
   is needed. Gateway tenant roles have their own passwords and are unaffected.
-- **CA (`sslrootcert`)**: the controller picks up a new bundle the same way.
-  Gateway pods do not hold a copy: they connect to their own database with
-  `sslmode=require` (not certificate-verified), because the upstream OpenShell
-  Helm chart has no mechanism to mount a CA bundle for this connection. A CA
-  rotation therefore only affects the admin connection and needs no gateway
-  restart.
+- **CA (`sslrootcert`)**: the controller's own connection picks up a new bundle
+  the same way. The controller copies it into each gateway namespace as the
+  `openshell-gateway-db-ca` ConfigMap on its next reconcile of that gateway, which
+  gateway pods mount to verify their own database connection
+  (`sslmode=verify-full`). Keep the old and the new CA in the bundle during a
+  rotation. A running gateway reads the CA once, so gateways must be restarted
+  after every bundle change, including the one that retires the old CA. Follow
+  the [CA rotation runbook](../../../docs/runbooks/gateway-database.md#rotating-the-server-ca).
 
 ## Manual cleanup after a lost delete
 

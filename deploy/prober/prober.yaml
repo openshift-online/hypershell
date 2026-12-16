@@ -42,6 +42,10 @@ data:
   # Overridden by each instance hub's overlay (environment-specific, non-secret):
   HYPERSHELL_PROBE_GATEWAY_API_URL: ""
   HYPERSHELL_PROBE_API_INSTANCES: ""
+  # Extra public endpoints (URLs or host[:port], comma-separated) for the TLS
+  # posture probe (OBS-PRB-12). Production instances and one gateway per managed
+  # cluster are always measured.
+  HYPERSHELL_PROBE_TLS_TARGETS: ""
   HYPERSHELL_PROBE_TOKEN_ENDPOINT: ""
   HYPERSHELL_PROBE_OIDC_CLIENT_ID: ""
   HYPERSHELL_PROBE_TOKEN_AUDIENCE: ""

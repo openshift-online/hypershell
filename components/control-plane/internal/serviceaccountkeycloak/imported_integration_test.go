@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,7 +26,8 @@ import (
 
 // psaIdentityITRequireVar makes the integration test fail instead of skip when
 // its environment is missing. CI sets it (scripts/kind/psa-identity-it.sh, run
-// by `make e2e` on Kind), so a broken setup cannot pass as a skip.
+// by `make kind-realm-it` in the Kind E2E job), so a broken setup cannot pass
+// as a skip.
 const psaIdentityITRequireVar = "HYPERSHELL_REQUIRE_PSA_IDENTITY_IT"
 
 // TestIntegrationImportedClientsAuthenticateOnlyWithTheirOwnServiceAccount
@@ -37,14 +39,18 @@ const psaIdentityITRequireVar = "HYPERSHELL_REQUIRE_PSA_IDENTITY_IT"
 // HYPERSHELL_PSA_IDENTITY_IT_API_SERVER_SERVICE_ACCOUNT (<namespace>/<name>),
 // when set, names the API server's ServiceAccount, whose token must be refused.
 // `make kind-psa-identity-it` prepares a Kind cluster and runs it; the Kind
-// E2E job runs it through `make e2e`.
+// E2E job runs it through `make kind-realm-it` before the e2e suites start
+// (E2E-CORE-25.20).
 //
 // KEYCLOAK_INTEGRATION_URL only has to reach Keycloak (for example a
 // port-forward). The test reads the realm issuer from the discovery document
 // and uses it as the audience of the ServiceAccount tokens, so a Keycloak with
 // a fixed frontend hostname works through any backchannel URL.
 //
-// Verifies: PLAT-PSA-29.02, PLAT-PSA-29.03
+// The realm has Keycloak's built-in client scopes service_account, basic, and
+// organization (PLAT-PSA-18.02), and the test shows PLAT-PSA-29.22 on it.
+//
+// Verifies: PLAT-PSA-29.02, PLAT-PSA-29.03, PLAT-PSA-29.22, PLAT-PSA-29.26
 func TestIntegrationImportedClientsAuthenticateOnlyWithTheirOwnServiceAccount(t *testing.T) {
 	base := strings.TrimRight(os.Getenv("KEYCLOAK_INTEGRATION_URL"), "/")
 	kubeconfig := os.Getenv("HYPERSHELL_PSA_IDENTITY_IT_KUBECONFIG")
@@ -115,6 +121,69 @@ func TestIntegrationImportedClientsAuthenticateOnlyWithTheirOwnServiceAccount(t 
 			t.Fatalf("converge imported client: %v", err)
 		}
 	}
+
+	// PLAT-PSA-29.22: the realm has Keycloak's built-in service_account scope
+	// (PLAT-PSA-18.02), which Keycloak links as a default client scope on each
+	// write of a client with service accounts enabled. Each client is enabled,
+	// has no default client scope, and has the management and telemetry scopes
+	// as optional client scopes, also after a disable and an enable.
+	for _, name := range []string{builtInServiceAccountScope, "basic", "organization"} {
+		scope, err := keycloak.findClientScope(t.Context(), name)
+		if err != nil {
+			t.Fatalf("read realm client scope %s: %v", name, err)
+		}
+		if scope == nil {
+			t.Fatalf("the realm has no client scope %s; PLAT-PSA-29.22 needs the built-in scopes of a deployed realm (PLAT-PSA-18.02)", name)
+		}
+	}
+	assertImportedClientScopes := func(acct *account, step string) {
+		t.Helper()
+		client, err := keycloak.getClient(t.Context(), acct.result.ClientUUID)
+		if err != nil {
+			t.Fatalf("%s: read client of %s: %v", step, acct.id, err)
+		}
+		if !client.Enabled {
+			t.Fatalf("%s: client of %s is not enabled", step, acct.id)
+		}
+		defaults, err := keycloak.clientScopeLinks(t.Context(), acct.result.ClientUUID, "default")
+		if err != nil {
+			t.Fatalf("%s: read default client scopes of %s: %v", step, acct.id, err)
+		}
+		if len(defaults) != 0 {
+			t.Fatalf("%s: client of %s: %v", step, acct.id, remainingDefaultScopesError(defaults))
+		}
+		optional, err := keycloak.clientScopeLinks(t.Context(), acct.result.ClientUUID, "optional")
+		if err != nil {
+			t.Fatalf("%s: read optional client scopes of %s: %v", step, acct.id, err)
+		}
+		names := map[string]bool{}
+		for _, scope := range optional {
+			names[scope.Name] = true
+		}
+		if !names[ManagementScopeName] || !names[TelemetryScopeName] {
+			t.Fatalf("%s: client of %s lacks the management or telemetry optional scope", step, acct.id)
+		}
+	}
+	for _, acct := range accounts {
+		assertImportedClientScopes(acct, "provision")
+	}
+	toggled := accounts[0]
+	for _, enabled := range []bool{false, true} {
+		if err := keycloak.SetPlatformServiceAccountEnabled(t.Context(), toggled.result.ClientUUID, toggled.id, enabled); err != nil {
+			t.Fatalf("set enabled %v on the client of %s: %v", enabled, toggled.id, err)
+		}
+	}
+	pass, err := keycloak.ConvergeImportedClient(t.Context(), ImportedClientSpec{
+		AccountID: toggled.id, DisplayName: "integration " + toggled.id, Enabled: true, ExpectedIssuer: issuer,
+		Subject: "system:serviceaccount:" + namespace + ":" + toggled.serviceAccount,
+	})
+	if err != nil {
+		t.Fatalf("pass after disable and enable: %v", err)
+	}
+	if pass.Changed {
+		t.Fatalf("the pass after disable and enable of %s changed the client; SetEnabled left drift", toggled.id)
+	}
+	assertImportedClientScopes(toggled, "disable and enable")
 
 	token := func(namespace, name string) string {
 		t.Helper()
@@ -224,6 +293,22 @@ func TestIntegrationImportedClientsAuthenticateOnlyWithTheirOwnServiceAccount(t 
 		}
 	}
 
+	// PLAT-PSA-29.26: a token of the account's own ServiceAccount with the
+	// default audience of the Kubernetes API server, as a TokenRequest without
+	// an audience returns (and as the OpenShift registry pull secret holds),
+	// never authenticates as the account. This part runs in every run of the
+	// test, so it fails, not skips, in `make kind-realm-it`.
+	defaultAudience := defaultAudienceToken(t, kube, namespace, first.serviceAccount, issuer)
+	// The grant that names the client is a supplementary check; the grant
+	// without client_id below is the one that shows the audience refusal.
+	if status, _, _ := grant(assertion(first.result.ClientID, defaultAudience)); status == http.StatusOK {
+		t.Fatal("the client accepted a token of its own ServiceAccount with the default API server audience")
+	}
+	if status, _, claims := grant(assertion("", defaultAudience)); status == http.StatusOK &&
+		(authorizedParty(claims) == first.result.ClientID || claims["sub"] == first.result.ServiceAccountUserID) {
+		t.Fatal("a token of the account's ServiceAccount with the default API server audience authenticated as the account")
+	}
+
 	// Each account authenticates as its own client with its own ServiceAccount.
 	for _, acct := range accounts {
 		status, refusal, claims := grant(assertion("", token(namespace, acct.serviceAccount)))
@@ -243,6 +328,31 @@ func TestIntegrationImportedClientsAuthenticateOnlyWithTheirOwnServiceAccount(t 
 			t.Fatalf("account %s telemetry token carries realm roles", acct.id)
 		}
 	}
+}
+
+// defaultAudienceToken requests a token of the ServiceAccount namespace/name
+// with no audience, so it has the default audience of the Kubernetes API
+// server. It fails the test when that audience includes the realm issuer,
+// because then the token would not show that Keycloak refuses another
+// audience (PLAT-PSA-29.26).
+func defaultAudienceToken(t *testing.T, kube kubernetes.Interface, namespace, name, issuer string) string {
+	t.Helper()
+	expiration := int64(600)
+	response, err := kube.CoreV1().ServiceAccounts(namespace).CreateToken(t.Context(), name, &authenticationv1.TokenRequest{
+		Spec: authenticationv1.TokenRequestSpec{ExpirationSeconds: &expiration},
+	}, metav1.CreateOptions{})
+	if err != nil || response.Status.Token == "" {
+		t.Fatalf("request ServiceAccount token without audience for %s/%s: %v", namespace, name, err)
+	}
+	claims := jwt.MapClaims{}
+	if _, _, err := jwt.NewParser().ParseUnverified(response.Status.Token, claims); err != nil {
+		t.Fatal("invalid ServiceAccount token payload")
+	}
+	audiences := audienceClaim(claims["aud"])
+	if len(audiences) == 0 || slices.Contains(audiences, issuer) {
+		t.Fatalf("the default API server audience %v must be set and must not include the realm issuer %s", audiences, issuer)
+	}
+	return response.Status.Token
 }
 
 // discoverIssuer reads the realm issuer from the OpenID discovery document at

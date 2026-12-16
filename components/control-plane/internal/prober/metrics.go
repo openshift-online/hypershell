@@ -22,7 +22,7 @@ const (
 	ResultFailure Result = "failure"
 )
 
-// Metrics holds the three Prometheus counters the prober exports (OBS-PRB-07).
+// Metrics holds the Prometheus series the prober exports (OBS-PRB-07, OBS-PRB-12).
 // Each counter is incremented exactly once per completed probe and a success is
 // never synthesized when a probe did not complete.
 type Metrics struct {
@@ -31,6 +31,11 @@ type Metrics struct {
 	gatewayHealth *prometheus.CounterVec
 	apiRead       *prometheus.CounterVec
 	apiAuth       *prometheus.CounterVec
+
+	// TLS posture (OBS-PRB-12).
+	tlsHandshake   *prometheus.CounterVec
+	tlsQuantumSafe *prometheus.GaugeVec
+	tlsInfo        *prometheus.GaugeVec
 }
 
 // NewMetrics builds the prober counters in a private registry so the metrics
@@ -57,7 +62,19 @@ func NewMetrics() *Metrics {
 			Help: "Count of API authentication probes (OBS-PRB-05), by production instance and result.",
 		}, []string{"instance", "result"}),
 	}
-	m.registry.MustRegister(m.gatewayHealth, m.apiRead, m.apiAuth)
+	m.tlsHandshake = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "hypershell_probe_tls_handshake_total",
+		Help: "Count of TLS posture handshakes (OBS-PRB-12), by target kind, target, and result.",
+	}, []string{"kind", "target", "result"})
+	m.tlsQuantumSafe = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "hypershell_probe_tls_quantum_safe",
+		Help: "1 when the last TLS posture handshake (OBS-PRB-12) negotiated an ML-KEM key exchange, 0 when it negotiated a classical one. Absent after a failed handshake.",
+	}, []string{"kind", "target"})
+	m.tlsInfo = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "hypershell_probe_tls_info",
+		Help: "Always 1. Labels describe what the last TLS posture handshake (OBS-PRB-12) negotiated: TLS version, key-exchange group, and leaf certificate key.",
+	}, []string{"kind", "target", "tls_version", "key_exchange", "cert_key"})
+	m.registry.MustRegister(m.gatewayHealth, m.apiRead, m.apiAuth, m.tlsHandshake, m.tlsQuantumSafe, m.tlsInfo)
 	return m
 }
 
@@ -84,6 +101,42 @@ func (m *Metrics) RecordAPIRead(instance string, result Result) {
 // RecordAPIAuth increments the API authentication counter once (OBS-PRB-05).
 func (m *Metrics) RecordAPIAuth(instance string, result Result) {
 	m.apiAuth.WithLabelValues(instance, string(result)).Inc()
+}
+
+// RecordTLSPosture records one successful TLS posture handshake (OBS-PRB-12).
+// It replaces the target's info series so only the current negotiation is
+// exported.
+func (m *Metrics) RecordTLSPosture(kind, target string, posture TLSPosture) {
+	m.tlsHandshake.WithLabelValues(kind, target, string(ResultSuccess)).Inc()
+	m.tlsInfo.DeletePartialMatch(prometheus.Labels{"kind": kind, "target": target})
+	m.tlsInfo.WithLabelValues(kind, target, posture.Version, posture.KeyExchange, posture.CertKey).Set(1)
+	safe := 0.0
+	if posture.QuantumSafe {
+		safe = 1
+	}
+	m.tlsQuantumSafe.WithLabelValues(kind, target).Set(safe)
+}
+
+// RecordTLSFailure records one failed TLS posture handshake (OBS-PRB-12). It
+// removes the target's posture series, so a stale "quantum safe" value never
+// outlives a failed measurement.
+func (m *Metrics) RecordTLSFailure(kind, target string) {
+	m.tlsHandshake.WithLabelValues(kind, target, string(ResultFailure)).Inc()
+	m.deleteTLSPosture(kind, target)
+}
+
+// DeleteTLSTarget removes every TLS posture series for a target that is no
+// longer measured, so cardinality stays bounded (OBS-PRB-07, OBS-PRB-12).
+func (m *Metrics) DeleteTLSTarget(kind, target string) {
+	labels := prometheus.Labels{"kind": kind, "target": target}
+	m.tlsHandshake.DeletePartialMatch(labels)
+	m.deleteTLSPosture(kind, target)
+}
+
+func (m *Metrics) deleteTLSPosture(kind, target string) {
+	labels := prometheus.Labels{"kind": kind, "target": target}
+	m.tlsInfo.DeletePartialMatch(labels)
+	m.tlsQuantumSafe.DeletePartialMatch(labels)
 }
 
 // Handler serves the prober counters in Prometheus exposition format

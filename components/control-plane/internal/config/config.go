@@ -247,6 +247,13 @@ type Config struct {
 	// GATEWAY_SANDBOX_RUNTIME_CLASS; empty string uses the cluster default (runc).
 	// Set to "kata" or "kata-remote" for hardware-enforced VM isolation.
 	SandboxRuntimeClass string
+	// WorkspaceStorageClass is the Kubernetes StorageClass of every new sandbox
+	// workspace PersistentVolumeClaim, in every workspace mode (OSG-CORE-22).
+	// Sourced from GATEWAY_WORKSPACE_STORAGE_CLASS; empty omits
+	// server.workspaceStorageClass so new claims bind through the cluster's
+	// default StorageClass. A set value must be a DNS-1123 subdomain, or the
+	// controller fails to start.
+	WorkspaceStorageClass string
 	// AllowedPodLabels is the deployment-wide set of Pod label keys, or
 	// `<prefix>/*` patterns, gateway clients may set on their sandbox Pods.
 	// Sourced from GATEWAY_ALLOWED_POD_LABELS; empty allows none, which is the
@@ -293,6 +300,15 @@ type Config struct {
 	// code, so moving the fleet between modes needs no code change. Sourced from
 	// HYPERSHELL_CI_TOKEN_EXCHANGE_MODE; defaults to fgap-v1, the live fleet mode.
 	CITokenExchangeMode string
+
+	// PublicAPIURL is the public base URL of the HyperShell API server (for
+	// example https://api.hyp0.infra.hypershell.app). The CI trust reconciler
+	// writes the CI token broker URL on it into a CITrust's
+	// status.exchange_endpoint and workflow_hint (PLAT-CITR-06). Optional: when
+	// unset, the reconciler writes the broker path /api/hypershell/v1/ci/token
+	// without a host. Sourced from HYPERSHELL_PUBLIC_API_URL; an http or https URL
+	// without a query or fragment.
+	PublicAPIURL string
 
 	// CIWorkspaceProvisioningEnabled toggles gateway-side realization of a CITrust
 	// (PLAT-CITR-15): ensuring the derived workspace exists on the gateway and
@@ -422,6 +438,7 @@ func Load() (*Config, error) {
 
 		CITrustEnabled:                 getEnvBool("HYPERSHELL_CI_TRUST_ENABLED", false),
 		CITokenExchangeMode:            getEnv("HYPERSHELL_CI_TOKEN_EXCHANGE_MODE", CITokenExchangeModeFGAPv1),
+		PublicAPIURL:                   strings.TrimRight(strings.TrimSpace(os.Getenv(PublicAPIURLSetting)), "/"),
 		CIWorkspaceProvisioningEnabled: getEnvBool("HYPERSHELL_CI_WORKSPACE_PROVISIONING_ENABLED", false),
 		GatewayInsecureTLS:             getEnvBool("HYPERSHELL_GATEWAY_INSECURE", true),
 		DiscoveryEnabled:               getEnvBool("HYPERSHELL_DISCOVERY_ENABLED", false),
@@ -485,6 +502,16 @@ func Load() (*Config, error) {
 		cfg.AllowedPodLabels = allowedPodLabels
 	}
 
+	// An invalid GATEWAY_WORKSPACE_STORAGE_CLASS fails startup rather than
+	// falling back to the cluster default: a silently ignored class would leave
+	// sandboxes on the binding mode the administrator chose to replace
+	// (OSG-CORE-22.03). Unset (or blank) keeps the cluster default StorageClass.
+	workspaceStorageClass, err := ParseWorkspaceStorageClass(os.Getenv(WorkspaceStorageClassSetting))
+	if err != nil {
+		return nil, err
+	}
+	cfg.WorkspaceStorageClass = workspaceStorageClass
+
 	// An invalid admission limit fails startup like GATEWAY_RESOURCES: a value
 	// the gateway rejects, or one silently dropped, leaves callers blocked with
 	// RESOURCE_EXHAUSTED and no signal (OSG-CORE-20.03).
@@ -517,6 +544,16 @@ func Load() (*Config, error) {
 			cfg.CITokenExchangeMode, CITokenExchangeModeFGAPv1, CITokenExchangeModeV2Attribute)
 	}
 
+	// The public API URL names the CI token broker in CITrust status
+	// (PLAT-CITR-06). A malformed value is a deployment error: the reconciler
+	// would publish an endpoint no CI run can reach.
+	if cfg.PublicAPIURL != "" {
+		u, err := url.Parse(cfg.PublicAPIURL)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+			return nil, fmt.Errorf("invalid %s %q: want an http or https URL without a query or fragment", PublicAPIURLSetting, cfg.PublicAPIURL)
+		}
+	}
+
 	// The host platform is REQUIRED deployment configuration with no default and
 	// no auto-detection fallback (CTRL-CORE-16). It is validated here, separately
 	// from API dependency availability, so a cluster is never guessed from
@@ -543,6 +580,31 @@ func Load() (*Config, error) {
 
 	return cfg, nil
 }
+
+// WorkspaceStorageClassSetting names the optional sandbox workspace
+// StorageClass setting (OSG-CORE-22).
+const WorkspaceStorageClassSetting = "GATEWAY_WORKSPACE_STORAGE_CLASS"
+
+// ParseWorkspaceStorageClass validates a GATEWAY_WORKSPACE_STORAGE_CLASS value.
+// A blank value is unset and returns "". A set value SHALL be a Kubernetes
+// StorageClass name, a DNS-1123 subdomain; otherwise the error names the
+// setting so the controller fails to start (OSG-CORE-22.03). Whether the class
+// exists on the cluster is not checked here.
+func ParseWorkspaceStorageClass(raw string) (string, error) {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return "", nil
+	}
+	if problems := validation.IsDNS1123Subdomain(value); len(problems) > 0 {
+		return "", fmt.Errorf("invalid %s %q: want a Kubernetes StorageClass name (a DNS-1123 subdomain): %s",
+			WorkspaceStorageClassSetting, value, strings.Join(problems, "; "))
+	}
+	return value, nil
+}
+
+// PublicAPIURLSetting names the optional public API server URL that the CI
+// trust reconciler uses for the CI token broker URL (PLAT-CITR-06).
+const PublicAPIURLSetting = "HYPERSHELL_PUBLIC_API_URL"
 
 // The forge settings of control-plane.spec.md CTRL-CORE-06 ("Forge settings").
 // Each one is optional, and an empty value counts as unset.

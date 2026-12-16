@@ -3,6 +3,7 @@ package platformServiceAccounts
 import (
 	"time"
 
+	"github.com/openshift-online/hypershell/components/api-server/pkg/cisubject"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/directory"
 )
 
@@ -30,6 +31,10 @@ type itemResponse struct {
 	// SourceCommitSha is the read-only import source commit (PLAT-DATA-11); null
 	// for a REST-created account.
 	SourceCommitSha *string `json:"source_commit_sha"`
+	// SourcePath is the read-only repository file that declared the account at
+	// SourceCommitSha (PLAT-DATA-11, "Source path"); null for a REST-created
+	// account.
+	SourcePath *string `json:"source_path"`
 	// Conditions is always present: the observed state the control plane
 	// reports for an imported account, and empty for a REST-created account
 	// (PLAT-PSA-29).
@@ -70,6 +75,8 @@ type federatedSubjectResponse struct {
 	Environment  *string `json:"environment,omitempty"`
 	WorkflowRef  *string `json:"workflow_ref,omitempty"`
 	RefProtected *bool   `json:"ref_protected,omitempty"`
+	// Events is the GitHub event allowlist, sorted; absent when not set.
+	Events *[]string `json:"events,omitempty"`
 }
 
 type listResponse struct {
@@ -132,6 +139,7 @@ func presentItem(account *PlatformServiceAccount) itemResponse {
 		FederatedCredentials: presentFederatedCredentials(account.FederatedCredentials),
 		RepositoryID:         account.RepositoryID, RepositoryURL: account.RepositoryURL,
 		SourceCommitSha: account.SourceCommitSha,
+		SourcePath:      account.SourcePath,
 		Conditions:      presentConditions(account.Conditions),
 	}
 }
@@ -158,6 +166,7 @@ func presentFederatedCredentials(credentials []FederatedCredential) []federatedC
 				Repository: nonEmpty(c.SubjectRepository), ProjectPath: nonEmpty(c.SubjectProjectPath),
 				Ref: nonEmpty(c.SubjectRef), Environment: nonEmpty(c.SubjectEnvironment),
 				WorkflowRef: nonEmpty(c.SubjectWorkflowRef), RefProtected: c.SubjectRefProtected,
+				Events: cisubject.NormalizeEventsPtr(c.SubjectEvents),
 			},
 		})
 	}

@@ -34,11 +34,13 @@ import (
 	listplatformserviceaccountowners "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/platformServiceAccountOwners"
 	listserviceaccounts "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/serviceAccounts"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/regenerate"
+	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/register"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/revoke"
 	secretsource "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/secretSource"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/update"
 	updategatewayaccess "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/update/gatewayAccess"
 	updateserviceaccount "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/update/serviceAccount"
+	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/verify"
 	psa "github.com/openshift-online/hypershell/components/cli/pkg/platformserviceaccount"
 )
 
@@ -136,6 +138,10 @@ func addSharedCommands(root *cobra.Command) {
 	root.AddCommand(connect.Cmd)
 	root.AddCommand(disable.Cmd)
 	root.AddCommand(enable.Cmd)
+	// Request a verification of a Repository registration now (CLI-RVER-02).
+	root.AddCommand(verify.Cmd)
+	// Register a public repository with one request (CLI-RVER-06).
+	root.AddCommand(register.Cmd)
 	root.AddCommand(secretsource.Cmd)
 }
 

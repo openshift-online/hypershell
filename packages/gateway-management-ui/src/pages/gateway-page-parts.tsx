@@ -88,7 +88,11 @@ export function GatewaySuccessAlerts({
             gatewayName: deletedGatewayName,
           })}
           variant="success"
-        />
+        >
+          {/* The body says that teardown continues in the background
+              (WEB-GLIS-32). */}
+          {intl.formatMessage(messages.gatewayDeletedBody)}
+        </Alert>
       ) : null}
     </AlertGroup>
   );

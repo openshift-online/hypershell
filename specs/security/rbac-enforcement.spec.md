@@ -121,7 +121,7 @@ Role        ||--o{ RoleBinding : "granted_by"
 | `gateway:cluster-targeting` | global | Keycloak JWT | Entitlement to choose a gateway's cluster at create: pin by `cluster_id`, the `managed-cluster/<name>` selector, or a required `purpose/` label. `platform:admin` includes it. Grants nothing else by itself. See "Requirement: Gateway Cluster Targeting Role" (SEC-RBAC-34) |
 | `ci-federation:admin` | global | DB (RoleBinding API, granted by platform:admin or ci-federation:grantor) | Authorizes the `ci_providers` extension kind (register/read/update/delete a CI OIDC forge, PLAT-DATA-24) and nothing else. Granted through the RoleBinding API (not JWT-synced): HyperShell owns the authorization decision rather than delegating it to a Keycloak realm role. The gitops CI-federation seeder holds only this role instead of `platform:admin`. It confers no gateway, platform, or other ext-kind authority. See "Requirement: CI Federation Admin Role" (SEC-RBAC-21) |
 | `ci-federation:grantor` | global | Keycloak JWT | Narrow bootstrap role: authorizes creating/deleting a global `ci-federation:admin` RoleBinding and nothing else. Held by a gitops bootstrap identity so the seeder's `ci_providers` authorization can be granted declaratively without `platform:admin`. Confers no `ci_providers`, gateway, or platform authority and cannot grant any other role. See "Requirement: CI Federation Grantor Role" (SEC-RBAC-23) |
-| `fleet:reader` | global | Keycloak JWT | Narrow read-only fleet role: authorizes listing all gateways and reading any gateway (the same read surface as `platform:admin` view) and nothing else. Grants no delete, no access management, no create, no configuration modify, no ManagedCluster access, no gateway login, and no sandbox-events read. Held by the outside availability prober's workload identity (`platform/outside-prober.spec.md` OBS-PRB-06) and any read-only fleet observer that needs fleet-wide gateway visibility without `platform:admin`. See "Requirement: Fleet Reader Role" (SEC-RBAC-29) |
+| `fleet:reader` | global | Keycloak JWT | Narrow read-only fleet role: authorizes listing all gateways and reading any gateway (the same read surface as `platform:admin` view) and nothing else. Grants no delete, no access management, no create, no configuration modify, ManagedCluster read only (no ManagedCluster write), no gateway login, and no sandbox-events read. Held by the outside availability prober's workload identity (`platform/outside-prober.spec.md` OBS-PRB-06) and any read-only fleet observer that needs fleet-wide gateway visibility without `platform:admin`. See "Requirement: Fleet Reader Role" (SEC-RBAC-29) |
 | `dashboard:viewer` | global | Keycloak JWT | Narrow operational-dashboard role: opens the platform-wide operational dashboard in the web console (`web-console/operational-dashboard.spec.md` WEB-OPS-04) and authorizes only the API reads its panels need - listing all gateways, reading any gateway, listing any gateway's access grants, and reading ManagedClusters. Grants no create, modify, delete, access management, gateway login, sandbox-events read, or gRPC list/watch. `platform:admin` implies it. See "Requirement: Dashboard Viewer Role" (SEC-RBAC-37) |
 | `platform-policy:admin` | global | DB (RoleBinding API, granted by platform:admin) | Authorizes the `platform_gateway_policies` extension kind and the `platform_policy_settings` toggle (create/read/update/delete policies, change policy enforcement modes, and move the global toggle, PLAT-DATA-28/29) and nothing else. Granted through the RoleBinding API (not JWT-synced), so an IT or security group can receive it without Keycloak changes. `platform:admin` implies it. Confers no gateway, ManagedCluster, or other ext-kind authority. See "Requirement: Platform Policy Admin Role" (SEC-RBAC-30) |
 
@@ -140,7 +140,7 @@ Role        ||--o{ RoleBinding : "granted_by"
 | `gateway:cluster-targeting` | none by itself (marker for choosing a gateway's cluster on create) | none (does not create or own gateways without `gateway:creator`) | none | none | none | none |
 | `ci-federation:admin` | none | none | none | none | none | none (authorizes only the `ci_providers` ext kind; see SEC-RBAC-21) |
 | `ci-federation:grantor` | none | none | create/delete a `ci-federation:admin` binding only | none | none | none (bootstrap grantor; see SEC-RBAC-23) |
-| `fleet:reader` | view all (read only) | view all, no writes (no delete) | none | None (no gateway login) | none | none (authorizes only fleet-wide gateway read; see SEC-RBAC-29) |
+| `fleet:reader` | view all (read only) | view all, no writes (no delete) | none | None (no gateway login) | none | none (authorizes only fleet-wide gateway and ManagedCluster read; see SEC-RBAC-29) |
 | `platform-policy:admin` | none | none | none | None (no gateway login) | none | none (authorizes only `platform_gateway_policies` and the enforcement toggle; see SEC-RBAC-30) |
 | `dashboard:viewer` | view all (read only) | view all, no writes (no delete); read any gateway's access grants | none | None (no gateway login) | none | View all records; no writes (see SEC-RBAC-37) |
 
@@ -552,7 +552,11 @@ For a caller that is not a control-plane identity, the rules mirror HTTP:
 - Platform-wide ext kinds (`RepositoryService`, `SandboxTemplateService`, `ProviderSpecService`,
   `ProviderBindingService`, `InferenceRouteService`, `SecretSourceService`): list, watch,
   and get for `platform:admin`; all writes (create/update/delete) denied for user callers.
-  These kinds are platform-wide, so a user caller never writes them over gRPC. For the
+  These kinds are platform-wide, so a user caller never writes them over gRPC. A
+  `RepositoryService` read by a user caller other than a `platform:admin` SHALL return
+  `PermissionDenied`: the gRPC list and watch are not filtered by caller, so this is how
+  gRPC keeps the `Repository` visibility of `platform/data-model.spec.md` (PLAT-DATA-41,
+  "Visible registrations"). For the
   import-write kinds among them (all except `RepositoryService`), declarative-import writes
   are authorized only for the control-plane identity (see below); `RepositoryService` is NOT
   on the import-write path because the import never upserts `Repository` resources. The
@@ -679,6 +683,11 @@ bootstrap bypass:
   (`platform/data-model.spec.md`, PLAT-DATA-11, "Source commit"). The API server SHALL
   set the `source_commit_sha` of the written resource only from that metadata. This
   applies to every importable Kind. A delete is not gated by this rule.
+- The API server SHALL set the `source_path` of a written resource only from the
+  `source_path` field of an import create or update, and SHALL ignore a client value
+  of the field in a REST write and in a gRPC write that is not an import write
+  (`platform/data-model.spec.md`, PLAT-DATA-11, "Source path"). This applies to every
+  importable Kind.
 - The bootstrap-service-account allowlist exemption remains a distinct, pre-existing
   mechanism for fully-trusted internal identities; the import write authority derives
   from the control-plane identity and `Repository` ownership, not from that allowlist.
@@ -814,6 +823,14 @@ so these rules are the only boundary between tenants, and between clusters, on t
 - AND the same calls with `x-hypershell-import-commit-sha` C1 SHALL be authorized and SHALL store `source_commit_sha` C1
 - AND `DeleteSandboxTemplate` for `st-1` with R1's import metadata and no commit metadata SHALL be authorized
 
+#### Scenario: SEC-RBAC-09.13 -- Only an import write sets the source path
+
+- GIVEN the import reconciler reconciling the `Verified` `Repository` R1 with `verified_commit_sha` C1
+- WHEN it calls `CreateSandboxTemplate` for `st-1` with R1's import metadata, `x-hypershell-import-commit-sha` C1, and `source_path` `.hypershell/templates/st-1.yaml`
+- THEN `st-1` SHALL have `source_path` `.hypershell/templates/st-1.yaml`
+- AND a REST create of the `SandboxTemplate` `st-2` whose body sets `source_path` SHALL store an empty `source_path`
+- AND an import update of `st-1` with `source_path` `../outside.yaml` SHALL return `InvalidArgument` and SHALL change nothing
+
 ### Requirement: SEC-RBAC-18 -- Gateway Field Write Policy
 
 The gateway write surface SHALL enforce a single, default-deny, field-level write
@@ -941,16 +958,25 @@ their own gateways:
 - The `SecretSource` secret-store write SHALL happen only after the tenancy
   check passes; a rejected submission SHALL leave the store and the database
   unchanged.
-- `Repository` create SHALL be allowed for every caller that passes the gate, and the
-  caller becomes the registrant. `Repository` `PATCH` SHALL require an owner of the
+- `Repository` create SHALL require `gateway:creator` or `platform:admin` (the gate
+  above): a caller with neither role SHALL get `403 Forbidden`, and nothing SHALL be
+  written. The caller becomes the registrant. `Repository` list and get keep the gate,
+  and SHALL show a caller only the registrations visible to that caller: those where
+  the caller is the registrant or an owner, and every registration for a
+  `platform:admin`. A get of a registration that is not visible SHALL return `404`
+  (SEC-RBAC-10). `Repository` `PATCH` SHALL require an owner of the
   registration (a username in its `owners`, which come from the repository's
   registration file) or `platform:admin`, and SHALL change only `secret_source_id`.
   A `Repository` verification request SHALL require an owner, the registrant, or
   `platform:admin`. `Repository` delete SHALL require an owner or `platform:admin`,
   or the registrant for a registration that has no owners, and SHALL NOT require
-  `gateway:creator` (see the gate above). The registration challenge SHALL be shown
-  only to the registrant and the owners. The full contract is in
-  `platform/data-model.spec.md` (PLAT-DATA-41, PLAT-DATA-43).
+  `gateway:creator` (see the gate above). A permitted delete also removes the resources that
+  the registration imported, on the authority of the `Repository` delete and not of
+  the REST rule of each imported Kind (PLAT-DATA-46). The registration challenge SHALL be shown
+  only to the registrant and the owners. What a delete removes (`imported_resources`,
+  with the names of imported gateways, platform service accounts, and blocking agent
+  runtimes) SHALL be shown only to a caller who may delete the registration. The full contract is in
+  `platform/data-model.spec.md` (PLAT-DATA-41, PLAT-DATA-43, PLAT-DATA-46).
 - `CITrust` create, update, and delete SHALL require `gateway:owner` or
   `gateway:admin` on the referenced gateway, or `platform:admin`, through the
   same `CanManageGatewayResources` check the other gateway-scoped kinds use.
@@ -1012,6 +1038,14 @@ writes its own paths over gRPC and is unaffected by this rule.
 - THEN the middleware gate SHALL pass the request and the handler SHALL authorize it
 - AND `GET`, `PATCH`, and `POST .../verify` for R1 by maint-1 SHALL return `403 Forbidden` at the gate
 - AND `DELETE` of R1 by an authenticated user who is not an owner, not the registrant, and not a `platform:admin` SHALL return `403 Forbidden` from the handler
+
+#### Scenario: SEC-RBAC-19.07 -- A Repository create needs gateway:creator or platform:admin
+
+- GIVEN user-n is authenticated and holds neither `gateway:creator` nor `platform:admin`, because the realm default role is not assigned to user-n
+- WHEN user-n sends `POST /api/hypershell/ext/repositories` with a valid `Repository`
+- THEN the response SHALL be `403 Forbidden`
+- AND no `Repository` SHALL be written
+- AND `GET /api/hypershell/ext/repositories` by user-n SHALL return `403 Forbidden` at the gate
 
 ### Requirement: SEC-RBAC-20 -- Gateway Dedicated Route Creator Role
 
@@ -1230,7 +1264,10 @@ collection request without the role SHALL be rejected with 403, and a request
 to a specific `ci_providers/{id}` MAY be masked as 404 per the not-found-masking
 convention (SEC-RBAC-10). `gateway:creator` alone SHALL NOT authorize
 `ci_providers`; the generic ext creator gate does not apply to this kind
-(SEC-RBAC-19).
+(SEC-RBAC-19). The CI trust options of a gateway
+(`platform/ci-trust-ext-api.spec.md`, PLAT-CITR-27) are not a `ci_providers` method:
+they give the readers of a gateway's `CITrust` records (SEC-RBAC-22) only the `id`,
+`name`, `forge`, and readiness of each `CIProvider`.
 
 **Assignment (API-assignable, platform-admin-granted).** Unlike
 `gateway:creator`, `gateway:dedicated-route-creator`, and `platform:admin`, this
@@ -1324,7 +1361,12 @@ only to a different gateway SHALL NOT manage another gateway's trusts.
 **Reads.** A `gateway:owner`, `gateway:admin`, or `gateway:viewer` on the
 referenced gateway (or `platform:admin`) MAY read that gateway's `CITrust`
 records; a caller with no binding on the referenced gateway SHALL NOT, and a
-request to a specific `ci_trusts/{id}` MAY be masked as 404 per SEC-RBAC-10.
+request to a specific `ci_trusts/{id}` MAY be masked as 404 per SEC-RBAC-10. The
+same read rule authorizes the CI trust options of a gateway
+(`platform/ci-trust-ext-api.spec.md`, PLAT-CITR-27), and a caller who may not read
+them SHALL get `404`. The options report, as `can_manage`, the result of the write
+check above for the caller, so that a client shows management controls from the API
+server's decision and not from session roles.
 
 #### Scenario: SEC-RBAC-22.01 -- Gateway owner creates a trust on their own gateway
 
@@ -1357,6 +1399,14 @@ request to a specific `ci_trusts/{id}` MAY be masked as 404 per SEC-RBAC-10.
 - WHEN caller R reads the `CITrust` records for gw-1
 - THEN the read SHALL be authorized
 - AND a caller with no binding on gw-1 SHALL NOT read them
+
+#### Scenario: SEC-RBAC-22.06 -- CI trust options follow the read and write checks
+
+- GIVEN caller R holds `gateway:viewer` on gw-1, caller A holds `gateway:admin` on gw-1, and caller X has no binding on gw-1
+- WHEN each requests the CI trust options of gw-1 (PLAT-CITR-27)
+- THEN caller R SHALL get `can_manage` `false`, and caller A SHALL get `can_manage` `true`
+- AND caller X SHALL get `404`
+- AND no response SHALL contain a `CIProvider` `issuer`, `jwks_url`, or `audience`
 
 ### Requirement: SEC-RBAC-25 -- Low-Level RoleBinding Write Authorization
 
@@ -1526,7 +1576,7 @@ any authenticated caller, including a user whose JWT carries only `hypershell-us
 and who has no `gateway:creator`, `platform:admin`, or per-gateway RoleBinding.
 The list handler then returns the empty collection.
 Denying that list with 403 is a product bug: the web console treats it as
-"Gateways could not be loaded".
+"Couldn't load gateways".
 
 #### Scenario: SEC-RBAC-10.01 -- Developer with no gateway bindings lists gateways
 
@@ -1556,7 +1606,8 @@ A caller-supplied list filter (`search`) SHALL NOT widen what the caller can see
 server SHALL check the caller's `search` value on its own before combining it with the
 visibility restriction, and SHALL reject a value that is not a complete, valid
 expression by itself with 400. This covers every list that combines `search` with a
-visibility restriction, including `GET /gateways` and `GET /role_bindings`.
+visibility restriction, including `GET /gateways`, `GET /role_bindings`, and
+`GET /api/hypershell/ext/repositories` (`platform/data-model.spec.md`, PLAT-DATA-41).
 
 #### Scenario: SEC-RBAC-10.02 -- Gateway member sees that gateway's bindings only
 
@@ -1605,11 +1656,43 @@ Health, metrics, and version endpoints are already bypassed at the authenticatio
 layer.
 
 The CI token broker, `POST /api/hypershell/v1/ci/token`
-(`platform/ci-trust-ext-api.spec.md`, PLAT-CITR-17), SHALL also be bypassed at the
-authentication layer: its caller has no HyperShell token yet. The CI OIDC token in its
+(`platform/ci-trust-ext-api.spec.md`, PLAT-CITR-17), SHALL also be exempt from
+authentication: its caller has no HyperShell token yet. The CI OIDC token in its
 body is its credential, and the broker's own trust check (a matching `CITrust` or
 PlatformServiceAccount federated credential) is its authorization. No other path SHALL
-share this bypass.
+share this exemption:
+
+- The exemption SHALL be an exact match on both the method `POST` and the path
+  `/api/hypershell/v1/ci/token`, compared with the request path as received, before
+  any path cleaning, and without its query string. A check that HyperShell owns in the
+  API server SHALL make this match.
+- The broker path SHALL NOT be listed in `--auth-bypass-paths` in any environment or
+  deployment overlay, because the framework compares those paths by prefix
+  (`platform/oidc-integration.spec.md`).
+- Every other request SHALL go through normal authentication and authorization,
+  including another method on the broker path and any path that only starts with the
+  broker path.
+- The exempt route SHALL still go through the framework audit capture (SEC-RBAC-12,
+  `security/audit-capture.spec.md` SEC-AUD-01), so that a refused broker request
+  (`400` or higher) is recorded as one `failure` event with the method, path, status,
+  source address, and trace ID. The event SHALL NOT carry the request body, the query
+  string, a header value, or the response, because each can carry a credential. The
+  exempt route SHALL NOT go through the request logger, which can record the response
+  token.
+
+#### Scenario: SEC-RBAC-11.01 -- Only the exact broker route skips authentication
+
+- GIVEN an API server with JWT validation enabled
+- WHEN a caller with no bearer token sends `POST /api/hypershell/v1/ci/token`
+- THEN the request SHALL reach the broker (PLAT-CITR-17)
+- AND each of `POST /api/hypershell/v1/ci/token/x`, `POST /api/hypershell/v1/ci/tokens`, `POST /api/hypershell/v1/ci/token/../x`, and `GET /api/hypershell/v1/ci/token` with no bearer token SHALL NOT reach the broker, and SHALL get `401 Unauthorized` from the normal authentication
+
+#### Scenario: SEC-RBAC-11.02 -- A refused broker request is audited without its token
+
+- GIVEN an API server with audit capture enabled
+- WHEN a caller sends `POST /api/hypershell/v1/ci/token` and the broker refuses it with `403 ci_token_rejected`
+- THEN the audit capture SHALL record exactly one `failure` event with the method `POST`, the path `/api/hypershell/v1/ci/token`, the status `403`, and the source address
+- AND the event SHALL NOT contain the CI token, whether the token was sent in the body, the query string, or a header
 
 ### Requirement: SEC-RBAC-12 -- Audit Logging
 
@@ -2076,7 +2159,8 @@ denied by SEC-RBAC-09 regardless of which fields it changes.
 ### Requirement: SEC-RBAC-29 -- Fleet Reader Role
 
 The `fleet:reader` role SHALL grant read-only, fleet-wide visibility of gateways
-and nothing else. A caller holding `fleet:reader` SHALL be able to:
+and of the ManagedCluster inventory, and nothing else. A caller holding
+`fleet:reader` SHALL be able to:
 
 - List all gateways across the platform (`GET /api/hypershell/v1/gateways`
   returns all gateways, the same unfiltered read surface `platform:admin` has
@@ -2084,13 +2168,18 @@ and nothing else. A caller holding `fleet:reader` SHALL be able to:
   receives under SEC-RBAC-10)
 - View any specific gateway (`GET /api/hypershell/v1/gateways/{id}` succeeds for
   any ID)
+- List and view ManagedClusters (`GET /api/hypershell/v1/managed_clusters` and
+  `GET /api/hypershell/v1/managed_clusters/{id}`), so the outside prober can
+  attribute each gateway to its managed cluster (`platform/outside-prober.spec.md`
+  OBS-PRB-02). This is the same ManagedCluster read surface `dashboard:viewer`
+  has (SEC-RBAC-37).
 
 A caller holding only `fleet:reader` SHALL NOT be able to:
 
 - Create, modify (PATCH/PUT), or delete any gateway
 - Manage any gateway's access through the access facade, or create or delete
   `RoleBinding` records
-- View or modify ManagedClusters
+- Create, modify, or delete ManagedClusters
 - Obtain `openshell` CLI gateway login (the role maps to no OpenShell client
   role; see "OpenShell Role Bridge")
 - Read sandbox Events through
@@ -2143,6 +2232,14 @@ authorize the gRPC `ListGateways` or `WatchGateways` streams, which remain
 - WHEN the control plane reconciles OpenShell client roles for user A
 - THEN user A SHALL receive no `openshell-admin` or `openshell-user` client role
   from the `fleet:reader` role
+
+#### Scenario: SEC-RBAC-29.06 -- Fleet reader reads but cannot change ManagedClusters
+
+- GIVEN user A has only `fleet:reader`
+- WHEN user A calls `GET /api/hypershell/v1/managed_clusters`
+- THEN the response SHALL list the registered ManagedClusters
+- AND a `POST`, `PATCH`, `PUT`, or `DELETE` on ManagedClusters by user A SHALL be
+  rejected as unauthorized
 
 ### Requirement: SEC-RBAC-30 -- Platform Policy Admin Role
 
@@ -2631,8 +2728,8 @@ NOT regenerate a secret, manage owners over REST, or write an account that is no
 import-marked. The only disabled-state change it MAY make is the disable after a
 refused prune (PLAT-PSA-27).
 
-**Repository status write.** The import reports each refusal on the `Repository`
-`status` (PLAT-PSA-27, "Reporting" and "Status format"), and reports what it reads of
+**Repository status write.** The import reports each refusal and each import error on the `Repository`
+`status` (PLAT-PSA-27, "Reporting", "Import errors", and "Status format"), and reports what it reads of
 the repository and its registration file with `ReportRepositoryObservation`
 (`platform/data-model.spec.md`, PLAT-DATA-40). The API server SHALL authorize
 `ReportRepositoryObservation` for a registered control-plane identity only when the

@@ -128,8 +128,8 @@ function ServiceAccountLifecycleDialog({
         >
           {intl.formatMessage(
             action === "revoke"
-              ? messages.revokeServiceAccount
-              : messages.deleteServiceAccount,
+              ? messages.revokeServiceAccountConfirm
+              : messages.deleteServiceAccountConfirm,
           )}
         </Button>
         <Button isDisabled={mutation.isPending} onClick={close} variant="link">

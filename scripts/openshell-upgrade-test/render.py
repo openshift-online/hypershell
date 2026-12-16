@@ -32,7 +32,7 @@ STEPS = [
     ("upgrade", "Roll the new controller in",
      "The waiting gateway must upgrade by itself while a client keeps asking for its status."),
     ("after", "Check what survived",
-     "Sandboxes, data, secrets, database, the stored credential, egress and the old CLI."),
+     "Sandboxes, data, secrets, database, the stored credential, egress, service routes and the old CLI."),
     ("current", "Upgrade with current",
      "target_bundle=current moves the idle gateway to this controller's bundle."),
     ("reapply", "Force a reapply",

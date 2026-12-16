@@ -83,6 +83,8 @@ const resourceCommands = {
     "serviceAccounts",
     "users",
   ],
+  // CLI-RVER-06: registers a public repository with one request.
+  register: ["repository"],
   revoke: ["serviceAccount"],
   "secret-source": ["upload"],
   update: [
@@ -93,6 +95,8 @@ const resourceCommands = {
     "platformPolicySettings",
     "serviceAccount",
   ],
+  // CLI-RVER-02: the verification request of a repository registration.
+  verify: ["repository"],
 } as const;
 
 const leafCommands = [

@@ -77,6 +77,7 @@ func (h *importGRPCHandler) CreatePlatformServiceAccount(ctx context.Context, re
 	account, problem := svc.Create(ctx, importDeclaration{
 		Name: req.GetName(), Description: req.Description, CostCenter: req.CostCenter,
 		Owners: append([]string(nil), req.GetOwners()...), FederatedCredentials: credentialsFromProto(req.GetFederatedCredentials()),
+		SourcePath: req.SourcePath,
 	})
 	if problem != nil {
 		return nil, grpcError(problem)
@@ -92,6 +93,7 @@ func (h *importGRPCHandler) UpdatePlatformServiceAccount(ctx context.Context, re
 	account, problem := svc.Update(ctx, req.GetId(), importDeclaration{
 		Description: req.Description, CostCenter: req.CostCenter,
 		Owners: append([]string(nil), req.GetOwners()...), FederatedCredentials: credentialsFromProto(req.GetFederatedCredentials()),
+		SourcePath: req.SourcePath,
 	})
 	if problem != nil {
 		return nil, grpcError(problem)

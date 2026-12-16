@@ -10,6 +10,11 @@ import (
 	corev1 "k8s.io/api/core/v1"
 )
 
+// internalServiceRoutingSAN covers OpenShell's internal sandbox-service routing
+// domain (DEFAULT_SERVICE_ROUTING_DOMAIN, openshell.localhost) in the gateway
+// server certificate.
+const internalServiceRoutingSAN = "*.openshell.localhost"
+
 // gatewayNamespacePattern matches API-assigned gateway namespaces
 // (openshell-{16-hex}, the hex encoding of the first eight bytes of the
 // gateway ksuid payload, assigned at create time).
@@ -129,6 +134,11 @@ type ValuesBuilder struct {
 	// Set to "kata" or "kata-remote" to run sandboxes inside lightweight VMs.
 	// For an operator-mode gateway it is overridden by OperatorSandboxRuntimeClass.
 	SandboxRuntimeClass string
+	// WorkspaceStorageClass sets server.workspaceStorageClass, the StorageClass
+	// of every new sandbox workspace PersistentVolumeClaim, for every workspace
+	// mode (GATEWAY_WORKSPACE_STORAGE_CLASS, OSG-CORE-22). Empty omits the key,
+	// so new claims bind through the cluster's default StorageClass.
+	WorkspaceStorageClass string
 	// AllowedPodLabels is the deployment-wide set of Pod label keys, or
 	// `<prefix>/*` patterns, gateway clients may set on their sandbox Pods
 	// (GATEWAY_ALLOWED_POD_LABELS). It applies to every workspace mode, so an
@@ -255,6 +265,14 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 	if b.SandboxRuntimeClass != "" {
 		setNestedValue(values, b.SandboxRuntimeClass, "server", "defaultRuntimeClassName")
 	}
+	// The workspace StorageClass is deployment-wide and mode-independent
+	// (OSG-CORE-22). It is set only when configured, so an unset setting keeps
+	// the chart's empty default and claims use the cluster default class. The
+	// gateway data StorageClass (server.dataStorageClass) is never set: the
+	// gateway is a Deployment with no data claim (OSG-DBS-06).
+	if b.WorkspaceStorageClass != "" {
+		setNestedValue(values, b.WorkspaceStorageClass, "server", "workspaceStorageClass")
+	}
 
 	// Workspace mode is always passed: every stored gateway carries one, so the
 	// chart default never decides it. Managed mode also pins a per-gateway unique
@@ -309,9 +327,14 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 
 	// Server DNS names for TLS certificate SANs
 	dnsNames := b.Gateway.ServerDnsNames
-	// Operator clients reach sandbox services through OpenShell's internal routing domain.
-	if b.Gateway.WorkspaceMode == "operator" && !slices.Contains(dnsNames, "*.openshell.localhost") {
-		dnsNames = append(slices.Clone(dnsNames), "*.openshell.localhost")
+	// Gateway service routing is on in every workspace mode, and in-cluster
+	// clients (OCE, for example) reach sandbox services through OpenShell's
+	// internal routing domain on the gateway's TLS port, so the server
+	// certificate must cover it. OpenShell already appends that domain after
+	// the wildcard SANs, so adding it last leaves the advertised service
+	// domain unchanged.
+	if !slices.Contains(dnsNames, internalServiceRoutingSAN) {
+		dnsNames = append(slices.Clone(dnsNames), internalServiceRoutingSAN)
 	}
 	if len(dnsNames) > 0 {
 		setNestedValue(values, dnsNames, "pkiInitJob", "serverDnsNames")
@@ -355,7 +378,16 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 	setNestedValue(values, b.HasCertManager, "certManager", "enabled")
 
 	// Database configuration
-	setNestedValue(values, "openshell-gateway-db-credentials", "server", "externalDbSecret")
+	setNestedValue(values, DatabaseURISecretName, "server", "externalDbSecret")
+	// The tenant uri carries sslrootcert=DatabaseCAPath: mount the CA ConfigMap the
+	// database reconciler wrote so the gateway can verify the server (verify-full).
+	appendNestedSlice(values, []interface{}{map[string]interface{}{
+		"name":      "gateway-db-ca",
+		"configMap": map[string]interface{}{"name": DatabaseCAConfigMapName},
+	}}, "server", "extraVolumes")
+	appendNestedSlice(values, []interface{}{map[string]interface{}{
+		"name": "gateway-db-ca", "mountPath": DatabaseCAMountDir, "readOnly": true,
+	}}, "server", "extraVolumeMounts")
 
 	// Trusted CA ConfigMap - only set when OIDC is configured and the ConfigMap was actually copied
 	if b.HasTrustedCA && b.Gateway.OIDC.Issuer != "" {
@@ -623,3 +655,17 @@ func setNestedValue(m map[string]interface{}, value interface{}, path ...string)
 
 	current[path[len(path)-1]] = value
 }
+
+// The per-gateway database CA: written into the tenant namespace by the database
+// reconciler and mounted into the gateway pod, where the tenant uri's
+// sslrootcert points at it.
+const (
+	// DatabaseURISecretName is the Secret holding the verify-full uri. It is
+	// separate from the legacy credentials Secret so a pod's URI and CA mount
+	// change together in one Deployment update (see gateway.ReconcileGatewayDatabase).
+	DatabaseURISecretName   = "openshell-gateway-db-uri"
+	DatabaseCAConfigMapName = "openshell-gateway-db-ca"
+	DatabaseCAKey           = "ca.pem"
+	DatabaseCAMountDir      = "/etc/openshell-db-ca"
+	DatabaseCAPath          = DatabaseCAMountDir + "/" + DatabaseCAKey
+)

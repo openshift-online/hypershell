@@ -128,3 +128,39 @@ func migrationAddSourceCommit() *gormigrate.Migration {
 		},
 	}
 }
+
+// migrationAddSubjectEvents adds the nullable subject_events column of a
+// federated credential: the GitHub event allowlist (PLAT-DATA-25, PLAT-PSA-24),
+// stored as a sorted JSON array. It is additive: existing rows keep NULL, so
+// the broker applies the default list to them.
+func migrationAddSubjectEvents() *gormigrate.Migration {
+	const creds = "platform_service_account_federated_credentials"
+	return &gormigrate.Migration{
+		ID: "2026121410000001",
+		Migrate: func(tx *gorm.DB) error {
+			return tx.Exec("ALTER TABLE " + creds + " ADD COLUMN IF NOT EXISTS subject_events jsonb").Error
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Exec("ALTER TABLE " + creds + " DROP COLUMN IF EXISTS subject_events").Error
+		},
+	}
+}
+
+// migrationAddSourcePath adds the nullable source_path column (PLAT-DATA-11,
+// "Source path"): the repository-relative path of the file that declared the
+// account at source_commit_sha. Only an import write sets it; it is NULL for a
+// account created directly through the REST API or hsctl apply, and for an imported
+// account that no import has written since the column was added.
+// A change of it alone never advances generation. Raw idempotent
+// ALTER TABLE is used instead of AutoMigrate, as for source_commit_sha.
+func migrationAddSourcePath() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "2026121512000009",
+		Migrate: func(tx *gorm.DB) error {
+			return tx.Exec("ALTER TABLE platform_service_accounts ADD COLUMN IF NOT EXISTS source_path text").Error
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Exec("ALTER TABLE platform_service_accounts DROP COLUMN IF EXISTS source_path").Error
+		},
+	}
+}

@@ -31,9 +31,18 @@ HAND_MAINTAINED=(
   # PlatformServiceAccount create returns the client secret once, so it needs
   # --output-file and must send only the create request fields. Its list takes
   # this API's own filters (status, cost_center, sort, order) and not the
-  # generic search expression. The generated get, update and delete are used.
+  # generic search expression. The generated update and delete are used.
   cmd/hsctl/create/platformServiceAccount/cmd.go
   cmd/hsctl/list/platformServiceAccounts/cmd.go
+  # PlatformServiceAccount get prints the same standard output as the generated
+  # command, then writes the required-environment line of each federated
+  # credential that sets environment to standard error (PLAT-CITR-26,
+  # platform-service-accounts.spec.md "Imported accounts.").
+  cmd/hsctl/get/platformServiceAccount/cmd.go
+  # Gateway get prints the same standard output as the generated command, then
+  # writes the source lines of an imported gateway to standard error
+  # (CLI-EXT-07, hsctl-extension-commands.spec.md).
+  cmd/hsctl/get/gateway/cmd.go
 )
 
 # Resource commands that live beside the generated ones but are written by hand:

@@ -367,6 +367,45 @@ func TestLoadCITokenExchangeMode(t *testing.T) {
 	})
 }
 
+// TestLoadPublicAPIURL covers PLAT-CITR-06: the optional public API URL names the
+// CI token broker in CITrust status. It is empty by default, loses a trailing
+// slash, and a value that is not an http or https URL fails startup with the
+// setting's name.
+// Verifies: PLAT-CITR-06.04
+func TestLoadPublicAPIURL(t *testing.T) {
+	t.Run("unset", func(t *testing.T) {
+		setRequiredEnv(t)
+		t.Setenv(PublicAPIURLSetting, "")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error: %v", err)
+		}
+		if cfg.PublicAPIURL != "" {
+			t.Errorf("PublicAPIURL = %q, want empty", cfg.PublicAPIURL)
+		}
+	})
+	t.Run("trims a trailing slash", func(t *testing.T) {
+		setRequiredEnv(t)
+		t.Setenv(PublicAPIURLSetting, " https://api.example.com/ ")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error: %v", err)
+		}
+		if cfg.PublicAPIURL != "https://api.example.com" {
+			t.Errorf("PublicAPIURL = %q, want https://api.example.com", cfg.PublicAPIURL)
+		}
+	})
+	for _, bad := range []string{"api.example.com", "file" + ":///etc/passwd", "https://", "https://api.example.com?x=1", "https://api.example.com#f"} {
+		t.Run("rejects "+bad, func(t *testing.T) {
+			setRequiredEnv(t)
+			t.Setenv(PublicAPIURLSetting, bad)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), PublicAPIURLSetting) {
+				t.Fatalf("Load() error = %v, want a %s error", err, PublicAPIURLSetting)
+			}
+		})
+	}
+}
+
 // Verifies: OSG-CORE-21.01, OSG-CORE-21.03
 func TestLoadAllowedPodLabels(t *testing.T) {
 	t.Run("unset allows nothing", func(t *testing.T) {
@@ -401,6 +440,52 @@ func TestLoadAllowedPodLabels(t *testing.T) {
 			t.Fatalf("Load() error = %v, want GATEWAY_ALLOWED_POD_LABELS error", err)
 		}
 	})
+}
+
+// TestLoadWorkspaceStorageClass covers the sandbox workspace StorageClass
+// setting (OSG-CORE-22): unset or blank keeps the cluster default, a valid
+// StorageClass name loads, and a value that is not a DNS-1123 subdomain fails
+// startup with an error naming the setting instead of falling back.
+// Verifies: OSG-CORE-22.03
+func TestLoadWorkspaceStorageClass(t *testing.T) {
+	tests := []struct {
+		name    string
+		value   string
+		want    string
+		wantErr bool
+	}{
+		{name: "unset keeps the cluster default", value: "", want: ""},
+		{name: "blank keeps the cluster default", value: "   ", want: ""},
+		{name: "a StorageClass name loads", value: "ibmc-vpc-block-metro-10iops-tier", want: "ibmc-vpc-block-metro-10iops-tier"},
+		{name: "a dotted subdomain loads", value: "fast.storage.example.com", want: "fast.storage.example.com"},
+		{name: "surrounding whitespace is trimmed", value: " wffc-class ", want: "wffc-class"},
+		{name: "uppercase and underscore fail startup", value: "Fast_SSD", wantErr: true},
+		{name: "a leading hyphen fails startup", value: "-fast", wantErr: true},
+		{name: "a slash fails startup", value: "storage/fast", wantErr: true},
+		{name: "an over-long name fails startup", value: strings.Repeat("a", 254), wantErr: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			setRequiredEnv(t)
+			t.Setenv("GATEWAY_WORKSPACE_STORAGE_CLASS", tc.value)
+			cfg, err := Load()
+			if tc.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "GATEWAY_WORKSPACE_STORAGE_CLASS") {
+					t.Fatalf("Load() error = %v, want an error naming GATEWAY_WORKSPACE_STORAGE_CLASS", err)
+				}
+				if cfg != nil {
+					t.Fatalf("Load() returned a config with an invalid class; want no fallback")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Load() error: %v", err)
+			}
+			if cfg.WorkspaceStorageClass != tc.want {
+				t.Fatalf("WorkspaceStorageClass = %q, want %q", cfg.WorkspaceStorageClass, tc.want)
+			}
+		})
+	}
 }
 
 // Verifies: OSG-OPWS-08.02, OSG-OPWS-08.04

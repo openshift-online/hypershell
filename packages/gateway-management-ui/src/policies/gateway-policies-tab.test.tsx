@@ -224,15 +224,27 @@ describe("GatewayPoliciesTab", () => {
     ).toBeTruthy();
   });
 
-  // Verifies: WEB-GLIS-26
+  // Verifies: WEB-GLIS-26, WEB-GLIS-29.07
   it("offers a copyable create command built from the fleet defaults", async () => {
+    const user = userEvent.setup();
+    const command =
+      "openshell sandbox create -g payments-gateway --name my-sandbox --cpu 2 --memory 4Gi";
     renderTab();
 
+    // The shared command block shows the command, not a ClipboardCopy field,
+    // and its copy action names the command and the gateway.
+    const copyButton = await screen.findByRole("button", {
+      name: "Copy fitting sandbox command for payments-gateway",
+    });
     expect(
-      await screen.findByDisplayValue(
-        "openshell sandbox create -g payments-gateway --name my-sandbox --cpu 2 --memory 4Gi",
+      screen.getByText(
+        (_content, element) =>
+          element?.textContent === command && element.tagName === "CODE",
       ),
     ).toBeTruthy();
+    expect(screen.queryByDisplayValue(command)).toBeNull();
+    await user.click(copyButton);
+    expect(await navigator.clipboard.readText()).toBe(command);
     expect(
       screen.getByText(
         "OpenShell adds the fleet default requests: 500m CPU and 1Gi memory.",
@@ -386,9 +398,7 @@ describe("GatewayPoliciesTab", () => {
       .mockRejectedValueOnce(new Error("boom"))
       .mockResolvedValue(effectivePolicies());
     renderTab({ read });
-    expect(
-      await screen.findByText("Policies could not be loaded"),
-    ).toBeTruthy();
+    expect(await screen.findByText("Couldn't load policies")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Platform policies (2)")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Refresh policies" }));
