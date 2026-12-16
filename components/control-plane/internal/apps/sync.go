@@ -8,7 +8,10 @@ import (
 	"log/slog"
 	"math/big"
 	"os"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"google.golang.org/grpc"
@@ -293,4 +296,22 @@ func transientSync(err error) bool {
 	default:
 		return errors.Is(err, context.DeadlineExceeded)
 	}
+}
+
+// maxReportedField is the API's bound on a reported workspace, sandbox and
+// service name (OSG-SVCX-07).
+const maxReportedField = 253
+
+// reportableNames reports whether the API accepts the names of a discovered
+// route. The API rejects a whole inventory snapshot that holds one
+// out-of-bounds service, so such a route is dropped at discovery: it is
+// neither routed nor listed, and the other services of the gateway stay
+// manageable.
+func reportableNames(names ...string) bool {
+	for _, v := range names {
+		if len(v) > maxReportedField || !utf8.ValidString(v) || strings.IndexFunc(v, unicode.IsControl) >= 0 {
+			return false
+		}
+	}
+	return true
 }

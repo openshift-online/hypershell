@@ -134,7 +134,7 @@ func (c *controller) replace(ctx context.Context, g Gateway, s *pb.ServiceRouteS
 	for _, r := range s.Routes {
 		ep := r.GetEndpoint()
 		ip, err := netip.ParseAddr(ep.GetHost())
-		if r == nil || err != nil || !ip.IsGlobalUnicast() || ep.Port != 9443 || r.Workspace == "" || r.Sandbox == "" || r.InstallationVersion == "" || !r.ExpiresAt.IsValid() || g.Workspace != "" && r.Workspace != g.Workspace || r.Hostname != hostname(g.Name, r.Workspace, r.Sandbox, r.Name, c.domain) {
+		if r == nil || err != nil || !ip.IsGlobalUnicast() || ep.Port != 9443 || r.Workspace == "" || r.Sandbox == "" || r.InstallationVersion == "" || !r.ExpiresAt.IsValid() || g.Workspace != "" && r.Workspace != g.Workspace || r.Hostname != hostname(g.Name, r.Workspace, r.Sandbox, r.Name, c.domain) || !reportableNames(r.Workspace, r.Sandbox, r.Name) {
 			continue
 		}
 		if allowed == nil {
