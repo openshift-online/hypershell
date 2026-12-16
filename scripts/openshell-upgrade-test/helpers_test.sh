@@ -30,4 +30,21 @@ if grep -q 'must-not-appear' "${tmp}/diagnostics"; then
   echo 'gateway diagnostics exposed non-status fields' >&2
   exit 1
 fi
+# Names are stable across phase processes, distinct for CI attempts, and change
+# after cleanup rather than reusing a previous run's resources.
+export GITHUB_RUN_ID=123456 GITHUB_RUN_ATTEMPT=1
+ensure_run_identity
+first=${GW_MAIN}
+[[ ${first} =~ ^up-plain-[0-9a-f]{10}$ ]]
+[[ ${GW_IDLE} == "up-idle-${first#up-plain-}" ]]
+[[ ${GW_FRESH} == "up-fresh-${first#up-plain-}" ]]
+resumed=$(bash -c 'source "$1/scripts/openshell-upgrade-test/lib.sh"; printf "%s" "$GW_MAIN"' _ "${root}")
+[[ ${resumed} == "${first}" ]]
+export GITHUB_RUN_ATTEMPT=2
+ensure_run_identity
+[[ ${GW_MAIN} == "${first}" ]]  # a failed or incomplete cleanup keeps ownership
+: > "${UPGRADE_TEST_DIR}/cleanup-complete"
+ensure_run_identity
+[[ ${GW_MAIN} != "${first}" ]]
+[[ $(cat "${UPGRADE_TEST_DIR}/identity") == "${GW_MAIN#up-plain-}" ]]
 echo 'upgrade-test helpers: passed'

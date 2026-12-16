@@ -96,6 +96,8 @@ cmd_build() {
     esac
   done
   [[ -n "${pr}" || -n "${new_ref}" ]] || die "build needs --pr <number> or --new-ref <ref>"
+  ensure_run_identity || die "cannot prepare a run identity"
+  log "run gateways: ${GW_MAIN}, ${GW_IDLE}, ${GW_FRESH}"
 
   local repo base_sha new_sha old_wt="${UPGRADE_TEST_DIR}/old" new_wt="${UPGRADE_TEST_DIR}/new"
   repo=$(git -C "${SCRIPT_DIR}" rev-parse --show-toplevel)
@@ -947,6 +949,12 @@ cmd_report() {
 }
 
 cmd_cleanup() {
+  # A preflight failure can invoke cleanup before build initialized this run.
+  # Never fall back to deleting the old fixed names in that case.
+  if [[ ! -f "${run_identity_file}" && ! -f "${UPGRADE_TEST_DIR}/env" ]]; then
+    log "no upgrade run was initialized; nothing to clean up"
+    return 0
+  fi
   local n id ns unclean=0 namespaces=()
   for n in "${GW_MAIN}" "${GW_IDLE}" "${GW_FRESH}"; do
     id=$(gwfield "${n}" .id)
@@ -977,6 +985,7 @@ cmd_cleanup() {
     return 1
   fi
   log "fixtures removed"
+  touch "${UPGRADE_TEST_DIR}/cleanup-complete"
 }
 
 cmd_purge() {

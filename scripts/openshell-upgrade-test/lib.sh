@@ -108,9 +108,39 @@ CURL_TLS=()
 [[ "${UPGRADE_TEST_INSECURE_TLS}" == true ]] && CURL_TLS=(-k)
 
 # Fixture names. The test owns these and nothing else.
-GW_MAIN=up-plain      # upgraded through a target bundle; carries the sandboxes
-GW_IDLE=up-idle       # no target: must stay behind until asked
-GW_FRESH=up-fresh     # created after the upgrade: a brand-new install on the new stack
+# Read an existing run identity on every invocation, including cleanup and report.
+# Old state directories without one retain their original names for safe cleanup.
+set_gateway_names() {
+  local suffix=${1:-}
+  GW_MAIN="up-plain${suffix:+-${suffix}}"
+  GW_IDLE="up-idle${suffix:+-${suffix}}"
+  GW_FRESH="up-fresh${suffix:+-${suffix}}"
+}
+run_identity_file="${UPGRADE_TEST_DIR}/identity"
+set_gateway_names "$(cat "${run_identity_file}" 2>/dev/null || true)"
+
+# A build begins a new run after successful cleanup. Resuming a build or a phase
+# retains the identity, even after a failed cleanup. GitHub attempts differ too.
+ensure_run_identity() {
+  local suffix
+  if [[ -f "${run_identity_file}" && ! -f "${UPGRADE_TEST_DIR}/cleanup-complete" ]]; then
+    suffix=$(cat "${run_identity_file}")
+  else
+    suffix=$(python3 - <<'PYCODE'
+import hashlib, os, secrets
+run = os.environ.get("GITHUB_RUN_ID")
+if run:
+    print(hashlib.sha256((run + ":" + os.environ.get("GITHUB_RUN_ATTEMPT", "1")).encode()).hexdigest()[:10])
+else:
+    print(secrets.token_hex(5))
+PYCODE
+    ) || return 1
+    printf '%s\n' "${suffix}" > "${run_identity_file}" || return 1
+    rm -f "${UPGRADE_TEST_DIR}/cleanup-complete"
+  fi
+  [[ "${suffix}" =~ ^[0-9a-f]{10}$ ]] || { echo "invalid upgrade test identity" >&2; return 1; }
+  set_gateway_names "${suffix}"
+}
 ECHO_NS=${UPGRADE_TEST_ECHO_NAMESPACE:-up-echo}
 ECHO_SECRET=upgrade-secret-123
 : "${UPGRADE_TEST_EGRESS_HOST:=www.redhat.com}"
