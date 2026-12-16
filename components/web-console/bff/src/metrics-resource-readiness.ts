@@ -1,14 +1,23 @@
 import type { MetricsSource } from "./metrics-source.js";
 import { queryPrometheusInstantNumberAllowAbsent } from "./prometheus-instant-query.js";
+import {
+  controlPlanePerClusterMin,
+  controlPlanePerClusterTotal,
+  controlPlanePerGatewayTotal,
+} from "./promql-aggregation.js";
 
 export const podReadyPromql = 'sum(kube_pod_status_ready{condition="true"})';
 export const podTotalPromql = "count(kube_pod_info)";
-export const sandboxReadyPromql =
-  "sum(max by (hypershell_cluster_id) (gateway_sandbox_ready))";
-export const sandboxReadySourceAvailablePromql =
-  "min(max by (hypershell_cluster_id) (gateway_sandbox_ready_source_available))";
-export const sandboxTotalPromql =
-  "sum(max by (hypershell_cluster_id, namespace) (gateway_sandbox_total))";
+export const sandboxReadyPromql = controlPlanePerClusterTotal(
+  "gateway_sandbox_ready",
+);
+export const sandboxReadySourceAvailablePromql = controlPlanePerClusterMin(
+  "gateway_sandbox_ready_source_available",
+);
+/** Per-gateway control-plane gauge, deduplicated per gateway (OBS-CPL-13). */
+export const sandboxTotalPromql = controlPlanePerGatewayTotal(
+  "gateway_sandbox_total",
+);
 
 export interface ResourceReadinessMetrics {
   pod_readiness_percent?: number;

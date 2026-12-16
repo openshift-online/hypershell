@@ -49,6 +49,10 @@ import { queryGatewaySandboxes } from "./metrics-gateway-sandboxes.js";
 import { queryUsageGatewayMetrics } from "./metrics-usage-gateways.js";
 import { queryUsageSandboxLifetime } from "./metrics-usage-sandbox-lifetime.js";
 import { queryUsageSandboxMetrics } from "./metrics-usage-sandboxes.js";
+import {
+  controlPlaneMetricsSource,
+  gatewayMetricsSource,
+} from "./metrics-source.js";
 import { queryPlatformInventory } from "./metrics-platform-inventory.js";
 import { queryRegisteredUsers } from "./metrics-registered-users.js";
 import { queryClusterPods } from "./metrics-cluster-pods.js";
@@ -736,9 +740,8 @@ export async function buildApp(
         config.apiOrigin,
         config.oidcIssuer ? request.session.get("accessToken") : undefined,
         config.apiTimeoutMs,
-        config.prometheusUrl,
+        config,
         config.prometheusQueryTimeoutMs,
-        config.prometheusNamespace,
       );
     },
   );
@@ -855,7 +858,7 @@ export async function buildApp(
           hasDashboardViewerRole(request.session.get("roles") ?? []);
         const scope = await usageScope(request, accessToken);
         return await queryUsageGatewayMetrics(
-          config.prometheusUrl,
+          gatewayMetricsSource(config),
           config.prometheusQueryTimeoutMs,
           range,
           {
@@ -891,13 +894,10 @@ export async function buildApp(
           hasDashboardViewerRole(request.session.get("roles") ?? []);
         const scope = await usageScope(request, accessToken);
         return await queryUsageSandboxMetrics(
-          config.prometheusUrl,
+          config,
           config.prometheusQueryTimeoutMs,
           range,
-          {
-            activeSandboxes: scope.activeSandboxes,
-            namespaces: isAdmin ? undefined : scope.namespaces,
-          },
+          { namespaces: isAdmin ? undefined : scope.namespaces },
         );
       } catch (error) {
         const storeUnavailable = storeFailure(error, reply);
@@ -927,14 +927,14 @@ export async function buildApp(
         ) {
           const scope = await usageScope(request, accessToken);
           return await queryUsageSandboxLifetime(
-            config.prometheusUrl,
+            controlPlaneMetricsSource(config),
             config.prometheusQueryTimeoutMs,
             range,
             scope.namespaces,
           );
         }
         return await queryUsageSandboxLifetime(
-          config.prometheusUrl,
+          controlPlaneMetricsSource(config),
           config.prometheusQueryTimeoutMs,
           range,
         );
@@ -1100,9 +1100,8 @@ export async function buildApp(
           return { active_sandboxes: authorizedMetrics.activeSandboxes };
         }
         return await queryGatewaySandboxes(
-          config.prometheusUrl,
+          config,
           config.prometheusQueryTimeoutMs,
-          config.prometheusNamespace,
           dashboardRange(request),
         );
       } catch (error) {
@@ -1202,7 +1201,7 @@ export async function buildApp(
     async (request, reply) => {
       try {
         return await queryControlPlaneReconciliation(
-          config.prometheusUrl,
+          controlPlaneMetricsSource(config),
           config.prometheusQueryTimeoutMs,
         );
       } catch (error) {
@@ -1227,7 +1226,7 @@ export async function buildApp(
           caFile: config.clusterPrometheusCaFile,
         },
         config.prometheusQueryTimeoutMs,
-        config.prometheusUrl,
+        controlPlaneMetricsSource(config),
       ),
   );
 
@@ -1237,7 +1236,7 @@ export async function buildApp(
     async (request, reply) => {
       try {
         return await queryCertificateHealth(
-          config.prometheusUrl,
+          controlPlaneMetricsSource(config),
           config.prometheusQueryTimeoutMs,
         );
       } catch (error) {
@@ -1256,7 +1255,7 @@ export async function buildApp(
     { preHandler: requireDashboardMetricsAccess },
     async () =>
       queryOidcClientSync(
-        config.prometheusUrl,
+        controlPlaneMetricsSource(config),
         config.prometheusQueryTimeoutMs,
       ),
   );

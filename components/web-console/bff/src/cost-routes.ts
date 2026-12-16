@@ -31,6 +31,7 @@ import {
   type CostRange,
   type MyCostGatewayInput,
 } from "./metrics-cost.js";
+import { gatewayMetricsSource } from "./metrics-source.js";
 
 export interface CostRouteDependencies {
   config: ServerConfig;
@@ -75,6 +76,7 @@ export function registerCostRoutes(
         clusters: config.costClusters,
         usageNamespace: config.prometheusNamespace,
         usageSource: config.prometheusUrl,
+        gatewaySource: gatewayMetricsSource(config),
       },
       rateCard: state.rateCard,
       timeoutMs: config.prometheusQueryTimeoutMs,
