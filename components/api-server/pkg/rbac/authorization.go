@@ -116,8 +116,15 @@ func (a *Authorizer) authorizeHTTP(ctx context.Context, r *http.Request) (authz.
 		}
 	}
 
-	if !isAuthorized(r.Method, resource, resourceID, gatewayID, bindings, jwtRoles, extRequestSurface(r.URL.Path)) {
+	fleetReaderListRead := isFleetReaderListRead(r.Method, resource, gatewayID, isGatewaySubresourceCollection(r, resource), bindings)
+	if !fleetReaderListRead && !isAuthorized(r.Method, resource, resourceID, gatewayID, bindings, jwtRoles, extRequestSurface(r.URL.Path)) {
 		hide := resource == "service_accounts" || resource == "access" || resource == "sandbox_events" || resource == "effective_policies" || (r.Method == http.MethodGet && resourceID != "")
+		if fleetReaderAccessManagement(resource, gatewayID, bindings) {
+			// A fleet:reader can read every gateway, so hiding the gateway
+			// discloses nothing: an access-management attempt is 403, not 404
+			// (SEC-RBAC-29.11, GTW-ACC-08).
+			hide = false
+		}
 		return authz.Decision{Reason: "forbidden", HideExistence: hide}, nil
 	}
 
@@ -285,10 +292,12 @@ func hasPlatformAdmin(bindings []BindingSummary) bool {
 const roleFleetReader = "fleet:reader"
 
 // hasFleetReader reports whether the caller holds the narrow read-only fleet role
-// (SEC-RBAC-29). It grants read-only, fleet-wide visibility of gateways and
-// nothing else: it is checked only on the gateway read paths (unfiltered list and
-// GET of any gateway), never on a write, access-management, ManagedCluster, or
-// gRPC list/watch path.
+// (SEC-RBAC-29). It grants read-only, fleet-wide visibility: the gateway read
+// paths (unfiltered list and GET of any gateway), the ManagedCluster reads, the
+// platform policy reads, and the collection GET of any gateway's access grants
+// and OpenShellGatewayServiceAccounts (isFleetReaderListRead). It is never
+// checked to authorize a write, an access-management operation, or a gRPC
+// list/watch path.
 func hasFleetReader(bindings []BindingSummary) bool {
 	for _, b := range bindings {
 		if b.RoleName == roleFleetReader {
@@ -296,6 +305,47 @@ func hasFleetReader(bindings []BindingSummary) bool {
 		}
 	}
 	return false
+}
+
+// isFleetReaderListRead reports whether the request is one of the two gateway
+// sub-resource list reads fleet:reader authorizes on any gateway (SEC-RBAC-29):
+// the collection GET of the access grants or of the OpenShellGatewayServiceAccounts.
+// collection must be true only for the exact collection path, so the directory
+// search, the client ID lookup, and every item path stay unauthorized.
+func isFleetReaderListRead(method, resource, gatewayID string, collection bool, bindings []BindingSummary) bool {
+	if method != http.MethodGet || gatewayID == "" || !collection {
+		return false
+	}
+	if resource != "access" && resource != "service_accounts" {
+		return false
+	}
+	return hasFleetReader(bindings)
+}
+
+// fleetReaderAccessManagement reports whether a refused request is an
+// access-facade operation by a fleet:reader. Such a caller can read the gateway,
+// so the refusal is 403 rather than an existence-hiding 404 (SEC-RBAC-29.11,
+// GTW-ACC-08).
+func fleetReaderAccessManagement(resource, gatewayID string, bindings []BindingSummary) bool {
+	return resource == "access" && gatewayID != "" && hasFleetReader(bindings)
+}
+
+// isGatewaySubresourceCollection reports whether the request targets exactly
+// the collection /api/hypershell/v1/gateways/{gateway_id}/{resource}, and not
+// an item or a named sub-path such as /access/directory or
+// /access/service_account.
+func isGatewaySubresourceCollection(r *http.Request, resource string) bool {
+	if route := mux.CurrentRoute(r); route != nil {
+		if pathTemplate, err := route.GetPathTemplate(); err == nil {
+			return strings.HasSuffix(pathTemplate, "/gateways/{gateway_id}/"+resource)
+		}
+	}
+	const prefix = "/api/hypershell/v1/"
+	if !strings.HasPrefix(r.URL.Path, prefix) {
+		return false
+	}
+	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, prefix), "/"), "/")
+	return len(parts) == 3 && parts[0] == "gateways" && parts[1] != "" && parts[2] == resource
 }
 
 // roleDashboardViewer mirrors roles.RoleDashboardViewer; kept local to avoid an

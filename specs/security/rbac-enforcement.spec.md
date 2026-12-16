@@ -2197,6 +2197,17 @@ NOT extend to any other method or path under
 `/api/hypershell/v1/gateways/{gateway_id}/access` or
 `/api/hypershell/v1/gateways/{gateway_id}/service_accounts`.
 
+Because the caller can read the gateway, an access-management request under
+`/api/hypershell/v1/gateways/{gateway_id}/access` (a grant, role change, revoke,
+directory search, or PlatformServiceAccount lookup) from a caller holding
+`fleet:reader` without a management binding on the gateway SHALL return `403`, not
+`404` (`platform/gateway-access-management.spec.md` GTW-ACC-08). A request for any
+other OpenShellGatewayServiceAccount operation from a caller with no binding on the
+gateway SHALL return `404`, as for any caller without a gateway binding
+(`platform/openshell-gateway-service-accounts.spec.md`). The access list SHALL
+report `can_view_service_account` `false` on every PlatformServiceAccount row for
+this caller unless it owns the account (GTW-ACC-03).
+
 A caller holding only `fleet:reader` SHALL NOT be able to:
 
 - Create, modify (PATCH/PUT), or delete any gateway
@@ -2318,6 +2329,30 @@ authorize the gRPC `ListGateways` or `WatchGateways` streams, which remain
   any account
 - THEN the request SHALL be rejected
 - AND no client secret SHALL be returned
+
+#### Scenario: SEC-RBAC-29.11 -- Fleet reader access-management attempts return 403
+
+Source: GTW-ACC-08 ("Unauthorized management attempts SHALL return `403`; callers
+with no access to the gateway SHALL receive `404`"), a resolved gap from the spec
+review of issue #1469. A `fleet:reader` can read every gateway, so the response is
+not `404`.
+
+- GIVEN user A has only `fleet:reader` and no binding on gateway G
+- WHEN user A sends a `POST`, `PATCH`, or `DELETE` under
+  `/api/hypershell/v1/gateways/{G}/access`, or calls
+  `GET /api/hypershell/v1/gateways/{G}/access/directory` or
+  `GET /api/hypershell/v1/gateways/{G}/access/service_account`
+- THEN each response SHALL be `403`
+
+#### Scenario: SEC-RBAC-29.12 -- Fleet reader sees no PlatformServiceAccount link in the access list
+
+Source: the `can_view_service_account` field definition in GTW-ACC-03, a resolved
+gap from the spec review of issue #1469.
+
+- GIVEN user A has only `fleet:reader` and owns no PlatformServiceAccount
+- AND a PlatformServiceAccount holds a role on gateway G
+- WHEN user A calls `GET /api/hypershell/v1/gateways/{G}/access`
+- THEN that account's row SHALL have `can_view_service_account` `false`
 
 ### Requirement: SEC-RBAC-30 -- Platform Policy Admin Role
 

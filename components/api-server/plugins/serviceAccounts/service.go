@@ -127,7 +127,16 @@ type Access struct {
 	CanManageAll bool
 	AllowedRoles []string
 	Role         string
+	// CanListAll is true for a caller holding fleet:reader: it may list every
+	// OpenShellGatewayServiceAccount on any gateway, and nothing else
+	// (SEC-RBAC-29). It never authorizes create, get, role change, revoke, or
+	// delete, and it is not reported in the capabilities object.
+	CanListAll bool
 }
+
+// roleFleetReader mirrors roles.RoleFleetReader, the global read-only fleet
+// role (SEC-RBAC-29).
+const roleFleetReader = "fleet:reader"
 
 type GatewayOIDC struct {
 	Issuer   string `json:"issuer"`
@@ -390,10 +399,13 @@ func (s *service) List(ctx context.Context, gatewayID, userID string, options Li
 	if err != nil {
 		return nil, 0, Access{}, none, internalProblem()
 	}
-	if !access.CanCreate {
+	// fleet:reader lists every account on any gateway (SEC-RBAC-29); the
+	// capabilities still follow the gateway binding, so a fleet:reader with no
+	// binding reports no create or management capability.
+	if !access.CanCreate && !access.CanListAll {
 		return nil, 0, Access{}, none, notFoundProblem()
 	}
-	if !access.CanManageAll {
+	if !access.CanManageAll && !access.CanListAll {
 		options.CreatorUserID = userID
 	}
 	accounts, total, err := s.dao.List(ctx, gatewayID, options)
@@ -1140,7 +1152,12 @@ func (s *service) access(ctx context.Context, gatewayID, userID string) (Access,
 		return Access{}, err
 	}
 	result := Access{}
+	canListAll := false
 	for _, binding := range bindings {
+		if binding.RoleName == roleFleetReader {
+			canListAll = true
+			continue
+		}
 		if binding.Scope != "gateway" || binding.GatewayID == nil || *binding.GatewayID != gatewayID {
 			continue
 		}
@@ -1153,6 +1170,7 @@ func (s *service) access(ctx context.Context, gatewayID, userID string) (Access,
 			result = Access{CanCreate: true, CanManageAll: false, AllowedRoles: []string{RoleUser}, Role: "gateway:viewer"}
 		}
 	}
+	result.CanListAll = canListAll
 	return result, nil
 }
 

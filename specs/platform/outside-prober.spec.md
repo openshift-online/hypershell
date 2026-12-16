@@ -755,7 +755,10 @@ the canary's gateway id. The series SHALL carry no other gateway identifier, no
 user identity, and no request or response content. When a gateway stops being the
 canary of its ManagedCluster, the prober SHALL remove that gateway's
 `hypershell_probe_journey_total` series by the end of the next journey cycle, so
-the series count stays bounded by the ManagedCluster count.
+the series count stays bounded by the ManagedCluster count. When a ManagedCluster
+no longer has a canary, including when it is removed from the registry, the
+prober SHALL remove its `hypershell_probe_journey_duration_seconds` series by the
+end of the next journey cycle.
 
 **Privacy.** The access list contains user identities, and the service-account
 list contains service-account metadata. The prober SHALL discard each journey
@@ -764,6 +767,11 @@ part of a journey response body, and SHALL NOT put any part of it in an error
 message. For each journey probe the prober SHALL record only the journey, the
 canary's ManagedCluster and gateway id, the HTTP status, the duration, and the
 result.
+
+Because the prober does not parse the body, a `2xx` response that reports a
+degraded dependency (for example `workspace_visibility.status` `unavailable`,
+GTW-ACC-17) is recorded as `success`. A journey measures that the read path
+answers, not the completeness of its answer.
 
 **Traffic class.** Journey requests carry the prober's access token, whose `azp`
 is the prober's Keycloak client (OBS-PRB-06). The API server SHALL classify them

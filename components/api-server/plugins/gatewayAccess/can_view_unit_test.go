@@ -70,3 +70,43 @@ func TestGrantItemCarriesCanViewServiceAccountOnlyForAccounts(t *testing.T) {
 }
 
 func boolPtr(value bool) *bool { return &value }
+
+// Verifies: GTW-ACC-03.10, GTW-ACC-03.11, GTW-ACC-08.06
+// A caller holding only fleet:reader lists access as a plain viewer (not a
+// platform admin), so every PlatformServiceAccount row it does not own reports
+// can_view_service_account false; it gets no management capability, and every
+// management operation returns 403.
+func TestFleetReaderListsWithoutManagementOrAccountViews(t *testing.T) {
+	deps := newBootstrapTestDeps()
+	deps.bindings.byUserGateway["freader:platform"] = roles.RoleFleetReader
+
+	_, _, _, caps, problem := deps.service.List(context.Background(), "gateway-id", "freader", ListOptions{})
+	if problem != nil {
+		t.Fatalf("List() problem = %#v", problem)
+	}
+	if want := (accessViewer{userID: "freader"}); deps.dao.listViewer != want {
+		t.Fatalf("list viewer = %#v, want %#v (no platform-admin view of accounts)", deps.dao.listViewer, want)
+	}
+	if caps.CanManageAccess || caps.CanManageOwners {
+		t.Fatalf("capabilities = %#v, want no management capability", caps)
+	}
+
+	ctx := context.Background()
+	// The role change and revoke target the gateway's existing owner, so the
+	// refusal comes from authorization, not from a missing target.
+	if _, problem := deps.service.Grant(ctx, "gateway-id", "freader", GrantInput{Username: "target", Role: TierUser}); problem == nil || problem.Status != 403 {
+		t.Errorf("Grant() problem = %#v, want 403", problem)
+	}
+	if _, problem := deps.service.ChangeRole(ctx, "gateway-id", "freader", "owner", TierUser); problem == nil || problem.Status != 403 {
+		t.Errorf("ChangeRole() problem = %#v, want 403", problem)
+	}
+	if problem := deps.service.Revoke(ctx, "gateway-id", "freader", "owner"); problem == nil || problem.Status != 403 {
+		t.Errorf("Revoke() problem = %#v, want 403", problem)
+	}
+	if _, problem := deps.service.SearchDirectory(ctx, "gateway-id", "freader", "ali"); problem == nil || problem.Status != 403 {
+		t.Errorf("SearchDirectory() problem = %#v, want 403", problem)
+	}
+	if _, problem := deps.service.LookupServiceAccount(ctx, "gateway-id", "freader", "hs-psa-x"); problem == nil || problem.Status != 403 {
+		t.Errorf("LookupServiceAccount() problem = %#v, want 403", problem)
+	}
+}
