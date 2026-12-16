@@ -1,17 +1,23 @@
 package gateways_test
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"strings"
+	"testing"
+	"time"
+
 	. "github.com/onsi/gomega"
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/api/openapi"
 	"github.com/openshift-online/hypershell/components/api-server/test"
-	"io"
-	"testing"
-	"time"
+	"google.golang.org/grpc/codes"
+	grpcstatus "google.golang.org/grpc/status"
 )
 
-// Verifies: OSG-SVCX-14.01, OSG-SVCX-16.02, OSG-ROUT-13.04
+// Verifies: OSG-SVCX-14.01, OSG-SVCX-16, OSG-SVCX-16.02, OSG-ROUT-13.04
 func TestSandboxServicePolicyLifecycle(t *testing.T) {
 	h, client := test.RegisterIntegration(t)
 	ctx := h.NewAuthenticatedContext(h.NewRandAccount())
@@ -58,6 +64,10 @@ func TestSandboxServicePolicyLifecycle(t *testing.T) {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(page.Items).To(HaveLen(1))
 		Expect(page.Items[0].ExposedServiceCount).To(Equal(want))
+		// The single Gateway representation carries the same count (OSG-SVCX-16).
+		one, _, err := api.GetGateway(ctx, id).Execute()
+		Expect(err).NotTo(HaveOccurred())
+		Expect(one.ExposedServiceCount).To(Equal(want))
 	}
 	checkCount(nil)
 	Expect(sync()).To(BeFalse())
@@ -159,6 +169,86 @@ func TestSupervisorRestartAdmission(t *testing.T) {
 	Expect(list.MissingListeners).To(BeEmpty())
 	Expect(list.Restart.GetState()).To(Equal("ready"))
 	Expect(submit()).To(Equal(409))
+}
+
+// A restart against a missing, disconnected or stale inventory, or with
+// exposure turned off, is a 409 with the inventory_unavailable reason, as for
+// a policy change.
+//
+// Verifies: OSG-SVCX-17
+func TestSupervisorRestartRejectsUnavailableInventory(t *testing.T) {
+	h, client := test.RegisterIntegration(t)
+	ctx := h.NewAuthenticatedContext(h.NewRandAccount())
+	cp, cluster := newControlPlaneGatewayClient(t, h)
+	created, err := cp.CreateGateway(t.Context(), &pb.CreateGatewayRequest{Name: "restart-unavailable", ClusterId: cluster})
+	Expect(err).NotTo(HaveOccurred())
+	id := created.Gateway.Metadata.Id
+	api := client.DefaultAPI
+	in := openapi.ServiceRestartRequest{Sandbox: "demo", Version: "observed", Confirm: true}
+	submit := func() (int, string) {
+		_, resp, err := api.RestartServiceSandbox(ctx, id).ServiceRestartRequest(in).Execute()
+		Expect(resp).NotTo(BeNil())
+		var body struct {
+			Code string `json:"code"`
+		}
+		var apiErr *openapi.GenericOpenAPIError
+		if errors.As(err, &apiErr) {
+			_ = json.Unmarshal(apiErr.Body(), &body)
+		}
+		return resp.StatusCode, body.Code
+	}
+	expectUnavailable := func(why string) {
+		code, reason := submit()
+		Expect(code).To(Equal(409), why)
+		Expect(reason).To(Equal("inventory_unavailable"), why)
+	}
+	expectUnavailable("no inventory reported yet")
+	report := &pb.SyncServicesRequest{Namespace: created.Gateway.Namespace, Connected: false, ExposureState: "enabled", ObservedExposureGeneration: 1, MissingListeners: []*pb.SupervisorRestart{{Sandbox: "demo", Version: "observed", RestartAllowed: true}}}
+	_, err = cp.SyncServices(t.Context(), report)
+	Expect(err).NotTo(HaveOccurred())
+	expectUnavailable("disconnected inventory")
+	report.Connected = true
+	_, err = cp.SyncServices(t.Context(), report)
+	Expect(err).NotTo(HaveOccurred())
+	_, _, err = api.UpdateGateway(ctx, id).GatewayPatchRequest(openapi.GatewayPatchRequest{ServiceDiscoveryEnabled: openapi.PtrBool(false)}).Execute()
+	Expect(err).NotTo(HaveOccurred())
+	expectUnavailable("exposure turned off")
+}
+
+// Invalid controller input is rejected with InvalidArgument, never
+// Unavailable, so the controller does not retry it forever.
+//
+// Verifies: OSG-SVCX-07
+func TestSyncServicesRejectsInvalidFields(t *testing.T) {
+	h, _ := test.RegisterIntegration(t)
+	cp, cluster := newControlPlaneGatewayClient(t, h)
+	created, err := cp.CreateGateway(t.Context(), &pb.CreateGatewayRequest{Name: "sync-invalid", ClusterId: cluster})
+	Expect(err).NotTo(HaveOccurred())
+	const domain = "apps.example.test"
+	valid := func() *pb.SandboxService {
+		return &pb.SandboxService{Host: "abcdefghijklmnop." + domain, Workspace: "default", Sandbox: "demo", Name: "web", Version: "v1", Protocol: "http", ExpiresUnix: time.Now().Add(time.Minute).Unix()}
+	}
+	report := func(services []*pb.SandboxService, missing []*pb.SupervisorRestart) *pb.SyncServicesRequest {
+		return &pb.SyncServicesRequest{Namespace: created.Gateway.Namespace, Domain: domain, Connected: true, ExposureState: "enabled", ObservedExposureGeneration: 1, Services: services, MissingListeners: missing}
+	}
+	_, err = cp.SyncServices(t.Context(), report([]*pb.SandboxService{valid()}, nil))
+	Expect(err).NotTo(HaveOccurred())
+	long := strings.Repeat("a", 254)
+	for name, mutate := range map[string]func(*pb.SandboxService){
+		"long workspace":   func(s *pb.SandboxService) { s.Workspace = long },
+		"long sandbox":     func(s *pb.SandboxService) { s.Sandbox = long },
+		"long name":        func(s *pb.SandboxService) { s.Name = long },
+		"long version":     func(s *pb.SandboxService) { s.Version = long },
+		"control in name":  func(s *pb.SandboxService) { s.Name = "web\n" },
+		"unknown protocol": func(s *pb.SandboxService) { s.Protocol = "grpc" },
+	} {
+		s := valid()
+		mutate(s)
+		_, err := cp.SyncServices(t.Context(), report([]*pb.SandboxService{s}, nil))
+		Expect(grpcstatus.Code(err)).To(Equal(codes.InvalidArgument), name)
+	}
+	_, err = cp.SyncServices(t.Context(), report(nil, []*pb.SupervisorRestart{{Sandbox: long, Version: "v"}}))
+	Expect(grpcstatus.Code(err)).To(Equal(codes.InvalidArgument), "invalid supervisor")
 }
 
 // Turning exposure off while a restart has already stopped its sandbox keeps

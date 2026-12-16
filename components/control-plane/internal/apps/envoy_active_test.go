@@ -61,6 +61,7 @@ func TestParseEnvoyDump(t *testing.T) {
 		{"X25519MLKEM768", "X25519", false, true},
 		{"hypershell-service-authz.hyp0", "hypershell-service-authz.hyp0-spoke1", false, true},
 		{"hsapp-hyp0-cacert", "other", false, true},
+		{"kubernetes://hsapp-hyp0-client", "kubernetes://other", false, true},
 		{"connection_keepalive", "missing", false, true},
 		{"authorized", "other", false, true},
 		{"envoy.filters.http.ext_proc", "missing", false, true},

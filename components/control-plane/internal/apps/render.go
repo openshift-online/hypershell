@@ -71,6 +71,10 @@ func hostLabel(host string) string {
 func authzCASecret(cfg Config) string     { return "hsapp-" + cfg.SystemNamespace + "-cacert" }
 func clusterFilterName(cfg Config) string { return "hsapp-client-tls-authz-" + cfg.SystemNamespace }
 
+// authzClientSecret holds the client certificate that the application
+// Gateway presents to the controller's authorization listener.
+func authzClientSecret(cfg Config) string { return "hsapp-" + cfg.SystemNamespace + "-client" }
+
 func serviceObjectName(host string) string { return "hsapp-" + hostLabel(host) }
 
 func gatewayFilterName(gatewayNamespace string) string { return "hsapp-upstream-" + gatewayNamespace }
@@ -259,6 +263,9 @@ func buildClusterEnvoyFilter(cfg Config) *unstructured.Unstructured {
 						"sni":   fqdn(authzService, cfg.SystemNamespace),
 						"common_tls_context": map[string]any{
 							"tls_params": tlsParams(),
+							// The authorization listener requires this client
+							// certificate (mutual TLS).
+							"tls_certificate_sds_secret_configs": []any{map[string]any{"name": "kubernetes://" + authzClientSecret(cfg), "sds_config": map[string]any{"ads": map[string]any{}, "resource_api_version": "V3"}}},
 							"combined_validation_context": map[string]any{
 								"default_validation_context":           map[string]any{"match_typed_subject_alt_names": []any{map[string]any{"san_type": "DNS", "matcher": map[string]any{"exact": fqdn(authzService, cfg.SystemNamespace)}}}},
 								"validation_context_sds_secret_config": map[string]any{"name": "kubernetes://" + authzCASecret(cfg), "sds_config": map[string]any{"ads": map[string]any{}, "resource_api_version": "V3"}},
@@ -341,4 +348,15 @@ func buildGatewayEnvoyFilter(cfg Config, g Gateway, services []appService) *unst
 // controller's authorization listener through Istio SDS.
 func buildAuthzCASecret(cfg Config, ca string) *unstructured.Unstructured {
 	return newObject("v1", "Secret", cfg.GatewayNamespace, authzCASecret(cfg), appLabels("", ""), map[string]any{"type": "Opaque", "data": map[string]any{"ca.crt": base64.StdEncoding.EncodeToString([]byte(ca))}})
+}
+
+// buildAuthzClientSecret gives the application Gateway, through Istio SDS,
+// the client certificate and key it presents to the controller's
+// authorization listener. It carries no ca.crt, so Istio never reads a trust
+// root from it.
+func buildAuthzClientSecret(cfg Config, cert, key []byte) *unstructured.Unstructured {
+	return newObject("v1", "Secret", cfg.GatewayNamespace, authzClientSecret(cfg), appLabels("", ""), map[string]any{"type": "kubernetes.io/tls", "data": map[string]any{
+		"tls.crt": base64.StdEncoding.EncodeToString(cert),
+		"tls.key": base64.StdEncoding.EncodeToString(key),
+	}})
 }

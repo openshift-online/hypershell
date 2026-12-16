@@ -15,7 +15,7 @@ import { FormattedMessage, useIntl } from "react-intl";
 import type {
   RestartStatus,
   RestartTarget,
-} from "../../composition/sandbox-service-composition";
+} from "../../application/sandbox-services/sandbox-service-types";
 
 interface Props {
   // At most the first 100 sandboxes by name (OSG-SVCX-17).

@@ -25,6 +25,8 @@ const managedWorkspaceMode = "managed"
 type serviceRoutingHelm interface {
 	GetDeployedRelease(ctx context.Context, namespace string) (*helm.DeployedRelease, error)
 	ChartMetadata(ctx context.Context) (string, string, error)
+	ReleaseBundle(ctx context.Context, namespace string, revision int) (*helm.ReleaseBundle, error)
+	RenderUpgrade(ctx context.Context, namespace string, values map[string]interface{}) (*helm.ReleaseBundle, error)
 	Upgrade(ctx context.Context, namespace string, values map[string]interface{}) error
 	SetServiceRoutingDecision(namespace string, render bool)
 	ClearServiceRoutingDecision(namespace string)
@@ -352,6 +354,26 @@ func (d *routingDeps) Chart(ctx context.Context) (string, string, error) {
 		return "", "", fmt.Errorf("helm client not configured")
 	}
 	return h.ChartMetadata(ctx)
+}
+
+// DeployedBundle reads the chart and manifest recorded in exactly revision
+// of the gateway release (OSG-SVCX-03).
+func (d *routingDeps) DeployedBundle(ctx context.Context, revision int) (*helm.ReleaseBundle, error) {
+	h := d.r.routingHelm()
+	if h == nil {
+		return nil, fmt.Errorf("helm client not configured")
+	}
+	return h.ReleaseBundle(ctx, d.namespace, revision)
+}
+
+// RenderedBundle renders, without applying it, an upgrade of the gateway
+// release through the controller's chart with exactly values (OSG-SVCX-03).
+func (d *routingDeps) RenderedBundle(ctx context.Context, values map[string]interface{}) (*helm.ReleaseBundle, error) {
+	h := d.r.routingHelm()
+	if h == nil {
+		return nil, fmt.Errorf("helm client not configured")
+	}
+	return h.RenderUpgrade(ctx, d.namespace, values)
 }
 
 // IngressUnmet repeats the application ingress readiness check of the

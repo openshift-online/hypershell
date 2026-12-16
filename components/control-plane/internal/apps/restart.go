@@ -170,6 +170,7 @@ func (c *controller) restartOne(ctx context.Context, g Gateway, cmd *pb.Supervis
 	id, rest, _ := strings.Cut(cmd.Version, ":")
 	uid, expected, ok := strings.Cut(rest, ":")
 	if !ok || expected == "" || uid == "" || id == "" || cmd.Operation == "" || c.restart == nil {
+		slog.WarnContext(ctx, "Sandbox restart failed: malformed restart command or restarts not configured", "gateway", g.Name, "sandbox", cmd.Sandbox, "phase", cmd.State, "restartConfigured", c.restart != nil)
 		out.State = "failed"
 		return
 	}
@@ -188,6 +189,7 @@ func (c *controller) restartOne(ctx context.Context, g Gateway, cmd *pb.Supervis
 			continue
 		}
 		if s.id != id || s.image != expected {
+			slog.WarnContext(ctx, "Sandbox restart failed: the sandbox identity or supervisor image changed since review", "gateway", g.Name, "sandbox", cmd.Sandbox, "phase", cmd.State)
 			out.State = "failed"
 			return
 		}
@@ -203,12 +205,14 @@ func (c *controller) restartOne(ctx context.Context, g Gateway, cmd *pb.Supervis
 			return
 		}
 		if s.version != uid || (s.listener && s.certificate == "") {
+			slog.WarnContext(ctx, "Sandbox restart failed: the supervisor was replaced or no longer needs a restart", "gateway", g.Name, "sandbox", cmd.Sandbox, "phase", cmd.State)
 			out.State = "failed"
 			return
 		}
 		original = s.restartAllowed
 	}
 	if cmd.State == "verifying" {
+		slog.DebugContext(ctx, "Sandbox restart still verifying the replacement supervisor", "gateway", g.Name, "sandbox", cmd.Sandbox)
 		return
 	}
 	mayStop := original && fresh && c.isEnabled(g.Name)
@@ -223,6 +227,7 @@ func (c *controller) restartOne(ctx context.Context, g Gateway, cmd *pb.Supervis
 			return
 		}
 		if digestID(configured) != expected {
+			slog.WarnContext(ctx, "Sandbox restart failed: the configured supervisor image differs from the reviewed image", "gateway", g.Name, "sandbox", cmd.Sandbox, "phase", cmd.State)
 			out.State = "failed"
 			return
 		}

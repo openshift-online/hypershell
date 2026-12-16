@@ -1,7 +1,7 @@
 import { Alert, Stack } from "@patternfly/react-core";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { FormattedMessage } from "react-intl";
-import type { CutoverReview } from "../../composition/sandbox-service-composition";
+import type { CutoverReview } from "../../application/sandbox-services/sandbox-service-types";
 import { CutoverProgress, LegacyRoutingPanel } from "./legacy-routing";
 import { SandboxServices, type Service } from "./sandbox-services";
 const meta = {

@@ -1,0 +1,132 @@
+# The controller's authorization listener (OSG-SVCX-24). The application
+# Gateway's Envoy calls it over gRPC on port 19001 for every request on the
+# application listener. The listener requires mutual TLS: Envoy verifies the
+# serving certificate against hypershell-ca with the exact Service name, and
+# the controller verifies Envoy's client certificate against a dedicated
+# client CA. The controller copies the client certificate and key into the
+# GatewayNamespace for Envoy (Secret hsapp-<SystemNamespace>-client).
+#
+# Change the NetworkPolicy namespace and gateway-name label when
+# GatewayNamespace or GatewayName in apps.json differ.
+apiVersion: v1
+kind: Service
+metadata:
+  name: hypershell-service-authz
+  namespace: hypershell-system
+spec:
+  selector:
+    app: hypershell-controller
+  ports:
+    - name: authz
+      port: 19001
+      targetPort: 19001
+      protocol: TCP
+---
+# Only the Envoy pods of the application Gateway reach the listener. The
+# controller pod is already isolated for ingress by the base policies.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: hypershell-service-authz
+  namespace: hypershell-system
+  labels:
+    app.kubernetes.io/name: hypershell
+    app.kubernetes.io/component: network-policy
+spec:
+  podSelector:
+    matchLabels:
+      app: hypershell-controller
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-ingress
+          podSelector:
+            matchLabels:
+              gateway.networking.k8s.io/gateway-name: openshift-default
+      ports:
+        - protocol: TCP
+          port: 19001
+---
+# Serving certificate of the listener. Envoy matches the SAN exactly against
+# hypershell-service-authz.<SystemNamespace>.svc.cluster.local and verifies it
+# against ca.crt, which the controller publishes to the GatewayNamespace.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: hypershell-service-authz
+  namespace: hypershell-system
+spec:
+  secretName: hypershell-service-authz
+  commonName: hypershell-service-authz.hypershell-system.svc.cluster.local
+  dnsNames:
+    - hypershell-service-authz.hypershell-system.svc.cluster.local
+    - hypershell-service-authz.hypershell-system.svc
+  usages:
+    - digital signature
+    - server auth
+  duration: 2160h
+  renewBefore: 720h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    name: hypershell-ca-issuer
+    kind: Issuer
+---
+# Dedicated root for Envoy's client certificate. The listener trusts only this
+# root for clients, so no other certificate that hypershell-ca issues is
+# accepted as the application Gateway.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: hypershell-service-authz-client-ca
+  namespace: hypershell-system
+spec:
+  isCA: true
+  commonName: hypershell-service-authz-client-ca
+  secretName: hypershell-service-authz-client-ca
+  duration: 8760h
+  renewBefore: 720h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    name: hypershell-selfsigned
+    kind: Issuer
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: hypershell-service-authz-client-ca
+  namespace: hypershell-system
+spec:
+  ca:
+    secretName: hypershell-service-authz-client-ca
+---
+# Envoy's client certificate. Its ca.crt is the client root that the listener
+# trusts; both are read from the same Secret, so a renewal keeps them paired.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: hypershell-service-authz-client
+  namespace: hypershell-system
+spec:
+  secretName: hypershell-service-authz-client
+  commonName: hypershell-application-gateway
+  usages:
+    - digital signature
+    - client auth
+  duration: 2160h
+  renewBefore: 720h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    name: hypershell-service-authz-client-ca
+    kind: Issuer

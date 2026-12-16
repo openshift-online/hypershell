@@ -130,7 +130,7 @@ func parseEnvoyDump(raw []byte, cfg Config) (EnvoyState, error) {
 		}
 		if name == authz {
 			ping := nested(obj, "typed_extension_protocol_options", upstreamHTTPOptions, "explicit_http_config", "http2_protocol_options", "connection_keepalive")
-			checked = nested(ping, "interval") == "4s" && nested(ping, "timeout") == "3s" && trustedSocket(obj, fqdn(authzService, cfg.SystemNamespace), "kubernetes://"+authzCASecret(cfg), true)
+			checked = nested(ping, "interval") == "4s" && nested(ping, "timeout") == "3s" && trustedSocket(obj, fqdn(authzService, cfg.SystemNamespace), "kubernetes://"+authzCASecret(cfg), true) && presentsClientCertificate(obj, "kubernetes://"+authzClientSecret(cfg))
 			continue
 		}
 		sni, _ := nested(obj, "transport_socket", "typed_config", "sni").(string)
@@ -185,6 +185,15 @@ func hybridSocket(obj any) bool {
 	p := nested(obj, "transport_socket", "typed_config", "common_tls_context", "tls_params")
 	return nested(p, "tls_minimum_protocol_version") == tlsVersion13 && nested(p, "tls_maximum_protocol_version") == tlsVersion13 && only(p, "ecdh_curves") == hybridGroup
 }
+
+// presentsClientCertificate reports whether the upstream presents exactly
+// the client certificate of the SDS secret, which the authorization listener
+// requires (OSG-SVCX-24).
+func presentsClientCertificate(obj any, secret string) bool {
+	tc := nested(obj, "transport_socket", "typed_config", "common_tls_context")
+	return nested(only(tc, "tls_certificate_sds_secret_configs"), "name") == secret && len(entries(tc, "tls_certificates")) == 0
+}
+
 func trustedSocket(obj any, sni, ca string, typed bool) bool {
 	t := nested(obj, "transport_socket", "typed_config")
 	v := nested(t, "common_tls_context", "combined_validation_context")

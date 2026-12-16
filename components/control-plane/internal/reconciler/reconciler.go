@@ -609,6 +609,7 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 
 		reconcileErr = errors.Join(deleteErrs...)
 		if reconcileErr == nil {
+			r.forgetServiceExposure(namespace)
 			// Every Gateway-owned resource class is reclaimed (GTW-DEL-01). Report
 			// finalization complete so the API server converges the durable delete
 			// window within budget (OBS-SLI-01.03, GTW-DEL-10).

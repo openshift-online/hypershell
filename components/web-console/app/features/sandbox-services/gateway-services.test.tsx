@@ -12,13 +12,6 @@ const api = vi.hoisted(() => ({
   cutover: vi.fn(),
 }));
 vi.mock("../../composition/sandbox-service-composition", () => ({
-  defaultServiceListRequest: {
-    page: 1,
-    size: 20,
-    search: "",
-    orderBy: "name",
-    direction: "asc",
-  },
   serviceOperations: () => api,
 }));
 

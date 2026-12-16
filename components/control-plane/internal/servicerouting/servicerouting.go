@@ -40,8 +40,11 @@ const (
 	ReasonCutoverAvailable       = "cutover_available"
 	ReasonLegacyForwardingActive = "legacy_forwarding_active"
 
-	ReasonReleaseUnreadable          = "release_unreadable"
-	ReasonReleaseChanged             = "release_changed"
+	ReasonReleaseUnreadable = "release_unreadable"
+	ReasonReleaseChanged    = "release_changed"
+	// ReasonChartVersionMismatch means the controller's chart is not the
+	// deployed chart: its name, version or content (templates, default
+	// values, schema or files) differs (OSG-SVCX-03).
 	ReasonChartVersionMismatch       = "chart_version_mismatch"
 	ReasonRenderedDiffNotRoutingOnly = "rendered_diff_not_routing_only"
 	ReasonImageEquivalenceUnverified = "image_equivalence_unverified"
@@ -140,6 +143,13 @@ type ProofInput struct {
 	// GatewayPodImageIDs are status.containerStatuses[].imageID of the
 	// running gateway pods, one entry per pod.
 	GatewayPodImageIDs [][]string
+	// Deployed is the chart and manifest recorded in the revision the proof
+	// inspects: Release, or for a retried failed attempt the last deployed
+	// revision.
+	Deployed *helm.ReleaseBundle
+	// Rendered is the controller's chart and the manifest an upgrade through
+	// it renders with that revision's values unchanged.
+	Rendered *helm.ReleaseBundle
 }
 
 // imagePaths are the effective image references the proof pins: gateway,
@@ -218,6 +228,9 @@ func ProveChange(in ProofInput, ch Change) (map[string]interface{}, string) {
 	if in.ChartName == "" || in.ChartName != in.Release.Chart || in.ChartVersion != in.Release.ChartVersion {
 		return nil, ReasonChartVersionMismatch
 	}
+	if reason := proveDeployedChart(in, ch); reason != "" {
+		return nil, reason
+	}
 	values, err := render(in.Release.Values, ch)
 	if err != nil {
 		return nil, ReasonReleaseUnreadable
@@ -257,6 +270,50 @@ func ProveChange(in ProofInput, ch Change) (map[string]interface{}, string) {
 		}
 	}
 	return values, ""
+}
+
+// proveDeployedChart proves that the controller's chart is the deployed
+// chart, so the upgrade renders the change from the deployed chart
+// (OSG-SVCX-03 step 3). An equal name and version do not prove it: a
+// HyperShell template patch on the same OpenShell tag keeps the version.
+// The chart content recorded in the inspected revision must equal the
+// controller's chart content, and the controller's chart rendered with that
+// revision's values unchanged must reproduce the deployed manifest object for
+// object, so nothing but the approved value change can reach the gateway.
+// A different chart reports ReasonChartVersionMismatch; a different rendered
+// manifest reports the change's rendered-difference reason.
+func proveDeployedChart(in ProofInput, ch Change) string {
+	if in.Deployed == nil || in.Rendered == nil {
+		return ReasonChartUnreadable
+	}
+	// The bundle must belong to the revision whose values are proven, and
+	// both renders must use exactly those values.
+	if in.Deployed.Revision != in.Release.Revision || !sameValues(in.Deployed.Config, in.Release.Values) ||
+		!sameValues(in.Rendered.Config, in.Release.Values) {
+		return ReasonReleaseChanged
+	}
+	if len(helm.ChartDifferences(in.Deployed.Chart, in.Rendered.Chart)) > 0 {
+		return ReasonChartVersionMismatch
+	}
+	diff, err := helm.ManifestDifferences(in.Deployed.Manifest, in.Rendered.Manifest)
+	if err != nil || len(diff) > 0 {
+		return ch.DiffReason
+	}
+	return ""
+}
+
+// sameValues reports whether two value maps have the same JSON form; an
+// absent map equals an empty one.
+func sameValues(a, b map[string]interface{}) bool {
+	na, err := render(a, Change{Apply: func(map[string]interface{}) {}})
+	if err != nil {
+		return false
+	}
+	nb, err := render(b, Change{Apply: func(map[string]interface{}) {}})
+	if err != nil {
+		return false
+	}
+	return reflect.DeepEqual(na, nb)
 }
 
 // runsDigest reports whether one of a pod's container imageIDs is digest.

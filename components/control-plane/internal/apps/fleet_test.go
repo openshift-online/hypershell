@@ -113,7 +113,7 @@ func TestFleetNeverWithdrawsOnAPartialList(t *testing.T) {
 			g := testGateway()
 			s := testService(g, "web", "10.0.0.2")
 			k := newCluster(t, trustSecret(g))
-			in := &ingress{cfg: testConfig(), d: k, confirm: confirmedFor(g, s), authzCA: "ca"}
+			in := &ingress{cfg: testConfig(), d: k, confirm: confirmedFor(g, s), authz: testAuthz("ca")}
 			if res, err := in.reconcileGateway(t.Context(), g, []appService{s}, true); err != nil || !res.Served[s.Host] {
 				t.Fatalf("setup: %v %v", res, err)
 			}

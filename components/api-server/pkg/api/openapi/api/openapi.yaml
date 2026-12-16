@@ -554,10 +554,11 @@ paths:
         "403":
           description: Gateway owner or gateway administrator required
         "409":
-          description: "Stale supervisor, unavailable discovery or another restart\
-            \ in progress"
+          description: "Stale supervisor version, stale or disconnected inventory\
+            \ (reason inventory_unavailable), exposure disabled, restart not allowed,\
+            \ or another restart in progress"
         "503":
-          description: Inventory unavailable
+          description: The service inventory could not be read or updated
       security:
       - Bearer: []
       summary: Stop and start a default-workspace sandbox whose supervisor lacks the

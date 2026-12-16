@@ -615,6 +615,9 @@ func main() {
 			gr.SetMutationAdmissionLimitPerCaller(cfg.MutationAdmissionLimitPerCaller)
 			gr.SetWorkspaceStorageClass(cfg.WorkspaceStorageClass)
 			gr.SetCutoverReadiness(appReadiness.Unmet)
+			// A restarted controller reads each gateway's exposure activation
+			// back from its deployed release (OSG-SVCX-04).
+			apps.SetActivationResolver(gr.DeployedServiceExposureActivation)
 			slog.InfoContext(ctx, "Gateway deployed_bundle identity", "deployed_bundle", deployedBundle)
 			if cfg.PolicyEnabled {
 				if imgErr != nil {

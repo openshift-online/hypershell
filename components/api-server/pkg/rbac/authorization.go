@@ -1,8 +1,11 @@
 package rbac
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"sort"
@@ -122,6 +125,12 @@ func (a *Authorizer) authorizeHTTP(ctx context.Context, r *http.Request) (authz.
 		// is 404; a caller who can read it but not manage services gets 403.
 		if resource == "gateways" && gatewayID != "" && isGatewayServicesRequest(r) {
 			hide = !isGatewayAuthorized(http.MethodGet, gatewayID, bindings)
+		}
+		// SEC-RBAC-40: a service_discovery_enabled change on a gateway the
+		// caller cannot read is 404 as well. Other PATCH fields keep their
+		// own denial (SEC-RBAC-36).
+		if resource == "gateways" && gatewayID != "" && r.Method == http.MethodPatch && isGatewaySingletonRequest(r) && !isGatewayAuthorized(http.MethodGet, gatewayID, bindings) && patchSetsServiceDiscovery(r) {
+			hide = true
 		}
 		return authz.Decision{Reason: "forbidden", HideExistence: hide}, nil
 	}
@@ -942,6 +951,48 @@ func isGatewayServicesRequest(r *http.Request) bool {
 	}
 	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, prefix), "/"), "/")
 	return len(parts) >= 2 && parts[0] != "" && parts[1] == "services"
+}
+
+// isGatewaySingletonRequest reports a request to /gateways/{id} itself.
+func isGatewaySingletonRequest(r *http.Request) bool {
+	if route := mux.CurrentRoute(r); route != nil {
+		if pathTemplate, err := route.GetPathTemplate(); err == nil {
+			return strings.HasSuffix(pathTemplate, "/gateways/{id}")
+		}
+	}
+	const prefix = "/api/hypershell/v1/gateways/"
+	if !strings.HasPrefix(r.URL.Path, prefix) {
+		return false
+	}
+	rest := strings.Trim(strings.TrimPrefix(r.URL.Path, prefix), "/")
+	return rest != "" && !strings.Contains(rest, "/")
+}
+
+// maxPatchPeek bounds the request body read to classify a denied PATCH.
+const maxPatchPeek = 1 << 20
+
+// patchSetsServiceDiscovery reports whether a JSON PATCH body names
+// service_discovery_enabled. It reads at most maxPatchPeek bytes and puts
+// them back in front of the unread rest, so the body is unchanged for any
+// later reader. An unreadable or non-object body reports false.
+func patchSetsServiceDiscovery(r *http.Request) bool {
+	if r.Body == nil || r.Body == http.NoBody {
+		return false
+	}
+	data, err := io.ReadAll(io.LimitReader(r.Body, maxPatchPeek))
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(data), r.Body), r.Body}
+	if err != nil {
+		return false
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(data, &fields) != nil {
+		return false
+	}
+	_, ok := fields["service_discovery_enabled"]
+	return ok
 }
 
 func isGatewayAuthorized(method string, gatewayID string, bindings []BindingSummary) bool {

@@ -3,6 +3,7 @@ kind: Component
 resources:
   - rbac.yaml
   - admission.yaml
+  - authz.yaml
 patches:
   - path: controller.yaml
     target:

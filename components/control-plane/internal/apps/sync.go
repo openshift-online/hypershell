@@ -168,8 +168,16 @@ func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g 
 			delay = 2 * time.Second
 		}
 		// Discovery runs for a stored true; an absent setting waits for the
-		// OSG-SVCX-04 evaluation and runs once it activated exposure.
-		enabled := reply.GetServiceDiscoveryEnabled() || (err == nil && reply.ServiceDiscoveryEnabled == nil && activated(g.GatewayNamespace))
+		// OSG-SVCX-04 evaluation and runs once it activated exposure. After a
+		// controller restart the activation is read back from the deployed
+		// release; until it is known the gateway is neither served nor
+		// withdrawn.
+		enabled := reply.GetServiceDiscoveryEnabled()
+		pending := false
+		if err == nil && reply.ServiceDiscoveryEnabled == nil {
+			on, known := resumeActivation(ctx, g.GatewayNamespace)
+			enabled, pending = on, !known
+		}
 		if err == nil {
 			last = reply
 		}
@@ -179,7 +187,7 @@ func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g 
 		}
 		c.syncExpiry[g.Name] = lastGood.Add(syncLifetime)
 		c.enabled[g.Name] = enabled
-		c.disabled[g.Name] = err == nil && !enabled
+		c.disabled[g.Name] = err == nil && !enabled && !pending
 		if !enabled {
 			delete(c.views, g.Name)
 			delete(c.connected, g.Name)

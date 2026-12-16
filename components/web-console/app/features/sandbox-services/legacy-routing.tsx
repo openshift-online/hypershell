@@ -14,7 +14,7 @@ import { FormattedMessage, useIntl, type IntlShape } from "react-intl";
 import type {
   CutoverPhase,
   CutoverReview,
-} from "../../composition/sandbox-service-composition";
+} from "../../application/sandbox-services/sandbox-service-types";
 import type { Service } from "./sandbox-services";
 
 const reasonPattern = /^[a-z][a-z0-9_]{0,63}$/;

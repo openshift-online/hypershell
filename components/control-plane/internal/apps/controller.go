@@ -52,7 +52,9 @@ type Config struct {
 	TLSEnforcementApproval                      string
 	// AuthorizationTLSDir holds tls.crt, tls.key and ca.crt of the
 	// controller's authorization listener that the application Gateway
-	// calls for every request (OSG-SVCX-24). Defaults to
+	// calls for every request (OSG-SVCX-24), and client/tls.crt,
+	// client/tls.key and client/ca.crt of the client certificate the
+	// listener requires from the Gateway. Defaults to
 	// /etc/hypershell-service-authz.
 	AuthorizationTLSDir string
 	// ServiceAccountName is the controller's own ServiceAccount in

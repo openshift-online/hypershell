@@ -98,6 +98,76 @@ credential and certificate delivery systems.
 * The Secret `hypershell-service-issuer` supplies `ca.crt` for the broker and
   `client` for the controller's Keycloak administration credential.
 
+## Application Gateway listener (OSG-SVCX-21 gate 3)
+
+The platform provides the application Gateway; the controller only verifies
+it. The listener named by `ListenerName` must admit only `HTTPRoute`s, and
+only from namespaces that a HyperShell control plane manages. The controller
+reports `application_listener_route_admission` unless `allowedRoutes`:
+
+* lists `kinds` explicitly, and every entry is `HTTPRoute` of the
+  `gateway.networking.k8s.io` group. An empty list is rejected, because
+  Gateway API then derives the kinds from the protocol, and HTTPS listeners
+  also admit `GRPCRoute`.
+* uses `namespaces.from: Selector` with a selector that requires
+  `hypershell.redhat.io/managed: "true"`, through `matchLabels` or a
+  `matchExpressions` `In` with only `"true"`. The control plane stamps this
+  label on every gateway namespace, where the service routes live. Only a
+  principal with cluster-scoped namespace update can set it. An empty
+  selector, a selector without the label, and `NotIn`, `Exists` or
+  `DoesNotExist` on the label are rejected.
+
+```yaml
+listeners:
+  - name: https
+    port: 443
+    protocol: HTTPS
+    hostname: "*.apps.hyp0.infra.hypershell.app"
+    tls:
+      mode: Terminate
+      certificateRefs:
+        - {kind: Secret, name: apps-wildcard}
+    allowedRoutes:
+      kinds:
+        - {group: gateway.networking.k8s.io, kind: HTTPRoute}
+      namespaces:
+        from: Selector
+        selector:
+          matchLabels:
+            hypershell.redhat.io/managed: "true"
+```
+
+## Authorization listener (OSG-SVCX-24)
+
+The application Gateway's Envoy calls the controller over gRPC for every
+request on the application listener. `authz.yaml` ships what that path needs:
+
+* The Service `hypershell-service-authz` sends port 19001 to the controller
+  pod.
+* The NetworkPolicy `hypershell-service-authz` admits port 19001 only from
+  pods labeled `gateway.networking.k8s.io/gateway-name: openshift-default` in
+  `openshift-ingress`. Change both values when `GatewayName` or
+  `GatewayNamespace` differ.
+* The listener requires mutual TLS 1.3 with a hybrid key exchange. cert-manager
+  issues its serving certificate (`hypershell-service-authz`, from
+  `hypershell-ca-issuer`) and Envoy's client certificate
+  (`hypershell-service-authz-client`, from the dedicated
+  `hypershell-service-authz-client-ca` root). The listener trusts only that
+  root for clients, so a client without a certificate, or with a certificate
+  from any other CA, is rejected during the handshake.
+* `controller.yaml` mounts both Secrets as one projected volume at
+  `/etc/hypershell-service-authz` (`tls.crt`, `tls.key`, `ca.crt`, and
+  `client/tls.crt`, `client/tls.key`, `client/ca.crt`). The controller reads
+  them again at most every 30 seconds, so renewals need no restart.
+* While application ingress is configured, the controller publishes the
+  serving root as `hsapp-<SystemNamespace>-cacert` and Envoy's client
+  certificate as `hsapp-<SystemNamespace>-client` in `GatewayNamespace`, and
+  Envoy reads both through SDS. While a gate is unmet it removes both.
+
+When a client root renewal replaces the root, Envoy can present the earlier
+client certificate for a few seconds after the controller reads the new root.
+Those authorization calls fail and Envoy denies the requests (fail closed).
+
 ## Gates (OSG-SVCX-21)
 
 | Reason code | Gate |

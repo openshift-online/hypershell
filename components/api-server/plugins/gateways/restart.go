@@ -11,6 +11,8 @@ import (
 	"time"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -43,13 +45,14 @@ func (r restart) pending() bool {
 func syncRestarts(row snapshot, req *pb.SyncServicesRequest, active bool, reply *pb.SyncServicesResponse, now time.Time) (string, string, error) {
 	var action restart
 	if err := json.Unmarshal([]byte(row.Restart), &action); err != nil {
-		return "", "", err
+		return "", "", fmt.Errorf("decode restart state for gateway %s: %w", row.GatewayID, err)
 	}
 	affected := []supervisor{}
 	if active {
 		for _, s := range req.MissingListeners {
-			if s.GetSandbox() == "" || len(s.Sandbox) > 253 || s.Version == "" || len(s.Version) > 128 || (s.GetReason() != "" && !reasonCode.MatchString(s.GetReason())) {
-				return "", "", errors.New("invalid supervisor")
+			if s == nil || s.GetSandbox() == "" || len(s.Sandbox) > 253 || s.Version == "" || len(s.Version) > 128 || (s.GetReason() != "" && !reasonCode.MatchString(s.GetReason())) {
+				// Invalid input is not retried by the controller.
+				return "", "", status.Error(codes.InvalidArgument, "invalid supervisor")
 			}
 			affected = append(affected, supervisor{s.Sandbox, s.Version, s.RestartAllowed, s.GetReason()})
 		}
@@ -152,7 +155,10 @@ func requestRestart(w http.ResponseWriter, r *http.Request, db *gorm.DB, id stri
 		serviceError(w, http.StatusConflict, "restart_pending", "Another sandbox restart is in progress.")
 		return
 	case errors.Is(err, errInventoryUnavailable):
-		serviceError(w, http.StatusServiceUnavailable, "inventory_unavailable", "The gateway service inventory is not connected. Retry later.")
+		// A stale or disconnected inventory, or exposure turned off, is a
+		// conflict with the reviewed state, as for a policy change
+		// (OSG-SVCX-17, OSG-SVCX-16).
+		serviceError(w, http.StatusConflict, "inventory_unavailable", "Service exposure is not enabled or the controller is disconnected. Retry when the gateway reports services.")
 		return
 	default:
 		slog.ErrorContext(r.Context(), "Record sandbox restart failed", "gateway_id", id, "error", err)

@@ -398,7 +398,9 @@ func (h gatewayHandler) Patch(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return nil, err
 			}
-			return PresentGateway(gatewayModel, h.creator(ctx, gatewayModel.ID), h.callerCanDelete(bindings, gatewayModel.ID), h.callerCanEdit(bindings, gatewayModel.ID), h.canManageServices(bindings, gatewayModel.ID)), nil
+			converted := PresentGateway(gatewayModel, h.creator(ctx, gatewayModel.ID), h.callerCanDelete(bindings, gatewayModel.ID), h.callerCanEdit(bindings, gatewayModel.ID), h.canManageServices(bindings, gatewayModel.ID))
+			h.setServiceCount(ctx, gatewayModel, bindings, &converted)
+			return converted, nil
 		},
 		ErrorHandler: handlers.HandleError,
 	}
@@ -616,6 +618,16 @@ func (h gatewayHandler) List(w http.ResponseWriter, r *http.Request) {
 	handlers.HandleList(w, r, cfg)
 }
 
+// setServiceCount sets exposed_service_count on one Gateway representation
+// with the list computation in one query, and leaves it omitted when the
+// count is unknown or the caller cannot manage services (OSG-SVCX-16).
+func (h gatewayHandler) setServiceCount(ctx context.Context, gateway *Gateway, bindings []rbac.BindingSummary, out *openapi.Gateway) {
+	counts := h.inventory.serviceCounts(ctx, []Gateway{*gateway}, func(id string) bool { return h.canManageServices(bindings, id) })
+	if count, ok := counts[gateway.ID]; ok {
+		out.ExposedServiceCount = openapi.PtrInt32(count)
+	}
+}
+
 func visibilitySearchFilter(ids []string) string {
 	quoted := make([]string, len(ids))
 	for i, id := range ids {
@@ -637,7 +649,9 @@ func (h gatewayHandler) Get(w http.ResponseWriter, r *http.Request) {
 			// Platform-admin view is captured by the framework audit trail on
 			// both REST and gRPC (SEC-AUD-01); no hand-written log line here.
 			bindings := h.callerBindings(ctx)
-			return PresentGateway(gateway, h.creator(ctx, gateway.ID), h.callerCanDelete(bindings, gateway.ID), h.callerCanEdit(bindings, gateway.ID), h.canManageServices(bindings, gateway.ID)), nil
+			converted := PresentGateway(gateway, h.creator(ctx, gateway.ID), h.callerCanDelete(bindings, gateway.ID), h.callerCanEdit(bindings, gateway.ID), h.canManageServices(bindings, gateway.ID))
+			h.setServiceCount(ctx, gateway, bindings, &converted)
+			return converted, nil
 		},
 	}
 

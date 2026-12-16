@@ -3,6 +3,7 @@ package apps
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/openshift-online/hypershell/components/control-plane/internal/hybridtls"
@@ -154,22 +156,138 @@ func forEachManaged(ctx context.Context, client pb.GatewayServiceClient, cluster
 	return complete
 }
 
-// authorizationTLS loads the serving certificate of the controller's
-// authorization listener. Go code leaves curves and ciphers unset and
-// verifies the hybrid key exchange (SEC-STD-05).
-func authorizationTLS(dir string) (*tls.Config, string, error) {
+// authzPublication is the authorization material the controller publishes to
+// the application Gateway: the trust root that verifies the listener and the
+// client certificate and key that Envoy presents to it (OSG-SVCX-24).
+type authzPublication struct {
+	CA         string
+	ClientCert []byte
+	ClientKey  []byte
+}
+
+// authzMaterial is the current certificate material of the authorization
+// listener, read from one directory: tls.crt, tls.key and ca.crt of the
+// serving certificate, and client/tls.crt, client/tls.key and client/ca.crt
+// of Envoy's client certificate. client/ca.crt is the only root that client
+// certificates are verified against, so a certificate that another CA issued
+// is rejected.
+type authzMaterial struct {
+	server     tls.Certificate
+	clientCAs  *x509.CertPool
+	publishing authzPublication
+}
+
+func loadAuthzMaterial(dir string) (*authzMaterial, error) {
 	if dir == "" {
 		dir = defaultAuthorizationTLSDir
 	}
-	cert, err := tls.LoadX509KeyPair(filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key"))
-	if err != nil {
-		return nil, "", err
+	read := func(name string) ([]byte, error) {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return nil, fmt.Errorf("read authorization TLS file %s: %w", name, err)
+		}
+		if len(b) == 0 {
+			return nil, fmt.Errorf("authorization TLS file %s is empty", name)
+		}
+		return b, nil
 	}
-	ca, err := os.ReadFile(filepath.Join(dir, "ca.crt"))
-	if err != nil {
-		return nil, "", err
+	files := map[string][]byte{}
+	for _, name := range []string{"tls.crt", "tls.key", "ca.crt", "client/tls.crt", "client/tls.key", "client/ca.crt"} {
+		b, err := read(name)
+		if err != nil {
+			return nil, err
+		}
+		files[name] = b
 	}
-	return &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}, VerifyConnection: hybridtls.Verify}, string(ca), nil
+	server, err := tls.X509KeyPair(files["tls.crt"], files["tls.key"])
+	if err != nil {
+		return nil, fmt.Errorf("load authorization serving certificate: %w", err)
+	}
+	if _, err := tls.X509KeyPair(files["client/tls.crt"], files["client/tls.key"]); err != nil {
+		return nil, fmt.Errorf("load application Gateway client certificate: %w", err)
+	}
+	clientCAs := x509.NewCertPool()
+	if !clientCAs.AppendCertsFromPEM(files["client/ca.crt"]) {
+		return nil, errors.New("authorization client CA has no certificate")
+	}
+	return &authzMaterial{server: server, clientCAs: clientCAs, publishing: authzPublication{
+		CA: string(files["ca.crt"]), ClientCert: files["client/tls.crt"], ClientKey: files["client/tls.key"],
+	}}, nil
+}
+
+// authzReloadInterval bounds how long a renewed certificate in the mounted
+// Secrets waits before the listener and the published material use it.
+const authzReloadInterval = 30 * time.Second
+
+// authzSource reads the mounted authorization material again at most every
+// authzReloadInterval, so cert-manager renewals reach the listener and the
+// application Gateway without a controller restart. A failed reload keeps
+// the last good material and is retried on the next use.
+type authzSource struct {
+	dir    string
+	mu     sync.Mutex
+	loaded time.Time
+	cur    *authzMaterial
+}
+
+func (a *authzSource) material() (*authzMaterial, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.cur != nil && time.Since(a.loaded) < authzReloadInterval {
+		return a.cur, nil
+	}
+	m, err := loadAuthzMaterial(a.dir)
+	if err != nil {
+		if a.cur != nil {
+			slog.Warn("Could not reload authorization TLS material; keeping the loaded material", "error", err)
+			a.loaded = time.Now()
+			return a.cur, nil
+		}
+		return nil, err
+	}
+	a.cur, a.loaded = m, time.Now()
+	return m, nil
+}
+
+// publication returns the material that ensureCluster publishes.
+func (a *authzSource) publication() (authzPublication, error) {
+	m, err := a.material()
+	if err != nil {
+		return authzPublication{}, err
+	}
+	return m.publishing, nil
+}
+
+// authorizationTLS builds the TLS configuration of the controller's
+// authorization listener. Every client must present a certificate that
+// verifies against the application Gateway client CA (mutual TLS); the
+// listener is otherwise reachable by any pod that the NetworkPolicy admits.
+// Go code leaves curves and ciphers unset and verifies the hybrid key
+// exchange (SEC-STD-05).
+func authorizationTLS(dir string) (*tls.Config, *authzSource, error) {
+	src := &authzSource{dir: dir}
+	config := func(m *authzMaterial) *tls.Config {
+		return &tls.Config{
+			MinVersion:       tls.VersionTLS13,
+			Certificates:     []tls.Certificate{m.server},
+			ClientAuth:       tls.RequireAndVerifyClientCert,
+			ClientCAs:        m.clientCAs,
+			VerifyConnection: hybridtls.Verify,
+		}
+	}
+	m, err := src.material()
+	if err != nil {
+		return nil, nil, err
+	}
+	tc := config(m)
+	tc.GetConfigForClient = func(*tls.ClientHelloInfo) (*tls.Config, error) {
+		m, err := src.material()
+		if err != nil {
+			return nil, fmt.Errorf("authorization TLS material: %w", err)
+		}
+		return config(m), nil
+	}
+	return tc, src, nil
 }
 
 // clusterLoop evaluates the cluster gates and the cluster-level controls
@@ -185,11 +303,10 @@ func (c *controller) clusterLoop(ctx context.Context, in *ingress) {
 			}
 			unmet = reason
 		}
-		if unmet != "" {
-			if _, err := in.detachRoutes(ctx, labelAppIngress+"=true", nil); err != nil {
-				slog.WarnContext(ctx, "Could not detach application routes", "error", err)
-			}
-		}
+		// Publish the evaluation and record it for the route loops before
+		// detaching: a cutover then never starts on a stale ready result,
+		// and no route loop attaches a route again on the previous result
+		// while the detach runs.
 		in.readiness.publish(func(ctx context.Context, now time.Time) string {
 			return clusterGate(ctx, in.d, in.cfg, now)
 		}, unmet, time.Now())
@@ -199,6 +316,11 @@ func (c *controller) clusterLoop(ctx context.Context, in *ingress) {
 		c.mu.Unlock()
 		if changed {
 			slog.InfoContext(ctx, "Application ingress evaluated", "reason", unmet)
+		}
+		if unmet != "" {
+			if _, err := in.detachRoutes(ctx, labelAppIngress+"=true", nil); err != nil {
+				slog.WarnContext(ctx, "Could not detach application routes", "error", err)
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -382,14 +504,14 @@ func runManaged(ctx context.Context, kube kubernetes.Interface, cfg Config, conn
 	if gate := IngressGate(cfg); gate != "" {
 		return reportUnmet(ctx, conn, in, clusterID, gate)
 	}
-	tc, ca, err := authorizationTLS(cfg.AuthorizationTLSDir)
+	tc, authz, err := authorizationTLS(cfg.AuthorizationTLSDir)
 	if err != nil || cfg.ProxyImage == "" || cfg.AdminID == "" || !strings.HasPrefix(cfg.Issuer, "https://") || kube == nil || in.d == nil || clusterID == "" {
 		if err != nil {
 			slog.WarnContext(ctx, "Authorization listener not configured", "error", err)
 		}
 		return reportUnmet(ctx, conn, in, clusterID, ReasonAuthorizationUnavailable)
 	}
-	in.authzCA = ca
+	in.authz = authz.publication
 	if in.confirm == nil {
 		return fmt.Errorf("application Gateway API transport: %w", confirmErr)
 	}

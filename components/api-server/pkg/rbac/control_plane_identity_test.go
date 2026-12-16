@@ -3,8 +3,10 @@ package rbac
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -512,6 +514,55 @@ func TestAuthorizeApiGatewayServicesHidesUnreadableGateway(t *testing.T) {
 			if want := tc.want[rt.method]; code != want {
 				t.Errorf("%s %s %s: status=%d, want %d", name, rt.method, rt.path, code, want)
 			}
+		}
+	}
+}
+
+// A gateway PATCH that changes service_discovery_enabled is 404 for a caller
+// who cannot read the gateway and 403 for a reader who may not manage it;
+// a PATCH of other fields keeps its 403 (SEC-RBAC-36). The handler sees the
+// body unchanged.
+// Verifies: SEC-RBAC-40
+func TestAuthorizeApiGatewayExposurePatchHidesUnreadableGateway(t *testing.T) {
+	gw, other := "gw-1", "gw-2"
+	const route, path = "/api/hypershell/v1/gateways/{id}", "/api/hypershell/v1/gateways/gw-1"
+	human := jwt.MapClaims{"preferred_username": "human", "sub": "human-sub"}
+	patch := func(bindings []BindingSummary, body string) (int, string) {
+		t.Helper()
+		middleware := NewRBACAuthzMiddleware(authorizationLookup{bindings: bindings}, AuthzConfig{EnforceRBAC: true}, nil, nil)
+		var seen string
+		router := mux.NewRouter()
+		router.Handle(route, middleware.AuthorizeApi(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			data, _ := io.ReadAll(r.Body)
+			seen = string(data)
+			w.WriteHeader(http.StatusOK)
+		}))).Methods(http.MethodPatch)
+		request := httptest.NewRequest(http.MethodPatch, path, strings.NewReader(body))
+		ctx := context.WithValue(request.Context(), auth.ContextAuthKey, &jwt.Token{Claims: human})
+		ctx = context.WithValue(ctx, ContextUserIDKey, "user-id")
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, request.WithContext(ctx))
+		return recorder.Code, seen
+	}
+	const exposure, rename = `{"service_discovery_enabled":false}`, `{"name":"renamed"}`
+	for name, tc := range map[string]struct {
+		bindings           []BindingSummary
+		exposure, renaming int
+	}{
+		"no binding":             {nil, http.StatusNotFound, http.StatusForbidden},
+		"owner of other gateway": {[]BindingSummary{{RoleName: "gateway:owner", Scope: "gateway", GatewayID: &other}}, http.StatusNotFound, http.StatusForbidden},
+		"viewer":                 {[]BindingSummary{{RoleName: "gateway:viewer", Scope: "gateway", GatewayID: &gw}}, http.StatusForbidden, http.StatusForbidden},
+		"owner":                  {[]BindingSummary{{RoleName: "gateway:owner", Scope: "gateway", GatewayID: &gw}}, http.StatusOK, http.StatusOK},
+	} {
+		code, seen := patch(tc.bindings, exposure)
+		if code != tc.exposure {
+			t.Errorf("%s: exposure PATCH status=%d, want %d", name, code, tc.exposure)
+		}
+		if code == http.StatusOK && seen != exposure {
+			t.Errorf("%s: handler saw body %q, want %q", name, seen, exposure)
+		}
+		if code, _ := patch(tc.bindings, rename); code != tc.renaming {
+			t.Errorf("%s: rename PATCH status=%d, want %d", name, code, tc.renaming)
 		}
 	}
 }

@@ -586,3 +586,24 @@ func TestListenerFailuresBecomeInvalid(t *testing.T) {
 		t.Fatal("host served past the offline limit after denied streams")
 	}
 }
+
+// A gateway that leaves the fleet drops its listener certificate results,
+// including a check still running, and records no new check afterwards.
+func TestDeletedGatewayDropsListenerChecks(t *testing.T) {
+	gone := Gateway{Name: "gone", GatewayNamespace: "openshell-gone"}
+	kept := Gateway{Name: "kept", GatewayNamespace: "openshell-kept"}
+	c := &controller{listenerChecks: map[types.UID]*listenerCheck{
+		"idle":    {gateway: gone.Name, state: listenerCurrent},
+		"running": {gateway: gone.Name, running: true},
+		"other":   {gateway: kept.Name, state: listenerCurrent},
+	}}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	c.manage(ctx, nil, nil, Config{}, gone, nil)
+	if len(c.listenerChecks) != 1 || c.listenerChecks["other"] == nil {
+		t.Fatalf("listener checks after deletion: %v", c.listenerChecks)
+	}
+	if got := c.listenerStateFor(ctx, gone, "pod", "late", "host.example", time.Now()); got != listenerUnknown || c.listenerChecks["late"] != nil {
+		t.Fatalf("a cancelled gateway recorded a check: %v", got)
+	}
+}

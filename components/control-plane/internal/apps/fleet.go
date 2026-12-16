@@ -177,6 +177,7 @@ func (c *controller) manage(ctx context.Context, d dynamic.Interface, admin *key
 		delete(c.syncExpiry, g.Name)
 		delete(c.proxies, g.Name)
 		delete(c.records, g.Name)
+		c.dropListenerChecksLocked(g.Name)
 		c.reindexLocked(time.Now())
 	}()
 	for {

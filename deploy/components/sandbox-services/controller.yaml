@@ -11,11 +11,34 @@ spec:
           env:
             - name: HYPERSHELL_APPS_CONFIG
               value: /etc/hypershell-services/apps.json
+          ports:
+            - {name: service-authz, containerPort: 19001, protocol: TCP}
           volumeMounts:
             - {name: services-config, mountPath: /etc/hypershell-services, readOnly: true}
             - {name: services-issuer, mountPath: /etc/hypershell-issuer, readOnly: true}
+            - {name: service-authz, mountPath: /etc/hypershell-service-authz, readOnly: true}
       volumes:
         - name: services-config
           configMap: {name: hypershell-services}
         - name: services-issuer
           secret: {secretName: hypershell-service-issuer}
+        # The authorization listener's serving certificate (tls.crt, tls.key,
+        # ca.crt) and the application Gateway's client certificate with its
+        # root (client/tls.crt, client/tls.key, client/ca.crt). A projected
+        # volume, not subPath mounts, so cert-manager renewals reach the
+        # running controller (authz.yaml).
+        - name: service-authz
+          projected:
+            sources:
+              - secret:
+                  name: hypershell-service-authz
+                  items:
+                    - {key: tls.crt, path: tls.crt}
+                    - {key: tls.key, path: tls.key}
+                    - {key: ca.crt, path: ca.crt}
+              - secret:
+                  name: hypershell-service-authz-client
+                  items:
+                    - {key: tls.crt, path: client/tls.crt}
+                    - {key: tls.key, path: client/tls.key}
+                    - {key: ca.crt, path: client/ca.crt}

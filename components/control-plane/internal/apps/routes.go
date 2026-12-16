@@ -57,9 +57,11 @@ type ingress struct {
 	cfg     Config
 	d       dynamic.Interface
 	confirm EnvoyConfirmer
-	// authzCA is the trust root of the controller's authorization listener;
-	// empty means the authorization control cannot be provided.
-	authzCA string
+	// authz returns the authorization material published to the
+	// application Gateway: the trust root of the controller's authorization
+	// listener and Envoy's client certificate for it. nil, or an error,
+	// means the authorization control cannot be provided.
+	authz func() (authzPublication, error)
 	// readiness publishes each cluster evaluation to the gateway reconciler
 	// (OSG-SVXT-02 precondition 3); nil publishes nothing.
 	readiness *Readiness
@@ -120,8 +122,19 @@ func (in *ingress) apply(ctx context.Context, gvr schema.GroupVersionResource, o
 			return nil, fmt.Errorf("waiting for deletion of %s %s", gvr.Resource, o.GetName())
 		}
 		o.SetResourceVersion(current.GetResourceVersion())
-	} else if !apierrors.IsNotFound(err) {
-		return nil, err
+	} else if apierrors.IsNotFound(err) {
+		// Create, never a forced apply, an object that is absent: if another
+		// writer created it since the read, the create fails and the next
+		// pass refuses to adopt it. The forced apply below then moves the
+		// ownership of every field to the apply manager, with the created
+		// resourceVersion as precondition, so later applies can remove fields.
+		created, err := in.d.Resource(gvr).Namespace(o.GetNamespace()).Create(ctx, o, meta.CreateOptions{FieldManager: appManagedBy})
+		if err != nil {
+			return nil, fmt.Errorf("create %s %s/%s: %w", gvr.Resource, o.GetNamespace(), o.GetName(), err)
+		}
+		o.SetResourceVersion(created.GetResourceVersion())
+	} else {
+		return nil, fmt.Errorf("read %s %s/%s: %w", gvr.Resource, o.GetNamespace(), o.GetName(), err)
 	}
 	body, err := json.Marshal(o.Object)
 	if err != nil {
@@ -282,10 +295,22 @@ func filterCovers(o *unstructured.Unstructured, cluster string) bool {
 // root of the authorization listener, the client TLS enforcement and the
 // authorization filter. It returns the reason code of a missing control.
 func (in *ingress) ensureCluster(ctx context.Context) (string, error) {
-	if in.authzCA == "" || in.cfg.SystemNamespace == "" {
+	if in.authz == nil || in.cfg.SystemNamespace == "" {
 		return ReasonAuthorizationUnavailable, nil
 	}
-	if _, err := in.apply(ctx, gvrSecret, buildAuthzCASecret(in.cfg, in.authzCA)); err != nil {
+	pub, err := in.authz()
+	if err != nil {
+		return ReasonAuthorizationUnavailable, fmt.Errorf("authorization material: %w", err)
+	}
+	if pub.CA == "" || len(pub.ClientCert) == 0 || len(pub.ClientKey) == 0 {
+		return ReasonAuthorizationUnavailable, nil
+	}
+	if _, err := in.apply(ctx, gvrSecret, buildAuthzCASecret(in.cfg, pub.CA)); err != nil {
+		return ReasonControlsFailed, err
+	}
+	// The listener requires a client certificate; Envoy presents this one
+	// through SDS (OSG-SVCX-24).
+	if _, err := in.apply(ctx, gvrSecret, buildAuthzClientSecret(in.cfg, pub.ClientCert, pub.ClientKey)); err != nil {
 		return ReasonControlsFailed, err
 	}
 	if _, err := in.apply(ctx, gvrEnvoyFilter, buildClusterEnvoyFilter(in.cfg)); err != nil {
@@ -523,12 +548,27 @@ func (in *ingress) reconcileGateway(ctx context.Context, g Gateway, services []a
 			errs = append(errs, fmt.Errorf("attach route %s: %w", hostLabel(s.Host), err))
 			continue
 		}
+		// The application Gateway reports its decisions only after the
+		// route is attached, so a route without a decision yet stays
+		// attached and is reported withheld until the next pass. A route
+		// that the Gateway rejects, or whose backend policy it rejects, is
+		// detached: it must not stay attached without its controls.
 		if !in.routeAccepted(ctx, route) {
 			res.Withheld[s.Host] = ReasonRouteNotAccepted
+			if in.routeRejected(ctx, route) {
+				if err := in.remove(ctx, gvrHTTPRoute, g.GatewayNamespace, name); err != nil {
+					errs = append(errs, fmt.Errorf("detach rejected route %s: %w", hostLabel(s.Host), err))
+				}
+			}
 			continue
 		}
 		if !in.policyAccepted(ctx, proxyPolicy, true) || !in.policyAccepted(ctx, policies[s.Host], true) {
 			res.Withheld[s.Host] = ReasonBackendTLSRejected
+			if in.policyRejected(ctx, proxyPolicy) || in.policyRejected(ctx, policies[s.Host]) {
+				if err := in.remove(ctx, gvrHTTPRoute, g.GatewayNamespace, name); err != nil {
+					errs = append(errs, fmt.Errorf("detach route %s with a rejected backend policy: %w", hostLabel(s.Host), err))
+				}
+			}
 			continue
 		}
 		res.Served[s.Host] = true
@@ -537,9 +577,10 @@ func (in *ingress) reconcileGateway(ctx context.Context, g Gateway, services []a
 }
 
 // removeGatewayControls removes the per-gateway controls once the gateway
-// has no attached route.
+// has no attached route. The order matters: the upstream filter and the
+// backend policy go before the trust root they use, so the first failure
+// stops the removal and the next pass retries it.
 func (in *ingress) removeGatewayControls(ctx context.Context, g Gateway) error {
-	var errs []error
 	for _, item := range []struct {
 		gvr      schema.GroupVersionResource
 		ns, name string
@@ -550,13 +591,10 @@ func (in *ingress) removeGatewayControls(ctx context.Context, g Gateway) error {
 		{gvrNetworkPolicy, g.Namespace, appNetworkPolicy},
 	} {
 		if err := in.remove(ctx, item.gvr, item.ns, item.name); err != nil {
-			if item.gvr == gvrEnvoyFilter {
-				return err
-			}
-			errs = append(errs, err)
+			return err
 		}
 	}
-	return errors.Join(errs...)
+	return nil
 }
 
 // cleanup withdraws every owned object of a gateway that is not in live,
@@ -640,7 +678,7 @@ func (in *ingress) withdrawAll(ctx context.Context) error {
 	for _, item := range []struct {
 		gvr  schema.GroupVersionResource
 		name string
-	}{{gvrEnvoyFilter, clusterFilterName(in.cfg)}, {gvrSecret, authzCASecret(in.cfg)}} {
+	}{{gvrEnvoyFilter, clusterFilterName(in.cfg)}, {gvrSecret, authzCASecret(in.cfg)}, {gvrSecret, authzClientSecret(in.cfg)}} {
 		if err := in.remove(ctx, item.gvr, ns, item.name); err != nil {
 			errs = append(errs, err)
 		}
@@ -688,6 +726,68 @@ func (in *ingress) policyAccepted(ctx context.Context, p *unstructured.Unstructu
 		}
 	}
 	return !requireGateway && serviceAccepted
+}
+
+// policyRejected reports whether the application Gateway decided against the
+// current generation of the backend policy.
+func (in *ingress) policyRejected(ctx context.Context, p *unstructured.Unstructured) bool {
+	if p == nil {
+		return false
+	}
+	current, err := in.d.Resource(gvrBackendTLS).Namespace(p.GetNamespace()).Get(ctx, p.GetName(), meta.GetOptions{})
+	if err != nil || current.GetUID() != p.GetUID() {
+		return false
+	}
+	ancestors, _, _ := unstructured.NestedSlice(current.Object, "status", "ancestors")
+	for _, item := range ancestors {
+		a, _ := item.(map[string]any)
+		ref, _ := a["ancestorRef"].(map[string]any)
+		if ref != nil && ref["namespace"] == nil && ref["kind"] == "Gateway" {
+			ref["namespace"] = in.cfg.GatewayNamespace
+		}
+		if !in.isApplicationGateway(ref) || a["controllerName"] != "openshift.io/gateway-controller/v1" {
+			continue
+		}
+		conditions, _ := a["conditions"].([]any)
+		if falseCondition(conditions, "Accepted", current.GetGeneration()) || falseCondition(conditions, "ResolvedRefs", current.GetGeneration()) {
+			return true
+		}
+	}
+	return false
+}
+
+// routeRejected reports whether the application Gateway decided against the
+// current generation of the route.
+func (in *ingress) routeRejected(ctx context.Context, r *unstructured.Unstructured) bool {
+	current, err := in.d.Resource(gvrHTTPRoute).Namespace(r.GetNamespace()).Get(ctx, r.GetName(), meta.GetOptions{})
+	if err != nil || current.GetUID() != r.GetUID() {
+		return false
+	}
+	parents, _, _ := unstructured.NestedSlice(current.Object, "status", "parents")
+	for _, item := range parents {
+		p, _ := item.(map[string]any)
+		if p["controllerName"] != "openshift.io/gateway-controller/v1" || !in.isApplicationGateway(p["parentRef"]) {
+			continue
+		}
+		conditions, _ := p["conditions"].([]any)
+		if falseCondition(conditions, "Accepted", current.GetGeneration()) || falseCondition(conditions, "ResolvedRefs", current.GetGeneration()) {
+			return true
+		}
+	}
+	return false
+}
+
+// falseCondition reports whether the condition of the given type is False
+// for generation.
+func falseCondition(conditions []any, kind string, generation int64) bool {
+	for _, v := range conditions {
+		c, _ := v.(map[string]any)
+		if c["type"] == kind {
+			observed, _ := c["observedGeneration"].(int64)
+			return observed == generation && c["status"] == "False"
+		}
+	}
+	return false
 }
 
 func currentCondition(conditions []any, kind string, generation int64) bool {

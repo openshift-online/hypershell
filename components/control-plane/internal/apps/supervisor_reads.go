@@ -29,7 +29,7 @@ func (c *controller) livePod(ctx context.Context, namespace, name string) *core.
 		return nil
 	}
 	key := types.NamespacedName{Namespace: namespace, Name: name}
-	read := c.queuePodRead(key)
+	read := c.queuePodRead(ctx, key)
 	select {
 	case <-ctx.Done():
 		return nil
@@ -41,7 +41,10 @@ func (c *controller) livePod(ctx context.Context, namespace, name string) *core.
 	}
 }
 
-func (c *controller) queuePodRead(key types.NamespacedName) *podRead {
+// The read runs under the requesting caller's context without its
+// cancellation: it keeps the caller's values, such as the trace, but a
+// canceled request never cancels a read that other callers share.
+func (c *controller) queuePodRead(ctx context.Context, key types.NamespacedName) *podRead {
 	q := &c.podReads
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -53,13 +56,13 @@ func (c *controller) queuePodRead(key types.NamespacedName) *podRead {
 		read = &podRead{done: make(chan struct{})}
 		q.pending[key] = read
 		if !running {
-			go c.readPods(key)
+			go c.readPods(context.WithoutCancel(ctx), key)
 		}
 	}
 	return read
 }
 
-func (c *controller) readPods(key types.NamespacedName) {
+func (c *controller) readPods(base context.Context, key types.NamespacedName) {
 	q := &c.podReads
 	// Collect simultaneous browser requests before the first GET.
 	time.Sleep(5 * time.Millisecond)
@@ -75,7 +78,7 @@ func (c *controller) readPods(key types.NamespacedName) {
 		q.mu.Unlock()
 
 		// Stay below the three-second Envoy authorization deadline.
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		ctx, cancel := context.WithTimeout(base, 2*time.Second)
 		pod, err := c.kube.CoreV1().Pods(key.Namespace).Get(ctx, key.Name, meta.GetOptions{})
 		cancel()
 		if err == nil {

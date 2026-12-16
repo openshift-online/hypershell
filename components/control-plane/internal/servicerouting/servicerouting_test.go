@@ -138,6 +138,52 @@ type fakeDeps struct {
 	applied     []map[string]interface{}
 	reports     []Report
 	stored      Stored
+	// bundleErr and renderErr fail the deployed bundle read and the dry-run
+	// render; rendered, when set, changes the rendered bundle.
+	bundleErr     error
+	renderErr     error
+	rendered      func(*helm.ReleaseBundle)
+	bundleReads   []int
+	renderedCalls []map[string]interface{}
+}
+
+// testChart is the chart every fake bundle carries unless a test changes it.
+func testChart() helm.ChartContent {
+	return helm.ChartContent{
+		Metadata:  map[string]interface{}{"apiVersion": "v2", "name": "openshell-gateway", "version": "0.1.9"},
+		Templates: []helm.ChartFile{{Name: "templates/deployment.yaml", Data: []byte("kind: Deployment\n")}},
+		Values:    map[string]interface{}{"gateway": map[string]interface{}{"replicas": float64(1)}},
+	}
+}
+
+const testManifest = "---\n# Source: openshell/templates/deployment.yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: openshell-gateway\nspec:\n  replicas: 1\n"
+
+// valuesAt returns the values of revision in the fake release history.
+func (f *fakeDeps) valuesAt(revision int) map[string]interface{} {
+	if f.release.LastDeployed != nil && f.release.LastDeployed.Revision == revision {
+		return f.release.LastDeployed.Values
+	}
+	return f.release.Values
+}
+
+func (f *fakeDeps) DeployedBundle(_ context.Context, revision int) (*helm.ReleaseBundle, error) {
+	f.bundleReads = append(f.bundleReads, revision)
+	if f.bundleErr != nil {
+		return nil, f.bundleErr
+	}
+	return &helm.ReleaseBundle{Revision: revision, Chart: testChart(), Config: f.valuesAt(revision), Manifest: testManifest}, nil
+}
+
+func (f *fakeDeps) RenderedBundle(_ context.Context, values map[string]interface{}) (*helm.ReleaseBundle, error) {
+	f.renderedCalls = append(f.renderedCalls, values)
+	if f.renderErr != nil {
+		return nil, f.renderErr
+	}
+	b := &helm.ReleaseBundle{Revision: f.release.Revision + 1, Chart: testChart(), Config: values, Manifest: testManifest}
+	if f.rendered != nil {
+		f.rendered(b)
+	}
+	return b, nil
 }
 
 func newFakeDeps(rel *helm.DeployedRelease) *fakeDeps {

@@ -165,6 +165,7 @@
       "transport_socket": {
         "typed_config": {
           "common_tls_context": {
+            "tls_certificate_sds_secret_configs": [{"name": "kubernetes://hsapp-hyp0-client"}],
             "tls_params": {
               "tls_minimum_protocol_version": "TLSv1_3",
               "tls_maximum_protocol_version": "TLSv1_3",

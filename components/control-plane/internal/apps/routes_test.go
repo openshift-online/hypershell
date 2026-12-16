@@ -43,7 +43,9 @@ func testGateway() Gateway {
 type cluster struct {
 	*dynamicfake.FakeDynamicClient
 	acceptPolicies, acceptRoutes bool
-	fail                         func(resource, name string) bool
+	// rejectRoutes stamps an explicit Accepted=False decision on routes.
+	rejectRoutes bool
+	fail         func(resource, name string) bool
 }
 
 var listKinds = map[schema.GroupVersionResource]string{
@@ -69,6 +71,14 @@ func newCluster(t *testing.T, objs ...runtime.Object) *cluster {
 			t.Fatalf("seed %s/%s: %v", u.GetKind(), u.GetName(), err)
 		}
 	}
+	// apply creates an absent object first, then applies it.
+	c.PrependReactor("create", "*", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		a := action.(k8stesting.CreateAction)
+		if o, ok := a.GetObject().(*unstructured.Unstructured); ok && c.fail != nil && c.fail(a.GetResource().Resource, o.GetName()) {
+			return true, nil, errors.New("injected apply failure")
+		}
+		return false, nil, nil
+	})
 	c.PrependReactor("patch", "*", func(action k8stesting.Action) (bool, runtime.Object, error) {
 		p := action.(k8stesting.PatchAction)
 		if c.fail != nil && c.fail(p.GetResource().Resource, p.GetName()) {
@@ -86,6 +96,9 @@ func newCluster(t *testing.T, objs ...runtime.Object) *cluster {
 		if gvr == gvrHTTPRoute && c.acceptRoutes {
 			o.Object["status"] = map[string]any{"parents": []any{map[string]any{"parentRef": ref, "controllerName": "openshift.io/gateway-controller/v1", "conditions": []any{map[string]any{"type": "Accepted", "status": "True"}, map[string]any{"type": "ResolvedRefs", "status": "True"}}}}}
 		}
+		if gvr == gvrHTTPRoute && !c.acceptRoutes && c.rejectRoutes {
+			o.Object["status"] = map[string]any{"parents": []any{map[string]any{"parentRef": ref, "controllerName": "openshift.io/gateway-controller/v1", "conditions": []any{map[string]any{"type": "Accepted", "status": "False", "reason": "NotAllowedByListeners"}}}}}
+		}
 		tracker := c.Tracker()
 		if _, err := tracker.Get(gvr, p.GetNamespace(), p.GetName()); apierrors.IsNotFound(err) {
 			return true, &o, tracker.Create(gvr, &o, p.GetNamespace())
@@ -95,11 +108,18 @@ func newCluster(t *testing.T, objs ...runtime.Object) *cluster {
 	return c
 }
 
-// writes lists the patch and delete actions in order as "verb resource/name".
+// writes lists the create, patch and delete actions in order as
+// "verb resource/name".
 func (c *cluster) writes() []string {
 	var out []string
 	for _, a := range c.Actions() {
 		switch a := a.(type) {
+		case k8stesting.CreateAction:
+			name := ""
+			if o, ok := a.GetObject().(*unstructured.Unstructured); ok {
+				name = o.GetName()
+			}
+			out = append(out, "create "+a.GetResource().Resource+"/"+name)
 		case k8stesting.PatchAction:
 			out = append(out, "apply "+a.GetResource().Resource+"/"+a.GetName())
 		case k8stesting.DeleteAction:
@@ -146,7 +166,7 @@ func TestRouteAttachedOnlyAfterControlsAreConfirmed(t *testing.T) {
 	g := testGateway()
 	s := testService(g, "web", "10.0.0.2")
 	k := newCluster(t, trustSecret(g))
-	in := &ingress{cfg: testConfig(), d: k, confirm: confirmedFor(g, s), authzCA: "ca"}
+	in := &ingress{cfg: testConfig(), d: k, confirm: confirmedFor(g, s), authz: testAuthz("ca")}
 	res, err := in.reconcileGateway(t.Context(), g, []appService{s}, true)
 	if err != nil || !res.Served[s.Host] || len(res.Withheld) != 0 {
 		t.Fatalf("served %v withheld %v err %v", res.Served, res.Withheld, err)
@@ -181,7 +201,7 @@ func TestRouteAttachedOnlyAfterControlsAreConfirmed(t *testing.T) {
 		k := newCluster(t, trustSecret(g))
 		f := confirmedFor(g, s)
 		tc.edit(k, f)
-		in := &ingress{cfg: testConfig(), d: k, confirm: f, authzCA: "ca"}
+		in := &ingress{cfg: testConfig(), d: k, confirm: f, authz: testAuthz("ca")}
 		res, _ := in.reconcileGateway(t.Context(), g, []appService{s}, tc.auth)
 		if res.Served[s.Host] || res.Withheld[s.Host] != tc.reason {
 			t.Errorf("%s: served %v withheld %v", name, res.Served, res.Withheld)
@@ -198,7 +218,7 @@ func TestWithdrawalDetachesRouteBeforeControls(t *testing.T) {
 	g := testGateway()
 	s := testService(g, "web", "10.0.0.2")
 	k := newCluster(t, trustSecret(g))
-	in := &ingress{cfg: testConfig(), d: k, confirm: confirmedFor(g, s), authzCA: "ca"}
+	in := &ingress{cfg: testConfig(), d: k, confirm: confirmedFor(g, s), authz: testAuthz("ca")}
 	if res, err := in.reconcileGateway(t.Context(), g, []appService{s}, true); err != nil || !res.Served[s.Host] {
 		t.Fatalf("setup: %v %v", res, err)
 	}
@@ -240,7 +260,7 @@ func TestPartialFailureWithholdsOnlyTheAffectedService(t *testing.T) {
 	k.fail = func(resource, name string) bool {
 		return resource == "endpointslices" && name == serviceObjectName(bad.Host)
 	}
-	in := &ingress{cfg: testConfig(), d: k, confirm: confirmedFor(g, good, bad), authzCA: "ca"}
+	in := &ingress{cfg: testConfig(), d: k, confirm: confirmedFor(g, good, bad), authz: testAuthz("ca")}
 	res, err := in.reconcileGateway(t.Context(), g, []appService{good, bad}, true)
 	if err == nil || !strings.Contains(err.Error(), "injected apply failure") {
 		t.Fatalf("partial failure not reported: %v", err)
@@ -267,14 +287,25 @@ func testCertificate(t *testing.T, dns string, notAfter time.Time) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
 
+// applicationGateway returns an application Gateway whose listener admits
+// HTTPRoutes from namespaces selected by from. A Selector listener pins the
+// control plane's management label, as gate 3 of OSG-SVCX-21 requires.
 func applicationGateway(from string) *unstructured.Unstructured {
+	admission := map[string]any{"namespaces": map[string]any{"from": from}, "kinds": []any{map[string]any{"group": "gateway.networking.k8s.io", "kind": "HTTPRoute"}}}
+	if from == "Selector" {
+		admission["namespaces"] = map[string]any{"from": from, "selector": map[string]any{"matchLabels": map[string]any{"hypershell.redhat.io/managed": "true"}}}
+	}
+	return applicationGatewayAdmitting(admission)
+}
+
+func applicationGatewayAdmitting(allowedRoutes map[string]any) *unstructured.Unstructured {
 	return &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "gateway.networking.k8s.io/v1", "kind": "Gateway",
 		"metadata": map[string]any{"name": "hypershell-apps", "namespace": "openshift-ingress"},
 		"spec": map[string]any{"gatewayClassName": "openshift-default", "listeners": []any{map[string]any{
 			"name": "https", "port": int64(443), "protocol": "HTTPS", "hostname": "*." + testDomain,
 			"tls":           map[string]any{"mode": "Terminate", "certificateRefs": []any{map[string]any{"kind": "Secret", "name": "apps-wildcard"}}},
-			"allowedRoutes": map[string]any{"namespaces": map[string]any{"from": from}},
+			"allowedRoutes": allowedRoutes,
 		}}},
 		"status": map[string]any{"conditions": []any{map[string]any{"type": "Accepted", "status": "True"}, map[string]any{"type": "Programmed", "status": "True"}}},
 	}}
@@ -424,7 +455,7 @@ func TestSiblingControllerWithdrawal(t *testing.T) {
 	g := testGateway()
 	s := testService(g, "web", "10.0.0.2")
 	k := newCluster(t, trustSecret(g))
-	hub := &ingress{cfg: testConfig(), d: k, confirm: confirmedFor(g, s), authzCA: "hub-ca"}
+	hub := &ingress{cfg: testConfig(), d: k, confirm: confirmedFor(g, s), authz: testAuthz("hub-ca")}
 	if res, err := hub.reconcileGateway(ctx, g, []appService{s}, true); err != nil || !res.Served[s.Host] {
 		t.Fatalf("setup: %v %v", res, err)
 	}
@@ -500,7 +531,7 @@ func TestWaitForAppliedWithdrawal(t *testing.T) {
 	s := testService(g, "web", "10.0.0.2")
 	k := newCluster(t, trustSecret(g))
 	f := confirmedFor(g, s)
-	in := &ingress{cfg: testConfig(), d: k, confirm: f, authzCA: "ca"}
+	in := &ingress{cfg: testConfig(), d: k, confirm: f, authz: testAuthz("ca")}
 	ctx := t.Context()
 	if res, err := in.reconcileGateway(ctx, g, []appService{s}, true); err != nil || !res.Served[s.Host] {
 		t.Fatalf("setup: %v %v", res, err)
@@ -598,7 +629,7 @@ func TestDeletedBackendPolicyDetachesRouteBeforeItIsRemoved(t *testing.T) {
 			k := newCluster(t, trustSecret(g))
 			k.honorFinalizers(t, gvrBackendTLS)
 			f := confirmedFor(g, s)
-			in := &ingress{cfg: testConfig(), d: k, confirm: f, authzCA: "ca"}
+			in := &ingress{cfg: testConfig(), d: k, confirm: f, authz: testAuthz("ca")}
 			if res, err := in.reconcileGateway(ctx, g, []appService{s}, true); err != nil || !res.Served[s.Host] {
 				t.Fatalf("setup: %v %v", res, err)
 			}

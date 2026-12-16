@@ -25,9 +25,9 @@ import { type ReactNode, useState } from "react";
 import { FormattedMessage, useIntl, type IntlShape } from "react-intl";
 import {
   defaultServiceListRequest,
-  serviceOperations,
   type ServiceListRequest,
-} from "../../composition/sandbox-service-composition";
+} from "../../application/sandbox-services/sandbox-service-types";
+import { serviceOperations } from "../../composition/sandbox-service-composition";
 import {
   CutoverProgress,
   isCutoverActive,

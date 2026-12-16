@@ -10,7 +10,11 @@ import (
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/dynamic"
+
+	"github.com/openshift-online/hypershell/components/control-plane/internal/gateway"
 )
+
+const gatewayAPIGroup = "gateway.networking.k8s.io"
 
 // Stable reason codes for the cluster gates of OSG-SVCX-21 that need the
 // cluster, and for the cluster-level ingress controls of OSG-SVCX-25. Each
@@ -70,10 +74,7 @@ func clusterGate(ctx context.Context, d dynamic.Interface, cfg Config, now time.
 	if port != 443 || protocol != "HTTPS" || mode != "Terminate" || host != "*."+cfg.Domain {
 		return ReasonListenerMismatch
 	}
-	// Routes must come only from namespaces the controller manages: a
-	// namespace selector, never All (and Same would admit only the ingress
-	// namespace, which holds no service route).
-	if from, _, _ := unstructured.NestedString(l, "allowedRoutes", "namespaces", "from"); from != "Selector" {
+	if !routeAdmissionPinned(l) {
 		return ReasonListenerRouteAdmission
 	}
 	refs, _, _ := unstructured.NestedSlice(l, "tls", "certificateRefs")
@@ -126,6 +127,74 @@ func clusterGate(ctx context.Context, d dynamic.Interface, cfg Config, now time.
 		}
 	}
 	return ""
+}
+
+// routeAdmissionPinned reports whether the listener admits only HTTPRoutes,
+// and only from namespaces that a HyperShell control plane manages
+// (OSG-SVCX-21 gate 3, OSG-ROUT-18).
+//
+// Namespaces: from must be Selector (All admits every namespace, and Same only
+// the ingress namespace, which holds no service route), and the selector must
+// pin the management label that the control plane stamps on every gateway
+// namespace, where the service routes live. Requirements of a label selector
+// are ANDed, so one requirement that pins the label narrows the selector to
+// managed namespaces whatever else it lists. An empty selector, a selector
+// without the label, or one that names the label only through NotIn, Exists,
+// DoesNotExist or an In with other values does not narrow it. Setting a
+// namespace label needs cluster-scoped namespace update, which tenants lack.
+//
+// Kinds: the list must be explicit and contain only HTTPRoute. Gateway API
+// derives the kinds of a listener without a list from its protocol, and for
+// HTTPS implementations also admit GRPCRoute, so an empty list is not
+// treated as HTTPRoute only.
+func routeAdmissionPinned(l map[string]any) bool {
+	if from, _, _ := unstructured.NestedString(l, "allowedRoutes", "namespaces", "from"); from != "Selector" {
+		return false
+	}
+	kinds, _, err := unstructured.NestedSlice(l, "allowedRoutes", "kinds")
+	if err != nil || len(kinds) == 0 {
+		return false
+	}
+	for _, item := range kinds {
+		k, ok := item.(map[string]any)
+		if !ok || k["kind"] != "HTTPRoute" {
+			return false
+		}
+		// An absent group defaults to the Gateway API group; an empty group
+		// is the core group, which has no HTTPRoute.
+		if group, set := k["group"]; set && group != gatewayAPIGroup {
+			return false
+		}
+	}
+	selector, found, err := unstructured.NestedMap(l, "allowedRoutes", "namespaces", "selector")
+	if err != nil || !found {
+		return false
+	}
+	return selectorPins(selector, gateway.ManagedLabel, gateway.ManagedLabelValue)
+}
+
+// selectorPins reports whether the label selector requires label key to equal
+// value, through matchLabels or a matchExpressions In with only that value.
+func selectorPins(selector map[string]any, key, value string) bool {
+	if labels, ok := selector["matchLabels"].(map[string]any); ok && labels[key] == value {
+		return true
+	}
+	expressions, _ := selector["matchExpressions"].([]any)
+	for _, item := range expressions {
+		e, ok := item.(map[string]any)
+		if !ok || e["key"] != key || e["operator"] != "In" {
+			continue
+		}
+		values, _ := e["values"].([]any)
+		pinned := len(values) > 0
+		for _, v := range values {
+			pinned = pinned && v == value
+		}
+		if pinned {
+			return true
+		}
+	}
+	return false
 }
 
 // wildcardCertificateValid reports whether the leaf certificate is valid now

@@ -24,6 +24,7 @@ type service struct {
 	Workspace string `json:"workspace"`
 	Sandbox   string `json:"sandbox"`
 	Name      string `json:"name"`
+	Protocol  string `json:"protocol"`
 	Access    string `json:"access"`
 	Version   string `json:"version"`
 	Applied   bool   `json:"applied"`
@@ -126,9 +127,12 @@ func wireServices(list, get, update *cobra.Command) {
 			if entry.parent == update {
 				s := rows[0]
 				body, _ := json.Marshal(map[string]any{"version": s.Version, "access": accessPolicy(auth), "confirm": confirm})
-				data, _, err := serviceaccount.Request(conn, "PATCH", "/api/hypershell/v1/gateways/"+url.PathEscape(s.GatewayID)+"/services/"+url.PathEscape(s.ID), nil, bytes.NewReader(body), 202)
+				data, code, err := serviceaccount.Request(conn, "PATCH", "/api/hypershell/v1/gateways/"+url.PathEscape(s.GatewayID)+"/services/"+url.PathEscape(s.ID), nil, bytes.NewReader(body), 202, 400, 403, 404, 409)
 				if err != nil {
 					return err
+				}
+				if code != 202 {
+					return serviceUpdateError(s.ID, code, data)
 				}
 				var result struct {
 					Access  string `json:"access"`
@@ -153,15 +157,60 @@ func wireServices(list, get, update *cobra.Command) {
 			}
 			tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
 			if !noHeaders {
-				fmt.Fprintln(tw, "ID\tGATEWAY\tWORKSPACE\tSANDBOX\tSERVICE\tACCESS\tSTATUS\tURL")
+				fmt.Fprintln(tw, "ID\tGATEWAY\tWORKSPACE\tSANDBOX\tSERVICE\tPROTOCOL\tURL\tACCESS\tSTATUS")
 			}
 			for _, s := range rows {
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.ID, s.Gateway, s.Workspace, s.Sandbox, s.Name, accessLabel(s.Access), serviceStatus(s), serviceURL(s))
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.ID, s.Gateway, s.Workspace, s.Sandbox, s.Name, s.Protocol, serviceURL(s), accessLabel(s.Access), serviceStatus(s))
 			}
 			return tw.Flush()
 		}
 		entry.parent.AddCommand(cmd)
 	}
+}
+
+// serviceUpdateError turns a rejected policy change into a message that names
+// the API reason code and the recovery step (OSG-SVCX-16, OSG-SVCX-20). A 409
+// with the stale_version reason is reported as a stale version.
+func serviceUpdateError(id string, code int, body []byte) error {
+	var problem struct {
+		Code   string `json:"code"`
+		Reason string `json:"reason"`
+	}
+	_ = json.Unmarshal(body, &problem)
+	detail := ""
+	if problem.Reason != "" {
+		detail = ": " + problem.Reason
+	}
+	reason := problem.Code
+	if reason == "" {
+		reason = "unknown"
+	}
+	switch {
+	case code == 409 && problem.Code == "stale_version":
+		return fmt.Errorf("service %s changed after it was loaded (stale version, reason %s)%s Run `hsctl get service %s` to review the current version, then repeat the update", id, reason, terminate(detail), id)
+	case code == 409 && problem.Code == "inventory_unavailable":
+		return fmt.Errorf("service %s cannot be changed now (reason %s)%s Check that service discovery is enabled on the gateway, then run `hsctl get service %s` and repeat the update when the gateway reports services", id, reason, terminate(detail), id)
+	case code == 409:
+		return fmt.Errorf("service %s change was rejected (conflict, reason %s)%s Run `hsctl get service %s` to review the current state, then retry", id, reason, terminate(detail), id)
+	case code == 403:
+		return fmt.Errorf("not allowed to change service %s (reason %s)%s Ask a gateway owner for the gateway:owner or gateway:admin role", id, reason, terminate(detail))
+	case code == 404:
+		return fmt.Errorf("service %s was not found (reason %s)%s Run `hsctl list services` to find the current service ID", id, reason, terminate(detail))
+	default:
+		return fmt.Errorf("service %s change was rejected (HTTP %d, reason %s)%s", id, code, reason, terminate(detail))
+	}
+}
+
+// terminate ends an API message with a period so the recovery step reads as
+// a separate sentence.
+func terminate(detail string) string {
+	if detail == "" {
+		return "."
+	}
+	if strings.HasSuffix(detail, ".") {
+		return detail
+	}
+	return detail + "."
 }
 
 // accessPolicy maps the --authentication value to the API access policy

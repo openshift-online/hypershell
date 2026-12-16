@@ -129,7 +129,7 @@ func TestUnmetGateWithdrawalReleasesFiltersOnlyAfterEnvoyConfirms(t *testing.T) 
 	s := testService(g, "web", "10.0.0.2")
 	k := newCluster(t, trustSecret(g))
 	f := confirmedFor(g, s)
-	hub := &ingress{cfg: testConfig(), d: k, confirm: f, authzCA: "ca"}
+	hub := &ingress{cfg: testConfig(), d: k, confirm: f, authz: testAuthz("ca")}
 	if res, err := hub.reconcileGateway(t.Context(), g, []appService{s}, true); err != nil || !res.Served[s.Host] {
 		t.Fatalf("setup: %v %v", res, err)
 	}

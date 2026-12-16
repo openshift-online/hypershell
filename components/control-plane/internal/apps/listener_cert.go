@@ -164,7 +164,8 @@ func (c *controller) verifiedServices(ctx context.Context, g Gateway, candidates
 // none is current. Callers treat every state except current and renewed as
 // "do not serve".
 func (c *controller) listenerStateFor(ctx context.Context, g Gateway, pod string, uid types.UID, sni string, now time.Time) listenerState {
-	if uid == "" || pod == "" || sni == "" {
+	if uid == "" || pod == "" || sni == "" || ctx.Err() != nil {
+		// A gateway that left the fleet records no new check.
 		return listenerUnknown
 	}
 	c.mu.Lock()
@@ -393,6 +394,17 @@ func (c *controller) forgetListenerChecks(g Gateway, live map[types.UID]bool) {
 	defer c.mu.Unlock()
 	for uid, check := range c.listenerChecks {
 		if check.gateway == g.Name && !live[uid] && !check.running {
+			delete(c.listenerChecks, uid)
+		}
+	}
+}
+
+// dropListenerChecksLocked drops every result of a gateway that left the
+// fleet, including checks still running: a running check stores its result
+// only into an entry that still exists. The caller holds c.mu.
+func (c *controller) dropListenerChecksLocked(gateway string) {
+	for uid, check := range c.listenerChecks {
+		if check.gateway == gateway {
 			delete(c.listenerChecks, uid)
 		}
 	}

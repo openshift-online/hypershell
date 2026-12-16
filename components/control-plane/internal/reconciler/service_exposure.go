@@ -37,12 +37,20 @@ func (r *GatewayReconciler) reconcileServiceExposureActivation(ctx context.Conte
 	}
 	record := gw.GatewayServiceRouting
 	wanted := gw.ServiceDiscoveryEnabled == nil || gw.GetServiceDiscoveryEnabled()
-	if record == nil || *record != servicerouting.RecordDisabled || servicerouting.Active(cutoverState(gw)) || !wanted {
+	if record == nil || *record != servicerouting.RecordDisabled || servicerouting.Active(cutoverState(gw)) {
 		// Legacy and unknown records keep their deployed configuration until
-		// cutover (OSG-SVXT-01); an opted-out gateway is withdrawn elsewhere.
+		// cutover (OSG-SVXT-01).
 		apps.ClearActivation(namespace)
 		r.exposureReported.Delete(namespace)
 		return nil
+	}
+	if !wanted {
+		// The application Gateway runtime withdraws routes and grants and
+		// reports the state of an opted-out gateway (OSG-SVCX-05 steps 1-4);
+		// here only the exposure keys are removed (step 5).
+		apps.ClearActivation(namespace)
+		r.exposureReported.Delete(namespace)
+		return r.reconcileServiceExposureRemoval(ctx, namespace)
 	}
 	domain, name, gate, err := apps.IngressSettings(path, namespace)
 	if err != nil {
@@ -57,6 +65,33 @@ func (r *GatewayReconciler) reconcileServiceExposureActivation(ctx context.Conte
 		slog.InfoContext(ctx, "Service exposure configuration applied as a configuration-only change", "namespace", namespace, "state", out.State, "reason", out.Reason)
 	}
 	return r.finishExposure(ctx, namespace, out, err)
+}
+
+// reconcileServiceExposureRemoval removes the exposure-only keys from an
+// opted-out gateway only through a proven configuration-only change
+// (OSG-SVCX-03, OSG-SVCX-05 step 5). It needs no application ingress,
+// compatibility or capability report. A failed proof leaves the listener
+// configuration in place and unrouted and starts no Helm upgrade: a
+// confirmed proof failure is logged and not retried, a failed read is
+// retried with backoff. It reports nothing: the application Gateway runtime
+// reports the disabled state independently of this removal (OSG-SVCX-05.01).
+func (r *GatewayReconciler) reconcileServiceExposureRemoval(ctx context.Context, namespace string) error {
+	deps := &exposureDeps{routingDeps: routingDeps{r: r, namespace: namespace}}
+	out, err := servicerouting.DeactivateExposure(ctx, deps)
+	if out.Applied {
+		slog.InfoContext(ctx, "Service exposure configuration removed as a configuration-only change", "namespace", namespace, "state", out.State, "reason", out.Reason)
+	}
+	if out.Retry {
+		return errors.Join(fmt.Errorf("service exposure configuration of %s not removed (%s %s)", namespace, out.State, out.Reason), err)
+	}
+	if out.State != servicerouting.ExposureDisabled {
+		slog.WarnContext(ctx, "Service exposure configuration left in place, unrouted: removal is not provably configuration-only", "namespace", namespace, "state", out.State, "reason", out.Reason, "error", err)
+		return nil
+	}
+	if err != nil {
+		slog.WarnContext(ctx, "Service exposure removal", "namespace", namespace, "error", err)
+	}
+	return nil
 }
 
 // finishExposure records the outcome for the application Gateway runtime,
@@ -162,4 +197,42 @@ func (r *GatewayReconciler) keepsActivatedExposure(ctx context.Context, gw *pb.G
 		return false, fmt.Errorf("compare deployed exposure configuration in %s: %w", gw.GetNamespace(), err)
 	}
 	return ok, nil
+}
+
+// DeployedServiceExposureActivation derives from the deployed Helm release
+// whether the configuration-only activation of the gateway in namespace was
+// applied (OSG-SVCX-04): the exposure keys for the cluster's application
+// ingress are deployed with gateway service routing effectively off. It is
+// the apps.ActivationResolver a restarted controller uses before the gateway
+// reconciler evaluates the gateway again, so the activation survives a
+// restart without repeating the mutation. Missing application ingress means
+// not activated; an unreadable release is an error.
+func (r *GatewayReconciler) DeployedServiceExposureActivation(ctx context.Context, namespace string) (bool, error) {
+	h := r.routingHelm()
+	path := os.Getenv(appsConfigEnv)
+	if h == nil || path == "" {
+		return false, nil
+	}
+	domain, name, _, err := apps.IngressSettings(path, namespace)
+	if err != nil {
+		return false, nil
+	}
+	rel, err := h.GetDeployedRelease(ctx, namespace)
+	if err != nil {
+		return false, fmt.Errorf("read deployed release in %s: %w", namespace, err)
+	}
+	ok, err := servicerouting.ExposureActivated(rel, helm.ServiceExposure{AppDomain: domain, DiscoveryName: name})
+	if err != nil {
+		return false, fmt.Errorf("compare deployed exposure configuration in %s: %w", namespace, err)
+	}
+	return ok, nil
+}
+
+// forgetServiceExposure drops every per-namespace service exposure cache of
+// a deleted gateway: the confirmed routing value, the last reported
+// exposure outcome and the activation.
+func (r *GatewayReconciler) forgetServiceExposure(namespace string) {
+	r.routingConfirmedOff.Delete(namespace)
+	r.exposureReported.Delete(namespace)
+	apps.ForgetActivation(namespace)
 }

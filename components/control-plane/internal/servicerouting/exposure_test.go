@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -269,7 +270,7 @@ func TestProofRejectsAChangeOutsideTheApprovedKeys(t *testing.T) {
 		// A controller default leaking into the old gateway.
 		helm.SetValue(v, "v0.2.0", "supervisor", "image", "tag")
 	}
-	values, reason := ProveChange(ProofInput{Release: rel, Reread: rel, ChartName: rel.Chart, ChartVersion: rel.ChartVersion, GatewayPodImageIDs: [][]string{{"quay.io/openshell/gateway@" + gatewayDigest}}}, ch)
+	values, reason := ProveChange(provenInput(rel), ch)
 	if values != nil || reason != ReasonRenderedDiffNotApproved {
 		t.Fatalf("reason %q, want %q", reason, ReasonRenderedDiffNotApproved)
 	}
@@ -289,9 +290,28 @@ func TestOnlyCompatibleGatewaysAreActivated(t *testing.T) {
 		{name: "capabilities not reported", compat: Compatibility{}, state: ExposureUnavailable, reason: ReasonCapabilitiesUnverified},
 		{name: "capability read failed", err: errors.New("gateway disconnected"), state: ExposureUnavailable, reason: ReasonCapabilitiesUnverified},
 	}
+	// The controller deploys supervisor and runtime images by tag
+	// (GATEWAY_SUPERVISOR_IMAGE): such a gateway is unverifiable, not
+	// confirmed incompatible, and is never changed.
+	tagged := func() *helm.DeployedRelease {
+		rel := disabledRelease()
+		helm.SetValue(rel.Computed, map[string]interface{}{"repository": "quay.io/opendatahub/odh-openshell-supervisor", "tag": "v0.1.11-rhaiv.1"}, "supervisor", "image")
+		return rel
+	}
+	cases = append(cases, struct {
+		name   string
+		compat Compatibility
+		err    error
+		state  string
+		reason string
+	}{name: "supervisor referenced by tag", compat: Compatibility{Known: true, WatchServiceRoutes: true}, state: ExposureUnsupported, reason: ReasonImageEquivalenceUnverified})
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			deps := newFakeExposureDeps(disabledRelease())
+			rel := disabledRelease()
+			if tc.reason == ReasonImageEquivalenceUnverified {
+				rel = tagged()
+			}
+			deps := newFakeExposureDeps(rel)
 			deps.compat, deps.compatErr = tc.compat, tc.err
 			out, _ := ActivateExposure(t.Context(), deps, testExposure)
 			if out.State != tc.state || out.Reason != tc.reason || out.Applied {
@@ -353,5 +373,223 @@ func TestListenerQualification(t *testing.T) {
 	helm.SetValue(rel.Computed, "example.com/other:latest", "gatewayConfig", "openshell.drivers.kubernetes", "supervisor_image")
 	if ListenerQualified(rel) {
 		t.Fatal("driver override accepted")
+	}
+}
+
+// activatedRelease is disabledRelease after the configuration-only
+// activation, deployed as revision 8.
+func activatedRelease(t *testing.T) (*helm.DeployedRelease, map[string]interface{}) {
+	t.Helper()
+	rel := disabledRelease()
+	before, err := deepCopy(rel.Values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps := newFakeExposureDeps(rel)
+	if out, err := ActivateExposure(t.Context(), deps, testExposure); err != nil || !out.Applied {
+		t.Fatalf("activation %+v err %v", out, err)
+	}
+	return deps.release, before
+}
+
+// Verifies: OSG-SVCX-05, OSG-SVCX-03.03
+func TestTurningExposureOffRemovesOnlyTheExposureKeys(t *testing.T) {
+	rel, original := activatedRelease(t)
+	activated, err := deepCopy(rel.Values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	computed := rel.Computed
+	deps := newFakeExposureDeps(rel)
+	// Withdrawal does not depend on compatibility (OSG-SVCX-05).
+	deps.compat = Compatibility{}
+	out, err := DeactivateExposure(t.Context(), deps)
+	if err != nil || out.State != ExposureDisabled || !out.Applied || out.Retry {
+		t.Fatalf("outcome %+v err %v, want disabled and applied", out, err)
+	}
+	if len(deps.applied) != 1 {
+		t.Fatalf("applied %d times, want one configuration-only upgrade", len(deps.applied))
+	}
+	removed := deps.applied[0]
+	// Removed: the exposure-only leaves, the sections that held only them,
+	// and the discovery entries of the owned lists.
+	allowed := append(helm.ServiceExposureRemovableKeyPaths(),
+		"gatewayConfig/openshell.supervisor.app_listener",
+		"gatewayConfig/openshell.drivers.kubernetes.sandbox_runtime.app_listener",
+		"gatewayConfig/openshell.gateway.auth",
+		"server/extraVolumes", "server/extraVolumeMounts")
+	for _, p := range sortedDiff(activated, removed) {
+		if !slices.Contains(allowed, p) {
+			t.Errorf("removal changed %s, outside the exposure-only keys", p)
+		}
+	}
+	for _, p := range helm.ServiceExposureRemovableKeyPaths() {
+		if _, ok := helm.LookupValue(removed, strings.Split(p, "/")...); ok {
+			t.Errorf("%s still deployed after removal", p)
+		}
+	}
+	// Gateway identity, client TLS, the user setting and the other volume
+	// survive; the discovery mount and volume are gone.
+	for _, path := range [][]string{
+		{"gatewayConfig", "openshell.gateway", "name"}, {"server", "tls"}, {"certManager"},
+		{"gatewayConfig", "openshell.gateway.mtls_auth"}, {"gatewayConfig", "openshell.gateway", "user_setting"},
+		{"gateway", "image"}, {"supervisor", "image"}, {"server", "drivers"},
+	} {
+		b, _ := helm.LookupValue(activated, path...)
+		a, _ := helm.LookupValue(removed, path...)
+		if !reflect.DeepEqual(a, b) {
+			t.Errorf("%v changed: %v -> %v", path, b, a)
+		}
+	}
+	vols, _ := helm.LookupValue(removed, "server", "extraVolumes")
+	if !reflect.DeepEqual(vols, []interface{}{map[string]interface{}{"name": "token", "secret": map[string]interface{}{"secretName": "tok"}}}) {
+		t.Fatalf("extra volumes %v, want only token", vols)
+	}
+	if mounts, _ := helm.LookupValue(removed, "server", "extraVolumeMounts"); !reflect.DeepEqual(mounts, []interface{}{}) {
+		t.Fatalf("extra volume mounts %v, want empty", mounts)
+	}
+	// Routing stays off, stated explicitly; chart and images are unchanged.
+	if got := helm.EffectiveGatewayServiceRouting(&helm.DeployedRelease{ChartVersion: "0.1.12", Values: removed}); got != helm.RoutingOff {
+		t.Fatalf("routing %v after removal, want off", got)
+	}
+	if v, _ := helm.LookupValue(removed, helm.GatewayServiceRoutingPath...); v != false {
+		t.Fatalf("routing value %v, want explicit false", v)
+	}
+	if !reflect.DeepEqual(deps.release.Computed, computed) || deps.release.Chart != "openshell-gateway" || deps.release.ChartVersion != "0.1.12" {
+		t.Error("chart or effective images changed")
+	}
+	// Only keys activation added differ from the never-activated gateway.
+	if a, b := stripApproved(t, removed), stripApproved(t, original); !reflect.DeepEqual(a, b) {
+		t.Fatalf("removal left keys outside the approved set changed: %v", sortedDiff(b, a))
+	}
+	// Idempotent: a second pass finds nothing to remove.
+	out, err = DeactivateExposure(t.Context(), deps)
+	if err != nil || out.State != ExposureDisabled || out.Applied || len(deps.applied) != 1 {
+		t.Fatalf("second pass %+v err %v applies %d, want disabled without apply", out, err, len(deps.applied))
+	}
+	// Re-enabling needs a compatible gateway and a fresh proof, and adds the
+	// keys back (OSG-SVCX-05).
+	if out, _ := ActivateExposure(t.Context(), deps, testExposure); out.State != ExposureUnavailable || len(deps.applied) != 1 {
+		t.Fatalf("re-enable without a capability report: %+v, %d applies", out, len(deps.applied))
+	}
+	deps.compat = Compatibility{Known: true, WatchServiceRoutes: true, SupervisorAppListener: true}
+	out, err = ActivateExposure(t.Context(), deps, testExposure)
+	if err != nil || out.State != ExposureEnabled || !out.Applied || len(deps.applied) != 2 {
+		t.Fatalf("re-enable %+v err %v applies %d, want one more apply", out, err, len(deps.applied))
+	}
+	if !reflect.DeepEqual(deps.applied[1], activated) {
+		t.Fatalf("re-enable changed %v, want the activated values back", sortedDiff(activated, deps.applied[1]))
+	}
+}
+
+// Verifies: OSG-SVCX-05, OSG-SVCX-05.01
+func TestFailedRemovalProofLeavesTheListenerUnrouted(t *testing.T) {
+	cases := map[string]struct {
+		setup  func(*fakeExposureDeps)
+		state  string
+		reason string
+	}{
+		"image equivalence no longer verifiable": {
+			setup: func(f *fakeExposureDeps) {
+				helm.SetValue(f.release.Computed, map[string]interface{}{"repository": "quay.io/openshell/supervisor", "tag": "v0.1.9"}, "supervisor", "image")
+			},
+			state: ExposureUnsupported, reason: ReasonImageEquivalenceUnverified,
+		},
+		"running digest differs": {
+			setup: func(f *fakeExposureDeps) {
+				f.podImageIDs = [][]string{{"quay.io/openshell/gateway@sha256:" + strings.Repeat("d", 64)}}
+			},
+			state: ExposureUnsupported, reason: ReasonImageDigestChanged,
+		},
+		"controller chart differs": {
+			setup: func(f *fakeExposureDeps) { f.chartVersion = "0.1.13" },
+			state: ExposureUnsupported, reason: ReasonChartVersionMismatch,
+		},
+		"release unreadable": {
+			setup: func(f *fakeExposureDeps) { f.releaseErr = errors.New("helm storage unavailable") },
+			state: ExposureUnavailable, reason: ReasonReleaseUnreadable,
+		},
+		"release changed between reads": {
+			setup: func(f *fakeExposureDeps) { f.mutate = func(r *helm.DeployedRelease) { r.Revision++ } },
+			state: ExposureUnavailable, reason: ReasonReleaseChanged,
+		},
+		"deployed routing on": {
+			setup: func(f *fakeExposureDeps) { helm.SetValue(f.release.Values, true, helm.GatewayServiceRoutingPath...) },
+			state: ExposureUnavailable, reason: ReasonRoutingValueChanged,
+		},
+		"an unexpected key in a removed section": {
+			setup: func(f *fakeExposureDeps) {
+				helm.SetValue(f.release.Values, "other", "gatewayConfig", "openshell.supervisor.app_listener", "extra")
+			},
+			state: ExposureEnabled, reason: "",
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			rel, _ := activatedRelease(t)
+			deps := newFakeExposureDeps(rel)
+			tc.setup(deps)
+			out, _ := DeactivateExposure(t.Context(), deps)
+			if tc.state == ExposureEnabled {
+				// The section keeps its unknown key; only approved leaves go.
+				if out.State != ExposureDisabled || len(deps.applied) != 1 {
+					t.Fatalf("outcome %+v with %d applies, want the approved leaves removed", out, len(deps.applied))
+				}
+				if v, _ := helm.LookupValue(deps.applied[0], "gatewayConfig", "openshell.supervisor.app_listener"); !reflect.DeepEqual(v, map[string]interface{}{"extra": "other"}) {
+					t.Fatalf("listener section %v, want only the unknown key", v)
+				}
+				return
+			}
+			if out.State != tc.state || out.Reason != tc.reason || out.Applied {
+				t.Fatalf("outcome %+v, want %s %s", out, tc.state, tc.reason)
+			}
+			if out.Retry != (tc.state == ExposureUnavailable) {
+				t.Fatalf("retry %v", out.Retry)
+			}
+			if len(deps.applied) != 0 {
+				t.Fatalf("applied %d upgrades, want none: the listener stays in place, unrouted", len(deps.applied))
+			}
+		})
+	}
+}
+
+// Verifies: OSG-SVCX-05
+func TestRemovalProofRejectsKeysOutsideTheExposureKeys(t *testing.T) {
+	rel, _ := activatedRelease(t)
+	for name, extra := range map[string]func(map[string]interface{}){
+		"gateway identity": func(v map[string]interface{}) {
+			helm.SetValue(v, map[string]interface{}{}, "gatewayConfig", "openshell.gateway")
+		},
+		"client TLS": func(v map[string]interface{}) { helm.SetValue(v, false, "server", "tls", "enableMtls") },
+		"routing on": func(v map[string]interface{}) { helm.SetValue(v, true, helm.GatewayServiceRoutingPath...) },
+		"image":      func(v map[string]interface{}) { helm.SetValue(v, "v0.2.0", "supervisor", "image", "tag") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			ch := ExposureRemoval(rel.Values)
+			apply := ch.Apply
+			ch.Apply = func(v map[string]interface{}) { apply(v); extra(v) }
+			values, reason := ProveChange(provenInput(rel), ch)
+			if values != nil || reason == "" {
+				t.Fatalf("proof admitted %s with the removal", name)
+			}
+		})
+	}
+}
+
+// Verifies: OSG-SVCX-04, OSG-SVCX-03
+func TestExposureActivatedIsReadFromTheDeployedRelease(t *testing.T) {
+	rel, _ := activatedRelease(t)
+	if ok, err := ExposureActivated(rel, testExposure); err != nil || !ok {
+		t.Fatalf("activated release: %v %v, want activated", ok, err)
+	}
+	if ok, err := ExposureActivated(disabledRelease(), testExposure); err != nil || ok {
+		t.Fatalf("never activated release: %v %v, want not activated", ok, err)
+	}
+	if ok, err := ExposureActivated(nil, testExposure); err != nil || ok {
+		t.Fatalf("no release: %v %v, want not activated", ok, err)
+	}
+	helm.SetValue(rel.Values, true, helm.GatewayServiceRoutingPath...)
+	if ok, err := ExposureActivated(rel, testExposure); err != nil || ok {
+		t.Fatalf("routing on: %v %v, want not activated", ok, err)
 	}
 }

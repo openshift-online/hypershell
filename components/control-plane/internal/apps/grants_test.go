@@ -35,7 +35,7 @@ func TestEndpointGrantBracketsEndpointSlices(t *testing.T) {
 	g := testGateway()
 	s := testService(g, "web", "10.0.0.2")
 	k := newCluster(t, trustSecret(g))
-	in := &ingress{cfg: testConfig(), d: k, confirm: confirmedFor(g, s), authzCA: "ca"}
+	in := &ingress{cfg: testConfig(), d: k, confirm: confirmedFor(g, s), authz: testAuthz("ca")}
 	if res, err := in.reconcileGateway(t.Context(), g, []appService{s}, true); err != nil || !res.Served[s.Host] {
 		t.Fatalf("setup: %v %v", res, err)
 	}
@@ -84,7 +84,7 @@ func TestEndpointGrantFailureWithholds(t *testing.T) {
 	s := testService(g, "web", "10.0.0.2")
 	k := newCluster(t, trustSecret(g))
 	k.fail = func(resource, _ string) bool { return resource == "rolebindings" }
-	in := &ingress{cfg: testConfig(), d: k, confirm: confirmedFor(g, s), authzCA: "ca"}
+	in := &ingress{cfg: testConfig(), d: k, confirm: confirmedFor(g, s), authz: testAuthz("ca")}
 	res, err := in.reconcileGateway(t.Context(), g, []appService{s}, true)
 	if err == nil || len(res.Served) != 0 || res.Withheld[s.Host] != ReasonBackendApplyFailed {
 		t.Fatalf("served without the grant: %v %v", res, err)
@@ -485,7 +485,7 @@ func TestGrantCache(t *testing.T) {
 	applies := func() int {
 		n := 0
 		for _, w := range k.writes() {
-			if strings.HasPrefix(w, "apply rolebindings/") {
+			if strings.HasPrefix(w, "apply rolebindings/") || strings.HasPrefix(w, "create rolebindings/") {
 				n++
 			}
 		}
@@ -501,7 +501,8 @@ func TestGrantCache(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if n := applies(); n != 2 {
+	// The failed create, then one create and its apply.
+	if n := applies(); n != 3 {
 		t.Fatalf("applied %d times, want the failed apply and one more", n)
 	}
 	if err := in.removeGrant(t.Context(), g, EndpointGrantRole); err != nil {

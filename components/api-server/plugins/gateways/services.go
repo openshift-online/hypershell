@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/gorilla/mux"
 	"github.com/lib/pq"
@@ -196,7 +198,7 @@ func (h *gatewayGRPCHandler) SyncServices(ctx context.Context, req *pb.SyncServi
 		}
 		if active {
 			for _, r := range req.Services {
-				if r == nil || len(r.Host) > 253 || !serviceHost.MatchString(r.Host) || !strings.HasSuffix(r.Host, "."+req.Domain) || r.Version == "" || seen[r.Host] || !validLegacyURL(r.GetLegacyUrl()) {
+				if r == nil || len(r.Host) > 253 || !serviceHost.MatchString(r.Host) || !strings.HasSuffix(r.Host, "."+req.Domain) || r.Version == "" || len(r.Version) > maxServiceFieldLength || seen[r.Host] || !validLegacyURL(r.GetLegacyUrl()) || !validServiceFields(r) {
 					return status.Error(codes.InvalidArgument, "invalid service")
 				}
 				if r.ExpiresUnix <= now.Unix() {
@@ -262,18 +264,42 @@ func (h *gatewayGRPCHandler) SyncServices(ctx context.Context, req *pb.SyncServi
 		return nil, status.Error(codes.Aborted, "service snapshot superseded; restart from page 0")
 	}
 	if status.Code(err) == codes.InvalidArgument {
+		// Invalid input is a permanent failure the controller must not retry.
 		return nil, err
 	}
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, status.Error(codes.NotFound, "gateway not found")
 	}
 	if err != nil {
+		slog.ErrorContext(ctx, "Service inventory sync failed", "namespace", req.GetNamespace(), "error", err)
 		return nil, status.Error(codes.Unavailable, "service inventory sync failed")
 	}
 	return &reply, nil
 }
 
 var errSnapshotRestart = errors.New("snapshot superseded")
+
+// maxServiceFieldLength bounds the reported workspace, sandbox and service
+// names and the route version, like a Kubernetes object name (OSG-SVCX-07).
+const maxServiceFieldLength = 253
+
+// serviceProtocols is the reported protocol allowlist (OSG-SVCX-10). An empty
+// value means http; native gRPC is outside the supported set.
+var serviceProtocols = map[string]bool{"": true, "http": true, "https": true, "http2": true, "websocket": true}
+
+// validServiceFields reports whether the names and protocol of one reported
+// service are bounded, printable text from the allowlist.
+func validServiceFields(r *pb.SandboxService) bool {
+	if !serviceProtocols[r.GetProtocol()] {
+		return false
+	}
+	for _, v := range []string{r.GetWorkspace(), r.GetSandbox(), r.GetName()} {
+		if len(v) > maxServiceFieldLength || !utf8.ValidString(v) || strings.IndexFunc(v, unicode.IsControl) >= 0 {
+			return false
+		}
+	}
+	return true
+}
 
 // serviceError writes a rejected change with a stable reason code and a
 // message that says how to recover (OSG-SVCX-16).

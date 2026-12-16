@@ -37,11 +37,11 @@ func TestSupervisorReads(t *testing.T) {
 	})
 	c := &controller{kube: kube}
 	key := types.NamespacedName{Namespace: "openshell-blue-default", Name: "supervisor"}
-	first := c.queuePodRead(key)
+	first := c.queuePodRead(t.Context(), key)
 	<-started
-	next := c.queuePodRead(key)
+	next := c.queuePodRead(t.Context(), key)
 	for range 100 {
-		if another := c.queuePodRead(key); another != next || another == first {
+		if another := c.queuePodRead(t.Context(), key); another != next || another == first {
 			t.Fatal("callers must share only the next read")
 		}
 	}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { serviceSearchExpression } from "./service-search";
+import { serviceSearchExpression } from "./sandbox-service-search";
 
 // Verifies: OSG-SVCX-16, OSG-SVCX-16.04
 describe("serviceSearchExpression", () => {

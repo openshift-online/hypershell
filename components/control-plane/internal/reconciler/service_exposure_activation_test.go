@@ -93,7 +93,7 @@ const configuredIngress = `{"Domain":"apps.example.test","GatewayName":"openshif
 // pod runs runningDigest.
 func exposureReconciler(t *testing.T, h *fakeExposureHelm, runningDigest string) (*GatewayReconciler, *applyRecordingGatewayClient) {
 	t.Helper()
-	t.Cleanup(func() { apps.ClearActivation(rolloutNamespace) })
+	t.Cleanup(func() { apps.ForgetActivation(rolloutNamespace) })
 	r, client := newRolloutReconciler(t, "gw-activate", hashOf(t, "700m"), "700m")
 	r.serviceRoutingHelmOverride = h
 	r.exposureCompatibilityOverride = func(context.Context, string) (servicerouting.Compatibility, error) {
@@ -363,5 +363,181 @@ func TestGatewayImageEvidenceFromStatefulSet(t *testing.T) {
 	ids, err := deps.GatewayPodImageIDs(ctx)
 	if err != nil || len(ids) != 1 || len(ids[0]) != 1 || ids[0][0] != "quay.io/openshell/gateway@"+exposureGatewayDigest {
 		t.Fatalf("gateway image IDs %v, err %v", ids, err)
+	}
+}
+
+// activatedManagedRelease is olderManagedRelease after the configuration-only
+// activation for the configured ingress, as Helm stores it (JSON types).
+func activatedManagedRelease(t *testing.T) *helm.DeployedRelease {
+	t.Helper()
+	rel := olderManagedRelease()
+	servicerouting.ExposureChange(helm.ServiceExposure{AppDomain: "apps.example.test", DiscoveryName: rolloutNamespace}).Apply(rel.Values)
+	raw, err := json.Marshal(rel.Values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel.Values = map[string]interface{}{}
+	if err := json.Unmarshal(raw, &rel.Values); err != nil {
+		t.Fatal(err)
+	}
+	return rel
+}
+
+func optedOutEvent(choice bool) *pb.Gateway {
+	event := runningGatewayEvent("gw-activate")
+	mode, disabled := managedWorkspaceMode, servicerouting.RecordDisabled
+	event.Resource.WorkspaceMode = &mode
+	event.Resource.GatewayServiceRouting = &disabled
+	event.Resource.ServiceDiscoveryEnabled = &choice
+	return event.Resource
+}
+
+// Verifies: OSG-SVCX-05, OSG-SVCX-03.03, OSG-SVCX-03.05
+func TestOptOutRemovesExposureKeysThroughTheProof(t *testing.T) {
+	writeAppsConfig(t, configuredIngress)
+	h := &fakeExposureHelm{release: activatedManagedRelease(t)}
+	r, client := exposureReconciler(t, h, exposureGatewayDigest)
+	// Withdrawal needs no capability report (OSG-SVCX-05).
+	r.exposureCompatibilityOverride = func(context.Context, string) (servicerouting.Compatibility, error) {
+		return servicerouting.Compatibility{}, errors.New("gateway unreachable")
+	}
+	apps.RecordActivation(rolloutNamespace, apps.Activation{State: servicerouting.ExposureEnabled})
+	event := runningGatewayEvent("gw-activate")
+	event.Resource = optedOutEvent(false)
+	if err := r.Handle(context.Background(), event); err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+	if client.updates != 0 {
+		t.Fatalf("opt-out started full provisioning or wrote the gateway (%d writes)", client.updates)
+	}
+	if len(h.upgrades) != 1 {
+		t.Fatalf("upgrades %d, want one configuration-only removal", len(h.upgrades))
+	}
+	removed := h.upgrades[0]
+	for _, p := range helm.ServiceExposureRemovableKeyPaths() {
+		if _, ok := helm.LookupValue(removed, strings.Split(p, "/")...); ok {
+			t.Errorf("%s still deployed after opt-out", p)
+		}
+	}
+	if got, _ := helm.LookupValue(removed, "gateway", "image", "tag"); got != "v0.1.12" {
+		t.Fatalf("deployed gateway image changed: %v", got)
+	}
+	if got := helm.EffectiveGatewayServiceRouting(h.release); got != helm.RoutingOff {
+		t.Fatalf("routing %v after opt-out, want off", got)
+	}
+	if len(h.decisions) != 1 || h.decisions[0].render {
+		t.Fatalf("routing decisions %v, want one false", h.decisions)
+	}
+	// The application Gateway runtime reports the disabled state.
+	if got := exposureReports(client); len(got) != 0 {
+		t.Fatalf("exposure reports %v, want none from the removal", got)
+	}
+	if _, ok := apps.ActivationOf(rolloutNamespace); ok {
+		t.Fatal("an opted-out gateway kept its activation")
+	}
+	// A resync at an equal generation finds nothing to remove.
+	if err := r.Handle(context.Background(), event); err != nil || len(h.upgrades) != 1 {
+		t.Fatalf("resync: %v, %d upgrades", err, len(h.upgrades))
+	}
+	// Re-enabling needs a compatible gateway and a fresh proof, and adds the
+	// keys back.
+	r.exposureCompatibilityOverride = func(context.Context, string) (servicerouting.Compatibility, error) {
+		return servicerouting.Compatibility{Known: true, WatchServiceRoutes: true, SupervisorAppListener: true}, nil
+	}
+	event.Resource = optedOutEvent(true)
+	if err := r.Handle(context.Background(), event); err != nil {
+		t.Fatalf("re-enable: %v", err)
+	}
+	if len(h.upgrades) != 2 {
+		t.Fatalf("upgrades %d, want the keys added back", len(h.upgrades))
+	}
+	if ok, err := servicerouting.ExposureActivated(h.release, helm.ServiceExposure{AppDomain: "apps.example.test", DiscoveryName: rolloutNamespace}); err != nil || !ok {
+		t.Fatalf("re-enabled release activated %v, %v", ok, err)
+	}
+}
+
+// Verifies: OSG-SVCX-05, OSG-SVCX-05.01
+func TestOptOutWithAnUnprovenRemovalLeavesTheListenerUnrouted(t *testing.T) {
+	cases := map[string]struct {
+		digest  string
+		readErr error
+		retry   bool
+	}{
+		"image equivalence lost": {digest: "sha256:" + strings.Repeat("d", 64)},
+		"unreadable release":     {digest: exposureGatewayDigest, readErr: errors.New("helm storage unavailable"), retry: true},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			writeAppsConfig(t, configuredIngress)
+			h := &fakeExposureHelm{release: activatedManagedRelease(t), readErr: tc.readErr}
+			r, client := exposureReconciler(t, h, tc.digest)
+			event := runningGatewayEvent("gw-activate")
+			event.Resource = optedOutEvent(false)
+			err := r.Handle(context.Background(), event)
+			if (err != nil) != tc.retry {
+				t.Fatalf("Handle error %v, want retry %v", err, tc.retry)
+			}
+			if len(h.upgrades) != 0 || client.updates != 0 {
+				t.Fatalf("applied %d upgrades and %d writes, want none", len(h.upgrades), client.updates)
+			}
+			if got := exposureReports(client); len(got) != 0 {
+				t.Fatalf("exposure reports %v, want none", got)
+			}
+		})
+	}
+}
+
+// Verifies: OSG-SVCX-04, OSG-SVCX-03
+func TestRestartedControllerReadsActivationFromTheDeployedRelease(t *testing.T) {
+	writeAppsConfig(t, configuredIngress)
+	// Activated for the configured ingress, which names no gateway, so the
+	// discovery name is the namespace.
+	activated := activatedManagedRelease(t)
+	cases := map[string]struct {
+		release *helm.DeployedRelease
+		readErr error
+		want    bool
+		wantErr bool
+	}{
+		"deployed exposure keys":   {release: activated, want: true},
+		"never activated":          {release: olderManagedRelease()},
+		"unreadable release waits": {release: activated, readErr: errors.New("helm storage unavailable"), wantErr: true},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			// A fresh controller: no cached activation, only the release.
+			apps.ForgetActivation(rolloutNamespace)
+			t.Cleanup(func() { apps.ForgetActivation(rolloutNamespace) })
+			r := &GatewayReconciler{serviceRoutingHelmOverride: &fakeExposureHelm{release: tc.release, readErr: tc.readErr}}
+			got, err := r.DeployedServiceExposureActivation(context.Background(), rolloutNamespace)
+			if (err != nil) != tc.wantErr || got != tc.want {
+				t.Fatalf("DeployedServiceExposureActivation = %v, %v; want %v, error %v", got, err, tc.want, tc.wantErr)
+			}
+		})
+	}
+	t.Run("missing application ingress is not activated", func(t *testing.T) {
+		writeAppsConfig(t, `{"GatewayName":"openshift-default"}`)
+		r := &GatewayReconciler{serviceRoutingHelmOverride: &fakeExposureHelm{release: activated}}
+		if got, err := r.DeployedServiceExposureActivation(context.Background(), rolloutNamespace); err != nil || got {
+			t.Fatalf("got %v, %v", got, err)
+		}
+	})
+}
+
+// Verifies: OSG-SVCX-18
+func TestDeletedGatewayDropsServiceExposureCaches(t *testing.T) {
+	r := &GatewayReconciler{}
+	r.routingConfirmedOff.Store(rolloutNamespace, struct{}{})
+	r.exposureReported.Store(rolloutNamespace, "unavailable/x")
+	apps.RecordActivation(rolloutNamespace, apps.Activation{State: servicerouting.ExposureEnabled})
+	r.forgetServiceExposure(rolloutNamespace)
+	if _, ok := r.routingConfirmedOff.Load(rolloutNamespace); ok {
+		t.Fatal("routingConfirmedOff kept a deleted gateway")
+	}
+	if _, ok := r.exposureReported.Load(rolloutNamespace); ok {
+		t.Fatal("exposureReported kept a deleted gateway")
+	}
+	if _, ok := apps.ActivationOf(rolloutNamespace); ok {
+		t.Fatal("activation kept a deleted gateway")
 	}
 }
