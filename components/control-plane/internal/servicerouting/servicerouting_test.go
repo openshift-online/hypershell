@@ -3,6 +3,7 @@ package servicerouting
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -129,11 +130,13 @@ type fakeDeps struct {
 	ingressCalls int
 	// mutate, when set, runs on the second release read: a change between
 	// the proof and its recheck.
-	mutate  func(*helm.DeployedRelease)
-	reads   int
-	applied []map[string]interface{}
-	reports []Report
-	stored  Stored
+	mutate func(*helm.DeployedRelease)
+	reads  int
+	// applyStatus, when set, is the release status the upgrade leaves.
+	applyStatus string
+	applied     []map[string]interface{}
+	reports     []Report
+	stored      Stored
 }
 
 func newFakeDeps(rel *helm.DeployedRelease) *fakeDeps {
@@ -187,6 +190,9 @@ func (f *fakeDeps) ApplyRoutingOff(_ context.Context, values map[string]interfac
 	// The upgrade bumps the revision and stores the new values.
 	f.release.Values = values
 	f.release.Revision++
+	if f.applyStatus != "" {
+		f.release.Status = f.applyStatus
+	}
 	return nil
 }
 
@@ -412,6 +418,92 @@ func TestTransientReadFailureRetriesWithoutBlocking(t *testing.T) {
 		}
 		if len(deps.reports) != 0 {
 			t.Fatalf("%s: a read failure must not block the cutover: %+v", name, deps.reports)
+		}
+	}
+}
+
+// unsettledStatuses are the Helm statuses whose revision values never
+// confirm what the gateway runs.
+var unsettledStatuses = []string{"failed", "pending-upgrade", "pending-install", "pending-rollback"}
+
+// A failed or pending revision whose values already say false never
+// completes a cutover or an opt-out: the step stalls with a retryable
+// reason whose recovery text offers no action that renders true or upgrades
+// the gateway. Only a deployed revision completes.
+// Verifies: OSG-SVXT-02.04, OSG-SVXT-04.01
+func TestOnlyADeployedRevisionCompletesTheRoutingChange(t *testing.T) {
+	for _, status := range append([]string{"deployed"}, unsettledStatuses...) {
+		for _, kind := range []string{"cutover", "opt-out"} {
+			t.Run(kind+"/"+status, func(t *testing.T) {
+				rel := legacyRelease(false)
+				rel.Status = status
+				deps := newFakeDeps(rel)
+				deps.stored = Stored{GatewayServiceRouting: ptr(RecordDisabled), CutoverPhase: PhaseSwitching}
+				var out Outcome
+				var err error
+				if kind == "cutover" {
+					out, err = Step(t.Context(), Gateway{Record: ptr(RecordDisabled), Phase: PhaseSwitching}, deps)
+				} else {
+					out, err = OptOut(t.Context(), deps)
+				}
+				if status == "deployed" {
+					if err != nil || !out.Done || out.Retry || len(deps.applied) != 0 {
+						t.Fatalf("deployed off: %+v %v applied %d", out, err, len(deps.applied))
+					}
+					return
+				}
+				if err != nil || out.Done || !out.Retry || out.Reason != ReasonReleaseChanged || len(deps.applied) != 0 {
+					t.Fatalf("%s off: %+v %v applied %d", status, out, err, len(deps.applied))
+				}
+				for _, r := range deps.reports {
+					if r.CutoverPhase == PhaseCompleted || r.GatewayServiceRouting != "" {
+						t.Fatalf("%s: reported %+v", status, r)
+					}
+				}
+				if kind == "cutover" {
+					if last := deps.reports[len(deps.reports)-1]; last.CutoverPhase != PhaseSwitching || last.CutoverReason != ReasonReleaseChanged {
+						t.Fatalf("%s: stalled report %+v", status, last)
+					}
+				}
+			})
+		}
+	}
+}
+
+// The configuration-only upgrade leaves a failed or pending revision: the
+// switch is not confirmed, so the cutover and the opt-out stay incomplete
+// with routing_not_confirmed_off and retry.
+// Verifies: OSG-SVXT-02.04, OSG-SVXT-04.01
+func TestUnsettledUpgradeDoesNotConfirmRoutingOff(t *testing.T) {
+	for _, status := range append([]string{"deployed"}, unsettledStatuses...) {
+		for _, kind := range []string{"cutover", "opt-out"} {
+			t.Run(kind+"/"+status, func(t *testing.T) {
+				deps := newFakeDeps(legacyRelease(true))
+				deps.applyStatus = status
+				deps.stored = Stored{GatewayServiceRouting: ptr(RecordDisabled), CutoverPhase: PhaseSwitching}
+				var out Outcome
+				var err error
+				if kind == "cutover" {
+					out, err = Step(t.Context(), Gateway{Record: ptr(RecordDisabled), Phase: PhaseSwitching}, deps)
+				} else {
+					out, err = OptOut(t.Context(), deps)
+				}
+				if len(deps.applied) != 1 {
+					t.Fatalf("applied %d", len(deps.applied))
+				}
+				if status == "deployed" {
+					if err != nil || !out.Done {
+						t.Fatalf("deployed: %+v %v", out, err)
+					}
+					return
+				}
+				if out.Done || !out.Retry || out.Reason != ReasonRoutingNotConfirmedOff {
+					t.Fatalf("%s: %+v %v", status, out, err)
+				}
+				if slices.Contains(deps.phases(), PhaseCompleted) {
+					t.Fatalf("%s: completed %v", status, deps.phases())
+				}
+			})
 		}
 	}
 }

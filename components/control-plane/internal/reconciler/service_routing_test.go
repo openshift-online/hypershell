@@ -226,3 +226,86 @@ func TestInterruptedInstallRouting(t *testing.T) {
 		}
 	}
 }
+
+// releaseWithStatus is a legacy gateway release whose newest revision has
+// status and explicit routing value routing.
+func releaseWithStatus(status string, routing bool) *helm.DeployedRelease {
+	rel := deployedWithRouting(true)
+	helm.SetValue(rel.Values, routing, helm.GatewayServiceRoutingPath...)
+	rel.Status = status
+	return rel
+}
+
+// The rendering table decides from the last deployed revision: a failed
+// upgrade to false keeps the legacy gateway's deployed true, and a pending
+// revision defers the change.
+// Verifies: OSG-SVXT-01.01, OSG-SVXT-01.03
+func TestRoutingDecisionUsesTheLastDeployedRevision(t *testing.T) {
+	legacy := servicerouting.RecordLegacy
+	failed := releaseWithStatus("failed", false)
+	failed.LastDeployed = releaseWithStatus("deployed", true)
+	for _, tc := range []struct {
+		name   string
+		rel    *helm.DeployedRelease
+		render bool
+		defers bool
+	}{
+		{"deployed", releaseWithStatus("deployed", true), true, false},
+		{"failed after deployed on", failed, true, false},
+		{"failed without deployed revision", releaseWithStatus("failed", false), false, true},
+		{"pending-upgrade", releaseWithStatus("pending-upgrade", false), false, true},
+		{"pending-install", releaseWithStatus("pending-install", true), false, true},
+		{"pending-rollback", releaseWithStatus("pending-rollback", false), false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, client := newRolloutReconciler(t, "gw-status", hashOf(t, "700m"), "700m")
+			r.serviceRoutingHelmOverride = &fakeRoutingHelm{release: tc.rel}
+			gw := runningGatewayEvent("gw-status").Resource
+			gw.GatewayServiceRouting = &legacy
+			render, err := r.resolveServiceRouting(t.Context(), gw, rolloutNamespace, true)
+			if tc.defers {
+				if !errors.Is(err, errServiceRoutingUnknown) {
+					t.Fatalf("render=%v err=%v, want a deferral", render, err)
+				}
+			} else if err != nil || render != tc.render {
+				t.Fatalf("render=%v err=%v, want %v", render, err, tc.render)
+			}
+			for _, rep := range client.routingReports {
+				if rep.GetGatewayServiceRouting() != "" {
+					t.Fatalf("record changed from an unsettled revision: %+v", rep)
+				}
+			}
+		})
+	}
+}
+
+// An opt-out is confirmed only by a deployed revision: a failed or pending
+// revision whose values say false keeps the opt-out retrying.
+// Verifies: OSG-SVXT-04.01
+func TestOptOutIsConfirmedOnlyByADeployedRevision(t *testing.T) {
+	disabled := servicerouting.RecordDisabled
+	for _, status := range []string{"deployed", "failed", "pending-upgrade", "pending-install", "pending-rollback"} {
+		t.Run(status, func(t *testing.T) {
+			r, _ := newRolloutReconciler(t, "gw-optout", hashOf(t, "700m"), "700m")
+			h := &fakeRoutingHelm{release: releaseWithStatus(status, false)}
+			r.serviceRoutingHelmOverride = h
+			r.policyKubeOverride = fake.NewSimpleClientset()
+			gw := runningGatewayEvent("gw-optout").Resource
+			mode := managedWorkspaceMode
+			gw.WorkspaceMode = &mode
+			gw.Namespace = rolloutNamespace
+			gw.GatewayServiceRouting = &disabled
+			err := r.reconcileServiceRoutingCutover(t.Context(), gw)
+			_, confirmed := r.routingConfirmedOff.Load(rolloutNamespace)
+			if status == "deployed" {
+				if err != nil || !confirmed {
+					t.Fatalf("deployed off: err=%v confirmed=%v", err, confirmed)
+				}
+				return
+			}
+			if err == nil || confirmed || h.upgrades != 0 {
+				t.Fatalf("%s off: err=%v confirmed=%v upgrades=%d", status, err, confirmed, h.upgrades)
+			}
+		})
+	}
+}

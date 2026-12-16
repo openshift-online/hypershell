@@ -69,6 +69,45 @@ type DeployedRelease struct {
 	// Computed are the values with chart defaults merged in
 	// (helm get values --all); the effective image references come from here.
 	Computed map[string]interface{}
+	// LastDeployed is the newest revision whose status is deployed when the
+	// newest revision itself failed; nil otherwise or when no revision was
+	// ever deployed. After a failed upgrade the previous deployed revision
+	// stays what Helm considers released.
+	LastDeployed *DeployedRelease
+}
+
+// ReleaseStatusDeployed is the Helm status of a settled, released revision.
+const ReleaseStatusDeployed = "deployed"
+
+// releaseStatusFailed is the Helm status of a revision whose operation
+// failed; the previous deployed revision, if any, stays released.
+const releaseStatusFailed = "failed"
+
+// ReleaseSettled reports whether rel is a settled, deployed revision. Only a
+// settled revision's values confirm what the gateway runs: a failed or
+// pending-install, pending-upgrade or pending-rollback revision may not
+// be. An empty status is a release read without status and counts as
+// settled; Helm always reports one.
+func ReleaseSettled(rel *DeployedRelease) bool {
+	return rel != nil && (rel.Status == "" || rel.Status == ReleaseStatusDeployed)
+}
+
+// DecisionGatewayServiceRouting returns the deployed routing value that the
+// OSG-SVXT-01 rendering table decides from. It comes from the last deployed
+// revision: the newest revision when it is settled, or the previous deployed
+// revision when the newest failed. A pending revision, or a failed one with
+// no deployed revision before it, is unknown, so the change is deferred.
+func DecisionGatewayServiceRouting(rel *DeployedRelease) RoutingSetting {
+	switch {
+	case rel == nil:
+		return RoutingUnknown
+	case ReleaseSettled(rel):
+		return EffectiveGatewayServiceRouting(rel)
+	case rel.Status == releaseStatusFailed && rel.LastDeployed != nil && rel.LastDeployed.Status == ReleaseStatusDeployed:
+		return EffectiveGatewayServiceRouting(rel.LastDeployed)
+	default:
+		return RoutingUnknown
+	}
 }
 
 // EffectiveGatewayServiceRouting returns the effective deployed routing value
@@ -78,8 +117,12 @@ type DeployedRelease struct {
 // release, a non-boolean explicit value, an unstamped (0.0.0) or unparsable
 // chart version, and a prerelease of 0.1.10 are unknown: the controller never
 // guesses a default.
+//
+// It is the confirmed value: a revision that is not settled (failed or
+// pending) is unknown, so its values never confirm that routing is off or
+// on (OSG-SVXT-02, OSG-SVXT-04).
 func EffectiveGatewayServiceRouting(rel *DeployedRelease) RoutingSetting {
-	if rel == nil {
+	if !ReleaseSettled(rel) {
 		return RoutingUnknown
 	}
 	if raw, ok := lookupNested(rel.Values, GatewayServiceRoutingPath...); ok {
@@ -225,9 +268,61 @@ func (c *ShellClient) applyServiceRoutingDecision(namespace string, values map[s
 }
 
 // GetDeployedRelease reads the deployed gateway release in namespace. It
-// returns nil and no error when no release exists.
+// returns nil and no error when no release exists. When the newest revision
+// failed, LastDeployed holds the newest revision whose status is deployed.
 func (c *ShellClient) GetDeployedRelease(ctx context.Context, namespace string) (*DeployedRelease, error) {
-	meta, found, err := c.helmJSON(ctx, "get", "metadata", ReleaseName, "--namespace", namespace, "--output", "json")
+	rel, err := c.readRevision(ctx, namespace, 0)
+	if err != nil || rel == nil || rel.Status != releaseStatusFailed {
+		return rel, err
+	}
+	revision, err := c.lastDeployedRevision(ctx, namespace, rel.Revision)
+	if err != nil || revision == 0 {
+		return rel, err
+	}
+	last, err := c.readRevision(ctx, namespace, revision)
+	if err != nil {
+		return nil, err
+	}
+	if last == nil {
+		return nil, fmt.Errorf("helm release %s in %s disappeared while it was read", ReleaseName, namespace)
+	}
+	rel.LastDeployed = last
+	return rel, nil
+}
+
+// lastDeployedRevision returns the newest revision below newest whose status
+// is deployed, or 0 when there is none.
+func (c *ShellClient) lastDeployedRevision(ctx context.Context, namespace string, newest int) (int, error) {
+	out, found, err := c.helmJSON(ctx, "history", ReleaseName, "--namespace", namespace, "--output", "json")
+	if err != nil {
+		return 0, err
+	}
+	if !found {
+		return 0, fmt.Errorf("helm release %s in %s disappeared while it was read", ReleaseName, namespace)
+	}
+	var history []struct {
+		Revision int    `json:"revision"`
+		Status   string `json:"status"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(out), &history); err != nil {
+		return 0, fmt.Errorf("parse helm history of %s in %s: %w", ReleaseName, namespace, err)
+	}
+	last := 0
+	for _, h := range history {
+		if h.Status == ReleaseStatusDeployed && h.Revision < newest && h.Revision > last {
+			last = h.Revision
+		}
+	}
+	return last, nil
+}
+
+// readRevision reads one revision of the release; revision 0 is the newest.
+func (c *ShellClient) readRevision(ctx context.Context, namespace string, revision int) (*DeployedRelease, error) {
+	var at []string
+	if revision > 0 {
+		at = []string{"--revision", strconv.Itoa(revision)}
+	}
+	meta, found, err := c.helmJSON(ctx, append([]string{"get", "metadata", ReleaseName, "--namespace", namespace, "--output", "json"}, at...)...)
 	if err != nil || !found {
 		return nil, err
 	}
@@ -243,20 +338,26 @@ func (c *ShellClient) GetDeployedRelease(ctx context.Context, namespace string) 
 		return nil, fmt.Errorf("parse helm metadata of %s in %s: %w", ReleaseName, namespace, err)
 	}
 	rel := &DeployedRelease{Name: md.Name, Namespace: md.Namespace, Chart: md.Chart, ChartVersion: md.Version, Revision: md.Revision, Status: md.Status}
-	if rel.Values, err = c.releaseValues(ctx, namespace, false); err != nil {
+	// Read the values of exactly that revision, so a revision recorded
+	// between the reads never pairs its values with this status.
+	if md.Revision > 0 {
+		at = []string{"--revision", strconv.Itoa(md.Revision)}
+	}
+	if rel.Values, err = c.releaseValues(ctx, namespace, false, at); err != nil {
 		return nil, err
 	}
-	if rel.Computed, err = c.releaseValues(ctx, namespace, true); err != nil {
+	if rel.Computed, err = c.releaseValues(ctx, namespace, true, at); err != nil {
 		return nil, err
 	}
 	return rel, nil
 }
 
-func (c *ShellClient) releaseValues(ctx context.Context, namespace string, all bool) (map[string]interface{}, error) {
+func (c *ShellClient) releaseValues(ctx context.Context, namespace string, all bool, at []string) (map[string]interface{}, error) {
 	args := []string{"get", "values", ReleaseName, "--namespace", namespace, "--output", "json"}
 	if all {
 		args = append(args, "--all")
 	}
+	args = append(args, at...)
 	out, found, err := c.helmJSON(ctx, args...)
 	if err != nil {
 		return nil, err
