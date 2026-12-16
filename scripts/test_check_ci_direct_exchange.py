@@ -6,10 +6,12 @@ Fixture strings are built from parts so this file does not match the check.
 import contextlib
 import importlib.util
 import io
+import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 SCRIPT_PATH = Path(__file__).with_name("check_ci_direct_exchange.py")
@@ -95,7 +97,10 @@ class FindViolationTest(unittest.TestCase):
 
 class MainTest(unittest.TestCase):
     def _run_main(self, files):
-        with tempfile.TemporaryDirectory() as root:
+        # A Git hook exports GIT_INDEX_FILE and friends; drop them so git in the
+        # temporary repository does not read the caller's index.
+        clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        with tempfile.TemporaryDirectory() as root, mock.patch.dict(os.environ, clean, clear=True):
             subprocess.run(("git", "init", "-q", root), check=True)
             for relative, content in files.items():
                 path = Path(root, relative)

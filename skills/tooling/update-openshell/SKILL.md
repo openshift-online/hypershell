@@ -1030,7 +1030,7 @@ Newest first. Each entry: version, date, what happened, what changed in the repo
   branch-naming pattern that earlier runs never closed or even flagged:
   `#810` (`rhaiv.4`), `#822` (`rhaiv.0`), `#845` (`rhaiv.1`) - each superseded by
   the next day's run, none mentioning the others. This is the
-  create-and-ignore anti-pattern the repo's own CLAUDE.md warns against
+  create-and-ignore anti-pattern the repo's own AGENTS.md warns against
   ("Reconcile, don't create-or-skip"), just applied to PRs instead of resources.
   Fix: added a "check for an already-open PR" step right after the version
   exit-condition (see above) that greps open PRs for the
