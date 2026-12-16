@@ -119,7 +119,7 @@ func handshake(t *testing.T, ln net.Listener, roots *x509.CertPool, certs []tls.
 			result <- err
 			return
 		}
-		defer c.Close()
+		defer func() { _ = c.Close() }()
 		_ = c.SetDeadline(time.Now().Add(5 * time.Second))
 		result <- c.(*tls.Conn).Handshake()
 	}()
@@ -129,7 +129,7 @@ func handshake(t *testing.T, ln net.Listener, roots *x509.CertPool, certs []tls.
 		// read so that the server's alert or close is observed.
 		_ = client.SetReadDeadline(time.Now().Add(2 * time.Second))
 		_, _ = client.Read(make([]byte, 1))
-		client.Close()
+		_ = client.Close()
 	}
 	return <-result
 }
@@ -150,7 +150,7 @@ func TestAuthorizationListenerRequiresClientCertificate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM(serverCA.pem)
 	pair := func(ca testCA) []tls.Certificate {
