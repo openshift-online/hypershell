@@ -68,7 +68,7 @@ func (c *Client) EnsureAppClient(ctx context.Context, id, installation string) (
 		return "", err
 	}
 	if uid == "" {
-		body, err := json.Marshal(map[string]any{"clientId": id, "protocol": "openid-connect", "enabled": true, "publicClient": false, "standardFlowEnabled": true, "directAccessGrantsEnabled": false, "serviceAccountsEnabled": false, "implicitFlowEnabled": false, "redirectUris": []string{}, "attributes": map[string]string{"hypershell.installation": installation, "pkce.code.challenge.method": "S256"}})
+		body, err := json.Marshal(map[string]any{"clientId": id, "protocol": "openid-connect", "enabled": true, "publicClient": false, "standardFlowEnabled": true, "directAccessGrantsEnabled": false, "serviceAccountsEnabled": false, "implicitFlowEnabled": false, "defaultClientScopes": appScopes(), "optionalClientScopes": []string{}, "redirectUris": []string{}, "attributes": map[string]string{"hypershell.installation": installation, "pkce.code.challenge.method": "S256"}})
 		if err != nil {
 			return "", err
 		}
@@ -80,7 +80,11 @@ func (c *Client) EnsureAppClient(ctx context.Context, id, installation string) (
 			return "", errors.New("application client not ready")
 		}
 	}
-	if err = c.checkAppOwner(ctx, uid, id, installation); err != nil {
+	scopes, err := c.ownedAppScopes(ctx, uid, id, installation)
+	if err != nil {
+		return "", err
+	}
+	if err := c.ensureAppScopes(ctx, uid, scopes); err != nil {
 		return "", err
 	}
 	if err := c.ensureAppIdentity(ctx, uid); err != nil {
@@ -89,18 +93,43 @@ func (c *Client) EnsureAppClient(ctx context.Context, id, installation string) (
 	return c.getClientSecret(ctx, uid)
 }
 
-func (c *Client) checkAppOwner(ctx context.Context, uid, id, installation string) error {
+func (c *Client) ownedAppScopes(ctx context.Context, uid, id, installation string) ([]string, error) {
 	raw, err := c.doRequest(ctx, http.MethodGet, "/admin/realms/"+c.realm+"/clients/"+uid, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var rep struct {
-		ClientID     string `json:"clientId"`
-		Attributes   map[string]string
-		PublicClient bool
+		ClientID            string `json:"clientId"`
+		Attributes          map[string]string
+		PublicClient        bool
+		DefaultClientScopes []string
 	}
 	if json.Unmarshal(raw, &rep) != nil || rep.Attributes["hypershell.installation"] != installation || rep.ClientID != id || rep.PublicClient {
-		return errors.New("application client ownership mismatch")
+		return nil, errors.New("application client ownership mismatch")
+	}
+	return rep.DefaultClientScopes, nil
+}
+
+// Imported realms may have no default client scopes. Bind the standard
+// subject and profile claims explicitly, including on already-owned clients.
+func appScopes() []string { return []string{"basic", "profile", "email"} }
+
+func (c *Client) ensureAppScopes(ctx context.Context, uid string, current []string) error {
+	for _, name := range appScopes() {
+		if slices.Contains(current, name) {
+			continue
+		}
+		scope, err := c.findClientScope(ctx, name)
+		if err != nil {
+			return err
+		}
+		if scope == nil || scope.ID == "" || scope.Protocol != "openid-connect" {
+			return fmt.Errorf("required OIDC scope %s unavailable", name)
+		}
+		path := fmt.Sprintf("/admin/realms/%s/clients/%s/default-client-scopes/%s", c.realm, uid, scope.ID)
+		if _, err := c.doRequest(ctx, http.MethodPut, path, nil); err != nil {
+			return fmt.Errorf("bind application scope %s: %w", name, err)
+		}
 	}
 	return nil
 }
@@ -110,7 +139,7 @@ func (c *Client) DeleteAppClient(ctx context.Context, id, installation string) e
 	if err != nil || uid == "" {
 		return err
 	}
-	if err = c.checkAppOwner(ctx, uid, id, installation); err != nil {
+	if _, err = c.ownedAppScopes(ctx, uid, id, installation); err != nil {
 		return err
 	}
 	return c.deleteClientByUUID(ctx, uid)
