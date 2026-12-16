@@ -450,12 +450,14 @@ func main() {
 	}
 
 	var defaultWorkspaceBootstrapper *defaultworkspace.Manager
+	// A spoke with service exposure needs the local workspace identity for
+	// same-image restarts even if it has no inbound provisioner server.
+	if workspaceKeycloak != nil && clientset != nil && (cfg.ServiceAccountProvisionerAddress != "" || os.Getenv("HYPERSHELL_APPS_CONFIG") != "") {
+		defaultWorkspaceBootstrapper = defaultworkspace.NewManager(
+			workspaceKeycloak, clientset, defaultworkspace.NewGRPCOpenShellClient(clientset),
+		)
+	}
 	if cfg.ServiceAccountProvisionerAddress != "" {
-		if serviceAccountProvider != nil && clientset != nil {
-			defaultWorkspaceBootstrapper = defaultworkspace.NewManager(
-				workspaceKeycloak, clientset, defaultworkspace.NewGRPCOpenShellClient(clientset),
-			)
-		}
 		provisionerServer := serviceaccountprovisioner.NewServerWithDefaultWorkspace(serviceAccountProvider, defaultWorkspaceBootstrapper)
 		// PlatformServiceAccounts share the provisioner Keycloak client and the
 		// channel (specs/platform/platform-service-accounts.spec.md).
