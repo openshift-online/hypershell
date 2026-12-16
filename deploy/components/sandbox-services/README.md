@@ -305,7 +305,15 @@ until the sandbox restarts.
 
 ## Operation
 
-Only managed gateways are eligible. A new managed gateway stores
+The normal promoted bundle leaves service exposure off. First deploy the
+migrations and API. Set `HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS` on the API
+server to the exact comma-separated IDs from `hsctl list managedClusters` for
+the participating controllers. An absent or empty setting enables none.
+Install this controller component only on the matching clusters. A controller
+without `HYPERSHELL_APPS_CONFIG` cannot activate service exposure. Withdraw
+active services before removing either setting.
+
+Only managed gateways on participating clusters are eligible. A new eligible gateway stores
 `service_discovery_enabled: true`. The migration records no choice for
 existing gateways and changes no other field, `generation` or
 `observed_generation`. An exposure change advances

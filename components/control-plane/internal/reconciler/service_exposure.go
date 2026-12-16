@@ -17,6 +17,11 @@ import (
 // (OSG-SVCX-21).
 const appsConfigEnv = "HYPERSHELL_APPS_CONFIG"
 
+// A promoted controller may reach a cluster before its hub opts in.
+func serviceExposureConfigured(gw *pb.Gateway) bool {
+	return os.Getenv(appsConfigEnv) != "" && gw.GetServiceExposureReason() != "cluster_not_enabled"
+}
+
 // reconcileServiceExposureActivation activates or repairs the exposure
 // configuration of a converged managed gateway only through a proven
 // configuration-only change (OSG-SVCX-03, OSG-SVCX-04). It applies only to a
@@ -31,7 +36,7 @@ func (r *GatewayReconciler) reconcileServiceExposureActivation(ctx context.Conte
 		return nil
 	}
 	path := os.Getenv(appsConfigEnv)
-	if path == "" {
+	if !serviceExposureConfigured(gw) {
 		// Service exposure is not deployed on this controller.
 		return nil
 	}

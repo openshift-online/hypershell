@@ -75,8 +75,6 @@ spec:
           #     its next Helm upgrade; existing workspace PVCs keep their class.
           #     Unset uses the cluster default StorageClass.
           env:
-            - name: GOMEMLIMIT
-              value: 384MiB
             - name: HYPERSHELL_GRPC_SERVER_ADDR
               value: "hypershell-api-server:9000"
             - name: HYPERSHELL_API_SERVER_URL
@@ -148,16 +146,13 @@ spec:
             tcpSocket:
               port: provisioner
             periodSeconds: 5
-          # Provisioning during controller resync, plus the service routing
-          # checks, OOM-killed the controller at 256 MiB. Every overlay
-          # inherits this limit; GOMEMLIMIT keeps the Go heap below it.
           resources:
             requests:
               cpu: 100m
-              memory: 256Mi
+              memory: 128Mi
             limits:
               cpu: 500m
-              memory: 512Mi
+              memory: 256Mi
       volumes:
         # PostgreSQL admin credentials for gateway database provisioning. Keys:
         # host, port, user, password, sslrootcert (PEM CA bundle) required;

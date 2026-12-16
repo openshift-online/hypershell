@@ -143,9 +143,15 @@ Column widths SHALL be rebalanced so long values do not crowd out short values. 
 - THEN the **Created by** cell of `research-gateway` SHALL show `fleet-bot` followed by a compact "Service account" label
 - AND the **Created by** cell of `gw-a` SHALL show `alice` with no label
 
+When no row on the current page grants service management or reports a
+service count, omit the Services column. This includes older API versions
+and deployments where no cluster has opted in. Keep the existing table
+order and accessible column headers. The Services tab requires the server
+capability even for a gateway owner.
+
 #### Scenario: WEB-GLIS-02.07 -- Count services on each gateway
 
-- GIVEN a gateway list page that contains `managed` gateways
+- GIVEN a gateway list page with a service-management capability or a reported service count
 - WHEN a user loads or refreshes the page
 - THEN the **Services** cell SHALL show the server-computed `exposed_service_count` of each gateway (`platform/sandbox-service-exposure.spec.md`, OSG-SVCX-16): the unexpired public and sign-in-protected services from a fresh inventory, counting each service on a sandbox that has several
 - AND a gateway whose fresh inventory is empty, or whose exposure is disabled, SHALL show `0`

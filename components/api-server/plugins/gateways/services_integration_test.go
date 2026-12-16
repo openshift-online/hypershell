@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +23,7 @@ func TestSandboxServicePolicyLifecycle(t *testing.T) {
 	h, client := test.RegisterIntegration(t)
 	ctx := h.NewAuthenticatedContext(h.NewRandAccount())
 	cp, cluster := newControlPlaneGatewayClient(t, h)
+	t.Setenv("HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS", cluster)
 	created, err := cp.CreateGateway(t.Context(), &pb.CreateGatewayRequest{Name: "service-policy", ClusterId: cluster})
 	Expect(err).NotTo(HaveOccurred())
 	id := created.Gateway.Metadata.Id
@@ -126,6 +128,7 @@ func TestSupervisorRestartAdmission(t *testing.T) {
 	h, client := test.RegisterIntegration(t)
 	ctx := h.NewAuthenticatedContext(h.NewRandAccount())
 	cp, cluster := newControlPlaneGatewayClient(t, h)
+	t.Setenv("HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS", cluster)
 	created, err := cp.CreateGateway(t.Context(), &pb.CreateGatewayRequest{Name: "legacy-supervisor", ClusterId: cluster})
 	Expect(err).NotTo(HaveOccurred())
 	id := created.Gateway.Metadata.Id
@@ -180,6 +183,7 @@ func TestSupervisorRestartRejectsUnavailableInventory(t *testing.T) {
 	h, client := test.RegisterIntegration(t)
 	ctx := h.NewAuthenticatedContext(h.NewRandAccount())
 	cp, cluster := newControlPlaneGatewayClient(t, h)
+	t.Setenv("HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS", cluster)
 	created, err := cp.CreateGateway(t.Context(), &pb.CreateGatewayRequest{Name: "restart-unavailable", ClusterId: cluster})
 	Expect(err).NotTo(HaveOccurred())
 	id := created.Gateway.Metadata.Id
@@ -222,6 +226,7 @@ func TestSupervisorRestartRejectsUnavailableInventory(t *testing.T) {
 func TestSyncServicesRejectsInvalidFields(t *testing.T) {
 	h, _ := test.RegisterIntegration(t)
 	cp, cluster := newControlPlaneGatewayClient(t, h)
+	t.Setenv("HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS", cluster)
 	created, err := cp.CreateGateway(t.Context(), &pb.CreateGatewayRequest{Name: "sync-invalid", ClusterId: cluster})
 	Expect(err).NotTo(HaveOccurred())
 	const domain = "apps.example.test"
@@ -261,6 +266,7 @@ func TestDisableExposureKeepsDispatchedRestart(t *testing.T) {
 	h, client := test.RegisterIntegration(t)
 	ctx := h.NewAuthenticatedContext(h.NewRandAccount())
 	cp, cluster := newControlPlaneGatewayClient(t, h)
+	t.Setenv("HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS", cluster)
 	api := client.DefaultAPI
 	for _, phase := range []string{"queued", "restarting", "starting", "verifying"} {
 		created, err := cp.CreateGateway(t.Context(), &pb.CreateGatewayRequest{Name: "restart-off-" + phase, ClusterId: cluster})
@@ -334,6 +340,7 @@ func TestServiceCollectionPagesInSQL(t *testing.T) {
 	h, client := test.RegisterIntegration(t)
 	ctx := h.NewAuthenticatedContext(h.NewRandAccount())
 	cp, cluster := newControlPlaneGatewayClient(t, h)
+	t.Setenv("HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS", cluster)
 	api := client.DefaultAPI
 	expires := time.Now().Add(time.Minute).Unix()
 	ids := map[string]string{}
@@ -453,6 +460,7 @@ func TestMultiPageSnapshotKeepsPolicyChangedMidUpload(t *testing.T) {
 	h, client := test.RegisterIntegration(t)
 	ctx := h.NewAuthenticatedContext(h.NewRandAccount())
 	cp, cluster := newControlPlaneGatewayClient(t, h)
+	t.Setenv("HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS", cluster)
 	created, err := cp.CreateGateway(t.Context(), &pb.CreateGatewayRequest{Name: "multi-page", ClusterId: cluster})
 	Expect(err).NotTo(HaveOccurred())
 	id := created.Gateway.Metadata.Id
@@ -521,19 +529,24 @@ func TestServiceExposureClusterScope(t *testing.T) {
 	h, client := test.RegisterIntegration(t)
 	ctx := h.NewAuthenticatedContext(h.NewRandAccount())
 	cp, cluster := newControlPlaneGatewayClient(t, h)
-	for i, scope := range []string{"", cluster + "-other", "other, " + cluster} {
+	scopes := []string{"unset", "", " , ", cluster + "-other", "other, " + cluster}
+	for i, scope := range scopes {
 		t.Setenv("HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS", scope)
+		if scope == "unset" {
+			Expect(os.Unsetenv("HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS")).To(Succeed())
+		}
 		created, err := cp.CreateGateway(t.Context(), &pb.CreateGatewayRequest{Name: fmt.Sprintf("scoped-%d", i), ClusterId: cluster})
 		Expect(err).NotTo(HaveOccurred())
 		gw := created.Gateway
 		_, err = cp.SyncServices(t.Context(), &pb.SyncServicesRequest{Namespace: gw.Namespace, Domain: "apps.example.test"})
-		if i == 2 {
+		if i == len(scopes)-1 {
 			Expect(err).NotTo(HaveOccurred())
 			Expect(gw.GetServiceDiscoveryEnabled()).To(BeTrue())
 			Expect(gw.GetGatewayServiceRouting()).To(Equal("disabled"))
 			continue
 		}
 		Expect(grpcstatus.Code(err)).To(Equal(codes.FailedPrecondition))
+		Expect(gw.GetServiceExposureReason()).To(Equal("cluster_not_enabled"))
 		Expect(gw.ServiceDiscoveryEnabled).To(BeNil())
 		Expect(gw.GatewayServiceRouting).To(BeNil())
 		Expect(gw.GetServiceExposureGeneration()).To(BeZero())

@@ -63,6 +63,7 @@ func deployedWithRouting(explicit bool) *helm.DeployedRelease {
 
 // Verifies: OSG-SVXT-01.01, OSG-SVXT-01.05, OSG-SVXT-03.01
 func TestLegacyGatewayKeepsRoutingThroughUnrelatedProvisioning(t *testing.T) {
+	writeAppsConfig(t, configuredIngress)
 	legacy := servicerouting.RecordLegacy
 	for _, tc := range []struct {
 		name     string
@@ -110,6 +111,7 @@ func TestLegacyGatewayKeepsRoutingThroughUnrelatedProvisioning(t *testing.T) {
 
 // Verifies: OSG-SVXT-01.03
 func TestUnknownDeployedRoutingDefersTheChange(t *testing.T) {
+	writeAppsConfig(t, configuredIngress)
 	legacy := servicerouting.RecordLegacy
 	for _, record := range []*string{&legacy, nil} {
 		r, client := newRolloutReconciler(t, "gw-unknown", hashOf(t, "700m"), "700m")
@@ -192,6 +194,7 @@ func TestOnlyDirectPathGatewaysGetApplicationListenerKeys(t *testing.T) {
 
 // Verifies: OSG-SVXT-01.03
 func TestRoutingReadRecoveryPreservesProvisioning(t *testing.T) {
+	writeAppsConfig(t, configuredIngress)
 	r, client := newRolloutReconciler(t, "gw-recovery", hashOf(t, "700m"), "700m")
 	gw := runningGatewayEvent("gw-recovery").Resource
 	original := &pb.ProvisioningCondition{Type: "GatewayDeployed", Message: "ready", ConditionStatus: pb.ProvisioningConditionStatus_PROVISIONING_CONDITION_STATUS_COMPLETE}
@@ -211,6 +214,7 @@ func TestRoutingReadRecoveryPreservesProvisioning(t *testing.T) {
 
 // Verifies: OSG-SVXT-01.07
 func TestInterruptedInstallRouting(t *testing.T) {
+	writeAppsConfig(t, configuredIngress)
 	legacy := servicerouting.RecordLegacy
 	for _, record := range []*string{nil, &legacy} {
 		r, _ := newRolloutReconciler(t, "gw-empty", hashOf(t, "700m"), "700m")
@@ -263,6 +267,7 @@ func (c *lostReplyGatewayClient) GetGateway(context.Context, *pb.GetGatewayReque
 // while the outcome is unknown.
 // Verifies: OSG-SVXT-01.02, OSG-SVXT-02.04
 func TestLostCutoverReplyNeverRendersRoutingOn(t *testing.T) {
+	writeAppsConfig(t, configuredIngress)
 	legacy, disabled := servicerouting.RecordLegacy, servicerouting.RecordDisabled
 	for _, tc := range []struct {
 		name    string
@@ -325,6 +330,7 @@ func releaseWithStatus(status string, routing bool) *helm.DeployedRelease {
 // revision defers the change.
 // Verifies: OSG-SVXT-01.01, OSG-SVXT-01.03
 func TestRoutingDecisionUsesTheLastDeployedRevision(t *testing.T) {
+	writeAppsConfig(t, configuredIngress)
 	legacy := servicerouting.RecordLegacy
 	failed := releaseWithStatus("failed", false)
 	failed.LastDeployed = releaseWithStatus("deployed", true)
@@ -367,6 +373,7 @@ func TestRoutingDecisionUsesTheLastDeployedRevision(t *testing.T) {
 // revision whose values say false keeps the opt-out retrying.
 // Verifies: OSG-SVXT-04.01
 func TestOptOutIsConfirmedOnlyByADeployedRevision(t *testing.T) {
+	writeAppsConfig(t, configuredIngress)
 	disabled := servicerouting.RecordDisabled
 	for _, status := range []string{"deployed", "failed", "pending-upgrade", "pending-install", "pending-rollback"} {
 		t.Run(status, func(t *testing.T) {
@@ -391,5 +398,40 @@ func TestOptOutIsConfirmedOnlyByADeployedRevision(t *testing.T) {
 				t.Fatalf("%s off: err=%v confirmed=%v upgrades=%d", status, err, confirmed, h.upgrades)
 			}
 		})
+	}
+}
+
+// Verifies: OSG-SVCX-02.05
+func TestInactiveServiceRolloutPreservesRoutingWithoutReports(t *testing.T) {
+	for _, excluded := range []bool{false, true} {
+		t.Setenv(appsConfigEnv, "")
+		r, client := newRolloutReconciler(t, "gw-off", hashOf(t, "700m"), "700m")
+		gw := runningGatewayEvent("gw-off").Resource
+		mode := managedWorkspaceMode
+		gw.WorkspaceMode = &mode
+		if excluded {
+			writeAppsConfig(t, configuredIngress)
+			gw.ServiceExposureReason = "cluster_not_enabled"
+		}
+		h := &fakeRoutingHelm{release: deployedWithRouting(true)}
+		r.serviceRoutingHelmOverride = h
+		if err := r.establishServiceRouting(t.Context(), "gw-off", gw, rolloutNamespace); err != nil {
+			t.Fatal(err)
+		}
+		for _, on := range []bool{true, false} {
+			helm.SetValue(h.release.Values, on, helm.GatewayServiceRoutingPath...)
+			got, err := r.resolveServiceRouting(t.Context(), gw, rolloutNamespace, true)
+			if err != nil || got != on {
+				t.Fatalf("deployed=%v rendered=%v err=%v", on, got, err)
+			}
+		}
+		h.release = nil
+		r.policyKubeOverride = fake.NewSimpleClientset()
+		if got, err := r.resolveServiceRouting(t.Context(), gw, rolloutNamespace, true); got || err != nil {
+			t.Fatalf("fresh install: %v, %v", got, err)
+		}
+		if len(client.routingReports) != 0 || h.upgrades != 0 {
+			t.Fatal("inactive rollout wrote service state")
+		}
 	}
 }

@@ -410,6 +410,9 @@ export function toGatewayConnection(
   const status = resolveGatewayDisplayStatus(phase, gateway.status);
 
   return {
+    ...(typeof gateway.canManageServices === "boolean"
+      ? { canManageServices: gateway.canManageServices }
+      : {}),
     ...(typeof gateway.exposedServiceCount === "number"
       ? { exposedServiceCount: gateway.exposedServiceCount }
       : {}),

@@ -249,6 +249,7 @@ func TestGatewayWorkspaceModeBackfillMigration(t *testing.T) {
 
 // Verifies: OSG-SVCX-02.01, OSG-SVCX-02.02, OSG-SVCX-02.03
 func TestServiceDiscoveryUpgrade(t *testing.T) {
+	t.Setenv("HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS", "test-cluster_id")
 	h, _ := test.RegisterIntegration(t)
 	db := h.Env().Database.SessionFactory.New(context.Background())
 	service := gateways.Service(&environments.Environment().Services)

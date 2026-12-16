@@ -84,14 +84,11 @@ func boolPtrEq(a, b *bool) bool {
 }
 
 // A shared hub can roll out service exposure before all spokes have a
-// compatible controller. An explicit empty list excludes every cluster.
+// compatible controller. Both unset and empty lists exclude every cluster.
 const serviceClustersEnv = "HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS"
 
 func serviceClusterIDs() []string {
-	raw, set := os.LookupEnv(serviceClustersEnv)
-	if !set {
-		return nil
-	}
+	raw := os.Getenv(serviceClustersEnv)
 	ids := []string{}
 	for _, id := range strings.Split(raw, ",") {
 		if id = strings.TrimSpace(id); id != "" {
@@ -102,8 +99,7 @@ func serviceClusterIDs() []string {
 }
 
 func serviceClusterEnabled(id string) bool {
-	ids := serviceClusterIDs()
-	return ids == nil || slices.Contains(ids, id)
+	return slices.Contains(serviceClusterIDs(), id)
 }
 
 func (g *Gateway) supportsServices() bool {
@@ -527,10 +523,8 @@ func (h *gatewayHandler) listServices(w http.ResponseWriter, r *http.Request, co
 		}
 		scope, scopeArgs = "g.id = ANY(?::text[])", []any{pq.Array(ids)}
 	}
-	if ids := serviceClusterIDs(); ids != nil {
-		scope += " AND g.cluster_id = ANY(?::text[])"
-		scopeArgs = append(scopeArgs, pq.Array(ids))
-	}
+	scope += " AND g.cluster_id = ANY(?::text[])"
+	scopeArgs = append(scopeArgs, pq.Array(serviceClusterIDs()))
 	page, total, err := pageServices(conn, scope, scopeArgs, query)
 	if err != nil {
 		slog.ErrorContext(r.Context(), "List sandbox services failed", "error", err)

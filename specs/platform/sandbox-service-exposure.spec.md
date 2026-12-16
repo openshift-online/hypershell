@@ -146,8 +146,13 @@ controller is offline.
 
 During a staged rollout, the API server MAY restrict service exposure to exact
 registered ManagedCluster IDs with `HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS`.
-An unset variable retains the normal default. A configured empty list permits
-no cluster. For an excluded or unplaced gateway the API SHALL leave exposure
+An unset or blank variable permits no cluster. Only an exact, nonempty ID
+in the list permits activation. Merely promoting the release SHALL NOT enable
+exposure. A controller without application configuration or with a cluster
+excluded by the hub SHALL skip service reporting, activation and cutover.
+On an unrelated provisioning pass it SHALL retain the effective deployed
+routing setting of an existing gateway, never restore disabled routing and
+leave legacy routing off for a fresh install. For an excluded or unplaced gateway the API SHALL leave exposure
 and routing choices absent on create, withhold service management and inventory,
 and reject service writes and controller reports without changing that gateway.
 For a managed gateway first placed on an included cluster, initialize the same

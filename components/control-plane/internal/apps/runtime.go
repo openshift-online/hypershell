@@ -151,7 +151,7 @@ func reportUnmet(ctx context.Context, conn grpc.ClientConnInterface, in *ingress
 func forEachManaged(ctx context.Context, client pb.GatewayServiceClient, clusterID string, fn func(*pb.Gateway)) bool {
 	gateways, complete := listFleet(ctx, client, clusterID)
 	for _, gw := range gateways {
-		if gw.GetClusterId() == clusterID && gw.GetWorkspaceMode() == "managed" {
+		if gw.GetClusterId() == clusterID && gw.GetWorkspaceMode() == "managed" && gw.GetServiceExposureReason() != "cluster_not_enabled" {
 			fn(gw)
 		}
 	}

@@ -2006,12 +2006,31 @@ describe("gateway shell pages", () => {
     ).toBeTruthy();
   });
 
+  // Verifies: WEB-GLIS-02.07
+  it("omits the Services column without an enabled gateway", () => {
+    renderPage(() => (
+      <GatewaysPage
+        gateways={[{ ...previewGateway, canManageServices: false }]}
+      />
+    ));
+    expect(screen.queryByRole("columnheader", { name: "Services" })).toBeNull();
+  });
+
+  it("shows the Services column while an eligible gateway awaits inventory", () => {
+    renderPage(() => (
+      <GatewaysPage
+        gateways={[{ ...previewGateway, canManageServices: true }]}
+      />
+    ));
+    expect(screen.getByRole("columnheader", { name: "Services" })).toBeTruthy();
+  });
+
   it("renders the mockup table columns, headers, and widths", () => {
     renderPage(() => <GatewaysPage gateways={previewGateways} />);
     const expectedColumns = [
       { name: "Gateway name", width: "25%" },
       { name: "Sandboxes", width: "15%" },
-      { name: "Services", width: "10%" },
+
       { name: "Status", width: "15%" },
       { name: "Version", width: "10%" },
       { name: "Created", width: "20%" },

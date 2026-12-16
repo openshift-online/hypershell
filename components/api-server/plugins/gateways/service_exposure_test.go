@@ -10,10 +10,14 @@ import (
 	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
 )
 
-func ptrBool(v bool) *bool     { return &v }
-func ptrStr(v string) *string  { return &v }
-func managedGateway() *Gateway { return &Gateway{WorkspaceMode: ptrStr("managed")} }
-func sharedGateway() *Gateway  { return &Gateway{WorkspaceMode: ptrStr("shared")} }
+func ptrBool(v bool) *bool    { return &v }
+func ptrStr(v string) *string { return &v }
+func managedGateway() *Gateway {
+	return &Gateway{ClusterId: "test-cluster", WorkspaceMode: ptrStr("managed")}
+}
+func sharedGateway() *Gateway {
+	return &Gateway{ClusterId: "test-cluster", WorkspaceMode: ptrStr("shared")}
+}
 func withManager() context.Context {
 	return context.WithValue(context.Background(), serviceManagerKey{}, true)
 }
@@ -74,6 +78,7 @@ func TestStoredExposureChoiceCannotBeCleared(t *testing.T) {
 
 // Verifies: OSG-SVCX-02.01, OSG-SVCX-02.02, OSG-SVCX-01.01
 func TestExposureStateDerivation(t *testing.T) {
+	t.Setenv(serviceClustersEnv, "test-cluster")
 	pending := managedGateway()
 	pending.ServiceDiscoveryEnabled = ptrBool(false)
 	pending.ServiceExposureGeneration = 2

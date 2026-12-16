@@ -106,6 +106,17 @@ func (r *GatewayReconciler) resolveServiceRouting(ctx context.Context, gw *pb.Ga
 		return false, nil
 	}
 	rel, deployed, readErr := r.readDeployedRouting(ctx, namespace)
+	if !serviceExposureConfigured(gw) {
+		// Do not depend on new RPCs during a routine rollout. Preserve the
+		// deployed setting, but never restore legacy forwarding on a new install.
+		if provisioning && readErr == nil && rel == nil && r.installationAbsent(ctx, namespace) {
+			return false, nil
+		}
+		if deployed == helm.RoutingUnknown || servicerouting.Active(cutoverState(gw)) {
+			return false, errors.Join(errServiceRoutingUnknown, readErr)
+		}
+		return deployed == helm.RoutingOn, nil
+	}
 	// An interrupted install can leave no release. Only a separately
 	// requested provisioning pass may recover it. Exposure reconciliation
 	// alone must never install or upgrade OpenShell.
@@ -236,6 +247,9 @@ func (r *GatewayReconciler) routingCondition(ctx context.Context, id string, gw 
 // gateway whose record is absent, or legacy with routing already off, without
 // rendering anything (OSG-SVXT-01 "Establishing the record").
 func (r *GatewayReconciler) establishServiceRouting(ctx context.Context, gatewayID string, gw *pb.Gateway, namespace string) error {
+	if !serviceExposureConfigured(gw) {
+		return nil
+	}
 	record := gw.GatewayServiceRouting
 	if gw.GetWorkspaceMode() != managedWorkspaceMode || servicerouting.Active(cutoverState(gw)) {
 		return nil
@@ -269,6 +283,9 @@ func cutoverState(gw *pb.Gateway) servicerouting.Gateway {
 // reconcile, also at an equal generation, and never touches
 // observed_generation. A non-nil error asks for a retry with backoff.
 func (r *GatewayReconciler) reconcileServiceRoutingCutover(ctx context.Context, gw *pb.Gateway) error {
+	if !serviceExposureConfigured(gw) {
+		return nil
+	}
 	if gw.GetWorkspaceMode() != managedWorkspaceMode || gw.GetNamespace() == "" || r.routingHelm() == nil {
 		return nil
 	}

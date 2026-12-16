@@ -5,6 +5,7 @@ import { type GatewayClusterType } from "../application/gateway-types";
 export interface GatewayConnection {
   activeSandboxCount?: number;
   exposedServiceCount?: number;
+  canManageServices?: boolean;
   canDelete?: boolean;
   canEdit?: boolean;
   clusterId: string;

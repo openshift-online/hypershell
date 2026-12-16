@@ -98,7 +98,7 @@ func (c *controller) fleet(ctx context.Context, d dynamic.Interface, conn grpc.C
 		gateways, complete := listFleet(ctx, client, clusterID)
 		for _, gw := range gateways {
 			ns := gw.GetNamespace()
-			if gw.ClusterId != clusterID || pinned[ns] {
+			if gw.ClusterId != clusterID || pinned[ns] || gw.GetServiceExposureReason() == "cluster_not_enabled" {
 				continue
 			}
 			g, ok := discoveryGateway(ns, gw.GetWorkspaceMode())

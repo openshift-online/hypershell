@@ -37,7 +37,7 @@ func gatewayToProto(d *Gateway) *pb.Gateway {
 		ServiceExposureGeneration:         d.ServiceExposureGeneration,
 		ObservedServiceExposureGeneration: d.ObservedServiceExposureGeneration,
 		ServiceExposureState:              d.exposureState(),
-		ServiceExposureReason:             derefString(d.ServiceExposureReason),
+		ServiceExposureReason:             d.serviceExposureReason(),
 		TargetBundle:                      d.TargetBundle,
 		GatewayServiceRouting:             d.GatewayServiceRouting,
 		ServiceRoutingCutoverPhase:        derefString(d.ServiceRoutingCutoverPhase),
@@ -119,4 +119,12 @@ func conditionStatusFromProto(s pb.ProvisioningConditionStatus) string {
 		slog.Warn("unknown ProvisioningConditionStatus enum value", "status", int32(s))
 		return "Pending"
 	}
+}
+
+// Absence of the rollout scope must not stall normal reconciliation.
+func (g *Gateway) serviceExposureReason() string {
+	if !serviceClusterEnabled(g.ClusterId) {
+		return "cluster_not_enabled"
+	}
+	return derefString(g.ServiceExposureReason)
 }

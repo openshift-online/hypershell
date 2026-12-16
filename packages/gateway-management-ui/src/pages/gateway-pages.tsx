@@ -328,7 +328,7 @@ export function GatewaysPage({
   const clearSelection = () => {
     setSelectedIds(new Set());
   };
-  const baseColumns: readonly ResourceTableColumn<GatewayConnection>[] = [
+  const allColumns: readonly ResourceTableColumn<GatewayConnection>[] = [
     {
       id: "name",
       label: intl.formatMessage(messages.gatewayName),
@@ -382,6 +382,14 @@ export function GatewaysPage({
     },
   ];
 
+  const showServices = visibleItems.some(
+    (gateway) =>
+      gateway.canManageServices === true ||
+      gateway.exposedServiceCount !== undefined,
+  );
+  const baseColumns = showServices
+    ? allColumns
+    : allColumns.filter((column) => column.id !== "exposedServices");
   const columns: readonly ResourceTableColumn<GatewayConnection>[] =
     currentUser?.isPlatformAdmin
       ? [

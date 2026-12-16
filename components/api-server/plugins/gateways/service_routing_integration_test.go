@@ -51,6 +51,7 @@ type routingRow struct {
 func newLegacyRoutingFixture(t *testing.T, h *test.Helper, client *openapi.APIClient, name string) *legacyRoutingFixture {
 	t.Helper()
 	cp, cluster := newControlPlaneGatewayClient(t, h)
+	t.Setenv("HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS", cluster)
 	created, err := cp.CreateGateway(t.Context(), &pb.CreateGatewayRequest{Name: name, ClusterId: cluster})
 	Expect(err).NotTo(HaveOccurred())
 	id := created.Gateway.Metadata.Id

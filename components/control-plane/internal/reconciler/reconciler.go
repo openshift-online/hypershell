@@ -886,7 +886,7 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 	// in progress, keeps how it issues and serves service URLs: no
 	// application-domain host or listener keys (OSG-SVXT-01).
 	wantsExposure := gw.ServiceDiscoveryEnabled == nil || gw.GetServiceDiscoveryEnabled()
-	if gw.GetWorkspaceMode() == "managed" && wantsExposure && servesApplicationRoutes(gw) && os.Getenv("HYPERSHELL_APPS_CONFIG") != "" {
+	if gw.GetWorkspaceMode() == "managed" && wantsExposure && servesApplicationRoutes(gw) && serviceExposureConfigured(gw) {
 		// Missing application ingress configuration leaves exposure
 		// unavailable; it never fails gateway provisioning (OSG-SVCX-04.02).
 		if domain, name, err := apps.Settings(os.Getenv("HYPERSHELL_APPS_CONFIG"), gw.GetNamespace()); err != nil {
