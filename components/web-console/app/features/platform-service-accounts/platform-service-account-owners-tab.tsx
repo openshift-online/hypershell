@@ -66,16 +66,37 @@ function compareOwners(
   }
 }
 
-/** Sorts the bounded owners list in the browser (WEB-PSA-18). */
+function hasValidAddedTime(owner: PlatformServiceAccountOwner): boolean {
+  return !Number.isNaN(Date.parse(owner.createdAt));
+}
+
+/**
+ * Sorts the bounded owners list in the browser (WEB-PSA-18). An owner with an
+ * unreadable added time sorts last in both directions, and equal values fall
+ * back to the user ID so the order is stable.
+ */
 export function sortPlatformServiceAccountOwners(
   owners: readonly PlatformServiceAccountOwner[],
   field: OwnerSortField,
   direction: "asc" | "desc",
 ): PlatformServiceAccountOwner[] {
   const sign = direction === "asc" ? 1 : -1;
-  return [...owners].sort(
-    (left, right) => sign * compareOwners(left, right, field),
-  );
+  return [...owners].sort((left, right) => {
+    if (field === "added") {
+      const leftValid = hasValidAddedTime(left);
+      const rightValid = hasValidAddedTime(right);
+      if (leftValid !== rightValid) {
+        return leftValid ? -1 : 1;
+      }
+      if (!leftValid) {
+        return left.username.localeCompare(right.username);
+      }
+    }
+    return (
+      sign * compareOwners(left, right, field) ||
+      left.username.localeCompare(right.username)
+    );
+  });
 }
 
 function OwnerRowActions({

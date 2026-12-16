@@ -64,10 +64,7 @@ import {
 } from "../gateways/gateway-load-state";
 import { GatewayStatus } from "../gateways/gateway-status";
 import { AccessPage } from "../access/access-page";
-import {
-  type GatewayCollectionStateChangeReason,
-  type ResourceTableStateChangeReason,
-} from "../shared/resource-table";
+import { type GatewayCollectionStateChangeReason } from "../shared/resource-table";
 import { ServiceAccountsPage } from "../service-accounts/service-accounts-page";
 import { GatewayCreatedBy } from "../shared/service-account-marker";
 import { useRetry } from "../shared/use-retry";
@@ -196,7 +193,7 @@ export interface GatewayPageProps {
   onLeaveGuardChange?: (guard: ServiceAccountLeaveGuard | null) => void;
   onServiceAccountCollectionStateChange?: (
     collectionState: OpenShellGatewayServiceAccountListRequest,
-    reason: ResourceTableStateChangeReason,
+    reason: GatewayCollectionStateChangeReason,
   ) => void;
   onTabChange?: (tab: GatewayDetailTab) => void;
   serviceAccountCollectionState?: OpenShellGatewayServiceAccountListRequest;

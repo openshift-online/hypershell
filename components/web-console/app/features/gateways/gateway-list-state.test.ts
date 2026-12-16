@@ -86,13 +86,13 @@ describe("gateway list URL state", () => {
   });
 
   // Verifies: WEB-GLIS-06.04
-  it("falls back to no search for a q longer than 128 characters", () => {
+  it("falls back to no search for a q longer than 32 characters", () => {
     const searchOf = (q: string) =>
       parseGatewayListState(new URLSearchParams({ q })).search;
 
     expect(searchOf("a".repeat(3000))).toBe("");
-    expect(searchOf("a".repeat(129))).toBe("");
-    expect(searchOf("a".repeat(128))).toBe("a".repeat(128));
+    expect(searchOf("a".repeat(33))).toBe("");
+    expect(searchOf("a".repeat(32))).toBe("a".repeat(32));
   });
 
   it("omits the default newest-first sort and the off ownership filter", () => {

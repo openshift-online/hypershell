@@ -317,6 +317,10 @@ export function AccessPage({
       {intl.formatMessage(messages.accessGrantAccessOpen)}
     </Button>
   ) : undefined;
+  // A workspace filter from a shared URL keeps its control visible, so the
+  // reason for the filtered rows stays on screen.
+  const showWorkspaceFilter =
+    (page?.workspaces.length ?? 0) > 1 || currentState.workspace !== undefined;
   const ownerCount = useMemo(
     () => (page?.items ?? []).filter((item) => item.role === "owner").length,
     [page],
@@ -334,7 +338,7 @@ export function AccessPage({
   };
   // A page past the last page of results, for example after the last row of
   // the last page was removed or from a shared URL, moves to the last page
-  // (WEB-PSA-06.05). An empty page with matching rows is a page past the end;
+  // (WEB-ACC-03.05). An empty page with matching rows is a page past the end;
   // it shows loading, not the empty state. The move waits for settled results
   // of the current request, so it never uses the previous page that
   // keepPreviousData keeps while a request is in flight.
@@ -604,7 +608,7 @@ export function AccessPage({
                   }}
                   value={currentState.type}
                 />
-                {page.workspaces.length > 1 ? (
+                {showWorkspaceFilter ? (
                   <WorkspaceFilter
                     onChange={(workspace) => {
                       changeState(

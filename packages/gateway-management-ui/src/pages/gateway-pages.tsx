@@ -12,8 +12,8 @@ import { useCallback, useEffect, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
   defaultGatewayListRequest,
-  gatewayCollectionSearchMaxLength,
   gatewayListPageSizes,
+  gatewayListSearchMaxLength,
   type GatewayListRequest,
   type GatewaySortField,
 } from "../application/gateway-types";
@@ -603,7 +603,7 @@ export function GatewaysPage({
               : undefined
           }
           rows={visiblePage?.items ?? []}
-          searchMaxLength={gatewayCollectionSearchMaxLength}
+          searchMaxLength={gatewayListSearchMaxLength}
           secondaryFilterControls={
             // "Show only my gateways" is a persistent on/off list filter, so it
             // is a PatternFly Switch (an on/off control) rather than a

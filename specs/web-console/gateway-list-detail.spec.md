@@ -238,14 +238,14 @@ The gateway list SHALL read and write these parameters through the shared URL-st
 
 | Parameter | Accepted values | Default |
 | --- | --- | --- |
-| `q` | Text of at most 128 characters | Empty |
+| `q` | Text of at most 32 characters | Empty |
 | `owner` | `mine` (the "Show only my gateways" filter, WEB-UIEX-07) | All accessible gateways |
-| `sort` | `name`, `activeSandboxes`, `status`, `version` (WEB-VER-01), `cluster`, `endpoint`, `created`, and, for a platform admin only, `owner` (Created by, WEB-ARCH-02) | `created` |
+| `sort` | `name`, `activeSandboxes`, `status`, `version` (WEB-VER-01), `cluster`, `endpoint`, `created`, and `owner` (Created by, WEB-ARCH-02; the Created by column shows only for a platform admin) | `created` |
 | `direction` | `asc`, `desc` | `desc` |
 | `page` | Integer from 1 to 999999999 | `1` |
 | `size` | `10`, `20`, `50`, `100` | `20` |
 
-The search input SHALL accept at most 128 characters. The console SHALL apply the default when a parameter is missing, unknown, malformed, or longer than its maximum. The defaults are:
+The search input SHALL accept at most 32 characters. The gateway list request repeats the escaped search in one `ilike` clause for each searched field, so this limit keeps the request URL for a search of escaped or multi-byte characters shorter than 2 KiB (`standards/ui/trust-performance.spec.md` UIS-PERF-02 rule 1). The console SHALL apply the default when a parameter is missing, unknown, malformed, or longer than its maximum. The defaults are:
 
 - **Sort**: Created
 - **Direction**: descending (newest first)
@@ -278,7 +278,8 @@ The console SHALL use the dashboard-style subtle **Last refreshed** indicator ra
 - GIVEN a shared link to `/gateways` with a `q` of 3000 characters
 - WHEN the page renders
 - THEN the console SHALL request the gateway list with no search and show an empty search input
-- AND a `q` of 128 characters SHALL be kept
+- AND a `q` of 32 characters SHALL be kept
+- AND the gateway list request for a `q` of 32 escaped or multi-byte characters SHALL have a URL shorter than 2 KiB
 
 ---
 

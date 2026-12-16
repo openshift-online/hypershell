@@ -1,4 +1,7 @@
-import { GatewayOperationError } from "@openshift-online/hypershell-gateway-management-ui";
+import {
+  gatewayListSearchMaxLength,
+  GatewayOperationError,
+} from "@openshift-online/hypershell-gateway-management-ui";
 import {
   SDKAPIError,
   type Gateway,
@@ -656,6 +659,38 @@ describe("gateway API operations adapter", () => {
       { signal: undefined },
     );
   });
+
+  // Verifies: WEB-GLIS-06.04, UIS-PERF-02
+  it.each(["a", "_", "'", "\\", "é", "界", "😀"])(
+    "keeps a maximum-length %s gateway search URL shorter than 2 KiB",
+    async (character) => {
+      gatewayApi.list.mockResolvedValue(gatewayList([], 0, 1));
+      const search = character.repeat(
+        Math.floor(gatewayListSearchMaxLength / character.length),
+      );
+
+      await controlPlane.listGateways(
+        {
+          ...listRequest,
+          onlyMine: true,
+          page: 999999999,
+          search,
+          searchCreatedBy: true,
+          size: 100,
+          sortField: "activeSandboxes",
+        },
+        context,
+      );
+
+      const [[request]] = gatewayApi.list.mock.calls as [
+        [Record<string, boolean | number | string>],
+      ];
+      const url = `/api/hypershell/v1/gateways?${new URLSearchParams(
+        Object.entries(request).map(([key, value]) => [key, String(value)]),
+      ).toString()}`;
+      expect(url.length).toBeLessThan(2048);
+    },
+  );
 
   it("sorts gateway creators by the API created-by field", async () => {
     gatewayApi.list.mockResolvedValue(gatewayList([], 0, 1));

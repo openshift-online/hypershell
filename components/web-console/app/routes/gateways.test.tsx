@@ -115,8 +115,8 @@ describe("GatewaysRoute", () => {
   });
 
   // Verifies: WEB-GLIS-06.04
-  it("keeps a q of 128 characters", () => {
-    const search = "a".repeat(128);
+  it("keeps a q of 32 characters", () => {
+    const search = "a".repeat(32);
     renderRoute(`/gateways?q=${search}`);
 
     expect(screen.getByTestId("gateways-page").textContent).toBe(`${search}:1`);

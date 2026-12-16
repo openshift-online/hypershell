@@ -64,6 +64,7 @@ export {
   gatewayAccessPageSizes,
   gatewayCollectionSearchMaxLength,
   gatewayListPageSizes,
+  gatewayListSearchMaxLength,
   GatewayOperationError,
   grantablePlatformServiceAccountPageSize,
   grantablePlatformServiceAccountStatuses,

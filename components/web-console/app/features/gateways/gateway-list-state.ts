@@ -1,7 +1,7 @@
 import {
   defaultGatewayListRequest,
-  gatewayCollectionSearchMaxLength,
   gatewayListPageSizes,
+  gatewayListSearchMaxLength,
   type GatewayListRequest,
   type GatewaySortField,
 } from "@openshift-online/hypershell-gateway-management-ui";
@@ -32,7 +32,7 @@ const gatewaySortFields: readonly GatewaySortField[] = [
  * shared URL-state module (WEB-DATA-05).
  */
 const gatewayListUrlStateSchema = {
-  q: textParameter("q", gatewayCollectionSearchMaxLength),
+  q: textParameter("q", gatewayListSearchMaxLength),
   page: pageParameter("page"),
   size: pageSizeParameter(
     "size",

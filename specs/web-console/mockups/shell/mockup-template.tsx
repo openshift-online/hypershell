@@ -30,7 +30,12 @@ import {
   ToolbarItem,
   Title,
 } from "@patternfly/react-core";
-import { MoonIcon, SyncAltIcon, UserIcon } from "@patternfly/react-icons";
+import {
+  MoonIcon,
+  SyncAltIcon,
+  TerminalIcon,
+  UserIcon,
+} from "@patternfly/react-icons";
 import { useState } from "react";
 
 import logo from "../../../../images/brand/logo.png";
@@ -111,6 +116,13 @@ function MockupMasthead() {
               <Button
                 aria-label="Toggle dark mode"
                 icon={<MoonIcon />}
+                variant="plain"
+              />
+            </ToolbarItem>
+            <ToolbarItem>
+              <Button
+                aria-label="Open hsctl terminal"
+                icon={<TerminalIcon />}
                 variant="plain"
               />
             </ToolbarItem>

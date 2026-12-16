@@ -2487,6 +2487,52 @@ describe("gateway shell pages", () => {
     ).toBeTruthy();
   });
 
+  // Verifies: WEB-UIEX-08.10
+  it("keeps bulk Delete visible and disabled while deletion requests run", async () => {
+    const user = userEvent.setup();
+    let finishDeletion: () => void = () => undefined;
+    deleteGatewayMock.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finishDeletion = resolve;
+        }),
+    );
+    renderPage(() => (
+      <GatewaysPage
+        gateways={[
+          bulkGateway("gw-a", "gw-a", true),
+          bulkGateway("gw-b", "gw-b", true),
+        ]}
+      />
+    ));
+
+    await user.click(
+      screen.getByRole("checkbox", { name: "Select gateway gw-a" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Delete 1 selected gateway" }),
+    );
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Delete",
+      }),
+    );
+    await waitFor(() => {
+      expect(deleteGatewayMock).toHaveBeenCalledWith("gw-a");
+    });
+
+    // While the request runs, bulk Delete stays visible but cannot start a
+    // second deletion.
+    const bulkDeleteButton = screen.getByRole("button", {
+      hidden: true,
+      name: /^Delete \d+ selected gateways?$/u,
+    });
+    expect(bulkDeleteButton.hasAttribute("disabled")).toBe(true);
+
+    finishDeletion();
+    await screen.findByText("1 gateway deletion accepted");
+  });
+
   // Verifies: WEB-UIEX-08.01, WEB-UIEX-08.03
   it("selects and clears the current page from the header control", async () => {
     const user = userEvent.setup();

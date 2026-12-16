@@ -90,11 +90,20 @@ export interface GatewayListRequest {
 export const gatewayListPageSizes = [10, 20, 50, 100] as const;
 
 /**
- * Longest search text that the gateway list, the User access table, and the
- * Gateway service accounts table accept and keep in the URL (WEB-GLIS-06,
- * WEB-GLIS-33, WEB-DATA-05).
+ * Longest search text that the User access table and the Gateway service
+ * accounts table accept and keep in the URL (WEB-GLIS-33, WEB-DATA-05). These
+ * tables send the search once, as its own request parameter.
  */
 export const gatewayCollectionSearchMaxLength = 128;
+
+/**
+ * Longest search text that the gateway list accepts and keeps in the URL
+ * (WEB-GLIS-06, WEB-DATA-05). The gateway list repeats the escaped search in
+ * one `ilike` clause for each searched field, so a longer limit lets a search
+ * of escaped or multi-byte characters build a request URL of 2 KiB or more
+ * (UIS-PERF-02 rule 1).
+ */
+export const gatewayListSearchMaxLength = 32;
 
 export const defaultGatewayListRequest: Readonly<GatewayListRequest> =
   Object.freeze({

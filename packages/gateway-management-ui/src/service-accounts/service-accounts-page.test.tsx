@@ -5,16 +5,21 @@ import { IntlProvider } from "react-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  defaultOpenShellGatewayServiceAccountListRequest,
   GatewayOperationError,
   type GatewayAccessGrantRecord,
   type GatewayOperations,
+  type OpenShellGatewayServiceAccountListRequest,
   type OpenShellGatewayServiceAccountRecord,
 } from "../application/gateway-types";
 import {
   GatewayUiProvider,
   type GatewayUiCurrentUser,
 } from "../gateway-ui-provider";
-import { ServiceAccountsPage } from "./service-accounts-page";
+import {
+  ServiceAccountsPage,
+  type ServiceAccountsPageProps,
+} from "./service-accounts-page";
 
 const account: OpenShellGatewayServiceAccountRecord = {
   clientId: "service-client",
@@ -100,7 +105,10 @@ function page(
   };
 }
 
-function renderPage(currentUser?: GatewayUiCurrentUser) {
+function renderPage(
+  currentUser?: GatewayUiCurrentUser,
+  props: Partial<ServiceAccountsPageProps> = {},
+) {
   const queryClient = new QueryClient({
     defaultOptions: {
       mutations: { retry: false },
@@ -121,7 +129,7 @@ function renderPage(currentUser?: GatewayUiCurrentUser) {
               navigate: vi.fn(),
             }}
           >
-            <ServiceAccountsPage gatewayId="gateway-1" />
+            <ServiceAccountsPage gatewayId="gateway-1" {...props} />
           </GatewayUiProvider>
         </QueryClientProvider>
       </IntlProvider>,
@@ -224,6 +232,47 @@ describe("ServiceAccountsPage", () => {
   });
 
   // Verifies: GTW-BOOT-08.03
+  // Verifies: WEB-ACC-03.05, WEB-GLIS-33
+  it("asks the host to replace a page past the last page with the last page", async () => {
+    const onCollectionStateChange =
+      vi.fn<NonNullable<ServiceAccountsPageProps["onCollectionStateChange"]>>();
+    const collectionState: OpenShellGatewayServiceAccountListRequest = {
+      ...defaultOpenShellGatewayServiceAccountListRequest,
+      page: 5,
+      search: "bot",
+    };
+    mocks.list.mockResolvedValue({ ...page([]), page: 5, total: 25 });
+    renderPage(undefined, { collectionState, onCollectionStateChange });
+
+    await waitFor(() => {
+      expect(onCollectionStateChange).toHaveBeenCalledWith(
+        { ...collectionState, page: 2 },
+        "page-correction",
+      );
+    });
+    // The empty page past the end shows loading, not the empty state.
+    expect(
+      screen.getByRole("progressbar", { name: "Loading service account" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("No matching gateway service accounts"),
+    ).toBeNull();
+  });
+
+  it("does not offer a sort on the Workspaces column", async () => {
+    renderPage();
+    await screen.findByText("deploy-bot");
+
+    const workspacesHeader = screen.getByRole("columnheader", {
+      name: "Workspaces",
+    });
+    expect(within(workspacesHeader).queryByRole("button")).toBeNull();
+    const expirationHeader = screen.getByRole("columnheader", {
+      name: "Expiration",
+    });
+    expect(within(expirationHeader).getByRole("button")).toBeTruthy();
+  });
+
   it("shows service accounts with a warning when workspace memberships are unavailable", async () => {
     mocks.list.mockResolvedValue({
       ...page([

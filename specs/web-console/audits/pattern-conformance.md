@@ -123,7 +123,9 @@ pull request, which makes these changes:
   (WEB-UIEX-08.10). The header selection control stays visible.
 - `destructive-action`: Revoke and Delete service account and Remove access use
   `AlertModalHeader` with the warning icon and a `danger` button. Self role
-  change and the canonical mockup's bulk Delete use `variant="danger"`.
+  change and the canonical mockup's bulk Delete use `variant="danger"`. The
+  gateway detail mockup's Remove access and self role change dialogs follow
+  the same rules.
 - `url-state-persistence`: every route reads and writes its collection and tab
   state through the shared typed module
   `components/web-console/app/lib/url-state.ts` (WEB-DATA-05). This adds the
@@ -134,7 +136,8 @@ pull request, which makes these changes:
   `degraded` override to the shared `GatewayStatus`; the override is recorded
   in WEB-PSA-07, as `patterns/inline-status.md` requires.
 - `application-shell`: the mockup shell has no Gateway compare entry, lists
-  Documentation, and names its breadcrumb.
+  Documentation, shows the hsctl terminal trigger in the masthead, and names
+  its breadcrumb.
 
 The dashboard, terminal, and `packages/operational-dashboard-ui` surfaces have
 no resource collection, destructive action, URL state, or lifecycle status
