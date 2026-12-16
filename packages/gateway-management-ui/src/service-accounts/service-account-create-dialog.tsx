@@ -382,6 +382,7 @@ export function ServiceAccountCreateDialog({
             ? { serviceAccountName: handoff.serviceAccount.name }
             : undefined,
         )}
+        titleIconVariant={isConfirmingLoss ? "warning" : undefined}
       />
       <ModalBody>
         {isConfirmingLoss ? (

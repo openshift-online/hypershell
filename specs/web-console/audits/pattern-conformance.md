@@ -121,11 +121,11 @@ pull request, which makes these changes:
 - `filter-toolbar`: the gateway list shows bulk Delete and Clear selection only
   while a gateway is selected, in production and in the canonical mockup
   (WEB-UIEX-08.10). The header selection control stays visible.
-- `destructive-action`: Revoke and Delete service account and Remove access use
-  `AlertModalHeader` with the warning icon and a `danger` button. Self role
-  change and the canonical mockup's bulk Delete use `variant="danger"`. The
-  gateway detail mockup's Remove access and self role change dialogs follow
-  the same rules.
+- `destructive-action`: Revoke and Delete service account, Remove access, and
+  leaving setup without saving a one-time client secret use the warning icon
+  with a `danger` button. Reversible self role changes and self-owner removal
+  use the primary button without a warning icon. The gateway detail mockup's
+  Remove access and self role change dialogs follow the same rules.
 - `url-state-persistence`: every route reads and writes its collection and tab
   state through the shared typed module
   `components/web-console/app/lib/url-state.ts` (WEB-DATA-05). This adds the

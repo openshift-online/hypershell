@@ -182,7 +182,6 @@ export function AccessRoleControl({
                   },
                 });
               }}
-              variant="danger"
             >
               {intl.formatMessage(messages.accessSelfRoleChangeConfirm)}
             </Button>

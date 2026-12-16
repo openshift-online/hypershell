@@ -937,7 +937,7 @@ On submit, the console SHALL send `POST .../owners` with `{"username": "<selecte
 
 **Remove owner** SHALL open a small confirmation modal that names the person and the account, says that the person will no longer be able to manage the account, and says that the account itself and its gateway access do not change. The confirm action SHALL name the action.
 
-When the person is the signed-in user, the confirmation SHALL instead warn that the user is removing their own ability to manage the account. When the user is not a platform admin, it SHALL also say that the account will no longer appear in their list. This follows the self-change confirmation of WEB-ACC-05. After a successful self-removal by a user who is not a platform admin, the console SHALL go to the collection page and show a success toast.
+When the person is the signed-in user, the confirmation SHALL instead warn in its body that the user is removing their own ability to manage the account. When the user is not a platform admin, it SHALL also say that the account will no longer appear in their list. This follows the reversible self-change confirmation of WEB-ACC-05: the confirm button SHALL use the ordinary PatternFly `primary` variant and the title SHALL have no warning icon. After a successful self-removal by a user who is not a platform admin, the console SHALL go to the collection page and show a success toast.
 
 On `204`, the console SHALL close the modal, show a success toast, and refresh the owners query and the list query. On `409 service_account_last_owner`, it SHALL show that an account must keep at least one owner and refresh the owners query. On `403`, it SHALL show the denied-operation message.
 

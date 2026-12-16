@@ -829,6 +829,10 @@ describe("PlatformServiceAccountDetailPage", () => {
       screen.getByRole("menuitem", { name: "Remove owner" }),
     );
     const modal = screen.getByRole("dialog");
+    expect(modal.querySelector(".pf-v6-c-modal-box__title-icon")).toBeNull();
+    expect(
+      within(modal).getByRole("button", { name: "Remove owner" }).className,
+    ).toContain("pf-m-primary");
     expect(
       within(modal).getByText(/You are removing your own ability to manage/u),
     ).toBeTruthy();

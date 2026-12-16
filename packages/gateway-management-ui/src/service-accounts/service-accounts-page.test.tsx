@@ -670,8 +670,11 @@ describe("ServiceAccountsPage", () => {
       within(setupDialog).getByRole("button", { name: "Close" }),
     );
     const lossDialog = screen.getByRole("dialog", {
-      name: "Leave without saving the client secret?",
+      name: /Leave without saving the client secret\?$/u,
     });
+    expect(
+      lossDialog.querySelector(".pf-v6-c-modal-box__title-icon"),
+    ).not.toBeNull();
     expect(lossDialog.textContent).toContain("create a replacement");
     await user.click(
       within(lossDialog).getByRole("button", { name: "Return to setup" }),

@@ -750,11 +750,16 @@ describe("gateway shell pages", () => {
     await user.click(
       screen.getByRole("tab", { hidden: true, name: "Connection" }),
     );
+    const dialog = screen.getByRole("dialog", {
+      name: /Leave without saving the client secret\?$/u,
+    });
+    expect(dialog).toBeTruthy();
     expect(
-      screen.getByRole("dialog", {
-        name: "Leave without saving the client secret?",
-      }),
-    ).toBeTruthy();
+      dialog.querySelector(".pf-v6-c-modal-box__title-icon"),
+    ).not.toBeNull();
+    expect(
+      within(dialog).getByRole("button", { name: "Leave setup" }).className,
+    ).toContain("pf-m-danger");
 
     // Returning keeps the secret available and stays on the tab.
     await user.click(screen.getByRole("button", { name: "Return to setup" }));
@@ -843,11 +848,13 @@ describe("gateway shell pages", () => {
     await user.click(
       screen.getByRole("tab", { hidden: true, name: "Connection" }),
     );
+    const dialog = screen.getByRole("dialog", {
+      name: /Leave without saving the client secret\?$/u,
+    });
+    expect(dialog).toBeTruthy();
     expect(
-      screen.getByRole("dialog", {
-        name: "Leave without saving the client secret?",
-      }),
-    ).toBeTruthy();
+      dialog.querySelector(".pf-v6-c-modal-box__title-icon"),
+    ).not.toBeNull();
 
     resolveCreate(serviceAccountCreateResult);
   });

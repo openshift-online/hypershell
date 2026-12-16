@@ -3,7 +3,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { MemoryRouter } from "react-router";
-import { userEvent, within } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
 
 import {
   PlatformServiceAccountOperationError,
@@ -279,6 +279,29 @@ export const RemoveOwner: Story = {
     await userEvent.click(
       await body.findByRole("menuitem", { name: "Remove owner" }),
     );
+  },
+};
+
+export const RemoveSelfOwner: Story = {
+  args: { account: readyAccount, tab: "owners" },
+  name: "Remove self owner confirmation",
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      await body.findByRole("button", { name: "Actions for Ada Lovelace" }),
+    );
+    await userEvent.click(
+      await body.findByRole("menuitem", { name: "Remove owner" }),
+    );
+    const dialog = await body.findByRole("dialog", {
+      name: "Remove yourself as an owner of fleet-bot?",
+    });
+    await expect(
+      dialog.querySelector(".pf-v6-c-modal-box__title-icon"),
+    ).toBeNull();
+    await expect(
+      within(dialog).getByRole("button", { name: "Remove owner" }).className,
+    ).toContain("pf-m-primary");
   },
 };
 

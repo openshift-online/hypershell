@@ -937,6 +937,7 @@ The setup modal that appears immediately after account creation hands over the c
 - GIVEN the setup modal is open immediately after creating a service account, and the user has not acknowledged saving the client secret
 - WHEN the user tries to close the modal, change the gateway detail tab, or follow an in-app link
 - THEN the leave confirmation SHALL explain that the secret can't be shown again and that replacement is the only recovery path
+- AND the leave confirmation SHALL use the destructive-action pattern with a warning icon beside the title and a `danger` **Leave setup** button
 - AND when the user tries to reload or leave the page, the same guard SHALL make the browser ask for confirmation
 - AND **Finish setup** SHALL stay disabled until the user checks the acknowledgement
 
@@ -952,8 +953,9 @@ The console SHALL confirm a destructive action with the destructive-action patte
 - **Revoke service account** (a gateway service account)
 - **Delete service account** (a gateway service account)
 - **Remove access** (user access, for a person or a platform service account). The subject loses access to the gateway at once (`web-console/gateway-access-management.spec.md`, WEB-ACC-06)
+- **Leave setup** without saving a new service account's one-time client secret (`WEB-GLIS-19.13`)
 
-**Change your own gateway role** SHALL use a confirming button with the PatternFly `danger` variant and no warning icon. The change reduces the caller's own access at once, but it deletes nothing and another owner can reverse it (WEB-ACC-05). The confirming button of each of these dialogs SHALL use the `danger` button variant. It SHALL NOT combine `isDanger` with the `primary` variant, because PatternFly applies `isDanger` only to the `secondary` and `link` variants.
+**Change your own gateway role** SHALL use a confirming button with the ordinary PatternFly `primary` variant and no warning icon. The change may reduce the caller's own access at once, but it deletes nothing and another owner can reverse it (WEB-ACC-05).
 
 The console SHALL block changing or removing the final owner before a confirmation modal is needed, with an explanatory disabled state. The **Edit service account** modal SHALL remove the distracting client-credential note, shorten the role-change alert, and add spacing between the alert and description field.
 
@@ -985,7 +987,7 @@ The console SHALL block changing or removing the final owner before a confirmati
 - THEN the confirm button SHALL use the `danger` variant
 - AND a warning icon SHALL appear beside the modal title
 
-#### Scenario: WEB-GLIS-20.05 -- Change your own gateway role uses a danger button without a warning icon
+#### Scenario: WEB-GLIS-20.05 -- Change your own gateway role uses a primary button without a warning icon
 
 - GIVEN an owner changes their own gateway role and a confirmation modal appears
 - WHEN the modal renders
@@ -1140,7 +1142,7 @@ The gateway management UI package SHALL include unit/component tests (running th
 - The "Service account" marker on **Created by** in the gateway list and the Overview card, and its absence for a human creator
 - Attention alerts and role-aware sandbox links
 - Gateway service account **Workspaces** column rendering and the default-workspace opt-out checkbox
-- Dialog treatments (WEB-GLIS-20): the warning icon and the `danger` confirming button of each destructive action, and the `danger` button without a warning icon of Change your own gateway role
+- Dialog treatments (WEB-GLIS-20): the warning icon and `danger` confirming button of each destructive action, including Leave setup, and the `primary` button without a warning icon of Change your own gateway role
 - The bulk Delete action shown only while a gateway is selected (WEB-UIEX-08)
 - The gateway list and gateway detail URL state (WEB-GLIS-06, WEB-GLIS-33): defaults, invalid and over-long values, prefixes, and history entries
 - Gateway list and detail load states (WEB-GLIS-30): loading, recoverable error, Retry, retry in progress, retry success, retry failure, denied, not found, and the detail back link
@@ -1178,7 +1180,7 @@ The production pages SHALL keep their established icon choices, descriptions, ca
 
 - WHEN the UI test suite runs
 - THEN it SHALL assert that Delete gateway, Revoke service account, Delete service account, and Remove access use a `danger` confirming button with a warning icon
-- AND Change your own gateway role uses a `danger` confirming button without a warning icon
+- AND Change your own gateway role uses a `primary` confirming button without a warning icon
 
 ---
 

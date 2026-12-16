@@ -1779,7 +1779,7 @@ function DetailDialog({
           may reduce your own access. Do you want to continue?
         </ModalBody>
         <ModalFooter>
-          <Button variant="danger">Change my role</Button>
+          <Button variant="primary">Change my role</Button>
           <Button onClick={onClose} variant="link">
             Cancel
           </Button>

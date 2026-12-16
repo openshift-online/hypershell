@@ -687,13 +687,13 @@ describe("AccessPage", () => {
       name: "Change your own gateway role?",
     });
     expect(mocks.change).not.toHaveBeenCalled();
-    // Change your own gateway role: a danger confirming button and a plain
+    // Change your own gateway role: a primary confirming button and a plain
     // title with no warning icon (WEB-GLIS-20.05).
     const confirm = within(dialog).getByRole("button", {
       name: "Change my gateway role",
     });
-    expect(confirm.className).toContain("pf-m-danger");
-    expect(confirm.className).not.toContain("pf-m-primary");
+    expect(confirm.className).toContain("pf-m-primary");
+    expect(confirm.className).not.toContain("pf-m-danger");
     expect(
       within(dialog).getByRole("button", { name: "Cancel" }).className,
     ).toContain("pf-m-link");
