@@ -367,10 +367,7 @@ describe("AccessPage", () => {
       page: 1,
       workspace: undefined,
     };
-    expect(onCollectionStateChange).toHaveBeenLastCalledWith(
-      cleared,
-      "filter",
-    );
+    expect(onCollectionStateChange).toHaveBeenLastCalledWith(cleared, "filter");
 
     rerenderPage({ collectionState: cleared, onCollectionStateChange });
     await waitFor(() => {
