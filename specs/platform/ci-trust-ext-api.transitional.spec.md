@@ -2,7 +2,7 @@
 
 **ID prefix:** PLAT-CITT
 **Status:** Transitional
-**Amends:** `ci-trust-ext-api.spec.md` (PLAT-CITR-19 broker configuration, PLAT-CITR-20 deny-by-default CI identity, PLAT-CITR-21 broker-only exchange check)
+**Amends:** `ci-trust-ext-api.spec.md` (PLAT-CITR-06 workflow hint, PLAT-CITR-19 broker configuration, PLAT-CITR-20 deny-by-default CI identity, PLAT-CITR-21 broker-only exchange check)
 
 > **Transitional.** This file keeps the platform realm configuration that existed
 > before the HyperShell CI token broker (PLAT-CITR-17): a public federation client,
@@ -41,7 +41,7 @@
 > 1. Delete this file and its `PLAT-CITT` row in `specs/ids.md`.
 > 2. Add its IDs to the Retired IDs table in `specs/id-rename-map.md`.
 > 3. Delete the `**Transitional:**` line in `ci-trust-ext-api.spec.md` and the
->    PLAT-CITT references in PLAT-CITR-19 and PLAT-CITR-20.
+>    PLAT-CITT references in PLAT-CITR-06, PLAT-CITR-19, and PLAT-CITR-20.
 > 4. Delete the `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT` setting and its code path in the
 >    API server.
 > 5. Run `make check`. It fails on every `Verifies:` marker that still names a
@@ -92,12 +92,25 @@ The broker-only exchange check (PLAT-CITR-21) SHALL still run in this time. It r
 `False` with reason `PublicRequester` while the federation client is public, which
 shows that the move is not complete.
 
+While the federation client is public, Keycloak still accepts a direct exchange, and
+that exchange does not check the event (PLAT-DATA-25, "Event rule"). Therefore, until
+this file is removed, the `workflow_hint` of a `github` trust (PLAT-CITR-06) SHALL name
+the events that the CI token broker accepts, and SHALL NOT say that a run of any other
+event gets no token.
+
 #### Scenario: PLAT-CITT-01.01 -- The check shows the open move
 
 - GIVEN a platform realm whose federation client is still public
 - WHEN the control plane reconciles the `github-actions` `CIProvider`
 - THEN its `BrokerOnlyExchange` condition SHALL be `False` with reason `PublicRequester`
 - AND the `CIProvider` SHALL stay Ready
+
+#### Scenario: PLAT-CITT-01.02 -- The hint does not promise an event check during the move
+
+- GIVEN a Ready `CITrust` of a `github` provider with `events: [issues, workflow_run]`
+- WHEN the control plane writes its `workflow_hint`
+- THEN the hint SHALL name `issues, workflow_run` as the events that the CI token broker accepts
+- AND it SHALL NOT say that a run of any other event gets no token
 
 ### Legacy compatibility: PLAT-CITT-02 -- Broker as a public client
 

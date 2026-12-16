@@ -1,8 +1,9 @@
 # How-To: Keyless CI federation from GitHub Actions into a gateway
 
 Run CI (GitHub Actions) against a HyperShell gateway with **no stored secret**. A CI
-job mints its native OIDC token, exchanges it at the cluster Keycloak, and receives a
-short-lived gateway-scoped OpenShell token. This guide is the practical companion to
+job mints its native OIDC token, posts it to the HyperShell CI token broker, and
+receives a short-lived gateway-scoped OpenShell token. A CI job never sends its OIDC
+token to Keycloak directly (PLAT-CITR-22). This guide is the practical companion to
 the contract in
 [`specs/platform/ci-trust-ext-api.spec.md`](../../specs/platform/ci-trust-ext-api.spec.md)
 (PLAT-CITR); when this guide and the spec disagree, the spec wins.
@@ -65,7 +66,7 @@ events, see [Require a GitHub Environment](#require-a-github-environment).
 
 ## Step 2 - Find your gateway's audience
 
-The token-exchange `audience` is the gateway's Keycloak client id, which is the
+The broker `audience` is the gateway's Keycloak client id, which is the
 gateway's **immutable API-server resource id** (not its name; see
 [`openshell-gateway-keycloak.spec.md`](../../specs/platform/openshell-gateway-keycloak.spec.md)).
 Look it up:
@@ -78,54 +79,46 @@ If you ever delete and recreate the gateway under the same name, it gets a **new
 id, so you must recreate the `CITrust` against it (its `gateway_id` is immutable) and
 update the audience you pass below (PLAT-CITR-13.02).
 
-## Step 3 - Mint the OIDC token and exchange it (GitHub Actions)
+## Step 3 - Mint the OIDC token and exchange it at the broker (GitHub Actions)
 
-This is the verified recipe used by
-[`.github/workflows/ci-federation-test.yml`](../../.github/workflows/ci-federation-test.yml).
-The job needs `id-token: write`.
+This is the recipe used by
+[`.github/workflows/ci-federation-test.yml`](../../.github/workflows/ci-federation-test.yml),
+which runs
+[`.hypershell/execute-sdlc/ci-broker-exchange.sh`](../../.hypershell/execute-sdlc/ci-broker-exchange.sh).
+The job needs `id-token: write`. A `CITrust` exchange sends no `service_account`.
 
 ```yaml
 permissions:
   contents: read
   id-token: write
 steps:
-  - name: Mint GitHub Actions OIDC token
-    id: oidc
-    run: |
-      set -euo pipefail
-      tok="$(curl -sS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
-        "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=openshell-fleet" | jq -r '.value')"
-      echo "::add-mask::$tok"
-      echo "token=$tok" >> "$GITHUB_OUTPUT"
+  - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    with:
+      persist-credentials: false
 
-  - name: Exchange for a gateway-scoped token
+  - name: Exchange for a gateway-scoped token at the CI token broker
     id: exchange
     env:
-      OIDC_TOKEN: ${{ steps.oidc.outputs.token }}
-      KEYCLOAK_URL: https://keycloak.hyp0.infra.hypershell.app
-      REALM: hypershell
-      REQUESTER: ci-federation            # public, keyless requester client
-      IDP_ALIAS: github-actions           # CIProvider.status_idp_alias
-      GATEWAY_AUDIENCE: <your-gateway-id> # from Step 2
+      HYPERSHELL_API_URL: https://api.hyp0.infra.hypershell.app
+      CI_PROVIDER: github-actions          # CIProvider name
+      FLEET_AUD: openshell-fleet           # CIProvider audience
+      BROKER_AUDIENCE: <your-gateway-id>   # from Step 2
     run: |
       set -euo pipefail
-      resp="$(curl -sS -X POST \
-        "${KEYCLOAK_URL}/realms/${REALM}/protocol/openid-connect/token" \
-        -d 'grant_type=urn:ietf:params:oauth:grant-type:token-exchange' \
-        -d "client_id=${REQUESTER}" \
-        -d "subject_token=${OIDC_TOKEN}" \
-        -d "subject_issuer=${IDP_ALIAS}" \
-        -d 'subject_token_type=urn:ietf:params:oauth:token-type:jwt' \
-        -d "audience=${GATEWAY_AUDIENCE}")"
-      access="$(echo "$resp" | jq -r '.access_token // empty')"
-      [ -n "$access" ] || { echo "exchange failed: $resp" >&2; exit 1; }
+      # Mints a new GitHub OIDC token for each attempt and retries only
+      # transient failures; a 4xx answer fails at once with the broker's code.
+      bash .hypershell/execute-sdlc/ci-broker-exchange.sh "${RUNNER_TEMP}/gw-access"
+      access="$(cat "${RUNNER_TEMP}/gw-access")"; rm -f "${RUNNER_TEMP}/gw-access"
       echo "::add-mask::$access"
       echo "access=$access" >> "$GITHUB_OUTPUT"
 ```
 
+The token lives at most 180 seconds. For a longer job, see
+[Exchange at the HyperShell CI token broker](#exchange-at-the-hypershell-ci-token-broker).
+
 The exchanged token carries the nested claim `hypershell.roles: ["openshell-user"]`
 (not a flat `hypershell.roles` key). That nested role is the definitive proof the
-`CITrust` realized - the token-exchange grant alone does not put it there.
+`CITrust` realized - a successful exchange alone does not put it there.
 
 ## Step 4 - Create a sandbox over the federated token
 
@@ -137,7 +130,7 @@ OPENSHELL_VERSION=v<gateway-version> sh scripts/install-openshell.sh   # install
 GW=agents-gateway
 mkdir -p "$HOME/.config/openshell/gateways/$GW"
 cat > "$HOME/.config/openshell/gateways/$GW/oidc_token.json" <<EOF
-{"access_token": "${ACCESS_TOKEN}", "issuer": "https://keycloak.hyp0.infra.hypershell.app/realms/hypershell", "client_id": "<your-gateway-id>"}
+{"access_token": "${ACCESS_TOKEN}", "issuer": "<the iss claim of the broker token>", "client_id": "<your-gateway-id>"}
 EOF
 # metadata.json (gateway endpoint + name) is written by the CLI on first `openshell add`;
 # for a non-interactive CI run, point the CLI at the gateway endpoint it expects.
@@ -153,9 +146,10 @@ RPCs.
 ## Exchange at the HyperShell CI token broker
 
 The API server serves the CI token broker at `POST /api/hypershell/v1/ci/token`
-(PLAT-CITR-17). It is the exchange point that replaces the direct Keycloak exchange
-of Step 3 once the move to the broker is complete; until then the direct exchange
-keeps working. The CI token in the request body is the only credential: send no
+(PLAT-CITR-17). It is the only exchange point for CI OIDC tokens: there is no
+fallback to a direct Keycloak exchange, and `make check` fails when a workflow or
+script in this repository exchanges a CI token at Keycloak directly (PLAT-CITR-22).
+The CI token in the request body is the only credential: send no
 `Authorization` header.
 
 ```json
@@ -187,9 +181,10 @@ A `200 OK` answer carries `access_token`, `token_type`, `expires_in`, and `audie
 
 ### Example: a long GitHub Actions job
 
-The script below follows the pattern of
-[`.hypershell/execute-sdlc/keyless-exchange.sh`](../../.hypershell/execute-sdlc/keyless-exchange.sh):
-it mints a fresh GitHub OIDC token for each attempt, retries only `502` and `503`,
+The script below follows the pattern of the hosted Fullsend workflow's broker
+exchange,
+[`.hypershell/execute-sdlc/ci-broker-exchange.sh`](../../.hypershell/execute-sdlc/ci-broker-exchange.sh).
+It mints a fresh GitHub OIDC token for each attempt, retries only `502` and `503`,
 checks the token age right before every command that uses it, and exchanges again
 at once when a command is refused as unauthenticated. The job needs
 `id-token: write`.
@@ -423,7 +418,7 @@ should limit who can change them (repository admins only).
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Exchange returns `invalid_token` / wrong audience | `audience` is the gateway name, not its id; or wrong gateway | Use the gateway's resource id (Step 2). |
+| Broker returns `403 ci_token_rejected` for every run | `audience` is the gateway name, not its id; or wrong gateway | Use the gateway's resource id (Step 2). |
 | Exchange succeeds but `hypershell.roles` is null | Ref is not protected, or claims do not match the `CITrust` subject | Run on a protected ref; check `subject.repository`/`ref_protected`. |
 | Exchange succeeds, role present, but nothing realized in Keycloak | The gateway's assigned cluster has CI federation disabled | Enable CI on that cluster, or re-home the gateway (PLAT-CITR-13/14). |
 | Broker returns `403 ci_token_rejected` for an `issues`, `pull_request`, or `workflow_run` run but works for `push` | The trust does not list that event; without `events` only `push`, `schedule`, and `workflow_dispatch` are accepted | Add the event to `subject.events` ([Require a GitHub Environment](#require-a-github-environment), step 4). `pull_request_target` can never be added. |
