@@ -1,6 +1,8 @@
 package apps
 
 import (
+	"k8s.io/apimachinery/pkg/types"
+	clienttesting "k8s.io/client-go/testing"
 	"testing"
 
 	core "k8s.io/api/core/v1"
@@ -48,5 +50,54 @@ func TestRevokeReader(t *testing.T) {
 	}
 	if patches != 1 {
 		t.Fatalf("got %d writes, want one", patches)
+	}
+}
+
+// Verifies: OSG-SVCX-05.03
+func TestReaderReenableAfterRevocation(t *testing.T) {
+	k := fake.NewSimpleClientset()
+	ctx := t.Context()
+	const ns = "openshell-0123456789abcdef"
+	for _, value := range []string{"first", "", "", "second", "second"} {
+		var err error
+		if value == "" {
+			err = revokeReader(ctx, k, ns)
+		} else {
+			err = reconcileReader(ctx, k, ns, []byte("test-ca"), value)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := k.CoreV1().Secrets(ns).Get(ctx, "hypershell-service-reader", meta.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got.Data["ca.crt"]) != "test-ca" || string(got.Data["grants.json"]) != "second" {
+		t.Fatal("reader did not recover")
+	}
+	patches := 0
+	for _, a := range k.Actions() {
+		if a.GetVerb() == "patch" {
+			patches++
+			if a.(clienttesting.PatchAction).GetPatchType() != types.MergePatchType {
+				t.Fatal("mixing apply with merge causes field ownership conflict")
+			}
+		}
+	}
+	if patches != 2 {
+		t.Fatalf("got %d writes after creation, want revocation and restoration", patches)
+	}
+}
+
+// Verifies: OSG-SVCX-05.03
+func TestReenableWaitsForDiscovery(t *testing.T) {
+	c := controller{exposure: map[string][2]string{"g": {"enabled", ""}}, connected: map[string]bool{}}
+	if state, reason, ok := c.observation("g"); !ok || state != "enabling" || reason != ReasonRoutesPending {
+		t.Fatal("reported enabled before discovery connected")
+	}
+	c.connected["g"] = true
+	if state, _, ok := c.observation("g"); !ok || state != "enabled" {
+		t.Fatal("live discovery did not restore enabled state")
 	}
 }

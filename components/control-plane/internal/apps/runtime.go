@@ -295,6 +295,11 @@ func (c *controller) observation(name string) (string, string, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	o, ok := c.exposure[name]
+	// Ingress can be ready while the gateway still sees the revoked reader
+	// grant in its projected volume. Wait for a live discovery snapshot.
+	if ok && o[0] == "enabled" && !c.connected[name] {
+		return "enabling", ReasonRoutesPending, true
+	}
 	return o[0], o[1], ok
 }
 

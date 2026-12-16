@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -97,7 +98,7 @@ func prepare(ctx context.Context, k kubernetes.Interface, d dynamic.Interface, g
 	}
 	fingerprint := sha256.Sum256(crt.Bytes)
 	grants := fmt.Sprintf(`{"readers":[{"certificate_sha256":"%x","workspaces":["default"]}]}`, fingerprint)
-	return writeSecret(ctx, k, ns, "hypershell-service-reader", map[string][]byte{"ca.crt": secret.Data["ca.crt"], "grants.json": []byte(grants)})
+	return reconcileReader(ctx, k, ns, secret.Data["ca.crt"], grants)
 }
 
 func (c *controller) workspace(ctx context.Context, d dynamic.Interface, g Gateway) error {
@@ -276,25 +277,46 @@ func removeProxy(ctx context.Context, d dynamic.Interface, admin *keycloak.Clien
 // Deleting the mounted secret could prevent an otherwise healthy gateway
 // from starting when the configuration-only Helm proof is unavailable.
 func revokeReader(ctx context.Context, k kubernetes.Interface, namespace string) error {
+	return reconcileReader(ctx, k, namespace, nil, "")
+}
+
+// Use the same conditional merge for grants and revocations. Switching from
+// merge back to server-side apply conflicts with the prior revocation owner.
+// An empty desired grant revokes access without removing the mounted file.
+func reconcileReader(ctx context.Context, k kubernetes.Interface, namespace string, ca []byte, desired string) error {
+	const name = "hypershell-service-reader"
+	const manager = "hypershell-services"
+	data := map[string][]byte{"grants.json": []byte(desired)}
+	if desired == "" {
+		data["grants.json"] = []byte(`{"readers":[]}`)
+	} else {
+		if len(ca) == 0 {
+			return errors.New("missing reader CA")
+		}
+		data["ca.crt"] = ca
+	}
 	secrets := k.CoreV1().Secrets(namespace)
-	grant, err := secrets.Get(ctx, "hypershell-service-reader", meta.GetOptions{})
+	grant, err := secrets.Get(ctx, name, meta.GetOptions{})
 	if apierrors.IsNotFound(err) {
-		return nil
+		if desired == "" {
+			return nil
+		}
+		_, err = secrets.Create(ctx, &core.Secret{ObjectMeta: meta.ObjectMeta{Name: name, Namespace: namespace, Labels: map[string]string{"app.kubernetes.io/managed-by": manager}}, Data: data}, meta.CreateOptions{})
+		return err
 	}
 	if err != nil {
 		return err
 	}
-	if grant.Labels["app.kubernetes.io/managed-by"] != "hypershell-services" {
+	if grant.Labels["app.kubernetes.io/managed-by"] != manager {
 		return errors.New("unexpected reader grant owner")
 	}
-	const empty = `{"readers":[]}`
-	if string(grant.Data["grants.json"]) == empty {
+	if bytes.Equal(grant.Data["grants.json"], data["grants.json"]) && (desired == "" || bytes.Equal(grant.Data["ca.crt"], ca)) {
 		return nil
 	}
-	patch, err := json.Marshal(object{"metadata": object{"resourceVersion": grant.ResourceVersion}, "data": map[string][]byte{"grants.json": []byte(empty)}})
+	patch, err := json.Marshal(object{"metadata": object{"resourceVersion": grant.ResourceVersion}, "data": data})
 	if err != nil {
 		return err
 	}
-	_, err = secrets.Patch(ctx, grant.Name, types.MergePatchType, patch, meta.PatchOptions{})
+	_, err = secrets.Patch(ctx, grant.Name, types.MergePatchType, patch, meta.PatchOptions{FieldManager: manager})
 	return err
 }
