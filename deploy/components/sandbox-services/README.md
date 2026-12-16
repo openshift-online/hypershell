@@ -143,7 +143,6 @@ the leaf each supervisor serves and handles it as follows:
   `missing_listeners` with the reason `listener_certificate_renewed`. The
   console offers the owner an explicit same-image restart.
 * It never restarts a workload automatically.
-
 * When a check cannot reach the supervisor, it verifies the chain from the
   last successful check again against the current trust root.
 

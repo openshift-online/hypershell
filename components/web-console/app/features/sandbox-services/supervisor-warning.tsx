@@ -248,7 +248,7 @@ export function SupervisorWarning({
                 <FormattedMessage
                   id="supervisors.certificateOffline"
                   description="Services are withheld while a supervisor certificate cannot be verified"
-                  defaultMessage="Sandboxes marked Services offline use a certificate that could not be verified. Their services stay offline until the sandbox restarts."
+                  defaultMessage="Some of these supervisors use a certificate that could not be verified. Services in those sandboxes stay offline until the sandbox restarts."
                 />
               </p>
             )}

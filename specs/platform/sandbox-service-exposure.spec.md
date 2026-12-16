@@ -1097,7 +1097,11 @@ listener Secret, and SHALL classify each supervisor as follows:
 When a check cannot complete for a supervisor pod that an earlier check
 verified, the controller SHALL verify that earlier served chain again against
 the current application trust root and the current listener leaf, and SHALL
-classify the supervisor from that result. A pod with no verified chain SHALL
+classify the supervisor from that result. If a transient error prevents reading
+the trust root, the controller SHALL keep the earlier classification only while
+the earlier leaf stays valid for more than 24 hours. If the listener Secret,
+its current leaf or its trust root is missing, or the pod was replaced, the
+controller SHALL drop the earlier chain. A pod with no verified chain SHALL
 stay `unknown`.
 
 The controller SHALL serve a host only while its supervisor is `current` or

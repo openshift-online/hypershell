@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -199,16 +200,35 @@ func (c *controller) checkListener(ctx context.Context, g Gateway, podName strin
 		defer func() { <-listenerSlots }()
 	case <-ctx.Done():
 	}
-	ctx, cancel := context.WithTimeout(ctx, listenerCertificateTimeout)
-	defer cancel()
-	state, served, gone := c.probeListener(ctx, g, podName, uid, sni)
-	if gone {
+	// Read the trust material on its own deadline, before the handshake, so
+	// a handshake that runs out of time still leaves the material to verify
+	// the cached chain against (OSG-SVCX-26.05).
+	materialCtx, cancel := context.WithTimeout(ctx, listenerCertificateTimeout)
+	current, pool, err := c.listenerMaterial(materialCtx, g)
+	cancel()
+	state := listenerUnknown
+	switch {
+	case errors.Is(err, errListenerMaterialMissing):
+		// Nothing verifies without a trust root: withhold and forget.
 		chain = nil
-	}
-	if served != nil {
-		chain, verifiedSNI = served, sni
-	} else if state == listenerUnknown && chain != nil {
-		state = c.reverifyListener(ctx, g, chain, verifiedSNI, previous)
+	case err != nil:
+		if chain != nil {
+			state = reverifyListener(ctx, g, chain, verifiedSNI, nil, nil, previous)
+		}
+	default:
+		probeCtx, cancel := context.WithTimeout(ctx, listenerCertificateTimeout)
+		var served []*x509.Certificate
+		var gone bool
+		state, served, gone = c.probeListener(probeCtx, g, podName, uid, sni, current, pool)
+		cancel()
+		if gone {
+			chain = nil
+		}
+		if served != nil {
+			chain, verifiedSNI = served, sni
+		} else if state == listenerUnknown && chain != nil {
+			state = reverifyListener(ctx, g, chain, verifiedSNI, current, pool, previous)
+		}
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -226,11 +246,7 @@ func (c *controller) checkListener(ctx context.Context, g Gateway, podName strin
 
 // probeListener returns the state and the verified chain of one handshake.
 // gone reports that the pod no longer is the supervisor that was routed.
-func (c *controller) probeListener(ctx context.Context, g Gateway, podName string, uid types.UID, sni string) (state listenerState, chain []*x509.Certificate, gone bool) {
-	current, pool, ok := c.listenerMaterial(ctx, g)
-	if !ok {
-		return listenerUnknown, nil, false
-	}
+func (c *controller) probeListener(ctx context.Context, g Gateway, podName string, uid types.UID, sni string, current []byte, pool *x509.CertPool) (state listenerState, chain []*x509.Certificate, gone bool) {
 	pod, err := c.kube.CoreV1().Pods(g.Namespace).Get(ctx, podName, meta.GetOptions{})
 	if apierrors.IsNotFound(err) || (err == nil && pod.UID != uid) {
 		return listenerUnknown, nil, true
@@ -254,34 +270,43 @@ func (c *controller) probeListener(ctx context.Context, g Gateway, podName strin
 	return classifyListener(served[0], current, time.Now()), served, false
 }
 
+// errListenerMaterialMissing reports that the listener Secret, its current
+// leaf, or its trust root does not exist. Any other error is transient.
+var errListenerMaterialMissing = errors.New("listener certificate material missing")
+
 // listenerMaterial reads the current listener leaf and the gateway trust root.
-func (c *controller) listenerMaterial(ctx context.Context, g Gateway) ([]byte, *x509.CertPool, bool) {
+func (c *controller) listenerMaterial(ctx context.Context, g Gateway) ([]byte, *x509.CertPool, error) {
 	trust, err := c.kube.CoreV1().Secrets(g.GatewayNamespace).Get(ctx, listener, meta.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		slog.WarnContext(ctx, "Supervisor listener certificate check has no listener Secret", "gateway", g.Name)
+		return nil, nil, fmt.Errorf("read listener secret: %w", errors.Join(errListenerMaterialMissing, err))
+	}
 	if err != nil {
 		slog.WarnContext(ctx, "Supervisor listener certificate check will retry", "gateway", g.Name, "error", err)
-		return nil, nil, false
+		return nil, nil, fmt.Errorf("read listener secret: %w", err)
 	}
 	current := leafDER(trust.Data["tls.crt"])
 	pool := x509.NewCertPool()
 	if len(current) == 0 || !pool.AppendCertsFromPEM(trust.Data["ca.crt"]) {
 		slog.WarnContext(ctx, "Supervisor listener certificate check has no current listener material", "gateway", g.Name)
-		return nil, nil, false
+		return nil, nil, errListenerMaterialMissing
 	}
-	return current, pool, true
+	return current, pool, nil
 }
 
 // reverifyListener classifies the chain from the pod's last verified
 // handshake when a new handshake could not run. It verifies the chain again
 // against the current trust root and hostname, so a rotated root or an
-// expiring leaf still withholds the host.
-func (c *controller) reverifyListener(ctx context.Context, g Gateway, chain []*x509.Certificate, sni string, previous listenerState) listenerState {
+// expiring leaf still withholds the host. Without a pool, after a transient
+// failure to read the trust material, it keeps the previous state of a
+// leaf that stays valid.
+func reverifyListener(ctx context.Context, g Gateway, chain []*x509.Certificate, sni string, current []byte, pool *x509.CertPool, previous listenerState) listenerState {
 	now := time.Now()
 	leaf := chain[0]
 	if now.Before(leaf.NotBefore) || leaf.NotAfter.Sub(now) < listenerCertificateMinValid {
 		return listenerInvalid
 	}
-	current, pool, ok := c.listenerMaterial(ctx, g)
-	if !ok {
+	if pool == nil {
 		return previous
 	}
 	intermediates := x509.NewCertPool()
