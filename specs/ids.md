@@ -47,7 +47,7 @@ listed in `specs/id-rename-map.md`, not here.
 
 | Prefix | File | Requirements |
 |--------|------|--------------|
-| `CLI-EXT` | `platform/hsctl-extension-commands.spec.md` | 5 |
+| `CLI-EXT` | `platform/hsctl-extension-commands.spec.md` | 7 |
 | `CLI-GWC` | `platform/hsctl-gateway-connection.spec.md` | 2 |
 | `CLI-PLC` | `platform/hsctl-placement.spec.md` | 5 |
 | `CLI-REL` | `platform/hsctl-release.spec.md` | 6 |
@@ -251,7 +251,7 @@ the rest of `WEB` here for lookup convenience.
 | `WEB-TERM` | `web-console/hsctl-browser-terminal.spec.md` | 15 |
 | `WEB-TRC` | `web-console/tracing.spec.md` | 11 |
 | `WEB-UDOC` | `web-console/user-documentation.spec.md` | 13 |
-| `WEB-UIEX` | `web-console/architecture.spec.md` | 9 |
+| `WEB-UIEX` | `web-console/architecture.spec.md` | 10 |
 | `WEB-USE` | `web-console/usage-dashboard.spec.md` | 11 |
 | `WEB-VER` | `web-console/gateway-version-visibility.spec.md` | 4 |
 

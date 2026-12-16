@@ -167,3 +167,173 @@ func TestBuild_NilFilesystem(t *testing.T) {
 		t.Fatal("Build() expected error for nil filesystem, got nil")
 	}
 }
+
+// originFiles is a kustomize root with an object in the root kustomization, an
+// object in a nested local base, and a generated object.
+func originFiles() map[string]string {
+	return map[string]string{
+		"/kustomization.yaml": `apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - gateway.yaml
+  - base/platform
+configMapGenerator:
+  - name: generated
+    literals:
+      - key=value
+`,
+		"/gateway.yaml": `apiVersion: hypershell.redhat.io/v1
+kind: Gateway
+metadata:
+  name: gw-a
+`,
+		"/base/platform/kustomization.yaml": `resources:
+  - ci-trust.yaml
+  - ../shared
+`,
+		"/base/platform/ci-trust.yaml": `apiVersion: hypershell.redhat.io/v1
+kind: CITrust
+metadata:
+  name: ci-main
+`,
+		"/base/shared/kustomization.yaml": `resources:
+  - template.yaml
+`,
+		"/base/shared/template.yaml": `apiVersion: hypershell.redhat.io/v1
+kind: SandboxTemplate
+metadata:
+  name: st-a
+  annotations:
+    team: core
+`,
+	}
+}
+
+func TestBuild_OriginAnnotationsOffByDefault(t *testing.T) {
+	resMap, err := Build(writeInMemory(t, originFiles()), "/")
+	if err != nil {
+		t.Fatalf("Build() error = %v", err)
+	}
+	for _, r := range resMap.Resources() {
+		if _, ok := r.GetAnnotations()[OriginAnnotationKey]; ok {
+			t.Errorf("%s/%s carries %s without the option", r.GetKind(), r.GetName(), OriginAnnotationKey)
+		}
+	}
+}
+
+func TestBuild_WithOriginAnnotations(t *testing.T) {
+	files := originFiles()
+	fSys := writeInMemory(t, files)
+	resMap, err := Build(fSys, "/", WithOriginAnnotations())
+	if err != nil {
+		t.Fatalf("Build() error = %v", err)
+	}
+	want := map[string]string{
+		"Gateway/gw-a":         "gateway.yaml",
+		"CITrust/ci-main":      "base/platform/ci-trust.yaml",
+		"SandboxTemplate/st-a": "base/shared/template.yaml",
+	}
+	for _, r := range resMap.Resources() {
+		key := r.GetKind() + "/" + r.GetName()
+		if _, ok := r.GetAnnotations()[OriginAnnotationKey]; !ok {
+			t.Errorf("%s has no %s with the option", key, OriginAnnotationKey)
+			continue
+		}
+		origin, err := r.GetOrigin()
+		if err != nil {
+			t.Fatalf("%s: GetOrigin() error = %v", key, err)
+		}
+		if r.GetKind() == "ConfigMap" {
+			if origin.Path != "" || origin.Repo != "" || origin.ConfiguredIn == "" {
+				t.Errorf("%s origin = %+v, want only configuredIn", key, origin)
+			}
+			continue
+		}
+		if origin.Path != want[key] || origin.Repo != "" {
+			t.Errorf("%s origin = %+v, want path %q and no repo", key, origin, want[key])
+		}
+	}
+
+	// The option changes no file of the filesystem.
+	for path, contents := range files {
+		got, err := fSys.ReadFile(path)
+		if err != nil {
+			t.Fatalf("ReadFile(%s) error = %v", path, err)
+		}
+		if string(got) != contents {
+			t.Errorf("%s changed by the build:\n%s", path, got)
+		}
+	}
+}
+
+func TestBuild_OriginAnnotationsRemovedRenderMatchesDefault(t *testing.T) {
+	plain, err := Build(writeInMemory(t, originFiles()), "/")
+	if err != nil {
+		t.Fatalf("Build() error = %v", err)
+	}
+	annotated, err := Build(writeInMemory(t, originFiles()), "/", WithOriginAnnotations())
+	if err != nil {
+		t.Fatalf("Build(WithOriginAnnotations) error = %v", err)
+	}
+	if len(plain.Resources()) != len(annotated.Resources()) {
+		t.Fatalf("rendered %d resources with the option, want %d", len(annotated.Resources()), len(plain.Resources()))
+	}
+	for i, r := range annotated.Resources() {
+		if err := r.SetOrigin(nil); err != nil {
+			t.Fatalf("SetOrigin(nil) error = %v", err)
+		}
+		got, err := r.AsYAML()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := plain.Resources()[i].AsYAML()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != string(want) {
+			t.Errorf("resource %d without the origin annotation differs from the default render:\ngot:\n%s\nwant:\n%s", i, got, want)
+		}
+	}
+}
+
+func TestBuild_WithOriginAnnotationsKeepsDeclaredBuildMetadata(t *testing.T) {
+	files := originFiles()
+	files["/kustomization.yaml"] = `resources: [gateway.yaml]
+buildMetadata: [originAnnotations]
+`
+	resMap, err := Build(writeInMemory(t, files), "/", WithOriginAnnotations())
+	if err != nil {
+		t.Fatalf("Build() error = %v", err)
+	}
+	origin, err := resMap.Resources()[0].GetOrigin()
+	if err != nil || origin == nil || origin.Path != "gateway.yaml" {
+		t.Fatalf("origin = %+v, %v; want path gateway.yaml", origin, err)
+	}
+}
+
+func TestWithOriginAnnotations_InvalidContentUnchanged(t *testing.T) {
+	for _, in := range []string{"- a\n- b\n", "buildMetadata: managedByLabel\n", ": : :\n"} {
+		if got := string(withOriginAnnotations([]byte(in))); got != in {
+			t.Errorf("withOriginAnnotations(%q) = %q, want it unchanged", in, got)
+		}
+	}
+}
+
+func TestBuild_WithOriginAnnotationsNestedRoot(t *testing.T) {
+	fSys := writeInMemory(t, map[string]string{
+		"/repo/.hypershell/kustomization.yaml": "resources:\n  - gateways/gw.yaml\n",
+		"/repo/.hypershell/gateways/gw.yaml": `apiVersion: hypershell.redhat.io/v1
+kind: Gateway
+metadata:
+  name: gw-a
+`,
+	})
+	resMap, err := Build(fSys, "/repo/.hypershell", WithOriginAnnotations())
+	if err != nil {
+		t.Fatalf("Build() error = %v", err)
+	}
+	origin, err := resMap.Resources()[0].GetOrigin()
+	if err != nil || origin == nil || origin.Path != "gateways/gw.yaml" {
+		t.Fatalf("origin = %+v, %v; want path gateways/gw.yaml", origin, err)
+	}
+}

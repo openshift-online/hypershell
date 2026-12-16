@@ -41,8 +41,15 @@ type SandboxTemplate struct {
 	// x-hypershell-import-commit-sha metadata of an import write, never from a
 	// request body. Empty for a resource created through the REST API.
 	SourceCommitSha *string `protobuf:"bytes,8,opt,name=source_commit_sha,json=sourceCommitSha,proto3,oneof" json:"source_commit_sha,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// source_path is the path, relative to the repository root, of the file that
+	// declared the resource at source_commit_sha (data-model.spec.md PLAT-DATA-11,
+	// "Source path"). Read-only: the API server sets it only from the source_path of
+	// an import create or update, never from a REST body. Empty for a resource
+	// created through the REST API and for an imported resource that no file of the
+	// repository declares (a remote base or a generator).
+	SourcePath    *string `protobuf:"bytes,9,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SandboxTemplate) Reset() {
@@ -127,6 +134,13 @@ func (x *SandboxTemplate) GetStatus() string {
 func (x *SandboxTemplate) GetSourceCommitSha() string {
 	if x != nil && x.SourceCommitSha != nil {
 		return *x.SourceCommitSha
+	}
+	return ""
+}
+
+func (x *SandboxTemplate) GetSourcePath() string {
+	if x != nil && x.SourcePath != nil {
+		return *x.SourcePath
 	}
 	return ""
 }
@@ -220,12 +234,16 @@ func (x *GetSandboxTemplateResponse) GetSandboxTemplate() *SandboxTemplate {
 }
 
 type CreateSandboxTemplateRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Image         string                 `protobuf:"bytes,2,opt,name=image,proto3" json:"image,omitempty"`
-	NamePrefix    *string                `protobuf:"bytes,3,opt,name=name_prefix,json=namePrefix,proto3,oneof" json:"name_prefix,omitempty"`
-	Policy        *string                `protobuf:"bytes,4,opt,name=policy,proto3,oneof" json:"policy,omitempty"`
-	RepositoryId  *string                `protobuf:"bytes,5,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Name         string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Image        string                 `protobuf:"bytes,2,opt,name=image,proto3" json:"image,omitempty"`
+	NamePrefix   *string                `protobuf:"bytes,3,opt,name=name_prefix,json=namePrefix,proto3,oneof" json:"name_prefix,omitempty"`
+	Policy       *string                `protobuf:"bytes,4,opt,name=policy,proto3,oneof" json:"policy,omitempty"`
+	RepositoryId *string                `protobuf:"bytes,5,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
+	// source_path is the repository-relative path of the file that declared the
+	// resource (data-model.spec.md PLAT-DATA-11, "Source path"). The API server
+	// stores it only for an import write and ignores it on any other write.
+	SourcePath    *string `protobuf:"bytes,6,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -295,6 +313,13 @@ func (x *CreateSandboxTemplateRequest) GetRepositoryId() string {
 	return ""
 }
 
+func (x *CreateSandboxTemplateRequest) GetSourcePath() string {
+	if x != nil && x.SourcePath != nil {
+		return *x.SourcePath
+	}
+	return ""
+}
+
 type CreateSandboxTemplateResponse struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	SandboxTemplate *SandboxTemplate       `protobuf:"bytes,1,opt,name=sandbox_template,json=sandboxTemplate,proto3" json:"sandbox_template,omitempty"`
@@ -340,12 +365,16 @@ func (x *CreateSandboxTemplateResponse) GetSandboxTemplate() *SandboxTemplate {
 }
 
 type UpdateSandboxTemplateRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Name          *string                `protobuf:"bytes,2,opt,name=name,proto3,oneof" json:"name,omitempty"`
-	Image         *string                `protobuf:"bytes,3,opt,name=image,proto3,oneof" json:"image,omitempty"`
-	NamePrefix    *string                `protobuf:"bytes,4,opt,name=name_prefix,json=namePrefix,proto3,oneof" json:"name_prefix,omitempty"`
-	Policy        *string                `protobuf:"bytes,5,opt,name=policy,proto3,oneof" json:"policy,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name       *string                `protobuf:"bytes,2,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Image      *string                `protobuf:"bytes,3,opt,name=image,proto3,oneof" json:"image,omitempty"`
+	NamePrefix *string                `protobuf:"bytes,4,opt,name=name_prefix,json=namePrefix,proto3,oneof" json:"name_prefix,omitempty"`
+	Policy     *string                `protobuf:"bytes,5,opt,name=policy,proto3,oneof" json:"policy,omitempty"`
+	// source_path is the repository-relative path of the file that declared the
+	// resource (data-model.spec.md PLAT-DATA-11, "Source path"). The API server
+	// stores it only for an import write and ignores it on any other write.
+	SourcePath    *string `protobuf:"bytes,6,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -411,6 +440,13 @@ func (x *UpdateSandboxTemplateRequest) GetNamePrefix() string {
 func (x *UpdateSandboxTemplateRequest) GetPolicy() string {
 	if x != nil && x.Policy != nil {
 		return *x.Policy
+	}
+	return ""
+}
+
+func (x *UpdateSandboxTemplateRequest) GetSourcePath() string {
+	if x != nil && x.SourcePath != nil {
+		return *x.SourcePath
 	}
 	return ""
 }
@@ -743,7 +779,7 @@ var File_hypershell_v1_sandbox_templates_proto protoreflect.FileDescriptor
 
 const file_hypershell_v1_sandbox_templates_proto_rawDesc = "" +
 	"\n" +
-	"%hypershell/v1/sandbox_templates.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\x80\x03\n" +
+	"%hypershell/v1/sandbox_templates.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\xb6\x03\n" +
 	"\x0fSandboxTemplate\x12:\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -753,39 +789,48 @@ const file_hypershell_v1_sandbox_templates_proto_rawDesc = "" +
 	"\x06policy\x18\x05 \x01(\tH\x01R\x06policy\x88\x01\x01\x12(\n" +
 	"\rrepository_id\x18\x06 \x01(\tH\x02R\frepositoryId\x88\x01\x01\x12\x1b\n" +
 	"\x06status\x18\a \x01(\tH\x03R\x06status\x88\x01\x01\x12/\n" +
-	"\x11source_commit_sha\x18\b \x01(\tH\x04R\x0fsourceCommitSha\x88\x01\x01B\x0e\n" +
+	"\x11source_commit_sha\x18\b \x01(\tH\x04R\x0fsourceCommitSha\x88\x01\x01\x12$\n" +
+	"\vsource_path\x18\t \x01(\tH\x05R\n" +
+	"sourcePath\x88\x01\x01B\x0e\n" +
 	"\f_name_prefixB\t\n" +
 	"\a_policyB\x10\n" +
 	"\x0e_repository_idB\t\n" +
 	"\a_statusB\x14\n" +
-	"\x12_source_commit_sha\"+\n" +
+	"\x12_source_commit_shaB\x0e\n" +
+	"\f_source_path\"+\n" +
 	"\x19GetSandboxTemplateRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"g\n" +
 	"\x1aGetSandboxTemplateResponse\x12I\n" +
-	"\x10sandbox_template\x18\x01 \x01(\v2\x1e.hypershell.v1.SandboxTemplateR\x0fsandboxTemplate\"\xe2\x01\n" +
+	"\x10sandbox_template\x18\x01 \x01(\v2\x1e.hypershell.v1.SandboxTemplateR\x0fsandboxTemplate\"\x98\x02\n" +
 	"\x1cCreateSandboxTemplateRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05image\x18\x02 \x01(\tR\x05image\x12$\n" +
 	"\vname_prefix\x18\x03 \x01(\tH\x00R\n" +
 	"namePrefix\x88\x01\x01\x12\x1b\n" +
 	"\x06policy\x18\x04 \x01(\tH\x01R\x06policy\x88\x01\x01\x12(\n" +
-	"\rrepository_id\x18\x05 \x01(\tH\x02R\frepositoryId\x88\x01\x01B\x0e\n" +
+	"\rrepository_id\x18\x05 \x01(\tH\x02R\frepositoryId\x88\x01\x01\x12$\n" +
+	"\vsource_path\x18\x06 \x01(\tH\x03R\n" +
+	"sourcePath\x88\x01\x01B\x0e\n" +
 	"\f_name_prefixB\t\n" +
 	"\a_policyB\x10\n" +
-	"\x0e_repository_id\"j\n" +
+	"\x0e_repository_idB\x0e\n" +
+	"\f_source_path\"j\n" +
 	"\x1dCreateSandboxTemplateResponse\x12I\n" +
-	"\x10sandbox_template\x18\x01 \x01(\v2\x1e.hypershell.v1.SandboxTemplateR\x0fsandboxTemplate\"\xd3\x01\n" +
+	"\x10sandbox_template\x18\x01 \x01(\v2\x1e.hypershell.v1.SandboxTemplateR\x0fsandboxTemplate\"\x89\x02\n" +
 	"\x1cUpdateSandboxTemplateRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01\x12\x19\n" +
 	"\x05image\x18\x03 \x01(\tH\x01R\x05image\x88\x01\x01\x12$\n" +
 	"\vname_prefix\x18\x04 \x01(\tH\x02R\n" +
 	"namePrefix\x88\x01\x01\x12\x1b\n" +
-	"\x06policy\x18\x05 \x01(\tH\x03R\x06policy\x88\x01\x01B\a\n" +
+	"\x06policy\x18\x05 \x01(\tH\x03R\x06policy\x88\x01\x01\x12$\n" +
+	"\vsource_path\x18\x06 \x01(\tH\x04R\n" +
+	"sourcePath\x88\x01\x01B\a\n" +
 	"\x05_nameB\b\n" +
 	"\x06_imageB\x0e\n" +
 	"\f_name_prefixB\t\n" +
-	"\a_policy\"j\n" +
+	"\a_policyB\x0e\n" +
+	"\f_source_path\"j\n" +
 	"\x1dUpdateSandboxTemplateResponse\x12I\n" +
 	"\x10sandbox_template\x18\x01 \x01(\v2\x1e.hypershell.v1.SandboxTemplateR\x0fsandboxTemplate\".\n" +
 	"\x1cDeleteSandboxTemplateRequest\x12\x0e\n" +

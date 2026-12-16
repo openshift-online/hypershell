@@ -152,6 +152,7 @@ function fakeOperations({
         outcome: "applied",
       }),
     getPlatformServiceAccount: unsupported,
+    getPlatformServiceAccountRepositoryLinkContext: unsupported,
     listPlatformServiceAccountGateways: (_id, request) =>
       Promise.resolve(request.soleOwner ? soleOwnerGateways : gateways),
     listPlatformServiceAccountOwners: unsupported,

@@ -142,6 +142,7 @@ func init() {
 	db.RegisterMigration(migrationImportedAccounts())
 	db.RegisterMigration(migrationIdentityLifecycle())
 	db.RegisterMigration(migrationAddSourceCommit())
+	db.RegisterMigration(migrationAddSourcePath())
 	db.RegisterMigration(migrationAddSubjectEvents())
 }
 

@@ -50,9 +50,11 @@ response of its write, and SHALL write no guidance with `--dry-run` or for a
    enforced on this instance and the values of `enforce_would_block`; in `enforce`, what
    the state blocks, and `pending_expires_at` for a `Pending` registration.
 3. The content of the guidance kind of PLAT-DATA-45 ("Guidance kind"). For the kind
-   Verified it SHALL list the owners and `verified_commit_sha`. For the kinds Add the
-   file and Change the file it SHALL write the file content or the entry, and the
-   new-file link or the edit link, exactly as PLAT-DATA-45 defines them.
+   Verified it SHALL list the owners and `verified_commit_sha`, and the view link and
+   the edit link of PLAT-DATA-45 ("View link") when it gives them. For the kinds Add
+   the file and Change the file it SHALL write the file content or the entry, and the
+   new-file link, the edit link, and the view link that PLAT-DATA-45 gives the kind,
+   exactly as PLAT-DATA-45 defines them.
 4. The open pull request of PLAT-DATA-45 ("Pull request"), when `pull_request` is not
    `null`.
 5. The last check of PLAT-DATA-45 ("Last check"), for a registration that is not

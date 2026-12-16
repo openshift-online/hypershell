@@ -16,9 +16,12 @@ import {
 } from "@patternfly/react-core";
 import { CodeBranchIcon, ExternalLinkAltIcon } from "@patternfly/react-icons";
 import { useState } from "react";
-import { useIntl, type MessageDescriptor } from "react-intl";
+import { FormattedMessage, useIntl, type MessageDescriptor } from "react-intl";
 
-import type { RegistrationGuidance } from "../../application/repository-registrations/registration-guidance";
+import {
+  registrationFilePath,
+  type RegistrationGuidance,
+} from "../../application/repository-registrations/registration-guidance";
 import type {
   RepositoryPullRequest,
   RepositoryRegistration,
@@ -172,10 +175,51 @@ function OwnersNote() {
   );
 }
 
+/**
+ * The view link of the registration file (PLAT-DATA-45, "View link"). It uses
+ * the `link` variant and comes before the edit link, in the reading order and
+ * the focus order (WEB-REPO-06, "Links of the registration file").
+ */
+function ViewFileLink({ href }: Readonly<{ href: string }>) {
+  const intl = useIntl();
+  return (
+    <ExternalLink
+      ariaLabel={intl.formatMessage(messages.registrationFileLinkName, {
+        label: intl.formatMessage(messages.openViewFile),
+        path: registrationFilePath,
+      })}
+      href={href}
+    >
+      {intl.formatMessage(messages.openViewFile)}
+    </ExternalLink>
+  );
+}
+
+/** The edit link of the registration file (PLAT-DATA-45, "Edit link"). */
+function EditFileLink({
+  href,
+  variant = "secondary",
+}: Readonly<{ href: string; variant?: "link" | "secondary" }>) {
+  const intl = useIntl();
+  return (
+    <ExternalLink
+      ariaLabel={intl.formatMessage(messages.registrationFileLinkName, {
+        label: intl.formatMessage(messages.openEditFile),
+        path: registrationFilePath,
+      })}
+      href={href}
+      variant={variant}
+    >
+      {intl.formatMessage(messages.openEditFile)}
+    </ExternalLink>
+  );
+}
+
 function EntryGuidance({
   entry,
   editLink,
-}: Readonly<{ editLink: string; entry: string }>) {
+  viewLink,
+}: Readonly<{ editLink: string; entry: string; viewLink: string | null }>) {
   const intl = useIntl();
   return (
     <Flex direction={{ default: "column" }} gap={{ default: "gapSm" }}>
@@ -189,16 +233,60 @@ function EntryGuidance({
         />
       </FlexItem>
       <FlexItem>
-        <ExternalLink
-          ariaLabel={intl.formatMessage(messages.externalLinkName, {
-            label: intl.formatMessage(messages.openEditFile),
-          })}
-          href={editLink}
-          variant="secondary"
+        <Flex
+          alignItems={{ default: "alignItemsCenter" }}
+          flexWrap={{ default: "wrap" }}
+          gap={{ default: "gapMd" }}
         >
-          {intl.formatMessage(messages.openEditFile)}
-        </ExternalLink>
+          {viewLink === null ? null : (
+            <FlexItem>
+              <ViewFileLink href={viewLink} />
+            </FlexItem>
+          )}
+          <FlexItem>
+            <EditFileLink href={editLink} />
+          </FlexItem>
+        </Flex>
       </FlexItem>
+    </Flex>
+  );
+}
+
+/**
+ * The registration file of a Verified registration (PLAT-DATA-45, "View
+ * link"; WEB-REPO-06): the path as text, the view link at the verified commit,
+ * and the edit link with the text that the owners change in that file. Each
+ * link is shown only when the guidance gives it.
+ */
+function VerifiedFileLinks({
+  editLink,
+  viewLink,
+}: Readonly<{ editLink: string | null; viewLink: string | null }>) {
+  if (viewLink === null) {
+    return null;
+  }
+  return (
+    <Flex
+      alignItems={{ default: "alignItemsBaseline" }}
+      flexWrap={{ default: "wrap" }}
+      gap={{ default: "gapSm" }}
+    >
+      <FlexItem>
+        <FormattedMessage
+          {...(editLink === null
+            ? messages.verifiedFile
+            : messages.verifiedFileOwnersChange)}
+          values={{ path: <code>{registrationFilePath}</code> }}
+        />
+      </FlexItem>
+      <FlexItem>
+        <ViewFileLink href={viewLink} />
+      </FlexItem>
+      {editLink === null ? null : (
+        <FlexItem>
+          <EditFileLink href={editLink} variant="link" />
+        </FlexItem>
+      )}
     </Flex>
   );
 }
@@ -232,7 +320,8 @@ export function RepositoryRegistrationGuidance({
 }>) {
   const intl = useIntl();
   const reason = repository.verificationReason;
-  const { editLink, entry, fileContent, kind, newFileLink } = guidance;
+  const { editLink, entry, fileContent, kind, newFileLink, viewLink } =
+    guidance;
 
   if (
     (kind === "add_file" || kind === "change_file") &&
@@ -259,7 +348,11 @@ export function RepositoryRegistrationGuidance({
             </FlexItem>
           ) : null}
           <FlexItem>
-            <EntryGuidance editLink={editLink} entry={entry} />
+            <EntryGuidance
+              editLink={editLink}
+              entry={entry}
+              viewLink={viewLink}
+            />
           </FlexItem>
           {reason === "InvalidRegistrationFile" ? (
             <FlexItem>
@@ -289,9 +382,13 @@ export function RepositoryRegistrationGuidance({
               <StepBody>
                 <FlexItem>
                   <ExternalLink
-                    ariaLabel={intl.formatMessage(messages.externalLinkName, {
-                      label: intl.formatMessage(messages.openNewFile),
-                    })}
+                    ariaLabel={intl.formatMessage(
+                      messages.registrationFileLinkName,
+                      {
+                        label: intl.formatMessage(messages.openNewFile),
+                        path: registrationFilePath,
+                      },
+                    )}
                     href={newFileLink}
                     variant="primary"
                   >
@@ -352,7 +449,11 @@ export function RepositoryRegistrationGuidance({
             <CollapsedSection
               toggleText={intl.formatMessage(messages.existingFileToggle)}
             >
-              <EntryGuidance editLink={editLink} entry={entry} />
+              <EntryGuidance
+                editLink={editLink}
+                entry={entry}
+                viewLink={viewLink}
+              />
             </CollapsedSection>
           </StackItem>
         ) : null}
@@ -419,6 +520,10 @@ export function RepositoryRegistrationGuidance({
                   : repository.verifiedCommitSha.slice(0, 12),
             })}
           </Content>
+          <VerifiedFileLinks
+            editLink={guidance.verifiedEditLink}
+            viewLink={guidance.verifiedViewLink}
+          />
         </>
       );
       break;

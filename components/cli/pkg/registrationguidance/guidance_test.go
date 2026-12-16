@@ -189,3 +189,91 @@ func TestTextBlocksAndObserveWording(t *testing.T) {
 		})
 	}
 }
+
+// goldenRepository returns the repository of the shared golden case name.
+func goldenRepository(t *testing.T, name string) Repository {
+	t.Helper()
+	for _, c := range loadGolden(t) {
+		if c.Name == name {
+			repo, err := Parse(c.Repository)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return repo
+		}
+	}
+	t.Fatalf("no golden case %s", name)
+	return Repository{}
+}
+
+// The view link of Change the file shows the file on the default branch, and
+// the text shows it with the edit link.
+// Verifies: PLAT-DATA-45.02, CLI-RVER-01
+func TestChangeFileShowsViewLinkWithEditLink(t *testing.T) {
+	repo := goldenRepository(t, "change-file-two-owners-branch-with-slash")
+	g := Build(repo, "maint-1")
+	if want := "https://github.com/acme/app/blob/release/2.x/.hypershell/registration.yaml"; g.ViewLink != want {
+		t.Errorf("view link = %q, want %q", g.ViewLink, want)
+	}
+	out := Text(repo, g)
+	if !strings.Contains(out, "\n"+g.ViewLink+"\n") || !strings.Contains(out, "\n"+g.EditLink+"\n") {
+		t.Errorf("text has no view link and edit link on their own lines:\n%s", out)
+	}
+}
+
+// AwaitingProof shows the view link with the edit link; RegistrationFileMissing
+// shows only the new-file link.
+// Verifies: PLAT-DATA-45.10, PLAT-DATA-45
+func TestAddFileShowsViewLinkOnlyForAwaitingProof(t *testing.T) {
+	repo := goldenRepository(t, "add-file-one-owner-from-registrant")
+	for reason, wantView := range map[string]bool{ReasonAwaitingProof: true, "RegistrationFileMissing": false} {
+		repo.VerificationReason = reason
+		g := Build(repo, "")
+		if g.Kind != KindAddFile {
+			t.Fatalf("%s: kind = %s", reason, g.Kind)
+		}
+		out := Text(repo, g)
+		if got := strings.Contains(out, "/blob/"); got != wantView {
+			t.Errorf("%s: view link shown = %t, want %t:\n%s", reason, got, wantView, out)
+		}
+		if !strings.Contains(out, "\n"+g.NewFileLink+"\n") {
+			t.Errorf("%s: no new-file link:\n%s", reason, out)
+		}
+	}
+}
+
+// A Verified registration links to the file at verified_commit_sha and to the
+// edit page on the default branch, where the owners change; without a 40-hex
+// commit it shows no link, and without a default branch only the view link.
+// Verifies: PLAT-DATA-45.10, CLI-RVER-01
+func TestVerifiedLinksToTheFileThatVerifiedIt(t *testing.T) {
+	repo := goldenRepository(t, "verified")
+	g := Build(repo, "user-a")
+	wantView := "https://github.com/acme/app/blob/0123456789abcdef0123456789abcdef01234567/.hypershell/registration.yaml"
+	wantEdit := "https://github.com/acme/app/edit/main/.hypershell/registration.yaml"
+	if g.ViewLink != wantView || g.OwnersEditLink != wantEdit || g.EditLink != "" {
+		t.Errorf("verified links = view %q, owners edit %q, edit %q", g.ViewLink, g.OwnersEditLink, g.EditLink)
+	}
+	out := Text(repo, g)
+	for _, want := range []string{"\n" + wantView + "\n", "\n" + wantEdit + "\n", "The owners change in the file .hypershell/registration.yaml"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("verified text has no %q:\n%s", want, out)
+		}
+	}
+
+	short := repo
+	short.VerifiedCommitSHA = "0123456"
+	if g := Build(short, "user-a"); g.ViewLink != "" || g.OwnersEditLink != "" {
+		t.Errorf("a short verified commit gives links: %+v", g)
+	}
+	noBranch := repo
+	noBranch.ForgeDefaultBranch = ""
+	if g := Build(noBranch, "user-a"); g.ViewLink != wantView || g.OwnersEditLink != "" {
+		t.Errorf("no default branch: view %q, owners edit %q", g.ViewLink, g.OwnersEditLink)
+	}
+	noName := repo
+	noName.ForgeFullName = ""
+	if g := Build(noName, "user-a"); g.ViewLink != "" || g.OwnersEditLink != "" {
+		t.Errorf("no forge_full_name gives links: %+v", g)
+	}
+}

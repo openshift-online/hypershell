@@ -43,8 +43,15 @@ type ProviderBinding struct {
 	// x-hypershell-import-commit-sha metadata of an import write, never from a
 	// request body. Empty for a resource created through the REST API.
 	SourceCommitSha *string `protobuf:"bytes,9,opt,name=source_commit_sha,json=sourceCommitSha,proto3,oneof" json:"source_commit_sha,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// source_path is the path, relative to the repository root, of the file that
+	// declared the resource at source_commit_sha (data-model.spec.md PLAT-DATA-11,
+	// "Source path"). Read-only: the API server sets it only from the source_path of
+	// an import create or update, never from a REST body. Empty for a resource
+	// created through the REST API and for an imported resource that no file of the
+	// repository declares (a remote base or a generator).
+	SourcePath    *string `protobuf:"bytes,10,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ProviderBinding) Reset() {
@@ -136,6 +143,13 @@ func (x *ProviderBinding) GetStatus() string {
 func (x *ProviderBinding) GetSourceCommitSha() string {
 	if x != nil && x.SourceCommitSha != nil {
 		return *x.SourceCommitSha
+	}
+	return ""
+}
+
+func (x *ProviderBinding) GetSourcePath() string {
+	if x != nil && x.SourcePath != nil {
+		return *x.SourcePath
 	}
 	return ""
 }
@@ -236,8 +250,12 @@ type CreateProviderBindingRequest struct {
 	SecretSourceId  *string                `protobuf:"bytes,4,opt,name=secret_source_id,json=secretSourceId,proto3,oneof" json:"secret_source_id,omitempty"`
 	RefreshStrategy *string                `protobuf:"bytes,5,opt,name=refresh_strategy,json=refreshStrategy,proto3,oneof" json:"refresh_strategy,omitempty"`
 	RepositoryId    *string                `protobuf:"bytes,6,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// source_path is the repository-relative path of the file that declared the
+	// resource (data-model.spec.md PLAT-DATA-11, "Source path"). The API server
+	// stores it only for an import write and ignores it on any other write.
+	SourcePath    *string `protobuf:"bytes,7,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateProviderBindingRequest) Reset() {
@@ -312,6 +330,13 @@ func (x *CreateProviderBindingRequest) GetRepositoryId() string {
 	return ""
 }
 
+func (x *CreateProviderBindingRequest) GetSourcePath() string {
+	if x != nil && x.SourcePath != nil {
+		return *x.SourcePath
+	}
+	return ""
+}
+
 type CreateProviderBindingResponse struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	ProviderBinding *ProviderBinding       `protobuf:"bytes,1,opt,name=provider_binding,json=providerBinding,proto3" json:"provider_binding,omitempty"`
@@ -362,8 +387,12 @@ type UpdateProviderBindingRequest struct {
 	Name            *string                `protobuf:"bytes,2,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	SecretSourceId  *string                `protobuf:"bytes,3,opt,name=secret_source_id,json=secretSourceId,proto3,oneof" json:"secret_source_id,omitempty"`
 	RefreshStrategy *string                `protobuf:"bytes,4,opt,name=refresh_strategy,json=refreshStrategy,proto3,oneof" json:"refresh_strategy,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// source_path is the repository-relative path of the file that declared the
+	// resource (data-model.spec.md PLAT-DATA-11, "Source path"). The API server
+	// stores it only for an import write and ignores it on any other write.
+	SourcePath    *string `protobuf:"bytes,5,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UpdateProviderBindingRequest) Reset() {
@@ -420,6 +449,13 @@ func (x *UpdateProviderBindingRequest) GetSecretSourceId() string {
 func (x *UpdateProviderBindingRequest) GetRefreshStrategy() string {
 	if x != nil && x.RefreshStrategy != nil {
 		return *x.RefreshStrategy
+	}
+	return ""
+}
+
+func (x *UpdateProviderBindingRequest) GetSourcePath() string {
+	if x != nil && x.SourcePath != nil {
+		return *x.SourcePath
 	}
 	return ""
 }
@@ -752,7 +788,7 @@ var File_hypershell_v1_provider_bindings_proto protoreflect.FileDescriptor
 
 const file_hypershell_v1_provider_bindings_proto_rawDesc = "" +
 	"\n" +
-	"%hypershell/v1/provider_bindings.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\xe2\x03\n" +
+	"%hypershell/v1/provider_bindings.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\x98\x04\n" +
 	"\x0fProviderBinding\x12:\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12!\n" +
@@ -762,36 +798,46 @@ const file_hypershell_v1_provider_bindings_proto_rawDesc = "" +
 	"\x10refresh_strategy\x18\x06 \x01(\tH\x01R\x0frefreshStrategy\x88\x01\x01\x12(\n" +
 	"\rrepository_id\x18\a \x01(\tH\x02R\frepositoryId\x88\x01\x01\x12\x1b\n" +
 	"\x06status\x18\b \x01(\tH\x03R\x06status\x88\x01\x01\x12/\n" +
-	"\x11source_commit_sha\x18\t \x01(\tH\x04R\x0fsourceCommitSha\x88\x01\x01B\x13\n" +
+	"\x11source_commit_sha\x18\t \x01(\tH\x04R\x0fsourceCommitSha\x88\x01\x01\x12$\n" +
+	"\vsource_path\x18\n" +
+	" \x01(\tH\x05R\n" +
+	"sourcePath\x88\x01\x01B\x13\n" +
 	"\x11_secret_source_idB\x13\n" +
 	"\x11_refresh_strategyB\x10\n" +
 	"\x0e_repository_idB\t\n" +
 	"\a_statusB\x14\n" +
-	"\x12_source_commit_sha\"+\n" +
+	"\x12_source_commit_shaB\x0e\n" +
+	"\f_source_path\"+\n" +
 	"\x19GetProviderBindingRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"g\n" +
 	"\x1aGetProviderBindingResponse\x12I\n" +
-	"\x10provider_binding\x18\x01 \x01(\v2\x1e.hypershell.v1.ProviderBindingR\x0fproviderBinding\"\xc4\x02\n" +
+	"\x10provider_binding\x18\x01 \x01(\v2\x1e.hypershell.v1.ProviderBindingR\x0fproviderBinding\"\xfa\x02\n" +
 	"\x1cCreateProviderBindingRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12!\n" +
 	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12(\n" +
 	"\x10provider_spec_id\x18\x03 \x01(\tR\x0eproviderSpecId\x12-\n" +
 	"\x10secret_source_id\x18\x04 \x01(\tH\x00R\x0esecretSourceId\x88\x01\x01\x12.\n" +
 	"\x10refresh_strategy\x18\x05 \x01(\tH\x01R\x0frefreshStrategy\x88\x01\x01\x12(\n" +
-	"\rrepository_id\x18\x06 \x01(\tH\x02R\frepositoryId\x88\x01\x01B\x13\n" +
+	"\rrepository_id\x18\x06 \x01(\tH\x02R\frepositoryId\x88\x01\x01\x12$\n" +
+	"\vsource_path\x18\a \x01(\tH\x03R\n" +
+	"sourcePath\x88\x01\x01B\x13\n" +
 	"\x11_secret_source_idB\x13\n" +
 	"\x11_refresh_strategyB\x10\n" +
-	"\x0e_repository_id\"j\n" +
+	"\x0e_repository_idB\x0e\n" +
+	"\f_source_path\"j\n" +
 	"\x1dCreateProviderBindingResponse\x12I\n" +
-	"\x10provider_binding\x18\x01 \x01(\v2\x1e.hypershell.v1.ProviderBindingR\x0fproviderBinding\"\xd9\x01\n" +
+	"\x10provider_binding\x18\x01 \x01(\v2\x1e.hypershell.v1.ProviderBindingR\x0fproviderBinding\"\x8f\x02\n" +
 	"\x1cUpdateProviderBindingRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01\x12-\n" +
 	"\x10secret_source_id\x18\x03 \x01(\tH\x01R\x0esecretSourceId\x88\x01\x01\x12.\n" +
-	"\x10refresh_strategy\x18\x04 \x01(\tH\x02R\x0frefreshStrategy\x88\x01\x01B\a\n" +
+	"\x10refresh_strategy\x18\x04 \x01(\tH\x02R\x0frefreshStrategy\x88\x01\x01\x12$\n" +
+	"\vsource_path\x18\x05 \x01(\tH\x03R\n" +
+	"sourcePath\x88\x01\x01B\a\n" +
 	"\x05_nameB\x13\n" +
 	"\x11_secret_source_idB\x13\n" +
-	"\x11_refresh_strategy\"j\n" +
+	"\x11_refresh_strategyB\x0e\n" +
+	"\f_source_path\"j\n" +
 	"\x1dUpdateProviderBindingResponse\x12I\n" +
 	"\x10provider_binding\x18\x01 \x01(\v2\x1e.hypershell.v1.ProviderBindingR\x0fproviderBinding\".\n" +
 	"\x1cDeleteProviderBindingRequest\x12\x0e\n" +

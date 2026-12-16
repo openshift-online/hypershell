@@ -15,6 +15,7 @@ Name | Type | Description | Notes
 **Model** | **string** | Model alias for LLM inference within the agent workspace |
 **RepositoryId** | Pointer to **string** | Repository that owns this resource through the control-plane .hypershell import. Null for resources created directly through the REST API or hsctl apply. Set server-side; read-only in the client contract. | [optional] [readonly]
 **SourceCommitSha** | Pointer to **NullableString** | The 40-hex commit from which the declarative .hypershell import last created or changed this resource (PLAT-DATA-11, \&quot;Source commit\&quot;). Null for a resource created directly through the REST API or hsctl apply. Set server-side from the import metadata only; read-only in the client contract. | [optional] [readonly]
+**SourcePath** | Pointer to **NullableString** | The path, relative to the repository root, of the file that declared this resource at source_commit_sha (PLAT-DATA-11, \&quot;Source path\&quot;). Empty for an imported resource that no file of the repository declares (a remote base or a generator), and null for a resource created directly through the REST API or hsctl apply. Set server-side only by an import write; read-only in the client contract. A REST value is ignored. | [optional] [readonly]
 
 ## Methods
 
@@ -305,5 +306,40 @@ HasSourceCommitSha returns a boolean if a field has been set.
 `func (o *InferenceRoute) UnsetSourceCommitSha()`
 
 UnsetSourceCommitSha ensures that no value is present for SourceCommitSha, not even an explicit nil
+### GetSourcePath
+
+`func (o *InferenceRoute) GetSourcePath() string`
+
+GetSourcePath returns the SourcePath field if non-nil, zero value otherwise.
+
+### GetSourcePathOk
+
+`func (o *InferenceRoute) GetSourcePathOk() (*string, bool)`
+
+GetSourcePathOk returns a tuple with the SourcePath field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetSourcePath
+
+`func (o *InferenceRoute) SetSourcePath(v string)`
+
+SetSourcePath sets SourcePath field to given value.
+
+### HasSourcePath
+
+`func (o *InferenceRoute) HasSourcePath() bool`
+
+HasSourcePath returns a boolean if a field has been set.
+
+### SetSourcePathNil
+
+`func (o *InferenceRoute) SetSourcePathNil(b bool)`
+
+ SetSourcePathNil sets the value for SourcePath to be an explicit nil
+
+### UnsetSourcePath
+`func (o *InferenceRoute) UnsetSourcePath()`
+
+UnsetSourcePath ensures that no value is present for SourcePath, not even an explicit nil
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)

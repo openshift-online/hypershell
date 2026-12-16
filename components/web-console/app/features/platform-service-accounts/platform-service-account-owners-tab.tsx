@@ -38,6 +38,7 @@ import {
   RemovePlatformServiceAccountOwnerDialog,
 } from "./platform-service-account-owner-dialogs";
 import { platformServiceAccountOwnerMessages as messages } from "./platform-service-account-owner-messages";
+import { PlatformServiceAccountSourceFile } from "./platform-service-account-source-file";
 import { platformServiceAccountListMessages as listMessages } from "./platform-service-accounts-list-messages";
 import { platformServiceAccountsMessages as sharedMessages } from "./platform-service-accounts-messages";
 import { usePlatformServiceAccountOwners } from "./use-platform-service-account-detail";
@@ -196,6 +197,9 @@ export function PlatformServiceAccountOwnersTab({
             {intl.formatMessage(messages.title)}
           </Title>
           <Content component="p">{description}</Content>
+          {repositoryManaged ? (
+            <PlatformServiceAccountSourceFile account={account} />
+          ) : null}
         </FlexItem>
         <FlexItem>
           <ResourceRefreshButton

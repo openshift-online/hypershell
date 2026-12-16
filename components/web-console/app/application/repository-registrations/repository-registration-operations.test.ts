@@ -1,9 +1,9 @@
+import { encodeForgeComponent } from "@openshift-online/hypershell-gateway-management-ui";
 import { describe, expect, it, vi } from "vitest";
 
 import {
   buildRegistrationGuidance,
   canRequestVerification,
-  encodeGuidanceComponent,
   yamlDoubleQuoted,
 } from "./registration-guidance";
 import { createRepositoryRegistrationOperations } from "./repository-registration-operations";
@@ -34,6 +34,7 @@ const repository: RepositoryRegistration = {
   forgeRepositoryId: "123456789",
   id: "r1",
   importAllowed: false,
+  importPath: "",
   importSource: "none",
   instanceUrl: "https://api.hyp0.infra.hypershell.app",
   lastCheckedAt: "2026-12-01T00:00:05Z",
@@ -590,7 +591,83 @@ describe("repository registration helpers", () => {
   // Verifies: PLAT-DATA-45
   it("quotes and encodes guidance values", () => {
     expect(yamlDoubleQuoted('a"b\\c\u2028')).toBe('"a\\"b\\\\c\\u2028"');
-    expect(encodeGuidanceComponent("a b/\u00e9~")).toBe("a%20b%2F%C3%A9~");
+    expect(encodeForgeComponent("a b/\u00e9~")).toBe("a%20b%2F%C3%A9~");
+  });
+
+  // Verifies: WEB-REPO-06.08, PLAT-DATA-45.02
+  it("gives the view link with each edit link of Change the file", () => {
+    const guidance = buildRegistrationGuidance(
+      {
+        ...repository,
+        forgeDefaultBranch: "release/2.x",
+        owners: ["maint-1", "maint-2"],
+        verificationReason: "RegistrationEntryMismatch",
+        verificationState: "Unverified",
+      },
+      "maint-1",
+    );
+    expect(guidance.kind).toBe("change_file");
+    expect(guidance.viewLink).toBe(
+      "https://github.com/acme/app/blob/release/2.x/.hypershell/registration.yaml",
+    );
+    expect(guidance.editLink).toBe(
+      "https://github.com/acme/app/edit/release/2.x/.hypershell/registration.yaml",
+    );
+    expect(guidance.verifiedViewLink).toBeNull();
+    expect(guidance.verifiedEditLink).toBeNull();
+  });
+
+  // Verifies: WEB-REPO-06.08, PLAT-DATA-45.10
+  it("links a verified registration to the file that verified it", () => {
+    const sha = "4f2c9e1b7a3d5c6e8f9a0b1c2d3e4f5a6b7c8d9e";
+    const verified = {
+      ...repository,
+      owners: ["maint-1"],
+      verificationReason: "Verified",
+      verificationState: "Verified",
+      verifiedCommitSha: sha,
+    };
+    const guidance = buildRegistrationGuidance(verified, "maint-1");
+    expect(guidance.kind).toBe("verified");
+    expect(guidance.verifiedViewLink).toBe(
+      `https://github.com/acme/app/blob/${sha}/.hypershell/registration.yaml`,
+    );
+    expect(guidance.verifiedEditLink).toBe(
+      "https://github.com/acme/app/edit/main/.hypershell/registration.yaml",
+    );
+    expect(guidance.editLink).toBeNull();
+    expect(guidance.newFileLink).toBeNull();
+    expect(guidance.viewLink).toBeNull();
+
+    const noBranch = buildRegistrationGuidance(
+      { ...verified, forgeDefaultBranch: "" },
+      "maint-1",
+    );
+    expect(noBranch.verifiedViewLink).toBe(guidance.verifiedViewLink);
+    expect(noBranch.verifiedEditLink).toBeNull();
+
+    const noCommit = buildRegistrationGuidance(
+      { ...verified, verifiedCommitSha: "4f2c9e1" },
+      "maint-1",
+    );
+    expect(noCommit.verifiedViewLink).toBeNull();
+    expect(noCommit.verifiedEditLink).toBeNull();
+  });
+
+  // Verifies: WEB-REPO-06.08, PLAT-DATA-45.10
+  it("gives no view link to the kinds without the file", () => {
+    for (const input of [
+      { ...repository, verificationState: "Superseded" },
+      { ...repository, instanceUrl: "" },
+      { ...repository, verificationReason: "RepositoryNotPublic" },
+      { ...repository, challenge: "" },
+      { ...repository, forgeDefaultBranch: "" },
+    ]) {
+      const guidance = buildRegistrationGuidance(input, "user-a");
+      expect(guidance.viewLink).toBeNull();
+      expect(guidance.verifiedViewLink).toBeNull();
+      expect(guidance.verifiedEditLink).toBeNull();
+    }
   });
 
   // Verifies: WEB-REPO-06

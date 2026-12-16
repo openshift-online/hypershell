@@ -54,6 +54,7 @@ import {
   type PlatformServiceAccountGatewaysPagingChangeReason,
 } from "./platform-service-account-gateways-tab";
 import { PlatformServiceAccountOwnersTab } from "./platform-service-account-owners-tab";
+import { PlatformServiceAccountSourceFile } from "./platform-service-account-source-file";
 import {
   PlatformServiceAccountStatus,
   platformServiceAccountPendingChange,
@@ -65,7 +66,10 @@ import {
   type PlatformServiceAccountGatewaysPaging,
 } from "./platform-service-account-url-state";
 import { platformServiceAccountsMessages as sharedMessages } from "./platform-service-accounts-messages";
-import { usePlatformServiceAccountDetail } from "./use-platform-service-account-detail";
+import {
+  PlatformServiceAccountSourceLinksContext,
+  usePlatformServiceAccountDetail,
+} from "./use-platform-service-account-detail";
 
 export interface PlatformServiceAccountDetailPageProps {
   accountId: string;
@@ -229,6 +233,7 @@ function RepositoryAlert({ account }: { account: PlatformServiceAccount }) {
               ),
             })
           : intl.formatMessage(messages.repositoryAlertUnknownBody)}
+        <PlatformServiceAccountSourceFile account={account} />
       </Alert>
     </StackItem>
   );
@@ -451,7 +456,7 @@ function LoadedDetailPage({
   };
 
   return (
-    <>
+    <PlatformServiceAccountSourceLinksContext value={true}>
       <PageSection
         data-page-region="header"
         hasBodyWrapper={false}
@@ -580,7 +585,7 @@ function LoadedDetailPage({
         onDeleted={onDeleted}
         request={request}
       />
-    </>
+    </PlatformServiceAccountSourceLinksContext>
   );
 }
 

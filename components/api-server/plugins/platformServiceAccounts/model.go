@@ -43,7 +43,13 @@ type PlatformServiceAccount struct {
 	// It is read-only: set server-side only from the import metadata
 	// (x-hypershell-import-commit-sha), never from a client body, and nil for a
 	// REST-created account. A change of it alone does not increment Generation.
-	SourceCommitSha    *string    `json:"source_commit_sha" gorm:"column:source_commit_sha"`
+	SourceCommitSha *string `json:"source_commit_sha" gorm:"column:source_commit_sha"`
+	// SourcePath is the repository-relative path of the file that declared this
+	// resource at SourceCommitSha (PLAT-DATA-11, "Source path"). It is read-only:
+	// set server-side only from the source_path of an import write, never from a
+	// client body; empty when no file of the repository declared it, and nil for a
+	// resource created directly through the REST API or hsctl apply.
+	SourcePath         *string    `json:"source_path" gorm:"column:source_path"`
 	KeycloakClientID   string     `json:"client_id" gorm:"not null;uniqueIndex"`
 	KeycloakClientUUID string     `json:"-" gorm:"column:keycloak_client_uuid"`
 	Subject            string     `json:"subject"`
