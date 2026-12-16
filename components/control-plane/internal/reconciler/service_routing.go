@@ -147,7 +147,43 @@ func (r *GatewayReconciler) resolveServiceRouting(ctx context.Context, gw *pb.Ga
 	}
 }
 
-// deferServiceRouting reports a deferred change: exposure unavailable with
+// refreshCutoverRecord re-reads the routing record and cutover phase from
+// the API before a full provisioning pass renders values while a cutover is
+// requested or switching and the record is not known to be disabled. A lost
+// reply after the API committed disabled with switching leaves the event's
+// record legacy; rendering from it would turn routing back on
+// (OSG-SVXT-01.02, OSG-SVXT-02.04). cutoverErr is the error of this
+// reconcile's cutover step: while it failed and the API still shows no
+// disabled record, the switching report may yet commit, so the pass is
+// deferred. A failed re-read defers the pass as well.
+func (r *GatewayReconciler) refreshCutoverRecord(ctx context.Context, gatewayID string, gw *pb.Gateway, cutoverErr error) error {
+	if !servicerouting.Active(cutoverState(gw)) || recordDisabled(gw.GatewayServiceRouting) {
+		return nil
+	}
+	resp, err := r.gatewayServiceClient().GetGateway(ctx, &pb.GetGatewayRequest{Id: gatewayID})
+	if err != nil {
+		return errors.Join(errServiceRoutingUnknown, fmt.Errorf("re-read routing record of gateway %s: %w", gatewayID, err))
+	}
+	fresh := resp.GetGateway()
+	if fresh == nil {
+		return fmt.Errorf("re-read routing record of gateway %s: %w", gatewayID, errServiceRoutingUnknown)
+	}
+	gw.GatewayServiceRouting = fresh.GatewayServiceRouting
+	gw.ServiceRoutingCutoverPhase = fresh.GetServiceRoutingCutoverPhase()
+	if recordDisabled(gw.GatewayServiceRouting) {
+		return nil
+	}
+	if cutoverErr != nil && servicerouting.Active(cutoverState(gw)) {
+		return errors.Join(errServiceRoutingUnknown, fmt.Errorf("cutover step of gateway %s did not complete: %w", gatewayID, cutoverErr))
+	}
+	return nil
+}
+
+func recordDisabled(record *string) bool {
+	return record != nil && *record == servicerouting.RecordDisabled
+}
+
+// deferServiceRouting reports a deferred change:exposure unavailable with
 // service_routing_state_unknown and a gateway condition. The caller returns
 // the retryable error so the queue retries with bounded, jittered backoff;
 // nothing is applied and observed_generation is not advanced.

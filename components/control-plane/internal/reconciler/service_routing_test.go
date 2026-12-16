@@ -6,6 +6,10 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	"testing"
 
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/helm"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/servicerouting"
@@ -226,6 +230,86 @@ func TestInterruptedInstallRouting(t *testing.T) {
 		}
 	}
 }
+
+// lostReplyGatewayClient loses the reply of every cutover report although
+// the API may have committed it, and serves the API's current record.
+type lostReplyGatewayClient struct {
+	*applyRecordingGatewayClient
+	current *pb.Gateway
+	getErr  error
+	gets    int
+}
+
+func (c *lostReplyGatewayClient) ReportServiceRouting(ctx context.Context, req *pb.ReportServiceRoutingRequest, opts ...grpc.CallOption) (*pb.ReportServiceRoutingResponse, error) {
+	if req.GetCutoverPhase() != "" {
+		c.routingReports = append(c.routingReports, req)
+		return nil, status.Error(codes.DeadlineExceeded, "reply lost")
+	}
+	return c.applyRecordingGatewayClient.ReportServiceRouting(ctx, req, opts...)
+}
+
+func (c *lostReplyGatewayClient) GetGateway(context.Context, *pb.GetGatewayRequest, ...grpc.CallOption) (*pb.GetGatewayResponse, error) {
+	c.gets++
+	if c.getErr != nil {
+		return nil, c.getErr
+	}
+	return &pb.GetGatewayResponse{Gateway: c.current}, nil
+}
+
+// A requested cutover whose switching reply was lost: the API may hold
+// disabled with switching while the event still says legacy. The full
+// provisioning pass re-reads the record and never renders true from the
+// stale event; it renders false for a committed disabled record and defers
+// while the outcome is unknown.
+// Verifies: OSG-SVXT-01.02, OSG-SVXT-02.04
+func TestLostCutoverReplyNeverRendersRoutingOn(t *testing.T) {
+	legacy, disabled := servicerouting.RecordLegacy, servicerouting.RecordDisabled
+	for _, tc := range []struct {
+		name    string
+		current *pb.Gateway
+		getErr  error
+		// want is the single decision expected; nil means deferred.
+		want *bool
+	}{
+		{"API committed disabled with switching", &pb.Gateway{GatewayServiceRouting: &disabled, ServiceRoutingCutoverPhase: servicerouting.PhaseSwitching}, nil, ptrBool(false)},
+		{"API still requested", &pb.Gateway{GatewayServiceRouting: &legacy, ServiceRoutingCutoverPhase: servicerouting.PhaseRequested}, nil, nil},
+		{"API unreadable", nil, errors.New("api unavailable"), nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, recorder := newRolloutReconciler(t, "gw-lost", hashOf(t, "700m"), "700m")
+			client := &lostReplyGatewayClient{applyRecordingGatewayClient: recorder, current: tc.current, getErr: tc.getErr}
+			r.gatewayClientOverride = client
+			h := &fakeRoutingHelm{release: deployedWithRouting(true)}
+			r.serviceRoutingHelmOverride = h
+			event := runningGatewayEvent("gw-lost")
+			mode := managedWorkspaceMode
+			event.Resource.WorkspaceMode = &mode
+			event.Resource.GatewayServiceRouting = &legacy
+			event.Resource.ServiceRoutingCutoverPhase = servicerouting.PhaseRequested
+			event.Resource.Generation = 2
+			err := r.Handle(context.Background(), event)
+			for _, d := range h.decisions {
+				if d.render {
+					t.Fatalf("decisions %+v: rendered true after a lost cutover reply", h.decisions)
+				}
+			}
+			if client.gets == 0 {
+				t.Fatal("the record was not re-read before rendering")
+			}
+			if tc.want == nil {
+				if err == nil || errors.Is(err, errReachedApply) || len(h.decisions) != 0 || h.upgrades != 0 {
+					t.Fatalf("want a deferral, got err=%v decisions=%+v upgrades=%d", err, h.decisions, h.upgrades)
+				}
+				return
+			}
+			if !errors.Is(err, errReachedApply) || len(h.decisions) != 1 || h.decisions[0].render != *tc.want {
+				t.Fatalf("err=%v decisions=%+v, want a single %v", err, h.decisions, *tc.want)
+			}
+		})
+	}
+}
+
+func ptrBool(b bool) *bool { return &b }
 
 // releaseWithStatus is a legacy gateway release whose newest revision has
 // status and explicit routing value routing.
