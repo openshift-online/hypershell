@@ -60,6 +60,9 @@ func renderTerm(b *strings.Builder, args *[]any, t SearchTerm, columns map[strin
 	if !ok {
 		return fmt.Errorf("search field %q has no column", t.Field)
 	}
+	if len(t.Values) == 0 {
+		return fmt.Errorf("search field %q has no value", t.Field)
+	}
 	switch t.Op {
 	case "=":
 		b.WriteString("(" + col + " = ?)")
