@@ -729,7 +729,17 @@ Keycloak; and Keycloak to the Red Hat SSO broker. The deployment documentation
 SHALL list each hop with its negotiated group and certificate signature
 algorithm reported separately, and SHALL list each plaintext boundary, including
 the final hop from the supervisor to the workload port inside the sandbox pod.
-An unsupported required hop blocks rollout.
+An unsupported required hop blocks rollout except as specified below.
+
+For hyp0, hyp0-spoke0, hyp0-spoke1 and hyp0-spoke2 only, the
+[approved shared broker exception](https://github.com/openshift-online/hypershell/issues/1435#issuecomment-7786618127)
+permits classical X25519 on the existing Keycloak connections to
+login.infra.hypershell.app and from that broker to auth.redhat.com.
+Both connections SHALL still use TLS 1.3 and verify the peer. The deployment
+record SHALL identify the existing HTTP boundary from the shared edge router
+to the broker and SHALL disclose that sign-in lacks end-to-end hybrid protection.
+The exception SHALL NOT extend to OAuth2 Proxy connections to hyp0 Keycloak
+or any other hop. All OSG-SVCX-12 identity checks remain required.
 
 The application Gateway SHALL reject a client that offers only classical key
 exchange, and SHALL require hybrid key exchange on its supervisor connections
