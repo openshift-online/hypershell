@@ -3,6 +3,7 @@ package apps
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"regexp"
 	"time"
 
@@ -22,6 +23,61 @@ func (c *controller) isEnabled(name string) bool {
 
 var gatewayNamespace = regexp.MustCompile("^openshell-[0-9a-f]{16}$")
 
+// fleetResync is the interval between fleet lists. Tests shorten it.
+var fleetResync = 8 * time.Second
+
+const fleetPageSize = 100
+
+// listFleet pages through the gateways of this cluster. It returns every
+// gateway read and whether the list is complete: every page was read, the
+// total stayed the same on each page, no gateway appeared twice and the
+// number read equals the total. Offset paging skips or repeats a gateway
+// when the set changes between page reads; a partial list never justifies a
+// withdrawal or deletion (OSG-SVCX-18).
+func listFleet(ctx context.Context, client pb.GatewayServiceClient, clusterID string) ([]*pb.Gateway, bool) {
+	var items []*pb.Gateway
+	seen := map[string]bool{}
+	consistent := true
+	total := int32(-1)
+	for page := int32(1); ctx.Err() == nil; page++ {
+		call, cancel := context.WithTimeout(ctx, 8*time.Second)
+		list, err := client.ListGateways(call, &pb.ListGatewaysRequest{Page: page, Size: fleetPageSize, ClusterId: &clusterID})
+		cancel()
+		if err != nil {
+			slog.WarnContext(ctx, "List gateways for service exposure failed", "page", page, "error", err)
+			return items, false
+		}
+		switch md := list.GetMetadata(); {
+		case md == nil:
+			consistent = false
+		case total >= 0 && md.GetTotal() != total:
+			consistent = false
+		default:
+			total = md.GetTotal()
+		}
+		for _, gw := range list.Items {
+			key := gw.GetMetadata().GetId()
+			if key == "" {
+				key = gw.GetNamespace()
+			}
+			if seen[key] {
+				consistent = false
+				continue
+			}
+			seen[key] = true
+			items = append(items, gw)
+		}
+		if len(list.Items) < fleetPageSize {
+			complete := consistent && total >= 0 && int32(len(items)) == total
+			if !complete {
+				slog.WarnContext(ctx, "Gateway list changed while paging; it is treated as partial", "read", len(items), "total", total)
+			}
+			return items, complete
+		}
+	}
+	return items, false
+}
+
 func (c *controller) fleet(ctx context.Context, d dynamic.Interface, conn grpc.ClientConnInterface, clusterID string, admin *keycloak.Client, cfg Config, keys oidc.KeySet, in *ingress) {
 	client := pb.NewGatewayServiceClient(conn)
 	children := map[string]context.CancelFunc{}
@@ -29,67 +85,64 @@ func (c *controller) fleet(ctx context.Context, d dynamic.Interface, conn grpc.C
 	for _, g := range cfg.Gateways {
 		pinned[g.GatewayNamespace] = true
 	}
-	tick := time.NewTicker(8 * time.Second)
+	tick := time.NewTicker(fleetResync)
 	defer tick.Stop()
+	// previous holds the gateways of the last complete list. A gateway is
+	// treated as deleted only when two consecutive complete lists miss it:
+	// offset paging skips an item when one is deleted from an earlier page
+	// and another created between page reads, with an unchanged total.
+	var previous map[string]bool
 	for {
 		live := map[string]bool{}
-		complete := false
-		for page := int32(1); ; page++ {
-			call, cancel := context.WithTimeout(ctx, 8*time.Second)
-			list, err := client.ListGateways(call, &pb.ListGatewaysRequest{Page: page, Size: 100, ClusterId: &clusterID})
-			cancel()
-			if err != nil {
-				slog.WarnContext(ctx, "List gateways for service discovery failed", "error", err)
-				break
+		gateways, complete := listFleet(ctx, client, clusterID)
+		for _, gw := range gateways {
+			ns := gw.GetNamespace()
+			if gw.ClusterId != clusterID || pinned[ns] {
+				continue
 			}
-			for _, gw := range list.Items {
-				ns := gw.GetNamespace()
-				if gw.ClusterId != clusterID || pinned[ns] {
-					continue
-				}
-				g, ok := discoveryGateway(ns, gw.GetWorkspaceMode())
-				if !ok {
-					continue
-				}
-				live[ns] = true
-				c.mu.Lock()
-				if c.records != nil {
-					c.records[g.Name] = recordOf(gw)
-				}
-				c.mu.Unlock()
-				if children[ns] != nil {
-					continue
-				}
-				child, stop := context.WithCancel(ctx)
-				children[ns] = stop
-				go c.sync(child, conn, g)
-				go c.manage(child, d, admin, cfg, g, keys)
-				if in != nil {
-					go c.routes(child, in, g)
-				}
+			g, ok := discoveryGateway(ns, gw.GetWorkspaceMode())
+			if !ok {
+				continue
 			}
-			if len(list.Items) < 100 {
-				complete = true
-				break
+			live[ns] = true
+			c.mu.Lock()
+			if c.records != nil {
+				c.records[g.Name] = recordOf(gw)
+			}
+			c.mu.Unlock()
+			if children[ns] != nil {
+				continue
+			}
+			child, stop := context.WithCancel(ctx)
+			children[ns] = stop
+			go c.sync(child, conn, g)
+			go c.manage(child, d, admin, cfg, g, keys)
+			if in != nil {
+				go c.routes(child, in, g)
 			}
 		}
-		if complete {
+		if complete && previous != nil {
+			keep := maps.Clone(live)
+			maps.Copy(keep, previous)
 			for ns, stop := range children {
-				if !live[ns] {
+				if !keep[ns] {
 					stop()
 					delete(children, ns)
 				}
 			}
 			// Withdraw the application Gateway objects of deleted gateways,
-			// routes first, only after a complete list (OSG-SVCX-18).
+			// routes first, only after complete lists (OSG-SVCX-18).
 			if in != nil {
-				if err := in.cleanup(ctx, live); err != nil {
+				if err := in.cleanup(ctx, keep); err != nil {
 					slog.WarnContext(ctx, "Could not clean up application routes", "error", err)
 				}
 			}
-			if err := cleanupClients(ctx, c.kube, admin, cfg.SystemNamespace, live); err != nil {
+			if err := cleanupClients(ctx, c.kube, admin, cfg.SystemNamespace, keep); err != nil {
 				slog.WarnContext(ctx, "Application client cleanup will retry", "error", err)
 			}
+		}
+		if complete {
+			previous = live
 		}
 		select {
 		case <-ctx.Done():
@@ -190,7 +243,7 @@ func (c *controller) manage(ctx context.Context, d dynamic.Interface, admin *key
 				c.reindexLocked(now)
 				c.mu.Unlock()
 				if err := removeProxy(ctx, d, admin, g); err != nil {
-					slog.WarnContext(ctx, "Could not remove service proxy", "gateway", g.Name)
+					slog.WarnContext(ctx, "Could not remove service proxy", "gateway", g.Name, "error", redactError(err))
 					continue
 				}
 				cleaned = true

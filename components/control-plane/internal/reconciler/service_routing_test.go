@@ -6,6 +6,10 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	"testing"
 
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/helm"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/servicerouting"
@@ -224,5 +228,168 @@ func TestInterruptedInstallRouting(t *testing.T) {
 		if err != nil || got != (record != nil) {
 			t.Fatalf("render=%v err=%v", got, err)
 		}
+	}
+}
+
+// lostReplyGatewayClient loses the reply of every cutover report although
+// the API may have committed it, and serves the API's current record.
+type lostReplyGatewayClient struct {
+	*applyRecordingGatewayClient
+	current *pb.Gateway
+	getErr  error
+	gets    int
+}
+
+func (c *lostReplyGatewayClient) ReportServiceRouting(ctx context.Context, req *pb.ReportServiceRoutingRequest, opts ...grpc.CallOption) (*pb.ReportServiceRoutingResponse, error) {
+	if req.GetCutoverPhase() != "" {
+		c.routingReports = append(c.routingReports, req)
+		return nil, status.Error(codes.DeadlineExceeded, "reply lost")
+	}
+	return c.applyRecordingGatewayClient.ReportServiceRouting(ctx, req, opts...)
+}
+
+func (c *lostReplyGatewayClient) GetGateway(context.Context, *pb.GetGatewayRequest, ...grpc.CallOption) (*pb.GetGatewayResponse, error) {
+	c.gets++
+	if c.getErr != nil {
+		return nil, c.getErr
+	}
+	return &pb.GetGatewayResponse{Gateway: c.current}, nil
+}
+
+// A requested cutover whose switching reply was lost: the API may hold
+// disabled with switching while the event still says legacy. The full
+// provisioning pass re-reads the record and never renders true from the
+// stale event; it renders false for a committed disabled record and defers
+// while the outcome is unknown.
+// Verifies: OSG-SVXT-01.02, OSG-SVXT-02.04
+func TestLostCutoverReplyNeverRendersRoutingOn(t *testing.T) {
+	legacy, disabled := servicerouting.RecordLegacy, servicerouting.RecordDisabled
+	for _, tc := range []struct {
+		name    string
+		current *pb.Gateway
+		getErr  error
+		// want is the single decision expected; nil means deferred.
+		want *bool
+	}{
+		{"API committed disabled with switching", &pb.Gateway{GatewayServiceRouting: &disabled, ServiceRoutingCutoverPhase: servicerouting.PhaseSwitching}, nil, ptrBool(false)},
+		{"API still requested", &pb.Gateway{GatewayServiceRouting: &legacy, ServiceRoutingCutoverPhase: servicerouting.PhaseRequested}, nil, nil},
+		{"API unreadable", nil, errors.New("api unavailable"), nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, recorder := newRolloutReconciler(t, "gw-lost", hashOf(t, "700m"), "700m")
+			client := &lostReplyGatewayClient{applyRecordingGatewayClient: recorder, current: tc.current, getErr: tc.getErr}
+			r.gatewayClientOverride = client
+			h := &fakeRoutingHelm{release: deployedWithRouting(true)}
+			r.serviceRoutingHelmOverride = h
+			event := runningGatewayEvent("gw-lost")
+			mode := managedWorkspaceMode
+			event.Resource.WorkspaceMode = &mode
+			event.Resource.GatewayServiceRouting = &legacy
+			event.Resource.ServiceRoutingCutoverPhase = servicerouting.PhaseRequested
+			event.Resource.Generation = 2
+			err := r.Handle(context.Background(), event)
+			for _, d := range h.decisions {
+				if d.render {
+					t.Fatalf("decisions %+v: rendered true after a lost cutover reply", h.decisions)
+				}
+			}
+			if client.gets == 0 {
+				t.Fatal("the record was not re-read before rendering")
+			}
+			if tc.want == nil {
+				if err == nil || errors.Is(err, errReachedApply) || len(h.decisions) != 0 || h.upgrades != 0 {
+					t.Fatalf("want a deferral, got err=%v decisions=%+v upgrades=%d", err, h.decisions, h.upgrades)
+				}
+				return
+			}
+			if !errors.Is(err, errReachedApply) || len(h.decisions) != 1 || h.decisions[0].render != *tc.want {
+				t.Fatalf("err=%v decisions=%+v, want a single %v", err, h.decisions, *tc.want)
+			}
+		})
+	}
+}
+
+func ptrBool(b bool) *bool { return &b }
+
+// releaseWithStatus is a legacy gateway release whose newest revision has
+// status and explicit routing value routing.
+func releaseWithStatus(status string, routing bool) *helm.DeployedRelease {
+	rel := deployedWithRouting(true)
+	helm.SetValue(rel.Values, routing, helm.GatewayServiceRoutingPath...)
+	rel.Status = status
+	return rel
+}
+
+// The rendering table decides from the last deployed revision: a failed
+// upgrade to false keeps the legacy gateway's deployed true, and a pending
+// revision defers the change.
+// Verifies: OSG-SVXT-01.01, OSG-SVXT-01.03
+func TestRoutingDecisionUsesTheLastDeployedRevision(t *testing.T) {
+	legacy := servicerouting.RecordLegacy
+	failed := releaseWithStatus("failed", false)
+	failed.LastDeployed = releaseWithStatus("deployed", true)
+	for _, tc := range []struct {
+		name   string
+		rel    *helm.DeployedRelease
+		render bool
+		defers bool
+	}{
+		{"deployed", releaseWithStatus("deployed", true), true, false},
+		{"failed after deployed on", failed, true, false},
+		{"failed without deployed revision", releaseWithStatus("failed", false), false, true},
+		{"pending-upgrade", releaseWithStatus("pending-upgrade", false), false, true},
+		{"pending-install", releaseWithStatus("pending-install", true), false, true},
+		{"pending-rollback", releaseWithStatus("pending-rollback", false), false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, client := newRolloutReconciler(t, "gw-status", hashOf(t, "700m"), "700m")
+			r.serviceRoutingHelmOverride = &fakeRoutingHelm{release: tc.rel}
+			gw := runningGatewayEvent("gw-status").Resource
+			gw.GatewayServiceRouting = &legacy
+			render, err := r.resolveServiceRouting(t.Context(), gw, rolloutNamespace, true)
+			if tc.defers {
+				if !errors.Is(err, errServiceRoutingUnknown) {
+					t.Fatalf("render=%v err=%v, want a deferral", render, err)
+				}
+			} else if err != nil || render != tc.render {
+				t.Fatalf("render=%v err=%v, want %v", render, err, tc.render)
+			}
+			for _, rep := range client.routingReports {
+				if rep.GetGatewayServiceRouting() != "" {
+					t.Fatalf("record changed from an unsettled revision: %+v", rep)
+				}
+			}
+		})
+	}
+}
+
+// An opt-out is confirmed only by a deployed revision: a failed or pending
+// revision whose values say false keeps the opt-out retrying.
+// Verifies: OSG-SVXT-04.01
+func TestOptOutIsConfirmedOnlyByADeployedRevision(t *testing.T) {
+	disabled := servicerouting.RecordDisabled
+	for _, status := range []string{"deployed", "failed", "pending-upgrade", "pending-install", "pending-rollback"} {
+		t.Run(status, func(t *testing.T) {
+			r, _ := newRolloutReconciler(t, "gw-optout", hashOf(t, "700m"), "700m")
+			h := &fakeRoutingHelm{release: releaseWithStatus(status, false)}
+			r.serviceRoutingHelmOverride = h
+			r.policyKubeOverride = fake.NewSimpleClientset()
+			gw := runningGatewayEvent("gw-optout").Resource
+			mode := managedWorkspaceMode
+			gw.WorkspaceMode = &mode
+			gw.Namespace = rolloutNamespace
+			gw.GatewayServiceRouting = &disabled
+			err := r.reconcileServiceRoutingCutover(t.Context(), gw)
+			_, confirmed := r.routingConfirmedOff.Load(rolloutNamespace)
+			if status == "deployed" {
+				if err != nil || !confirmed {
+					t.Fatalf("deployed off: err=%v confirmed=%v", err, confirmed)
+				}
+				return
+			}
+			if err == nil || confirmed || h.upgrades != 0 {
+				t.Fatalf("%s off: err=%v confirmed=%v upgrades=%d", status, err, confirmed, h.upgrades)
+			}
+		})
 	}
 }

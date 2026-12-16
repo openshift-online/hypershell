@@ -16,6 +16,7 @@ import (
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -554,5 +555,89 @@ func TestApplicationCannotWriteSessionCookies(t *testing.T) {
 	filters := rules[1].(object)["filters"].([]any)
 	if len(filters) != 1 || filters[0].(object)["type"] != "ResponseHeaderModifier" || filters[0].(object)["responseHeaderModifier"].(object)["remove"].([]any)[0] != "set-cookie" {
 		t.Fatal("missing response cookie filter")
+	}
+}
+
+// honorFinalizers makes deletes of gvr behave like the API server: an object
+// with finalizers is marked for deletion and kept until they are released.
+func (c *cluster) honorFinalizers(t *testing.T, gvr schema.GroupVersionResource) {
+	t.Helper()
+	c.PrependReactor("delete", gvr.Resource, func(action k8stesting.Action) (bool, runtime.Object, error) {
+		d := action.(k8stesting.DeleteAction)
+		obj, err := c.Tracker().Get(gvr, d.GetNamespace(), d.GetName())
+		if err != nil {
+			return false, nil, nil
+		}
+		u := obj.(*unstructured.Unstructured)
+		if len(u.GetFinalizers()) == 0 {
+			return false, nil, nil
+		}
+		now := meta.Now()
+		u.SetDeletionTimestamp(&now)
+		return true, nil, c.Tracker().Update(gvr, u, d.GetNamespace())
+	})
+}
+
+// A deleted BackendTLSPolicy detaches the routes that depend on it, and the
+// policy stays in force until every Envoy replica has dropped them: the
+// per-service policy for its host, the proxy policy for every host of the
+// gateway.
+// Verifies: OSG-SVCX-25.05, OSG-SVCX-23.02
+func TestDeletedBackendPolicyDetachesRouteBeforeItIsRemoved(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		policy func(appService) string
+	}{
+		{"service policy", func(s appService) string { return serviceObjectName(s.Host) }},
+		{"proxy policy", func(appService) string { return proxyPolicyName }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			g := testGateway()
+			s := testService(g, "web", "10.0.0.2")
+			k := newCluster(t, trustSecret(g))
+			k.honorFinalizers(t, gvrBackendTLS)
+			f := confirmedFor(g, s)
+			in := &ingress{cfg: testConfig(), d: k, confirm: f, authzCA: "ca"}
+			if res, err := in.reconcileGateway(ctx, g, []appService{s}, true); err != nil || !res.Served[s.Host] {
+				t.Fatalf("setup: %v %v", res, err)
+			}
+			name := tc.policy(s)
+			present := func(gvr schema.GroupVersionResource, name string) bool {
+				_, err := k.Tracker().Get(gvr, g.GatewayNamespace, name)
+				return err == nil
+			}
+			// Someone deletes the policy while Envoy still routes the host.
+			f.state.Routes = map[string]bool{s.Host: true}
+			if err := k.Resource(gvrBackendTLS).Namespace(g.GatewayNamespace).Delete(ctx, name, meta.DeleteOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			if !present(gvrBackendTLS, name) {
+				t.Fatal("backend policy removed without detaching its route")
+			}
+			res, err := in.reconcileGateway(ctx, g, []appService{s}, true)
+			if err == nil || res.Served[s.Host] {
+				t.Fatalf("served a host whose backend policy is being deleted: %v %v", res, err)
+			}
+			if present(gvrHTTPRoute, serviceObjectName(s.Host)) {
+				t.Fatal("route still attached to a deleted backend policy")
+			}
+			if !present(gvrBackendTLS, name) {
+				t.Fatal("backend policy released while an Envoy replica still routes the host")
+			}
+			// Once every replica dropped the route the policy is released and
+			// the service is provisioned again, controls first.
+			f.state.Routes = nil
+			if _, err := in.reconcileGateway(ctx, g, []appService{s}, true); err == nil {
+				t.Fatal("expected the pass that releases the policy to wait for its deletion")
+			}
+			if res, err := in.reconcileGateway(ctx, g, []appService{s}, true); err != nil || !res.Served[s.Host] {
+				t.Fatalf("not restored after the policy was released: %v %v", res, err)
+			}
+			obj, err := k.Tracker().Get(gvrBackendTLS, g.GatewayNamespace, name)
+			if err != nil || obj.(*unstructured.Unstructured).GetDeletionTimestamp() != nil {
+				t.Fatalf("policy not recreated: %v", err)
+			}
+		})
 	}
 }

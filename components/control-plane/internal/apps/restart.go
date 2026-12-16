@@ -140,6 +140,13 @@ func (c *controller) supervisors(ctx context.Context, g Gateway) ([]observedSupe
 // One observation and at most one mutation per reconciliation. Only the
 // original ready supervisor authorizes stopping. A stopped sandbox has no pod,
 // so start uses the recorded sandbox identity and a separate durable phase.
+//
+// The API keeps a pending restart after exposure is turned off. A stop that
+// was already issued still finishes by starting the same sandbox under the
+// same operation and reviewed image; a stop that was never sent is never
+// issued. Once exposure is confirmed off the restarted supervisor runs
+// without the application listener, so a ready replacement pod with the
+// unchanged sandbox identity and image completes the restart.
 func (c *controller) restartOne(ctx context.Context, g Gateway, cmd *pb.SupervisorRestart, done chan<- *pb.SupervisorRestart) {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
@@ -153,8 +160,13 @@ func (c *controller) restartOne(ctx context.Context, g Gateway, cmd *pb.Supervis
 	}
 	list, err := c.supervisors(ctx, g)
 	if err != nil {
+		slog.WarnContext(ctx, "Sandbox restart observation will retry", "gateway", g.Name, "sandbox", cmd.Sandbox, "phase", cmd.State, "error", err)
 		return
 	}
+	c.mu.RLock()
+	fresh := c.connected[g.Name]
+	exposureOff := c.managed && c.disabled[g.Name]
+	c.mu.RUnlock()
 	original := false
 	for _, s := range list {
 		if s.name != cmd.Sandbox {
@@ -164,7 +176,7 @@ func (c *controller) restartOne(ctx context.Context, g Gateway, cmd *pb.Supervis
 			out.State = "failed"
 			return
 		}
-		if s.listener && s.version != uid {
+		if s.version != uid && (s.listener || exposureOff) {
 			out.State = "ready"
 			return
 		}
@@ -177,9 +189,12 @@ func (c *controller) restartOne(ctx context.Context, g Gateway, cmd *pb.Supervis
 	if cmd.State == "verifying" {
 		return
 	}
+	mayStop := original && fresh && c.isEnabled(g.Name)
 	// Even after a lost stop response, never start under a different
 	// configuration. The original pod may no longer exist in this phase.
-	if cmd.State == "starting" || original {
+	// A restart that can neither stop nor start needs no image check: it
+	// only observes whether a stop was already issued.
+	if cmd.State == "starting" || mayStop {
 		configured := c.configuredSupervisorImage(ctx, g)
 		if configured == "" {
 			return
@@ -189,12 +204,9 @@ func (c *controller) restartOne(ctx context.Context, g Gateway, cmd *pb.Supervis
 			return
 		}
 	}
-	c.mu.RLock()
-	fresh := c.connected[g.Name]
-	c.mu.RUnlock()
-	state, err := c.restart(ctx, g.GatewayNamespace, cmd.Sandbox, id, cmd.Operation, cmd.State, original && fresh && c.isEnabled(g.Name))
+	state, err := c.restart(ctx, g.GatewayNamespace, cmd.Sandbox, id, cmd.Operation, cmd.State, mayStop)
 	if err != nil {
-		slog.WarnContext(ctx, "Sandbox restart reconciliation will retry", "gateway", g.Name, "sandbox", cmd.Sandbox, "phase", cmd.State, "code", status.Code(err))
+		slog.WarnContext(ctx, "Sandbox restart reconciliation will retry", "gateway", g.Name, "sandbox", cmd.Sandbox, "phase", cmd.State, "code", status.Code(err), "error", redactError(err))
 		return
 	}
 	out.State = state

@@ -812,7 +812,11 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 	// renders values (OSG-SVXT-01). An unknown deployed value defers the whole
 	// change: nothing is written or applied and observed_generation stays.
 	if gw.GetWorkspaceMode() == managedWorkspaceMode && gw.GetNamespace() != "" {
-		render, err := r.resolveServiceRouting(ctx, gw, gw.GetNamespace(), true)
+		err := r.refreshCutoverRecord(ctx, event.ResourceID, gw, routingErr)
+		var render bool
+		if err == nil {
+			render, err = r.resolveServiceRouting(ctx, gw, gw.GetNamespace(), true)
+		}
 		if err != nil {
 			outcome = cpotel.OutcomeRetryable
 			reason = cpotel.ReasonDependencyNotReady

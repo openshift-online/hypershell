@@ -11,6 +11,8 @@ import (
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"google.golang.org/grpc"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/kubernetes"
 )
 
 // Verifies: OSG-SVCX-21.01, OSG-SVCX-21.02
@@ -114,5 +116,75 @@ func TestMetGatesWithoutAuthorizationReportAndCreateNothing(t *testing.T) {
 				t.Fatalf("Run: %v", err)
 			}
 		})
+	}
+}
+
+// While a gate is unmet the controller withdraws every route and control.
+// An EnvoyFilter is released, and the authorization CA Secret removed, only
+// after every Envoy replica is confirmed to have dropped the routes; while a
+// replica still routes, both stay in place.
+// Verifies: OSG-SVCX-21.01, OSG-SVCX-25.05
+func TestUnmetGateWithdrawalReleasesFiltersOnlyAfterEnvoyConfirms(t *testing.T) {
+	g := testGateway()
+	s := testService(g, "web", "10.0.0.2")
+	k := newCluster(t, trustSecret(g))
+	f := confirmedFor(g, s)
+	hub := &ingress{cfg: testConfig(), d: k, confirm: f, authzCA: "ca"}
+	if res, err := hub.reconcileGateway(t.Context(), g, []appService{s}, true); err != nil || !res.Served[s.Host] {
+		t.Fatalf("setup: %v %v", res, err)
+	}
+	if reason, err := hub.ensureCluster(t.Context()); err != nil || reason != "" {
+		t.Fatalf("setup cluster controls: %s %v", reason, err)
+	}
+	built := newEnvoyConfirmer
+	t.Cleanup(func() { newEnvoyConfirmer = built })
+	newEnvoyConfirmer = func(kubernetes.Interface) (EnvoyConfirmer, error) { return f, nil }
+
+	cfg := testConfig()
+	cfg.TLSEnforcementApproval = ""
+	ns := cfg.GatewayNamespace
+	present := func(gvr schema.GroupVersionResource, namespace, name string) bool {
+		_, err := k.Tracker().Get(gvr, namespace, name)
+		return err == nil
+	}
+	// pass runs one pass of the unmet-gate loop; in each pass the report to
+	// the gateway follows the withdrawal.
+	pass := func() {
+		t.Helper()
+		disabled := "disabled"
+		conn := &fakeGateways{enabled: true, record: &disabled, report: make(chan *pb.SyncServicesRequest, 1)}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { done <- runManaged(ctx, nil, cfg, conn, &ingress{cfg: cfg, d: k}, "cluster-1", nil) }()
+		select {
+		case <-conn.report:
+		case <-ctx.Done():
+			t.Fatal("no withdrawal pass")
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	f.state.Routes = map[string]bool{s.Host: true}
+	pass()
+	if present(gvrHTTPRoute, g.GatewayNamespace, serviceObjectName(s.Host)) {
+		t.Fatal("route not detached while the gate is unmet")
+	}
+	if !present(gvrEnvoyFilter, ns, gatewayFilterName(g.GatewayNamespace)) || !present(gvrEnvoyFilter, ns, clusterFilterName(cfg)) || !present(gvrSecret, ns, authzCASecret(cfg)) {
+		t.Fatal("released a filter while an Envoy replica still routes the service")
+	}
+
+	f.state.Routes = nil
+	pass()
+	for _, item := range []struct {
+		gvr  schema.GroupVersionResource
+		name string
+	}{{gvrEnvoyFilter, gatewayFilterName(g.GatewayNamespace)}, {gvrEnvoyFilter, clusterFilterName(cfg)}, {gvrSecret, authzCASecret(cfg)}} {
+		if present(item.gvr, ns, item.name) {
+			t.Fatalf("%s %s left behind after confirmed withdrawal", item.gvr.Resource, item.name)
+		}
 	}
 }

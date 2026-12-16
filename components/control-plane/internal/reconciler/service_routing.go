@@ -57,10 +57,11 @@ func (r *GatewayReconciler) routingKube() kubernetes.Interface {
 	return r.clientset
 }
 
-// readDeployedRouting reads the deployed release and its effective routing
-// value. A missing or unreadable release is unknown; err is non-nil only
-// when the release could not be read, so a nil release with a nil error is
-// a release that does not exist.
+// readDeployedRouting reads the deployed release and the routing value the
+// OSG-SVXT-01 rendering table decides from: the value of the last deployed
+// revision. A missing or unreadable release, and a pending revision, are
+// unknown; err is non-nil only when the release could not be read, so a nil
+// release with a nil error is a release that does not exist.
 func (r *GatewayReconciler) readDeployedRouting(ctx context.Context, namespace string) (*helm.DeployedRelease, helm.RoutingSetting, error) {
 	h := r.routingHelm()
 	if h == nil {
@@ -71,7 +72,7 @@ func (r *GatewayReconciler) readDeployedRouting(ctx context.Context, namespace s
 		slog.WarnContext(ctx, "Gateway service routing: deployed release unreadable", "namespace", namespace, "error", err)
 		return nil, helm.RoutingUnknown, fmt.Errorf("read deployed release of %s: %w", namespace, err)
 	}
-	return rel, helm.EffectiveGatewayServiceRouting(rel), nil
+	return rel, helm.DecisionGatewayServiceRouting(rel), nil
 }
 
 func (r *GatewayReconciler) reportServiceRouting(ctx context.Context, namespace string, rep servicerouting.Report) (servicerouting.Stored, error) {
@@ -146,7 +147,43 @@ func (r *GatewayReconciler) resolveServiceRouting(ctx context.Context, gw *pb.Ga
 	}
 }
 
-// deferServiceRouting reports a deferred change: exposure unavailable with
+// refreshCutoverRecord re-reads the routing record and cutover phase from
+// the API before a full provisioning pass renders values while a cutover is
+// requested or switching and the record is not known to be disabled. A lost
+// reply after the API committed disabled with switching leaves the event's
+// record legacy; rendering from it would turn routing back on
+// (OSG-SVXT-01.02, OSG-SVXT-02.04). cutoverErr is the error of this
+// reconcile's cutover step: while it failed and the API still shows no
+// disabled record, the switching report may yet commit, so the pass is
+// deferred. A failed re-read defers the pass as well.
+func (r *GatewayReconciler) refreshCutoverRecord(ctx context.Context, gatewayID string, gw *pb.Gateway, cutoverErr error) error {
+	if !servicerouting.Active(cutoverState(gw)) || recordDisabled(gw.GatewayServiceRouting) {
+		return nil
+	}
+	resp, err := r.gatewayServiceClient().GetGateway(ctx, &pb.GetGatewayRequest{Id: gatewayID})
+	if err != nil {
+		return errors.Join(errServiceRoutingUnknown, fmt.Errorf("re-read routing record of gateway %s: %w", gatewayID, err))
+	}
+	fresh := resp.GetGateway()
+	if fresh == nil {
+		return fmt.Errorf("re-read routing record of gateway %s: %w", gatewayID, errServiceRoutingUnknown)
+	}
+	gw.GatewayServiceRouting = fresh.GatewayServiceRouting
+	gw.ServiceRoutingCutoverPhase = fresh.GetServiceRoutingCutoverPhase()
+	if recordDisabled(gw.GatewayServiceRouting) {
+		return nil
+	}
+	if cutoverErr != nil && servicerouting.Active(cutoverState(gw)) {
+		return errors.Join(errServiceRoutingUnknown, fmt.Errorf("cutover step of gateway %s did not complete: %w", gatewayID, cutoverErr))
+	}
+	return nil
+}
+
+func recordDisabled(record *string) bool {
+	return record != nil && *record == servicerouting.RecordDisabled
+}
+
+// deferServiceRouting reports a deferred change:exposure unavailable with
 // service_routing_state_unknown and a gateway condition. The caller returns
 // the retryable error so the queue retries with bounded, jittered backoff;
 // nothing is applied and observed_generation is not advanced.
@@ -257,7 +294,11 @@ func (r *GatewayReconciler) reconcileServiceRoutingCutover(ctx context.Context, 
 	if _, ok := r.routingConfirmedOff.Load(namespace); ok {
 		return nil
 	}
-	rel, deployed, err := r.readDeployedRouting(ctx, namespace)
+	rel, _, err := r.readDeployedRouting(ctx, namespace)
+	// Only a settled, deployed revision confirms the value: a failed or
+	// pending revision whose values say off may not be what the gateway
+	// runs, so it goes through OptOut, which reports and retries.
+	deployed := helm.EffectiveGatewayServiceRouting(rel)
 	switch {
 	case err != nil:
 		// Unreadable: an opt-out may still have legacy forwarding to turn
@@ -269,7 +310,7 @@ func (r *GatewayReconciler) reconcileServiceRoutingCutover(ctx context.Context, 
 	case rel == nil:
 		// Not deployed yet: a new gateway's first install renders false.
 		return nil
-	case deployed == helm.RoutingUnknown:
+	case deployed == helm.RoutingUnknown && helm.ReleaseSettled(rel):
 		return fmt.Errorf("gateway service routing of %s unknown after opt-out", namespace)
 	}
 	out, err := servicerouting.OptOut(ctx, deps)
