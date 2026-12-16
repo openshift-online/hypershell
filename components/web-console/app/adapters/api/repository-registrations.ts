@@ -343,6 +343,7 @@ export function toRepositoryRegistration(
     ...(importedResources === undefined ? {} : { importedResources }),
     importPath: asString(record.import_path),
     importSource: asString(record.import_source),
+    importStatus: asString(record.status),
     instanceUrl: asString(record.instance_url),
     ...(lastCheckedAt === undefined ? {} : { lastCheckedAt }),
     lastCheckMessage: asString(record.last_check_message),

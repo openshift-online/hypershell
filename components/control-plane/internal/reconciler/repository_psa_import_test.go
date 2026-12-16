@@ -863,19 +863,35 @@ func TestPSAImport_ForgeDefaultReadOnUnchangedRevision(t *testing.T) {
 	}
 }
 
-// Verifies: PLAT-PSA-27
-func TestPSAImport_StatusUnchangedWhenContentUnreadable(t *testing.T) {
+// A pass that cannot render the content keeps the reports of an earlier pass
+// only while the import is refused; for an allowed import the content line
+// replaces them (PLAT-PSA-27, "Content line" and "Refused import").
+// Verifies: PLAT-PSA-27, PLAT-PSA-27.26
+func TestPSAImport_StatusWhenContentUnreadable(t *testing.T) {
 	h := newPSAHarness(t, psaManifest("ci-bot", "user-a"))
 	h.writer.createErr["ci-bot"] = refusal(codes.AlreadyExists, "name_taken", "taken")
 	h.pass()
 	before := h.repo.GetStatus()
 	h.fetcher.fsys = inMemFS(t, map[string]string{"/kustomization.yaml": "resources: [missing.yaml]\n"})
 	delete(h.writer.createErr, "ci-bot")
-	if err := h.r.reconcileRepository(context.Background(), h.repo, passOptions{}); err == nil {
+
+	// Refused: the value stays unchanged.
+	h.repo.ImportSource = importSourceLegacy
+	h.repo.ImportAllowed = false
+	if err := h.passErr(); err == nil {
 		t.Fatal("reconcile of an unrenderable subtree returned no error")
 	}
 	if len(h.repos.statusWrites) != 1 || h.repo.GetStatus() != before {
-		t.Errorf("status writes = %d, status = %q; a pass that cannot render must leave the status unchanged", len(h.repos.statusWrites), h.repo.GetStatus())
+		t.Errorf("status writes = %d, status = %q; a refused pass that cannot render must leave the status unchanged", len(h.repos.statusWrites), h.repo.GetStatus())
+	}
+
+	// Allowed: the content line replaces the report of the earlier pass.
+	h.repo.ImportAllowed = true
+	if err := h.passErr(); err == nil {
+		t.Fatal("reconcile of an unrenderable subtree returned no error")
+	}
+	if len(h.repos.statusWrites) != 2 || !strings.HasPrefix(h.repo.GetStatus(), "Repository: import_error: render failed: ") {
+		t.Errorf("status writes = %d, status = %q; an allowed pass that cannot render must write the content line", len(h.repos.statusWrites), h.repo.GetStatus())
 	}
 }
 
