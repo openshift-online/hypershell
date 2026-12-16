@@ -1106,12 +1106,15 @@ be `unknown` while its checks fail.
 
 A failed check SHALL NOT keep a supervisor served for long. An earlier chain
 SHALL classify a supervisor for at most 15 minutes after its last completed
-handshake. A supervisor whose checks have failed for 15 minutes (for example a
-TLS alert, a refused listener port or a denied pod stream) SHALL be
-`unverified`, both when an earlier chain exists and when none does. A completed
-handshake SHALL end that state. This does not apply to a replaced pod or to a
-missing listener Secret, current leaf or trust root, where a restart would not
-help. Source: the code review of #1449 (an unreachable listener kept a cached
+handshake. A supervisor whose checks have failed at the pod for 15 minutes
+(for example a TLS alert, a refused listener port or a closed connection)
+SHALL be `unverified`, both when an earlier chain exists and when none does.
+A check that fails on the controller side (a denied or failed pod stream, or a
+trust root that cannot be read) says nothing about the supervisor, and a
+restart would not help. After 15 minutes such a supervisor SHALL be `unknown`
+with no restart action. Its hosts stay withheld. A completed handshake SHALL
+end either state. This does not apply to a replaced pod or to a missing
+listener Secret, current leaf or trust root, where a restart would not help. Source: the code review of #1449 (an unreachable listener kept a cached
 `current` result indefinitely, and an `unknown` supervisor had no restart
 action).
 
@@ -1184,10 +1187,11 @@ same sandbox ID with the application listener replaces the original pod.
 
 #### Scenario: OSG-SVCX-26.06 -- Lasting check failures
 
-- GIVEN a supervisor whose handshake keeps failing, for example with a TLS alert or a denied pod stream
+- GIVEN a supervisor whose handshake keeps failing at the pod, for example with a TLS alert or a refused listener port
 - WHEN 15 minutes have passed since its last completed handshake, or since its first failed check when it never completed one
 - THEN the controller SHALL classify it as `unverified` and withhold its hosts, also when an earlier chain still verifies
 - AND the console SHALL list it with the `listener_certificate_unverified` reason and offer the same-image restart of OSG-SVCX-17
+- AND when the checks instead fail on the controller side, for example with a denied pod stream, the controller SHALL classify it as `unknown`, withhold its hosts and offer no restart
 - AND a later completed handshake SHALL classify it again from the served leaf
 
 ### Requirement: OSG-SVCX-27 -- Namespace-Scoped Controller Permissions
@@ -1223,7 +1227,10 @@ namespace whose only subject is its own ServiceAccount:
   serves application routes and has a service to check, and removed otherwise.
 
 A failed grant SHALL withhold the affected hosts, with no EndpointSlice
-written and no check run. A failed list SHALL keep the grant, so that a later
+written and no check run. The controller MAY skip applying a grant that it
+applied within the last minute. A write or check that then fails because the
+binding was removed SHALL withhold the hosts until the next apply. A failed
+list SHALL keep the grant, so that a later
 pass can still delete what remains. A RoleBinding that the controller does
 not own, including one of another controller instance, SHALL be neither
 adopted nor deleted. Durable cleanup SHALL restore the EndpointSlice grant of
@@ -1242,6 +1249,12 @@ A pod stream reaches any pod in the bound workspace namespace. The controller
 SHALL therefore probe only a pod that is the gateway's identified supervisor
 (OSG-SVCX-17) and whose UID matches the routed pod, and SHALL drop the result
 of a replaced or removed pod.
+
+Residual scope: while a grant is bound, Kubernetes lets the controller create
+a Role with the same rules in that namespace, because it then holds them. Such
+a Role would outlive the grant. The base controller role can already create
+pods in any namespace, so this adds little. The deployment SHALL document this
+residual and the namespace-wide reach of the pod stream.
 
 #### Scenario: OSG-SVCX-27.01 -- Grant before the first write or check
 

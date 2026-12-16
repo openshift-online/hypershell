@@ -145,14 +145,36 @@ Residual scope: Kubernetes RBAC cannot limit `pods/portforward` to one pod
 without `escalate`, which the controller must not hold. While the probe
 binding exists, the controller can open a stream to any pod in that one
 workspace namespace. The controller itself probes only the identified
-supervisor whose UID matches the routed pod. The base controller role can
-already create and delete pods in any namespace.
+supervisor whose UID matches the routed pod. While a grant is bound, the
+controller also holds its rules in that namespace, so Kubernetes would let it
+create a Role with the same rules there, and that Role would outlive the
+grant. The controller never does this. The base controller role can already
+create and delete pods in any namespace, so both residuals add little.
+
+The controller reuses a grant it applied within the last minute. If someone
+deletes the binding meanwhile, the EndpointSlice writes or checks fail and the
+hosts stay withheld until the next apply.
+
+The tests check the admission policy's structure. They do not evaluate its
+CEL expressions, so confirm on a cluster that admission rejects a
+ClusterRoleBinding, a RoleBinding in another namespace and a RoleBinding for
+another subject before you rely on it.
 
 The ValidatingAdmissionPolicy API (`admissionregistration.k8s.io/v1`) needs
 OpenShift 4.17 or later. When `hypershell-gitops` manages the controller RBAC,
-mirror both files there before you deploy this change. Remove the earlier
-cluster-wide `pods/portforward` and EndpointSlice write grants in the same
-change.
+mirror both files there before you deploy this change.
+
+Roll out in two phases, so that a running controller never loses a permission
+it uses:
+
+1. Apply the two grant roles, the `bind` rule and the admission policy, and
+   keep the earlier cluster-wide `pods/portforward` and EndpointSlice write
+   grants.
+2. Deploy the controller from this change. Confirm that it creates the
+   RoleBindings in the gateway and workspace namespaces and that services stay
+   served.
+3. Remove the earlier cluster-wide grants. To roll back, restore them before
+   you deploy the earlier controller.
 
 ## Listener certificate renewal (OSG-SVCX-26)
 
@@ -171,8 +193,12 @@ the leaf each supervisor serves and handles it as follows:
 * When a check cannot reach the supervisor, it verifies the chain from the
   last successful check again against the current trust root. It does this
   for at most 15 minutes after the last completed handshake. A supervisor
-  whose checks fail for 15 minutes is `listener_certificate_unverified`. Its
-  hosts stay withheld and the console offers the restart.
+  whose checks fail at the pod for 15 minutes, for example with a TLS alert,
+  is `listener_certificate_unverified`. Its hosts stay withheld and the
+  console offers the restart. When the checks fail on the controller side,
+  for example because the pod stream is denied, the supervisor stays
+  unknown. Its hosts stay withheld and no restart is offered, because a
+  restart would not help.
 
 For emergency revocation, follow these steps:
 
