@@ -17,7 +17,7 @@ export function GatewayCreatedDate({
   const createdDate = createdAt ? new Date(createdAt) : undefined;
 
   if (!createdDate || Number.isNaN(createdDate.getTime())) {
-    return intl.formatMessage(messages.notAvailable);
+    return intl.formatMessage(messages.unknownValue);
   }
 
   return (

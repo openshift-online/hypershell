@@ -1,0 +1,34 @@
+import { createIntl } from "react-intl";
+import { describe, expect, it } from "vitest";
+
+import { formatDate, formatDateTime, parseDateValue } from "./date-format";
+
+const intl = createIntl({ locale: "en", timeZone: "UTC" });
+
+describe("shared date format (WEB-I18N-01)", () => {
+  it("formats a date-only value as the localized medium date", () => {
+    expect(formatDate(intl, "2026-10-05T21:35:00Z")).toBe("Oct 5, 2026");
+    expect(formatDate(intl, new Date("2026-10-05T21:35:00Z"))).toBe(
+      "Oct 5, 2026",
+    );
+  });
+
+  it("formats a time of day with its time zone", () => {
+    expect(formatDateTime(intl, "2026-10-05T21:35:00Z")).toBe(
+      "Oct 5, 2026, 9:35 PM UTC",
+    );
+  });
+
+  it.each([undefined, null, "", "not-a-date"])(
+    "shows Unknown for the missing or invalid value %s",
+    (value) => {
+      expect(formatDate(intl, value)).toBe("Unknown");
+      expect(formatDateTime(intl, value)).toBe("Unknown");
+    },
+  );
+
+  it("parses only valid dates", () => {
+    expect(parseDateValue("not-a-date")).toBeUndefined();
+    expect(parseDateValue(0)?.toISOString()).toBe("1970-01-01T00:00:00.000Z");
+  });
+});

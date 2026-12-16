@@ -217,7 +217,7 @@ function TrustDetails({
   const status = ciTrustStatus(trust, options);
   const body = statusBody(intl, status);
   const registration = ciTrustRegistrationState(trust.repositoryRegistration);
-  const notAvailable = intl.formatMessage(commonMessages.notAvailable);
+  const notAvailable = intl.formatMessage(commonMessages.unknownValue);
   return (
     <ExpandableSection
       isExpanded={isExpanded}
@@ -316,7 +316,7 @@ function ProviderCell({
   const provider = options?.providers.find(
     ({ id }) => id === trust.ciProviderId,
   );
-  const notAvailable = intl.formatMessage(commonMessages.notAvailable);
+  const notAvailable = intl.formatMessage(commonMessages.unknownValue);
   return (
     <Stack>
       <StackItem>{provider?.name ?? trust.ciProviderId}</StackItem>

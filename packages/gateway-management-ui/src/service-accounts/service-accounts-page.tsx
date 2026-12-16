@@ -85,7 +85,7 @@ function LocalDate({ value }: { value: string }) {
   const intl = useIntl();
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? (
-    intl.formatMessage(messages.notAvailable)
+    intl.formatMessage(messages.unknownValue)
   ) : (
     <time dateTime={value}>
       {intl.formatDate(date, {
@@ -117,7 +117,7 @@ function AccountDetails({
             {intl.formatMessage(messages.serviceAccountDescription)}
           </DescriptionListTerm>
           <DescriptionListDescription>
-            {account.description ?? intl.formatMessage(messages.notAvailable)}
+            {account.description ?? intl.formatMessage(messages.unknownValue)}
           </DescriptionListDescription>
         </DescriptionListGroup>
         <DescriptionListGroup>

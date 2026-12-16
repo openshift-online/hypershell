@@ -4427,10 +4427,6 @@
     "defaultMessage": "Running version {version}",
     "description": "Accessible name for the running-version chip beside the gateway status indicator."
   },
-  "app.gateway.version.placeholder": {
-    "defaultMessage": "-",
-    "description": "Placeholder shown for a gateway that has no observed running version yet."
-  },
   "app.gateway.view.denied.body": {
     "defaultMessage": "You do not have permission to do this. Ask a platform admin for help.",
     "description": "Body shown when the caller lacks permission to read the gateway list or a gateway record."
@@ -9307,9 +9303,13 @@
     "defaultMessage": "Switch to light mode",
     "description": "Accessible label for the color scheme toggle when dark mode is active."
   },
-  "app.value.notAvailable": {
-    "defaultMessage": "Not available",
-    "description": "Shown when the API does not provide a value."
+  "app.value.notApplicable": {
+    "defaultMessage": "Not applicable",
+    "description": "Shown in place of a value that the resource or its state cannot have."
+  },
+  "app.value.unknown": {
+    "defaultMessage": "Unknown",
+    "description": "Shown when a value could exist but is missing, unread, invalid, or not recognized."
   },
   "app.version.api": {
     "defaultMessage": "API build: {version}",
