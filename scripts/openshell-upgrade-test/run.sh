@@ -64,18 +64,9 @@ openshell_tag() { ( source "$1/OPENSHELL_VERSION" && echo "${OPENSHELL_TAG}" ); 
 # Where Konflux pushes the images of every main commit that changes a component.
 KONFLUX_REGISTRY=quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main
 
-# main_image <worktree> <image name> <paths...>: the Konflux image of the last
-# commit in that worktree's history that changed the component. The same rule CI
-# uses to pick main's image for a component a pull request does not change.
-main_image() {
-  local wt=$1 name=$2 sha ref
-  shift 2
-  sha=$(git -C "${wt}" log -1 --format=%H HEAD -- "$@")
-  [[ -n "${sha}" ]] || return 1
-  ref="${KONFLUX_REGISTRY}/${name}:${sha}"
-  skopeo inspect --raw "docker://${ref}" >/dev/null 2>&1 || return 1
-  echo "${ref}"
-}
+# Resolve published base images, allowing source-identical pipeline-only gaps.
+# shellcheck source=image-resolver.sh
+source "${SCRIPT_DIR}/image-resolver.sh"
 
 # deployed_image <deployment> <container>: the image that runs now. Before the
 # first roll that is what CI deployed; after it, the saved original.
