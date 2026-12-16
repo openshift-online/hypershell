@@ -29,9 +29,13 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	fakedynamic "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes"
+	k8sfake "k8s.io/client-go/kubernetes/fake"
 	"k8s.io/client-go/rest"
 )
 
@@ -682,7 +686,7 @@ func TestGatewayReconciler_Handle_GatedPhases_ReconcilesKeycloakAndBypassesKuber
 			r := &GatewayReconciler{
 				active:                make(map[string]struct{}),
 				dynamicClient:         fakeDynamic,
-				clientset:             nil, // nil client proves Kubernetes reprovisioning is completely bypassed without dereferencing
+				clientset:             nil, // nil client proves Kubernetes reprovisioning is completely bypassed without dereferencing (gatewayWorkloadMissing fails safe with no client)
 				controlPlaneNamespace: "hypershell-system",
 				keycloakClient:        kcClient,
 				keycloakConfig: &gateway.KeycloakConfig{
@@ -813,11 +817,19 @@ func TestWatchGateways_KeycloakRetryPreservesGatedPayload(t *testing.T) {
 	}
 
 	fakeDynamic := fakedynamic.NewSimpleDynamicClient(runtime.NewScheme())
+	// The converged gateway's workload exists, so the gate's workload-presence
+	// read (served by this override) finds it and the gated Keycloak path still
+	// bypasses provisioning. clientset points at the recording server, which must
+	// therefore see zero requests.
+	workloadKube := k8sfake.NewSimpleClientset(&appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Name: gateway.GatewayDeploymentName, Namespace: "openshell-0011223344556677"},
+	})
 	r := &GatewayReconciler{
-		active:        make(map[string]struct{}),
-		dynamicClient: fakeDynamic,
-		clientset:     clientset,
-		grpcConn:      grpcConn,
+		active:             make(map[string]struct{}),
+		dynamicClient:      fakeDynamic,
+		clientset:          clientset,
+		policyKubeOverride: workloadKube,
+		grpcConn:           grpcConn,
 		keycloakClient: keycloak.NewClient(
 			mockKC.server.URL,
 			mockKC.realm,
@@ -1504,4 +1516,56 @@ func TestGatewayReconciler_Handle_GatedPhase_PropagatesKeycloakUpdateError(t *te
 	if !strings.Contains(err.Error(), "reconcile Keycloak client for gateway") {
 		t.Errorf("error = %q, want wrapping with 'reconcile Keycloak client for gateway'", err.Error())
 	}
+}
+
+func TestGatewayWorkloadMissing(t *testing.T) {
+	ctx := context.Background()
+	const ns = "openshell-0011223344556677"
+	tests := []struct {
+		name    string
+		objects []runtime.Object
+		want    bool
+	}{
+		{
+			name: "namespace and deployment present",
+			objects: []runtime.Object{
+				&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}},
+				&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: gateway.GatewayDeploymentName, Namespace: ns}},
+			},
+			want: false,
+		},
+		{
+			name: "namespace and statefulset present",
+			objects: []runtime.Object{
+				&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}},
+				&appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: gateway.GatewayDeploymentName, Namespace: ns}},
+			},
+			want: false,
+		},
+		{
+			name:    "namespace present but workload gone",
+			objects: []runtime.Object{&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}},
+			want:    true,
+		},
+		{
+			name:    "namespace gone (rebuilt cluster)",
+			objects: nil,
+			want:    true,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &GatewayReconciler{policyKubeOverride: k8sfake.NewSimpleClientset(tc.objects...)}
+			if got := r.gatewayWorkloadMissing(ctx, ns); got != tc.want {
+				t.Fatalf("gatewayWorkloadMissing = %v, want %v", got, tc.want)
+			}
+		})
+	}
+
+	t.Run("no client fails safe to present", func(t *testing.T) {
+		r := &GatewayReconciler{}
+		if r.gatewayWorkloadMissing(ctx, ns) {
+			t.Fatal("expected false (not missing) when no Kubernetes client is available")
+		}
+	})
 }
