@@ -247,7 +247,7 @@ the rest of `WEB` here for lookup convenience.
 | `WEB-PLC` | `web-console/gateway-provision-placement.spec.md` | 9 |
 | `WEB-PSA` | `web-console/platform-service-accounts.spec.md` | 25 |
 | `WEB-QUAL` | `web-console/architecture.spec.md` | 3 |
-| `WEB-REPO` | `web-console/repository-registrations.spec.md` | 16 |
+| `WEB-REPO` | `web-console/repository-registrations.spec.md` | 18 |
 | `WEB-SDK` | `web-console/architecture.spec.md` | 1 |
 | `WEB-SEC` | `web-console/architecture.spec.md` | 1 |
 | `WEB-TERM` | `web-console/hsctl-browser-terminal.spec.md` | 15 |

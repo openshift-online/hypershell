@@ -54,6 +54,7 @@ function registration(
     importAllowed: false,
     importPath: "",
     importSource: "none",
+    importStatus: "",
     instanceUrl: "https://api.hyp0.infra.hypershell.app",
     lastCheckedAt: "2026-12-01T00:00:05Z",
     lastCheckMessage: "",

@@ -154,6 +154,12 @@ export interface RepositoryRegistration {
   /** `import_path`, the import root of a `legacy` import; empty otherwise. */
   importPath: string;
   importSource: string;
+  /**
+   * The read-only import status of the `Repository` (PLAT-PSA-27, "Status
+   * format"); the empty string when the response has no `status` or `null`
+   * (WEB-REPO-17).
+   */
+  importStatus: string;
   instanceUrl: string;
   /** The time of the last accepted observation report; absent before one. */
   lastCheckedAt?: string;
