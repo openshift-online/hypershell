@@ -82,8 +82,12 @@ attempt() {
     '{provider: $provider, subject_token: env.SUBJECT_TOKEN, audience: $audience}
      + (if $sa != "" then {service_account: $sa} else {} end)' > "$work/request"
   call "$broker" -X POST -H 'Content-Type: application/json' -H 'Accept: application/json' \
-    --data @"$work/request" || return 2
-  rm -f "$work/request"
+    --data @"$work/request"
+  local sent=$?
+  # The broker accepts each CI token once: empty the request file at once, on
+  # success and failure, so the presented token does not stay on disk until exit.
+  : > "$work/request"
+  [ "$sent" -ne 0 ] && return 2
   access=$(jq -r 'select(type == "object") | .access_token // empty' "$work/body" 2>/dev/null)
   if [ -n "$access" ] && [ "${status:0:1}" = 2 ]; then
     return 0
