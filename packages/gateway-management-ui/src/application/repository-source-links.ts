@@ -192,8 +192,7 @@ function forgeBase(repository: RepositoryLinkContext): ForgeBase | null {
 function safeUrl(value: string, host: string): string | null {
   const url = parseUrl(value);
   if (
-    url === null ||
-    url.protocol !== "https:" ||
+    url?.protocol !== "https:" ||
     url.username !== "" ||
     url.password !== "" ||
     url.hostname.toLowerCase() !== host
