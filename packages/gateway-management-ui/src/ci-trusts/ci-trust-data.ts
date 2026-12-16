@@ -32,3 +32,15 @@ export const ciTrustStaleMilliseconds = 5_000;
 
 /** Refetch interval while a visible row is Setting up (WEB-CIT-11). */
 export const ciTrustSettingUpPollMilliseconds = 10_000;
+
+/**
+ * Query key of the `Repository` fields of the source links (WEB-UIEX-10). It
+ * holds only the `Repository` ID, so the expanded rows of one `Repository`
+ * share one request.
+ */
+export function repositoryLinkContextQueryKey(repositoryId: string) {
+  return ["repository-link-context", repositoryId] as const;
+}
+
+/** Stale time of the `Repository` read of the source links (WEB-UIEX-10). */
+export const repositoryLinkContextStaleMilliseconds = 5 * 60_000;

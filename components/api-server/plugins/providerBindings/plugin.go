@@ -76,7 +76,7 @@ func init() {
 	if err := extsearch.RegisterKind(func(m *ProviderBinding) (interface{}, error) { return PresentProviderBinding(m), nil },
 		"id", "created_at", "updated_at", "name", "workspace_id",
 		"provider_spec_id", "secret_source_id", "refresh_strategy",
-		"repository_id", "status", "source_commit_sha",
+		"repository_id", "status", "source_commit_sha", "source_path",
 	); err != nil {
 		slog.Error("Could not register ProviderBinding searchable fields; every search and orderBy field will be refused", "error", err)
 	}
@@ -84,4 +84,5 @@ func init() {
 	db.RegisterMigration(migration())
 	db.RegisterMigration(migrationAddRepositoryOwnership())
 	db.RegisterMigration(migrationAddSourceCommit())
+	db.RegisterMigration(migrationAddSourcePath())
 }

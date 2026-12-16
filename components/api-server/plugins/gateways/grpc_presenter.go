@@ -41,6 +41,7 @@ func gatewayToProto(d *Gateway) *pb.Gateway {
 		WorkspaceMode:      d.WorkspaceMode,
 		RepositoryId:       d.RepositoryId,
 		SourceCommitSha:    d.SourceCommitSha,
+		SourcePath:         d.SourcePath,
 		Generation:         d.Generation,
 		ObservedGeneration: &d.ObservedGeneration,
 		ActiveSandboxCount: func() *int32 {

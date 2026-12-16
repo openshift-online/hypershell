@@ -25,6 +25,13 @@ message ProviderSpec {
   // x-hypershell-import-commit-sha metadata of an import write, never from a
   // request body. Empty for a resource created through the REST API.
   optional string source_commit_sha = 8;
+  // source_path is the path, relative to the repository root, of the file that
+  // declared the resource at source_commit_sha (data-model.spec.md PLAT-DATA-11,
+  // "Source path"). Read-only: the API server sets it only from the source_path of
+  // an import create or update, never from a REST body. Empty for a resource
+  // created through the REST API and for an imported resource that no file of the
+  // repository declares (a remote base or a generator).
+  optional string source_path = 9;
 }
 
 message GetProviderSpecRequest {
@@ -41,6 +48,10 @@ message CreateProviderSpecRequest {
   optional string capability = 3;
   optional string profile = 4;
   optional string repository_id = 5;
+  // source_path is the repository-relative path of the file that declared the
+  // resource (data-model.spec.md PLAT-DATA-11, "Source path"). The API server
+  // stores it only for an import write and ignores it on any other write.
+  optional string source_path = 6;
 }
 
 message CreateProviderSpecResponse {
@@ -52,6 +63,10 @@ message UpdateProviderSpecRequest {
   optional string name = 2;
   optional string capability = 3;
   optional string profile = 4;
+  // source_path is the repository-relative path of the file that declared the
+  // resource (data-model.spec.md PLAT-DATA-11, "Source path"). The API server
+  // stores it only for an import write and ignores it on any other write.
+  optional string source_path = 5;
 }
 
 message UpdateProviderSpecResponse {

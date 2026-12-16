@@ -8279,6 +8279,10 @@
     "defaultMessage": "Create the file on GitHub",
     "description": "Link button that opens the new-file page."
   },
+  "app.repositories.guidance.openViewFile": {
+    "defaultMessage": "View the file on GitHub",
+    "description": "Link that opens the registration file on GitHub, shown before the link that edits it."
+  },
   "app.repositories.guidance.ownersNote": {
     "defaultMessage": "The users that the entry lists become the owners of this registration. Before you commit it, you can change the list to 1 to 20 HyperShell usernames.",
     "description": "Owners note of the registration guidance."
@@ -8286,6 +8290,10 @@
   "app.repositories.guidance.prefilledNote": {
     "defaultMessage": "GitHub opens a new .hypershell/registration.yaml on the default branch with the file content filled in. Commit the file.",
     "description": "Helper text of the new-file link in step 1."
+  },
+  "app.repositories.guidance.registrationFileLink": {
+    "defaultMessage": "{label}: {path} (opens in a new tab)",
+    "description": "Accessible name of a link that creates, views, or edits the registration file on GitHub and opens in a new tab. label is the visible link text; path is the repository path of the registration file and is data."
   },
   "app.repositories.guidance.stepCreateFile": {
     "defaultMessage": "Create the registration file on GitHub.",
@@ -8302,6 +8310,14 @@
   "app.repositories.guidance.verifiedCommit": {
     "defaultMessage": "Verified commit: {sha}",
     "description": "Verified commit of a Verified registration."
+  },
+  "app.repositories.guidance.verifiedFile": {
+    "defaultMessage": "The registration file {path} verified this registration.",
+    "description": "Names the registration file of a Verified registration before the link that views it. path is the file path, shown as code; it is data and is not translated."
+  },
+  "app.repositories.guidance.verifiedFileOwnersChange": {
+    "defaultMessage": "The owners are listed in the registration file {path}. To change them, change that file.",
+    "description": "Names the registration file of a Verified registration before the links that view and edit it. path is the file path, shown as code; it is data and is not translated."
   },
   "app.repositories.guidance.verifiedOwners": {
     "defaultMessage": "Owners: {owners}",
@@ -8886,6 +8902,38 @@
   "app.repositories.verify.waitStarted": {
     "defaultMessage": "The next check is possible in {seconds, plural, one {# second} other {# seconds}}.",
     "description": "Live announcement when the wait starts."
+  },
+  "app.repositorySourceFile.declaredIn": {
+    "defaultMessage": "Declared in {path}",
+    "description": "Names the repository file that declares an imported resource. path is the repository-relative path, shown as code; it is data and is not translated."
+  },
+  "app.repositorySourceFile.editFile": {
+    "defaultMessage": "Edit file",
+    "description": "Visible text of the link that opens the declaring file for editing on the default branch of the repository."
+  },
+  "app.repositorySourceFile.editFileAriaLabel": {
+    "defaultMessage": "Edit file {path} in the repository (opens in a new tab)",
+    "description": "Accessible name of the link that opens the declaring file for editing on the default branch. path is the repository-relative path of the file and is data."
+  },
+  "app.repositorySourceFile.noDeclaringFile": {
+    "defaultMessage": "No file of the repository declares this resource, for example because a remote base or a generator produces it.",
+    "description": "Shown for an imported resource whose declaration has no file in the repository, before the link that views the import root."
+  },
+  "app.repositorySourceFile.viewFile": {
+    "defaultMessage": "View file",
+    "description": "Visible text of the link that opens the declaring file at the imported commit in the repository."
+  },
+  "app.repositorySourceFile.viewFileAriaLabel": {
+    "defaultMessage": "View file {path} in the repository (opens in a new tab)",
+    "description": "Accessible name of the link that opens the declaring file at the imported commit. path is the repository-relative path of the file and is data."
+  },
+  "app.repositorySourceFile.viewImportRoot": {
+    "defaultMessage": "View import root",
+    "description": "Visible text of the link that opens the import root directory of the repository at the imported commit."
+  },
+  "app.repositorySourceFile.viewImportRootAriaLabel": {
+    "defaultMessage": "View import root {importRoot} in the repository (opens in a new tab)",
+    "description": "Accessible name of the link that opens the import root directory at the imported commit. importRoot is a repository path and is data."
   },
   "app.session.unavailable.body": {
     "defaultMessage": "HyperShell can't verify your session right now. The console retries automatically, or you can retry now.",

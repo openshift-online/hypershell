@@ -274,7 +274,7 @@ spec:
 `,
 	})
 
-	got, err := renderImportables(fSys, "/root")
+	got, err := renderImportables(fSys, "/root", defaultImportPath)
 	if err != nil {
 		t.Fatalf("renderImportables() error = %v", err)
 	}
@@ -317,7 +317,7 @@ spec:
   image: example.com/img:v1
 `,
 	})
-	_, err := renderImportables(fSys, "/root")
+	_, err := renderImportables(fSys, "/root", defaultImportPath)
 	if err == nil {
 		t.Fatal("renderImportables() expected error for missing metadata.name, got nil")
 	}

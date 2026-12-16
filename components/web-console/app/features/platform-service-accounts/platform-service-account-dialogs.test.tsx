@@ -25,6 +25,7 @@ const { operations } = vi.hoisted(() => ({
     disablePlatformServiceAccount: vi.fn(),
     enablePlatformServiceAccount: vi.fn(),
     getPlatformServiceAccount: vi.fn(),
+    getPlatformServiceAccountRepositoryLinkContext: vi.fn(),
     listPlatformServiceAccountGateways: vi.fn(),
     listPlatformServiceAccountOwners: vi.fn(),
     listPlatformServiceAccounts: vi.fn(),

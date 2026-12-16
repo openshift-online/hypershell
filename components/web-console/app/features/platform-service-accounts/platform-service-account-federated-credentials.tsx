@@ -15,6 +15,7 @@ import { useIntl } from "react-intl";
 
 import type { PlatformServiceAccount } from "../../application/platform-service-accounts/platform-service-account-types";
 import { platformServiceAccountDetailMessages as messages } from "./platform-service-account-detail-messages";
+import { PlatformServiceAccountSourceFile } from "./platform-service-account-source-file";
 
 /**
  * The Federated credentials section of a repository-managed account
@@ -52,6 +53,7 @@ export function PlatformServiceAccountFederatedCredentials({
           >
             <EmptyStateBody>
               {intl.formatMessage(messages.federatedEmptyBody)}
+              <PlatformServiceAccountSourceFile account={account} />
             </EmptyStateBody>
           </EmptyState>
         ) : (
