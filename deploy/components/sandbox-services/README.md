@@ -234,6 +234,13 @@ create a Role with the same rules there, and that Role would outlive the
 grant. The controller never does this. The base controller role can already
 create and delete pods in any namespace, so both residuals add little.
 
+Admission checks the managed gateway namespace's instance label before
+allowing an EndpointSlice grant. For a probe, it checks OpenShell's workspace
+labels and verifies that the caller can create EndpointSlices in the parent
+gateway namespace. Bind the parent grant first. Keep unrelated cluster-wide
+EndpointSlice writes out of the controller's roles or that check loses its
+isolation value.
+
 The controller reuses a grant it applied within the last minute. If someone
 deletes the binding meanwhile, the EndpointSlice writes or checks fail and the
 hosts stay withheld until the next apply.

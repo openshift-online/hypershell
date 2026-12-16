@@ -247,6 +247,12 @@ func TestProbeGrantAndScope(t *testing.T) {
 	if services, _ := c.probedServices(t.Context(), in, g, []route{r}, true, time.Now()); len(services) != 0 {
 		t.Fatal("served before the check")
 	}
+	writes := k.writes()
+	endpoints := indexOf(writes, "apply rolebindings/"+grantName(EndpointGrantRole, in.cfg.SystemNamespace))
+	probe := indexOf(writes, "apply rolebindings/"+grantName(ProbeGrantRole, in.cfg.SystemNamespace))
+	if endpoints < 0 || probe <= endpoints {
+		t.Fatalf("missing parent grant before probe: %v", writes)
+	}
 	if grantFor(t, k, g.Namespace, ProbeGrantRole) == nil {
 		t.Fatal("no probe grant in the workspace namespace")
 	}
@@ -468,7 +474,7 @@ func TestGrantAdmissionPolicy(t *testing.T) {
 			t.Fatalf("policy does not match %s", want)
 		}
 	}
-	for _, want := range []string{"'rolebindings'", gatewayNamespace.String(), workspaceNamespacePattern.String(), "size(object.subjects) == 1", "request.userInfo.username == 'system:serviceaccount:'"} {
+	for _, want := range []string{"'rolebindings'", gatewayNamespace.String(), workspaceNamespacePattern.String(), "hypershell.redhat.io/instance", "openshell.ai/gateway-id", "resource('endpointslices')", "check('create').allowed()", "size(object.subjects) == 1", "request.userInfo.username == 'system:serviceaccount:'"} {
 		if !strings.Contains(rules, want) {
 			t.Fatalf("policy lacks %s", want)
 		}

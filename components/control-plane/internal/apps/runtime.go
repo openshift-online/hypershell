@@ -442,7 +442,13 @@ func (c *controller) probedServices(ctx context.Context, in *ingress, g Gateway,
 		}
 		return nil, nil
 	}
-	if err := in.ensureGrant(ctx, g, ProbeGrantRole); err != nil {
+	// Admission checks the parent namespace permission when binding
+	// the workspace probe. Reconcile in that order on a fresh gateway.
+	err := in.ensureGrant(ctx, g, EndpointGrantRole)
+	if err == nil {
+		err = in.ensureGrant(ctx, g, ProbeGrantRole)
+	}
+	if err != nil {
 		slog.WarnContext(ctx, "Could not grant the supervisor listener check; application routes stay withheld", "gateway", g.Name, "error", err)
 		withheld := map[string]string{}
 		for _, r := range candidates {

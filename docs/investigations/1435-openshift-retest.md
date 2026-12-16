@@ -235,3 +235,69 @@ received HTTP 500 or 404 before redirects resumed. These denials did not
 expose application data. They are an availability gap. This run does not
 establish certificate rotation, PQ protection of every hop, a cross-cluster
 network path, or safe migration of existing hyp0 traffic.
+
+## Native follow-up on IBM 107, 16 December UTC
+
+### Supervisor restart
+
+A running managed sandbox kept its old listener certificate after renewal.
+The Services confirmation started a restart. The supervisor pod UID changed,
+both image digests stayed identical, and the served certificate matched the
+renewed leaf. A marker in /sandbox survived and a marker in /tmp disappeared.
+The service URL stayed the same. After the test server was started again,
+Chromium signed in and received HTTP 200. A sandbox whose command had already
+completed was refused by the restart guard. This test did not upgrade a
+gateway or a supervisor.
+
+### Application Gateway client credentials
+
+The Kubernetes SDS reference for the authorization client stayed warming on
+the installed Gateway. Protected requests returned 403. Giving the proxy
+permission to get the named Secret did not fix it. That test grant was
+removed. A separate-file projection then produced missing-file errors and
+both Envoy processes aborted when the spoke was added. Do not deploy that
+intermediate configuration.
+
+The tested replacement uses Gateway infrastructure parameters and a projected
+directory. Each controller publishes its own certificate and key together in
+one SDS document. Envoy watches the directory. The readiness probe checks
+active names with the admin response masked to name only. The Gateway service
+account cannot list Secrets. An empty initial response is rejected until the
+Secret projects. Do not treat an empty response as revocation of a previously
+loaded credential. Withdraw routes and filters on teardown.
+
+Starting the two replicas without either credential and then starting the
+controllers produced both active names on both replicas. Renewing the hub
+client certificate from revision 2 to 3 changed the loaded leaf serial on
+both replicas within 103 seconds. Neither container restarted. Browser
+sign-in returned HTTP 200 for both instances with user, email and name.
+Neither test app received session credentials or forged identity.
+
+### Discovery and availability
+
+OpenShell ends WatchServiceRoutes after one minute. Starting a replacement
+at 45 seconds avoids the planned disconnect. A test covers a concurrent
+withdrawal, cancellation and loss of the active stream during renewal.
+
+On the controller build from 0f07ec934, 165 rounds sampled both app hosts
+on both public addresses with HTTP/2 and X25519MLKEM768. The hub returned
+330 redirects. The spoke returned 12 HTTP 500 and 10 HTTP 404 responses
+during startup, then 308 redirects. The final 616 requests all returned 302,
+including during certificate renewal. This sampled unauthenticated requests.
+It does not establish uninterrupted authenticated streams or zero downtime.
+
+### Admission and recovery
+
+The temporary cluster-wide endpoint grant and test probe binding were removed.
+The isolated controllers used their own namespaced grants. Server dry runs
+allowed each controller's own endpoint and probe bindings and denied the four
+cross-instance combinations. The test also retained a separate namespace
+allowlist for the two test accounts. The ownership policy itself returned
+denials for both grant types. Deleting all four bindings with their respective
+controllers stopped and starting each controller with fresh caches recreated
+the bindings. Confirm that no other role grants cluster-wide EndpointSlice
+creation before relying on the parent permission check.
+
+The private CA, synthetic broker, single physical cluster and locally built
+controller limitations still apply. A public wildcard and real SSO remain
+release checks. This run does not authorize production activation.

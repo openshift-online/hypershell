@@ -37,6 +37,18 @@ spec:
     - expression: >-
         has(object.subjects) && size(object.subjects) == 1 && object.subjects[0].kind == 'ServiceAccount' && has(object.subjects[0].namespace) && request.userInfo.username == 'system:serviceaccount:' + object.subjects[0].namespace + ':' + object.subjects[0].name
       message: A services grant may name only the requesting ServiceAccount.
+    - expression: >-
+        object.roleRef.name != 'hypershell-services-endpoints' ||
+        (namespaceObject.metadata.labels['hypershell.redhat.io/managed'] == 'true' &&
+        namespaceObject.metadata.labels['hypershell.redhat.io/instance'] == object.subjects[0].namespace)
+      message: The gateway must belong to the requesting instance.
+    - expression: >-
+        object.roleRef.name != 'hypershell-services-supervisor-probe' ||
+        (namespaceObject.metadata.labels['openshell.ai/managed-by'] == 'openshell' &&
+        namespaceObject.metadata.labels['openshell.ai/sandbox-workspace'] == 'default' &&
+        request.namespace == 'openshell-' + namespaceObject.metadata.labels['openshell.ai/gateway-id'] + '-default' &&
+        authorizer.group('discovery.k8s.io').resource('endpointslices').namespace('openshell-' + namespaceObject.metadata.labels['openshell.ai/gateway-id']).check('create').allowed())
+      message: The probe requires the requesting instance's EndpointSlice grant in the parent gateway.
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
