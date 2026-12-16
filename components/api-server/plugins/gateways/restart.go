@@ -162,7 +162,7 @@ func requestRestart(w http.ResponseWriter, r *http.Request, db *gorm.DB, id stri
 		return
 	default:
 		slog.ErrorContext(r.Context(), "Record sandbox restart failed", "gateway_id", id, "error", err)
-		serviceError(w, http.StatusServiceUnavailable, "inventory_unavailable", "the gateway service inventory is unavailable")
+		serviceError(w, http.StatusServiceUnavailable, "inventory_unavailable", "The restart could not be recorded. Retry later.")
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)

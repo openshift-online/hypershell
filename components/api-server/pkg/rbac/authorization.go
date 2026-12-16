@@ -991,8 +991,14 @@ func patchSetsServiceDiscovery(r *http.Request) bool {
 	if json.Unmarshal(data, &fields) != nil {
 		return false
 	}
-	_, ok := fields["service_discovery_enabled"]
-	return ok
+	// encoding/json matches struct fields case-insensitively, so any
+	// casing of the key reaches the handler as the same field.
+	for k := range fields {
+		if strings.EqualFold(k, "service_discovery_enabled") {
+			return true
+		}
+	}
+	return false
 }
 
 func isGatewayAuthorized(method string, gatewayID string, bindings []BindingSummary) bool {

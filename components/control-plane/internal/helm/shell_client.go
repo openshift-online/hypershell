@@ -22,6 +22,9 @@ type ShellClient struct {
 	HelmBinary string
 	// ChartPath is the path to the Helm chart archive or directory
 	ChartPath string
+	// ReleaseSecrets reads Helm's release records, which hold the deployed
+	// chart (OSG-SVCX-03). Without it no configuration-only change is proven.
+	ReleaseSecrets ReleaseSecretReader
 
 	// routingDecisions holds the gateway service routing value the reconciler
 	// decided for each managed gateway namespace (OSG-SVXT-01).

@@ -16,6 +16,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/keepalive"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/metadata"
@@ -372,6 +373,18 @@ func main() {
 	helmClient := &helm.ShellClient{
 		ChartPath:  cfg.HelmChartPath,
 		HelmBinary: helmBin,
+	}
+	if clientset != nil {
+		helmClient.ReleaseSecrets = func(ctx context.Context, namespace, name string) (map[string][]byte, error) {
+			secret, err := clientset.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{})
+			if err != nil {
+				return nil, fmt.Errorf("get secret %s/%s: %w", namespace, name, err)
+			}
+			if secret.Labels["owner"] != "helm" || secret.Type != "helm.sh/release.v1" {
+				return nil, fmt.Errorf("secret %s/%s is not a Helm release record", namespace, name)
+			}
+			return secret.Data, nil
+		}
 	}
 
 	// Keycloak is mandatory wherever this process deploys gateways: wait for a

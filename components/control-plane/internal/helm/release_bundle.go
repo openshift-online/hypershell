@@ -2,9 +2,12 @@ package helm
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"reflect"
 	"sort"
@@ -15,7 +18,7 @@ import (
 )
 
 // ReleaseBundle is a chart and the manifest Helm rendered from it: either
-// what one deployed revision recorded (helm status --revision N), or what an
+// what one deployed revision recorded (its Helm release record), or what an
 // upgrade through the controller's chart would render (helm upgrade
 // --dry-run=server). The configuration-only proof (OSG-SVCX-03) compares the
 // two, so an upgrade never carries a chart other than the deployed one.
@@ -49,21 +52,49 @@ type ChartFile struct {
 	Data []byte `json:"data"`
 }
 
+// ReleaseSecretReader reads one Secret in namespace and returns its data.
+// The controller wires it to its Kubernetes client.
+type ReleaseSecretReader func(ctx context.Context, namespace, name string) (map[string][]byte, error)
+
+// releaseSecretName is the Secret in which Helm's default storage driver
+// records one revision of a release.
+func releaseSecretName(revision int) string {
+	return "sh.helm.release.v1." + ReleaseName + ".v" + strconv.Itoa(revision)
+}
+
 // ReleaseBundle reads the chart and manifest recorded in revision of the
 // gateway release in namespace. revision must name an exact revision, so the
 // bundle belongs to the release the proof inspects.
+//
+// The bundle is read from the release record Helm stores, not from helm
+// status: helm status strips the chart from its output, so it cannot prove
+// which chart the revision deployed.
 func (c *ShellClient) ReleaseBundle(ctx context.Context, namespace string, revision int) (*ReleaseBundle, error) {
 	if revision <= 0 {
 		return nil, fmt.Errorf("read helm release %s in %s: revision %d is not an exact revision", ReleaseName, namespace, revision)
 	}
-	out, found, err := c.helmJSON(ctx, "status", ReleaseName, "--namespace", namespace, "--revision", strconv.Itoa(revision), "--output", "json")
+	if c.ReleaseSecrets == nil {
+		return nil, fmt.Errorf("read helm release %s revision %d in %s: no release record reader is configured", ReleaseName, revision, namespace)
+	}
+	data, err := c.ReleaseSecrets(ctx, namespace, releaseSecretName(revision))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read helm release %s revision %d in %s: %w", ReleaseName, revision, namespace, err)
 	}
-	if !found {
-		return nil, fmt.Errorf("helm release %s revision %d in %s disappeared while it was read", ReleaseName, revision, namespace)
+	raw, err := decodeReleaseRecord(data["release"])
+	if err != nil {
+		return nil, fmt.Errorf("decode helm release %s revision %d in %s: %w", ReleaseName, revision, namespace, err)
 	}
-	b, err := parseReleaseBundle(out)
+	var id struct {
+		Name      string `json:"name"`
+		Namespace string `json:"namespace"`
+	}
+	if err := json.Unmarshal(raw, &id); err != nil {
+		return nil, fmt.Errorf("decode helm release %s revision %d in %s: %w", ReleaseName, revision, namespace, err)
+	}
+	if id.Name != ReleaseName || id.Namespace != namespace {
+		return nil, fmt.Errorf("helm release record %s in %s names release %s in %s", releaseSecretName(revision), namespace, id.Name, id.Namespace)
+	}
+	b, err := parseReleaseBundle(raw)
 	if err != nil {
 		return nil, fmt.Errorf("parse helm release %s revision %d in %s: %w", ReleaseName, revision, namespace, err)
 	}
@@ -71,6 +102,40 @@ func (c *ShellClient) ReleaseBundle(ctx context.Context, namespace string, revis
 		return nil, fmt.Errorf("helm release %s in %s: read revision %d, want %d", ReleaseName, namespace, b.Revision, revision)
 	}
 	return b, nil
+}
+
+// maxReleaseRecord bounds a decompressed release record. Kubernetes limits
+// the Secret to 1 MiB compressed; a gateway release is far smaller.
+const maxReleaseRecord = 32 << 20
+
+// decodeReleaseRecord decodes the release record of Helm's storage drivers:
+// base64 text of the gzip-compressed release JSON (helm.sh/helm/v3
+// pkg/storage/driver encodeRelease). An uncompressed record is accepted, as
+// Helm's own decoder does.
+func decodeReleaseRecord(record []byte) ([]byte, error) {
+	if len(record) == 0 {
+		return nil, fmt.Errorf("release record is empty")
+	}
+	b, err := base64.StdEncoding.DecodeString(string(record))
+	if err != nil {
+		return nil, fmt.Errorf("decode base64: %w", err)
+	}
+	if len(b) < 3 || !bytes.Equal(b[:3], []byte{0x1f, 0x8b, 0x08}) {
+		return b, nil
+	}
+	r, err := gzip.NewReader(bytes.NewReader(b))
+	if err != nil {
+		return nil, fmt.Errorf("open gzip: %w", err)
+	}
+	defer func() { _ = r.Close() }()
+	out, err := io.ReadAll(io.LimitReader(r, maxReleaseRecord+1))
+	if err != nil {
+		return nil, fmt.Errorf("decompress: %w", err)
+	}
+	if len(out) > maxReleaseRecord {
+		return nil, fmt.Errorf("release record exceeds %d bytes", maxReleaseRecord)
+	}
+	return out, nil
 }
 
 // RenderUpgrade renders an upgrade of the gateway release in namespace
@@ -103,8 +168,8 @@ func (c *ShellClient) RenderUpgrade(ctx context.Context, namespace string, value
 	return b, nil
 }
 
-// parseReleaseBundle decodes a Helm release as helm status and helm upgrade
-// print it with --output json.
+// parseReleaseBundle decodes a Helm release as Helm records it and as helm
+// upgrade prints it with --output json.
 func parseReleaseBundle(out []byte) (*ReleaseBundle, error) {
 	var rel struct {
 		Version  int                    `json:"version"`
