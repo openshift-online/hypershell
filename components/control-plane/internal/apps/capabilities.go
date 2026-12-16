@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/openshift-online/hypershell/components/control-plane/internal/hybridtls"
@@ -52,7 +53,9 @@ func reflectDiscovery(ctx context.Context, endpoint string, ca *x509.CertPool) (
 		return false, err
 	}
 	err = s.Send(&reflection.ServerReflectionRequest{MessageRequest: &reflection.ServerReflectionRequest_FileContainingSymbol{FileContainingSymbol: "openshell.v1.ServiceDiscovery"}})
-	if err != nil {
+	// A server without reflection may close the stream before Send returns.
+	// In that case gRPC reports EOF on Send and the final status on Recv.
+	if err != nil && !errors.Is(err, io.EOF) {
 		return false, err
 	}
 	res, err := s.Recv()
