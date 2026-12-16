@@ -203,6 +203,35 @@ describe("HomepagePageSurface", () => {
     expectPageHeader(container);
   });
 
+  // Verifies: WEB-HOME-03.03
+  it("renders each card title as an h2 under the page h1", () => {
+    renderSurface();
+
+    for (const name of [
+      "Gateway health",
+      "Platform overview",
+      "Learn and explore",
+    ]) {
+      expect(screen.getByRole("heading", { level: 2, name })).toBeTruthy();
+    }
+    for (const name of [
+      "Gateways",
+      "Active sandboxes",
+      "Cluster availability",
+    ]) {
+      expect(screen.getByRole("heading", { level: 3, name })).toBeTruthy();
+    }
+  });
+
+  // Verifies: WEB-HOME-03.03
+  it("renders the Your dashboard card title as an h2", () => {
+    renderSurface({ isAdmin: false, platformOverview: undefined });
+
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Your dashboard" }),
+    ).toBeTruthy();
+  });
+
   it("renders a configured homepage announcement", () => {
     renderSurface({ announcement: homepageAnnouncementExample });
 

@@ -167,8 +167,9 @@ function renderPage(
     defaultOptions: { queries: { retry: false } },
   });
 
+  // A fixed time zone keeps date assertions stable on every machine.
   return render(
-    <IntlProvider locale="en">
+    <IntlProvider locale="en" timeZone="UTC">
       <QueryClientProvider client={queryClient}>
         <GatewayUiProvider
           currentUser={currentUser}

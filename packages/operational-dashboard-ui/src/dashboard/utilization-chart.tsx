@@ -1,10 +1,12 @@
 import {
   chartCategoricalColor,
   chartNeutralColor,
+  type GatewayStatusAppearance,
+  StatusIcon,
 } from "@openshift-online/hypershell-gateway-management-ui/status";
 import { ChartDonutUtilization } from "@patternfly/react-charts/victory";
 import { Flex, FlexItem, Title } from "@patternfly/react-core";
-import { useIntl } from "react-intl";
+import { type MessageDescriptor, useIntl } from "react-intl";
 
 import type {
   OperationalMetric,
@@ -51,10 +53,25 @@ export function getUtilizationStatusLevel(
   return "ok";
 }
 
+/** WEB-OPS-13: the shared status appearance of each utilization level. */
+export const UTILIZATION_STATUS_APPEARANCES = {
+  danger: "danger",
+  ok: "success",
+  warning: "warning",
+} as const satisfies Record<UtilizationStatusLevel, GatewayStatusAppearance>;
+
+/** WEB-OPS-13: the visible text that states each utilization level. */
+const UTILIZATION_LEVEL_MESSAGES = {
+  danger: messages.utilizationLevelDanger,
+  ok: messages.utilizationLevelOk,
+  warning: messages.utilizationLevelWarning,
+} as const satisfies Record<UtilizationStatusLevel, MessageDescriptor>;
+
 /**
  * WEB-OPS-13 and WEB-OPS-36: the used share takes a categorical chart color
  * (memory and CPU differ) and the unused share takes the gray color. The
- * utilization level is shown by the shared status icons, not by the fill.
+ * utilization level is shown by the shared status icon and its visible
+ * level text next to the donut, not by the fill.
  */
 export function getUtilizationColorScale(metricId: string): string[] {
   const usedColor =
@@ -103,6 +120,8 @@ export function UtilizationChart({
   }
 
   const percentage = getUtilizationPercentage(value, total);
+  const statusLevel = getUtilizationStatusLevel(percentage);
+  const statusAppearance = UTILIZATION_STATUS_APPEARANCES[statusLevel];
   const capacityLabel = intl.formatMessage(messages.utilizationCapacity, {
     unit,
   });
@@ -156,6 +175,14 @@ export function UtilizationChart({
           {valueLabel}
         </Title>
         <small>{capacitySubtitle}</small>
+        <div className="hypershell-dashboard-utilization-chart__status">
+          <StatusIcon appearance={statusAppearance} />{" "}
+          <span>
+            {intl.formatMessage(UTILIZATION_LEVEL_MESSAGES[statusLevel], {
+              percentage,
+            })}
+          </span>
+        </div>
       </FlexItem>
     </Flex>
   );

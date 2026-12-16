@@ -67,7 +67,7 @@ A static or unit check SHALL reject new hard-coded production path literals for 
 
 On extra-large viewports it SHALL use a two-column grid whose first column is twice as wide as the second. Column one SHALL contain the primary CTA card, Gateway health, and the configured support-channel card. Column two SHALL contain the role-dependent dashboard or platform-overview card and Learn and explore. Learn and explore SHALL list HyperShell repository, OpenShell docs, and OpenShell CLI links in one column.
 
-The page-owned surface SHALL begin with a default PatternFly page-section header containing the visible `HyperShell homepage` title and its page description, followed by a filled secondary PatternFly body section that owns the homepage content and background (`patterns/foundations/page-layout.md`). The header title SHALL be the page's only `h1`; card titles SHALL be lower heading levels. The body section SHALL get its gray background from the PatternFly `secondary` variant alone and SHALL NOT repeat it with an inline style or custom CSS (RD-013).
+The page-owned surface SHALL begin with a default PatternFly page-section header containing the visible `HyperShell homepage` title and its page description, followed by a filled secondary PatternFly body section that owns the homepage content and background (`patterns/foundations/page-layout.md`). The header title SHALL be the page's only `h1`; card titles SHALL be lower heading levels: each card title SHALL be an `h2`, and a heading inside a card, such as the Platform overview Gateways, Active sandboxes, and Cluster availability sections, SHALL be an `h3`, so the heading outline skips no level. The body section SHALL get its gray background from the PatternFly `secondary` variant alone and SHALL NOT repeat it with an inline style or custom CSS (RD-013).
 
 When an announcement is configured, the homepage SHALL render an inline PatternFly info alert above the two-column grid. When no announcement is configured, the homepage SHALL render no alert.
 
@@ -92,6 +92,7 @@ The production page SHALL keep its established icon choices, descriptions, card 
 - THEN a default page-section header SHALL appear above the gray body section
 - AND the header SHALL contain one visible `h1` with the homepage title and the page description
 - AND no other element on the page SHALL be an `h1`
+- AND each card title (Gateway health, Your dashboard or Platform overview, and Learn and explore) SHALL be an `h2`
 - AND the body section SHALL have no inline background style
 
 ### Requirement: WEB-HOME-04 -- Role-Dependent Card

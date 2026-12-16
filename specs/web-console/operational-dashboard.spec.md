@@ -882,7 +882,7 @@ When `podPhases` is absent, `PodCapacityChart` SHALL render nothing while its wi
 
 **Metric cards** (`MetricCard`) SHALL center a large heading with the metric value and an optional subtitle. When `trend.points` is present, a `TrendSparklineChart` SHALL render beneath the heading.
 
-**Utilization widgets** (`cpu`, `memory`) SHALL render `UtilizationCard`, which wraps `UtilizationChart` when the metric includes both `unit` and `total`. Utilization percentage SHALL be `round((value / total) * 100)`. Status icons SHALL use thresholds: warning at `>= 60%`, danger at `>= 90%`, and success below `60%`. The icon for each level SHALL come from the shared status icons (WEB-OPS-36). The utilization donut SHALL color the used share with a categorical chart color and the unused share with the gray color (WEB-OPS-36); a page SHALL NOT pass its own color.
+**Utilization widgets** (`cpu`, `memory`) SHALL render `UtilizationCard`, which wraps `UtilizationChart` when the metric includes both `unit` and `total`. Utilization percentage SHALL be `round((value / total) * 100)`. Status icons SHALL use thresholds: warning at `>= 60%`, danger at `>= 90%`, and success below `60%`. The icon for each level SHALL come from the shared status icons (WEB-OPS-36). The utilization donut SHALL color the used share with a categorical chart color and the unused share with the gray color (WEB-OPS-36); a page SHALL NOT pass its own color. Because the fill does not change with the level, `UtilizationChart` SHALL show the level next to the donut: the shared status icon of the level, hidden from assistive technology, followed by visible localized text that names the level and the percentage (`Normal utilization: 45%`, `High utilization: 63%`, `Critical utilization: 95%`). Every widget that renders `UtilizationChart`, including the operational dashboard CPU and memory widgets and the usage dashboard sandbox utilization widget, SHALL therefore show the level inside the widget.
 
 When `trend.points` contains at least two entries, `UtilizationCard` SHALL render
 a `TrendSparklineChart` below the utilization chart with a caption matching the
@@ -901,6 +901,14 @@ count when `podPhases.failed` is non-zero.
 - WHEN the memory widget renders
 - THEN the utilization donut SHALL NOT render
 - AND the widget SHALL show the raw value only
+
+#### Scenario: WEB-OPS-13.02 -- Utilization level shows inside the widget
+
+- GIVEN the usage dashboard sandbox utilization metric has `value` `323` and `total` `340`
+- WHEN the sandbox utilization widget renders
+- THEN the donut SHALL color the used share with a categorical chart color
+- AND the widget SHALL show the shared danger status icon followed by the visible text `Critical utilization: 95%`
+- AND a value below `60%` SHALL show the success icon with `Normal utilization`, and a value from `60%` to below `90%` SHALL show the warning icon with `High utilization`
 
 ---
 

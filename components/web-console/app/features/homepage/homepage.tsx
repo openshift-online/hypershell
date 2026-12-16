@@ -126,7 +126,7 @@ function HomepageCard({
         >
           <FlexItem>{icon}</FlexItem>
           <FlexItem>
-            <CardTitle>{title}</CardTitle>
+            <CardTitle component="h2">{title}</CardTitle>
           </FlexItem>
         </Flex>
       </CardHeader>

@@ -1,7 +1,4 @@
-import {
-  type GatewayStatusAppearance,
-  StatusIcon,
-} from "@openshift-online/hypershell-gateway-management-ui/status";
+import { StatusIcon } from "@openshift-online/hypershell-gateway-management-ui/status";
 import {
   Bullseye,
   Button,
@@ -70,8 +67,8 @@ import {
   getUtilizationPercentage,
   getUtilizationStatusLevel,
   isUtilizationMetric,
+  UTILIZATION_STATUS_APPEARANCES,
   UtilizationChart,
-  type UtilizationStatusLevel,
 } from "../dashboard/utilization-chart";
 import { getDashboardHelpMessage, messages } from "../messages";
 
@@ -915,13 +912,6 @@ function SummaryTrendIndicator({
     </Tooltip>
   );
 }
-
-/** WEB-OPS-13: the shared status appearance of each utilization level. */
-const UTILIZATION_STATUS_APPEARANCES = {
-  danger: "danger",
-  ok: "success",
-  warning: "warning",
-} as const satisfies Record<UtilizationStatusLevel, GatewayStatusAppearance>;
 
 function UtilizationStatusIcon({
   percentage,

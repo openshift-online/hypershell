@@ -351,6 +351,10 @@
   flex-shrink: 0;
 }
 
+.hypershell-dashboard-utilization-chart__status {
+  margin-block-start: var(--pf-t--global--spacer--xs);
+}
+
 .hypershell-dashboard-status-donut-card {
   --pf-v6-c-content--MarginBottom: 0;
 }

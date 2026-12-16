@@ -1535,6 +1535,24 @@ export const messages = defineMessages({
     defaultMessage: "{value} {unit}",
     description: "Primary value label for a utilization donut chart.",
   },
+  utilizationLevelDanger: {
+    id: "app.dashboard.utilization.level.danger",
+    defaultMessage: "Critical utilization: {percentage}%",
+    description:
+      "Visible utilization level next to a utilization donut at or above 90%.",
+  },
+  utilizationLevelOk: {
+    id: "app.dashboard.utilization.level.ok",
+    defaultMessage: "Normal utilization: {percentage}%",
+    description:
+      "Visible utilization level next to a utilization donut below 60%.",
+  },
+  utilizationLevelWarning: {
+    id: "app.dashboard.utilization.level.warning",
+    defaultMessage: "High utilization: {percentage}%",
+    description:
+      "Visible utilization level next to a utilization donut from 60% to below 90%.",
+  },
   utilizationSubtitle: {
     id: "app.dashboard.utilization.subtitle",
     defaultMessage: "of {total} {unit}",
