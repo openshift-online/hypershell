@@ -71,6 +71,22 @@ func settings(path, namespace string) (string, string, error) {
 	return "", "", errors.New("no configured ingress for gateway")
 }
 
+// Inventory sync sees setting changes before the route reconciler. Do not
+// acknowledge a new generation with a result from the opposite transition.
+func matchesSetting(desired *bool, state string) bool {
+	if desired == nil {
+		return true
+	}
+	switch state {
+	case "enabled", "enabling":
+		return *desired
+	case "disabled", "disabling":
+		return !*desired
+	default:
+		return true
+	}
+}
+
 // The API only sees names and installation versions. Supervisor addresses,
 // private trust roots and routing decisions remain in the managed cluster.
 func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g Gateway) {
@@ -88,7 +104,7 @@ func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g 
 		if last != nil {
 			// The application Gateway runtime reports the state its route
 			// reconcile observed; nothing is reported before it has one.
-			if state, reason, ok := c.observation(g.Name); ok {
+			if state, reason, ok := c.observation(g.Name); ok && matchesSetting(last.ServiceDiscoveryEnabled, state) {
 				req.ExposureState, req.ExposureReason = state, reason
 				req.ObservedExposureGeneration = last.GetServiceExposureGeneration()
 			}

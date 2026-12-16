@@ -286,6 +286,10 @@ func (c *controller) reconcileRoutes(ctx context.Context, in *ingress, g Gateway
 		c.servedBy[host] = g.Name
 	}
 	c.mu.Unlock()
+	if len(services) > 0 && len(res.Served) == 0 {
+		set("enabling", res.reason(), true)
+		return
+	}
 	set("enabled", res.reason(), true)
 }
 

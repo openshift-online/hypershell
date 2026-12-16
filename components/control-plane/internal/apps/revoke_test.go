@@ -101,3 +101,13 @@ func TestReenableWaitsForDiscovery(t *testing.T) {
 		t.Fatal("live discovery did not restore enabled state")
 	}
 }
+
+// Verifies: OSG-SVCX-05.03
+func TestSettingTransitionObservation(t *testing.T) {
+	for state, want := range map[string]bool{"enabled": true, "enabling": true, "disabled": false, "disabling": false} {
+		stale := !want
+		if matchesSetting(&stale, state) || !matchesSetting(&want, state) || !matchesSetting(nil, state) {
+			t.Errorf("wrong generation acknowledgement for %s", state)
+		}
+	}
+}
