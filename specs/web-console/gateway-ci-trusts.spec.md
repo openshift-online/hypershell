@@ -6,10 +6,10 @@
 **Status:** Draft
 **Applies to:** `packages/gateway-management-ui` (the gateway detail page, its tab list, the CI trusts tab, the shared subject presentation, and the shared resource table, status, command, and dialog components that the tab reuses), `components/web-console` (API adapter, composition root, and action catalog)
 **Parent:** `web-console/gateway-list-detail.spec.md` -- gateway detail page and tab structure (WEB-GLIS-07)
-**Related:** `platform/data-model.spec.md` (PLAT-DATA-25 `CITrust` and its subject keys, event rule, and validation reasons; PLAT-DATA-42 registration state); `platform/ci-trust-ext-api.spec.md` (PLAT-CITR-03 tenancy and role bound, PLAT-CITR-05 delete, PLAT-CITR-06 status and workflow hint, PLAT-CITR-10 import, PLAT-CITR-26 event allowlist and required environment, PLAT-CITR-27 CI trust options of a gateway); `security/rbac-enforcement.spec.md` (SEC-RBAC-22 per-gateway tenancy); `web-console/platform-service-accounts.spec.md` (WEB-PSA-25, the same subject presentation for a federated credential); `web-console/repository-registrations.spec.md` (WEB-REPO-02 registration routes); `web-console/gateway-list-detail.spec.md` (WEB-GLIS-18 expandable rows and OpenShell role vocabulary, WEB-GLIS-21 tab loading and refresh, WEB-GLIS-22 ports and probes, WEB-GLIS-23 freshness and localization, WEB-GLIS-24 polling); `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/trust-performance.spec.md` (UIS-PERF-02), `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/patternfly.spec.md`; pattern library `specs/web-console/patterns/` (`detail-tab-section`, `collection-table`, `form-section`, `destructive-action`, `inline-status`, `command-output`, `empty-state`, `error-recovery`, `operation-result`)
+**Related:** `platform/data-model.spec.md` (PLAT-DATA-25 `CITrust` and its subject keys, event rule, and validation reasons; PLAT-DATA-42 registration state); `platform/ci-trust-ext-api.spec.md` (PLAT-CITR-03 tenancy and role bound, PLAT-CITR-05 delete, PLAT-CITR-06 status and workflow hint, PLAT-CITR-10 import, PLAT-CITR-26 event allowlist and required environment, PLAT-CITR-27 CI trust options of a gateway); `security/rbac-enforcement.spec.md` (SEC-RBAC-22 per-gateway tenancy); `web-console/platform-service-accounts.spec.md` (WEB-PSA-25, the same subject presentation for a federated credential); `web-console/repository-registrations.spec.md` (WEB-REPO-02 registration routes); `web-console/architecture.spec.md` (WEB-UIEX-10 repository source links); `web-console/gateway-list-detail.spec.md` (WEB-GLIS-18 expandable rows and OpenShell role vocabulary, WEB-GLIS-21 tab loading and refresh, WEB-GLIS-22 ports and probes, WEB-GLIS-23 freshness and localization, WEB-GLIS-24 polling); `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/trust-performance.spec.md` (UIS-PERF-02), `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/patternfly.spec.md`; pattern library `specs/web-console/patterns/` (`detail-tab-section`, `collection-table`, `form-section`, `destructive-action`, `inline-status`, `command-output`, `empty-state`, `error-recovery`, `operation-result`)
 **Design reference:** none. No approved mockup exists for this tab, so this specification is written from the work item text, the owning platform specs, and the pattern library, and no mockup parity check applies. The story names below are the state vocabulary for this tab.
 
-- **Tab:** Default, Repository-managed, Not ready, Provider not ready, Repository not verified, Unknown provider, Empty, Empty read-only, Read-only, Broker unavailable, Loading, Load error, No access.
+- **Tab:** Default, Repository-managed, Repository-managed source file, Repository-managed without repository access, Not ready, Provider not ready, Repository not verified, Unknown provider, Empty, Empty read-only, Read-only, Broker unavailable, Loading, Load error, No access.
 - **Create:** Create GitHub, Create GitHub with events, Create GitLab, Create Forgejo, No providers, Create validation error, Create event not allowed, Create repository not registered, Create API error.
 - **Delete:** Delete, Delete error.
 
@@ -54,6 +54,7 @@ Every value, list, and count in the tab comes from the API (UIS-PERF-02).
 | --- | --- | --- |
 | CI trust rows and total | `GET /api/hypershell/ext/ci_trusts` with `search` `gateway_id = '<gateway id>'`, `orderBy` `name asc`, `page`, and `size` (`total`) | 20 by default; options 10, 20, 50, 100 |
 | Provider name and forge of each row, provider readiness, create choices, management capability, grantable roles, and broker availability | `GET /api/hypershell/ext/ci_trusts/options?gateway_id=<gateway id>` (PLAT-CITR-27) | Not paged; at most 100 providers, with `providers_total` |
+| Source file links of an expanded repository-managed row (WEB-CIT-06, WEB-UIEX-10) | `source_path` and `source_commit_sha` of the row, and `GET /api/hypershell/ext/repositories/{repository_id}` through `getRepositoryLinkContext`, only while the row is expanded; one request for each `Repository`, shared by its rows | Not applicable |
 | Create | `POST /api/hypershell/ext/ci_trusts` | Not applicable |
 | Delete | `DELETE /api/hypershell/ext/ci_trusts/{id}` | Not applicable |
 
@@ -231,7 +232,12 @@ registrations collection (`/repositories`) when it is not (WEB-REPO-02).
 A CI trust with a non-null `repository_id` SHALL show Repository-managed in the Source
 column. Its expanded row SHALL say that the `.hypershell` declaration of its repository
 manages the trust, that a change belongs in that declaration, and that the next import
-replaces a change made elsewhere (PLAT-CITR-10). The row SHALL offer no delete action.
+replaces a change made elsewhere (PLAT-CITR-10). After that text, the expanded row SHALL
+show the source file links of WEB-UIEX-10 for the trust (its `source_path` and
+`source_commit_sha`, and its `Repository`), in the states of WEB-UIEX-10. The tab SHALL
+read a `Repository` only for an expanded row, and SHALL NOT read one on load or for a
+collapsed row (UIS-PERF-02). A user who cannot read the `Repository` sees the text
+without a path or links. The row SHALL offer no delete action.
 
 #### Scenario: WEB-CIT-06.01 -- A repository-managed trust has no delete action
 
@@ -239,6 +245,16 @@ replaces a change made elsewhere (PLAT-CITR-10). The row SHALL offer no delete a
 - WHEN the row renders
 - THEN the Source column SHALL show Repository-managed
 - AND the row SHALL have no delete action
+
+#### Scenario: WEB-CIT-06.02 -- An expanded repository-managed trust links to its file
+
+- GIVEN gw-1 has the imported CI trust `ci-main` with `repository_id` R1, `source_path` `.hypershell/base/platform/ci-trust.yaml`, and `source_commit_sha` C1, and the user is an owner of R1
+- WHEN the tab loads
+- THEN the console SHALL send no `Repository` request
+- WHEN the user expands the row of `ci-main`
+- THEN the console SHALL read R1 once
+- AND the expanded row SHALL keep its text and show `.hypershell/base/platform/ci-trust.yaml`, a link that views it at C1, and a link that edits it on the default branch of R1
+- AND for a gateway viewer whose read of R1 returns `404`, the expanded row SHALL show the text without a path or links
 
 ---
 
@@ -467,14 +483,15 @@ request cancellation through abort signals.
 
 The tab's workflows SHALL be application-owned operations on the gateway ports of
 WEB-GLIS-22, named in domain language: `listCiTrusts`, `getCiTrustOptions`,
-`createCiTrust`, and `deleteCiTrust`. The forge field rules of WEB-CIT-08, the event
+`createCiTrust`, `deleteCiTrust`, and the `getRepositoryLinkContext` operation of
+WEB-UIEX-10. The forge field rules of WEB-CIT-08, the event
 checks of WEB-CIT-09, and the status mapping of WEB-CIT-04 SHALL be part of the
 application core. React, TanStack Query, routing, the generated SDK, and the BFF SHALL
 stay outside the application core (`standards/ui/hexagonal-architecture.spec.md`).
 
 The API adapter SHALL map the `CITrust` endpoints and the options endpoint to domain
-types, including every subject key of PLAT-DATA-25, `repository_id`,
-`registered_repository_id`, `repository_registration`, and the three status fields. It
+types, including every subject key of PLAT-DATA-25, `repository_id`, `source_path`,
+`source_commit_sha`, `registered_repository_id`, `repository_registration`, and the three status fields. It
 SHALL map transport errors to typed operation errors: `400` to invalid with the API
 `reason`, `403` to denied, `404` to not found, and `409` to conflicted. A create that
 gets `409` SHALL publish a terminal `conflicted` fact (WEB-GLIS-22).
@@ -560,6 +577,9 @@ The tab SHALL have component and use-case tests, run against fake adapters, for:
   with an empty name;
 - the delete flow, including a repository-managed trust without the action and the
   `404` and `403` responses;
+- the source file links of an expanded repository-managed row with a source path,
+  without one, and for a user who cannot read the `Repository`, and the absence of a
+  `Repository` request on load and for collapsed rows (WEB-CIT-06, WEB-UIEX-10);
 - the refetch of WEB-CIT-11 and its stop conditions; and
 - probe emission, and the absence of subject values, event names, and the workflow hint
   from probes, URLs, and query keys.

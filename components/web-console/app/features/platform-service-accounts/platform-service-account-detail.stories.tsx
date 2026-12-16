@@ -1,3 +1,4 @@
+import type { RepositoryLinkContext } from "@openshift-online/hypershell-gateway-management-ui";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
@@ -22,6 +23,11 @@ interface Scenario {
   gateways?: PlatformServiceAccountGatewayPage;
   notFound?: boolean;
   owners?: readonly PlatformServiceAccountOwner[];
+  /**
+   * The link fields of the declaring `Repository`; without them its read
+   * returns `404`, as for a user without access to it (WEB-PSA-25).
+   */
+  repositoryLinkContext?: RepositoryLinkContext;
   soleOwner?: PlatformServiceAccountGatewayPage;
   tab: PlatformServiceAccountDetailTab;
 }
@@ -106,6 +112,14 @@ function fakeOperations(scenario: Scenario): PlatformServiceAccountOperations {
       }
       return account ? Promise.resolve(account) : pending();
     },
+    getPlatformServiceAccountRepositoryLinkContext: () =>
+      scenario.repositoryLinkContext
+        ? Promise.resolve(scenario.repositoryLinkContext)
+        : Promise.reject(
+            new PlatformServiceAccountOperationError("not-found", {
+              statusCode: 404,
+            }),
+          ),
     listPlatformServiceAccountGateways: (_accountId, request) =>
       Promise.resolve(
         request.soleOwner
@@ -351,4 +365,46 @@ export const RepositoryManagedUnknownRepository: Story = {
     tab: "owners",
   },
   name: "Repository-managed unknown repository",
+};
+
+const sourceCommitSha = "0123456789abcdef0123456789abcdef01234567";
+
+const repositoryLinkContext: RepositoryLinkContext = {
+  forgeDefaultBranch: "main",
+  forgeFullName: "openshift-online/hypershell",
+  importPath: "",
+  importSource: "verified_commit",
+  provider: "github",
+  url: "https://github.com/openshift-online/hypershell",
+  verifiedCommitSha: sourceCommitSha,
+};
+
+const sourceFileAccount: PlatformServiceAccountDetail = {
+  ...repositoryManagedAccount,
+  federatedCredentials: [],
+  sourceCommitSha,
+  sourcePath: ".hypershell/base/platform/fullsend-hosted-psa.yaml",
+};
+
+export const RepositoryManagedSourceFile: Story = {
+  args: {
+    account: sourceFileAccount,
+    repositoryLinkContext,
+    tab: "owners",
+  },
+  name: "Repository-managed source file",
+};
+
+export const RepositoryManagedWithoutSourceFile: Story = {
+  args: {
+    account: { ...sourceFileAccount, sourcePath: "" },
+    repositoryLinkContext,
+    tab: "details",
+  },
+  name: "Repository-managed without a source file",
+};
+
+export const RepositoryManagedWithoutRepositoryAccess: Story = {
+  args: { account: sourceFileAccount, tab: "owners" },
+  name: "Repository-managed without repository access",
 };

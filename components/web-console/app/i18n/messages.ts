@@ -201,10 +201,11 @@ export const messages = defineMessages({
     defaultMessage: "Gateway status is unavailable",
     description: "Alert title when gateway health cannot be loaded.",
   },
-  homepageDataUnavailableBody: {
-    id: "app.homepage.dataUnavailable.body",
-    defaultMessage: "Refresh the page to try again.",
-    description: "Recovery guidance shown when homepage data is unavailable.",
+  homepageRetry: {
+    id: "app.homepage.dataUnavailable.retry",
+    defaultMessage: "Retry",
+    description:
+      "Action in a homepage unavailable state that loads the section data again.",
   },
   homepageAllGatewaysHealthy: {
     id: "app.homepage.gatewayHealth.allHealthy",

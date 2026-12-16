@@ -1,3 +1,4 @@
+import type { RepositoryLinkContext } from "@openshift-online/hypershell-gateway-management-ui";
 import { SDKAPIError } from "@openshift-online/hypershell-sdk";
 
 import {
@@ -9,6 +10,7 @@ import {
   retryAfterSeconds,
   verifiedRepositoryRegistrationTslSearch,
   type AcceptedRepositoryVerification,
+  type RepositoryImportedResourceSource,
   type RepositoryImportedResources,
   type RepositoryPullRequest,
   type RepositoryRegistration,
@@ -27,6 +29,7 @@ import {
 } from "./policy-mapping";
 import {
   PolicyTransportError,
+  type PolicyTransport,
   type PolicyTransportFactory,
 } from "./policy-transport";
 
@@ -249,6 +252,27 @@ function asCount(value: unknown): number {
 }
 
 /**
+ * Maps one object of `imported_resources.sources` (PLAT-DATA-46), or none for
+ * an object without a known Kind or a name.
+ */
+function toImportedResourceSource(
+  value: unknown,
+): RepositoryImportedResourceSource | undefined {
+  const record = asRecord(value);
+  const kind = record.kind;
+  const name = asString(record.name);
+  if ((kind !== "Gateway" && kind !== "PlatformServiceAccount") || !name) {
+    return undefined;
+  }
+  return {
+    kind,
+    name,
+    sourceCommitSha: asString(record.source_commit_sha),
+    sourcePath: asString(record.source_path),
+  };
+}
+
+/**
  * Maps `imported_resources` (PLAT-DATA-46), or none when the response does not
  * carry it as an object.
  */
@@ -275,6 +299,10 @@ export function toImportedResources(
       .map(asString)
       .filter(Boolean),
     registeredCiTrusts: asCount(record.registered_ci_trusts),
+    sources: asArray(record.sources).flatMap((entry) => {
+      const source = toImportedResourceSource(entry);
+      return source === undefined ? [] : [source];
+    }),
     total: asCount(record.total),
   };
 }
@@ -313,6 +341,7 @@ export function toRepositoryRegistration(
       ? { importAllowed: record.import_allowed }
       : {}),
     ...(importedResources === undefined ? {} : { importedResources }),
+    importPath: asString(record.import_path),
     importSource: asString(record.import_source),
     importStatus: asString(record.status),
     instanceUrl: asString(record.instance_url),
@@ -378,6 +407,40 @@ export function repositoryListQuery(
 
 function repositoryPath(repositoryId: string, suffix = ""): string {
   return `${repositoriesPath}/${encodeURIComponent(repositoryId)}${suffix}`;
+}
+
+/**
+ * Maps a `Repository` representation to only the fields that the source link
+ * rules read (WEB-UIEX-10, "Repository read"), with empty text for a missing
+ * value. No other field of the registration leaves this function.
+ */
+export function toRepositoryLinkContext(value: unknown): RepositoryLinkContext {
+  const record = asRecord(value);
+  return {
+    forgeDefaultBranch: asString(record.forge_default_branch),
+    forgeFullName: asString(record.forge_full_name),
+    importPath: asString(record.import_path),
+    importSource: asString(record.import_source),
+    provider: asString(record.provider),
+    url: asString(record.url),
+    verifiedCommitSha: asString(record.verified_commit_sha),
+  };
+}
+
+/**
+ * Reads the link context of one `Repository` with
+ * `GET /api/hypershell/ext/repositories/{id}` (WEB-UIEX-10). The caller maps
+ * a transport failure to its own typed error, so that `403` and `404` stay
+ * recognizable for the retry rule. The request URL carries only the ID.
+ */
+export async function readRepositoryLinkContext(
+  transport: PolicyTransport,
+  repositoryId: string,
+  signal?: AbortSignal,
+): Promise<RepositoryLinkContext> {
+  return toRepositoryLinkContext(
+    await transport.request("GET", repositoryPath(repositoryId), { signal }),
+  );
 }
 
 export function createRepositoryRegistrationControlPlaneAdapter(

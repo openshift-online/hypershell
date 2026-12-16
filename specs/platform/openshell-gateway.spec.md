@@ -440,7 +440,7 @@ All gateway resources SHALL use fixed names (one gateway per namespace):
 Additionally, the reconciler creates these resources based on gateway configuration:
 - cert-manager Issuer and Certificate resources (see [TLS spec](./openshell-gateway-tls.spec.md))
 - JWT key generation Job: `openshell-gateway-certgen` (see certgen details below)
-- The per-gateway PostgreSQL database and role on the gateway database server, and the `openshell-gateway-db-credentials` Secret (see [database spec](./openshell-gateway-database.spec.md))
+- The per-gateway PostgreSQL database and role on the gateway database server, and the `openshell-gateway-db-uri` Secret (see [database spec](./openshell-gateway-database.spec.md))
 - GRPCRoute and BackendTLSPolicy when `route` is configured (see [routing spec](./openshell-gateway-routing.spec.md))
 
 All gateway resources SHALL carry the following labels:
@@ -463,7 +463,7 @@ The gateway Deployment SHALL specify:
   - Liveness: `GET /healthz` on `health` port (period 5s, failureThreshold 3)
   - Readiness: `GET /readyz` on `health` port (period 2s, failureThreshold 3)
 - **Env vars:**
-  - `OPENSHELL_DB_URL` from Secret `openshell-gateway-db-credentials` key `uri` (carries `sslmode=require`; the chart cannot mount a database CA, see [`openshell-gateway-database.spec.md`](./openshell-gateway-database.spec.md))
+  - `OPENSHELL_DB_URL` from Secret `openshell-gateway-db-uri` key `uri` (carries `sslmode=verify-full` and `sslrootcert=/etc/openshell-db-ca/ca.pem`, see [`openshell-gateway-database.spec.md`](./openshell-gateway-database.spec.md))
   - `OPENSHELL_GATEWAY_CREDENTIAL_KEY_ENCRYPTION_KEY` from Secret `openshell-gateway-credential-kek` key `key-encryption-key` - **only** when the credential driver is `kek-db`. New gateways default to the Vault driver, which uses a projected `audience: vault` ServiceAccount token instead of a KEK (see [`openshell-gateway-credentials.spec.md`](./openshell-gateway-credentials.spec.md))
 - **Volume mounts:**
   - `/etc/openshell` - ConfigMap `openshell-gateway-config` (readOnly)
@@ -587,7 +587,7 @@ The upstream Helm chart's `networkPolicy.enabled` is set to `false`.
 
 #### Database Access
 
-Gateway databases are provisioned on the externally provisioned PostgreSQL server whose admin credentials are mounted into the control plane, outside the cluster. Network reachability from the cluster to that server is a platform prerequisite. The control plane's admin connection verifies the server certificate and hostname against the mounted CA bundle; the gateway workload's own connection is encrypted but not certificate-verified (`sslmode=require`), because the Helm chart cannot mount a database CA into the gateway pod. See [`openshell-gateway-database.spec.md`](./openshell-gateway-database.spec.md).
+Gateway databases are provisioned on the externally provisioned PostgreSQL server whose admin credentials are mounted into the control plane, outside the cluster. Network reachability from the cluster to that server is a platform prerequisite. The control plane's admin connection verifies the server certificate and hostname against the mounted CA bundle; the gateway workload's own connection verifies it the same way (`sslmode=verify-full`), against a CA ConfigMap the control plane mounts into the gateway pod. See [`openshell-gateway-database.spec.md`](./openshell-gateway-database.spec.md).
 
 ---
 
@@ -617,7 +617,7 @@ rendered ConfigMap.
 | `server.oidc.*` | Gateway `oidc` fields (see [`openshell-gateway-oidc.spec.md`](./openshell-gateway-oidc.spec.md)) | `[openshell.gateway.oidc]` section |
 | `server.oidc.caConfigMapName` | `gateway-trusted-ca`, only when the ConfigMap was copied (see OSG-CORE-06) | OIDC CA trust |
 | `server.credentialDrivers.*` | Gateway credential driver (see [`openshell-gateway-credentials.spec.md`](./openshell-gateway-credentials.spec.md)) | Credential driver sections, or the KEK credential store for `kek-db` |
-| `server.externalDbSecret` | `openshell-gateway-db-credentials` | `OPENSHELL_DB_URL` from that Secret |
+| `server.externalDbSecret` | `openshell-gateway-db-uri` | `OPENSHELL_DB_URL` from that Secret |
 
 The listener addresses, TLS file paths, gateway JWT key paths, sandbox
 ServiceAccount name, and other process settings come from the chart defaults.
@@ -1283,7 +1283,7 @@ Each row names a chart value and the HyperShell input that sets it:
 | `podSecurityContext.fsGroup=null` | When `HYPERSHELL_CLUSTER_PLATFORM=openshift` (not from discovery): set to null so the SCC assigns `fsGroup` | `internal/helm/values.go` (`buildOpenShiftValues`) |
 | `securityContext.runAsUser=null` | When `HYPERSHELL_CLUSTER_PLATFORM=openshift` (not from discovery): set to null so the SCC assigns `runAsUser` | `internal/helm/values.go` (`buildOpenShiftValues`) |
 | `server.disableTls=true` | **NOT used.** BackendTLSPolicy re-encrypts traffic from the networking Gateway to the pod, requiring the gateway to serve TLS. TLS remains enabled on all clusters | N/A |
-| `server.externalDbSecret` | `openshell-gateway-db-credentials`, provisioned by the control plane; the chart injects the Secret's `uri` key as `OPENSHELL_DB_URL`. The chart reads no other key and cannot mount a database CA, so the `uri` uses `sslmode=require` | `internal/gateway/database.go`, `internal/helm/values.go` |
+| `server.externalDbSecret` | `openshell-gateway-db-uri`, provisioned by the control plane; the chart injects the Secret's `uri` key as `OPENSHELL_DB_URL`. The chart reads no other key; the database CA is mounted through `server.extraVolumes` and the `uri` uses `sslmode=verify-full` with `sslrootcert` pointing at it | `internal/gateway/database.go`, `internal/helm/values.go` |
 | `workload.kind=deployment` | Always Deployment - PostgreSQL is the sole backend | `internal/helm/values.go` |
 | `server.dataStorageClass` | **NOT used.** The gateway is a Deployment with no data PVC (OSG-DBS-06), so the chart ignores this value. No control-plane setting exists for it (OSG-CORE-22) | N/A |
 | `server.oidc.*` | `oidc` field on the Gateway resource, set as `server.oidc.*` chart values; the chart renders them into `gateway.toml` | `internal/helm/values.go` |

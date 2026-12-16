@@ -1,6 +1,10 @@
 import { useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 
+import {
+  deletedPolicyNameFromNavigationState,
+  PlatformPolicyDeleteToast,
+} from "../features/platform-policies/platform-policy-delete-toast";
 import type { PlatformPolicyDialog } from "../features/platform-policies/platform-policy-summary";
 import { PlatformPoliciesPage } from "../features/platform-policies/platform-policies-page";
 import type { PlatformPolicyWriteFailure } from "../features/platform-policies/platform-policy-summary";
@@ -23,6 +27,27 @@ export const meta = createPageMeta(
   "app.platformPolicies.page.title",
   "app.platformPolicies.page.description",
 );
+
+/**
+ * Shows the result of a policy delete that the detail view passed in
+ * navigation state (WEB-PADM-14). Closing the toast, or its timeout, clears
+ * that state so that history navigation and reloads do not show it again.
+ */
+function PolicyDeleteToast() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [policyName, setPolicyName] = useState(() =>
+    deletedPolicyNameFromNavigationState(location.state),
+  );
+  const onClose = () => {
+    setPolicyName(undefined);
+    void navigate(location, { replace: true, state: null });
+  };
+
+  return (
+    <PlatformPolicyDeleteToast onClose={onClose} policyName={policyName} />
+  );
+}
 
 function PlatformPoliciesRouteContent() {
   const navigate = useNavigate();
@@ -124,6 +149,7 @@ export default function PlatformPoliciesRoute() {
   return (
     <RequirePlatformPolicyAdmin>
       <PlatformPoliciesRouteContent />
+      <PolicyDeleteToast />
     </RequirePlatformPolicyAdmin>
   );
 }

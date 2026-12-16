@@ -13,7 +13,7 @@ This specification records how each secret of a gateway is renewed today, and wh
 
 | Secret | Created by | Renewal today |
 |---|---|---|
-| Database password (`openshell-gateway-db-credentials`) | Control plane | Not rotated; see [`openshell-gateway-database.spec.md`](./openshell-gateway-database.spec.md) Requirement: No Credential Rotation. When provisioning repair writes a new password for a lost Secret, the running gateway is not restarted. It keeps the old password, which it reads from the `OPENSHELL_DB_URL` environment variable, until its pod next restarts. |
+| Database password (`openshell-gateway-db-uri`) | Control plane | Not rotated; see [`openshell-gateway-database.spec.md`](./openshell-gateway-database.spec.md) Requirement: No Credential Rotation. When provisioning repair writes a new password for a lost Secret, the running gateway is not restarted. It keeps the old password, which it reads from the `OPENSHELL_DB_URL` environment variable, until its pod next restarts. |
 | Credential KEK (`openshell-gateway-credential-storage-key-encryption-key`) | OpenShell chart, on first install of a gateway that uses the KEK-encrypted database store | Not rotated. Every later Helm upgrade reuses the existing value. |
 | TLS certificates (`openshell-server-tls`, `openshell-client-tls`) | cert-manager, from the chart's Certificate resources | Renewed by cert-manager; the gateway reloads them without a restart (OSG-ROT-03) |
 | Provider credentials | The gateway, through its credential driver | Depends on the driver (OSG-ROT-04) |

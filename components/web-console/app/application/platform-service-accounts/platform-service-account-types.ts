@@ -4,6 +4,8 @@
  * stay outside these types.
  */
 
+import type { RepositoryLinkContext } from "@openshift-online/hypershell-gateway-management-ui";
+
 export const platformServiceAccountStatuses = [
   "provisioning",
   "ready",
@@ -158,6 +160,16 @@ export interface PlatformServiceAccount {
   /** Web URL of the declaring repository; absent when unknown. */
   repositoryUrl?: string;
   secretGeneratedAt?: string;
+  /**
+   * The commit that the import read the account from; absent when unknown
+   * (PLAT-DATA-11).
+   */
+  sourceCommitSha?: string;
+  /**
+   * The repository-relative path of the file that declares the account;
+   * absent when no file of the repository declares it (PLAT-DATA-11).
+   */
+  sourcePath?: string;
   /** Raw API status; an unknown value is kept so the view can show Unknown. */
   status: string;
   subject: string;
@@ -370,6 +382,11 @@ export interface PlatformServiceAccountControlPlane {
     accountId: string,
     context: PlatformServiceAccountInvocationContext,
   ): Promise<PlatformServiceAccountDetail>;
+  /** Reads the link fields of the declaring `Repository` (WEB-PSA-25). */
+  getRepositoryLinkContext(
+    repositoryId: string,
+    context: PlatformServiceAccountInvocationContext,
+  ): Promise<RepositoryLinkContext>;
   listAccounts(
     request: PlatformServiceAccountListRequest,
     context: PlatformServiceAccountInvocationContext,
@@ -437,6 +454,14 @@ export interface PlatformServiceAccountOperations {
     accountId: string,
     signal?: AbortSignal,
   ): Promise<PlatformServiceAccountDetail>;
+  /**
+   * Reads the link fields of the `Repository` that declares an account, for
+   * its source file links (WEB-PSA-25).
+   */
+  getPlatformServiceAccountRepositoryLinkContext(
+    repositoryId: string,
+    signal?: AbortSignal,
+  ): Promise<RepositoryLinkContext>;
   listPlatformServiceAccountGateways(
     accountId: string,
     request: PlatformServiceAccountGatewayListRequest,

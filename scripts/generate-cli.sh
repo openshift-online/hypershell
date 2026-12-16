@@ -39,6 +39,10 @@ HAND_MAINTAINED=(
   # credential that sets environment to standard error (PLAT-CITR-26,
   # platform-service-accounts.spec.md "Imported accounts.").
   cmd/hsctl/get/platformServiceAccount/cmd.go
+  # Gateway get prints the same standard output as the generated command, then
+  # writes the source lines of an imported gateway to standard error
+  # (CLI-EXT-07, hsctl-extension-commands.spec.md).
+  cmd/hsctl/get/gateway/cmd.go
 )
 
 # Resource commands that live beside the generated ones but are written by hand:

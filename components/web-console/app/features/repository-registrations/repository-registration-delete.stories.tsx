@@ -15,6 +15,7 @@ import {
 import { sessionQueryKey } from "../shell/use-session";
 import {
   deletableRepositoryRegistration,
+  importedResourcesWithoutSourceFile,
   noImportedResources,
   pendingRepositoryRegistration,
   refusedImportedResources,
@@ -266,6 +267,11 @@ export const NoImportedResources: Story = {
 export const ImportedResources: Story = {
   args: { impact: someImportedResources },
   name: "Imported resources",
+};
+
+export const ImportedResourcesWithoutSourceFile: Story = {
+  args: { impact: importedResourcesWithoutSourceFile },
+  name: "Imported resources without a source file",
 };
 
 export const LinkedCiTrustsInObserve: Story = {

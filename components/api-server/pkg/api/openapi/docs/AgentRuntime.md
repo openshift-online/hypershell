@@ -15,6 +15,7 @@ Name | Type | Description | Notes
 **SandboxTemplateId** | Pointer to **string** |  | [optional]
 **RepositoryId** | Pointer to **string** | Optional reference to a Repository the runtime scans | [optional]
 **SourceCommitSha** | Pointer to **NullableString** | The 40-hex commit from which the declarative .hypershell import last created or changed this resource (PLAT-DATA-11, \&quot;Source commit\&quot;). Null for a resource created directly through the REST API or hsctl apply. Set server-side from the import metadata only; read-only in the client contract. | [optional] [readonly]
+**SourcePath** | Pointer to **NullableString** | The path, relative to the repository root, of the file that declared this resource at source_commit_sha (PLAT-DATA-11, \&quot;Source path\&quot;). Empty for an imported resource that no file of the repository declares (a remote base or a generator), and null for a resource created directly through the REST API or hsctl apply. Set server-side only by an import write; read-only in the client contract. A REST value is ignored. | [optional] [readonly]
 **Selector** | Pointer to **[]string** | Labels selecting repository work items to scan (match-any); requires repository_id | [optional]
 **Description** | Pointer to **string** |  | [optional]
 **Cron** | Pointer to **string** | Cron expression for scheduling the agent coordinator | [optional]
@@ -318,6 +319,41 @@ HasSourceCommitSha returns a boolean if a field has been set.
 `func (o *AgentRuntime) UnsetSourceCommitSha()`
 
 UnsetSourceCommitSha ensures that no value is present for SourceCommitSha, not even an explicit nil
+### GetSourcePath
+
+`func (o *AgentRuntime) GetSourcePath() string`
+
+GetSourcePath returns the SourcePath field if non-nil, zero value otherwise.
+
+### GetSourcePathOk
+
+`func (o *AgentRuntime) GetSourcePathOk() (*string, bool)`
+
+GetSourcePathOk returns a tuple with the SourcePath field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetSourcePath
+
+`func (o *AgentRuntime) SetSourcePath(v string)`
+
+SetSourcePath sets SourcePath field to given value.
+
+### HasSourcePath
+
+`func (o *AgentRuntime) HasSourcePath() bool`
+
+HasSourcePath returns a boolean if a field has been set.
+
+### SetSourcePathNil
+
+`func (o *AgentRuntime) SetSourcePathNil(b bool)`
+
+ SetSourcePathNil sets the value for SourcePath to be an explicit nil
+
+### UnsetSourcePath
+`func (o *AgentRuntime) UnsetSourcePath()`
+
+UnsetSourcePath ensures that no value is present for SourcePath, not even an explicit nil
 ### GetSelector
 
 `func (o *AgentRuntime) GetSelector() []string`

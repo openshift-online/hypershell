@@ -117,17 +117,21 @@ func (d *sqlRepositoryDao) DeleteImpactSummary(ctx context.Context, repositoryID
 		out.Counts[c.Kind] = c.N
 		out.Total += c.N
 	}
+	// The names and their declarations (imported_resources.sources) come from
+	// one bounded read per Kind.
 	if out.Counts[kindGateway] > 0 {
-		if err := g2.Raw(`SELECT name FROM gateways WHERE repository_id = ? AND deleted_at IS NULL ORDER BY name COLLATE "C", id LIMIT ?`,
-			repositoryID, refusalListLimit).Scan(&out.Gateways).Error; err != nil {
+		if err := g2.Raw(`SELECT name, source_path, source_commit_sha FROM gateways WHERE repository_id = ? AND deleted_at IS NULL ORDER BY name COLLATE "C", id LIMIT ?`,
+			repositoryID, refusalListLimit).Scan(&out.GatewaySources).Error; err != nil {
 			return nil, err
 		}
+		out.Gateways = sourceNames(out.GatewaySources)
 	}
 	if out.Counts[kindPlatformServiceAccount] > 0 {
-		if err := g2.Raw(`SELECT name FROM platform_service_accounts WHERE repository_id = ? AND deleted_at IS NULL ORDER BY name COLLATE "C", id LIMIT ?`,
-			repositoryID, refusalListLimit).Scan(&out.PlatformServiceAccounts).Error; err != nil {
+		if err := g2.Raw(`SELECT name, source_path, source_commit_sha FROM platform_service_accounts WHERE repository_id = ? AND deleted_at IS NULL ORDER BY name COLLATE "C", id LIMIT ?`,
+			repositoryID, refusalListLimit).Scan(&out.AccountSources).Error; err != nil {
 			return nil, err
 		}
+		out.PlatformServiceAccounts = sourceNames(out.AccountSources)
 	}
 
 	if err := g2.Raw(`SELECT COUNT(*) FROM agent_runtimes WHERE repository_id = ? AND deleted_at IS NULL`, repositoryID).

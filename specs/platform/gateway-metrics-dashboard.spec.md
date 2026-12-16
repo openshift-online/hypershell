@@ -201,7 +201,14 @@ Each card SHALL display the phase name (localized via `react-intl`) in the Patte
 
 The component SHALL use TanStack Query with `queryKey: ["gateways", "metrics"]` and SHALL refetch every `30_000` ms to stay aligned with the Prometheus scrape interval.
 
-While loading, the component SHALL render a PatternFly `Spinner` with a localized `aria-label`. When the query has errored or produced no data, the component SHALL render a PatternFly `EmptyState` with a localized error title and recovery guidance. When data is available, the component SHALL render all five phase cards, defaulting absent phases from the API response to `0`.
+While loading, the component SHALL render a PatternFly `Spinner` with a localized `aria-label`. When data is available, the component SHALL render all five phase cards, defaulting absent phases from the API response to `0`.
+
+When the query has errored or produced no data, the component SHALL follow `web-console/patterns/patterns/error-recovery.md` with a danger PatternFly `EmptyState`, as the gateway Policies tab does (`web-console/gateway-list-detail.spec.md`, WEB-GLIS-26):
+
+- The heading SHALL be the EmptyState `titleText`, not a heading inside the body: **Couldn't load metrics**.
+- The body SHALL be **The metrics couldn't be loaded. Try again.** User-facing copy SHALL NOT name Prometheus or another backing service.
+- A **Retry** action SHALL call the query's `refetch`. While the query is fetching, Retry SHALL be disabled and SHALL show progress.
+- When a retry succeeds, the phase cards SHALL replace the error state. When it fails, the error state SHALL stay.
 
 All user-visible strings SHALL be declared with `defineMessages` and rendered through `FormattedMessage` or `intl.formatMessage`. No literal string SHALL appear in JSX.
 
@@ -219,12 +226,14 @@ All user-visible strings SHALL be declared with `defineMessages` and rendered th
 - THEN a spinner with a localized `aria-label` SHALL be visible
 - AND no phase cards SHALL be rendered
 
-#### Scenario: OBS-GMD-06.03 -- Error state shows recovery guidance
+#### Scenario: OBS-GMD-06.03 -- Error state shows a titled danger empty state with retry
 
 - GIVEN `GET /api/metrics/gateways` returns HTTP `502`
 - WHEN `GatewayMetricsDashboard` renders after the error
-- THEN a localized error title and recovery guidance SHALL be shown
+- THEN a danger empty state SHALL be shown whose title is "Couldn't load metrics"
+- AND it SHALL offer an enabled **Retry** action
 - AND no phase cards SHALL be rendered
+- AND the visible text SHALL NOT mention Prometheus
 
 #### Scenario: OBS-GMD-06.04 -- Dashboard auto-refetches
 
@@ -232,6 +241,20 @@ All user-visible strings SHALL be declared with `defineMessages` and rendered th
 - WHEN 30 seconds elapse
 - THEN TanStack Query SHALL re-issue `GET /api/metrics/gateways`
 - AND the displayed counts SHALL update to reflect the new response
+
+#### Scenario: OBS-GMD-06.05 -- Retry in progress, then success
+
+- GIVEN `GatewayMetricsDashboard` shows the error state
+- WHEN the user activates **Retry**
+- THEN `GET /api/metrics/gateways` SHALL be requested again
+- AND **Retry** SHALL be disabled and show progress while the request is in flight
+- AND when the request succeeds, the five phase cards SHALL replace the error state
+
+#### Scenario: OBS-GMD-06.06 -- Failed retry keeps the error state
+
+- GIVEN `GatewayMetricsDashboard` shows the error state
+- WHEN the user activates **Retry** and `GET /api/metrics/gateways` returns HTTP `502` again
+- THEN the error state SHALL stay visible with an enabled **Retry** action
 
 ---
 

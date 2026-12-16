@@ -95,6 +95,24 @@ export interface RepositoryPullRequest {
   url: string;
 }
 
+/** The Kinds that `imported_resources.sources` names (PLAT-DATA-46). */
+export type RepositoryImportedResourceKind =
+  "Gateway" | "PlatformServiceAccount";
+
+/**
+ * The declaration of one listed imported resource (PLAT-DATA-46, PLAT-DATA-11
+ * "Source path"). The path and commit are data for the shared link function
+ * (WEB-UIEX-10): they never enter a probe, log, URL, or query key.
+ */
+export interface RepositoryImportedResourceSource {
+  kind: RepositoryImportedResourceKind;
+  name: string;
+  /** `source_commit_sha`; empty when absent. */
+  sourceCommitSha: string;
+  /** `source_path`; empty when no file of the repository declares it. */
+  sourcePath: string;
+}
+
 /**
  * What a delete of the registration removes (PLAT-DATA-46). The API server
  * carries it only for a caller who may delete the registration. The names and
@@ -110,6 +128,11 @@ export interface RepositoryImportedResources {
   platformServiceAccounts: readonly string[];
   /** The CI trusts linked to the registration that were not imported. */
   registeredCiTrusts: number;
+  /**
+   * The declaration of each listed name, gateways first; empty when the
+   * response does not carry `sources` (WEB-REPO-15).
+   */
+  sources: readonly RepositoryImportedResourceSource[];
   total: number;
 }
 
@@ -128,6 +151,8 @@ export interface RepositoryRegistration {
   importAllowed?: boolean;
   /** Absent when the response does not carry it (PLAT-DATA-46). */
   importedResources?: RepositoryImportedResources;
+  /** `import_path`, the import root of a `legacy` import; empty otherwise. */
+  importPath: string;
   importSource: string;
   /**
    * The read-only import status of the `Repository` (PLAT-PSA-27, "Status

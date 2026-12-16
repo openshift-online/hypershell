@@ -6,13 +6,13 @@
 **Status:** Draft
 **Applies to:** `components/web-console` (host routes, primary navigation, the repository registrations feature, API adapter, composition root, terminal command paths), `packages/gateway-management-ui` (shared resource table, status, and command components that this area reuses through the package's public exports)
 **Parent:** `web-console/architecture.spec.md` -- console stack, routing, BFF, and SDK boundary
-**Related:** `platform/data-model.spec.md` (PLAT-DATA-10 `Repository` and its create, PLAT-DATA-37 create checks, PLAT-DATA-38 verification states and the pending limit, PLAT-DATA-39 registration file, PLAT-DATA-40 pull request, PLAT-DATA-41 access, visible registrations, and challenge visibility, PLAT-DATA-43 verification request, PLAT-DATA-44 verification mode, PLAT-DATA-45 registration guidance, PLAT-DATA-46 delete and imported resources); `platform/platform-service-accounts.spec.md` (PLAT-PSA-27, the import status format: "Reporting", "Import errors", and "Status format"); `platform/hsctl-extension-commands.spec.md` (CLI-EXT-03, the same import status in `hsctl get repository`); `platform/hsctl-repository-verification.spec.md` (CLI-RVER, the same guidance in `hsctl`, and `hsctl register repository`, CLI-RVER-06); `web-console/platform-service-accounts.spec.md` (WEB-PSA-01 navigation precedent, WEB-PSA-05 toolbar create action precedent, WEB-PSA-06 collection states precedent, WEB-PSA-08 disabled action precedent, WEB-PSA-09 create modal precedent, WEB-PSA-15 delete result precedent, WEB-PSA-23 focus after a delete precedent); `web-console/architecture.spec.md` (WEB-UIEX-03 gateway delete precedent); `web-console/platform-policy-admin.spec.md` (literal TSL search precedent); `web-console/gateway-list-detail.spec.md` (WEB-GLIS-01 primary navigation, WEB-GLIS-20 danger confirmation); `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/trust-performance.spec.md` (UIS-PERF-02), `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`, `standards/ui/patternfly.spec.md`; pattern library `specs/web-console/patterns/`
+**Related:** `platform/data-model.spec.md` (PLAT-DATA-10 `Repository` and its create, PLAT-DATA-37 create checks, PLAT-DATA-38 verification states and the pending limit, PLAT-DATA-39 registration file, PLAT-DATA-40 pull request, PLAT-DATA-41 access, visible registrations, and challenge visibility, PLAT-DATA-43 verification request, PLAT-DATA-44 verification mode, PLAT-DATA-45 registration guidance, PLAT-DATA-46 delete and imported resources); `platform/platform-service-accounts.spec.md` (PLAT-PSA-27, the import status format: "Reporting", "Import errors", and "Status format"); `platform/hsctl-extension-commands.spec.md` (CLI-EXT-03, the same import status in `hsctl get repository`); `platform/hsctl-repository-verification.spec.md` (CLI-RVER, the same guidance in `hsctl`, and `hsctl register repository`, CLI-RVER-06); `web-console/platform-service-accounts.spec.md` (WEB-PSA-01 navigation precedent, WEB-PSA-05 toolbar create action precedent, WEB-PSA-06 collection states precedent, WEB-PSA-08 disabled action precedent, WEB-PSA-09 create modal precedent, WEB-PSA-15 delete result precedent, WEB-PSA-23 focus after a delete precedent); `web-console/architecture.spec.md` (WEB-UIEX-03 gateway delete precedent, WEB-UIEX-10 repository source links); `web-console/platform-policy-admin.spec.md` (literal TSL search precedent); `web-console/gateway-list-detail.spec.md` (WEB-GLIS-01 primary navigation, WEB-GLIS-20 danger confirmation); `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/trust-performance.spec.md` (UIS-PERF-02), `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`, `standards/ui/patternfly.spec.md`; pattern library `specs/web-console/patterns/`
 **Design reference:** none. No approved mockup exists for this area, so this specification is written from the work item text and the pattern library, and no mockup parity check applies. The story names below are the state vocabulary for this area.
 
 - **Collection:** Default, Empty, Empty for a platform admin, Filtered empty, Loading, Load error, No access, Import problems.
 - **Register:** Form, Validation error, Submitting, Not public, URL not canonical, Host not supported, Already verified, Already verified (not visible), Pending limit, Forge unavailable, Denied, Request failed, No response, Success.
 - **Detail:** Add the file, Add the file manually, Add the file in observe, Change the file, Invalid file, No valid owner, Pull request open, Hidden, Not read yet, Repository problem, Disabled, Closed, Verified, Verification requested, Rate limited, Not checked yet, Last check failed, Forge credential rejected, Request not answered yet, Loading, Not found, Import no problems, Import not allowed, Import refusal, Import several problems, Import error, Import unknown line, Import long detail, Import unknown.
-- **Delete:** Allowed, Not allowed, No imported resources, Imported resources, Linked CI trusts in observe, Linked CI trusts in enforce, Refused before confirm, Impact unknown, Impact loading, Impact load error, Deleting, In use, Denied, Already deleted, Incomplete, Request failed, No response, Deleted.
+- **Delete:** Allowed, Not allowed, No imported resources, Imported resources, Imported resources without a source file, Linked CI trusts in observe, Linked CI trusts in enforce, Refused before confirm, Impact unknown, Impact loading, Impact load error, Deleting, In use, Denied, Already deleted, Incomplete, Request failed, No response, Deleted.
 
 ---
 
@@ -89,7 +89,7 @@ Every value, list, and count in this area comes from the `Repository` API (UIS-P
 | Verify now | `POST /api/hypershell/ext/repositories/{id}/verify` (`202`, `429` with `Retry-After`, `409`, `503`, `403`, `404`) | Not applicable |
 | Register | `POST /api/hypershell/ext/repositories` (`201` with the created `Repository`, `400`, `409`, `429`, `503`, `403`) | Not applicable |
 | The `Verified` registration that a `409 repository_url_conflict` names, when it is visible to the user (WEB-REPO-13, PLAT-DATA-41) | `GET /api/hypershell/ext/repositories` with `search` `url ilike '<url>' and verification_state = 'Verified'` and `size=1` | 1 |
-| What a delete removes: the imported resource total, the counts by Kind, the gateway and platform service account names, the linked CI trust count, and the refusal that a delete would get | `imported_resources` of `GET /api/hypershell/ext/repositories/{id}`, computed by the API server and carried only for a caller who may delete the registration (PLAT-DATA-46) | Not paged; at most 10 names for each named Kind, with the server counts for the rest |
+| What a delete removes: the imported resource total, the counts by Kind, the gateway and platform service account names with the source of each (`sources`), the linked CI trust count, and the refusal that a delete would get | `imported_resources` of `GET /api/hypershell/ext/repositories/{id}`, computed by the API server and carried only for a caller who may delete the registration (PLAT-DATA-46) | Not paged; at most 10 names for each named Kind, with the server counts for the rest |
 | Delete | `DELETE /api/hypershell/ext/repositories/{id}` (`204`, `409` `repository_in_use`, `403`, `404`, `503` `repository_delete_incomplete`) | Not applicable |
 | Navigation, access gate, the Empty state text, register action availability, Verify now availability, delete action availability, and the owners fallback of PLAT-DATA-45 | Session realm roles (`gateway:creator`, `platform:admin`), the session username, and `registrant` and `owners` of the registration | Not applicable |
 
@@ -416,17 +416,27 @@ SHALL render `last_check_message` only as React text.
 
 | Guidance kind (PLAT-DATA-45) | Content |
 | --- | --- |
-| Add the file | Two ordered steps (see "Steps" below): (1) create the registration file on GitHub: a link button, the primary action of the section, that opens the new-file link in a new tab, with helper text that says that GitHub opens with the file content filled in, that a user who cannot push to the repository proposes the change as a pull request from a fork, which verifies the registration only when it is merged, and the owners note of PLAT-DATA-45; (2) request a verification: Verify now (WEB-REPO-07) with its one-hour note. Below the steps, the manual alternative: a collapsed expandable section for a user who adds the file by hand, with the file content in the shared read-only command block, a copy action, and the owners note next to the content. For `AwaitingProof`, below the manual alternative, a collapsed expandable section for a repository that already has the file, with the entry in a command block with a copy action and a link that opens the edit link in a new tab. |
-| Change the file | The reason explanation and the edit text of PLAT-DATA-45 ("Edit link"); the entry in the shared read-only command block, with a copy action; a link button that opens the edit link in a new tab; Verify now. For `InvalidRegistrationFile`, a collapsed expandable section with the file content as an example of a valid file. The owners note. |
+| Add the file | Two ordered steps (see "Steps" below): (1) create the registration file on GitHub: a link button, the primary action of the section, that opens the new-file link in a new tab, with helper text that says that GitHub opens with the file content filled in, that a user who cannot push to the repository proposes the change as a pull request from a fork, which verifies the registration only when it is merged, and the owners note of PLAT-DATA-45; (2) request a verification: Verify now (WEB-REPO-07) with its one-hour note. Below the steps, the manual alternative: a collapsed expandable section for a user who adds the file by hand, with the file content in the shared read-only command block, a copy action, and the owners note next to the content. For `AwaitingProof`, below the manual alternative, a collapsed expandable section for a repository that already has the file, with the entry in a command block with a copy action, a link that opens the view link in a new tab, and a link that opens the edit link in a new tab. |
+| Change the file | The reason explanation and the edit text of PLAT-DATA-45 ("Edit link"); the entry in the shared read-only command block, with a copy action; a link button that opens the view link in a new tab; a link button that opens the edit link in a new tab; Verify now. For `InvalidRegistrationFile`, a collapsed expandable section with the file content as an example of a valid file. The owners note. |
 | Hidden | Text that says only the registrant and the owners see the file content. No content and no link. Verify now when WEB-REPO-07 allows it. |
 | Not read yet | Text that HyperShell has not read the repository yet, and Verify now. |
 | Repository problem | The next step of PLAT-DATA-45 ("Next steps"). For `RepositoryUrlNotCanonical` with a `forge_full_name`, the current URL as an external link. For `RepositoryNotFound`, the delete action of WEB-REPO-14 for a user who may delete the registration. Verify now. No file content and no GitHub link. |
 | Disabled | Text that verification is disabled on this instance. No Verify now. |
 | Closed | No content other than the alert above. No Verify now. |
-| Verified | Text that the repository verified the registration, with the owners and the verified commit. No file content and no Verify now. |
+| Verified | Text that the repository verified the registration, with the owners and the verified commit; the path `.hypershell/registration.yaml` as text, a link that opens the view link at the verified commit in a new tab, and a link that opens the edit link in a new tab, with the text that the owners change in that file (PLAT-DATA-45, "View link"). Each link is shown only when PLAT-DATA-45 gives it. No file content and no Verify now. |
 
 The file content and the entry SHALL be shown as their exact lines (WEB-REPO-10), and
 each copy action SHALL copy exactly the shown text.
+
+**Links of the registration file.** The guidance function SHALL take the new-file
+link, the edit link, and the view link of PLAT-DATA-45 from the link function of
+WEB-UIEX-10. Each of them SHALL use the external-link treatment of WEB-UIEX-10 (a new
+tab, `noopener` and `noreferrer`, the external-link icon, and an accessible name that
+names the action, the registration file, and the new tab). The view link SHALL come
+before the edit link in the reading order and the focus order, and SHALL use the
+`link` variant, so that the edit link button and the new-file link button keep the
+variants of "Steps" below. The guidance SHALL show no view link for the reason
+`RegistrationFileMissing` or for any guidance kind for which PLAT-DATA-45 gives none.
 
 **Steps.** The ordered steps SHALL be a PatternFly ordered list (`List` with
 `component="ol"`). Each step SHALL start with its title as text on the first line of
@@ -516,6 +526,14 @@ placeholder.
 - WHEN user-a opens the detail page of R2 without reloading the console
 - THEN the manual alternative of R2 SHALL be collapsed, and its toggle SHALL expose the collapsed state
 - AND no file content SHALL be visible
+
+#### Scenario: WEB-REPO-06.08 -- The guidance links to the registration file
+
+- GIVEN the registration R1 of PLAT-DATA-45.02
+- WHEN maint-1 opens the detail page of R1
+- THEN the Change the file guidance SHALL show a link that opens `https://github.com/acme/app/blob/release/2.x/.hypershell/registration.yaml` in a new tab, before the edit link button that opens `https://github.com/acme/app/edit/release/2.x/.hypershell/registration.yaml`
+- AND for the registration R1 of PLAT-DATA-45.10, the Verified guidance SHALL show `.hypershell/registration.yaml`, a link that opens it at C1, and the edit link, with the text that the owners change in that file
+- AND for the registration R2 of PLAT-DATA-45.10, the guidance SHALL keep the new-file link button and SHALL show no view link
 
 ---
 
@@ -867,6 +885,9 @@ The area SHALL have component and use-case tests, run against fake adapters, for
   cases"), byte for byte;
 - the detail page for each guidance kind, in `observe` and in `enforce`, with and without
   `challenge`, and with and without `pull_request`, including a title with markup;
+- the view link and the edit link of the registration file for Change the file,
+  `AwaitingProof`, and Verified, their order, and no view link for
+  `RegistrationFileMissing` (WEB-REPO-06.08);
 - the order of the Add the file steps, the primary new-file link, the collapsed default
   of each expandable section, also after opening another registration, and the expanded
   manual alternative;
@@ -892,7 +913,9 @@ The area SHALL have component and use-case tests, run against fake adapters, for
   no-auth development mode, and the delete action on the row, on the detail page, and in
   the `RepositoryNotFound` guidance;
 - the delete confirmation for each row of the table "Impact" of WEB-REPO-15, including
-  more names than shown, both verification modes, a refusal before confirmation, the
+  more names than shown, the source file links of each name with a source path,
+  without one, and without a matching object in `sources` (WEB-REPO-15.07), both
+  verification modes, a refusal before confirmation, the
   conditions of the typed confirmation, the typed confirmation match
   (letter case and surrounding whitespace), focus on open and close, and the submitting
   state;
@@ -1280,7 +1303,7 @@ the console holds is out of date, for example after its owners changed.
 | `imported_resources` is absent from the detail | Text that says the console cannot tell which imported resources the delete removes. The typed confirmation applies. |
 | `delete_refusal` is present | A warning alert that says the registration cannot be deleted now because it is in use, with the text of `delete_refusal` as its detail, and that says to remove those agent runtimes, or to give those gateways another owner, first. It is the same alert as the `409` `repository_in_use` result of WEB-REPO-16. The modal SHALL also show the other rows of this table that apply, SHALL have no text field, and the confirm action SHALL be disabled and focusable (`aria-disabled`), with the alert text as its accessible description. Source: a delete that is known to be blocked shows the block before the user confirms (`web-console/platform-service-accounts.spec.md`, WEB-PSA-15). |
 | `total` is `0` | Text that says that no resource was imported from this repository, so the delete removes only the registration. |
-| `total` is more than `0` | Text with `total` that says these resources imported from the repository are removed. A list of each Kind in `counts` with its count and its localized Kind label. The names in `gateways`, with the text that each gateway is removed from its cluster with its sandboxes. The names in `platform_service_accounts`, with the text that CI jobs that use these platform service accounts stop working. When a count is larger than the number of names, the text that says how many more there are. |
+| `total` is more than `0` | Text with `total` that says these resources imported from the repository are removed. A list of each Kind in `counts` with its count and its localized Kind label. The names in `gateways`, with the text that each gateway is removed from its cluster with its sandboxes. The names in `platform_service_accounts`, with the text that CI jobs that use these platform service accounts stop working. After each name, the source file links of WEB-UIEX-10, built from the matching object of `sources` and the registration that the detail query holds; a name with no matching object in `sources` shows no path or links. When a count is larger than the number of names, the text that says how many more there are. |
 | `registered_ci_trusts` is more than `0` | In the mode `enforce`: text with the count that says that these CI trusts, which are linked to this registration, are refused and stop working. In the mode `observe`: text with the count that says these CI trusts keep working now and that the mode `enforce` would refuse them (PLAT-DATA-42, PLAT-DATA-46 "Other effects"). |
 
 The impact SHALL be a list that assistive technology reads in full; the names SHALL be
@@ -1352,6 +1375,15 @@ close (WEB-UIEX-03). Cancel and the close control SHALL be disabled during that 
 - THEN the modal SHALL show a warning alert that says R1 cannot be deleted now because it is in use, with the text `R1 is referenced by agent runtimes reviewer (ar-1).`
 - AND the modal SHALL have no text field, the confirm action SHALL be disabled and focusable, and Cancel SHALL close the modal
 - AND the console SHALL send no delete request
+
+#### Scenario: WEB-REPO-15.07 -- Each listed resource links to its file
+
+- GIVEN the registration `hs` of WEB-REPO-15.01, with `forge_full_name` `openshift-online/hypershell` and `forge_default_branch` `main`, and `sources` with `gw-a` (`source_path` `.hypershell/gateway.yaml`, `source_commit_sha` C1) and `fullsend-hosted` (an empty `source_path`, `source_commit_sha` C1)
+- WHEN an owner of `hs` opens its delete confirmation
+- THEN `gw-a` SHALL be followed by `.hypershell/gateway.yaml`, a link that views it at C1, and a link that edits it on `main`
+- AND `fullsend-hosted` SHALL be followed by the text that no file of the repository declares it, and a link that views `.hypershell` at C1
+- AND the console SHALL send no request other than the detail request of `hs`
+- AND the typed confirmation SHALL be unchanged
 
 ---
 

@@ -55,12 +55,21 @@ func (f *importFakeGatewayClient) CreateGateway(_ context.Context, in *pb.Create
 		Name:         in.GetName(),
 		RepositoryId: &repoID,
 		ClusterId:    in.GetClusterId(),
+		SourcePath:   in.SourcePath,
 	})
 	return &pb.CreateGatewayResponse{}, nil
 }
 
 func (f *importFakeGatewayClient) UpdateGateway(_ context.Context, in *pb.UpdateGatewayRequest, _ ...grpc.CallOption) (*pb.UpdateGatewayResponse, error) {
 	f.updated = append(f.updated, in)
+	// Reflect a source path change the way the server would, so a later pass
+	// compares against the stored path.
+	for _, gw := range f.owned {
+		if gw.GetMetadata().GetId() == in.GetId() && in.SourcePath != nil {
+			sp := in.GetSourcePath()
+			gw.SourcePath = &sp
+		}
+	}
 	return &pb.UpdateGatewayResponse{}, nil
 }
 
@@ -709,7 +718,7 @@ spec:
 // pass. Before the ordering fix the CITrust was upserted first and failed to resolve
 // the not-yet-created gateway, needing a second reconcile.
 func TestUpsertAll_SinglePassImportsGatewayThenCITrust(t *testing.T) {
-	desired, err := renderImportables(gatewayAndCITrustFS(t), "/")
+	desired, err := renderImportables(gatewayAndCITrustFS(t), "/", defaultImportPath)
 	if err != nil {
 		t.Fatalf("renderImportables error = %v", err)
 	}

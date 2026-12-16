@@ -50,6 +50,24 @@ skills/
 
 ## Reconciliation State
 
+### Issue #1455 -- account ServiceAccounts accept only the verified OpenShift registry pull secret (implemented, PR #1457)
+
+Scoped reconciliation of the PLAT-PSA-29 "Account ServiceAccount match",
+"Metadata-only Secret check", and "Registry pull secret" rules in
+`platform/platform-service-accounts.spec.md` (PLAT-PSA-29.23 to PLAT-PSA-29.27).
+On OpenShift the service-account controller adds a registry pull secret to each
+new ServiceAccount; the previous rule accepted no entry, so every imported
+account on hyp0 stayed `ServiceAccountPending`.
+
+| ID | Status | Evidence |
+|----|--------|----------|
+| PLAT-PSA-29 (Account ServiceAccount match) | Present | `components/control-plane/internal/psaidentity/serviceaccount.go`: `ServiceAccounts.Check` accepts case 1 (no entry) or case 2 (`pullSecret`: one `secrets` and one `imagePullSecrets` entry of the same name `<sa>-dockercfg-<suffix>`, named by the ServiceAccount annotation), names every failing check, and reads no Secret when a field check fails; `Ensure` applies only the labels and `automountServiceAccountToken` and returns a `MismatchError`, which `steps.go` maps to `ServiceAccountPending` |
+| PLAT-PSA-29 (Metadata-only Secret check) | Present | `checkPullSecret` makes one `metadata.Interface` list with `metadata.name=<name>,type=kubernetes.io/dockercfg` and checks the Secret annotation; `Forbidden` is a mismatch, another error wraps `ErrUnknown`; `cmd/hypershell-controller/main.go` builds the metadata client |
+| PLAT-PSA-29 (Own rights) | Present | `selfcheck.go` `requiredSelfRights` includes `list` `secrets`; the base ClusterRole already grants it, and hypershell-gitops adds it to the namespace Role |
+| PLAT-PSA-29.23 to 29.25, 29.27 (unit) | Present | `psaidentity/pullsecret_test.go`: an OpenShift-style fake controller (Ready, no write on the second pass, only the metadata list with both selectors, no annotation or entry in the apply; fails on the previous rule), the negative table, the other list error, and the Pending-to-Ready recovery; `selfcheck_test.go` missing `list secrets` |
+| PLAT-PSA-29.23, 29.25 (envtest) | Present | `psaidentity/envtest_pullsecret_test.go`: the field selectors find the dockercfg Secret and not a token Secret with the same name form; an OpenShift ServiceAccount becomes Ready with no write (not run locally: no envtest binaries in the sandbox) |
+| PLAT-PSA-29.26 | Present | `serviceaccountkeycloak/imported_integration_test.go` refuses a default-audience token of the account's own ServiceAccount (runs in `make kind-realm-it`; not run locally); `api-server/plugins/ciBroker/broker_test.go` `TestServiceAccountSuccess` requires the realm issuer as the only TokenRequest audience |
+
 ### Issue #1447 -- imported PlatformServiceAccount clients keep no default client scope after the last client write (implemented, PR #1450)
 
 Scoped reconciliation of the PLAT-PSA-29 "Default client scopes" amendment and

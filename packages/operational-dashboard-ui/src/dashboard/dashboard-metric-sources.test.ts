@@ -5,6 +5,8 @@ import type {
   UsageDashboardMetrics,
 } from "../application/dashboard-types";
 import {
+  DASHBOARD_METRIC_SOURCE_METRIC_IDS,
+  getMissingMetricReason,
   mergeOperationalDashboardMetrics,
   mergeReliabilityDashboardMetrics,
   mergeUsageDashboardMetrics,
@@ -152,5 +154,36 @@ describe("mergeUsageDashboardMetrics", () => {
     };
 
     expect(mergeUsageDashboardMetrics(previousUsage, next)).toEqual(next);
+  });
+});
+
+describe("getMissingMetricReason", () => {
+  // Verifies: WEB-OPS-08
+  it("returns load-failed when a failed source owns the metric", () => {
+    expect(
+      getMissingMetricReason(
+        "provision-time",
+        ["gateway-metrics"],
+        DASHBOARD_METRIC_SOURCE_METRIC_IDS,
+      ),
+    ).toBe("load-failed");
+  });
+
+  // Verifies: WEB-OPS-08
+  it("returns no-data when no failed source owns the metric", () => {
+    expect(
+      getMissingMetricReason(
+        "provision-time",
+        ["cluster-cpu"],
+        DASHBOARD_METRIC_SOURCE_METRIC_IDS,
+      ),
+    ).toBe("no-data");
+    expect(
+      getMissingMetricReason(
+        "provision-time",
+        undefined,
+        DASHBOARD_METRIC_SOURCE_METRIC_IDS,
+      ),
+    ).toBe("no-data");
   });
 });

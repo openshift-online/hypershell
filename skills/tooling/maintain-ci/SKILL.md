@@ -91,7 +91,7 @@ For an added or renamed component, verify all of the following:
   not a build error, and can go unnoticed until the job's `if:` first evaluates to true.
 - Committed generated code has a reproducible regeneration command and a drift check job
   in `checks.yml`.
-- `CLAUDE.md` documents any new local development command.
+- `docs/agents/commands.md` documents any new local development command.
 
 For a removed component, remove its detector output and job in `checks.yml`, its detector
 output and `with:` pass-through in `tests.yml` (if it had unit tests), its `workflow_call`

@@ -1,6 +1,7 @@
-# Verifies: SDLC-HOST-02, SDLC-HOST-03, SDLC-HOST-04, SDLC-HOST-06, SDLC-HOST-07, SDLC-HOST-08, SDLC-HOST-11, SDLC-HOST-13
+# Verifies: SDLC-HOST-02, SDLC-HOST-03, SDLC-HOST-04, SDLC-HOST-06, SDLC-HOST-07, SDLC-HOST-08, SDLC-HOST-11, SDLC-HOST-13, SDLC-HOST-14
 """Unit tests for .hypershell/execute-sdlc/hosted_dispatch.py (no network)."""
 from pathlib import Path
+import ast
 import json
 import os
 import shutil
@@ -165,6 +166,18 @@ class FailureTests(unittest.TestCase):
         found = hd.failures(comments, events, 'spec-implementation', 'hypershell-dispatch[bot]')
         self.assertEqual(len(found), 2)  # pre-transition, other-agent and forged markers ignored
 
+    def test_removing_blocked_resets_the_failure_count(self):
+        # Verifies: SDLC-HOST-06.03
+        events = [grant(at='2026-12-01T00:00:00Z'),
+                  grant(label=hd.BLOCKED, at='2026-12-03T03:00:00Z', event_id=11, login=DISPATCH, kind='Bot'),
+                  grant(label=hd.BLOCKED, at='2026-12-03T04:00:00Z', event_id=12, event='unlabeled')]
+        comments = [marker_comment('code-review', f'2026-12-03T0{hour}:00:00Z') for hour in (0, 1, 2)]
+        self.assertEqual(hd.failures(comments, events, 'code-review', DISPATCH), [])
+        later = comments + [marker_comment('code-review', '2026-12-03T05:00:00Z')]
+        self.assertEqual(len(hd.failures(later, events, 'code-review', DISPATCH)), 1)
+        # Adding agent/blocked is not a reset: the block itself keeps the count.
+        self.assertEqual(len(hd.failures(comments, events[:2], 'code-review', DISPATCH)), 3)
+
     def test_backoff_doubles_from_one_sweep_interval(self):
         self.assertEqual(hd.backoff_until([]), 0)
         self.assertEqual(hd.backoff_until([100.0]), 100.0 + hd.SWEEP_SECONDS)
@@ -300,6 +313,72 @@ class PlanTests(unittest.TestCase):
         reasons = {row['item']: row['skipped'] for row in result['summary']}
         self.assertIn('#50, #51', reasons[1])
         self.assertIn('merged', reasons[2])
+
+    def unblock(self, forge, label=hd.BLOCKED, sender='User', number=7):
+        event = dict(action='unlabeled', issue=dict(number=number), label=dict(name=label),
+                     sender=dict(login='alice' if sender == 'User' else DISPATCH, type=sender))
+        with patch.object(hd, 'dispatch_native') as native:
+            result = self.plan(forge, 'issues', event)
+        native.assert_not_called()  # an unblock routes the live labels by state
+        return result
+
+    def test_removing_blocked_starts_the_next_phase(self):
+        # Verifies: SDLC-HOST-14.01
+        forge = FakeForge([issue(7, [SCOPE, hd.ALLOWED, 'agent/workable'])], {7: [grant()]}, WRITER,
+                          classify=by_labels)
+        result = self.unblock(forge)
+        self.assertEqual(result['matrix']['include'], [dict(item=7, mode='state', agent='')])
+        row = result['summary'][0]
+        self.assertEqual((row['mode'], row['agents']), ('state', ['spec-implementation']))
+
+    def test_removing_needs_input_starts_triage(self):
+        # Verifies: SDLC-HOST-14.02
+        forge = FakeForge([issue(7, [SCOPE, hd.ALLOWED])], {7: [grant()]}, WRITER,
+                          classify={7: ['issue-triage']})
+        result = self.unblock(forge, label=hd.NEEDS_INPUT)
+        self.assertEqual(result['matrix']['include'], [dict(item=7, mode='state', agent='')])
+        self.assertEqual(result['summary'][0]['agents'], ['issue-triage'])
+
+    def test_removing_another_label_selects_no_item(self):
+        # Verifies: SDLC-HOST-14.03
+        forge = FakeForge([issue(7, [SCOPE, hd.ALLOWED, 'agent/workable'])], {7: [grant()]}, WRITER,
+                          classify=by_labels)
+        for label in ('bug', 'agent/review-spec-approved', hd.ALLOWED, SCOPE):
+            with self.subTest(label=label):
+                self.assertEqual(self.unblock(forge, label=label), dict(matrix={'include': []}, summary=[]))
+
+    def test_removal_by_an_app_selects_no_item(self):
+        # Verifies: SDLC-HOST-14.04
+        forge = FakeForge([issue(7, [SCOPE, hd.ALLOWED, 'agent/workable'])], {7: [grant()]}, WRITER,
+                          classify=by_labels)
+        for label in hd.UNBLOCK_LABELS:
+            with self.subTest(label=label):
+                self.assertEqual(self.unblock(forge, label=label, sender='Bot'),
+                                 dict(matrix={'include': []}, summary=[]))
+        # The next sweep routes the same live labels.
+        self.assertEqual(self.plan(forge, 'schedule')['matrix']['include'], [dict(item=7, mode='state', agent='')])
+
+    def test_unblock_of_an_unauthorized_item_is_skipped(self):
+        # Verifies: SDLC-HOST-14.05
+        items = [issue(7, [SCOPE, 'agent/workable']), issue(8, [hd.ALLOWED, 'agent/workable'])]
+        forge = FakeForge(items, {7: [], 8: [grant()]}, WRITER, classify=by_labels)
+        for number in (7, 8):
+            with self.subTest(item=number):
+                result = self.unblock(forge, number=number)
+                self.assertEqual(result['matrix']['include'], [])
+                self.assertIn('skipped', result['summary'][0])
+
+    def test_unblock_after_repeated_failures_is_not_held(self):
+        # Verifies: SDLC-HOST-06.03
+        events = [grant(), grant(DISPATCH, 'Bot', 20, 'agent/workable', ago(9000)),
+                  grant(DISPATCH, 'Bot', 21, hd.BLOCKED, ago(3500)),
+                  grant('alice', 'User', 22, hd.BLOCKED, ago(30), event='unlabeled')]
+        comments = [marker_comment('spec-implementation', ago(seconds)) for seconds in (8000, 6000, 4000)]
+        forge = FakeForge([issue(7, [SCOPE, hd.ALLOWED, 'agent/workable'])], {7: events}, WRITER,
+                          comments={7: comments}, classify=by_labels)
+        result = self.unblock(forge)
+        self.assertEqual(result['matrix']['include'], [dict(item=7, mode='state', agent='')])
+        self.assertEqual(result['summary'][0]['agents'], ['spec-implementation'])
 
     def test_operator_run_forces_agent_but_keeps_gate(self):
         forge = FakeForge([issue(9, [SCOPE])], {9: []}, WRITER)
@@ -599,6 +678,109 @@ def workflow_step_script(name):
     return '\n'.join(body) + '\n'
 
 
+def plan_job_if():
+    """The plan job's folded `if:` expression in .github/workflows/fullsend.yml."""
+    lines = (ROOT/'.github/workflows/fullsend.yml').read_text().splitlines()
+    start = lines.index('  plan:')
+    at = next(i for i in range(start + 1, len(lines)) if lines[i].strip() == 'if: >-')
+    body = []
+    for line in lines[at + 1:]:
+        if len(line) - len(line.lstrip()) <= 4:
+            break
+        body.append(line.strip())
+    return ' '.join(body)
+
+
+def evaluate_if(expression, event, repository='openshift-online/hypershell'):
+    """Evaluate a GitHub Actions `if:` built from ==, !=, &&, ||, startsWith() and contexts."""
+    context = dict(github=dict(repository=repository, event=event))
+
+    def value(node):
+        if isinstance(node, ast.BoolOp):
+            values = [value(child) for child in node.values]
+            return all(values) if isinstance(node.op, ast.And) else any(values)
+        if isinstance(node, ast.Compare) and len(node.ops) == 1:
+            left, right = value(node.left), value(node.comparators[0])
+            # GitHub compares strings without regard to case.
+            left, right = (v.lower() if isinstance(v, str) else v for v in (left, right))
+            if isinstance(node.ops[0], ast.Eq):
+                return left == right
+            if isinstance(node.ops[0], ast.NotEq):
+                return left != right
+        if isinstance(node, ast.Call) and getattr(node.func, 'id', '') == 'startsWith':
+            text, prefix = (value(arg) for arg in node.args)
+            return isinstance(text, str) and text.lower().startswith(prefix.lower())
+        if isinstance(node, ast.Constant):
+            return node.value
+        if isinstance(node, ast.Name):
+            return context.get(node.id)
+        if isinstance(node, ast.Attribute):
+            parent = value(node.value)
+            return parent.get(node.attr) if isinstance(parent, dict) else None
+        raise AssertionError(f'unsupported expression: {ast.dump(node)}')
+
+    tree = ast.parse(expression.replace('&&', ' and ').replace('||', ' or '), mode='eval')
+    return bool(value(tree.body))
+
+
+class WorkflowTriggerTests(unittest.TestCase):
+    """The plan job `if:` and hosted_dispatch.candidates() apply one rule (SDLC-HOST-14)."""
+
+    def event(self, action, label, sender='User'):
+        return dict(action=action, issue=dict(number=7), label=dict(name=label),
+                    sender=dict(login='alice' if sender == 'User' else DISPATCH, type=sender))
+
+    def runs(self, event):
+        return evaluate_if(plan_job_if(), event)
+
+    def selects(self, event):
+        forge = FakeForge([issue(7, [SCOPE, hd.ALLOWED])], {7: [grant()]}, WRITER)
+        return hd.candidates(forge, 'issues', event, '') != []
+
+    def test_workflow_subscribes_to_unlabeled(self):
+        # Verifies: SDLC-HOST-01
+        text = (ROOT/'.github/workflows/fullsend.yml').read_text()
+        self.assertRegex(text, r'(?m)^    types: \[labeled, unlabeled, reopened\]')
+
+    def test_human_unblock_passes_the_job_filter(self):
+        # Verifies: SDLC-HOST-14.01, SDLC-HOST-14.02
+        for label in hd.UNBLOCK_LABELS:
+            with self.subTest(label=label):
+                event = self.event('unlabeled', label)
+                self.assertTrue(self.runs(event))
+                self.assertTrue(self.selects(event))
+
+    def test_other_removals_and_app_removals_stop_at_the_job_filter(self):
+        # Verifies: SDLC-HOST-14.03, SDLC-HOST-14.04
+        cases = [self.event('unlabeled', label) for label in
+                 ('bug', 'agent/review-spec-approved', 'agent/allowed', SCOPE)]
+        cases += [self.event('unlabeled', label, sender='Bot') for label in hd.UNBLOCK_LABELS]
+        cases.append(dict(action='unlabeled', issue=dict(number=7), label=dict(name=hd.BLOCKED)))
+        for event in cases:
+            with self.subTest(event=event):
+                self.assertFalse(self.runs(event))
+                self.assertFalse(self.selects(event))
+
+    def test_unblock_runs_in_the_serialized_item_group(self):
+        # Verifies: SDLC-HOST-05, SDLC-HOST-14.06
+        # An unblock run plans the item like any other trigger; its item job joins the
+        # item's concurrency group, which replaces a pending run and never cancels an active one.
+        text = (ROOT/'.github/workflows/fullsend.yml').read_text()
+        item_job = text[text.index('\n  item:\n'):]
+        self.assertIn('    concurrency:\n      group: fullsend-item-${{ github.repository }}-'
+                      "${{ vars.FULLSEND_SCOPE || 'agent/scope/hyp0' }}-${{ matrix.item }}\n"
+                      '      cancel-in-progress: false\n', item_job)
+        self.assertNotIn('concurrency:', text[:text.index('\n  item:\n')])
+
+    def test_other_triggers_keep_their_filter(self):
+        self.assertTrue(self.runs(self.event('labeled', 'agent/workable', sender='Bot')))
+        self.assertFalse(self.runs(self.event('labeled', 'bug')))
+        self.assertTrue(self.runs(dict(action='reopened', issue=dict(number=7))))
+        self.assertTrue(self.runs(dict(action='completed', workflow_run={})))
+        self.assertTrue(self.runs({}))  # push, schedule and workflow_dispatch carry no action
+        self.assertFalse(evaluate_if(plan_job_if(), self.event('unlabeled', hd.BLOCKED), 'fork/hypershell'))
+
+
 STUB_DISPATCH = """#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "${STUB_LOG}"
 if [ "$1" = app-token ]; then
@@ -728,30 +910,150 @@ class RoleTokenTests(unittest.TestCase):
 
 
 class GatewayLoginTests(unittest.TestCase):
+    """SDLC-HOST-08: the gateway CLI login uses a CI token broker gateway token."""
+
+    RECORD = dict(id='gw-123', name='fs-1', phase='Running', status='Healthy',
+                  route_address='grpcs://fs-1.gw.example.com:443',
+                  oidc=json.dumps(dict(issuer='https://kc/realms/r', client_id='gw-123', audience='gw-123')))
+
     def test_writes_cli_config_with_private_token(self):
-        bundle = dict(credential=dict(gateway_endpoint='https://gw:443', issuer='https://kc/realms/r',
-                                      token_endpoint='https://kc/token', client_id='sa', client_secret='s3cret'))
-        class Response:
-            def __enter__(self): return self
-            def __exit__(self, *a): return False
-            def read(self): return json.dumps(dict(access_token='tok')).encode()
+        audiences = []
         with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, {'HOME': home}):
-            Path(home, 'b.json').write_text(json.dumps(bundle))
-            with patch.object(hd, 'urlopen', return_value=Response()) as opened:
-                hd.gateway_login(Path(home, 'b.json'), 'fs-1')
-            sent = opened.call_args[0][0].data.decode()
-            self.assertIn('grant_type=client_credentials', sent)
+            got = hd.gateway_login('fs-1', dict(self.RECORD), token_fn=lambda gid: audiences.append(gid) or 'tok')
+            self.assertEqual(got, 'gw-123')
+            self.assertEqual(audiences, ['gw-123'])
             gw = Path(home, '.config/openshell/gateways/fs-1')
-            self.assertEqual(json.loads((gw/'oidc_token.json').read_text())['access_token'], 'tok')
+            token = json.loads((gw/'oidc_token.json').read_text())
+            self.assertEqual(token, dict(access_token='tok', issuer='https://kc/realms/r', client_id='gw-123'))
             self.assertEqual((gw/'oidc_token.json').stat().st_mode & 0o777, 0o600)
-            self.assertNotIn('s3cret', (gw/'metadata.json').read_text())
+            metadata = json.loads((gw/'metadata.json').read_text())
+            self.assertEqual(metadata['gateway_endpoint'], 'https://fs-1.gw.example.com:443')
+            self.assertEqual((metadata['oidc_issuer'], metadata['oidc_client_id'], metadata['oidc_audience']),
+                             ('https://kc/realms/r', 'gw-123', 'gw-123'))
+            self.assertNotIn('tok', (gw/'metadata.json').read_text())
             self.assertEqual(Path(home, '.config/openshell/active_gateway').read_text(), 'fs-1')
 
-    def test_incomplete_bundle_is_rejected(self):
-        with tempfile.TemporaryDirectory() as home:
-            Path(home, 'b.json').write_text(json.dumps(dict(credential=dict(client_id='sa'))))
-            with self.assertRaisesRegex(hd.HostedError, 'lacks'):
-                hd.gateway_login(Path(home, 'b.json'), 'fs-1')
+    def test_gateway_without_route_or_oidc_is_not_ready(self):
+        for drop in ('route_address', 'oidc'):
+            record = {k: v for k, v in self.RECORD.items() if k != drop}
+            with self.assertRaisesRegex(hd.HostedError, f'gateway not ready .*{drop}' if drop == 'route_address' else 'gateway not ready .*issuer'):
+                hd.gateway_login('fs-1', record, token_fn=lambda gid: self.fail('no token before the gateway is ready'))
+
+    def test_endpoint_follows_the_route_scheme(self):
+        self.assertEqual(hd.gateway_endpoint('grpc://gw:80'), 'http://gw:80')
+        self.assertEqual(hd.gateway_endpoint(' https://gw '), 'https://gw')
+
+    def _gateway_file(self, tmp):
+        path = Path(tmp, 'gw.json')
+        path.write_text(json.dumps(self.RECORD))
+        return str(path)
+
+    def test_plain_login_logs_in_once(self):
+        calls = []
+        with tempfile.TemporaryDirectory() as tmp:
+            args = hd.parse_args(['gateway-login', '--gateway', 'fs-1', '--gateway-file', self._gateway_file(tmp)])
+            got = hd.cmd_gateway_login(args, None, sleep=lambda s: self.fail('a plain login does not wait'),
+                                       login=lambda name, record: calls.append(name) or 'gw-123')
+        self.assertEqual(got, dict(gateway='fs-1', gateway_id='gw-123'))
+        self.assertEqual(calls, ['fs-1'])
+
+    # Verifies: SDLC-HOST-08.05
+    def test_loop_renews_the_token_before_it_expires(self):
+        calls, waits = [], []
+
+        class Stop(Exception):
+            pass
+
+        def login(name, record, token_fn):
+            calls.append(token_fn)
+            # The first renewal fails: the loop keeps going instead of exiting.
+            if len(calls) == 1:
+                raise hd.HostedError('broker busy')
+            return 'gw-123'
+
+        def sleep(seconds):
+            waits.append(seconds)
+            if len(waits) == 4:
+                raise Stop
+
+        with tempfile.TemporaryDirectory() as tmp:
+            args = hd.parse_args(['gateway-login', '--gateway', 'fs-1', '--gateway-file', self._gateway_file(tmp),
+                                  '--loop', '120'])
+            with self.assertRaises(Stop):
+                hd.cmd_gateway_login(args, None, sleep=sleep, login=login)
+        # The loop runs after a plain login, so it waits before its first renewal;
+        # then every 120s (a broker token lives at most 180s), sooner after a failure.
+        self.assertEqual(waits, [120, 15, 120, 120])
+        self.assertEqual(len(calls), 3)
+        self.assertTrue(all(fn is hd.renewal_token for fn in calls))
+
+    def test_loop_survives_a_refusal(self):
+        waits = []
+
+        class Stop(Exception):
+            pass
+
+        def login(name, record, token_fn):
+            raise hd.BrokerRefused('refused')
+
+        def sleep(seconds):
+            waits.append(seconds)
+            if len(waits) == 3:
+                raise Stop
+
+        with tempfile.TemporaryDirectory() as tmp:
+            args = hd.parse_args(['gateway-login', '--gateway', 'fs-1', '--gateway-file', self._gateway_file(tmp),
+                                  '--loop', '120'])
+            with self.assertRaises(Stop):
+                hd.cmd_gateway_login(args, None, sleep=sleep, login=login)
+        self.assertEqual(waits, [120, 15, 15])
+
+    def test_renewal_fits_in_the_token_lifetime(self):
+        seen = {}
+
+        def fake_run(cmd, env, timeout):
+            seen.update(env=env, timeout=timeout)
+            Path(cmd[-1]).write_text('gwtok')
+            return subprocess.CompletedProcess(cmd, 0)
+
+        with patch.object(hd.subprocess, 'run', side_effect=fake_run):
+            self.assertEqual(hd.renewal_token('gw-123'), 'gwtok')
+        self.assertEqual((seen['env']['FULLSEND_EXCHANGE_ATTEMPTS'], seen['env']['FULLSEND_EXCHANGE_DELAY']), ('2', '2'))
+        # A renewal that starts 120s after the last token ends before that token expires at 180s.
+        self.assertLess(hd.GATEWAY_RENEW_SECONDS + seen['timeout'], 180)
+
+    def test_broker_gateway_token_asks_for_the_gateway_audience(self):
+        seen = {}
+
+        def fake_run(cmd, env, timeout):
+            seen.update(cmd=cmd, env=env)
+            Path(cmd[-1]).write_text('gwtok')
+            return subprocess.CompletedProcess(cmd, 0)
+
+        with patch.object(hd.subprocess, 'run', side_effect=fake_run), \
+                patch.dict(os.environ, {'FULLSEND_SERVICE_ACCOUNT': 'fullsend-hosted', 'FULLSEND_CI_PROVIDER': 'github-actions'}):
+            self.assertEqual(hd.broker_gateway_token('gw-123'), 'gwtok')
+        self.assertEqual(Path(seen['cmd'][1]).name, 'ci-broker-exchange.sh')
+        self.assertEqual((seen['env']['BROKER_AUDIENCE'], seen['env']['BROKER_SERVICE_ACCOUNT'], seen['env']['CI_PROVIDER']),
+                         ('gw-123', 'fullsend-hosted', 'github-actions'))
+
+    def test_broker_refusal_is_reported(self):
+        with patch.object(hd.subprocess, 'run', return_value=subprocess.CompletedProcess([], 3)):
+            with self.assertRaisesRegex(hd.BrokerRefused, '403.*disabled or does not trust this run'):
+                hd.broker_gateway_token('gw-123')
+        with patch.object(hd.subprocess, 'run', return_value=subprocess.CompletedProcess([], 2)):
+            with self.assertRaisesRegex(hd.HostedError, 'exit 2'):
+                hd.broker_gateway_token('gw-123')
+
+    def test_refused_login_exits_3(self):
+        import io, contextlib
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as home, \
+                patch.dict(os.environ, {'HOME': home}), \
+                patch.object(hd.subprocess, 'run', return_value=subprocess.CompletedProcess([], 3)):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                rc = hd.main(['gateway-login', '--gateway', 'fs-1', '--gateway-file', self._gateway_file(tmp)])
+        self.assertEqual(rc, 3)
 
 
 if __name__ == '__main__':

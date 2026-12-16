@@ -253,7 +253,7 @@ func TestEnvtestRepairsOutOfBandServiceAccountChanges(t *testing.T) {
 	}
 	envEventually(t, "ServiceAccount recreated", func() bool {
 		sa, err := h.sa(name)
-		return err == nil && sa.UID != first.UID && Matches(sa, testID)
+		return err == nil && sa.UID != first.UID && matches(sa, testID)
 	})
 	if got := h.kc.client(testID); got == nil || got.uuid != client.uuid {
 		t.Fatalf("client changed by a ServiceAccount repair: %+v, was %+v", got, client)
@@ -278,7 +278,7 @@ func TestEnvtestRepairsOutOfBandServiceAccountChanges(t *testing.T) {
 	}
 	envEventually(t, "automountServiceAccountToken restored", func() bool {
 		sa, err := h.sa(name)
-		return err == nil && Matches(sa, testID)
+		return err == nil && matches(sa, testID)
 	})
 
 	// The managed-by label changed out of band: the ServiceAccount leaves the
@@ -297,7 +297,7 @@ func TestEnvtestRepairsOutOfBandServiceAccountChanges(t *testing.T) {
 	}
 	envEventually(t, "managed-by label restored", func() bool {
 		sa, err := h.sa(name)
-		return err == nil && Matches(sa, testID)
+		return err == nil && matches(sa, testID)
 	})
 	repaired := h.mustSA(name)
 	requireApplyOwnsDesiredFields(t, repaired)

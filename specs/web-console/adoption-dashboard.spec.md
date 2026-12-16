@@ -197,7 +197,9 @@ Thirty-day retention is unavailable because a true previous-30-day comparison re
 
 The web console adapter SHALL map the adoption response into the existing `OperationalMetric` model and SHALL expose a distinct adoption metric source identifier for partial-failure reporting. The adapter SHALL propagate the selected 7-day or 30-day range.
 
-When an optional response field is missing, its summary-row value SHALL render a dash. A missing whole-widget metric or chart SHALL render the existing localized unavailable states `app.dashboard.metricUnavailable.title` and `app.dashboard.metricUnavailable.body`. The UI SHALL NOT substitute zero, invent data, or silently hide a metric.
+When an optional response field is missing, its summary-row value SHALL render a dash. A missing whole-widget metric or chart SHALL render the shared `DashboardMetricUnavailable` state with the reason that `operational-dashboard.spec.md` WEB-OPS-08 assigns: `load-failed` when the adoption source is reported as failed, and `no-data` when the response succeeded without the field. The UI SHALL NOT substitute zero, invent data, or silently hide a metric.
+
+The total initial-load error SHALL offer a Retry action, and the partial-load warning SHALL keep its existing Retry action, as WEB-OPS-35 defines.
 
 #### Scenario: ADO-DASH-08.01 -- Optional field is omitted
 

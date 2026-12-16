@@ -41,7 +41,7 @@ func contentLogEntries(logs string) []string {
 	return entries
 }
 
-// Verifies: PLAT-PSA-27.24, CTRL-CORE-06.37
+// Verifies: PLAT-PSA-27.24, CTRL-CORE-06.38
 func TestImportContent_FetchFailureWritesContentLineOnce(t *testing.T) {
 	logs := captureLogs(t)
 	h := contentHarness(t)
