@@ -63,10 +63,15 @@ type Config struct {
 	// ManagedClusterLabel is the APPLICATION-EMITTED label naming the managed
 	// cluster (spoke) each gateway runs on (== ManagedCluster.Name / GitOps spoke
 	// name); it is the correct dimension for per-spoke attribution
-	// (gateway-managed-cluster-attribution.spec.md).
+	// (gateway-managed-cluster-attribution.spec.md). SandboxGatewayLabel is the
+	// APPLICATION-EMITTED label naming the gateway (its namespace) on each
+	// active-sandbox series; with ManagedClusterLabel it identifies one gateway, so
+	// replica copies are merged per gateway before the gateways are added
+	// (GTW-ATTR-04/05).
 	SandboxMetric       string
 	ClusterLabel        string
 	ManagedClusterLabel string
+	SandboxGatewayLabel string
 	// UserMetric is the registered-user total gauge; UserLoginsMetric is the
 	// rolling 7-day unique-login count. Both carry the same instance label as the
 	// sandbox gauge, so they fold into the per-instance fleet record the same way.
@@ -272,6 +277,7 @@ func Load() (*Config, error) {
 		SandboxMetric:         env("FD_SANDBOX_METRIC", "hypershell_gateways_active_sandboxes_total"),
 		ClusterLabel:          env("FD_CLUSTER_LABEL", "cluster"),
 		ManagedClusterLabel:   env("FD_MANAGED_CLUSTER_LABEL", "managed_cluster"),
+		SandboxGatewayLabel:   env("FD_SANDBOX_GATEWAY_LABEL", "gateway_namespace"),
 		UserMetric:            env("FD_USER_METRIC", "hypershell_users_registered_total"),
 		UserLoginsMetric:      env("FD_USER_LOGINS_METRIC", "hypershell_users_unique_logins_last_7_days_total"),
 		AuthEnabled:           envBool("FD_AUTH_ENABLED", true),
