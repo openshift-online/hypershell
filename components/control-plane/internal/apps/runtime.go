@@ -238,7 +238,7 @@ func (c *controller) reconcileRoutes(ctx context.Context, in *ingress, g Gateway
 		}
 	}
 	c.mu.RUnlock()
-	services, withheld := c.verifiedServices(g, candidates, now)
+	services, withheld := c.verifiedServices(ctx, g, candidates, now)
 	if !checked {
 		return
 	}

@@ -189,6 +189,11 @@ func (c *controller) restartOne(ctx context.Context, g Gateway, cmd *pb.Supervis
 		}
 		// A supervisor with the listener is restarted only to load a
 		// renewed listener certificate (OSG-SVCX-26).
+		if s.version == uid && s.listener && s.certificate == "" && !c.listenerChecked(types.UID(uid)) {
+			// After a controller restart the served certificate has not
+			// been checked yet; observe again instead of failing.
+			return
+		}
 		if s.version != uid || (s.listener && s.certificate == "") {
 			out.State = "failed"
 			return

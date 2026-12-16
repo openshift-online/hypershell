@@ -1685,6 +1685,15 @@ actions.
 - THEN the warning SHALL name the sandbox, show no restart action for it, and recommend creating a new gateway with service exposure enabled and running the workload there
 - AND other sandboxes whose restart is allowed SHALL keep their own review actions
 
+#### Scenario: WEB-GLIS-33.08 -- Restart to load a renewed service certificate
+
+- GIVEN the inventory reports sandboxes with the `listener_certificate_renewed` or `listener_certificate_unverified` reason (OSG-SVCX-26)
+- WHEN the owner opens the Services tab
+- THEN a separate inline warning SHALL say that these supervisors still use an earlier service certificate and need a same-image restart before it expires, and that HyperShell does not restart sandboxes automatically
+- AND it SHALL mark each sandbox with the `listener_certificate_unverified` reason as having its services offline
+- AND each sandbox whose restart is allowed SHALL offer the review-restart action and dialog of WEB-GLIS-33.06
+- AND the warning SHALL NOT say that these supervisors lack the service listener
+
 ## Non-Goals
 
 - This specification does not add a Cluster type dropdown filter to the gateway list; that requires server-side filtering support.

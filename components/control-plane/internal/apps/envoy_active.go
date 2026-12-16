@@ -19,11 +19,11 @@ import (
 // opened on the controller and Envoy's admin port stays on pod loopback.
 // pods/portforward is granted by deploy/components/sandbox-services.
 func activeEnvoyConfig(ctx context.Context, config *rest.Config, endpoint *url.URL) ([]byte, error) {
-	conn, err := dialPortForward(ctx, config, endpoint)
+	conn, done, err := dialPortForward(ctx, config, endpoint)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = conn.Close() }()
+	defer done()
 	configs := []json.RawMessage{}
 	for n, resource := range []string{"dynamic_listeners", "dynamic_active_clusters", "dynamic_route_configs"} {
 		stream, err := forwardStream(conn, 15000, n)

@@ -13,6 +13,7 @@ import (
 	"math/big"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -148,15 +149,15 @@ func TestVerifiedLeafHandshake(t *testing.T) {
 			defer func() { _ = client.Close() }()
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			leaf, err := verifiedLeaf(ctx, client, sni, tc.roots)
+			chain, err := verifiedLeaf(ctx, client, sni, tc.roots)
 			if tc.rejected {
 				if !errors.Is(err, errListenerVerification) {
 					t.Fatalf("want rejection, got %v", err)
 				}
 				return
 			}
-			if err != nil || leaf == nil || !leaf.Equal(tc.cert.Leaf) {
-				t.Fatalf("leaf %v err %v", leaf, err)
+			if err != nil || len(chain) == 0 || !chain[0].Equal(tc.cert.Leaf) {
+				t.Fatalf("chain %v err %v", chain, err)
 			}
 		})
 	}
@@ -203,31 +204,28 @@ func TestVerifiedServicesWithholdUntilChecked(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			probed := make(chan string, 4)
-			c := &controller{kube: fake.NewSimpleClientset(ns, p, trust), listenerProbe: func(_ context.Context, pod *core.Pod, sni string, _ *x509.CertPool) (*x509.Certificate, error) {
+			c := &controller{kube: fake.NewSimpleClientset(ns, p, trust), listenerProbe: func(_ context.Context, pod *core.Pod, sni string, _ *x509.CertPool) ([]*x509.Certificate, error) {
 				probed <- pod.Name + "/" + sni
-				return tc.served, tc.err
+				if tc.served == nil {
+					return nil, tc.err
+				}
+				return []*x509.Certificate{tc.served}, tc.err
 			}}
-			services, withheld := c.verifiedServices(g, []route{r}, time.Now())
+			services, withheld := c.verifiedServices(t.Context(), g, []route{r}, time.Now())
 			if len(services) != 0 || withheld[host] != ReasonListenerCertificate {
 				t.Fatalf("served before the check: %v %v", services, withheld)
 			}
 			if got := <-probed; got != p.Name+"/"+host {
 				t.Fatalf("probe target %s", got)
 			}
-			deadline := time.Now().Add(5 * time.Second)
-			for c.listenerStateOf(p.UID) != tc.state || checkRunning(c, p.UID) {
-				if time.Now().After(deadline) {
-					t.Fatalf("state %s, want %s", c.listenerStateOf(p.UID), tc.state)
-				}
-				time.Sleep(10 * time.Millisecond)
-			}
-			services, withheld = c.verifiedServices(g, []route{r}, time.Now())
+			waitListener(t, c, p.UID, tc.state)
+			services, withheld = c.verifiedServices(t.Context(), g, []route{r}, time.Now())
 			if tc.serve != (len(services) == 1 && len(withheld) == 0) || (!tc.serve && withheld[host] != ReasonListenerCertificate) {
 				t.Fatalf("serve %v: %v %v", tc.serve, services, withheld)
 			}
 			// A replaced pod is checked again; results for pods that back
 			// no route are dropped.
-			c.verifiedServices(g, nil, time.Now())
+			c.verifiedServices(t.Context(), g, nil, time.Now())
 			if c.listenerStateOf(p.UID) != listenerUnknown {
 				t.Fatal("result for a pod without a route kept")
 			}
@@ -246,11 +244,17 @@ func TestListenerCertificateRestart(t *testing.T) {
 	for _, tc := range []struct {
 		state  listenerState
 		reason string
-	}{{listenerRenewed, ReasonListenerCertificateRenewed}, {listenerInvalid, ReasonListenerCertificateUnverified}, {listenerCurrent, ""}, {listenerUnknown, ""}} {
+		// unchecked: no completed check yet, as after a controller restart.
+		unchecked bool
+	}{{listenerRenewed, ReasonListenerCertificateRenewed, false}, {listenerInvalid, ReasonListenerCertificateUnverified, false}, {listenerCurrent, "", false}, {listenerUnknown, "", true}} {
 		t.Run(tc.state.String(), func(t *testing.T) {
 			stopped := false
+			checks := map[types.UID]*listenerCheck{p.UID: {gateway: g.Name, state: tc.state, at: time.Now()}}
+			if tc.unchecked {
+				checks = nil
+			}
 			c := &controller{kube: fake.NewSimpleClientset(ns, p, cm), enabled: map[string]bool{g.Name: true}, connected: map[string]bool{g.Name: true},
-				listenerChecks: map[types.UID]*listenerCheck{p.UID: {gateway: g.Name, state: tc.state, at: time.Now()}},
+				listenerChecks: checks,
 				restart: func(_ context.Context, _, _, _, _, _ string, mayStop bool) (string, error) {
 					stopped = mayStop
 					return "starting", nil
@@ -265,7 +269,10 @@ func TestListenerCertificateRestart(t *testing.T) {
 			if tc.reason != "" && (out.State != "starting" || !stopped) {
 				t.Fatalf("certificate restart not issued: %+v", out)
 			}
-			if tc.reason == "" && (out.State != "failed" || stopped) {
+			if tc.unchecked && (out.State != "restarting" || stopped) {
+				t.Fatalf("restart decided before the certificate was checked: %+v", out)
+			}
+			if tc.reason == "" && !tc.unchecked && (out.State != "failed" || stopped) {
 				t.Fatalf("listener with a current certificate restarted: %+v", out)
 			}
 		})
@@ -297,4 +304,74 @@ func checkRunning(c *controller, uid types.UID) bool {
 	defer c.mu.RUnlock()
 	check := c.listenerChecks[uid]
 	return check != nil && check.running
+}
+
+func waitListener(t *testing.T, c *controller, uid types.UID, want listenerState) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for c.listenerStateOf(uid) != want || checkRunning(c, uid) {
+		if time.Now().After(deadline) {
+			t.Fatalf("state %s, want %s", c.listenerStateOf(uid), want)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func recheckListener(c *controller, uid types.UID) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.listenerChecks[uid].at = time.Time{}
+}
+
+// A check that cannot run keeps the verified result of the same pod, but
+// re-verifies the served chain against the current trust root, so a
+// rotated root withholds the host (emergency revocation).
+// Verifies: OSG-SVCX-26.02, OSG-SVCX-26.05
+func TestListenerResultSurvivesFailedCheckButNotRevocation(t *testing.T) {
+	const gid = "deadbeefdeadbeef"
+	g, ns, p, _ := listenerFixture(t, gid)
+	ca, replacement := newTestIssuer(t), newTestIssuer(t)
+	served := ca.leaf(t, "*."+testDomain, time.Now().Add(60*24*time.Hour))
+	trust := &core.Secret{ObjectMeta: meta.ObjectMeta{Namespace: g.GatewayNamespace, Name: listener}, Data: map[string][]byte{"tls.crt": pemCert(served.Leaf), "ca.crt": pemCert(ca.cert)}}
+	kube := fake.NewSimpleClientset(ns, p, trust)
+	var fail atomic.Bool
+	c := &controller{kube: kube, listenerProbe: func(_ context.Context, _ *core.Pod, _ string, roots *x509.CertPool) ([]*x509.Certificate, error) {
+		if fail.Load() {
+			return nil, errors.New("stream reset")
+		}
+		if _, err := served.Leaf.Verify(x509.VerifyOptions{Roots: roots}); err != nil {
+			return nil, errors.Join(errListenerVerification, err)
+		}
+		return []*x509.Certificate{served.Leaf}, nil
+	}}
+	host := "web-demo." + testDomain
+	r := route{Host: host, IP: "10.0.0.5", PodName: p.Name, PodUID: string(p.UID), Gateway: g}
+	c.verifiedServices(t.Context(), g, []route{r}, time.Now())
+	waitListener(t, c, p.UID, listenerCurrent)
+
+	fail.Store(true)
+	recheckListener(c, p.UID)
+	c.verifiedServices(t.Context(), g, []route{r}, time.Now())
+	time.Sleep(50 * time.Millisecond)
+	waitListener(t, c, p.UID, listenerCurrent)
+	if services, _ := c.verifiedServices(t.Context(), g, []route{r}, time.Now()); len(services) != 1 {
+		t.Fatal("a failed check withheld a verified supervisor")
+	}
+
+	// Rotate the trust root and reissue the listener certificate.
+	reissued := replacement.leaf(t, "*."+testDomain, time.Now().Add(90*24*time.Hour))
+	trust.Data = map[string][]byte{"tls.crt": pemCert(reissued.Leaf), "ca.crt": pemCert(replacement.cert)}
+	if _, err := kube.CoreV1().Secrets(g.GatewayNamespace).Update(t.Context(), trust, meta.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, failing := range []bool{true, false} {
+		fail.Store(failing)
+		recheckListener(c, p.UID)
+		c.verifiedServices(t.Context(), g, []route{r}, time.Now())
+		time.Sleep(50 * time.Millisecond)
+		waitListener(t, c, p.UID, listenerInvalid)
+		if services, withheld := c.verifiedServices(t.Context(), g, []route{r}, time.Now()); len(services) != 0 || withheld[host] != ReasonListenerCertificate {
+			t.Fatalf("leaf from a revoked root served (probe failing %v)", failing)
+		}
+	}
 }

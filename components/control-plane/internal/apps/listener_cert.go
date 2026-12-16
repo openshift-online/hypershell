@@ -17,6 +17,7 @@ import (
 	"github.com/openshift-online/hypershell/components/control-plane/internal/hybridtls"
 
 	core "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
@@ -79,12 +80,21 @@ type listenerCheck struct {
 	state   listenerState
 	at      time.Time
 	running bool
+	// The chain the pod served at its last verified handshake, and the SNI
+	// it was verified for. A pod serves the leaf it loaded at start or,
+	// after a container restart, the current one, so a check that cannot
+	// run re-verifies this chain instead of discarding the result.
+	chain []*x509.Certificate
+	sni   string
 }
 
-// ListenerProbe returns the verified leaf that a supervisor pod serves on its
-// application listener for sni. It must verify the chain against roots, the
-// hostname, TLS 1.3 and the hybrid key exchange.
-type ListenerProbe func(ctx context.Context, pod *core.Pod, sni string, roots *x509.CertPool) (*x509.Certificate, error)
+// ListenerProbe returns the verified chain, leaf first, that a supervisor pod
+// serves on its application listener for sni. It must verify the chain
+// against roots, the hostname, TLS 1.3 and the hybrid key exchange.
+type ListenerProbe func(ctx context.Context, pod *core.Pod, sni string, roots *x509.CertPool) ([]*x509.Certificate, error)
+
+// listenerSlots bounds concurrent supervisor checks across all gateways.
+var listenerSlots = make(chan struct{}, 8)
 
 // errListenerVerification marks a completed handshake whose certificate or key
 // exchange was rejected, as opposed to a check that could not run.
@@ -120,13 +130,13 @@ func leafDER(pemBytes []byte) []byte {
 // verifiedServices keeps a host only while its supervisor serves a verified
 // listener certificate that stays valid beyond the minimum window. Every
 // other host is withheld (OSG-SVCX-26).
-func (c *controller) verifiedServices(g Gateway, candidates []route, now time.Time) ([]appService, map[string]string) {
+func (c *controller) verifiedServices(ctx context.Context, g Gateway, candidates []route, now time.Time) ([]appService, map[string]string) {
 	var services []appService
 	withheld := map[string]string{}
 	live := map[types.UID]bool{}
 	for _, r := range candidates {
 		live[types.UID(r.PodUID)] = true
-		if !c.listenerStateFor(g, r.PodName, types.UID(r.PodUID), r.Host, now).serves() {
+		if !c.listenerStateFor(ctx, g, r.PodName, types.UID(r.PodUID), r.Host, now).serves() {
 			withheld[r.Host] = ReasonListenerCertificate
 			continue
 		}
@@ -139,7 +149,7 @@ func (c *controller) verifiedServices(g Gateway, candidates []route, now time.Ti
 // listenerStateFor returns the last result for the pod and starts a check when
 // none is current. Callers treat every state except current and renewed as
 // "do not serve".
-func (c *controller) listenerStateFor(g Gateway, pod string, uid types.UID, sni string, now time.Time) listenerState {
+func (c *controller) listenerStateFor(ctx context.Context, g Gateway, pod string, uid types.UID, sni string, now time.Time) listenerState {
 	if uid == "" || pod == "" || sni == "" {
 		return listenerUnknown
 	}
@@ -159,7 +169,7 @@ func (c *controller) listenerStateFor(g Gateway, pod string, uid types.UID, sni 
 	}
 	if !check.running && (check.at.IsZero() || now.Sub(check.at) >= wait) && c.listenerProbe != nil {
 		check.running = true
-		go c.checkListener(g, pod, uid, sni)
+		go c.checkListener(ctx, g, pod, uid, sni, check.chain, check.sni, check.state)
 	}
 	return check.state
 }
@@ -174,10 +184,32 @@ func (c *controller) listenerStateOf(uid types.UID) listenerState {
 	return listenerUnknown
 }
 
-func (c *controller) checkListener(g Gateway, podName string, uid types.UID, sni string) {
-	ctx, cancel := context.WithTimeout(context.Background(), listenerCertificateTimeout)
+// listenerChecked reports whether the pod has a result from a completed
+// check, as opposed to a check that has not run yet.
+func (c *controller) listenerChecked(uid types.UID) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	check := c.listenerChecks[uid]
+	return check != nil && (check.state != listenerUnknown || check.chain != nil)
+}
+
+func (c *controller) checkListener(ctx context.Context, g Gateway, podName string, uid types.UID, sni string, chain []*x509.Certificate, verifiedSNI string, previous listenerState) {
+	select {
+	case listenerSlots <- struct{}{}:
+		defer func() { <-listenerSlots }()
+	case <-ctx.Done():
+	}
+	ctx, cancel := context.WithTimeout(ctx, listenerCertificateTimeout)
 	defer cancel()
-	state := c.probeListener(ctx, g, podName, uid, sni)
+	state, served, gone := c.probeListener(ctx, g, podName, uid, sni)
+	if gone {
+		chain = nil
+	}
+	if served != nil {
+		chain, verifiedSNI = served, sni
+	} else if state == listenerUnknown && chain != nil {
+		state = c.reverifyListener(ctx, g, chain, verifiedSNI, previous)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if check := c.listenerChecks[uid]; check != nil {
@@ -185,38 +217,82 @@ func (c *controller) checkListener(g Gateway, podName string, uid types.UID, sni
 			slog.InfoContext(ctx, "Supervisor listener certificate checked", "gateway", g.Name, "pod", podName, "state", state.String())
 		}
 		check.state, check.at, check.running = state, time.Now(), false
+		check.chain, check.sni = chain, verifiedSNI
+		if state == listenerInvalid {
+			check.chain = nil
+		}
 	}
 }
 
-func (c *controller) probeListener(ctx context.Context, g Gateway, podName string, uid types.UID, sni string) listenerState {
-	trust, err := c.kube.CoreV1().Secrets(g.GatewayNamespace).Get(ctx, listener, meta.GetOptions{})
+// probeListener returns the state and the verified chain of one handshake.
+// gone reports that the pod no longer is the supervisor that was routed.
+func (c *controller) probeListener(ctx context.Context, g Gateway, podName string, uid types.UID, sni string) (state listenerState, chain []*x509.Certificate, gone bool) {
+	current, pool, ok := c.listenerMaterial(ctx, g)
+	if !ok {
+		return listenerUnknown, nil, false
+	}
+	pod, err := c.kube.CoreV1().Pods(g.Namespace).Get(ctx, podName, meta.GetOptions{})
+	if apierrors.IsNotFound(err) || (err == nil && pod.UID != uid) {
+		return listenerUnknown, nil, true
+	}
 	if err != nil {
 		slog.WarnContext(ctx, "Supervisor listener certificate check will retry", "gateway", g.Name, "pod", podName, "error", err)
-		return listenerUnknown
+		return listenerUnknown, nil, false
+	}
+	if _, ok := identifySupervisor(pod, g); !ok {
+		return listenerUnknown, nil, true
+	}
+	served, err := c.listenerProbe(ctx, pod, sni, pool)
+	if errors.Is(err, errListenerVerification) {
+		slog.WarnContext(ctx, "Supervisor serves a listener certificate that fails verification", "gateway", g.Name, "pod", podName, "error", err)
+		return listenerInvalid, nil, false
+	}
+	if err != nil || len(served) == 0 {
+		slog.WarnContext(ctx, "Supervisor listener certificate check will retry", "gateway", g.Name, "pod", podName, "error", err)
+		return listenerUnknown, nil, false
+	}
+	return classifyListener(served[0], current, time.Now()), served, false
+}
+
+// listenerMaterial reads the current listener leaf and the gateway trust root.
+func (c *controller) listenerMaterial(ctx context.Context, g Gateway) ([]byte, *x509.CertPool, bool) {
+	trust, err := c.kube.CoreV1().Secrets(g.GatewayNamespace).Get(ctx, listener, meta.GetOptions{})
+	if err != nil {
+		slog.WarnContext(ctx, "Supervisor listener certificate check will retry", "gateway", g.Name, "error", err)
+		return nil, nil, false
 	}
 	current := leafDER(trust.Data["tls.crt"])
 	pool := x509.NewCertPool()
 	if len(current) == 0 || !pool.AppendCertsFromPEM(trust.Data["ca.crt"]) {
 		slog.WarnContext(ctx, "Supervisor listener certificate check has no current listener material", "gateway", g.Name)
-		return listenerUnknown
+		return nil, nil, false
 	}
-	pod, err := c.kube.CoreV1().Pods(g.Namespace).Get(ctx, podName, meta.GetOptions{})
-	if err != nil || pod.UID != uid {
-		return listenerUnknown
-	}
-	if _, ok := identifySupervisor(pod, g); !ok {
-		return listenerUnknown
-	}
-	served, err := c.listenerProbe(ctx, pod, sni, pool)
-	if errors.Is(err, errListenerVerification) {
-		slog.WarnContext(ctx, "Supervisor serves a listener certificate that fails verification", "gateway", g.Name, "pod", podName, "error", err)
+	return current, pool, true
+}
+
+// reverifyListener classifies the chain from the pod's last verified
+// handshake when a new handshake could not run. It verifies the chain again
+// against the current trust root and hostname, so a rotated root or an
+// expiring leaf still withholds the host.
+func (c *controller) reverifyListener(ctx context.Context, g Gateway, chain []*x509.Certificate, sni string, previous listenerState) listenerState {
+	now := time.Now()
+	leaf := chain[0]
+	if now.Before(leaf.NotBefore) || leaf.NotAfter.Sub(now) < listenerCertificateMinValid {
 		return listenerInvalid
 	}
-	if err != nil {
-		slog.WarnContext(ctx, "Supervisor listener certificate check will retry", "gateway", g.Name, "pod", podName, "error", err)
-		return listenerUnknown
+	current, pool, ok := c.listenerMaterial(ctx, g)
+	if !ok {
+		return previous
 	}
-	return classifyListener(served, current, time.Now())
+	intermediates := x509.NewCertPool()
+	for _, cert := range chain[1:] {
+		intermediates.AddCert(cert)
+	}
+	if _, err := leaf.Verify(x509.VerifyOptions{Roots: pool, Intermediates: intermediates, DNSName: sni, CurrentTime: now, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}); err != nil {
+		slog.WarnContext(ctx, "Supervisor listener certificate no longer verifies", "gateway", g.Name, "error", err)
+		return listenerInvalid
+	}
+	return classifyListener(leaf, current, now)
 }
 
 func (s listenerState) String() string {
@@ -252,20 +328,21 @@ var newListenerProbe = func(kube kubernetes.Interface) ListenerProbe {
 	}
 	config, err := rest.InClusterConfig()
 	if err != nil {
+		slog.Warn("Supervisor listener certificates cannot be checked outside the cluster; application routes stay withheld", "error", err)
 		return nil
 	}
-	return func(ctx context.Context, pod *core.Pod, sni string, roots *x509.CertPool) (*x509.Certificate, error) {
+	return func(ctx context.Context, pod *core.Pod, sni string, roots *x509.CertPool) ([]*x509.Certificate, error) {
 		endpoint := kube.CoreV1().RESTClient().Post().Namespace(pod.Namespace).Resource("pods").Name(pod.Name).SubResource("portforward").URL()
 		return servedListenerCertificate(ctx, config, endpoint, sni, roots)
 	}
 }
 
-func servedListenerCertificate(ctx context.Context, config *rest.Config, endpoint *url.URL, sni string, roots *x509.CertPool) (*x509.Certificate, error) {
-	conn, err := dialPortForward(ctx, config, endpoint)
+func servedListenerCertificate(ctx context.Context, config *rest.Config, endpoint *url.URL, sni string, roots *x509.CertPool) ([]*x509.Certificate, error) {
+	conn, done, err := dialPortForward(ctx, config, endpoint)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = conn.Close() }()
+	defer done()
 	stream, err := forwardStream(conn, supervisorPort, 0)
 	if err != nil {
 		return nil, err
@@ -273,12 +350,13 @@ func servedListenerCertificate(ctx context.Context, config *rest.Config, endpoin
 	return verifiedLeaf(ctx, streamConn{stream}, sni, roots)
 }
 
-// verifiedLeaf runs one client handshake and returns the verified peer leaf.
+// verifiedLeaf runs one client handshake and returns the verified peer chain,
+// leaf first.
 // Curve and cipher lists stay unset (SEC-STD-05); hybridtls.Verify rejects a
 // classical key exchange. Only a rejected certificate or key exchange is
 // reported as errListenerVerification; any other failure means the check
 // could not run.
-func verifiedLeaf(ctx context.Context, raw net.Conn, sni string, roots *x509.CertPool) (*x509.Certificate, error) {
+func verifiedLeaf(ctx context.Context, raw net.Conn, sni string, roots *x509.CertPool) ([]*x509.Certificate, error) {
 	client := tls.Client(raw, &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots, ServerName: sni, VerifyConnection: func(s tls.ConnectionState) error {
 		if err := hybridtls.Verify(s); err != nil {
 			return errors.Join(errListenerVerification, err)
@@ -297,29 +375,34 @@ func verifiedLeaf(ctx context.Context, raw net.Conn, sni string, roots *x509.Cer
 	if len(peers) == 0 {
 		return nil, errListenerVerification
 	}
-	return peers[0], nil
+	return peers, nil
 }
 
-func dialPortForward(ctx context.Context, config *rest.Config, endpoint *url.URL) (httpstream.Connection, error) {
+// dialPortForward opens an authenticated pod stream connection. done closes
+// it; the connection also closes when ctx ends.
+func dialPortForward(ctx context.Context, config *rest.Config, endpoint *url.URL) (httpstream.Connection, func(), error) {
 	transport, upgrader, err := spdy.RoundTripperFor(config)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	const protocol = "portforward.k8s.io"
 	conn, negotiated, err := spdy.NegotiateStreaming(upgrader, &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, req, protocol)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if negotiated != protocol {
 		_ = conn.Close()
-		return nil, errors.New("unexpected Kubernetes streaming protocol")
+		return nil, nil, errors.New("unexpected Kubernetes streaming protocol")
 	}
-	context.AfterFunc(ctx, func() { _ = conn.Close() })
-	return conn, nil
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	return conn, func() {
+		stop()
+		_ = conn.Close()
+	}, nil
 }
 
 func forwardStream(conn httpstream.Connection, port, id int) (httpstream.Stream, error) {
