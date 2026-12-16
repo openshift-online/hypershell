@@ -152,22 +152,78 @@ func TestManagerAddMemberReprovisionsAfterBootstrapAdminClientDisappears(t *test
 	}
 }
 
-func TestManagerAddMemberFailsClosedWhenSecretDoesNotMatchLiveClient(t *testing.T) {
+func TestManagerAddMemberRebuildsAdminWhenSecretDoesNotMatchLiveClient(t *testing.T) {
+	// A stored credential that no longer matches the live client (for example a
+	// Secret restored from a different gateway, or lost and partially rewritten)
+	// is rebuilt from the authoritative Keycloak client (looked up by this
+	// gateway's own hs-bootstrap-<id> client id) rather than failing. The secret
+	// is read, not rotated, so no provision happens (HYPERSHELL-537).
 	tokenServer := newTokenServer(t)
 	defer tokenServer.Close()
 	kube := fake.NewSimpleClientset(adminSecret("old-client-id", "old-client-uuid", "old-client-secret", "old-subject"))
-	provider := &fakeProvider{issuer: tokenServer.URL, clients: []serviceaccountkeycloak.ManagedClient{{
-		UUID: "live-client-uuid", ClientID: "hs-bootstrap-gateway-id",
-		GatewayID: "gateway-id", ServiceAccountID: BootstrapAdminServiceAccountID,
-	}}}
+	provider := &fakeProvider{
+		issuer: tokenServer.URL,
+		clients: []serviceaccountkeycloak.ManagedClient{{
+			UUID: "live-client-uuid", ClientID: "hs-bootstrap-gateway-id",
+			GatewayID: "gateway-id", ServiceAccountID: BootstrapAdminServiceAccountID,
+		}},
+		secrets:  map[string]string{"live-client-uuid": "live-secret"},
+		subjects: map[string]string{"live-client-uuid": "live-subject"},
+	}
 	manager := NewManager(provider, kube, &fakeOpenShellClient{})
 
-	err := manager.AddMember(t.Context(), validMemberRequest("https://public-issuer.example/realms/hypershell"))
-	if !errors.Is(err, errBootstrapAdminCredentialMissing) {
-		t.Fatalf("AddMember() error = %v, want missing credential", err)
+	if err := manager.AddMember(t.Context(), validMemberRequest("https://public-issuer.example/realms/hypershell")); err != nil {
+		t.Fatalf("AddMember() error = %v, want recovery", err)
+	}
+	if provider.provisionCalls != 0 {
+		t.Fatalf("provision calls = %d, want 0 (rebuild reads the secret, never rotates)", provider.provisionCalls)
+	}
+	secret, err := kube.CoreV1().Secrets("gateway-namespace").Get(
+		t.Context(), bootstrapAdminSecretName, metav1.GetOptions{},
+	)
+	if err != nil {
+		t.Fatalf("read rebuilt secret: %v", err)
+	}
+	if string(secret.Data[clientIDSecretKey]) != "hs-bootstrap-gateway-id" ||
+		string(secret.Data[clientUUIDSecretKey]) != "live-client-uuid" ||
+		string(secret.Data[clientSecretSecretKey]) != "live-secret" ||
+		string(secret.Data[subjectSecretKey]) != "live-subject" {
+		t.Fatalf("rebuilt secret data = %#v", secret.Data)
+	}
+}
+
+func TestManagerAddMemberRebuildsAdminWhenSecretMissingButClientSurvives(t *testing.T) {
+	// The credential Secret is gone (rebuilt gateway namespace) but the Keycloak
+	// client survives: rebuild the Secret from the live client, no provision.
+	tokenServer := newTokenServer(t)
+	defer tokenServer.Close()
+	kube := fake.NewSimpleClientset() // no bootstrap-admin Secret
+	provider := &fakeProvider{
+		issuer: tokenServer.URL,
+		clients: []serviceaccountkeycloak.ManagedClient{{
+			UUID: "live-client-uuid", ClientID: "hs-bootstrap-gateway-id",
+			GatewayID: "gateway-id", ServiceAccountID: BootstrapAdminServiceAccountID,
+		}},
+		secrets:  map[string]string{"live-client-uuid": "live-secret"},
+		subjects: map[string]string{"live-client-uuid": "live-subject"},
+	}
+	manager := NewManager(provider, kube, &fakeOpenShellClient{})
+
+	if err := manager.AddMember(t.Context(), validMemberRequest("https://public-issuer.example/realms/hypershell")); err != nil {
+		t.Fatalf("AddMember() error = %v, want recovery", err)
 	}
 	if provider.provisionCalls != 0 {
 		t.Fatalf("provision calls = %d, want 0", provider.provisionCalls)
+	}
+	secret, err := kube.CoreV1().Secrets("gateway-namespace").Get(
+		t.Context(), bootstrapAdminSecretName, metav1.GetOptions{},
+	)
+	if err != nil {
+		t.Fatalf("read rebuilt secret: %v", err)
+	}
+	if string(secret.Data[clientUUIDSecretKey]) != "live-client-uuid" ||
+		string(secret.Data[clientSecretSecretKey]) != "live-secret" {
+		t.Fatalf("rebuilt secret data = %#v", secret.Data)
 	}
 }
 
@@ -238,8 +294,10 @@ func adminSecret(clientID, clientUUID, clientSecret, subject string) *corev1.Sec
 type fakeProvider struct {
 	provisionCalls int
 	secretReads    int
+	subjectReads   int
 	clients        []serviceaccountkeycloak.ManagedClient
 	secrets        map[string]string
+	subjects       map[string]string
 	issuer         string
 }
 
@@ -250,6 +308,14 @@ func (f *fakeProvider) ClientSecret(_ context.Context, clientUUID string) (strin
 		return "", errors.New("client secret not found")
 	}
 	return secret, nil
+}
+
+func (f *fakeProvider) ServiceAccountSubject(_ context.Context, clientUUID string) (string, error) {
+	f.subjectReads++
+	if subject, ok := f.subjects[clientUUID]; ok {
+		return subject, nil
+	}
+	return "subject-" + clientUUID, nil
 }
 
 func (f *fakeProvider) Configured() bool { return true }
