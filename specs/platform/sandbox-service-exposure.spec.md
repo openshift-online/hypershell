@@ -757,6 +757,14 @@ supervisor certificate for another gateway because it matches a wildcard
 - WHEN ingress connects to it
 - THEN ingress SHALL fail the connection before forwarding any application data
 
+#### Scenario: OSG-SVCX-15.03 -- The spoke cannot negotiate hybrid TLS with the hub
+
+- GIVEN the hub API offers plaintext, classical-only TLS or an untrusted certificate
+- WHEN a controller connects for service inventory and policy synchronization
+- THEN it SHALL reject the connection before sending credentials or inventory
+- AND it SHALL NOT fall back to the ordinary controller watch connection
+- AND existing routes SHALL expire when their policy lease expires
+
 ### Requirement: OSG-SVCX-21 -- Application Ingress Configuration and Gates
 
 The controller SHALL read the application ingress settings for its cluster from

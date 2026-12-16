@@ -284,8 +284,7 @@ func main() {
 		tokenProvider.SetTokenEndpoint(cfg.OIDCTokenEndpoint)
 		slog.InfoContext(ctx, "Using explicit OIDC token endpoint", "url", cfg.OIDCTokenEndpoint)
 	}
-	dialOpts := []grpc.DialOption{
-		grpc.WithTransportCredentials(grpctransport.Credentials(cfg.GRPCServerAddr)),
+	sharedOpts := []grpc.DialOption{
 		grpc.WithPerRPCCredentials(auth.NewGRPCCredentials(tokenProvider)),
 		// HTTP/2 keepalive on the one shared client connection all watch streams
 		// multiplex over. Without it a wedged or half-open connection carrying only
@@ -299,7 +298,8 @@ func main() {
 			PermitWithoutStream: true,
 		}),
 	}
-	dialOpts = append(dialOpts, cpotel.GRPCDialOptions()...)
+	sharedOpts = append(sharedOpts, cpotel.GRPCDialOptions()...)
+	dialOpts := append([]grpc.DialOption{grpc.WithTransportCredentials(grpctransport.Credentials(cfg.GRPCServerAddr))}, sharedOpts...)
 
 	conn, err := grpc.NewClient(cfg.GRPCServerAddr, dialOpts...)
 	if err != nil {
@@ -912,7 +912,15 @@ func main() {
 			if defaultWorkspaceBootstrapper.Configured() {
 				restart = defaultWorkspaceBootstrapper.RestartForListener
 			}
-			return apps.RunWithReadiness(ctx, appClient, path, conn, dynamicClient, clusterID, restart, appReadiness)
+			// Inventory and access policy must never use the development plaintext
+			// transport or fall back to classical TLS (OSG-SVCX-15).
+			opts := append([]grpc.DialOption{grpc.WithTransportCredentials(grpctransport.ServiceCredentials())}, sharedOpts...)
+			serviceConn, err := grpc.NewClient(cfg.GRPCServerAddr, opts...)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = serviceConn.Close() }()
+			return apps.RunWithReadiness(ctx, appClient, path, serviceConn, dynamicClient, clusterID, restart, appReadiness)
 		})
 	}
 
