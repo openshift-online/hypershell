@@ -37,16 +37,7 @@ patches:
           spec:
             containers:
               - name: controller
-                # The parallel OpenShift suite starts provisioning during
-                # controller resync. The old 256 MiB limit caused OOM kills.
-                resources:
-                  requests:
-                    memory: 256Mi
-                  limits:
-                    memory: 512Mi
                 env:
-                  - name: GOMEMLIMIT
-                    value: 384MiB
                   # Host platform is explicit deployment configuration
                   # (CTRL-CORE-16); it is never inferred from API discovery. This
                   # is an OpenShift cluster, so gateway pods use the namespace's
