@@ -318,7 +318,7 @@ cmd_fixtures() {
   done
   for n in "${GW_MAIN}" "${GW_IDLE}"; do
     wait_gw "${n}" '.phase=="Running" and .gateway_version!=null and .observed_generation==.generation' 600 \
-      || die "gateway ${n} did not become Running with a reported version"
+      || { gateway_diagnostics "${n}"; die "gateway ${n} did not become Running with a reported version"; }
   done
 
   if ! kubectl get ns "${ECHO_NS}" >/dev/null 2>&1; then
@@ -947,7 +947,7 @@ cmd_report() {
 }
 
 cmd_cleanup() {
-  local n id ns namespaces=()
+  local n id ns unclean=0 namespaces=()
   for n in "${GW_MAIN}" "${GW_IDLE}" "${GW_FRESH}"; do
     id=$(gwfield "${n}" .id)
     [[ -n "${id}" ]] || continue
@@ -957,12 +957,12 @@ cmd_cleanup() {
   done
   for n in "${GW_MAIN}" "${GW_IDLE}" "${GW_FRESH}"; do
     for _ in $(seq 1 100); do [[ -z "$(gwjson "${n}")" ]] && break; sleep 3; done
-    [[ -z "$(gwjson "${n}")" ]] || log "WARNING: gateway ${n} is still being deleted"
+    [[ -z "$(gwjson "${n}")" ]] || { log "WARNING: gateway ${n} is still being deleted"; unclean=1; }
   done
   # The controller that deployed the gateways also removes them, so wait for
   # their namespaces before swapping it out.
   for ns in ${namespaces[@]+"${namespaces[@]}"}; do
-    kubectl wait --for=delete "ns/${ns}" --timeout=300s >&2 || log "WARNING: namespace ${ns} is still terminating"
+    kubectl wait --for=delete "ns/${ns}" --timeout=300s >&2 || { log "WARNING: namespace ${ns} is still terminating"; unclean=1; }
   done
   if [[ -f "${UPGRADE_TEST_DIR}/created-echo-ns" ]]; then
     kubectl delete ns "${ECHO_NS}" --ignore-not-found --wait=false >&2
@@ -971,7 +971,12 @@ cmd_cleanup() {
     kubectl -n "${ECHO_NS}" delete pod/up-echo service/up-echo --ignore-not-found --wait=false >&2
   fi
   restore_originals
-  log "fixtures removed, original Deployments restored"
+  log "original Deployments restored"
+  if (( unclean )); then
+    log "WARNING: fixture cleanup timed out; inspect the gateway and namespace warnings above"
+    return 1
+  fi
+  log "fixtures removed"
 }
 
 cmd_purge() {

@@ -193,6 +193,19 @@ wait_gw() {
   return 1
 }
 
+# Show only gateway status and container state: never dump pod specs or Secrets.
+# Call this before cleanup removes the resources needed to explain a timeout.
+gateway_diagnostics() {
+  local name=$1 gw ns
+  gw=$(gwjson "${name}")
+  log "gateway ${name} status: $(jq -c '{name,namespace,phase,generation,observed_generation,gateway_version,provisioning_conditions}' <<<"${gw}" 2>/dev/null || echo unavailable)"
+  ns=$(jq -r '.namespace // empty' <<<"${gw}" 2>/dev/null)
+  [[ -n "${ns}" ]] || return 0
+  kubectl -n "${ns}" get pods -o json 2>/dev/null | jq -c '.items[] |
+    {name:.metadata.name,phase:.status.phase,reason:.status.reason,
+     containers:[.status.containerStatuses[]? | {name,ready,restartCount,state}]}' >&2 || true
+}
+
 # placement: the capability the test gateways ask for. Without an input, the
 # first capability of the only registered cluster; nothing when that is unclear.
 placement() {
