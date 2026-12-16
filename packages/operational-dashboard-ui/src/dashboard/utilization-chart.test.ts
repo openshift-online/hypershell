@@ -25,7 +25,7 @@ describe("getUtilizationColorScale", () => {
       ...getUtilizationColorScale("cpu"),
       ...getUtilizationColorScale("memory"),
     ]) {
-      expect(color).toMatch(/^var\(--pf-t--global--color--/);
+      expect(color).toMatch(/^var\(--pf-t--(global|chart)--color--/);
     }
   });
 });

@@ -12,7 +12,7 @@ const infoColor = "var(--pf-t--global--color--status--info--default)";
 
 /** The gray chart color for unknown, inactive, unused, and neutral values. */
 export const chartNeutralColor =
-  "var(--pf-t--global--color--nonstatus--gray--default)";
+  "var(--pf-t--chart--color--black--500)";
 
 /** The chart color of each status appearance. */
 export const chartStatusColors: Readonly<
@@ -37,14 +37,10 @@ export function chartStatusColor(appearance: HealthStatusAppearance): string {
  * utilization fill).
  */
 export const chartCategoricalColors: readonly string[] = [
-  "var(--pf-t--global--color--nonstatus--blue--default)",
-  "var(--pf-t--global--color--nonstatus--teal--default)",
-  "var(--pf-t--global--color--nonstatus--purple--default)",
-  "var(--pf-t--global--color--nonstatus--orange--default)",
-  "var(--pf-t--global--color--nonstatus--yellow--default)",
-  "var(--pf-t--global--color--nonstatus--green--default)",
-  "var(--pf-t--global--color--nonstatus--orangered--default)",
-  "var(--pf-t--global--color--nonstatus--red--default)",
+  "var(--pf-t--chart--color--blue--300)",
+  "var(--pf-t--chart--color--purple--300)",
+  "var(--pf-t--chart--color--teal--300)",
+  "var(--pf-t--chart--color--black--500)",
 ];
 
 /** The categorical color for the series at `index`, repeating the order. */

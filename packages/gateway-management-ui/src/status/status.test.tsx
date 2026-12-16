@@ -29,8 +29,8 @@ describe("shared status module (icon-status-tokens)", () => {
     ["danger", "var(--pf-t--global--color--status--danger--default)"],
     ["pending", "var(--pf-t--global--color--status--info--default)"],
     ["progress", "var(--pf-t--global--color--status--info--default)"],
-    ["unknown", "var(--pf-t--global--color--nonstatus--gray--default)"],
-    ["inactive", "var(--pf-t--global--color--nonstatus--gray--default)"],
+    ["unknown", "var(--pf-t--chart--color--black--500)"],
+    ["inactive", "var(--pf-t--chart--color--black--500)"],
   ] as const)("gives %s the chart color token %s", (appearance, color) => {
     expect(chartStatusColor(appearance)).toBe(color);
     expect(chartStatusColors[appearance]).toBe(color);
@@ -44,9 +44,18 @@ describe("shared status module (icon-status-tokens)", () => {
       chartNeutralColor,
     ];
     for (const color of colors) {
-      expect(color).toMatch(/^var\(--pf-t--global--color--/);
+      expect(color).toMatch(/^var\(--pf-t--(global|chart)--color--/);
       expect(color).not.toMatch(/#[0-9a-f]{3,8}/i);
     }
+  });
+
+  it("uses saturated categorical colors without status hues", () => {
+    expect(chartCategoricalColors).toEqual([
+      "var(--pf-t--chart--color--blue--300)",
+      "var(--pf-t--chart--color--purple--300)",
+      "var(--pf-t--chart--color--teal--300)",
+      "var(--pf-t--chart--color--black--500)",
+    ]);
   });
 
   // Verifies: WEB-OPS-36.01

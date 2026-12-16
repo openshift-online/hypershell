@@ -120,12 +120,16 @@ props.
 | `warning` (degraded, expiring) | `var(--pf-t--global--color--status--warning--default)` |
 | `danger` (failed, orphaned) | `var(--pf-t--global--color--status--danger--default)` |
 | `pending` and `progress` (pending, provisioning, idle, informational) | `var(--pf-t--global--color--status--info--default)` |
-| `unknown`, `inactive`, unused capacity, and neutral | `var(--pf-t--global--color--nonstatus--gray--default)` |
+| `unknown`, `inactive`, unused capacity, and neutral | `var(--pf-t--chart--color--black--500)` |
 
 - A chart series that is a category and not a status, such as a cloud
-  provider, a region, or a metric line, uses the
-  `--pf-t--global--color--nonstatus--*` tokens in a fixed order from the same
-  shared module.
+  provider, a region, or a metric line, uses the PatternFly chart color tokens
+  in this fixed order from the same shared module:
+  `--pf-t--chart--color--blue--300`,
+  `--pf-t--chart--color--purple--300`,
+  `--pf-t--chart--color--teal--300`, and
+  `--pf-t--chart--color--black--500`. Categorical colors do not use red,
+  yellow, green, or other status-like hues.
 - Production code has no hex color fallback for a status or a category.
 - A domain series builder maps its buckets to an appearance and takes the
   color from the shared module. It does not pick a token itself.

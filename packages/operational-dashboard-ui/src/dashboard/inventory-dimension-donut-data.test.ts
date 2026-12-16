@@ -64,9 +64,7 @@ describe("inventory dimension donut data", () => {
       chartCategoricalColor(1),
       chartNeutralColor,
     ]);
-    expect(series.colorScale[0]).toBe(
-      "var(--pf-t--global--color--nonstatus--blue--default)",
-    );
+    expect(series.colorScale[0]).toBe("var(--pf-t--chart--color--blue--300)");
     for (const color of series.colorScale) {
       expect(color).not.toMatch(/#[0-9a-f]{3,8}/iu);
     }
