@@ -95,7 +95,7 @@ The **Sandboxes** column SHALL use each Gateway's `active_sandbox_count`. The de
 
 The **Created by** column SHALL be visible only to authenticated users with the `platform:admin` role. It SHALL display the API `created_by` value and use the localized **Unknown** value when `created_by` is absent. The value is a username for a human creator and the current PlatformServiceAccount name for a gateway that a PlatformServiceAccount created (`platform/data-model.spec.md`, PLAT-DATA-36). When the gateway carries `created_by_service_account_id`, the cell SHALL show the `created_by` name followed by the compact "Service account" marker of the access table (`web-console/gateway-access-management.spec.md`, WEB-ACC-02), as plain text. The marker SHALL be text that screen readers announce with the name. The console SHALL decide the marker only from `created_by_service_account_id`, never from the shape of the name. The gateway details page SHALL continue to show **Created by** to all users who can access that gateway (WEB-GLIS-09). Generic gateway-list search SHALL match the `created_by` value for platform admins.
 
-The **Created** column SHALL show the gateway's creation date and time from the API `created_at` value. The console SHALL format the value through its `react-intl` localization layer, in the user's locale and the browser's local time zone: the localized medium date, followed by the localized time to the second (hours, minutes, and seconds). In the `en-US` locale the value reads, for example, `Dec 16, 2026, 11:35:25 PM`. The locale, not a hard-coded pattern string, SHALL decide the order of the parts, the separators, and the 12-hour or 24-hour clock. The time is to the second because several gateways can be created on the same day, and the user must be able to tell which one is newest (`patterns/foundations/content-and-data.md`, keep precision appropriate to the user decision). The creation time records when a gateway was created; it is not a deadline or an expiry. So it is not a consequential timestamp, and the value shows the browser's local time without a time-zone name (`patterns/foundations/content-and-data.md`, UIS-I18N-03). The value SHALL be in a `<time>` element whose `dateTime` attribute holds the API `created_at` value unchanged, so the full timestamp stays machine-readable. When `created_at` is absent or does not parse as a date, the cell SHALL show the localized not-available fallback with no `<time>` element. The gateway list and the gateway details page (WEB-GLIS-09) SHALL use one shared presentation for this value, so both pages show the same text for the same gateway. The value SHALL NOT be truncated or clipped. When the column is narrow, the value MAY wrap between the date and the time.
+The **Created** column SHALL show the gateway's creation date and time from the API `created_at` value, in the user's locale and the browser's local time zone. The console SHALL format the value with the shared date-and-time formatter with seconds (WEB-I18N-01): the localized medium date, the localized time to the second, and the time zone. In the `en-US` locale in the `America/New_York` time zone the value reads, for example, `Dec 16, 2026, 11:35:25 PM EST`. The locale, not a hard-coded pattern string, SHALL decide the order of the parts, the separators, the 12-hour or 24-hour clock, and the time-zone name. The value includes seconds because teams create several gateways on the same day, often within the same minute, and the user must be able to tell which gateway is newest (`patterns/foundations/content-and-data.md`, keep precision appropriate to the user decision). The value SHALL be in a `<time>` element whose `dateTime` attribute holds the API `created_at` value unchanged, so the full timestamp stays machine-readable. When `created_at` is absent or does not parse as a date, the cell SHALL show the localized **Unknown** value with no `<time>` element (WEB-I18N-01). The gateway list and the gateway details page (WEB-GLIS-09) SHALL use one shared presentation for this value, so both pages show the same text for the same gateway. The value SHALL NOT be truncated or clipped. When the column is narrow, the value MAY wrap between the date and the time.
 
 Sorting by **Created** SHALL order the gateways on the server by the full `created_at` timestamp, through the list `orderBy` values `created_at asc` and `created_at desc`. Gateways with equal `created_at` values SHALL keep the stable secondary order by gateway identifier that the newest-first default uses, applied before pagination, in both directions (WEB-ARCH-02, WEB-API-01). The console SHALL NOT sort the rows by the displayed text. Gateways created on the same day therefore appear in the order of their creation times.
 
@@ -146,30 +146,30 @@ Column widths SHALL be rebalanced so long values do not crowd out short values. 
 - THEN the **Created by** cell of `research-gateway` SHALL show `fleet-bot` followed by a compact "Service account" label
 - AND the **Created by** cell of `gw-a` SHALL show `alice` with no label
 
-#### Scenario: WEB-GLIS-02.07 -- Created shows the local date and time to the second
+#### Scenario: WEB-GLIS-02.08 -- Created shows the local date and time to the second with the time zone
 
 - GIVEN the browser locale is `en-US` and the browser time zone is `America/New_York`
 - AND gateway `gw-a` has `created_at` `2026-12-17T04:35:25Z`
 - WHEN the gateway list renders
-- THEN the **Created** cell of `gw-a` SHALL show `Dec 16, 2026, 11:35:25 PM`
+- THEN the **Created** cell of `gw-a` SHALL show `Dec 16, 2026, 11:35:25 PM EST`
 - AND the cell SHALL contain a `<time>` element whose `dateTime` attribute is `2026-12-17T04:35:25Z`
 - AND the value SHALL be shown in full, not truncated
 
-#### Scenario: WEB-GLIS-02.08 -- Created follows the user's locale
+#### Scenario: WEB-GLIS-02.09 -- Created follows the user's locale
 
 - GIVEN the browser locale is `de-DE` and the browser time zone is `Europe/Berlin`
 - AND gateway `gw-a` has `created_at` `2026-12-17T04:35:25Z`
 - WHEN the gateway list renders
-- THEN the **Created** cell of `gw-a` SHALL show the German medium date and the time to the second on a 24-hour clock, as `react-intl` formats them for `de-DE`, for example `17.12.2026, 05:35:25`
+- THEN the **Created** cell of `gw-a` SHALL show `17. Dez. 2026, 5:35:25 MEZ`: the German medium date, the time on a 24-hour clock, and the German short name of the time zone, as the shared date-and-time formatter with seconds gives them for `de-DE`
 
-#### Scenario: WEB-GLIS-02.09 -- Missing or invalid creation time
+#### Scenario: WEB-GLIS-02.10 -- Missing or invalid creation time
 
 - GIVEN gateway `gw-a` has no `created_at` value and gateway `gw-b` has the `created_at` value `not-a-date`
 - WHEN the gateway list renders
-- THEN the **Created** cells of `gw-a` and `gw-b` SHALL show the localized not-available fallback
-- AND neither cell SHALL contain a `<time>` element
+- THEN the **Created** cells of `gw-a` and `gw-b` SHALL show the localized **Unknown** value
+- AND neither cell SHALL contain a `<time>` element or the text `not-a-date`
 
-#### Scenario: WEB-GLIS-02.10 -- Created sort orders same-day gateways by time
+#### Scenario: WEB-GLIS-02.11 -- Created sort orders same-day gateways by time
 
 - GIVEN gateways `gw-early` with `created_at` `2026-12-16T09:00:00Z`, `gw-next` with `created_at` `2026-12-16T09:00:05Z`, and `gw-late` with `created_at` `2026-12-16T15:30:00Z`
 - WHEN the user sorts the **Created** column ascending
@@ -379,7 +379,7 @@ The **Details** tab SHALL show an **Overview** card as the primary landing card.
 - **Active sandboxes**
 - **Cluster type**
 - **Version**
-- **Created** (creation date and time from `created_at`, with the same format, `<time>` element, and not-available fallback as the gateway list **Created** column in WEB-GLIS-02)
+- **Created** (creation date and time from `created_at`, with the same format, time zone, `<time>` element, and **Unknown** value as the gateway list **Created** column in WEB-GLIS-02)
 - **Created by** (creator name from `created_by`; with the "Service account" marker when `created_by_service_account_id` is present, as in WEB-GLIS-02)
 - **Gateway endpoint** (copy control)
 
@@ -413,12 +413,12 @@ The card SHALL use PatternFly vertical description lists, with the label above t
 - THEN **Created by** SHALL show `fleet-bot` followed by a compact "Service account" label
 - AND when `created_by` is absent, **Created by** SHALL show the localized **Unknown** value with no label
 
-#### Scenario: WEB-GLIS-09.05 -- Created shows the same date and time as the gateway list
+#### Scenario: WEB-GLIS-09.05 -- Created shows the same date, time, and time zone as the gateway list
 
 - GIVEN the browser locale is `en-US` and the browser time zone is `America/New_York`
 - AND gw-1 has `created_at` `2026-12-17T04:35:25Z`
 - WHEN a user opens the Details tab of gw-1
-- THEN **Created** SHALL show `Dec 16, 2026, 11:35:25 PM`, the same text as the **Created** cell of gw-1 in the gateway list
+- THEN **Created** SHALL show `Dec 16, 2026, 11:35:25 PM EST`, the same text as the **Created** cell of gw-1 in the gateway list
 - AND the value SHALL be in a `<time>` element whose `dateTime` attribute is `2026-12-17T04:35:25Z`
 
 ---
