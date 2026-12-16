@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math/big"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -307,6 +308,39 @@ const maxReportedField = 253
 // out-of-bounds service, so such a route is dropped at discovery: it is
 // neither routed nor listed, and the other services of the gateway stay
 // manageable.
+// unreportableLogInterval bounds how often a gateway logs a dropped route
+// whose names the API would reject.
+const unreportableLogInterval = 10 * time.Minute
+
+// logUnreportable records, at most once per gateway per interval, that a
+// discovered route was dropped because the API would reject its names. The
+// names are quoted and truncated because they failed validation.
+func (c *controller) logUnreportable(ctx context.Context, gateway, workspace, sandbox string) {
+	now := time.Now()
+	c.unreportableMu.Lock()
+	last, seen := c.unreportableLogged[gateway]
+	if seen && now.Sub(last) < unreportableLogInterval {
+		c.unreportableMu.Unlock()
+		return
+	}
+	if c.unreportableLogged == nil {
+		c.unreportableLogged = map[string]time.Time{}
+	}
+	c.unreportableLogged[gateway] = now
+	c.unreportableMu.Unlock()
+	slog.WarnContext(ctx, "Dropped a discovered service route whose names the API would reject",
+		"gateway", gateway, "workspace", logSafeName(workspace), "sandbox", logSafeName(sandbox))
+}
+
+// logSafeName quotes a name and limits it to 64 bytes for a log line.
+func logSafeName(v string) string {
+	const limit = 64
+	if len(v) > limit {
+		v = v[:limit]
+	}
+	return strconv.Quote(v)
+}
+
 func reportableNames(names ...string) bool {
 	for _, v := range names {
 		if len(v) > maxReportedField || !utf8.ValidString(v) || strings.IndexFunc(v, unicode.IsControl) >= 0 {

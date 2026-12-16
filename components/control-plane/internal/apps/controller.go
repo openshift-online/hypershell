@@ -105,6 +105,9 @@ type controller struct {
 	// Served supervisor listener certificates (OSG-SVCX-26), by pod UID.
 	listenerProbe  ListenerProbe
 	listenerChecks map[types.UID]*listenerCheck
+	// Last log time of a dropped unreportable route, by gateway.
+	unreportableMu     sync.Mutex
+	unreportableLogged map[string]time.Time
 }
 
 func roots(path string) (*x509.CertPool, error) {
@@ -134,7 +137,11 @@ func (c *controller) replace(ctx context.Context, g Gateway, s *pb.ServiceRouteS
 	for _, r := range s.Routes {
 		ep := r.GetEndpoint()
 		ip, err := netip.ParseAddr(ep.GetHost())
-		if r == nil || err != nil || !ip.IsGlobalUnicast() || ep.Port != 9443 || r.Workspace == "" || r.Sandbox == "" || r.InstallationVersion == "" || !r.ExpiresAt.IsValid() || g.Workspace != "" && r.Workspace != g.Workspace || r.Hostname != hostname(g.Name, r.Workspace, r.Sandbox, r.Name, c.domain) || !reportableNames(r.Workspace, r.Sandbox, r.Name) {
+		if r == nil || err != nil || !ip.IsGlobalUnicast() || ep.Port != 9443 || r.Workspace == "" || r.Sandbox == "" || r.InstallationVersion == "" || !r.ExpiresAt.IsValid() || g.Workspace != "" && r.Workspace != g.Workspace || r.Hostname != hostname(g.Name, r.Workspace, r.Sandbox, r.Name, c.domain) {
+			continue
+		}
+		if !reportableNames(r.Workspace, r.Sandbox, r.Name) {
+			c.logUnreportable(ctx, g.Name, r.Workspace, r.Sandbox)
 			continue
 		}
 		if allowed == nil {
