@@ -1102,7 +1102,18 @@ the trust root, the controller SHALL keep the earlier classification only while
 the earlier leaf stays valid for more than 24 hours. If the listener Secret,
 its current leaf or its trust root is missing, or the pod was replaced, the
 controller SHALL drop the earlier chain. A pod with no verified chain SHALL
-stay `unknown`.
+be `unknown` while its checks fail.
+
+A failed check SHALL NOT keep a supervisor served for long. An earlier chain
+SHALL classify a supervisor for at most 15 minutes after its last completed
+handshake. A supervisor whose checks have failed for 15 minutes (for example a
+TLS alert, a refused listener port or a denied pod stream) SHALL be
+`unverified`, both when an earlier chain exists and when none does. A completed
+handshake SHALL end that state. This does not apply to a replaced pod or to a
+missing listener Secret, current leaf or trust root, where a restart would not
+help. Source: the code review of #1449 (an unreachable listener kept a cached
+`current` result indefinitely, and an `unknown` supervisor had no restart
+action).
 
 The controller SHALL serve a host only while its supervisor is `current` or
 `renewed`. It SHALL withhold every other host with the
@@ -1170,6 +1181,108 @@ same sandbox ID with the application listener replaces the original pod.
 - THEN the application Gateway SHALL reject that leaf once its backend trust holds only the new root (OSG-SVCX-23)
 - AND the controller SHALL classify the supervisor as `unverified` at its next check and withhold its hosts, also when the check cannot reach the supervisor
 - AND the hosts SHALL be served again only after a restart loads a leaf from the new root
+
+#### Scenario: OSG-SVCX-26.06 -- Lasting check failures
+
+- GIVEN a supervisor whose handshake keeps failing, for example with a TLS alert or a denied pod stream
+- WHEN 15 minutes have passed since its last completed handshake, or since its first failed check when it never completed one
+- THEN the controller SHALL classify it as `unverified` and withhold its hosts, also when an earlier chain still verifies
+- AND the console SHALL list it with the `listener_certificate_unverified` reason and offer the same-image restart of OSG-SVCX-17
+- AND a later completed handshake SHALL classify it again from the served leaf
+
+### Requirement: OSG-SVCX-27 -- Namespace-Scoped Controller Permissions
+
+Source: the code review of #1449 and the owner's direction on
+[issue #1435](https://github.com/openshift-online/hypershell/issues/1435)
+(16 Dec 2026): "Do not give controllers unrestricted cluster-wide
+port-forward, bind or escalate. Verify replacement, removal, disallowed pods
+and other instances."
+
+The exposure controller SHALL NOT hold a cluster-wide grant to write
+EndpointSlices, to create `endpointslices/restricted`, or to open pod streams
+(`pods/portforward`). It MAY keep cluster-wide read access to EndpointSlices,
+so that durable cleanup (OSG-SVCX-18) finds the objects of deleted gateways.
+
+The deployment SHALL provide two ClusterRoles that no ClusterRoleBinding
+references:
+
+- `hypershell-services-endpoints`: EndpointSlice writes and
+  `endpointslices/restricted` create (OSG-SVCX-09);
+- `hypershell-services-supervisor-probe`: `pods/portforward` create, for the
+  served-certificate check (OSG-SVCX-26).
+
+The controller SHALL hold `bind` on these two role names only, and SHALL NOT
+hold `escalate`. It SHALL bind each role itself, with one RoleBinding per
+namespace whose only subject is its own ServiceAccount:
+
+- the EndpointSlice role in a gateway namespace (`openshell-<id>`), before the
+  first EndpointSlice write or delete there, and removed once that namespace
+  holds no EndpointSlice the controller owns;
+- the probe role in that gateway's workspace namespace
+  (`openshell-<id>-default`), before the first check, only while the gateway
+  serves application routes and has a service to check, and removed otherwise.
+
+A failed grant SHALL withhold the affected hosts, with no EndpointSlice
+written and no check run. A failed list SHALL keep the grant, so that a later
+pass can still delete what remains. A RoleBinding that the controller does
+not own, including one of another controller instance, SHALL be neither
+adopted nor deleted. Durable cleanup SHALL restore the EndpointSlice grant of
+a deleted gateway before it deletes that gateway's EndpointSlices, and SHALL
+remove the grants last.
+
+A ValidatingAdmissionPolicy SHALL reject, with failure policy `Fail`, any
+create or update of a binding of either role that is a ClusterRoleBinding, is
+in a namespace other than the one above for that role, or names any subject
+other than the one requesting ServiceAccount.
+
+The Envoy admin read of the application Gateway (OSG-SVCX-24) SHALL use a
+`pods/portforward` grant in the application Gateway namespace only.
+
+A pod stream reaches any pod in the bound workspace namespace. The controller
+SHALL therefore probe only a pod that is the gateway's identified supervisor
+(OSG-SVCX-17) and whose UID matches the routed pod, and SHALL drop the result
+of a replaced or removed pod.
+
+#### Scenario: OSG-SVCX-27.01 -- Grant before the first write or check
+
+- GIVEN a managed gateway that starts to serve a service
+- WHEN the controller reconciles it
+- THEN the EndpointSlice RoleBinding SHALL exist in the gateway namespace before the first EndpointSlice write, and the probe RoleBinding in the workspace namespace before the first check
+- AND when either grant fails, the controller SHALL write no EndpointSlice or run no check, and SHALL withhold the hosts
+
+#### Scenario: OSG-SVCX-27.02 -- Grants removed after withdrawal
+
+- GIVEN a gateway whose last service is withdrawn, or which stops serving application routes, or which is deleted
+- WHEN the controller reconciles it
+- THEN it SHALL remove the probe RoleBinding and every listener result of the gateway
+- AND it SHALL remove the EndpointSlice RoleBinding only after the last owned EndpointSlice is deleted
+
+#### Scenario: OSG-SVCX-27.03 -- No cluster-wide grant
+
+- GIVEN the services deployment component
+- WHEN its RBAC is rendered
+- THEN no ClusterRoleBinding or static RoleBinding SHALL reference either grant role
+- AND the controller's cluster-wide rules SHALL contain no EndpointSlice write, no `endpointslices/restricted`, no `pods/portforward`, no `escalate`, and `bind` only on the two role names
+- AND the controller SHALL refuse to build a grant for any namespace other than the gateway and workspace namespaces of a managed gateway
+
+#### Scenario: OSG-SVCX-27.04 -- Another instance's binding is untouched
+
+- GIVEN a RoleBinding with the grant name that another controller instance owns
+- WHEN this controller ensures or removes its grant
+- THEN it SHALL neither adopt nor delete that binding
+
+#### Scenario: OSG-SVCX-27.05 -- Admission rejects other bindings
+
+- GIVEN the admission policy of the services component
+- WHEN any requester creates a ClusterRoleBinding to a grant role, a RoleBinding in another namespace, or a RoleBinding for another subject
+- THEN admission SHALL reject it
+
+#### Scenario: OSG-SVCX-27.06 -- Probe reaches only the gateway's supervisor
+
+- GIVEN a gateway with a bound probe role
+- WHEN its supervisor is replaced, removed, or a route names a pod that is not its supervisor or a pod of another gateway
+- THEN the controller SHALL check the replacement afresh and drop the old result
+- AND it SHALL NOT open a stream to the removed pod, the disallowed pod or the other gateway's pod, and SHALL withhold their hosts
 
 ### Requirement: OSG-SVCX-16 -- Management API
 

@@ -214,6 +214,13 @@ func (c *controller) routes(ctx context.Context, in *ingress, g Gateway) {
 	defer func() {
 		c.mu.Lock()
 		delete(c.exposure, g.Name)
+		// A removed gateway leaves no listener result behind. A check
+		// still running finds no entry and records nothing.
+		for uid, check := range c.listenerChecks {
+			if check.gateway == g.Name {
+				delete(c.listenerChecks, uid)
+			}
+		}
 		c.mu.Unlock()
 	}()
 	for {
@@ -238,12 +245,13 @@ func (c *controller) reconcileRoutes(ctx context.Context, in *ingress, g Gateway
 		}
 	}
 	c.mu.RUnlock()
-	services, withheld := c.verifiedServices(ctx, g, candidates, now)
 	if !checked {
 		return
 	}
 	// Read the latest evaluation, not the one of the last gateway list.
 	rec.activation = activationOf(g.GatewayNamespace)
+	serve := rec.directPath() && enabled && unmet == "" && rec.serves()
+	services, withheld := c.probedServices(ctx, in, g, candidates, serve, now)
 	set := func(state, reason string, ok bool) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -253,7 +261,6 @@ func (c *controller) reconcileRoutes(ctx context.Context, in *ingress, g Gateway
 			delete(c.exposure, g.Name)
 		}
 	}
-	serve := rec.directPath() && enabled && unmet == "" && rec.serves()
 	if !serve {
 		c.mu.Lock()
 		for host, owner := range c.servedBy {
@@ -298,6 +305,30 @@ func (c *controller) reconcileRoutes(ctx context.Context, in *ingress, g Gateway
 		return
 	}
 	set("enabled", res.reason(), true)
+}
+
+// probedServices checks the listener certificate of each candidate and
+// returns the hosts that may be served. The controller holds the pod stream
+// grant in the gateway's workspace namespace only while the gateway serves
+// application routes and has a candidate to check (OSG-SVCX-27). Without the
+// grant every candidate is withheld.
+func (c *controller) probedServices(ctx context.Context, in *ingress, g Gateway, candidates []route, serve bool, now time.Time) ([]appService, map[string]string) {
+	if !serve || len(candidates) == 0 {
+		c.forgetListenerChecks(g, nil)
+		if err := in.removeGrant(ctx, g, ProbeGrantRole); err != nil {
+			slog.WarnContext(ctx, "Could not remove the supervisor probe grant", "gateway", g.Name, "error", err)
+		}
+		return nil, nil
+	}
+	if err := in.ensureGrant(ctx, g, ProbeGrantRole); err != nil {
+		slog.WarnContext(ctx, "Could not grant the supervisor listener check; application routes stay withheld", "gateway", g.Name, "error", err)
+		withheld := map[string]string{}
+		for _, r := range candidates {
+			withheld[r.Host] = ReasonListenerCertificate
+		}
+		return nil, withheld
+	}
+	return c.verifiedServices(ctx, g, candidates, now)
 }
 
 // observation is the state sync reports for a gateway; ok is false while

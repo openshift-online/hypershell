@@ -194,6 +194,16 @@ func ProveChange(in ProofInput, ch Change) (map[string]interface{}, string) {
 	if in.Release == nil || in.Reread == nil {
 		return nil, ReasonReleaseUnreadable
 	}
+	// A failed attempt of exactly this change is retried from the revision
+	// Helm still considers released, so one failed upgrade does not stall
+	// the change for good. Any other failed revision stays unproven.
+	if base := retryBase(in.Release, ch); base != nil {
+		again := retryBase(in.Reread, ch)
+		if again == nil || in.Reread.Revision != in.Release.Revision {
+			return nil, ReasonReleaseChanged
+		}
+		in.Release, in.Reread = base, again
+	}
 	// Only a settled release is a known deployed state: a pending or failed
 	// release may not be what the pods run.
 	if in.Release.Status != "" && in.Release.Status != "deployed" {
@@ -261,6 +271,25 @@ func runsDigest(imageIDs []string, digest string) bool {
 
 // render applies ch to a copy of deployed and normalizes the result to the
 // JSON types Helm reads back, so equal values compare equal.
+// retryBase returns the last deployed revision when rel is a failed revision
+// whose chart is that revision's chart and whose values are exactly that
+// revision's values with ch applied: a failed attempt of ch. It returns nil
+// for every other release.
+func retryBase(rel *helm.DeployedRelease, ch Change) *helm.DeployedRelease {
+	if rel == nil || rel.Status != "failed" || rel.LastDeployed == nil || rel.LastDeployed.Status != helm.ReleaseStatusDeployed {
+		return nil
+	}
+	base := rel.LastDeployed
+	if base.Chart != rel.Chart || base.ChartVersion != rel.ChartVersion || base.Revision >= rel.Revision {
+		return nil
+	}
+	want, err := render(base.Values, ch)
+	if err != nil || !reflect.DeepEqual(want, rel.Values) {
+		return nil
+	}
+	return base
+}
+
 func render(deployed map[string]interface{}, ch Change) (map[string]interface{}, error) {
 	values, err := deepCopy(deployed)
 	if err != nil {

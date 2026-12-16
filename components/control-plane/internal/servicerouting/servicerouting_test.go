@@ -3,6 +3,7 @@ package servicerouting
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -502,6 +503,66 @@ func TestUnsettledUpgradeDoesNotConfirmRoutingOff(t *testing.T) {
 				}
 				if slices.Contains(deps.phases(), PhaseCompleted) {
 					t.Fatalf("%s: completed %v", status, deps.phases())
+				}
+			})
+		}
+	}
+}
+
+// A failed attempt of the routing-off upgrade is retried from the last
+// deployed revision, so the cutover and the opt-out do not stay switching for
+// good. A failed revision that differs from that change in any other way
+// stays unproven.
+// Verifies: OSG-SVXT-02.11, OSG-SVXT-04.01
+func TestFailedRoutingOffUpgradeIsRetried(t *testing.T) {
+	failedAttempt := func() *helm.DeployedRelease {
+		base := legacyRelease(true)
+		rel := legacyRelease(false)
+		rel.Revision, rel.Status, rel.LastDeployed = base.Revision+1, "failed", base
+		return rel
+	}
+	for _, kind := range []string{"cutover", "opt-out"} {
+		for _, tc := range []struct {
+			name   string
+			mutate func(*helm.DeployedRelease)
+			retry  bool
+		}{
+			{name: "same change", retry: true},
+			{name: "other value", mutate: func(r *helm.DeployedRelease) {
+				helm.SetValue(r.Values, "v0.1.10", "gateway", "image", "tag")
+			}},
+			{name: "other chart", mutate: func(r *helm.DeployedRelease) { r.ChartVersion = "0.1.10" }},
+			{name: "no deployed base", mutate: func(r *helm.DeployedRelease) { r.LastDeployed = nil }},
+			{name: "base not deployed", mutate: func(r *helm.DeployedRelease) { r.LastDeployed.Status = "superseded" }},
+		} {
+			t.Run(kind+"/"+tc.name, func(t *testing.T) {
+				rel := failedAttempt()
+				if tc.mutate != nil {
+					tc.mutate(rel)
+				}
+				deps := newFakeDeps(rel)
+				deps.chartVersion = "0.1.9"
+				deps.applyStatus = "deployed"
+				deps.stored = Stored{GatewayServiceRouting: ptr(RecordDisabled), CutoverPhase: PhaseSwitching}
+				var out Outcome
+				var err error
+				if kind == "cutover" {
+					out, err = Step(t.Context(), Gateway{Record: ptr(RecordDisabled), Phase: PhaseSwitching}, deps)
+				} else {
+					out, err = OptOut(t.Context(), deps)
+				}
+				if !tc.retry {
+					if out.Done || len(deps.applied) != 0 {
+						t.Fatalf("applied over an unproven failed revision: %+v %v", out, err)
+					}
+					return
+				}
+				if err != nil || !out.Done || len(deps.applied) != 1 {
+					t.Fatalf("failed attempt not retried: %+v %v applied %d", out, err, len(deps.applied))
+				}
+				want, _ := render(legacyRelease(true).Values, routingOff)
+				if !reflect.DeepEqual(deps.applied[0], want) {
+					t.Fatalf("retry applied %v, want %v", deps.applied[0], want)
 				}
 			})
 		}

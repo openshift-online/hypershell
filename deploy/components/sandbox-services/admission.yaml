@@ -1,0 +1,47 @@
+# Confines bindings of the two grant roles (OSG-SVCX-27.05). The controller
+# may bind them, but only:
+# * as a RoleBinding, never a ClusterRoleBinding;
+# * hypershell-services-endpoints in an openshell-<id> gateway namespace;
+# * hypershell-services-supervisor-probe in an openshell-<id>-default
+#   workspace namespace;
+# * to exactly one ServiceAccount, the one that makes the request.
+# A binding for another subject, namespace or kind is rejected, so a
+# compromised or misconfigured requester cannot hand the roles to anyone else
+# or bind them cluster-wide. Deletes are not matched.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: hypershell-services-grants
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["rbac.authorization.k8s.io"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["rolebindings", "clusterrolebindings"]
+  matchConditions:
+    - name: binds-a-services-grant-role
+      expression: >-
+        object.roleRef.name in ['hypershell-services-endpoints', 'hypershell-services-supervisor-probe']
+  validations:
+    - expression: >-
+        request.resource.resource == 'rolebindings' && object.roleRef.kind == 'ClusterRole'
+      message: The services grant roles may be bound only by a RoleBinding.
+    - expression: >-
+        object.roleRef.name != 'hypershell-services-endpoints' || request.namespace.matches('^openshell-[0-9a-f]{16}$')
+      message: hypershell-services-endpoints may be bound only in a gateway namespace.
+    - expression: >-
+        object.roleRef.name != 'hypershell-services-supervisor-probe' || request.namespace.matches('^openshell-[0-9a-f]{16}-default$')
+      message: hypershell-services-supervisor-probe may be bound only in a workspace namespace.
+    - expression: >-
+        has(object.subjects) && size(object.subjects) == 1 && object.subjects[0].kind == 'ServiceAccount' && has(object.subjects[0].namespace) && request.userInfo.username == 'system:serviceaccount:' + object.subjects[0].namespace + ':' + object.subjects[0].name
+      message: A services grant may name only the requesting ServiceAccount.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: hypershell-services-grants
+spec:
+  policyName: hypershell-services-grants
+  validationActions: ["Deny"]

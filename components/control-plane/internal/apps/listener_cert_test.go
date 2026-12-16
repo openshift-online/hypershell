@@ -467,3 +467,98 @@ func TestListenerCheckForgetsChain(t *testing.T) {
 		})
 	}
 }
+
+// Verifies: OSG-SVCX-26.06
+func TestBoundOffline(t *testing.T) {
+	now := time.Now()
+	recent, old := now.Add(-time.Minute), now.Add(-listenerCertificateOfflineMax)
+	for _, tc := range []struct {
+		name              string
+		state             listenerState
+		verified, failing time.Time
+		want              listenerState
+	}{
+		{"recent cached current", listenerCurrent, recent, recent, listenerCurrent},
+		{"recent cached renewed", listenerRenewed, recent, recent, listenerRenewed},
+		{"old cached current", listenerCurrent, old, recent, listenerInvalid},
+		{"cached without handshake", listenerRenewed, time.Time{}, recent, listenerInvalid},
+		{"new failures", listenerUnknown, time.Time{}, recent, listenerUnknown},
+		{"lasting failures", listenerUnknown, time.Time{}, old, listenerInvalid},
+		{"invalid stays", listenerInvalid, recent, recent, listenerInvalid},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := boundOffline(tc.state, tc.verified, tc.failing, now); got != tc.want {
+				t.Fatalf("state %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+func ageListener(c *controller, uid types.UID, by time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	check := c.listenerChecks[uid]
+	if !check.verifiedAt.IsZero() {
+		check.verifiedAt = check.verifiedAt.Add(-by)
+	}
+	if !check.failingSince.IsZero() {
+		check.failingSince = check.failingSince.Add(-by)
+	}
+	check.at = time.Time{}
+}
+
+// A pod whose handshakes keep failing (a TLS alert, a refused port, a denied
+// pod stream) does not keep a cached result forever: after the offline
+// limit it is invalid, its host stays withheld and the owner is offered a
+// restart. A completed handshake clears the failure.
+// Verifies: OSG-SVCX-26.06
+func TestListenerFailuresBecomeInvalid(t *testing.T) {
+	g, ns, p, _ := listenerFixture(t, "deadbeefdeadbeef")
+	ca := newTestIssuer(t)
+	served := ca.leaf(t, "*."+testDomain, time.Now().Add(60*24*time.Hour))
+	trust := &core.Secret{ObjectMeta: meta.ObjectMeta{Namespace: g.GatewayNamespace, Name: listener}, Data: map[string][]byte{"tls.crt": pemCert(served.Leaf), "ca.crt": pemCert(ca.cert)}}
+	var fail atomic.Bool
+	c := &controller{kube: fake.NewSimpleClientset(ns, p, trust), listenerProbe: func(context.Context, *core.Pod, string, *x509.CertPool) ([]*x509.Certificate, error) {
+		if fail.Load() {
+			return nil, errors.New("remote error: tls: internal error")
+		}
+		return []*x509.Certificate{served.Leaf}, nil
+	}}
+	host := "web-demo." + testDomain
+	r := route{Host: host, IP: "10.0.0.5", PodName: p.Name, PodUID: string(p.UID), Gateway: g}
+	run := func(want listenerState) {
+		t.Helper()
+		c.verifiedServices(t.Context(), g, []route{r}, time.Now())
+		time.Sleep(50 * time.Millisecond)
+		waitListener(t, c, p.UID, want)
+	}
+
+	// Never verified: unknown at first, invalid once failures last.
+	fail.Store(true)
+	run(listenerUnknown)
+	if c.listenerStateOf(p.UID).restartReason() != "" {
+		t.Fatal("restart offered on the first failure")
+	}
+	ageListener(c, p.UID, listenerCertificateOfflineMax)
+	run(listenerInvalid)
+	if c.listenerStateOf(p.UID).restartReason() != ReasonListenerCertificateUnverified {
+		t.Fatal("no restart offered for a listener that never verified")
+	}
+
+	// A completed handshake clears the failure.
+	fail.Store(false)
+	recheckListener(c, p.UID)
+	run(listenerCurrent)
+
+	// Verified, then failing: the cached chain serves only within the limit.
+	fail.Store(true)
+	recheckListener(c, p.UID)
+	run(listenerCurrent)
+	ageListener(c, p.UID, listenerCertificateOfflineMax)
+	run(listenerInvalid)
+	if services, withheld := c.verifiedServices(t.Context(), g, []route{r}, time.Now()); len(services) != 0 || withheld[host] != ReasonListenerCertificate {
+		t.Fatal("host served past the offline limit")
+	}
+	recheckListener(c, p.UID)
+	run(listenerInvalid)
+}

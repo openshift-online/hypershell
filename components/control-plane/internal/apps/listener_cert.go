@@ -42,6 +42,10 @@ const (
 	listenerCertificateRecheck = 5 * time.Minute
 	listenerCertificateRetry   = 30 * time.Second
 	listenerCertificateTimeout = 5 * time.Second
+	// A cached chain keeps a pod served for at most this long after its
+	// last completed handshake, and a pod whose handshakes fail for this
+	// long is invalid, not unknown, so the owner can restart it.
+	listenerCertificateOfflineMax = 15 * time.Minute
 
 	// The listener Certificate overlaps old and new leaves for 30 days so an
 	// owner can restart a sandbox before the old leaf expires.
@@ -87,6 +91,10 @@ type listenerCheck struct {
 	// run re-verifies this chain instead of discarding the result.
 	chain []*x509.Certificate
 	sni   string
+	// verifiedAt is the last completed handshake; failingSince is the first
+	// failed check after it.
+	verifiedAt   time.Time
+	failingSince time.Time
 }
 
 // ListenerProbe returns the verified chain, leaf first, that a supervisor pod
@@ -207,10 +215,15 @@ func (c *controller) checkListener(ctx context.Context, g Gateway, podName strin
 	current, pool, err := c.listenerMaterial(materialCtx, g)
 	cancel()
 	state := listenerUnknown
+	// handshake: the pod completed a handshake that was classified.
+	// settled: the failure says nothing about the pod (it is gone, or the
+	// gateway has no trust material), so it never escalates to invalid.
+	var handshake, settled bool
 	switch {
 	case errors.Is(err, errListenerMaterialMissing):
 		// Nothing verifies without a trust root: withhold and forget.
 		chain = nil
+		settled = true
 	case err != nil:
 		if chain != nil {
 			state = reverifyListener(ctx, g, chain, verifiedSNI, nil, nil, previous)
@@ -221,8 +234,10 @@ func (c *controller) checkListener(ctx context.Context, g Gateway, podName strin
 		var gone bool
 		state, served, gone = c.probeListener(probeCtx, g, podName, uid, sni, current, pool)
 		cancel()
+		handshake = served != nil || state == listenerInvalid
 		if gone {
 			chain = nil
+			settled = true
 		}
 		if served != nil {
 			chain, verifiedSNI = served, sni
@@ -230,13 +245,25 @@ func (c *controller) checkListener(ctx context.Context, g Gateway, podName strin
 			state = reverifyListener(ctx, g, chain, verifiedSNI, current, pool, previous)
 		}
 	}
+	now := time.Now()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if check := c.listenerChecks[uid]; check != nil {
+		switch {
+		case handshake:
+			check.verifiedAt, check.failingSince = now, time.Time{}
+		case settled:
+			check.verifiedAt, check.failingSince = time.Time{}, time.Time{}
+		case check.failingSince.IsZero():
+			check.failingSince = now
+		}
+		if !handshake && !settled {
+			state = boundOffline(state, check.verifiedAt, check.failingSince, now)
+		}
 		if check.state != state {
 			slog.InfoContext(ctx, "Supervisor listener certificate checked", "gateway", g.Name, "pod", podName, "state", state.String())
 		}
-		check.state, check.at, check.running = state, time.Now(), false
+		check.state, check.at, check.running = state, now, false
 		check.chain, check.sni = chain, verifiedSNI
 		if state == listenerInvalid {
 			check.chain = nil
@@ -318,6 +345,21 @@ func reverifyListener(ctx context.Context, g Gateway, chain []*x509.Certificate,
 		return listenerInvalid
 	}
 	return classifyListener(leaf, current, now)
+}
+
+// boundOffline limits how long a pod whose handshakes fail keeps its result.
+// A re-verified cached chain serves for listenerCertificateOfflineMax after
+// the last completed handshake. After that, and for a pod whose checks have
+// failed that long, the pod is invalid: its routes stay withheld and the
+// owner is offered a restart (OSG-SVCX-26.06).
+func boundOffline(state listenerState, verifiedAt, failingSince time.Time, now time.Time) listenerState {
+	switch {
+	case state.serves() && (verifiedAt.IsZero() || now.Sub(verifiedAt) >= listenerCertificateOfflineMax):
+		return listenerInvalid
+	case state == listenerUnknown && !failingSince.IsZero() && now.Sub(failingSince) >= listenerCertificateOfflineMax:
+		return listenerInvalid
+	}
+	return state
 }
 
 func (s listenerState) String() string {

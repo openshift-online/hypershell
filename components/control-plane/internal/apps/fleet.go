@@ -261,7 +261,11 @@ func (c *controller) manage(ctx context.Context, d dynamic.Interface, admin *key
 				continue
 			}
 			deploy, err := c.kube.AppsV1().Deployments(g.GatewayNamespace).Get(ctx, proxy, meta.GetOptions{})
-			if err != nil || deploy.Status.AvailableReplicas < 1 {
+			if err != nil {
+				slog.WarnContext(ctx, "Could not read service proxy Deployment", "gateway", g.Name, "error", err)
+				continue
+			}
+			if deploy.Status.AvailableReplicas < 1 {
 				continue
 			}
 			c.mu.Lock()

@@ -383,17 +383,27 @@ func (in *ingress) reconcileGateway(ctx context.Context, g Gateway, services []a
 			return res, err
 		}
 		for label := range stale {
-			host := label + "." + in.cfg.Domain
-			if state.Routes[host] {
+			if state.Routes[label+"."+in.cfg.Domain] {
 				return res, errors.New("withdrawn service still active on Envoy")
 			}
+		}
+		// EndpointSlice deletes need the namespace-scoped grant
+		// (OSG-SVCX-27).
+		if err := in.ensureGrant(ctx, g, EndpointGrantRole); err != nil {
+			return res, err
+		}
+		for label := range stale {
+			host := label + "." + in.cfg.Domain
 			if err := in.removeServiceControls(ctx, g.GatewayNamespace, serviceObjectName(host)); err != nil {
 				return res, err
 			}
 		}
 	}
 	if len(services) == 0 {
-		return res, in.removeGatewayControls(ctx, g)
+		if err := in.removeGatewayControls(ctx, g); err != nil {
+			return res, err
+		}
+		return res, in.releaseEndpointGrant(ctx, g)
 	}
 	withholdAll := func(reason string) {
 		for _, s := range services {
@@ -433,6 +443,11 @@ func (in *ingress) reconcileGateway(ctx context.Context, g Gateway, services []a
 	proxyPolicy, err := in.apply(ctx, gvrBackendTLS, buildProxyBackendTLSPolicy(g))
 	if err != nil {
 		withholdAll(ReasonBackendTLSRejected)
+		return res, errors.Join(append(errs, err)...)
+	}
+	// EndpointSlice writes need the namespace-scoped grant (OSG-SVCX-27).
+	if err := in.ensureGrant(ctx, g, EndpointGrantRole); err != nil {
+		withholdAll(ReasonBackendApplyFailed)
 		return res, errors.Join(append(errs, err)...)
 	}
 	// Per-service backends and policies.
@@ -549,6 +564,7 @@ func (in *ingress) cleanup(ctx context.Context, live map[string]bool) error {
 	}
 	var errs []error
 	blocked := map[string]bool{}
+	blockAll := false
 	for _, r := range routes {
 		gw := r.GetLabels()[labelAppGateway]
 		if live[gw] {
@@ -559,16 +575,40 @@ func (in *ingress) cleanup(ctx context.Context, live map[string]bool) error {
 			errs = append(errs, err)
 		}
 	}
-	for _, gvr := range []schema.GroupVersionResource{gvrEnvoyFilter, gvrBackendTLS, gvrEndpointSlice, gvrService, gvrConfigMap, gvrNetworkPolicy} {
+	granted := map[string]bool{}
+	// Grants go last: the EndpointSlice grant outlives the EndpointSlices
+	// it lets the controller delete (OSG-SVCX-27).
+	for _, gvr := range []schema.GroupVersionResource{gvrEnvoyFilter, gvrBackendTLS, gvrEndpointSlice, gvrService, gvrConfigMap, gvrNetworkPolicy, gvrRoleBinding} {
 		items, err := in.listOwned(ctx, gvr, "", labelAppIngress+"=true")
 		if err != nil {
 			errs = append(errs, err)
+			if gvr == gvrEndpointSlice {
+				// Unknown EndpointSlices may still need the grant.
+				for gw := range granted {
+					blocked[gw] = true
+				}
+				blockAll = true
+			}
 			continue
 		}
 		for _, o := range items {
 			gw, ok := o.GetLabels()[labelAppGateway]
-			if !ok || live[gw] || blocked[gw] {
+			if !ok || live[gw] || blocked[gw] || (blockAll && gvr == gvrRoleBinding) {
 				continue
+			}
+			if gvr == gvrEndpointSlice && !granted[gw] {
+				g, ok := discoveryGateway(gw, "managed")
+				if !ok {
+					blocked[gw] = true
+					errs = append(errs, fmt.Errorf("EndpointSlice %s/%s names no managed gateway", o.GetNamespace(), o.GetName()))
+					continue
+				}
+				if err := in.ensureGrant(ctx, g, EndpointGrantRole); err != nil {
+					blocked[gw] = true
+					errs = append(errs, err)
+					continue
+				}
+				granted[gw] = true
 			}
 			if err := in.remove(ctx, gvr, o.GetNamespace(), o.GetName()); err != nil {
 				blocked[gw] = true

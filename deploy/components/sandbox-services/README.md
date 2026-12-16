@@ -83,6 +83,7 @@ credential and certificate delivery systems.
     "ListenerName": "https",
     "TLSEnforcementApproval": "",
     "SystemNamespace": "hypershell-system",
+    "ServiceAccountName": "hypershell-controller",
     "Issuer": "https://sso.example.com/realms/hypershell",
     "IssuerCA": "/etc/hypershell-issuer/ca.crt",
     "AdminID": "hypershell-service-manager",
@@ -91,7 +92,9 @@ credential and certificate delivery systems.
   ```
 
   `GatewayNamespace` defaults to `openshift-ingress` and `ListenerName` to
-  `https`.
+  `https`. `ServiceAccountName` defaults to `hypershell-controller`. It must
+  be the controller's own ServiceAccount in `SystemNamespace`, because the
+  admission policy admits a grant only for the requesting ServiceAccount.
 * The Secret `hypershell-service-issuer` supplies `ca.crt` for the broker and
   `client` for the controller's Keycloak administration credential.
 
@@ -115,19 +118,41 @@ service in each application Gateway replica (OSG-SVCX-22 to -25).
 
 ## Permissions
 
-`rbac.yaml` adds what only service exposure needs. Kustomize includes it with
-the component.
+`rbac.yaml` and `admission.yaml` add what only service exposure needs.
+Kustomize includes both with the component (OSG-SVCX-27).
 
-* EndpointSlices in gateway namespaces, including `endpointslices/restricted`
-  create. Without that grant, OpenShift rejects EndpointSlices that name
-  supervisor pod addresses.
-* `pods/portforward` create, cluster-scoped. The controller reads the active
-  Envoy configuration of the application Gateway and checks the certificate
-  each supervisor serves. It uses authenticated pod streams, so no
-  NetworkPolicy is widened. The base controller role can already create and
-  delete pods in any namespace.
-* EnvoyFilters in `openshift-ingress`. Change the Role and RoleBinding
-  namespace when `GatewayNamespace` differs.
+* Cluster-wide, the controller gets only read access to EndpointSlices, for
+  durable cleanup, and `bind` on two role names. It gets no `escalate`, no
+  EndpointSlice write and no `pods/portforward`.
+* `hypershell-services-endpoints` holds EndpointSlice writes and
+  `endpointslices/restricted` create. Without that grant, OpenShift rejects
+  EndpointSlices that name supervisor pod addresses. The controller binds it
+  with a RoleBinding in a gateway namespace (`openshell-<id>`) before it writes
+  EndpointSlices there. It removes the binding after the last EndpointSlice.
+* `hypershell-services-supervisor-probe` holds `pods/portforward` create. The
+  controller binds it in a workspace namespace (`openshell-<id>-default`)
+  only while that gateway serves application routes and has a service to
+  check. The binding is removed otherwise. The check uses an authenticated
+  pod stream, so no NetworkPolicy is widened.
+* `admission.yaml` is a ValidatingAdmissionPolicy that rejects any binding
+  of the two roles that is a ClusterRoleBinding, is in another namespace, or
+  names a subject other than the requesting ServiceAccount.
+* EnvoyFilters, and `pods/portforward` for the Envoy admin read, in
+  `openshift-ingress`. Change the Role and RoleBinding namespace when
+  `GatewayNamespace` differs.
+
+Residual scope: Kubernetes RBAC cannot limit `pods/portforward` to one pod
+without `escalate`, which the controller must not hold. While the probe
+binding exists, the controller can open a stream to any pod in that one
+workspace namespace. The controller itself probes only the identified
+supervisor whose UID matches the routed pod. The base controller role can
+already create and delete pods in any namespace.
+
+The ValidatingAdmissionPolicy API (`admissionregistration.k8s.io/v1`) needs
+OpenShift 4.17 or later. When `hypershell-gitops` manages the controller RBAC,
+mirror both files there before you deploy this change. Remove the earlier
+cluster-wide `pods/portforward` and EndpointSlice write grants in the same
+change.
 
 ## Listener certificate renewal (OSG-SVCX-26)
 
@@ -144,7 +169,10 @@ the leaf each supervisor serves and handles it as follows:
   console offers the owner an explicit same-image restart.
 * It never restarts a workload automatically.
 * When a check cannot reach the supervisor, it verifies the chain from the
-  last successful check again against the current trust root.
+  last successful check again against the current trust root. It does this
+  for at most 15 minutes after the last completed handshake. A supervisor
+  whose checks fail for 15 minutes is `listener_certificate_unverified`. Its
+  hosts stay withheld and the console offers the restart.
 
 For emergency revocation, follow these steps:
 

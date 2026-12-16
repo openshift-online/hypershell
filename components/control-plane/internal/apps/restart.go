@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -88,10 +89,10 @@ func identifySupervisor(p *core.Pod, g Gateway) (observedSupervisor, bool) {
 
 // A missing or ambiguous configuration must never authorize a stop.
 // Keep reporting affected supervisors so the console can explain the remedy.
-func (c *controller) configuredSupervisorImage(ctx context.Context, g Gateway) string {
+func (c *controller) configuredSupervisorImage(ctx context.Context, g Gateway) (string, error) {
 	cm, err := c.kube.CoreV1().ConfigMaps(g.GatewayNamespace).Get(ctx, "openshell-gateway-config", meta.GetOptions{})
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("read gateway configuration: %w", err)
 	}
 	var cfg struct {
 		OpenShell struct {
@@ -102,10 +103,13 @@ func (c *controller) configuredSupervisorImage(ctx context.Context, g Gateway) s
 			} `toml:"drivers"`
 		} `toml:"openshell"`
 	}
-	if toml.Unmarshal([]byte(cm.Data["gateway.toml"]), &cfg) != nil {
-		return ""
+	if err := toml.Unmarshal([]byte(cm.Data["gateway.toml"]), &cfg); err != nil {
+		return "", fmt.Errorf("parse gateway configuration: %w", err)
 	}
-	return cfg.OpenShell.Drivers.Kubernetes.Image
+	if cfg.OpenShell.Drivers.Kubernetes.Image == "" {
+		return "", errors.New("gateway configuration names no supervisor image")
+	}
+	return cfg.OpenShell.Drivers.Kubernetes.Image, nil
 }
 
 func (c *controller) supervisors(ctx context.Context, g Gateway) ([]observedSupervisor, error) {
@@ -133,7 +137,11 @@ func (c *controller) supervisors(ctx context.Context, g Gateway) ([]observedSupe
 			}
 			if !s.listener || s.certificate != "" {
 				if !checked {
-					image = digestID(c.configuredSupervisorImage(ctx, g))
+					configured, err := c.configuredSupervisorImage(ctx, g)
+					if err != nil {
+						slog.WarnContext(ctx, "Sandbox restart is not offered until the configured supervisor image is known", "gateway", g.Name, "error", err)
+					}
+					image = digestID(configured)
 					checked = true
 				}
 				s.restartAllowed = image != "" && image == s.image
@@ -209,8 +217,9 @@ func (c *controller) restartOne(ctx context.Context, g Gateway, cmd *pb.Supervis
 	// A restart that can neither stop nor start needs no image check: it
 	// only observes whether a stop was already issued.
 	if cmd.State == "starting" || mayStop {
-		configured := c.configuredSupervisorImage(ctx, g)
-		if configured == "" {
+		configured, err := c.configuredSupervisorImage(ctx, g)
+		if err != nil {
+			slog.WarnContext(ctx, "Sandbox restart waits for the configured supervisor image", "gateway", g.Name, "sandbox", cmd.Sandbox, "phase", cmd.State, "error", err)
 			return
 		}
 		if digestID(configured) != expected {

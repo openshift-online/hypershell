@@ -55,6 +55,10 @@ type Config struct {
 	// calls for every request (OSG-SVCX-24). Defaults to
 	// /etc/hypershell-service-authz.
 	AuthorizationTLSDir string
+	// ServiceAccountName is the controller's own ServiceAccount in
+	// SystemNamespace, the only subject of its namespace-scoped grants
+	// (OSG-SVCX-27). Defaults to hypershell-controller.
+	ServiceAccountName string
 }
 type Gateway struct {
 	InlineCA, AuthName, AuthIP                                         string

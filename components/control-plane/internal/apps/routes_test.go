@@ -48,7 +48,7 @@ type cluster struct {
 
 var listKinds = map[schema.GroupVersionResource]string{
 	gvrHTTPRoute: "HTTPRouteList", gvrBackendTLS: "BackendTLSPolicyList", gvrGateway: "GatewayList", gvrEnvoyFilter: "EnvoyFilterList",
-	gvrService: "ServiceList", gvrConfigMap: "ConfigMapList", gvrSecret: "SecretList", gvrEndpointSlice: "EndpointSliceList",
+	gvrService: "ServiceList", gvrConfigMap: "ConfigMapList", gvrSecret: "SecretList", gvrEndpointSlice: "EndpointSliceList", gvrRoleBinding: "RoleBindingList",
 	gvrNetworkPolicy: "NetworkPolicyList", gvrDeployment: "DeploymentList",
 }
 

@@ -307,6 +307,13 @@ API restart, or a closed browser, the controller SHALL continue from the
 committed phase and SHALL NOT repeat a completed step. When a precondition
 fails during `switching`, the controller SHALL stay in `switching`, report the
 reason, retry with backoff, and SHALL NOT start a Helm upgrade or render `true`.
+When the newest Helm revision is a failed attempt of the configuration-only
+change itself (same chart and version, and values equal to the last deployed
+revision's values with only `enable_gateway_service_routing = false` applied),
+the controller SHALL retry the change from that last deployed revision, with
+the full proof, instead of stalling on `release_changed`. Any other failed or
+pending revision SHALL stay unproven. Source: the code review of #1449 (a
+single failed upgrade left the cutover in `switching` for good).
 The reason SHALL be a stable code stored in `service_routing_cutover_reason`
 with recovery text, as OSG-SVCX-16 requires. For a digest mismatch or an image
 equivalence that cannot be verified (`image_equivalence_unverified`), the
@@ -405,6 +412,15 @@ name a stalled `switching` step.
 - THEN `restart_required` SHALL list the first 100 sandbox names in byte order
 - AND `restart_required_total` SHALL be 120
 - AND the console and CLI SHALL state 120 and that 20 are not listed
+
+#### Scenario: OSG-SVXT-02.11 -- Failed configuration-only upgrade is retried
+
+- GIVEN a cutover or an opt-out whose configuration-only Helm upgrade failed, so the newest revision is `failed` and the revision before it is `deployed`
+- AND the failed revision differs from the deployed one only by `enable_gateway_service_routing = false`
+- WHEN the controller retries
+- THEN it SHALL rerun the proof against the deployed revision and apply the same configuration-only change again
+- AND it SHALL NOT render `true`
+- AND a failed revision that differs in any other value or chart SHALL stay unproven, with nothing applied
 
 ### Legacy compatibility: OSG-SVXT-03 -- No Return to Legacy Routing
 
