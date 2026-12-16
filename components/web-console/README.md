@@ -144,6 +144,25 @@ credentials. Existing dashboard access rules still apply.
 | `CLUSTER_PROMETHEUS_CA_FILE`    | File with the trusted CA bundle for the cluster endpoint.                                              |
 | `PROMETHEUS_QUERY_TIMEOUT_MS`   | Timeout for each query. Defaults to 10 seconds.                                                        |
 
+Optional fleet source for control-plane metrics (OBS-GMD-09). Leave all of these
+unset when one control plane writes to `PROMETHEUS_URL`:
+
+| Variable                          | Purpose                                                                                       |
+| --------------------------------- | --------------------------------------------------------------------------------------------- |
+| `FLEET_PROMETHEUS_URL`            | Endpoint that aggregates the control-plane metrics of every physical cluster of the instance. |
+| `FLEET_PROMETHEUS_INSTANCE`       | Required with `FLEET_PROMETHEUS_URL`. Value of the instance label for this console.           |
+| `FLEET_PROMETHEUS_INSTANCE_LABEL` | Instance label name. Defaults to `hypershell_instance`.                                       |
+| `FLEET_PROMETHEUS_TOKEN_FILE`     | File with the bearer token for the fleet endpoint. Requires an HTTPS URL.                     |
+| `FLEET_PROMETHEUS_CA_FILE`        | File with the trusted CA bundle for the fleet endpoint. Requires an HTTPS URL.                |
+
+Any `FLEET_PROMETHEUS_*` setting without `FLEET_PROMETHEUS_URL` is a
+configuration error, so a partial setup fails at startup. With a fleet source,
+the BFF reads the control-plane series (`gateway_sandbox_*`,
+`gateway_certificate_*`, `oidc_client_*`, and `hypershell_*` reconciliation
+series) only from that endpoint and adds the instance matcher to every series
+selector. An unreachable endpoint or an absent series makes the value
+unavailable. The BFF never falls back to `PROMETHEUS_URL` for these series.
+
 On OpenShift, use the application Prometheus endpoint for gateway metrics and
 `https://thanos-querier.openshift-monitoring.svc:9091` for cluster metrics. Give
 the console service account the `cluster-monitoring-metrics-api` Role through
@@ -160,16 +179,34 @@ Query failures return HTTP 502. Provision duration has no data until a gateway
 provision operation supplies observations.
 
 The metric families have different namespace labels. API scrape metrics use
-`hypershell_gateways_total{namespace="<instance>"}`. The API server also emits the
+`hypershell_gateways_total{namespace="<instance>"}`; the gateway's own
+namespace is the `gateway_namespace` label. The API server also emits the
 provision series `gateway_provision_duration_seconds_*` durably per OBS-SLI-04;
 these are fleet-level with no `k8s_namespace_name` (or any other gateway or
 namespace identifier) label, so their queries are never namespace scoped. The
 controller still sends sandbox attention gauges through OTLP, so `gateway_sandbox_*`
 use `k8s_namespace_name="<instance>"`. Its scrape `namespace` label identifies the
 collector's namespace, not the instance. Do not use that scrape label for OTLP
-queries. Attention fleet totals also use
-`sum(max by (hypershell_cluster_id) (...))` so control-plane replicas for the
-same managed cluster do not double-count.
+queries. Without a fleet source, every control-plane query carries
+`k8s_namespace_name="<instance>"`, so a spoke control plane that runs in another
+namespace on the same cluster is not counted; configure the fleet source for
+multi-cluster instances.
+
+Every replicated gauge is deduplicated before it is summed (OBS-GMD-10). The
+BFF takes the `max` per producing entity, then sums:
+
+- API-server gauges per gateway:
+  `sum(max by (managed_cluster, gateway_namespace) (<gauge>{namespace="<instance>"}))`.
+- Gateway phase counts:
+  `sum by (phase) (max by (managed_cluster, phase) (hypershell_gateways_total{namespace="<instance>"}))`.
+- Instance-wide API-server gauges: `max(<gauge>{namespace="<instance>"})`.
+- Control-plane gauges per gateway:
+  `sum(max by (hypershell_cluster_id, gateway_namespace) (<gauge>))`.
+- Control-plane gauges per cluster: `sum(max by (hypershell_cluster_id) (<gauge>))`,
+  or `min(...)` for minimums such as days to certificate expiry.
+
+The Homepage, operational dashboard, and usage dashboard use the same
+expressions, so the active sandbox count agrees on every surface.
 
 Cluster queries accept samples with a value of zero, including idle CPU use,
 zero ready nodes, and zero pod counts in a phase. An empty result means the

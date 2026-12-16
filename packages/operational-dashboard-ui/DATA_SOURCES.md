@@ -106,14 +106,14 @@ Source: BFF `GET /api/metrics/gateway-sandboxes`. Specs:
 `platform/gateway-sandbox-active-trends.spec.md`,
 `platform/gateway-sandbox-attention-status.spec.md`.
 
-| Field / metric id field | Prometheus series / BFF field                                                           | Meaning                                                               |
-| ----------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `value`                 | `hypershell_gateways_active_sandboxes_total` / `active_sandboxes`                       | Fleet Active total (sum of live Gateway `active_sandbox_count`)       |
-| `orphanedSandboxes`     | `sum(max by (hypershell_cluster_id) (gateway_sandbox_orphaned))` / `orphaned_sandboxes` | Active sandboxes in namespaces with no live Gateway (optional)        |
-| `expiringSandboxes`     | `sum(max by (hypershell_cluster_id) (gateway_sandbox_expiring))` / `expiring_sandboxes` | Active sandboxes with `shutdownTime` overdue or within 24h (optional) |
-| `idleSandboxes`         | `sum(max by (hypershell_cluster_id) (gateway_sandbox_idle))` / `idle_sandboxes`         | Idle active sandboxes with a live Gateway (optional)                  |
-| `hourlyTrend`           | `hourly_active_sandboxes`                                                               | Last 24 hours Active series (optional)                                |
-| `trend`                 | `daily_active_sandboxes`                                                                | Selected 7- or 30-day Active series (optional)                        |
+| Field / metric id field | Prometheus series / BFF field                                                                                        | Meaning                                                                                 |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `value`                 | `sum(max by (managed_cluster, gateway_namespace) (hypershell_gateways_active_sandboxes_total))` / `active_sandboxes` | Fleet Active total (sum of live Gateway `active_sandbox_count`, one sample per gateway) |
+| `orphanedSandboxes`     | `sum(max by (hypershell_cluster_id) (gateway_sandbox_orphaned))` / `orphaned_sandboxes`                              | Active sandboxes in namespaces with no live Gateway (optional)                          |
+| `expiringSandboxes`     | `sum(max by (hypershell_cluster_id) (gateway_sandbox_expiring))` / `expiring_sandboxes`                              | Active sandboxes with `shutdownTime` overdue or within 24h (optional)                   |
+| `idleSandboxes`         | `sum(max by (hypershell_cluster_id) (gateway_sandbox_idle))` / `idle_sandboxes`                                      | Idle active sandboxes with a live Gateway (optional)                                    |
+| `hourlyTrend`           | `hourly_active_sandboxes`                                                                                            | Last 24 hours Active series (optional)                                                  |
+| `trend`                 | `daily_active_sandboxes`                                                                                             | Selected 7- or 30-day Active series (optional)                                          |
 
 Attention fields are optional within the `gateway-metrics` source (OBS-SBXA-07 /
 OBS-SBXA-10). When Active succeeds but an attention gauge fails, the BFF omits only
@@ -124,8 +124,13 @@ Attention gauges are control-plane OTLP metrics
 (`gateway.sandbox.orphaned|expiring|idle` → Prometheus
 `gateway_sandbox_*` with `hypershell_cluster_id`). The BFF fleet total is
 `sum(max by (hypershell_cluster_id) (...))` so control-plane replicas for the
-same managed cluster do not double-count; when `PROMETHEUS_NAMESPACE` is set the
-selector uses `k8s_namespace_name` (not scrape `namespace`). Prometheus
+same managed cluster do not double-count (OBS-GMD-10). When
+`FLEET_PROMETHEUS_URL` is set, the BFF reads these series only from the fleet
+source and adds the `FLEET_PROMETHEUS_INSTANCE_LABEL="FLEET_PROMETHEUS_INSTANCE"`
+matcher to every selector (OBS-GMD-09); an absent fleet series is unavailable,
+not zero, and is never read from `PROMETHEUS_URL`. Without a fleet source and
+with `PROMETHEUS_NAMESPACE` set, the selector uses `k8s_namespace_name` (not
+scrape `namespace`). Prometheus
 staleness drops silent instances so they do not inflate the fleet sum. Hard
 derive failures export zeros so sticky last-success values cannot linger while
 the process stays up. Active remains an API-server scrape gauge.
@@ -351,12 +356,12 @@ Gateway request metrics reuse the gateway-native Prometheus counters
 `PROMETHEUS_URL` MUST point to an application metrics endpoint that already
 exposes these series for the managed clusters in the fleet.
 
-| Metric ID                | Prometheus type  | Calculation                                                                                                                                                              |
-| ------------------------ | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `gateway-request-volume` | Counters         | Sum of 7- or 30-day `increase()` for gRPC and HTTP requests; gRPC excludes internal `Peer*` methods                                                                      |
-| `gateway-error-rate`     | Counters         | 100 * (gRPC `code!="0"` + HTTP `status=~"5.."`) / total qualifying requests; zero when traffic exists and error series are absent, omitted when total is missing or zero |
-| `active-gateways`        | Gauge + counters | Count of authorized current Gateway namespaces with positive qualifying request volume in the selected range                                                             |
-| `unused-gateways`        | Gauge + counters | Authorized current Gateway count minus active Gateway count                                                                                                              |
+| Metric ID                | Prometheus type  | Calculation                                                                                                                                                               |
+| ------------------------ | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `gateway-request-volume` | Counters         | Sum of 7- or 30-day `increase()` for gRPC and HTTP requests; gRPC excludes internal `Peer*` methods                                                                       |
+| `gateway-error-rate`     | Counters         | 100 \* (gRPC `code!="0"` + HTTP `status=~"5.."`) / total qualifying requests; zero when traffic exists and error series are absent, omitted when total is missing or zero |
+| `active-gateways`        | Gauge + counters | Count of authorized current Gateway namespaces with positive qualifying request volume in the selected range                                                              |
+| `unused-gateways`        | Gauge + counters | Authorized current Gateway count minus active Gateway count                                                                                                               |
 
 Current Gateway namespaces come from the authorized Gateway list for both
 administrators and non-administrators. Historical traffic from a deleted
@@ -375,18 +380,19 @@ Gateways, and unused Gateways are omitted.
 
 | Metric ID             | Prometheus type | Calculation                                                                                                                                                              |
 | --------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `sandbox-utilization` | Gauges          | 100 * active sandboxes / provisioned sandboxes                                                                                                                           |
+| `sandbox-utilization` | Gauges          | 100 \* active sandboxes / provisioned sandboxes                                                                                                                          |
 | `sandbox-lifetime`    | Histogram       | Mean from `gateway_sandbox_lifetime_seconds_sum / _count`; P50 and P95 from `histogram_quantile` over `gateway_sandbox_lifetime_seconds_bucket` selected-range increases |
 
 Active sandboxes use
 `hypershell_gateways_active_sandboxes_total`, deduplicated by
 `managed_cluster` and `gateway_namespace`. Provisioned sandboxes use the control-plane
 gauge `gateway_sandbox_total`, deduplicated by `hypershell_cluster_id` and
-`namespace`. The control-plane OTel instrument `gateway.sandbox.total` exports
+`gateway_namespace`:
+`sum(max by (hypershell_cluster_id, gateway_namespace) (gateway_sandbox_total))`. The control-plane OTel instrument `gateway.sandbox.total` exports
 that gauge. The control-plane OTel instrument `gateway.sandbox.lifetime` exports
 the `gateway_sandbox_lifetime_seconds` histogram because the exporter appends
-the instrument unit suffix. OTel scope attributes are exported as PromQL labels
-`namespace` and `hypershell_cluster_id`, and the OTel collector scrape honors
+the instrument unit suffix. OTel attributes are exported as PromQL labels
+`gateway_namespace` and `hypershell_cluster_id`, and the OTel collector scrape honors
 exported labels. The lifetime histogram records an
 observation when a sandbox leaves the active set, using the Sandbox CR creation
 timestamp with pod creation as the fallback. It never uses the optional
