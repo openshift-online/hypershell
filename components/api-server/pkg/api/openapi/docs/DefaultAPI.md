@@ -3479,8 +3479,8 @@ func main() {
 	id := "id_example" // string | The id of record
 	page := int32(56) // int32 | Page number of record list when record list exceeds specified page size (optional) (default to 1)
 	size := int32(56) // int32 | Page size, 1 to 100 (OSG-SVCX-16) (optional) (default to 20)
-	search := "search_example" // string | Specifies the search criteria (optional)
-	orderBy := "orderBy_example" // string | Specifies the order by criteria (optional)
+	search := "search_example" // string | Filter in the collection search language (STD-API-02) over name, sandbox, workspace, host and gateway, for example `name ilike '%web%' or host = 'h.example'`. An invalid value is rejected with 400 naming search. (optional)
+	orderBy := "orderBy_example" // string | Comma-separated `<field> asc` or `<field> desc` terms over name, sandbox, access, host and gateway. The default is `gateway asc, name asc`; the gateway ID and service ID are always the final tiebreak. (optional)
 
 	configuration := openapiclient.NewConfiguration()
 	apiClient := openapiclient.NewAPIClient(configuration)
@@ -3512,8 +3512,8 @@ Name | Type | Description  | Notes
 
  **page** | **int32** | Page number of record list when record list exceeds specified page size | [default to 1]
  **size** | **int32** | Page size, 1 to 100 (OSG-SVCX-16) | [default to 20]
- **search** | **string** | Specifies the search criteria |
- **orderBy** | **string** | Specifies the order by criteria |
+ **search** | **string** | Filter in the collection search language (STD-API-02) over name, sandbox, workspace, host and gateway, for example &#x60;name ilike &#39;%web%&#39; or host &#x3D; &#39;h.example&#39;&#x60;. An invalid value is rejected with 400 naming search. |
+ **orderBy** | **string** | Comma-separated &#x60;&lt;field&gt; asc&#x60; or &#x60;&lt;field&gt; desc&#x60; terms over name, sandbox, access, host and gateway. The default is &#x60;gateway asc, name asc&#x60;; the gateway ID and service ID are always the final tiebreak. |
 
 ### Return type
 
@@ -6378,9 +6378,9 @@ import (
 func main() {
 	page := int32(56) // int32 | Page number of record list when record list exceeds specified page size (optional) (default to 1)
 	size := int32(56) // int32 | Page size, 1 to 100 (OSG-SVCX-16) (optional) (default to 20)
-	search := "search_example" // string | Specifies the search criteria (optional)
-	orderBy := "orderBy_example" // string | Specifies the order by criteria (optional)
-	gateway := "gateway_example" // string | Narrow the collection to one gateway, by name or ID (optional)
+	search := "search_example" // string | Filter in the collection search language (STD-API-02) over name, sandbox, workspace, host and gateway, for example `name ilike '%web%' or host = 'h.example'`. An invalid value is rejected with 400 naming search. (optional)
+	orderBy := "orderBy_example" // string | Comma-separated `<field> asc` or `<field> desc` terms over name, sandbox, access, host and gateway. The default is `gateway asc, name asc`; the gateway ID and service ID are always the final tiebreak. (optional)
+	gateway := "gateway_example" // string | Narrow the collection to one gateway, by name or ID (at most 256 characters) (optional)
 
 	configuration := openapiclient.NewConfiguration()
 	apiClient := openapiclient.NewAPIClient(configuration)
@@ -6407,9 +6407,9 @@ Name | Type | Description  | Notes
 ------------- | ------------- | ------------- | -------------
  **page** | **int32** | Page number of record list when record list exceeds specified page size | [default to 1]
  **size** | **int32** | Page size, 1 to 100 (OSG-SVCX-16) | [default to 20]
- **search** | **string** | Specifies the search criteria |
- **orderBy** | **string** | Specifies the order by criteria |
- **gateway** | **string** | Narrow the collection to one gateway, by name or ID |
+ **search** | **string** | Filter in the collection search language (STD-API-02) over name, sandbox, workspace, host and gateway, for example &#x60;name ilike &#39;%web%&#39; or host &#x3D; &#39;h.example&#39;&#x60;. An invalid value is rejected with 400 naming search. |
+ **orderBy** | **string** | Comma-separated &#x60;&lt;field&gt; asc&#x60; or &#x60;&lt;field&gt; desc&#x60; terms over name, sandbox, access, host and gateway. The default is &#x60;gateway asc, name asc&#x60;; the gateway ID and service ID are always the final tiebreak. |
+ **gateway** | **string** | Narrow the collection to one gateway, by name or ID (at most 256 characters) |
 
 ### Return type
 

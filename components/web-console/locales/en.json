@@ -9483,6 +9483,10 @@
     "defaultMessage": "{count, plural, one {Its supervisor started without the service listener. Its services stay unreachable until it is restarted after the cutover completes.} other {Their supervisors started without the service listener. Their services stay unreachable until each one is restarted after the cutover completes.}}",
     "description": "Cutover confirmation, services of sandboxes without the service listener"
   },
+  "services.cutover.restartMore": {
+    "defaultMessage": "{count, plural, one {# more} other {# more}}",
+    "description": "Cutover panel, the number of further sandboxes that need a restart and are not named"
+  },
   "services.cutover.restartSummary": {
     "defaultMessage": "{count, plural, one {# sandbox needs a restart after the cutover before its services can be reached: {names}.} other {# sandboxes need a restart after the cutover before their services can be reached: {names}.}}",
     "description": "Cutover panel, sandboxes that need a restart after the cutover"
@@ -9666,6 +9670,10 @@
   "supervisors.title": {
     "defaultMessage": "Restart sandbox {sandbox}?",
     "description": "Confirm one sandbox restart"
+  },
+  "supervisors.truncated": {
+    "defaultMessage": "Showing the first {shown} of {total} sandboxes whose supervisor lacks the service listener. Restart these to see the rest.",
+    "description": "Only the first sandboxes that need a restart are listed"
   },
   "supervisors.verifying": {
     "defaultMessage": "Checking the service listener for {sandbox}…",

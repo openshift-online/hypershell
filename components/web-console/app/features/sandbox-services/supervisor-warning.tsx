@@ -17,7 +17,10 @@ import type {
 } from "../../composition/sandbox-service-composition";
 
 interface Props {
+  // At most the first 100 sandboxes by name (OSG-SVCX-17).
   targets: RestartTarget[];
+  // The number of affected sandboxes, when targets lists only the first 100.
+  total?: number;
   status: RestartStatus | undefined;
   restart: (target: RestartTarget) => Promise<unknown>;
   refresh: () => Promise<void>;
@@ -25,6 +28,7 @@ interface Props {
 
 export function SupervisorWarning({
   targets,
+  total,
   status,
   restart,
   refresh,
@@ -48,8 +52,19 @@ export function SupervisorWarning({
   );
   const busy = Boolean(pending) || action.isPending;
   if (!targets.length && !status && !selected) return null;
+  const truncated = total !== undefined && total > targets.length;
   return (
     <Stack hasGutter>
+      {truncated && (
+        <p>
+          <FormattedMessage
+            id="supervisors.truncated"
+            description="Only the first sandboxes that need a restart are listed"
+            defaultMessage="Showing the first {shown} of {total} sandboxes whose supervisor lacks the service listener. Restart these to see the rest."
+            values={{ shown: targets.length, total }}
+          />
+        </p>
+      )}
       {status && (
         <Alert
           isInline

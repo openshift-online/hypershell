@@ -10300,7 +10300,7 @@
           "style": "form",
           "explode": true,
           "type": "string",
-          "description": "Specifies the search criteria. The syntax of this parameter is\nsimilar to the syntax of the _where_ clause of an SQL statement,\nusing the names of the json attributes / column names of the account.\nFor example, in order to retrieve all the accounts with a username\nstarting with `my`:\n\n```sql\nusername like 'my%'\n```\n\nThe search criteria can also be applied on related resource.\nFor example, in order to retrieve all the subscriptions labeled by `foo=bar`,\n\n```sql\nsubscription_labels.key = 'foo' and subscription_labels.value = 'bar'\n```\n\nIf the parameter isn't provided, or if the value is empty, then\nall the accounts that the user has permission to see will be\nreturned."
+          "description": "Filter in the collection search language (STD-API-02) over name, sandbox, workspace, host and gateway, for example `name ilike '%web%' or host = 'h.example'`. An invalid value is rejected with 400 naming search."
         },
         {
           "name": "orderBy",
@@ -10309,7 +10309,7 @@
           "style": "form",
           "explode": true,
           "type": "string",
-          "description": "Specifies the order by criteria. The syntax of this parameter is\nsimilar to the syntax of the _order by_ clause of an SQL statement,\nbut using the names of the json attributes / column of the account.\nFor example, in order to retrieve all accounts ordered by username:\n\n```sql\nusername asc\n```\n\nOr in order to retrieve all accounts ordered by username _and_ first name:\n\n```sql\nusername asc, firstName asc\n```\n\nIf the parameter isn't provided, or if the value is empty, then\nthe gateway list defaults to newest-first ordering: creation time\ndescending with a stable secondary order by gateway identifier,\napplied before pagination so the first page holds the newest\naccessible gateways overall and equal creation timestamps are\ndeterministic across pages."
+          "description": "Comma-separated `\u003cfield\u003e asc` or `\u003cfield\u003e desc` terms over name, sandbox, access, host and gateway. The default is `gateway asc, name asc`; the gateway ID and service ID are always the final tiebreak."
         }
       ],
       "response": {
@@ -13331,7 +13331,7 @@
           "style": "form",
           "explode": true,
           "type": "string",
-          "description": "Specifies the search criteria. The syntax of this parameter is\nsimilar to the syntax of the _where_ clause of an SQL statement,\nusing the names of the json attributes / column names of the account.\nFor example, in order to retrieve all the accounts with a username\nstarting with `my`:\n\n```sql\nusername like 'my%'\n```\n\nThe search criteria can also be applied on related resource.\nFor example, in order to retrieve all the subscriptions labeled by `foo=bar`,\n\n```sql\nsubscription_labels.key = 'foo' and subscription_labels.value = 'bar'\n```\n\nIf the parameter isn't provided, or if the value is empty, then\nall the accounts that the user has permission to see will be\nreturned."
+          "description": "Filter in the collection search language (STD-API-02) over name, sandbox, workspace, host and gateway, for example `name ilike '%web%' or host = 'h.example'`. An invalid value is rejected with 400 naming search."
         },
         {
           "name": "orderBy",
@@ -13340,7 +13340,7 @@
           "style": "form",
           "explode": true,
           "type": "string",
-          "description": "Specifies the order by criteria. The syntax of this parameter is\nsimilar to the syntax of the _order by_ clause of an SQL statement,\nbut using the names of the json attributes / column of the account.\nFor example, in order to retrieve all accounts ordered by username:\n\n```sql\nusername asc\n```\n\nOr in order to retrieve all accounts ordered by username _and_ first name:\n\n```sql\nusername asc, firstName asc\n```\n\nIf the parameter isn't provided, or if the value is empty, then\nthe gateway list defaults to newest-first ordering: creation time\ndescending with a stable secondary order by gateway identifier,\napplied before pagination so the first page holds the newest\naccessible gateways overall and equal creation timestamps are\ndeterministic across pages."
+          "description": "Comma-separated `\u003cfield\u003e asc` or `\u003cfield\u003e desc` terms over name, sandbox, access, host and gateway. The default is `gateway asc, name asc`; the gateway ID and service ID are always the final tiebreak."
         },
         {
           "name": "gateway",
@@ -13349,7 +13349,7 @@
           "style": "form",
           "explode": true,
           "type": "string",
-          "description": "Narrow the collection to one gateway, by name or ID"
+          "description": "Narrow the collection to one gateway, by name or ID (at most 256 characters)"
         }
       ],
       "response": {

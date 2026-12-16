@@ -1071,14 +1071,22 @@ API also returns a cutover review in `GET /gateways/{id}/services` and accepts
 (`sandbox-service-exposure.transitional.spec.md`, OSG-SVXT-02).
 
 The service collections SHALL follow STD-API-02: `page`, `size` (1 to 100,
-default 20), `orderBy`, and `search`, with a stable order that appends the
-service identifier as the final tiebreak. Searchable fields SHALL be service
-name, sandbox name, workspace, host and gateway name. Sortable fields SHALL be
-service name, sandbox name, access policy, host and gateway name. `GET
-/services` SHALL also accept a `gateway` filter by gateway name or ID. The API
-SHALL apply authorization before search, counts and pagination, and SHALL NOT
-return rows, counts or internal operation IDs for gateways the caller cannot
-manage. Request URLs SHALL stay under 2 KiB.
+default 20), `orderBy`, and `search` in the collection search language
+(comparisons joined by `and`/`or` with `=`, `!=`, `like`, `ilike`, `in` and
+`not in`). The searchable fields SHALL be `name` (service name), `sandbox`,
+`workspace`, `host` and `gateway` (gateway name). The sortable fields SHALL be
+`name`, `sandbox`, `access`, `host` and `gateway`. The default order SHALL be
+`gateway asc, name asc`, and every order SHALL append the gateway ID and the
+service identifier as the final tiebreak, compared byte-wise. `GET /services`
+SHALL also accept a `gateway` filter by gateway name or ID of at most 256
+characters. A request with an invalid `page`, `size`, `orderBy`, `search` or
+`gateway` value SHALL be rejected with `400` naming the parameter. The API SHALL
+compute search, order, pagination and `total` in the data store, not by loading
+every service of the scope into memory (STD-API-03). The API SHALL apply
+authorization before search, counts and pagination, and SHALL NOT return rows,
+counts or internal operation IDs for gateways the caller cannot manage. Request
+URLs SHALL stay under 2 KiB; the console and `hsctl` SHALL shorten a free-text
+search term rather than exceed it.
 
 The Gateway list and Gateway representation SHALL carry the read-only
 `can_manage_services` capability and the server-computed
@@ -1118,6 +1126,13 @@ console SHALL change together.
 - THEN the API SHALL compute `exposed_service_count` for the authorized gateways on that page in one batch
 - AND the console SHALL NOT request a service collection per row
 
+#### Scenario: OSG-SVCX-16.04 -- Search language and rejected parameters
+
+- GIVEN a gateway with services named `api` and `web` in sandboxes `alpha` and `beta`
+- WHEN the caller requests `GET /api/hypershell/v1/gateways/{id}/services?search=sandbox = 'alpha' and name ilike 'a%'`
+- THEN the response SHALL contain only the matching services and `total` SHALL count only them
+- AND a request with `orderBy=secret asc`, `size=101` or a `search` on an undeclared field SHALL be rejected with `400` whose message names the parameter
+
 ### Requirement: OSG-SVCX-17 -- Restart a Sandbox Whose Supervisor Lacks the Listener
 
 The controller SHALL report each sandbox in the managed default workspace whose
@@ -1130,6 +1145,12 @@ the image of the running supervisor (OSG-SVCX-03). An image-reference
 comparison alone SHALL NOT allow a restart. When equality cannot be proven, the
 sandbox SHALL be reported with the restart not allowed and the `unsupported`
 reason.
+
+`GET /gateways/{id}/services` SHALL return these sandboxes in
+`missing_listeners`, at most the first 100 ordered by sandbox name
+(STD-API-01). When more sandboxes need a restart, `missing_listeners_total`
+SHALL carry their full number and the console SHALL state how many are not
+listed.
 
 `POST /api/hypershell/v1/gateways/{id}/services/restart` SHALL take the
 sandbox name, the reviewed version and `confirm: true`. The API SHALL:
@@ -1196,6 +1217,13 @@ controller cannot protect the identity for a call, it SHALL block that restart.
 - WHEN its owner requests a restart
 - THEN the API SHALL respond `409` with the `unsupported` reason
 - AND no stop SHALL be dispatched
+
+#### Scenario: OSG-SVCX-17.05 -- Bounded list of sandboxes that need a restart
+
+- GIVEN a gateway with a fresh inventory and 120 sandboxes whose supervisor lacks the listener
+- WHEN the caller requests `GET /api/hypershell/v1/gateways/{id}/services`
+- THEN `missing_listeners` SHALL list the first 100 sandboxes by name
+- AND `missing_listeners_total` SHALL be 120
 
 ### Requirement: OSG-SVCX-18 -- Durable Cleanup
 

@@ -33,8 +33,10 @@ type ServiceRoutingCutoverReview struct {
 	Phase *string `json:"phase,omitempty"`
 	// Stable reason code the control plane reported for a blocked cutover, or for a switching cutover that stalled before or after the routing change (OSG-SVXT-02). Absent when the cutover is not blocked or stalled.
 	CutoverReason *string `json:"cutover_reason,omitempty"`
-	// Sandboxes whose supervisor lacks the application listener. Their services stay unreachable after the cutover until each sandbox is restarted (OSG-SVCX-17).
+	// Sandboxes whose supervisor lacks the application listener, at most the first 100 by name. Their services stay unreachable after the cutover until each sandbox is restarted (OSG-SVCX-17).
 	RestartRequired []string `json:"restart_required,omitempty"`
+	// Number of sandboxes that need a restart. Present only when restart_required lists the first 100 of more.
+	RestartRequiredTotal *int64 `json:"restart_required_total,omitempty"`
 }
 
 type _ServiceRoutingCutoverReview ServiceRoutingCutoverReview
@@ -259,6 +261,38 @@ func (o *ServiceRoutingCutoverReview) SetRestartRequired(v []string) {
 	o.RestartRequired = v
 }
 
+// GetRestartRequiredTotal returns the RestartRequiredTotal field value if set, zero value otherwise.
+func (o *ServiceRoutingCutoverReview) GetRestartRequiredTotal() int64 {
+	if o == nil || IsNil(o.RestartRequiredTotal) {
+		var ret int64
+		return ret
+	}
+	return *o.RestartRequiredTotal
+}
+
+// GetRestartRequiredTotalOk returns a tuple with the RestartRequiredTotal field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ServiceRoutingCutoverReview) GetRestartRequiredTotalOk() (*int64, bool) {
+	if o == nil || IsNil(o.RestartRequiredTotal) {
+		return nil, false
+	}
+	return o.RestartRequiredTotal, true
+}
+
+// HasRestartRequiredTotal returns a boolean if a field has been set.
+func (o *ServiceRoutingCutoverReview) HasRestartRequiredTotal() bool {
+	if o != nil && !IsNil(o.RestartRequiredTotal) {
+		return true
+	}
+
+	return false
+}
+
+// SetRestartRequiredTotal gets a reference to the given int64 and assigns it to the RestartRequiredTotal field.
+func (o *ServiceRoutingCutoverReview) SetRestartRequiredTotal(v int64) {
+	o.RestartRequiredTotal = &v
+}
+
 func (o ServiceRoutingCutoverReview) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -283,6 +317,9 @@ func (o ServiceRoutingCutoverReview) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.RestartRequired) {
 		toSerialize["restart_required"] = o.RestartRequired
+	}
+	if !IsNil(o.RestartRequiredTotal) {
+		toSerialize["restart_required_total"] = o.RestartRequiredTotal
 	}
 	return toSerialize, nil
 }

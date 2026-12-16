@@ -1,10 +1,12 @@
 package gateways_test
 
 import (
+	"fmt"
 	. "github.com/onsi/gomega"
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/api/openapi"
 	"github.com/openshift-online/hypershell/components/api-server/test"
+	"io"
 	"testing"
 	"time"
 )
@@ -221,4 +223,114 @@ func TestDisableExposureKeepsDispatchedRestart(t *testing.T) {
 		report.Result = nil
 		Expect(sync().Restart).To(BeNil(), "phase %s", phase)
 	}
+}
+
+// serviceHostID returns a distinct 16-character service ID for index i.
+func serviceHostID(prefix byte, i int) string {
+	const alphabet = "abcdefghijklmnopqrstuvwxyz234567"
+	id := []byte{prefix}
+	for n := 0; n < 15; n++ {
+		id = append(id, alphabet[i%32])
+		i /= 32
+	}
+	return string(id)
+}
+
+// Search, stable order, counts and paging of the service collections run in
+// the data store over the live services, with the shared search language;
+// missing_listeners lists at most 100 sandboxes and reports the total.
+// Verifies: OSG-SVCX-16.01, OSG-SVCX-16.04, OSG-SVCX-17.05, STD-API-01.02, STD-API-02.01, STD-API-03
+func TestServiceCollectionPagesInSQL(t *testing.T) {
+	h, client := test.RegisterIntegration(t)
+	ctx := h.NewAuthenticatedContext(h.NewRandAccount())
+	cp, cluster := newControlPlaneGatewayClient(t, h)
+	api := client.DefaultAPI
+	expires := time.Now().Add(time.Minute).Unix()
+	ids := map[string]string{}
+	for g, spec := range []struct {
+		name     string
+		prefix   byte
+		services int
+	}{{"collection-a", 'a', 100}, {"collection-b", 'b', 50}} {
+		created, err := cp.CreateGateway(t.Context(), &pb.CreateGatewayRequest{Name: spec.name, ClusterId: cluster})
+		Expect(err).NotTo(HaveOccurred())
+		ids[spec.name] = created.Gateway.Metadata.Id
+		report := &pb.SyncServicesRequest{Namespace: created.Gateway.Namespace, Domain: "apps.example.test", Connected: true, ExposureState: "enabled", ObservedExposureGeneration: 1}
+		for i := 0; i < spec.services; i++ {
+			report.Services = append(report.Services, &pb.SandboxService{Host: serviceHostID(spec.prefix, i) + "." + report.Domain, Workspace: "default",
+				Sandbox: fmt.Sprintf("box-%d-%03d", g, i), Name: fmt.Sprintf("svc-%03d", i), Version: "v1", ExpiresUnix: expires})
+		}
+		// An expired service is never listed or counted.
+		report.Services = append(report.Services, &pb.SandboxService{Host: serviceHostID(spec.prefix, 999) + "." + report.Domain, Workspace: "default", Sandbox: "expired", Name: "expired", Version: "v1", ExpiresUnix: time.Now().Add(-time.Minute).Unix()})
+		if g == 0 {
+			for i := 0; i < 120; i++ {
+				report.MissingListeners = append(report.MissingListeners, &pb.SupervisorRestart{Sandbox: fmt.Sprintf("old-%03d", 119-i), Version: "v"})
+			}
+		}
+		_, err = cp.SyncServices(t.Context(), report)
+		Expect(err).NotTo(HaveOccurred())
+	}
+
+	page, _, err := api.ListSandboxServices(ctx).Size(100).Page(2).OrderBy("name asc").Execute()
+	Expect(err).NotTo(HaveOccurred())
+	Expect(page.Total).To(BeEquivalentTo(150))
+	Expect(page.Items).To(HaveLen(50))
+	// name asc, then gateway ID and service ID as the stable tiebreak.
+	seen := map[string]bool{}
+	for i, item := range page.Items {
+		Expect(seen[item.Id]).To(BeFalse())
+		seen[item.Id] = true
+		if i > 0 {
+			prev := page.Items[i-1]
+			Expect(prev.Name <= item.Name).To(BeTrue(), "order broken at %d", i)
+			if prev.Name == item.Name {
+				Expect(prev.GatewayId <= item.GatewayId).To(BeTrue())
+			}
+		}
+	}
+	first, _, err := api.ListSandboxServices(ctx).Size(100).OrderBy("name asc").Execute()
+	Expect(err).NotTo(HaveOccurred())
+	for _, item := range first.Items {
+		Expect(seen[item.Id]).To(BeFalse(), "service %s on two pages", item.Id)
+	}
+
+	search, _, err := api.ListSandboxServices(ctx).Search("name ilike 'svc-04%' and gateway = 'collection-b'").Execute()
+	Expect(err).NotTo(HaveOccurred())
+	Expect(search.Total).To(BeEquivalentTo(10))
+	for _, item := range search.Items {
+		Expect(item.Gateway).To(Equal("collection-b"))
+	}
+	filtered, _, err := api.ListSandboxServices(ctx).Gateway(ids["collection-a"]).Size(1).Execute()
+	Expect(err).NotTo(HaveOccurred())
+	Expect(filtered.Total).To(BeEquivalentTo(100))
+	beyond, _, err := api.ListSandboxServices(ctx).Page(9).Execute()
+	Expect(err).NotTo(HaveOccurred())
+	Expect(beyond.Items).To(BeEmpty())
+	Expect(beyond.Total).To(BeEquivalentTo(150))
+
+	for search, param := range map[string]string{"svc": "search", "id = 'x'": "search"} {
+		_, resp, _ := api.ListSandboxServices(ctx).Search(search).Execute()
+		Expect(resp).NotTo(BeNil())
+		Expect(resp.StatusCode).To(Equal(400))
+		body, _ := io.ReadAll(resp.Body)
+		Expect(string(body)).To(ContainSubstring(param))
+	}
+	_, resp, _ := api.ListSandboxServices(ctx).Size(101).Execute()
+	Expect(resp.StatusCode).To(Equal(400))
+
+	one, _, err := api.GetGatewayServices(ctx, ids["collection-a"]).Search("sandbox = 'box-0-007'").Execute()
+	Expect(err).NotTo(HaveOccurred())
+	Expect(one.Total).To(BeEquivalentTo(1))
+	Expect(one.Items[0].Name).To(Equal("svc-007"))
+	Expect(one.MissingListeners).To(HaveLen(100))
+	Expect(one.MissingListeners[0].Sandbox).To(Equal("old-000"))
+	Expect(one.GetMissingListenersTotal()).To(BeEquivalentTo(120))
+
+	list, _, err := api.ListGateways(ctx).Search("name in ('collection-a', 'collection-b')").Execute()
+	Expect(err).NotTo(HaveOccurred())
+	counts := map[string]int32{}
+	for _, gw := range list.Items {
+		counts[gw.GetName()] = gw.GetExposedServiceCount()
+	}
+	Expect(counts).To(Equal(map[string]int32{"collection-a": 100, "collection-b": 50}))
 }

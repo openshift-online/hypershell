@@ -3,6 +3,7 @@ package gateways
 import (
 	"context"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -102,33 +103,43 @@ func TestExposureStateDerivation(t *testing.T) {
 	}
 }
 
-// Verifies: OSG-SVCX-16.01
-func TestServicePaging(t *testing.T) {
-	items := []serviceItem{}
-	for _, gw := range []string{"b", "a"} {
-		for _, id := range []string{"s3", "s1", "s2"} {
-			items = append(items, serviceItem{ID: id, GatewayID: gw, Gateway: "gw-" + gw, Name: "web", Sandbox: "box-" + id, Host: id + ".example"})
-		}
+// The service collections validate STD-API-02 parameters with the shared
+// search language and name the rejected parameter; search, order and paging
+// run in SQL (see TestServiceCollectionPagesInSQL).
+// Verifies: OSG-SVCX-16, STD-API-02.01
+func TestServiceQueryParameters(t *testing.T) {
+	q, svcErr := parseServiceQuery(httptest.NewRequest("GET", "/services?size=4&page=2&orderBy=name%20asc,host%20desc&gateway=gw-a", nil), true)
+	if svcErr != nil {
+		t.Fatalf("valid query rejected: %v", svcErr)
 	}
-	req := httptest.NewRequest("GET", "/services?size=4&page=2&orderBy=name%20asc", nil)
-	p, ok := parseServicePaging(req)
-	if !ok {
-		t.Fatal("valid paging rejected")
+	if q.Size != 4 || q.Offset() != 4 || len(q.OrderBy) != 2 || q.OrderBy[1].Field != "host" || !q.OrderBy[1].Desc || q.gateway != "gw-a" {
+		t.Fatalf("parsed %+v", q)
 	}
-	page, total := p.apply(items)
-	if total != 6 || len(page) != 2 || page[0].GatewayID != "b" || page[0].ID != "s2" || page[1].ID != "s3" {
-		t.Fatalf("unstable order or wrong page: total %d, %+v", total, page)
+	if q, _ = parseServiceQuery(httptest.NewRequest("GET", "/services", nil), true); q.Size != 20 || len(q.OrderBy) != 2 || q.OrderBy[0].Field != "gateway" || q.OrderBy[1].Field != "name" {
+		t.Fatalf("defaults %+v", q)
 	}
-	p, _ = parseServicePaging(httptest.NewRequest("GET", "/services?search=BOX-S1&gateway=gw-a", nil))
-	if page, total = p.apply(items); total != 1 || page[0].GatewayID != "a" || page[0].ID != "s1" {
-		t.Fatalf("search and gateway filter: total %d, %+v", total, page)
+	if q, _ = parseServiceQuery(httptest.NewRequest("GET", "/gateways/g/services?gateway=other", nil), false); q.gateway != "" {
+		t.Fatal("the per-gateway collection took a gateway filter")
 	}
-	if p, _ = parseServicePaging(httptest.NewRequest("GET", "/services", nil)); p.size != 20 {
-		t.Fatalf("default size %d", p.size)
+	search := url.QueryEscape("name ilike '%web%' or (sandbox = 'demo' and workspace in ('default'))")
+	if q, svcErr = parseServiceQuery(httptest.NewRequest("GET", "/services?search="+search, nil), true); svcErr != nil || len(q.Search.Terms()) != 3 {
+		t.Fatalf("search language rejected: %v", svcErr)
 	}
-	for _, q := range []string{"size=0", "size=101", "page=0", "orderBy=secret%20asc", "orderBy=name%20up", "search=" + strings.Repeat("x", 2100)} {
-		if _, ok := parseServicePaging(httptest.NewRequest("GET", "/services?"+q, nil)); ok {
-			t.Errorf("%s accepted", q)
+	for query, param := range map[string]string{
+		"size=0":                                "size",
+		"size=101":                              "size",
+		"page=0":                                "page",
+		"orderBy=secret%20asc":                  "orderBy",
+		"orderBy=workspace%20asc":               "orderBy",
+		"orderBy=name%20up":                     "orderBy",
+		"search=BOX-S1":                         "search",
+		"search=" + url.QueryEscape("id = 'x'"): "search",
+		"gateway=" + strings.Repeat("g", 257):   "gateway",
+		"search=" + strings.Repeat("x", 2100):   "query string",
+	} {
+		_, svcErr := parseServiceQuery(httptest.NewRequest("GET", "/services?"+query, nil), true)
+		if svcErr == nil || !strings.Contains(svcErr.Reason, param) {
+			t.Errorf("%s: got %v, want a 400 naming %s", query, svcErr, param)
 		}
 	}
 }

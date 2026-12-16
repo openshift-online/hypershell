@@ -181,6 +181,19 @@ func accessLabel(policy string) string {
 	return policy
 }
 
+// serviceSearch narrows the collection to one service in the collection
+// search language (OSG-SVCX-16, STD-API-02): an exact hostname, or the
+// hostname prefix of a service ID. Quotes are doubled and LIKE wildcards
+// escaped, so the value matches only literally.
+func serviceSearch(value string) string {
+	quoted := strings.ReplaceAll(value, "'", "''")
+	if strings.Contains(value, ".") {
+		return "host = '" + quoted + "'"
+	}
+	literal := strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(quoted)
+	return "host like '" + literal + ".%'"
+}
+
 // listAllServices reads every page of the caller's authorized services,
 // filtered by gateway on the server (OSG-SVCX-16).
 func listAllServices(conn *connection.Connection, gateway, search string) ([]service, error) {
@@ -188,7 +201,7 @@ func listAllServices(conn *connection.Connection, gateway, search string) ([]ser
 	for page := 1; ; page++ {
 		query := url.Values{"page": {fmt.Sprint(page)}, "size": {"100"}, "orderBy": {"gateway asc,name asc"}}
 		if search != "" {
-			query.Set("search", search)
+			query.Set("search", serviceSearch(search))
 		}
 		if gateway != "" {
 			query.Set("gateway", gateway)

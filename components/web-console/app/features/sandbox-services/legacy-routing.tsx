@@ -361,7 +361,27 @@ export function LegacyRoutingPanel({
       window.clearTimeout(timer);
     };
   }, [focusPanel, reviewed]);
+  // At most the first 100 names; the total counts all of them (OSG-SVXT-02).
   const restart = review.restart_required ?? [];
+  const restartTotal = Math.max(
+    review.restart_required_total ?? 0,
+    restart.length,
+  );
+  const restartNames =
+    restartTotal > restart.length
+      ? [
+          ...restart,
+          intl.formatMessage(
+            {
+              id: "services.cutover.restartMore",
+              description:
+                "Cutover panel, the number of further sandboxes that need a restart and are not named",
+              defaultMessage: "{count, plural, one {# more} other {# more}}",
+            },
+            { count: restartTotal - restart.length },
+          ),
+        ]
+      : restart;
   const affected = review.affected_services;
   const close = () => {
     setReviewed(undefined);
@@ -387,8 +407,8 @@ export function LegacyRoutingPanel({
             description="Cutover panel, sandboxes that need a restart after the cutover"
             defaultMessage="{count, plural, one {# sandbox needs a restart after the cutover before its services can be reached: {names}.} other {# sandboxes need a restart after the cutover before their services can be reached: {names}.}}"
             values={{
-              count: restart.length,
-              names: intl.formatList(restart, { type: "conjunction" }),
+              count: restartTotal,
+              names: intl.formatList(restartNames, { type: "conjunction" }),
             }}
           />
         </p>
@@ -626,7 +646,7 @@ export function LegacyRoutingPanel({
                       id="services.cutover.restartTitle"
                       description="Cutover confirmation, sandboxes that need a restart after the cutover"
                       defaultMessage="{count, plural, one {# sandbox needs a restart after the cutover} other {# sandboxes need a restart after the cutover}}"
-                      values={{ count: restart.length }}
+                      values={{ count: restartTotal }}
                     />
                   }
                 >
@@ -636,11 +656,11 @@ export function LegacyRoutingPanel({
                         id="services.cutover.restartBody"
                         description="Cutover confirmation, services of sandboxes without the service listener"
                         defaultMessage="{count, plural, one {Its supervisor started without the service listener. Its services stay unreachable until it is restarted after the cutover completes.} other {Their supervisors started without the service listener. Their services stay unreachable until each one is restarted after the cutover completes.}}"
-                        values={{ count: restart.length }}
+                        values={{ count: restartTotal }}
                       />
                     </p>
                     <ul>
-                      {restart.map((name) => (
+                      {restartNames.map((name) => (
                         <li key={name} style={{ overflowWrap: "anywhere" }}>
                           {name}
                         </li>

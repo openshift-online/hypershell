@@ -2,6 +2,7 @@ package gateways
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -135,12 +136,12 @@ func TestCutoverReview(t *testing.T) {
 	rec := inventoryRecord{Routing: &legacy, State: &state, Reason: &reason, Enabled: &on, Seen: &now, Connected: &on, GatewayObservedGeneration: 3}
 	items := []serviceItem{{ID: "a", Version: "1", LegacyURL: "https://gw.example/a", Expires: 1}}
 	missing := []supervisor{{Sandbox: "b", Version: "x"}}
-	review := rec.cutoverReview(items, missing)
+	review := rec.cutoverReview(reviewInputOf(items, missing))
 	if !review.Allowed || review.Reason != reasonCutoverAvailable || review.AffectedServices != 1 || len(review.RestartRequired) != 1 || review.RestartRequired[0] != "b" || len(review.Version) != 32 {
 		t.Fatalf("review = %+v", review)
 	}
 	items[0].Expires = 2
-	if rec.cutoverReview(items, missing).Version != review.Version {
+	if rec.cutoverReview(reviewInputOf(items, missing)).Version != review.Version {
 		t.Fatal("lease expiry changed the review version")
 	}
 	for name, change := range map[string]func(r *inventoryRecord, i *[]serviceItem){
@@ -151,7 +152,7 @@ func TestCutoverReview(t *testing.T) {
 	} {
 		r, i := rec, append([]serviceItem(nil), items...)
 		change(&r, &i)
-		if r.cutoverReview(i, missing).Version == review.Version {
+		if r.cutoverReview(reviewInputOf(i, missing)).Version == review.Version {
 			t.Fatalf("%s did not change the review version", name)
 		}
 	}
@@ -162,7 +163,7 @@ func TestCutoverReview(t *testing.T) {
 		reasonInventoryStale:   {Routing: &legacy, State: &state, Reason: &reason, Seen: &stale, Connected: &on},
 		blockedReason:          {Routing: &legacy, State: &state, Reason: &blockedReason, Seen: &now, Connected: &on},
 	} {
-		if got := r.cutoverReview(nil, nil); got.Allowed || got.Reason != want {
+		if got := r.cutoverReview(reviewInput{}); got.Allowed || got.Reason != want {
 			t.Fatalf("want %s, got %+v", want, got)
 		}
 	}
@@ -175,8 +176,43 @@ func TestCutoverReview(t *testing.T) {
 		}
 		r := rec
 		r.CutoverPhase, r.CutoverReason = &p, &cr
-		if got := r.cutoverReview(nil, nil); got.CutoverReason != wantReason || got.Phase != phase {
+		if got := r.cutoverReview(reviewInput{}); got.CutoverReason != wantReason || got.Phase != phase {
 			t.Fatalf("phase %s: review %+v, want cutover_reason %q", phase, got, wantReason)
 		}
+	}
+}
+
+// reviewInputOf builds the review input the data store computes, with the
+// same row format and digest as loadReviewInput.
+func reviewInputOf(items []serviceItem, missing []supervisor) reviewInput {
+	rows := []string{}
+	for _, s := range items {
+		rows = append(rows, "s"+reviewFieldSeparator+s.ID+reviewFieldSeparator+s.Version+reviewFieldSeparator+s.LegacyURL)
+	}
+	in := reviewInput{Affected: int64(len(items)), RestartTotal: int64(len(missing))}
+	for _, s := range missing {
+		rows = append(rows, "m"+reviewFieldSeparator+s.Sandbox+reviewFieldSeparator+s.Version)
+		in.Restart = append(in.Restart, s.Sandbox)
+	}
+	in.Digest = digestReviewRows(rows)
+	return in
+}
+
+// The review lists at most the first 100 sandboxes that need a restart and
+// reports the full number only when the list is cut (STD-API-01).
+// Verifies: OSG-SVXT-02.03
+func TestCutoverReviewBoundsRestartRequired(t *testing.T) {
+	legacy := serviceRoutingLegacy
+	rec := inventoryRecord{Routing: &legacy}
+	names := make([]string, maxListedSupervisors)
+	for i := range names {
+		names[i] = fmt.Sprintf("box-%03d", i)
+	}
+	review := rec.cutoverReview(reviewInput{Restart: names, RestartTotal: 250})
+	if len(review.RestartRequired) != maxListedSupervisors || review.RestartRequiredTotal != 250 {
+		t.Fatalf("restart_required %d, total %d", len(review.RestartRequired), review.RestartRequiredTotal)
+	}
+	if got := rec.cutoverReview(reviewInput{Restart: names[:2], RestartTotal: 2}); got.RestartRequiredTotal != 0 {
+		t.Fatalf("total set for a complete list: %d", got.RestartRequiredTotal)
 	}
 }

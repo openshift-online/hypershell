@@ -27,14 +27,17 @@ type SandboxServiceInventory struct {
 	// Stable reason code for state.
 	Reason *string `json:"reason,omitempty"`
 	// True while observed_service_exposure_generation is behind service_exposure_generation.
-	Pending          bool                         `json:"pending"`
-	MissingListeners []ServiceSupervisor          `json:"missing_listeners,omitempty"`
-	Restart          *ServiceSupervisor           `json:"restart,omitempty"`
-	Cutover          *ServiceRoutingCutoverReview `json:"cutover,omitempty"`
-	Page             int32                        `json:"page"`
-	Size             int32                        `json:"size"`
-	Total            int32                        `json:"total"`
-	Items            []SandboxService             `json:"items"`
+	Pending bool `json:"pending"`
+	// Sandboxes whose ready supervisor lacks the application listener, at most the first 100 by name (OSG-SVCX-17).
+	MissingListeners []ServiceSupervisor `json:"missing_listeners,omitempty"`
+	// Number of sandboxes whose supervisor lacks the listener. Present only when missing_listeners lists the first 100 of more.
+	MissingListenersTotal *int64                       `json:"missing_listeners_total,omitempty"`
+	Restart               *ServiceSupervisor           `json:"restart,omitempty"`
+	Cutover               *ServiceRoutingCutoverReview `json:"cutover,omitempty"`
+	Page                  int32                        `json:"page"`
+	Size                  int32                        `json:"size"`
+	Total                 int32                        `json:"total"`
+	Items                 []SandboxService             `json:"items"`
 }
 
 type _SandboxServiceInventory SandboxServiceInventory
@@ -217,6 +220,38 @@ func (o *SandboxServiceInventory) SetMissingListeners(v []ServiceSupervisor) {
 	o.MissingListeners = v
 }
 
+// GetMissingListenersTotal returns the MissingListenersTotal field value if set, zero value otherwise.
+func (o *SandboxServiceInventory) GetMissingListenersTotal() int64 {
+	if o == nil || IsNil(o.MissingListenersTotal) {
+		var ret int64
+		return ret
+	}
+	return *o.MissingListenersTotal
+}
+
+// GetMissingListenersTotalOk returns a tuple with the MissingListenersTotal field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *SandboxServiceInventory) GetMissingListenersTotalOk() (*int64, bool) {
+	if o == nil || IsNil(o.MissingListenersTotal) {
+		return nil, false
+	}
+	return o.MissingListenersTotal, true
+}
+
+// HasMissingListenersTotal returns a boolean if a field has been set.
+func (o *SandboxServiceInventory) HasMissingListenersTotal() bool {
+	if o != nil && !IsNil(o.MissingListenersTotal) {
+		return true
+	}
+
+	return false
+}
+
+// SetMissingListenersTotal gets a reference to the given int64 and assigns it to the MissingListenersTotal field.
+func (o *SandboxServiceInventory) SetMissingListenersTotal(v int64) {
+	o.MissingListenersTotal = &v
+}
+
 // GetRestart returns the Restart field value if set, zero value otherwise.
 func (o *SandboxServiceInventory) GetRestart() ServiceSupervisor {
 	if o == nil || IsNil(o.Restart) {
@@ -397,6 +432,9 @@ func (o SandboxServiceInventory) ToMap() (map[string]interface{}, error) {
 	toSerialize["pending"] = o.Pending
 	if !IsNil(o.MissingListeners) {
 		toSerialize["missing_listeners"] = o.MissingListeners
+	}
+	if !IsNil(o.MissingListenersTotal) {
+		toSerialize["missing_listeners_total"] = o.MissingListenersTotal
 	}
 	if !IsNil(o.Restart) {
 		toSerialize["restart"] = o.Restart

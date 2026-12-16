@@ -6686,13 +6686,13 @@ func (r ApiGetGatewayServicesRequest) Size(size int32) ApiGetGatewayServicesRequ
 	return r
 }
 
-// Specifies the search criteria
+// Filter in the collection search language (STD-API-02) over name, sandbox, workspace, host and gateway, for example &#x60;name ilike &#39;%web%&#39; or host &#x3D; &#39;h.example&#39;&#x60;. An invalid value is rejected with 400 naming search.
 func (r ApiGetGatewayServicesRequest) Search(search string) ApiGetGatewayServicesRequest {
 	r.search = &search
 	return r
 }
 
-// Specifies the order by criteria
+// Comma-separated &#x60;&lt;field&gt; asc&#x60; or &#x60;&lt;field&gt; desc&#x60; terms over name, sandbox, access, host and gateway. The default is &#x60;gateway asc, name asc&#x60;; the gateway ID and service ID are always the final tiebreak.
 func (r ApiGetGatewayServicesRequest) OrderBy(orderBy string) ApiGetGatewayServicesRequest {
 	r.orderBy = &orderBy
 	return r
@@ -6753,10 +6753,10 @@ func (a *DefaultAPIService) GetGatewayServicesExecute(r ApiGetGatewayServicesReq
 		r.size = &defaultValue
 	}
 	if r.search != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "search", r.search, "form", "")
+		parameterAddToHeaderOrQuery(localVarQueryParams, "search", r.search, "", "")
 	}
 	if r.orderBy != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "orderBy", r.orderBy, "form", "")
+		parameterAddToHeaderOrQuery(localVarQueryParams, "orderBy", r.orderBy, "", "")
 	}
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}
@@ -6796,6 +6796,17 @@ func (a *DefaultAPIService) GetGatewayServicesExecute(r ApiGetGatewayServicesReq
 		newErr := &GenericOpenAPIError{
 			body:  localVarBody,
 			error: localVarHTTPResponse.Status,
+		}
+		if localVarHTTPResponse.StatusCode == 400 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 403 {
 			var v Error
@@ -12765,19 +12776,19 @@ func (r ApiListSandboxServicesRequest) Size(size int32) ApiListSandboxServicesRe
 	return r
 }
 
-// Specifies the search criteria
+// Filter in the collection search language (STD-API-02) over name, sandbox, workspace, host and gateway, for example &#x60;name ilike &#39;%web%&#39; or host &#x3D; &#39;h.example&#39;&#x60;. An invalid value is rejected with 400 naming search.
 func (r ApiListSandboxServicesRequest) Search(search string) ApiListSandboxServicesRequest {
 	r.search = &search
 	return r
 }
 
-// Specifies the order by criteria
+// Comma-separated &#x60;&lt;field&gt; asc&#x60; or &#x60;&lt;field&gt; desc&#x60; terms over name, sandbox, access, host and gateway. The default is &#x60;gateway asc, name asc&#x60;; the gateway ID and service ID are always the final tiebreak.
 func (r ApiListSandboxServicesRequest) OrderBy(orderBy string) ApiListSandboxServicesRequest {
 	r.orderBy = &orderBy
 	return r
 }
 
-// Narrow the collection to one gateway, by name or ID
+// Narrow the collection to one gateway, by name or ID (at most 256 characters)
 func (r ApiListSandboxServicesRequest) Gateway(gateway string) ApiListSandboxServicesRequest {
 	r.gateway = &gateway
 	return r
@@ -12835,10 +12846,10 @@ func (a *DefaultAPIService) ListSandboxServicesExecute(r ApiListSandboxServicesR
 		r.size = &defaultValue
 	}
 	if r.search != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "search", r.search, "form", "")
+		parameterAddToHeaderOrQuery(localVarQueryParams, "search", r.search, "", "")
 	}
 	if r.orderBy != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "orderBy", r.orderBy, "form", "")
+		parameterAddToHeaderOrQuery(localVarQueryParams, "orderBy", r.orderBy, "", "")
 	}
 	if r.gateway != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "gateway", r.gateway, "", "")

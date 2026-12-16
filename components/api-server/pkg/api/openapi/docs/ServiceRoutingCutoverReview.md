@@ -10,7 +10,8 @@ Name | Type | Description | Notes
 **AffectedServices** | **int32** | Number of discovered services whose gateway-mediated URL stops working. |
 **Phase** | Pointer to **string** | Current cutover phase, when one was requested. | [optional]
 **CutoverReason** | Pointer to **string** | Stable reason code the control plane reported for a blocked cutover, or for a switching cutover that stalled before or after the routing change (OSG-SVXT-02). Absent when the cutover is not blocked or stalled. | [optional]
-**RestartRequired** | Pointer to **[]string** | Sandboxes whose supervisor lacks the application listener. Their services stay unreachable after the cutover until each sandbox is restarted (OSG-SVCX-17). | [optional]
+**RestartRequired** | Pointer to **[]string** | Sandboxes whose supervisor lacks the application listener, at most the first 100 by name. Their services stay unreachable after the cutover until each sandbox is restarted (OSG-SVCX-17). | [optional]
+**RestartRequiredTotal** | Pointer to **int64** | Number of sandboxes that need a restart. Present only when restart_required lists the first 100 of more. | [optional]
 
 ## Methods
 
@@ -190,6 +191,31 @@ SetRestartRequired sets RestartRequired field to given value.
 `func (o *ServiceRoutingCutoverReview) HasRestartRequired() bool`
 
 HasRestartRequired returns a boolean if a field has been set.
+
+### GetRestartRequiredTotal
+
+`func (o *ServiceRoutingCutoverReview) GetRestartRequiredTotal() int64`
+
+GetRestartRequiredTotal returns the RestartRequiredTotal field if non-nil, zero value otherwise.
+
+### GetRestartRequiredTotalOk
+
+`func (o *ServiceRoutingCutoverReview) GetRestartRequiredTotalOk() (*int64, bool)`
+
+GetRestartRequiredTotalOk returns a tuple with the RestartRequiredTotal field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetRestartRequiredTotal
+
+`func (o *ServiceRoutingCutoverReview) SetRestartRequiredTotal(v int64)`
+
+SetRestartRequiredTotal sets RestartRequiredTotal field to given value.
+
+### HasRestartRequiredTotal
+
+`func (o *ServiceRoutingCutoverReview) HasRestartRequiredTotal() bool`
+
+HasRestartRequiredTotal returns a boolean if a field has been set.
 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)

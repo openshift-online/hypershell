@@ -6,6 +6,7 @@ import {
   createPolicyTransportFor,
   gatewayObservability,
 } from "./gateway-composition";
+import { serviceSearchExpression } from "./service-search";
 
 export const sandboxServiceObservability = createSandboxServiceObservability();
 
@@ -82,7 +83,9 @@ const cutoverReview = z.object({
   phase: z.enum(cutoverPhases).optional(),
   // The controller's reason for a blocked or stalled cutover.
   cutover_reason: reasonCode.optional(),
-  restart_required: z.array(z.string()).optional(),
+  // At most the first 100 names; the total is set when the list is cut.
+  restart_required: z.array(z.string()).max(100).optional(),
+  restart_required_total: z.number().int().min(0).optional(),
 });
 export type CutoverReview = z.infer<typeof cutoverReview>;
 const cutoverResult = z.object({
@@ -90,7 +93,9 @@ const cutoverResult = z.object({
   phase: z.enum(cutoverPhases),
 });
 const snapshot = z.object({
-  missing_listeners: z.array(target).optional(),
+  // At most the first 100 sandboxes; the total is set when the list is cut.
+  missing_listeners: z.array(target).max(100).optional(),
+  missing_listeners_total: z.number().int().min(0).optional(),
   restart: restartStatus.optional(),
   exposure_enabled: z.boolean().nullable().optional(),
   state: z.enum(exposureStates),
@@ -149,7 +154,7 @@ export function serviceOperations(gatewayId: string) {
       size: String(Math.min(100, Math.max(1, request.size))),
       orderBy: request.orderBy + " " + request.direction,
     });
-    const search = request.search.trim().slice(0, 256);
+    const search = serviceSearchExpression(request.search);
     if (search) query.set("search", search);
     const result = await workflow.run(
       "list",

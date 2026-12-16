@@ -271,11 +271,27 @@ paths:
           default: 20
           minimum: 1
           maximum: 100
-      - $ref: '#/components/parameters/search'
-      - $ref: '#/components/parameters/orderBy'
+      - name: search
+        in: query
+        description: >-
+          Filter in the collection search language (STD-API-02) over name, sandbox,
+          workspace, host and gateway, for example `name ilike '%web%' or host = 'h.example'`.
+          An invalid value is rejected with 400 naming search.
+        required: false
+        schema:
+          type: string
+      - name: orderBy
+        in: query
+        description: >-
+          Comma-separated `<field> asc` or `<field> desc` terms over name, sandbox, access,
+          host and gateway. The default is `gateway asc, name asc`; the gateway ID and service
+          ID are always the final tiebreak.
+        required: false
+        schema:
+          type: string
       - name: gateway
         in: query
-        description: Narrow the collection to one gateway, by name or ID
+        description: Narrow the collection to one gateway, by name or ID (at most 256 characters)
         required: false
         schema:
           type: string
@@ -287,7 +303,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/SandboxServiceList'
         '400':
-          description: Invalid page, size, search or order
+          description: Invalid page, size, search, orderBy or gateway; the message names the parameter
           content:
             application/json:
               schema:
@@ -310,8 +326,24 @@ paths:
           default: 20
           minimum: 1
           maximum: 100
-      - $ref: '#/components/parameters/search'
-      - $ref: '#/components/parameters/orderBy'
+      - name: search
+        in: query
+        description: >-
+          Filter in the collection search language (STD-API-02) over name, sandbox,
+          workspace, host and gateway, for example `name ilike '%web%' or host = 'h.example'`.
+          An invalid value is rejected with 400 naming search.
+        required: false
+        schema:
+          type: string
+      - name: orderBy
+        in: query
+        description: >-
+          Comma-separated `<field> asc` or `<field> desc` terms over name, sandbox, access,
+          host and gateway. The default is `gateway asc, name asc`; the gateway ID and service
+          ID are always the final tiebreak.
+        required: false
+        schema:
+          type: string
       responses:
         '200':
           description: Exposure state and paged service inventory
@@ -319,6 +351,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SandboxServiceInventory'
+        '400':
+          description: Invalid page, size, search or orderBy; the message names the parameter
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
         '403':
           description: Gateway owner or gateway administrator required
           content:
@@ -969,11 +1007,19 @@ components:
             Absent when the cutover is not blocked or stalled.
         restart_required:
           type: array
+          maxItems: 100
           description: >-
-            Sandboxes whose supervisor lacks the application listener. Their services stay
-            unreachable after the cutover until each sandbox is restarted (OSG-SVCX-17).
+            Sandboxes whose supervisor lacks the application listener, at most the first 100
+            by name. Their services stay unreachable after the cutover until each sandbox is
+            restarted (OSG-SVCX-17).
           items:
             type: string
+        restart_required_total:
+          type: integer
+          format: int64
+          description: >-
+            Number of sandboxes that need a restart. Present only when restart_required lists
+            the first 100 of more.
     ServiceRoutingCutoverRequest:
       type: object
       required: [version, confirm]
@@ -1018,8 +1064,18 @@ components:
           description: True while observed_service_exposure_generation is behind service_exposure_generation.
         missing_listeners:
           type: array
+          maxItems: 100
+          description: >-
+            Sandboxes whose ready supervisor lacks the application listener, at most the first
+            100 by name (OSG-SVCX-17).
           items:
             $ref: '#/components/schemas/ServiceSupervisor'
+        missing_listeners_total:
+          type: integer
+          format: int64
+          description: >-
+            Number of sandboxes whose supervisor lacks the listener. Present only when
+            missing_listeners lists the first 100 of more.
         restart:
           $ref: '#/components/schemas/ServiceSupervisor'
         cutover:

@@ -8,12 +8,12 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gorilla/mux"
+	"github.com/lib/pq"
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
@@ -274,116 +274,25 @@ func serviceError(w http.ResponseWriter, code int, reason, message string) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"kind": "Error", "code": reason, "reason": message})
 }
 
-type servicePaging struct {
-	page, size     int
-	search, filter string
-	order          []string
-}
-
-var serviceSortFields = map[string]func(serviceItem) string{
-	"name":    func(s serviceItem) string { return s.Name },
-	"sandbox": func(s serviceItem) string { return s.Sandbox },
-	"access":  func(s serviceItem) string { return s.Access },
-	"host":    func(s serviceItem) string { return s.Host },
-	"gateway": func(s serviceItem) string { return s.Gateway },
-}
-
-// parseServicePaging reads STD-API-02 parameters: page, size (1-100, default
-// 20), orderBy and search.
-func parseServicePaging(r *http.Request) (servicePaging, bool) {
-	q := r.URL.Query()
-	p := servicePaging{page: 1, size: defaultServicePage, search: strings.ToLower(strings.TrimSpace(q.Get("search"))), filter: q.Get("gateway")}
-	if len(r.URL.RawQuery) > 2048 || len(p.search) > 256 {
-		return p, false
-	}
-	var err error
-	if v := q.Get("page"); v != "" {
-		if p.page, err = strconv.Atoi(v); err != nil || p.page < 1 {
-			return p, false
-		}
-	}
-	if v := q.Get("size"); v != "" {
-		if p.size, err = strconv.Atoi(v); err != nil || p.size < 1 || p.size > maxServicePage {
-			return p, false
-		}
-	}
-	for _, term := range strings.Split(q.Get("orderBy"), ",") {
-		parts := strings.Fields(term)
-		if len(parts) == 0 {
-			continue
-		}
-		if _, ok := serviceSortFields[parts[0]]; !ok || len(parts) > 2 || (len(parts) == 2 && parts[1] != "asc" && parts[1] != "desc") {
-			return p, false
-		}
-		p.order = append(p.order, strings.Join(parts, " "))
-	}
-	if len(p.order) == 0 {
-		p.order = []string{"gateway asc", "name asc"}
-	}
-	return p, true
-}
-
-// apply filters, orders by the requested fields with the service ID as the
-// final tiebreak, and returns one page and the total.
-func (p servicePaging) apply(items []serviceItem) ([]serviceItem, int) {
-	out := items[:0:0]
-	for _, s := range items {
-		if p.filter != "" && s.Gateway != p.filter && s.GatewayID != p.filter {
-			continue
-		}
-		if p.search != "" && !strings.Contains(strings.ToLower(strings.Join([]string{s.Name, s.Sandbox, s.Workspace, s.Host, s.Gateway}, "\x00")), p.search) {
-			continue
-		}
-		out = append(out, s)
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		for _, term := range p.order {
-			parts := strings.Fields(term)
-			get := serviceSortFields[parts[0]]
-			a, b := get(out[i]), get(out[j])
-			if a == b {
-				continue
-			}
-			if len(parts) == 2 && parts[1] == "desc" {
-				return a > b
-			}
-			return a < b
-		}
-		if out[i].GatewayID != out[j].GatewayID {
-			return out[i].GatewayID < out[j].GatewayID
-		}
-		return out[i].ID < out[j].ID
-	})
-	total := len(out)
-	start := (p.page - 1) * p.size
-	if start >= total {
-		return []serviceItem{}, total
-	}
-	end := start + p.size
-	if end > total {
-		end = total
-	}
-	return out[start:end], total
-}
-
 type inventoryRecord struct {
-	ID, Name             string
-	Mode                 *string
-	Enabled              *bool
-	State                *string
-	Reason               *string
-	ExposureGeneration   int64
-	ObservedGeneration   int64
-	Supervisors, Restart string
-	Seen                 *time.Time
-	Connected            *bool
-	Items                *string
+	ID, Name           string
+	Mode               *string
+	Enabled            *bool
+	State              *string
+	Reason             *string
+	ExposureGeneration int64
+	ObservedGeneration int64
+	Restart            string
+	Seen               *time.Time
+	Connected          *bool
 	// Routing record, cutover and deployed configuration (OSG-SVXT-01, 02).
 	Routing                   *string
 	CutoverPhase              *string
 	CutoverReason             *string
 	GatewayObservedGeneration int64
 	DeployedBundle            *string
+	// Live is the number of unexpired services, set only by serviceCounts.
+	Live int64
 }
 
 func (rec inventoryRecord) gateway() Gateway {
@@ -395,34 +304,7 @@ func (rec inventoryRecord) fresh() bool {
 	return rec.Seen != nil && time.Since(*rec.Seen) <= heartbeatTTL && rec.Connected != nil && *rec.Connected
 }
 
-// liveItems returns unexpired services from a fresh, enabled inventory, or
-// from a legacy gateway's gateway-mediated routes. legacy_url leaves the API
-// only while the routing record is legacy (OSG-SVXT-01).
-func (rec inventoryRecord) liveItems() ([]serviceItem, error) {
-	g := rec.gateway()
-	state := g.exposureState()
-	if !rec.fresh() || (state != "enabled" && state != exposureLegacyRouting) || rec.Items == nil {
-		return nil, nil
-	}
-	var items []serviceItem
-	if err := json.Unmarshal([]byte(*rec.Items), &items); err != nil {
-		return nil, err
-	}
-	now := time.Now().Unix()
-	live := items[:0]
-	legacy := derefString(rec.Routing) == serviceRoutingLegacy
-	for _, item := range items {
-		if item.Expires > now {
-			if !legacy {
-				item.LegacyURL = ""
-			}
-			live = append(live, item)
-		}
-	}
-	return live, nil
-}
-
-const inventorySelect = "g.id, g.name, g.workspace_mode AS mode, g.service_discovery_enabled AS enabled, g.service_exposure_state AS state, g.service_exposure_reason AS reason, g.service_exposure_generation AS exposure_generation, g.observed_service_exposure_generation AS observed_generation, s.seen, s.connected, s.items, COALESCE(s.supervisors,'[]') AS supervisors, COALESCE(s.restart,'{}') AS restart, g.gateway_service_routing AS routing, g.service_routing_cutover_phase AS cutover_phase, g.service_routing_cutover_reason AS cutover_reason, g.observed_generation AS gateway_observed_generation, g.deployed_bundle"
+const inventorySelect = "g.id, g.name, g.workspace_mode AS mode, g.service_discovery_enabled AS enabled, g.service_exposure_state AS state, g.service_exposure_reason AS reason, g.service_exposure_generation AS exposure_generation, g.observed_service_exposure_generation AS observed_generation, s.seen, s.connected, COALESCE(s.restart,'{}') AS restart, g.gateway_service_routing AS routing, g.service_routing_cutover_phase AS cutover_phase, g.service_routing_cutover_reason AS cutover_reason, g.observed_generation AS gateway_observed_generation, g.deployed_bundle"
 
 func (h *gatewayHandler) services(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -471,24 +353,23 @@ func (h *gatewayHandler) services(w http.ResponseWriter, r *http.Request) {
 		changePolicy(w, r, conn, id, mux.Vars(r)["service_id"])
 		return
 	}
-	items, err := rec.liveItems()
-	if err != nil {
-		serviceError(w, http.StatusServiceUnavailable, "inventory_unavailable", "The service inventory could not be read. Retry later.")
-		return
-	}
 	if serviceID := mux.Vars(r)["service_id"]; serviceID != "" {
-		for _, item := range items {
-			if item.ID == serviceID {
-				_ = json.NewEncoder(w).Encode(item)
-				return
-			}
+		item, err := findService(conn, id, serviceID)
+		if err != nil {
+			slog.ErrorContext(ctx, "Read sandbox service failed", "gateway_id", id, "error", err)
+			serviceError(w, http.StatusServiceUnavailable, "inventory_unavailable", "The service inventory could not be read. Retry later.")
+			return
 		}
-		serviceError(w, http.StatusNotFound, "service_not_found", "The service is not in the current inventory. Refresh the inventory.")
+		if item == nil {
+			serviceError(w, http.StatusNotFound, "service_not_found", "The service is not in the current inventory. Refresh the inventory.")
+			return
+		}
+		_ = json.NewEncoder(w).Encode(item)
 		return
 	}
-	paging, ok := parseServicePaging(r)
-	if !ok {
-		serviceError(w, http.StatusBadRequest, "invalid_paging", "Use page >= 1, size 1-100, and orderBy over name, sandbox, access, host or gateway.")
+	query, svcErr := parseServiceQuery(r, false)
+	if svcErr != nil {
+		serviceError(w, http.StatusBadRequest, "invalid_parameter", svcErr.Reason)
 		return
 	}
 	g := rec.gateway()
@@ -497,34 +378,52 @@ func (h *gatewayHandler) services(w http.ResponseWriter, r *http.Request) {
 	if (state == "enabled" || state == exposureLegacyRouting) && !rec.fresh() {
 		state, reason = "unavailable", "controller_disconnected"
 	}
-	page, total := paging.apply(items)
+	page, total, err := pageServices(conn, "g.id = ?", []any{id}, query)
+	if err != nil {
+		slog.ErrorContext(ctx, "Read sandbox services failed", "gateway_id", id, "error", err)
+		serviceError(w, http.StatusServiceUnavailable, "inventory_unavailable", "The service inventory could not be read. Retry later.")
+		return
+	}
 	result := struct {
 		ExposureEnabled *bool          `json:"exposure_enabled"`
 		State           string         `json:"state"`
 		Reason          string         `json:"reason,omitempty"`
 		Pending         bool           `json:"pending"`
 		Missing         []supervisor   `json:"missing_listeners,omitempty"`
+		MissingTotal    int64          `json:"missing_listeners_total,omitempty"`
 		Restart         *restart       `json:"restart,omitempty"`
 		Page            int            `json:"page"`
 		Size            int            `json:"size"`
-		Total           int            `json:"total"`
+		Total           int64          `json:"total"`
 		Items           []serviceItem  `json:"items"`
 		Cutover         *cutoverReview `json:"cutover,omitempty"`
-	}{ExposureEnabled: rec.Enabled, State: state, Reason: reason, Pending: g.exposurePending(), Page: paging.page, Size: len(page), Total: total, Items: page}
+	}{ExposureEnabled: rec.Enabled, State: state, Reason: reason, Pending: g.exposurePending(), Page: query.Page, Size: len(page), Total: total, Items: page}
 	if rec.hasCutoverReview() {
-		all, missing, err := rec.reviewItems()
+		input, err := loadReviewInput(conn, rec)
 		if err != nil {
+			slog.ErrorContext(ctx, "Read cutover review failed", "gateway_id", id, "error", err)
 			serviceError(w, http.StatusServiceUnavailable, "inventory_unavailable", "The service inventory could not be read. Retry later.")
 			return
 		}
-		review := rec.cutoverReview(all, missing)
+		review := rec.cutoverReview(input)
 		result.Cutover = &review
 	}
 	if state == "enabled" || state == exposureLegacyRouting {
+		// At most maxListedSupervisors sandboxes, in name order; the total
+		// counts all of them (STD-API-01, OSG-SVCX-17).
+		missing, missingTotal, err := missingListeners(conn, id)
 		var action restart
-		if json.Unmarshal([]byte(rec.Supervisors), &result.Missing) != nil || json.Unmarshal([]byte(rec.Restart), &action) != nil {
+		if err == nil {
+			err = json.Unmarshal([]byte(rec.Restart), &action)
+		}
+		if err != nil {
+			slog.ErrorContext(ctx, "Read sandbox restart state failed", "gateway_id", id, "error", err)
 			serviceError(w, http.StatusServiceUnavailable, "inventory_unavailable", "The service inventory could not be read. Retry later.")
 			return
+		}
+		result.Missing = missing
+		if missingTotal > int64(len(missing)) {
+			result.MissingTotal = missingTotal
 		}
 		if action.State != "" {
 			// Internal operation IDs never leave the API server.
@@ -536,14 +435,15 @@ func (h *gatewayHandler) services(w http.ResponseWriter, r *http.Request) {
 }
 
 // listServices pages services across the caller's authorized gateways.
-// Authorization runs in the query, before search, counts and paging.
+// Authorization, search, ordering, counting and paging run in one query;
+// authorization applies before the others (OSG-SVCX-16, STD-API-02).
 func (h *gatewayHandler) listServices(w http.ResponseWriter, r *http.Request, conn *gorm.DB, bindings []rbac.BindingSummary) {
-	paging, ok := parseServicePaging(r)
-	if !ok {
-		serviceError(w, http.StatusBadRequest, "invalid_paging", "Use page >= 1, size 1-100, and orderBy over name, sandbox, access, host or gateway.")
+	query, svcErr := parseServiceQuery(r, true)
+	if svcErr != nil {
+		serviceError(w, http.StatusBadRequest, "invalid_parameter", svcErr.Reason)
 		return
 	}
-	query := conn.Table("gateways g").Select(inventorySelect).Joins("JOIN gateway_services s ON g.id = s.gateway_id").Where("g.deleted_at IS NULL AND g.workspace_mode = 'managed' AND s.connected")
+	scope, scopeArgs := "TRUE", []any(nil)
 	if h.enforceRBAC {
 		ids := []string{}
 		for _, b := range bindings {
@@ -552,27 +452,18 @@ func (h *gatewayHandler) listServices(w http.ResponseWriter, r *http.Request, co
 			}
 		}
 		if len(ids) == 0 {
-			_ = json.NewEncoder(w).Encode(map[string]any{"kind": "SandboxServiceList", "page": paging.page, "size": 0, "total": 0, "items": []serviceItem{}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"kind": "SandboxServiceList", "page": query.Page, "size": 0, "total": 0, "items": []serviceItem{}})
 			return
 		}
-		query = query.Where("g.id IN ?", ids)
+		scope, scopeArgs = "g.id = ANY(?::text[])", []any{pq.Array(ids)}
 	}
-	var rows []inventoryRecord
-	if err := query.Scan(&rows).Error; err != nil {
+	page, total, err := pageServices(conn, scope, scopeArgs, query)
+	if err != nil {
+		slog.ErrorContext(r.Context(), "List sandbox services failed", "error", err)
 		serviceError(w, http.StatusServiceUnavailable, "inventory_unavailable", "The service inventory could not be read. Retry later.")
 		return
 	}
-	all := []serviceItem{}
-	for _, rec := range rows {
-		items, err := rec.liveItems()
-		if err != nil {
-			serviceError(w, http.StatusServiceUnavailable, "inventory_unavailable", "The service inventory could not be read. Retry later.")
-			return
-		}
-		all = append(all, items...)
-	}
-	page, total := paging.apply(all)
-	_ = json.NewEncoder(w).Encode(map[string]any{"kind": "SandboxServiceList", "page": paging.page, "size": len(page), "total": total, "items": page})
+	_ = json.NewEncoder(w).Encode(map[string]any{"kind": "SandboxServiceList", "page": query.Page, "size": len(page), "total": total, "items": page})
 }
 
 // changePolicy stores the desired access policy for the reviewed service
@@ -663,23 +554,25 @@ func (s inventoryStore) serviceCounts(ctx context.Context, page []Gateway, allow
 	if len(ids) == 0 {
 		return nil
 	}
+	// The live services are counted in the data store, with the same
+	// conditions as the collection (STD-API-03).
 	var rows []inventoryRecord
-	if err := (*s.factory).New(ctx).Table("gateways g").Select(inventorySelect).Joins("JOIN gateway_services s ON g.id = s.gateway_id").Where("g.deleted_at IS NULL AND g.id IN ?", ids).Scan(&rows).Error; err != nil {
+	countSQL := "SELECT " + inventorySelect + ", (SELECT count(*) FROM jsonb_array_elements(" + jsonArray("s.items") + ") AS live(item) WHERE (live.item->>'expires_unix')::bigint > ?) AS live" +
+		" FROM gateways g JOIN gateway_services s ON g.id = s.gateway_id WHERE g.deleted_at IS NULL AND g.id = ANY(?::text[])"
+	if err := (*s.factory).New(ctx).Raw(countSQL, time.Now().Unix(), pq.Array(ids)).Scan(&rows).Error; err != nil {
 		// Counts are optional list data; the list still renders without them.
 		slog.WarnContext(ctx, "Read exposed service counts failed", "error", err)
 		return nil
 	}
 	counts := make(map[string]int32, len(rows))
-	for _, rec := range rows {
-		g := rec.gateway()
+	for _, row := range rows {
+		gw := row.gateway()
+		state := gw.exposureState()
 		switch {
-		case g.exposureState() == "disabled":
-			counts[rec.ID] = 0
-		case (g.exposureState() == "enabled" || g.exposureState() == exposureLegacyRouting) && rec.fresh():
-			items, err := rec.liveItems()
-			if err == nil {
-				counts[rec.ID] = int32(len(items))
-			}
+		case state == "disabled":
+			counts[row.ID] = 0
+		case (state == "enabled" || state == exposureLegacyRouting) && row.fresh():
+			counts[row.ID] = int32(row.Live)
 		}
 	}
 	return counts

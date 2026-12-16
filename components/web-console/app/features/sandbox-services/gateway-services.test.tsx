@@ -438,3 +438,45 @@ it("warns that disabling a legacy gateway ends its current addresses", async () 
     "application domain with sign-in required",
   );
 });
+
+// Verifies: OSG-SVCX-17.05
+it("states how many sandboxes needing a restart are not listed", async () => {
+  api.list.mockResolvedValue({
+    state: "enabled",
+    items: [],
+    missing_listeners: [
+      { sandbox: "docs-site", version: "original", restart_allowed: true },
+    ],
+    missing_listeners_total: 120,
+  });
+  setup();
+  expect(
+    await screen.findByText(
+      "Showing the first 1 of 120 sandboxes whose supervisor lacks the service listener. Restart these to see the rest.",
+    ),
+  ).toBeTruthy();
+});
+
+// Verifies: OSG-SVXT-02.08
+it("states the total of a cut restart list in the cutover review", async () => {
+  api.list.mockResolvedValue(
+    legacySnapshot({
+      allowed: true,
+      reason: "cutover_available",
+      restart_required: ["b"],
+      restart_required_total: 120,
+    }),
+  );
+  const user = setup();
+  await user.click(
+    await screen.findByRole("button", { name: "Review cutover" }),
+  );
+  const dialog = screen.getByRole("dialog", {
+    name: /Cut over gateway blue\?/,
+  });
+  const body = within(dialog);
+  expect(
+    body.getByText(/120 sandboxes need a restart after the cutover/),
+  ).toBeTruthy();
+  expect(body.getByText("119 more")).toBeTruthy();
+});

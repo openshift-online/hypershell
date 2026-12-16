@@ -42,6 +42,9 @@ type Review struct {
 	Phase            string   `json:"phase"`
 	CutoverReason    string   `json:"cutover_reason"`
 	RestartRequired  []string `json:"restart_required"`
+	// RestartRequiredTotal is the full number when restart_required is cut at
+	// 100 names (STD-API-01).
+	RestartRequiredTotal int64 `json:"restart_required_total,omitempty"`
 }
 
 // Service is the part of a service row the review shows.
@@ -186,7 +189,14 @@ func WriteReview(w io.Writer, gatewayID string, inventory Inventory) error {
 	b.WriteString("  - The gateway workload restarts once. Running sandboxes are not restarted.\n")
 	b.WriteString("  - The change cannot be undone.\n")
 	if n := len(review.RestartRequired); n > 0 {
-		fmt.Fprintf(&b, "\nSandboxes that need a restart (%d): %s\n", n, strings.Join(review.RestartRequired, ", "))
+		total := int64(n)
+		if review.RestartRequiredTotal > total {
+			total = review.RestartRequiredTotal
+		}
+		fmt.Fprintf(&b, "\nSandboxes that need a restart (%d): %s\n", total, strings.Join(review.RestartRequired, ", "))
+		if more := total - int64(n); more > 0 {
+			fmt.Fprintf(&b, "  %d more not listed.\n", more)
+		}
 		b.WriteString("  Their services stay unreachable until each one is restarted after the cutover completes.\n")
 	}
 	_, err := w.Write(b.Bytes())

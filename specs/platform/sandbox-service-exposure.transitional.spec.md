@@ -241,6 +241,10 @@ OSG-SVXT-04, that changes a `legacy` gateway's routing.
   each sandbox is restarted under OSG-SVCX-17 after the cutover completes.
   OSG-SVCX-17 allows a restart only when exposure is `enabled`, so these
   sandboxes cannot be restarted before the cutover.
+  The list SHALL hold at most the first 100 names in byte order (STD-API-01);
+  when more sandboxes are affected, `restart_required_total` SHALL carry their
+  full number, the stated number SHALL be that total, and the console and CLI
+  SHALL say how many names are not listed.
 - the cutover `phase`, once a cutover was requested, and `cutover_reason`: the
   stable reason code the control plane reported for a `blocked` cutover or a
   `switching` cutover that stalled. It is absent in the other phases.

@@ -37,3 +37,19 @@ func TestSignInValueMapsToAuthenticatedPolicy(t *testing.T) {
 		t.Fatal("the authenticated policy must display as sign-in required")
 	}
 }
+
+// hsctl narrows the service collection with the collection search language;
+// a value with quotes or LIKE wildcards matches only literally.
+// Verifies: OSG-SVCX-16
+func TestServiceSearchUsesSearchLanguage(t *testing.T) {
+	for in, want := range map[string]string{
+		"abcdefghijklmnop.apps.example.test": "host = 'abcdefghijklmnop.apps.example.test'",
+		"abcdefghijklmnop":                   "host like 'abcdefghijklmnop.%'",
+		"a_b%c'd":                            `host like 'a\_b\%c''d.%'`,
+		"o'neil.example":                     "host = 'o''neil.example'",
+	} {
+		if got := serviceSearch(in); got != want {
+			t.Errorf("serviceSearch(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

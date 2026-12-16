@@ -76,3 +76,20 @@ func TestReviewNamesTheReasonOfAStalledCutover(t *testing.T) {
 		t.Errorf("a stalled cutover must name its reason and recovery step:\n%s", out)
 	}
 }
+
+// A review cut at 100 names states the full number and how many are not
+// listed (STD-API-01).
+// Verifies: OSG-SVXT-02.08
+func TestReviewStatesTheTotalOfACutRestartList(t *testing.T) {
+	var b strings.Builder
+	review := &Review{Allowed: true, Version: "v", RestartRequired: []string{"a", "b"}, RestartRequiredTotal: 120}
+	if err := WriteReview(&b, "gw1", Inventory{Cutover: review}); err != nil {
+		t.Fatal(err)
+	}
+	out := b.String()
+	for _, want := range []string{"Sandboxes that need a restart (120): a, b", "118 more not listed."} {
+		if !strings.Contains(out, want) {
+			t.Errorf("review must contain %q:\n%s", want, out)
+		}
+	}
+}

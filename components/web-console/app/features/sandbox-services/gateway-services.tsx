@@ -477,6 +477,7 @@ export default function GatewayServices({ gatewayId }: { gatewayId: string }) {
         data && state === "enabled" ? (
           <SupervisorWarning
             targets={data.missing_listeners ?? []}
+            total={data.missing_listeners_total}
             status={data.restart}
             restart={api.restart}
             refresh={async () => {

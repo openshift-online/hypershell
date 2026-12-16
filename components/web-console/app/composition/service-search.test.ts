@@ -1,0 +1,29 @@
+import { describe, expect, it } from "vitest";
+
+import { serviceSearchExpression } from "./service-search";
+
+// Verifies: OSG-SVCX-16, OSG-SVCX-16.04
+describe("serviceSearchExpression", () => {
+  it("matches the text in every searchable field with the search language", () => {
+    expect(serviceSearchExpression("  web  ")).toBe(
+      "name ilike '%web%' or sandbox ilike '%web%' or workspace ilike '%web%' or host ilike '%web%'",
+    );
+  });
+
+  it("sends no search for blank text", () => {
+    expect(serviceSearchExpression("   ")).toBeUndefined();
+  });
+
+  it("quotes and escapes the text so it matches literally", () => {
+    expect(serviceSearchExpression("o'k_1%\\")).toContain(
+      "name ilike '%o''k\\_1\\%\\\\%'",
+    );
+  });
+
+  it("shortens long text to keep the request URL under 2 KiB", () => {
+    const expression = serviceSearchExpression("%".repeat(256));
+    const encoded = encodeURIComponent(expression ?? "");
+    expect(expression).toBeDefined();
+    expect(encoded.length).toBeLessThanOrEqual(1600);
+  });
+});

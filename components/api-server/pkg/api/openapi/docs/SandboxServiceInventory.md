@@ -8,7 +8,8 @@ Name | Type | Description | Notes
 **State** | **string** |  |
 **Reason** | Pointer to **string** | Stable reason code for state. | [optional]
 **Pending** | **bool** | True while observed_service_exposure_generation is behind service_exposure_generation. |
-**MissingListeners** | Pointer to [**[]ServiceSupervisor**](ServiceSupervisor.md) |  | [optional]
+**MissingListeners** | Pointer to [**[]ServiceSupervisor**](ServiceSupervisor.md) | Sandboxes whose ready supervisor lacks the application listener, at most the first 100 by name (OSG-SVCX-17). | [optional]
+**MissingListenersTotal** | Pointer to **int64** | Number of sandboxes whose supervisor lacks the listener. Present only when missing_listeners lists the first 100 of more. | [optional]
 **Restart** | Pointer to [**ServiceSupervisor**](ServiceSupervisor.md) |  | [optional]
 **Cutover** | Pointer to [**ServiceRoutingCutoverReview**](ServiceRoutingCutoverReview.md) |  | [optional]
 **Page** | **int32** |  |
@@ -159,6 +160,31 @@ SetMissingListeners sets MissingListeners field to given value.
 `func (o *SandboxServiceInventory) HasMissingListeners() bool`
 
 HasMissingListeners returns a boolean if a field has been set.
+
+### GetMissingListenersTotal
+
+`func (o *SandboxServiceInventory) GetMissingListenersTotal() int64`
+
+GetMissingListenersTotal returns the MissingListenersTotal field if non-nil, zero value otherwise.
+
+### GetMissingListenersTotalOk
+
+`func (o *SandboxServiceInventory) GetMissingListenersTotalOk() (*int64, bool)`
+
+GetMissingListenersTotalOk returns a tuple with the MissingListenersTotal field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetMissingListenersTotal
+
+`func (o *SandboxServiceInventory) SetMissingListenersTotal(v int64)`
+
+SetMissingListenersTotal sets MissingListenersTotal field to given value.
+
+### HasMissingListenersTotal
+
+`func (o *SandboxServiceInventory) HasMissingListenersTotal() bool`
+
+HasMissingListenersTotal returns a boolean if a field has been set.
 
 ### GetRestart
 

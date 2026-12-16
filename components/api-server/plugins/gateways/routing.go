@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -320,6 +319,9 @@ type cutoverReview struct {
 	Phase            string   `json:"phase,omitempty"`
 	CutoverReason    string   `json:"cutover_reason,omitempty"`
 	RestartRequired  []string `json:"restart_required,omitempty"`
+	// RestartRequiredTotal is set when restart_required lists only the
+	// first maxListedSupervisors sandboxes.
+	RestartRequiredTotal int64 `json:"restart_required_total,omitempty"`
 }
 
 // hasCutoverReview reports whether the inventory carries a review: while the
@@ -329,19 +331,20 @@ func (rec inventoryRecord) hasCutoverReview() bool {
 }
 
 // cutoverReview evaluates the API-side cutover preconditions over the stored
-// record and inventory. items are the live services and missing the sandboxes
-// whose supervisor lacks the application listener.
-func (rec inventoryRecord) cutoverReview(items []serviceItem, missing []supervisor) cutoverReview {
-	review := cutoverReview{Version: rec.cutoverVersion(items, missing), AffectedServices: int32(len(items)), Phase: derefString(rec.CutoverPhase)}
+// record and the review input computed in the data store.
+func (rec inventoryRecord) cutoverReview(in reviewInput) cutoverReview {
+	review := cutoverReview{Version: rec.cutoverVersion(in.Digest), AffectedServices: int32(in.Affected), Phase: derefString(rec.CutoverPhase)}
 	if review.Phase == cutoverBlocked || review.Phase == cutoverSwitching {
 		// The controller's reason for a blocked or stalled cutover, so the
 		// console and CLI show it with its recovery step (OSG-SVXT-05).
 		review.CutoverReason = derefString(rec.CutoverReason)
 	}
-	for _, s := range missing {
-		review.RestartRequired = append(review.RestartRequired, s.Sandbox)
+	// At most maxListedSupervisors names, in name order; the total counts
+	// all of them (STD-API-01).
+	review.RestartRequired = in.Restart
+	if in.RestartTotal > int64(len(in.Restart)) {
+		review.RestartRequiredTotal = in.RestartTotal
 	}
-	sort.Strings(review.RestartRequired)
 	switch {
 	case derefString(rec.Routing) != serviceRoutingLegacy:
 		review.Reason = reasonRoutingNotLegacy
@@ -366,47 +369,25 @@ func (rec inventoryRecord) cutoverReview(items []serviceItem, missing []supervis
 	return review
 }
 
-// cutoverVersion binds the routing record, the inventory snapshot (service
-// IDs, versions and gateway-mediated URLs, and the supervisors that need a
-// restart) and the deployed configuration (observed generation, deployed
-// bundle and observed exposure generation). Lease expiry and heartbeat time
-// are excluded so the version only changes when the reviewed content does.
-func (rec inventoryRecord) cutoverVersion(items []serviceItem, missing []supervisor) string {
-	rows := make([]string, 0, len(items)+len(missing))
-	for _, s := range items {
-		rows = append(rows, "s\x00"+s.ID+"\x00"+s.Version+"\x00"+s.LegacyURL)
-	}
-	for _, s := range missing {
-		rows = append(rows, "m\x00"+s.Sandbox+"\x00"+s.Version)
-	}
-	sort.Strings(rows)
+// cutoverVersion binds the routing record, the digest of the inventory
+// snapshot (service IDs, versions and gateway-mediated URLs, and the
+// supervisors that need a restart) and the deployed configuration (observed
+// generation, deployed bundle and observed exposure generation). Lease expiry
+// and heartbeat time are excluded so the version only changes when the
+// reviewed content does.
+func (rec inventoryRecord) cutoverVersion(digest string) string {
 	h := sha256.New()
-	for _, part := range append([]string{
+	for _, part := range []string{
 		derefString(rec.Routing),
 		strconv.FormatInt(rec.GatewayObservedGeneration, 10),
 		derefString(rec.DeployedBundle),
 		strconv.FormatInt(rec.ObservedGeneration, 10),
-	}, rows...) {
+		digest,
+	} {
 		_, _ = io.WriteString(h, part)
 		_, _ = h.Write([]byte{0x1e})
 	}
 	return hex.EncodeToString(h.Sum(nil))[:32]
-}
-
-// reviewItems returns the live services and missing listeners the review
-// describes.
-func (rec inventoryRecord) reviewItems() ([]serviceItem, []supervisor, error) {
-	items, err := rec.liveItems()
-	if err != nil {
-		return nil, nil, err
-	}
-	var missing []supervisor
-	if rec.fresh() {
-		if err := json.Unmarshal([]byte(rec.Supervisors), &missing); err != nil {
-			return nil, nil, err
-		}
-	}
-	return items, missing, nil
 }
 
 var errCutoverRejected = errors.New("cutover rejected")
@@ -453,11 +434,11 @@ func requestCutover(w http.ResponseWriter, r *http.Request, conn *gorm.DB, id st
 		if err := tx.Table("gateways g").Select(inventorySelect).Joins("LEFT JOIN gateway_services s ON g.id = s.gateway_id").Where("g.id = ?", id).Take(&rec).Error; err != nil {
 			return fmt.Errorf("read inventory of gateway %s: %w", id, err)
 		}
-		items, missing, err := rec.reviewItems()
+		input, err := loadReviewInput(tx, rec)
 		if err != nil {
-			return fmt.Errorf("decode inventory of gateway %s: %w", id, err)
+			return err
 		}
-		review := rec.cutoverReview(items, missing)
+		review := rec.cutoverReview(input)
 		switch {
 		case review.Reason == reasonRoutingNotLegacy || review.Reason == reasonExposureDisabled || review.Reason == reasonInventoryStale:
 			return cutoverRejection{review.Reason}
