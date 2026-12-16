@@ -423,6 +423,24 @@ func TestServiceCollectionPagesInSQL(t *testing.T) {
 		counts[gw.GetName()] = gw.GetExposedServiceCount()
 	}
 	Expect(counts).To(Equal(map[string]int32{"collection-a": 100, "collection-b": 50}))
+
+	// A hub rollout can exclude an instance with cached inventory. Filter
+	// before paging so neither counts nor detail calls disclose those rows.
+	t.Setenv("HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS", "another-cluster")
+	hidden, _, err := api.ListSandboxServices(ctx).Execute()
+	Expect(err).NotTo(HaveOccurred())
+	Expect(hidden.Items).To(BeEmpty())
+	Expect(hidden.Total).To(BeZero())
+	_, resp, _ = api.GetGatewayServices(ctx, ids["collection-a"]).Execute()
+	Expect(resp.StatusCode).To(Equal(503))
+	detail, _, err := api.GetGateway(ctx, ids["collection-a"]).Execute()
+	Expect(err).NotTo(HaveOccurred())
+	Expect(detail.ExposedServiceCount).To(BeNil())
+	Expect(detail.GetCanManageServices()).To(BeFalse())
+	t.Setenv("HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS", cluster)
+	visible, _, err := api.GetGatewayServices(ctx, ids["collection-a"]).Execute()
+	Expect(err).NotTo(HaveOccurred())
+	Expect(visible.Total).To(BeEquivalentTo(100))
 }
 
 // A non-final snapshot page keeps the last complete inventory and its
@@ -496,4 +514,31 @@ func TestMultiPageSnapshotKeepsPolicyChangedMidUpload(t *testing.T) {
 	reply, err = cp.SyncServices(t.Context(), report(x, y))
 	Expect(err).NotTo(HaveOccurred())
 	Expect(publicOf(reply, x.Host)).To(BeFalse())
+}
+
+// Verifies: OSG-SVCX-02.05
+func TestServiceExposureClusterScope(t *testing.T) {
+	h, client := test.RegisterIntegration(t)
+	ctx := h.NewAuthenticatedContext(h.NewRandAccount())
+	cp, cluster := newControlPlaneGatewayClient(t, h)
+	for i, scope := range []string{"", cluster + "-other", "other, " + cluster} {
+		t.Setenv("HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS", scope)
+		created, err := cp.CreateGateway(t.Context(), &pb.CreateGatewayRequest{Name: fmt.Sprintf("scoped-%d", i), ClusterId: cluster})
+		Expect(err).NotTo(HaveOccurred())
+		gw := created.Gateway
+		_, err = cp.SyncServices(t.Context(), &pb.SyncServicesRequest{Namespace: gw.Namespace, Domain: "apps.example.test"})
+		if i == 2 {
+			Expect(err).NotTo(HaveOccurred())
+			Expect(gw.GetServiceDiscoveryEnabled()).To(BeTrue())
+			Expect(gw.GetGatewayServiceRouting()).To(Equal("disabled"))
+			continue
+		}
+		Expect(grpcstatus.Code(err)).To(Equal(codes.FailedPrecondition))
+		Expect(gw.ServiceDiscoveryEnabled).To(BeNil())
+		Expect(gw.GatewayServiceRouting).To(BeNil())
+		Expect(gw.GetServiceExposureGeneration()).To(BeZero())
+		_, resp, err := client.DefaultAPI.UpdateGateway(ctx, gw.Metadata.Id).GatewayPatchRequest(openapi.GatewayPatchRequest{ServiceDiscoveryEnabled: openapi.PtrBool(true)}).Execute()
+		Expect(err).To(HaveOccurred())
+		Expect(resp.StatusCode).To(Equal(409))
+	}
 }

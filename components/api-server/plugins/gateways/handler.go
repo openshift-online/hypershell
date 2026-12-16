@@ -369,6 +369,9 @@ func (h gatewayHandler) Patch(w http.ResponseWriter, r *http.Request) {
 				if !h.canManageServices(bindings, id) {
 					return nil, errors.Forbidden("service management requires gateway:owner or gateway:admin on this gateway")
 				}
+				if !serviceClusterEnabled(found.ClusterId) {
+					return nil, errors.Conflict("service exposure is unavailable on this cluster")
+				}
 				if !found.supportsServices() {
 					return nil, errors.Conflict("ineligible: service exposure needs workspace_mode managed; create a managed gateway to expose services")
 				}

@@ -338,6 +338,12 @@ func (s *sqlGatewayService) Replace(ctx context.Context, gateway *Gateway) (*Gat
 		}
 	}
 
+	// An unplaced gateway has no controller. Initialize the service choice
+	// exactly once on first placement, under the gateway lock (OSG-SVCX-02.05).
+	if current.ClusterId == "" && gateway.ClusterId != "" && gateway.supportsServices() &&
+		current.ServiceDiscoveryEnabled == nil && current.GatewayServiceRouting == nil && current.ServiceExposureGeneration == 0 {
+		ctx = context.WithValue(ctx, initialServicePlacementKey{}, true)
+	}
 	gateway, err = s.gatewayDao.Replace(ctx, gateway)
 	if err != nil {
 		return nil, services.HandleUpdateError("Gateway", err)

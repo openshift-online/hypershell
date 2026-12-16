@@ -146,6 +146,8 @@ func (d *sqlGatewayDao) Create(ctx context.Context, gateway *Gateway) (*Gateway,
 	return gateway, nil
 }
 
+type initialServicePlacementKey struct{}
+
 func (d *sqlGatewayDao) Replace(ctx context.Context, gateway *Gateway) (*Gateway, error) {
 	g2 := (*d.sessionFactory).New(ctx)
 	// Omit fields that have dedicated reconciliation writers. Saving these
@@ -164,6 +166,21 @@ func (d *sqlGatewayDao) Replace(ctx context.Context, gateway *Gateway) (*Gateway
 	if err := g2.Omit(omit...).Save(gateway).Error; err != nil {
 		db.MarkForRollback(ctx, err)
 		return nil, err
+	}
+	if ctx.Value(initialServicePlacementKey{}) == true {
+		result := g2.Exec(`UPDATE gateways SET service_discovery_enabled = true,
+ service_exposure_generation = 1, gateway_service_routing = 'disabled'
+ WHERE id = ? AND cluster_id = ? AND service_discovery_enabled IS NULL
+ AND service_exposure_generation = 0 AND gateway_service_routing IS NULL`, gateway.ID, gateway.ClusterId)
+		if result.Error != nil {
+			db.MarkForRollback(ctx, result.Error)
+			return nil, result.Error
+		}
+		if result.RowsAffected == 1 {
+			enabled, routing := true, serviceRoutingDisabled
+			gateway.ServiceDiscoveryEnabled, gateway.GatewayServiceRouting = &enabled, &routing
+			gateway.ServiceExposureGeneration = 1
+		}
 	}
 	if ctx.Value(serviceManagerKey{}) != true || ctx.Value(exposureChangedKey{}) != true {
 		return gateway, nil

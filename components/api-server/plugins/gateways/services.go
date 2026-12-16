@@ -7,7 +7,9 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -81,8 +83,31 @@ func boolPtrEq(a, b *bool) bool {
 	return *a == *b
 }
 
+// A shared hub can roll out service exposure before all spokes have a
+// compatible controller. An explicit empty list excludes every cluster.
+const serviceClustersEnv = "HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS"
+
+func serviceClusterIDs() []string {
+	raw, set := os.LookupEnv(serviceClustersEnv)
+	if !set {
+		return nil
+	}
+	ids := []string{}
+	for _, id := range strings.Split(raw, ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+func serviceClusterEnabled(id string) bool {
+	ids := serviceClusterIDs()
+	return ids == nil || slices.Contains(ids, id)
+}
+
 func (g *Gateway) supportsServices() bool {
-	return g.WorkspaceMode != nil && *g.WorkspaceMode == "managed"
+	return g.WorkspaceMode != nil && *g.WorkspaceMode == "managed" && serviceClusterEnabled(g.ClusterId)
 }
 
 // exposurePending reports an exposure change the controller has not yet
@@ -94,6 +119,9 @@ func (g *Gateway) exposurePending() bool {
 // exposureState derives the presented OSG-SVCX-02 state from the stored
 // setting, the pending marker and the controller observation.
 func (g *Gateway) exposureState() string {
+	if !serviceClusterEnabled(g.ClusterId) {
+		return "unavailable"
+	}
 	if !g.supportsServices() {
 		return "ineligible"
 	}
@@ -136,6 +164,9 @@ func (h *gatewayGRPCHandler) SyncServices(ctx context.Context, req *pb.SyncServi
 		var gw Gateway
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("namespace = ?", req.Namespace).Take(&gw).Error; err != nil {
 			return err
+		}
+		if !serviceClusterEnabled(gw.ClusterId) {
+			return status.Error(codes.FailedPrecondition, "service exposure is unavailable on this cluster")
 		}
 		if !gw.supportsServices() {
 			return tx.Table("gateways").Where("id = ?", gw.ID).Updates(map[string]any{"service_exposure_state": "ineligible", "service_exposure_reason": "workspace_mode_not_managed"}).Error
@@ -263,7 +294,7 @@ func (h *gatewayGRPCHandler) SyncServices(ctx context.Context, req *pb.SyncServi
 	if errors.Is(err, errSnapshotRestart) {
 		return nil, status.Error(codes.Aborted, "service snapshot superseded; restart from page 0")
 	}
-	if status.Code(err) == codes.InvalidArgument {
+	if status.Code(err) == codes.InvalidArgument || status.Code(err) == codes.FailedPrecondition {
 		// Invalid input is a permanent failure the controller must not retry.
 		return nil, err
 	}
@@ -309,6 +340,7 @@ func serviceError(w http.ResponseWriter, code int, reason, message string) {
 }
 
 type inventoryRecord struct {
+	ClusterID          string
 	ID, Name           string
 	Mode               *string
 	Enabled            *bool
@@ -330,7 +362,7 @@ type inventoryRecord struct {
 }
 
 func (rec inventoryRecord) gateway() Gateway {
-	return Gateway{WorkspaceMode: rec.Mode, ServiceDiscoveryEnabled: rec.Enabled, ServiceExposureState: rec.State, ServiceExposureReason: rec.Reason, ServiceExposureGeneration: rec.ExposureGeneration, ObservedServiceExposureGeneration: rec.ObservedGeneration}
+	return Gateway{ClusterId: rec.ClusterID, WorkspaceMode: rec.Mode, ServiceDiscoveryEnabled: rec.Enabled, ServiceExposureState: rec.State, ServiceExposureReason: rec.Reason, ServiceExposureGeneration: rec.ExposureGeneration, ObservedServiceExposureGeneration: rec.ObservedGeneration}
 }
 
 // fresh reports a heartbeat inside the TTL from a connected controller.
@@ -338,7 +370,7 @@ func (rec inventoryRecord) fresh() bool {
 	return rec.Seen != nil && time.Since(*rec.Seen) <= heartbeatTTL && rec.Connected != nil && *rec.Connected
 }
 
-const inventorySelect = "g.id, g.name, g.workspace_mode AS mode, g.service_discovery_enabled AS enabled, g.service_exposure_state AS state, g.service_exposure_reason AS reason, g.service_exposure_generation AS exposure_generation, g.observed_service_exposure_generation AS observed_generation, s.seen, s.connected, COALESCE(s.restart,'{}') AS restart, g.gateway_service_routing AS routing, g.service_routing_cutover_phase AS cutover_phase, g.service_routing_cutover_reason AS cutover_reason, g.observed_generation AS gateway_observed_generation, g.deployed_bundle"
+const inventorySelect = "g.id, g.name, g.cluster_id, g.workspace_mode AS mode, g.service_discovery_enabled AS enabled, g.service_exposure_state AS state, g.service_exposure_reason AS reason, g.service_exposure_generation AS exposure_generation, g.observed_service_exposure_generation AS observed_generation, s.seen, s.connected, COALESCE(s.restart,'{}') AS restart, g.gateway_service_routing AS routing, g.service_routing_cutover_phase AS cutover_phase, g.service_routing_cutover_reason AS cutover_reason, g.observed_generation AS gateway_observed_generation, g.deployed_bundle"
 
 func (h *gatewayHandler) services(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -369,6 +401,10 @@ func (h *gatewayHandler) services(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		serviceError(w, http.StatusServiceUnavailable, "inventory_unavailable", "The service inventory could not be read. Retry later.")
+		return
+	}
+	if !serviceClusterEnabled(rec.ClusterID) {
+		serviceError(w, http.StatusServiceUnavailable, "unavailable", "Service exposure is unavailable on this cluster.")
 		return
 	}
 	if mode := rec.Mode; mode == nil || *mode != "managed" {
@@ -490,6 +526,10 @@ func (h *gatewayHandler) listServices(w http.ResponseWriter, r *http.Request, co
 			return
 		}
 		scope, scopeArgs = "g.id = ANY(?::text[])", []any{pq.Array(ids)}
+	}
+	if ids := serviceClusterIDs(); ids != nil {
+		scope += " AND g.cluster_id = ANY(?::text[])"
+		scopeArgs = append(scopeArgs, pq.Array(ids))
 	}
 	page, total, err := pageServices(conn, scope, scopeArgs, query)
 	if err != nil {

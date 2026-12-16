@@ -144,9 +144,26 @@ setting, a pending change (`observed_service_exposure_generation <
 service_exposure_generation`), and the applied state, including while the
 controller is offline.
 
+During a staged rollout, the API server MAY restrict service exposure to exact
+registered ManagedCluster IDs with `HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS`.
+An unset variable retains the normal default. A configured empty list permits
+no cluster. For an excluded or unplaced gateway the API SHALL leave exposure
+and routing choices absent on create, withhold service management and inventory,
+and reject service writes and controller reports without changing that gateway.
+For a managed gateway first placed on an included cluster, initialize the same
+defaults as a new managed gateway if it has no prior choice or routing record.
+This restriction SHALL NOT alter existing gateway routing or placement.
+
+#### Scenario: OSG-SVCX-02.05 -- Mixed controller versions on a shared hub
+
+- GIVEN an API server with a configured set of participating cluster IDs
+- WHEN managed gateways are created on participating and excluded clusters
+- THEN only participating clusters receive the service defaults and can report inventory
+- AND an unplaced gateway receives defaults on its first eligible placement
+
 #### Scenario: OSG-SVCX-02.01 -- New managed gateway defaults on
 
-- GIVEN a create request for a gateway that resolves to `workspace_mode` `managed`
+- GIVEN a create request for a gateway that resolves to `workspace_mode` `managed` on a participating cluster
 - WHEN the API server persists it
 - THEN `service_discovery_enabled` SHALL be `true`
 - AND `service_exposure_generation` SHALL be 1 and `observed_service_exposure_generation` SHALL be 0
