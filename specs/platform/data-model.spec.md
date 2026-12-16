@@ -3559,16 +3559,18 @@ the field was added. The import SHALL compute it as follows:
    each rendered object with `config.kubernetes.io/origin`. The shared `pkg/kustomize`
    `Build` SHALL take this as an option that is off by default, so that `hsctl` renders
    as before. The option SHALL NOT change a file that the import read.
-2. When the origin annotation of an object has a `path` and no `repo`, the object came
-   from a file of the fetched subtree. Its source path SHALL be the subtree root that
-   the import read (`.hypershell` for the `import_source` `verified_commit`, and
-   `import_path` for `legacy`; PLAT-DATA-44, "Import source") joined with that `path`,
-   then normalized: `/` as the only separator, no leading `/`, and no empty, `.`, or
-   `..` segment. When the normalized path is not inside the subtree root, the source
-   path SHALL be empty.
+2. When the origin annotation of an object has a `path` and no `repo`, and that `path`
+   names a file of the fetched subtree, the object came from that file. Its source
+   path SHALL be the subtree root that the import read (`.hypershell` for the
+   `import_source` `verified_commit`, and `import_path` for `legacy`; PLAT-DATA-44,
+   "Import source") joined with that `path`, then normalized: `/` as the only
+   separator, no leading `/`, and no empty, `.`, or `..` segment. When the normalized
+   path is not inside the subtree root, the source path SHALL be empty.
 3. When the annotation has a `repo` (a remote base), has no `path` (for example an
-   object that a generator made), or is absent, the object has no file in the
-   repository, and its source path SHALL be empty.
+   object that a generator made), has a `path` that names no file of the fetched
+   subtree (for example an object from a plain remote file URL, for which kustomize
+   sets the URL as the `path` and no `repo`), or is absent, the object has no file in
+   the repository, and its source path SHALL be empty.
 4. The import SHALL remove the annotation `config.kubernetes.io/origin` from each object
    before it compares the object with the stored resource and before it writes it. The
    annotation SHALL NOT reach the API, and the comparison of rendered content SHALL be
@@ -3694,10 +3696,10 @@ found in the repository.
 
 - GIVEN an instance in the verification mode `enforce`, and the `Verified` `Repository` R1 with `verified_commit_sha` C1
 - AND at C1, `.hypershell/kustomization.yaml` lists the local base `base/platform` and a remote base from another repository
-- AND `.hypershell/base/platform/kustomization.yaml` lists `fullsend-hosted-psa.yaml`, which declares the `PlatformServiceAccount` `fullsend-hosted`, and the remote base declares the `SandboxTemplate` `st-remote`
-- WHEN the import writes both resources at C1
+- AND `.hypershell/base/platform/kustomization.yaml` lists `fullsend-hosted-psa.yaml`, which declares the `PlatformServiceAccount` `fullsend-hosted`, the remote base declares the `SandboxTemplate` `st-remote`, and the root kustomization also lists the plain file URL `https://example.com/st.yaml`, which declares the `SandboxTemplate` `st-url`
+- WHEN the import writes the resources at C1
 - THEN `fullsend-hosted` SHALL have `source_path` `.hypershell/base/platform/fullsend-hosted-psa.yaml` and `source_commit_sha` C1
-- AND `st-remote` SHALL have an empty `source_path`
+- AND `st-remote` and `st-url` SHALL have an empty `source_path`
 - AND no written resource SHALL carry the annotation `config.kubernetes.io/origin`
 - AND when commit C2 moves the file to `.hypershell/platform/fullsend-hosted.yaml` with the same content, and a report verifies C2, the import SHALL update `fullsend-hosted` with that `source_path` and `source_commit_sha` C2, and its `generation` SHALL NOT change
 - AND a `SandboxTemplate` created through the REST API with a `source_path` in its body SHALL have an empty `source_path`

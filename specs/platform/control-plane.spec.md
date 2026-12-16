@@ -938,8 +938,8 @@ cases, which name the API-server outcome that the fake returns:
 - the first pass of a `Repository` with an unanswered request answers it
   (CTRL-CORE-06.34); and
 - the source path of an object from the root kustomization, from nested local bases,
-  from a remote base, and from a generator, its normalization, a path outside the
-  subtree root, the removal of the origin annotation, and an update after a file moved
+  from a remote base, from a plain remote file URL, and from a generator, its
+  normalization, a path outside the subtree root, the removal of the origin annotation, and an update after a file moved
   with no content change (CTRL-CORE-06.37).
 
 **Deleted Repository.** The API server removes the resources that a `Repository`

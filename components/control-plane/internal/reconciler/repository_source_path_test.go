@@ -3,6 +3,8 @@ package reconciler
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
@@ -30,6 +32,7 @@ func TestSourcePathFromOrigin(t *testing.T) {
 		present    bool
 		originPath string
 		originRepo string
+		notAFile   bool
 		want       string
 	}{
 		{name: "root kustomization", root: ".hypershell", present: true, originPath: "gateway.yaml", want: ".hypershell/gateway.yaml"},
@@ -54,13 +57,45 @@ func TestSourcePathFromOrigin(t *testing.T) {
 		{name: "DEL character", root: ".hypershell", present: true, originPath: "a\x7fb.yaml", want: ""},
 		{name: "longer than 1024 bytes", root: ".hypershell", present: true, originPath: strings.Repeat("a", 1020) + ".yaml", want: ""},
 		{name: "space and hash kept", root: ".hypershell", present: true, originPath: "my file#1.yaml", want: ".hypershell/my file#1.yaml"},
+		{name: "plain remote file URL", root: ".hypershell", present: true, originPath: "https:/example.com/st.yaml", notAFile: true, want: ""},
+		{name: "no file of the fetched subtree", root: ".hypershell", present: true, originPath: "forged.yaml", notAFile: true, want: ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := sourcePathFromOrigin(tc.root, tc.present, tc.originPath, tc.originRepo); got != tc.want {
+			var asked string
+			isFile := func(rel string) bool {
+				asked = rel
+				return !tc.notAFile
+			}
+			if got := sourcePathFromOrigin(tc.root, tc.present, tc.originPath, tc.originRepo, isFile); got != tc.want {
 				t.Errorf("sourcePathFromOrigin(%q, %v, %q, %q) = %q, want %q", tc.root, tc.present, tc.originPath, tc.originRepo, got, tc.want)
 			}
+			// isFile receives the path relative to the subtree root.
+			if tc.want != "" {
+				rootSegments, _ := normalizedSegments(nil, tc.root)
+				if wantRel := strings.TrimPrefix(tc.want, strings.Join(rootSegments, "/")+"/"); asked != wantRel {
+					t.Errorf("isFile(%q), want isFile(%q)", asked, wantRel)
+				}
+			}
 		})
+	}
+}
+
+// fetchedFile reports a regular file of the fetched subtree, and no directory
+// and no missing file.
+// Verifies: PLAT-DATA-11.09
+func TestFetchedFile(t *testing.T) {
+	isFile := fetchedFile(inMemFS(t, sourceTreeFiles()), "/")
+	for rel, want := range map[string]bool{
+		"gateway.yaml":                true,
+		"base/platform/ci-trust.yaml": true,
+		"base/platform":               false,
+		"missing.yaml":                false,
+		"https:/example.com/st.yaml":  false,
+	} {
+		if got := isFile(rel); got != want {
+			t.Errorf("fetchedFile(%q) = %v, want %v", rel, got, want)
+		}
 	}
 }
 
@@ -180,6 +215,46 @@ func TestRenderImportables_SourcePaths(t *testing.T) {
 				t.Errorf("source paths = %v, want %v", paths, tc.want)
 			}
 		})
+	}
+}
+
+// An object that kustomize loads from a plain remote file URL has an origin
+// `path` (the URL with `//` collapsed) and no `repo`. It names no file of the
+// fetched subtree, so its source path is empty and the UI uses the import root.
+// Verifies: PLAT-DATA-11.09, CTRL-CORE-06.37
+func TestRenderImportables_RemoteFileURLHasNoSourcePath(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`apiVersion: hypershell.redhat.io/v1
+kind: SandboxTemplate
+metadata:
+  name: st-remote
+spec:
+  image: quay.io/example/sandbox:1
+`))
+	}))
+	defer srv.Close()
+
+	files := sourceTreeFiles()
+	files["/kustomization.yaml"] = `apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - gateway.yaml
+  - ` + srv.URL + `/st.yaml
+`
+	got, err := renderImportables(inMemFS(t, files), "/", defaultImportPath)
+	if err != nil {
+		t.Fatalf("renderImportables() error = %v", err)
+	}
+	paths := map[string]string{}
+	for _, r := range got {
+		paths[r.Kind+"/"+r.Name] = r.SourcePath
+	}
+	want := map[string]string{
+		"Gateway/gw-a":              ".hypershell/gateway.yaml",
+		"SandboxTemplate/st-remote": "",
+	}
+	if !reflect.DeepEqual(paths, want) {
+		t.Errorf("source paths = %v, want %v", paths, want)
 	}
 }
 

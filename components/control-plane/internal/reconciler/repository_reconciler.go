@@ -1097,6 +1097,7 @@ func renderImportables(fSys filesys.FileSystem, root, subtreeRoot string) ([]Ren
 		return nil, err
 	}
 
+	isFile := fetchedFile(fSys, root)
 	var out []RenderedResource
 	for _, res := range resMap.Resources() {
 		origin, err := res.GetOrigin()
@@ -1108,7 +1109,7 @@ func renderImportables(fSys filesys.FileSystem, root, subtreeRoot string) ([]Ren
 		}
 		var sourcePath string
 		if origin != nil {
-			sourcePath = sourcePathFromOrigin(subtreeRoot, true, origin.Path, origin.Repo)
+			sourcePath = sourcePathFromOrigin(subtreeRoot, true, origin.Path, origin.Repo, isFile)
 		}
 		kind := res.GetKind()
 		if !isImportableKind(kind) {

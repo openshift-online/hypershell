@@ -1,7 +1,10 @@
 package reconciler
 
 import (
+	"path/filepath"
 	"strings"
+
+	"sigs.k8s.io/kustomize/kyaml/filesys"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 )
@@ -34,16 +37,19 @@ func importSubtreeRoot(repo *pb.Repository, atCommit bool) string {
 // that the import read (importSubtreeRoot), and the origin path is relative to
 // it, because the fetched subtree is the kustomize root.
 //
-// An object from a file of the fetched subtree (a `path` and no `repo`) gets the
-// subtree root joined with that path, normalized: `/` is the only separator, and
-// there is no leading `/` and no empty, `.`, or `..` segment. Every other object
-// gets an empty source path: one from a remote base (a `repo`), one with no
-// `path` (for example one that a generator made), one with no annotation, and
-// one whose normalized path is not inside the subtree root. A path that the API
-// server would refuse (longer than 1024 bytes, or with a `\` or a control
-// character) is also empty, so that a file name cannot fail the import of a
-// resource whose content is valid.
-func sourcePathFromOrigin(subtreeRoot string, present bool, originPath, originRepo string) string {
+// An object from a file of the fetched subtree (a `path` and no `repo`, and the
+// path names a file that isFile reports) gets the subtree root joined with that
+// path, normalized: `/` is the only separator, and there is no leading `/` and
+// no empty, `.`, or `..` segment. isFile receives the normalized path relative
+// to the subtree root. Every other object gets an empty source path: one from a
+// remote base (a `repo`), one from a plain remote file URL (kustomize then sets
+// a `path` such as `https:/example.com/x.yaml` and no `repo`, and the path names
+// no file of the subtree), one with no `path` (for example one that a generator
+// made), one with no annotation, and one whose normalized path is not inside the
+// subtree root. A path that the API server would refuse (longer than 1024
+// bytes, or with a `\` or a control character) is also empty, so that a file
+// name cannot fail the import of a resource whose content is valid.
+func sourcePathFromOrigin(subtreeRoot string, present bool, originPath, originRepo string, isFile func(rel string) bool) string {
 	if !present || originRepo != "" || originPath == "" {
 		return ""
 	}
@@ -64,7 +70,21 @@ func sourcePathFromOrigin(subtreeRoot string, present bool, originPath, originRe
 	if !sourcePathAcceptable(joined) {
 		return ""
 	}
+	if isFile == nil || !isFile(strings.Join(segments[len(rootSegments):], "/")) {
+		return ""
+	}
 	return joined
+}
+
+// fetchedFile returns the isFile check of sourcePathFromOrigin for a render of
+// the kustomize root `root` in fSys: it reports whether rel, relative to the
+// root, names a regular file of the fetched subtree (data-model.spec.md,
+// PLAT-DATA-11, "Source path").
+func fetchedFile(fSys filesys.FileSystem, root string) func(rel string) bool {
+	return func(rel string) bool {
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		return fSys.Exists(p) && !fSys.IsDir(p)
+	}
 }
 
 // normalizedSegments appends the segments of p to base, resolving each `.` and
