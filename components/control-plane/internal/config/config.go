@@ -260,24 +260,7 @@ type Config struct {
 	// OpenShell driver default. It applies to every workspace mode, so an
 	// integration that labels its own sandbox Pods works on a `managed` gateway
 	// too (OSG-CORE-21). An invalid pattern fails controller startup.
-	AllowedPodLabels  []string
-	OperatorWorkspace *helm.OperatorWorkspaceConfig
-
-	// OperatorNamespaceLabelKey is the administrator-approved label KEY the
-	// external operator sets on an operator-mode gateway's tenant namespaces. The
-	// control plane scopes each operator gateway to its own tenant namespaces with
-	// the selector <key>=<gateway-namespace> (OSG-OPWS-02); it is control-plane
-	// configuration, never caller input. Sourced from
-	// GATEWAY_OPERATOR_NAMESPACE_LABEL_KEY; empty disables operator provisioning
-	// (an operator gateway then fails closed, OSG-OPWS-04).
-	OperatorNamespaceLabelKey string
-
-	// OperatorSandboxRuntimeClass is the administrator-approved sandbox
-	// RuntimeClass applied ONLY to operator-mode gateways (OSG-OPWS-03); ordinary
-	// gateways keep SandboxRuntimeClass. Sourced from
-	// GATEWAY_OPERATOR_SANDBOX_RUNTIME_CLASS; empty disables operator provisioning
-	// (an operator gateway then fails closed, OSG-OPWS-04).
-	OperatorSandboxRuntimeClass string
+	AllowedPodLabels []string
 
 	// MutationAdmissionLimitPerCaller is the durable mutation admission cap
 	// rendered into every gateway's [openshell.gateway] config. Sourced from
@@ -422,9 +405,6 @@ func Load() (*Config, error) {
 		GatewayDatabaseAdminDir: getEnv("GATEWAY_DATABASE_ADMIN_DIR", DefaultGatewayDatabaseAdminDir),
 		SandboxRuntimeClass:     getEnv("GATEWAY_SANDBOX_RUNTIME_CLASS", ""),
 
-		OperatorNamespaceLabelKey:   getEnv("GATEWAY_OPERATOR_NAMESPACE_LABEL_KEY", ""),
-		OperatorSandboxRuntimeClass: getEnv("GATEWAY_OPERATOR_SANDBOX_RUNTIME_CLASS", ""),
-
 		CITrustEnabled:                 getEnvBool("HYPERSHELL_CI_TRUST_ENABLED", false),
 		CITokenExchangeMode:            getEnv("HYPERSHELL_CI_TOKEN_EXCHANGE_MODE", CITokenExchangeModeFGAPv1),
 		PublicAPIURL:                   strings.TrimRight(strings.TrimSpace(os.Getenv(PublicAPIURLSetting)), "/"),
@@ -508,18 +488,6 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("invalid GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER: %w", err)
 	}
 	cfg.MutationAdmissionLimitPerCaller = limit
-
-	if v := os.Getenv("GATEWAY_OPERATOR_WORKSPACE"); v != "" {
-		workspace, err := helm.ParseOperatorWorkspace(v)
-		if err != nil {
-			return nil, fmt.Errorf("invalid GATEWAY_OPERATOR_WORKSPACE: %w", err)
-		}
-		if cfg.OperatorNamespaceLabelKey != "" && cfg.OperatorNamespaceLabelKey != workspace.NamespaceLabelKey {
-			return nil, fmt.Errorf("GATEWAY_OPERATOR_NAMESPACE_LABEL_KEY must match GATEWAY_OPERATOR_WORKSPACE.namespaceLabelKey")
-		}
-		cfg.OperatorNamespaceLabelKey = workspace.NamespaceLabelKey
-		cfg.OperatorWorkspace = workspace
-	}
 
 	// The CI token-exchange authorization mode is config-driven (PLAT-CITR-08); an
 	// unknown value is a deployment error, not something to silently fall back on,

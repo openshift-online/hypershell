@@ -554,9 +554,6 @@ func main() {
 			cfg.SandboxRuntimeClass,
 			cfg.AllowedPodLabels,
 			cfg.ClusterPlatform,
-			cfg.OperatorWorkspace,
-			cfg.OperatorNamespaceLabelKey,
-			cfg.OperatorSandboxRuntimeClass,
 			defaultWorkspaceBootstrapper,
 		)
 		if grErr != nil {
