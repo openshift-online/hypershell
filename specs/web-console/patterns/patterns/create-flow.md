@@ -2,7 +2,7 @@
 id: create-flow
 title: Create or Provision Flow
 status: approved
-story: Mockups/Gateways/Provision gateway
+story: Production/Gateways/Create gateway
 tags: [create, form, wizard, action]
 components:
   - PatternFly Form
@@ -41,7 +41,7 @@ The flow must make the result and exit explicit:
 
 ## Canonical example
 
-`Mockups/Gateways/Provision gateway`
+`Production/Gateways/Create gateway`
 
 ## Required states
 
