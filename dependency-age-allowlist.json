@@ -57,6 +57,13 @@
   },
   {
     "kind": "go",
+    "name": "github.com/openshift-online/rh-trex-ai/components/api-server",
+    "version": "v0.1.1-0.20261217225606-39b7fd9a6b25",
+    "reason": "Adopt upstream main merge 39b7fd9a6b25945cf70b3ac67272f5df662327fa (rh-trex-ai#85): the request transaction is committed or rolled back before any part of the response is sent (upstream DA-001 Resolve Before Responding). A failed commit now returns 500 over REST and codes.Internal over gRPC instead of a false success, and the audit event records reason \"commit failed\". Only the API server (components/api-server) moves; the CLI runtime and generators keep their existing pins. The module has no release tags. Remove this age exception after 2026-12-31 or when a newer pin replaces it.",
+    "compensatingVerification": "Full-SHA pin, checksum-locked Go modules, API build, vet, golangci-lint, and the full API test suite against the new pin. Upstream integration tests force real commit failures with a deferred unique constraint on REST and gRPC, cover streaming (flush commits first), bodies over the 1 MiB buffer, and unchanged 4xx pass-through; upstream benchmarks show no per-request regression and a slow client no longer keeps the transaction open. HyperShell has no streaming or hijacking REST handlers."
+  },
+  {
+    "kind": "go",
     "name": "golang.org/x/net",
     "version": "v0.64.0",
     "reason": "Security update for GO-2026-7051 and GO-2026-7052. Remove this exception after 2026-12-22.",
