@@ -348,10 +348,22 @@ func (c *controller) clusterLoop(ctx context.Context, in *ingress) {
 				slog.WarnContext(ctx, "Could not detach application routes", "error", err)
 			}
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(5 * time.Second):
+		// Keep recovery and serving checks at their existing cadence.
+		// Healthy idle controllers need only keep cutover evidence fresh.
+		// Route attachment always inspects independently.
+		for elapsed := time.Duration(0); elapsed < maxReadinessAge/2; {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(5 * time.Second):
+			}
+			elapsed += 5 * time.Second
+			c.mu.RLock()
+			busy := len(c.index) != 0 || len(c.served) != 0
+			c.mu.RUnlock()
+			if busy || unmet != "" || in.retained {
+				break
+			}
 		}
 	}
 }

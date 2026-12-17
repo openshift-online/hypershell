@@ -1697,6 +1697,18 @@ remain effective independently of the queue.
 - AND recovery SHALL require fresh evidence before serving again
 - AND a canceled reconcile for a deleted gateway SHALL NOT invalidate unrelated routes
 
+#### Scenario: OSG-SVCX-28.06 -- Additional application Gateway replicas starting
+
+- GIVEN a service with a complete, unexpired inspection of all serving replicas
+- WHEN additional pods start and have yet to become ready
+- THEN the controller MAY retain only the existing confirmations under the deadline and restrictions of OSG-SVCX-28.04
+- AND all previously verified replicas SHALL remain ready with unchanged identities and pass fresh inspection
+- AND each excluded pod SHALL be newly created, without restart, termination or evidence of prior readiness
+- AND live Service and EndpointSlice data SHALL confirm a serving gateway backend and exclude publication of each starting pod
+- AND uncertain observations or negative evidence SHALL fail closed
+- AND a ready pod SHALL participate in the next full inspection before the controller renews confirmation
+- AND concurrent callers MAY share an inspection only if the first live read starts after each caller requests confirmation
+
 ### Requirement: OSG-SVCX-29 -- Discovery across managed workspaces
 
 The service reader SHALL discover all active workspaces of its own managed
