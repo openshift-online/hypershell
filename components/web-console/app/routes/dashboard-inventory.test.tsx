@@ -7,12 +7,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as DashboardUi from "@openshift-online/hypershell-operational-dashboard-ui";
 import type { BrowserSession } from "../adapters/session/session-adapter";
 
-const { getSessionMock, inventoryPageMock, useGetMetricsDataMock } =
-  vi.hoisted(() => ({
+const { getSessionMock, inventoryPageMock, useGetMetricsDataMock } = vi.hoisted(
+  () => ({
     getSessionMock: vi.fn(),
     inventoryPageMock: vi.fn(),
     useGetMetricsDataMock: vi.fn(),
-  }));
+  }),
+);
 
 vi.mock("../composition/session-composition", () => ({
   sessionGateway: { getSession: getSessionMock },

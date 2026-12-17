@@ -1526,8 +1526,7 @@ interface AttentionRequiredAvailable {
 }
 
 type AttentionRequiredState =
-  | AttentionRequiredAvailable
-  | AttentionRequiredUnavailable;
+  AttentionRequiredAvailable | AttentionRequiredUnavailable;
 
 export type AttentionRequiredAppearance = Extract<
   GatewayStatusAppearance,
@@ -1658,7 +1657,7 @@ export function AttentionRequiredCard({
                 <FormattedMessage {...label} />
               </DescriptionListTerm>
               <DescriptionListDescription>
-                {count === undefined ? <SummaryUnavailableValue /> : count}
+                {count ?? <SummaryUnavailableValue />}
               </DescriptionListDescription>
             </DescriptionListGroup>
           ))}
