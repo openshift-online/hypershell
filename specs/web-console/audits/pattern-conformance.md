@@ -244,17 +244,79 @@ not apply.
 
 | Surface | `detail-page` | `detail-tab-section` | `create-flow` | `form-section` | `placement-choice` |
 |---|---|---|---|---|---|
-| shell |  |  |  |  |  |
-| homepage |  |  |  |  |  |
-| gateways |  |  |  |  |  |
-| dashboard |  |  |  |  |  |
-| platform policies |  |  |  |  |  |
-| platform service accounts |  |  |  |  |  |
-| terminal |  |  |  |  |  |
-| docs |  |  |  |  |  |
-| `packages/gateway-management-ui` |  |  |  |  |  |
-| `packages/operational-dashboard-ui` |  |  |  |  |  |
-| mockups |  |  |  |  |  |
+| shell | n/a | n/a | n/a | n/a | n/a |
+| homepage | n/a | n/a | n/a | n/a | n/a |
+| gateways | match | match | match | match | match |
+| dashboard | n/a | n/a | n/a | n/a | n/a |
+| platform policies | match | exception [^dts-findings-count] | match | match | n/a |
+| platform service accounts | match | match | match | match | n/a |
+| terminal | n/a | n/a | n/a | n/a | n/a |
+| docs | n/a | n/a | n/a | match | n/a |
+| `packages/gateway-management-ui` | match | match | match | match | match |
+| `packages/operational-dashboard-ui` | n/a | n/a | n/a | n/a | n/a |
+| mockups | match | match | match | match | match |
+
+These columns were audited for #1355. The cells show the result after the #1355
+pull request, which makes these changes:
+
+- `detail-page`: the gateway detail header states what the user can do on the
+  page. The platform policy edit route tells a missing policy apart from a
+  failed load and links back to the policies list. The gateway detail and
+  Provision gateway mockups show breadcrumbs, and the detail mockup has
+  Loading, Not found, Denied, and Error stories.
+- `detail-tab-section`: the gateway Policies tab and the platform policy
+  Gateways and Audit findings tabs keep their heading, description, and
+  refresh while they load or fail, and a failed load shows an inline danger
+  alert with Retry. This also fixes the `error-recovery` mismatch of the two
+  platform policy tabs, which showed a failed load as plain text.
+  `Production/Gateways/Gateway detail` has a loading story and a load-error
+  story for every tab. The Services tab keeps its refresh in the collection
+  toolbar (WEB-GLIS-33). The limits and rules tables of the gateway Policies
+  tab are small, fixed, read-only tables, which `collection-table` now exempts
+  from `ResourceTable`.
+- `create-flow` and `form-section`: Provision gateway shows an error summary
+  that links to each invalid field and moves focus to the first one on submit,
+  and the platform policy form moves focus to the first invalid field. A
+  denied create shows a permission-limited alert; every other failure keeps
+  the generic alert. Rename, Grant access, and PSA Add owner keep their submit
+  button disabled and state the missing input in visible helper text next to
+  the field, and the Grant access subject fields are marked required.
+  `Production/Gateways/Create gateway` and `Mockups/Gateways/Provision gateway`
+  show availability loading, availability error, validation failure,
+  submitting, API failure, and permission-denied API failure.
+- `placement-choice`: while availability loads, Provision gateway shows
+  skeleton placeholders in the shape of the choices instead of disabled
+  radios. Disabled choices show their reason as visible text, also linked to
+  the radio for assistive technology, in production and in the mockup. The
+  recommendation card stacks below the form on narrow screens.
+
+The gateway name has no rule beyond being required on the REST create
+(`POST /api/hypershell/v1/gateways`) that the console calls. Only the gRPC
+handler limits a name to 255 bytes
+(`components/api-server/plugins/gateways/grpc_handler.go`,
+`ValidateStringField`), so Provision gateway states no name constraint and
+only reports a blank name.
+
+The shell, homepage, dashboard, terminal, and
+`packages/operational-dashboard-ui` surfaces have no resource detail page,
+create flow, or form. The docs runbook gateway step is a form inside a runbook
+cell: it keeps the name constraint visible before Run and keeps Run disabled,
+with the reason in the name helper text, until the input is valid; it has no
+detail page or create flow, and it shows placement as a status line, not as a
+choice. Platform policies and platform service accounts have no placement
+choice.
+
+[^dts-findings-count]: **Exception.** The platform policy detail view reads
+    the Audit findings sub-collection whichever tab is open, because the Audit
+    findings tab title shows the findings count. The Gateways tab still queries
+    only while it is active. Evidence:
+    `components/web-console/app/routes/admin-platform-policy.tsx`
+    (`usePlatformPolicyFindings` has no active-tab flag, unlike the Gateways
+    query); story `Production/Administration/Platform policy detail`. Rule:
+    `detail-tab-section` (query only when the tab is active). Exception
+    recorded in
+    [`platform-policy-admin.spec.md` WEB-PADM-04](../platform-policy-admin.spec.md)
+    and its Approved Departures.
 
 ### States and recovery
 
@@ -264,7 +326,7 @@ not apply.
 | homepage | n/a | exception [^er-homepage] | n/a | n/a | n/a |
 | gateways | n/a | n/a | n/a | n/a | n/a |
 | dashboard | n/a | mismatch [^er-dashboard] | exception [^pg-dashboard] | n/a | n/a |
-| platform policies | mismatch [^es-policies] | mismatch [^er-policies] | match | n/a | match |
+| platform policies | mismatch [^es-policies] | match | match | n/a | match |
 | platform service accounts | match | match | match | n/a | exception [^or-psa] |
 | terminal | n/a | match | n/a | n/a | n/a |
 | docs | n/a | mismatch [^er-docs] | n/a | n/a | n/a |
@@ -319,12 +381,6 @@ The cells above show the result after those fixes.
     `components/web-console/app/features/platform-policies/platform-policy-detail-page.tsx:425`.
     Rule: `empty-state` (EmptyState with a title and the next action). Fix:
     #1441.
-
-[^er-policies]: **Mismatch.** Two policy detail sections show a failed load as
-    plain text with no alert and no Retry. Evidence:
-    `components/web-console/app/features/platform-policies/platform-policy-detail-page.tsx:398-402`
-    and `:739-743`. Rule: `error-recovery` (inline danger alert with Retry).
-    Fix: #1441.
 
 [^or-psa]: **Exception.** A failed enable on the platform service account row
     shows a danger toast, because it is a one-click row action with no dialog

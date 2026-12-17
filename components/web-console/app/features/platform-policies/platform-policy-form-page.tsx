@@ -894,6 +894,31 @@ function GatewayChips({
   );
 }
 
+/**
+ * The id of the first missing required detail in form order: Name, User
+ * message, then the gateway input of Applies to (WEB-PADM-16).
+ */
+function firstMissingDetail({
+  gatewaysMissing,
+  messageMissing,
+  nameMissing,
+}: {
+  gatewaysMissing: boolean;
+  messageMissing: boolean;
+  nameMissing: boolean;
+}): string | undefined {
+  if (nameMissing) {
+    return "policy-name";
+  }
+  if (messageMissing) {
+    return "policy-message";
+  }
+  if (gatewaysMissing) {
+    return "applies-gateways";
+  }
+  return undefined;
+}
+
 function saveFailureAlert(
   intl: IntlShape,
   failure: PlatformPolicySaveFailure,
@@ -1002,6 +1027,11 @@ export function PlatformPolicyFormPage({
   } else if (detailsMissing) {
     saveBlocked = messages.saveBlockedFields;
   }
+  // The Cedar draft blocks the save before the details do: the save action is
+  // disabled with the reason next to it, so a submit does nothing and focus
+  // stays where the author left it (WEB-PADM-16.02, WEB-PADM-16.03).
+  const cedarBlocksSave =
+    saveBlocked !== undefined && saveBlocked !== messages.saveBlockedFields;
 
   const unknownDefault = intl.formatMessage(messages.defaultUnknown);
   const defaultsValues = {
@@ -1258,10 +1288,22 @@ export function PlatformPolicyFormPage({
                     <Form
                       onSubmit={(event) => {
                         event.preventDefault();
-                        setIsSubmitted(true);
-                        if (!saveBlocked) {
-                          onSave();
+                        if (cedarBlocksSave) {
+                          return;
                         }
+                        setIsSubmitted(true);
+                        const firstInvalidField = firstMissingDetail({
+                          gatewaysMissing,
+                          messageMissing,
+                          nameMissing,
+                        });
+                        if (firstInvalidField) {
+                          // Focus the first invalid field in form order
+                          // (WEB-PADM-16.01, patterns/form-section.md).
+                          document.getElementById(firstInvalidField)?.focus();
+                          return;
+                        }
+                        onSave();
                       }}
                     >
                       <FormSection
@@ -1478,10 +1520,7 @@ export function PlatformPolicyFormPage({
                           aria-describedby={
                             saveBlocked ? "policy-save-blocked" : undefined
                           }
-                          isAriaDisabled={
-                            saveBlocked !== undefined &&
-                            saveBlocked !== messages.saveBlockedFields
-                          }
+                          isAriaDisabled={cedarBlocksSave}
                           isLoading={isSaving}
                           type="submit"
                           variant="primary"

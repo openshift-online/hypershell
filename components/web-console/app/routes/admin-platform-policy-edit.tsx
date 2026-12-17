@@ -1,23 +1,16 @@
 import type { ReactElement } from "react";
-import {
-  Button,
-  EmptyState,
-  EmptyStateActions,
-  EmptyStateFooter,
-  EmptyStateVariant,
-  PageSection,
-  Spinner,
-} from "@patternfly/react-core";
-import { useIntl } from "react-intl";
 import { useNavigate, useParams } from "react-router";
 
 import { platformPolicyOperations } from "../composition/platform-policy-composition";
-import { editorMessages } from "../features/platform-policies/platform-policy-editor-messages";
 import { PlatformPolicyFormPage } from "../features/platform-policies/platform-policy-form-page";
+import {
+  PlatformPolicyLoadState,
+  type PlatformPolicyLoadStatus,
+} from "../features/platform-policies/platform-policy-load-state";
 import { RequirePlatformPolicyAdmin } from "../features/platform-policies/require-platform-policy-admin";
 import { usePlatformPolicyEditor } from "../features/platform-policies/use-platform-policy-editor";
 import { createPageMeta } from "../lib/page-meta";
-import { platformPolicyDetailPath } from "../../shared/routes";
+import { platformPolicyDetailPath, routePaths } from "../../shared/routes";
 
 export const meta = createPageMeta(
   "app.platformPolicies.editor.pageTitleEdit",
@@ -25,7 +18,6 @@ export const meta = createPageMeta(
 );
 
 function EditPlatformPolicyContent({ policyId }: { policyId: string }) {
-  const intl = useIntl();
   const navigate = useNavigate();
   const detailHref = platformPolicyDetailPath(policyId);
   const editor = usePlatformPolicyEditor({
@@ -36,33 +28,25 @@ function EditPlatformPolicyContent({ policyId }: { policyId: string }) {
     policyId,
   });
 
-  if (editor.load?.isPending) {
+  // The edit route shows the load states of the policy detail view
+  // (WEB-PADM-17); the typed failure kind selects Not found.
+  const { load } = editor;
+  if (load && (load.isPending || load.isError)) {
+    let status: PlatformPolicyLoadStatus = "load-error";
+    if (load.isPending) {
+      status = "loading";
+    } else if (load.isNotFound) {
+      status = "not-found";
+    }
     return (
-      <PageSection hasBodyWrapper={false} isFilled>
-        <Spinner
-          aria-label={intl.formatMessage(editorMessages.loadingPolicy)}
-        />
-      </PageSection>
-    );
-  }
-  if (editor.load?.isError) {
-    const { refetch } = editor.load;
-    return (
-      <PageSection hasBodyWrapper={false} isFilled>
-        <EmptyState
-          headingLevel="h1"
-          titleText={intl.formatMessage(editorMessages.loadFailedTitle)}
-          variant={EmptyStateVariant.full}
-        >
-          <EmptyStateFooter>
-            <EmptyStateActions>
-              <Button onClick={refetch} variant="primary">
-                {intl.formatMessage(editorMessages.retry)}
-              </Button>
-            </EmptyStateActions>
-          </EmptyStateFooter>
-        </EmptyState>
-      </PageSection>
+      <PlatformPolicyLoadState
+        listHref={routePaths.adminPlatformPolicies}
+        onNavigate={(href) => {
+          void navigate(href);
+        }}
+        onRetry={load.refetch}
+        status={status}
+      />
     );
   }
   return (

@@ -161,6 +161,12 @@ export function usePlatformPolicyEditor({
     load: isEditing
       ? {
           isError: policyQuery.isError && !policyQuery.data,
+          // The typed failure kind, never the status or text, selects Not
+          // found (WEB-PADM-17).
+          isNotFound:
+            policyQuery.isError &&
+            !policyQuery.data &&
+            platformPolicyFailureKind(policyQuery.error) === "not-found",
           isPending: policyQuery.isPending,
           refetch: () => {
             void policyQuery.refetch();

@@ -664,7 +664,11 @@ gateways and none is selected (`patterns/form-section.md`, Accessibility: move f
 the first invalid field). Focus SHALL NOT move when the only reason the save is blocked
 is the Cedar draft (invalid, still evaluating, or forbidding the defaults); that reason
 keeps its visible text next to the save action (WEB-PADM-05, WEB-PADM-09). Entered
-values SHALL be kept.
+values SHALL be kept. When the Cedar draft blocks the save and a required detail is
+missing at the same time, the save action SHALL stay disabled (`aria-disabled`) with the
+Cedar reason next to it, so no submit occurs and focus does not move; the field errors
+SHALL show when the author submits after the Cedar draft is valid (from WEB-PADM-05,
+WEB-PADM-09, and the current `saveBlocked` order in `platform-policy-form-page.tsx`).
 
 #### Scenario: WEB-PADM-16.01 -- Focus moves to the first missing field
 
@@ -682,6 +686,17 @@ values SHALL be kept.
 - WHEN the author views the form
 - THEN the save action SHALL be disabled with the visible reason next to it
 - AND focus SHALL stay where the author left it
+
+#### Scenario: WEB-PADM-16.03 -- The Cedar draft blocks before the missing details
+
+- GIVEN an author's Cedar draft has a validation problem
+- AND left **Name** empty
+- WHEN the author tries to submit the form
+- THEN the save action SHALL be disabled with the Cedar reason next to it
+- AND no request SHALL be sent, no field error SHALL show, and focus SHALL NOT move
+- WHEN the author fixes the Cedar draft and activates **Create policy**
+- THEN **Name** SHALL show its error text
+- AND focus SHALL move to the **Name** field
 
 ---
 

@@ -262,6 +262,7 @@ export {
   type DialogTypeaheadOptionKind,
 } from "./shared/dialog-typeahead";
 export { useDebouncedValue } from "./shared/use-debounced-value";
+export { useRetry, type RetryAction } from "./shared/use-retry";
 export { SecretValueField } from "./shared/secret-value-field";
 
 // Shared connection commands and presentation reused by the console docs

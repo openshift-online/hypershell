@@ -5275,6 +5275,10 @@
     "defaultMessage": "Clear filters",
     "description": "Clears the findings gateway and outcome filters."
   },
+  "app.platformPolicies.detail.findingsDescription": {
+    "defaultMessage": "Operations that this policy would have rejected, or given the fleet defaults, if it were enforced.",
+    "description": "Description under the policy Audit findings tab heading."
+  },
   "app.platformPolicies.detail.findingsEmptyBody": {
     "defaultMessage": "No operations match these filters.",
     "description": "Empty body when no finding matches the filters."
@@ -5284,8 +5288,8 @@
     "description": "Empty title when no finding matches the filters."
   },
   "app.platformPolicies.detail.findingsError": {
-    "defaultMessage": "Couldn't load audit findings.",
-    "description": "Text when findings could not be loaded."
+    "defaultMessage": "Couldn't load audit findings",
+    "description": "Title of the inline alert when findings could not be loaded."
   },
   "app.platformPolicies.detail.findingsGatewayClear": {
     "defaultMessage": "Clear gateway filter",
@@ -5315,9 +5319,17 @@
     "defaultMessage": "Outcome",
     "description": "Accessible name of the findings outcome filter."
   },
+  "app.platformPolicies.detail.findingsRefresh": {
+    "defaultMessage": "Refresh audit findings",
+    "description": "Accessible name of the policy Audit findings tab refresh control."
+  },
   "app.platformPolicies.detail.findingsTable": {
     "defaultMessage": "Audit findings for this policy",
     "description": "Accessible name of the policy findings table."
+  },
+  "app.platformPolicies.detail.findingsTitle": {
+    "defaultMessage": "Audit findings",
+    "description": "Heading of the policy Audit findings tab section."
   },
   "app.platformPolicies.detail.gatewaysAllConditions": {
     "defaultMessage": "All conditions",
@@ -5331,13 +5343,17 @@
     "defaultMessage": "Rollout condition",
     "description": "Label of the rollout condition filter on the policy Gateways tab."
   },
+  "app.platformPolicies.detail.gatewaysDescription": {
+    "defaultMessage": "Gateways this policy applies to, with the rollout and enforcement of the policy on each one.",
+    "description": "Description under the policy Gateways tab heading."
+  },
   "app.platformPolicies.detail.gatewaysEmptyTitle": {
     "defaultMessage": "No gateways",
     "description": "Empty title when the policy applies to no gateway."
   },
   "app.platformPolicies.detail.gatewaysError": {
-    "defaultMessage": "Couldn't load the gateways of this policy.",
-    "description": "Text when the policy gateways could not be loaded."
+    "defaultMessage": "Couldn't load the gateways of this policy",
+    "description": "Title of the inline alert when the policy gateways could not be loaded."
   },
   "app.platformPolicies.detail.gatewaysLoading": {
     "defaultMessage": "Loading gateways",
@@ -5350,6 +5366,10 @@
   "app.platformPolicies.detail.gatewaysNoMatchesBody": {
     "defaultMessage": "Change or clear the search and the condition filter.",
     "description": "Body when no policy gateway matches the search or filter."
+  },
+  "app.platformPolicies.detail.gatewaysRefresh": {
+    "defaultMessage": "Refresh gateways",
+    "description": "Accessible name of the policy Gateways tab refresh control."
   },
   "app.platformPolicies.detail.gatewaysResultsCountContext": {
     "defaultMessage": "gateways",
@@ -5367,9 +5387,17 @@
     "defaultMessage": "Gateways this policy applies to",
     "description": "Accessible name of the per-gateway rollout table."
   },
+  "app.platformPolicies.detail.gatewaysTitle": {
+    "defaultMessage": "Gateways",
+    "description": "Heading of the policy Gateways tab section."
+  },
   "app.platformPolicies.detail.lastUpdated": {
     "defaultMessage": "Last updated",
     "description": "Term for when the policy last changed."
+  },
+  "app.platformPolicies.detail.loading": {
+    "defaultMessage": "Loading policy",
+    "description": "Accessible label while the policy loads on its detail or edit page."
   },
   "app.platformPolicies.detail.noGateways": {
     "defaultMessage": "This policy doesn't apply to any gateway yet.",
@@ -5394,6 +5422,10 @@
   "app.platformPolicies.detail.tabFindings": {
     "defaultMessage": "Audit findings ({count})",
     "description": "Policy detail tab with audit findings and their count."
+  },
+  "app.platformPolicies.detail.tabFindingsNoCount": {
+    "defaultMessage": "Audit findings",
+    "description": "Policy detail tab with audit findings while their count is not known."
   },
   "app.platformPolicies.detail.tabGateways": {
     "defaultMessage": "Gateways",
@@ -5643,14 +5675,6 @@
     "defaultMessage": "Edit {name}",
     "description": "Heading of the edit platform policy page."
   },
-  "app.platformPolicies.editor.loadFailedTitle": {
-    "defaultMessage": "Couldn't load the policy",
-    "description": "Title when the policy to edit could not be loaded."
-  },
-  "app.platformPolicies.editor.loadingPolicy": {
-    "defaultMessage": "Loading policy",
-    "description": "Accessible label while the policy to edit loads."
-  },
   "app.platformPolicies.editor.messageHelper": {
     "defaultMessage": "Shown on the gateway Policies tab and in every rejection from this policy.",
     "description": "Helper of the user message field."
@@ -5810,10 +5834,6 @@
   "app.platformPolicies.editor.removeGateway": {
     "defaultMessage": "Remove {gateway}",
     "description": "Accessible name of the button that removes a gateway chip."
-  },
-  "app.platformPolicies.editor.retry": {
-    "defaultMessage": "Try again",
-    "description": "Button that retries loading the policy."
   },
   "app.platformPolicies.editor.rulesSection": {
     "defaultMessage": "Rules",
