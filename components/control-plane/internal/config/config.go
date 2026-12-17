@@ -285,6 +285,12 @@ type Config struct {
 	// helm.DefaultMutationAdmissionLimitPerCaller (50000, OSG-CORE-20).
 	MutationAdmissionLimitPerCaller uint32
 
+	// EnableSandboxUpdates turns on OpenShell's stopped-sandbox updates
+	// (SandboxUpdates/UpdateSandbox) in every gateway's [openshell.gateway]
+	// config. Sourced from GATEWAY_ENABLE_SANDBOX_UPDATES; unset uses
+	// helm.DefaultEnableSandboxUpdates (true, OSG-CORE-23).
+	EnableSandboxUpdates bool
+
 	// CITrustEnabled toggles the CI trust reconciler that realizes CIProvider
 	// and CITrust resources as Keycloak IdPs, claim mappers, and token-exchange
 	// permissions. OFF by default: the reconciler requires a Keycloak admin
@@ -508,6 +514,14 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("invalid GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER: %w", err)
 	}
 	cfg.MutationAdmissionLimitPerCaller = limit
+
+	// A value that is not a boolean fails startup rather than silently turning
+	// sandbox updates off (OSG-CORE-23.03).
+	sandboxUpdates, err := helm.ParseEnableSandboxUpdates(os.Getenv("GATEWAY_ENABLE_SANDBOX_UPDATES"))
+	if err != nil {
+		return nil, fmt.Errorf("invalid GATEWAY_ENABLE_SANDBOX_UPDATES: %w", err)
+	}
+	cfg.EnableSandboxUpdates = sandboxUpdates
 
 	if v := os.Getenv("GATEWAY_OPERATOR_WORKSPACE"); v != "" {
 		workspace, err := helm.ParseOperatorWorkspace(v)

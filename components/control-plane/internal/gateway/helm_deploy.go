@@ -222,5 +222,6 @@ func newValuesBuilder(
 		PolicyInterceptor:           opts.PolicyInterceptor,
 
 		MutationAdmissionLimitPerCaller: opts.MutationAdmissionLimitPerCaller,
+		EnableSandboxUpdates:            opts.EnableSandboxUpdates,
 	}
 }

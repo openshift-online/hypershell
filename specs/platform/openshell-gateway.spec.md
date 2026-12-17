@@ -611,6 +611,7 @@ rendered ConfigMap.
 | `certManager.serverDnsNames`, `pkiInitJob.serverDnsNames` | Gateway `serverDnsNames` | `[openshell.gateway].server_sans` and the server certificate SANs |
 | `server.defaultRuntimeClassName` | `GATEWAY_SANDBOX_RUNTIME_CLASS`; omitted when unset | `[openshell.gateway].default_runtime_class_name` |
 | `server.workspaceStorageClass` | `GATEWAY_WORKSPACE_STORAGE_CLASS`; omitted when unset (OSG-CORE-22) | Kubernetes driver `workspace_storage_class`, the `storageClassName` of each new sandbox workspace PVC |
+| `gatewayConfig."openshell.gateway".enable_sandbox_updates` | `GATEWAY_ENABLE_SANDBOX_UPDATES`, `true` when unset, every workspace mode (OSG-CORE-23) | `[openshell.gateway].enable_sandbox_updates`: OpenShell's stopped-sandbox updates (`SandboxUpdates/UpdateSandbox`) |
 | `gatewayConfig."openshell.drivers.kubernetes".allowed_pod_labels` | `GATEWAY_ALLOWED_POD_LABELS` in every workspace mode, plus an operator gateway's `GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels`; omitted when neither supplies a pattern (OSG-CORE-21) | Kubernetes driver `allowed_pod_labels` |
 | `server.drivers.kubernetes.workspaceMode` | Gateway `workspace_mode` (see OSG-CORE-18) | Kubernetes driver `workspace_mode` |
 | `server.sandboxJwt.gatewayId` | Derived from the namespace, `managed` mode only (see OSG-CORE-18) | Gateway JWT `gateway_id` |
@@ -1136,6 +1137,68 @@ HyperShell gateway. The control plane SHALL NOT expose a setting for it.
 - WHEN the gateway receives its next Helm upgrade
 - THEN a sandbox created after that upgrade SHALL get a workspace claim with `storageClassName: B`
 - AND the existing workspace claim SHALL keep StorageClass `A` and its data
+
+### Requirement: OSG-CORE-23 -- Stopped-Sandbox Updates
+
+OpenShell can change a stopped sandbox in place through
+`SandboxUpdates/UpdateSandbox`: its workload image, command, environment,
+labels and annotations, keeping the sandbox, its name and its workspace volume.
+OpenShell answers every such call with `FAILED_PRECONDITION` ("sandbox updates
+are disabled") unless the gateway sets
+`[openshell.gateway].enable_sandbox_updates = true`. The switch defaults to off
+in OpenShell as a rollout guard: it is meant to be turned on only after every
+gateway writing to the same store runs a version that supports updates.
+
+A client that keeps one sandbox per long-lived workload needs the call on every
+redeploy. OpenClaw Enterprise (OCE) stops an Agent's sandbox, updates it to the
+new revision and starts it again; without the switch an OCE Agent can be
+deployed once but never redeployed.
+
+The control plane SHALL read an optional boolean from the
+`GATEWAY_ENABLE_SANDBOX_UPDATES` environment variable on the control-plane
+deployment. When unset or empty, the value SHALL be `true`. The control plane
+SHALL pass the value to the chart as
+`gatewayConfig."openshell.gateway".enable_sandbox_updates` for every gateway on
+the cluster, in every workspace mode. A value that is not a boolean SHALL fail
+controller startup and name the variable. To restore OpenShell's default, set
+the variable to `false`.
+
+Every HyperShell gateway runs one gateway replica with its own database, and
+every supported OpenShell pin (v0.1.11 and later) implements the call, so the
+rollout condition is met. A HyperShell admission check still applies: the policy
+interceptor validates `UpdateSandbox` (OSG-CORE-19).
+
+The setting is cluster-wide. There is no per-gateway field, and no caller can set
+it through the API. The value reaches a gateway at its next Helm install or
+upgrade, in the same way as OSG-CORE-20. Changing the variable alone does not
+redeploy existing gateways.
+
+#### Scenario: OSG-CORE-23.01 -- The switch is rendered for every gateway
+
+- GIVEN `GATEWAY_ENABLE_SANDBOX_UPDATES=true`
+- WHEN the control plane builds a gateway's Helm values, in any workspace mode
+- THEN `gatewayConfig."openshell.gateway".enable_sandbox_updates` SHALL be `true`
+- AND the rendered `gateway.toml` SHALL contain `enable_sandbox_updates = true`
+- AND the other `gatewayConfig."openshell.gateway"` keys SHALL be kept
+
+#### Scenario: OSG-CORE-23.02 -- Unset enables sandbox updates
+
+- GIVEN `GATEWAY_ENABLE_SANDBOX_UPDATES` is unset or empty
+- WHEN the controller loads its configuration
+- THEN sandbox updates SHALL be enabled for every gateway
+
+#### Scenario: OSG-CORE-23.03 -- An invalid value fails startup
+
+- GIVEN `GATEWAY_ENABLE_SANDBOX_UPDATES` is not a boolean, for example `yes`
+- WHEN the controller starts
+- THEN startup SHALL fail with an error that names `GATEWAY_ENABLE_SANDBOX_UPDATES`
+
+#### Scenario: OSG-CORE-23.04 -- False restores OpenShell's default
+
+- GIVEN `GATEWAY_ENABLE_SANDBOX_UPDATES=false`
+- WHEN the control plane builds a gateway's Helm values
+- THEN `gatewayConfig."openshell.gateway".enable_sandbox_updates` SHALL be `false`
+
 
 ## Configuration
 

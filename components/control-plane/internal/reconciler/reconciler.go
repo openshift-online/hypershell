@@ -121,6 +121,10 @@ type GatewayReconciler struct {
 	// mutation admission cap rendered into every gateway (OSG-CORE-20); zero
 	// keeps OpenShell's default.
 	mutationAdmissionLimitPerCaller uint32
+	// enableSandboxUpdates is the fleet-wide OpenShell stopped-sandbox updates
+	// switch rendered into every gateway (OSG-CORE-23); nil keeps OpenShell's
+	// default.
+	enableSandboxUpdates *bool
 	// workspaceStorageClass is the StorageClass of every new sandbox workspace
 	// claim (GATEWAY_WORKSPACE_STORAGE_CLASS, OSG-CORE-22); empty uses the
 	// cluster default StorageClass.
@@ -989,6 +993,7 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		OperatorSandboxRuntimeClass: r.operatorSandboxRuntimeClass,
 
 		MutationAdmissionLimitPerCaller: r.mutationAdmissionLimitPerCaller,
+		EnableSandboxUpdates:            r.enableSandboxUpdates,
 	}
 
 	if r.policyInterceptor != nil {
@@ -1833,6 +1838,13 @@ func lastProvisioningPassFailed(gw *pb.Gateway) bool {
 // OpenShell's default.
 func (r *GatewayReconciler) SetMutationAdmissionLimitPerCaller(limit uint32) {
 	r.mutationAdmissionLimitPerCaller = limit
+}
+
+// SetEnableSandboxUpdates sets OpenShell's stopped-sandbox updates switch
+// rendered into every gateway's Helm values (GATEWAY_ENABLE_SANDBOX_UPDATES,
+// OSG-CORE-23).
+func (r *GatewayReconciler) SetEnableSandboxUpdates(enabled bool) {
+	r.enableSandboxUpdates = &enabled
 }
 
 // SetWorkspaceStorageClass sets the StorageClass rendered as
