@@ -1,0 +1,328 @@
+package apps
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/openshift-online/hypershell/components/control-plane/internal/hybridtls"
+
+	"github.com/openshift-online/hypershell/components/control-plane/internal/keycloak"
+	core "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/kubernetes"
+)
+
+const proxy = "hypershell-service-auth"
+const reader = "hypershell-service-discovery"
+const listener = "hypershell-service-listener"
+
+type object = map[string]any
+
+func apply(ctx context.Context, d dynamic.Interface, ns, group, resource, kind, name string, spec object) error {
+	version := "v1"
+	if group != "" {
+		version = group + "/v1"
+	}
+	body, err := json.Marshal(object{"apiVersion": version, "kind": kind, "metadata": object{"name": name, "namespace": ns, "labels": object{"app.kubernetes.io/managed-by": "hypershell-services"}}, "spec": spec})
+	if err != nil {
+		return err
+	}
+	_, err = d.Resource(schema.GroupVersionResource{Group: group, Version: "v1", Resource: resource}).Namespace(ns).Patch(ctx, name, types.ApplyPatchType, body, meta.PatchOptions{FieldManager: "hypershell-services"})
+	return err
+}
+
+func certificate(ctx context.Context, k kubernetes.Interface, d dynamic.Interface, ns, name, dns string) (*core.Secret, error) {
+	spec := object{"secretName": name, "issuerRef": object{"kind": "Issuer", "name": "openshell-gateway-ca-issuer"}, "privateKey": object{"algorithm": "ECDSA", "size": 256, "rotationPolicy": "Always"}}
+	if dns == "" {
+		spec["commonName"] = reader
+		spec["subject"] = object{"organizationalUnits": []string{"discovery"}}
+		spec["usages"] = []string{"client auth", "digital signature"}
+	} else {
+		spec["dnsNames"] = []string{dns}
+		spec["usages"] = []string{"server auth", "digital signature"}
+	}
+	if name == listener {
+		// Running supervisors keep the leaf they loaded at start. Overlap
+		// old and new leaves so owners can restart before expiry (OSG-SVCX-26).
+		spec["duration"] = listenerCertificateDuration
+		spec["renewBefore"] = listenerCertificateRenewBefore
+	}
+	if err := apply(ctx, d, ns, "cert-manager.io", "certificates", "Certificate", name, spec); err != nil {
+		return nil, err
+	}
+	return k.CoreV1().Secrets(ns).Get(ctx, name, meta.GetOptions{})
+}
+
+func writeSecret(ctx context.Context, k kubernetes.Interface, ns, name string, data map[string][]byte) error {
+	a := &core.Secret{ObjectMeta: meta.ObjectMeta{Name: name, Namespace: ns, Labels: map[string]string{"app.kubernetes.io/managed-by": "hypershell-services"}}, Data: data}
+	raw, err := json.Marshal(a)
+	if err != nil {
+		return err
+	}
+	var obj unstructured.Unstructured
+	if err = json.Unmarshal(raw, &obj.Object); err != nil {
+		return err
+	}
+	obj.SetAPIVersion("v1")
+	obj.SetKind("Secret")
+	raw, err = json.Marshal(obj.Object)
+	if err != nil {
+		return err
+	}
+	_, err = k.CoreV1().Secrets(ns).Patch(ctx, name, types.ApplyPatchType, raw, meta.PatchOptions{FieldManager: "hypershell-services"})
+	return err
+}
+
+// The gateway mounts only the reader grant, never its private key.
+func prepare(ctx context.Context, k kubernetes.Interface, d dynamic.Interface, g Gateway) error {
+	ns := g.GatewayNamespace
+	secret, err := certificate(ctx, k, d, ns, reader, "")
+	if err != nil {
+		return err
+	}
+	crt, _ := pem.Decode(secret.Data["tls.crt"])
+	if crt == nil {
+		return errors.New("discovery certificate unavailable")
+	}
+	fingerprint := sha256.Sum256(crt.Bytes)
+	grants := fmt.Sprintf(`{"readers":[{"certificate_sha256":"%x","workspaces":["default"]}]}`, fingerprint)
+	return reconcileReader(ctx, k, ns, secret.Data["ca.crt"], grants)
+}
+
+func (c *controller) workspace(ctx context.Context, d dynamic.Interface, g Gateway) error {
+	s, err := certificate(ctx, c.kube, d, g.GatewayNamespace, listener, "*."+c.domain)
+	if err != nil {
+		return err
+	}
+	ns, err := c.kube.CoreV1().Namespaces().Get(ctx, g.Namespace, meta.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	l := ns.Labels
+	if l["openshell.ai/managed-by"] != "openshell" || l["openshell.ai/gateway-id"] != strings.TrimPrefix(g.GatewayNamespace, "openshell-") || l["openshell.ai/sandbox-workspace"] != g.Workspace {
+		return errors.New("workspace ownership mismatch")
+	}
+
+	namespace := g.Namespace
+	// Isolate the listener before mounting its key. NetworkPolicy grants
+	// are additive. Only the per-gateway Envoy rule may admit port 9443.
+	if err := isolateSupervisor(ctx, d, namespace); err != nil {
+		return err
+	}
+	return writeSecret(ctx, c.kube, namespace, "openshell-app-tls", map[string][]byte{"tls.key": s.Data["tls.key"], "tls.crt": s.Data["tls.crt"]})
+}
+func isolateSupervisor(ctx context.Context, d dynamic.Interface, namespace string) error {
+	return apply(ctx, d, namespace, "networking.k8s.io", "networkpolicies", "NetworkPolicy", "hypershell-services", object{
+		"podSelector": match("openshell.ai/boundary-role", "supervisor"), "policyTypes": []string{"Ingress"}, "ingress": []object{},
+	})
+}
+
+func match(k, v string) object { return object{"matchLabels": object{k: v}} }
+
+func readerTLS(ctx context.Context, k kubernetes.Interface, ns string) (tls.Certificate, *x509.CertPool, error) {
+	s, err := k.CoreV1().Secrets(ns).Get(ctx, reader, meta.GetOptions{})
+	if err != nil {
+		return tls.Certificate{}, nil, err
+	}
+	ca := x509.NewCertPool()
+	if !ca.AppendCertsFromPEM(s.Data["ca.crt"]) {
+		return tls.Certificate{}, nil, errors.New("missing gateway trust root")
+	}
+	cert, err := tls.X509KeyPair(s.Data["tls.crt"], s.Data["tls.key"])
+	return cert, ca, err
+}
+
+func (c *controller) proxy(ctx context.Context, d dynamic.Interface, admin *keycloak.Client, cfg Config, g *Gateway) error {
+	ns := g.GatewayNamespace
+	host := proxy + "." + ns + ".svc"
+	s, err := certificate(ctx, c.kube, d, ns, proxy+"-tls", host)
+	if err != nil {
+		return err
+	}
+	ca := x509.NewCertPool()
+	if !ca.AppendCertsFromPEM(s.Data["ca.crt"]) {
+		return errors.New("missing proxy trust root")
+	}
+	g.InlineCA = string(s.Data["ca.crt"])
+	if err := trackClient(ctx, c.kube, cfg.SystemNamespace, ns); err != nil {
+		return err
+	}
+	key, err := admin.EnsureAppClient(ctx, g.ClientID, g.Name)
+	if err != nil {
+		return errors.New("could not configure Keycloak client")
+	}
+	issuerCA, err := os.ReadFile(cfg.IssuerCA)
+	if err != nil {
+		return err
+	}
+	cookie := make([]byte, 32)
+	rand.Read(cookie)
+	existing, err := c.kube.CoreV1().Secrets(ns).Get(ctx, proxy, meta.GetOptions{})
+	if err == nil && len(existing.Data["cookie"]) == 32 {
+		cookie = existing.Data["cookie"]
+	} else if err != nil && !apierrors.IsNotFound(err) {
+		return err
+	} else {
+		cookie = []byte(fmt.Sprintf("%x", cookie[:16]))
+	}
+	creds := map[string][]byte{"client": []byte(key), "cookie": cookie, "issuer.crt": issuerCA}
+	if err = writeSecret(ctx, c.kube, ns, proxy, creds); err != nil {
+		return err
+	}
+	labels := object{"app": proxy}
+	if err = apply(ctx, d, ns, "", "services", "Service", proxy, object{"selector": labels, "ports": []object{{"port": 4443, "targetPort": 4443}}}); err != nil {
+		return err
+	}
+	svc, err := c.kube.CoreV1().Services(ns).Get(ctx, proxy, meta.GetOptions{})
+	if err != nil {
+		return err
+	}
+	g.AuthIP = svc.Spec.ClusterIP
+	g.AuthName = host
+	g.AuthPort = 4443
+	g.AuthClient = &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: ca, ServerName: host, VerifyConnection: hybridtls.Verify}}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	from := []object{{"namespaceSelector": match("kubernetes.io/metadata.name", cfg.SystemNamespace), "podSelector": match("app", "hypershell-controller")}}
+	if cfg.GatewayName != "" {
+		// The application Gateway forwards the sign-in and callback paths
+		// of each host to the proxy (OSG-SVCX-24).
+		from = append(from, object{"namespaceSelector": match("kubernetes.io/metadata.name", cfg.GatewayNamespace), "podSelector": match(labelGatewayName, cfg.GatewayName)})
+	}
+	if err = apply(ctx, d, ns, "networking.k8s.io", "networkpolicies", "NetworkPolicy", proxy, object{"podSelector": match("app", proxy), "policyTypes": []string{"Ingress"}, "ingress": []object{{"ports": []object{{"port": 4443}}, "from": from}}}); err != nil {
+		return err
+	}
+	issuer := cfg.Issuer
+	args := []string{"--provider=oidc", "--oidc-issuer-url=" + issuer, "--client-id=" + g.ClientID, "--provider-ca-file=/config/issuer.crt", "--https-address=:4443", "--http-address=127.0.0.1:4180", "--tls-cert-file=/tls/tls.crt", "--tls-key-file=/tls/tls.key", "--tls-min-version=TLS1.3", "--cookie-name=__Host-hs-" + g.Name, "--cookie-secure=true", "--cookie-httponly=true", "--cookie-samesite=lax", "--cookie-expire=5m", "--cookie-path=/", "--email-domain=*", "--code-challenge-method=S256", "--set-authorization-header", "--scope=openid profile email", "--upstream=static://202", "--reverse-proxy=true", "--trusted-proxy-ip=" + cfg.PodCIDR, "--request-logging=false", "--auth-logging=false", "--standard-logging=false"}
+	env := func(n, v string) object {
+		return object{"name": n, "valueFrom": object{"secretKeyRef": object{"name": proxy, "key": v}}}
+	}
+	container := object{"name": "oauth2-proxy", "image": cfg.ProxyImage, "args": args, "env": []object{env("OAUTH2_PROXY_CLIENT_SECRET", "client"), env("OAUTH2_PROXY_COOKIE_SECRET", "cookie")}, "volumeMounts": []object{{"name": "tls", "mountPath": "/tls", "readOnly": true}, {"name": "config", "mountPath": "/config", "readOnly": true}}, "securityContext": object{"runAsNonRoot": true, "allowPrivilegeEscalation": false, "readOnlyRootFilesystem": true, "capabilities": object{"drop": []string{"ALL"}}, "seccompProfile": object{"type": "RuntimeDefault"}}, "readinessProbe": object{"tcpSocket": object{"port": 4443}, "periodSeconds": 2}, "resources": object{"requests": object{"cpu": "10m", "memory": "32Mi"}, "limits": object{"cpu": "200m", "memory": "128Mi"}}}
+	pod := object{"automountServiceAccountToken": false, "containers": []object{container}, "volumes": []object{{"name": "tls", "secret": object{"secretName": proxy + "-tls"}}, {"name": "config", "secret": object{"secretName": proxy, "items": []object{{"key": "issuer.crt", "path": "issuer.crt"}}}}}}
+	if cfg.IssuerIP != "" {
+		u, _ := url.Parse(issuer)
+		pod["hostAliases"] = []object{{"ip": cfg.IssuerIP, "hostnames": []string{u.Hostname()}}}
+	}
+	digest := sha256.Sum256(append(append([]byte(key), cookie...), s.Data["tls.crt"]...))
+	return apply(ctx, d, ns, "apps", "deployments", "Deployment", proxy, object{"replicas": 1, "selector": match("app", proxy), "template": object{"metadata": object{"labels": labels, "annotations": object{"hypershell.io/config": fmt.Sprintf("%x", digest)}}, "spec": pod}})
+}
+
+// The certificate is the first object created, before contacting Keycloak.
+// Stop issuance before deleting the generated key or cert-manager can race
+// cleanup. On restart, also check for an orphaned TLS Secret.
+func removeProxy(ctx context.Context, d dynamic.Interface, admin *keycloak.Client, g Gateway) error {
+	resource := func(group, name string) dynamic.ResourceInterface {
+		return d.Resource(schema.GroupVersionResource{Group: group, Version: "v1", Resource: name}).Namespace(g.GatewayNamespace)
+	}
+	certs := resource("cert-manager.io", "certificates")
+	cert, err := certs.Get(ctx, proxy+"-tls", meta.GetOptions{})
+	type target struct {
+		r    dynamic.ResourceInterface
+		name string
+	}
+	var targets []target
+	if err == nil {
+		if cert.GetLabels()["app.kubernetes.io/managed-by"] != "hypershell-services" {
+			return errors.New("unexpected proxy certificate owner")
+		}
+		if err = admin.DeleteAppClient(ctx, g.ClientID, g.Name); err != nil {
+			return err
+		}
+		targets = []target{
+			{resource("apps", "deployments"), proxy},
+			{resource("", "services"), proxy},
+			{resource("networking.k8s.io", "networkpolicies"), proxy},
+			{resource("", "secrets"), proxy},
+			{certs, proxy + "-tls"},
+		}
+	} else if !apierrors.IsNotFound(err) {
+		return err
+	}
+	targets = append(targets, target{resource("", "secrets"), proxy + "-tls"})
+	for _, item := range targets {
+		o, err := item.r.Get(ctx, item.name, meta.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		certificate := item.name == proxy+"-tls" && o.GetAnnotations()["cert-manager.io/certificate-name"] == item.name
+		if o.GetLabels()["app.kubernetes.io/managed-by"] != "hypershell-services" && !certificate {
+			return errors.New("unexpected proxy resource owner")
+		}
+		uid := o.GetUID()
+		if err = item.r.Delete(ctx, item.name, meta.DeleteOptions{Preconditions: &meta.Preconditions{UID: &uid}}); err != nil && !apierrors.IsNotFound(err) {
+			return err
+		}
+	}
+	return nil
+}
+
+// revokeReader removes the fingerprint grant while retaining the CA and
+// mounted file. OpenShell reloads this mapping and accepts an empty list.
+// Deleting the mounted secret could prevent an otherwise healthy gateway
+// from starting when the configuration-only Helm proof is unavailable.
+func revokeReader(ctx context.Context, k kubernetes.Interface, namespace string) error {
+	return reconcileReader(ctx, k, namespace, nil, "")
+}
+
+// Use the same conditional merge for grants and revocations. Switching from
+// merge back to server-side apply conflicts with the prior revocation owner.
+// An empty desired grant revokes access without removing the mounted file.
+func reconcileReader(ctx context.Context, k kubernetes.Interface, namespace string, ca []byte, desired string) error {
+	const name = "hypershell-service-reader"
+	const manager = "hypershell-services"
+	data := map[string][]byte{"grants.json": []byte(desired)}
+	if desired == "" {
+		data["grants.json"] = []byte(`{"readers":[]}`)
+	} else {
+		if len(ca) == 0 {
+			return errors.New("missing reader CA")
+		}
+		data["ca.crt"] = ca
+	}
+	secrets := k.CoreV1().Secrets(namespace)
+	grant, err := secrets.Get(ctx, name, meta.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		if desired == "" {
+			return nil
+		}
+		_, err = secrets.Create(ctx, &core.Secret{ObjectMeta: meta.ObjectMeta{Name: name, Namespace: namespace, Labels: map[string]string{"app.kubernetes.io/managed-by": manager}}, Data: data}, meta.CreateOptions{})
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	if grant.Labels["app.kubernetes.io/managed-by"] != manager {
+		return errors.New("unexpected reader grant owner")
+	}
+	if bytes.Equal(grant.Data["grants.json"], data["grants.json"]) && (desired == "" || bytes.Equal(grant.Data["ca.crt"], ca)) {
+		return nil
+	}
+	patch, err := json.Marshal(object{"metadata": object{"resourceVersion": grant.ResourceVersion}, "data": data})
+	if err != nil {
+		return err
+	}
+	_, err = secrets.Patch(ctx, grant.Name, types.MergePatchType, patch, meta.PatchOptions{FieldManager: manager})
+	return err
+}

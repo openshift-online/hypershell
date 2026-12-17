@@ -258,6 +258,61 @@ describe("gateway shell pages", () => {
     navigateMock.mockResolvedValue(undefined);
   });
 
+  // Verifies: WEB-GLIS-33.03
+  it("mounts the services panel only in its gateway tab", () => {
+    const gateway = {
+      ...previewGateway,
+      canManageServices: true,
+      namespace: "demo",
+    };
+    const panel = "Service from this gateway";
+    renderPage(
+      () => (
+        <GatewayPage
+          gatewayId={gateway.id}
+          gateway={gateway}
+          services={panel}
+        />
+      ),
+      { isPlatformAdmin: false },
+    );
+    expect(screen.queryByText(panel)).toBeNull();
+    const tabs = screen.getAllByRole("tab");
+    const connection = screen.getByRole("tab", { name: "Connection" });
+    const services = screen.getByRole("tab", { name: "Services" });
+    expect(tabs[tabs.indexOf(connection) + 1]).toBe(services);
+    fireEvent.click(services);
+    expect(screen.getByText(panel)).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Details" }));
+    expect(screen.queryByText(panel)).toBeNull();
+  });
+  // Verifies: WEB-GLIS-33.03
+  it.each([false, true])(
+    "gates service deep links without a gateway role (platform admin %s)",
+    (isPlatformAdmin) => {
+      const gateway = {
+        ...previewGateway,
+        namespace: "demo",
+        canManageServices: false,
+      };
+      const panel = "Restricted service";
+      renderPage(
+        () => (
+          <GatewayPage
+            gatewayId={gateway.id}
+            gateway={gateway}
+            activeTab={toGatewayDetailTab("services")}
+            services={panel}
+            servicesDenied="Service permission required"
+          />
+        ),
+        { isPlatformAdmin },
+      );
+      expect(screen.queryByRole("tab", { name: "Services" })).toBeNull();
+      expect(screen.queryByText(panel)).toBeNull();
+      expect(screen.getByText("Service permission required")).toBeTruthy();
+    },
+  );
   // Verifies: OSG-HLTH-06.02
   it("renders gateway details with the shared connection actions", async () => {
     const user = userEvent.setup();
@@ -1893,14 +1948,15 @@ describe("gateway shell pages", () => {
     ).toBe("/gateways/new");
   });
 
-  // Verifies: OSG-SBX-05.01, OSG-SBX-05.02
-  it("shows the active sandbox count with Unknown when unset", () => {
+  // Verifies: OSG-SBX-05.01, OSG-SBX-05.02, WEB-GLIS-02.07
+  it("shows Unknown for an unset sandbox count and Not available for an omitted service count", () => {
     renderPage(() => (
       <GatewaysPage
         gateways={[
           {
             ...previewGateway,
             activeSandboxCount: 3,
+            exposedServiceCount: 0,
             id: "gw-busy",
             name: "gw-busy",
           },
@@ -1920,6 +1976,12 @@ describe("gateway shell pages", () => {
 
     const idleRow = screen.getByRole("row", { name: /gw-idle/u });
     const sandboxCell = idleRow.querySelector("[data-label='Sandboxes']");
+    expect(busyRow.querySelector("[data-label='Services']")?.textContent).toBe(
+      "0",
+    );
+    expect(idleRow.querySelector("[data-label='Services']")?.textContent).toBe(
+      "Not available",
+    );
     expect(sandboxCell?.textContent).toBe("Unknown");
   });
 
@@ -2064,11 +2126,31 @@ describe("gateway shell pages", () => {
     ).toBeTruthy();
   });
 
+  // Verifies: WEB-GLIS-02.07
+  it("omits the Services column without an enabled gateway", () => {
+    renderPage(() => (
+      <GatewaysPage
+        gateways={[{ ...previewGateway, canManageServices: false }]}
+      />
+    ));
+    expect(screen.queryByRole("columnheader", { name: "Services" })).toBeNull();
+  });
+
+  it("shows the Services column while an eligible gateway awaits inventory", () => {
+    renderPage(() => (
+      <GatewaysPage
+        gateways={[{ ...previewGateway, canManageServices: true }]}
+      />
+    ));
+    expect(screen.getByRole("columnheader", { name: "Services" })).toBeTruthy();
+  });
+
   it("renders the mockup table columns, headers, and widths", () => {
     renderPage(() => <GatewaysPage gateways={previewGateways} />);
     const expectedColumns = [
       { name: "Gateway name", width: "25%" },
       { name: "Sandboxes", width: "15%" },
+
       { name: "Status", width: "15%" },
       { name: "Version", width: "10%" },
       { name: "Created", width: "20%" },

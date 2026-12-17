@@ -47,6 +47,7 @@ func testMetricsReader(t *testing.T) *sdkmetric.ManualReader {
 	previousReconcileFailed := reconcileFailed
 	previousCapabilityInfo := capabilityInfo
 	previousControlPlaneInfo := controlPlaneInfo
+	previousServiceEvents := serviceEvents
 	previousForgeReadFailures := forgeReadFailures
 
 	reader := sdkmetric.NewManualReader()
@@ -129,6 +130,7 @@ func testMetricsReader(t *testing.T) *sdkmetric.ManualReader {
 		reconcileFailed = previousReconcileFailed
 		capabilityInfo = previousCapabilityInfo
 		controlPlaneInfo = previousControlPlaneInfo
+		serviceEvents = previousServiceEvents
 		forgeReadFailures = previousForgeReadFailures
 		_ = provider.Shutdown(context.Background())
 	})
@@ -362,5 +364,32 @@ func TestRecordForgeReadFailure(t *testing.T) {
 	want := map[string]int64{"credential_rejected": 30, "rate_limited": 1, "server_error": 1, "timeout": 1, "invalid_response": 1}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("counter = %v, want %v", got, want)
+	}
+}
+
+func TestServiceEvents(t *testing.T) {
+	reader := testMetricsReader(t)
+	ServiceEvent(t.Context(), "withdrawal", 3)
+	ServiceEvent(t.Context(), "untrusted.example", 1)
+	var collected metricdata.ResourceMetrics
+	if err := reader.Collect(t.Context(), &collected); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int64{}
+	for _, scope := range collected.ScopeMetrics {
+		for _, item := range scope.Metrics {
+			if item.Name != "sandbox.service.events" {
+				continue
+			}
+			for _, dp := range item.Data.(metricdata.Sum[int64]).DataPoints {
+				if dp.Attributes.Len() != 1 {
+					t.Fatalf("attributes = %v, want only event", dp.Attributes)
+				}
+				got[attributeString(t, dp.Attributes, "event")] = dp.Value
+			}
+		}
+	}
+	if !reflect.DeepEqual(got, map[string]int64{"withdrawal": 3}) {
+		t.Fatal(got)
 	}
 }
