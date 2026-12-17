@@ -498,9 +498,8 @@ describe("PlatformPolicyDetailPage", () => {
         name: "Couldn't load the policy",
       }),
     ).toBeTruthy();
-    const retry = screen
-      .getAllByRole("button")
-      .find((button) => button.textContent.includes("Retry"));
+    // The pending button adds its spinner text to the accessible name.
+    const retry = screen.getByRole("button", { name: /Retry/ });
     expect(retry).toHaveProperty("disabled", true);
     expect(
       screen.queryByRole("progressbar", { name: "Loading policy" }),

@@ -117,8 +117,7 @@ export interface PlatformPolicyTabQueryView {
 }
 
 /** One server page of the policy findings sub-collection (PLAT-PGP-21). */
-export interface PlatformPolicyFindingsView
-  extends PlatformPolicyTabQueryView {
+export interface PlatformPolicyFindingsView extends PlatformPolicyTabQueryView {
   /**
    * The server `total` for the current gateway and outcome filters, shown in
    * the tab title. Undefined while it is not known, so the title shows no
@@ -130,8 +129,7 @@ export interface PlatformPolicyFindingsView
 }
 
 /** One server page of the policy gateways sub-collection (PLAT-PGP-23). */
-export interface PlatformPolicyGatewaysView
-  extends PlatformPolicyTabQueryView {
+export interface PlatformPolicyGatewaysView extends PlatformPolicyTabQueryView {
   items: readonly PlatformPolicyGatewayStatus[];
   total: number;
 }
