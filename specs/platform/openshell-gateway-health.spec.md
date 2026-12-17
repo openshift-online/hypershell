@@ -298,6 +298,21 @@ condition `Failed`, the control plane SHALL re-run provisioning on the next pass
 conditions are reported `Complete`. Without this, a retry would take the
 lightweight path and leave the failure reported indefinitely.
 
+A Gateway whose gateway workload is confirmed absent SHALL NOT be treated as
+converged, even when `observed_generation == generation`. The gateway workload is
+the `openshell-gateway` Deployment or StatefulSet in the Gateway's namespace;
+provisioning applies it before it acknowledges `observed_generation`, so
+convergence recorded in the API server's database does not prove the workload
+still exists in the cluster (for example after the cluster or the namespace is
+recreated). When neither the Deployment nor the StatefulSet exists, including
+when the namespace itself is gone, the control plane SHALL re-run provisioning
+from the stored Gateway on that pass (a resync, a watch event, or controller
+startup). Only a confirmed NotFound for both workload kinds counts as absent: a
+read that fails with any other error (for example a forbidden or unavailable API)
+leaves the workload's presence unknown, SHALL NOT force re-provisioning, and SHALL
+be logged as a warning; the Gateway then stays on the lightweight path for that
+pass (STD-RCON-08).
+
 Because the convergence gate suppresses the provisioning body once a Gateway is
 converged, the continuous health reconciler - not the provisioning body - owns
 finalizing the user-facing provisioning conditions after convergence. When the
@@ -326,7 +341,8 @@ to `Degraded`, and a `Degraded` Gateway SHALL still be able to return to
 #### Scenario: OSG-HLTH-03.02 -- Converged gateway is not re-applied
 
 - GIVEN a converged Gateway with `phase` `Running` whose desired spec is
-  unchanged (`observed_generation == generation`)
+  unchanged (`observed_generation == generation`) and whose gateway workload
+  exists
 - WHEN a duplicate watch event, reconciliation, or health check occurs
 - THEN the control plane SHALL skip re-applying the gateway manifests
 - BUT it SHALL still update the `phase` to `Degraded` if the workload is
@@ -353,7 +369,8 @@ to `Degraded`, and a `Degraded` Gateway SHALL still be able to return to
 
 #### Scenario: OSG-HLTH-03.05 -- Stale queued event after convergence takes the lightweight path
 
-- GIVEN a converged Gateway (`observed_generation == generation`)
+- GIVEN a converged Gateway (`observed_generation == generation`) whose gateway
+  workload exists
 - WHEN a duplicate or stale queued watch event is processed
 - THEN the control plane SHALL evaluate the gate against the stored `generation`
   and `observed_generation`, not against the event payload
@@ -384,6 +401,17 @@ to `Degraded`, and a `Degraded` Gateway SHALL still be able to return to
 - WHEN the control plane processes a retry, resync, or startup seed for it
 - THEN it SHALL re-run provisioning rather than take the lightweight path
 - AND once the pass succeeds it SHALL report the provisioning conditions `Complete`
+
+#### Scenario: OSG-HLTH-03.09 -- Converged gateway whose workload is absent re-provisions
+
+- GIVEN a Gateway with `phase` `Running` and `observed_generation == generation`
+- AND neither the `openshell-gateway` Deployment nor the `openshell-gateway`
+  StatefulSet exists in its namespace, or the namespace does not exist
+- WHEN the control plane processes a resync, watch event, or startup seed for it
+- THEN it SHALL re-run provisioning from the stored Gateway rather than take the
+  lightweight path
+- AND when either workload read fails with an error other than NotFound, it
+  SHALL log a warning and SHALL take the lightweight path for that pass
 
 ### Requirement: OSG-HLTH-04 -- Gateway Runtime Version Is Reconciled
 
