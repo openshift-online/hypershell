@@ -47,4 +47,25 @@ ensure_run_identity
 ensure_run_identity
 [[ ${GW_MAIN} != "${first}" ]]
 [[ $(cat "${UPGRADE_TEST_DIR}/identity") == "${GW_MAIN#up-plain-}" ]]
+# Lazy authentication (OSG-SVCX-11): PASS needs every part observed; a
+# contradiction is FAIL; a part the run could not observe is SKIP.
+eval "$(sed -n '/^lazy_auth_check() {/,/^}/p' "${root}/scripts/openshell-upgrade-test/run.sh")"
+check() { printf '%s %s\n' "$2" "$3" > "${tmp}/lazy"; }
+lazy() { lazy_auth_check p "$1" hypershell-services-ns ev "${@:2}"; cut -d' ' -f1 "${tmp}/lazy"; }
+pending='status=503 location=- signin=no pending=yes'
+[[ $(lazy first "" u1 none present hypershell-services-ns "${pending}") == 0 ]]
+[[ $(lazy first "" u1 none present hypershell-services-ns 'status=404 location=- signin=no pending=no') == 1 ]]
+[[ $(lazy first "" u1 none present hypershell-services-ns 'status=302 location=idp/auth signin=yes pending=no') == skip ]]
+[[ $(lazy first "" u1 none present hypershell-services-ns 'unreachable: timed out') == skip ]]
+[[ $(lazy first "" u1 none present other-client "${pending}") == 1 ]]
+[[ $(lazy first "" u1 none present none "${pending}") == skip ]]
+[[ $(lazy first u0 u1 none present hypershell-services-ns "${pending}") == 1 ]]
+[[ $(lazy first "" u1 present present hypershell-services-ns "${pending}") == 1 ]]
+[[ $(lazy first "" u1 unknown present hypershell-services-ns "${pending}") == skip ]]
+[[ $(lazy later u1 u1 present present hypershell-services-ns "") == 0 ]]
+[[ $(lazy later u1 u2 present present hypershell-services-ns "") == 1 ]]
+[[ $(lazy later "" u1 present present hypershell-services-ns "") == 1 ]]
+[[ $(lazy later u1 "" present present hypershell-services-ns "") == 1 ]]
+[[ $(lazy later u1 u1 present none hypershell-services-ns "") == 1 ]]
+grep -q '^1 ev client-record=before:present after:none client=hypershell-services-ns; no client record after the service$' "${tmp}/lazy"
 echo 'upgrade-test helpers: passed'

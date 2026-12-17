@@ -15,7 +15,7 @@ fail() { echo "verdict test failed: $*" >&2; exit 1; }
 
 # Evidence that matches the required evidence of every check.
 evidence="HTTP 200 url=https://web.apps.example proxy=uid status=302 marker=route-x :9443 gateway-probe=404 service_exposure_state=enabled enable_gateway_service_routing = false longest gap 3s X25519MLKEM768 uid=abc"
-phases=(old fixtures before pending upgrade after current reapply fresh)
+phases=(old legacy fixtures before pending upgrade after current reapply fresh protocols signin lifecycle reconcile inactive supervisor)
 
 # A complete, passing run on an approved qualification cluster.
 printf '%s\n' 0123456789 > "${UPGRADE_TEST_DIR}/identity"

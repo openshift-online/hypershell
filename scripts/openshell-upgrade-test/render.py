@@ -350,7 +350,8 @@ def page(facts, rows, verdict, probes, config, db, sandboxes):
         vsub = "No checks ran. The test stopped before its first check; see the job log. " + vsub
     cards, sections = [], []
     order = list(STEPS) + [("exposure", "Service exposure", "Active, inactive, opt-out and legacy fixtures through "
-                           "the application path, recorded per fixture and phase.")]
+                           "the application path, recorded per fixture and phase: legacy, before, after, fresh, "
+                           "protocols, signin, lifecycle, reconcile, inactive and supervisor.")]
     for i, (key, title, what) in enumerate(order, 1):
         rs = [r for r in rows if (is_exposure(r) if key == "exposure" else (not is_exposure(r) and r["phase"] == key))]
         if not rs:

@@ -601,10 +601,12 @@ proxy_uid() { kubectl -n "$1" get deploy hypershell-service-auth -o jsonpath='{.
 # of the active exposure probe for service web on that sandbox.
 exposure_probe() {
   local p=$1 gw=$2 sb=$3 order=$4 ns domain out url host label proxy0 proxy1="" r code="" ok
+  local rec0 rec1 first="" cl
   local OSH_GW=${gw}
   ns=$(gwfield "${gw}" .namespace)
   domain=$(app_domain)
   proxy0=$(proxy_uid "${ns}")
+  rec0=$(client_record "${ns}")
   route_start "${sb}"
   # 1. Expose with the OpenShell CLI, with no HyperShell API call before it.
   out=$(osh "${gw}" service expose "${sb}" "${ROUTE_PORT}" "${ROUTE_SERVICE}" 2>&1 | quiet)
@@ -620,24 +622,31 @@ exposure_probe() {
   else
     check "${p}.expose" "$([[ -n "${label}" && "${host}" == "${label}.${domain}" ]]; echo $?)" "url=${url} domain=${domain}"
   fi
-  # 3. Lazy authentication: the OAuth2 Proxy appears with the first service and
-  # is shared by every later one.
+  # 3. Lazy authentication (OSG-SVCX-11). Right after the first service is
+  # exposed, before sign-in is ready, the host answers the pending response.
+  # The first answer that is not a connection error is the observation.
+  if [[ "${order}" == first && -n "${url}" ]]; then
+    for _ in $(seq 1 10); do
+      first=$(app_probe anonymous "${url%/}/marker.txt")
+      [[ "${first}" != unreachable:* ]] && break
+      sleep 1
+    done
+  fi
   for _ in $(seq 1 60); do
     proxy1=$(proxy_uid "${ns}")
     [[ -n "${proxy1}" ]] && kubectl -n "${ns}" rollout status deploy/hypershell-service-auth --timeout=5s >/dev/null 2>&1 && break
     sleep 3
   done
-  # Only the OAuth2 Proxy part is observed. The identity-provider client and
-  # the pending response before readiness are not checked yet, so a correct
-  # proxy is SKIP (INCOMPLETE), never PASS; a wrong one is FAIL.
-  if [[ "${order}" == first ]]; then ok=$([[ -z "${proxy0}" && -n "${proxy1}" ]]; echo $?)
-  else ok=$([[ -n "${proxy0}" && "${proxy1}" == "${proxy0}" ]]; echo $?); fi
-  if [[ "${ok}" == 0 ]]; then
-    check "${p}.lazy-auth" skip "proxy=before:${proxy0:-none} after:${proxy1:-none}; the identity-provider client and the pending response before readiness are not verified by this harness yet"
-  else
-    check "${p}.lazy-auth" 1 "proxy=before:${proxy0:-none} after:${proxy1:-none}"
-  fi
+  rec1=$(client_record "${ns}")
   if [[ -z "${url}" ]]; then
+    # Without a URL only the OAuth2 Proxy is observed: a correct one is SKIP.
+    if [[ "${order}" == first ]]; then ok=$([[ -z "${proxy0}" && -n "${proxy1}" ]]; echo $?)
+    else ok=$([[ -n "${proxy0}" && "${proxy1}" == "${proxy0}" ]]; echo $?); fi
+    if [[ "${ok}" == 0 ]]; then
+      check "${p}.lazy-auth" skip "proxy=before:${proxy0:-none} after:${proxy1:-none}; no service URL, so the client and the pending response cannot be observed"
+    else
+      check "${p}.lazy-auth" 1 "proxy=before:${proxy0:-none} after:${proxy1:-none}"
+    fi
     check_skip_all "no service URL to probe: the expose check failed" \
       "${p}.signin-required" "${p}.app-response" "${p}.backend" "${p}.no-gateway"
     return 0
@@ -656,7 +665,69 @@ exposure_probe() {
   else
     check "${p}.signin-required" "$([[ "${code}" =~ ^30[1278]$ && "${r}" == *" signin=yes"* ]]; echo $?)" "${r}"
   fi
+  # The identity-provider client the OAuth2 Proxy sends the browser to: the
+  # gateway's own client, the same one for every service of the gateway.
+  cl=$(app_probe client "${url%/}/marker.txt" | sed -nE 's/^client=([^ ]+).*/\1/p')
+  lazy_auth_check "${p}" "${order}" "hypershell-services-${ns}" "proxy=before:${proxy0:-none} after:${proxy1:-none}" \
+    "${proxy0}" "${proxy1}" "${rec0}" "${rec1}" "${cl:-none}" "${first}"
   exposure_reach "${p}" "${gw}" "${sb}" "${url}"
+}
+
+# client_record <gateway namespace>: whether the controller's cleanup record
+# for the gateway's identity-provider client exists. The controller writes it
+# before it creates the client (client_cleanup.go trackClient), so "none"
+# means this installation has not created the client. Prints present, none or
+# unknown.
+client_record() {
+  local out
+  if out=$(kubectl -n "${HYPERSHELL_NAMESPACE}" get configmap "hs-app-client-$1" -o name 2>&1); then
+    echo present
+  elif grep -q NotFound <<<"${out}"; then
+    echo none
+  else
+    echo unknown
+  fi
+}
+
+# lazy_auth_check <prefix> <first|later> <expected client> <evidence> <proxy0>
+# <proxy1> <record0> <record1> <client> <first anonymous answer>
+# first: no proxy and no client record before; the pending response before
+# readiness; the proxy, the record and the expected client after.
+# later: the same proxy, the record and the expected client; no second set.
+# A contradiction is FAIL; an observation the run could not make is SKIP.
+lazy_auth_check() {
+  local p=$1 order=$2 want=$3 ev=$4 proxy0=$5 proxy1=$6 rec0=$7 rec1=$8 cl=$9 first=${10} bad="" why=""
+  ev="${ev} client-record=before:${rec0} after:${rec1} client=${cl}"
+  if [[ "${order}" == first ]]; then
+    ev="${ev} first-answer=(${first:-none})"
+    [[ -n "${proxy0}" ]] && bad+="an OAuth2 Proxy existed before the first service; "
+    [[ "${rec0}" == present ]] && bad+="the client record existed before the first service; "
+    if [[ "${first}" == *" pending=yes"* ]]; then
+      :
+    elif [[ "${first}" == status=* && "${first}" != *" signin=yes"* ]]; then
+      bad+="the first answer before readiness was not the pending response; "
+    else
+      why+="the pending response could not be observed (sign-in was already ready or the host was unreachable); "
+    fi
+  else
+    [[ -z "${proxy0}" ]] && bad+="no OAuth2 Proxy existed before the later service; "
+    [[ -n "${proxy0}" && -n "${proxy1}" && "${proxy1}" != "${proxy0}" ]] && bad+="the OAuth2 Proxy was replaced; "
+  fi
+  [[ -z "${proxy1}" ]] && bad+="no ready OAuth2 Proxy after the service; "
+  [[ "${rec1}" == none ]] && bad+="no client record after the service; "
+  if [[ "${cl}" == none ]]; then
+    why+="the sign-in redirect named no client; "
+  elif [[ "${cl}" != "${want}" ]]; then
+    bad+="the sign-in redirect uses client ${cl}, not ${want}; "
+  fi
+  [[ "${rec0}" == unknown || "${rec1}" == unknown ]] && why+="the client record could not be read; "
+  if [[ -n "${bad}" ]]; then
+    check "${p}.lazy-auth" 1 "${ev}; ${bad%; }"
+  elif [[ -n "${why}" ]]; then
+    check "${p}.lazy-auth" skip "${ev}; ${why%; }"
+  else
+    check "${p}.lazy-auth" 0 "${ev}"
+  fi
 }
 
 # exposure_reach <check prefix> <gateway> <sandbox> <url>: steps 4 to 6.
@@ -1201,6 +1272,87 @@ installs, not upgrades.
 
 $(checks_table fresh)
 
+## Step 8. Service exposure on every fixture
+
+The remaining phases qualify service exposure through the application path.
+They use the active gateways from the steps above, plus three more fixtures:
+
+- the opt-out gateway \`${GW_OPTOUT}\`, whose routing record is disabled;
+- the inactive gateway \`${GW_INACTIVE}\`, on a cluster the API server does not
+  allow for service exposure;
+- the legacy gateways \`${GW_L1}\` and \`${GW_L2}\`, which were created on the
+  last version before gateway service routing existed.
+
+Every check names its fixture and its phase. A fixture the run could not set up
+is SKIP, and the verdict is then INCOMPLETE.
+
+### Legacy fixtures
+
+The legacy-origin stack creates L1 and L2. Then the old stack returns, L1 must
+keep gateway routing and L2 is cut over explicitly. The upgrade, reapply and
+cutover checks for L1 and L2 appear under step 4 and under Reconcile.
+
+$(checks_table legacy)
+
+### Protocols and TLS
+
+On an upgraded and on a fresh gateway, HTTP/1.1, HTTP/2 and WebSocket must reach
+the workload through the application Gateway listener. The client edge, the
+supervisor connection and the OAuth2 Proxy to Keycloak hop must negotiate TLS 1.3
+with \`X25519MLKEM768\`. A client that offers only X25519 or only TLS 1.2 is
+rejected, and so is a request whose SNI and Host name different services. Each
+supervisor certificate verifies only against its own gateway's root.
+
+$(checks_table protocols)
+
+### Sign-in and access
+
+Sign-in must return to the service URL and set host-only, Secure, HttpOnly
+cookies. The workload receives the verified identity, and spoofed identity
+headers and credentials are stripped. Only a gateway:admin can change exposure;
+a gateway:viewer, a platform:admin alone or a user with no binding cannot. A
+public service answers anonymous requests without identity, and restoring
+sign-in protects it again.
+
+$(checks_table signin)
+
+### Lifecycle
+
+Services must answer again after a short controller restart, and they are
+denied once the lease expires. A deleted service or sandbox stops serving, and
+re-exposing a service does not inherit an old public grant. A session or a pod
+of one gateway cannot reach another gateway, and the same service name on two
+gateways gets distinct hosts.
+
+$(checks_table lifecycle)
+
+### Reconcile on the legacy and opt-out fixtures
+
+A reapply or a controller restart must not turn routing on for a gateway that
+has not opted in. Re-enabling the opt-out gateway must serve its service only
+after sign-in and must not restore the old public grant. Cutting L1 over on the
+candidate stack must last through another reapply and controller restart.
+
+$(checks_table reconcile)
+
+### Inactive fixture
+
+On a cluster outside the allowlist a user can still expose a service, and
+nothing may appear on the application path. The before and after checks are
+listed under steps 1 and 4. This phase repeats the check with a blank allowlist
+and with a nonmatching one, and checks that a fresh managed gateway on such a
+cluster has no legacy URL.
+
+$(checks_table inactive)
+
+### Supervisor restarts
+
+A restart that keeps the same supervisor image is allowed and keeps the image.
+A supervisor image that cannot be verified stays blocked. No supervisor may
+change unless a restart was requested.
+
+$(checks_table supervisor)
+
 ## Mandatory checks without passing evidence
 
 A mandatory check that is absent, skipped or lacks its evidence makes the
@@ -1555,8 +1707,8 @@ cmd_doctor() {
   return ${bad}
 }
 
-# The phases of one complete run, in order; verdict.py CANONICAL_PHASES and
-# render.py STEPS list the same.
+# The phases of one complete run, in order; verdict.py CANONICAL_PHASES lists
+# the same.
 ALL_PHASES="old legacy fixtures before pending upgrade after current reapply fresh protocols signin lifecycle reconcile inactive supervisor"
 
 phase=${1:-}

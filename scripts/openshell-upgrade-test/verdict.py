@@ -24,7 +24,8 @@ import sys
 
 VERDICTS = ("PASS", "INCOMPLETE", "FAIL")  # in order of severity
 EXIT = {"PASS": 0, "FAIL": 1, "INCOMPLETE": 3}
-CANONICAL_PHASES = ["old", "fixtures", "before", "pending", "upgrade", "after", "current", "reapply", "fresh"]
+CANONICAL_PHASES = ["old", "legacy", "fixtures", "before", "pending", "upgrade", "after", "current", "reapply", "fresh",
+                    "protocols", "signin", "lifecycle", "reconcile", "inactive", "supervisor"]
 RESULT_FIELDS = ("verdict", "class", "id", "fixture", "phase", "name", "expected", "observed", "evidence")
 CHECK_FIELDS = ("id", "scope", "class", "fixture", "phase", "evidence", "name", "expected")
 
