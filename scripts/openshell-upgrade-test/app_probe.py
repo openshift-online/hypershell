@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Application-path probes of the OpenShell upgrade qualification (CICD-UPQ-08).
+"""Application-path probes of the OpenShell upgrade qualification (CICD-UPQ-08,
+-09, -10).
 
 Usage:
   app_probe.py anonymous <url>
@@ -15,13 +16,38 @@ Usage:
       "status=<code> marker=<found|absent> http=<version> body=<first bytes>",
       "unreachable: <reason>" when the listener cannot be reached, or
       "signin: <reason>" when sign-in could not be completed.
+  app_probe.py session <url> <expected value> <cookie file>
+      Signs in like "signin" and also prints "final=<same|other:host/path>",
+      whether the browser landed on <url> itself, and one field set
+      "cookie=<name> secure=<y|n> httponly=<y|n> path=<path>
+      domain=<set|unset> samesite=<value>" per cookie the service host set.
+      The session is saved to <cookie file> (Netscape format, mode 600) for
+      "get", "ws", "sni" and curl. Cookie values are never printed.
+  app_probe.py get <url> <expected value> [<cookie file>|-] [<header: value>...]
+      One request with the saved session (or none with "-") and the extra
+      headers, without following redirects. Prints "status=<code>
+      marker=<found|absent> signin=<yes|no> body=<first bytes>"; the
+      workload's /headers endpoint answers JSON in the body field.
+  app_probe.py ws <url> <cookie file>
+      A WebSocket handshake to <url> (https) with the saved session, one text
+      message and its echo. Prints "ws=echo status=101",
+      "ws=<reason> status=<code>" or "unreachable: <reason>".
+  app_probe.py sni <url> <host header> <cookie file>
+      Connects with the SNI of <url> and sends <host header> as Host, with
+      the session saved for <host header>. Prints "status=<code> body=<first
+      bytes>", or "rejected: <reason>" when TLS or the connection refuses.
 
 Set UPGRADE_TEST_INSECURE_TLS=true to accept self-signed endpoints. Nothing
-this prints contains a cookie, token or password: run.sh redacts it again.
+this prints contains a cookie value, token or password: run.sh redacts it
+again. The workload's /headers endpoint reports credential headers by name
+only.
 """
+import base64
 import html.parser
+import http.client
 import http.cookiejar
 import os
+import socket
 import ssl
 import sys
 import urllib.error
@@ -68,6 +94,47 @@ class LoginForm(html.parser.HTMLParser):
             self._current = None
 
 
+class CookieRecorder(urllib.request.HTTPCookieProcessor):
+    """Stores cookies like its parent and keeps the attributes, never the
+    values, of every Set-Cookie header the service host sent."""
+
+    def __init__(self, jar, host):
+        super().__init__(jar)
+        self.host = host
+        self.seen = {}
+
+    def http_response(self, request, response):
+        if urllib.parse.urlsplit(request.full_url).hostname == self.host:
+            for header in response.headers.get_all("Set-Cookie") or []:
+                parts = [p.strip() for p in header.split(";")]
+                name = parts[0].split("=", 1)[0]
+                attrs = {}
+                for part in parts[1:]:
+                    key, _, value = part.partition("=")
+                    attrs[key.strip().lower()] = value.strip()
+                self.seen[name] = attrs
+        return super().http_response(request, response)
+
+    https_response = http_response
+
+
+def cookie_fields(seen):
+    out = []
+    for name in sorted(seen):
+        a = seen[name]
+        out.append(f"cookie={name} secure={'y' if 'secure' in a else 'n'} "
+                   f"httponly={'y' if 'httponly' in a else 'n'} path={a.get('path') or '-'} "
+                   f"domain={'set' if a.get('domain') else 'unset'} samesite={a.get('samesite') or '-'}")
+    return " ".join(out) or "cookie=none"
+
+
+def to_signin(url, location):
+    if not location:
+        return False
+    target = urllib.parse.urlsplit(urllib.parse.urljoin(url, location))
+    return target.hostname != urllib.parse.urlsplit(url).hostname or target.path.startswith("/oauth2/")
+
+
 def anonymous(url):
     opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context()), NoRedirect)
     try:
@@ -79,21 +146,19 @@ def anonymous(url):
         print(f"unreachable: {getattr(e, 'reason', e)}")
         return 0
     target = urllib.parse.urlsplit(urllib.parse.urljoin(url, location)) if location else None
-    asked = urllib.parse.urlsplit(url)
-    to_signin = target is not None and (target.hostname != asked.hostname or target.path.startswith("/oauth2/"))
     where = f"{target.hostname}{target.path}" if target is not None else "-"
-    print(f"status={code} location={where} signin={'yes' if to_signin else 'no'}")
+    print(f"status={code} location={where} signin={'yes' if to_signin(url, location) else 'no'}")
     return 0
 
 
-def signin(url, expected):
+def signin(url, expected, cookie_file=None):
     user, password = os.environ.get("UPGRADE_TEST_USER", ""), os.environ.get("UPGRADE_TEST_PASSWORD", "")
     if not user or not password:
         print("signin: UPGRADE_TEST_USER and UPGRADE_TEST_PASSWORD are needed to sign in through the login form")
         return 0
-    jar = http.cookiejar.CookieJar()
-    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context()),
-                                         urllib.request.HTTPCookieProcessor(jar))
+    jar = http.cookiejar.MozillaCookieJar(cookie_file) if cookie_file else http.cookiejar.CookieJar()
+    recorder = CookieRecorder(jar, urllib.parse.urlsplit(url).hostname)
+    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context()), recorder)
     try:
         resp = opener.open(url, timeout=TIMEOUT)
     except urllib.error.HTTPError as e:
@@ -127,7 +192,19 @@ def signin(url, expected):
     version = {10: "HTTP/1.0", 11: "HTTP/1.1"}.get(getattr(resp, "version", 0), "-")
     found = "found" if expected in body else "absent"
     snippet = " ".join(body[:80].split())
-    print(f"status={resp.status} marker={found} http={version} body={snippet or '-'}")
+    line = f"status={resp.status} marker={found} http={version} body={snippet or '-'}"
+    if cookie_file:
+        final = urllib.parse.urlsplit(resp.geturl())
+        asked = urllib.parse.urlsplit(url)
+        same = (final.hostname, final.path, final.query) == (asked.hostname, asked.path, asked.query)
+        line += f" final={'same' if same else 'other:' + str(final.hostname) + final.path} {cookie_fields(recorder.seen)}"
+        old = os.umask(0o077)
+        try:
+            jar.save(ignore_discard=True, ignore_expires=True)
+        finally:
+            os.umask(old)
+        os.chmod(cookie_file, 0o600)
+    print(line)
     return 0
 
 
@@ -137,11 +214,130 @@ def _forms(body):
     return p.forms
 
 
+def load_jar(cookie_file):
+    jar = http.cookiejar.MozillaCookieJar()
+    if cookie_file and cookie_file != "-":
+        jar.load(cookie_file, ignore_discard=True, ignore_expires=True)
+    return jar
+
+
+def cookie_header(jar, url):
+    req = urllib.request.Request(url)
+    jar.add_cookie_header(req)
+    return req.get_header("Cookie")
+
+
+def get(url, expected, cookie_file="-", headers=()):
+    try:
+        jar = load_jar(cookie_file)
+    except OSError as e:
+        print(f"signin: no saved session: {e}")
+        return 0
+    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context()),
+                                         urllib.request.HTTPCookieProcessor(jar), NoRedirect)
+    req = urllib.request.Request(url, method="GET")
+    for h in headers:
+        name, _, value = h.partition(":")
+        req.add_header(name.strip(), value.strip())
+    try:
+        resp = opener.open(req, timeout=TIMEOUT)
+        code, location, body = resp.status, resp.headers.get("Location", ""), resp.read(65536)
+    except urllib.error.HTTPError as e:
+        code, location, body = e.code, e.headers.get("Location", ""), e.read(65536)
+    except (urllib.error.URLError, OSError) as e:
+        print(f"unreachable: {getattr(e, 'reason', e)}")
+        return 0
+    text = body.decode("utf-8", "replace")
+    found = "found" if expected and expected in text else "absent"
+    print(f"status={code} marker={found} signin={'yes' if to_signin(url, location) else 'no'} "
+          f"body={' '.join(text[:4000].split()) or '-'}")
+    return 0
+
+
+def _recv_until(sock, done, limit=65536):
+    data = b""
+    while not done(data) and len(data) < limit:
+        chunk = sock.recv(4096)
+        if not chunk:
+            break
+        data += chunk
+    return data
+
+
+def ws(url, cookie_file):
+    u = urllib.parse.urlsplit(url)
+    try:
+        cookie = cookie_header(load_jar(cookie_file), urllib.parse.urlunsplit(("https", u.netloc, u.path, u.query, "")))
+    except OSError as e:
+        print(f"ws=no saved session status=- ({e})")
+        return 0
+    key = base64.b64encode(os.urandom(16)).decode()
+    payload = ("echo-" + base64.b16encode(os.urandom(6)).decode().lower()).encode()
+    lines = [f"GET {u.path or '/'} HTTP/1.1", f"Host: {u.hostname}", "Upgrade: websocket", "Connection: Upgrade",
+             f"Sec-WebSocket-Key: {key}", "Sec-WebSocket-Version: 13"]
+    if cookie:
+        lines.append(f"Cookie: {cookie}")
+    try:
+        raw = socket.create_connection((u.hostname, u.port or 443), timeout=TIMEOUT)
+        s = context().wrap_socket(raw, server_hostname=u.hostname)
+        s.sendall(("\r\n".join(lines) + "\r\n\r\n").encode())
+        head = _recv_until(s, lambda d: b"\r\n\r\n" in d)
+        parts = head.split(b" ", 2)
+        status = parts[1].decode("ascii", "replace") if len(parts) > 2 else "-"
+        if status != "101":
+            print(f"ws=no upgrade status={status}")
+            s.close()
+            return 0
+        rest = head.split(b"\r\n\r\n", 1)[1]
+        mask = os.urandom(4)
+        s.sendall(bytes([0x81, 0x80 | len(payload)]) + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload)))
+        rest += _recv_until(s, lambda d: len(rest) + len(d) >= 2 + len(payload))
+        s.close()
+    except (OSError, ssl.SSLError) as e:
+        print(f"unreachable: {e}")
+        return 0
+    echoed = len(rest) >= 2 and rest[0] & 0x0F == 1 and rest[2:2 + (rest[1] & 0x7F)] == payload
+    print(f"ws={'echo' if echoed else 'no echo'} status=101")
+    return 0
+
+
+def sni(url, host_header, cookie_file):
+    u = urllib.parse.urlsplit(url)
+    try:
+        cookie = cookie_header(load_jar(cookie_file), "https://" + host_header + "/")
+    except OSError as e:
+        print(f"rejected: no saved session: {e}")
+        return 0
+    try:
+        conn = http.client.HTTPSConnection(u.hostname, u.port or 443, timeout=TIMEOUT, context=context())
+        conn.putrequest("GET", u.path or "/", skip_host=True)
+        conn.putheader("Host", host_header)
+        if cookie:
+            conn.putheader("Cookie", cookie)
+        conn.endheaders()
+        resp = conn.getresponse()
+        body = resp.read(4096).decode("utf-8", "replace")
+        conn.close()
+    except (OSError, ssl.SSLError, http.client.HTTPException) as e:
+        print(f"rejected: {e}")
+        return 0
+    print(f"status={resp.status} body={' '.join(body[:200].split()) or '-'}")
+    return 0
+
+
 def main(argv):
     if len(argv) == 3 and argv[1] == "anonymous":
         return anonymous(argv[2])
     if len(argv) == 4 and argv[1] == "signin":
         return signin(argv[2], argv[3])
+    if len(argv) == 5 and argv[1] == "session":
+        return signin(argv[2], argv[3], argv[4])
+    if len(argv) >= 4 and argv[1] == "get":
+        return get(argv[2], argv[3], argv[4] if len(argv) > 4 else "-", argv[5:])
+    if len(argv) == 4 and argv[1] == "ws":
+        return ws(argv[2], argv[3])
+    if len(argv) == 5 and argv[1] == "sni":
+        return sni(argv[2], argv[3], argv[4])
     print(__doc__, file=sys.stderr)
     return 2
 
