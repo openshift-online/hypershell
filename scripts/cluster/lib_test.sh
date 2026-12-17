@@ -1084,6 +1084,26 @@ if command -v kustomize >/dev/null 2>&1; then
       --platform-namespace alice \
       --keycloak-namespace alice-keycloak \
     > "${os_out}"; then
+    # Verifies: DEV-OCP-02.09
+    if python3 - "${os_out}" <<'PYCODE'
+import sys
+import yaml
+with open(sys.argv[1], encoding="utf-8") as stream:
+    deployments = [item for item in yaml.safe_load_all(stream)
+                   if item and item.get("kind") == "Deployment"
+                   and item.get("metadata", {}).get("name") == "hypershell-controller"]
+assert len(deployments) == 1
+controller = next(c for c in deployments[0]["spec"]["template"]["spec"]["containers"]
+                  if c["name"] == "controller")
+assert controller["resources"]["requests"] == {"cpu": "100m", "memory": "512Mi"}
+assert controller["resources"]["limits"] == {"cpu": "500m", "memory": "1Gi"}
+PYCODE
+    then
+      PASS=$((PASS + 1))
+    else
+      FAIL=$((FAIL + 1))
+      echo 'FAIL: OpenShift controller resource headroom differs from DEV-OCP-02.09'
+    fi
     if grep -q 'kind: Route' "${os_out}"; then
       PASS=$((PASS + 1))
     else

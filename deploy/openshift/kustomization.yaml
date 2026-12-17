@@ -37,6 +37,13 @@ patches:
           spec:
             containers:
               - name: controller
+                # Parallel gateway provisioning on the shared CI cluster exceeds
+                # the base 256Mi limit and can OOM-kill the controller.
+                resources:
+                  requests:
+                    memory: 512Mi
+                  limits:
+                    memory: 1Gi
                 env:
                   # Host platform is explicit deployment configuration
                   # (CTRL-CORE-16); it is never inferred from API discovery. This
