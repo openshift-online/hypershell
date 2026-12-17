@@ -43,7 +43,12 @@ import {
   ServerAltIcon,
   TerminalIcon,
 } from "@patternfly/react-icons";
-import { FormattedMessage, useIntl, type MessageDescriptor } from "react-intl";
+import {
+  FormattedMessage,
+  useIntl,
+  type IntlShape,
+  type MessageDescriptor,
+} from "react-intl";
 import { Link, useNavigate } from "react-router";
 import { useId, useState } from "react";
 
@@ -59,10 +64,13 @@ import {
   type GatewayStatusAppearance,
 } from "@openshift-online/hypershell-gateway-management-ui/status";
 import {
+  buildSandboxStatusData,
   buildStatusDonutData,
-  sandboxLifecycleAppearance,
   StatusDonutChart,
+  statusDonutDataLabel,
+  statusDonutLegendName,
   type StatusDonutDatum,
+  type StatusDonutSeries,
 } from "@openshift-online/hypershell-operational-dashboard-ui";
 import type {
   HomepagePlatformOverview,
@@ -529,36 +537,64 @@ function DashboardCard() {
 }
 
 /**
+ * WEB-HOME-07: the gateway status buckets. Each color comes from the shared
+ * status mapping of the API status, and each legend entry is the localized
+ * status donut legend text.
+ */
+function gatewayStatusSeries(
+  intl: IntlShape,
+  counts: Record<string, number>,
+): StatusDonutSeries {
+  return buildStatusDonutData(
+    Object.entries(counts).map(([status, count]) => ({
+      color: chartStatusColor(gatewayStatusAppearance(status)),
+      count,
+      label: status,
+      legendName: statusDonutLegendName(intl, status, count),
+    })),
+  );
+}
+
+/**
+ * WEB-HOME-07: the active-sandbox buckets through the shared Sandbox status
+ * builder of the operational dashboard (WEB-OPS-16). Expiring, idle, and
+ * orphaned sandboxes are part of the active total, so the `active` segment is
+ * the remainder and the legend sum equals the center total.
+ */
+function sandboxStatusSeries(
+  intl: IntlShape,
+  counts: Record<string, number>,
+  total: number,
+): StatusDonutSeries {
+  return buildSandboxStatusData(intl, {
+    expiringSandboxes: counts.expiring,
+    idleSandboxes: counts.idle,
+    orphanedSandboxes: counts.orphaned,
+    value: String(total),
+  });
+}
+
+/**
  * WEB-HOME-07: a Platform overview status donut through the shared
- * `StatusDonutChart` at its compact size. Each bucket color comes from the
- * shared chart status colors of the bucket's appearance. A zero total draws no
- * chart and shows the localized zero count in text.
+ * `StatusDonutChart` at its compact size. A zero total draws no chart and
+ * shows the localized zero count in text.
  */
 function StatusDonut({
-  appearanceOf,
   ariaDesc,
   ariaTitle,
-  counts,
   emptyLabel,
+  series,
   subTitle,
   total,
 }: Readonly<{
-  appearanceOf: (bucket: string) => GatewayStatusAppearance;
   ariaDesc: string;
   ariaTitle: string;
-  counts: Record<string, number>;
   emptyLabel: string;
+  series: StatusDonutSeries;
   subTitle: string;
   total: number;
 }>) {
-  const series = buildStatusDonutData(
-    Object.entries(counts).map(([bucket, count]) => ({
-      color: chartStatusColor(appearanceOf(bucket)),
-      count,
-      label: bucket,
-      legendName: `${bucket}:${String(count)}`,
-    })),
-  );
+  const intl = useIntl();
 
   if (total === 0 || series.data.length === 0) {
     return <Content component="p">{emptyLabel}</Content>;
@@ -571,7 +607,9 @@ function StatusDonut({
         ariaTitle={ariaTitle}
         colorScale={series.colorScale}
         data={series.data}
-        dataLabel={(datum: StatusDonutDatum) => `${datum.x}:${String(datum.y)}`}
+        dataLabel={(datum: StatusDonutDatum) =>
+          statusDonutDataLabel(intl, datum.x, datum.y)
+        }
         legendData={series.legendData}
         size="compact"
         subTitle={subTitle}
@@ -627,18 +665,17 @@ function PlatformOverviewCard({
             </StackItem>
             <StackItem>
               <StatusDonut
-                appearanceOf={gatewayStatusAppearance}
                 ariaDesc={intl.formatMessage(
                   messages.homepageGatewaysChartDescription,
                 )}
                 ariaTitle={intl.formatMessage(
                   messages.homepageGatewaysChartTitle,
                 )}
-                counts={gatewayStatuses.counts}
                 emptyLabel={intl.formatMessage(
                   messages.homepageGatewaysZeroCount,
                   { count: gatewayStatuses.total },
                 )}
+                series={gatewayStatusSeries(intl, gatewayStatuses.counts)}
                 subTitle={intl.formatMessage(messages.homepageGatewaysSubTitle)}
                 total={gatewayStatuses.total}
               />
@@ -665,17 +702,20 @@ function PlatformOverviewCard({
             </StackItem>
             <StackItem>
               <StatusDonut
-                appearanceOf={sandboxLifecycleAppearance}
                 ariaDesc={intl.formatMessage(
                   messages.homepageSandboxesChartDescription,
                 )}
                 ariaTitle={intl.formatMessage(
                   messages.homepageSandboxesChartTitle,
                 )}
-                counts={sandboxStatuses.counts}
                 emptyLabel={intl.formatMessage(
                   messages.homepageSandboxesZeroCount,
                   { count: sandboxStatuses.total },
+                )}
+                series={sandboxStatusSeries(
+                  intl,
+                  sandboxStatuses.counts,
+                  sandboxStatuses.total,
                 )}
                 subTitle={intl.formatMessage(
                   messages.homepageSandboxesSubTitle,

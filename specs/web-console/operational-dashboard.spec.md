@@ -877,7 +877,7 @@ Gateway and node inventory metrics that expose `OperationalMetric.value` plus `O
 | `buildGatewayStatusData` / `buildNodeStatusData` | Domain-specific bucket order, bucket appearances, and localized labels                         |
 | `GatewayStatusChart` / `NodeStatusChart`         | Thin wrappers that map each metric to the shared chart                                         |
 
-The package SHALL export `StatusDonutChart`, its data types, and the Sandbox status bucket-to-appearance mapping from its public entry point (`src/index.ts`), so the web console homepage donuts use the same chart and the same sandbox vocabulary (`homepage.spec.md` WEB-HOME-07).
+The package SHALL export `StatusDonutChart`, its data types, the Sandbox status bucket-to-appearance mapping, the Sandbox status builder (`buildSandboxStatusData`), and the localized status donut legend and data label helpers (`statusDonutLegendName`, `statusDonutDataLabel`) from its public entry point (`src/index.ts`), so the web console homepage donuts use the same chart, the same sandbox buckets and labels, and the same legend text (`homepage.spec.md` WEB-HOME-07).
 
 `GatewayStatusChart` SHALL remain the presentation for the `gateway-status` widget (`provisioned-gateways` metric). `NodeStatusChart` SHALL be the presentation for the `nodes` widget and metric.
 

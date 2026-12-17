@@ -299,9 +299,10 @@ These columns were audited for #1357. The cells show the result after the
   with an unknown state, and uses the shared status icon in its header
   ([WEB-HOME-06](../homepage.spec.md));
 - draws the homepage donuts with the shared `StatusDonutChart` and chart
-  status colors ([WEB-HOME-07](../homepage.spec.md)), and makes the mockup
-  `DashboardDonut`, the homepage mockup donuts, and the mockup updated labels
-  mirror production.
+  status colors, with localized legend text and a sandbox legend whose counts
+  add up to the center total ([WEB-HOME-07](../homepage.spec.md)), and makes
+  the mockup `DashboardDonut`, the homepage mockup donuts, and the mockup
+  updated labels mirror production.
 
 The homepage is not a dashboard page: it uses `page-layout` and its own cards,
 so `dashboard-page` and `dashboard-section` do not apply. The gateway pages and

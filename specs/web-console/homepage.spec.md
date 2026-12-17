@@ -271,7 +271,11 @@ Each donut SHALL use the shared `StatusDonutChart` that `packages/operational-da
 Each bucket SHALL take its appearance from the status vocabulary that the operational dashboard uses for the same resource:
 
 - **Gateway status** buckets are gateway statuses, so they SHALL use the shared status mapping (`gatewayStatusAppearance`): for example `Running` is success, `Degraded` is warning, `Failed` is danger, `Pending` and `Provisioning` are info, and an unrecognized status is gray (the chart neutral color).
-- **Active-sandbox status** buckets are sandbox lifecycle groups, so they SHALL use the Sandbox status appearances of WEB-OPS-16: `active` is success, `expiring` is warning, `orphaned` is danger, `idle` is info, and any other bucket is gray. The homepage SHALL reuse the sandbox bucket mapping that `packages/operational-dashboard-ui` exports for its Sandbox status donut and SHALL NOT keep a second copy.
+- **Active-sandbox status** buckets are sandbox lifecycle groups, so they SHALL use the Sandbox status appearances of WEB-OPS-16: `active` is success, `expiring` is warning, `orphaned` is danger, and `idle` is info. The homepage SHALL build the donut with the Sandbox status builder that `packages/operational-dashboard-ui` exports for its Sandbox status donut (`buildSandboxStatusData`) and SHALL NOT keep a second copy of the buckets, their appearances, or their labels.
+
+Expiring, idle, and orphaned sandboxes are part of the active-sandbox total, so the `active` bucket SHALL be the total minus the expiring, idle, and orphaned counts, and never less than zero. The BFF SHALL send the `active` count that way, and the homepage SHALL compute it from the total and the lifecycle counts in the same way as the operational dashboard. The sum of the sandbox legend counts SHALL equal the center total (`patterns/status-chart.md`, "Keep the center total consistent with legend values"). When the lifecycle gauges are scraped at a different moment from the total and their sum is larger than the total, the `active` bucket is zero.
+
+Each legend entry SHALL use the localized status donut legend text, for example `Running: 35` or `Expiring soon: 9`, and SHALL NOT show a raw response key. A gateway legend label is the API-supplied gateway status, as the gateway lists show it. A sandbox legend label is the localized lifecycle label of the operational dashboard: **Active**, **Expiring soon**, **Idle**, or **Orphaned**.
 
 Each donut SHALL omit legend entries whose count is zero. When a donut total is zero, the section SHALL NOT draw a chart: it SHALL show the localized zero count in text, for example `0 gateways` or `0 active sandboxes`, and no legend. Legend text SHALL remain normal body-text size and SHALL NOT scale as the card or window grows.
 
@@ -308,6 +312,14 @@ When one platform-overview source fails, the affected chart or cluster section S
 - AND no segment color SHALL be a hex value
 - AND each donut SHALL have a localized accessible title and description
 - AND the center total and legend text SHALL be readable in both themes
+
+#### Scenario: WEB-HOME-07.06 -- Sandbox legend counts add up to the center total
+
+- GIVEN the active-sandbox total is 128, with 9 expiring, 5 idle, and 2 orphaned sandboxes
+- WHEN an administrator opens the homepage
+- THEN the sandbox donut SHALL show 128 in its center
+- AND its legend SHALL show `Active: 112`, `Expiring soon: 9`, `Idle: 5`, and `Orphaned: 2`
+- AND the BFF SHALL send the `active` count as 112
 
 #### Scenario: WEB-HOME-07.04 -- Active sandboxes count every gateway
 

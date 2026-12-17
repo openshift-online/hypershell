@@ -419,11 +419,11 @@ describe("HomepagePageSurface", () => {
       },
     });
 
-    expect(screen.queryByText("Pending:0")).toBeNull();
-    expect(screen.queryByText("Provisioning:0")).toBeNull();
-    expect(screen.queryByText("Running:0")).toBeNull();
-    expect(screen.queryByText("active:0")).toBeNull();
-    expect(screen.queryByText("expiring:0")).toBeNull();
+    expect(screen.queryByText("Pending: 0")).toBeNull();
+    expect(screen.queryByText("Provisioning: 0")).toBeNull();
+    expect(screen.queryByText("Running: 0")).toBeNull();
+    expect(screen.queryByText("Active: 0")).toBeNull();
+    expect(screen.queryByText("Expiring soon: 0")).toBeNull();
     expect(screen.getByText("0 gateways")).toBeTruthy();
     expect(screen.getByText("0 active sandboxes")).toBeTruthy();
     expect(
@@ -473,6 +473,64 @@ describe("HomepagePageSurface", () => {
     for (const color of [...gateways.colorScale, ...sandboxes.colorScale]) {
       expect(color).not.toMatch(/#[0-9a-f]{3,8}/i);
     }
+  });
+
+  // Verifies: WEB-HOME-07.01, WEB-HOME-07.06
+  it("keeps each donut legend consistent with its center total", () => {
+    statusDonutChartProps.length = 0;
+    renderSurface();
+
+    const [gateways, sandboxes] = statusDonutChartProps.slice(-2);
+    if (gateways === undefined || sandboxes === undefined) {
+      throw new Error("Both donuts render through StatusDonutChart");
+    }
+    expect(gateways.legendData).toEqual([
+      { name: "Failed: 2" },
+      { name: "Provisioning: 5" },
+      { name: "Running: 35" },
+    ]);
+    expect(sandboxes.title).toBe("128");
+    expect(sandboxes.legendData).toEqual([
+      { name: "Active: 112" },
+      { name: "Expiring soon: 9" },
+      { name: "Idle: 5" },
+      { name: "Orphaned: 2" },
+    ]);
+    for (const chart of [gateways, sandboxes]) {
+      const legendSum = chart.data.reduce((sum, datum) => sum + datum.y, 0);
+      expect(String(legendSum)).toBe(chart.title);
+    }
+  });
+
+  // Verifies: WEB-HOME-07.06
+  it("draws the active segment as the remainder of the active total", () => {
+    statusDonutChartProps.length = 0;
+    renderSurface({
+      platformOverview: {
+        ...overview,
+        sandboxStatuses: {
+          available: true,
+          counts: { active: 20, expiring: 3, idle: 1 },
+          total: 20,
+        },
+      },
+    });
+
+    const sandboxes = statusDonutChartProps.at(-1);
+    if (sandboxes === undefined) {
+      throw new Error("The sandbox donut renders through StatusDonutChart");
+    }
+    expect(sandboxes.title).toBe("20");
+    expect(sandboxes.data).toEqual([
+      { x: "Active", y: 16 },
+      { x: "Expiring soon", y: 3 },
+      { x: "Idle", y: 1 },
+    ]);
+    expect(sandboxes.legendData).toEqual([
+      { name: "Active: 16" },
+      { name: "Expiring soon: 3" },
+      { name: "Idle: 1" },
+    ]);
   });
 
   // Verifies: WEB-HOME-06.05

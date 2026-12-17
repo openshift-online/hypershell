@@ -78,6 +78,11 @@ export {
   type StatusDonutSeries,
 } from "./dashboard/status-donut-data";
 export {
+  statusDonutDataLabel,
+  statusDonutLegendName,
+} from "./dashboard/status-donut-labels";
+export {
+  buildSandboxStatusData,
   SANDBOX_LIFECYCLE_APPEARANCES,
   sandboxLifecycleAppearance,
   type SandboxLifecycleBucket,
