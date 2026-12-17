@@ -11,6 +11,7 @@ import (
 	localapi "github.com/openshift-online/hypershell/components/api-server/pkg/api"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/logging"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/watchheartbeat"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/ciBroker"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/gatewayAccess"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/gateways"
@@ -78,6 +79,12 @@ func main() {
 		// (GTW-ACC-17).
 		if err := gatewayAccess.ConfigureDependencyDeadline(os.Getenv); err != nil {
 			return fmt.Errorf("configure gateway access: %w", err)
+		}
+		// Read the watch stream heartbeat interval. A negative or invalid
+		// value stops the start with an error that names the setting
+		// (CTRL-WHB-05).
+		if err := watchheartbeat.Configure(os.Getenv); err != nil {
+			return fmt.Errorf("configure watch stream heartbeats: %w", err)
 		}
 		repositories.StartVerificationSweeper(context.Background(), pkgenv.Environment())
 		// Launch the change-convergence deadline sweep so a stalled change is
