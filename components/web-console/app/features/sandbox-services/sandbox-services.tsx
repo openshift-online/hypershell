@@ -590,6 +590,7 @@ export function SandboxServices({
         <div role="status" aria-live="polite">
           {notice && (
             <Alert
+              component="h3"
               isInline
               variant={notice.failed ? "danger" : "success"}
               title={notice.text}
@@ -607,6 +608,7 @@ export function SandboxServices({
             <CardBody className={styles.inventory}>
               {error ? (
                 <Alert
+                  component="h3"
                   isInline
                   variant="danger"
                   title={
@@ -817,6 +819,7 @@ export function SandboxServices({
             <div aria-live="polite">
               {dialogFailure && (
                 <Alert
+                  component="h2"
                   variant="danger"
                   isInline
                   title={intl.formatMessage(
@@ -836,6 +839,7 @@ export function SandboxServices({
             </div>
             {!dialogFailure && (!current || error) && (
               <Alert
+                component="h2"
                 variant="danger"
                 isInline
                 title={intl.formatMessage({

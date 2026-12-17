@@ -263,6 +263,9 @@ it.each([
         "Could not switch demo.apps.hypershell.localhost to application-managed authentication.",
       ),
     ).toBeTruthy();
+    expect(
+      dialog().getByRole("heading", { level: 2, name: /Could not switch/ }),
+    ).toBeTruthy();
     expect(dialog().getByText(reason)).toBeTruthy();
     expect(screen.queryByText(/is in effect|is being applied/)).toBeNull();
     // The reviewed service is unchanged, so the owner can retry.
@@ -326,6 +329,12 @@ it("prevents a duplicate restore and announces its failure with the reason", asy
 
   reject(failure(503, "inventory_unavailable"));
   const status = screen.getByRole("status");
+  expect(
+    await within(status).findByRole("heading", {
+      level: 3,
+      name: /Could not restore/,
+    }),
+  ).toBeTruthy();
   expect(
     await within(status).findByText(
       "Could not restore HyperShell SSO for demo.apps.hypershell.localhost.",
