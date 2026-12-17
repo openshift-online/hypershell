@@ -8,6 +8,40 @@ from scripts import qualify_apps_verifier as check
 
 
 class Qualification(unittest.TestCase):
+    def test_local_authorization_rejects_controller_and_unmonitored_streams(self):
+        name = "hypershell-service-authz.hyp0"
+        address = {"address": "127.0.0.1", "port_value": 9446}
+        endpoint = {"endpoint": {"address": {"socket_address": address}}}
+        target = {
+            "name": name,
+            "type": "STATIC",
+            "load_assignment": {"endpoints": [{"lb_endpoints": [endpoint]}]},
+            "transport_socket": {"typed_config": {"sni": "apps-verifier.hypershell-apps.svc.cluster.local"}},
+        }
+        patches = [{"applyTo": "CLUSTER", "patch": {"value": target}}]
+        mode = {"response_trailer_mode": "SEND"}
+        for kind in ("ext_authz", "ext_proc"):
+            config = {
+                "grpc_service": {"envoy_grpc": {"cluster_name": name}},
+                "processing_mode": mode,
+                "encode_raw_headers": True,
+            }
+            patches.append(
+                {
+                    "applyTo": "HTTP_FILTER",
+                    "patch": {"value": {"name": "envoy.filters.http." + kind, "typed_config": config}},
+                }
+            )
+        spec = {"configPatches": patches}
+        check.local_filter(spec, "hyp0")
+        for obj, key, value in (
+            (address, "address", "controller"),
+            (address, "port_value", 19001),
+            (mode, "response_trailer_mode", "SKIP"),
+        ):
+            with patch.dict(obj, {key: value}), self.assertRaises(check.Failed):
+                check.local_filter(spec, "hyp0")
+
     def test_http_route_conditions_are_scoped_to_each_parent(self):
         parent = {
             "parentRef": {"namespace": check.APPS, "name": check.APPS},
