@@ -434,13 +434,16 @@ SHALL restore eligible routes with sign-in required.
 - WHEN the supervisor renews the lease and access stays valid
 - THEN the stream SHALL continue without a fixed session lifetime
 - WHEN exposure is disabled, the service disappears, the installation or endpoint changes, public access is revoked, the lease expires or the controller stops responding
-- THEN Envoy SHALL end the affected stream within the lease bound, even if OpenShell continues advertising the service
+- THEN Envoy SHALL end the affected stream within the lease bound, even if OpenShell continues advertising the service or the same endpoint recovers before the next check
 - AND other gateways SHALL continue serving authorized requests
 
 The controller SHALL configure Envoy's external processing filter after
 authorization on the application listener. Each request SHALL keep a
-header-only RPC to the controller. Only the authority and trusted authorization
-metadata may reach this processor. It SHALL recheck the installation, access
+header-only RPC to the controller. On the request path only the authority and
+trusted authorization metadata may reach this processor. Ingress SHALL strip
+caller-supplied `Set-Cookie` fields before this step. On the response path
+the processor SHALL inspect only `Set-Cookie` fields to enforce OSG-SVCX-13.
+It SHALL recheck the installation, access
 decision, active route and lease while the stream is open. It SHALL reset the
 stream on revocation. The connection SHALL use bounded HTTP/2 keepalive so a
 silent controller cannot leave a stream active indefinitely. The controller
@@ -823,6 +826,7 @@ cookies with `Secure`, `HttpOnly` and `Path=/` (OSG-SVCX-12).
 host is reserved for the OAuth2 Proxy of the gateway. Ingress SHALL route
 requests under this prefix only to the OAuth2 Proxy and SHALL NOT forward them
 to the application. An application cannot serve paths under `/oauth2/`.
+The same rule SHALL apply to the bare `/oauth2` path with or without a query.
 
 **Checks common to both modes.** Before it forwards a request, ingress SHALL
 apply the same checks in both modes: the exact host and SNI (OSG-SVCX-08), the
@@ -843,7 +847,9 @@ redact these values.
 ingress controls (OSG-SVCX-25). Before it serves a route, the controller SHALL
 confirm both in the active configuration of every replica of the application
 Gateway. Ingress SHALL deny requests to a host while either control is missing
-or not confirmed.
+or not confirmed. Authorization SHALL inspect the original request header
+bytes and individual repeated fields. It SHALL reject a managed request
+when the original header map is unavailable or ambiguous.
 
 **Delivery to the workload: two opt-ins.** The workload receives a caller
 `Bearer` credential only when both of these hold:
@@ -971,9 +977,9 @@ Source: RFC 9113, section 8.2.3 (spec review of #1529, resolved gap 4).
 
 #### Scenario: OSG-SVCX-13.08 -- An application cannot set platform or sibling cookies
 
-- GIVEN a service in either mode whose response carries `Set-Cookie` fields for `__HOST-HS-<gateway>`, for `hypershell_session`, for `theme` with `Domain=<application domain>`, and for `app_session` with `Secure; HttpOnly; Path=/`
+- GIVEN a service in either mode whose response carries `Set-Cookie` fields for `__HOST-HS-<gateway>`, for `hypershell_session`, for `theme` with `Domain=<application domain>`, for `app_session` with `Secure; HttpOnly; Path=/`, and for `cart` with `Path=/`
 - WHEN ingress returns the response
-- THEN the client SHALL receive only the `Set-Cookie` field for `app_session`, unchanged
+- THEN the client SHALL receive only the `Set-Cookie` fields for `app_session` and `cart`, unchanged and in order
 
 #### Scenario: OSG-SVCX-13.09 -- An ambiguous Cookie header fails closed
 
@@ -991,7 +997,7 @@ Source: RFC 9113, section 8.2.3 (spec review of #1529, resolved gap 4).
 #### Scenario: OSG-SVCX-13.11 -- Cross-origin request in either mode
 
 - GIVEN two services A and B on the same application domain, in either mode
-- WHEN a request to A carries `Origin: https://<host of B>`
+- WHEN a request to A, including an OAuth path, carries `Origin: https://<host of B>`, an empty `Origin` or multiple `Origin` fields
 - THEN ingress SHALL respond `403`
 - AND the workload of A SHALL receive no request
 

@@ -6,8 +6,8 @@ import { expect, userEvent, within } from "storybook/test";
 import type { CutoverReview } from "../../application/sandbox-services/sandbox-service-types";
 import { CutoverProgress, LegacyRoutingPanel } from "./legacy-routing";
 import {
-  type AccessChange,
   SandboxServices,
+  type AccessChange,
   type Service,
 } from "./sandbox-services";
 const demoRow: Service = {
@@ -29,14 +29,21 @@ const meta = {
   decorators: [
     (Story) => (
       <MemoryRouter>
-        <Story />
+        <main
+          style={{
+            backgroundColor:
+              "var(--pf-t--global--background--color--primary--default)",
+          }}
+        >
+          <h1 className="pf-v6-screen-reader">{demoRow.gateway}</h1>
+          <Story />
+        </main>
       </MemoryRouter>
     ),
   ],
   args: {
     refresh: () => undefined,
     copy: () => Promise.resolve(),
-    // Typed as the prop contract so stories can override it with a failure.
     change: (): Promise<AccessChange> => Promise.resolve({ applied: true }),
     onStateChange: () => undefined,
     state: {

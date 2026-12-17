@@ -26,6 +26,7 @@ import { defineMessages, type IntlShape, useIntl } from "react-intl";
 import { Link } from "react-router";
 
 import { routePaths } from "../../../shared/routes";
+import styles from "./sandbox-services.module.css";
 
 export interface Service {
   host: string;
@@ -76,7 +77,9 @@ interface Notice {
  * OpenShell command-line text in the confirmation dialog. It is not
  * localized; the sandbox placeholder stands in when the name is unknown.
  */
-const passthroughFlag = "--authorization-mode bearer-passthrough";
+const authorizationFlag = "--authorization-mode";
+const argumentSeparator = " ";
+const passthroughMode = "bearer-passthrough";
 const sandboxPlaceholder = "<sandbox>";
 const serviceListCommand = (sandbox?: string) =>
   `openshell service list ${sandbox ?? sandboxPlaceholder}`;
@@ -386,12 +389,13 @@ export function SandboxServices({
       }),
       // The mode in effect: the desired mode once applied, the other mode
       // while the change is applied (OSG-SVCX-16, WEB-GLIS-33.10).
-      render: (r) =>
-        modeInEffect(r) === "public" ? (
-          <Label color="orange">{modeName("public")}</Label>
-        ) : (
-          <Label color="blue">{modeName("authenticated")}</Label>
-        ),
+      render: (r) => (
+        <Label color={modeInEffect(r) === "public" ? "orange" : "blue"}>
+          <span className="pf-v6-u-text-wrap pf-v6-u-text-break-word">
+            {modeName(modeInEffect(r))}
+          </span>
+        </Label>
+      ),
     },
     {
       id: "endpoint",
@@ -480,25 +484,27 @@ export function SandboxServices({
           })
         ) : r.applied === false ? (
           <Label>
-            {intl.formatMessage(
-              {
-                id: "sandboxServices.pending",
-                description:
-                  "Sandbox services, status while a change of authentication mode is applied; mode is the desired mode name",
-                defaultMessage: "Switch to {mode} is being applied",
-              },
-              {
-                mode:
-                  r.access === "public"
-                    ? intl.formatMessage({
-                        id: "sandboxServices.pendingAppManaged",
-                        description:
-                          "Sandbox services, desired mode name inside the applying status, lowercase within a sentence",
-                        defaultMessage: "application-managed authentication",
-                      })
-                    : modeName("authenticated"),
-              },
-            )}
+            <span className="pf-v6-u-text-wrap pf-v6-u-text-break-word">
+              {intl.formatMessage(
+                {
+                  id: "sandboxServices.pending",
+                  description:
+                    "Sandbox services, status while a change of authentication mode is applied; mode is the desired mode name",
+                  defaultMessage: "Switch to {mode} is being applied",
+                },
+                {
+                  mode:
+                    r.access === "public"
+                      ? intl.formatMessage({
+                          id: "sandboxServices.pendingAppManaged",
+                          description:
+                            "Sandbox services, desired mode name inside the applying status, lowercase within a sentence",
+                          defaultMessage: "application-managed authentication",
+                        })
+                      : modeName("authenticated"),
+                },
+              )}
+            </span>
           </Label>
         ) : (
           intl.formatMessage({
@@ -517,6 +523,7 @@ export function SandboxServices({
       render: (r) => (
         <Button
           variant="secondary"
+          className="pf-v6-u-text-wrap pf-v6-u-text-break-word"
           isDisabled={busy}
           isLoading={busy && restoring === r.host}
           onClick={() => {
@@ -597,7 +604,7 @@ export function SandboxServices({
       {showInventory && (
         <StackItem>
           <Card>
-            <CardBody>
+            <CardBody className={styles.inventory}>
               {error ? (
                 <Alert
                   isInline
@@ -717,12 +724,16 @@ export function SandboxServices({
         }}
       >
         <ModalHeader
-          title={intl.formatMessage({
-            id: "sandboxServices.confirm",
-            description:
-              "Sandbox services, title of the confirmation for application-managed authentication",
-            defaultMessage: "Switch to application-managed authentication?",
-          })}
+          title={
+            <span className="pf-v6-u-text-wrap pf-v6-u-text-break-word">
+              {intl.formatMessage({
+                id: "sandboxServices.confirm",
+                description:
+                  "Sandbox services, title of the confirmation for application-managed authentication",
+                defaultMessage: "Switch to application-managed authentication?",
+              })}
+            </span>
+          }
           titleIconVariant="warning"
           labelId="publish-title"
         />
@@ -755,8 +766,18 @@ export function SandboxServices({
                     "Bearer passthrough is a separate opt-in in the OpenShell declaration of the service ({flag}) and is off by default. HyperShell cannot verify it. {command} shows it in the AUTHORIZATION column.",
                 },
                 {
-                  flag: <code>{passthroughFlag}</code>,
-                  command: <code>{serviceListCommand(selected?.sandbox)}</code>,
+                  flag: (
+                    <code className={styles.flag}>
+                      <span>{authorizationFlag}</span>
+                      {argumentSeparator}
+                      <span>{passthroughMode}</span>
+                    </code>
+                  ),
+                  command: (
+                    <code style={{ overflowWrap: "anywhere" }}>
+                      {serviceListCommand(selected?.sandbox)}
+                    </code>
+                  ),
                 },
               )}
             </p>
@@ -826,13 +847,15 @@ export function SandboxServices({
             )}
           </Stack>
         </ModalBody>
-        <ModalFooter>
+        <ModalFooter className="pf-v6-u-flex-wrap">
           <Button
             variant="danger"
+            className="pf-v6-u-text-wrap pf-v6-u-text-break-word"
             isLoading={busy}
-            isDisabled={!current || busy || !!error}
+            isDisabled={!current || !!error}
+            isAriaDisabled={busy}
             onClick={() => {
-              if (current) void update(current);
+              if (current && !busy) void update(current);
             }}
           >
             {switchToAppManaged}

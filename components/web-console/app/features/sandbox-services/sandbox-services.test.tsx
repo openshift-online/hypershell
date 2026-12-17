@@ -129,8 +129,8 @@ it("requires confirmation for the observed service and restores HyperShell SSO d
     confirmation.getByText(/Anyone on the internet can reach this service/),
   ).toBeTruthy();
   expect(
-    confirmation.getByText("--authorization-mode bearer-passthrough"),
-  ).toBeTruthy();
+    confirmation.getAllByRole("code").map((node) => node.textContent),
+  ).toContain("--authorization-mode bearer-passthrough");
   expect(confirmation.getByText("openshell service list demo")).toBeTruthy();
   expect(
     confirmation.getByText(/is off by default\. HyperShell cannot verify it\./),
@@ -194,6 +194,24 @@ it("distinguishes inventory states and does not infer protocol from a service na
   expect(screen.getByText("HTTPS")).toBeTruthy();
   await user.click(button("Copy address"));
   expect(copy).toHaveBeenCalledWith(service.url);
+});
+
+// Verifies: WEB-GLIS-33.01
+it("keeps keyboard focus on the pending switch without submitting twice", async () => {
+  const { user, change } = setup();
+  const pending = Promise.withResolvers<AccessChange>();
+  change.mockReturnValueOnce(pending.promise);
+  await user.click(button(switchLabel));
+  const confirm = dialog().getByRole("button", { name: switchLabel });
+  await user.click(confirm);
+  expect(confirm.getAttribute("aria-disabled")).toBe("true");
+  expect(document.activeElement).toBe(confirm);
+  await user.keyboard("{Enter}");
+  expect(change).toHaveBeenCalledOnce();
+  pending.reject(failure(403, "forbidden"));
+  await dialog().findByText(/You do not have permission to change/);
+  expect(document.activeElement).toBe(confirm);
+  expect(confirm.hasAttribute("aria-disabled")).toBe(false);
 });
 
 // Verifies: WEB-GLIS-33.01

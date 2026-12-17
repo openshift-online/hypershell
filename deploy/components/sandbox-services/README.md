@@ -240,7 +240,8 @@ the OAuth2 Proxy routes may set reserved cookies.
 attribute, and fields that cannot be parsed.
 
 **Reserved paths.** `/oauth2/` on every service host belongs to the OAuth2
-Proxy in both modes. An application cannot serve paths under it.
+Proxy in both modes. An application cannot serve paths under it. The bare
+`/oauth2` path also belongs to the proxy, even with a query string.
 
 **Application credentials: two opt-ins.** A service with a public grant
 receives application cookies. It receives a caller's `Bearer` credential only
@@ -261,25 +262,41 @@ restarts a sandbox or rewrites the OpenShell declaration.
 
 ### Rollout of Bearer forwarding
 
-* Existing public services keep the OpenShell default `strip`, so their
-  workloads still receive no `Authorization` after the upgrade. Only a service
-  that the owner re-declares with `bearer-passthrough` starts receiving it.
+* Services declared with the OpenShell default `strip` still receive no
+  `Authorization`. A service that already has a public grant and was
+  declared with `bearer-passthrough` starts receiving caller Bearer tokens
+  as soon as the new policy takes effect. Review these services with their
+  owners before promotion.
 * Earlier controllers removed every `Cookie` header. Services in both modes
   now receive their own cookies and can set host-only cookies; reserved
   cookies are still withheld.
 * Clients that send a non-`Bearer` `Authorization` value (for example
   `Basic`) to a service with a public grant now get `400` instead of reaching
   the service without it. Tell service owners before the upgrade.
-* The new controller adds the `Set-Cookie` response filter to the Gateway
-  configuration and serves a host only after every Gateway replica reports
-  it. Expect `404` for service hosts until each replica loads the change.
+* Schedule an interruption for application hosts. Keep one active controller
+  per installation. Stop the old controller before starting the new one.
+  Promote a matching verifier build wherever the verifier is enabled.
+  Never mix old and new authorization or stream handlers behind the Service.
+* Wait for every serving Gateway replica to report raw request headers in
+  `ext_authz`, response headers set to `SEND` in `ext_proc`, and the
+  `set-cookie` header in its allowlist. Old listeners and old decisions fail
+  closed. Expect denials or resets during convergence. The controller
+  removes the blanket route cookie strip only after fresh confirmation.
 * Verify after the upgrade: a `Basic` value to a public service returns
   `400`; with `strip` the workload sees no `Authorization`; with
   `bearer-passthrough` it sees the exact `Bearer` value; a HyperShell SSO
   service never forwards it. Redact the values in evidence.
-* Roll back by deploying the previous controller. It removes the response
-  filter and stops forwarding `Authorization` and application cookies; the
-  OpenShell declarations need no change.
+* Before rolling back, disable exposure for affected gateways through
+  HyperShell. Leave legacy routing off. Verify that every service HTTPRoute
+  is detached, all Gateway replicas have withdrawn the hosts and existing
+  streams have closed. Stop if any replica cannot be verified. Downgrading
+  the controller first could remove the response filter while a route still
+  accepts application cookies.
+* With traffic drained, promote the previous controller and matching
+  verifier through the normal release process. Re-enable one gateway,
+  confirm the blanket `Set-Cookie` removal on the application route and
+  confirm that application credentials are withheld. Restore the remaining
+  gateways only after these checks pass. Leave OpenShell declarations intact.
 
 ## Gates (OSG-SVCX-21)
 

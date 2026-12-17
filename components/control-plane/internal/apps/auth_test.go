@@ -99,7 +99,7 @@ func TestMisdirectedApplicationRequest(t *testing.T) {
 			req := &auth.AttributeContext_HttpRequest{Host: authority, Method: "GET", Path: path, Protocol: "HTTP/2"}
 			attrs := &auth.AttributeContext{Request: &auth.AttributeContext_Request{Http: req}, TlsSession: &auth.AttributeContext_TLSSession{Sni: "first.apps.example.test"}}
 			resp, err := c.Check(t.Context(), &auth.CheckRequest{Attributes: attrs})
-			if err != nil || resp.GetDeniedResponse().GetStatus().GetCode() != tp.StatusCode_MisdirectedRequest || resp.GetDynamicMetadata() != nil || resp.GetOkResponse() != nil {
+			if err != nil || resp.GetDeniedResponse().GetStatus().GetCode() != tp.StatusCode_MisdirectedRequest || !resp.GetDynamicMetadata().GetFields()["denied"].GetBoolValue() || len(resp.GetDynamicMetadata().GetFields()) != 1 || resp.GetOkResponse() != nil {
 				t.Fatalf("mismatched authority %s on %s was not rejected with 421", authority, path)
 			}
 		}

@@ -61,7 +61,7 @@ func (s *streamTestServer) Send(r *ep.ProcessingResponse) error {
 // Verifies: OSG-SVCX-05.04
 func TestActiveApplicationStream(t *testing.T) {
 	const h = "web.apps.example.test"
-	for _, test := range []string{"withdraw", "protect", "replace", "move", "expire", "untrusted", "cancel"} {
+	for _, test := range []string{"withdraw", "protect", "replace", "recovered", "move", "expire", "untrusted", "cancel"} {
 		t.Run(test, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				r := route{Host: h, IP: "10.1.2.3", Version: "v1", Until: time.Now().Add(15 * time.Second)}
@@ -111,6 +111,9 @@ func TestActiveApplicationStream(t *testing.T) {
 				case "replace":
 					r.Version = "v2"
 					c.index[h] = r
+				case "recovered":
+					r.Generation = "new-lease"
+					c.index[h] = r
 				case "move":
 					r.IP = "10.1.2.4"
 					c.index[h] = r
@@ -150,5 +153,51 @@ func TestStreamCannotOutliveHubAuthorization(t *testing.T) {
 	}
 	if monitor.nextCheck(r.Host, streamDecision(r, false), now.Add(syncLifetime)) > 0 {
 		t.Fatal("discovery extended hub policy")
+	}
+}
+
+// Verifies: OSG-SVCX-13.11, OSG-SVCX-25.04
+func TestLocalAuthorizationResponse(t *testing.T) {
+	c, _ := credController(false)
+	for _, tc := range []struct {
+		name                    string
+		complete, marked, allow bool
+	}{
+		{"redirect", true, true, true},
+		{"missing marker", true, false, false},
+		{"open stream", false, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fields := map[string]*structpb.Struct{}
+			if tc.marked {
+				resp := credCheck(t, c, &auth.AttributeContext_HttpRequest{Path: "/sso"})
+				if resp.GetDeniedResponse() == nil {
+					t.Fatal("expected local SSO redirect")
+				}
+				fields[authzFilter] = resp.GetDynamicMetadata()
+			}
+			s := &streamTestServer{
+				ctx:  t.Context(),
+				sent: make(chan *ep.ProcessingResponse, 1),
+				first: &ep.ProcessingRequest{
+					MetadataContext: &core.Metadata{FilterMetadata: fields},
+					Request:         &ep.ProcessingRequest_ResponseHeaders{ResponseHeaders: &ep.HttpHeaders{EndOfStream: tc.complete}},
+				},
+			}
+			err := (streamMonitor{c: c}).Process(s)
+			if !tc.allow {
+				if status.Code(err) != codes.PermissionDenied || len(s.sent) != 0 {
+					t.Fatal("untrusted local response accepted")
+				}
+				return
+			}
+			if err != nil || len(s.sent) != 1 {
+				t.Fatalf("expected a single local response, err %v", err)
+			}
+			removed := (<-s.sent).GetResponseHeaders().GetResponse().GetHeaderMutation().GetRemoveHeaders()
+			if len(removed) != 1 || removed[0] != "set-cookie" {
+				t.Fatal("local response must preserve denial and remove cookies")
+			}
+		})
 	}
 }

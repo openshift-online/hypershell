@@ -407,7 +407,7 @@ describe("docs pages", () => {
       "Examples",
       "Troubleshooting",
     ]);
-    const comparison = screen.getByRole("grid", {
+    const comparison = screen.getByRole("table", {
       name: "Comparison of the two authentication modes",
     });
     expect(
@@ -431,7 +431,7 @@ describe("docs pages", () => {
       "Platform cookies and credentials that the HyperShell sign-in creates",
       "Application cookies and Set-Cookie",
     ]);
-    const troubleshooting = screen.getByRole("grid", {
+    const troubleshooting = screen.getByRole("table", {
       name: "Symptoms, causes and fixes",
     });
     expect(within(troubleshooting).getAllByRole("rowheader")).toHaveLength(8);

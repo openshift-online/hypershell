@@ -2,7 +2,9 @@ package apps
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
@@ -10,6 +12,7 @@ import (
 	ep "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 )
 
 const (
@@ -20,7 +23,7 @@ const (
 // The decision travels only in Envoy's request metadata. A user header cannot
 // select a different installation or turn a protected stream into a public one.
 func streamDecision(r route, public bool) string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%t", r.Gateway.Name, r.Host, r.Version, r.IP+"\x00"+r.PodUID+"\x00"+r.SandboxID, public))))
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%t", r.Gateway.Name, r.Host, r.Version, r.IP+"\x00"+r.PodUID+"\x00"+r.SandboxID+"\x00"+r.Generation, public))))
 }
 
 type streamMonitor struct {
@@ -53,17 +56,18 @@ func (m streamMonitor) Process(s ep.ExternalProcessor_ProcessServer) error {
 		return err
 	}
 	fields := req.GetMetadataContext().GetFilterMetadata()[authzFilter].GetFields()
+	// A local ext_authz denial (including the SSO redirect) bypasses
+	// request processing. Accept only a marked, complete local response.
+	// No local denial may establish a cookie or open a stream.
+	if fields["denied"].GetBoolValue() && len(fields) == 1 && req.GetResponseHeaders().GetEndOfStream() {
+		return s.Send(&ep.ProcessingResponse{Response: &ep.ProcessingResponse_ResponseHeaders{
+			ResponseHeaders: &ep.HeadersResponse{Response: &ep.CommonResponse{HeaderMutation: &ep.HeaderMutation{RemoveHeaders: []string{"set-cookie"}}}},
+		}})
+	}
 	host, decision := fields["host"].GetStringValue(), fields["decision"].GetStringValue()
 	// Only the OAuth2 Proxy routes may set reserved cookies. Any other value,
 	// including a missing one, filters the response (OSG-SVCX-13).
 	application := fields[responseFilterKey].GetStringValue() != "platform"
-	// Envoy also runs the encoder of this filter for a local reply of the
-	// authorization filter (a denial or the sign-in redirect), on a stream
-	// that starts with the response headers. Filter its cookies and end the
-	// stream without an error, so the local reply reaches the client.
-	if response := req.GetResponseHeaders(); response != nil {
-		return s.Send(&ep.ProcessingResponse{Response: &ep.ProcessingResponse_ResponseHeaders{ResponseHeaders: filterSetCookies(response, true)}})
-	}
 	delay := m.nextCheck(host, decision, time.Now())
 	if req.GetRequestHeaders() == nil || delay <= 0 {
 		return status.Error(codes.PermissionDenied, "inactive application route")
@@ -76,10 +80,14 @@ func (m streamMonitor) Process(s ep.ExternalProcessor_ProcessServer) error {
 	// When Envoy ends its side of the stream, the monitor keeps running until
 	// the HTTP stream ends, so that a withdrawal can still reset it.
 	received := make(chan *ep.ProcessingRequest)
+	failed := make(chan error, 1)
 	go func() {
 		for {
 			next, err := s.Recv()
 			if err != nil {
+				if !errors.Is(err, io.EOF) {
+					failed <- err
+				}
 				return
 			}
 			select {
@@ -95,6 +103,8 @@ func (m streamMonitor) Process(s ep.ExternalProcessor_ProcessServer) error {
 		select {
 		case <-s.Context().Done():
 			return s.Context().Err()
+		case err := <-failed:
+			return err
 		case next := <-received:
 			response := next.GetResponseHeaders()
 			if response == nil {
@@ -139,7 +149,12 @@ func filterSetCookies(response *ep.HttpHeaders, application bool) *ep.HeadersRes
 	// Envoy applies remove_headers before set_headers.
 	mutation := &ep.HeaderMutation{RemoveHeaders: []string{"set-cookie"}}
 	for _, v := range kept {
-		mutation.SetHeaders = append(mutation.SetHeaders, &core.HeaderValueOption{Header: &core.HeaderValue{Key: "set-cookie", RawValue: []byte(v)}, AppendAction: core.HeaderValueOption_APPEND_IF_EXISTS_OR_ADD})
+		// Envoy ext_proc reads the wrapped append flag, ignoring append_action.
+		// Without it each survivor overwrites the previous Set-Cookie field.
+		mutation.SetHeaders = append(mutation.SetHeaders, &core.HeaderValueOption{
+			Header: &core.HeaderValue{Key: "set-cookie", RawValue: []byte(v)},
+			Append: wrapperspb.Bool(true), //nolint:staticcheck // Required by Envoy ext_proc.
+		})
 	}
 	return &ep.HeadersResponse{Response: &ep.CommonResponse{HeaderMutation: mutation}}
 }

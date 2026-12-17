@@ -234,7 +234,7 @@ func TestReservedOAuthPath(t *testing.T) {
 			if ok == nil {
 				t.Fatalf("OAuth path %s denied", path)
 			}
-			for _, k := range []string{"authorization", "x-hypershell-groups", "proxy-authorization"} {
+			for _, k := range []string{"authorization", "x-hypershell-groups", "proxy-authorization", "set-cookie"} {
 				if !slices.Contains(ok.HeadersToRemove, k) {
 					t.Fatalf("public %t: OAuth2 Proxy receives %s", public, k)
 				}
@@ -269,12 +269,12 @@ func TestMalformedCookieKeepsPlatformSession(t *testing.T) {
 // that starts with the response headers. It is filtered and ends cleanly.
 func TestStreamMonitorLocalReply(t *testing.T) {
 	c, _ := credController(true)
-	s := &streamTestServer{ctx: t.Context(), sent: make(chan *ep.ProcessingResponse, 1), first: &ep.ProcessingRequest{Request: &ep.ProcessingRequest_ResponseHeaders{ResponseHeaders: &ep.HttpHeaders{Headers: rawHeaders(":status", "302", "set-cookie", "__Host-hs-gw=forged", "set-cookie", "app=1")}}}}
+	s := &streamTestServer{ctx: t.Context(), sent: make(chan *ep.ProcessingResponse, 1), first: &ep.ProcessingRequest{MetadataContext: &core.Metadata{FilterMetadata: map[string]*structpb.Struct{authzFilter: deny(tp.StatusCode_Found).GetDynamicMetadata()}}, Request: &ep.ProcessingRequest_ResponseHeaders{ResponseHeaders: &ep.HttpHeaders{EndOfStream: true, Headers: rawHeaders(":status", "302", "set-cookie", "__Host-hs-gw=forged", "set-cookie", "app=1")}}}}
 	if err := (streamMonitor{c: c}).Process(s); err != nil {
 		t.Fatalf("local reply failed: %v", err)
 	}
 	m := (<-s.sent).GetResponseHeaders().GetResponse().GetHeaderMutation()
-	if len(m.GetSetHeaders()) != 1 || string(m.GetSetHeaders()[0].GetHeader().GetRawValue()) != "app=1" {
+	if len(m.GetSetHeaders()) != 0 || !slices.Equal(m.GetRemoveHeaders(), []string{"set-cookie"}) {
 		t.Fatalf("local reply cookies not filtered: %v", m)
 	}
 }
@@ -304,7 +304,7 @@ func TestSetCookieFilter(t *testing.T) {
 	}
 	var kept []string
 	for _, h := range mutation.GetSetHeaders() {
-		if h.GetHeader().GetKey() != "set-cookie" || h.GetAppendAction() != core.HeaderValueOption_APPEND_IF_EXISTS_OR_ADD {
+		if h.GetHeader().GetKey() != "set-cookie" || !h.GetAppend().GetValue() { //nolint:staticcheck // Envoy ext_proc reads only the wrapped append flag.
 			t.Fatalf("unexpected mutation %v", h)
 		}
 		kept = append(kept, string(h.GetHeader().GetRawValue()))
@@ -385,5 +385,35 @@ func TestModeChangesAndDeclarationRevision(t *testing.T) {
 	resp := credCheck(t, c, &auth.AttributeContext_HttpRequest{Headers: map[string]string{"authorization": appToken}})
 	if resp.GetOkResponse() != nil {
 		t.Fatal("a Bearer credential reached the new declaration revision without a new confirmation")
+	}
+}
+
+// Verifies: OSG-SVCX-13.10, OSG-SVCX-13.11, OSG-SVCX-25.04
+func TestRawHeaderGuards(t *testing.T) {
+	for _, public := range []bool{true, false} {
+		c, _ := credController(public)
+		for _, path := range []string{"/", "/oauth2/start"} {
+			for _, fields := range [][]string{{"origin", ""}, {"origin", "https://other.invalid"}, {"origin", "https://" + credHost, "origin", "https://" + credHost}} {
+				req := &auth.AttributeContext_HttpRequest{Path: path, HeaderMap: rawHeaders(fields...)}
+				if credCheck(t, c, req).GetDeniedResponse().GetStatus().GetCode() != tp.StatusCode_Forbidden {
+					t.Fatal("invalid raw Origin accepted")
+				}
+			}
+		}
+		if !public {
+			for _, fields := range [][]string{{"upgrade", "websocket"}, {"content-type", "application/grpc"}} {
+				req := &auth.AttributeContext_HttpRequest{HeaderMap: rawHeaders(fields...)}
+				if credCheck(t, c, req).GetDeniedResponse().GetStatus().GetCode() != tp.StatusCode_Unauthorized {
+					t.Fatal("non-browser client redirected")
+				}
+			}
+		}
+		c.managed = true
+		for _, raw := range []*core.HeaderMap{nil, rawHeaders("cookie", "theme=dark")} {
+			req := &auth.AttributeContext_HttpRequest{HeaderMap: raw, Headers: map[string]string{"authorization": appToken}}
+			if credCheck(t, c, req).GetDeniedResponse().GetStatus().GetCode() != tp.StatusCode_Forbidden {
+				t.Fatal("managed request accepted ambiguous or stale header encoding")
+			}
+		}
 	}
 }

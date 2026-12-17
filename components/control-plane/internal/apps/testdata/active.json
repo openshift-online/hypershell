@@ -47,6 +47,7 @@
                       },
                       "transport_api_version": "V3",
                       "include_tls_session": true,
+                      "encode_raw_headers": true,
                       "failure_mode_allow": false
                     }
                   },

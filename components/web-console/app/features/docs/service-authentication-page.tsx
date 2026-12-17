@@ -151,6 +151,7 @@ function ComparisonTable() {
   const appManaged = intl.formatMessage(m.compareAppManaged);
   return (
     <Table
+      role="table"
       aria-label={intl.formatMessage(m.compareLabel)}
       gridBreakPoint="grid-md"
       variant="compact"
@@ -187,6 +188,7 @@ function TroubleshootingTable() {
   const cause = intl.formatMessage(m.troubleCause);
   return (
     <Table
+      role="table"
       aria-label={intl.formatMessage(m.troubleLabel)}
       gridBreakPoint="grid-md"
       variant="compact"
@@ -265,6 +267,7 @@ export function ServiceAuthenticationSurface() {
         <Paragraph message={m.ssoProfile} />
         <Paragraph message={m.ssoTrust} />
         <Alert
+          component="h3"
           isInline
           title={intl.formatMessage(m.ssoBypassTitle)}
           variant="warning"
@@ -310,6 +313,7 @@ export function ServiceAuthenticationSurface() {
           ]}
         />
         <Alert
+          component="h3"
           isInline
           title={intl.formatMessage(m.risksPlatformTitle)}
           variant="warning"

@@ -22,7 +22,13 @@ func header(k, v string) *core.HeaderValueOption {
 }
 
 func deny(code tp.StatusCode, h ...*core.HeaderValueOption) *auth.CheckResponse {
-	return &auth.CheckResponse{Status: &status.Status{Code: int32(codes.Unauthenticated)}, HttpResponse: &auth.CheckResponse_DeniedResponse{DeniedResponse: &auth.DeniedHttpResponse{Status: &tp.HttpStatus{Code: code}, Headers: h}}}
+	// Envoy sends the local response to ext_proc even though it never
+	// processed request headers. Mark the denial without granting access.
+	return &auth.CheckResponse{
+		Status:          &status.Status{Code: int32(codes.Unauthenticated)},
+		HttpResponse:    &auth.CheckResponse_DeniedResponse{DeniedResponse: &auth.DeniedHttpResponse{Status: &tp.HttpStatus{Code: code}, Headers: h}},
+		DynamicMetadata: &structpb.Struct{Fields: map[string]*structpb.Value{"denied": structpb.NewBoolValue(true)}},
+	}
 }
 
 type identity struct {
@@ -137,8 +143,12 @@ func (c *controller) Check(ctx context.Context, in *auth.CheckRequest) (*auth.Ch
 	if !ok {
 		return deny(tp.StatusCode_NotFound), nil
 	}
-	h := req.Headers
 	if c.appGateway {
+		// A stale listener can merge duplicate fields and lose the original
+		// bytes. Do not authorize managed traffic until it sends raw headers.
+		if c.managed && (req.GetHeaderMap() == nil || len(req.GetHeaders()) != 0) {
+			return deny(tp.StatusCode_Forbidden), nil
+		}
 		// The application Gateway checks every request on the service
 		// filter chain. The TLS SNI must name the requested host
 		// (OSG-SVCX-08), and the host must have a served route.
@@ -161,6 +171,10 @@ func (c *controller) Check(ctx context.Context, in *auth.CheckRequest) (*auth.Ch
 		token = authorization[0]
 	}
 	appCookies, platformCookies, cookiesOK := splitRequestCookies(requestFields(req, "cookie"))
+	origins := requestFields(req, "origin")
+	if len(origins) > 1 || (len(origins) == 1 && origins[0] != "https://"+host) {
+		return deny(tp.StatusCode_Forbidden), nil
+	}
 	// The OAuth2 Proxy serves the sign-in and callback paths of the host in
 	// both modes. It receives only the reserved cookies and no application
 	// credential or identity header.
@@ -168,9 +182,6 @@ func (c *controller) Check(ctx context.Context, in *auth.CheckRequest) (*auth.Ch
 		proxied := &auth.OkHttpResponse{HeadersToRemove: append(removedHeaders(req), "authorization")}
 		setCookies(proxied, platformCookies)
 		return permit(r, public, false, disjoint(proxied)), nil
-	}
-	if origin := h["origin"]; origin != "" && origin != "https://"+host {
-		return deny(tp.StatusCode_Forbidden), nil
 	}
 	// Caller identity and proxy credentials are removed in both modes. The
 	// application receives only its own cookies; an ambiguous Cookie header
@@ -190,7 +201,8 @@ func (c *controller) Check(ctx context.Context, in *auth.CheckRequest) (*auth.Ch
 			if token != "" || platformCookies != "" {
 				cpotel.ServiceEvent(ctx, "auth_failure", 1)
 			}
-			if strings.HasPrefix(h["content-type"], "application/grpc") || token != "" || req.Method != "GET" || h["upgrade"] != "" {
+			types := requestFields(req, "content-type")
+			if len(types) > 1 || (len(types) == 1 && strings.HasPrefix(types[0], "application/grpc")) || token != "" || req.Method != "GET" || len(requestFields(req, "upgrade")) != 0 {
 				return deny(tp.StatusCode_Unauthorized), nil
 			}
 			rd := "/"

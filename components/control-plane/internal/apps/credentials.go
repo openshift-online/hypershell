@@ -17,7 +17,7 @@ var reservedCookiePrefixes = []string{"__host-hs-", "_oauth2_proxy", "hypershell
 // strippedHeaders are removed from every forwarded request in both modes.
 // Headers that start with strippedPrefixes are removed as received.
 var (
-	strippedHeaders  = []string{"proxy-authorization", "x-forwarded-access-token", "x-forwarded-user", "x-forwarded-email", "x-forwarded-groups", "x-forwarded-preferred-username"}
+	strippedHeaders  = []string{"set-cookie", "proxy-authorization", "x-forwarded-access-token", "x-forwarded-user", "x-forwarded-email", "x-forwarded-groups", "x-forwarded-preferred-username"}
 	strippedPrefixes = []string{"x-hypershell-", "x-auth-request-"}
 	identityHeaders  = []string{"x-hypershell-user-id", "x-hypershell-name", "x-hypershell-email"}
 )
@@ -33,12 +33,8 @@ func reservedCookie(name string) bool {
 }
 
 // requestFields returns every value of one request header as Envoy received
-// it. Envoy sends header_map when encode_raw_headers is set; otherwise it
-// sends one map entry in which repeated fields are joined with commas. The
-// application Gateway does not set encode_raw_headers, so repeated
-// Authorization fields arrive comma-joined: they are never a supported Bearer
-// credential and are rejected as malformed or denied as a failed sign-in
-// (OSG-SVCX-13).
+// it. Managed ingress requires header_map (encode_raw_headers) for exact
+// values and duplicate checks. Other paths may use the sanitized map.
 func requestFields(req *auth.AttributeContext_HttpRequest, name string) []string {
 	if hm := req.GetHeaderMap(); hm != nil {
 		var values []string

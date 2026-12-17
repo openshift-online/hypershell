@@ -249,6 +249,11 @@ func guarded(chain any, cfg Config, authz string) bool {
 		}
 	}
 	a := nested(filters[0], "typed_config")
+	// The controller must see all original fields and be able to remove
+	// untrusted credentials before dispatch to either backend.
+	if nested(a, "encode_raw_headers") != true || nested(a, "allowed_headers") != nil || nested(a, "disallowed_headers") != nil || nested(a, "decoder_header_mutation_rules") != nil || nested(a, "with_request_body") != nil || nested(a, "clear_route_cache") == true || nested(a, "enable_dynamic_metadata_ingestion") == false {
+		return false
+	}
 	if nested(a, "failure_mode_allow") == true || nested(a, "include_tls_session") != true || nested(a, "grpc_service", "envoy_grpc", "cluster_name") != authz || nested(a, "filter_enabled") != nil || nested(a, "filter_enabled_metadata") != nil {
 		return false
 	}

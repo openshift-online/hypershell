@@ -573,6 +573,21 @@ func changePolicy(w http.ResponseWriter, r *http.Request, conn *gorm.DB, id, ser
 			if v.Version != change.Version {
 				return errStaleVersion
 			}
+			// A page can report a newer applied mode before the whole
+			// snapshot commits. Keep the committed identity and grant, but
+			// compare the new policy against that latest observation.
+			if row.SnapshotID != "" {
+				var staged []serviceItem
+				if err := json.Unmarshal([]byte(row.Staged), &staged); err != nil {
+					return err
+				}
+				for _, observed := range staged {
+					if observed.Host == v.Host && observed.Version == v.Version {
+						v.Applied = switchPolicy(observed, v.Access).Applied
+						break
+					}
+				}
+			}
 			items[i] = switchPolicy(v, change.Access)
 			result = items[i]
 			b, err := json.Marshal(items)

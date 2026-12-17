@@ -508,6 +508,12 @@ func TestMultiPageSnapshotKeepsPolicyChangedMidUpload(t *testing.T) {
 	Expect(list.Items).To(HaveLen(2))
 	// The owner revokes public access between the pages.
 	Expect(patch("authenticated")).To(Equal(202))
+	// The staged report is the latest observation even before the last page.
+	list, _, err = api.GetGatewayServices(ctx, id).Search("name = 'web'").Execute()
+	Expect(err).NotTo(HaveOccurred())
+	Expect(list.Items).To(HaveLen(1))
+	Expect(list.Items[0].GetAccess()).To(Equal("authenticated"))
+	Expect(list.Items[0].GetApplied()).To(BeFalse())
 	last := report(y)
 	last.PageCount, last.PageIndex, last.SnapshotId = 2, 1, "snapshot-1"
 	_, err = cp.SyncServices(t.Context(), last)
