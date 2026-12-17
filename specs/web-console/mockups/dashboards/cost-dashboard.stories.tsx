@@ -6,4 +6,8 @@ const meta = {
   parameters: { layout: "fullscreen" },
 } satisfies Meta<typeof CostDashboardMockup>;
 export default meta;
-export const Default: StoryObj<typeof meta> = {};
+type Story = StoryObj<typeof meta>;
+export const Default: Story = {};
+export const Loading: Story = { args: { state: "loading" } };
+export const PartialLoad: Story = { args: { state: "partial" } };
+export const LoadError: Story = { args: { state: "loadError" } };

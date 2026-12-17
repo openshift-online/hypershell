@@ -59,14 +59,22 @@ func (h *secretSourceGRPCHandler) CreateSecretSource(ctx context.Context, req *p
 	if path == "" {
 		path = deterministicSecretLocation(req.AgentRuntimeId, req.Name)
 	}
+	// PLAT-DATA-11 source path: only an import write sets it, from the request;
+	// an invalid path is refused before anything is written.
+	sourcePath, pathErr := pkgrbac.ImportSourcePath(ctx, req.SourcePath, nil)
+	if pathErr != nil {
+		return nil, pathErr
+	}
 	item := &SecretSource{
-		Name:           req.Name,
-		AgentRuntimeId: req.AgentRuntimeId,
-		Purpose:        req.Purpose,
-		Backend:        req.Backend,
-		Path:           path,
-		KeyMappings:    req.KeyMappings,
-		RepositoryId:   pkgrbac.ImportOwnershipMark(ctx), // import ownership set server-side; a client-supplied repository_id is ignored
+		Name:            req.Name,
+		AgentRuntimeId:  req.AgentRuntimeId,
+		Purpose:         req.Purpose,
+		Backend:         req.Backend,
+		Path:            path,
+		KeyMappings:     req.KeyMappings,
+		RepositoryId:    pkgrbac.ImportOwnershipMark(ctx),     // import ownership set server-side; a client-supplied repository_id is ignored
+		SourceCommitSha: pkgrbac.ImportSourceCommit(ctx, nil), // PLAT-DATA-11 source commit, from the import metadata only
+		SourcePath:      sourcePath,
 	}
 	created, svcErr := h.service.Create(ctx, item)
 	if svcErr != nil {
@@ -86,6 +94,16 @@ func (h *secretSourceGRPCHandler) UpdateSecretSource(ctx context.Context, req *p
 	if err := pkgrbac.EnforceImportOwnership(ctx, found.RepositoryId); err != nil {
 		return nil, err
 	}
+	// PLAT-DATA-11 source commit: an import write stores its metadata commit (nil
+	// for a legacy import); a non-import write keeps the stored value.
+	found.SourceCommitSha = pkgrbac.ImportSourceCommit(ctx, found.SourceCommitSha)
+	// PLAT-DATA-11 source path: an import write stores the request's path (validated
+	// before any write); a non-import write ignores it and keeps the stored value.
+	sourcePath, pathErr := pkgrbac.ImportSourcePath(ctx, req.SourcePath, found.SourcePath)
+	if pathErr != nil {
+		return nil, pathErr
+	}
+	found.SourcePath = sourcePath
 	if req.Name != nil {
 		found.Name = *req.Name
 	}

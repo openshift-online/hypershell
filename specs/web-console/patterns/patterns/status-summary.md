@@ -67,7 +67,8 @@ merely show a count.
 ## Do
 
 - Name the affected domain, such as gateways or sandboxes.
-- Link to a filtered list where users can investigate.
+- Link to a filtered list where users can investigate. When no filtered list
+  exists yet, a count-only summary is allowed.
 - Keep severity precedence consistent across pages.
 
 ## Don't

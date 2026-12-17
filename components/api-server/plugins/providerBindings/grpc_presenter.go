@@ -23,6 +23,8 @@ func providerBindingToProto(b *ProviderBinding) *pb.ProviderBinding {
 		ProviderSpecId:  b.ProviderSpecId,
 		RefreshStrategy: b.RefreshStrategy,
 		RepositoryId:    b.RepositoryId,
+		SourceCommitSha: b.SourceCommitSha,
+		SourcePath:      b.SourcePath,
 		Status:          b.Status,
 	}
 	if b.SecretSourceId != "" {

@@ -19,7 +19,9 @@ against the API and the generated terminal UI descriptor.
 
 In scope: the `hsctl get`, `hsctl list`, `hsctl create`, `hsctl update`, and
 `hsctl delete` commands for the Extension API kinds, how they are registered, the
-extension URL paths they call, the read-only fields a `get` renders, and the
+extension URL paths they call, the read-only fields a `get` renders, the source lines
+that `hsctl get` writes for an imported resource of every importable Kind, including
+the core kinds `Gateway` and `PlatformServiceAccount` (CLI-EXT-07), and the
 `SecretSource` material-upload verb (`hsctl secret-source upload`), a hand-maintained
 extension command that drives the write-only material-upload operation.
 
@@ -27,7 +29,13 @@ Not in scope: the behavior and generation of `hsctl tui` (see
 [`hsctl-terminal-ui.spec.md`](hsctl-terminal-ui.spec.md)), the semantics of the
 Extension API endpoints themselves (see [`data-model.spec.md`](data-model.spec.md)),
 and the `hsctl apply` reconcile loop, which already handles every Extension kind
-including `Repository`.
+including `Repository`. The `Repository` registration guidance that `hsctl get
+repository` and `hsctl apply` write, the `hsctl register repository` and `hsctl verify
+repository` commands, the
+`CITrust` refusal for an unregistered repository, and the default columns of `hsctl
+list repositories` are in
+[`hsctl-repository-verification.spec.md`](hsctl-repository-verification.spec.md)
+(CLI-RVER).
 
 ## Requirements
 
@@ -59,8 +67,10 @@ Every Extension API kind the API server serves with both a list endpoint
 `hsctl list <kinds>` command and a `hsctl get <kind> <id>` command, consistent
 with the other Extension kinds (`AgentRuntime`, `SandboxTemplate`, `ProviderSpec`,
 `ProviderBinding`, `InferenceRoute`, `SecretSource`). This SHALL include
-`Repository`: `hsctl list repositories` SHALL list registered Repositories and
-`hsctl get repository <id>` SHALL fetch one Repository by id.
+`Repository`: `hsctl list repositories` SHALL list the registered Repositories that the
+API server returns for the user, which are only the registrations visible to the user
+(`data-model.spec.md`, PLAT-DATA-41), and `hsctl get repository <id>` SHALL fetch one
+Repository by id.
 
 `hsctl list <kinds>` SHALL accept the standard list flags (search, order-by,
 column, output-format) and SHALL page through the full result set the same way the
@@ -72,7 +82,7 @@ every other Extension list command; `hsctl get` resolves by id.
 
 - GIVEN one or more Repositories are registered
 - WHEN the user runs `hsctl list repositories`
-- THEN the command SHALL call `GET /api/hypershell/ext/repositories` and print the registered Repositories
+- THEN the command SHALL call `GET /api/hypershell/ext/repositories` and print the Repositories that the response contains
 
 #### Scenario: CLI-EXT-02.02 -- Read back an applied Repository
 
@@ -216,3 +226,71 @@ generate-tui`, enforced by `make check` (CLI-EXT-01, CLI-EXT-04).
 - WHEN a user runs `hsctl list platformGatewayPolicyGateways <id> --size 50 --page 2`
 - THEN the command SHALL request page 2 of `.../platform_gateway_policies/<id>/gateways` with `size=50` and print its 50 rows
 - AND `--size 101` SHALL surface the API `400` naming the `size` parameter
+
+### Requirement: CLI-EXT-07 -- Source File of an Imported Resource
+
+`hsctl get` for each importable Kind (`agentRuntime`, `sandboxTemplate`,
+`providerSpec`, `providerBinding`, `inferenceRoute`, `secretSource`, `gateway`,
+`ciTrust`, and `platformServiceAccount`; [`data-model.spec.md`](data-model.spec.md),
+PLAT-DATA-11) SHALL keep writing the full JSON object of the resource to standard
+output, including `repository_id`, `source_commit_sha`, and `source_path`
+(CLI-EXT-03), so that standard output stays one JSON document that a script can read.
+
+When `repository_id` is not empty, the command SHALL then read that `Repository` by its
+ID and write these lines to standard error:
+
+1. `Source: <repo>/<path> @ <ref>`, where `<repo>` is the repository of PLAT-DATA-11
+   ("Source links", "Repository base"), `<path>` is `source_path`, or the import root
+   followed by `/` when `source_path` is empty, and `<ref>` is the first 7 characters
+   of `source_commit_sha`, or `forge_default_branch` when `source_commit_sha` is empty.
+   When `source_path` is empty, the line SHALL end with the text that no file of the
+   repository declares the resource, for example a remote base or a generator.
+2. `View: <link>`, with the view link of the file, or the link to the import root when
+   `source_path` is empty (PLAT-DATA-11, "Source links").
+3. `Edit: <link>`, with the edit link of the file, when PLAT-DATA-11 gives one.
+
+The command SHALL build the links only with the rule of PLAT-DATA-11, "Source links".
+It SHALL write each character of `<path>` that is a Unicode control character (general
+category `Cc`) or a bidirectional formatting character (U+061C, U+200E, U+200F, U+202A
+to U+202E, U+2066 to U+2069) as U+FFFD, as for the pull request title of PLAT-DATA-45.
+When the rule gives no link, the command SHALL write only the `Source:` line, or no line
+when it cannot name the repository.
+
+When the read of the `Repository` returns `403` or `404`, the command SHALL write no
+source line and no field of the `Repository`, because the caller cannot read the
+registration (PLAT-DATA-41). When the read fails for another reason, the command SHALL
+write one line to standard error that says the source of the resource could not be
+read, with the error. In both cases standard output and the exit status SHALL be those
+of the get. For a resource whose `repository_id` is empty, the command SHALL send no
+`Repository` request and write no source line.
+
+A `get` command that the CLI generator writes (for the core kinds, `gateway`) SHALL
+become hand-maintained to write these lines: its `cmd.go` SHALL be listed in
+`HAND_MAINTAINED` in `scripts/generate-cli.sh`, and its standard output SHALL stay the
+same as the generated command's output, as for `hsctl get platformServiceAccount`
+(`platform-service-accounts.spec.md`, PLAT-PSA-15, "Imported accounts").
+
+#### Scenario: CLI-EXT-07.01 -- Get names the source file of an imported account
+
+- GIVEN the `Repository` R1 with `provider` `github`, `forge_full_name` `openshift-online/hypershell`, and `forge_default_branch` `main`
+- AND the imported `PlatformServiceAccount` `fullsend-hosted` of R1 with `source_path` `.hypershell/base/platform/fullsend-hosted-psa.yaml` and `source_commit_sha` `0123456789abcdef0123456789abcdef01234567`
+- WHEN an owner of R1 runs `hsctl get platformServiceAccount <fullsend-hosted id>`
+- THEN standard output SHALL be the JSON object of the account, with that `source_path` and `source_commit_sha`
+- AND standard error SHALL contain `Source: openshift-online/hypershell/.hypershell/base/platform/fullsend-hosted-psa.yaml @ 0123456`
+- AND standard error SHALL contain `View: https://github.com/openshift-online/hypershell/blob/0123456789abcdef0123456789abcdef01234567/.hypershell/base/platform/fullsend-hosted-psa.yaml`
+- AND standard error SHALL contain `Edit: https://github.com/openshift-online/hypershell/edit/main/.hypershell/base/platform/fullsend-hosted-psa.yaml`
+
+#### Scenario: CLI-EXT-07.02 -- A caller who cannot read the Repository gets no source
+
+- GIVEN the imported account `fullsend-hosted` of CLI-EXT-07.01
+- WHEN an owner of the account who is not an owner or the registrant of R1, and not a `platform:admin`, runs `hsctl get platformServiceAccount <fullsend-hosted id>`, and the read of R1 returns `404`
+- THEN standard output SHALL be the JSON object of the account
+- AND standard error SHALL contain no `Source:`, `View:`, or `Edit:` line and no field of R1
+- AND the command SHALL exit with status 0
+
+#### Scenario: CLI-EXT-07.03 -- A resource without a file and a REST-created resource
+
+- GIVEN the imported `SandboxTemplate` `st-remote` of R1 with an empty `source_path` and `source_commit_sha` C1, and the REST-created `SandboxTemplate` `st-local`
+- WHEN an owner of R1 runs `hsctl get sandboxTemplate` for each of them
+- THEN for `st-remote`, standard error SHALL contain a `Source:` line that names `openshift-online/hypershell/.hypershell/` and says that no file of the repository declares the resource, and a `View:` line with `https://github.com/openshift-online/hypershell/tree/<C1>/.hypershell`, and no `Edit:` line
+- AND for `st-local`, the command SHALL send no `Repository` request and SHALL write no source line

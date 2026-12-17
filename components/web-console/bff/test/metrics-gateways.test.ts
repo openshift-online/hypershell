@@ -36,7 +36,7 @@ describe("queryGatewayPhaseCounts", () => {
     const prometheus = await startPrometheusStub((request, response) => {
       const url = new URL(request.url ?? "/", "http://127.0.0.1");
       expect(url.searchParams.get("query")).toBe(
-        "sum by (phase) (max by (phase, managed_cluster, namespace) (hypershell_gateways_total))",
+        "sum by (phase) (max by (namespace, managed_cluster, phase) (hypershell_gateways_total))",
       );
       response.setHeader("content-type", "application/json");
       response.end(
@@ -76,7 +76,9 @@ describe("queryGatewayPhaseCounts", () => {
   });
 
   it("exports the documented daily fleet-total range query contract", () => {
-    expect(gatewayFleetTotalDailyPromql).toBe("sum(hypershell_gateways_total)");
+    expect(gatewayFleetTotalDailyPromql).toBe(
+      "sum(max by (namespace, managed_cluster, phase) (hypershell_gateways_total))",
+    );
     expect(gatewayFleetTotalDailyStepSeconds).toBe(86_400);
   });
 

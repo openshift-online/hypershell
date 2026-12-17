@@ -9,6 +9,7 @@ package hypershell_v1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -20,6 +21,238 @@ const (
 	// Verify that runtime/protoimpl is sufficiently up-to-date.
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
+
+// RepositoryObservationResult is what the control plane read from the forge
+// (PLAT-DATA-40, "Request").
+type RepositoryObservationResult int32
+
+const (
+	RepositoryObservationResult_REPOSITORY_OBSERVATION_RESULT_UNSPECIFIED RepositoryObservationResult = 0
+	RepositoryObservationResult_REPOSITORY_OBSERVATION_RESULT_FOUND       RepositoryObservationResult = 1
+	RepositoryObservationResult_REPOSITORY_OBSERVATION_RESULT_NOT_FOUND   RepositoryObservationResult = 2
+	RepositoryObservationResult_REPOSITORY_OBSERVATION_RESULT_NOT_PUBLIC  RepositoryObservationResult = 3
+	// The control plane could not read the repository, its default-branch
+	// commit, or the registration file at that commit (CTRL-CORE-06, "Failed
+	// reads"). read_failure and failed_read say why and which read.
+	RepositoryObservationResult_REPOSITORY_OBSERVATION_RESULT_READ_FAILED RepositoryObservationResult = 4
+)
+
+// Enum value maps for RepositoryObservationResult.
+var (
+	RepositoryObservationResult_name = map[int32]string{
+		0: "REPOSITORY_OBSERVATION_RESULT_UNSPECIFIED",
+		1: "REPOSITORY_OBSERVATION_RESULT_FOUND",
+		2: "REPOSITORY_OBSERVATION_RESULT_NOT_FOUND",
+		3: "REPOSITORY_OBSERVATION_RESULT_NOT_PUBLIC",
+		4: "REPOSITORY_OBSERVATION_RESULT_READ_FAILED",
+	}
+	RepositoryObservationResult_value = map[string]int32{
+		"REPOSITORY_OBSERVATION_RESULT_UNSPECIFIED": 0,
+		"REPOSITORY_OBSERVATION_RESULT_FOUND":       1,
+		"REPOSITORY_OBSERVATION_RESULT_NOT_FOUND":   2,
+		"REPOSITORY_OBSERVATION_RESULT_NOT_PUBLIC":  3,
+		"REPOSITORY_OBSERVATION_RESULT_READ_FAILED": 4,
+	}
+)
+
+func (x RepositoryObservationResult) Enum() *RepositoryObservationResult {
+	p := new(RepositoryObservationResult)
+	*p = x
+	return p
+}
+
+func (x RepositoryObservationResult) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (RepositoryObservationResult) Descriptor() protoreflect.EnumDescriptor {
+	return file_hypershell_v1_repositories_proto_enumTypes[0].Descriptor()
+}
+
+func (RepositoryObservationResult) Type() protoreflect.EnumType {
+	return &file_hypershell_v1_repositories_proto_enumTypes[0]
+}
+
+func (x RepositoryObservationResult) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use RepositoryObservationResult.Descriptor instead.
+func (RepositoryObservationResult) EnumDescriptor() ([]byte, []int) {
+	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{0}
+}
+
+// RepositoryReadFailure is why the reads of a READ_FAILED report failed
+// (PLAT-DATA-40, "Request"; CTRL-CORE-06, "Failed reads").
+type RepositoryReadFailure int32
+
+const (
+	RepositoryReadFailure_REPOSITORY_READ_FAILURE_UNSPECIFIED         RepositoryReadFailure = 0
+	RepositoryReadFailure_REPOSITORY_READ_FAILURE_RATE_LIMITED        RepositoryReadFailure = 1
+	RepositoryReadFailure_REPOSITORY_READ_FAILURE_SERVER_ERROR        RepositoryReadFailure = 2
+	RepositoryReadFailure_REPOSITORY_READ_FAILURE_TIMEOUT             RepositoryReadFailure = 3
+	RepositoryReadFailure_REPOSITORY_READ_FAILURE_INVALID_RESPONSE    RepositoryReadFailure = 4
+	RepositoryReadFailure_REPOSITORY_READ_FAILURE_CREDENTIAL_REJECTED RepositoryReadFailure = 5
+)
+
+// Enum value maps for RepositoryReadFailure.
+var (
+	RepositoryReadFailure_name = map[int32]string{
+		0: "REPOSITORY_READ_FAILURE_UNSPECIFIED",
+		1: "REPOSITORY_READ_FAILURE_RATE_LIMITED",
+		2: "REPOSITORY_READ_FAILURE_SERVER_ERROR",
+		3: "REPOSITORY_READ_FAILURE_TIMEOUT",
+		4: "REPOSITORY_READ_FAILURE_INVALID_RESPONSE",
+		5: "REPOSITORY_READ_FAILURE_CREDENTIAL_REJECTED",
+	}
+	RepositoryReadFailure_value = map[string]int32{
+		"REPOSITORY_READ_FAILURE_UNSPECIFIED":         0,
+		"REPOSITORY_READ_FAILURE_RATE_LIMITED":        1,
+		"REPOSITORY_READ_FAILURE_SERVER_ERROR":        2,
+		"REPOSITORY_READ_FAILURE_TIMEOUT":             3,
+		"REPOSITORY_READ_FAILURE_INVALID_RESPONSE":    4,
+		"REPOSITORY_READ_FAILURE_CREDENTIAL_REJECTED": 5,
+	}
+)
+
+func (x RepositoryReadFailure) Enum() *RepositoryReadFailure {
+	p := new(RepositoryReadFailure)
+	*p = x
+	return p
+}
+
+func (x RepositoryReadFailure) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (RepositoryReadFailure) Descriptor() protoreflect.EnumDescriptor {
+	return file_hypershell_v1_repositories_proto_enumTypes[1].Descriptor()
+}
+
+func (RepositoryReadFailure) Type() protoreflect.EnumType {
+	return &file_hypershell_v1_repositories_proto_enumTypes[1]
+}
+
+func (x RepositoryReadFailure) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use RepositoryReadFailure.Descriptor instead.
+func (RepositoryReadFailure) EnumDescriptor() ([]byte, []int) {
+	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{1}
+}
+
+// RepositoryFailedRead is the read of a READ_FAILED report that failed.
+// NONE is a pass that made no forge read because it started in a rate-limit
+// backoff.
+type RepositoryFailedRead int32
+
+const (
+	RepositoryFailedRead_REPOSITORY_FAILED_READ_UNSPECIFIED           RepositoryFailedRead = 0
+	RepositoryFailedRead_REPOSITORY_FAILED_READ_REPOSITORY            RepositoryFailedRead = 1
+	RepositoryFailedRead_REPOSITORY_FAILED_READ_DEFAULT_BRANCH_COMMIT RepositoryFailedRead = 2
+	RepositoryFailedRead_REPOSITORY_FAILED_READ_REGISTRATION_FILE     RepositoryFailedRead = 3
+	RepositoryFailedRead_REPOSITORY_FAILED_READ_NONE                  RepositoryFailedRead = 4
+)
+
+// Enum value maps for RepositoryFailedRead.
+var (
+	RepositoryFailedRead_name = map[int32]string{
+		0: "REPOSITORY_FAILED_READ_UNSPECIFIED",
+		1: "REPOSITORY_FAILED_READ_REPOSITORY",
+		2: "REPOSITORY_FAILED_READ_DEFAULT_BRANCH_COMMIT",
+		3: "REPOSITORY_FAILED_READ_REGISTRATION_FILE",
+		4: "REPOSITORY_FAILED_READ_NONE",
+	}
+	RepositoryFailedRead_value = map[string]int32{
+		"REPOSITORY_FAILED_READ_UNSPECIFIED":           0,
+		"REPOSITORY_FAILED_READ_REPOSITORY":            1,
+		"REPOSITORY_FAILED_READ_DEFAULT_BRANCH_COMMIT": 2,
+		"REPOSITORY_FAILED_READ_REGISTRATION_FILE":     3,
+		"REPOSITORY_FAILED_READ_NONE":                  4,
+	}
+)
+
+func (x RepositoryFailedRead) Enum() *RepositoryFailedRead {
+	p := new(RepositoryFailedRead)
+	*p = x
+	return p
+}
+
+func (x RepositoryFailedRead) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (RepositoryFailedRead) Descriptor() protoreflect.EnumDescriptor {
+	return file_hypershell_v1_repositories_proto_enumTypes[2].Descriptor()
+}
+
+func (RepositoryFailedRead) Type() protoreflect.EnumType {
+	return &file_hypershell_v1_repositories_proto_enumTypes[2]
+}
+
+func (x RepositoryFailedRead) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use RepositoryFailedRead.Descriptor instead.
+func (RepositoryFailedRead) EnumDescriptor() ([]byte, []int) {
+	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{2}
+}
+
+// RepositoryPullRequestSearch says whether the control plane searched the pull
+// requests in this pass (PLAT-DATA-40, "Request").
+type RepositoryPullRequestSearch int32
+
+const (
+	RepositoryPullRequestSearch_REPOSITORY_PULL_REQUEST_SEARCH_UNSPECIFIED RepositoryPullRequestSearch = 0
+	// The control plane searched in this pass, or reused its cached search result.
+	RepositoryPullRequestSearch_REPOSITORY_PULL_REQUEST_SEARCH_DONE RepositoryPullRequestSearch = 1
+	// The control plane made no search: the Repository is Verified, has no forge
+	// identity, or the forge search is rate limited or failed.
+	RepositoryPullRequestSearch_REPOSITORY_PULL_REQUEST_SEARCH_SKIPPED RepositoryPullRequestSearch = 2
+)
+
+// Enum value maps for RepositoryPullRequestSearch.
+var (
+	RepositoryPullRequestSearch_name = map[int32]string{
+		0: "REPOSITORY_PULL_REQUEST_SEARCH_UNSPECIFIED",
+		1: "REPOSITORY_PULL_REQUEST_SEARCH_DONE",
+		2: "REPOSITORY_PULL_REQUEST_SEARCH_SKIPPED",
+	}
+	RepositoryPullRequestSearch_value = map[string]int32{
+		"REPOSITORY_PULL_REQUEST_SEARCH_UNSPECIFIED": 0,
+		"REPOSITORY_PULL_REQUEST_SEARCH_DONE":        1,
+		"REPOSITORY_PULL_REQUEST_SEARCH_SKIPPED":     2,
+	}
+)
+
+func (x RepositoryPullRequestSearch) Enum() *RepositoryPullRequestSearch {
+	p := new(RepositoryPullRequestSearch)
+	*p = x
+	return p
+}
+
+func (x RepositoryPullRequestSearch) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (RepositoryPullRequestSearch) Descriptor() protoreflect.EnumDescriptor {
+	return file_hypershell_v1_repositories_proto_enumTypes[3].Descriptor()
+}
+
+func (RepositoryPullRequestSearch) Type() protoreflect.EnumType {
+	return &file_hypershell_v1_repositories_proto_enumTypes[3]
+}
+
+func (x RepositoryPullRequestSearch) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use RepositoryPullRequestSearch.Descriptor instead.
+func (RepositoryPullRequestSearch) EnumDescriptor() ([]byte, []int) {
+	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{3}
+}
 
 // Repository is a git repository registered for declarative .hypershell import.
 // The control-plane import reconciler reads it over WatchRepositories and owns the
@@ -34,8 +267,37 @@ type Repository struct {
 	DefaultBranch  *string                `protobuf:"bytes,6,opt,name=default_branch,json=defaultBranch,proto3,oneof" json:"default_branch,omitempty"`
 	ImportPath     *string                `protobuf:"bytes,7,opt,name=import_path,json=importPath,proto3,oneof" json:"import_path,omitempty"`
 	Status         *string                `protobuf:"bytes,8,opt,name=status,proto3,oneof" json:"status,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Verification fields (data-model.spec.md PLAT-DATA-37, PLAT-DATA-38,
+	// PLAT-DATA-43, PLAT-DATA-44). Read-only: only the API server writes them.
+	// No message carries the registration challenge (PLAT-DATA-41).
+	ForgeRepositoryId       string                 `protobuf:"bytes,9,opt,name=forge_repository_id,json=forgeRepositoryId,proto3" json:"forge_repository_id,omitempty"`
+	ForgeOwnerId            string                 `protobuf:"bytes,10,opt,name=forge_owner_id,json=forgeOwnerId,proto3" json:"forge_owner_id,omitempty"`
+	ForgeFullName           string                 `protobuf:"bytes,11,opt,name=forge_full_name,json=forgeFullName,proto3" json:"forge_full_name,omitempty"`
+	ForgeDefaultBranch      string                 `protobuf:"bytes,12,opt,name=forge_default_branch,json=forgeDefaultBranch,proto3" json:"forge_default_branch,omitempty"`
+	Registrant              string                 `protobuf:"bytes,13,opt,name=registrant,proto3" json:"registrant,omitempty"`
+	Owners                  []string               `protobuf:"bytes,14,rep,name=owners,proto3" json:"owners,omitempty"`
+	VerificationState       string                 `protobuf:"bytes,15,opt,name=verification_state,json=verificationState,proto3" json:"verification_state,omitempty"`
+	VerificationReason      string                 `protobuf:"bytes,16,opt,name=verification_reason,json=verificationReason,proto3" json:"verification_reason,omitempty"`
+	ChallengeId             string                 `protobuf:"bytes,17,opt,name=challenge_id,json=challengeId,proto3" json:"challenge_id,omitempty"`
+	InstanceUrl             string                 `protobuf:"bytes,18,opt,name=instance_url,json=instanceUrl,proto3" json:"instance_url,omitempty"`
+	PendingExpiresAt        *timestamppb.Timestamp `protobuf:"bytes,19,opt,name=pending_expires_at,json=pendingExpiresAt,proto3" json:"pending_expires_at,omitempty"`
+	VerifiedAt              *timestamppb.Timestamp `protobuf:"bytes,20,opt,name=verified_at,json=verifiedAt,proto3" json:"verified_at,omitempty"`
+	VerifiedCommitSha       string                 `protobuf:"bytes,21,opt,name=verified_commit_sha,json=verifiedCommitSha,proto3" json:"verified_commit_sha,omitempty"`
+	PullRequest             *RepositoryPullRequest `protobuf:"bytes,22,opt,name=pull_request,json=pullRequest,proto3" json:"pull_request,omitempty"`
+	ImportSource            string                 `protobuf:"bytes,23,opt,name=import_source,json=importSource,proto3" json:"import_source,omitempty"`
+	ImportAllowed           bool                   `protobuf:"varint,24,opt,name=import_allowed,json=importAllowed,proto3" json:"import_allowed,omitempty"`
+	VerificationRequestedAt *timestamppb.Timestamp `protobuf:"bytes,25,opt,name=verification_requested_at,json=verificationRequestedAt,proto3" json:"verification_requested_at,omitempty"`
+	VerificationMode        string                 `protobuf:"bytes,26,opt,name=verification_mode,json=verificationMode,proto3" json:"verification_mode,omitempty"`
+	EnforceWouldBlock       []string               `protobuf:"bytes,27,rep,name=enforce_would_block,json=enforceWouldBlock,proto3" json:"enforce_would_block,omitempty"`
+	// The check fields (PLAT-DATA-38, PLAT-DATA-40 "Check fields", "Failed
+	// check", and "Answer to a verification request"). last_check_message is
+	// fixed API server text; clients show it only as text.
+	VerificationRequestAnsweredAt *timestamppb.Timestamp `protobuf:"bytes,28,opt,name=verification_request_answered_at,json=verificationRequestAnsweredAt,proto3" json:"verification_request_answered_at,omitempty"`
+	LastCheckedAt                 *timestamppb.Timestamp `protobuf:"bytes,29,opt,name=last_checked_at,json=lastCheckedAt,proto3" json:"last_checked_at,omitempty"`
+	LastCheckReason               string                 `protobuf:"bytes,30,opt,name=last_check_reason,json=lastCheckReason,proto3" json:"last_check_reason,omitempty"`
+	LastCheckMessage              string                 `protobuf:"bytes,31,opt,name=last_check_message,json=lastCheckMessage,proto3" json:"last_check_message,omitempty"`
+	unknownFields                 protoimpl.UnknownFields
+	sizeCache                     protoimpl.SizeCache
 }
 
 func (x *Repository) Reset() {
@@ -124,6 +386,241 @@ func (x *Repository) GetStatus() string {
 	return ""
 }
 
+func (x *Repository) GetForgeRepositoryId() string {
+	if x != nil {
+		return x.ForgeRepositoryId
+	}
+	return ""
+}
+
+func (x *Repository) GetForgeOwnerId() string {
+	if x != nil {
+		return x.ForgeOwnerId
+	}
+	return ""
+}
+
+func (x *Repository) GetForgeFullName() string {
+	if x != nil {
+		return x.ForgeFullName
+	}
+	return ""
+}
+
+func (x *Repository) GetForgeDefaultBranch() string {
+	if x != nil {
+		return x.ForgeDefaultBranch
+	}
+	return ""
+}
+
+func (x *Repository) GetRegistrant() string {
+	if x != nil {
+		return x.Registrant
+	}
+	return ""
+}
+
+func (x *Repository) GetOwners() []string {
+	if x != nil {
+		return x.Owners
+	}
+	return nil
+}
+
+func (x *Repository) GetVerificationState() string {
+	if x != nil {
+		return x.VerificationState
+	}
+	return ""
+}
+
+func (x *Repository) GetVerificationReason() string {
+	if x != nil {
+		return x.VerificationReason
+	}
+	return ""
+}
+
+func (x *Repository) GetChallengeId() string {
+	if x != nil {
+		return x.ChallengeId
+	}
+	return ""
+}
+
+func (x *Repository) GetInstanceUrl() string {
+	if x != nil {
+		return x.InstanceUrl
+	}
+	return ""
+}
+
+func (x *Repository) GetPendingExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.PendingExpiresAt
+	}
+	return nil
+}
+
+func (x *Repository) GetVerifiedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.VerifiedAt
+	}
+	return nil
+}
+
+func (x *Repository) GetVerifiedCommitSha() string {
+	if x != nil {
+		return x.VerifiedCommitSha
+	}
+	return ""
+}
+
+func (x *Repository) GetPullRequest() *RepositoryPullRequest {
+	if x != nil {
+		return x.PullRequest
+	}
+	return nil
+}
+
+func (x *Repository) GetImportSource() string {
+	if x != nil {
+		return x.ImportSource
+	}
+	return ""
+}
+
+func (x *Repository) GetImportAllowed() bool {
+	if x != nil {
+		return x.ImportAllowed
+	}
+	return false
+}
+
+func (x *Repository) GetVerificationRequestedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.VerificationRequestedAt
+	}
+	return nil
+}
+
+func (x *Repository) GetVerificationMode() string {
+	if x != nil {
+		return x.VerificationMode
+	}
+	return ""
+}
+
+func (x *Repository) GetEnforceWouldBlock() []string {
+	if x != nil {
+		return x.EnforceWouldBlock
+	}
+	return nil
+}
+
+func (x *Repository) GetVerificationRequestAnsweredAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.VerificationRequestAnsweredAt
+	}
+	return nil
+}
+
+func (x *Repository) GetLastCheckedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastCheckedAt
+	}
+	return nil
+}
+
+func (x *Repository) GetLastCheckReason() string {
+	if x != nil {
+		return x.LastCheckReason
+	}
+	return ""
+}
+
+func (x *Repository) GetLastCheckMessage() string {
+	if x != nil {
+		return x.LastCheckMessage
+	}
+	return ""
+}
+
+// RepositoryPullRequest is an open pull request that adds or changes the
+// registration file with an entry for this registration (PLAT-DATA-40, "Pull
+// request detection"). It is for display only and never changes the state.
+// title and author are untrusted text from the forge: clients SHALL show them as
+// plain text, never as markup, and SHALL take the link only from url, which the
+// API server builds from forge_full_name and number.
+type RepositoryPullRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Number        int64                  `protobuf:"varint,1,opt,name=number,proto3" json:"number,omitempty"`
+	Url           string                 `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
+	Title         string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	Author        string                 `protobuf:"bytes,4,opt,name=author,proto3" json:"author,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RepositoryPullRequest) Reset() {
+	*x = RepositoryPullRequest{}
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepositoryPullRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepositoryPullRequest) ProtoMessage() {}
+
+func (x *RepositoryPullRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepositoryPullRequest.ProtoReflect.Descriptor instead.
+func (*RepositoryPullRequest) Descriptor() ([]byte, []int) {
+	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *RepositoryPullRequest) GetNumber() int64 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
+func (x *RepositoryPullRequest) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *RepositoryPullRequest) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *RepositoryPullRequest) GetAuthor() string {
+	if x != nil {
+		return x.Author
+	}
+	return ""
+}
+
 type GetRepositoryRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -133,7 +630,7 @@ type GetRepositoryRequest struct {
 
 func (x *GetRepositoryRequest) Reset() {
 	*x = GetRepositoryRequest{}
-	mi := &file_hypershell_v1_repositories_proto_msgTypes[1]
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -145,7 +642,7 @@ func (x *GetRepositoryRequest) String() string {
 func (*GetRepositoryRequest) ProtoMessage() {}
 
 func (x *GetRepositoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hypershell_v1_repositories_proto_msgTypes[1]
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -158,7 +655,7 @@ func (x *GetRepositoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRepositoryRequest.ProtoReflect.Descriptor instead.
 func (*GetRepositoryRequest) Descriptor() ([]byte, []int) {
-	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{1}
+	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *GetRepositoryRequest) GetId() string {
@@ -177,7 +674,7 @@ type GetRepositoryResponse struct {
 
 func (x *GetRepositoryResponse) Reset() {
 	*x = GetRepositoryResponse{}
-	mi := &file_hypershell_v1_repositories_proto_msgTypes[2]
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -189,7 +686,7 @@ func (x *GetRepositoryResponse) String() string {
 func (*GetRepositoryResponse) ProtoMessage() {}
 
 func (x *GetRepositoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hypershell_v1_repositories_proto_msgTypes[2]
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -202,7 +699,7 @@ func (x *GetRepositoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRepositoryResponse.ProtoReflect.Descriptor instead.
 func (*GetRepositoryResponse) Descriptor() ([]byte, []int) {
-	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{2}
+	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *GetRepositoryResponse) GetRepository() *Repository {
@@ -226,7 +723,7 @@ type CreateRepositoryRequest struct {
 
 func (x *CreateRepositoryRequest) Reset() {
 	*x = CreateRepositoryRequest{}
-	mi := &file_hypershell_v1_repositories_proto_msgTypes[3]
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -238,7 +735,7 @@ func (x *CreateRepositoryRequest) String() string {
 func (*CreateRepositoryRequest) ProtoMessage() {}
 
 func (x *CreateRepositoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hypershell_v1_repositories_proto_msgTypes[3]
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -251,7 +748,7 @@ func (x *CreateRepositoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRepositoryRequest.ProtoReflect.Descriptor instead.
 func (*CreateRepositoryRequest) Descriptor() ([]byte, []int) {
-	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{3}
+	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *CreateRepositoryRequest) GetName() string {
@@ -305,7 +802,7 @@ type CreateRepositoryResponse struct {
 
 func (x *CreateRepositoryResponse) Reset() {
 	*x = CreateRepositoryResponse{}
-	mi := &file_hypershell_v1_repositories_proto_msgTypes[4]
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -317,7 +814,7 @@ func (x *CreateRepositoryResponse) String() string {
 func (*CreateRepositoryResponse) ProtoMessage() {}
 
 func (x *CreateRepositoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hypershell_v1_repositories_proto_msgTypes[4]
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -330,7 +827,7 @@ func (x *CreateRepositoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRepositoryResponse.ProtoReflect.Descriptor instead.
 func (*CreateRepositoryResponse) Descriptor() ([]byte, []int) {
-	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{4}
+	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *CreateRepositoryResponse) GetRepository() *Repository {
@@ -353,7 +850,7 @@ type UpdateRepositoryRequest struct {
 
 func (x *UpdateRepositoryRequest) Reset() {
 	*x = UpdateRepositoryRequest{}
-	mi := &file_hypershell_v1_repositories_proto_msgTypes[5]
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -365,7 +862,7 @@ func (x *UpdateRepositoryRequest) String() string {
 func (*UpdateRepositoryRequest) ProtoMessage() {}
 
 func (x *UpdateRepositoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hypershell_v1_repositories_proto_msgTypes[5]
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -378,7 +875,7 @@ func (x *UpdateRepositoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateRepositoryRequest.ProtoReflect.Descriptor instead.
 func (*UpdateRepositoryRequest) Descriptor() ([]byte, []int) {
-	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{5}
+	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *UpdateRepositoryRequest) GetId() string {
@@ -425,7 +922,7 @@ type UpdateRepositoryResponse struct {
 
 func (x *UpdateRepositoryResponse) Reset() {
 	*x = UpdateRepositoryResponse{}
-	mi := &file_hypershell_v1_repositories_proto_msgTypes[6]
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -437,7 +934,7 @@ func (x *UpdateRepositoryResponse) String() string {
 func (*UpdateRepositoryResponse) ProtoMessage() {}
 
 func (x *UpdateRepositoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hypershell_v1_repositories_proto_msgTypes[6]
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -450,7 +947,7 @@ func (x *UpdateRepositoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateRepositoryResponse.ProtoReflect.Descriptor instead.
 func (*UpdateRepositoryResponse) Descriptor() ([]byte, []int) {
-	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{6}
+	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *UpdateRepositoryResponse) GetRepository() *Repository {
@@ -469,7 +966,7 @@ type DeleteRepositoryRequest struct {
 
 func (x *DeleteRepositoryRequest) Reset() {
 	*x = DeleteRepositoryRequest{}
-	mi := &file_hypershell_v1_repositories_proto_msgTypes[7]
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -481,7 +978,7 @@ func (x *DeleteRepositoryRequest) String() string {
 func (*DeleteRepositoryRequest) ProtoMessage() {}
 
 func (x *DeleteRepositoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hypershell_v1_repositories_proto_msgTypes[7]
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -494,7 +991,7 @@ func (x *DeleteRepositoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRepositoryRequest.ProtoReflect.Descriptor instead.
 func (*DeleteRepositoryRequest) Descriptor() ([]byte, []int) {
-	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{7}
+	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *DeleteRepositoryRequest) GetId() string {
@@ -512,7 +1009,7 @@ type DeleteRepositoryResponse struct {
 
 func (x *DeleteRepositoryResponse) Reset() {
 	*x = DeleteRepositoryResponse{}
-	mi := &file_hypershell_v1_repositories_proto_msgTypes[8]
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -524,7 +1021,7 @@ func (x *DeleteRepositoryResponse) String() string {
 func (*DeleteRepositoryResponse) ProtoMessage() {}
 
 func (x *DeleteRepositoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hypershell_v1_repositories_proto_msgTypes[8]
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -537,7 +1034,7 @@ func (x *DeleteRepositoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRepositoryResponse.ProtoReflect.Descriptor instead.
 func (*DeleteRepositoryResponse) Descriptor() ([]byte, []int) {
-	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{8}
+	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{9}
 }
 
 type ListRepositoriesRequest struct {
@@ -550,7 +1047,7 @@ type ListRepositoriesRequest struct {
 
 func (x *ListRepositoriesRequest) Reset() {
 	*x = ListRepositoriesRequest{}
-	mi := &file_hypershell_v1_repositories_proto_msgTypes[9]
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -562,7 +1059,7 @@ func (x *ListRepositoriesRequest) String() string {
 func (*ListRepositoriesRequest) ProtoMessage() {}
 
 func (x *ListRepositoriesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hypershell_v1_repositories_proto_msgTypes[9]
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -575,7 +1072,7 @@ func (x *ListRepositoriesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRepositoriesRequest.ProtoReflect.Descriptor instead.
 func (*ListRepositoriesRequest) Descriptor() ([]byte, []int) {
-	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{9}
+	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ListRepositoriesRequest) GetPage() int32 {
@@ -602,7 +1099,7 @@ type ListRepositoriesResponse struct {
 
 func (x *ListRepositoriesResponse) Reset() {
 	*x = ListRepositoriesResponse{}
-	mi := &file_hypershell_v1_repositories_proto_msgTypes[10]
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -614,7 +1111,7 @@ func (x *ListRepositoriesResponse) String() string {
 func (*ListRepositoriesResponse) ProtoMessage() {}
 
 func (x *ListRepositoriesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hypershell_v1_repositories_proto_msgTypes[10]
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -627,7 +1124,7 @@ func (x *ListRepositoriesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRepositoriesResponse.ProtoReflect.Descriptor instead.
 func (*ListRepositoriesResponse) Descriptor() ([]byte, []int) {
-	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{10}
+	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ListRepositoriesResponse) GetItems() []*Repository {
@@ -652,7 +1149,7 @@ type WatchRepositoriesRequest struct {
 
 func (x *WatchRepositoriesRequest) Reset() {
 	*x = WatchRepositoriesRequest{}
-	mi := &file_hypershell_v1_repositories_proto_msgTypes[11]
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -664,7 +1161,7 @@ func (x *WatchRepositoriesRequest) String() string {
 func (*WatchRepositoriesRequest) ProtoMessage() {}
 
 func (x *WatchRepositoriesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hypershell_v1_repositories_proto_msgTypes[11]
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -677,7 +1174,7 @@ func (x *WatchRepositoriesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchRepositoriesRequest.ProtoReflect.Descriptor instead.
 func (*WatchRepositoriesRequest) Descriptor() ([]byte, []int) {
-	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{11}
+	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{12}
 }
 
 type WatchRepositoriesResponse struct {
@@ -691,7 +1188,7 @@ type WatchRepositoriesResponse struct {
 
 func (x *WatchRepositoriesResponse) Reset() {
 	*x = WatchRepositoriesResponse{}
-	mi := &file_hypershell_v1_repositories_proto_msgTypes[12]
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -703,7 +1200,7 @@ func (x *WatchRepositoriesResponse) String() string {
 func (*WatchRepositoriesResponse) ProtoMessage() {}
 
 func (x *WatchRepositoriesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hypershell_v1_repositories_proto_msgTypes[12]
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -716,7 +1213,7 @@ func (x *WatchRepositoriesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchRepositoriesResponse.ProtoReflect.Descriptor instead.
 func (*WatchRepositoriesResponse) Descriptor() ([]byte, []int) {
-	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{12}
+	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *WatchRepositoriesResponse) GetType() EventType {
@@ -740,11 +1237,288 @@ func (x *WatchRepositoriesResponse) GetResourceId() string {
 	return ""
 }
 
+// ReportRepositoryObservationRequest is the observation report of the
+// control plane (PLAT-DATA-40). Only a registered control-plane identity that
+// sends the import metadata for the same Repository may send it.
+type ReportRepositoryObservationRequest struct {
+	state              protoimpl.MessageState      `protogen:"open.v1"`
+	Id                 string                      `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Result             RepositoryObservationResult `protobuf:"varint,2,opt,name=result,proto3,enum=hypershell.v1.RepositoryObservationResult" json:"result,omitempty"`
+	ForgeRepositoryId  string                      `protobuf:"bytes,3,opt,name=forge_repository_id,json=forgeRepositoryId,proto3" json:"forge_repository_id,omitempty"`
+	ForgeOwnerId       string                      `protobuf:"bytes,4,opt,name=forge_owner_id,json=forgeOwnerId,proto3" json:"forge_owner_id,omitempty"`
+	ForgeFullName      string                      `protobuf:"bytes,5,opt,name=forge_full_name,json=forgeFullName,proto3" json:"forge_full_name,omitempty"`
+	ForgeDefaultBranch string                      `protobuf:"bytes,6,opt,name=forge_default_branch,json=forgeDefaultBranch,proto3" json:"forge_default_branch,omitempty"`
+	CommitSha          string                      `protobuf:"bytes,7,opt,name=commit_sha,json=commitSha,proto3" json:"commit_sha,omitempty"`
+	// The raw .hypershell/registration.yaml at commit_sha, at most 64 KiB.
+	// Absent when the file does not exist at that commit.
+	RegistrationFile  []byte                      `protobuf:"bytes,8,opt,name=registration_file,json=registrationFile,proto3,oneof" json:"registration_file,omitempty"`
+	PullRequestSearch RepositoryPullRequestSearch `protobuf:"varint,10,opt,name=pull_request_search,json=pullRequestSearch,proto3,enum=hypershell.v1.RepositoryPullRequestSearch" json:"pull_request_search,omitempty"`
+	// At most 5 open pull requests whose changed files add or change
+	// .hypershell/registration.yaml. Only when pull_request_search is DONE.
+	PullRequestCandidates []*RepositoryPullRequestCandidate `protobuf:"bytes,11,rep,name=pull_request_candidates,json=pullRequestCandidates,proto3" json:"pull_request_candidates,omitempty"`
+	// Only when result is READ_FAILED.
+	ReadFailure RepositoryReadFailure `protobuf:"varint,12,opt,name=read_failure,json=readFailure,proto3,enum=hypershell.v1.RepositoryReadFailure" json:"read_failure,omitempty"`
+	FailedRead  RepositoryFailedRead  `protobuf:"varint,13,opt,name=failed_read,json=failedRead,proto3,enum=hypershell.v1.RepositoryFailedRead" json:"failed_read,omitempty"`
+	// The verification_requested_at of the Repository whose update event
+	// started this pass; absent for a pass that no verification request
+	// started (CTRL-CORE-06, "Verification requests").
+	VerificationRequestedAt *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=verification_requested_at,json=verificationRequestedAt,proto3" json:"verification_requested_at,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
+}
+
+func (x *ReportRepositoryObservationRequest) Reset() {
+	*x = ReportRepositoryObservationRequest{}
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportRepositoryObservationRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportRepositoryObservationRequest) ProtoMessage() {}
+
+func (x *ReportRepositoryObservationRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportRepositoryObservationRequest.ProtoReflect.Descriptor instead.
+func (*ReportRepositoryObservationRequest) Descriptor() ([]byte, []int) {
+	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *ReportRepositoryObservationRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ReportRepositoryObservationRequest) GetResult() RepositoryObservationResult {
+	if x != nil {
+		return x.Result
+	}
+	return RepositoryObservationResult_REPOSITORY_OBSERVATION_RESULT_UNSPECIFIED
+}
+
+func (x *ReportRepositoryObservationRequest) GetForgeRepositoryId() string {
+	if x != nil {
+		return x.ForgeRepositoryId
+	}
+	return ""
+}
+
+func (x *ReportRepositoryObservationRequest) GetForgeOwnerId() string {
+	if x != nil {
+		return x.ForgeOwnerId
+	}
+	return ""
+}
+
+func (x *ReportRepositoryObservationRequest) GetForgeFullName() string {
+	if x != nil {
+		return x.ForgeFullName
+	}
+	return ""
+}
+
+func (x *ReportRepositoryObservationRequest) GetForgeDefaultBranch() string {
+	if x != nil {
+		return x.ForgeDefaultBranch
+	}
+	return ""
+}
+
+func (x *ReportRepositoryObservationRequest) GetCommitSha() string {
+	if x != nil {
+		return x.CommitSha
+	}
+	return ""
+}
+
+func (x *ReportRepositoryObservationRequest) GetRegistrationFile() []byte {
+	if x != nil {
+		return x.RegistrationFile
+	}
+	return nil
+}
+
+func (x *ReportRepositoryObservationRequest) GetPullRequestSearch() RepositoryPullRequestSearch {
+	if x != nil {
+		return x.PullRequestSearch
+	}
+	return RepositoryPullRequestSearch_REPOSITORY_PULL_REQUEST_SEARCH_UNSPECIFIED
+}
+
+func (x *ReportRepositoryObservationRequest) GetPullRequestCandidates() []*RepositoryPullRequestCandidate {
+	if x != nil {
+		return x.PullRequestCandidates
+	}
+	return nil
+}
+
+func (x *ReportRepositoryObservationRequest) GetReadFailure() RepositoryReadFailure {
+	if x != nil {
+		return x.ReadFailure
+	}
+	return RepositoryReadFailure_REPOSITORY_READ_FAILURE_UNSPECIFIED
+}
+
+func (x *ReportRepositoryObservationRequest) GetFailedRead() RepositoryFailedRead {
+	if x != nil {
+		return x.FailedRead
+	}
+	return RepositoryFailedRead_REPOSITORY_FAILED_READ_UNSPECIFIED
+}
+
+func (x *ReportRepositoryObservationRequest) GetVerificationRequestedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.VerificationRequestedAt
+	}
+	return nil
+}
+
+// RepositoryPullRequestCandidate is one open pull request that the control-plane
+// search found (CTRL-CORE-06, "Pull request search"). The control plane does not
+// match its entries; the API server decides which candidate, if any, to show.
+type RepositoryPullRequestCandidate struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Number int64                  `protobuf:"varint,1,opt,name=number,proto3" json:"number,omitempty"`
+	Title  string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// The forge login of the pull request author.
+	Author string `protobuf:"bytes,3,opt,name=author,proto3" json:"author,omitempty"`
+	// The 40-hex head commit of the pull request.
+	HeadCommitSha string `protobuf:"bytes,4,opt,name=head_commit_sha,json=headCommitSha,proto3" json:"head_commit_sha,omitempty"`
+	// The raw .hypershell/registration.yaml at head_commit_sha, at most 64 KiB.
+	RegistrationFile []byte `protobuf:"bytes,5,opt,name=registration_file,json=registrationFile,proto3" json:"registration_file,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *RepositoryPullRequestCandidate) Reset() {
+	*x = RepositoryPullRequestCandidate{}
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepositoryPullRequestCandidate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepositoryPullRequestCandidate) ProtoMessage() {}
+
+func (x *RepositoryPullRequestCandidate) ProtoReflect() protoreflect.Message {
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepositoryPullRequestCandidate.ProtoReflect.Descriptor instead.
+func (*RepositoryPullRequestCandidate) Descriptor() ([]byte, []int) {
+	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *RepositoryPullRequestCandidate) GetNumber() int64 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
+func (x *RepositoryPullRequestCandidate) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *RepositoryPullRequestCandidate) GetAuthor() string {
+	if x != nil {
+		return x.Author
+	}
+	return ""
+}
+
+func (x *RepositoryPullRequestCandidate) GetHeadCommitSha() string {
+	if x != nil {
+		return x.HeadCommitSha
+	}
+	return ""
+}
+
+func (x *RepositoryPullRequestCandidate) GetRegistrationFile() []byte {
+	if x != nil {
+		return x.RegistrationFile
+	}
+	return nil
+}
+
+type ReportRepositoryObservationResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Repository    *Repository            `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReportRepositoryObservationResponse) Reset() {
+	*x = ReportRepositoryObservationResponse{}
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportRepositoryObservationResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportRepositoryObservationResponse) ProtoMessage() {}
+
+func (x *ReportRepositoryObservationResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_hypershell_v1_repositories_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportRepositoryObservationResponse.ProtoReflect.Descriptor instead.
+func (*ReportRepositoryObservationResponse) Descriptor() ([]byte, []int) {
+	return file_hypershell_v1_repositories_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *ReportRepositoryObservationResponse) GetRepository() *Repository {
+	if x != nil {
+		return x.Repository
+	}
+	return nil
+}
+
 var File_hypershell_v1_repositories_proto protoreflect.FileDescriptor
 
 const file_hypershell_v1_repositories_proto_rawDesc = "" +
 	"\n" +
-	" hypershell/v1/repositories.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\xd1\x02\n" +
+	" hypershell/v1/repositories.proto\x12\rhypershell.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1ahypershell/v1/common.proto\"\xe3\v\n" +
 	"\n" +
 	"Repository\x12:\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12\x12\n" +
@@ -755,10 +1529,42 @@ const file_hypershell_v1_repositories_proto_rawDesc = "" +
 	"\x0edefault_branch\x18\x06 \x01(\tH\x00R\rdefaultBranch\x88\x01\x01\x12$\n" +
 	"\vimport_path\x18\a \x01(\tH\x01R\n" +
 	"importPath\x88\x01\x01\x12\x1b\n" +
-	"\x06status\x18\b \x01(\tH\x02R\x06status\x88\x01\x01B\x11\n" +
+	"\x06status\x18\b \x01(\tH\x02R\x06status\x88\x01\x01\x12.\n" +
+	"\x13forge_repository_id\x18\t \x01(\tR\x11forgeRepositoryId\x12$\n" +
+	"\x0eforge_owner_id\x18\n" +
+	" \x01(\tR\fforgeOwnerId\x12&\n" +
+	"\x0fforge_full_name\x18\v \x01(\tR\rforgeFullName\x120\n" +
+	"\x14forge_default_branch\x18\f \x01(\tR\x12forgeDefaultBranch\x12\x1e\n" +
+	"\n" +
+	"registrant\x18\r \x01(\tR\n" +
+	"registrant\x12\x16\n" +
+	"\x06owners\x18\x0e \x03(\tR\x06owners\x12-\n" +
+	"\x12verification_state\x18\x0f \x01(\tR\x11verificationState\x12/\n" +
+	"\x13verification_reason\x18\x10 \x01(\tR\x12verificationReason\x12!\n" +
+	"\fchallenge_id\x18\x11 \x01(\tR\vchallengeId\x12!\n" +
+	"\finstance_url\x18\x12 \x01(\tR\vinstanceUrl\x12H\n" +
+	"\x12pending_expires_at\x18\x13 \x01(\v2\x1a.google.protobuf.TimestampR\x10pendingExpiresAt\x12;\n" +
+	"\vverified_at\x18\x14 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"verifiedAt\x12.\n" +
+	"\x13verified_commit_sha\x18\x15 \x01(\tR\x11verifiedCommitSha\x12G\n" +
+	"\fpull_request\x18\x16 \x01(\v2$.hypershell.v1.RepositoryPullRequestR\vpullRequest\x12#\n" +
+	"\rimport_source\x18\x17 \x01(\tR\fimportSource\x12%\n" +
+	"\x0eimport_allowed\x18\x18 \x01(\bR\rimportAllowed\x12V\n" +
+	"\x19verification_requested_at\x18\x19 \x01(\v2\x1a.google.protobuf.TimestampR\x17verificationRequestedAt\x12+\n" +
+	"\x11verification_mode\x18\x1a \x01(\tR\x10verificationMode\x12.\n" +
+	"\x13enforce_would_block\x18\x1b \x03(\tR\x11enforceWouldBlock\x12c\n" +
+	" verification_request_answered_at\x18\x1c \x01(\v2\x1a.google.protobuf.TimestampR\x1dverificationRequestAnsweredAt\x12B\n" +
+	"\x0flast_checked_at\x18\x1d \x01(\v2\x1a.google.protobuf.TimestampR\rlastCheckedAt\x12*\n" +
+	"\x11last_check_reason\x18\x1e \x01(\tR\x0flastCheckReason\x12,\n" +
+	"\x12last_check_message\x18\x1f \x01(\tR\x10lastCheckMessageB\x11\n" +
 	"\x0f_default_branchB\x0e\n" +
 	"\f_import_pathB\t\n" +
-	"\a_status\"&\n" +
+	"\a_status\"o\n" +
+	"\x15RepositoryPullRequest\x12\x16\n" +
+	"\x06number\x18\x01 \x01(\x03R\x06number\x12\x10\n" +
+	"\x03url\x18\x02 \x01(\tR\x03url\x12\x14\n" +
+	"\x05title\x18\x03 \x01(\tR\x05title\x12\x16\n" +
+	"\x06author\x18\x04 \x01(\tR\x06author\"&\n" +
 	"\x14GetRepositoryRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"R\n" +
 	"\x15GetRepositoryResponse\x129\n" +
@@ -810,14 +1616,67 @@ const file_hypershell_v1_repositories_proto_rawDesc = "" +
 	"repository\x18\x02 \x01(\v2\x19.hypershell.v1.RepositoryR\n" +
 	"repository\x12\x1f\n" +
 	"\vresource_id\x18\x03 \x01(\tR\n" +
-	"resourceId2\xed\x04\n" +
+	"resourceId\"\xcd\x06\n" +
+	"\"ReportRepositoryObservationRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12B\n" +
+	"\x06result\x18\x02 \x01(\x0e2*.hypershell.v1.RepositoryObservationResultR\x06result\x12.\n" +
+	"\x13forge_repository_id\x18\x03 \x01(\tR\x11forgeRepositoryId\x12$\n" +
+	"\x0eforge_owner_id\x18\x04 \x01(\tR\fforgeOwnerId\x12&\n" +
+	"\x0fforge_full_name\x18\x05 \x01(\tR\rforgeFullName\x120\n" +
+	"\x14forge_default_branch\x18\x06 \x01(\tR\x12forgeDefaultBranch\x12\x1d\n" +
+	"\n" +
+	"commit_sha\x18\a \x01(\tR\tcommitSha\x120\n" +
+	"\x11registration_file\x18\b \x01(\fH\x00R\x10registrationFile\x88\x01\x01\x12Z\n" +
+	"\x13pull_request_search\x18\n" +
+	" \x01(\x0e2*.hypershell.v1.RepositoryPullRequestSearchR\x11pullRequestSearch\x12e\n" +
+	"\x17pull_request_candidates\x18\v \x03(\v2-.hypershell.v1.RepositoryPullRequestCandidateR\x15pullRequestCandidates\x12G\n" +
+	"\fread_failure\x18\f \x01(\x0e2$.hypershell.v1.RepositoryReadFailureR\vreadFailure\x12D\n" +
+	"\vfailed_read\x18\r \x01(\x0e2#.hypershell.v1.RepositoryFailedReadR\n" +
+	"failedRead\x12V\n" +
+	"\x19verification_requested_at\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\x17verificationRequestedAtB\x14\n" +
+	"\x12_registration_fileJ\x04\b\t\x10\n" +
+	"R\fpull_request\"\xbb\x01\n" +
+	"\x1eRepositoryPullRequestCandidate\x12\x16\n" +
+	"\x06number\x18\x01 \x01(\x03R\x06number\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +
+	"\x06author\x18\x03 \x01(\tR\x06author\x12&\n" +
+	"\x0fhead_commit_sha\x18\x04 \x01(\tR\rheadCommitSha\x12+\n" +
+	"\x11registration_file\x18\x05 \x01(\fR\x10registrationFile\"`\n" +
+	"#ReportRepositoryObservationResponse\x129\n" +
+	"\n" +
+	"repository\x18\x01 \x01(\v2\x19.hypershell.v1.RepositoryR\n" +
+	"repository*\xff\x01\n" +
+	"\x1bRepositoryObservationResult\x12-\n" +
+	")REPOSITORY_OBSERVATION_RESULT_UNSPECIFIED\x10\x00\x12'\n" +
+	"#REPOSITORY_OBSERVATION_RESULT_FOUND\x10\x01\x12+\n" +
+	"'REPOSITORY_OBSERVATION_RESULT_NOT_FOUND\x10\x02\x12,\n" +
+	"(REPOSITORY_OBSERVATION_RESULT_NOT_PUBLIC\x10\x03\x12-\n" +
+	")REPOSITORY_OBSERVATION_RESULT_READ_FAILED\x10\x04*\x98\x02\n" +
+	"\x15RepositoryReadFailure\x12'\n" +
+	"#REPOSITORY_READ_FAILURE_UNSPECIFIED\x10\x00\x12(\n" +
+	"$REPOSITORY_READ_FAILURE_RATE_LIMITED\x10\x01\x12(\n" +
+	"$REPOSITORY_READ_FAILURE_SERVER_ERROR\x10\x02\x12#\n" +
+	"\x1fREPOSITORY_READ_FAILURE_TIMEOUT\x10\x03\x12,\n" +
+	"(REPOSITORY_READ_FAILURE_INVALID_RESPONSE\x10\x04\x12/\n" +
+	"+REPOSITORY_READ_FAILURE_CREDENTIAL_REJECTED\x10\x05*\xe6\x01\n" +
+	"\x14RepositoryFailedRead\x12&\n" +
+	"\"REPOSITORY_FAILED_READ_UNSPECIFIED\x10\x00\x12%\n" +
+	"!REPOSITORY_FAILED_READ_REPOSITORY\x10\x01\x120\n" +
+	",REPOSITORY_FAILED_READ_DEFAULT_BRANCH_COMMIT\x10\x02\x12,\n" +
+	"(REPOSITORY_FAILED_READ_REGISTRATION_FILE\x10\x03\x12\x1f\n" +
+	"\x1bREPOSITORY_FAILED_READ_NONE\x10\x04*\xa2\x01\n" +
+	"\x1bRepositoryPullRequestSearch\x12.\n" +
+	"*REPOSITORY_PULL_REQUEST_SEARCH_UNSPECIFIED\x10\x00\x12'\n" +
+	"#REPOSITORY_PULL_REQUEST_SEARCH_DONE\x10\x01\x12*\n" +
+	"&REPOSITORY_PULL_REQUEST_SEARCH_SKIPPED\x10\x022\xf4\x05\n" +
 	"\x11RepositoryService\x12Z\n" +
 	"\rGetRepository\x12#.hypershell.v1.GetRepositoryRequest\x1a$.hypershell.v1.GetRepositoryResponse\x12c\n" +
 	"\x10CreateRepository\x12&.hypershell.v1.CreateRepositoryRequest\x1a'.hypershell.v1.CreateRepositoryResponse\x12c\n" +
 	"\x10UpdateRepository\x12&.hypershell.v1.UpdateRepositoryRequest\x1a'.hypershell.v1.UpdateRepositoryResponse\x12c\n" +
 	"\x10DeleteRepository\x12&.hypershell.v1.DeleteRepositoryRequest\x1a'.hypershell.v1.DeleteRepositoryResponse\x12c\n" +
 	"\x10ListRepositories\x12&.hypershell.v1.ListRepositoriesRequest\x1a'.hypershell.v1.ListRepositoriesResponse\x12h\n" +
-	"\x11WatchRepositories\x12'.hypershell.v1.WatchRepositoriesRequest\x1a(.hypershell.v1.WatchRepositoriesResponse0\x01BgZegithub.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1;hypershell_v1b\x06proto3"
+	"\x11WatchRepositories\x12'.hypershell.v1.WatchRepositoriesRequest\x1a(.hypershell.v1.WatchRepositoriesResponse0\x01\x12\x84\x01\n" +
+	"\x1bReportRepositoryObservation\x121.hypershell.v1.ReportRepositoryObservationRequest\x1a2.hypershell.v1.ReportRepositoryObservationResponseBgZegithub.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1;hypershell_v1b\x06proto3"
 
 var (
 	file_hypershell_v1_repositories_proto_rawDescOnce sync.Once
@@ -831,51 +1690,76 @@ func file_hypershell_v1_repositories_proto_rawDescGZIP() []byte {
 	return file_hypershell_v1_repositories_proto_rawDescData
 }
 
-var file_hypershell_v1_repositories_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_hypershell_v1_repositories_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
+var file_hypershell_v1_repositories_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_hypershell_v1_repositories_proto_goTypes = []any{
-	(*Repository)(nil),                // 0: hypershell.v1.Repository
-	(*GetRepositoryRequest)(nil),      // 1: hypershell.v1.GetRepositoryRequest
-	(*GetRepositoryResponse)(nil),     // 2: hypershell.v1.GetRepositoryResponse
-	(*CreateRepositoryRequest)(nil),   // 3: hypershell.v1.CreateRepositoryRequest
-	(*CreateRepositoryResponse)(nil),  // 4: hypershell.v1.CreateRepositoryResponse
-	(*UpdateRepositoryRequest)(nil),   // 5: hypershell.v1.UpdateRepositoryRequest
-	(*UpdateRepositoryResponse)(nil),  // 6: hypershell.v1.UpdateRepositoryResponse
-	(*DeleteRepositoryRequest)(nil),   // 7: hypershell.v1.DeleteRepositoryRequest
-	(*DeleteRepositoryResponse)(nil),  // 8: hypershell.v1.DeleteRepositoryResponse
-	(*ListRepositoriesRequest)(nil),   // 9: hypershell.v1.ListRepositoriesRequest
-	(*ListRepositoriesResponse)(nil),  // 10: hypershell.v1.ListRepositoriesResponse
-	(*WatchRepositoriesRequest)(nil),  // 11: hypershell.v1.WatchRepositoriesRequest
-	(*WatchRepositoriesResponse)(nil), // 12: hypershell.v1.WatchRepositoriesResponse
-	(*ObjectReference)(nil),           // 13: hypershell.v1.ObjectReference
-	(*ListMeta)(nil),                  // 14: hypershell.v1.ListMeta
-	(EventType)(0),                    // 15: hypershell.v1.EventType
+	(RepositoryObservationResult)(0),            // 0: hypershell.v1.RepositoryObservationResult
+	(RepositoryReadFailure)(0),                  // 1: hypershell.v1.RepositoryReadFailure
+	(RepositoryFailedRead)(0),                   // 2: hypershell.v1.RepositoryFailedRead
+	(RepositoryPullRequestSearch)(0),            // 3: hypershell.v1.RepositoryPullRequestSearch
+	(*Repository)(nil),                          // 4: hypershell.v1.Repository
+	(*RepositoryPullRequest)(nil),               // 5: hypershell.v1.RepositoryPullRequest
+	(*GetRepositoryRequest)(nil),                // 6: hypershell.v1.GetRepositoryRequest
+	(*GetRepositoryResponse)(nil),               // 7: hypershell.v1.GetRepositoryResponse
+	(*CreateRepositoryRequest)(nil),             // 8: hypershell.v1.CreateRepositoryRequest
+	(*CreateRepositoryResponse)(nil),            // 9: hypershell.v1.CreateRepositoryResponse
+	(*UpdateRepositoryRequest)(nil),             // 10: hypershell.v1.UpdateRepositoryRequest
+	(*UpdateRepositoryResponse)(nil),            // 11: hypershell.v1.UpdateRepositoryResponse
+	(*DeleteRepositoryRequest)(nil),             // 12: hypershell.v1.DeleteRepositoryRequest
+	(*DeleteRepositoryResponse)(nil),            // 13: hypershell.v1.DeleteRepositoryResponse
+	(*ListRepositoriesRequest)(nil),             // 14: hypershell.v1.ListRepositoriesRequest
+	(*ListRepositoriesResponse)(nil),            // 15: hypershell.v1.ListRepositoriesResponse
+	(*WatchRepositoriesRequest)(nil),            // 16: hypershell.v1.WatchRepositoriesRequest
+	(*WatchRepositoriesResponse)(nil),           // 17: hypershell.v1.WatchRepositoriesResponse
+	(*ReportRepositoryObservationRequest)(nil),  // 18: hypershell.v1.ReportRepositoryObservationRequest
+	(*RepositoryPullRequestCandidate)(nil),      // 19: hypershell.v1.RepositoryPullRequestCandidate
+	(*ReportRepositoryObservationResponse)(nil), // 20: hypershell.v1.ReportRepositoryObservationResponse
+	(*ObjectReference)(nil),                     // 21: hypershell.v1.ObjectReference
+	(*timestamppb.Timestamp)(nil),               // 22: google.protobuf.Timestamp
+	(*ListMeta)(nil),                            // 23: hypershell.v1.ListMeta
+	(EventType)(0),                              // 24: hypershell.v1.EventType
 }
 var file_hypershell_v1_repositories_proto_depIdxs = []int32{
-	13, // 0: hypershell.v1.Repository.metadata:type_name -> hypershell.v1.ObjectReference
-	0,  // 1: hypershell.v1.GetRepositoryResponse.repository:type_name -> hypershell.v1.Repository
-	0,  // 2: hypershell.v1.CreateRepositoryResponse.repository:type_name -> hypershell.v1.Repository
-	0,  // 3: hypershell.v1.UpdateRepositoryResponse.repository:type_name -> hypershell.v1.Repository
-	0,  // 4: hypershell.v1.ListRepositoriesResponse.items:type_name -> hypershell.v1.Repository
-	14, // 5: hypershell.v1.ListRepositoriesResponse.metadata:type_name -> hypershell.v1.ListMeta
-	15, // 6: hypershell.v1.WatchRepositoriesResponse.type:type_name -> hypershell.v1.EventType
-	0,  // 7: hypershell.v1.WatchRepositoriesResponse.repository:type_name -> hypershell.v1.Repository
-	1,  // 8: hypershell.v1.RepositoryService.GetRepository:input_type -> hypershell.v1.GetRepositoryRequest
-	3,  // 9: hypershell.v1.RepositoryService.CreateRepository:input_type -> hypershell.v1.CreateRepositoryRequest
-	5,  // 10: hypershell.v1.RepositoryService.UpdateRepository:input_type -> hypershell.v1.UpdateRepositoryRequest
-	7,  // 11: hypershell.v1.RepositoryService.DeleteRepository:input_type -> hypershell.v1.DeleteRepositoryRequest
-	9,  // 12: hypershell.v1.RepositoryService.ListRepositories:input_type -> hypershell.v1.ListRepositoriesRequest
-	11, // 13: hypershell.v1.RepositoryService.WatchRepositories:input_type -> hypershell.v1.WatchRepositoriesRequest
-	2,  // 14: hypershell.v1.RepositoryService.GetRepository:output_type -> hypershell.v1.GetRepositoryResponse
-	4,  // 15: hypershell.v1.RepositoryService.CreateRepository:output_type -> hypershell.v1.CreateRepositoryResponse
-	6,  // 16: hypershell.v1.RepositoryService.UpdateRepository:output_type -> hypershell.v1.UpdateRepositoryResponse
-	8,  // 17: hypershell.v1.RepositoryService.DeleteRepository:output_type -> hypershell.v1.DeleteRepositoryResponse
-	10, // 18: hypershell.v1.RepositoryService.ListRepositories:output_type -> hypershell.v1.ListRepositoriesResponse
-	12, // 19: hypershell.v1.RepositoryService.WatchRepositories:output_type -> hypershell.v1.WatchRepositoriesResponse
-	14, // [14:20] is the sub-list for method output_type
-	8,  // [8:14] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	21, // 0: hypershell.v1.Repository.metadata:type_name -> hypershell.v1.ObjectReference
+	22, // 1: hypershell.v1.Repository.pending_expires_at:type_name -> google.protobuf.Timestamp
+	22, // 2: hypershell.v1.Repository.verified_at:type_name -> google.protobuf.Timestamp
+	5,  // 3: hypershell.v1.Repository.pull_request:type_name -> hypershell.v1.RepositoryPullRequest
+	22, // 4: hypershell.v1.Repository.verification_requested_at:type_name -> google.protobuf.Timestamp
+	22, // 5: hypershell.v1.Repository.verification_request_answered_at:type_name -> google.protobuf.Timestamp
+	22, // 6: hypershell.v1.Repository.last_checked_at:type_name -> google.protobuf.Timestamp
+	4,  // 7: hypershell.v1.GetRepositoryResponse.repository:type_name -> hypershell.v1.Repository
+	4,  // 8: hypershell.v1.CreateRepositoryResponse.repository:type_name -> hypershell.v1.Repository
+	4,  // 9: hypershell.v1.UpdateRepositoryResponse.repository:type_name -> hypershell.v1.Repository
+	4,  // 10: hypershell.v1.ListRepositoriesResponse.items:type_name -> hypershell.v1.Repository
+	23, // 11: hypershell.v1.ListRepositoriesResponse.metadata:type_name -> hypershell.v1.ListMeta
+	24, // 12: hypershell.v1.WatchRepositoriesResponse.type:type_name -> hypershell.v1.EventType
+	4,  // 13: hypershell.v1.WatchRepositoriesResponse.repository:type_name -> hypershell.v1.Repository
+	0,  // 14: hypershell.v1.ReportRepositoryObservationRequest.result:type_name -> hypershell.v1.RepositoryObservationResult
+	3,  // 15: hypershell.v1.ReportRepositoryObservationRequest.pull_request_search:type_name -> hypershell.v1.RepositoryPullRequestSearch
+	19, // 16: hypershell.v1.ReportRepositoryObservationRequest.pull_request_candidates:type_name -> hypershell.v1.RepositoryPullRequestCandidate
+	1,  // 17: hypershell.v1.ReportRepositoryObservationRequest.read_failure:type_name -> hypershell.v1.RepositoryReadFailure
+	2,  // 18: hypershell.v1.ReportRepositoryObservationRequest.failed_read:type_name -> hypershell.v1.RepositoryFailedRead
+	22, // 19: hypershell.v1.ReportRepositoryObservationRequest.verification_requested_at:type_name -> google.protobuf.Timestamp
+	4,  // 20: hypershell.v1.ReportRepositoryObservationResponse.repository:type_name -> hypershell.v1.Repository
+	6,  // 21: hypershell.v1.RepositoryService.GetRepository:input_type -> hypershell.v1.GetRepositoryRequest
+	8,  // 22: hypershell.v1.RepositoryService.CreateRepository:input_type -> hypershell.v1.CreateRepositoryRequest
+	10, // 23: hypershell.v1.RepositoryService.UpdateRepository:input_type -> hypershell.v1.UpdateRepositoryRequest
+	12, // 24: hypershell.v1.RepositoryService.DeleteRepository:input_type -> hypershell.v1.DeleteRepositoryRequest
+	14, // 25: hypershell.v1.RepositoryService.ListRepositories:input_type -> hypershell.v1.ListRepositoriesRequest
+	16, // 26: hypershell.v1.RepositoryService.WatchRepositories:input_type -> hypershell.v1.WatchRepositoriesRequest
+	18, // 27: hypershell.v1.RepositoryService.ReportRepositoryObservation:input_type -> hypershell.v1.ReportRepositoryObservationRequest
+	7,  // 28: hypershell.v1.RepositoryService.GetRepository:output_type -> hypershell.v1.GetRepositoryResponse
+	9,  // 29: hypershell.v1.RepositoryService.CreateRepository:output_type -> hypershell.v1.CreateRepositoryResponse
+	11, // 30: hypershell.v1.RepositoryService.UpdateRepository:output_type -> hypershell.v1.UpdateRepositoryResponse
+	13, // 31: hypershell.v1.RepositoryService.DeleteRepository:output_type -> hypershell.v1.DeleteRepositoryResponse
+	15, // 32: hypershell.v1.RepositoryService.ListRepositories:output_type -> hypershell.v1.ListRepositoriesResponse
+	17, // 33: hypershell.v1.RepositoryService.WatchRepositories:output_type -> hypershell.v1.WatchRepositoriesResponse
+	20, // 34: hypershell.v1.RepositoryService.ReportRepositoryObservation:output_type -> hypershell.v1.ReportRepositoryObservationResponse
+	28, // [28:35] is the sub-list for method output_type
+	21, // [21:28] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_hypershell_v1_repositories_proto_init() }
@@ -885,20 +1769,22 @@ func file_hypershell_v1_repositories_proto_init() {
 	}
 	file_hypershell_v1_common_proto_init()
 	file_hypershell_v1_repositories_proto_msgTypes[0].OneofWrappers = []any{}
-	file_hypershell_v1_repositories_proto_msgTypes[3].OneofWrappers = []any{}
-	file_hypershell_v1_repositories_proto_msgTypes[5].OneofWrappers = []any{}
+	file_hypershell_v1_repositories_proto_msgTypes[4].OneofWrappers = []any{}
+	file_hypershell_v1_repositories_proto_msgTypes[6].OneofWrappers = []any{}
+	file_hypershell_v1_repositories_proto_msgTypes[14].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_hypershell_v1_repositories_proto_rawDesc), len(file_hypershell_v1_repositories_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   13,
+			NumEnums:      4,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_hypershell_v1_repositories_proto_goTypes,
 		DependencyIndexes: file_hypershell_v1_repositories_proto_depIdxs,
+		EnumInfos:         file_hypershell_v1_repositories_proto_enumTypes,
 		MessageInfos:      file_hypershell_v1_repositories_proto_msgTypes,
 	}.Build()
 	File_hypershell_v1_repositories_proto = out.File

@@ -6,7 +6,8 @@
  *
  * The worker loads Go's `wasm_exec.js` with `importScripts`, compiles and
  * starts `hsctl.wasm`, and then answers `run` requests through the single
- * `hsctlRun(argv)` global the module defines. The module itself sends API
+ * `hsctlRun(argv, stdin)` global the module defines; `stdin` is the body of
+ * a here-document (WEB-TERM-15). The module itself sends API
  * requests to the same-origin `/api` proxy with the session cookie; this
  * worker never sees or adds credentials. Cancelling a command terminates the
  * whole worker, so no state survives into the next command.
@@ -39,7 +40,7 @@ interface HsctlWorkerScope {
     type: "message",
     listener: (event: MessageEvent<unknown>) => void,
   ): void;
-  hsctlRun?: (argv: string[]) => unknown;
+  hsctlRun?: (argv: string[], stdin?: string) => unknown;
   importScripts(...urls: string[]): void;
   postMessage(message: HsctlWorkerResponse): void;
 }
@@ -191,14 +192,24 @@ async function load(wasmExecUrl: string, wasmUrl: string): Promise<void> {
   await waitForBridge();
 }
 
-async function run(id: number, argv: readonly string[]): Promise<void> {
+async function run(
+  id: number,
+  argv: readonly string[],
+  stdin: unknown,
+): Promise<void> {
   const bridge = scope.hsctlRun;
   if (typeof bridge !== "function") {
     post({ id, type: "run-failed" });
     return;
   }
   try {
-    const result = toBridgeResult(await bridge([...argv]));
+    // Only a string is a here-document body; any other value is not sent,
+    // so the bridge sees the same call as a command without one.
+    const result = toBridgeResult(
+      await (typeof stdin === "string"
+        ? bridge([...argv], stdin)
+        : bridge([...argv])),
+    );
     post(
       result === null
         ? { id, type: "run-failed" }
@@ -226,5 +237,5 @@ scope.addEventListener("message", (event) => {
     );
     return;
   }
-  void run(request.id, request.argv);
+  void run(request.id, request.argv, request.stdin);
 });

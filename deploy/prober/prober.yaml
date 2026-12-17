@@ -30,6 +30,10 @@ data:
   HYPERSHELL_PROBE_TIMEOUT: "10s"
   HYPERSHELL_PROBE_GRACE_WINDOW: "10m"
   HYPERSHELL_PROBE_WORKERS: "16"
+  # Cadence of the read-only journey probes on each ManagedCluster's canary
+  # gateway (OBS-PRB-13). Must be longer than HYPERSHELL_PROBE_TIMEOUT, or the
+  # prober refuses to start.
+  HYPERSHELL_PROBE_JOURNEY_INTERVAL: "60s"
   HYPERSHELL_PROBE_METRICS_ADDR: ":9090"
   HYPERSHELL_PROBE_METRICS_PATH: "/metrics"
   HYPERSHELL_PROBE_API_READ_PATH: "/api/hypershell/v1/gateways?size=1"
@@ -42,6 +46,10 @@ data:
   # Overridden by each instance hub's overlay (environment-specific, non-secret):
   HYPERSHELL_PROBE_GATEWAY_API_URL: ""
   HYPERSHELL_PROBE_API_INSTANCES: ""
+  # Extra public endpoints (URLs or host[:port], comma-separated) for the TLS
+  # posture probe (OBS-PRB-12). Production instances and one gateway per managed
+  # cluster are always measured.
+  HYPERSHELL_PROBE_TLS_TARGETS: ""
   HYPERSHELL_PROBE_TOKEN_ENDPOINT: ""
   HYPERSHELL_PROBE_OIDC_CLIENT_ID: ""
   HYPERSHELL_PROBE_TOKEN_AUDIENCE: ""

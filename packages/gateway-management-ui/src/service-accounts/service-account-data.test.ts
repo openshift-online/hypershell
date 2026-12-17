@@ -4,6 +4,7 @@ import { defaultOpenShellGatewayServiceAccountListRequest } from "../application
 import {
   serviceAccountListQueryKey,
   serviceAccountListQueryRoot,
+  isServiceAccountDefaultWorkspacePending,
   serviceAccountNeedsPolling,
   serviceAccountQueryKey,
 } from "./service-account-data";
@@ -12,16 +13,55 @@ describe("service-account query state", () => {
   it.each(["provisioning", "revoking", "deleting"] as const)(
     "polls the collection for %s",
     (status) => {
-      expect(serviceAccountNeedsPolling({ status })).toBe(true);
+      expect(
+        serviceAccountNeedsPolling({ role: "openshell-admin", status }),
+      ).toBe(true);
     },
   );
 
   it.each(["ready", "revoked", "expired", "error"] as const)(
     "stops polling for %s",
     (status) => {
-      expect(serviceAccountNeedsPolling({ status })).toBe(false);
+      expect(
+        serviceAccountNeedsPolling({ role: "openshell-admin", status }),
+      ).toBe(false);
     },
   );
+
+  // Verifies: WEB-GLIS-18.08
+  it("polls the collection while a default-workspace membership is pending", () => {
+    expect(
+      serviceAccountNeedsPolling({
+        defaultWorkspace: { status: "pending" },
+        role: "openshell-user",
+        status: "ready",
+      }),
+    ).toBe(true);
+    expect(
+      serviceAccountNeedsPolling({
+        defaultWorkspace: { status: "ready" },
+        role: "openshell-user",
+        status: "ready",
+      }),
+    ).toBe(false);
+    expect(
+      serviceAccountNeedsPolling({
+        defaultWorkspace: {
+          message: "OpenShell is not reachable",
+          reason: "openshell_unavailable",
+          status: "failed",
+        },
+        role: "openshell-user",
+        status: "ready",
+      }),
+    ).toBe(false);
+    expect(
+      isServiceAccountDefaultWorkspacePending({
+        defaultWorkspace: { status: "pending" },
+        role: "openshell-admin",
+      }),
+    ).toBe(false);
+  });
 
   it("scopes list and detail keys to one gateway", () => {
     expect(

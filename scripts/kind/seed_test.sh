@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercise operator-mode seeding without a cluster or credentials.
+# Exercise dev-gateway seeding without a cluster or credentials.
 set -euo pipefail
 python3 - "$(dirname -- "${BASH_SOURCE[0]}")" <<'PY'
 import json
@@ -15,7 +15,7 @@ scripts = Path(sys.argv.pop()).resolve()
 
 
 class SeedTest(unittest.TestCase):
-    def run_seed(self, mode='', failure='', operator=True):
+    def run_seed(self, existing=False, failure=''):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
@@ -44,19 +44,6 @@ failure = os.environ['SEED_TEST_FAIL']
 if name == 'go':
     target = Path(args[args.index('-o') + 1])
     shutil.copyfile(__file__, target); target.chmod(0o700)
-elif name == 'hsctl':
-    config = Path(os.environ['HYPERSHELL_CONFIG'])
-    assert config.parent.stat().st_mode & 0o777 == 0o700
-    if args[0] == 'login':
-        assert args[-2:] == ['--token-file', '/dev/stdin']
-        assert sys.stdin.read() == 'fake-access-token'
-        if failure == 'login': sys.exit(42)
-        config.write_text('{}')
-    else:
-        assert config.is_file()
-        assert args == ['create', 'gateway', '--name', 'dev-gateway', '--placement-selector', 'provider/kind', '--operator-workspaces']
-        if failure == 'create': sys.exit(42)
-        print(json.dumps({'id': 'gw-one', 'workspace_mode': 'operator'} if failure != 'missing-id' else {}, indent=2))
 elif name == 'curl':
     url = next(arg for arg in args if arg.startswith(('http://', 'https://')))
     if 'openid-connect/token' in ' '.join(args):
@@ -67,60 +54,41 @@ elif name == 'curl':
         if args[args.index('-X') + 1] == 'POST':
             body = json.loads(args[args.index('-d') + 1])
             assert body == {'name': 'dev-gateway', 'placement': {'selector': ['provider/kind']}}
-            print('{"id":"gw-one"}\\n201')
+            print('{"reason":"refused"}\\n400' if failure == 'create' else '{"id":"gw-one"}\\n201')
         else:
-            mode = os.environ['SEED_TEST_MODE']
-            items = [{'id': 'gw-one', 'name': 'dev-gateway', 'workspace_mode': mode}] if mode else []
-            print(json.dumps({'items': items}, separators=(',', ':')) + '\\n' + ('503' if failure == 'list' else '200'))
+            items = [{'id': 'gw-one', 'name': 'dev-gateway'}] if os.environ['SEED_TEST_EXISTING'] == 'true' else []
+            print(json.dumps({'items': items}, separators=(',', ':')) + '\\n200')
 ''')
         stub.chmod(0o700)
         for name in ('go', 'curl'):
             (bins / name).symlink_to(stub)
         env = dict(os.environ, PATH=str(bins) + os.pathsep + os.environ['PATH'],
                    SEED_TEST_LIB=str(scripts / 'lib.sh'), SEED_TEST_ROOT=str(root),
-                   SEED_TEST_MODE=mode, SEED_TEST_FAIL=failure, SEED_STRICT='true',
-                   SEED_OPERATOR_WORKSPACES=str(operator).lower(), TMPDIR=str(root / 'tmp'))
+                   SEED_TEST_EXISTING=str(existing).lower(), SEED_TEST_FAIL=failure, SEED_STRICT='true',
+                   TMPDIR=str(root / 'tmp'))
         result = subprocess.run(['bash', str(seed)], env=env, capture_output=True, text=True, timeout=10)
         calls = [json.loads(line) for line in (root / 'calls').read_text().splitlines()]
         self.assertEqual(list((root / 'tmp').iterdir()), [], result.stderr)
         self.assertNotIn('fake-access-token', result.stdout + result.stderr)
         return result, calls
 
-    def test_operator_creation_uses_hsctl_and_accepts_pretty_json(self):
+    def test_seed_creates_a_managed_gateway_over_rest(self):
         result, calls = self.run_seed()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('Gateway created: gw-one', result.stdout)
-        self.assertEqual([c[:2] for c in calls if c[0] == 'hsctl'], [['hsctl', 'login'], ['hsctl', 'create']])
+        self.assertFalse(any(c[0] == 'go' for c in calls))
 
-    def test_existing_operator_gateway_is_reused_without_building_or_mutating(self):
-        result, calls = self.run_seed(mode='operator')
+    def test_existing_gateway_is_reused(self):
+        result, calls = self.run_seed(existing=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse(any(c[0] in ('hsctl', 'go') for c in calls))
+        self.assertIn('dev-gateway already exists: gw-one', result.stdout)
+        self.assertFalse(any('-X' in c and c[c.index('-X') + 1] == 'POST' and c[-1].startswith('{"name"') for c in calls))
 
-    def test_wrong_mode_and_failed_list_do_not_create_a_gateway(self):
-        for mode, failure in (('managed', ''), ('shared', ''), ('', 'list')):
-            with self.subTest(mode=mode, failure=failure):
-                result, calls = self.run_seed(mode=mode, failure=failure)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertFalse(any(c[0] in ('hsctl', 'go') for c in calls))
-                self.assertIn('immutable' if mode else 'refusing to create', result.stderr)
-
-    def test_cli_errors_and_missing_id_fail_seeding(self):
-        for failure in ('login', 'create', 'missing-id'):
-            with self.subTest(failure=failure):
-                result, calls = self.run_seed(failure=failure)
-                self.assertNotEqual(result.returncode, 0)
-                if failure != 'login':
-                    self.assertIn('Gateway creation failed (hsctl exit ' + ('42' if failure == 'create' else '0') + ')', result.stdout)
-                    self.assertIn('Automatic seeding incomplete', result.stdout)
-                    self.assertNotIn('HTTP 201', result.stdout + result.stderr)
-
-    def test_ordinary_seed_keeps_managed_default_and_rest_flow(self):
-        result, calls = self.run_seed(operator=False)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse(any(c[0] in ('hsctl', 'go') for c in calls))
-        self.assertIn('Gateway created: gw-one', result.stdout)
-
+    def test_refused_create_fails_strict_seeding(self):
+        result, calls = self.run_seed(failure='create')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Gateway creation failed (HTTP 400)', result.stdout)
+        self.assertIn('Automatic seeding incomplete', result.stdout)
 
 unittest.main()
 PY

@@ -19,6 +19,11 @@ import (
 	"time"
 
 	pq "github.com/lib/pq"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
+
+	"github.com/openshift-online/hypershell/components/control-plane/internal/helm"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/dynamic"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
@@ -210,28 +215,26 @@ func TestAdminDSNUsesVerifyFullAndMountedCA(t *testing.T) {
 	}
 }
 
-// TestTenantSecretDataUsesRequireNotVerifyFull documents the deliberate gap
-// between the admin and tenant connections: the gateway workload is deployed
-// through the upstream OpenShell Helm chart, which has no mechanism to mount a
-// CA bundle into the gateway pod for the database connection, so the tenant
-// leg cannot be verify-full. It stays encrypted (sslmode=require) rather than
-// unverified-and-unencrypted.
+// TestTenantSecretDataUsesVerifyFull checks the gateway connection verifies the
+// server like the admin connection does: sslmode=verify-full and a sslrootcert
+// path inside the mounted CA ConfigMap. The CA itself stays out of the Secret so a
+// rotation never rewrites it.
 // Verifies: OSG-DBS-04.01
-func TestTenantSecretDataUsesRequireNotVerifyFull(t *testing.T) {
+func TestTenantSecretDataUsesVerifyFull(t *testing.T) {
 	ca := testCAPEM(t)
 	creds := &adminCredentials{host: "db.example.internal", port: "5432", user: "provisioner", password: "admin", sslrootcert: ca}
 	data := tenantSecretData(creds, "gw_abc", "deadbeef")
 
 	for key, want := range map[string]string{
 		"host": "db.example.internal", "port": "5432", "dbname": "gw_abc", "user": "gw_abc",
-		"password": "deadbeef", "sslmode": tenantSSLMode,
+		"password": "deadbeef", "sslmode": "verify-full",
 	} {
 		if got := string(data[key]); got != want {
 			t.Errorf("%s = %q, want %q", key, got, want)
 		}
 	}
 	if _, ok := data["sslrootcert"]; ok {
-		t.Error("tenant Secret must not carry a sslrootcert key; nothing mounts it into the gateway pod")
+		t.Error("tenant Secret must not carry the CA bundle; it is delivered by ConfigMap")
 	}
 	if strings.Contains(string(data["uri"]), "admin") {
 		t.Fatal("tenant uri must not carry admin credentials")
@@ -243,20 +246,43 @@ func TestTenantSecretDataUsesRequireNotVerifyFull(t *testing.T) {
 	if u.Scheme != "postgresql" || u.Path != "/gw_abc" || u.User.Username() != "gw_abc" {
 		t.Errorf("uri = %q", u.String())
 	}
-	if u.Query().Get("sslmode") != tenantSSLMode {
-		t.Errorf("uri sslmode = %q, want %q", u.Query().Get("sslmode"), tenantSSLMode)
+	if u.Query().Get("sslmode") != "verify-full" {
+		t.Errorf("uri sslmode = %q, want verify-full", u.Query().Get("sslmode"))
 	}
-	if u.Query().Get("sslrootcert") != "" {
-		t.Errorf("uri must not reference a CA file path, got %q", u.Query().Get("sslrootcert"))
+	if got := u.Query().Get("sslrootcert"); got != helm.DatabaseCAPath {
+		t.Errorf("uri sslrootcert = %q, want %q", got, helm.DatabaseCAPath)
+	}
+}
+
+// TestReconcileTenantDatabaseCA checks the CA ConfigMap is created, refreshed on
+// rotation and left alone when unchanged.
+// Verifies: OSG-DBS-05.01
+func TestReconcileTenantDatabaseCA(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset()
+	get := func() *corev1.ConfigMap {
+		cm, err := client.CoreV1().ConfigMaps("ns").Get(ctx, helm.DatabaseCAConfigMapName, metav1.GetOptions{})
+		if err != nil {
+			t.Fatalf("get ConfigMap: %v", err)
+		}
+		return cm
+	}
+	for _, pem := range []string{"old-ca", "old-ca", "old-ca\nnew-ca"} {
+		if err := reconcileTenantDatabaseCA(ctx, client, "ns", pem); err != nil {
+			t.Fatalf("reconcile %q: %v", pem, err)
+		}
+		if got := get().Data[helm.DatabaseCAKey]; got != pem {
+			t.Errorf("ca.pem = %q, want %q", got, pem)
+		}
 	}
 }
 
 // TestTenantProbeDSNMatchesTenantSecret checks the readiness probe connects with
 // the same identity and TLS posture written into the tenant Secret: the gateway
-// role and database, sslmode=require and no CA file (nothing mounts one into the
-// gateway pod). A drift here would verify a connection the gateway can never make.
+// role and database, verified against the admin CA file. A drift here would verify
+// a connection the gateway can never make.
 func TestTenantProbeDSNMatchesTenantSecret(t *testing.T) {
-	creds := &adminCredentials{host: "db.example.internal", port: "5432", user: "provisioner", password: "admin"}
+	creds := &adminCredentials{host: "db.example.internal", port: "5432", user: "provisioner", password: "admin", sslrootcertPath: "/admin/sslrootcert"}
 	u, err := url.Parse(tenantProbeDSN(creds, "gw_abc", "p@ss word/with?chars"))
 	if err != nil {
 		t.Fatalf("dsn is not a URL: %v", err)
@@ -274,11 +300,11 @@ func TestTenantProbeDSNMatchesTenantSecret(t *testing.T) {
 		t.Errorf("host = %q", u.Host)
 	}
 	q := u.Query()
-	if q.Get("sslmode") != tenantSSLMode {
-		t.Errorf("sslmode = %q, want %q (the tenant posture, not verify-full)", q.Get("sslmode"), tenantSSLMode)
+	if q.Get("sslmode") != "verify-full" {
+		t.Errorf("sslmode = %q, want verify-full", q.Get("sslmode"))
 	}
-	if q.Get("sslrootcert") != "" {
-		t.Errorf("probe must not reference a CA file, got %q", q.Get("sslrootcert"))
+	if q.Get("sslrootcert") != creds.sslrootcertPath {
+		t.Errorf("sslrootcert = %q, want %q", q.Get("sslrootcert"), creds.sslrootcertPath)
 	}
 	if q.Get("connect_timeout") != tenantProbeConnectTimeout {
 		t.Errorf("connect_timeout = %q, want %q", q.Get("connect_timeout"), tenantProbeConnectTimeout)

@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
-import tomllib
+from urllib.parse import urlsplit
 
 state = Path(os.environ["OCE_KIND_STATE"]).resolve()
 oce = Path(os.environ["OCE_REPO"]).resolve()
@@ -32,14 +32,6 @@ def render(name, strings, objects):
     ]))
 
 
-def gateway_scope(value):
-    if isinstance(value, dict):
-        return {key: gateway_scope(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [gateway_scope(item) for item in value]
-    return gateway_namespace if value == "oce-system" else value
-
-
 if not gateway_namespace:
     gateways = get("get", "deployments", "-A", "--field-selector", "metadata.name=openshell-gateway")["items"]
     if len(gateways) != 1:
@@ -50,22 +42,14 @@ if not re.fullmatch(r"openshell-[a-f0-9]{16}", gateway_namespace):
 
 images = json.loads((state / "images.json").read_text())
 service = get("-n", gateway_namespace, "get", "service", "openshell-gateway")
-gateway_config = tomllib.loads(get("-n", gateway_namespace, "get", "configmap", "openshell-gateway-config")["data"]["gateway.toml"])
-driver_config = gateway_config["openshell"]["drivers"]["kubernetes"]
-sandbox_account = driver_config["service_account_name"]
-# Admission must allow the same image references the gateway uses, including tags or digests.
-runtime_policy = Path(__file__).with_name("runtime-admission.yaml").read_text()
-runtime_policy = runtime_policy.replace("__GATEWAY_NAMESPACE__", gateway_namespace)
-for placeholder, image in {
-    "__RUNTIME_IMAGE__": images["runtime"],
-    "__SUPERVISOR_IMAGE__": driver_config["supervisor_image"],
-    "__SANDBOX_IMAGE__": driver_config["sandbox_runtime_image"],
-}.items():
-    # Image references are embedded in CEL string literals; reject empty or unsafe values.
-    if not isinstance(image, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/@-]*", image):
-        raise ValueError(f"invalid admission image reference for {placeholder}")
-    runtime_policy = runtime_policy.replace(placeholder, image)
-(state / "runtime-admission.yaml").write_text(runtime_policy)
+# OCE authenticates to the managed gateway as its openshell-admin service account
+# (gateway-identity.sh), with OIDC client credentials from the kind Keycloak.
+credential = json.loads((state / "gateway-service-account.json").read_text())["credential"]
+token_url = urlsplit(credential["token_endpoint"])
+if token_url.scheme != "https" or not token_url.hostname:
+    raise SystemExit("The gateway service account token endpoint must be an https URL.")
+# In-cluster DNS maps the Keycloak host to the HyperShell Gateway's load balancer.
+keycloak_address = get("-n", "hypershell-system", "get", "gateway", "hypershell-gw")["status"]["addresses"][0]["value"]
 database = get("-n", "external-cloud-db", "get", "service", "postgres")
 database_pods = get("-n", "external-cloud-db", "get", "pods", "-l", "app=postgres")
 api = get("-n", "default", "get", "service", "kubernetes")
@@ -79,17 +63,28 @@ installation = render("installation.jq", {
     "cluster": "hypershell-oce", "runtime": images["runtime"], "storageClass": "standard",
     "hostname": hostname, "openshellIP": service["spec"]["clusterIP"],
 }, {"proxyCidrs": ["127.0.0.1/32"]})
-installation["backend"][0]["configuration"]["endpoint"] = f"https://openshell-gateway.{gateway_namespace}.svc:8080"
+backend = installation["backend"][0]["configuration"]
+backend["endpoint"] = f"https://openshell-gateway.{gateway_namespace}.svc:8080"
+# The chart mounts the CA bundle and client secret named in values.json at these paths.
+backend["rootCertificatePath"] = "/etc/openclaw/openshell/ca.crt"
+backend["auth"] = {
+    "mode": "oidcClientCredentials", "tokenUrl": credential["token_endpoint"],
+    "clientId": credential["client_id"], "audience": credential["audience"],
+    "clientSecretPath": "/run/openclaw-development/openshell-client-secret",
+}
+# OCE's quickstart sets only readWrite, which also drops OCE's default read-only
+# paths. HyperShell's OpenShell supervisor then adds its baseline paths and saves
+# the result as a new policy version; OCE sees a live policy that differs from
+# the one it admitted and fails the revision (SandboxNetworkPolicyConflictError).
+# Restore OCE's defaults (OPENSHELL_DEFAULT_*_PATHS in its OpenShell driver):
+# they cover every baseline path, and the runtime needs /app.
+filesystem = installation["drivers"]["sandbox"]["configuration"]["policy"]["filesystem"]
+filesystem["readOnly"] = sorted({*filesystem.get("readOnly", []), "/bin", "/usr", "/lib", "/proc",
+                                 "/dev/urandom", "/etc", "/var/log", "/app", "/opt/devtools"})
+filesystem["readWrite"] = sorted({*filesystem.get("readWrite", []), "/tmp", "/dev/null"})
 compute = installation["drivers"]["compute"]["configuration"]
 compute["network"]["providerHarness"]["namespace"] = gateway_namespace
 compute["runtime"]["nodeSelector"] = {"oce-role": "control"}
-sandbox = installation["drivers"]["sandbox"]["configuration"]
-sandbox["gateway"] = gateway_scope(sandbox["gateway"])
-sandbox["gateway"]["operatorNamespaceLabels"] = {"hypershell.io/gateway": gateway_namespace}
-# Tenant resources must use the ServiceAccount selected by HyperShell's chart.
-for resource in sandbox["gateway"]["operatorWorkspaceResources"]:
-    if resource["kind"] == "ServiceAccount" and resource["metadata"]["name"] == "openshell-sandbox":
-        resource["metadata"]["name"] = sandbox_account
 write("installation.json", installation)
 values = render("values.jq", {
     "cluster": "hypershell-oce", "controller": images["controller"],
@@ -99,6 +94,7 @@ values = render("values.jq", {
     "apiCidrs": [ip + "/32" for ip in [api["spec"]["clusterIP"], *api_addresses]],
 })
 values["cluster"]["port"] = next(iter(api_ports))
+values["backend"]["openshell"] = {"oidcSecretName": "occ-openshell-oidc", "caSecretName": "occ-openshell-ca"}
 write("values.json", values)
 controller_selector = {
     "matchLabels": {"app.kubernetes.io/name": "openclaw-enterprise", "app.kubernetes.io/instance": "oce"},
@@ -113,6 +109,9 @@ write("management-policy.json", {
             {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": gateway_namespace}},
              "podSelector": {"matchLabels": service["spec"]["selector"]}},
         ], "ports": [{"protocol": "TCP", "port": 8080}],
+    }, {
+        "to": [{"ipBlock": {"cidr": keycloak_address + "/32"}}],
+        "ports": [{"protocol": "TCP", "port": token_url.port or 443}],
     }]},
 })
 write("gateway-ingress.json", {

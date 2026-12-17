@@ -3,6 +3,7 @@ import { SDKAPIError } from "@openshift-online/hypershell-sdk";
 
 import {
   PlatformPolicyOperationError,
+  platformPolicyGatewaySearchMaxLength,
   type PlatformPolicy,
   type PlatformPolicyControlPlane,
   type PlatformPolicyDiagnostic,
@@ -268,12 +269,9 @@ function testRequestBody(request: PlatformPolicyTestRequest) {
   return body;
 }
 
-/**
- * Longest gateway search text the adapter sends. With quote doubling and
- * percent-encoding of multi-byte characters the search stays well inside the
- * 2 KiB URL bound for every input (UIS-PERF-02 rule 1).
- */
-export const policyGatewaySearchMaxLength = 50;
+/** Longest gateway search text the adapter sends (UIS-PERF-02 rule 1). */
+export const policyGatewaySearchMaxLength =
+  platformPolicyGatewaySearchMaxLength;
 
 const conditionSearchValue = {
   applied: "Applied",
@@ -408,6 +406,7 @@ export function createPlatformPolicyControlPlaneAdapter(
               : "would_add_defaults",
           );
         }
+        query.set("orderBy", `occurred_at ${request.order ?? "desc"}`);
         const record = asRecord(
           await transport(context).request(
             "GET",

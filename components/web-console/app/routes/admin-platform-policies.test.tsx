@@ -1,10 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { gatewayEffectivePoliciesQueryKey } from "@openshift-online/hypershell-gateway-management-ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { IntlProvider } from "react-intl";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PlatformPolicyOperationError } from "../application/platform-policies/platform-policy-types";
 import {
@@ -13,6 +13,7 @@ import {
   baselineGatewaysPage,
   baselinePolicy,
   globalEnforcementImpact,
+  manyPlatformPolicies,
   platformPolicies,
   platformPolicySettings,
 } from "../features/platform-policies/fixtures/platform-policy-fixtures";
@@ -47,7 +48,7 @@ vi.mock("../composition/session-composition", () => ({
   sessionGateway: { getSession },
 }));
 
-function renderRoute(path: string) {
+function renderRoute(entry: string | { pathname: string; state: unknown }) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -59,7 +60,7 @@ function renderRoute(path: string) {
         path: "/admin/platform-policies/:policyId",
       },
     ],
-    { initialEntries: [path] },
+    { initialEntries: [entry] },
   );
   render(
     <IntlProvider locale="en" messages={englishMessages}>
@@ -70,6 +71,20 @@ function renderRoute(path: string) {
   );
   return { queryClient, router };
 }
+
+/** Deletes the baseline policy from its detail view. */
+async function deleteBaselinePolicy() {
+  await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
+  await userEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Delete",
+    }),
+  );
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -96,23 +111,65 @@ beforeEach(() => {
 });
 
 describe("platform policy admin routes", () => {
-  // Verifies: WEB-PADM-01
-  it("renders the not-authorized state, not policy data, without the role", async () => {
+  // Verifies: WEB-PADM-01, WEB-AUTH-05.05
+  it("renders the No role state, not policy data, without the role", async () => {
     operations.checkAccess.mockResolvedValue("denied");
     renderRoute("/admin/platform-policies");
 
     expect(
-      await screen.findByText("You do not have access to platform policies"),
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "You don't have access to platform policies",
+      }),
     ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Ask a platform administrator for the platform-policy:admin role.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Go to gateways" }).getAttribute("href"),
+    ).toBe("/gateways");
     expect(operations.listPolicies).not.toHaveBeenCalled();
     expect(screen.queryByText("sandbox-resource-baseline")).toBeNull();
   });
 
-  it("offers a retry when the access check fails", async () => {
+  // Verifies: WEB-PADM-01, WEB-AUTH-05.04
+  it("renders the Signed out state without checking access when signed out", async () => {
+    getSession.mockResolvedValue({
+      authEnabled: true,
+      authenticated: false,
+      roles: [],
+    });
+    renderRoute("/admin/platform-policies");
+
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Log in to view platform policies",
+      }),
+    ).toBeTruthy();
+    const returnTo = encodeURIComponent("/admin/platform-policies");
+    expect(
+      screen.getByRole("link", { name: "Log in" }).getAttribute("href"),
+    ).toBe(`/auth/login?return_to=${returnTo}`);
+    expect(operations.checkAccess).not.toHaveBeenCalled();
+    expect(operations.listPolicies).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-AUTH-05.03
+  it("offers Try again when the access check fails", async () => {
     operations.checkAccess.mockRejectedValueOnce(
       new PlatformPolicyOperationError("unavailable"),
     );
     renderRoute("/admin/platform-policies");
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Couldn't check your access",
+      }),
+    ).toBeTruthy();
+    expect(operations.listPolicies).not.toHaveBeenCalled();
     await userEvent.click(
       await screen.findByRole("button", { name: "Try again" }),
     );
@@ -130,7 +187,7 @@ describe("platform policy admin routes", () => {
     queryClient.setQueryData(gatewayEffectivePoliciesQueryKey("gw-1"), {});
 
     await userEvent.click(
-      await screen.findByRole("button", { name: "Switch to Enforced..." }),
+      await screen.findByRole("button", { name: "Switch to Enforced" }),
     );
     expect(operations.setGlobalMode).not.toHaveBeenCalled();
     const dialog = screen.getByRole("dialog");
@@ -159,7 +216,7 @@ describe("platform policy admin routes", () => {
       expect(operations.getEnforcementImpact).toHaveBeenCalledTimes(2);
     });
     expect(
-      await screen.findByRole("button", { name: "Switch to Audit only..." }),
+      await screen.findByRole("button", { name: "Switch to Audit only" }),
     ).toBeTruthy();
     expect(
       queryClient.getQueryState(gatewayEffectivePoliciesQueryKey("gw-1"))
@@ -191,7 +248,9 @@ describe("platform policy admin routes", () => {
     );
 
     expect(
-      await screen.findByText("You are not allowed to make this change"),
+      await screen.findByText(
+        "You don't have permission to change platform policies",
+      ),
     ).toBeTruthy();
     expect(operations.updatePolicy).toHaveBeenCalledTimes(1);
     expect(operations.updatePolicy).toHaveBeenCalledWith("policy-baseline", {
@@ -209,7 +268,7 @@ describe("platform policy admin routes", () => {
     );
     await userEvent.click(
       within(screen.getByRole("dialog")).getByRole("button", {
-        name: "Delete policy",
+        name: "Delete",
       }),
     );
     expect(
@@ -226,7 +285,7 @@ describe("platform policy admin routes", () => {
     );
     await userEvent.click(
       within(screen.getByRole("dialog")).getByRole("button", {
-        name: "Delete policy",
+        name: "Delete",
       }),
     );
     await waitFor(() => {
@@ -235,6 +294,7 @@ describe("platform policy admin routes", () => {
     expect(operations.deletePolicy).toHaveBeenCalledWith("policy-baseline");
   });
 
+  // Verifies: WEB-PADM-04.05, WEB-DATA-05.04
   it("keeps detail tabs and findings filters in the URL", async () => {
     const { router } = renderRoute(
       "/admin/platform-policies/policy-baseline?tab=findings",
@@ -243,21 +303,258 @@ describe("platform policy admin routes", () => {
       await screen.findByRole("button", { name: "Would add defaults" }),
     );
     await waitFor(() => {
-      expect(router.state.location.search).toContain(
-        "outcome=would-add-defaults",
+      expect(router.state.location.search).toBe(
+        "?tab=findings&findings-outcome=would-add-defaults",
       );
     });
-    expect(operations.listFindings).toHaveBeenLastCalledWith(
-      "policy-baseline",
-      { outcome: "would-add-defaults", page: 1, size: 20 },
-      expect.anything(),
-    );
+    expect(router.state.historyAction).toBe("REPLACE");
+    await waitFor(() => {
+      expect(operations.listFindings).toHaveBeenLastCalledWith(
+        "policy-baseline",
+        { order: "desc", outcome: "would-add-defaults", page: 1, size: 20 },
+        expect.anything(),
+      );
+    });
     await userEvent.click(screen.getByRole("tab", { name: "Gateways" }));
     await waitFor(() => {
-      expect(router.state.location.search).toContain("tab=gateways");
+      expect(router.state.location.search).toBe(
+        "?tab=gateways&findings-outcome=would-add-defaults",
+      );
+    });
+    expect(router.state.historyAction).toBe("PUSH");
+
+    await act(async () => {
+      await router.navigate(-1);
+    });
+
+    expect(router.state.location.search).toBe(
+      "?tab=findings&findings-outcome=would-add-defaults",
+    );
+    expect(
+      await screen.findByRole("grid", {
+        name: "Audit findings for this policy",
+      }),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-PADM-04.04
+  it("orders the findings by time from the URL and pushes a sort change", async () => {
+    const { router } = renderRoute(
+      "/admin/platform-policies/policy-baseline?tab=findings&findings-order=asc",
+    );
+    await screen.findByRole("grid", { name: "Audit findings for this policy" });
+    expect(operations.listFindings).toHaveBeenLastCalledWith(
+      "policy-baseline",
+      { order: "asc", page: 1, size: 20 },
+      expect.anything(),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Time" }));
+
+    await waitFor(() => {
+      expect(router.state.location.search).toBe("?tab=findings");
+    });
+    expect(router.state.historyAction).toBe("PUSH");
+    await waitFor(() => {
+      expect(operations.listFindings).toHaveBeenLastCalledWith(
+        "policy-baseline",
+        { order: "desc", page: 1, size: 20 },
+        expect.anything(),
+      );
     });
   });
 
+  // Verifies: WEB-PADM-04.05, WEB-DATA-05.04
+  it("pushes a Gateways tab page and replaces a Gateways tab search", async () => {
+    operations.listPolicyGateways.mockResolvedValue({
+      ...baselineGatewaysPage(),
+      total: 45,
+    });
+    const { router } = renderRoute(
+      "/admin/platform-policies/policy-baseline?tab=gateways",
+    );
+    await screen.findByRole("link", { name: "payments-gateway" });
+    const [nextPage] = screen.getAllByRole("button", {
+      name: "Go to next page",
+    });
+    expect(nextPage).toBeDefined();
+    await userEvent.click(nextPage as Element);
+
+    await waitFor(() => {
+      expect(router.state.location.search).toBe(
+        "?tab=gateways&gateways-page=2",
+      );
+    });
+    expect(router.state.historyAction).toBe("PUSH");
+    await waitFor(() => {
+      expect(operations.listPolicyGateways).toHaveBeenLastCalledWith(
+        "policy-baseline",
+        expect.objectContaining({ page: 2 }),
+        expect.anything(),
+      );
+    });
+
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    expect(router.state.location.search).toBe("?tab=gateways");
+
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Search gateways by name or ID" }),
+      "pay",
+    );
+    await waitFor(() => {
+      expect(router.state.location.search).toBe(
+        "?tab=gateways&gateways-search=pay",
+      );
+    });
+    expect(router.state.historyAction).toBe("REPLACE");
+  });
+
+  // Verifies: WEB-PADM-04.06
+  it("replaces a Gateways tab page past the end with the last page", async () => {
+    const items = baselineGatewaysPage().items;
+    operations.listPolicyGateways.mockImplementation(
+      (_policyId: string, request: { page: number; size: number }) =>
+        Promise.resolve({
+          items: request.page > 3 ? [] : items,
+          page: request.page,
+          size: request.size,
+          total: 45,
+        }),
+    );
+    const { router } = renderRoute(
+      "/admin/platform-policies/policy-baseline?tab=gateways&gateways-page=40",
+    );
+
+    await waitFor(() => {
+      expect(router.state.location.search).toBe(
+        "?tab=gateways&gateways-page=3",
+      );
+    });
+    expect(router.state.historyAction).toBe("REPLACE");
+    expect(
+      await screen.findByRole("link", { name: "payments-gateway" }),
+    ).toBeTruthy();
+    expect(operations.listPolicyGateways).toHaveBeenLastCalledWith(
+      "policy-baseline",
+      expect.objectContaining({ page: 3 }),
+      expect.anything(),
+    );
+  });
+
+  // Verifies: WEB-PADM-04.06
+  it("replaces an Audit findings tab page past the end with the last page", async () => {
+    operations.listFindings.mockImplementation(
+      (_policyId: string, request: { page: number; size: number }) =>
+        Promise.resolve({
+          items: request.page > 1 ? [] : baselineFindings,
+          page: request.page,
+          size: request.size,
+          total: 12,
+        }),
+    );
+    const { router } = renderRoute(
+      "/admin/platform-policies/policy-baseline?tab=findings&findings-page=5",
+    );
+
+    await waitFor(() => {
+      expect(router.state.location.search).toBe("?tab=findings");
+    });
+    expect(router.state.historyAction).toBe("REPLACE");
+    expect(await screen.findByText("lin.chen")).toBeTruthy();
+  });
+
+  // Verifies: WEB-PADM-14.01
+  it("shows a Policy deleted toast on the list after a delete", async () => {
+    operations.deletePolicy.mockResolvedValue(undefined);
+    const { router } = renderRoute("/admin/platform-policies/policy-baseline");
+    await deleteBaselinePolicy();
+
+    const toastTitle = await screen.findByText(
+      "Policy sandbox-resource-baseline deleted",
+    );
+    expect(router.state.location.pathname).toBe("/admin/platform-policies");
+    expect(router.state.location.state).toEqual({
+      deletedPolicyName: "sandbox-resource-baseline",
+    });
+    expect(toastTitle.closest('[aria-live="polite"]')).not.toBeNull();
+    const closeButton = screen.getByRole("button", {
+      name: "Close notification",
+    });
+    expect(toastTitle.contains(document.activeElement)).toBe(false);
+    expect(document.activeElement).not.toBe(closeButton);
+    expect(operations.deletePolicy).toHaveBeenCalledWith("policy-baseline");
+  });
+
+  // Verifies: WEB-PADM-14.02
+  it("clears the delete result from navigation state when the toast closes", async () => {
+    operations.deletePolicy.mockResolvedValue(undefined);
+    const { router } = renderRoute("/admin/platform-policies/policy-baseline");
+    await deleteBaselinePolicy();
+    await screen.findByText("Policy sandbox-resource-baseline deleted");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Close notification" }),
+    );
+
+    await waitFor(() => {
+      expect(router.state.location.state).toBeNull();
+    });
+    expect(router.state.location.pathname).toBe("/admin/platform-policies");
+    expect(
+      screen.queryByText("Policy sandbox-resource-baseline deleted"),
+    ).toBeNull();
+  });
+
+  // Verifies: WEB-PADM-14.02
+  it("clears the delete result from navigation state when the toast times out", async () => {
+    vi.useFakeTimers({
+      shouldAdvanceTime: true,
+      toFake: ["setTimeout", "clearTimeout"],
+    });
+    const { router } = renderRoute({
+      pathname: "/admin/platform-policies",
+      state: { deletedPolicyName: "sandbox-resource-baseline" },
+    });
+    expect(
+      await screen.findByText("Policy sandbox-resource-baseline deleted"),
+    ).toBeTruthy();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+
+    await waitFor(() => {
+      expect(router.state.location.state).toBeNull();
+    });
+    expect(
+      screen.queryByText("Policy sandbox-resource-baseline deleted"),
+    ).toBeNull();
+  });
+
+  // Verifies: WEB-PADM-14.03
+  it("stays on the detail view without a toast when a delete is denied", async () => {
+    operations.deletePolicy.mockRejectedValue(
+      new PlatformPolicyOperationError("denied"),
+    );
+    const { router } = renderRoute("/admin/platform-policies/policy-baseline");
+    await deleteBaselinePolicy();
+
+    expect(
+      await screen.findByText(
+        "You don't have permission to change platform policies",
+      ),
+    ).toBeTruthy();
+    expect(router.state.location.pathname).toBe(
+      "/admin/platform-policies/policy-baseline",
+    );
+    expect(
+      screen.queryByText("Policy sandbox-resource-baseline deleted"),
+    ).toBeNull();
+  });
+
+  // Verifies: WEB-PADM-02.03
   it("filters the list through the URL", async () => {
     const { router } = renderRoute("/admin/platform-policies");
     await userEvent.type(
@@ -265,10 +562,62 @@ describe("platform policy admin routes", () => {
       "gpu",
     );
     await waitFor(() => {
-      expect(router.state.location.search).toContain("q=gpu");
+      expect(router.state.location.search).toBe("?q=gpu");
     });
+    expect(router.state.historyAction).toBe("REPLACE");
     expect(
       screen.queryByRole("link", { name: "sandbox-resource-baseline" }),
     ).toBeNull();
+    expect(operations.listPolicies).toHaveBeenCalledTimes(1);
+  });
+
+  // Verifies: WEB-PADM-02.03, WEB-PADM-02.04
+  it("sorts and pages the list in the browser and pushes each change", async () => {
+    operations.listPolicies.mockResolvedValue(manyPlatformPolicies(25, 5));
+    const { router } = renderRoute("/admin/platform-policies?size=10");
+    const table = await screen.findByRole("grid", {
+      name: "Platform policies",
+    });
+    expect(within(table).getByRole("link", { name: "policy-10" })).toBeTruthy();
+
+    await userEvent.click(
+      within(table).getByRole("button", {
+        name: "Would reject, last 24 hours",
+      }),
+    );
+    await waitFor(() => {
+      expect(router.state.location.search).toBe("?size=10&sort=would_reject");
+    });
+    expect(router.state.historyAction).toBe("PUSH");
+
+    const [nextPage] = screen.getAllByRole("button", {
+      name: "Go to next page",
+    });
+    expect(nextPage).toBeDefined();
+    await userEvent.click(nextPage as Element);
+    await waitFor(() => {
+      expect(router.state.location.search).toBe(
+        "?size=10&sort=would_reject&page=2",
+      );
+    });
+    expect(router.state.historyAction).toBe("PUSH");
+
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    expect(router.state.location.search).toBe("?size=10&sort=would_reject");
+    expect(operations.listPolicies).toHaveBeenCalledTimes(1);
+  });
+
+  // Verifies: WEB-PADM-02.03
+  it("replaces a list page past the end with the last page", async () => {
+    operations.listPolicies.mockResolvedValue(manyPlatformPolicies(25, 5));
+    const { router } = renderRoute("/admin/platform-policies?size=10&page=9");
+
+    await waitFor(() => {
+      expect(router.state.location.search).toBe("?size=10&page=3");
+    });
+    expect(router.state.historyAction).toBe("REPLACE");
+    expect(await screen.findByRole("link", { name: "policy-25" })).toBeTruthy();
   });
 });

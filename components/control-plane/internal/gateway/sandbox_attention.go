@@ -16,14 +16,19 @@ const (
 // Active means the corresponding agent sandbox pod is Pending or Running.
 // ShutdownTime / LastActivityTime come from the Sandbox CR when observed;
 // CreationTime is the Sandbox creation timestamp, or the pod's when no Sandbox
-// object is available.
+// object is available. GatewayNamespace is the owning gateway namespace
+// resolved by the sandbox ownership rule (OSG-SBX-08); OrphanedWorkspace marks
+// a sandbox in an orphaned workspace namespace, which is outside the sandbox
+// population and always orphaned (OBS-SBXA-01).
 type SandboxObservation struct {
-	Namespace        string
-	Name             string
-	Active           bool
-	ShutdownTime     *time.Time
-	LastActivityTime *time.Time
-	CreationTime     time.Time
+	Namespace         string
+	GatewayNamespace  string
+	OrphanedWorkspace bool
+	Name              string
+	Active            bool
+	ShutdownTime      *time.Time
+	LastActivityTime  *time.Time
+	CreationTime      time.Time
 }
 
 // AttentionCounts is the fleet (or cluster-local) tally of attention buckets.
@@ -33,9 +38,21 @@ type AttentionCounts struct {
 	Idle     int
 }
 
+// owner returns the owning gateway namespace of the observation. An observation
+// built without ownership resolution is attributed to its own namespace, which
+// is the owner for a sandbox in a gateway namespace.
+func (o *SandboxObservation) owner() string {
+	if o.GatewayNamespace != "" {
+		return o.GatewayNamespace
+	}
+	return o.Namespace
+}
+
 // ClassifyAttentionCounts derives orphaned, expiring-soon, and idle counts from
 // sandbox observations. liveGatewayNamespaces is the set of namespaces backed by
-// a live HyperShell Gateway. Non-active observations are ignored. Idle and
+// a live HyperShell Gateway; a sandbox is orphaned when its owning gateway
+// namespace is not in that set or it is in an orphaned workspace namespace
+// (OBS-SBXA-01). Non-active observations are ignored. Idle and
 // orphaned are mutually exclusive; orphaned+expiring and idle+expiring may overlap.
 func ClassifyAttentionCounts(
 	now time.Time,
@@ -51,8 +68,8 @@ func ClassifyAttentionCounts(
 			continue
 		}
 
-		_, hasGateway := liveGatewayNamespaces[obs.Namespace]
-		orphaned := !hasGateway
+		_, hasGateway := liveGatewayNamespaces[obs.owner()]
+		orphaned := obs.OrphanedWorkspace || !hasGateway
 		if orphaned {
 			counts.Orphaned++
 		}

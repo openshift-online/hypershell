@@ -1,33 +1,31 @@
 import { defineMessages } from "react-intl";
 
+/** Route permission gate values of the platform policy routes (WEB-PADM-01). */
 export const platformPolicyAccessMessages = defineMessages({
-  checkingAccess: {
-    id: "app.platformPolicies.access.checking",
-    defaultMessage: "Checking access",
+  area: {
+    id: "app.platformPolicies.access.area",
+    defaultMessage: "platform policies",
     description:
-      "Accessible label while the console checks platform policy admin access.",
+      "Area name in the access gate sentences of the platform policy routes, as in 'You don't have access to platform policies'.",
   },
-  notAuthorizedTitle: {
-    id: "app.platformPolicies.access.notAuthorizedTitle",
-    defaultMessage: "You do not have access to platform policies",
-    description:
-      "Title of the not-authorized state on a platform policy admin route.",
-  },
-  notAuthorizedBody: {
-    id: "app.platformPolicies.access.notAuthorizedBody",
+  signedOutBody: {
+    id: "app.platformPolicies.access.signedOutBody",
     defaultMessage:
-      "Platform policies are managed by platform policy administrators. Ask a platform administrator for the platform-policy:admin role.",
+      "Platform policies are available to platform administrators.",
     description:
-      "Body of the not-authorized state on a platform policy admin route.",
+      "Shown to a signed-out user on a platform policy route, before the Log in action.",
   },
-  accessErrorTitle: {
-    id: "app.platformPolicies.access.errorTitle",
-    defaultMessage: "Could not check your access",
-    description: "Title when the access check failed for another reason.",
+  noRoleBody: {
+    id: "app.platformPolicies.access.noRoleBody",
+    defaultMessage:
+      "Ask a platform administrator for the platform-policy:admin role.",
+    description:
+      "Shown to a signed-in user without platform policy access on a platform policy route.",
   },
-  retry: {
-    id: "app.platformPolicies.access.retry",
-    defaultMessage: "Try again",
-    description: "Button that retries the access check.",
+  goToGateways: {
+    id: "app.platformPolicies.access.goToGateways",
+    defaultMessage: "Go to gateways",
+    description:
+      "Link from the platform policy access gate to the gateway list.",
   },
 });

@@ -25,6 +25,7 @@ const { operations } = vi.hoisted(() => ({
     disablePlatformServiceAccount: vi.fn(),
     enablePlatformServiceAccount: vi.fn(),
     getPlatformServiceAccount: vi.fn(),
+    getPlatformServiceAccountRepositoryLinkContext: vi.fn(),
     listPlatformServiceAccountGateways: vi.fn(),
     listPlatformServiceAccountOwners: vi.fn(),
     listPlatformServiceAccounts: vi.fn(),
@@ -50,6 +51,7 @@ function account(
     createdAt: "2026-11-02T10:00:00Z",
     createdByUserId: "user-a",
     description: "Fleet automation",
+    federatedCredentials: [],
     id: "psa-1",
     name: "fleet-bot",
     owners: [],
@@ -154,7 +156,9 @@ describe("create", () => {
     await submitCreate();
 
     expect(
-      await screen.findByRole("heading", { name: "release-bot was created" }),
+      await screen.findByRole("heading", {
+        name: "Platform service account release-bot created",
+      }),
     ).toBeTruthy();
     expect(operations.createPlatformServiceAccount).toHaveBeenCalledWith({
       costCenter: "cc-2000",
@@ -306,7 +310,9 @@ describe("edit, regenerate, and disable", () => {
       "psa-1",
       { costCenter: "" },
     );
-    expect(await screen.findByText("fleet-bot was updated")).toBeTruthy();
+    expect(
+      await screen.findByText("Platform service account fleet-bot updated"),
+    ).toBeTruthy();
   });
 
   it("warns before regenerate and shows the new secret", async () => {
@@ -330,6 +336,13 @@ describe("edit, regenerate, and disable", () => {
     expect(
       screen.getByText(/The previous secret has stopped working/u),
     ).toBeTruthy();
+    // Verifies: WEB-PSA-11.05
+    expect(
+      screen.getByRole("button", { name: "Copy client ID for fleet-bot" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("textbox", { name: "Client ID for fleet-bot" }),
+    ).toHaveProperty("value", "client-psa-1");
   });
 
   it("explains a 404 on regenerate", async () => {
@@ -350,7 +363,7 @@ describe("edit, regenerate, and disable", () => {
   });
 
   it.each([
-    ["applied", "fleet-bot is disabled"],
+    ["applied", "Platform service account fleet-bot disabled"],
     ["accepted", "Disabling fleet-bot was accepted"],
   ] as const)("reports a disable that is %s", async (outcome, text) => {
     operations.disablePlatformServiceAccount.mockResolvedValue({
@@ -457,7 +470,9 @@ describe("delete", () => {
     );
 
     expect(
-      await screen.findByText("nightly-eval-runner was deleted"),
+      await screen.findByText(
+        "Platform service account nightly-eval-runner deleted",
+      ),
     ).toBeTruthy();
     expect(onClose).toHaveBeenCalledWith("deleted");
   });
@@ -489,7 +504,7 @@ describe("delete", () => {
     );
 
     expect(
-      await screen.findByText("release-pipeline cannot be deleted yet"),
+      await screen.findByText("release-pipeline can't be deleted yet"),
     ).toBeTruthy();
     expect(screen.getByText("gw-team")).toBeTruthy();
     expect(screen.getByText("gw-9")).toBeTruthy();
@@ -523,9 +538,7 @@ describe("delete", () => {
     renderDialogs({ account: account(), kind: "delete" });
 
     expect(
-      await screen.findByText(
-        "The gateways of this account could not be checked",
-      ),
+      await screen.findByText("Couldn't check the gateways of this account"),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
     operations.listPlatformServiceAccountGateways.mockResolvedValue(
@@ -534,5 +547,144 @@ describe("delete", () => {
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
 
     expect(await screen.findByRole("button", { name: "Delete" })).toBeTruthy();
+  });
+});
+
+describe("repository-managed accounts", () => {
+  const repositoryAccount = account({
+    federatedCredentials: [
+      {
+        name: "fullsend-main",
+        provider: "github-actions",
+        subject: [{ key: "repository", value: "openshift-online/hypershell" }],
+      },
+    ],
+    name: "fullsend-hosted",
+    repositoryId: "repo-1",
+    repositoryUrl: "https://github.com/openshift-online/hypershell",
+  });
+
+  function managedRefusal() {
+    return new PlatformServiceAccountOperationError("conflicted", {
+      code: "service_account_managed_by_repository",
+      statusCode: 409,
+    });
+  }
+
+  // Verifies: WEB-PSA-25.07, WEB-PSA-14
+  it("uses the repository content in the Disable modal", async () => {
+    operations.disablePlatformServiceAccount.mockResolvedValue({
+      account: repositoryAccount,
+      outcome: "applied",
+    });
+    renderDialogs({ account: repositoryAccount, kind: "disable" });
+
+    const modal = screen.getByRole("dialog");
+    expect(
+      within(modal).getByText(
+        /CI runs of the declaring repository get no new tokens for it/u,
+      ),
+    ).toBeTruthy();
+    expect(
+      within(modal).getByText(
+        /Its owners, gateway access, and federated credentials stay unchanged/u,
+      ),
+    ).toBeTruthy();
+    expect(
+      within(modal).getByText(/The repository import doesn't enable it again/u),
+    ).toBeTruthy();
+    expect(modal.textContent).not.toMatch(/secret/u);
+    await userEvent.click(
+      within(modal).getByRole("button", { name: "Disable" }),
+    );
+    expect(
+      await screen.findByText(
+        "Platform service account fullsend-hosted disabled",
+      ),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-PSA-25.06, WEB-PSA-14
+  it("keeps the client secret statement for a REST-created account", () => {
+    renderDialogs({ account: account(), kind: "disable" });
+
+    expect(screen.getByText(/client secret stay unchanged/u)).toBeTruthy();
+    expect(screen.queryByText(/federated credentials/u)).toBeNull();
+  });
+
+  // Verifies: WEB-PSA-25.05
+  it("explains a managed refusal of an edit and refreshes the account", async () => {
+    operations.updatePlatformServiceAccount.mockRejectedValue(managedRefusal());
+    const { onClose, queryClient } = renderDialogs({
+      account: account(),
+      kind: "edit",
+    });
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Description" }),
+      " updated",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(
+      await screen.findByText(
+        /This account is managed by its repository, so this change isn't allowed here/u,
+      ),
+    ).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(invalidate).toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-PSA-25.05
+  it("explains a managed refusal of a delete", async () => {
+    operations.listPlatformServiceAccountGateways.mockResolvedValue(
+      gatewayPage([], 0, 0),
+    );
+    operations.deletePlatformServiceAccount.mockRejectedValue(managedRefusal());
+    const { onClose, queryClient } = renderDialogs({
+      account: account(),
+      kind: "delete",
+    });
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Delete" }),
+    );
+
+    expect(
+      await screen.findByText(/This account is managed by its repository/u),
+    ).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(invalidate).toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-PSA-25
+  it("explains a federation-only refusal of a regenerate", async () => {
+    operations.regeneratePlatformServiceAccountSecret.mockRejectedValue(
+      new PlatformServiceAccountOperationError("conflicted", {
+        code: "service_account_federation_only",
+        statusCode: 409,
+      }),
+    );
+    const { queryClient } = renderDialogs({
+      account: account(),
+      kind: "regenerate",
+    });
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Regenerate secret" }),
+    );
+
+    expect(
+      await screen.findByText(
+        "This account is managed by its repository and has no client secret. CI uses its federated credentials.",
+      ),
+    ).toBeTruthy();
+    expect(invalidate).toHaveBeenCalled();
+    expect(
+      screen.queryByRole("heading", { name: /New client secret/u }),
+    ).toBeNull();
   });
 });

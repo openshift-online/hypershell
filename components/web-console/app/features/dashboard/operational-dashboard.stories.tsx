@@ -114,6 +114,36 @@ const partialLoadDashboard = createDashboardOperations({
   },
 });
 
+// WEB-OPS-30.03: the gateway-metrics source failed, so Attention required
+// shows the metric-unavailable state with the gray unknown header icon.
+const attentionUnavailableDashboard = createDashboardOperations({
+  controlPlane: {
+    getOperationalMetrics: (context) => {
+      context.signal?.throwIfAborted();
+      return Promise.resolve({
+        failedSources: ["gateway-metrics"],
+        lastSuccessfulRefresh: new Date(),
+        metrics: mockOperationalDashboardMetrics.metrics.filter(
+          (metric) =>
+            metric.id !== "provisioned-gateways" &&
+            metric.id !== "provisioned-sandboxes",
+        ),
+      });
+    },
+    getAdoptionMetrics: (context) => {
+      context.signal?.throwIfAborted();
+      return Promise.resolve({
+        lastSuccessfulRefresh: new Date(),
+        metrics: [],
+      });
+    },
+    getReliabilityMetrics: (context) => {
+      context.signal?.throwIfAborted();
+      return Promise.resolve(stubReliabilityMetrics);
+    },
+  },
+});
+
 function ShellDashboardPreview() {
   return (
     <MemoryRouter initialEntries={["/"]}>
@@ -210,6 +240,19 @@ export const PartialLoadWarning: Story = {
 
     await canvas.findByText("Some dashboard metrics are unavailable");
     await expect(canvas.getByText("Usage summary")).toBeVisible();
+  },
+};
+
+export const AttentionUnavailable: Story = {
+  render: () => <DashboardPreview dashboard={attentionUnavailableDashboard} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await canvas.findByText("Some dashboard metrics are unavailable");
+    await expect(canvas.getAllByText("Attention required")[0]).toBeVisible();
+    await expect(
+      canvas.getAllByText("This metric couldn't be loaded.").length,
+    ).toBeGreaterThan(0);
   },
 };
 

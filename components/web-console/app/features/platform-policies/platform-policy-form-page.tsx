@@ -1003,9 +1003,10 @@ export function PlatformPolicyFormPage({
     saveBlocked = messages.saveBlockedFields;
   }
 
+  const unknownDefault = intl.formatMessage(messages.defaultUnknown);
   const defaultsValues = {
-    cpu: defaults.cpuRequest ?? "-",
-    memory: defaults.memoryRequest ?? "-",
+    cpu: defaults.cpuRequest ?? unknownDefault,
+    memory: defaults.memoryRequest ?? unknownDefault,
   };
   const statementCount = evaluation?.rendered.length ?? 0;
 

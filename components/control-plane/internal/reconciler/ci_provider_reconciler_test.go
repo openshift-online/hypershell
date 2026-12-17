@@ -34,14 +34,19 @@ func TestResolveIdpAlias(t *testing.T) {
 	})
 }
 
-// recordingCIProviderSvc counts UpdateCIProvider calls.
+// recordingCIProviderSvc counts UpdateCIProvider calls. A non-nil err is
+// returned by every UpdateCIProvider call.
 type recordingCIProviderSvc struct {
 	pb.CIProviderServiceClient
 	updates []*pb.UpdateCIProviderRequest
+	err     error
 }
 
 func (f *recordingCIProviderSvc) UpdateCIProvider(_ context.Context, req *pb.UpdateCIProviderRequest, _ ...grpc.CallOption) (*pb.UpdateCIProviderResponse, error) {
 	f.updates = append(f.updates, req)
+	if f.err != nil {
+		return nil, f.err
+	}
 	return &pb.UpdateCIProviderResponse{}, nil
 }
 

@@ -1,12 +1,18 @@
 import type { MetricsSource } from "./metrics-source.js";
 import { queryPrometheusInstantNumberAllowAbsent } from "./prometheus-instant-query.js";
+import {
+  controlPlanePerClusterMin,
+  controlPlanePerClusterTotal,
+} from "./promql-aggregation.js";
 
 export const oidcClientsSyncedPromql =
-  "sum(max by (hypershell_cluster_id) (oidc_client_synced))";
-export const oidcClientsExpectedPromql =
-  "sum(max by (hypershell_cluster_id) (oidc_client_expected))";
-export const oidcKeycloakConnectedPromql =
-  "min(max by (hypershell_cluster_id) (oidc_client_keycloak_connected))";
+  controlPlanePerClusterTotal("oidc_client_synced");
+export const oidcClientsExpectedPromql = controlPlanePerClusterTotal(
+  "oidc_client_expected",
+);
+export const oidcKeycloakConnectedPromql = controlPlanePerClusterMin(
+  "oidc_client_keycloak_connected",
+);
 
 export type KeycloakStatus = "connected" | "disconnected" | "unknown";
 

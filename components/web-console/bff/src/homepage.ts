@@ -1,5 +1,9 @@
 import { queryAuthorizedGatewayInventory } from "./authorized-gateway-metrics.js";
-import { queryGatewaySandboxes } from "./metrics-gateway-sandboxes.js";
+import {
+  type GatewaySandboxesCounts,
+  queryGatewaySandboxes,
+} from "./metrics-gateway-sandboxes.js";
+import type { ControlPlaneMetricsSettings } from "./metrics-source.js";
 
 const homepageListPageSize = 100;
 const clusterHeartbeatMaxAgeMs = 5 * 60 * 1000;
@@ -293,21 +297,47 @@ export async function queryHomepageSummary(
   };
 }
 
+/**
+ * WEB-HOME-07: the active-sandbox lifecycle buckets. Expiring, idle, and
+ * orphaned sandboxes are part of the active total, so `active` is the
+ * remainder and the bucket counts add up to the total, as the operational
+ * dashboard's Sandbox status donut computes them (WEB-OPS-16).
+ */
+export function sandboxLifecycleCounts(
+  sandboxes: GatewaySandboxesCounts,
+): Record<string, number> {
+  const lifecycle: Record<string, number> = {
+    ...(sandboxes.expiring_sandboxes !== undefined
+      ? { expiring: sandboxes.expiring_sandboxes }
+      : {}),
+    ...(sandboxes.idle_sandboxes !== undefined
+      ? { idle: sandboxes.idle_sandboxes }
+      : {}),
+    ...(sandboxes.orphaned_sandboxes !== undefined
+      ? { orphaned: sandboxes.orphaned_sandboxes }
+      : {}),
+  };
+  const lifecycleTotal = Object.values(lifecycle).reduce(
+    (sum, count) => sum + count,
+    0,
+  );
+
+  return {
+    active: Math.max(0, sandboxes.active_sandboxes - lifecycleTotal),
+    ...lifecycle,
+  };
+}
+
 export async function queryHomepagePlatformOverview(
   apiOrigin: string,
   accessToken: string | undefined,
   apiTimeoutMs: number,
-  prometheusUrl: string,
+  metrics: ControlPlaneMetricsSettings,
   prometheusTimeoutMs: number,
-  prometheusNamespace?: string,
 ): Promise<HomepagePlatformOverview> {
   const [gateways, sandboxes, clusters] = await Promise.allSettled([
     queryAuthorizedGatewayInventory(apiOrigin, accessToken, apiTimeoutMs),
-    queryGatewaySandboxes(
-      prometheusUrl,
-      prometheusTimeoutMs,
-      prometheusNamespace,
-    ),
+    queryGatewaySandboxes(metrics, prometheusTimeoutMs),
     queryClusterAvailability(apiOrigin, accessToken, apiTimeoutMs),
   ]);
 
@@ -326,18 +356,7 @@ export async function queryHomepagePlatformOverview(
       sandboxes.status === "fulfilled"
         ? {
             available: true,
-            counts: {
-              active: sandboxes.value.active_sandboxes,
-              ...(sandboxes.value.expiring_sandboxes !== undefined
-                ? { expiring: sandboxes.value.expiring_sandboxes }
-                : {}),
-              ...(sandboxes.value.idle_sandboxes !== undefined
-                ? { idle: sandboxes.value.idle_sandboxes }
-                : {}),
-              ...(sandboxes.value.orphaned_sandboxes !== undefined
-                ? { orphaned: sandboxes.value.orphaned_sandboxes }
-                : {}),
-            },
+            counts: sandboxLifecycleCounts(sandboxes.value),
             total: sandboxes.value.active_sandboxes,
           }
         : { available: false },

@@ -1,6 +1,7 @@
 package ciTrusts
 
 import (
+	"math"
 	"net/http"
 	"strings"
 
@@ -90,8 +91,15 @@ func (h *ciTrustHandler) List(w http.ResponseWriter, r *http.Request) {
 				Total: &totalVal,
 				Items: []openapi.CITrust{},
 			}
-			for _, item := range items {
-				list.Items = append(list.Items, PresentCITrust(&item))
+			ptrs := make([]*CITrust, len(items))
+			for i := range items {
+				ptrs[i] = &items[i]
+			}
+			if svcErr := h.service.Annotate(ctx, ptrs...); svcErr != nil {
+				return nil, svcErr
+			}
+			for i := range items {
+				list.Items = append(list.Items, PresentCITrust(&items[i]))
 			}
 			if listArgs.Fields != nil {
 				filteredItems, err := presenters.SliceFilter(listArgs.Fields, list.Items)
@@ -161,10 +169,16 @@ func (h *ciTrustHandler) Patch(w http.ResponseWriter, r *http.Request) {
 				return nil, err
 			}
 			// Tenancy: the caller must manage the gateway the trust references
-			// before any mutation. gateway_id is not patchable, so the check on the
+			// before any mutation, and before the body is judged, so a caller
+			// who may not manage the trust learns nothing from a 400. gateway_id is not patchable, so the check on the
 			// stored record covers the whole update (SEC-RBAC-22).
 			if svcErr := h.authorizer.authorizeManageExisting(ctx, found.GatewayID); svcErr != nil {
 				return nil, svcErr
+			}
+			// No REST value removes a stored event list: JSON null is refused
+			// with 400 and nothing changes (PLAT-DATA-25).
+			if patch.EventsNull {
+				return nil, errors.Validation("subject.events: null is not allowed; send a list of event names, or omit the key to keep the stored list")
 			}
 			// Snapshot the derived find-by-name key from the pre-patch identity so
 			// a patch that mutates a DeriveName input (role) re-derives the name,
@@ -194,6 +208,12 @@ func (h *ciTrustHandler) Patch(w http.ResponseWriter, r *http.Request) {
 			if patch.SubjectWorkflowRef != nil {
 				found.SubjectWorkflowRef = patch.SubjectWorkflowRef
 			}
+			// A list replaces the stored event list; an omitted key keeps it
+			// (PLAT-DATA-25). JSON null was refused above.
+			if patch.SubjectEvents != nil {
+				found.SubjectEvents = patch.SubjectEvents
+			}
+			applyPatchSubject(found, patch.Subject)
 			if patch.Role != nil {
 				found.Role = *patch.Role
 			}
@@ -231,4 +251,89 @@ func (h *ciTrustHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 	handlers.HandleDelete(w, r, cfg, http.StatusNoContent)
+}
+
+// applyPatchSubject applies the nested subject of a REST PATCH: a set key
+// replaces the stored value, and an omitted key keeps it (PLAT-DATA-25).
+func applyPatchSubject(found *CITrust, subject *CITrustPatchSubject) {
+	if subject == nil {
+		return
+	}
+	if subject.Repository != nil {
+		found.SubjectRepository = subject.Repository
+	}
+	if subject.ProjectPath != nil {
+		found.SubjectProjectPath = subject.ProjectPath
+	}
+	if subject.Ref != nil {
+		found.SubjectRef = subject.Ref
+	}
+	if subject.Environment != nil {
+		found.SubjectEnvironment = subject.Environment
+	}
+	if subject.RefProtected != nil {
+		found.SubjectRefProtected = subject.RefProtected
+	}
+	if subject.WorkflowRef != nil {
+		found.SubjectWorkflowRef = subject.WorkflowRef
+	}
+	if subject.Events != nil {
+		found.SubjectEvents = subject.Events
+	}
+}
+
+// ciTrustRoles are the roles a CITrust may grant, in the order of the CI
+// trust options (PLAT-CITR-03, PLAT-CITR-27).
+var ciTrustRoles = []string{"openshell-user", "openshell-admin"}
+
+// Options serves the CI trust options of one gateway (PLAT-CITR-27). It makes
+// no Keycloak and no Kubernetes call.
+func (h *ciTrustHandler) Options(w http.ResponseWriter, r *http.Request) {
+	cfg := &handlers.HandlerConfig{
+		Action: func() (interface{}, *errors.ServiceError) {
+			ctx := r.Context()
+			gatewayID := strings.TrimSpace(r.URL.Query().Get("gateway_id"))
+			if gatewayID == "" {
+				return nil, errors.Validation("gateway_id is required")
+			}
+			// The read rule of SEC-RBAC-22 decides first, so a caller who may
+			// not read the gateway gets the same 404 as for an unknown gateway.
+			canManage, svcErr := h.authorizer.authorizeOptions(ctx, gatewayID)
+			if svcErr != nil {
+				return nil, svcErr
+			}
+			opts, found, svcErr := h.service.Options(ctx, gatewayID)
+			if svcErr != nil {
+				return nil, svcErr
+			}
+			if !found {
+				return nil, optionsNotFound()
+			}
+			return presentOptions(gatewayID, canManage, opts), nil
+		},
+	}
+	handlers.HandleGet(w, r, cfg)
+}
+
+func presentOptions(gatewayID string, canManage bool, opts *Options) openapi.CITrustOptions {
+	roles := []string{}
+	if canManage {
+		roles = append(roles, ciTrustRoles...)
+	}
+	providers := make([]openapi.CITrustOptionsProvider, 0, len(opts.Providers))
+	for _, p := range opts.Providers {
+		providers = append(providers, openapi.CITrustOptionsProvider{Id: p.ID, Name: p.Name, Forge: p.Forge, Ready: p.Ready})
+	}
+	total := opts.ProvidersTotal
+	if total > math.MaxInt32 {
+		total = math.MaxInt32
+	}
+	return openapi.CITrustOptions{
+		GatewayId:       gatewayID,
+		CanManage:       canManage,
+		AllowedRoles:    roles,
+		BrokerAvailable: opts.BrokerAvailable,
+		Providers:       providers,
+		ProvidersTotal:  int32(total),
+	}
 }

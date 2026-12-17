@@ -3,6 +3,7 @@ package platformserviceaccount
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -111,5 +112,23 @@ func TestPathsAndCostCenter(t *testing.T) {
 		if err := ValidateCostCenter(value); (err == nil) != valid {
 			t.Errorf("ValidateCostCenter(%q) error = %v, want valid = %v", value, err, valid)
 		}
+	}
+}
+
+// Only the two imported-account refusals are explained; every other error,
+// including another 409, is returned unchanged.
+// Verifies: PLAT-PSA-15.04
+func TestExplainOnlyRewritesImportedAccountRefusals(t *testing.T) {
+	if Explain(nil) != nil {
+		t.Fatal("Explain(nil) is not nil")
+	}
+	other := errors.New("API returned 409 (service_account_name_exists): name is taken")
+	if got := Explain(other); got != other {
+		t.Fatalf("Explain changed an unrelated error: %v", got)
+	}
+	raw := errors.New(`API returned 409: {"code":"service_account_managed_by_repository","reason":"x"}`)
+	var managed *RepositoryManagedError
+	if got := Explain(raw); !errors.As(got, &managed) || managed.Code != CodeManagedByRepository || !errors.Is(got, raw) {
+		t.Fatalf("Explain(%v) = %v, want a RepositoryManagedError wrapping it", raw, got)
 	}
 }

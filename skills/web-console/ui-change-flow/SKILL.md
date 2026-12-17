@@ -152,9 +152,9 @@ human or blocking, resolve the gap from these sources, in order:
 1. the owning spec and related specs;
 2. the HyperShell pattern library (`specs/web-console/patterns/`), especially
    `foundations/content-and-data.md`, `foundations/state-coverage.md`,
-   `foundations/status-vocabulary.md`, and patterns such as `empty-state`,
-   `error-recovery`, `metric-unavailable`, `inline-status`, and
-   `permission-gate`;
+   `foundations/status-vocabulary.md`, `foundations/voice-and-tone.md`, and
+   patterns such as `empty-state`, `error-recovery`, `metric-unavailable`,
+   `inline-status`, and `permission-gate`;
 3. how production code already handles the same kind of value or state;
 4. PatternFly 6 guidance.
 

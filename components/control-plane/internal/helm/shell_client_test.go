@@ -9,12 +9,12 @@ import (
 	"time"
 )
 
-// fakeHelm is a stand-in helm binary. It records its arguments, marks when it
+// fakeHelmScript is a stand-in helm binary. It records its arguments, marks when it
 // starts and finishes, sleeps FAKE_HELM_SLEEP seconds, and records a SIGTERM
 // (or ignores it when FAKE_HELM_IGNORE_TERM is set). The sleep runs in the
 // background with its output detached so the trap fires promptly and the
 // process's stdout pipe closes when the script exits.
-const fakeHelm = `#!/bin/sh
+const fakeHelmScript = `#!/bin/sh
 dir="$FAKE_HELM_DIR"
 printf '%s\n' "$@" > "$dir/args"
 if [ -n "$FAKE_HELM_IGNORE_TERM" ]; then
@@ -35,7 +35,7 @@ func newFakeHelm(t *testing.T, sleepSeconds string) (*ShellClient, string) {
 	t.Helper()
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "helm")
-	if err := os.WriteFile(bin, []byte(fakeHelm), 0o755); err != nil {
+	if err := os.WriteFile(bin, []byte(fakeHelmScript), 0o755); err != nil {
 		t.Fatalf("write fake helm: %v", err)
 	}
 	t.Setenv("FAKE_HELM_DIR", dir)

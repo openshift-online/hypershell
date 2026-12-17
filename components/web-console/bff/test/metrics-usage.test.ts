@@ -324,7 +324,7 @@ describe("usage metrics queries", () => {
 
     try {
       const response = await queryUsageSandboxMetrics(
-        prometheus.origin,
+        { prometheusUrl: prometheus.origin },
         5_000,
         7,
         { namespaces: ["openshell-gateway-1"] },
@@ -341,12 +341,53 @@ describe("usage metrics queries", () => {
           (point) => point.value === null,
         ),
       ).toHaveLength(6);
+      // Both the API-server and the control-plane gauges carry the owning
+      // gateway namespace in `gateway_namespace` (GTW-ATTR-04, OBS-CPL-13).
       for (const query of queries) {
-        if (query.includes("hypershell_gateways_active_sandboxes_total")) {
-          expect(query).toContain('gateway_namespace=~"openshell-gateway-1"');
-        } else {
-          expect(query).toContain('namespace=~"openshell-gateway-1"');
-        }
+        expect(query).toContain('gateway_namespace=~"openshell-gateway-1"');
+      }
+    } finally {
+      prometheus.close();
+    }
+  });
+
+  it("reports zero active sandboxes for a caller authorized for no gateway", async () => {
+    const queries: string[] = [];
+    const instantQueries: string[] = [];
+    const prometheus = await startPrometheusStub((request, response) => {
+      const url = new URL(request.url ?? "/", "http://127.0.0.1");
+      queries.push(url.searchParams.get("query") ?? "");
+      if (url.pathname === "/api/v1/query") {
+        instantQueries.push(url.searchParams.get("query") ?? "");
+      }
+      response.setHeader("content-type", "application/json");
+      response.end(
+        url.pathname === "/api/v1/query_range"
+          ? JSON.stringify({
+              status: "success",
+              data: { resultType: "matrix", result: [] },
+            })
+          : emptyInstantPayload(),
+      );
+    });
+
+    try {
+      const response = await queryUsageSandboxMetrics(
+        { prometheusUrl: prometheus.origin },
+        5_000,
+        7,
+        { namespaces: [] },
+      );
+
+      expect(response.active_sandboxes).toBe(0);
+      expect(response.total_sandboxes).toBeUndefined();
+      expect(
+        instantQueries.filter((query) =>
+          query.includes("hypershell_gateways_active_sandboxes_total"),
+        ),
+      ).toEqual([]);
+      for (const query of queries) {
+        expect(query).toContain('gateway_namespace=""');
       }
     } finally {
       prometheus.close();

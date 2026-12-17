@@ -351,6 +351,10 @@
   flex-shrink: 0;
 }
 
+.hypershell-dashboard-utilization-chart__status {
+  margin-block-start: var(--pf-t--global--spacer--xs);
+}
+
 .hypershell-dashboard-status-donut-card {
   --pf-v6-c-content--MarginBottom: 0;
 }
@@ -409,17 +413,6 @@
 
 .hypershell-dashboard-status-donut-chart {
   min-width: 0;
-  --hypershell-gateway-status-degraded-color: var(
-    --pf-t--global--icon--color--status--warning--default
-  );
-  --hypershell-gateway-status-failed-color: var(
-    --pf-t--global--icon--color--status--danger--default
-  );
-  --hypershell-gateway-status-provisioning-color: var(
-    --pf-t--global--icon--color--status--info--default
-  );
-  /* Chart green-100 reads better on large donut slices than success icon green. */
-  --hypershell-gateway-status-healthy-color: #63993d;
   /*
    * ChartDonut title, subtitle, and legend use chart label tokens that fall back
    * to dark gray. Re-map them to global text tokens so dark mode stays readable.
@@ -575,15 +568,6 @@
 .hypershell-adoption-dashboard__summary dd {
   font-weight: 600;
   margin: 0;
-  text-align: right;
-}
-
-.hypershell-adoption-dashboard__unavailable {
-  color: var(--pf-t--global--text--color--subtle);
-  display: grid;
-  font-weight: 400;
-  gap: 2px;
-  justify-items: end;
   text-align: right;
 }
 

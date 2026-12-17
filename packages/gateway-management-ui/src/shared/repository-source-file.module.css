@@ -1,0 +1,8 @@
+/*
+ * The repository-relative path wraps at any character at narrow widths, and
+ * the links wrap below it (WEB-UIEX-10, foundations/responsive-behavior.md).
+ */
+.path {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}

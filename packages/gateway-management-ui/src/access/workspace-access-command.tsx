@@ -1,9 +1,6 @@
 import {
   Alert,
   Button,
-  ClipboardCopyButton,
-  CodeBlock,
-  CodeBlockCode,
   Content,
   ExpandableSection,
   Modal,
@@ -23,6 +20,8 @@ import { useIntl } from "react-intl";
 
 import type { GatewayAccessGrantRecord } from "../application/gateway-types";
 import { useGatewayUi } from "../gateway-ui-provider";
+import { CommandBlock } from "../gateways/editable-command";
+import commandStyles from "../gateways/gateway-connection-steps.module.css";
 import { messages } from "../messages";
 import { buildWorkspaceMembershipCommand } from "../service-accounts/service-account-commands";
 import { accessDirectoryQueryKey } from "./access-data";
@@ -32,59 +31,27 @@ import { grantDisplayName } from "./access-role";
 // change WORKSPACE_NAME in the copied command before running it.
 const defaultWorkspace = "default";
 
-function CommandBlock({ command }: { command: string }) {
-  const intl = useIntl();
-  const id = useId();
-  const [copied, setCopied] = useState(false);
-  // Overlay the copy button on the code's top-right corner instead of using
-  // CodeBlock's `actions`, which renders a separate (near-empty) header row.
-  return (
-    <div style={{ position: "relative" }}>
-      <ClipboardCopyButton
-        aria-label={intl.formatMessage(messages.copyWorkspaceGrantCommand)}
-        id={`${id}-copy`}
-        onClick={() => {
-          void navigator.clipboard.writeText(command);
-          setCopied(true);
-        }}
-        onTooltipHidden={() => {
-          setCopied(false);
-        }}
-        style={{
-          insetBlockStart: "var(--pf-t--global--spacer--xs)",
-          insetInlineEnd: "var(--pf-t--global--spacer--xs)",
-          position: "absolute",
-          zIndex: 1,
-        }}
-        variant="plain"
-      >
-        {intl.formatMessage(copied ? messages.copied : messages.copy)}
-      </ClipboardCopyButton>
-      <CodeBlock>
-        <CodeBlockCode id={id}>{command}</CodeBlockCode>
-      </CodeBlock>
-    </div>
-  );
-}
-
 // WorkspaceAccessCommand renders the gateway-admin instructions plus the copyable
 // `openshell workspace member add` command for a resolved subject. subject is
 // undefined while a lookup is pending/failed; the caller passes isPending so this
 // can show a spinner rather than the "unavailable" error during the lookup.
+// result is the grant result text; it can change while the dialog is open as
+// the default-workspace membership state changes, so it is a polite live
+// region (WEB-ACC-05).
 export function WorkspaceAccessCommand({
   availableWorkspaces,
   isCommandAdvanced = true,
-  isDefaultWorkspaceMembershipSkipped,
   isPending = false,
+  result,
   serviceAccountName,
   subject,
 }: {
   availableWorkspaces?: readonly string[];
   isCommandAdvanced?: boolean;
-  isDefaultWorkspaceMembershipSkipped?: boolean;
   isPending?: boolean;
-  /** Set for a platform service account: results say "account" and name it
-   * (WEB-ACC-05). */
+  result?: string;
+  /** Set for a platform service account: the unavailable command alert says
+   * "account" (WEB-ACC-02). */
   serviceAccountName?: string;
   subject: string | undefined;
 }) {
@@ -93,21 +60,6 @@ export function WorkspaceAccessCommand({
     ? buildWorkspaceMembershipCommand(subject, defaultWorkspace)
     : undefined;
   const isServiceAccount = serviceAccountName !== undefined;
-  const result =
-    isDefaultWorkspaceMembershipSkipped === undefined
-      ? undefined
-      : isServiceAccount
-        ? intl.formatMessage(
-            isDefaultWorkspaceMembershipSkipped
-              ? messages.accessGrantWithoutDefaultWorkspaceAccountResult
-              : messages.accessGrantDefaultWorkspaceAccountResult,
-            { name: serviceAccountName },
-          )
-        : intl.formatMessage(
-            isDefaultWorkspaceMembershipSkipped
-              ? messages.accessGrantWithoutDefaultWorkspaceResult
-              : messages.accessGrantDefaultWorkspaceResult,
-          );
 
   if (isPending) {
     return (
@@ -137,18 +89,35 @@ export function WorkspaceAccessCommand({
     ) : (
       <Stack hasGutter>
         <StackItem>
-          <Content component="p">{result}</Content>
+          <Content aria-live="polite" component="p">
+            {result}
+          </Content>
         </StackItem>
         <StackItem>{unavailable}</StackItem>
       </Stack>
     );
   }
+  // The shared command block reports copy success and failure (WEB-GLIS-29).
+  const commandBlock = (
+    <div className={commandStyles.steps}>
+      <CommandBlock
+        copyAriaLabel={intl.formatMessage(messages.copyWorkspaceGrantCommand)}
+        copyText={command}
+      />
+    </div>
+  );
   return (
     <Stack hasGutter>
       <StackItem>
-        <Content component="p">
-          {result ?? intl.formatMessage(messages.accessWorkspaceGrantIntro)}
-        </Content>
+        {result === undefined ? (
+          <Content component="p">
+            {intl.formatMessage(messages.accessWorkspaceGrantIntro)}
+          </Content>
+        ) : (
+          <Content aria-live="polite" component="p">
+            {result}
+          </Content>
+        )}
       </StackItem>
       {availableWorkspaces?.length ? (
         <StackItem>
@@ -168,10 +137,10 @@ export function WorkspaceAccessCommand({
           <ExpandableSection
             toggleText={intl.formatMessage(messages.advancedWorkspaceCommand)}
           >
-            <CommandBlock command={command} />
+            {commandBlock}
           </ExpandableSection>
         ) : (
-          <CommandBlock command={command} />
+          commandBlock
         )}
       </StackItem>
     </Stack>

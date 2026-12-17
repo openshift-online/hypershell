@@ -127,7 +127,16 @@ type Access struct {
 	CanManageAll bool
 	AllowedRoles []string
 	Role         string
+	// CanListAll is true for a caller holding fleet:reader: it may list every
+	// OpenShellGatewayServiceAccount on any gateway, and nothing else
+	// (SEC-RBAC-29). It never authorizes create, get, role change, revoke, or
+	// delete, and it is not reported in the capabilities object.
+	CanListAll bool
 }
+
+// roleFleetReader mirrors roles.RoleFleetReader, the global read-only fleet
+// role (SEC-RBAC-29).
+const roleFleetReader = "fleet:reader"
 
 type GatewayOIDC struct {
 	Issuer   string `json:"issuer"`
@@ -331,17 +340,6 @@ func (s *service) Create(ctx context.Context, gatewayID, userID string, input Cr
 
 	account.KeycloakClientUUID = provisioned.ClientUUID
 	account.Subject = provisioned.Subject
-	if input.Role == RoleUser && !input.SkipDefaultWorkspaceBootstrap {
-		if problem := s.bootstrapDefaultWorkspace(ctx, gateway, oidc, provisioned.Subject); problem != nil {
-			if err := s.cleanupUndeliveredAccount(ctx, account, userID, problem.Code); err != nil {
-				return nil, &APIError{
-					Status: http.StatusInternalServerError, Code: "default_workspace_bootstrap_cleanup_failed",
-					Message: problem.Message + " HyperShell could not finish cleaning up the service account. Check the Service Accounts list before trying again.",
-				}
-			}
-			return nil, problem
-		}
-	}
 	account.Status = StatusReady
 	account.LastError = nil
 	if err := s.audit(ctx, account, userID, "create", "succeeded"); err != nil {
@@ -356,6 +354,22 @@ func (s *service) Create(ctx context.Context, gatewayID, userID string, input Cr
 		_ = s.provisioner.DeleteServiceAccount(ctx, provisioned.ClientUUID, account.GatewayID, account.ID)
 		return nil, internalProblem()
 	}
+	// The default-workspace membership is asynchronous (GTW-BOOT-04): record
+	// it as pending in this transaction and answer now. The worker adds the
+	// member after the account commits, so no OpenShell call holds the request.
+	if tracksDefaultWorkspace(input, gateway) {
+		if err := s.dao.enqueueDefaultWorkspace(ctx, account.ID, gatewayID, logger.GetOperationID(ctx)); err != nil {
+			// The failed insert aborts the request transaction, so the 500
+			// rolls back the account row and its audit event. Only the
+			// Keycloak client lives outside the transaction: delete it here.
+			slog.ErrorContext(ctx, "Recording the default-workspace membership failed", "gateway_id", gatewayID, "service_account_id", account.ID, "reason", reasonEnqueueFailed, "error", err)
+			if cleanupErr := s.provisioner.DeleteServiceAccount(ctx, provisioned.ClientUUID, account.GatewayID, account.ID); cleanupErr != nil {
+				slog.ErrorContext(ctx, "Deleting the Keycloak client of an unrecorded service account failed; the orphan sweep removes it", "gateway_id", gatewayID, "service_account_id", account.ID, "error", cleanupErr)
+			}
+			return nil, internalProblem()
+		}
+		account.DefaultWorkspace = &defaultWorkspaceBootstrap.MembershipState{Status: defaultWorkspaceBootstrap.MembershipPending}
+	}
 	connection := connectionFor(account, gateway, oidc)
 	return &CreateResult{Account: account, Credential: Credential{Connection: connection, ClientSecret: provisioned.ClientSecret}}, nil
 }
@@ -368,6 +382,9 @@ func (s *service) Get(ctx context.Context, gatewayID, id, userID string) (*OpenS
 	gateway, oidc, problem := s.gateway(ctx, gatewayID, true)
 	if problem != nil {
 		return nil, Connection{}, problem
+	}
+	if err := s.attachDefaultWorkspace(ctx, account); err != nil {
+		return nil, Connection{}, internalProblem()
 	}
 	return account, connectionFor(account, gateway, oidc), nil
 }
@@ -382,18 +399,26 @@ func (s *service) List(ctx context.Context, gatewayID, userID string, options Li
 	if err != nil {
 		return nil, 0, Access{}, none, internalProblem()
 	}
-	if !access.CanCreate {
+	// fleet:reader lists every account on any gateway (SEC-RBAC-29); the
+	// capabilities still follow the gateway binding, so a fleet:reader with no
+	// binding reports no create or management capability.
+	if !access.CanCreate && !access.CanListAll {
 		return nil, 0, Access{}, none, notFoundProblem()
 	}
-	if !access.CanManageAll {
+	if !access.CanManageAll && !access.CanListAll {
 		options.CreatorUserID = userID
 	}
 	accounts, total, err := s.dao.List(ctx, gatewayID, options)
 	if err != nil {
 		return nil, 0, Access{}, none, internalProblem()
 	}
+	pointers := make([]*OpenShellGatewayServiceAccount, len(accounts))
 	for index := range accounts {
 		accounts[index].Workspaces = []string{}
+		pointers[index] = &accounts[index]
+	}
+	if err := s.attachDefaultWorkspace(ctx, pointers...); err != nil {
+		return nil, 0, Access{}, none, internalProblem()
 	}
 	visibility := defaultWorkspaceBootstrap.AvailableVisibility()
 	if len(accounts) > 0 {
@@ -413,7 +438,20 @@ func (s *service) List(ctx context.Context, gatewayID, userID string, options Li
 	return accounts, total, access, visibility, nil
 }
 
+// Revoke revokes an account and answers with its representation, which
+// carries default_workspace like every other representation (GTW-BOOT-04).
 func (s *service) Revoke(ctx context.Context, gatewayID, id, userID string) (*OpenShellGatewayServiceAccount, bool, *APIError) {
+	account, complete, problem := s.revoke(ctx, gatewayID, id, userID)
+	if problem != nil {
+		return account, complete, problem
+	}
+	if problem := s.attachMutatedDefaultWorkspace(ctx, account); problem != nil {
+		return nil, false, problem
+	}
+	return account, complete, nil
+}
+
+func (s *service) revoke(ctx context.Context, gatewayID, id, userID string) (*OpenShellGatewayServiceAccount, bool, *APIError) {
 	if _, problem := s.visibleAccount(ctx, gatewayID, id, userID); problem != nil {
 		return nil, false, problem
 	}
@@ -492,8 +530,20 @@ func (s *service) Revoke(ctx context.Context, gatewayID, id, userID string) (*Op
 // desired state is persisted before the Keycloak call so a crash between the
 // two is converged by the ordinary drift sweep. The returned bool reports
 // synchronous convergence: true yields a 200, false a 202 with the account in
-// a state the background reconciler will settle.
+// a state the background reconciler will settle. The returned account carries
+// default_workspace like every other representation (GTW-BOOT-04).
 func (s *service) UpdateRole(ctx context.Context, gatewayID, id, userID string, input RoleUpdateInput) (*OpenShellGatewayServiceAccount, bool, *APIError) {
+	account, complete, problem := s.updateRole(ctx, gatewayID, id, userID, input)
+	if problem != nil {
+		return account, complete, problem
+	}
+	if problem := s.attachMutatedDefaultWorkspace(ctx, account); problem != nil {
+		return nil, false, problem
+	}
+	return account, complete, nil
+}
+
+func (s *service) updateRole(ctx context.Context, gatewayID, id, userID string, input RoleUpdateInput) (*OpenShellGatewayServiceAccount, bool, *APIError) {
 	if _, problem := s.visibleAccount(ctx, gatewayID, id, userID); problem != nil {
 		return nil, false, problem
 	}
@@ -1102,7 +1152,12 @@ func (s *service) access(ctx context.Context, gatewayID, userID string) (Access,
 		return Access{}, err
 	}
 	result := Access{}
+	canListAll := false
 	for _, binding := range bindings {
+		if binding.RoleName == roleFleetReader {
+			canListAll = true
+			continue
+		}
 		if binding.Scope != "gateway" || binding.GatewayID == nil || *binding.GatewayID != gatewayID {
 			continue
 		}
@@ -1115,6 +1170,7 @@ func (s *service) access(ctx context.Context, gatewayID, userID string) (Access,
 			result = Access{CanCreate: true, CanManageAll: false, AllowedRoles: []string{RoleUser}, Role: "gateway:viewer"}
 		}
 	}
+	result.CanListAll = canListAll
 	return result, nil
 }
 
@@ -1205,30 +1261,6 @@ func serviceAccountSpec(account *OpenShellGatewayServiceAccount, gateway *gatewa
 		Role: account.Role, ExpectedIssuer: oidc.Issuer,
 		AccessTokenLifetimeSeconds: AccessTokenLifetimeSeconds,
 	}
-}
-
-func (s *service) bootstrapDefaultWorkspace(ctx context.Context, gateway *gateways.Gateway, oidc GatewayOIDC, subject string) *APIError {
-	if !gateways.IsProvisioningConditionComplete(
-		gateway.ProvisioningConditions, gateways.ConditionDefaultWorkspaceBootstrapReady,
-	) {
-		return nil
-	}
-	if s.bootstrap == nil {
-		return &APIError{Status: http.StatusServiceUnavailable, Code: "default_workspace_bootstrap_unavailable", Message: "Default-workspace bootstrap is unavailable"}
-	}
-	endpoint := ""
-	if gateway.RouteAddress != nil {
-		endpoint = gatewayEndpoint(*gateway.RouteAddress)
-	}
-	problem := s.bootstrap.Bootstrap(ctx, defaultWorkspaceBootstrap.Input{
-		GatewayID: gateway.ID, GatewayNamespace: gateway.Namespace, GatewayEndpoint: endpoint,
-		GatewayClusterID: gateway.ClusterId, Issuer: oidc.Issuer, GatewayClientID: oidc.ClientID, Subject: subject,
-		SubjectType: defaultWorkspaceBootstrap.SubjectTypeServiceAccount, Role: "user",
-	})
-	if problem == nil {
-		return nil
-	}
-	return &APIError{Status: problem.Status, Code: problem.Code, Message: problem.Message}
 }
 
 func (s *service) enrichWorkspaceVisibility(ctx context.Context, gateway *gateways.Gateway, oidc GatewayOIDC, accounts []OpenShellGatewayServiceAccount) *APIError {

@@ -27,7 +27,7 @@ type OpenShellGatewayServiceAccountCreateRequest struct {
 	CredentialType *string                             `json:"credential_type,omitempty"`
 	Role           *OpenShellGatewayServiceAccountRole `json:"role,omitempty"`
 	ExpiresAt      *time.Time                          `json:"expires_at,omitempty"`
-	// Skip adding an openshell-user service account to the gateway's OpenShell default workspace
+	// Skip adding an openshell-user service account to the gateway's OpenShell default workspace. Without it, the account is added in the background after it is created; default_workspace reports the progress
 	SkipDefaultWorkspaceBootstrap *bool `json:"skip_default_workspace_bootstrap,omitempty"`
 }
 

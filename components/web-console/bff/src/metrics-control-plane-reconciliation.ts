@@ -5,6 +5,7 @@ import {
   queryPrometheusRangeScalarSamples,
   rollingHourlyRange,
 } from "./prometheus-range-query.js";
+import { controlPlanePerClusterTotal } from "./promql-aggregation.js";
 
 export const reconciliationFailureCountPromql =
   "sum(increase(hypershell_reconciliation_failures_total[24h]))";
@@ -20,10 +21,12 @@ export const reconciliationSuccessHourlyCountPromql =
   'sum(increase(reconcile_outcomes_total{outcome="success"}[1h]))';
 export const reconciliationLagP50SecondsPromql =
   "histogram_quantile(0.50, sum(rate(hypershell_reconciliation_lag_seconds_bucket[5m])) by (le))";
-export const staleResourceStatusCountPromql =
-  "sum(max by (hypershell_cluster_id) (hypershell_stale_resource_status_count))";
-export const reconciliationResourcesTotalPromql =
-  "sum(max by (hypershell_cluster_id) (hypershell_reconciliation_resources_total))";
+export const staleResourceStatusCountPromql = controlPlanePerClusterTotal(
+  "hypershell_stale_resource_status_count",
+);
+export const reconciliationResourcesTotalPromql = controlPlanePerClusterTotal(
+  "hypershell_reconciliation_resources_total",
+);
 export const reconciliationFailuresByReasonPromql =
   'sum by (resource_kind) (increase(reconcile_outcomes_total{outcome="failed"}[24h]))';
 export const reconciliationRetriesByReasonPromql =

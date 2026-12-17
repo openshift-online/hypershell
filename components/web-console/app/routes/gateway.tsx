@@ -1,104 +1,200 @@
 import {
+  defaultGatewayAccessListRequest,
   defaultOpenShellGatewayServiceAccountListRequest,
   GatewayPage,
-  type OpenShellGatewayServiceAccountListRequest,
-  type OpenShellGatewayServiceAccountSortField,
-  type OpenShellGatewayServiceAccountStatus,
-  type ServiceAccountLeaveGuard,
-  toGatewayDetailAttention,
-  toGatewayDetailTab,
+  gatewayAccessPageSizes,
+  gatewayCollectionSearchMaxLength,
+  gatewayDetailTabs,
+  openShellGatewayServiceAccountPageSizes,
+  type GatewayAccessListRequest,
+  type GatewayAccessRole,
+  type GatewayAccessSortField,
+  type GatewayAccessSubjectType,
   type GatewayDetailAttention,
+  type OpenShellGatewayServiceAccountListRequest,
+  type OpenShellGatewayServiceAccountSortField as ServiceAccountSortField,
+  type OpenShellGatewayServiceAccountStatus as ServiceAccountStatus,
+  type ServiceAccountLeaveGuard,
 } from "@openshift-online/hypershell-gateway-management-ui";
-import { useCallback, useEffect, useRef } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef } from "react";
 import {
   useBlocker,
   useLocation,
   useParams,
   useSearchParams,
 } from "react-router";
+import { useIntl } from "react-intl";
+import { PermissionGate } from "../features/shell/permission-gate";
 import { createPageMeta } from "../lib/page-meta";
+import {
+  enumParameter,
+  optionalEnumParameter,
+  optionalTextParameter,
+  pageParameter,
+  pageSizeParameter,
+  prefixUrlStateSchema,
+  readUrlState,
+  textParameter,
+  urlStateNavigateOptions,
+  writeUrlState,
+} from "../lib/url-state";
+
+const GatewayServices = lazy(
+  () => import("../features/sandbox-services/gateway-services"),
+);
 
 export const meta = createPageMeta(
   "app.page.gatewayDetails.title",
   "app.page.gateway.description",
 );
 
-const serviceAccountStatuses = new Set<OpenShellGatewayServiceAccountStatus>([
-  "degraded",
-  "deleting",
-  "error",
-  "expired",
+/** A workspace name: a DNS-1123 label of at most 63 characters. */
+const workspaceNameMaxLength = 63;
+const workspaceNamePattern = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/u;
+
+const gatewayDetailAttentions: readonly GatewayDetailAttention[] = [
+  "gateway-health",
+  "sandbox-expiring",
+  "sandbox-idle",
+  "service-account-expiring",
+];
+const accessRoles: readonly GatewayAccessRole[] = ["owner", "admin", "user"];
+const accessSubjectTypes: readonly GatewayAccessSubjectType[] = [
+  "user",
+  "service_account",
+];
+const accessSortFields: readonly GatewayAccessSortField[] = [
+  "granted_at",
+  "name",
+  "username",
+  "role",
+];
+const serviceAccountStatuses: readonly ServiceAccountStatus[] = [
   "provisioning",
   "ready",
-  "revoked",
+  "degraded",
   "revoking",
-]);
-const serviceAccountSortFields =
-  new Set<OpenShellGatewayServiceAccountSortField>([
-    "created_at",
-    "expires_at",
-    "name",
-    "role",
-    "status",
-  ]);
+  "revoked",
+  "expired",
+  "deleting",
+  "error",
+];
+const serviceAccountSortFields: readonly ServiceAccountSortField[] = [
+  "created_at",
+  "name",
+  "role",
+  "status",
+  "expires_at",
+];
 
-function positiveInteger(value: string | null, fallback: number): number {
-  const parsed = Number(value);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+/*
+ * The gateway detail URL parameters (WEB-GLIS-34), read and written through
+ * the shared URL-state module (WEB-DATA-05). `tab` and `attention` have no
+ * prefix; the User access and Gateway service accounts collections use the
+ * `access-` and `sa-` prefixes, so their parameters never collide.
+ */
+const gatewayDetailUrlStateSchema = {
+  tab: enumParameter("tab", gatewayDetailTabs, "details"),
+  attention: optionalEnumParameter("attention", gatewayDetailAttentions),
+};
+
+const accessUrlStateSchema = prefixUrlStateSchema("access", {
+  search: textParameter("search", gatewayCollectionSearchMaxLength),
+  role: optionalEnumParameter("role", accessRoles),
+  type: optionalEnumParameter("type", accessSubjectTypes),
+  workspace: optionalTextParameter(
+    "workspace",
+    workspaceNameMaxLength,
+    workspaceNamePattern,
+  ),
+  sort: enumParameter(
+    "sort",
+    accessSortFields,
+    defaultGatewayAccessListRequest.sort,
+  ),
+  order: enumParameter(
+    "order",
+    ["asc", "desc"],
+    defaultGatewayAccessListRequest.order,
+  ),
+  page: pageParameter("page"),
+  size: pageSizeParameter(
+    "size",
+    gatewayAccessPageSizes,
+    defaultGatewayAccessListRequest.size,
+  ),
+});
+
+const serviceAccountUrlStateSchema = prefixUrlStateSchema("sa", {
+  search: textParameter("search", gatewayCollectionSearchMaxLength),
+  status: optionalEnumParameter("status", serviceAccountStatuses),
+  sort: enumParameter(
+    "sort",
+    serviceAccountSortFields,
+    defaultOpenShellGatewayServiceAccountListRequest.sort,
+  ),
+  order: enumParameter(
+    "order",
+    ["asc", "desc"],
+    defaultOpenShellGatewayServiceAccountListRequest.order,
+  ),
+  page: pageParameter("page"),
+  size: pageSizeParameter(
+    "size",
+    openShellGatewayServiceAccountPageSizes,
+    defaultOpenShellGatewayServiceAccountListRequest.size,
+  ),
+});
+
+function writeAccessCollectionState(
+  previous: URLSearchParams,
+  state: GatewayAccessListRequest,
+): URLSearchParams {
+  return writeUrlState(accessUrlStateSchema, previous, {
+    ...state,
+    role: state.role,
+    type: state.type,
+    workspace: state.workspace,
+  });
 }
 
-function serviceAccountCollectionState(
-  searchParams: URLSearchParams,
-): OpenShellGatewayServiceAccountListRequest {
-  const defaults = defaultOpenShellGatewayServiceAccountListRequest;
-  const status = searchParams.get("sa-status");
-  const sort = searchParams.get("sa-sort");
-  return {
-    order: searchParams.get("sa-order") === "asc" ? "asc" : defaults.order,
-    page: positiveInteger(searchParams.get("sa-page"), defaults.page),
-    search: searchParams.get("sa-search") ?? defaults.search,
-    size: Math.min(
-      100,
-      positiveInteger(searchParams.get("sa-size"), defaults.size),
-    ),
-    sort:
-      sort &&
-      serviceAccountSortFields.has(
-        sort as OpenShellGatewayServiceAccountSortField,
-      )
-        ? (sort as OpenShellGatewayServiceAccountSortField)
-        : defaults.sort,
-    ...(status &&
-    serviceAccountStatuses.has(status as OpenShellGatewayServiceAccountStatus)
-      ? { status: status as OpenShellGatewayServiceAccountStatus }
-      : {}),
-  };
-}
-
-function setOrDelete(
-  params: URLSearchParams,
-  name: string,
-  value: string,
-  defaultValue: string,
-) {
-  if (value === defaultValue) {
-    params.delete(name);
-  } else {
-    params.set(name, value);
-  }
+function writeServiceAccountCollectionState(
+  previous: URLSearchParams,
+  state: OpenShellGatewayServiceAccountListRequest,
+): URLSearchParams {
+  return writeUrlState(serviceAccountUrlStateSchema, previous, {
+    ...state,
+    status: state.status,
+  });
 }
 
 export default function GatewayRoute() {
   const { gatewayId = "" } = useParams();
+  const intl = useIntl();
+  const noRoleBody = intl.formatMessage({
+    id: "gateway.services.noRoleBody",
+    defaultMessage:
+      "Only gateway owners and administrators can manage sandbox services. Ask a gateway owner for access.",
+    description: "Permission required to manage services on this gateway.",
+  });
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab = toGatewayDetailTab(searchParams.get("tab"));
-  const attention = toGatewayDetailAttention(searchParams.get("attention"));
+  const { attention, tab: activeTab } = readUrlState(
+    gatewayDetailUrlStateSchema,
+    searchParams,
+  );
   const isProvisioningSession = Boolean(
     (location.state as { gatewayProvisioned?: boolean } | null)
       ?.gatewayProvisioned,
   );
-  const collectionState = serviceAccountCollectionState(searchParams);
+  const accessCollectionState = useMemo(
+    () => readUrlState(accessUrlStateSchema, searchParams),
+    [searchParams],
+  );
+  const serviceAccountCollectionState = useMemo(
+    () => readUrlState(serviceAccountUrlStateSchema, searchParams),
+    [searchParams],
+  );
 
   // The one-time service-account client secret exists only in the mounted
   // dialog view. Block in-app route navigation (Back/Forward, link clicks)
@@ -129,6 +225,37 @@ export default function GatewayRoute() {
 
   return (
     <GatewayPage
+      accessCollectionState={accessCollectionState}
+      servicesDenied={
+        <PermissionGate
+          decision={{ state: "no-role" }}
+          content={{
+            area: intl.formatMessage({
+              id: "gateway.services.area",
+              defaultMessage: "sandbox services",
+              description: "Area protected by gateway service permissions.",
+            }),
+            signedOutBody: noRoleBody,
+            noRoleBody,
+            nextAction: {
+              href: location.pathname,
+              label: intl.formatMessage({
+                id: "gateway.services.backToDetails",
+                defaultMessage: "Back to gateway details",
+                description:
+                  "Return to the gateway from its Services permission gate.",
+              }),
+            },
+          }}
+        >
+          {null}
+        </PermissionGate>
+      }
+      services={
+        <Suspense>
+          <GatewayServices key={gatewayId} gatewayId={gatewayId} />
+        </Suspense>
+      }
       activeTab={activeTab}
       attention={attention}
       gatewayId={gatewayId}
@@ -137,56 +264,42 @@ export default function GatewayRoute() {
         if (attention !== dismissedAttention) {
           return;
         }
+        // Dismissing attention replaces the history entry (WEB-GLIS-34).
         setSearchParams(
-          (previous) => {
-            const next = new URLSearchParams(previous);
-            next.delete("attention");
-            return next;
-          },
+          (previous) =>
+            writeUrlState(gatewayDetailUrlStateSchema, previous, {
+              ...readUrlState(gatewayDetailUrlStateSchema, previous),
+              attention: undefined,
+            }),
           { replace: true },
+        );
+      }}
+      onAccessCollectionStateChange={(state, reason) => {
+        setSearchParams(
+          (previous) => writeAccessCollectionState(previous, state),
+          urlStateNavigateOptions(reason),
         );
       }}
       onLeaveGuardChange={(guard) => {
         leaveGuardRef.current = guard;
       }}
-      serviceAccountCollectionState={collectionState}
+      serviceAccountCollectionState={serviceAccountCollectionState}
       onServiceAccountCollectionStateChange={(state, reason) => {
         setSearchParams(
-          (previous) => {
-            const next = new URLSearchParams(previous);
-            const defaults = defaultOpenShellGatewayServiceAccountListRequest;
-            setOrDelete(
-              next,
-              "sa-page",
-              String(state.page),
-              String(defaults.page),
-            );
-            setOrDelete(
-              next,
-              "sa-size",
-              String(state.size),
-              String(defaults.size),
-            );
-            setOrDelete(next, "sa-search", state.search, defaults.search);
-            setOrDelete(next, "sa-sort", state.sort, defaults.sort);
-            setOrDelete(next, "sa-order", state.order, defaults.order);
-            setOrDelete(next, "sa-status", state.status ?? "", "");
-            return next;
-          },
-          { replace: reason === "filter" },
+          (previous) => writeServiceAccountCollectionState(previous, state),
+          urlStateNavigateOptions(reason),
         );
       }}
       onTabChange={(tab) => {
-        setSearchParams((previous) => {
-          const next = new URLSearchParams(previous);
-          if (tab === "details") {
-            next.delete("tab");
-          } else {
-            next.set("tab", tab);
-          }
-          next.delete("attention");
-          return next;
-        });
+        // A tab change removes attention and adds a history entry.
+        setSearchParams(
+          (previous) =>
+            writeUrlState(gatewayDetailUrlStateSchema, previous, {
+              attention: undefined,
+              tab,
+            }),
+          urlStateNavigateOptions("tab"),
+        );
       }}
     />
   );

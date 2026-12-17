@@ -14,8 +14,8 @@ The requirements are
 Contents:
 
 1. [What the gateway must allow](#what-the-gateway-must-allow)
-2. [Path A: a managed gateway (OCE `integrationMode: service`)](#path-a-a-managed-gateway-oce-integrationmode-service)
-3. [Path B: an operator gateway (OCE `integrationMode: legacy`)](#path-b-an-operator-gateway-oce-integrationmode-legacy)
+2. [Path A: a managed gateway](#path-a-a-managed-gateway)
+3. [Path B: an operator gateway (removed from OCE)](#path-b-an-operator-gateway-removed-from-oce)
 4. [Changing the list on a deployment that already runs gateways](#changing-the-list-on-a-deployment-that-already-runs-gateways)
 5. [Verifying a gateway](#verifying-a-gateway)
 
@@ -53,16 +53,41 @@ Two consequences decide the rest of this runbook:
   controller restart; it sees a new render (a new gateway, or its own re-render).
   See [Changing the list](#changing-the-list-on-a-deployment-that-already-runs-gateways).
 
-## Path A: a managed gateway (OCE `integrationMode: service`)
+## Path A: a managed gateway
 
-`managed` is the API default and the mode OCE's `service` integration is built
-for. This path needs no RuntimeClass, no API feature flag and no operator
+`managed` is the API default and the only mode OCE's OpenShell integration
+supports. This path needs no RuntimeClass, no API feature flag and no operator
 entitlement.
 
 1. **Run a control plane that renders the setting** (OSG-CORE-21, merged in
    `186b32c6`). An older control-plane image ignores the variable, so check the
    controller's revision in the deployed environment's bundle rather than
-   trusting a tag.
+   trusting a tag. The control plane must also add `*.openshell.localhost` to
+   every gateway's server certificate: OCE reaches its agents as
+   `<workspace>--<sandbox>.openshell.localhost` on the gateway's TLS port, and
+   an older control plane adds that name only for operator gateways (the
+   connection fails with "not in the cert's altnames"). A gateway created
+   before that change gets the name only when its certificate is reissued:
+   cert-manager reissues it on the next re-render, but the chart's certgen
+   hook keeps an existing TLS Secret, so without cert-manager create a new
+   gateway for OCE.
+
+   **Gateway service routing is off on new managed gateways.** OCE's
+   `<workspace>--<sandbox>.openshell.localhost` path is served by OpenShell
+   gateway service routing (`enable_gateway_service_routing`). A managed
+   gateway created by a control plane that has the routing record
+   (OSG-ROUT-13, OSG-SVXT-01 in
+   [`sandbox-service-exposure.transitional.spec.md`](../../specs/platform/sandbox-service-exposure.transitional.spec.md))
+   renders that value `false` from its first pass, so OCE cannot reach its
+   agents through that path on a new gateway. A managed gateway that already
+   serves gateway service routing keeps it (`gateway_service_routing` is
+   `legacy`) until its owner confirms a cutover or turns service exposure off;
+   both are permanent. Do not cut over or opt out a gateway that OCE uses.
+   New gateways have no service URL until application ingress is available.
+   Keep legacy routing off on new and migrated gateways. Until OCE can use
+   the authenticated application endpoint, run OCE against an existing
+   `legacy` gateway, and check `hsctl get gateway GATEWAY_ID` for
+   `gateway_service_routing: legacy` first.
 
 2. **Opt the environment into the label list.** Nothing in `deploy/base`,
    `deploy/kind`, `deploy/openshift`, `deploy/hub` or `deploy/gitops*` sets
@@ -129,72 +154,55 @@ entitlement.
    narrower automation-identity grant is
    [#1215](https://github.com/openshift-online/hypershell/issues/1215) slice 5.
 
-5. **Configure OCE for the `service` integration.** In the OCE Installation
-   read by both its API and worker (`legacy` is OCE's default):
+5. **Configure OCE to sign in as that service account.** OCE's OpenShell
+   Backend authenticates with OIDC client credentials taken from the bundle
+   (`token_endpoint`, `client_id`, `audience`; the `client_secret` goes in a
+   Secret mounted through the OCE chart's `backend.openshell.oidcSecretName`).
+   The sandbox driver takes no gateway-side settings:
 
    ```yaml
+   backend:
+     - id: openshell
+       type: openshell
+       configuration:
+         endpoint: https://openshell-gateway.<gateway namespace>.svc:8080
+         rootCertificatePath: /etc/openclaw/openshell/ca.crt
+         auth:
+           mode: oidcClientCredentials
+           tokenUrl: <token_endpoint>
+           clientId: <client_id>
+           audience: <audience>
+           clientSecretPath: /run/openclaw-development/openshell-client-secret
    drivers:
      sandbox:
        id: openshell-sandbox
        configuration:
-         integrationMode: service
          gateway: {}
-         kubernetes:
-           sandboxDataMount:
-             subPath: workspace
-             mountPath: /sandbox/oce/workspace
-             readOnly: false
    ```
 
-   The `service` driver requires `integrationMode: service`, a writable
-   `/sandbox` and `/sandbox/oce/workspace`, and rejects operator namespace
-   resources and PVC selection. OCE's own documentation still calls this
-   integration a prototype "subject to RFC review and cluster qualification", so
-   treat the first sandbox on a new gateway as a smoke test.
+   Mount one CA bundle (`backend.openshell.caSecretName`) that trusts both the
+   gateway's server certificate and the token endpoint, and allow OCE's API and
+   worker egress to both. OCE rejects the retired `integrationMode` setting and
+   every operator-only setting. The local kind environment
+   ([`deploy/oce-kind`](../../deploy/oce-kind/README.md)) is the worked example:
+   `gateway-identity.sh` creates the service account and `render-oce.py`
+   writes this configuration.
 
 6. **Verify** the rendered configuration and then run one OCE sandbox. See
    [Verifying a gateway](#verifying-a-gateway).
 
-## Path B: an operator gateway (OCE `integrationMode: legacy`)
+## Path B: an operator gateway (removed from OCE)
 
-`legacy` is OCE's default integration mode. It needs an `operator`-mode gateway
-whose namespace selector matches OCE's `operatorNamespaceLabels`, and it carries
-its own `allowedPodLabels` copy in the controller's operator JSON, so it does not
-depend on the deployment-wide setting.
+OCE removed its `legacy` integration, the one that used an `operator`-mode
+gateway, in openclaw/openclaw-enterprise#7824 (merged 2026-12-08). Current OCE
+rejects `integrationMode`, `operatorNamespaceLabels` and the other operator-only
+settings, and no longer creates the workspace ServiceAccount and RBAC an
+operator gateway expects in each tenant namespace. Use Path A.
 
-An operator gateway needs all of the following, and every one is a trust
-decision an administrator makes once per deployment:
-
-| Where | Setting | Why |
-| --- | --- | --- |
-| Controller | `GATEWAY_OPERATOR_WORKSPACE` (JSON with `namespaceLabelKey`, `allowedPodLabels`, `allowDriverConfig`, `disableResourceAdmission`, `mtlsAuth`) | The operator's namespace selector and its Pod label list (OSG-OPWS-08). An invalid or absent value refuses operator provisioning. |
-| Controller | `GATEWAY_OPERATOR_NAMESPACE_LABEL_KEY` | Must equal the JSON's `namespaceLabelKey`; scopes namespace discovery to this gateway (OSG-OPWS-02). |
-| Controller | `GATEWAY_OPERATOR_SANDBOX_RUNTIME_CLASS` | The RuntimeClass the operator applies to sandbox Pods; it must exist before the gateway provisions. |
-| API server | `HYPERSHELL_ENABLE_OPERATOR_WORKSPACE_MODE=true` | Off by default; a create that selects `operator` is rejected while it is unset (OSG-OPWS-01). |
-| Cluster | An `openshell-sandbox` RuntimeClass, and the admission policies that constrain the operator's external resources | Operator mode trusts the external operator with resources in the selected namespaces (OSG-OPWS-02, OSG-OPWS-07.02). |
-| Caller | The `gateway:operator-workspace-creator` entitlement, then `hsctl create gateway --operator-workspaces` | The per-gateway opt-in surface (OSG-OPWS-01). |
-| OCE | Each tenant namespace labelled `<namespaceLabelKey>=<gateway namespace>`, and a namespace pre-provisioned per Workspace (`oce-` plus a 15-character digest) | How the gateway discovers OCE's namespaces, and how OCE's names must match them. |
-
-This repository's only committed operator deployment is the local kind OCE
-environment:
-[`deploy/oce-kind/hypershell-operator.yaml`](../../deploy/oce-kind/hypershell-operator.yaml)
-(controller and API server settings, applied by `deploy/oce-kind/up.sh`),
-[`prepare-oce.sh`](../../deploy/oce-kind/prepare-oce.sh) (the RuntimeClass and admission
-policies), and the `dev-gateway` created with `--operator-workspaces`. Read them
-as the worked example of the table above.
-
-**This runbook does not document a non-kind operator deployment**, and no overlay
-outside it sets `HYPERSHELL_ENABLE_OPERATOR_WORKSPACE_MODE`, so OSG-OPWS-01's
-statement that only the local OCE kind environment enables the flag remains
-true. Enabling operator mode on a shared deployment is the admission-policy work
-in OSG-OPWS-02 and OSG-OPWS-07.02, not a one-line patch; until that is done, use
-Path A.
-
-The local OCE kind environment also sets the deployment-wide
-`GATEWAY_ALLOWED_POD_LABELS` to OCE's list, so a `managed` gateway created there
-exercises Path A as well. An operator gateway unions that value with the operator
-JSON's own list, which for that environment is the same three patterns, so the
-operator gateway renders the same `allowed_pod_labels` as before.
+HyperShell's operator workspace mode (OSG-OPWS) is unchanged, and still off
+unless `HYPERSHELL_ENABLE_OPERATOR_WORKSPACE_MODE=true`. No environment in this
+repository enables it any more: the local kind OCE environment now runs a
+`managed` gateway.
 
 ## Changing the list on a deployment that already runs gateways
 

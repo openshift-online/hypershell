@@ -3,6 +3,7 @@ package gateways
 import (
 	"encoding/hex"
 	"fmt"
+	"time"
 
 	hypershellapi "github.com/openshift-online/hypershell/components/api-server/pkg/api"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
@@ -63,15 +64,56 @@ type Gateway struct {
 	// created directly through the REST API or hsctl apply. Read-only in the client
 	// contract; set server-side from the import binding, never from a client body.
 	RepositoryId *string `json:"repository_id"`
+	// SourceCommitSha is the 40-hex commit from which the declarative .hypershell
+	// import last created or changed this resource (PLAT-DATA-11, "Source commit").
+	// It is read-only: set server-side only from the import metadata
+	// (x-hypershell-import-commit-sha), never from a client body, and nil for a
+	// resource created directly through the REST API or hsctl apply. Server-owned in
+	// the field policy; a change of it alone never advances generation.
+	SourceCommitSha *string `json:"source_commit_sha"`
+	// SourcePath is the repository-relative path of the file that declared this
+	// resource at SourceCommitSha (PLAT-DATA-11, "Source path"). It is read-only:
+	// set server-side only from the source_path of an import write, never from a
+	// client body; empty when no file of the repository declared it, and nil for a
+	// resource created directly through the REST API or hsctl apply.
+	SourcePath *string `json:"source_path"`
 	// TargetBundle is the release bundle a platform administrator wants this
 	// gateway to run, "<bundle>[#<token>]" (data-model.spec.md PLAT-DATA-33).
 	// Desired state, writable by platform:admin only; the control plane applies
 	// it only when the bundle (without the token) is its own.
 	TargetBundle *string `json:"target_bundle"`
+	// ServiceDiscoveryEnabled is the owner's service exposure choice
+	// (OSG-SVCX-02): true, false, or nil when no choice was recorded. Only a
+	// gateway owner or administrator changes it through REST; it never
+	// advances generation.
+	ServiceDiscoveryEnabled *bool `json:"service_discovery_enabled"`
+	// ServiceExposureGeneration advances on each exposure setting change;
+	// the control plane acknowledges it through
+	// ObservedServiceExposureGeneration under the observed_generation latch
+	// rules (OSG-SVCX-02).
+	ServiceExposureGeneration         int64 `json:"service_exposure_generation" gorm:"not null;default:0"`
+	ObservedServiceExposureGeneration int64 `json:"observed_service_exposure_generation" gorm:"not null;default:0"`
+	// ServiceExposureState and ServiceExposureReason are control-plane-owned
+	// observations written only by SyncServices. nil means not_evaluated.
+	ServiceExposureState  *string `json:"service_exposure_state"`
+	ServiceExposureReason *string `json:"service_exposure_reason"`
 	// DeployedBundle names the control-plane build that ran the last successful
 	// provisioning pass (PLAT-DATA-34). Control-plane-observed; never advances
 	// generation.
 	DeployedBundle *string `json:"deployed_bundle"`
+	// GatewayServiceRouting is the transitional routing record of a managed
+	// gateway (OSG-SVXT-01): "legacy", "disabled", or nil while the control
+	// plane has not established the deployed value (and for every other
+	// workspace mode). Read-only for every caller; it changes only through
+	// changeServiceRouting along the one-way transitions.
+	GatewayServiceRouting *string `json:"gateway_service_routing"`
+	// The explicit cutover (OSG-SVXT-02): phase, stable reason code, and who
+	// requested it when. Written only by the cutover request, the
+	// ReportServiceRouting path and the opt-out.
+	ServiceRoutingCutoverPhase       *string    `json:"service_routing_cutover_phase"`
+	ServiceRoutingCutoverReason      *string    `json:"service_routing_cutover_reason"`
+	ServiceRoutingCutoverRequestedBy *string    `json:"service_routing_cutover_requested_by"`
+	ServiceRoutingCutoverRequestedAt *time.Time `json:"service_routing_cutover_requested_at"`
 }
 
 type GatewayList []*Gateway

@@ -28,11 +28,23 @@ type Prober struct {
 	// per-probe timeout is applied through the request context, not this client.
 	httpClient *http.Client
 
+	// tlsDial completes one TLS posture handshake (OBS-PRB-12).
+	tlsDial tlsPostureDialer
+	// seenTLSGateways is the set of managed clusters with a live gateway TLS
+	// posture series. It is touched only by the gateway health loop goroutine.
+	seenTLSGateways map[string]struct{}
+
 	// seenGateways is the set of gateway ids with a live metric series. It is
 	// touched only by the single gateway health loop goroutine, so it needs no
 	// lock. It lets each cycle prune series for gateways that are no longer
 	// eligible, keeping gateway_id cardinality bounded by fleet size (OBS-PRB-07).
 	seenGateways map[string]struct{}
+
+	// seenJourneyCanaries and seenJourneyClusters are the canaries and the
+	// ManagedClusters with a live journey metric series (OBS-PRB-13). They are
+	// touched only by the journey loop goroutine, so they need no lock.
+	seenJourneyCanaries map[CanaryTarget]struct{}
+	seenJourneyClusters map[string]struct{}
 }
 
 // New builds a Prober from configuration. It wires the keyless identity, the API
@@ -64,6 +76,12 @@ func New(cfg *Config) *Prober {
 		dial:         newTLSHealthDialer(nil),
 		httpClient:   &http.Client{},
 		seenGateways: map[string]struct{}{},
+
+		tlsDial:         newTLSPostureDialer(nil),
+		seenTLSGateways: map[string]struct{}{},
+
+		seenJourneyCanaries: map[CanaryTarget]struct{}{},
+		seenJourneyClusters: map[string]struct{}{},
 	}
 }
 
@@ -92,8 +110,9 @@ func (p *Prober) Run(ctx context.Context) error {
 
 	if p.apiClient != nil {
 		wg.Go(func() { p.runLoop(ctx, "gateway-health", p.gatewayHealthCycle) })
+		wg.Go(func() { p.runLoopEvery(ctx, "journeys", p.cfg.JourneyInterval, p.journeyCycle) })
 	} else {
-		slog.WarnContext(ctx, "Gateway health probe disabled: no gateway API URL configured (HYPERSHELL_PROBE_GATEWAY_API_URL)")
+		slog.WarnContext(ctx, "Gateway health and journey probes disabled: no gateway API URL configured (HYPERSHELL_PROBE_GATEWAY_API_URL)")
 	}
 
 	if len(p.cfg.ProductionInstances) > 0 {
@@ -101,6 +120,12 @@ func (p *Prober) Run(ctx context.Context) error {
 		wg.Go(func() { p.runLoop(ctx, "api-authentication", p.apiAuthCycle) })
 	} else {
 		slog.WarnContext(ctx, "API availability and authentication probes disabled: no production instances configured (HYPERSHELL_PROBE_API_INSTANCES)")
+	}
+
+	if targets := staticTLSTargets(p.cfg.TLSTargets, p.cfg.ProductionInstances); len(targets) > 0 {
+		wg.Go(func() { p.runLoop(ctx, "tls-posture", func(ctx context.Context) { p.tlsPostureCycle(ctx, targets) }) })
+	} else {
+		slog.WarnContext(ctx, "TLS posture probe for endpoints disabled: no TLS targets or production instances configured (HYPERSHELL_PROBE_TLS_TARGETS)")
 	}
 
 	<-ctx.Done()
@@ -120,8 +145,17 @@ func (p *Prober) Run(ctx context.Context) error {
 // results without waiting a full interval, and the fixed cadence keeps a newly
 // started outage inside the one-minute budget (OBS-PRB-09).
 func (p *Prober) runLoop(ctx context.Context, name string, cycle func(context.Context)) {
+	p.runLoopEvery(ctx, name, p.cfg.Interval, cycle)
+}
+
+// runLoopEvery runs cycle immediately and then every interval until ctx is
+// cancelled. The journey probes use their own, longer interval (OBS-PRB-13).
+func (p *Prober) runLoopEvery(ctx context.Context, name string, interval time.Duration, cycle func(context.Context)) {
+	if interval <= 0 {
+		interval = p.cfg.Interval
+	}
 	cycle(ctx)
-	ticker := time.NewTicker(p.cfg.Interval)
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
 		select {
@@ -177,6 +211,49 @@ func (p *Prober) gatewayHealthCycle(ctx context.Context) {
 		defer probeCancel()
 		result := probeGatewayHealth(probeCtx, p.dial, t.RouteAddress)
 		p.metrics.RecordGatewayHealth(t.GatewayID, t.ManagedCluster, result)
+	})
+
+	p.gatewayTLSPostureCycle(ctx, targets)
+}
+
+// gatewayTLSPostureCycle measures the gateway ingress TLS posture of each
+// managed cluster through one eligible gateway (OBS-PRB-12), and prunes series
+// for clusters that no longer have an eligible gateway.
+func (p *Prober) gatewayTLSPostureCycle(ctx context.Context, gateways []GatewayTarget) {
+	targets := gatewayIngressTargets(gateways)
+	current := make(map[string]struct{}, len(targets))
+	for _, t := range targets {
+		current[t.Name] = struct{}{}
+	}
+	if p.seenTLSGateways == nil {
+		p.seenTLSGateways = map[string]struct{}{}
+	}
+	for cluster := range p.seenTLSGateways {
+		if _, ok := current[cluster]; !ok {
+			p.metrics.DeleteTLSTarget(TLSKindGateway, cluster)
+		}
+	}
+	p.seenTLSGateways = current
+	p.tlsPostureCycle(ctx, targets)
+}
+
+// tlsPostureCycle runs one TLS posture probe (OBS-PRB-12) against each target
+// concurrently.
+func (p *Prober) tlsPostureCycle(ctx context.Context, targets []TLSTarget) {
+	dial := p.tlsDial
+	if dial == nil {
+		dial = newTLSPostureDialer(nil)
+	}
+	probeAll(ctx, targets, p.cfg.Workers, func(ctx context.Context, t TLSTarget) {
+		probeCtx, cancel := context.WithTimeout(ctx, p.cfg.Timeout)
+		defer cancel()
+		posture, err := probeTLSPosture(probeCtx, dial, t.Addr)
+		if err != nil {
+			slog.DebugContext(ctx, "TLS posture handshake failed", "kind", t.Kind, "target", t.Name, "error", err)
+			p.metrics.RecordTLSFailure(t.Kind, t.Name)
+			return
+		}
+		p.metrics.RecordTLSPosture(t.Kind, t.Name, posture)
 	})
 }
 

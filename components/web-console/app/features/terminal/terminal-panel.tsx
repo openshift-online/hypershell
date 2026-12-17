@@ -22,6 +22,10 @@ import { TerminalPrompt } from "./terminal-prompt";
 import { TerminalResizeHandle } from "./terminal-resize-handle";
 import type {
   TerminalAnnouncement,
+  TerminalHereDocumentState,
+  TerminalPaste,
+  TerminalPasteOutcome,
+  TerminalRecallEntry,
   TerminalRuntimeStatus,
   TerminalSessionStatus,
 } from "./terminal-store";
@@ -31,7 +35,7 @@ export interface TerminalPanelProps {
   announcement: TerminalAnnouncement | null;
   bounds: { max: number; min: number };
   canDockRight: boolean;
-  commandHistory: readonly string[];
+  commandHistory: readonly TerminalRecallEntry[];
   controlsId: string;
   dock: TerminalDock;
   /**
@@ -39,6 +43,8 @@ export interface TerminalPanelProps {
    * drawer sets it because PatternFly mounts panel content after expanding.
    */
   focusOnMount?: boolean;
+  /** The here-document being collected or recalled (WEB-TERM-15). */
+  hereDocument: TerminalHereDocumentState | null;
   history: TerminalHistory;
   /** Receives the element to focus when the drawer opens. */
   initialFocusRef: RefObject<HTMLElement | null>;
@@ -51,6 +57,8 @@ export interface TerminalPanelProps {
   onInputChange: (value: string) => void;
   onInputFocusChange: (focused: boolean) => void;
   onInterrupt: (line: string) => void;
+  onPaste: (paste: TerminalPaste) => TerminalPasteOutcome;
+  onRecall: (entry: TerminalRecallEntry | null) => void;
   onResize: (size: number, commit: boolean) => void;
   onRetry: () => void;
   onSubmit: (line: string) => boolean;
@@ -157,6 +165,12 @@ function announcementText(
       return intl.formatMessage(terminalMessages.commandCancelledStatus);
     case "runtime-error":
       return intl.formatMessage(terminalMessages.commandFailedStatus);
+    case "paste-refused":
+      return intl.formatMessage(
+        announcement.reason === "multiple-commands"
+          ? terminalMessages.pasteMultipleCommands
+          : terminalMessages.hereDocumentTooLarge,
+      );
   }
 }
 
@@ -310,6 +324,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
         <TerminalPrompt
           acceptsCommands={props.runtime.kind === "ready"}
           commandHistory={props.commandHistory}
+          hereDocument={props.hereDocument}
           inputRef={initialFocusRef as RefObject<HTMLInputElement | null>}
           isRunning={props.isRunning}
           onCancel={props.onCancel}
@@ -317,6 +332,8 @@ export function TerminalPanel(props: TerminalPanelProps) {
           onClear={props.onClear}
           onFocusChange={props.onInputFocusChange}
           onInterrupt={props.onInterrupt}
+          onPaste={props.onPaste}
+          onRecall={props.onRecall}
           onSubmit={props.onSubmit}
           value={props.input}
         />

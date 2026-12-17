@@ -332,7 +332,7 @@ func WatchGateways(ctx context.Context, conn *grpc.ClientConn, queue *GatewayRec
 				return err
 			}
 			runCancel()
-			<-streamErr
+			<-streamErr //nolint:errcheck // The receiver error is caused by our cancellation.
 			return err
 		}
 
@@ -720,7 +720,7 @@ func WatchRoleBindings(ctx context.Context, conn *grpc.ClientConn, handler Handl
 				return err
 			}
 			runCancel()
-			<-streamErr
+			<-streamErr //nolint:errcheck // The receiver error is caused by our cancellation.
 			return err
 		}
 
@@ -885,7 +885,7 @@ func WatchAgentRuntimes(ctx context.Context, conn *grpc.ClientConn, handler Hand
 				return err
 			}
 			runCancel()
-			<-streamErr
+			<-streamErr //nolint:errcheck // The receiver error is caused by our cancellation.
 			return err
 		}
 
@@ -1006,6 +1006,10 @@ const ciProviderSeedPageSize = 500
 // WatchManagedClusters and WatchRepositories).
 func WatchCIProviders(ctx context.Context, conn *grpc.ClientConn, handler Handler[*pb.CIProvider], idleTimeout, resyncInterval time.Duration) error {
 	client := pb.NewCIProviderServiceClient(conn)
+	// A handler that keeps per-provider state outside the queue (the
+	// broker-only exchange gauge, PLAT-CITR-21) can prune it after each
+	// complete seed.
+	pruner, _ := handler.(CIProviderPruner)
 	rq := newReconcileQueue(ctx, "CIProvider", handler)
 	defer rq.stop()
 	return watchLoop(ctx, "CIProvider", idleTimeout, func(ctx context.Context, heartbeat func()) error {
@@ -1059,7 +1063,7 @@ func WatchCIProviders(ctx context.Context, conn *grpc.ClientConn, handler Handle
 		// only future events and never replays existing providers, so without this LIST
 		// a CIProvider whose create event was missed (or that predates the reconciler)
 		// never has its Keycloak IdP adopted or its status.idp_alias written back.
-		if err := seedCIProviders(runCtx, client, rq); err != nil {
+		if err := seedAndPruneCIProviders(runCtx, client, rq, pruner); err != nil {
 			// Distinguish a receiver-caused cancellation from a genuine seed failure
 			// (same reasoning as WatchCITrusts) so neither masks the other.
 			if runCtx.Err() != nil {
@@ -1070,7 +1074,7 @@ func WatchCIProviders(ctx context.Context, conn *grpc.ClientConn, handler Handle
 				return err
 			}
 			runCancel()
-			<-streamErr
+			<-streamErr //nolint:errcheck // The receiver error is caused by our cancellation.
 			return err
 		}
 
@@ -1091,7 +1095,7 @@ func WatchCIProviders(ctx context.Context, conn *grpc.ClientConn, handler Handle
 				case <-runCtx.Done():
 					return
 				case <-ticker.C:
-					if err := seedCIProviders(runCtx, client, rq); err != nil && runCtx.Err() == nil {
+					if err := seedAndPruneCIProviders(runCtx, client, rq, pruner); err != nil && runCtx.Err() == nil {
 						slog.WarnContext(runCtx, "CI provider resync failed, retrying next interval", "error", err)
 					}
 				}
@@ -1103,6 +1107,40 @@ func WatchCIProviders(ctx context.Context, conn *grpc.ClientConn, handler Handle
 		<-resyncDone
 		return recvErr
 	})
+}
+
+// CIProviderPruner is implemented by a CIProvider handler that keeps state for
+// each provider outside the reconcile queue. After a complete seed LIST it is
+// given the IDs the LIST returned. The seed itself still does not prune the
+// queue: absence from a LIST is not proof of deletion, so the pruner must
+// confirm each absence (for example with a point read) before it drops state.
+type CIProviderPruner interface {
+	PruneCIProviders(ctx context.Context, present map[string]struct{})
+}
+
+// ciProviderIDSink records the IDs a seed enqueues and forwards each event.
+type ciProviderIDSink struct {
+	inner ciProviderSeedSink
+	ids   map[string]struct{}
+}
+
+func (s *ciProviderIDSink) enqueue(ev Event[*pb.CIProvider]) {
+	s.ids[ev.ResourceID] = struct{}{}
+	s.inner.enqueue(ev)
+}
+
+// seedAndPruneCIProviders runs seedCIProviders and, only when the LIST
+// completed without an error, gives the listed IDs to the pruner.
+func seedAndPruneCIProviders(ctx context.Context, client pb.CIProviderServiceClient, sink ciProviderSeedSink, pruner CIProviderPruner) error {
+	if pruner == nil {
+		return seedCIProviders(ctx, client, sink)
+	}
+	rec := &ciProviderIDSink{inner: sink, ids: map[string]struct{}{}}
+	if err := seedCIProviders(ctx, client, rec); err != nil {
+		return err
+	}
+	pruner.PruneCIProviders(ctx, rec.ids)
+	return nil
 }
 
 // ciProviderSeedSink is the subset of the reconcile queue that seedCIProviders
@@ -1242,7 +1280,7 @@ func WatchCITrusts(ctx context.Context, conn *grpc.ClientConn, handler Handler[*
 				return err
 			}
 			runCancel()
-			<-streamErr
+			<-streamErr //nolint:errcheck // The receiver error is caused by our cancellation.
 			return err
 		}
 

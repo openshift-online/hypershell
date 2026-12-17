@@ -332,6 +332,7 @@ describe("platform policy API adapter", () => {
     });
     expect(calls[1]?.[1]).toContain("gateway_id=gw-1");
     expect(calls[1]?.[1]).toContain("outcome=would_reject");
+    expect(calls[1]?.[1]).toContain("orderBy=occurred_at+desc");
     expect(findings.items[0]?.outcome).toBe("would-add-defaults");
     expect(findings.items[0]?.gatewayName).toBe("edge-lab");
     expect(calls[2]?.[0]).toBe("DELETE");
@@ -344,5 +345,18 @@ describe("platform policy API adapter", () => {
       valid: true,
     });
     expect(evaluation.diagnostics[0]?.suggestion).toBe("fix");
+  });
+
+  it("orders findings by occurrence time in the requested direction (WEB-PADM-04.04)", async () => {
+    const { calls, factory } = transport([{ items: [], total: 0 }]);
+    const adapter = createPlatformPolicyControlPlaneAdapter(factory);
+
+    await adapter.listFindings(
+      "policy-1",
+      { order: "asc", page: 1, size: 20 },
+      context,
+    );
+
+    expect(calls[0]?.[1]).toContain("orderBy=occurred_at+asc");
   });
 });

@@ -32,6 +32,16 @@ paths:
     $ref: 'openapi.managedClusters.yaml#/paths/~1api~1hypershell~1v1~1managed_clusters~1registration'
   /api/hypershell/v1/managed_clusters/{id}:
     $ref: 'openapi.managedClusters.yaml#/paths/~1api~1hypershell~1v1~1managed_clusters~1{id}'
+  /api/hypershell/v1/services:
+    $ref: 'openapi.gateways.yaml#/paths/~1api~1hypershell~1v1~1services'
+  /api/hypershell/v1/gateways/{id}/services:
+    $ref: 'openapi.gateways.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{id}~1services'
+  /api/hypershell/v1/gateways/{id}/services/restart:
+    $ref: 'openapi.gateways.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{id}~1services~1restart'
+  /api/hypershell/v1/gateways/{id}/services/cutover:
+    $ref: 'openapi.gateways.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{id}~1services~1cutover'
+  /api/hypershell/v1/gateways/{id}/services/{service_id}:
+    $ref: 'openapi.gateways.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{id}~1services~1{service_id}'
   /api/hypershell/v1/gateways:
     $ref: 'openapi.gateways.yaml#/paths/~1api~1hypershell~1v1~1gateways'
   /api/hypershell/v1/gateways/placement-availability:
@@ -118,6 +128,8 @@ paths:
     $ref: 'openapi.repositories.yaml#/paths/~1api~1hypershell~1ext~1repositories'
   /api/hypershell/ext/repositories/{id}:
     $ref: 'openapi.repositories.yaml#/paths/~1api~1hypershell~1ext~1repositories~1{id}'
+  /api/hypershell/ext/repositories/{id}/verify:
+    $ref: 'openapi.repositories.yaml#/paths/~1api~1hypershell~1ext~1repositories~1{id}~1verify'
   /api/hypershell/ext/agent_workspaces:
     $ref: 'openapi.agentWorkspaces.yaml#/paths/~1api~1hypershell~1ext~1agent_workspaces'
   /api/hypershell/ext/agent_workspaces/{id}:
@@ -132,6 +144,8 @@ paths:
     $ref: 'openapi.ciProviders.yaml#/paths/~1api~1hypershell~1ext~1ci_providers~1{id}'
   /api/hypershell/ext/ci_trusts:
     $ref: 'openapi.ciTrusts.yaml#/paths/~1api~1hypershell~1ext~1ci_trusts'
+  /api/hypershell/ext/ci_trusts/options:
+    $ref: 'openapi.ciTrusts.yaml#/paths/~1api~1hypershell~1ext~1ci_trusts~1options'
   /api/hypershell/ext/ci_trusts/{id}:
     $ref: 'openapi.ciTrusts.yaml#/paths/~1api~1hypershell~1ext~1ci_trusts~1{id}'
   /api/hypershell/ext/platform_gateway_policies:
@@ -208,6 +222,24 @@ components:
       $ref: 'openapi.managedClusters.yaml#/components/schemas/ManagedClusterRegistrationResponse'
     Gateway:
       $ref: 'openapi.gateways.yaml#/components/schemas/Gateway'
+    SandboxService:
+      $ref: 'openapi.gateways.yaml#/components/schemas/SandboxService'
+    ServiceSupervisor:
+      $ref: 'openapi.gateways.yaml#/components/schemas/ServiceSupervisor'
+    ServiceRestartRequest:
+      $ref: 'openapi.gateways.yaml#/components/schemas/ServiceRestartRequest'
+    SandboxServicePatch:
+      $ref: 'openapi.gateways.yaml#/components/schemas/SandboxServicePatch'
+    SandboxServiceList:
+      $ref: 'openapi.gateways.yaml#/components/schemas/SandboxServiceList'
+    SandboxServiceInventory:
+      $ref: 'openapi.gateways.yaml#/components/schemas/SandboxServiceInventory'
+    ServiceRoutingCutoverReview:
+      $ref: 'openapi.gateways.yaml#/components/schemas/ServiceRoutingCutoverReview'
+    ServiceRoutingCutoverRequest:
+      $ref: 'openapi.gateways.yaml#/components/schemas/ServiceRoutingCutoverRequest'
+    ServiceRoutingCutoverResponse:
+      $ref: 'openapi.gateways.yaml#/components/schemas/ServiceRoutingCutoverResponse'
     GatewayList:
       $ref: 'openapi.gateways.yaml#/components/schemas/GatewayList'
     GatewayPatchRequest:
@@ -228,6 +260,8 @@ components:
       $ref: 'openapi.serviceAccounts.yaml#/components/schemas/OpenShellGatewayServiceAccountConnection'
     OpenShellGatewayServiceAccountCredential:
       $ref: 'openapi.serviceAccounts.yaml#/components/schemas/OpenShellGatewayServiceAccountCredential'
+    OpenShellGatewayServiceAccountDefaultWorkspace:
+      $ref: 'openapi.serviceAccounts.yaml#/components/schemas/OpenShellGatewayServiceAccountDefaultWorkspace'
     OpenShellGatewayServiceAccountGetResponse:
       $ref: 'openapi.serviceAccounts.yaml#/components/schemas/OpenShellGatewayServiceAccountGetResponse'
     OpenShellGatewayServiceAccountCreateResponse:
@@ -296,6 +330,8 @@ components:
       $ref: 'openapi.gatewayAccess.yaml#/components/schemas/GatewayAccessList'
     GatewayAccessWorkspaceVisibility:
       $ref: 'openapi.gatewayAccess.yaml#/components/schemas/GatewayAccessWorkspaceVisibility'
+    GatewayAccessDefaultWorkspace:
+      $ref: 'openapi.gatewayAccess.yaml#/components/schemas/GatewayAccessDefaultWorkspace'
     GatewayAccessServiceAccountLookup:
       $ref: 'openapi.gatewayAccess.yaml#/components/schemas/GatewayAccessServiceAccountLookup'
     GatewaySandboxEvent:

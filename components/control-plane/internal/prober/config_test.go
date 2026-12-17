@@ -1,6 +1,8 @@
 package prober
 
 import (
+	"context"
+	"strings"
 	"testing"
 	"time"
 )
@@ -174,5 +176,51 @@ func TestTokenExchangeEnabled(t *testing.T) {
 				t.Errorf("Enabled() = %t, want %t", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestJourneyIntervalDefault covers the OBS-PRB-13 default journey interval,
+// which passes validation with the default timeout.
+func TestJourneyIntervalDefault(t *testing.T) {
+	cfg := Load()
+	if cfg.JourneyInterval != DefaultJourneyInterval {
+		t.Errorf("journey interval = %s, want %s", cfg.JourneyInterval, DefaultJourneyInterval)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Errorf("default configuration must validate: %v", err)
+	}
+}
+
+// TestJourneyIntervalNotLongerThanTimeoutRefused covers OBS-PRB-13.12.
+func TestJourneyIntervalNotLongerThanTimeoutRefused(t *testing.T) {
+	t.Setenv("HYPERSHELL_PROBE_JOURNEY_INTERVAL", "10s")
+	t.Setenv("HYPERSHELL_PROBE_TIMEOUT", "10s")
+	err := Load().Validate()
+	if err == nil {
+		t.Fatal("want a configuration error when the journey interval equals the timeout")
+	}
+	if !strings.Contains(err.Error(), "HYPERSHELL_PROBE_JOURNEY_INTERVAL") {
+		t.Errorf("error %q must name HYPERSHELL_PROBE_JOURNEY_INTERVAL", err)
+	}
+}
+
+// TestJourneyIntervalUnparseableRefused checks that a value that is not a
+// duration is a configuration error naming the variable (OBS-PRB-13).
+func TestJourneyIntervalUnparseableRefused(t *testing.T) {
+	t.Setenv("HYPERSHELL_PROBE_JOURNEY_INTERVAL", "every minute")
+	err := Load().Validate()
+	if err == nil || !strings.Contains(err.Error(), "HYPERSHELL_PROBE_JOURNEY_INTERVAL") {
+		t.Errorf("err = %v, want a configuration error naming HYPERSHELL_PROBE_JOURNEY_INTERVAL", err)
+	}
+}
+
+// TestRunRefusesInvalidJourneyInterval covers OBS-PRB-13.12 end to end: Run
+// returns the configuration error instead of starting.
+func TestRunRefusesInvalidJourneyInterval(t *testing.T) {
+	t.Setenv("HYPERSHELL_PROBE_JOURNEY_INTERVAL", "5s")
+	t.Setenv("HYPERSHELL_PROBE_TIMEOUT", "10s")
+	err := Run(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "HYPERSHELL_PROBE_JOURNEY_INTERVAL") {
+		t.Errorf("Run err = %v, want a configuration error naming HYPERSHELL_PROBE_JOURNEY_INTERVAL", err)
 	}
 }

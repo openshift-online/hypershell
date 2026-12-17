@@ -21,6 +21,7 @@ const account: PlatformServiceAccount = {
   clientId: "psa-fleet-bot",
   createdAt: "2026-11-01T00:00:00Z",
   createdByUserId: "user-1",
+  federatedCredentials: [],
   id: "psa-1",
   name: "fleet-bot",
   owners: [],
@@ -46,6 +47,16 @@ const owner = {
   username: "ada",
 };
 
+const linkContext = {
+  forgeDefaultBranch: "main",
+  forgeFullName: "acme/platform",
+  importPath: "",
+  importSource: "verified_commit",
+  provider: "github",
+  url: "https://github.com/acme/platform",
+  verifiedCommitSha: "4f2c9e1b7a3d5c6e8f9a0b1c2d3e4f5a6b7c8d9e",
+};
+
 function controlPlane(
   overrides: Partial<PlatformServiceAccountControlPlane> = {},
 ): PlatformServiceAccountControlPlane {
@@ -62,6 +73,7 @@ function controlPlane(
       Promise.resolve({ account, outcome: "accepted" as const }),
     ),
     getAccount: vi.fn(() => Promise.resolve({ ...account, connection: {} })),
+    getRepositoryLinkContext: vi.fn(() => Promise.resolve(linkContext)),
     listAccounts: vi.fn(() =>
       Promise.resolve({
         items: [account, account],
@@ -192,6 +204,11 @@ const invocations: readonly {
     run: (operations) =>
       operations.removePlatformServiceAccountOwner("psa-1", "user-2"),
   },
+  {
+    action: "get-repository-link-context",
+    run: (operations) =>
+      operations.getPlatformServiceAccountRepositoryLinkContext("repo-1"),
+  },
 ];
 
 const failedCases: readonly {
@@ -315,6 +332,28 @@ describe("createPlatformServiceAccountOperations", () => {
     expect(plane.addOwner).toHaveBeenCalledWith("psa-1", "ada", {
       correlationId: "correlation-1",
     });
+  });
+
+  // Verifies: WEB-PSA-25
+  it("reads the repository link context with the signal and no source data in facts", async () => {
+    const controller = new AbortController();
+    const { operations, plane, published } = setup();
+
+    await expect(
+      operations.getPlatformServiceAccountRepositoryLinkContext(
+        "repo-1",
+        controller.signal,
+      ),
+    ).resolves.toEqual(linkContext);
+
+    expect(plane.getRepositoryLinkContext).toHaveBeenCalledWith("repo-1", {
+      correlationId: "correlation-1",
+      signal: controller.signal,
+    });
+    const serialized = JSON.stringify(published);
+    expect(serialized).not.toContain("repo-1");
+    expect(serialized).not.toContain("acme/platform");
+    expect(serialized).not.toContain(linkContext.verifiedCommitSha);
   });
 
   it("publishes the loaded fact with the item count of list reads", async () => {

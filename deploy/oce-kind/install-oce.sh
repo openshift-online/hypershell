@@ -70,8 +70,6 @@ elif [[ -e $OCE_KIND_STATE/database-ready || -d $OCE_KIND_STATE/secrets ]]; then
 fi
 printf '%s\n' "$cluster_uid" > "$OCE_KIND_STATE/cluster-uid"
 
-controller=$(jq -er .controller "$OCE_KIND_STATE/images.json")
-assets="$OCE_REPO/docs/snippets/openshell-quickstart/kubernetes"
 if [[ -e $OCE_KIND_STATE/install-receipt ]]; then
   # Activation upgrades replace the initialization Job, so check the current release.
   status=$(helm --kubeconfig "$KUBECONFIG" --kube-context kind-hypershell-oce \
@@ -136,31 +134,18 @@ PY
   "${k[@]}" -n external-cloud-db get secret postgres-tls -o json |
     jq -r '.data["ca.crt"]' | base64 -d > "$OCE_KIND_STATE/secrets/database-ca.pem"
 
-  # Issue a separate client leaf using the gateway's existing CA. OCE receives no CA private key.
-  "${k[@]}" -n "$GATEWAY_NAMESPACE" apply -f - <<'YAML'
-apiVersion: cert-manager.io/v1
-kind: Certificate
-metadata:
-  name: oce-controller-client
-spec:
-  secretName: oce-controller-client
-  commonName: oce-controller
-  subject:
-    organizationalUnits: [openshell-admin]
-  duration: 720h
-  renewBefore: 168h
-  privateKey:
-    algorithm: ECDSA
-    size: 256
-  usages: [client auth, digital signature]
-  issuerRef:
-    name: openshell-gateway-ca-issuer
-    kind: Issuer
-YAML
-  "${k[@]}" -n "$GATEWAY_NAMESPACE" wait certificate/oce-controller-client --for=condition=Ready --timeout=2m
-  "${k[@]}" -n "$GATEWAY_NAMESPACE" get secret oce-controller-client -o json |
-    jq '{apiVersion:"v1",kind:"Secret",metadata:{name:"openshell-client-tls",namespace:"oce-system"},type:"Opaque",data:.data}' |
-    "${k[@]}" apply -f -
+  # OCE signs in to the managed gateway as its own service account. Mount only the
+  # client secret, and one CA bundle that trusts both the gateway's server
+  # certificate and the Keycloak token endpoint.
+  jq -jer .credential.client_secret "$OCE_KIND_STATE/gateway-service-account.json" > "$OCE_KIND_STATE/secrets/openshell-client-secret"
+  "${k[@]}" -n oce-system create secret generic occ-openshell-oidc \
+    --from-file="client-secret=$OCE_KIND_STATE/secrets/openshell-client-secret" --dry-run=client -o json | "${k[@]}" apply -f -
+  {
+    "${k[@]}" -n "$GATEWAY_NAMESPACE" get secret openshell-server-tls -o json | jq -er '.data["ca.crt"]' | base64 -d
+    "${k[@]}" -n "$GATEWAY_NAMESPACE" get configmap gateway-trusted-ca -o json | jq -er '.data["ca.crt"]'
+  } > "$OCE_KIND_STATE/secrets/openshell-ca.crt"
+  "${k[@]}" -n oce-system create secret generic occ-openshell-ca \
+    --from-file="ca.crt=$OCE_KIND_STATE/secrets/openshell-ca.crt" --dry-run=client -o json | "${k[@]}" apply -f -
   "${k[@]}" -n oce-system create secret generic occ-database \
     --from-file="application-url=$OCE_KIND_STATE/secrets/application-url" \
     --from-file="migration-url=$OCE_KIND_STATE/secrets/migration-url" --dry-run=client -o json | "${k[@]}" apply -f -
@@ -170,7 +155,6 @@ YAML
     --from-file="secret=$OCE_KIND_STATE/secrets/auth-secret" --dry-run=client -o json | "${k[@]}" apply -f -
   "${k[@]}" -n oce-system create secret generic occ-private-gateway-key \
     --from-file="occ=$OCE_KIND_STATE/secrets/routing-key" --dry-run=client -o json | "${k[@]}" apply -f -
-  "${k[@]}" apply -f "$OCE_KIND_STATE/runtime-admission.yaml"
   "${k[@]}" apply -f "$OCE_KIND_STATE/management-policy.json"
   "${k[@]}" apply -f "$OCE_KIND_STATE/gateway-ingress.json"
   "${k[@]}" -n "$GATEWAY_NAMESPACE" create role oce-gateway-observer \
@@ -180,45 +164,21 @@ YAML
     --dry-run=client -o json | "${k[@]}" apply -f -
   "${k[@]}" -n oce-system create secret generic occ-installation-startup \
     --from-file="installation.yaml=$OCE_KIND_STATE/installation.json" --dry-run=client -o json | "${k[@]}" apply -f -
-  "${k[@]}" apply -f - <<'YAML'
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: occ-bootstrap-admin-password
-  namespace: oce-system
-spec:
-  accessModes: [ReadWriteOnce]
-  storageClassName: standard
-  resources:
-    requests:
-      storage: 1Gi
-YAML
-  if [[ ! -e $OCE_KIND_STATE/bootstrap-volume-ready ]]; then
-    "$OCE_REPO/scripts/prepare-bootstrap-volume" --kubeconfig "$KUBECONFIG" --context kind-hypershell-oce \
-      --namespace oce-system --claim occ-bootstrap-admin-password --image "$controller" --node-selector oce-role=control
-    touch "$OCE_KIND_STATE/bootstrap-volume-ready"
-  fi
   "$OCE_KIND_STATE/occ" installation install --release oce --chart "$OCE_REPO/deploy/helm/openclaw-enterprise" \
     --kubeconfig "$KUBECONFIG" --context kind-hypershell-oce --kube-namespace oce-system \
     --values "$OCE_KIND_STATE/values.json" --receipt "$OCE_KIND_STATE/install-receipt" --wait-timeout 10m
 fi
 "${k[@]}" -n oce-system rollout status deployment/openclaw-enterprise-api --timeout=5m
 
-# Recover only missing files, and never truncate a saved credential on a failed read.
+# Copy the bootstrap credentials from the installer's recovery directory; never truncate a saved file.
 if [[ ! -s $OCE_KIND_STATE/initial-admin-password || ! -s $OCE_KIND_STATE/initial-admin-service-key.json ]]; then
-  # A reader left by an interrupted attempt is disposable; the PVC is read-only.
-  "${k[@]}" -n oce-system delete pod oce-owner-bootstrap-reader --ignore-not-found
-  jq -n --arg image "$controller" --arg namespace oce-system --arg claim occ-bootstrap-admin-password \
-    --argjson nodeSelector '{"oce-role":"control"}' -f "$assets/bootstrap-reader.jq" | "${k[@]}" create -f -
-  "${k[@]}" -n oce-system wait pod/oce-owner-bootstrap-reader --for=condition=Ready --timeout=2m
-  for file in initial-admin-password initial-admin-service-key.json; do
-    [[ ! -s $OCE_KIND_STATE/$file ]] || continue
-    "${k[@]}" -n oce-system exec oce-owner-bootstrap-reader -- \
-      node -e 'process.stdout.write(require("node:fs").readFileSync(process.argv[1]))' \
-      "/bootstrap/$file" > "$OCE_KIND_STATE/$file.tmp"
-    test -s "$OCE_KIND_STATE/$file.tmp"
-    mv "$OCE_KIND_STATE/$file.tmp" "$OCE_KIND_STATE/$file"
+  record=$(find "$OCE_KIND_STATE/install-receipt" -name bootstrap-secret.json -print -quit)
+  inputs=$(jq -er '.inputDirectory' "$record")
+  for pair in initial-admin-password:initial-admin-password bootstrap-client-key.json:initial-admin-service-key.json; do
+    [[ ! -s $OCE_KIND_STATE/${pair#*:} ]] || continue
+    cp "$inputs/${pair%%:*}" "$OCE_KIND_STATE/${pair#*:}.tmp"
+    test -s "$OCE_KIND_STATE/${pair#*:}.tmp"
+    mv "$OCE_KIND_STATE/${pair#*:}.tmp" "$OCE_KIND_STATE/${pair#*:}"
   done
 fi
-"${k[@]}" -n oce-system delete pod oce-owner-bootstrap-reader --ignore-not-found
 echo 'OCE initialized. Complete routing, namespace RBAC and browser access as described in manual-setup.md.'

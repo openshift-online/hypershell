@@ -1,5 +1,6 @@
 import type {
   DashboardMetricSourceId,
+  DashboardMetricUnavailableReason,
   OperationalDashboardMetrics,
   ReliabilityMetricSourceId,
   UsageDashboardMetrics,
@@ -61,6 +62,40 @@ export const USAGE_METRIC_SOURCE_METRIC_IDS: Readonly<
   "usage-sandboxes": ["sandbox-utilization"],
   "usage-sandbox-lifetime": ["sandbox-lifetime"],
 };
+
+/**
+ * Returns the WEB-OPS-08 reason for a missing metric on a dashboard whose
+ * sources never report "not configured": `load-failed` when a failed source
+ * owns the metric, otherwise `no-data`.
+ */
+export function getMissingMetricReason(
+  metricId: string,
+  failedSources: readonly string[] | undefined,
+  sourceMetricIds: Readonly<Record<string, readonly string[]>>,
+): DashboardMetricUnavailableReason {
+  const sourceFailed = (failedSources ?? []).some(
+    (sourceId) => sourceMetricIds[sourceId]?.includes(metricId) === true,
+  );
+
+  return sourceFailed ? "load-failed" : "no-data";
+}
+
+/**
+ * WEB-OPS-35: on a page that shows only some of the shared metrics, a failed
+ * source raises the partial-load warning only when it feeds one of the
+ * metrics that the page shows.
+ */
+export function hasFailedSourceForMetrics(
+  metricIds: readonly string[],
+  failedSources: readonly string[] | undefined,
+  sourceMetricIds: Readonly<Record<string, readonly string[]>>,
+): boolean {
+  return (failedSources ?? []).some((sourceId) =>
+    (sourceMetricIds[sourceId] ?? []).some((metricId) =>
+      metricIds.includes(metricId),
+    ),
+  );
+}
 
 function mergeDashboardMetricsBySourceMap(
   previous: OperationalDashboardMetrics | undefined,

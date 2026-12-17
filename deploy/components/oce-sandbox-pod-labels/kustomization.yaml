@@ -8,10 +8,8 @@ kind: Component
 # is a trust decision about what a gateway client may label Pods with, and a
 # deployment that runs no such integration must not carry it.
 #
-# Both OCE integration modes are covered by deploy/oce-kind's committed
-# configuration (operator, for OCE's legacy integration) and by this component
-# (managed, for OCE's `service` integration). See README.md and
-# docs/runbooks/oce-gateway.md.
+# deploy/oce-kind sets the same list with a strategic-merge patch for its
+# managed dev-gateway. See README.md and docs/runbooks/oce-gateway.md.
 #
 # Usage (from an environment overlay):
 #   components:

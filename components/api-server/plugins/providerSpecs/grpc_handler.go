@@ -45,12 +45,20 @@ func (h *providerSpecGRPCHandler) CreateProviderSpec(ctx context.Context, req *p
 	if err := grpcutil.ValidateStringField("category", req.Category, true); err != nil {
 		return nil, err
 	}
+	// PLAT-DATA-11 source path: only an import write sets it, from the request;
+	// an invalid path is refused before anything is written.
+	sourcePath, pathErr := pkgrbac.ImportSourcePath(ctx, req.SourcePath, nil)
+	if pathErr != nil {
+		return nil, pathErr
+	}
 	item := &ProviderSpec{
-		Name:         req.Name,
-		Category:     req.Category,
-		Capability:   req.Capability,
-		Profile:      req.Profile,
-		RepositoryId: pkgrbac.ImportOwnershipMark(ctx), // import ownership set server-side; a client-supplied repository_id is ignored
+		Name:            req.Name,
+		Category:        req.Category,
+		Capability:      req.Capability,
+		Profile:         req.Profile,
+		RepositoryId:    pkgrbac.ImportOwnershipMark(ctx),     // import ownership set server-side; a client-supplied repository_id is ignored
+		SourceCommitSha: pkgrbac.ImportSourceCommit(ctx, nil), // PLAT-DATA-11 source commit, from the import metadata only
+		SourcePath:      sourcePath,
 	}
 	created, svcErr := h.service.Create(ctx, item)
 	if svcErr != nil {
@@ -70,6 +78,16 @@ func (h *providerSpecGRPCHandler) UpdateProviderSpec(ctx context.Context, req *p
 	if err := pkgrbac.EnforceImportOwnership(ctx, found.RepositoryId); err != nil {
 		return nil, err
 	}
+	// PLAT-DATA-11 source commit: an import write stores its metadata commit (nil
+	// for a legacy import); a non-import write keeps the stored value.
+	found.SourceCommitSha = pkgrbac.ImportSourceCommit(ctx, found.SourceCommitSha)
+	// PLAT-DATA-11 source path: an import write stores the request's path (validated
+	// before any write); a non-import write ignores it and keeps the stored value.
+	sourcePath, pathErr := pkgrbac.ImportSourcePath(ctx, req.SourcePath, found.SourcePath)
+	if pathErr != nil {
+		return nil, pathErr
+	}
+	found.SourcePath = sourcePath
 	if req.Name != nil {
 		found.Name = *req.Name
 	}

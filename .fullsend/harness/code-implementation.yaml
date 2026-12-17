@@ -4,12 +4,13 @@ agent: agents/code-implementation.md
 description: "Implement the code change on the work item's pull request"
 role: coder
 slug: fullsend-code-implementation
-image: quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-agent-runtime-main@sha256:54d754279824bf2277afc51722ba23ba071a0ee162aea363309adcfc5a9ce46f
+image: quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-agent-runtime-main@sha256:a55f20d1a6d5b6bc302f2abc66f0c75fe58cb060acf82f8df3cac1421ba43b9c
 policy: policies/base.yaml
 providers:
   - vertex-ai
   - github
   - package-registries
+  - providers/hypershell-quay-tags.yaml
   - providers/hypershell-vertex.yaml
 host_files:
   # Authorized issue images staged by scripts/lib/issue-images.sh (pre-script).
@@ -98,7 +99,7 @@ env:
     PHASE: code-implementation
     GITHUB_ISSUE_URL: ${FULLSEND_WORK_ITEM_URL}
     ISSUE_NUMBER: ${ISSUE_NUMBER}
-timeout_minutes: 120
+timeout_minutes: 210
 trigger: |
   event.transition.kind == "label_changed"
     && event.transition.label.action == "added"
@@ -113,3 +114,4 @@ trigger: |
 openshell:
   profiles:
     - profiles/google-cloud.yaml
+    - profiles/hypershell-quay-tags.yaml

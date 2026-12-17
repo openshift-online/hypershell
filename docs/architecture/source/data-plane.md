@@ -1,6 +1,6 @@
 # Database architecture
 
-Each HyperShell installation uses one externally provisioned PostgreSQL server for gateway databases. Its admin credentials and CA bundle reach the control plane as a mounted Secret; HyperShell never creates, resizes or deletes the server, and the control plane provisions one database and one login role per gateway inside it over a `verify-full` admin TLS connection. The gateway's own connection to its database uses `sslmode=require` instead: the upstream OpenShell Helm chart the gateway is deployed through has no mechanism to mount a CA bundle for this connection.
+Each HyperShell installation uses one externally provisioned PostgreSQL server for gateway databases. Its admin credentials and CA bundle reach the control plane as a mounted Secret; HyperShell never creates, resizes or deletes the server, and the control plane provisions one database and one login role per gateway inside it over a `verify-full` admin TLS connection. The gateway's own connection to its database is `verify-full` too: the control plane copies the CA into the gateway namespace and mounts it into the gateway pod.
 
 Authoritative source: specs/platform/openshell-gateway-database.spec.md
 
@@ -12,8 +12,8 @@ graph LR
   CP -->|verify-full| C[(PostgreSQL server<br/>cloud-managed)]
   C --> R1[Database + role<br/>gw_gatewayA]
   C --> R2[Database + role<br/>gw_gatewayB]
-  R1 --> S1[Credentials Secret<br/>uri, sslmode=require]
-  R2 --> S2[Credentials Secret<br/>uri, sslmode=require]
+  R1 --> S1[Credentials Secret<br/>uri, sslmode=verify-full]
+  R2 --> S2[Credentials Secret<br/>uri, sslmode=verify-full]
   S1 --> GA[Gateway A<br/>tenant namespace]
   S2 --> GB[Gateway B<br/>tenant namespace]
   CP[Control plane<br/>in-process DDL]
@@ -28,8 +28,8 @@ graph LR
 graph LR
   G[Gateway create] --> P[Re-read mounted admin files]
   P --> DDL[CREATE ROLE + GRANT to admin<br/>CREATE DATABASE gw_gatewayID]
-  DDL --> TSEC[Gateway namespace<br/>openshell-gateway-db-credentials]
-  TSEC --> W[Gateway workload<br/>--db-url, sslmode=require]
+  DDL --> TSEC[Gateway namespace<br/>openshell-gateway-db-uri]
+  TSEC --> W[Gateway workload<br/>--db-url, sslmode=verify-full]
   D[Gateway delete] --> DROP[terminate backends<br/>DROP DATABASE WITH FORCE + DROP ROLE]
   DROP -->|failure| EV[retry + IncompleteFinalization Event<br/>PostgreSQLDatabase gw_gatewayID]
   style P fill:#fff3cd

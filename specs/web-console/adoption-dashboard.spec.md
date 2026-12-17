@@ -3,7 +3,7 @@
 > **Dashboard-operator access (WEB-OPS-04, SEC-RBAC-37):** wherever this document uses `platform:admin` as the gate for a dashboard page, metric route, fleet-wide aggregate, navigation item, or badge, the gate SHALL admit a dashboard operator: a user with `dashboard:viewer` or `platform:admin` (`platform:admin` implies `dashboard:viewer`). Gateway-administration capabilities outside the dashboard keep requiring `platform:admin`.
 
 **Status:** Active
-**Version:** 0.2.0
+**Version:** 0.3.0
 **Created:** 2026-10-16
 **Applies to:** `packages/operational-dashboard-ui`, `components/web-console` SPA and BFF
 **Tracks:** [GitHub issue 550](https://github.com/openshift-online/hypershell/issues/550), [HYPERSHELL-283](https://redhat.atlassian.net/browse/HYPERSHELL-283), [HYPERSHELL-290](https://redhat.atlassian.net/browse/HYPERSHELL-290)
@@ -19,6 +19,13 @@ The approved visual reference is the `Mockups/Dashboards/Adoption dashboard` sto
 ### Requirement: ADO-DASH-01 -- Route and Access Control
 
 The web console SPA SHALL expose the Adoption dashboard at `/dashboard/adoption` only to users with `platform:admin`. Non-administrators SHALL NOT see the Adoption destination in dashboard navigation and SHALL NOT be able to render its page content.
+
+The SPA route module SHALL wrap the Adoption dashboard page in the shared route permission gate (WEB-AUTH-05) with the dashboard-operator access rule (WEB-OPS-04). The gate values are:
+
+- **Area:** the Adoption dashboard.
+- **Signed-out explanation:** the dashboard is available to platform administrators and dashboard viewers.
+- **No-role explanation:** the user doesn't have access to the Adoption dashboard; it is available to platform administrators and dashboard viewers; ask a platform administrator for the `dashboard:viewer` role.
+- **Next action:** a link to the operational dashboard (`/dashboard`).
 
 When OIDC is enabled, the BFF SHALL enforce the same role requirement for browser navigations to `/dashboard/adoption` and for `GET /api/metrics/adoption`. Authenticated non-administrators SHALL receive HTTP `403` on the metrics route. Unauthenticated callers SHALL receive HTTP `401` or the standard BFF re-authentication response. When OIDC is disabled in no-auth development mode, both routes SHALL remain open.
 
@@ -36,6 +43,13 @@ When OIDC is enabled, the BFF SHALL enforce the same role requirement for browse
 - WHEN the browser requests `GET /dashboard/adoption`
 - THEN the BFF SHALL return the SPA shell
 - AND the SPA SHALL render the Adoption dashboard
+
+#### Scenario: ADO-DASH-01.03 -- SPA gate without the dashboard-operator role
+
+- GIVEN OIDC is enabled and the signed-in user has neither `dashboard:viewer` nor `platform:admin`
+- WHEN the SPA route for `/dashboard/adoption` mounts
+- THEN the gate SHALL show the No role state with a link to the operational dashboard
+- AND the console SHALL NOT request `GET /api/metrics/adoption`
 
 ---
 
@@ -79,7 +93,7 @@ Presentation code SHALL NOT call `fetch`, the SDK, or a BFF route directly. The 
 
 The BFF SHALL expose an admin-only, same-origin `GET /api/metrics/adoption` route that returns snake_case JSON and supports the `range` query parameter with values `7` and `30`. The route SHALL accept only aggregate data sources and SHALL NOT return user-level records, usernames, identifiers, or personally identifiable information.
 
-`registered_users` SHALL be required. Every other field SHALL be optional. An omitted optional field SHALL mean that the metric is unavailable. The route SHALL preserve successfully computed fields if another aggregate subquery fails, so the page can render a dash in each affected summary row or a localized unavailable state in each affected whole widget without blanking the rest of the page.
+`registered_users` SHALL be required. Every other field SHALL be optional. An omitted optional field SHALL mean that the metric is unavailable. The route SHALL preserve successfully computed fields if another aggregate subquery fails, so the page can render the localized **Unknown** value in each affected summary row or a localized unavailable state in each affected whole widget without blanking the rest of the page.
 
 The response SHALL use this contract:
 
@@ -152,7 +166,7 @@ The API server metrics collector SHALL compute **first-gateway conversion** as t
 
 The BFF SHALL compute first-gateway conversion percentage from the Prometheus values as `users_with_gateway / registered_users * 100`, rounded to one decimal place. If `registered_users` is zero, the route SHALL omit `gateway_conversion_percent` and the dashboard SHALL render the localized unavailable state.
 
-First-sandbox conversion and median time to first resource are unavailable. The route SHALL omit their response fields and the page SHALL render a dash for each summary-row value.
+First-sandbox conversion and median time to first resource are unavailable. The route SHALL omit their response fields and the page SHALL render the localized **Unknown** value for each summary-row value.
 
 #### Scenario: ADO-DASH-06.01 -- Gateway-owner role was later removed
 
@@ -166,16 +180,16 @@ First-sandbox conversion and median time to first resource are unavailable. The 
 
 The API server metrics collector SHALL compute 7-day retention as `|A intersection B| / |B| * 100`, where `A` is the distinct users with qualifying activity in the current 7 UTC calendar days inclusive of today and `B` is the distinct users with qualifying activity in the immediately preceding 7 UTC calendar days. The BFF SHALL return the Prometheus gauge value.
 
-If `B` is empty, the route SHALL omit `retention_7_days_percent` and the dashboard SHALL render a dash in the 7-day-retention summary row. The route SHALL NOT substitute zero.
+If `B` is empty, the route SHALL omit `retention_7_days_percent` and the dashboard SHALL render the localized **Unknown** value in the 7-day-retention summary row. The route SHALL NOT substitute zero.
 
-Thirty-day retention is unavailable because a true previous-30-day comparison requires 60 days of activity history while the current activity store retains only 30 days. The route SHALL omit that field and the page SHALL render a dash in the 30-day-retention summary row with the data limitation documented in `DATA_SOURCES.md`.
+Thirty-day retention is unavailable because a true previous-30-day comparison requires 60 days of activity history while the current activity store retains only 30 days. The route SHALL omit that field and the page SHALL render the localized **Unknown** value in the 30-day-retention summary row with the data limitation documented in `DATA_SOURCES.md`.
 
 #### Scenario: ADO-DASH-07.01 -- Previous active set is empty
 
 - GIVEN no users had qualifying activity in the preceding 7 UTC calendar days
 - WHEN the BFF builds the adoption response
 - THEN the response SHALL omit `retention_7_days_percent`
-- AND the UI SHALL render a dash in the corresponding summary row
+- AND the UI SHALL render the localized **Unknown** value in the corresponding summary row
 
 ---
 
@@ -183,26 +197,35 @@ Thirty-day retention is unavailable because a true previous-30-day comparison re
 
 The web console adapter SHALL map the adoption response into the existing `OperationalMetric` model and SHALL expose a distinct adoption metric source identifier for partial-failure reporting. The adapter SHALL propagate the selected 7-day or 30-day range.
 
-When an optional response field is missing, its summary-row value SHALL render a dash. A missing whole-widget metric or chart SHALL render the existing localized unavailable states `app.dashboard.metricUnavailable.title` and `app.dashboard.metricUnavailable.body`. The UI SHALL NOT substitute zero, invent data, or silently hide a metric.
+When an optional response field is missing, its summary-row value SHALL render the localized **Unknown** value, never a bare hyphen (`patterns/foundations/content-and-data.md`). A missing whole-widget metric or chart SHALL render the shared `DashboardMetricUnavailable` state with the reason that `operational-dashboard.spec.md` WEB-OPS-08 assigns: `load-failed` when the adoption source is reported as failed, and `no-data` when the response succeeded without the field. The UI SHALL NOT substitute zero, invent data, or silently hide a metric.
+
+The total initial-load error SHALL offer a Retry action, and the partial-load warning SHALL keep its existing Retry action, as WEB-OPS-35 defines.
 
 #### Scenario: ADO-DASH-08.01 -- Optional field is omitted
 
 - GIVEN the adoption response omits `users_with_gateway`
 - WHEN the dashboard renders the conversion widget
-- THEN the corresponding summary-row value SHALL show a dash
+- THEN the corresponding summary-row value SHALL show the localized **Unknown** value
 - AND all unaffected metrics SHALL continue to render
 
 ---
 
 ### Requirement: ADO-DASH-09 -- Documentation and Fixtures
 
-The repository SHALL document adoption metric sources, UTC windows, availability limitations, and response-field semantics in `packages/operational-dashboard-ui/DATA_SOURCES.md`. The operational dashboard package SHALL provide deterministic adoption fixtures and Storybook production coverage for the page's available and unavailable states.
+The repository SHALL document adoption metric sources, UTC windows, availability limitations, and response-field semantics in `packages/operational-dashboard-ui/DATA_SOURCES.md`. The operational dashboard package SHALL provide deterministic adoption fixtures and Storybook production coverage for the page's states: available data, the initial loading state, metrics unavailable, and the total initial-load failure with Retry (`patterns/foundations/state-coverage.md`).
 
 #### Scenario: ADO-DASH-09.01 -- Storybook renders deterministic adoption data
 
 - GIVEN the web console Storybook adoption story uses the deterministic dashboard control-plane adapter
 - WHEN the story renders
 - THEN it SHALL show aggregate fixture values without live network dependencies
+
+#### Scenario: ADO-DASH-09.02 -- Storybook covers loading and load failure
+
+- GIVEN the production adoption dashboard Storybook stories
+- WHEN a reviewer opens them
+- THEN a Loading story SHALL show the initial loading state
+- AND a Load error story SHALL show the total initial-load failure alert with Retry
 
 ---
 

@@ -22,6 +22,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/openshift-online/hypershell/components/api-server/pkg/apiserver"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/logging"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/routes"
 	pkgserver "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server"
@@ -71,7 +72,7 @@ func init() {
 	// trace context; the in-router middleware renames the span to a templated
 	// route and records the operation id (see http.go).
 	// HYPERSHELL_SYNTHETIC_CLIENT_IDS is read once here, at startup (OBS-SLI-11).
-	pkgserver.RegisterPreAuthMiddleware(newOTelHTTPHandler(loadSyntheticClients()))
+	apiserver.RegisterPreAuthMiddleware(newOTelHTTPHandler(loadSyntheticClients()))
 	// Route tagging runs on every declared route (pkg/routes), inside the
 	// router where mux.CurrentRoute holds the templated path.
 	routes.RegisterMiddleware(routeTagMiddleware)

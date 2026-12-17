@@ -86,7 +86,10 @@ func TestExpectedCertificateSecretIdentitiesFollowGatewayConfiguration(t *testin
 }
 
 func TestReadySandboxCountUsesCurrentSandboxReadyCondition(t *testing.T) {
-	eligible := map[string]struct{}{"openshell-one": {}}
+	ownership := gateway.NewSandboxOwnership([]*corev1.Namespace{
+		{ObjectMeta: metav1.ObjectMeta{Name: "openshell-one", Labels: gateway.ManagedNamespaceLabels("hypershell-system")}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "other"}},
+	}, "hypershell-system")
 	sandbox := func(name, namespace, status string, generation, observedGeneration int64) *unstructured.Unstructured {
 		return &unstructured.Unstructured{Object: map[string]interface{}{
 			"metadata": map[string]interface{}{"name": name, "namespace": namespace, "generation": generation},
@@ -102,7 +105,7 @@ func TestReadySandboxCountUsesCurrentSandboxReadyCondition(t *testing.T) {
 		sandbox("outside", "other", "True", 2, 2),
 		{Object: map[string]interface{}{"metadata": map[string]interface{}{"name": "missing", "namespace": "openshell-one", "generation": int64(2)}}},
 	}
-	if got := readySandboxCount(sandboxes, eligible); got != 1 {
+	if got := readySandboxCount(sandboxes, ownership); got != 1 {
 		t.Fatalf("ready count = %d, want 1", got)
 	}
 }

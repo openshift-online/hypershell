@@ -1,16 +1,21 @@
 package reconciler
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
+	"strings"
 	"testing"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/watcher"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 	"sigs.k8s.io/kustomize/kyaml/filesys"
 )
 
@@ -19,6 +24,42 @@ import (
 type fakeRepoClient struct {
 	pb.RepositoryServiceClient
 	repos []*pb.Repository
+	// statusWrites records every UpdateRepository request, and statusOwners the
+	// import ownership metadata each one carried.
+	statusWrites []*pb.UpdateRepositoryRequest
+	statusOwners []string
+	updateErr    error
+	// getErr is the error of GetRepository; gets counts its calls.
+	getErr error
+	gets   int
+}
+
+func (f *fakeRepoClient) GetRepository(ctx context.Context, in *pb.GetRepositoryRequest, opts ...grpc.CallOption) (*pb.GetRepositoryResponse, error) {
+	f.gets++
+	if f.getErr != nil {
+		return nil, f.getErr
+	}
+	// A fake with a set list serves only the Repositories in it; a fake with
+	// no list (nil) finds every Repository.
+	if f.repos != nil {
+		for _, rp := range f.repos {
+			if rp.GetMetadata().GetId() == in.GetId() {
+				return &pb.GetRepositoryResponse{}, nil
+			}
+		}
+		return nil, status.Error(codes.NotFound, "not found")
+	}
+	return &pb.GetRepositoryResponse{}, nil
+}
+
+func (f *fakeRepoClient) UpdateRepository(ctx context.Context, in *pb.UpdateRepositoryRequest, opts ...grpc.CallOption) (*pb.UpdateRepositoryResponse, error) {
+	f.statusWrites = append(f.statusWrites, in)
+	md, _ := metadata.FromOutgoingContext(ctx)
+	f.statusOwners = append(f.statusOwners, md.Get(importRepositoryMetadataKey)...)
+	if f.updateErr != nil {
+		return nil, f.updateErr
+	}
+	return &pb.UpdateRepositoryResponse{}, nil
 }
 
 func (f *fakeRepoClient) ListRepositories(ctx context.Context, in *pb.ListRepositoriesRequest, opts ...grpc.CallOption) (*pb.ListRepositoriesResponse, error) {
@@ -223,24 +264,32 @@ apiVersion: hypershell.redhat.io/v1
 kind: RoleBinding
 metadata:
   name: rb-1
+---
+apiVersion: hypershell.redhat.io/v1
+kind: PlatformServiceAccount
+metadata:
+  name: psa-1
+spec:
+  owners: [user-a]
 `,
 	})
 
-	got, err := renderImportables(fSys, "/root")
+	got, err := renderImportables(fSys, "/root", defaultImportPath)
 	if err != nil {
 		t.Fatalf("renderImportables() error = %v", err)
 	}
 
-	// Exactly the eight importable kinds, Repository + admin kinds excluded.
+	// Exactly the nine importable kinds, Repository + admin kinds excluded.
 	want := map[string]string{
-		"SandboxTemplate": "tmpl-1",
-		"ProviderSpec":    "ps-1",
-		"ProviderBinding": "pb-1",
-		"SecretSource":    "ss-1",
-		"InferenceRoute":  "ws-1|pb-1|gpt",
-		"AgentRuntime":    "ar-1",
-		"Gateway":         "gw-1",
-		"CITrust":         "ct-1",
+		"PlatformServiceAccount": "psa-1",
+		"SandboxTemplate":        "tmpl-1",
+		"ProviderSpec":           "ps-1",
+		"ProviderBinding":        "pb-1",
+		"SecretSource":           "ss-1",
+		"InferenceRoute":         "ws-1|pb-1|gpt",
+		"AgentRuntime":           "ar-1",
+		"Gateway":                "gw-1",
+		"CITrust":                "ct-1",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("renderImportables() returned %d resources, want %d: %+v", len(got), len(want), got)
@@ -268,7 +317,7 @@ spec:
   image: example.com/img:v1
 `,
 	})
-	_, err := renderImportables(fSys, "/root")
+	_, err := renderImportables(fSys, "/root", defaultImportPath)
 	if err == nil {
 		t.Fatal("renderImportables() expected error for missing metadata.name, got nil")
 	}
@@ -311,7 +360,7 @@ func TestReconcileRepository_UpsertThenPrune(t *testing.T) {
 	r := newReconciler(&fakeRepoClient{}, &fakeResolver{token: "t"}, fetcher, writer)
 
 	rp := repo("abc")
-	if err := r.reconcileRepository(context.Background(), rp, false); err != nil {
+	if err := r.reconcileRepository(context.Background(), rp, passOptions{}); err != nil {
 		t.Fatalf("first reconcile error = %v", err)
 	}
 	if len(writer.upserts) != 2 {
@@ -337,7 +386,7 @@ spec:
 `,
 	})
 	writer.upserts = nil
-	if err := r.reconcileRepository(context.Background(), rp, false); err != nil {
+	if err := r.reconcileRepository(context.Background(), rp, passOptions{}); err != nil {
 		t.Fatalf("second reconcile error = %v", err)
 	}
 	if len(writer.deletes) != 1 || writer.deletes[0].Name != "drop-me" {
@@ -372,7 +421,7 @@ spec:
 	}), root: "/"}
 	r := newReconciler(&fakeRepoClient{}, &fakeResolver{token: "t"}, fetcher, writer)
 
-	if err := r.reconcileRepository(context.Background(), repo("abc"), false); err != nil {
+	if err := r.reconcileRepository(context.Background(), repo("abc"), passOptions{}); err != nil {
 		t.Fatalf("reconcile error = %v", err)
 	}
 	ctIdx, gwIdx := -1, -1
@@ -411,7 +460,7 @@ spec:
 	}), root: "/"}
 	r := newReconciler(&fakeRepoClient{}, &fakeResolver{token: "t"}, fetcher, writer)
 
-	if err := r.reconcileRepository(context.Background(), repo("B"), false); err != nil {
+	if err := r.reconcileRepository(context.Background(), repo("B"), passOptions{}); err != nil {
 		t.Fatalf("reconcile error = %v", err)
 	}
 	if len(writer.deletes) != 0 {
@@ -426,7 +475,7 @@ func TestReconcileRepository_CredentialPassedToFetcher(t *testing.T) {
 	writer := newFakeImportWriter()
 	fetcher := &fakeFetcher{fsys: twoResourceFS(t), root: "/"}
 	r := newReconciler(&fakeRepoClient{}, &fakeResolver{token: "secret-token"}, fetcher, writer)
-	if err := r.reconcileRepository(context.Background(), repo("abc"), false); err != nil {
+	if err := r.reconcileRepository(context.Background(), repo("abc"), passOptions{}); err != nil {
 		t.Fatalf("reconcile error = %v", err)
 	}
 	if len(fetcher.calls) != 1 || fetcher.calls[0] != "secret-token" {
@@ -443,12 +492,16 @@ type fakeConditionalFetcher struct {
 	root       string
 	revision   string
 	revErr     error
+	fetchErr   error
 	fetchCount int
 	revCount   int
 }
 
 func (f *fakeConditionalFetcher) Fetch(ctx context.Context, repo *pb.Repository, token string) (filesys.FileSystem, string, error) {
 	f.fetchCount++
+	if f.fetchErr != nil {
+		return nil, "", f.fetchErr
+	}
 	return f.fsys, f.root, nil
 }
 
@@ -465,7 +518,7 @@ func TestReconcileRepository_ConditionalSkipsUnchanged(t *testing.T) {
 	rp := repo("abc")
 
 	// First periodic pass: no recorded revision yet, so it reads in full and records sha-1.
-	if err := r.reconcileRepository(context.Background(), rp, false); err != nil {
+	if err := r.reconcileRepository(context.Background(), rp, passOptions{}); err != nil {
 		t.Fatalf("first reconcile error = %v", err)
 	}
 	if fetcher.fetchCount != 1 {
@@ -474,7 +527,7 @@ func TestReconcileRepository_ConditionalSkipsUnchanged(t *testing.T) {
 	writer.upserts = nil
 
 	// Second periodic pass at the same revision: skip the heavy read and make no write.
-	if err := r.reconcileRepository(context.Background(), rp, false); err != nil {
+	if err := r.reconcileRepository(context.Background(), rp, passOptions{}); err != nil {
 		t.Fatalf("second reconcile error = %v", err)
 	}
 	if fetcher.fetchCount != 1 {
@@ -492,12 +545,12 @@ func TestReconcileRepository_ConditionalReadsOnChange(t *testing.T) {
 	r := newReconciler(&fakeRepoClient{}, &fakeResolver{token: "t"}, fetcher, writer)
 	rp := repo("abc")
 
-	if err := r.reconcileRepository(context.Background(), rp, false); err != nil {
+	if err := r.reconcileRepository(context.Background(), rp, passOptions{}); err != nil {
 		t.Fatalf("first reconcile error = %v", err)
 	}
 	// Upstream advances; the periodic drift re-check must read and reconcile again.
 	fetcher.revision = "sha-2"
-	if err := r.reconcileRepository(context.Background(), rp, false); err != nil {
+	if err := r.reconcileRepository(context.Background(), rp, passOptions{}); err != nil {
 		t.Fatalf("second reconcile error = %v", err)
 	}
 	if fetcher.fetchCount != 2 {
@@ -513,13 +566,16 @@ func TestHandle_WatchEventForcesImport(t *testing.T) {
 	rp := repo("abc")
 
 	// Seed the revision cache with a full pass.
-	if err := r.reconcileRepository(context.Background(), rp, false); err != nil {
+	if err := r.reconcileRepository(context.Background(), rp, passOptions{}); err != nil {
 		t.Fatalf("seed reconcile error = %v", err)
 	}
-	// A watch update at the SAME revision (e.g. the Repository's import_path changed)
+	// A watch update at the SAME revision that changes the Repository's import_path
 	// must still force a full re-import, because a field change can select a different
 	// subtree at an unchanged branch head.
-	if err := r.Handle(context.Background(), watcher.Event[*pb.Repository]{Type: watcher.EventUpdated, Resource: rp}); err != nil {
+	changed := repo("abc")
+	importPath := "deploy/.hypershell"
+	changed.ImportPath = &importPath
+	if err := r.Handle(context.Background(), watcher.Event[*pb.Repository]{Type: watcher.EventUpdated, Resource: changed}); err != nil {
 		t.Fatalf("Handle error = %v", err)
 	}
 	if fetcher.fetchCount != 2 {
@@ -533,18 +589,18 @@ func TestHandle_DeleteForgetsRevision(t *testing.T) {
 	r := newReconciler(&fakeRepoClient{}, &fakeResolver{token: "t"}, fetcher, writer)
 	rp := repo("abc")
 
-	if err := r.reconcileRepository(context.Background(), rp, false); err != nil {
+	if err := r.reconcileRepository(context.Background(), rp, passOptions{}); err != nil {
 		t.Fatalf("seed reconcile error = %v", err)
 	}
 	// A delete event drops the cached revision and performs no read.
 	if err := r.Handle(context.Background(), watcher.Event[*pb.Repository]{Type: watcher.EventDeleted, Resource: rp}); err != nil {
 		t.Fatalf("Handle delete error = %v", err)
 	}
-	if r.revisionUnchanged("abc", "sha-1") {
+	if r.revisionUnchanged("abc", "sha-1", contentKey(rp)) {
 		t.Error("delete did not forget the cached revision")
 	}
 	// A later periodic pass at the same revision now reads in full again.
-	if err := r.reconcileRepository(context.Background(), rp, false); err != nil {
+	if err := r.reconcileRepository(context.Background(), rp, passOptions{}); err != nil {
 		t.Fatalf("post-delete reconcile error = %v", err)
 	}
 	if fetcher.fetchCount != 2 {
@@ -580,7 +636,7 @@ spec:
 `,
 	}), root: "/"}
 	r := newReconciler(&fakeRepoClient{}, &fakeResolver{token: "t"}, fetcher, writer)
-	err := r.reconcileRepository(context.Background(), repo("abc"), false)
+	err := r.reconcileRepository(context.Background(), repo("abc"), passOptions{})
 	if err == nil {
 		t.Fatal("expected a collected error for the failing upsert, got nil")
 	}
@@ -593,9 +649,11 @@ spec:
 	}
 }
 
-// TestReconcileRepository_AllEightKindsImport confirms every importable Kind flows
-// through the writer's upsert path (no not-writable branch) in a single import.
-func TestReconcileRepository_AllEightKindsImport(t *testing.T) {
+// TestReconcileRepository_AllExtKindsImport confirms every importable Kind other
+// than PlatformServiceAccount, which has its own write path (see
+// repository_psa_import_test.go), flows through the writer's upsert path (no
+// not-writable branch) in a single import.
+func TestReconcileRepository_AllExtKindsImport(t *testing.T) {
 	writer := newFakeImportWriter()
 	fetcher := &fakeFetcher{fsys: inMemFS(t, map[string]string{
 		"/kustomization.yaml": "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - r.yaml\n",
@@ -666,11 +724,11 @@ spec:
 `,
 	}), root: "/"}
 	r := newReconciler(&fakeRepoClient{}, &fakeResolver{token: "t"}, fetcher, writer)
-	if err := r.reconcileRepository(context.Background(), repo("abc"), false); err != nil {
+	if err := r.reconcileRepository(context.Background(), repo("abc"), passOptions{}); err != nil {
 		t.Fatalf("reconcile error = %v", err)
 	}
 	if len(writer.upserts) != 8 {
-		t.Fatalf("upserts = %d, want 8 (all importable kinds)", len(writer.upserts))
+		t.Fatalf("upserts = %d, want 8 (all importable ext kinds)", len(writer.upserts))
 	}
 	for _, kind := range []string{"SandboxTemplate", "ProviderSpec", "ProviderBinding", "SecretSource", "InferenceRoute", "AgentRuntime", "Gateway", "CITrust"} {
 		found := false
@@ -711,5 +769,95 @@ func TestWithOwnership_AppendsImportBinding(t *testing.T) {
 	}
 	if importRepositoryMetadataKey != "x-hypershell-import-repository-id" {
 		t.Fatalf("import metadata key drifted from the #585 wire contract: %q", importRepositoryMetadataKey)
+	}
+}
+
+// ---- PLAT-PSA-27, "Import errors" ----
+
+// captureLogs sends the default slog logger to a buffer for one test.
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var logs bytes.Buffer
+	prior := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(prior) })
+	return &logs
+}
+
+// Verifies: PLAT-PSA-27.17
+func TestImportContent_FailedCreateReplacesEarlierReason(t *testing.T) {
+	logs := captureLogs(t)
+	h := newPSAHarness(t, psaManifest("fullsend-hosted", "jsell"))
+	h.repo.Status = strPtrTest(`PlatformServiceAccount/fullsend-hosted: invalid_owner: owner "jsell-rh" does not exist in the identity directory`)
+	h.writer.createErr["fullsend-hosted"] = status.Error(codes.Unavailable, "realm directory unavailable")
+
+	err := h.passErr()
+	if err == nil {
+		t.Fatal("reconcile returned no error for a failed create")
+	}
+	want := "PlatformServiceAccount/fullsend-hosted: import_error: create failed (Unavailable): realm directory unavailable"
+	if h.repo.GetStatus() != want {
+		t.Errorf("status = %q, want %q", h.repo.GetStatus(), want)
+	}
+	if strings.Contains(h.repo.GetStatus(), "invalid_owner") {
+		t.Error("the status kept the reason of the earlier pass")
+	}
+	if len(h.repos.statusWrites) != 1 || h.repos.statusWrites[0].SecretSourceId != nil || h.repos.statusWrites[0].DefaultBranch != nil {
+		t.Errorf("status writes = %+v, want one status-only write", h.repos.statusWrites)
+	}
+
+	// Logged once, with the fields; the pass error does not repeat the line.
+	var entries []string
+	for _, line := range strings.Split(logs.String(), "\n") {
+		if strings.Contains(line, "PlatformServiceAccount import error") {
+			entries = append(entries, line)
+		}
+	}
+	if len(entries) != 1 {
+		t.Fatalf("import error log entries = %d, want 1:\n%s", len(entries), logs.String())
+	}
+	for _, field := range []string{"repository_id=r1", "name=fullsend-hosted", "operation=create", "code=Unavailable"} {
+		if !strings.Contains(entries[0], field) {
+			t.Errorf("log entry %q has no %s", entries[0], field)
+		}
+	}
+	if strings.Contains(err.Error(), "realm directory unavailable") {
+		t.Errorf("pass error %q repeats the logged import error", err)
+	}
+}
+
+// Verifies: PLAT-PSA-27.19
+func TestImportContent_SameImportErrorWrittenOnceAndRemoved(t *testing.T) {
+	h := newPSAHarness(t, psaManifest("fullsend-hosted", "user-a"))
+	h.writer.createErr["fullsend-hosted"] = status.Error(codes.Unavailable, "")
+	if err := h.passErr(); err == nil {
+		t.Fatal("reconcile returned no error for a failed create")
+	}
+	want := "PlatformServiceAccount/fullsend-hosted: import_error: create failed (Unavailable)"
+	if h.repo.GetStatus() != want || len(h.repos.statusWrites) != 1 {
+		t.Fatalf("status = %q after %d writes, want %q written once", h.repo.GetStatus(), len(h.repos.statusWrites), want)
+	}
+
+	// The same failure again: the content is read again (not a successful
+	// import), and the unchanged status is not written again.
+	if err := h.passErr(); err == nil {
+		t.Fatal("reconcile returned no error for a failed create")
+	}
+	if len(h.repos.statusWrites) != 1 {
+		t.Errorf("status writes = %d, want 1 for a repeated import error", len(h.repos.statusWrites))
+	}
+	if h.fetcher.fetchCount != 2 {
+		t.Errorf("fetchCount = %d, want 2 (a pass with an import error is not a successful import)", h.fetcher.fetchCount)
+	}
+
+	// The API server is available again: the account is created and the
+	// import_error line is removed.
+	delete(h.writer.createErr, "fullsend-hosted")
+	h.pass()
+	if h.writer.byName("fullsend-hosted") == nil {
+		t.Fatal("fullsend-hosted was not created after the failure went away")
+	}
+	if h.repo.GetStatus() != "" || len(h.repos.statusWrites) != 2 {
+		t.Errorf("status = %q after %d writes, want the empty string written once more", h.repo.GetStatus(), len(h.repos.statusWrites))
 	}
 }
