@@ -1064,8 +1064,31 @@ else
   echo 'FAIL: deploy/base/postgres.yaml does not serve TLS from hypershell-postgres-tls'
 fi
 
+# Exercise the same rendered deployment the driver applies to the PR.
+controller_memory_fixture() (
+  # shellcheck source=drivers/openshift.sh
+  source "${SCRIPT_DIR}/drivers/openshift.sh"
+  OPENSHIFT_NAMESPACE="$1"
+  OPENSHIFT_KEYCLOAK_NAMESPACE="$1-keycloak"
+  OPENSHIFT_ENVIRONMENT_ID="$1"
+  GATEWAY_API_BASE_DOMAIN=example.test
+  GATEWAY_API_HTTP_LISTENER_NAME=https
+  local file
+  file="$(render_openshift_manifests)"
+  trap 'unlink "$file"' EXIT
+  awk '
+    /^---$/ {deployment=0; controller=0}
+    /^kind: Deployment$/ {deployment=1}
+    deployment && /^  name: hypershell-controller$/ {controller=1}
+    controller && /name: GOMEMLIMIT$/ {getline; print $2}
+    controller && /memory:/ {print $2}
+  ' "$file" | sort | paste -sd, -
+)
+
 # --- Overlay still renders ---
 if command -v kustomize >/dev/null 2>&1; then
+  assert_eq '256Mi,256MiB,512Mi' "$(controller_memory_fixture hypershell-ci-pr-123)" 'controller headroom in PR environment'
+  assert_eq '128Mi,256Mi' "$(controller_memory_fixture alice)" 'developer controller defaults unchanged'
   if kustomize build --load-restrictor=LoadRestrictionsNone "${REPO_ROOT}/deploy/openshift" >/dev/null; then
     PASS=$((PASS + 1))
   else
