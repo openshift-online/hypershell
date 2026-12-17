@@ -141,7 +141,7 @@ type GatewayReconciler struct {
 	// deploying a sidecar without a bundle.
 	policyBundle func(ctx context.Context, gw *pb.Gateway, namespace string) error
 	// policyKubeOverride, when set by a test, replaces clientset for the
-	// policy-defaults drift read (clientset is a concrete type).
+	// reconciler's typed Kubernetes reads (clientset is a concrete type).
 	policyKubeOverride kubernetes.Interface
 	// deployedBundle is written to deployed_bundle with observed_generation after
 	// every successful provisioning pass (PLAT-DATA-34); empty leaves the field
@@ -667,7 +667,7 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 	// forever without ever redeploying the gateway. Treat an absent workload like
 	// a failed provisioning pass: fall through to full re-provisioning, which
 	// rebuilds the namespace, workload, bootstrap admin and Vault wiring from the
-	// surviving record.
+	// surviving record (OSG-HLTH-03.09).
 	converged := gw.ObservedGeneration != nil && *gw.ObservedGeneration == gw.Generation
 	if converged && r.gatewayWorkloadMissing(ctx, gw.GetNamespace()) {
 		slog.InfoContext(ctx, "Converged gateway has no in-cluster workload; forcing re-provisioning",
@@ -1789,26 +1789,27 @@ func (r *GatewayReconciler) gatewayWorkloadMissing(ctx context.Context, namespac
 	if namespace == "" {
 		return false
 	}
-	var kube kubernetes.Interface
-	if r.policyKubeOverride != nil {
-		kube = r.policyKubeOverride
-	} else if r.clientset != nil {
-		kube = r.clientset
-	}
+	kube := r.routingKube()
 	if kube == nil {
 		return false
 	}
 	// Check the workload directly: a Get in a missing namespace also returns
 	// NotFound, so this alone covers "namespace gone". Only a confirmed NotFound
-	// on both workload kinds means missing; any other error fails safe.
+	// on both workload kinds means missing; any other error is unknown
+	// (STD-RCON-08) and fails safe, with a warning so a persistent RBAC or API
+	// failure that disables recovery is visible.
 	if _, err := kube.AppsV1().Deployments(namespace).Get(ctx, gateway.GatewayDeploymentName, metav1.GetOptions{}); err == nil {
 		return false
 	} else if !apierrors.IsNotFound(err) {
+		slog.WarnContext(ctx, "Gateway workload presence unknown; not forcing re-provisioning",
+			"namespace", namespace, "kind", "Deployment", "error", err)
 		return false
 	}
-	if _, err := kube.AppsV1().StatefulSets(namespace).Get(ctx, gateway.GatewayDeploymentName, metav1.GetOptions{}); err == nil {
+	if _, err := kube.AppsV1().StatefulSets(namespace).Get(ctx, helm.ReleaseName, metav1.GetOptions{}); err == nil {
 		return false
 	} else if !apierrors.IsNotFound(err) {
+		slog.WarnContext(ctx, "Gateway workload presence unknown; not forcing re-provisioning",
+			"namespace", namespace, "kind", "StatefulSet", "error", err)
 		return false
 	}
 	return true

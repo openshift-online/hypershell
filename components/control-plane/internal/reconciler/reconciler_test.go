@@ -31,12 +31,15 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	fakedynamic "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 	"k8s.io/client-go/rest"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 func TestGatewayNamespace(t *testing.T) {
@@ -1518,6 +1521,7 @@ func TestGatewayReconciler_Handle_GatedPhase_PropagatesKeycloakUpdateError(t *te
 	}
 }
 
+// Verifies: OSG-HLTH-03.09
 func TestGatewayWorkloadMissing(t *testing.T) {
 	ctx := context.Background()
 	const ns = "openshell-0011223344556677"
@@ -1568,4 +1572,36 @@ func TestGatewayWorkloadMissing(t *testing.T) {
 			t.Fatal("expected false (not missing) when no Kubernetes client is available")
 		}
 	})
+}
+
+// Verifies: OSG-HLTH-03.09
+func TestGatewayWorkloadMissingReadErrorIsUnknown(t *testing.T) {
+	ctx := context.Background()
+	const ns = "openshell-0011223344556677"
+	for _, resource := range []string{"deployments", "statefulsets"} {
+		t.Run(resource+" forbidden", func(t *testing.T) {
+			// Nothing exists, so only the read error stands between the
+			// helper and a "missing" answer.
+			kube := k8sfake.NewSimpleClientset()
+			kube.PrependReactor("get", resource, func(k8stesting.Action) (bool, runtime.Object, error) {
+				return true, nil, apierrors.NewForbidden(schema.GroupResource{Group: "apps", Resource: resource}, gateway.GatewayDeploymentName, errors.New("RBAC denied"))
+			})
+			r := &GatewayReconciler{policyKubeOverride: kube}
+			if r.gatewayWorkloadMissing(ctx, ns) {
+				t.Fatal("a read that fails with an error other than NotFound must not count as absent")
+			}
+		})
+	}
+}
+
+// Verifies: OSG-HLTH-03.09
+func TestConvergedGatewayWithoutWorkloadIsReprovisioned(t *testing.T) {
+	// Current defaults hash and a Running, converged gateway: only the
+	// missing workload can reopen the gate.
+	r, client := newRolloutReconciler(t, "gw-rebuilt", hashOf(t, "700m"), "700m")
+	r.policyKubeOverride = k8sfake.NewSimpleClientset()
+	err := r.Handle(context.Background(), runningGatewayEvent("gw-rebuilt"))
+	if !errors.Is(err, errReachedApply) || client.updates != 1 {
+		t.Fatalf("a converged gateway whose workload is gone must re-provision, got err=%v applies=%d", err, client.updates)
+	}
 }
