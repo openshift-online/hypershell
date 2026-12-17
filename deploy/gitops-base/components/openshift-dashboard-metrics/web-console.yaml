@@ -21,7 +21,7 @@ spec:
             - name: CLUSTER_PROMETHEUS_CA_FILE
               value: /var/run/secrets/hypershell-metrics/service-ca.crt
             # Multi-cluster instances add the fleet source for control-plane
-            # metrics in their deployment overlay (OBS-GMD-09):
+            # and gateway metrics in their deployment overlay (OBS-GMD-09):
             # FLEET_PROMETHEUS_URL, FLEET_PROMETHEUS_INSTANCE, and optionally
             # FLEET_PROMETHEUS_INSTANCE_LABEL (default hypershell_instance),
             # FLEET_PROMETHEUS_TOKEN_FILE, and FLEET_PROMETHEUS_CA_FILE.

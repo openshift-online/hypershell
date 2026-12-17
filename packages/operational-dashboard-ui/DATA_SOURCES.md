@@ -353,8 +353,10 @@ Gateway request metrics reuse the gateway-native Prometheus counters
 `openshell_server_grpc_requests_total{method,code}` and
 `openshell_server_http_requests_total{path,status}`. No additional
 `ServiceMonitor` or `PodMonitor` is introduced by this dashboard.
-`PROMETHEUS_URL` MUST point to an application metrics endpoint that already
-exposes these series for the managed clusters in the fleet.
+The BFF reads them from the fleet source when `FLEET_PROMETHEUS_URL` is set, with
+the instance matcher on every selector (OBS-GMD-09), and otherwise from
+`PROMETHEUS_URL`, which MUST then expose these series for the managed clusters
+in the fleet.
 
 | Metric ID                | Prometheus type  | Calculation                                                                                                                                                               |
 | ------------------------ | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -392,8 +394,13 @@ gauge `gateway_sandbox_total`, deduplicated by `hypershell_cluster_id` and
 that gauge. The control-plane OTel instrument `gateway.sandbox.lifetime` exports
 the `gateway_sandbox_lifetime_seconds` histogram because the exporter appends
 the instrument unit suffix. OTel attributes are exported as PromQL labels
-`gateway_namespace` and `hypershell_cluster_id`, and the OTel collector scrape honors
-exported labels. The lifetime histogram records an
+`gateway_namespace` and `hypershell_cluster_id`. `gateway_namespace` does not
+collide with the scrape-target `namespace` label, so the collector scrape needs
+no `honor_labels` setting (OBS-CPL-13). Series written before the control plane
+exported `gateway_namespace` carry `namespace` instead: until they leave the
+selected range, scoped queries do not match them and administrator daily totals
+for those days can read low. Current values are correct once every control
+plane exports the new label. The lifetime histogram records an
 observation when a sandbox leaves the active set, using the Sandbox CR creation
 timestamp with pod creation as the fallback. It never uses the optional
 `spec.lifecycle.shutdownTime` as an observed end time.

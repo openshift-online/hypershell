@@ -559,6 +559,13 @@ of `gateway_namespace` values is bounded by the number of gateways on the
 cluster. These two metrics are the only control-plane metrics with a per-gateway
 attribute.
 
+Series recorded before a control plane exported `gateway_namespace` carry the
+earlier `namespace` label instead. Consumers SHALL NOT rewrite those series into
+`gateway_namespace`; scoped queries do not match them, and fleet totals over
+past days can read low, until they leave the retention window or the selected
+range. Current values are correct once every control plane of the instance
+exports `gateway_namespace`.
+
 **Fleet aggregation.** A consumer that adds control-plane gauges across replicas
 or clusters SHALL first deduplicate the replica copies of each entity with `max`
 over the entity labels of the gauge, and then apply the fleet operation:

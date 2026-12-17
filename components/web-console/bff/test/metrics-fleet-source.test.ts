@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer as httpsServer } from "node:https";
-import type { Server } from "node:http";
+import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -17,6 +17,8 @@ import { queryResourceReadiness } from "../src/metrics-resource-readiness.js";
 import {
   controlPlaneMetricsSource,
   gatewayMetricsSource,
+  setMetricsFailureReporter,
+  type MetricsRequestFailure,
 } from "../src/metrics-source.js";
 import { queryUsageGatewayMetrics } from "../src/metrics-usage-gateways.js";
 import { queryUsageSandboxLifetime } from "../src/metrics-usage-sandbox-lifetime.js";
@@ -440,5 +442,83 @@ describe("active-sandbox surfaces agree on the shared fixture", () => {
     });
     expect(usage.active_sandboxes).toBe(6);
     expect(prometheus.unsupported).toEqual([]);
+  });
+});
+
+describe("metrics failure reporting", () => {
+  afterEach(() => {
+    setMetricsFailureReporter(undefined);
+  });
+
+  it("reports failed requests without the query, URL, or credentials", async () => {
+    const failures: MetricsRequestFailure[] = [];
+    setMetricsFailureReporter((failure) => {
+      failures.push(failure);
+    });
+    const unreachable = await stub([]);
+    const origin = unreachable.origin;
+    await unreachable.close();
+    stubs.splice(stubs.indexOf(unreachable), 1);
+    const config = loadConfig(fleetEnv(origin));
+
+    const sandboxes = await queryGatewaySandboxes(
+      { ...config, prometheusUrl: origin },
+      timeoutMs,
+    ).catch(() => undefined);
+    expect(sandboxes).toBeUndefined();
+    await queryOidcClientSync(controlPlaneMetricsSource(config), timeoutMs);
+
+    expect(failures.length).toBeGreaterThan(0);
+    expect(
+      failures.some(
+        (failure) =>
+          failure.source === "FLEET_PROMETHEUS" &&
+          failure.endpoint === "/api/v1/query",
+      ),
+    ).toBe(true);
+    expect(failures.some((failure) => failure.source === "PROMETHEUS")).toBe(
+      true,
+    );
+    for (const failure of failures) {
+      expect(JSON.stringify(failure)).not.toContain(origin);
+      expect(JSON.stringify(failure)).not.toContain("hypershell_instance");
+    }
+  });
+
+  it("reports HTTP errors but not absent series", async () => {
+    const failures: MetricsRequestFailure[] = [];
+    setMetricsFailureReporter((failure) => {
+      failures.push(failure);
+    });
+    const empty = await stub([]);
+
+    await expect(
+      queryCertificateHealth(empty.origin, timeoutMs),
+    ).rejects.toThrow();
+    expect(failures).toEqual([]);
+
+    const failing = createServer((_request, response) => {
+      response.statusCode = 503;
+      response.end();
+    });
+    servers.push(failing);
+    await new Promise<void>((resolve) =>
+      failing.listen(0, "127.0.0.1", resolve),
+    );
+    const address = failing.address();
+    if (address === null || typeof address === "string") {
+      throw new Error("expected tcp listener address");
+    }
+    await expect(
+      queryCertificateHealth(
+        `http://127.0.0.1:${String(address.port)}`,
+        timeoutMs,
+      ),
+    ).rejects.toThrow();
+    expect(failures.length).toBeGreaterThan(0);
+    expect(failures[0]).toMatchObject({
+      source: "PROMETHEUS",
+      message: "Metrics endpoint returned HTTP 503",
+    });
   });
 });

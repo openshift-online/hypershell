@@ -52,6 +52,7 @@ import { queryUsageSandboxMetrics } from "./metrics-usage-sandboxes.js";
 import {
   controlPlaneMetricsSource,
   gatewayMetricsSource,
+  setMetricsFailureReporter,
 } from "./metrics-source.js";
 import { queryPlatformInventory } from "./metrics-platform-inventory.js";
 import { queryRegisteredUsers } from "./metrics-registered-users.js";
@@ -338,6 +339,13 @@ export async function buildApp(
     },
     requestTimeout: SERVER_REQUEST_TIMEOUT_MS,
     trustProxy: config.nodeEnv !== "development" || !!config.oidcIssuer,
+  });
+
+  // Optional dashboard values are omitted when their query fails. Log every
+  // failed metrics request, including the fleet source (OBS-GMD-09), so a
+  // wrong endpoint or an expired credential is not silent.
+  setMetricsFailureReporter((failure) => {
+    app.log.warn(failure, "metrics query failed");
   });
 
   // The index template is read once; only the injected runtime-config meta tag

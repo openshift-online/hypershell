@@ -26,6 +26,49 @@ export type MetricsSource =
       seriesMatchers?: readonly string[];
     };
 
+/** A failed metrics request, without the query, URL, or credentials. */
+export interface MetricsRequestFailure {
+  /** The settings prefix of the source, or PROMETHEUS for an unnamed source. */
+  source: MetricsCredentialPrefix | "PROMETHEUS";
+  endpoint: "/api/v1/query" | "/api/v1/query_range";
+  message: string;
+}
+
+export type MetricsFailureReporter = (failure: MetricsRequestFailure) => void;
+
+let failureReporter: MetricsFailureReporter | undefined;
+
+/**
+ * Receive every failed metrics request. Callers can omit an optional value when
+ * its query fails; the reporter keeps that failure visible in the server log.
+ */
+export function setMetricsFailureReporter(
+  reporter: MetricsFailureReporter | undefined,
+): void {
+  failureReporter = reporter;
+}
+
+function reportFailure(
+  source: MetricsSource,
+  endpoint: MetricsRequestFailure["endpoint"],
+  error: unknown,
+): void {
+  if (!failureReporter) return;
+  const settings = typeof source === "string" ? { url: source } : source;
+  const named =
+    settings.credentialPrefix ??
+    (settings.tokenFile || settings.caFile ? "CLUSTER_PROMETHEUS" : undefined);
+  try {
+    failureReporter({
+      source: named ?? "PROMETHEUS",
+      endpoint,
+      message: error instanceof Error ? error.message : String(error),
+    });
+  } catch {
+    // A broken reporter must not change the query result.
+  }
+}
+
 async function readCredential(
   file: string,
   variable: `${MetricsCredentialPrefix}_${"TOKEN_FILE" | "CA_FILE"}`,
@@ -90,7 +133,34 @@ async function readBoundedResponse(response: Response): Promise<Response> {
 
 async function fetchPrometheusEndpoint(
   source: MetricsSource,
-  endpoint: "/api/v1/query" | "/api/v1/query_range",
+  endpoint: MetricsRequestFailure["endpoint"],
+  params: Record<string, string>,
+  signal: AbortSignal,
+): Promise<Response> {
+  try {
+    const response = await requestPrometheusEndpoint(
+      source,
+      endpoint,
+      params,
+      signal,
+    );
+    if (!response.ok) {
+      reportFailure(
+        source,
+        endpoint,
+        new Error(`Metrics endpoint returned HTTP ${String(response.status)}`),
+      );
+    }
+    return response;
+  } catch (error) {
+    reportFailure(source, endpoint, error);
+    throw error;
+  }
+}
+
+async function requestPrometheusEndpoint(
+  source: MetricsSource,
+  endpoint: MetricsRequestFailure["endpoint"],
   params: Record<string, string>,
   signal: AbortSignal,
 ): Promise<Response> {

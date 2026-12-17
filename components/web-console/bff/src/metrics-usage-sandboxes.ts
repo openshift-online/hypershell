@@ -131,8 +131,14 @@ export async function queryUsageSandboxMetrics(
     settings.prometheusNamespace,
   );
 
+  // A caller authorized for no gateway has no active sandboxes; an empty
+  // gateway_namespace selector returns no samples, which would read as
+  // unavailable.
+  const noGateways = queryNamespaces?.length === 0;
   const [active, total, dailyActive, dailyTotal] = await Promise.all([
-    optionalInstantNumber(apiServerSource, activeQuery, timeoutMs),
+    noGateways
+      ? Promise.resolve(0)
+      : optionalInstantNumber(apiServerSource, activeQuery, timeoutMs),
     optionalInstantNumber(
       controlPlaneSource,
       totalSandboxesUsageQuery(queryNamespaces),

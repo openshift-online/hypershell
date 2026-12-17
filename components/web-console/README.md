@@ -144,22 +144,23 @@ credentials. Existing dashboard access rules still apply.
 | `CLUSTER_PROMETHEUS_CA_FILE`    | File with the trusted CA bundle for the cluster endpoint.                                              |
 | `PROMETHEUS_QUERY_TIMEOUT_MS`   | Timeout for each query. Defaults to 10 seconds.                                                        |
 
-Optional fleet source for control-plane metrics (OBS-GMD-09). Leave all of these
+Optional fleet source for control-plane and gateway metrics (OBS-GMD-09). Leave all of these
 unset when one control plane writes to `PROMETHEUS_URL`:
 
-| Variable                          | Purpose                                                                                       |
-| --------------------------------- | --------------------------------------------------------------------------------------------- |
-| `FLEET_PROMETHEUS_URL`            | Endpoint that aggregates the control-plane metrics of every physical cluster of the instance. |
-| `FLEET_PROMETHEUS_INSTANCE`       | Required with `FLEET_PROMETHEUS_URL`. Value of the instance label for this console.           |
-| `FLEET_PROMETHEUS_INSTANCE_LABEL` | Instance label name. Defaults to `hypershell_instance`.                                       |
-| `FLEET_PROMETHEUS_TOKEN_FILE`     | File with the bearer token for the fleet endpoint. Requires an HTTPS URL.                     |
-| `FLEET_PROMETHEUS_CA_FILE`        | File with the trusted CA bundle for the fleet endpoint. Requires an HTTPS URL.                |
+| Variable                          | Purpose                                                                                                   |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `FLEET_PROMETHEUS_URL`            | Endpoint that aggregates the control-plane and gateway metrics of every physical cluster of the instance. |
+| `FLEET_PROMETHEUS_INSTANCE`       | Required with `FLEET_PROMETHEUS_URL`. Value of the instance label for this console.                       |
+| `FLEET_PROMETHEUS_INSTANCE_LABEL` | Instance label name. Defaults to `hypershell_instance`.                                                   |
+| `FLEET_PROMETHEUS_TOKEN_FILE`     | File with the bearer token for the fleet endpoint. Requires an HTTPS URL.                                 |
+| `FLEET_PROMETHEUS_CA_FILE`        | File with the trusted CA bundle for the fleet endpoint. Requires an HTTPS URL.                            |
 
 Any `FLEET_PROMETHEUS_*` setting without `FLEET_PROMETHEUS_URL` is a
 configuration error, so a partial setup fails at startup. With a fleet source,
 the BFF reads the control-plane series (`gateway_sandbox_*`,
 `gateway_certificate_*`, `oidc_client_*`, and `hypershell_*` reconciliation
-series) only from that endpoint and adds the instance matcher to every series
+series) and the gateway request series (`openshell_server_*`) only from that
+endpoint and adds the instance matcher to every series
 selector. An unreachable endpoint or an absent series makes the value
 unavailable. The BFF never falls back to `PROMETHEUS_URL` for these series.
 
