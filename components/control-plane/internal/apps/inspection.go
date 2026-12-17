@@ -22,6 +22,8 @@ import (
 const inspectionLifetime = 150 * time.Second
 
 type inspection struct {
+	scope    [4]string
+	through  uint64
 	state    EnvoyState
 	replicas map[string]bool
 	until    time.Time
@@ -32,9 +34,10 @@ type activeConfirmer struct {
 	config *rest.Config
 	// Serialise inspections, including publication of a negative result. Readers
 	// in the request path never wait on Kubernetes.
-	mu     sync.Mutex
-	latest atomic.Pointer[inspection]
-	read   func(context.Context, *core.Pod, Config) (EnvoyState, error)
+	mu        sync.Mutex
+	latest    atomic.Pointer[inspection]
+	requested atomic.Uint64
+	read      func(context.Context, *core.Pod, Config) (EnvoyState, error)
 }
 
 func (i *activeConfirmer) inspectPod(ctx context.Context, p *core.Pod, cfg Config) (EnvoyState, error) {
@@ -85,11 +88,24 @@ func intersectStates(a, b EnvoyState) EnvoyState {
 }
 
 func (i *activeConfirmer) Confirm(ctx context.Context, cfg Config) (EnvoyState, error) {
+	// A caller can share a completed inspection only if it was queued
+	// before the first live read. Never reuse an earlier observation for
+	// later work such as verifying withdrawal after deleting an HTTPRoute.
+	ticket := i.requested.Add(1)
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return EnvoyState{}, err
 	}
+	scope := [4]string{cfg.GatewayNamespace, cfg.GatewayName, cfg.Domain, cfg.SystemNamespace}
+	previous := i.latest.Load()
+	if previous != nil && previous.scope != scope {
+		previous = nil
+	}
+	if previous != nil && previous.through >= ticket && time.Now().Before(previous.until) {
+		return previous.state, nil
+	}
+	through := i.requested.Load()
 	started := time.Now()
 	var result *inspection
 	defer func() {
@@ -107,23 +123,40 @@ func (i *activeConfirmer) Confirm(ctx context.Context, cfg Config) (EnvoyState, 
 		return EnvoyState{}, errors.New("no Envoy pod for the application Gateway")
 	}
 	replicas := make(map[string]bool, len(pods.Items))
+	var starting, ready []*core.Pod
 	for n := range pods.Items {
-		id := replica(&pods.Items[n])
+		p := &pods.Items[n]
+		id := replica(p)
+		if id == "" && previous != nil && startingReplica(p, previous.until.Add(-inspectionLifetime)) {
+			starting = append(starting, p)
+			continue
+		}
 		if id == "" || replicas[id] {
 			return EnvoyState{}, errors.New("cannot identify ready Envoy replicas")
 		}
 		replicas[id] = true
+		ready = append(ready, p)
 	}
-	previous := i.latest.Load()
+	if len(ready) == 0 {
+		return EnvoyState{}, errors.New("no ready Envoy replicas")
+	}
 	var merged EnvoyState
 	until := started.Add(inspectionLifetime)
 	retained := false
-	for n := range pods.Items {
+	canRetain := previous != nil && previous.state.Client && started.Before(previous.until) && maps.Equal(replicas, previous.replicas)
+	if len(starting) > 0 {
+		if !canRetain {
+			return EnvoyState{}, errors.New("unverified change in serving application replicas")
+		}
+		retained = true
+		until = previous.until
+	}
+	for n, p := range ready {
 		call, cancel := context.WithTimeout(ctx, 5*time.Second)
-		state, err := i.inspectPod(call, &pods.Items[n], cfg)
+		state, err := i.inspectPod(call, p, cfg)
 		cancel()
 		if err != nil {
-			if ctx.Err() != nil || !inspectionInterrupted(err) || previous == nil || !previous.state.Client || !started.Before(previous.until) || !maps.Equal(replicas, previous.replicas) {
+			if len(starting) > 0 || ctx.Err() != nil || !inspectionInterrupted(err) || !canRetain {
 				return EnvoyState{}, err
 			}
 			until = previous.until
@@ -136,11 +169,19 @@ func (i *activeConfirmer) Confirm(ctx context.Context, cfg Config) (EnvoyState, 
 			merged = intersectStates(merged, state)
 		}
 	}
+	if len(starting) > 0 {
+		// A partial scale-up check may revoke existing controls but never
+		// introduce a newly trusted backend.
+		merged.Upstreams = intersectStates(merged, previous.state).Upstreams
+		if err := i.verifyStarting(ctx, cfg, starting, ready); err != nil {
+			return EnvoyState{}, err
+		}
+	}
 	if !time.Now().Before(until) {
 		return EnvoyState{}, errors.New("application ingress inspection expired")
 	}
 	merged.retained = retained
-	result = &inspection{state: merged, replicas: replicas, until: until}
+	result = &inspection{scope: scope, through: through, state: merged, replicas: replicas, until: until}
 	return merged, nil
 }
 
