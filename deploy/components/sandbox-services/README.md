@@ -230,7 +230,7 @@ Kustomize includes both with the component (OSG-SVCX-27).
   with a RoleBinding in a gateway namespace (`openshell-<id>`) before it writes
   EndpointSlices there. It removes the binding after the last EndpointSlice.
 * `hypershell-services-supervisor-probe` holds `pods/portforward` create. The
-  controller binds it in a workspace namespace (`openshell-<id>-default`)
+  controller binds it in a workspace namespace (`openshell-<id>-<workspace>`)
   only while that gateway serves application routes and has a service to
   check. The binding is removed otherwise. The check uses an authenticated
   pod stream, so no NetworkPolicy is widened.

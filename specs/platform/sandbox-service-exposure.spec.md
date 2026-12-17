@@ -58,7 +58,7 @@ owner or administrator confirms an explicit cutover; see
 ### Requirement: OSG-SVCX-01 -- Eligible Gateways
 
 Service exposure SHALL apply only to a Gateway with `workspace_mode` `managed`
-and only to services in the gateway's managed default workspace. A gateway is
+and to services in every managed workspace owned by that gateway. A gateway is
 **compatible** when the deployed OpenShell gateway advertises the
 `WatchServiceRoutes` capability and the deployed supervisor configuration
 supports the supervisor application listener. The control plane SHALL decide
@@ -435,8 +435,8 @@ route snapshot and then watch for updates (`WatchServiceRoutes`). The controller
 SHALL:
 
 - use a dedicated, short-lived discovery-only client certificate per gateway
-  whose identity has a grant limited to read service routes in the managed
-  default workspace and has no gateway administration privilege; it SHALL rotate
+  whose identity has a grant limited to reading service routes in all managed
+  workspaces of that gateway and has no gateway administration privilege. It SHALL rotate
   the certificate before expiry and revoke it on disable or deletion;
 - enable the supervisor application listener and mount the grant before
   discovery starts;
@@ -1266,9 +1266,9 @@ namespace whose only subject is its own ServiceAccount:
   permission when the controller binds the probe role, so the controller
   SHALL keep the binding, and SHALL NOT delete and create it again on each
   pass, while a check is pending or keeps failing;
-- the probe role in that gateway's workspace namespace
-  (`openshell-<id>-default`), before the first check, only while the gateway
-  serves application routes and has a service to check, and removed otherwise.
+- the probe role separately in each managed workspace namespace
+  (`openshell-<id>-<workspace>`), before its first check, only while that
+  workspace has a service to check, and removed otherwise.
 
 A failed grant SHALL withhold the affected hosts, with no EndpointSlice
 written and no check run. The controller MAY skip applying a grant that it
@@ -1696,3 +1696,45 @@ remain effective independently of the queue.
 - AND confirmed upstream loss SHALL wake the affected gateway for repair
 - AND recovery SHALL require fresh evidence before serving again
 - AND a canceled reconcile for a deleted gateway SHALL NOT invalidate unrelated routes
+
+### Requirement: OSG-SVCX-29 -- Discovery across managed workspaces
+
+The service reader SHALL discover all active workspaces of its own managed
+gateway, including workspaces created after initial provisioning. A user
+SHALL be able to expose a service directly through OpenShell without
+registering the workspace separately in HyperShell. Every workspace SHALL
+use the same default sign-in, authorization, expiry and withdrawal rules.
+The gateway-wide setting SHALL apply to all its workspaces. The existing
+default-workspace restart operation (OSG-SVCX-17) SHALL NOT gain authority
+to stop or start sandboxes in other workspaces.
+
+#### Scenario: OSG-SVCX-29.01 -- Same service names in different workspaces
+
+- GIVEN managed workspaces default and team-a with identically named sandboxes and services
+- WHEN OpenShell publishes both services
+- THEN the controller SHALL expose distinct hosts and report both workspace identities and a gateway count of two
+- AND changing one service's access policy SHALL leave the other service protected
+
+#### Scenario: OSG-SVCX-29.02 -- Verify ownership at the workspace boundary
+
+- GIVEN a discovered endpoint for a workspace
+- WHEN the controller prepares a workspace, grants access or routes to a supervisor
+- THEN the namespace SHALL match the exact gateway ID and workspace name and carry matching OpenShell ownership labels
+- AND a missing, terminating, mismatched or foreign namespace SHALL NOT authorize a probe or route
+- AND a namespace name or a sandbox name alone SHALL NOT establish ownership
+
+#### Scenario: OSG-SVCX-29.03 -- Independent withdrawal
+
+- GIVEN a gateway serving multiple workspaces
+- WHEN a service disappears or its workspace is removed
+- THEN the controller SHALL withdraw its routes and release unused workspace probe grants
+- AND it SHALL preserve isolation and controls required by surviving supervisors and other workspaces
+- AND repeated events and full fleet reconciliation SHALL converge without widening a binding to the cluster
+
+#### Scenario: OSG-SVCX-29.04 -- One workspace fails preparation
+
+- GIVEN a managed gateway with two workspaces
+- WHEN a conflicting resource prevents isolation or certificate provisioning in one workspace
+- THEN the controller SHALL withhold routes for the affected workspace and retry preparation
+- AND discovery, proxy reconciliation and routing for the healthy workspace SHALL continue
+- AND namespace replacement SHALL require fresh preparation before routing resumes
