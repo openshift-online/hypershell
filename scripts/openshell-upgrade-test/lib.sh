@@ -45,6 +45,25 @@
 #                                  entry must be registered by the PR environment
 #   UPGRADE_TEST_APP_DOMAIN        application domain of sandbox services (default: the
 #                                  Domain in the hypershell-services ConfigMap)
+#   UPGRADE_TEST_INACTIVE_PLACEMENT  capability of a second allowed cluster that
+#                                  HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS does not permit,
+#                                  for the inactive fixture (CICD-UPQ-05). Unset: the
+#                                  inactive and supervisor-restart checks are SKIP
+#   UPGRADE_TEST_INACTIVE_CONTEXT  kube context of that cluster when it is not the
+#                                  current one
+#   UPGRADE_TEST_LEGACY_REF        legacy-origin commit for the L1 and L2 fixtures
+#                                  (default: the parent of the first main commit that
+#                                  added gateway_service_routing; CICD-UPQT-01)
+#   UPGRADE_TEST_LEASE_GRACE_SECONDS  grace after a route lease ends before access must be
+#                                  denied (default 30; CICD-UPQ-12)
+#   UPGRADE_TEST_BROKER_HOSTS      sign-in broker hosts whose TLS hop is recorded (default:
+#                                  the qualification brokers on generic, github.com on a
+#                                  PR environment; CICD-UPQ-09)
+#   UPGRADE_TEST_VIEWER_USER / _PASSWORD          a user the run binds as gateway viewer
+#   UPGRADE_TEST_PLATFORM_ADMIN_USER / _PASSWORD  a platform:admin user with no gateway role
+#   UPGRADE_TEST_NO_BINDING_USER / _PASSWORD      a user with no role on the gateway
+#   UPGRADE_TEST_GATEWAY_ADMIN_USER / _PASSWORD   a user the run binds as gateway admin
+#                                  Access-management checks are SKIP without them (CICD-UPQ-10)
 
 if [[ -n "${UPGRADE_TEST_CONFIG:-}" ]]; then
   # shellcheck disable=SC1090
@@ -131,6 +150,16 @@ set_gateway_names() {
   GW_MAIN="up-plain${suffix:+-${suffix}}"
   GW_IDLE="up-idle${suffix:+-${suffix}}"
   GW_FRESH="up-fresh${suffix:+-${suffix}}"
+  # Service exposure fixtures (CICD-UPQ-05, -07, CICD-UPQT-01, -02).
+  GW_OPTOUT="up-optout${suffix:+-${suffix}}"
+  GW_INACTIVE="up-inactive${suffix:+-${suffix}}"
+  GW_INACTIVE_FRESH="up-inact-fresh${suffix:+-${suffix}}"
+  GW_L1="up-legacy1${suffix:+-${suffix}}"
+  GW_L2="up-legacy2${suffix:+-${suffix}}"
+}
+# Every gateway a run may create, for cleanup and for the after-phase diff.
+run_gateways() {
+  printf '%s\n' "${GW_MAIN}" "${GW_IDLE}" "${GW_FRESH}" "${GW_OPTOUT}" "${GW_INACTIVE}" "${GW_INACTIVE_FRESH}" "${GW_L1}" "${GW_L2}"
 }
 run_identity_file="${UPGRADE_TEST_DIR}/identity"
 set_gateway_names "$(cat "${run_identity_file}" 2>/dev/null || true)"
@@ -299,9 +328,14 @@ record_fixture_clusters() {
   mcs=$(api GET '/managed_clusters?size=500' 2>/dev/null)
   for gw in "$@"; do
     cid=$(gwfield "${gw}" '.cluster_id // empty' 2>/dev/null)
-    [[ -n "${cid}" ]] || continue
-    name=$(jq -r --arg id "${cid}" '.items[]? | select(.id==$id) | .name' <<<"${mcs}")
-    [[ -n "${name}" ]] || name="unknown:${cid}"
+    # A gateway whose cluster cannot be read is recorded as unknown: the
+    # verdict then treats the target as diagnostic, never as qualification.
+    if [[ -z "${cid}" ]]; then
+      name="unknown:${gw}"
+    else
+      name=$(jq -r --arg id "${cid}" '.items[]? | select(.id==$id) | .name' <<<"${mcs}")
+      [[ -n "${name}" ]] || name="unknown:${cid}"
+    fi
     echo "${name}" >> "${f}"
     if [[ "${UPGRADE_TEST_DRIVER}" != kind ]] && ! allowed_clusters | grep -qxF -- "${name}"; then
       die "fixture gateway ${gw} runs on ${name}, which UPGRADE_TEST_ALLOWED_CLUSTERS does not list; run cleanup"

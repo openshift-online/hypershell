@@ -8,11 +8,16 @@
 #   build --pr <number> | --new-ref <ref> [--base-ref <ref>]
 #         [--old-controller-image <ref> --new-controller-image <ref>
 #          --old-api-image <ref> --new-api-image <ref>]
-#                 prepare the old stack (base) and the new stack (base + change);
-#                 builds and loads images on Kind, finds them on a PR
-#                 environment, or records the given ones
+#         [--legacy-ref <ref>] [--legacy-controller-image <ref> --legacy-api-image <ref>]
+#                 prepare the old stack (base), the new stack (base + change) and
+#                 the legacy-origin stack of the legacy fixtures; builds and loads
+#                 images on Kind, finds them on a PR environment, or records the
+#                 given ones
 #   old           roll the old stack in and start a fresh result log
-#   fixtures      create the test gateways, sandboxes and credential
+#   legacy        create the legacy fixtures L1 and L2 on the legacy-origin stack,
+#                 roll the old stack back in and cut L2 over
+#   fixtures      create the test gateways, sandboxes and credential, the opt-out
+#                 fixture and the inactive fixture
 #   before        record the state before the upgrade
 #   pending       ask for the new bundle while the old controller still runs
 #   upgrade       roll the new stack in under a connectivity probe
@@ -20,14 +25,22 @@
 #   current       upgrade the idle gateway with target_bundle=current
 #   reapply       force a reapply with a #token
 #   fresh         create a new gateway, provider and sandbox on the new stack
+#   protocols     HTTP/1.1, HTTP/2, WebSocket and the TLS hops of active services
+#   signin        sign-in, cookies, identity headers and access management
+#   lifecycle     controller restart, lease expiry, withdrawal and isolation
+#   reconcile     reapply and controller restart on the legacy and opt-out
+#                 fixtures, then re-enable the opt-out fixture and cut L1 over
+#   inactive      the inactive fixture with a blank and a nonmatching allowlist
+#   supervisor    supervisor restarts on the inactive fixture once permitted
 #   report        write report.md (each step explained, its checks, the diffs),
 #                 comment.md (the PR comment), report.html and verdict.json;
 #                 exits 0 only when the verdict is PASS
 #   verdict       compute verdict.json from the saved results only; exits 0 for
 #                 PASS, 1 for FAIL, 3 for INCOMPLETE
-#   all           old, fixtures, before, pending, upgrade, after, current, reapply,
-#                 fresh, report; exits 0 only when the verdict is PASS. Only one
-#                 `all` after one build is a complete run (CICD-UPQ-15)
+#   all           old, legacy, fixtures, before, pending, upgrade, after, current,
+#                 reapply, fresh, protocols, signin, lifecycle, reconcile, inactive,
+#                 supervisor, report; exits 0 only when the verdict is PASS. Only
+#                 one `all` after one build is a complete run (CICD-UPQ-15)
 #   cleanup       delete the fixtures and restore the original Deployments
 #   purge         cleanup, then remove the worktrees and the state directory
 #   osh <gateway> <openshell args...>    run the OpenShell CLI against a gateway
@@ -41,6 +54,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SELF="${SCRIPT_DIR}/run.sh"
 # shellcheck source=lib.sh
 source "${SCRIPT_DIR}/lib.sh"
+# shellcheck source=exposure.sh
+source "${SCRIPT_DIR}/exposure.sh"
 
 # ---------------------------------------------------------------- build
 
@@ -87,6 +102,7 @@ deployed_image() {
 cmd_build() {
   local pr="" new_ref="" base_ref="origin/main"
   local old_cp_image="" new_cp_image="" old_api="" new_api=""
+  local legacy_ref=${UPGRADE_TEST_LEGACY_REF:-} legacy_cp_image="" legacy_api=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --pr) pr=$2; shift 2 ;;
@@ -96,6 +112,9 @@ cmd_build() {
       --new-controller-image) new_cp_image=$2; shift 2 ;;
       --old-api-image) old_api=$2; shift 2 ;;
       --new-api-image) new_api=$2; shift 2 ;;
+      --legacy-ref) legacy_ref=$2; shift 2 ;;
+      --legacy-controller-image) legacy_cp_image=$2; shift 2 ;;
+      --legacy-api-image) legacy_api=$2; shift 2 ;;
       *) die "unknown build argument $1" ;;
     esac
   done
@@ -197,6 +216,54 @@ cmd_build() {
     die "this cluster is not Kind, so images cannot be loaded into it; pass the four --*-image options with images it can pull"
   fi
 
+  # Legacy-origin stack for the L1 and L2 fixtures (CICD-UPQT-01): the last
+  # commit before gateway_service_routing existed. Without it the legacy
+  # checks are SKIP with the reason, so the run is INCOMPLETE.
+  local legacy_wt="${UPGRADE_TEST_DIR}/legacy" legacy_sha="" legacy_bundle="" legacy_unavailable="" intro
+  if [[ -z "${legacy_ref}" ]]; then
+    intro=$(git -C "${repo}" log --first-parent --format=%H -S'gateway_service_routing' "${base_sha}" \
+      -- components/api-server/plugins/gateways/migration.go | tail -1)
+    if [[ -n "${intro}" ]]; then legacy_ref="${intro}^1"
+    else legacy_unavailable="the base has no gateway_service_routing migration, so it has no legacy-origin commit"; fi
+  fi
+  if [[ -z "${legacy_unavailable}" ]]; then
+    legacy_sha=$(git -C "${repo}" rev-parse "${legacy_ref}^{commit}" 2>/dev/null) \
+      || legacy_unavailable="cannot resolve the legacy-origin ref ${legacy_ref}"
+  fi
+  if [[ -z "${legacy_unavailable}" ]]; then
+    if [[ -d "${legacy_wt}" && "$(git -C "${legacy_wt}" rev-parse HEAD)" != "${legacy_sha}" ]]; then
+      git -C "${repo}" worktree remove --force "${legacy_wt}"
+    fi
+    [[ -d "${legacy_wt}" ]] || git -C "${repo}" worktree add -q --detach "${legacy_wt}" "${legacy_sha}" \
+      || legacy_unavailable="cannot create ${legacy_wt}"
+  fi
+  if [[ -z "${legacy_unavailable}" ]]; then
+    local legacy_short
+    legacy_short=$(git -C "${legacy_wt}" rev-parse --short=10 HEAD)
+    legacy_bundle="upgrade-test-legacy-${legacy_short}"
+    if [[ -n "${legacy_cp_image}${legacy_api}" ]]; then
+      [[ -n "${legacy_cp_image}" && -n "${legacy_api}" ]] \
+        || die "give both legacy images: --legacy-controller-image --legacy-api-image"
+    elif [[ "${UPGRADE_TEST_DRIVER}" == kind ]]; then
+      legacy_cp_image="localhost/hypershell-controller:upgrade-legacy-${legacy_short}"
+      legacy_api="localhost/hypershell:upgrade-legacy-${legacy_short}"
+      build_image "${legacy_api}" "${legacy_wt}/components/api-server/Dockerfile" "${legacy_wt}/components/api-server" \
+        --build-arg "GIT_VERSION=upgrade-test-legacy"
+      build_image "${legacy_cp_image}" "${legacy_wt}/components/control-plane/Dockerfile" "${legacy_wt}" \
+        --build-arg "OPENSHELL_TAG=$(openshell_tag "${legacy_wt}")"
+    elif [[ "${UPGRADE_TEST_DRIVER}" == openshift-pr ]]; then
+      legacy_cp_image=$(main_image "${legacy_wt}" hypershell-control-plane-main \
+        components/control-plane Dockerfile .tekton/hypershell-control-plane-main-push.yaml) || legacy_cp_image=""
+      legacy_api=$(main_image "${legacy_wt}" hypershell-api-server-main \
+        components/api-server .tekton/hypershell-api-server-main-push.yaml) || legacy_api=""
+      [[ -n "${legacy_cp_image}" && -n "${legacy_api}" ]] \
+        || legacy_unavailable="no Konflux images for the legacy-origin commit ${legacy_short}; pass --legacy-controller-image and --legacy-api-image"
+    else
+      legacy_unavailable="no legacy-origin images: pass --legacy-controller-image and --legacy-api-image built from ${legacy_short}"
+    fi
+  fi
+  [[ -z "${legacy_unavailable}" ]] || log "WARNING: ${legacy_unavailable}; the legacy fixture checks will be SKIP"
+
   cat > "${UPGRADE_TEST_DIR}/env" <<EOF
 OLD_WT=${old_wt}
 NEW_WT=${new_wt}
@@ -212,11 +279,19 @@ KUBE_CONTEXT=$(printf '%q' "$(kube_context)")
 BASE_SHA=${base_sha}
 HEAD_SHA=${new_sha}
 BUILD_ID=$(date +%s)-${RANDOM}
+LEGACY_WT=${legacy_wt}
+LEGACY_SHA=${legacy_sha}
+LEGACY_BUNDLE=${legacy_bundle}
+LEGACY_CONTROLLER_IMAGE=${legacy_cp_image}
+LEGACY_API=${legacy_api}
+LEGACY_UNAVAILABLE=$(printf '%q' "${legacy_unavailable}")
 EOF
   # A build starts a new run: phases recorded against an earlier build do not
   # count towards a complete run.
   rm -f "${UPGRADE_TEST_DIR}/phases.log" "${UPGRADE_TEST_DIR}"/digests-*.json "${UPGRADE_TEST_DIR}/fixture-clusters" \
-    "${UPGRADE_TEST_DIR}/verdict.json" "${UPGRADE_TEST_DIR}"/service-*.url
+    "${UPGRADE_TEST_DIR}/verdict.json" "${UPGRADE_TEST_DIR}"/service-*.url "${UPGRADE_TEST_DIR}/legacy-skipped" \
+    "${UPGRADE_TEST_DIR}/deleted-sandboxes" "${UPGRADE_TEST_DIR}/restarted-sandboxes" \
+    "${UPGRADE_TEST_DIR}/inactive-routing-before"
   log "old stack: ${base_ref} at ${old_short}, OpenShell ${old_tag}"
   log "new stack: merge at ${new_short}, OpenShell ${new_tag}"
   [[ "${old_tag}" != "${new_tag}" ]] || log "WARNING: both stacks pin the same OpenShell version"
@@ -263,11 +338,14 @@ print(json.dumps(pins))
 PY
 }
 
-roll() { # roll old|new
+roll() { # roll old|new|legacy
   load_env
   local wt api bundle image pins patch
   if [[ $1 == old ]]; then
     wt=${OLD_WT} api=${OLD_API} bundle=${OLD_BUNDLE} image=${OLD_CONTROLLER_IMAGE}
+  elif [[ $1 == legacy ]]; then
+    [[ -n "${LEGACY_API:-}" && -z "${LEGACY_UNAVAILABLE:-}" ]] || die "no legacy-origin stack: ${LEGACY_UNAVAILABLE:-run build again}"
+    wt=${LEGACY_WT} api=${LEGACY_API} bundle=${LEGACY_BUNDLE} image=${LEGACY_CONTROLLER_IMAGE}
   else
     wt=${NEW_WT} api=${NEW_API} bundle=${NEW_BUNDLE} image=${NEW_CONTROLLER_IMAGE}
   fi
@@ -324,15 +402,25 @@ make_provider() {
 cmd_fixtures() {
   load_env
   local n
-  for n in "${GW_MAIN}" "${GW_IDLE}"; do
+  local fixtures=("${GW_MAIN}" "${GW_IDLE}" "${GW_OPTOUT}")
+  for n in "${fixtures[@]}"; do
     [[ -n "$(gwjson "${n}")" ]] && continue
     api POST /gateways -d "$(jq -n --arg n "${n}" --arg p "$(placement)" '{name:$n,placement:{selector:[$p]}}')" \
       | jq -c '{name,namespace,reason}' >&2
   done
-  for n in "${GW_MAIN}" "${GW_IDLE}"; do
+  # The inactive fixture sits on a cluster the API server does not permit for
+  # service exposure (CICD-UPQ-05); without that cluster its checks are SKIP.
+  if [[ -n "${UPGRADE_TEST_INACTIVE_PLACEMENT}" ]]; then
+    fixtures+=("${GW_INACTIVE}")
+    [[ -n "$(gwjson "${GW_INACTIVE}")" ]] || api POST /gateways \
+      -d "$(jq -n --arg n "${GW_INACTIVE}" --arg p "${UPGRADE_TEST_INACTIVE_PLACEMENT}" '{name:$n,placement:{selector:[$p]}}')" \
+      | jq -c '{name,namespace,reason}' >&2
+  fi
+  for n in "${fixtures[@]}"; do
     wait_gw "${n}" '.phase=="Running" and .gateway_version!=null and .observed_generation==.generation' 600 \
       || { gateway_diagnostics "${n}"; die "gateway ${n} did not become Running with a reported version"; }
   done
+  record_fixture_clusters "${fixtures[@]}"
 
   if ! kubectl get ns "${ECHO_NS}" >/dev/null 2>&1; then
     kubectl create ns "${ECHO_NS}" >/dev/null || die "cannot create namespace ${ECHO_NS}"
@@ -396,6 +484,8 @@ EOF
   # Service A is exposed in "before", so the lazy authentication check sees the
   # gateway with no service first (CICD-UPQ-08).
   route_start s-web
+  optout_setup
+  inactive_ready && inactive_setup
   osh "${GW_MAIN}" sandbox stop s-stop 2>&1 | quiet | tail -1 >&2
   # The "before" snapshot must not catch the stopped sandbox's pods mid-exit.
   local ns
@@ -452,6 +542,8 @@ EOF
     "$(grep '^env=' "${f}" | head -1)"
   check before.marker "$(grep -qx 'marker-s-run-old' "${f}"; echo $?)" "s-run"
   egress_checks before.egress-allowed before.egress-refused s-web
+  optout_state exposure.optout.before
+  inactive_off exposure.inactive.before.off "${GW_INACTIVE}"
 }
 
 # ------------------------------------------------------- service exposure
@@ -485,12 +577,15 @@ exposure_state() {
     "${lines:-enable_gateway_service_routing is not rendered in gateway.toml of ${ns:-an unknown namespace}}"
 }
 
-# route_start <sandbox>: write the run-unique value and start the HTTP server.
+# route_start <sandbox>: write the run-unique value, copy the workload
+# (workload.py: /marker.txt, /headers, /ws) into the sandbox and start it.
 route_start() {
-  local sb=$1 gw=${OSH_GW:-${GW_MAIN}}
-  osh "${gw}" sandbox exec -n "${sb}" -- sh -c "mkdir -p /tmp/www && echo $(run_marker "${sb}") > /tmp/www/marker.txt; \
-    curl -s -m 3 -o /dev/null http://127.0.0.1:${ROUTE_PORT}/ \
-    || (cd /tmp/www && nohup python3 -m http.server ${ROUTE_PORT} >/dev/null 2>&1 &); sleep 1" >/dev/null 2>&1
+  local sb=$1 gw=${OSH_GW:-${GW_MAIN}} code
+  code=$(base64 < "${SCRIPT_DIR}/workload.py" | tr -d '\n')
+  osh "${gw}" sandbox exec -n "${sb}" -- sh -c "mkdir -p /tmp/www && echo $(run_marker "${sb}") > /tmp/www/marker.txt \
+    && echo ${code} | base64 -d > /tmp/workload.py; \
+    curl -s -m 3 -o /dev/null http://127.0.0.1:${ROUTE_PORT}/headers \
+    || (nohup python3 /tmp/workload.py ${ROUTE_PORT} /tmp/www >/dev/null 2>&1 &); sleep 1" >/dev/null 2>&1
 }
 
 # app_probe <mode> <args>...: app_probe.py with the sign-in settings in its
@@ -646,6 +741,11 @@ cmd_pending() {
   ns=$(gwfield "${GW_MAIN}" .namespace)
   uid0=$(gateway_pod_uid "${ns}")
   set_target "${GW_MAIN}" "${NEW_BUNDLE}"
+  # The exposure fixtures go through the same candidate upgrade.
+  local n
+  for n in "${GW_OPTOUT}" "${GW_INACTIVE}" "${GW_L1}" "${GW_L2}"; do
+    [[ -n "$(gwjson "${n}")" ]] && set_target "${n}" "${NEW_BUNDLE}"
+  done
   wait_gw "${GW_MAIN}" '[.provisioning_conditions[]?.message]|join(" ")|contains("not available on this cluster")' 120 && seen=0
   check pending.condition "${seen}" \
     "$(gwjson "${GW_MAIN}" | jq -r '[.provisioning_conditions[]?|select(.message!="")|.type+": "+.message]|join("; ")')"
@@ -771,9 +871,14 @@ cmd_after() {
       "$([[ "$(grep -c ' cols=' "${dbb}")" -gt 0 ]] && subset <(grep -v '^#' "${dbb}" | sed 's/ cols=.*//') <(grep -v '^#' "${dba}" | sed 's/ cols=.*//'); echo $?)" \
       "$(grep -c ' cols=' "${dbb}") tables before, $(diff "${dbb}" "${dba}" | grep -c '^>') new lines after"
   fi
+  # Pods of every gateway the run asked to upgrade may change; the idle
+  # gateway and every other gateway's pods may not.
+  local upgraded n
+  upgraded=$(for n in "${GW_MAIN}" "${GW_OPTOUT}" "${GW_INACTIVE}" "${GW_L1}" "${GW_L2}"; do gwfield "${n}" '.namespace // empty'; done | paste -sd'|' -)
   check after.others-untouched \
-    "$(diff -q <(grep -v "^${ns}" "${d}/snap-before/pods.tsv") <(grep -v "^${ns}" "${d}/snap-after/pods.tsv") >/dev/null; echo $?)" \
-    "pods outside ${ns}"
+    "$(diff -q <(grep -vE "^(${upgraded:-${ns}})(-default)?"$'\t' "${d}/snap-before/pods.tsv") \
+      <(grep -vE "^(${upgraded:-${ns}})(-default)?"$'\t' "${d}/snap-after/pods.tsv") >/dev/null; echo $?)" \
+    "pods outside the upgraded gateways (${upgraded:-${ns}})"
 
   osh "${GW_MAIN}" sandbox start s-stop 2>&1 | quiet | tail -1 >&2
   out=""
@@ -812,6 +917,7 @@ cmd_after() {
   out=$(CLI_TAG="${OLD_TAG}" osh "${GW_MAIN}" sandbox list 2>&1 | quiet)
   check after.old-cli "$(grep -q '^s-run' <<<"${out}"; echo $?)" \
     "$(cli_version "${OLD_TAG}"): $(grep -c . <<<"${out}") lines"
+  exposure_after
 }
 
 # egress_checks <phase> <sandbox> [label]: the allowed host answers, a host
@@ -1209,14 +1315,14 @@ cmd_cleanup() {
     return 0
   fi
   local n id ns unclean=0 namespaces=()
-  for n in "${GW_MAIN}" "${GW_IDLE}" "${GW_FRESH}"; do
+  for n in $(run_gateways); do
     id=$(gwfield "${n}" .id)
     [[ -n "${id}" ]] || continue
     ns=$(gwfield "${n}" .namespace)
     namespaces+=("${ns}" "${ns}-default")
     api DELETE "/gateways/${id}" >/dev/null
   done
-  for n in "${GW_MAIN}" "${GW_IDLE}" "${GW_FRESH}"; do
+  for n in $(run_gateways); do
     for _ in $(seq 1 100); do [[ -z "$(gwjson "${n}")" ]] && break; sleep 3; done
     [[ -z "$(gwjson "${n}")" ]] || { log "WARNING: gateway ${n} is still being deleted"; unclean=1; }
   done
@@ -1231,8 +1337,11 @@ cmd_cleanup() {
   else
     kubectl -n "${ECHO_NS}" delete pod/up-echo service/up-echo --ignore-not-found --wait=false >&2
   fi
+  # Restores the controller replicas and HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS
+  # the exposure phases changed.
   restore_originals
   log "original Deployments restored"
+  rm -rf "${PRIVATE_DIR}"
   if (( unclean )); then
     log "WARNING: fixture cleanup timed out; inspect the gateway and namespace warnings above"
     return 1
@@ -1446,10 +1555,14 @@ cmd_doctor() {
   return ${bad}
 }
 
+# The phases of one complete run, in order; verdict.py CANONICAL_PHASES and
+# render.py STEPS list the same.
+ALL_PHASES="old legacy fixtures before pending upgrade after current reapply fresh protocols signin lifecycle reconcile inactive supervisor"
+
 phase=${1:-}
 [[ $# -gt 0 ]] && shift
 case "${phase}" in
-  old|fixtures|before|pending|upgrade|after|current|reapply|fresh)
+  old|legacy|fixtures|before|pending|upgrade|after|current|reapply|fresh|protocols|signin|lifecycle|reconcile|inactive|supervisor)
     # Every phase that changes the cluster first checks that the run may use
     # the clusters it targets (CICD-UPQ-04).
     require_cluster_scope ;;
@@ -1462,7 +1575,7 @@ case "${phase}" in
     record_phase "${phase}" ;;
   # A phase run again replaces its earlier results, so a fixed FAIL goes away
   # and no check is counted twice. The run is then partial (CICD-UPQ-15).
-  before|pending|upgrade|after|current|reapply|fresh)
+  legacy|before|pending|upgrade|after|current|reapply|fresh|protocols|signin|lifecycle|reconcile|inactive|supervisor)
     forget_results "${phase}"
     "cmd_${phase}" || exit $?
     record_phase "${phase}" ;;
@@ -1472,7 +1585,7 @@ case "${phase}" in
     cmd_doctor || die "doctor found problems; fix them before the test changes anything"
     UPGRADE_TEST_ALL_ID="$(date +%s)-$$"
     export UPGRADE_TEST_ALL_ID
-    for p in old fixtures before pending upgrade after current reapply fresh; do
+    for p in ${ALL_PHASES}; do
       log "=== ${p}"
       "${SELF}" "${p}" || { log "phase ${p} stopped; the run is partial. Fix the cause, then run build and all again"; break; }
     done
@@ -1484,5 +1597,5 @@ case "${phase}" in
   db-dump) db_dump "$@" ;;
   probe-loop) cmd_probe_loop ;;
   status) gateways_table ;;
-  *) sed -n '2,38p' "${BASH_SOURCE[0]}"; exit 2 ;;
+  *) sed -n '2,49p' "${BASH_SOURCE[0]}"; exit 2 ;;
 esac

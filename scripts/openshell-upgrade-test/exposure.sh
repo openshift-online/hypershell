@@ -149,7 +149,8 @@ tls_hello() {
 # in_ns_pod <namespace> <shell command>: run the command in a short-lived pod
 # with the echo image in that namespace and print its output.
 in_ns_pod() {
-  local ns=$1 cmd=$2 pod="up-route-$(date +%s)-${RANDOM}"
+  local ns=$1 cmd=$2 pod
+  pod="up-route-$(date +%s)-${RANDOM}"
   jq -n --arg pod "${pod}" --arg ns "${ns}" --arg img "${ECHO_IMAGE}" --arg c "${cmd}" \
     '{apiVersion:"v1",kind:"Pod",metadata:{name:$pod,namespace:$ns},spec:{restartPolicy:"Never",
       securityContext:{runAsNonRoot:true,seccompProfile:{type:"RuntimeDefault"}},
@@ -284,8 +285,6 @@ denied_within() {
 # --------------------------------------------------------------- legacy
 
 LEGACY_IDS=(exposure.legacy.l1.before exposure.legacy.l2.cutover)
-LEGACY_LATER_IDS=(exposure.legacy.l1.after exposure.legacy.l1.reapply-restart exposure.legacy.l2.after
-  exposure.legacy.l1.cutover exposure.legacy.l1.cutover-reapply-restart)
 
 legacy_skip_reason() { cat "${UPGRADE_TEST_DIR}/legacy-skipped" 2>/dev/null; }
 
@@ -344,6 +343,8 @@ restart_sandbox() {
   api_call POST "/gateways/${id}/services/restart" "$(jq -n --arg s "${sb}" --arg v "${ver}" '{sandbox:$s,version:$v,confirm:true}')"
   local code=${API_CODE} body=${API_BODY}
   if [[ "${code}" == 202 ]]; then
+    # A restarted sandbox's pods change on purpose: the stability check skips it.
+    printf '%s\n' "${sb}" >> "${UPGRADE_TEST_DIR}/restarted-sandboxes"
     for _ in $(seq 1 120); do
       state=$(services_json "${gw}" | jq -r --arg s "${sb}" 'if .restart.sandbox==$s then .restart.state else "none" end')
       [[ "${state}" == ready || "${state}" == failed ]] && break
@@ -359,11 +360,19 @@ cmd_legacy() {
   load_env
   rm -f "${UPGRADE_TEST_DIR}/legacy-skipped"
   local reason="" disabled n sb
+  local foreign all
+  all=$(api GET '/gateways?size=500')
+  # The legacy-origin controller reconciles every gateway of the installation,
+  # so it runs only on an installation with no gateway the run does not own,
+  # and none whose routing record is already disabled.
+  foreign=$(jq -r --arg own "$(run_gateways | paste -sd, -)" '[.items[]? | select(.name as $n | ($own | split(",") | index($n)) | not) | .name] | join(",")' <<<"${all}")
+  disabled=$(jq -r '[.items[]? | select(.gateway_service_routing=="disabled") | .name] | join(",")' <<<"${all}")
   if [[ -n "${LEGACY_UNAVAILABLE:-}" ]]; then
     reason="no legacy-origin stack: ${LEGACY_UNAVAILABLE}"
-  else
-    disabled=$(api GET '/gateways?size=500' | jq -r '[.items[]? | select(.gateway_service_routing=="disabled") | .name] | join(",")')
-    [[ -n "${disabled}" ]] && reason="the installation has gateways whose routing record is disabled (${disabled}); the legacy-origin stack must not run on it (CICD-UPQT-01.02)"
+  elif [[ -n "${foreign}" ]]; then
+    reason="the installation has gateways this run does not own (${foreign}); the legacy-origin controller would reconcile them, so the legacy fixtures need a disposable installation"
+  elif [[ -n "${disabled}" ]]; then
+    reason="the installation has gateways whose routing record is disabled (${disabled}); the legacy-origin stack must not run on it (CICD-UPQT-01.02)"
   fi
   if [[ -n "${reason}" ]]; then
     printf '%s\n' "${reason}" > "${UPGRADE_TEST_DIR}/legacy-skipped"
@@ -381,7 +390,7 @@ cmd_legacy() {
       || { gateway_diagnostics "${n}"; die "legacy gateway ${n} did not become Running"; }
   done
   for n in "${GW_L1}" "${GW_L2}"; do
-    sb=s-legacy
+    sb="s-legacy"
     local OSH_GW=${n}
     make_sandbox "${sb}" --from "${SANDBOX_IMAGE_B}"
     route_start "${sb}"
@@ -912,7 +921,7 @@ cmd_lifecycle() {
   else
     session "${url%/}/marker.txt" "$(run_marker s-web)" cross >/dev/null
     fresh_name="__Host-hs-$(gwfield "${GW_FRESH}" .namespace)"
-    cs=$(app_probe replay "${url%/}/marker.txt" "$(jar cross)" "${fresh_url%/}/marker.txt" "${fresh_name}")
+    cs=$(app_probe replay "${url%/}/marker.txt" "$(jar cross)" "${fresh_url%/}/marker.txt" "$(run_marker s-fresh)" "${fresh_name}")
     check exposure.lifecycle.cross-gateway-session "$([[ "${cs}" == *"signin=yes"* || "${cs}" =~ status=40[13] ]] && [[ "${cs}" != *"marker=found"* ]]; echo $?)" \
       "session of ${GW_MAIN} on ${GW_FRESH}'s host: ${cs}"
     rm -f "$(jar cross)"
@@ -1035,10 +1044,13 @@ cmd_inactive() {
   orig=$(exposure_ids_env)
   local before
   before=$(cat "${UPGRADE_TEST_DIR}/inactive-routing-before" 2>/dev/null)
+  # Each variant: a user exposes a service, then nothing may appear.
   exposure_ids_env " "
+  OSH_GW=${GW_INACTIVE} osh "${GW_INACTIVE}" service expose s-in "${ROUTE_PORT}" blank 2>&1 | quiet | tail -1 >&2
   sleep 20
   inactive_off exposure.inactive.blank "${GW_INACTIVE}" "${before}"
   exposure_ids_env "up-nonmatching-$(cat "${run_identity_file}" 2>/dev/null)"
+  OSH_GW=${GW_INACTIVE} osh "${GW_INACTIVE}" service expose s-in "${ROUTE_PORT}" nomatch 2>&1 | quiet | tail -1 >&2
   sleep 20
   inactive_off exposure.inactive.nonmatching "${GW_INACTIVE}" "${before}"
   # A fresh managed gateway while the cluster is not permitted.
@@ -1055,7 +1067,7 @@ cmd_inactive() {
     ns=$(gwfield "${gw}" .namespace)
     lines=$(routing_lines "${ns}" "${UPGRADE_TEST_INACTIVE_CONTEXT}")
     item=$(api GET '/services?size=500' | jq -c --arg g "$(gwfield "${gw}" .id)" '[.items[]? | select(.gateway_id==$g)]')
-    probe=$(KUBE_INACTIVE=1 route_probe_inactive s-infresh)
+    probe=$(route_probe_inactive s-infresh)
     check exposure.inactive.fresh-no-legacy-url "$([[ "${lines}" == *"= false"* && "${lines}" != *true* && "${item}" != *legacy_url* \
       && "${probe}" != *"$(run_marker s-infresh)"* ]]; echo $?)" \
       "routing=$(gwfield "${gw}" '.gateway_service_routing // "null"') toml=[${lines:-not rendered}] services=${item:-none} gateway-probe=[${probe:-no answer}]"
@@ -1069,8 +1081,8 @@ cmd_inactive() {
 # route_probe_inactive <sandbox>: the gateway HTTP probe on the inactive cluster.
 route_probe_inactive() {
   if [[ -n "${UPGRADE_TEST_INACTIVE_CONTEXT}" ]]; then
-    KUBECONFIG_CONTEXT_SAVED=$(kubectl config current-context 2>/dev/null)
-    ( kubectl() { command kubectl --context "${UPGRADE_TEST_INACTIVE_CONTEXT}" "$@"; }; route_probe "$1" | head -1 )
+    # route_probe reads the gateway's Service with kubectl: on that cluster.
+    ( kubectl() { command kubectl --context "${UPGRADE_TEST_INACTIVE_CONTEXT}" "$@"; }; OSH_GW=${GW_INACTIVE_FRESH}; route_probe "$1" | head -1 )
   else
     route_probe "$1" | head -1
   fi
@@ -1080,7 +1092,7 @@ route_probe_inactive() {
 
 cmd_supervisor() {
   load_env
-  local orig cid ok entry r same ns pod0 pod1 dig0 dig1 url s
+  local orig cid entry r same ns dig0 dig1 url s
   # Stability: every sandbox pod from before the upgrade kept its UID and
   # images, except sandboxes the run deleted or restarted on purpose.
   local skip_re
@@ -1124,7 +1136,6 @@ cmd_supervisor() {
   else
     dig0=$(kubectl --context "${UPGRADE_TEST_INACTIVE_CONTEXT:-$(kubectl config current-context)}" -n "${ns}-default" get pods -o json 2>/dev/null \
       | jq -r --arg sb "${same}" '[.items[] | select(.metadata.name|startswith($sb)) | .status.containerStatuses[]?.imageID] | sort | join(",")')
-    printf '%s\n' "${same}" >> "${UPGRADE_TEST_DIR}/restarted-sandboxes"
     r=$(restart_sandbox "${GW_INACTIVE}" "${same}")
     dig1=$(kubectl --context "${UPGRADE_TEST_INACTIVE_CONTEXT:-$(kubectl config current-context)}" -n "${ns}-default" get pods -o json 2>/dev/null \
       | jq -r --arg sb "${same}" '[.items[] | select(.metadata.name|startswith($sb)) | .status.containerStatuses[]?.imageID] | sort | join(",")')
@@ -1151,4 +1162,32 @@ cmd_supervisor() {
       "${usb}: ${r%% entry=*}; guidance: $(jq -r '.reason // empty' <<<"${API_BODY}" 2>/dev/null)"
   fi
   if [[ "${orig}" == "<unset>" ]]; then exposure_ids_env --unset; else exposure_ids_env "${orig}"; fi
+}
+
+# ---------------------------------------------------------------- after
+
+# exposure_after: the exposure fixtures after the candidate upgrade, called at
+# the end of the after phase (CICD-UPQ-05, -07, CICD-UPQT-01).
+exposure_after() {
+  local n skip line
+  for n in "${GW_OPTOUT}" "${GW_INACTIVE}" "${GW_L1}" "${GW_L2}"; do
+    [[ -n "$(gwjson "${n}")" ]] || continue
+    wait_gw "${n}" ".deployed_bundle==\"${NEW_BUNDLE}\" and .observed_generation==.generation and .phase==\"Running\"" 900 \
+      || log "WARNING: ${n} did not reach the candidate bundle"
+  done
+  optout_state exposure.optout.after
+  if inactive_ready; then
+    # A service declared through the upgrade stays unexposed too.
+    local OSH_GW=${GW_INACTIVE}
+    osh "${GW_INACTIVE}" service expose s-in "${ROUTE_PORT}" after 2>&1 | quiet | tail -1 >&2
+    sleep 20
+  fi
+  inactive_off exposure.inactive.after.off "${GW_INACTIVE}" "$(cat "${UPGRADE_TEST_DIR}/inactive-routing-before" 2>/dev/null)"
+  skip=$(legacy_skip_reason)
+  if [[ -n "${skip}" ]]; then
+    check exposure.legacy.l1.after skip "${skip}"
+  else
+    line=$(legacy_state "${GW_L1}" s-legacy)
+    check exposure.legacy.l1.after "$(sed -nE 's/^ok=([01]).*/\1/p' <<<"${line}")" "on the candidate stack: ${line#ok=? }"
+  fi
 }

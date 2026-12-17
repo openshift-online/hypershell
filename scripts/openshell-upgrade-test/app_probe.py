@@ -6,9 +6,15 @@ Usage:
   app_probe.py anonymous <url>
       One request with no credentials and no redirects. Prints
       "status=<code> location=<host and path of the Location header>
-      signin=<yes|no>" or "unreachable: <reason>". signin=yes means the
-      redirect leads to sign-in: the OAuth2 Proxy's /oauth2/ path or another
-      host (the identity provider), never back to the requested resource.
+      signin=<yes|no> pending=<yes|no>" or "unreachable: <reason>".
+      signin=yes means the redirect leads to sign-in: the OAuth2 Proxy's
+      /oauth2/ path or another host (the identity provider), never back to the
+      requested resource. pending=yes means a response without a redirect that
+      says sign-in is being prepared (OSG-SVCX-11).
+  app_probe.py client <url>
+      Follows the sign-in redirects of <url> until they leave the service host.
+      Prints "client=<client_id> idp=<host> redirect=<host and path of
+      redirect_uri>" or "client=none ...".
   app_probe.py signin <url> <expected value>
       Signs in through the service's OAuth2 Proxy and the identity provider's
       login form with UPGRADE_TEST_USER and UPGRADE_TEST_PASSWORD from the
@@ -27,7 +33,13 @@ Usage:
       One request with the saved session (or none with "-") and the extra
       headers, without following redirects. Prints "status=<code>
       marker=<found|absent> signin=<yes|no> body=<first bytes>"; the
-      workload's /headers endpoint answers JSON in the body field.
+      workload's /headers endpoint answers JSON in the body field. A header
+      "Cookie+: <name>=<value>" adds that cookie next to the session cookies.
+  app_probe.py replay <from url> <cookie file> <to url> <expected value> [<name>]
+      Sends the session cookies saved for <from url>'s host to <to url>, also
+      renamed to <name> (the other gateway's session cookie) when given. One
+      request, no redirects. Prints "status=<code> marker=<found|absent>
+      signin=<yes|no> cookies=<names sent>".
   app_probe.py ws <url> <cookie file>
       A WebSocket handshake to <url> (https) with the saved session, one text
       message and its echo. Prints "ws=echo status=101",
@@ -47,6 +59,7 @@ import html.parser
 import http.client
 import http.cookiejar
 import os
+import re
 import socket
 import ssl
 import sys
@@ -139,15 +152,48 @@ def anonymous(url):
     opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context()), NoRedirect)
     try:
         resp = opener.open(urllib.request.Request(url, method="GET"), timeout=TIMEOUT)
-        code, location = resp.status, resp.headers.get("Location", "")
+        code, location, body = resp.status, resp.headers.get("Location", ""), resp.read(8192)
     except urllib.error.HTTPError as e:
-        code, location = e.code, e.headers.get("Location", "")
+        code, location, body = e.code, e.headers.get("Location", ""), e.read(8192)
     except (urllib.error.URLError, OSError) as e:
         print(f"unreachable: {getattr(e, 'reason', e)}")
         return 0
     target = urllib.parse.urlsplit(urllib.parse.urljoin(url, location)) if location else None
     where = f"{target.hostname}{target.path}" if target is not None else "-"
-    print(f"status={code} location={where} signin={'yes' if to_signin(url, location) else 'no'}")
+    # OSG-SVCX-11: before sign-in is ready the host answers a pending response
+    # that says sign-in is being prepared, never the workload.
+    pending = "yes" if not location and "prepar" in body.decode("utf-8", "replace").lower() else "no"
+    print(f"status={code} location={where} signin={'yes' if to_signin(url, location) else 'no'} pending={pending}")
+    return 0
+
+
+def client(url):
+    """Follows the sign-in redirects of <url> until they leave the service
+    host, and names the identity-provider client the OAuth2 Proxy uses."""
+    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context()), NoRedirect)
+    host = urllib.parse.urlsplit(url).hostname
+    current = url
+    for _ in range(5):
+        try:
+            resp = opener.open(urllib.request.Request(current, method="GET"), timeout=TIMEOUT)
+            code, location = resp.status, resp.headers.get("Location", "")
+        except urllib.error.HTTPError as e:
+            code, location = e.code, e.headers.get("Location", "")
+        except (urllib.error.URLError, OSError) as e:
+            print(f"unreachable: {getattr(e, 'reason', e)}")
+            return 0
+        if not location:
+            print(f"client=none status={code} at={urllib.parse.urlsplit(current).path}")
+            return 0
+        current = urllib.parse.urljoin(current, location)
+        target = urllib.parse.urlsplit(current)
+        if target.hostname != host:
+            query = urllib.parse.parse_qs(target.query)
+            redirect = urllib.parse.urlsplit((query.get("redirect_uri") or [""])[0])
+            print(f"client={(query.get('client_id') or ['none'])[0]} idp={target.hostname} "
+                  f"redirect={redirect.hostname or '-'}{redirect.path}")
+            return 0
+    print("client=none too many redirects on the service host")
     return 0
 
 
@@ -233,12 +279,19 @@ def get(url, expected, cookie_file="-", headers=()):
     except OSError as e:
         print(f"signin: no saved session: {e}")
         return 0
-    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context()),
-                                         urllib.request.HTTPCookieProcessor(jar), NoRedirect)
+    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context()), NoRedirect)
     req = urllib.request.Request(url, method="GET")
+    # The session cookies are sent by hand, so "Cookie+: <name>=<value>" can
+    # add a cookie next to them (a spoofed platform cookie, CICD-UPQ-10).
+    cookies = [c for c in [cookie_header(jar, url)] if c]
     for h in headers:
         name, _, value = h.partition(":")
-        req.add_header(name.strip(), value.strip())
+        if name.strip().lower() == "cookie+":
+            cookies.append(value.strip())
+        else:
+            req.add_header(name.strip(), value.strip())
+    if cookies:
+        req.add_header("Cookie", "; ".join(cookies))
     try:
         resp = opener.open(req, timeout=TIMEOUT)
         code, location, body = resp.status, resp.headers.get("Location", ""), resp.read(65536)
@@ -325,9 +378,50 @@ def sni(url, host_header, cookie_file):
     return 0
 
 
+def replay(from_url, cookie_file, to_url, expected, rename=""):
+    """Sends the session cookies saved for <from_url> to <to_url>, as they are
+    and, with <rename>, also under the other gateway's cookie name. One request,
+    no redirects."""
+    try:
+        jar = load_jar(cookie_file)
+    except OSError as e:
+        print(f"signin: no saved session: {e}")
+        return 0
+    host = urllib.parse.urlsplit(from_url).hostname
+    pairs = [(c.name, c.value) for c in jar if c.domain.lstrip(".") == host]
+    if not pairs:
+        print(f"signin: no cookie saved for {host}")
+        return 0
+    sent = list(pairs)
+    if rename:
+        for name, value in pairs:
+            m = re.match(r"^(__Host-hs-[a-z0-9-]+?)((?:_\d+)?)$", name)
+            if m:
+                sent.append((rename + m.group(2), value))
+    req = urllib.request.Request(to_url, method="GET")
+    req.add_header("Cookie", "; ".join(f"{n}={v}" for n, v in sent))
+    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context()), NoRedirect)
+    try:
+        resp = opener.open(req, timeout=TIMEOUT)
+        code, location, body = resp.status, resp.headers.get("Location", ""), resp.read(65536)
+    except urllib.error.HTTPError as e:
+        code, location, body = e.code, e.headers.get("Location", ""), e.read(65536)
+    except (urllib.error.URLError, OSError) as e:
+        print(f"unreachable: {getattr(e, 'reason', e)}")
+        return 0
+    found = "found" if expected and expected in body.decode("utf-8", "replace") else "absent"
+    print(f"status={code} marker={found} signin={'yes' if to_signin(to_url, location) else 'no'} "
+          f"cookies={','.join(sorted({n for n, _ in sent}))}")
+    return 0
+
+
 def main(argv):
     if len(argv) == 3 and argv[1] == "anonymous":
         return anonymous(argv[2])
+    if len(argv) == 3 and argv[1] == "client":
+        return client(argv[2])
+    if len(argv) in (6, 7) and argv[1] == "replay":
+        return replay(*argv[2:])
     if len(argv) == 4 and argv[1] == "signin":
         return signin(argv[2], argv[3])
     if len(argv) == 5 and argv[1] == "session":

@@ -128,13 +128,13 @@ exposure.inactive.nonmatching	exposure	mandatory	inactive	inactive	.	a nonmatchi
 exposure.inactive.fresh-no-legacy-url	exposure	mandatory	inactive	inactive	.	a fresh managed gateway on a non-permitted cluster has no legacy URL	enable_gateway_service_routing = false; no legacy_url; no gateway-mediated URL answers
 exposure.optout.before	exposure	mandatory	opt-out	before	.	opt-out holds on the old stack	setting false, state disabled, host denied, no route, public grant revoked, routing off
 exposure.optout.after	exposure	mandatory	opt-out	after	.	opt-out survives the upgrade	setting false, state disabled, host denied, no route, routing off
-exposure.optout.reapply-restart	exposure	mandatory	opt-out	optout	.	opt-out survives a forced reapply and a controller restart	setting false, host denied, routing off
-exposure.optout.reenable-signin	exposure	mandatory	opt-out	optout	.	re-enabling serves the service only after sign-in	an unauthenticated request is redirected to sign-in
-exposure.optout.grant-not-restored	exposure	mandatory	opt-out	optout	.	re-enabling does not restore the public grant	the earlier public grant is not restored (OSG-SVCX-05.03)
+exposure.optout.reapply-restart	exposure	mandatory	opt-out	reconcile	.	opt-out survives a forced reapply and a controller restart	setting false, host denied, routing off
+exposure.optout.reenable-signin	exposure	mandatory	opt-out	reconcile	.	re-enabling serves the service only after sign-in	an unauthenticated request is redirected to sign-in
+exposure.optout.grant-not-restored	exposure	mandatory	opt-out	reconcile	.	re-enabling does not restore the public grant	the earlier public grant is not restored (OSG-SVCX-05.03)
 exposure.legacy.l1.before	exposure	mandatory	legacy	legacy	.	legacy fixture L1 keeps gateway routing on the old stack	record legacy, state legacy_routing, routing true, the gateway HTTP probe returns the run-unique value, no application route
-exposure.legacy.l1.after	exposure	mandatory	legacy	legacy	.	legacy fixture L1 keeps gateway routing after the upgrade	no implicit cutover (CICD-UPQT-01.01)
-exposure.legacy.l1.reapply-restart	exposure	mandatory	legacy	legacy	.	legacy fixture L1 keeps gateway routing through a reapply and a controller restart	record legacy, routing true
+exposure.legacy.l1.after	exposure	mandatory	legacy	after	.	legacy fixture L1 keeps gateway routing after the upgrade	no implicit cutover (CICD-UPQT-01.01)
+exposure.legacy.l1.reapply-restart	exposure	mandatory	legacy	reconcile	.	legacy fixture L1 keeps gateway routing through a reapply and a controller restart	record legacy, routing true
 exposure.legacy.l2.cutover	exposure	mandatory	legacy	legacy	.	explicit cutover of L2 on the old stack	record disabled, routing false, the gateway HTTP probe lacks the value, the active exposure probe passes
-exposure.legacy.l2.after	exposure	mandatory	legacy	legacy	.	L2 stays cut over through the upgrade, a reapply and a controller restart	routing false; the gateway HTTP probe lacks the value (CICD-UPQT-02.01)
-exposure.legacy.l1.cutover	exposure	mandatory	legacy	legacy	.	explicit cutover of L1 on the candidate stack	record disabled, routing false, the active exposure probe passes
-exposure.legacy.l1.cutover-reapply-restart	exposure	mandatory	legacy	legacy	.	L1 stays cut over through a reapply and a controller restart	record disabled; no gateway.toml renders true (CICD-UPQT-02.02)
+exposure.legacy.l2.after	exposure	mandatory	legacy	reconcile	.	L2 stays cut over through the upgrade, a reapply and a controller restart	routing false; the gateway HTTP probe lacks the value (CICD-UPQT-02.01)
+exposure.legacy.l1.cutover	exposure	mandatory	legacy	reconcile	.	explicit cutover of L1 on the candidate stack	record disabled, routing false, the active exposure probe passes
+exposure.legacy.l1.cutover-reapply-restart	exposure	mandatory	legacy	reconcile	.	L1 stays cut over through a reapply and a controller restart	record disabled; no gateway.toml renders true (CICD-UPQT-02.02)
