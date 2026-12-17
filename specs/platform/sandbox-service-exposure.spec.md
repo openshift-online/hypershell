@@ -1,6 +1,6 @@
 # Managed Sandbox Service Exposure
 
-**Date:** 2026-12-15
+**Date:** 2026-12-17
 **Status:** Active
 
 **ID prefix:** OSG-SVCX
@@ -17,6 +17,14 @@ one wildcard certificate, protects each
 service with Red Hat SSO sign-in by default, and lets the owners and
 administrators of the gateway manage access, turn exposure off, and restart a
 sandbox whose supervisor predates the feature.
+
+Each service has one of two authentication modes. **HyperShell SSO**, the
+default, admits only callers that HyperShell has verified and sends the
+application a verified identity. **Application-managed authentication** lets
+any caller reach the application and forwards the caller's own `Authorization`
+header, so that the application authenticates and authorizes every request
+itself (OSG-SVCX-13, OSG-SVCX-14). Both modes use the same direct supervisor
+route and the same host, TLS and isolation checks.
 
 The gateway control endpoint and the application endpoints are different
 endpoints. The OpenShell gateway handles control calls and service discovery
@@ -46,7 +54,13 @@ owner or administrator confirms an explicit cutover; see
 | **Installation** | One observed instance of a service: the owning gateway, workspace, sandbox ID, service name and the route version OpenShell reports. A service that is deleted and declared again is a new installation. |
 | **Supervisor application listener** | The OpenShell supervisor listener (normally TCP 9443) that terminates verified TLS for application traffic and forwards it to the declared workload port. |
 | **Application Gateway** (application ingress) | The one dedicated Gateway API `Gateway` per cluster for application traffic (OSG-ROUT-18). It uses the `openshift-default` GatewayClass and its own operator-managed Envoy deployment. It terminates client TLS for the application domain, enforces the access policy and the TLS controls, and forwards verified requests to supervisor application listeners. In this spec, "application ingress" means this Gateway and the controls that the controller reconciles for it. |
-| **Ingress controls** | The resources and conditions that the application Gateway needs to serve a service host safely: the admitted exact-host route and verified backend (OSG-SVCX-08), the authorization check (OSG-SVCX-24), the hybrid TLS enforcement on both connections (OSG-SVCX-22), the backend TLS verification (OSG-SVCX-23), the NetworkPolicy (OSG-SVCX-09), and a valid wildcard certificate (OSG-SVCX-15). |
+| **Ingress controls** | The resources and conditions that the application Gateway needs to serve a service host safely: the admitted exact-host route and verified backend (OSG-SVCX-08), the authorization check (OSG-SVCX-24), the request sanitization and the response cookie filter (OSG-SVCX-13), the hybrid TLS enforcement on both connections (OSG-SVCX-22), the backend TLS verification (OSG-SVCX-23), the NetworkPolicy (OSG-SVCX-09), and a valid wildcard certificate (OSG-SVCX-15). |
+| **Authentication mode** | How application ingress admits requests to one service and what it forwards. There are exactly two modes. The console and the user documentation SHALL name them **HyperShell SSO** and **Application-managed authentication**, and SHALL use these names consistently (WEB-GLIS-33, WEB-UDOC-14). |
+| **HyperShell SSO** | The default mode. HyperShell admits a request only with a verified platform credential and sends the application a verified identity. The API access policy value is `authenticated`. In this spec, "sign-in required" and "protected" also mean HyperShell SSO. |
+| **Application-managed authentication** | The mode that the public access grant (OSG-SVCX-14) selects. Any caller can reach the application while the grant is current. HyperShell forwards the caller's application `Authorization` header and sends no platform identity. The application authenticates and authorizes every request itself. The API access policy value is `public`. In this spec, a "public service" is a service with application-managed authentication. |
+| **Platform credential** | A credential that HyperShell issues or verifies for application ingress: the host session cookies of the gateway's OAuth2 Proxy, its CSRF cookies, a platform bearer access token (OSG-SVCX-12), and any credential that the OAuth2 Proxy or the authorization service generates. |
+| **Application credential** | A credential that the caller sends for the application itself, for example a bearer token that the application issued. HyperShell does not interpret it. |
+| **Reserved cookie** | A cookie whose name starts with a reserved platform prefix of OSG-SVCX-13. Only the platform sets or reads it on a service host. |
 | **Application domain** | The configured per-cluster wildcard DNS domain for service hosts, for example `apps.hyp0.infra.hypershell.app`. |
 | **Discovery reader** | The per-gateway client identity the controller uses to read service routes. It has no gateway administration privilege. |
 | **Exposure setting** | The persisted user intent for the gateway (`service_discovery_enabled`). |
@@ -606,9 +620,10 @@ SHALL NOT expose an unauthenticated native gRPC endpoint.
 
 ### Requirement: OSG-SVCX-11 -- Default Sign-In and Lazy Authentication Resources
 
-Every new or replaced service SHALL require sign-in. A service declaration from
-OpenShell SHALL NOT opt out of authentication; only the HyperShell management
-API (OSG-SVCX-14) can make a service public.
+Every new or replaced service SHALL use HyperShell SSO and require sign-in. A
+service declaration from OpenShell SHALL NOT opt out of authentication; only
+the HyperShell management API (OSG-SVCX-14) can switch a service to
+application-managed authentication.
 
 The controller SHALL create one OAuth2 Proxy and one confidential Keycloak
 client per gateway, shared only by that gateway's services, when the gateway's
@@ -655,7 +670,11 @@ user authenticated through that broker MAY reach a protected service; the
 application owns further authorization. Workspace membership and gateway roles
 SHALL NOT be assumed, and management permissions stay separate from application
 sign-in. The proxy SHALL verify the token issuer, audience, signature, expiry and
-broker identity.
+broker identity. A client that cannot use a browser session MAY instead send a
+platform bearer access token for the gateway's application client in the
+`Authorization` header. Application ingress SHALL accept it only with token type
+`Bearer` and after the same checks. Ingress uses this header only for platform
+authentication and never forwards it (OSG-SVCX-13).
 
 The flow SHALL be the authorization code flow with PKCE S256, state, nonce,
 exact registered HTTPS callback URIs, and short-lived sessions. Direct access
@@ -689,59 +708,274 @@ the `Origin` of WebSocket upgrades and reject cross-origin upgrades.
 - WHEN the same callback URL is requested again, or with another service's state
 - THEN the proxy SHALL reject it without creating a session
 
-### Requirement: OSG-SVCX-13 -- Request Sanitization and Identity Headers
+### Requirement: OSG-SVCX-13 -- Request Sanitization, Credential Forwarding and Identity Headers
 
-Before forwarding any request, application ingress SHALL remove caller-supplied
-identity and authorization headers, proxy credentials, forwarded tokens, and
-platform OAuth and session cookies. For a verified protected request it SHALL
-add `X-HyperShell-User-ID` from the token subject, `X-HyperShell-Name`, and
-`X-HyperShell-Email` when the broker supplies a verified email. A public service
-SHALL receive no HyperShell identity header. Ingress SHALL prevent an
-application from setting or overwriting a platform session cookie through
-`Set-Cookie`. The deployment documentation SHALL describe the removed cookie and
-`Set-Cookie` set and its effect on applications that manage their own sessions.
+Application ingress SHALL apply this table to every request that it forwards to
+an application, including the opening HTTP request of a WebSocket connection,
+and to every response that it returns from an application:
+
+| Data or decision | HyperShell SSO (default) | Application-managed authentication |
+|---|---|---|
+| Who admits requests | Ingress forwards a request only after it verifies the host session of the gateway's OAuth2 Proxy, or a platform bearer access token that passes the checks of OSG-SVCX-12. The application enforces its own permissions. | Ingress forwards any request while the public grant is current (OSG-SVCX-14). The application authenticates and authorizes every request itself. |
+| Caller `Authorization` | Used only for platform authentication. Never forwarded, also after a successful validation. | One well-formed `Authorization` header is forwarded unchanged, byte for byte, including a `Bearer` credential. Ingress does not validate it as a HyperShell sign-in. When the request has none, the application receives none. |
+| `X-HyperShell-*` | Every caller-supplied header whose name starts with `X-HyperShell-` is removed. Ingress adds only `X-HyperShell-User-ID` (the token subject), `X-HyperShell-Name` when the token has a name, and `X-HyperShell-Email` when the broker supplies a verified email. | Every caller-supplied `X-HyperShell-*` header is removed. Ingress adds no platform identity header. |
+| Proxy credentials, forwarded tokens and forwarded identity headers | Removed | Removed |
+| Platform credentials: reserved cookies and credentials that the OAuth2 Proxy or the authorization service generates | Never forwarded to the application | Never forwarded to the application |
+| Application cookies and `Set-Cookie` | Forwarded and returned when they pass the cookie rules below | Forwarded and returned when they pass the cookie rules below |
+
+**Removed request headers.** In both modes, ingress SHALL remove these headers,
+matched by case-insensitive name: `Proxy-Authorization`; every header whose
+name starts with `X-HyperShell-` or `X-Auth-Request-`; and
+`X-Forwarded-Access-Token`, `X-Forwarded-User`, `X-Forwarded-Email`,
+`X-Forwarded-Groups` and `X-Forwarded-Preferred-Username`. In HyperShell SSO it
+SHALL also remove `Authorization`. Ingress SHALL NOT copy a platform credential
+into a header of the forwarded request. This includes the `Authorization` value
+that the OAuth2 Proxy returns from its session check.
+
+**Authorization syntax.** A request SHALL carry at most one `Authorization`
+field. Its value SHALL be one credentials value in the syntax of RFC 9110,
+section 11.4: an auth-scheme followed by a token68 or by a list of auth-params.
+It SHALL contain only visible ASCII characters and spaces. In both modes, ingress SHALL reject with `400` a request that has
+more than one `Authorization` field, an empty value, or a value outside this
+syntax. It SHALL decide this on the fields as received, before any proxy can
+combine them, and before any authentication call or forwarding. The response
+SHALL NOT echo the value.
+
+**Application credentials.** In application-managed authentication, ingress
+SHALL NOT decode, verify, classify, store or log the forwarded `Authorization`
+value, and SHALL NOT count it as a sign-in failure. The appearance of a bearer
+token does not reliably show whether it is a platform credential. The user
+documentation therefore tells clients never to send a platform credential to a
+service with application-managed authentication (WEB-UDOC-14).
+
+**No fallback.** When a HyperShell SSO check fails, ingress SHALL deny the
+request (OSG-SVCX-24). Failures include a missing or invalid credential, an
+OAuth2 Proxy that cannot be reached or does not answer in time, and a missing
+token verifier. Ingress SHALL NOT then forward the request under the rules of
+application-managed authentication, and SHALL NOT forward the caller's
+`Authorization`.
+
+**Reserved cookies.** These cookie name prefixes are reserved for the platform
+on every service host. A name matches when it starts with the prefix, compared
+without regard to case:
+
+| Prefix | Platform cookies it covers |
+|---|---|
+| `__Host-hs-` | The OAuth2 Proxy session cookie of the gateway (`__Host-hs-<gateway>`), its CSRF cookies and its split cookies (`__Host-hs-<gateway>_<n>`) |
+| `_oauth2_proxy` | The default cookie names of OAuth2 Proxy |
+| `hypershell_` | The web console session and sign-in cookies (`hypershell_session`, `hypershell_login`; `oidc-integration.spec.md`) |
+
+**Cookies on requests.**
+
+- Ingress SHALL remove every reserved cookie from the `Cookie` header that it
+  forwards to the application, and SHALL keep every other cookie in the order
+  received.
+- When the `Cookie` header cannot be parsed without ambiguity as a list of
+  cookie name-value pairs (RFC 6265, section 4.2), ingress SHALL forward no
+  `Cookie` header to the application.
+- The OAuth2 Proxy SHALL receive only reserved cookies, both for the session
+  check and on its reserved paths. It SHALL NOT receive application cookies or
+  the caller's `Authorization`.
+
+**Cookies on responses.** Ingress SHALL remove from an application response
+each `Set-Cookie` field that:
+
+- sets a reserved cookie;
+- has a `Domain` attribute, so that every application cookie stays host-only
+  and no application can set a cookie for another service host or for the
+  application domain;
+- cannot be parsed without ambiguity as one cookie (RFC 6265, section 4.1), for
+  example a field with no name, no `=`, a control character, or a name outside
+  the cookie-name syntax.
+
+Ingress SHALL return every other `Set-Cookie` field unchanged. Only the OAuth2
+Proxy route SHALL set reserved cookies, and these SHALL be host-only `__Host-`
+cookies with `Secure`, `HttpOnly` and `Path=/` (OSG-SVCX-12).
+
+**Reserved paths.** In both modes, the `/oauth2/` path prefix of every service
+host is reserved for the OAuth2 Proxy of the gateway. Ingress SHALL route
+requests under this prefix only to the OAuth2 Proxy and SHALL NOT forward them
+to the application. An application cannot serve paths under `/oauth2/`.
+
+**Checks common to both modes.** Before it forwards a request, ingress SHALL
+apply the same checks in both modes: the exact host and SNI (OSG-SVCX-08), the
+`Origin` check below, the installation and route version, the live supervisor
+(OSG-SVCX-26), tenant and network isolation (OSG-SVCX-09, OSG-SVCX-29), and TLS
+(OSG-SVCX-22, OSG-SVCX-23). Ingress SHALL reject with `403` a request whose
+`Origin` header is present and is not exactly the origin of the service
+(`https://<host>`).
+
+**Confidentiality.** The controller, the configuration it reconciles, and their
+logs, errors, metrics and traces SHALL NOT record the value of an
+`Authorization`, `Proxy-Authorization`, `Cookie` or `Set-Cookie` header, a
+forwarded token or a cookie value. They MAY record that a header was present,
+rejected or removed, as bounded counts or reason codes. Test evidence SHALL
+redact these values.
+
+**Enforcement.** The request sanitization and the response cookie filter are
+ingress controls (OSG-SVCX-25). Before it serves a route, the controller SHALL
+confirm both in the active configuration of every replica of the application
+Gateway. Ingress SHALL deny requests to a host while either control is missing
+or not confirmed.
+
+**Delivery to the workload.** Every hop between the application Gateway and the
+workload port, including the supervisor application listener, SHALL deliver the
+forwarded `Authorization` header and the application cookies unchanged.
+
+**Documentation.** The deployment documentation of the services component SHALL
+list the removed headers, the reserved cookie prefixes, the `Set-Cookie` rules
+and the reserved paths. It SHALL name the cookies that cannot pass (reserved
+names, cookies with a `Domain` attribute, and fields that cannot be parsed). It
+SHALL state that a service with a public grant receives the caller's
+`Authorization` header and application cookies, and SHALL link to the user
+documentation (WEB-UDOC-14).
 
 #### Scenario: OSG-SVCX-13.01 -- Spoofed identity is removed
 
-- GIVEN a request with a caller-supplied `X-HyperShell-User-ID` header
-- WHEN it reaches a public service
+- GIVEN a request with the caller-supplied headers `X-HyperShell-User-ID` and `X-HyperShell-Groups`
+- WHEN it reaches a service with application-managed authentication
 - THEN the workload SHALL receive no `X-HyperShell-*` header
 
-#### Scenario: OSG-SVCX-13.02 -- Verified identity on a protected service
+#### Scenario: OSG-SVCX-13.02 -- Verified identity in HyperShell SSO
 
-- GIVEN a signed-in user on a protected service
-- WHEN a request is forwarded
+- GIVEN a signed-in user on a service with HyperShell SSO
+- AND a request that carries a caller-supplied `X-HyperShell-Email` header
+- WHEN the request is forwarded
 - THEN the workload SHALL receive `X-HyperShell-User-ID` equal to the token subject
-- AND it SHALL NOT receive the platform session cookie or the access token
+- AND it SHALL receive `X-HyperShell-Email` only when the broker supplied a verified email, and never the caller's value
+- AND it SHALL NOT receive the caller's `Authorization` header, a reserved cookie or the access token
 
-### Requirement: OSG-SVCX-14 -- Public Access Grant
+#### Scenario: OSG-SVCX-13.03 -- Application-managed authentication forwards the exact header
 
-An owner or administrator of the gateway (SEC-RBAC-40) MAY make one service
-public through the management API with an explicit confirmation. The grant SHALL
-apply only to the exact installation and route version the caller reviewed. The
-API SHALL reject a request whose version does not match the current inventory
-with `409`. The controller SHALL revoke the grant when the installation
-disappears, its route expires, the service is replaced, exposure is disabled, or
-authoritative state is lost. A caller MAY restore sign-in at any time.
+- GIVEN a service with application-managed authentication
+- WHEN a client sends an HTTP request, and then opens a WebSocket, each with one header `Authorization: Bearer <application-token>`
+- THEN the workload SHALL receive the same `Authorization` field value, byte for byte, on the request and on the opening request of the WebSocket
+- AND it SHALL receive no `X-HyperShell-*` header
+- AND the OAuth2 Proxy SHALL receive neither request
+
+#### Scenario: OSG-SVCX-13.04 -- A missing credential stays missing
+
+- GIVEN a service with application-managed authentication
+- WHEN a client sends a request without an `Authorization` header
+- THEN the workload SHALL receive the request without an `Authorization` header
+- AND the application SHALL decide whether to accept it
+
+#### Scenario: OSG-SVCX-13.05 -- Duplicate or malformed Authorization is rejected
+
+- GIVEN a service in either mode
+- WHEN a request carries two `Authorization` fields, an empty `Authorization` value, or a value with a control character
+- THEN ingress SHALL respond `400` without the value in the response
+- AND neither the workload nor the OAuth2 Proxy SHALL receive the request
+
+#### Scenario: OSG-SVCX-13.06 -- HyperShell SSO never forwards Authorization
+
+- GIVEN a service with HyperShell SSO
+- WHEN a client sends a valid platform bearer access token
+- THEN the workload SHALL receive the request with the verified identity headers and without an `Authorization` header
+- WHEN a client sends an application token that is not a valid platform credential, or the OAuth2 Proxy cannot be reached
+- THEN ingress SHALL deny the request
+- AND the workload SHALL receive no request and no `Authorization` value
+
+#### Scenario: OSG-SVCX-13.07 -- Cookies are separated on requests
+
+- GIVEN a browser that holds the reserved cookie `__Host-hs-<gateway>` and the application cookie `app_session` for a service host
+- WHEN it sends a request to the application
+- THEN the workload SHALL receive `app_session` and no reserved cookie
+- AND in HyperShell SSO the OAuth2 Proxy session check SHALL receive `__Host-hs-<gateway>` and not `app_session`
+
+#### Scenario: OSG-SVCX-13.08 -- An application cannot set platform or sibling cookies
+
+- GIVEN a service in either mode whose response carries `Set-Cookie` fields for `__HOST-HS-<gateway>`, for `hypershell_session`, for `theme` with `Domain=<application domain>`, and for `app_session` with `Secure; HttpOnly; Path=/`
+- WHEN ingress returns the response
+- THEN the client SHALL receive only the `Set-Cookie` field for `app_session`, unchanged
+
+#### Scenario: OSG-SVCX-13.09 -- An ambiguous Cookie header fails closed
+
+- GIVEN a request whose `Cookie` header cannot be parsed as cookie name-value pairs
+- WHEN ingress forwards the request to the application
+- THEN the workload SHALL receive no `Cookie` header
+
+#### Scenario: OSG-SVCX-13.10 -- Reserved OAuth paths stay isolated
+
+- GIVEN a service with application-managed authentication
+- WHEN a client requests `/oauth2/start` with an application `Authorization` header and an application cookie
+- THEN the request SHALL NOT reach the workload
+- AND any request forwarded to the OAuth2 Proxy SHALL carry neither the `Authorization` header nor the application cookie
+
+#### Scenario: OSG-SVCX-13.11 -- Cross-origin request in either mode
+
+- GIVEN two services A and B on the same application domain, in either mode
+- WHEN a request to A carries `Origin: https://<host of B>`
+- THEN ingress SHALL respond `403`
+- AND the workload of A SHALL receive no request
+
+#### Scenario: OSG-SVCX-13.12 -- Credentials stay out of telemetry
+
+- GIVEN requests with `Authorization`, `Proxy-Authorization` and `Cookie` values in both modes, including rejected requests
+- WHEN the controller logs, records metrics and traces, and reports errors for them
+- THEN no log line, metric label, span attribute or error message SHALL contain those values
+
+### Requirement: OSG-SVCX-14 -- Public Access Grant for Application-Managed Authentication
+
+The public access grant is the API representation of application-managed
+authentication. The access policy value `public` selects application-managed
+authentication, and the value `authenticated` selects HyperShell SSO
+(OSG-SVCX-16). A service has exactly one of the two modes.
+
+An owner or administrator of the gateway (SEC-RBAC-40) MAY switch one service
+to application-managed authentication through the management API with an
+explicit confirmation. The grant SHALL apply only to the exact installation and
+route version the caller reviewed. The API SHALL reject a request whose version
+does not match the current inventory with `409`. The controller SHALL revoke
+the grant when the installation disappears, its route expires, the service is
+replaced, exposure is disabled, or authoritative state is lost. A caller MAY
+restore HyperShell SSO at any time, without a confirmation.
 
 Application ingress SHALL fail closed: on a stale access policy, unavailable
-sign-in, an unknown route or an invalid certificate it SHALL deny the request
-rather than serve it publicly. A policy change SHALL apply to new requests and
-upgrades; established connections SHALL end within the OSG-SVCX-05 bound when
-the change removes access.
+sign-in, an unknown route or an invalid certificate it SHALL deny the request.
+It SHALL NOT serve a service under application-managed authentication because
+a HyperShell SSO check failed (OSG-SVCX-13).
 
-#### Scenario: OSG-SVCX-14.01 -- Public access requires confirmation
+A change of mode in either direction SHALL apply to new requests and WebSocket
+upgrades once the controller applies it. Established streams that were opened
+under the earlier mode SHALL end within the OSG-SVCX-05 bound, so that no
+stream continues under the rules of the earlier mode. A revoked grant SHALL end
+established streams in the same way.
 
-- GIVEN a protected service visible to a gateway owner
+#### Scenario: OSG-SVCX-14.01 -- Application-managed authentication requires confirmation
+
+- GIVEN a service with HyperShell SSO visible to a gateway owner
 - WHEN the owner sends a policy change to `public` without confirmation
 - THEN the API SHALL respond `400` naming the missing confirmation
-- AND the service SHALL stay protected
+- AND the service SHALL keep HyperShell SSO
 
 #### Scenario: OSG-SVCX-14.02 -- Grant does not carry to a replacement
 
-- GIVEN a public service
+- GIVEN a service with application-managed authentication
 - WHEN the user deletes it and exposes a service with the same name again
-- THEN the new installation SHALL require sign-in
+- THEN the new installation SHALL use HyperShell SSO
+- AND a request with an application `Authorization` header to the new installation SHALL NOT reach the workload without HyperShell sign-in
+
+#### Scenario: OSG-SVCX-14.03 -- Switching to application-managed authentication ends HyperShell SSO streams
+
+- GIVEN a service with HyperShell SSO and an open WebSocket from a signed-in user
+- WHEN an owner switches the service to application-managed authentication and the controller applies the change
+- THEN the open WebSocket SHALL end within the OSG-SVCX-05 bound
+- AND a new WebSocket with an application `Authorization` header SHALL reach the workload with that header and without identity headers
+
+#### Scenario: OSG-SVCX-14.04 -- Restoring HyperShell SSO ends application-managed streams
+
+- GIVEN a service with application-managed authentication and an open WebSocket that was opened with an application `Authorization` header
+- WHEN an owner restores HyperShell SSO and the controller applies the change
+- THEN the open WebSocket SHALL end within the OSG-SVCX-05 bound
+- AND a new request with the same application `Authorization` header and no platform credential SHALL be denied and SHALL NOT reach the workload
+
+#### Scenario: OSG-SVCX-14.05 -- Revocation ends an application-managed stream
+
+- GIVEN a service with application-managed authentication and an open WebSocket
+- WHEN the grant is revoked because exposure is disabled or the service is replaced
+- THEN the open WebSocket SHALL end within the OSG-SVCX-05 bound
+- AND new requests SHALL follow the rules of the new state
 
 ### Requirement: OSG-SVCX-15 -- Encryption
 
@@ -973,14 +1207,18 @@ supervisor actually presents.
 The application Gateway SHALL make the access decision for every request to a
 service host before it forwards the request to a supervisor:
 
-- For a protected service, the application Gateway SHALL check each request with
-  the owning gateway's OAuth2 Proxy (OSG-SVCX-11) as an external authorization
-  service. It SHALL forward the request only when the proxy confirms a valid
+- For a service with HyperShell SSO, the application Gateway SHALL check each
+  request with the owning gateway's OAuth2 Proxy (OSG-SVCX-11) as an external
+  authorization service. It SHALL forward the request only when the proxy confirms a valid
   session for that host. A request without a valid session SHALL receive the
   proxy's sign-in response. The OAuth2 Proxy SHALL serve the sign-in and callback
   paths of the host.
-- For a public service, the application Gateway SHALL forward the request only
-  while the public grant (OSG-SVCX-14) is current.
+- For a service with application-managed authentication, the application
+  Gateway SHALL forward the request only while the public grant (OSG-SVCX-14)
+  is current. It SHALL NOT send the request or its credentials to the OAuth2
+  Proxy.
+- In both modes, the request checks of OSG-SVCX-13 SHALL pass before the
+  request is forwarded.
 - The identity headers of OSG-SVCX-13 SHALL come only from the authorization
   result.
 
@@ -1029,8 +1267,8 @@ generated Envoy configuration and current under OSG-SVCX-28.04 and OSG-SVCX-28.0
 stale or not confirmed, no request for the affected hosts SHALL reach a
 supervisor. This SHALL hold when:
 
-- the TLS enforcement or authorization configuration is deleted, changed or
-  rejected;
+- the TLS enforcement, authorization, request sanitization or response cookie
+  filter configuration is deleted, changed or rejected;
 - the OpenShift Gateway controller rejects or does not program a resource;
 - the HyperShell controller is not running;
 - the OpenShift operator reconciles, restarts or replaces the Envoy deployment
@@ -1044,8 +1282,9 @@ repairs the loss.
 
 The controller SHALL order changes so that no request is served with a missing
 control. For a new service, it SHALL create and confirm the NetworkPolicy, the
-trust material, the `BackendTLSPolicy`, the TLS enforcement and the
-authorization before it attaches the route. On withdrawal or teardown, it SHALL
+trust material, the `BackendTLSPolicy`, the TLS enforcement, the
+authorization, the request sanitization and the response cookie filter before
+it attaches the route. On withdrawal or teardown, it SHALL
 detach the route before it removes any control. During a rotation, every
 control SHALL stay valid.
 
@@ -1082,7 +1321,7 @@ report the missing control in its status.
 
 - GIVEN a newly discovered service
 - WHEN the controller provisions it
-- THEN the controller SHALL attach the `HTTPRoute` only after the NetworkPolicy, trust material, `BackendTLSPolicy`, TLS enforcement and authorization are confirmed
+- THEN the controller SHALL attach the `HTTPRoute` only after the NetworkPolicy, trust material, `BackendTLSPolicy`, TLS enforcement, authorization, request sanitization and response cookie filter are confirmed
 - AND a request that arrives earlier SHALL NOT reach the workload
 
 #### Scenario: OSG-SVCX-25.05 -- Route before the controls on withdrawal
@@ -1366,9 +1605,17 @@ explicit `gateway:owner` or `gateway:admin` binding on the target gateway
 | `GET /services` | Paginated services across the caller's authorized gateways. |
 | `GET /gateways/{id}/services` | Exposure state and paginated services for one gateway, plus the sandboxes that need a restart (OSG-SVCX-17). |
 | `GET /gateways/{id}/services/{service_id}` | One service. |
-| `PATCH /gateways/{id}/services/{service_id}` | Change the access policy (`authenticated` or `public`) with the reviewed `version`; `public` requires `confirm: true`. Returns `202` with the desired policy and whether it is applied. |
+| `PATCH /gateways/{id}/services/{service_id}` | Change the access policy (`authenticated` for HyperShell SSO or `public` for application-managed authentication, OSG-SVCX-14) with the reviewed `version`; `public` requires `confirm: true`. Returns `202` with the desired policy and whether it is applied. |
 | `PATCH /gateways/{id}` with `service_discovery_enabled` | Change the exposure setting. |
 | `POST /gateways/{id}/services/restart` | Request a sandbox restart (OSG-SVCX-17). |
+
+Each service representation SHALL carry the desired access policy in `access`
+and the boolean `applied`. `applied` SHALL be `true` exactly when the access
+that the controller last reported for the installation equals the desired
+policy. The mode in effect is therefore the desired mode when `applied` is
+`true`, and the other mode when `applied` is `false`. A new installation, which
+the controller reports with HyperShell SSO, has `access` `authenticated` and
+`applied` `true`.
 
 While a gateway still has gateway-mediated routing from before this feature, the
 API also returns a cutover review in `GET /gateways/{id}/services` and accepts
@@ -1561,7 +1808,8 @@ controller rollout.
 Preparation, discovery and workspace failures SHALL surface as gateway
 conditions with a reason, as safe logs, and as metrics. The controller SHALL
 publish metrics for discovery age, route counts and withdrawals, desired versus
-applied policy, sign-in failures, callback drift, restart phase and age,
+applied policy, sign-in failures, requests rejected for their `Authorization`
+header (OSG-SVCX-13, counts only), callback drift, restart phase and age,
 reconciliation errors, certificate expiry and reload, TLS negotiation failures,
 and proxy resource use.
 
@@ -1642,6 +1890,8 @@ OSG-SVCX-16 (spec review of #1449, resolved gap 2).
 - [`data-model.spec.md`](data-model.spec.md) -- PLAT-DATA-06, PLAT-DATA-23
 - [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md) -- SEC-RBAC-40
 - [`../web-console/gateway-list-detail.spec.md`](../web-console/gateway-list-detail.spec.md) -- WEB-GLIS-02.07, WEB-GLIS-33
+- [`../web-console/user-documentation.spec.md`](../web-console/user-documentation.spec.md) -- WEB-UDOC-14
+- [`oidc-integration.spec.md`](oidc-integration.spec.md) -- web console cookie names reserved by OSG-SVCX-13
 - [`../standards/platform/api-conventions.spec.md`](../standards/platform/api-conventions.spec.md) -- STD-API-01, STD-API-02, STD-API-03
 - [`../standards/security/security.spec.md`](../standards/security/security.spec.md) -- SEC-STD-03, SEC-STD-05
 
@@ -1764,3 +2014,44 @@ to stop or start sandboxes in other workspaces.
 - THEN the controller SHALL withhold routes for the affected workspace and retry preparation
 - AND discovery, proxy reconciliation and routing for the healthy workspace SHALL continue
 - AND namespace replacement SHALL require fresh preparation before routing resumes
+
+### Requirement: OSG-SVCX-30 -- Verification of Both Authentication Modes
+
+The end-to-end tests of service exposure SHALL send HTTP requests and WebSocket
+connections through the real application Gateway and a managed OpenShell
+supervisor to a test workload that reports the headers and cookies it received.
+They SHALL prove that the exact caller `Authorization` header reaches the
+workload only under application-managed authentication. They SHALL cover, in
+both modes:
+
+- a missing, a malformed, a duplicate and a well-formed but wrong credential;
+- spoofed `X-HyperShell-*` and forwarded identity headers;
+- cookie collisions with reserved names in both directions, `Set-Cookie` with a
+  `Domain` attribute, and a `Cookie` header that cannot be parsed;
+- requests under `/oauth2/`;
+- cross-host requests: a mismatched SNI and a foreign `Origin`;
+- a mode change in each direction, a service replacement and a revoked grant,
+  each with an open WebSocket;
+- the existing HyperShell SSO protections (OSG-SVCX-12, OSG-SVCX-24) and grant
+  protections (OSG-SVCX-14).
+
+Test output and evidence SHALL redact every credential and cookie value
+(OSG-SVCX-13).
+
+#### Scenario: OSG-SVCX-30.01 -- Header reaches the workload only in application-managed authentication
+
+- GIVEN a test workload behind the application Gateway and a managed supervisor
+- WHEN the tests send the same `Authorization` header over HTTP and on a WebSocket opening request, first with HyperShell SSO and then with application-managed authentication
+- THEN the workload SHALL report no `Authorization` header in HyperShell SSO
+- AND it SHALL report the exact header value in application-managed authentication, which proves that the supervisor preserves it
+
+#### Scenario: OSG-SVCX-30.02 -- An application that authenticates its WebSocket handshake
+
+Source: issue #1527 (a client sends a bearer token on the WebSocket handshake
+with a Codex app-server).
+
+- GIVEN a Codex app-server in a managed sandbox that requires an application bearer token, behind a service with application-managed authentication
+- WHEN a client sends the WebSocket handshake with the correct application token
+- THEN the connection SHALL open and carry application messages in both directions
+- WHEN the client sends the handshake without a token or with a wrong token
+- THEN the Codex app-server, not HyperShell, SHALL reject the connection
