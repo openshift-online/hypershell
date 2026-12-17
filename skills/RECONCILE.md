@@ -50,6 +50,22 @@ skills/
 
 ## Reconciliation State
 
+### HYPERSHELL-537 -- gateway bootstrap admin credential rebuilt from the surviving Keycloak client (implemented, PR #1493)
+
+Scoped reconciliation of the GTW-BOOT-01 credential-recovery rule and the
+GTW-BOOT-07 `BootstrapAdminRecovered` Event and test item in
+`platform/default-workspace-membership-bootstrap.spec.md` (GTW-BOOT-01.05 to
+GTW-BOOT-01.08). A disaster-recovery drill lost a gateway namespace while its
+Keycloak bootstrap client survived; the control plane then failed every pass.
+
+| ID | Status | Evidence |
+|----|--------|----------|
+| GTW-BOOT-01 (credential recovery) | Present | `components/control-plane/internal/defaultworkspace/manager.go`: under the per-gateway lock, `ensureAdmin` treats a missing Secret, an incomplete one (`errBootstrapAdminCredentialMissing` from `readAdmin`), or one naming another client as unusable; when `GetManagedClient` confirms this gateway's managed `hs-bootstrap-<id>` client, `rebuildAdminFromLiveClient` reads `ClientSecret` and `ServiceAccountSubject` (`serviceaccountkeycloak/client.go`) and only then writes the Secret with `replaceAdmin` (update in place, create when missing); no rotation, role change or provision. With no client it deletes the unusable Secret and provisions. The lock-free `existingAdmin` returns not-ok for an incomplete Secret so the call reaches the repair |
+| GTW-BOOT-01.05 to 01.07 | Present | `defaultworkspace/manager_test.go` `TestManagerAddMemberRebuildsAdminWhenSecretMissingButClientSurvives`, `...WhenSecretDoesNotMatchLiveClient`, `...WhenSecretIsIncomplete` (Secret holds the live client's values, one read of each, no provision, one `BootstrapAdminRecovered` Event); `TestManagerEnsureAdminReprovisionsWhenSecretIsIncompleteAndNoClientExists` |
+| GTW-BOOT-01.08 | Present | `TestManagerEnsureAdminKeepsSecretWhenKeycloakReadFails` (client-secret and subject read failures leave the Secret unchanged, no Event, no credential in the error) |
+| GTW-BOOT-07 (`BootstrapAdminRecovered`) | Present | `rebuildAdminFromLiveClient` records the Event in the gateway namespace; the message carries no credential |
+| Not specified (stale credential, matching client) | Follow-up | A Secret whose client ID and UUID match but whose client secret predates a Keycloak regeneration passes the match check and fails at token time; not covered by this change (review finding 5, follow-up) |
+
 ### Issue #1455 -- account ServiceAccounts accept only the verified OpenShift registry pull secret (implemented, PR #1457)
 
 Scoped reconciliation of the PLAT-PSA-29 "Account ServiceAccount match",
