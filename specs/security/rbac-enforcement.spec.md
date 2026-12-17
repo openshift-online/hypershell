@@ -121,7 +121,7 @@ Role        ||--o{ RoleBinding : "granted_by"
 | `gateway:cluster-targeting` | global | Keycloak JWT | Entitlement to choose a gateway's cluster at create: pin by `cluster_id`, the `managed-cluster/<name>` selector, or a required `purpose/` label. `platform:admin` includes it. Grants nothing else by itself. See "Requirement: Gateway Cluster Targeting Role" (SEC-RBAC-34) |
 | `ci-federation:admin` | global | DB (RoleBinding API, granted by platform:admin or ci-federation:grantor) | Authorizes the `ci_providers` extension kind (register/read/update/delete a CI OIDC forge, PLAT-DATA-24) and nothing else. Granted through the RoleBinding API (not JWT-synced): HyperShell owns the authorization decision rather than delegating it to a Keycloak realm role. The gitops CI-federation seeder holds only this role instead of `platform:admin`. It confers no gateway, platform, or other ext-kind authority. See "Requirement: CI Federation Admin Role" (SEC-RBAC-21) |
 | `ci-federation:grantor` | global | Keycloak JWT | Narrow bootstrap role: authorizes creating/deleting a global `ci-federation:admin` RoleBinding and nothing else. Held by a gitops bootstrap identity so the seeder's `ci_providers` authorization can be granted declaratively without `platform:admin`. Confers no `ci_providers`, gateway, or platform authority and cannot grant any other role. See "Requirement: CI Federation Grantor Role" (SEC-RBAC-23) |
-| `fleet:reader` | global | Keycloak JWT | Narrow read-only fleet role: authorizes listing all gateways and reading any gateway (the same read surface as `platform:admin` view) and nothing else. Grants no delete, no access management, no create, no configuration modify, ManagedCluster read only (no ManagedCluster write), no gateway login, and no sandbox-events read. Held by the outside availability prober's workload identity (`platform/outside-prober.spec.md` OBS-PRB-06) and any read-only fleet observer that needs fleet-wide gateway visibility without `platform:admin`. See "Requirement: Fleet Reader Role" (SEC-RBAC-29) |
+| `fleet:reader` | global | Keycloak JWT | Narrow read-only fleet role: authorizes listing all gateways and reading any gateway (the same read surface as `platform:admin` view), reading ManagedClusters, and listing any gateway's access grants and OpenShellGatewayServiceAccount metadata, and nothing else. Grants no delete, no access management, no create, no configuration modify, no ManagedCluster write, no gateway login, no sandbox-events read, and no read of a service-account secret or token. Held by the outside availability prober's workload identity (`platform/outside-prober.spec.md` OBS-PRB-06) and any read-only fleet observer that needs fleet-wide gateway visibility without `platform:admin`. See "Requirement: Fleet Reader Role" (SEC-RBAC-29) |
 | `dashboard:viewer` | global | Keycloak JWT | Narrow operational-dashboard role: opens the platform-wide operational dashboard in the web console (`web-console/operational-dashboard.spec.md` WEB-OPS-04) and authorizes only the API reads its panels need - listing all gateways, reading any gateway, listing any gateway's access grants, and reading ManagedClusters. Grants no create, modify, delete, access management, gateway login, sandbox-events read, or gRPC list/watch. `platform:admin` implies it. See "Requirement: Dashboard Viewer Role" (SEC-RBAC-37) |
 | `platform-policy:admin` | global | DB (RoleBinding API, granted by platform:admin) | Authorizes the `platform_gateway_policies` extension kind and the `platform_policy_settings` toggle (create/read/update/delete policies, change policy enforcement modes, and move the global toggle, PLAT-DATA-28/29) and nothing else. Granted through the RoleBinding API (not JWT-synced), so an IT or security group can receive it without Keycloak changes. `platform:admin` implies it. Confers no gateway, ManagedCluster, or other ext-kind authority. See "Requirement: Platform Policy Admin Role" (SEC-RBAC-30) |
 
@@ -140,7 +140,7 @@ Role        ||--o{ RoleBinding : "granted_by"
 | `gateway:cluster-targeting` | none by itself (marker for choosing a gateway's cluster on create) | none (does not create or own gateways without `gateway:creator`) | none | none | none | none |
 | `ci-federation:admin` | none | none | none | none | none | none (authorizes only the `ci_providers` ext kind; see SEC-RBAC-21) |
 | `ci-federation:grantor` | none | none | create/delete a `ci-federation:admin` binding only | none | none | none (bootstrap grantor; see SEC-RBAC-23) |
-| `fleet:reader` | view all (read only) | view all, no writes (no delete) | none | None (no gateway login) | none | none (authorizes only fleet-wide gateway and ManagedCluster read; see SEC-RBAC-29) |
+| `fleet:reader` | view all (read only) | view all, no writes (no delete); list any gateway's access grants | none | None (no gateway login) | List the metadata of every OpenShellGatewayServiceAccount on any gateway; no create, get, role change, revoke, or delete | View all records; no writes (see SEC-RBAC-29) |
 | `platform-policy:admin` | none | none | none | None (no gateway login) | none | none (authorizes only `platform_gateway_policies` and the enforcement toggle; see SEC-RBAC-30) |
 | `dashboard:viewer` | view all (read only) | view all, no writes (no delete); read any gateway's access grants | none | None (no gateway login) | none | View all records; no writes (see SEC-RBAC-37) |
 
@@ -2158,8 +2158,9 @@ denied by SEC-RBAC-09 regardless of which fields it changes.
 
 ### Requirement: SEC-RBAC-29 -- Fleet Reader Role
 
-The `fleet:reader` role SHALL grant read-only, fleet-wide visibility of gateways
-and of the ManagedCluster inventory, and nothing else. A caller holding
+The `fleet:reader` role SHALL grant read-only, fleet-wide visibility of gateways,
+of the ManagedCluster inventory, and of two gateway list reads (access grants and
+OpenShellGatewayServiceAccount metadata), and nothing else. A caller holding
 `fleet:reader` SHALL be able to:
 
 - List all gateways across the platform (`GET /api/hypershell/v1/gateways`
@@ -2173,12 +2174,57 @@ and of the ManagedCluster inventory, and nothing else. A caller holding
   attribute each gateway to its managed cluster (`platform/outside-prober.spec.md`
   OBS-PRB-02). This is the same ManagedCluster read surface `dashboard:viewer`
   has (SEC-RBAC-37).
+- List any gateway's access grants
+  (`GET /api/hypershell/v1/gateways/{gateway_id}/access`,
+  `platform/gateway-access-management.spec.md` GTW-ACC-03), so the outside
+  prober's `gateway_access` journey can exercise that read path
+  (`platform/outside-prober.spec.md` OBS-PRB-13). This is the same access-list
+  read `dashboard:viewer` has (SEC-RBAC-37). The access list SHALL report no
+  management capability for this caller: `can_manage_access` and
+  `can_manage_owners` SHALL be `false` unless a per-gateway binding grants them.
+- List the OpenShellGatewayServiceAccounts of any gateway
+  (`GET /api/hypershell/v1/gateways/{gateway_id}/service_accounts`,
+  `platform/openshell-gateway-service-accounts.spec.md`), so the prober's
+  `gateway_service_accounts` journey can exercise that read path (OBS-PRB-13).
+  The list SHALL contain every OpenShellGatewayServiceAccount on the gateway and
+  only the metadata every list item carries; no list item carries a client
+  secret or an access token (OSG-SACC-01). Its `capabilities` SHALL report
+  `can_create` `false`, an empty `allowed_roles`, and `can_manage_all` `false`
+  unless a per-gateway binding grants more.
+
+These two gateway sub-resource reads are the collection `GET` only. They SHALL
+NOT extend to any other method or path under
+`/api/hypershell/v1/gateways/{gateway_id}/access` or
+`/api/hypershell/v1/gateways/{gateway_id}/service_accounts`.
+
+Because the caller can read the gateway, an access-management request under
+`/api/hypershell/v1/gateways/{gateway_id}/access` (a grant, role change, revoke,
+directory search, or PlatformServiceAccount lookup) from a caller holding
+`fleet:reader` without a management binding on the gateway SHALL return `403`, not
+`404` (`platform/gateway-access-management.spec.md` GTW-ACC-08). A request for any
+other OpenShellGatewayServiceAccount operation from a caller with no binding on the
+gateway SHALL return `404`, as for any caller without a gateway binding
+(`platform/openshell-gateway-service-accounts.spec.md`). The access list SHALL
+report `can_view_service_account` `false` on every PlatformServiceAccount row for
+this caller unless it owns the account (GTW-ACC-03).
 
 A caller holding only `fleet:reader` SHALL NOT be able to:
 
 - Create, modify (PATCH/PUT), or delete any gateway
 - Manage any gateway's access through the access facade, or create or delete
   `RoleBinding` records
+- Search the access directory
+  (`GET /api/hypershell/v1/gateways/{gateway_id}/access/directory`, GTW-ACC-09)
+  or look up a PlatformServiceAccount by client ID
+  (`GET /api/hypershell/v1/gateways/{gateway_id}/access/service_account`,
+  GTW-ACC-16)
+- Create, read one, change the role of, revoke, or delete an
+  OpenShellGatewayServiceAccount
+- Read any service-account client secret or access token. The role SHALL NOT
+  authorize creating an OpenShellGatewayServiceAccount, the only operation that
+  returns its client secret (OSG-SACC-01), or regenerating the secret of a
+  PlatformServiceAccount (`platform/platform-service-accounts.spec.md`
+  PLAT-PSA-04)
 - Create, modify, or delete ManagedClusters
 - Obtain `openshell` CLI gateway login (the role maps to no OpenShell client
   role; see "OpenShell Role Bridge")
@@ -2191,9 +2237,10 @@ identically to `gateway:creator` and `platform:admin` (SEC-RBAC-01, SEC-RBAC-15)
 It is orthogonal to the other roles; a principal MAY hold `fleet:reader` together
 with any other role. The role exists so a read-only fleet consumer - the outside
 availability prober's workload identity (`platform/outside-prober.spec.md`
-OBS-PRB-06) foremost - can enumerate gateways and read their `route_address`
-without `platform:admin`, which additionally confers delete and access-management
-authority such a consumer does not need.
+OBS-PRB-06) foremost - can enumerate gateways, read their `route_address`, and
+run its read-only journey probes (OBS-PRB-13) without `platform:admin`, which
+additionally confers delete and access-management authority such a consumer does
+not need.
 
 This role authorizes only the REST read surface above. It SHALL NOT, by itself,
 authorize the gRPC `ListGateways` or `WatchGateways` streams, which remain
@@ -2240,6 +2287,72 @@ authorize the gRPC `ListGateways` or `WatchGateways` streams, which remain
 - THEN the response SHALL list the registered ManagedClusters
 - AND a `POST`, `PATCH`, `PUT`, or `DELETE` on ManagedClusters by user A SHALL be
   rejected as unauthorized
+
+#### Scenario: SEC-RBAC-29.07 -- Fleet reader lists any gateway's access grants without management capability
+
+- GIVEN user A has only `fleet:reader`
+- AND gateway G is owned by another user and has three access grants
+- WHEN user A calls `GET /api/hypershell/v1/gateways/{G}/access`
+- THEN the response SHALL be `200` with the three grants
+- AND `can_manage_access` and `can_manage_owners` SHALL be `false`
+
+#### Scenario: SEC-RBAC-29.08 -- Fleet reader lists any gateway's service-account metadata without secrets
+
+- GIVEN user A has only `fleet:reader`
+- AND gateway G, owned by another user, has two OpenShellGatewayServiceAccounts
+  created by different users
+- WHEN user A calls `GET /api/hypershell/v1/gateways/{G}/service_accounts`
+- THEN the response SHALL be `200` with both OpenShellGatewayServiceAccounts
+- AND no item SHALL contain a client secret or an access token
+- AND `capabilities` SHALL report `can_create` `false`, an empty
+  `allowed_roles`, and `can_manage_all` `false`
+
+#### Scenario: SEC-RBAC-29.09 -- Fleet reader gets no other operation on the access and service-account sub-resources
+
+- GIVEN user A has only `fleet:reader`
+- WHEN user A sends any of these requests for any gateway G:
+  `POST`, `PATCH`, or `DELETE` under `/api/hypershell/v1/gateways/{G}/access`;
+  `GET /api/hypershell/v1/gateways/{G}/access/directory`;
+  `GET /api/hypershell/v1/gateways/{G}/access/service_account`;
+  `POST /api/hypershell/v1/gateways/{G}/service_accounts`;
+  `GET` or `DELETE /api/hypershell/v1/gateways/{G}/service_accounts/{id}`; or
+  `POST /api/hypershell/v1/gateways/{G}/service_accounts/{id}/revoke` or
+  `.../role`
+- THEN the API server SHALL reject each request as unauthorized
+- AND it SHALL NOT return a client secret or an access token
+
+#### Scenario: SEC-RBAC-29.10 -- Fleet reader cannot regenerate a PlatformServiceAccount secret
+
+- GIVEN user A has only `fleet:reader` and owns no PlatformServiceAccount
+- WHEN user A calls
+  `POST /api/hypershell/v1/platform_service_accounts/{id}/regenerate_secret` for
+  any account
+- THEN the request SHALL be rejected
+- AND no client secret SHALL be returned
+
+#### Scenario: SEC-RBAC-29.11 -- Fleet reader access-management attempts return 403
+
+Source: GTW-ACC-08 ("Unauthorized management attempts SHALL return `403`; callers
+with no access to the gateway SHALL receive `404`"), a resolved gap from the spec
+review of issue #1469. A `fleet:reader` can read every gateway, so the response is
+not `404`.
+
+- GIVEN user A has only `fleet:reader` and no binding on gateway G
+- WHEN user A sends a `POST`, `PATCH`, or `DELETE` under
+  `/api/hypershell/v1/gateways/{G}/access`, or calls
+  `GET /api/hypershell/v1/gateways/{G}/access/directory` or
+  `GET /api/hypershell/v1/gateways/{G}/access/service_account`
+- THEN each response SHALL be `403`
+
+#### Scenario: SEC-RBAC-29.12 -- Fleet reader sees no PlatformServiceAccount link in the access list
+
+Source: the `can_view_service_account` field definition in GTW-ACC-03, a resolved
+gap from the spec review of issue #1469.
+
+- GIVEN user A has only `fleet:reader` and owns no PlatformServiceAccount
+- AND a PlatformServiceAccount holds a role on gateway G
+- WHEN user A calls `GET /api/hypershell/v1/gateways/{G}/access`
+- THEN that account's row SHALL have `can_view_service_account` `false`
 
 ### Requirement: SEC-RBAC-30 -- Platform Policy Admin Role
 

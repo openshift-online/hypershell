@@ -71,6 +71,11 @@ const (
 	// real resource read, never a liveness endpoint that answers without reading
 	// the database.
 	DefaultAPIReadPath = "/api/hypershell/v1/gateways?size=1"
+	// DefaultJourneyInterval is the time between the starts of two journey
+	// probe cycles (OBS-PRB-13). It MUST be longer than the per-probe timeout.
+	DefaultJourneyInterval = 60 * time.Second
+	// journeyIntervalEnv names the journey interval setting (OBS-PRB-13).
+	journeyIntervalEnv = "HYPERSHELL_PROBE_JOURNEY_INTERVAL"
 )
 
 // Config is the prober's deployment configuration (OBS-PRB-08). Every operator
@@ -86,6 +91,13 @@ type Config struct {
 	GraceWindow time.Duration
 	// Workers bounds the concurrent probe worker pool (OBS-PRB-08).
 	Workers int
+	// JourneyInterval is the time between the starts of two journey probe
+	// cycles (OBS-PRB-13). It MUST be longer than Timeout; Validate refuses
+	// startup otherwise.
+	JourneyInterval time.Duration
+	// journeyIntervalErr records a HYPERSHELL_PROBE_JOURNEY_INTERVAL value that
+	// is not a duration, so Validate can refuse startup with it (OBS-PRB-13).
+	journeyIntervalErr error
 
 	// MetricsAddr and MetricsPath locate the Prometheus metrics endpoint
 	// (OBS-PRB-07).
@@ -190,7 +202,9 @@ func (t TokenExchangeConfig) Enabled() bool {
 // startup, so a mistuned knob never stops the prober (consistent with the
 // control-plane config package). A per-probe timeout that is not shorter than
 // the interval is corrected to a fraction of the interval, preserving the
-// OBS-PRB-09 within-one-minute guarantee.
+// OBS-PRB-09 within-one-minute guarantee. The journey interval is the exception:
+// a journey interval that is not a duration longer than the timeout is a
+// configuration error that Validate reports (OBS-PRB-13).
 func Load() *Config {
 	cfg := &Config{
 		Interval:            getEnvDuration("HYPERSHELL_PROBE_INTERVAL", DefaultInterval),
@@ -253,7 +267,40 @@ func Load() *Config {
 		cfg.Timeout = corrected
 	}
 
+	cfg.JourneyInterval, cfg.journeyIntervalErr = loadJourneyInterval()
+
 	return cfg
+}
+
+// loadJourneyInterval reads the journey interval (OBS-PRB-13). Unlike the other
+// tunables, a value that is not a duration is not replaced by the default: the
+// journey cadence is a contract with the alerts that consume the journey series,
+// so Validate refuses startup with a configuration error instead.
+func loadJourneyInterval() (time.Duration, error) {
+	v := os.Getenv(journeyIntervalEnv)
+	if v == "" {
+		return DefaultJourneyInterval, nil
+	}
+	parsed, err := time.ParseDuration(v)
+	if err != nil {
+		return 0, fmt.Errorf("%s=%q is not a duration: %w", journeyIntervalEnv, v, err)
+	}
+	return parsed, nil
+}
+
+// Validate reports a configuration error that SHALL stop the prober from
+// starting (OBS-PRB-13): the journey interval must be a duration longer than the
+// effective per-probe timeout, so every journey request ends before the next
+// journey cycle starts.
+func (c *Config) Validate() error {
+	if c.journeyIntervalErr != nil {
+		return fmt.Errorf("invalid prober configuration: %w", c.journeyIntervalErr)
+	}
+	if c.JourneyInterval <= c.Timeout {
+		return fmt.Errorf("invalid prober configuration: %s (%s) must be longer than the per-probe timeout HYPERSHELL_PROBE_TIMEOUT (%s)",
+			journeyIntervalEnv, c.JourneyInterval, c.Timeout)
+	}
+	return nil
 }
 
 // loadAuthMode reads the keyless authentication mode (OBS-PRB-06). An unknown
@@ -361,7 +408,7 @@ func getEnvDuration(key string, fallback time.Duration) time.Duration {
 // configuration for the startup log. It never includes a token or secret.
 func (c *Config) Summary() string {
 	return fmt.Sprintf(
-		"interval=%s timeout=%s grace_window=%s workers=%d gateway_api=%q production_instances=%d tls_targets=%d auth_mode=%s auth_configured=%t",
-		c.Interval, c.Timeout, c.GraceWindow, c.Workers, c.GatewayAPIURL, len(c.ProductionInstances), len(c.TLSTargets), c.AuthMode, c.authConfigured(),
+		"interval=%s timeout=%s journey_interval=%s grace_window=%s workers=%d gateway_api=%q production_instances=%d tls_targets=%d auth_mode=%s auth_configured=%t",
+		c.Interval, c.Timeout, c.JourneyInterval, c.GraceWindow, c.Workers, c.GatewayAPIURL, len(c.ProductionInstances), len(c.TLSTargets), c.AuthMode, c.authConfigured(),
 	)
 }

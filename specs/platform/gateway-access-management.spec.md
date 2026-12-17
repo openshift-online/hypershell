@@ -223,7 +223,7 @@ The API SHALL return `400 Bad Request` for a `role`, `type`, `sort`, or `order` 
 
 A rename of a PlatformServiceAccount SHALL show in `name`, `search`, and the `name` sort on the next read, without a change to the account user record.
 
-Any caller with a binding on the gateway (owner, admin, or viewer) or `platform:admin` SHALL be authorized to read the access list. Callers with no access to the gateway SHALL receive `404` (existence not disclosed, per `security/rbac-enforcement.spec.md`).
+Any caller with a binding on the gateway (owner, admin, or viewer), `platform:admin`, `dashboard:viewer` (`security/rbac-enforcement.spec.md` SEC-RBAC-37), or `fleet:reader` (SEC-RBAC-29) SHALL be authorized to read the access list. `dashboard:viewer` and `fleet:reader` read it without management capability: unless a per-gateway binding grants more, the capabilities returned to them SHALL report `can_manage_access` and `can_manage_owners` as `false`, and every access-management operation (GTW-ACC-08) SHALL refuse them. Callers with no access to the gateway SHALL receive `404` (existence not disclosed, per `security/rbac-enforcement.spec.md`). A caller that reads the list without a binding on the gateway (`dashboard:viewer` or `fleet:reader`) SHALL receive `404` when the gateway does not exist, not an empty list, so the outside prober can tell a deleted canary gateway from a healthy one (`observability/outside-prober.spec.md` OBS-PRB-13.08).
 
 #### Scenario: GTW-ACC-03.01 -- Owner lists access
 
@@ -292,6 +292,39 @@ Any caller with a binding on the gateway (owner, admin, or viewer) or `platform:
 - AND rows of people SHALL NOT contain `can_view_service_account`
 - WHEN a `platform:admin` lists access on gw-1
 - THEN both rows SHALL have `can_view_service_account` `true`
+
+#### Scenario: GTW-ACC-03.10 -- Fleet reader reads the access list without management capability
+
+- GIVEN user F holds only `fleet:reader` and has no binding on gw-1
+- AND gw-1 has one `gateway:owner` and two `gateway:viewer` grants
+- WHEN user F calls `GET /api/hypershell/v1/gateways/gw-1/access`
+- THEN the response SHALL be `200` with three items
+- AND `can_manage_access` and `can_manage_owners` SHALL be `false`
+- AND a grant, role change, or revoke on gw-1 by user F SHALL be refused with
+  `403` (GTW-ACC-08)
+
+#### Scenario: GTW-ACC-03.11 -- Fleet reader cannot view any PlatformServiceAccount from the access list
+
+Source: the `can_view_service_account` field definition above (resolved gap from
+the spec review of issue #1469). The field is `true` only for an owner of the
+account, a `platform:admin`, or the account itself; `fleet:reader` is none of
+these.
+
+- GIVEN user F holds only `fleet:reader`, has no binding on gw-1, and owns no
+  PlatformServiceAccount
+- AND PlatformServiceAccount `fleet-bot` holds a role on gw-1
+- WHEN user F calls `GET /api/hypershell/v1/gateways/gw-1/access`
+- THEN the row of `fleet-bot` SHALL have `can_view_service_account` `false`
+
+#### Scenario: GTW-ACC-03.12 -- Fleet reader gets 404 for a missing gateway
+
+Source: the `404` rule of this requirement and OBS-PRB-13.08 (resolved gap from
+the review of issue #1469). Without a binding, nothing else shows that the
+gateway exists.
+
+- GIVEN user F holds only `fleet:reader` and gateway gw-9 does not exist
+- WHEN user F reads the access list of gw-9
+- THEN the response SHALL be `404`, not an empty list
 
 ---
 
@@ -467,6 +500,8 @@ A `platform:admin` SHALL be authorized for **all** access-management operations 
 
 Unauthorized management attempts SHALL return `403`; callers with no access to the gateway SHALL receive `404`.
 
+A caller that may read the gateway's access list without a management role on the gateway, such as a caller holding only `fleet:reader` (`security/rbac-enforcement.spec.md` SEC-RBAC-29), has access to the gateway, so each of these operations SHALL return `403` to it, not `404`. Authorization refuses these operations before the gateway is read, so the `403` holds for a gateway id that does not exist; this discloses nothing, because `fleet:reader` may list every gateway.
+
 #### Scenario: GTW-ACC-08.01 -- Viewer cannot grant access
 
 - GIVEN user C holds `gateway:viewer` on gw-1
@@ -498,6 +533,17 @@ Unauthorized management attempts SHALL return `403`; callers with no access to t
 - GIVEN gw-1 has exactly one owner, user A, and user P holds `platform:admin`
 - WHEN user P revokes or demotes user A
 - THEN the response SHALL be `409 Conflict` (a gateway must keep at least one owner, GTW-ACC-07)
+
+#### Scenario: GTW-ACC-08.06 -- Fleet reader management attempts return 403
+
+Source: the `403` rule of this requirement (resolved gap from the spec review of
+issue #1469). A `fleet:reader` can read the gateway, so the response does not
+hide the gateway's existence.
+
+- GIVEN user F holds only `fleet:reader` and has no binding on gw-1
+- WHEN user F grants, changes, or revokes a role on gw-1, searches the directory
+  of gw-1, or looks up a PlatformServiceAccount by client ID on gw-1
+- THEN each response SHALL be `403`
 
 ---
 
