@@ -4,7 +4,7 @@
 **Status:** Draft
 **Applies to:** `packages/gateway-management-ui` (gateway list, detail pages, connection guidance, application shell), `components/web-console` (host routes, BFF, composition root)
 **Parent:** `web-console/architecture.spec.md` -- console stack and trust boundaries
-**Related:** [Issue #976](https://github.com/openshift-online/hypershell/issues/976) - default-workspace UI feedback and opt-out; `web-console/gateway-access-management.spec.md` -- user access tab; `web-console/gateway-ci-trusts.spec.md` (WEB-CIT) -- CI trusts tab; `web-console/homepage.spec.md` -- attention continuity from homepage; `platform/openshell-gateway.spec.md` -- gateway provisioning states; `platform/openshell-gateway-service-accounts.spec.md` -- gateway service account lifecycle; `platform/platform-service-accounts.spec.md` (PLAT-PSA) and `web-console/platform-service-accounts.spec.md` (WEB-PSA) -- platform service accounts, the automation identities that span gateways; `platform/data-model.spec.md` (PLAT-DATA-36) -- gateway creator fields; `platform/default-workspace-membership-bootstrap.spec.md` -- default-workspace membership and visibility; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`
+**Related:** [Issue #976](https://github.com/openshift-online/hypershell/issues/976) - default-workspace UI feedback and opt-out; [Issue #1517](https://github.com/openshift-online/hypershell/issues/1517) - the inline spinner and outcome toasts for default-workspace membership (WEB-GLIS-18); `web-console/gateway-access-management.spec.md` -- user access tab; `web-console/gateway-ci-trusts.spec.md` (WEB-CIT) -- CI trusts tab; `web-console/homepage.spec.md` -- attention continuity from homepage; `platform/openshell-gateway.spec.md` -- gateway provisioning states; `platform/openshell-gateway-service-accounts.spec.md` -- gateway service account lifecycle; `platform/platform-service-accounts.spec.md` (PLAT-PSA) and `web-console/platform-service-accounts.spec.md` (WEB-PSA) -- platform service accounts, the automation identities that span gateways; `platform/data-model.spec.md` (PLAT-DATA-36) -- gateway creator fields; `platform/default-workspace-membership-bootstrap.spec.md` -- default-workspace membership and visibility; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`
 **Design reference:** `specs/web-console/mockups/gateways/gateway-list.stories.tsx`, `specs/web-console/mockups/gateways/gateway-detail.stories.tsx` (design intent, not a contract)
 
 The platform service account changes (WEB-GLIS-02, WEB-GLIS-09, WEB-GLIS-12, WEB-GLIS-16, WEB-GLIS-28) are shown in this interactive mockup (design intent, not a contract). It shows whole pages; only the regions those requirements describe are part of this specification:
@@ -835,9 +835,19 @@ The console SHALL rename **Service account subject** to **Principal subject** to
 
 The console SHALL add a **Workspaces** column after **OpenShell role**. For an `openshell-user` row, the column SHALL show every gateway-scoped workspace name returned by the service-account list API, regardless of the service account's OpenShell workspace-level role. For an `openshell-admin` row, the column SHALL show **All workspaces** and SHALL NOT list workspace memberships.
 
-When the service-account list reports `workspace_visibility.status` `unavailable` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-08.03), the table SHALL still render every row. `openshell-user` rows SHALL show **Unavailable** in the **Workspaces** column, and `openshell-admin` rows SHALL still show **All workspaces**. An inline warning titled **Workspace memberships can't be shown right now** SHALL appear above the table with a **Retry** action. Its body SHALL be the server's `workspace_visibility.message`, or the localized fallback **The list is accurate, but the Workspaces column can't be filled in. Try again in a moment.** when the server gives none. This is the same treatment the User access tab uses (WEB-ACC-02). This state has no approved mockup.
+When the service-account list reports `workspace_visibility.status` `unavailable` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-08.03), the table SHALL still render every row. `openshell-user` rows SHALL show **Unavailable** in the **Workspaces** column, except that a row whose default-workspace membership is `pending` shows `default` with the inline spinner (below), and `openshell-admin` rows SHALL still show **All workspaces**. An inline warning titled **Workspace memberships can't be shown right now** SHALL appear above the table with a **Retry** action. Its body SHALL be the server's `workspace_visibility.message`, or the localized fallback **The list is accurate, but the Workspaces column can't be filled in. Try again in a moment.** when the server gives none. This is the same treatment the User access tab uses (WEB-ACC-02). This state has no approved mockup.
 
-An `openshell-user` row whose service-account representation carries `default_workspace` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-04) SHALL show the membership state under its workspaces in the **Workspaces** column, with the same status treatment and text as the User access tab (WEB-ACC-05): **Adding to the default workspace** while `pending`, **Added to the default workspace** when `ready`, and **Not added to the default workspace** when `failed`, followed by the server's reason (or the localized fallback) and **HyperShell retries automatically.** The state comes from the database, so it SHALL also show when the column reads **Unavailable**. A row without `default_workspace` SHALL show no membership state. While any row on the page is `pending`, the table SHALL refresh the page at the same interval it uses for transitional statuses, and it SHALL stop when no row is `pending` or transitional. This state has no approved mockup.
+An `openshell-user` row whose service-account representation carries `default_workspace` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-04) SHALL present its default-workspace membership as the User access tab does (`web-console/gateway-access-management.spec.md`, WEB-ACC-05, "Membership in the table", "Membership outcome toasts", and "Observation rules"):
+
+- While `default_workspace` is `pending`, the **Workspaces** cell SHALL list `default` exactly once, also when the row's `workspaces` does not include it, with the accessible inline PatternFly `Spinner` (`isInline`) after that name. The spinner's accessible name SHALL say that HyperShell is adding the account to the default workspace. The state comes from the database, so a `pending` row SHALL show `default` with the spinner in place of **Unavailable** when workspace visibility is `unavailable`.
+- When `default_workspace` is `ready` or `failed`, or is absent, the cell SHALL list only the server-reported workspace names, or **Unavailable**. A `failed` row SHALL NOT list `default` unless the server reports it in `workspaces`. The cell SHALL show no membership status text.
+- An `openshell-admin` row shows **All workspaces**. A row without `default_workspace` (created with `skip_default_workspace_bootstrap`, untracked, revoked, expired, being deleted, or in the `error` state, GTW-BOOT-04) and a row with a `default_workspace` status the console does not know SHALL show no spinner and no membership toast.
+- When the tab observes a row change from `pending` to `ready`, it SHALL show one `success` toast that names the account, says that it was added to the default workspace, and times out after 3 seconds. When the tab observes a row change from `pending` to `failed`, it SHALL show one `danger` toast that names the account, gives the server's `message` as the reason (or the localized fallback), says that HyperShell retries automatically, offers no retry action, and times out after 5 seconds. Both toasts SHALL render in a screen-level PatternFly `AlertGroup` with `isToast` and `isLiveRegion`, never in the table, and SHALL have a close button with an accessible name.
+- The tab SHALL follow the observation rules of WEB-ACC-05: the first read of a row after the tab becomes active is its baseline and shows no toast, so a browser refresh, a remount, or a return to the tab does not replay an outcome; the tab forgets observed states when it becomes inactive or when a row leaves the current page; one observed change shows one toast; and a new `pending` state re-arms the toast for that row.
+- The setup modal that appears after account creation follows the created account's membership and reports its outcome (WEB-GLIS-19). While that modal is open, the tab SHALL NOT show a toast for the created account. When the modal closes, the tab SHALL take the membership state that the modal last showed as the observed state of that row, so an outcome the modal showed does not show a toast as well.
+- A role update to `openshell-user` that answers with a `pending` membership (GTW-BOOT-04) SHALL be followed by the table and reported by a toast in the same way. Creation and role updates do not wait for the membership.
+
+While any row on the page has a `pending` default-workspace membership, the table SHALL refetch the page every 3 seconds. While no row is `pending` but a row has a transitional status, the table SHALL refetch the page at the interval it uses for transitional statuses. It SHALL stop when no row is `pending` or transitional. The state comes from the list response; the console SHALL NOT issue a request per row (UIS-PERF-02). These states have no approved mockup.
 
 The console SHALL add a **Setup** column between **Service account name** and **OpenShell role**. Each row SHALL use a code icon that opens that account's setup instructions. The icon SHALL have a tooltip and screen-reader label such as **Open setup instructions for ci-pipeline**.
 
@@ -891,12 +901,63 @@ The console SHALL add a **Setup** column between **Service account name** and **
 
 #### Scenario: WEB-GLIS-18.08 -- Rows show the default-workspace state
 
-- GIVEN the service-account list contains `openshell-user` rows whose `default_workspace` is `pending`, `failed` with a message, and absent
-- WHEN the Gateway service accounts table renders
-- THEN the pending row SHALL show **Adding to the default workspace**
-- AND the failed row SHALL show **Not added to the default workspace** and the server's message followed by **HyperShell retries automatically.**
-- AND the row without `default_workspace` SHALL show no membership state
-- AND the table SHALL refresh while a row is `pending` and stop when none is
+- GIVEN the service-account list contains `openshell-user` rows `ci-pipeline` with `default_workspace` `pending` and `workspaces` `[]`, `release-bot` with `ready` and `workspaces` `["default"]`, `scanner` with `failed` and `workspaces` `[]`, `nightly` without `default_workspace`, and an `openshell-admin` row
+- WHEN the Gateway service accounts table renders for the first time
+- THEN `ci-pipeline`'s **Workspaces** cell SHALL list `default` once, followed by an inline spinner whose accessible name says that HyperShell is adding `ci-pipeline` to the default workspace
+- AND `release-bot`'s cell SHALL list only `default`, with no spinner and no status text
+- AND `scanner`'s cell SHALL NOT list `default` and SHALL show no status text
+- AND `nightly` SHALL show no spinner, and the `openshell-admin` row SHALL show **All workspaces**
+- AND no toast SHALL be shown, because these are the first observations of the rows
+- AND the table SHALL refetch the page every 3 seconds while `ci-pipeline` is `pending`
+
+#### Scenario: WEB-GLIS-18.09 -- An observed ready membership shows one success toast
+
+- GIVEN the table shows `ci-pipeline` with `default_workspace` `pending`
+- WHEN a read returns `ci-pipeline` with `ready` and `workspaces` `["default"]`
+- THEN the spinner SHALL be removed and the cell SHALL list only `default`
+- AND one `success` toast SHALL name `ci-pipeline` and say that it was added to the default workspace, and SHALL close by itself after 3 seconds
+- AND the table SHALL stop refetching when no row is `pending` or transitional
+
+#### Scenario: WEB-GLIS-18.10 -- An observed failed membership shows one danger toast
+
+- GIVEN the table shows `ci-pipeline` with `default_workspace` `pending`
+- WHEN a read returns `ci-pipeline` with `failed`, a `message`, and `workspaces` `[]`
+- THEN the cell SHALL NOT list `default`
+- AND one `danger` toast SHALL name `ci-pipeline`, give the message as the reason, and say that HyperShell retries automatically, and SHALL close by itself after 5 seconds
+- AND later reads that return `ci-pipeline` as `failed` SHALL show no further toast
+
+#### Scenario: WEB-GLIS-18.11 -- A refresh or a return does not replay an outcome
+
+- GIVEN the tab showed the `success` toast for `ci-pipeline`
+- WHEN the user refreshes the browser, or opens another tab of the gateway and returns to **Gateway service accounts**
+- THEN no toast SHALL be shown for `ci-pipeline`
+- AND GIVEN instead that the user leaves the tab while `ci-pipeline` is `pending` and returns while it is still `pending`
+- WHEN a later read returns `ci-pipeline` with `ready`
+- THEN one `success` toast SHALL be shown
+
+#### Scenario: WEB-GLIS-18.12 -- The setup modal and the table report one outcome
+
+- GIVEN a user creates the `openshell-user` account `ci-pipeline` with the default-workspace checkbox checked, and creation answers with `default_workspace` `pending`
+- WHEN the membership becomes `ready` while the setup modal is open
+- THEN the setup modal SHALL state the ready result
+- AND no toast SHALL be shown for `ci-pipeline`, either while the modal is open or after it closes
+- AND GIVEN instead that the user closes the setup modal while its result is still pending
+- WHEN the table then reads `ci-pipeline` with `failed`
+- THEN one `danger` toast SHALL be shown for `ci-pipeline`
+
+#### Scenario: WEB-GLIS-18.13 -- A role update to openshell-user follows the same behavior
+
+- GIVEN `deploy-bot` has the `openshell-admin` role
+- WHEN a user changes its role to `openshell-user` and the update answers with `default_workspace` `pending`
+- THEN `deploy-bot`'s cell SHALL list `default` with the inline spinner
+- AND when a later read returns `ready`, one `success` toast SHALL be shown for `deploy-bot`
+
+#### Scenario: WEB-GLIS-18.14 -- A pending row shows default when workspace visibility is unavailable
+
+- GIVEN the service-account list reports `workspace_visibility.status` `unavailable`, `ci-pipeline` is `pending`, and `release-bot` is `ready`
+- WHEN the table renders
+- THEN `ci-pipeline`'s cell SHALL list `default` with the inline spinner
+- AND `release-bot`'s cell SHALL show **Unavailable**
 
 ---
 
@@ -1149,7 +1210,7 @@ The API adapter SHALL map the gateway endpoints to domain types, mapping transpo
 
 The gateway list and detail queries SHALL load through TanStack Query keyed by gateway id and active parameters (search, role, pagination, tab), with cancellation via request signals. Mutations SHALL invalidate affected queries on success so tables reflect server state. Queries SHALL only run while their tab or page is active.
 
-All user-visible strings (tab labels, column headers, filter labels, button text, alert titles and messages, confirmations, and error/empty/no-results states) SHALL be defined with `defineMessages` and extracted into the web-console locale catalog. User-supplied display names used as fallbacks SHALL be passed through localized presentation helpers, not concatenated into English strings.
+All user-visible strings (tab labels, column headers, filter labels, button text, alert and toast titles and messages, accessible names such as the default-workspace spinner's, confirmations, and error/empty/no-results states) SHALL be defined with `defineMessages` and extracted into the web-console locale catalog. User-supplied display names used as fallbacks SHALL be passed through localized presentation helpers, not concatenated into English strings.
 
 #### Scenario: WEB-GLIS-23.01 -- Mutations refresh affected queries
 
@@ -1219,6 +1280,7 @@ The gateway management UI package SHALL include unit/component tests (running th
 - The "Service account" marker on **Created by** in the gateway list and the Overview card, and its absence for a human creator
 - Attention alerts and role-aware sandbox links
 - Gateway service account **Workspaces** column rendering and the default-workspace opt-out checkbox
+- The default-workspace membership of WEB-GLIS-18: the `default` name and accessible inline spinner of a `pending` row (also when workspace visibility is `unavailable`), only the server-reported names for `ready` and `failed` rows, no `default` added to a `failed` row, no spinner or toast for `openshell-admin`, opted-out, and untracked rows, the `success` and `danger` toasts shown once per observed change with their variants, close buttons, and timeouts, no toast after a refresh or a remount, leaving and returning while a row stays `pending`, a new `pending` state that re-arms the toast, no second notification for a created account whose outcome the setup modal showed, a role update to `openshell-user`, and the 3-second refresh that stops when no row is `pending` or transitional
 - Dialog treatments (WEB-GLIS-20): the warning icon and `danger` confirming button of each destructive action, including Leave setup, and the `primary` button without a warning icon of Change your own gateway role
 - The bulk Delete action shown only while a gateway is selected (WEB-UIEX-08)
 - The gateway list and gateway detail URL state (WEB-GLIS-06, WEB-GLIS-34): defaults, invalid and over-long values, prefixes, and history entries
@@ -1228,7 +1290,7 @@ The gateway management UI package SHALL include unit/component tests (running th
 - Tab loading, refresh scoping, and stale cache behavior
 - Probe emission (one started + one terminal per operation)
 
-The production API adapter SHALL have contract tests mapping the gateway endpoints and their error codes to domain types. Storybook/fixtures SHALL include gateway list and detail examples with all states (provisioning, running, degraded, attention), and a gateway created by a platform service account in both the gateway list and the Details tab. The production Storybook stories SHALL also cover every page-level state (`patterns/foundations/state-coverage.md`): for the gateway list, Loading, Recoverable error, Denied (WEB-GLIS-30), and Empty (WEB-GLIS-31); for the gateway detail, Loading, Recoverable error, Denied, and Not found (WEB-GLIS-30).
+The production API adapter SHALL have contract tests mapping the gateway endpoints and their error codes to domain types. Storybook/fixtures SHALL include gateway list and detail examples with all states (provisioning, running, degraded, attention), a gateway created by a platform service account in both the gateway list and the Details tab, and Gateway service accounts tab stories for a `pending` row with the inline spinner, the `success` toast, and the `danger` toast (WEB-GLIS-18). The production Storybook stories SHALL also cover every page-level state (`patterns/foundations/state-coverage.md`): for the gateway list, Loading, Recoverable error, Denied (WEB-GLIS-30), and Empty (WEB-GLIS-31); for the gateway detail, Loading, Recoverable error, Denied, and Not found (WEB-GLIS-30).
 
 The production pages SHALL keep their established icon choices, descriptions, card hierarchy, spacing, responsive stacking, and PatternFly dark-mode chart text treatment. Changing them is a spec change.
 

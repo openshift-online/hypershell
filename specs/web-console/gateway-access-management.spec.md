@@ -4,7 +4,7 @@
 **Status:** Draft
 **Applies to:** `packages/gateway-management-ui` (gateway detail pages, application ports, probes), `components/web-console` (host routes, API adapter, composition root, BFF)
 **Parent:** `web-console/architecture.spec.md` -- console stack and trust boundaries
-**Related:** [Issue #976](https://github.com/openshift-online/hypershell/issues/976) - default-workspace UI feedback and opt-out; [Issue #1381](https://github.com/openshift-online/hypershell/issues/1381) - asynchronous default-workspace membership (GTW-ACC-19) and its status in the console; [Issue #1253](https://github.com/openshift-online/hypershell/issues/1253) - platform service accounts in gateway access; [Issue #1317](https://github.com/openshift-online/hypershell/issues/1317) - keyboard and assistive technology access to the dialog typeahead pickers; `web-console/architecture.spec.md` (WEB-UIEX-09) -- the shared behavior of typeahead pickers in dialogs; `platform/gateway-access-management.spec.md` -- the access API, roles, directory search, client ID lookup (GTW-ACC-16), and last-owner protection this surface consumes; `platform/platform-service-accounts.spec.md` (PLAT-PSA-06, PLAT-PSA-09, PLAT-PSA-10) -- platform service account visibility, grants, and default-workspace membership; `web-console/platform-service-accounts.spec.md` (WEB-PSA) -- the platform service accounts area that account names link to; `platform/default-workspace-membership-bootstrap.spec.md` -- default-workspace membership and visibility; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`, `standards/ui/trust-performance.spec.md` (UIS-PERF-02)
+**Related:** [Issue #976](https://github.com/openshift-online/hypershell/issues/976) - default-workspace UI feedback and opt-out; [Issue #1381](https://github.com/openshift-online/hypershell/issues/1381) - asynchronous default-workspace membership (GTW-ACC-19); [Issue #1517](https://github.com/openshift-online/hypershell/issues/1517) - the inline spinner and outcome toasts that report that membership in the table; [Issue #1253](https://github.com/openshift-online/hypershell/issues/1253) - platform service accounts in gateway access; [Issue #1317](https://github.com/openshift-online/hypershell/issues/1317) - keyboard and assistive technology access to the dialog typeahead pickers; `web-console/architecture.spec.md` (WEB-UIEX-09) -- the shared behavior of typeahead pickers in dialogs; `platform/gateway-access-management.spec.md` -- the access API, roles, directory search, client ID lookup (GTW-ACC-16), and last-owner protection this surface consumes; `platform/platform-service-accounts.spec.md` (PLAT-PSA-06, PLAT-PSA-09, PLAT-PSA-10) -- platform service account visibility, grants, and default-workspace membership; `web-console/platform-service-accounts.spec.md` (WEB-PSA) -- the platform service accounts area that account names link to; `platform/default-workspace-membership-bootstrap.spec.md` -- default-workspace membership and visibility; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`, `standards/ui/trust-performance.spec.md` (UIS-PERF-02)
 **Design reference:** `specs/web-console/mockups/gateways/gateway-detail.stories.tsx` -- `UserAccess`, `UserAccessWorkspaceFilter`, and `AddUsers` (design intent, not a contract). The platform service account states are in this interactive mockup (design intent, not a contract):
 
 ```markdown
@@ -37,7 +37,7 @@ Every value, list, and count on this tab comes from the API (UIS-PERF-02). The c
 | --- | --- | --- |
 | Access table rows and total, including platform service account rows | `GET /api/hypershell/v1/gateways/{gateway_id}/access` (`page`, `size`, `search`, `role`, `type`, `workspace`, `sort`, `order`; `total`) (GTW-ACC-03) | 20 by default; options 10, 20, 50, 100 |
 | Platform service account marker, client ID, and name link | `service_account_id`, `client_id`, and `can_view_service_account` on each access row (GTW-ACC-03) | Not applicable |
-| Default-workspace membership status of each `user` row | `default_workspace` on each access row (GTW-ACC-03, GTW-ACC-19); the current page is refetched every 3 seconds while a row on it is `pending` | Not applicable |
+| Pending default-workspace membership of each `user` row (the inline spinner) and the toast for its observed outcome | `default_workspace` on each access row (GTW-ACC-03, GTW-ACC-19); the current page is refetched every 3 seconds while a row on it is `pending` (WEB-ACC-05) | Not applicable |
 | Default-workspace state in the grant result | `default_workspace` in the grant response (GTW-ACC-04), then, only while it is `pending`, the access list searched by the grantee's username (WEB-ACC-05) | 10 |
 | Person candidates in the Grant access dialog | `GET .../gateways/{gateway_id}/access/directory?search=` (GTW-ACC-09) | Server-capped result set |
 | Platform service account options in the Grant access dialog | `GET /api/hypershell/v1/platform_service_accounts` (`search`, `sort=name`, `order=asc`, `size=20`): the accounts the caller can see under PLAT-PSA-06 | 20; no further pages are fetched |
@@ -72,7 +72,7 @@ Each row SHALL show:
 | Name         | `name` (display name); for a platform service account row, the current account name followed by the service account marker |
 | User ID      | `username`; for a platform service account row, `client_id`                        |
 | Gateway role | `role` (`owner`, `admin`, or `user`), rendered as an inline control per WEB-ACC-05 |
-| Workspaces   | `workspaces` for `user` rows; **All workspaces** for `owner` and `admin` rows      |
+| Workspaces   | `workspaces` for `user` rows, with `default` and an inline spinner while the row's default-workspace membership is `pending` (WEB-ACC-05); **All workspaces** for `owner` and `admin` rows |
 | (row action) | Remove access per WEB-ACC-06                                                       |
 
 A row is a **platform service account row** when it carries `service_account_id` (GTW-ACC-03). Such a row SHALL show:
@@ -91,7 +91,7 @@ The table SHALL show localized empty, loading, no-results, and error states and 
 
 For a `user` row, the **Workspaces** column SHALL show every gateway-scoped workspace name returned by GTW-ACC-03, regardless of the user's OpenShell workspace-level role. For `owner` and `admin` rows, the console SHALL show **All workspaces** and SHALL NOT list workspace memberships; admin-scope presentation takes precedence over user-scope membership.
 
-When the access list reports `workspace_visibility.status` `unavailable` (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-08.03), the table SHALL still render every row. `user` rows SHALL show **Unavailable** in the **Workspaces** column, the workspace filter SHALL be hidden unless `access-workspace` selects a workspace (WEB-ACC-03), and an inline warning titled **Workspace memberships can't be shown right now** SHALL appear above the table with the server's reason (or a localized fallback) and a **Retry** action. It reuses the inline alert pattern of the table's error state.
+When the access list reports `workspace_visibility.status` `unavailable` (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-08.03), the table SHALL still render every row. `user` rows SHALL show **Unavailable** in the **Workspaces** column, except that a row whose default-workspace membership is `pending` shows `default` with the inline spinner (WEB-ACC-05), the workspace filter SHALL be hidden unless `access-workspace` selects a workspace (WEB-ACC-03), and an inline warning titled **Workspace memberships can't be shown right now** SHALL appear above the table with the server's reason (or a localized fallback) and a **Retry** action. It reuses the inline alert pattern of the table's error state.
 
 #### Scenario: WEB-ACC-02.01 -- Access rows render user name, user ID, and role
 
@@ -244,7 +244,34 @@ When the selected role is **User**, the dialog SHALL show a checkbox labeled **A
 
 While the state is `pending`, the dialog SHALL read the access list again every 3 seconds, with one request searched by the grantee's username (`size=10`, newest grant first), and SHALL update the result from the grantee's row. It SHALL stop reading when the row is `ready` or `failed`, when the row is not in the result, when the read fails, or when the dialog closes. After a successful **User** grant with the checkbox unchecked, the result SHALL state **Access granted without default-workspace access.** For a platform service account, the result SHALL name the account and say "account" instead of "user" in the same messages. The result SHALL keep the manual OpenShell workspace-member command in a secondary, collapsed advanced section and explain that the command is needed only when automatic membership was skipped or when adding the user to another workspace. A failed grant SHALL show the existing localized operation error and SHALL NOT present the grant as created. A grant does not fail because of the default workspace (GTW-ACC-19), so the dialog SHALL NOT offer a default-workspace retry.
 
-**Row status.** In the **Workspaces** cell of a `user` row (WEB-ACC-02), the console SHALL show the row's `default_workspace` state under the workspace list with the shared inline status treatment (an icon and text, never color alone): **Adding to the default workspace** for `pending`, **Added to the default workspace** for `ready`, and **Not added to the default workspace** for `failed`, followed by the reason and **HyperShell retries automatically.** A row without `default_workspace` SHALL show no status. While any row on the current page is `pending`, the access list query SHALL refetch the current page every 3 seconds, and it SHALL stop when no row on the page is `pending` (TanStack Query `refetchInterval`). The status comes from the list response; the console SHALL NOT issue a request per row (UIS-PERF-02). A role change to **User** answers with a `pending` membership (GTW-ACC-05), so the refreshed row shows the state and the list follows it in the same way.
+**Membership in the table.** The **Workspaces** column shows workspace memberships, not a membership status. The console reports the outcome of a membership once, with a toast, and does not keep a ready or failed status in the row (`patterns/patterns/operation-result.md`, Asynchronous completion). In the **Workspaces** cell of a `user` row (WEB-ACC-02):
+
+- While `default_workspace` is `pending`, the cell SHALL list `default` (the gateway's reserved default workspace, GTW-ACC-19) exactly once, also when the row's `workspaces` does not include it, followed by the other names in `workspaces`. An inline PatternFly `Spinner` (`isInline`) SHALL follow the `default` name in that cell. The spinner SHALL have an accessible name that says that HyperShell is adding the subject to the default workspace, so that the state does not depend on the animation alone. The cell SHALL show no status sentence below the workspace list.
+- When the access list reports `workspace_visibility.status` `unavailable` (WEB-ACC-02), a `pending` row SHALL still list `default` with the spinner, in place of **Unavailable**, because the membership state comes from the database and not from OpenShell.
+- When `default_workspace` is `ready` or `failed`, or is absent, the cell SHALL list only the names in the row's `workspaces`, or **Unavailable** when workspace visibility is `unavailable`. The console SHALL NOT add `default` to a `failed` row; a failed row lists `default` only when the server reports it in `workspaces`. The cell SHALL show no ready, failed, or other membership status.
+- A `default_workspace` status the console does not know SHALL be treated as absent.
+- `owner` and `admin` rows show **All workspaces** (WEB-ACC-02), with no spinner and no membership toast.
+
+While any row on the current page is `pending`, the access list query SHALL refetch the current page every 3 seconds, and it SHALL stop when no row on the page is `pending` (TanStack Query `refetchInterval`). The state comes from the list response; the console SHALL NOT issue a request per row (UIS-PERF-02). A role change to **User** answers with a `pending` membership (GTW-ACC-05), so the refreshed row shows the spinner and the list follows it in the same way. A grant, a role change, or a removal does not wait for the membership (GTW-ACC-19).
+
+**Membership outcome toasts.** When the tab observes a `user` row change from `pending` to `ready` or to `failed` (see the observation rules below), the console SHALL show one toast for that row:
+
+| Observed change | Toast |
+| --- | --- |
+| `pending` to `ready` | A `success` toast. Its title names the subject (the display name, or the username when there is no display name; for a platform service account row, the account name) and says that it was added to the default workspace. It SHALL use past-tense completion copy without "successfully" (`patterns/foundations/voice-and-tone.md`). It SHALL time out after 3 seconds |
+| `pending` to `failed` | A `danger` toast. Its title names the subject and says that HyperShell couldn't add it to the default workspace. Its body gives the server's `message` as the reason (or the localized fallback when there is none) and says that HyperShell retries automatically. It SHALL offer no retry action, because HyperShell retries a failed membership (GTW-ACC-19). It SHALL time out after 5 seconds |
+| `pending` to absent (the row left the `user` tier) or the row is gone | No toast |
+
+The toasts SHALL render in one screen-level PatternFly `AlertGroup` with `isToast` and `isLiveRegion`, which PatternFly places in the upper-right corner of the viewport, and never inside the table or the **Workspaces** cell. Each toast SHALL have an `AlertActionCloseButton` with an accessible name. The console SHALL NOT move focus to a toast and SHALL keep the PatternFly behavior that pauses the timeout while the pointer or keyboard focus is on the toast. Outcomes observed at the same time SHALL show one toast each, stacked in the group. A toast is removed when the user closes it, when it times out, or when the tab is no longer active.
+
+**Observation rules.** The console SHALL show a toast only for a change that it observed during the current visit to the tab. It SHALL NOT create a toast for a change it did not observe:
+
+1. The tab observes a row's state when it reads the access list from the server while the tab is active and the row is on the current page. Cached data that the tab shows before its first read after it becomes active is not an observation.
+2. The first observation of a row is its baseline and shows no toast. A mount, a browser refresh, a return to the tab or to the gateway, or a page, search, or filter change that brings the row back therefore shows no toast for a row that is already `ready` or `failed`.
+3. The console SHALL forget the observed state of every row when the tab becomes inactive or unmounts, and the observed state of a row when a read no longer returns that row on the current page.
+4. One observed change from `pending` to `ready` or `failed` SHALL show one toast. Later reads that return the same terminal state SHALL show no toast. When a later read returns the row as `pending` again, for example after a role change from **Admin** to **User**, the next observed change to `ready` or `failed` SHALL show a new toast.
+
+**Grant access dialog.** While the Grant access dialog shows the result of a `user` grant, that result follows the membership state (above) and reports its outcome. The tab SHALL NOT show a toast for the grantee's row while the dialog is open. When the dialog closes, the tab SHALL take the membership state that the dialog last showed for the grantee as the observed state of that row. So an outcome that the dialog showed does not show a toast as well, and a membership that was still `pending` in the dialog shows the toast for the outcome that the tab observes after the dialog closes.
 
 Changing an existing grant's role SHALL use the inline role control in that row (WEB-ACC-02), offering the same role set the caller may assign. Selecting a different role SHALL change the user's access (GTW-ACC-05). The change SHALL reflect in the row on success.
 
@@ -266,19 +293,23 @@ Role submissions SHALL disable their confirm/select control while in flight and 
 - THEN the grant request SHALL include `skip_default_workspace_bootstrap: true`
 - AND a successful result SHALL state **Access granted without default-workspace access.**
 
-#### Scenario: WEB-ACC-05.08 -- Each user row shows its default-workspace state
+#### Scenario: WEB-ACC-05.08 -- A pending user row shows default with an inline spinner
 
-- GIVEN the access list has a `user` row with `default_workspace` `pending`, one with `ready`, one with `failed` and a `message`, and one with `failed` and no `message`
-- WHEN the access list is shown
-- THEN the rows SHALL show **Adding to the default workspace**, **Added to the default workspace**, and **Not added to the default workspace** twice
-- AND each failed row SHALL show its reason (the server's `message`, or the localized fallback) followed by **HyperShell retries automatically.**
-- AND a `default_workspace` status the console does not know SHALL show no status
+- GIVEN the access list has `user` rows `dana` with `default_workspace` `pending` and `workspaces` `[]`, `ella` with `ready` and `workspaces` `["default", "billing"]`, and `finn` with `failed`, a `message`, and `workspaces` `["billing"]`
+- WHEN the access list is shown for the first time
+- THEN `dana`'s **Workspaces** cell SHALL list `default` once, followed by an inline PatternFly `Spinner` whose accessible name says that HyperShell is adding `dana` to the default workspace
+- AND `ella`'s cell SHALL list `default` and `billing` with no spinner and no status text
+- AND `finn`'s cell SHALL list only `billing`, with no spinner and no status text
+- AND no cell SHALL show a membership status sentence below the workspace list
+- AND no toast SHALL be shown, because these are the first observations of the rows
 
 #### Scenario: WEB-ACC-05.09 -- The access list follows a pending membership until it settles
 
 - GIVEN the access list shows `dana` with `default_workspace` `pending`
-- WHEN the next read returns `dana` with `ready`
-- THEN the row SHALL show **Added to the default workspace** without a user action
+- WHEN a read 3 seconds later returns `dana` with `ready` and `workspaces` `["default"]`
+- THEN the spinner SHALL be removed and the cell SHALL list only `default`
+- AND one `success` toast SHALL name `dana` and say that `dana` was added to the default workspace
+- AND the toast SHALL close by itself after 3 seconds, and its close button SHALL close it earlier
 - AND the access list SHALL stop refetching because no row is `pending`
 
 #### Scenario: WEB-ACC-05.10 -- The grant result follows the membership from pending to ready
@@ -302,6 +333,66 @@ Role submissions SHALL disable their confirm/select control while in flight and 
 - GIVEN a gateway without a completed default-workspace bootstrap
 - WHEN an owner grants `dana` the **User** role and the grant answers without `default_workspace`
 - THEN the result SHALL state **Access granted.** and SHALL NOT say that `dana` can use the default workspace
+
+#### Scenario: WEB-ACC-05.13 -- A failed membership shows one danger toast
+
+- GIVEN the access list shows `dana` with `default_workspace` `pending` and `workspaces` `[]`
+- WHEN a read returns `dana` with `failed`, the `message` `gateway OIDC client is not ready`, and `workspaces` `[]`
+- THEN the spinner SHALL be removed and the cell SHALL NOT list `default`
+- AND one `danger` toast SHALL name `dana`, say that HyperShell couldn't add `dana` to the default workspace, give the message as the reason, and say that HyperShell retries automatically
+- AND the toast SHALL offer no retry action and SHALL close by itself after 5 seconds
+- AND later reads that return `dana` as `failed` SHALL show no further toast
+- AND the access list SHALL stop refetching because no row is `pending`
+
+#### Scenario: WEB-ACC-05.14 -- A refresh does not replay an outcome
+
+- GIVEN the tab showed the `success` toast for `dana` and, on another row, the `danger` toast for `finn`
+- WHEN the user refreshes the browser, or opens another tab of the gateway and returns to **User access**
+- THEN no toast SHALL be shown for `dana` or `finn`
+- AND `dana`'s cell SHALL list only the server-reported workspace names, with no status text such as "Added to the default workspace"
+
+#### Scenario: WEB-ACC-05.15 -- Leaving and returning while a membership is pending
+
+- GIVEN the tab shows `dana` with `default_workspace` `pending`
+- WHEN the user opens another tab of the gateway and returns to **User access** while `dana` is still `pending`
+- AND a later read returns `dana` with `ready`
+- THEN one `success` toast SHALL be shown for `dana`
+- AND GIVEN instead that `dana`'s membership becomes `ready` while the user is on another tab
+- WHEN the user returns to **User access**
+- THEN `dana`'s row SHALL list its workspaces and no toast SHALL be shown, because the tab did not observe the change
+
+#### Scenario: WEB-ACC-05.16 -- The Grant access dialog and the table report one outcome
+
+- GIVEN an owner grants `dana` the **User** role with the default-workspace checkbox checked, and the grant answers with `default_workspace` `pending`
+- WHEN the membership becomes `ready` while the dialog is open
+- THEN the dialog result SHALL state the ready result
+- AND no toast SHALL be shown for `dana`, either while the dialog is open or after it closes
+- AND GIVEN instead that the owner closes the dialog while its result is still pending
+- WHEN the access list then reads `dana` with `ready`
+- THEN one `success` toast SHALL be shown for `dana`
+
+#### Scenario: WEB-ACC-05.17 -- A role change to User follows the same behavior
+
+- GIVEN `erin` has the **Admin** role, so the row shows **All workspaces**
+- WHEN an owner changes `erin`'s role to **User** and the change answers with `default_workspace` `pending`
+- THEN `erin`'s cell SHALL list `default` with the inline spinner
+- AND when a later read returns `erin` with `ready`, one `success` toast SHALL be shown for `erin`
+- AND when `erin` is later changed to **Admin** and back to **User**, and the tab observes the new `pending` membership become `failed`, one new `danger` toast SHALL be shown for `erin`
+
+#### Scenario: WEB-ACC-05.18 -- A pending row shows default when workspace visibility is unavailable
+
+- GIVEN the access list reports `workspace_visibility.status` `unavailable`, `dana` is `pending`, and `ella` is `ready`
+- WHEN the table renders
+- THEN `dana`'s cell SHALL list `default` with the inline spinner
+- AND `ella`'s cell SHALL show **Unavailable**
+
+#### Scenario: WEB-ACC-05.19 -- Rows without a tracked membership show no spinner or toast
+
+- GIVEN the access list has an owner row, an admin row, a `user` row granted with `skip_default_workspace_bootstrap` (no `default_workspace`), and a `user` row whose `default_workspace` status the console does not know
+- WHEN the tab reads the access list several times
+- THEN no row SHALL show the spinner and no toast SHALL be shown
+- AND the owner and admin rows SHALL show **All workspaces**
+- AND the access list SHALL NOT refetch on the 3-second interval, because no row is `pending`
 
 #### Scenario: WEB-ACC-05.02 -- Admin does not see the Owner option
 
@@ -415,7 +506,7 @@ The API adapter SHALL map the access endpoints (GTW-ACC-03 through GTW-ACC-09, a
 
 The access list SHALL load through TanStack Query keyed by gateway id and the active search/role/type/workspace/sort/pagination parameters, with cancellation via request signals. Mutations (grant, change, revoke) SHALL invalidate the access list on success so the table reflects server state. The query SHALL only run while the tab is active. While a row on the current page has a `pending` default-workspace membership, the query SHALL refetch every 3 seconds and SHALL stop when none is `pending` (WEB-ACC-05). The platform service account options and the client ID lookup of WEB-ACC-12 SHALL be keyed by gateway id and the search text or client ID, SHALL run only while the Grant access dialog shows the Platform service account choice, and SHALL be discarded when the dialog closes, so a reopened dialog shows the current account status and access.
 
-All user-visible strings (tab label, column headers, filter labels and options, the search placeholder, **Grant access**, the subject choice, the "Service account" marker, role names and descriptions, default-workspace statuses and grant results, account finder labels, helper text, and unavailable reasons, confirmations, and error/empty/no-results states) SHALL be defined with `defineMessages` and extracted into the web-console locale catalog. User-supplied display names used as fallbacks SHALL be passed through localized presentation helpers, not concatenated into English strings.
+All user-visible strings (tab label, column headers, filter labels and options, the search placeholder, **Grant access**, the subject choice, the "Service account" marker, role names and descriptions, the default-workspace spinner's accessible name, membership outcome toasts, and grant results, account finder labels, helper text, and unavailable reasons, confirmations, and error/empty/no-results states) SHALL be defined with `defineMessages` and extracted into the web-console locale catalog. User-supplied display names used as fallbacks SHALL be passed through localized presentation helpers, not concatenated into English strings.
 
 #### Scenario: WEB-ACC-10.01 -- Mutations refresh the list
 
@@ -427,13 +518,13 @@ All user-visible strings (tab label, column headers, filter labels and options, 
 
 ### Requirement: WEB-ACC-11 -- Verification
 
-The gateway management UI package SHALL include unit/component tests (running the use cases against in-memory/fake adapters) covering: table rendering, including the **Workspaces** column; sole-owner disabled controls; owner rows disabled for non-owner callers; search and role filtering across the three tiers; the directory typeahead including a never-signed-in candidate; the radio role list grant in the Grant access dialog, including the owner-only Owner option, user-only default-workspace checkbox, request payload, and result copy for each default-workspace state (`pending`, `ready`, `failed`, absent); the default-workspace status of each row and the refresh that stops when no row is `pending`; inline role change; remove-access confirmation; viewer read-only presentation; and probe emission (one started + one terminal per operation, including `denied`/`conflicted`).
+The gateway management UI package SHALL include unit/component tests (running the use cases against in-memory/fake adapters) covering: table rendering, including the **Workspaces** column; sole-owner disabled controls; owner rows disabled for non-owner callers; search and role filtering across the three tiers; the directory typeahead including a never-signed-in candidate; the radio role list grant in the Grant access dialog, including the owner-only Owner option, user-only default-workspace checkbox, request payload, and result copy for each default-workspace state (`pending`, `ready`, `failed`, absent); the default-workspace membership of each row: the `default` name and inline spinner with its accessible name for a `pending` row (also when workspace visibility is `unavailable`), only the server-reported names for `ready` and `failed` rows, no `default` added to a `failed` row, and no spinner or toast for owner, admin, opted-out, and untracked rows; the `success` and `danger` toasts for an observed change (variant, title, reason and automatic-retry note, close button, 3-second and 5-second timeouts, and the `AlertGroup` with `isToast` and `isLiveRegion`), shown once per observed change and again after a new `pending` state; no toast after a browser refresh or a remount when the row is already `ready` or `failed`; leaving and returning to the tab while a row stays `pending`, and a change that happened while the tab was inactive; a role change from **Admin** to **User**; no second notification for a grant whose outcome the Grant access dialog showed; the 3-second refresh that stops when no row is `pending`; inline role change; remove-access confirmation; viewer read-only presentation; and probe emission (one started + one terminal per operation, including `denied`/`conflicted`).
 
 The tests SHALL also cover platform service accounts: the row marker, client ID, and the name link shown only when `can_view_service_account` is `true`; the subject type filter request parameter; the Person and Platform service account choice and its reset; owned-account options, including disabled options with their reasons; a pasted client ID that is found, found but already has access, found but not grantable, and not found; the lookup on selecting an owned account; a grant that sends the looked-up `id` as `service_account_id` and no `username`; the account wording of the default-workspace checkbox and result; a `409` grant response; and the platform service account remove confirmation.
 
 The tests SHALL cover the person picker and the account finder as WEB-UIEX-09 requires: options that stay exposed to assistive technologies after the dialog renders again with the menu open, ArrowUp and ArrowDown with `aria-activedescendant`, selection with Enter, status options that are skipped, unavailable accounts that are reached but not selected, Escape that closes the menu before the dialog, Tab that closes the menu without a selection change, and Enter that never submits the dialog.
 
-The production API adapter SHALL have contract tests mapping the access endpoints, the client ID lookup, `default_workspace` (including an unknown status), and their error codes to domain types. Storybook/fixtures SHALL include an access list with two owners, an admin, a user, and two platform service accounts (one the caller can open and one it cannot), Grant access dialog stories for the platform service account states named in the design reference, and one Grant access result story each for the `pending`, `ready`, and `failed` default-workspace states (WEB-ACC-05).
+The production API adapter SHALL have contract tests mapping the access endpoints, the client ID lookup, `default_workspace` (including an unknown status), and their error codes to domain types. Storybook/fixtures SHALL include an access list with two owners, an admin, a user, and two platform service accounts (one the caller can open and one it cannot), Grant access dialog stories for the platform service account states named in the design reference, one Grant access result story each for the `pending`, `ready`, and `failed` default-workspace states, and access list stories for a `pending` row with the inline spinner, the `success` toast, and the `danger` toast (WEB-ACC-05).
 
 #### Scenario: WEB-ACC-11.01 -- CI exercises last-owner protection and probes in the UI
 

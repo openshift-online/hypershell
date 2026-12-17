@@ -19,7 +19,10 @@ Use for status inside a table row, detail header, list item, or compact summary.
 ## When not to use
 
 Use `status-summary` for aggregate condition and `status-chart` for
-distribution across many resources.
+distribution across many resources. Use `operation-result` (Asynchronous
+completion) for the progress and outcome of a background step of an accepted
+operation, such as a default-workspace membership: an inline spinner while the
+step runs and a toast for its outcome, not a persistent row status.
 
 ## HyperShell decision
 
@@ -93,4 +96,5 @@ records how it is shown.
 - `status-vocabulary`
 - `status-summary`
 - `status-chart`
+- `operation-result`
 
