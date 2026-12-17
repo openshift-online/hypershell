@@ -190,7 +190,9 @@ class ManifestSourceTests(unittest.TestCase):
         self.git("update-ref", "refs/remotes/origin/main", self.new)
 
     def git(self, *args):
-        return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
+        # Never inherit a hook's index or worktree when constructing the fixture.
+        return subprocess.check_output(["git", *args], cwd=self.root, text=True,
+                                       env={"PATH": os.environ["PATH"]}).strip()
 
     def commit(self, message):
         self.git("add", ".")
@@ -638,6 +640,95 @@ class GitHubAppTests(unittest.TestCase):
             with self.assertRaisesRegex(urllib.error.HTTPError,
                                         "403: POST .*/git/refs: Forbidden: .*not accessible by integration"):
                 bundle.github("POST", "/git/refs", {})
+
+
+# Verifies: CICD-VRF-01.01, CICD-VRF-01.02
+class VerifierReleaseTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.git("init", "--quiet")
+        self.graph = {"amd64": "a", "arm64": "b"}
+        self.platforms = list(self.graph)
+        self.corrupt = False
+        self.image = bundle.RELEASE_PREFIX + "hypershell-control-plane-main@sha256:" + "3" * 64
+        self.pipeline = ".tekton/hypershell-control-plane-main-push.yaml"
+        self.main = "components/control-plane/cmd/hypershell-controller/main.go"
+        self.add(self.main, "func main() {\n if runAppsVerifier() { return }\n}")
+        self.add("components/control-plane/cmd/hypershell-controller/apps_verifier.go", "dispatch")
+        self.add(bundle.VERIFIER_ROOT + "/verify.go", "verifier")
+        self.add("components/control-plane/Dockerfile", "FROM pinned")
+        self.add(self.pipeline, "params:\n    - OPENSHELL_TAG=v1.0")
+        self.real_run = bundle.run
+
+    def git(self, *args):
+        # Never inherit a hook's index or worktree when constructing the fixture.
+        return subprocess.check_output(["git", *args], cwd=self.root, text=True,
+                                       env={"PATH": os.environ["PATH"]}).strip()
+
+    def add(self, path, value):
+        target = self.root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(value)
+
+    def registry(self, *args, **kwargs):
+        if args[0] == "git":
+            return self.real_run(*args, env={"PATH": os.environ["PATH"]}, **kwargs)
+        if args[-1] == self.image:
+            return json.dumps({"manifests": [
+                {"digest": "sha256:" + ("1" if arch == "amd64" else "2") * 64,
+                 "platform": {"os": "linux", "architecture": arch}} for arch in self.platforms]})
+        if args[1] == "manifest":
+            arch = "amd64" if args[-1].endswith("1") else "arm64"
+            data = ("github.com/openshift-online/hypershell/" + bundle.VERIFIER_ROOT + " foo/bar\n"
+                    "crypto/tls " + self.graph[arch] + "/tls\n").encode()
+            content = io.BytesIO()
+            with tarfile.open(fileobj=content, mode="w") as archive:
+                member = tarfile.TarInfo(bundle.VERIFIER_INPUT)
+                member.size = len(data)
+                archive.addfile(member, io.BytesIO(data))
+            self.layer = content.getvalue()
+            return json.dumps({"layers": [{"digest": "sha256:" + hashlib.sha256(self.layer).hexdigest(),
+                                           "size": len(self.layer)}]})
+        self.assertEqual(args[:4], ("oras", "blob", "fetch", "--output"))
+        Path(args[4]).write_bytes(b"bad" if self.corrupt else self.layer)
+
+    def fingerprint(self):
+        self.git("add", ".")
+        controller = {"name": "hypershell-control-plane-main", "image": self.image,
+                      "source": {"git": {"revision": self.git("write-tree")}}}
+        with patch.object(bundle, "run", side_effect=self.registry):
+            return bundle.verifier_metadata([controller], self.root)
+
+    def test_graph_recipe_and_security_epoch(self):
+        before = self.fingerprint()
+        self.assertEqual(before["protocol"], "v1")
+        self.add(self.main, "func main() {\n if runAppsVerifier() { return }\n controller()\n}")
+        self.add("components/control-plane/internal/other/controller.go", "unrelated")
+        self.add(self.pipeline, "params:\n    - OPENSHELL_TAG=v2.0")
+        self.platforms.reverse()
+        self.assertEqual(self.fingerprint(), before)
+        self.graph["arm64"] = "changed"
+        changed = self.fingerprint()
+        self.assertNotEqual(changed, before)
+        self.add("components/control-plane/Dockerfile", "FROM security-update")
+        rebuilt = self.fingerprint()
+        self.assertNotEqual(rebuilt, changed)
+        self.add(bundle.VERIFIER_ROOT + "/SECURITY_REBUILD", "1")
+        self.assertNotEqual(self.fingerprint(), rebuilt)
+
+    def test_incomplete_or_tampered_evidence_blocks_publication(self):
+        self.corrupt = True
+        with self.assertRaisesRegex(ValueError, "digest mismatch"):
+            self.fingerprint()
+        self.corrupt = False
+        self.platforms = ["amd64"]
+        with self.assertRaisesRegex(ValueError, "Missing controller architecture"):
+            self.fingerprint()
+        self.add(self.main, "func main() { controller() }")
+        with self.assertRaisesRegex(ValueError, "dispatch"):
+            self.fingerprint()
 
 
 if __name__ == "__main__":

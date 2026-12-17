@@ -484,6 +484,15 @@ func (c *controller) currentSupervisor(ctx context.Context, r route) bool {
 	if p == nil || p.Status.PodIP != r.IP {
 		return false
 	}
+	if c.verificationMode() == "enforce" {
+		c.mu.RLock()
+		proof := c.listenerChecks[c.listenerKey(r)]
+		current := proof != nil && proof.state.serves() && proof.containerID != "" && proof.containerID == workload(p, "supervisor").ContainerID
+		c.mu.RUnlock()
+		if !current {
+			return false
+		}
+	}
 	owner, ok := identifySupervisor(p, r.Gateway)
 	return ok && owner.listener && owner.id == r.SandboxID && owner.name == r.Sandbox && owner.version == r.PodUID
 }

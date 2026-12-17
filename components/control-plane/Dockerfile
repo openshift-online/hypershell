@@ -83,6 +83,14 @@ RUN cover_flags=""; \
     -X 'github.com/openshift-online/hypershell/components/control-plane/pkg/version.BuildTime=${build_time}'" \
     -o /workspace/hypershell-policy-interceptor ./cmd/hypershell-policy-interceptor
 
+# Go's package action IDs cover the verifier's selected sources, embeds,
+# toolchain, compile settings and imports. Record the complete native graph
+# for each architecture, without linking unrelated controller packages.
+RUN cd components/control-plane && \
+    CGO_ENABLED=0 GOOS=linux GOARCH="${TARGETARCH}" go list -mod=mod -trimpath -deps -export \
+      -f '{{if .BuildID}}{{.ImportPath}} {{.BuildID}}{{end}}' ./internal/appsverifier > /workspace/verifier.inputs && \
+    test -s /workspace/verifier.inputs
+
 # Package Helm chart from the vendored source tree in charts/openshell.
 # The chart source is committed to the repository (no network access needed),
 # which is required for Konflux hermetic builds. When bumping OPENSHELL_VERSION,
@@ -112,6 +120,9 @@ COPY --from=builder --chown=1001:0 /workspace/hypershell-controller /usr/local/b
 COPY --from=builder --chown=1001:0 /workspace/hypershell-policy-interceptor /usr/local/bin/
 COPY --from=builder --chown=1001:0 /workspace/charts/ /charts/
 COPY --from=builder --chown=1001:0 /workspace/helm-runtime /usr/local/bin/helm
+
+# Keep this small file in its own final layer for digest-verified extraction.
+COPY --from=builder --chown=1001:0 /workspace/verifier.inputs /usr/share/hypershell/verifier.inputs
 
 ENTRYPOINT ["/usr/local/bin/hypershell-controller"]
 

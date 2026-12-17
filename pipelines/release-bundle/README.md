@@ -227,3 +227,28 @@ one hour; each retry obtains a new token and resumes the existing release.
 
 For the agent runtime rollout and separate tenant/managed MRs, see
 [`components/agents/README.md`](../../components/agents/README.md).
+
+## Application Gateway verifier
+
+[CICD-VRF](../../specs/platform/apps-verifier-release.spec.md) adds
+`appsVerifier: {protocol, fingerprint}` to bundles whose controller contains
+the verifier. Each native build stores a small final layer of Go package build IDs
+from `go list -trimpath -deps -export`. The publisher reads only that layer
+from each released controller image by digest. The sorted input graph covers
+compiled sources, embeds, protocol and transitive TLS dependencies. Keep the
+entry point in `apps_verifier.go`, using only the standard library and
+`internal/appsverifier`. Keep the early dispatch first in main. The fingerprint
+also covers the Dockerfile including pinned toolchain and runtime base images,
+the dispatch file and the push pipeline except the generated OpenShell chart
+version. Build time, controller release revision and unrelated packages do not
+enter the hash.
+
+The first promoted digest or a changed fingerprint updates the verifier through
+the normal Renovate release PR. Ordinary controller changes keep the previous
+verifier on the shared ingress. For security rebuilds that need a forced roll,
+change `components/control-plane/internal/appsverifier/SECURITY_REBUILD` to a
+new reviewed value. This triggers the existing controller build. Rebuilding the
+same selected controller revision at a new digest also forces replacement.
+Keep v1 compatible across mixed versions. To roll back, release a compatible
+revert through the same path. Preserve the retained release bundle and image in
+Quay until no promoted lock refers to them.

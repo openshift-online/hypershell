@@ -161,6 +161,20 @@ func (c *controller) watchResources(ctx context.Context, in *ingress) error {
 }
 
 func (c *controller) observed(in *ingress, gvr schema.GroupVersionResource, m *meta.PartialObjectMetadata) {
+	// Pod metadata updates also cover a container restart under the same UID.
+	// Invalidate in-flight checks before waking the affected gateway.
+	if gvr.Resource == "pods" && m.UID != "" && c.verificationMode() != "" && workspaceOwner(m.Namespace) != "" {
+		c.mu.Lock()
+		for key, check := range c.listenerChecks {
+			if check.podUID == m.UID {
+				delete(c.listenerChecks, key)
+				if e := c.pending[check.gateway]; e != nil {
+					notify(e.routes)
+				}
+			}
+		}
+		c.mu.Unlock()
+	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	name := m.Namespace

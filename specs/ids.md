@@ -42,6 +42,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `CICD-MRG` | `platform/mergify-parallel-merge-queue.spec.md` | 12 |
 | `CICD-PREN` | `platform/ephemeral-pr-environments.spec.md` | 12 |
 | `CICD-SEC` | `platform/ephemeral-ci-secrets.spec.md` | 5 |
+| `CICD-VRF` | `platform/apps-verifier-release.spec.md` | 2 |
 
 ### CLI
 

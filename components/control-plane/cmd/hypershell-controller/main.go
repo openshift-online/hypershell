@@ -168,6 +168,12 @@ func runProbe() {
 }
 
 func main() {
+	if runAppsVerifier() {
+		return
+	}
+	if runAppsInventory() {
+		return
+	}
 	installLogging()
 
 	// Subcommand dispatch (OBS-PRB-10): `hypershell-controller probe` runs ONLY

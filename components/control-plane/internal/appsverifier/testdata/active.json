@@ -207,7 +207,7 @@
       }
     },
     {
-      "name": "outbound|9443||hsapp-test.openshift-ingress.svc.cluster.local",
+      "name": "outbound|9443||hsapp-abcdefghijklmnop.openshell-0123456789abcdef.svc.cluster.local",
       "transport_socket": {
         "typed_config": {
           "common_tls_context": {
@@ -222,16 +222,16 @@
               "default_validation_context": {
                 "match_subject_alt_names": [
                   {
-                    "exact": "test.apps.invalid"
+                    "exact": "abcdefghijklmnop.apps.invalid"
                   }
                 ]
               },
               "validation_context_sds_secret_config": {
-                "name": "configmap://openshift-ingress/hsapp-ca-cacert"
+                "name": "configmap://openshell-0123456789abcdef/hsapp-ca-cacert"
               }
             }
           },
-          "sni": "test.apps.invalid"
+          "sni": "abcdefghijklmnop.apps.invalid"
         }
       },
       "typed_extension_protocol_options": {

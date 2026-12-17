@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/openshift-online/hypershell/components/control-plane/internal/appsverifier"
+
 	ep "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -78,17 +80,6 @@ func (m streamMonitor) Process(s ep.ExternalProcessor_ProcessServer) error {
 // Send only the authority and the trusted authorization decision. In
 // particular the processor never receives cookies, access tokens or bodies.
 // Envoy omits default values in its active configuration dump.
-func streamConfig(cluster string) object {
-	return object{
-		"@type":            "type.googleapis.com/envoy.extensions.filters.http.ext_proc.v3.ExternalProcessor",
-		"grpc_service":     object{"envoy_grpc": object{"cluster_name": cluster}},
-		"message_timeout":  "2s",
-		"forward_rules":    object{"allowed_headers": object{"patterns": []any{object{"exact": ":authority"}}}},
-		"metadata_options": object{"forwarding_namespaces": object{"untyped": []any{authzFilter}}},
-		"processing_mode":  object{"request_header_mode": "SEND", "response_header_mode": "SKIP"},
-	}
-}
-
 func streamPatch(sni, cluster string) object {
 	return object{
 		"applyTo": "HTTP_FILTER",
@@ -100,7 +91,7 @@ func streamPatch(sni, cluster string) object {
 			}},
 		}},
 		"patch": object{"operation": "INSERT_AFTER", "value": object{
-			"name": streamFilter, "typed_config": streamConfig(cluster),
+			"name": streamFilter, "typed_config": appsverifier.StreamConfig(cluster),
 		}},
 	}
 }
