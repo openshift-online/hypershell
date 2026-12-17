@@ -60,6 +60,7 @@ type Provider interface {
 	ListManagedClients(context.Context, string) ([]serviceaccountkeycloak.ManagedClient, error)
 	GetManagedClient(context.Context, string, string, string) (*serviceaccountkeycloak.ManagedClient, error)
 	ClientSecret(ctx context.Context, clientUUID string) (string, error)
+	ServiceAccountSubject(ctx context.Context, clientUUID string) (string, error)
 }
 
 type OpenShellClient interface {
@@ -247,7 +248,10 @@ func (m *Manager) ensureAdmin(ctx context.Context, spec AdminSpec) (*bootstrapAd
 	defer mutex.Unlock()
 
 	admin, err := m.readAdmin(ctx, spec.GatewayNamespace)
-	if err != nil {
+	// A Secret with an empty field cannot authenticate: treat it like a missing
+	// or mismatched Secret and repair it below (GTW-BOOT-01.07).
+	unusable := errors.Is(err, errBootstrapAdminCredentialMissing)
+	if err != nil && !unusable {
 		return nil, err
 	}
 	liveClient, err := m.provider.GetManagedClient(
@@ -256,20 +260,21 @@ func (m *Manager) ensureAdmin(ctx context.Context, spec AdminSpec) (*bootstrapAd
 	if err != nil {
 		return nil, fmt.Errorf("check existing gateway bootstrap admin: %w", err)
 	}
-	if admin != nil {
-		if liveClient != nil {
-			if admin.ClientID == liveClient.ClientID && admin.ClientUUID == liveClient.UUID {
-				return admin, nil
-			}
-			return nil, errBootstrapAdminCredentialMissing
+	if liveClient != nil {
+		if admin != nil && admin.ClientID == liveClient.ClientID && admin.ClientUUID == liveClient.UUID {
+			return admin, nil
 		}
+		// The Secret is missing, incomplete, or names a different client, but
+		// this gateway's managed client survives: rebuild the Secret from it
+		// (GTW-BOOT-01.05 to GTW-BOOT-01.07).
+		return m.rebuildAdminFromLiveClient(ctx, spec, liveClient)
+	}
+	if admin != nil || unusable {
 		if err := m.kube.CoreV1().Secrets(spec.GatewayNamespace).Delete(
 			ctx, bootstrapAdminSecretName, metav1.DeleteOptions{},
 		); err != nil && !apierrors.IsNotFound(err) {
 			return nil, fmt.Errorf("remove stale gateway bootstrap admin secret: %w", err)
 		}
-	} else if liveClient != nil {
-		return nil, errBootstrapAdminCredentialMissing
 	}
 
 	provisioned, err := m.provider.ProvisionServiceAccount(ctx, serviceaccountkeycloak.ServiceAccountSpec{
@@ -294,10 +299,42 @@ func (m *Manager) ensureAdmin(ctx context.Context, spec AdminSpec) (*bootstrapAd
 	return admin, nil
 }
 
+// rebuildAdminFromLiveClient restores the bootstrap-admin credential Secret from
+// the gateway's own managed Keycloak client (already confirmed by
+// GetManagedClient) when the Secret is missing, incomplete, or names a
+// different client (GTW-BOOT-01). It reads the client secret and subject from
+// Keycloak - it never rotates the secret, changes the client's roles, or
+// provisions a client - so the restored Secret equals what Keycloak already
+// serves. The existing Secret is replaced only after both reads succeed. The
+// caller holds the per-gateway lock.
+func (m *Manager) rebuildAdminFromLiveClient(ctx context.Context, spec AdminSpec, liveClient *serviceaccountkeycloak.ManagedClient) (*bootstrapAdmin, error) {
+	secret, err := m.provider.ClientSecret(ctx, liveClient.UUID)
+	if err != nil {
+		return nil, fmt.Errorf("read gateway bootstrap admin client secret: %w", err)
+	}
+	subject, err := m.provider.ServiceAccountSubject(ctx, liveClient.UUID)
+	if err != nil {
+		return nil, fmt.Errorf("read gateway bootstrap admin subject: %w", err)
+	}
+	admin := &bootstrapAdmin{
+		ClientID: liveClient.ClientID, ClientUUID: liveClient.UUID,
+		ClientSecret: secret, Subject: subject,
+	}
+	if err := m.replaceAdmin(ctx, spec.GatewayNamespace, admin); err != nil {
+		return nil, fmt.Errorf("restore gateway bootstrap admin credential: %w", err)
+	}
+	m.recordAdminEvent(ctx, spec.GatewayNamespace, spec.GatewayID, "BootstrapAdminRecovered", corev1.EventTypeNormal, "HyperShell rebuilt the gateway bootstrap admin credential from the surviving Keycloak client")
+	return admin, nil
+}
+
 // existingAdmin returns the stored admin when its credential matches the live
 // Keycloak client. ok is false when the admin must be created or repaired.
 func (m *Manager) existingAdmin(ctx context.Context, spec AdminSpec) (*bootstrapAdmin, bool, error) {
 	admin, err := m.readAdmin(ctx, spec.GatewayNamespace)
+	if errors.Is(err, errBootstrapAdminCredentialMissing) {
+		// An incomplete Secret is repaired under the lock.
+		return nil, false, nil
+	}
 	if err != nil || admin == nil {
 		return nil, false, err
 	}
@@ -357,8 +394,8 @@ func (m *Manager) readAdmin(ctx context.Context, namespace string) (*bootstrapAd
 	return admin, nil
 }
 
-func (m *Manager) writeAdmin(ctx context.Context, namespace string, admin *bootstrapAdmin) error {
-	secret := &corev1.Secret{
+func bootstrapAdminSecret(namespace string, admin *bootstrapAdmin) *corev1.Secret {
+	return &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      bootstrapAdminSecretName,
 			Namespace: namespace,
@@ -373,6 +410,48 @@ func (m *Manager) writeAdmin(ctx context.Context, namespace string, admin *boots
 			clientSecretSecretKey: []byte(admin.ClientSecret), subjectSecretKey: []byte(admin.Subject),
 		},
 	}
+}
+
+// replaceAdmin writes admin to the credential Secret, updating an existing
+// Secret in place or creating a missing one. A Secret of another type cannot
+// be updated to Opaque, so it is deleted (only that object, by UID) and
+// created again.
+func (m *Manager) replaceAdmin(ctx context.Context, namespace string, admin *bootstrapAdmin) error {
+	secrets := m.kube.CoreV1().Secrets(namespace)
+	desired := bootstrapAdminSecret(namespace, admin)
+	existing, err := secrets.Get(ctx, bootstrapAdminSecretName, metav1.GetOptions{})
+	switch {
+	case apierrors.IsNotFound(err):
+		_, err = secrets.Create(ctx, desired, metav1.CreateOptions{})
+		return err
+	case err != nil:
+		return err
+	case existing.Type != "" && existing.Type != corev1.SecretTypeOpaque:
+		uid := existing.UID
+		if err := secrets.Delete(ctx, bootstrapAdminSecretName, metav1.DeleteOptions{
+			Preconditions: &metav1.Preconditions{UID: &uid},
+		}); err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("remove gateway bootstrap admin secret of type %q: %w", existing.Type, err)
+		}
+		_, err = secrets.Create(ctx, desired, metav1.CreateOptions{})
+		return err
+	}
+	updated := existing.DeepCopy()
+	if updated.Labels == nil {
+		updated.Labels = map[string]string{}
+	}
+	for key, value := range desired.Labels {
+		updated.Labels[key] = value
+	}
+	updated.Type = corev1.SecretTypeOpaque
+	updated.Data = desired.Data
+	updated.StringData = nil
+	_, err = secrets.Update(ctx, updated, metav1.UpdateOptions{})
+	return err
+}
+
+func (m *Manager) writeAdmin(ctx context.Context, namespace string, admin *bootstrapAdmin) error {
+	secret := bootstrapAdminSecret(namespace, admin)
 	_, err := m.kube.CoreV1().Secrets(namespace).Create(ctx, secret, metav1.CreateOptions{})
 	if err == nil {
 		return nil
