@@ -19,7 +19,9 @@ const gateways: readonly GatewayConnection[] = [
     clusterId: "cluster-ibm-public",
     clusterName: "Cluster East",
     consoleUrl: "https://console.dev.example.com",
-    createdAt: "2026-10-29T09:41:00-05:00",
+    // Created shows the time to the second, so two gateways created in the
+    // same minute stay distinct (WEB-GLIS-02).
+    createdAt: "2026-10-29T09:41:25-05:00",
     createdBy: "kim-developer",
     endpoint: "https://gw-openshell-87adafc506ea322b.gw.localhost:443",
     gatewayVersion: "1.8.0",
@@ -35,7 +37,7 @@ const gateways: readonly GatewayConnection[] = [
     clusterId: "cluster-aws-vpn",
     clusterName: "Cluster North",
     consoleUrl: "https://console.prod.example.com",
-    createdAt: "2026-10-28T16:12:00-05:00",
+    createdAt: "2026-10-29T09:41:07-05:00",
     // Created by a platform service account (WEB-GLIS-02.06).
     createdBy: "fleet-bot",
     createdByServiceAccountId: "35GtY7",

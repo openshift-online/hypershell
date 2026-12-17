@@ -24,6 +24,17 @@ export const dateTimeFormatOptions: Intl.DateTimeFormatOptions = {
   year: "numeric",
 };
 
+/**
+ * The date-and-time format with seconds: the same options plus
+ * `second: "2-digit"`. Use it only where the owning spec records why users
+ * must tell apart values within the same minute (WEB-I18N-01), for example the
+ * gateway Created value (WEB-GLIS-02).
+ */
+export const dateTimeWithSecondsFormatOptions: Intl.DateTimeFormatOptions = {
+  ...dateTimeFormatOptions,
+  second: "2-digit",
+};
+
 export type DateInput = Date | number | string | null | undefined;
 
 /** Parses a date value, or returns `undefined` when it is missing or invalid. */
@@ -56,4 +67,19 @@ export function formatDateTime(intl: IntlShape, value: DateInput): string {
   return date === undefined
     ? intl.formatMessage(messages.unknownValue)
     : intl.formatDate(date, dateTimeFormatOptions);
+}
+
+/**
+ * Formats a value with a time of day as the localized medium date and time to
+ * the second with the time zone, for example `Oct 5, 2026, 9:35:25 PM UTC`.
+ * A missing or invalid value is the localized Unknown value.
+ */
+export function formatDateTimeWithSeconds(
+  intl: IntlShape,
+  value: DateInput,
+): string {
+  const date = parseDateValue(value);
+  return date === undefined
+    ? intl.formatMessage(messages.unknownValue)
+    : intl.formatDate(date, dateTimeWithSecondsFormatOptions);
 }

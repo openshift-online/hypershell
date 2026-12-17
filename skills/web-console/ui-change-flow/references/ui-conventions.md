@@ -29,6 +29,9 @@ update. Mockup conventions live in
   `Oct 5, 2026`, without a zero-padded day.
 - A value with a time of day keeps the same date and adds the localized time
   and its time zone, for example `Oct 5, 2026, 9:35 PM UTC`.
+- Seconds appear only where the owning spec records why users need them. Use
+  the shared formatter with seconds, for example `Oct 5, 2026, 9:35:25 PM UTC`
+  for the gateway Created value (WEB-GLIS-02).
 - A missing or invalid date shows the localized `Unknown` value, never the raw
   string or an empty cell. See "Dates and times" in
   `specs/web-console/patterns/foundations/content-and-data.md` and WEB-I18N-01.
