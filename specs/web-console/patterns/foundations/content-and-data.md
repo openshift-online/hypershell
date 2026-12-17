@@ -28,6 +28,12 @@ copy, and fixture data.
   `month: "short"`, `day: "numeric"`, `year: "numeric"`, `hour: "numeric"`,
   `minute: "2-digit"`, and `timeZoneName: "short"`; `Intl` does not accept
   `timeZoneName` together with `dateStyle` or `timeStyle`.
+- Show a time of day to the minute. Add seconds only when the owning spec
+  records that users must tell apart values within the same minute, and gives
+  the reason. Use the shared formatter with seconds, which adds
+  `second: "2-digit"` to the same components and keeps the time zone, for
+  example `Oct 5, 2026, 9:35:25 PM UTC`. The gateway Created value
+  (WEB-GLIS-02) uses it.
 - An invalid or unparsable date is an unknown value. Show `Unknown`, never the
   raw API string.
 
@@ -87,7 +93,8 @@ define copy behavior and failure behavior.
 - Hide missing data as an empty string or a bare hyphen.
 - Show the raw API string for a date that does not parse.
 - Show a time of day without its time zone.
-- Introduce a new date format for one page.
+- Introduce a new date format for one page. Use the shared formatters,
+  including the shared formatter with seconds.
 
 ## Related
 
