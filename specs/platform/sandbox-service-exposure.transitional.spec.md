@@ -90,7 +90,11 @@ Each `managed` Gateway SHALL carry the read-only field
 | `disabled` | Gateway-mediated service routing is off, now and for the rest of the gateway's life (OSG-SVXT-03). |
 | absent (`null`) | The gateway predates service exposure and the control plane has not yet established its effective deployed routing value. |
 
-The API server SHALL store `disabled` when it creates a `managed` Gateway. The
+The API server SHALL store `disabled` when it creates a `managed` Gateway on a
+cluster that participates in service exposure. For an excluded or unplaced
+gateway it SHALL leave the record absent on create, and SHALL store `disabled`
+on the gateway's first placement on a participating cluster when the gateway has
+no prior record (OSG-SVCX-02, OSG-SVCX-02.05). The
 schema migration that adds the field SHALL leave it absent on every existing row
 and SHALL NOT change any other field, `generation`, or `observed_generation`.
 For a Gateway of any other workspace mode the field SHALL stay absent; those
@@ -134,10 +138,40 @@ establish disabled before installing. It SHALL defer on any read failure,
 surviving workload or active cutover. Exposure alone SHALL never trigger an
 install.
 
+**Unfinished releases.** A Helm release whose newest revision failed or is
+pending (`pending-install`, `pending-upgrade` or `pending-rollback`, for example
+after a controller restart during the operation) SHALL NOT block the gateway for
+good. Its effective deployed routing value for the table above SHALL be:
+
+- after a failed upgrade, the value of the newest deployed revision;
+- after an interrupted upgrade or rollback, the value of the newest deployed
+  revision when the pending revision attempted the same value, and otherwise
+  unknown;
+- for a first install that never reached deployed (no revision is deployed or
+  superseded), no deployed value. During an independently required
+  provisioning pass, and with no active cutover, the controller SHALL render
+  `false` when every attempted revision rendered routing off, or when the
+  record is absent and the cluster confirms no gateway Deployment,
+  StatefulSet or gateway pod. With an absent record it SHALL then establish
+  `disabled` as for a new gateway. A `legacy` record SHALL be kept as for an
+  interrupted install, and SHALL be deferred while exposure is inactive,
+  because a failed reinstall of an existing gateway also never reached
+  deployed. A surviving workload whose attempt rendered routing on, or whose
+  attempts disagree or cannot be read, SHALL be deferred.
+
+The Helm deploy then recovers the release as it does for any gateway.
+
+**Inactive exposure.** A controller without application configuration, or a
+gateway on a cluster that the hub excludes (OSG-SVCX-02), SHALL send no service
+exposure or routing report, including while it defers a change. It SHALL still
+report the gateway condition of a deferred change, keep every other provisioning
+condition, and retry.
+
 A deferred change SHALL apply nothing to the gateway. The controller SHALL NOT
 advance `observed_generation` or `observed_service_exposure_generation` for it,
-SHALL report a gateway condition and `service_exposure_state` `unavailable` with
-the reason `service_routing_state_unknown`, and SHALL retry with bounded,
+SHALL report a gateway condition and, while exposure is active for the gateway,
+`service_exposure_state` `unavailable` with the reason
+`service_routing_state_unknown`, and SHALL retry with bounded,
 jittered backoff. The controller SHALL NOT replace an unknown value with a
 default, with the controller's own configuration, or with the value for new
 gateways.
@@ -217,6 +251,21 @@ the state SHALL be `not_evaluated` or `unavailable` as OSG-SVCX-02 defines.
 - WHEN the controller rechecks the routing record
 - THEN it SHALL keep an existing legacy decision and install with routing off for a new or migrated gateway
 - AND an unreadable release or a surviving workload SHALL prevent this recovery
+
+#### Scenario: OSG-SVXT-01.08 -- Recover a failed or interrupted first install
+
+Source: the code review of #1449 at `1840fb6d` (a new gateway whose first Helm
+install failed or stayed `pending-install`, and an interrupted upgrade, were
+deferred for good while exposure was off) and the owner's review comment on
+#1449 (suppress reports while inactive; resume first installs without enabling
+legacy routing).
+
+- GIVEN a `managed` gateway whose first Helm install failed or stayed `pending-install` after a controller restart, with every attempt rendering routing off and its workload still present
+- WHEN an independently required provisioning pass runs, with service exposure inactive or active
+- THEN the controller SHALL render `enable_gateway_service_routing = false` and let the Helm deploy recover the release
+- AND an absent record SHALL become `disabled` only when exposure is active, and no report SHALL be sent while it is inactive
+- AND an interrupted upgrade or rollback of an existing gateway SHALL keep the deployed value when it attempted the same value, and defer otherwise
+- AND a deferral while exposure is inactive SHALL send no exposure report and SHALL keep the other provisioning conditions
 
 
 ### Legacy compatibility: OSG-SVXT-02 -- Explicit Cutover

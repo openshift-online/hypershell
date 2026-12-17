@@ -110,12 +110,14 @@ func (r *GatewayReconciler) resolveServiceRouting(ctx context.Context, gw *pb.Ga
 	if !serviceExposureConfigured(gw) {
 		// Do not depend on new RPCs during a routine rollout. Preserve the
 		// deployed setting, but never restore legacy forwarding on a new install.
-		if provisioning && readErr == nil && rel == nil && r.installationAbsent(ctx, namespace) {
+		// A recorded legacy decision cannot be rechecked here without the
+		// new RPC, so only a gateway without a record installs fresh.
+		if provisioning && readErr == nil && record == nil && rel == nil && r.installationAbsent(ctx, namespace) {
 			return false, nil
 		}
 		// A failed or interrupted first install has no legacy routing to
 		// keep. Render off so the install recovery runs (OSG-SVXT-01.08).
-		if provisioning && readErr == nil && !cutover && r.neverDeployedOff(ctx, rel, namespace) {
+		if provisioning && readErr == nil && !cutover && r.neverDeployedOff(ctx, rel, record, namespace) {
 			return false, nil
 		}
 		if deployed == helm.RoutingUnknown || cutover {
@@ -216,14 +218,16 @@ func neverDeployedAttemptedOff(rel *helm.DeployedRelease) bool {
 
 // neverDeployedOff reports whether the release in namespace never reached
 // deployed and has no legacy routing to keep: every revision attempted
-// routing off, or the cluster confirms that no gateway workload survives.
-// A pass may then render off and let the Helm install recovery run
-// (OSG-SVXT-01.08).
-func (r *GatewayReconciler) neverDeployedOff(ctx context.Context, rel *helm.DeployedRelease, namespace string) bool {
+// routing off, or the gateway has no routing record and the cluster
+// confirms that no gateway workload survives. A recorded legacy decision is
+// kept: a failed reinstall of an existing gateway also looks never
+// deployed. A pass may then render off and let the Helm install recovery
+// run (OSG-SVXT-01.08).
+func (r *GatewayReconciler) neverDeployedOff(ctx context.Context, rel *helm.DeployedRelease, record *string, namespace string) bool {
 	if rel == nil || !rel.NeverDeployed {
 		return false
 	}
-	return rel.AttemptedRouting == helm.RoutingOff || r.installationAbsent(ctx, namespace)
+	return rel.AttemptedRouting == helm.RoutingOff || (record == nil && r.installationAbsent(ctx, namespace))
 }
 
 // deferServiceRouting reports a deferred change: exposure unavailable with

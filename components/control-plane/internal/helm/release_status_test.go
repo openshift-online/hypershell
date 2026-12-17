@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -16,11 +17,18 @@ func releaseWithRouting(status string, routing bool) *DeployedRelease {
 
 // The confirmed value is known only for a settled revision. The rendering
 // table decides from the last deployed revision: the previous deployed
-// revision after a failed one, and unknown for a pending revision.
-// Verifies: OSG-SVXT-01.01, OSG-SVXT-01.03
+// revision after a failed one, and after a pending one only when the pending
+// revision attempted the same value.
+// Verifies: OSG-SVXT-01.01, OSG-SVXT-01.03, OSG-SVXT-01.08
 func TestRoutingDecisionComesFromTheLastDeployedRevision(t *testing.T) {
 	failedOverOn := releaseWithRouting("failed", false)
 	failedOverOn.LastDeployed = releaseWithRouting("deployed", true)
+	pendingSame := releaseWithRouting("pending-upgrade", true)
+	pendingSame.LastDeployed = releaseWithRouting("deployed", true)
+	pendingOther := releaseWithRouting("pending-upgrade", false)
+	pendingOther.LastDeployed = releaseWithRouting("deployed", true)
+	rollbackSame := releaseWithRouting("pending-rollback", false)
+	rollbackSame.LastDeployed = releaseWithRouting("deployed", false)
 	for _, tc := range []struct {
 		name      string
 		rel       *DeployedRelease
@@ -33,7 +41,11 @@ func TestRoutingDecisionComesFromTheLastDeployedRevision(t *testing.T) {
 		// A failed upgrade to false keeps the previous deployed true.
 		{"failed after deployed on", failedOverOn, RoutingUnknown, RoutingOn},
 		{"failed without deployed revision", releaseWithRouting("failed", false), RoutingUnknown, RoutingUnknown},
-		{"pending-upgrade", releaseWithRouting("pending-upgrade", false), RoutingUnknown, RoutingUnknown},
+		{"pending-upgrade without deployed revision", releaseWithRouting("pending-upgrade", false), RoutingUnknown, RoutingUnknown},
+		// An interrupted upgrade that attempted the deployed value runs it.
+		{"pending-upgrade attempting the deployed value", pendingSame, RoutingUnknown, RoutingOn},
+		{"pending-upgrade attempting another value", pendingOther, RoutingUnknown, RoutingUnknown},
+		{"pending-rollback attempting the deployed value", rollbackSame, RoutingUnknown, RoutingOff},
 		{"pending-install", releaseWithRouting("pending-install", false), RoutingUnknown, RoutingUnknown},
 		{"pending-rollback", releaseWithRouting("pending-rollback", false), RoutingUnknown, RoutingUnknown},
 		{"missing", nil, RoutingUnknown, RoutingUnknown},
@@ -47,9 +59,31 @@ func TestRoutingDecisionComesFromTheLastDeployedRevision(t *testing.T) {
 	}
 }
 
+// fakeRevision is one revision served by fakeHelmHistory.
+type fakeRevision struct {
+	revision int
+	status   string
+	// routing is the explicit routing value; nil leaves it to the chart.
+	routing *bool
+	chart   string
+}
+
 // fakeHelm writes a helm stand-in that serves a release whose newest
-// revision 7 failed after revision 6 was deployed, and logs every call.
+// revision 7 has newestStatus (attempting routing off) after revision 6 was
+// deployed with routing on, and logs every call.
 func fakeHelm(t *testing.T, newestStatus string) (*ShellClient, string) {
+	t.Helper()
+	on, off := true, false
+	return fakeHelmHistory(t, []fakeRevision{
+		{revision: 5, status: "superseded", routing: &on},
+		{revision: 6, status: "deployed", routing: &on},
+		{revision: 7, status: newestStatus, routing: &off},
+	})
+}
+
+// fakeHelmHistory writes a helm stand-in that serves revisions (the last is
+// the newest) and logs every call.
+func fakeHelmHistory(t *testing.T, revisions []fakeRevision) (*ShellClient, string) {
 	t.Helper()
 	dir := t.TempDir()
 	write := func(name string, v interface{}) {
@@ -61,22 +95,33 @@ func fakeHelm(t *testing.T, newestStatus string) (*ShellClient, string) {
 			t.Fatal(err)
 		}
 	}
-	meta := func(revision int, status string) map[string]interface{} {
-		return map[string]interface{}{"name": ReleaseName, "chart": "openshell-gateway", "version": "0.1.9", "namespace": "ns", "revision": revision, "status": status}
+	var history []map[string]interface{}
+	cases := ""
+	for i, r := range revisions {
+		chart := r.chart
+		if chart == "" {
+			chart = "0.1.9"
+		}
+		values := map[string]interface{}{}
+		if r.routing != nil {
+			setNestedValue(values, *r.routing, GatewayServiceRoutingPath...)
+		}
+		n := strconv.Itoa(r.revision)
+		write("meta-"+n+".json", map[string]interface{}{"name": ReleaseName, "chart": "openshell-gateway", "version": chart, "namespace": "ns", "revision": r.revision, "status": r.status})
+		write("values-"+n+".json", values)
+		history = append(history, map[string]interface{}{"revision": r.revision, "status": r.status})
+		cases += "  \"get metadata \"*\"--revision " + n + "\") cat " + dir + "/meta-" + n + ".json ;;\n" +
+			"  \"get values \"*\"--revision " + n + "\"*) cat " + dir + "/values-" + n + ".json ;;\n"
+		if i == len(revisions)-1 {
+			cases += "  \"get metadata \"*) cat " + dir + "/meta-" + n + ".json ;;\n"
+		}
 	}
-	write("meta-7.json", meta(7, newestStatus))
-	write("meta-6.json", meta(6, "deployed"))
-	write("values-7.json", releaseWithRouting("", false).Values)
-	write("values-6.json", releaseWithRouting("", true).Values)
-	write("history.json", []map[string]interface{}{{"revision": 5, "status": "superseded"}, {"revision": 6, "status": "deployed"}, {"revision": 7, "status": newestStatus}})
+	write("history.json", history)
 	script := "#!/bin/sh\n" +
 		"echo \"$*\" >> " + dir + "/calls\n" +
 		"case \"$*\" in\n" +
 		"  history*) cat " + dir + "/history.json ;;\n" +
-		"  \"get metadata \"*\"--revision 6\"*) cat " + dir + "/meta-6.json ;;\n" +
-		"  \"get metadata \"*) cat " + dir + "/meta-7.json ;;\n" +
-		"  \"get values \"*\"--revision 6\"*) cat " + dir + "/values-6.json ;;\n" +
-		"  \"get values \"*\"--revision 7\"*) cat " + dir + "/values-7.json ;;\n" +
+		cases +
 		"  *) echo \"unexpected $*\" >&2; exit 1 ;;\n" +
 		"esac\n"
 	bin := filepath.Join(dir, "helm")
@@ -110,16 +155,49 @@ func TestDeployedReleaseReadsTheLastDeployedRevisionAfterAFailure(t *testing.T) 
 		}
 	}
 
-	// A pending revision has no settled value; history is not consulted.
-	c, calls = fakeHelm(t, "pending-upgrade")
+	// An interrupted upgrade reads the last deployed revision too. It
+	// attempted another value, so the decision stays unknown.
+	c, _ = fakeHelm(t, "pending-upgrade")
 	rel, err = c.GetDeployedRelease(t.Context(), "ns")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rel.LastDeployed != nil || DecisionGatewayServiceRouting(rel) != RoutingUnknown {
+	if rel.LastDeployed == nil || rel.LastDeployed.Revision != 6 || rel.NeverDeployed || DecisionGatewayServiceRouting(rel) != RoutingUnknown {
 		t.Fatalf("pending revision: last deployed %+v decision %v", rel.LastDeployed, DecisionGatewayServiceRouting(rel))
 	}
-	if log, _ = os.ReadFile(calls); strings.Contains(string(log), "history") {
-		t.Fatal("history read for a pending revision")
+}
+
+// A failed or interrupted first install never reached deployed. The read
+// reports it and the routing value that every attempt rendered.
+// Verifies: OSG-SVXT-01.08
+func TestDeployedReleaseReportsANeverDeployedInstall(t *testing.T) {
+	on, off := true, false
+	for _, tc := range []struct {
+		name      string
+		revisions []fakeRevision
+		want      RoutingSetting
+	}{
+		{"pending first install off", []fakeRevision{{revision: 1, status: "pending-install", routing: &off}}, RoutingOff},
+		{"failed first install off", []fakeRevision{{revision: 1, status: "failed", routing: &off}}, RoutingOff},
+		{"failed first install on", []fakeRevision{{revision: 1, status: "failed", routing: &on}}, RoutingOn},
+		{"chart default off", []fakeRevision{{revision: 1, status: "pending-install", chart: "0.1.12"}}, RoutingOff},
+		{"retries agree", []fakeRevision{{revision: 1, status: "failed", routing: &off}, {revision: 2, status: "pending-upgrade", routing: &off}}, RoutingOff},
+		{"retries disagree", []fakeRevision{{revision: 1, status: "failed", routing: &on}, {revision: 2, status: "failed", routing: &off}}, RoutingUnknown},
+		// An earlier attempt counts only with an explicit value.
+		{"earlier attempt on the chart default", []fakeRevision{{revision: 1, status: "failed", chart: "0.1.12"}, {revision: 2, status: "failed", routing: &off}}, RoutingUnknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := fakeHelmHistory(t, tc.revisions)
+			rel, err := c.GetDeployedRelease(t.Context(), "ns")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !rel.NeverDeployed || rel.LastDeployed != nil || rel.AttemptedRouting != tc.want {
+				t.Fatalf("never deployed %v, last deployed %+v, attempted %v, want %v", rel.NeverDeployed, rel.LastDeployed, rel.AttemptedRouting, tc.want)
+			}
+			if DecisionGatewayServiceRouting(rel) != RoutingUnknown {
+				t.Fatalf("a never deployed release has no deployed value, got %v", DecisionGatewayServiceRouting(rel))
+			}
+		})
 	}
 }

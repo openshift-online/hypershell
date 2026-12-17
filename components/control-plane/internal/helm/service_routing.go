@@ -70,9 +70,9 @@ type DeployedRelease struct {
 	// (helm get values --all); the effective image references come from here.
 	Computed map[string]interface{}
 	// LastDeployed is the newest revision whose status is deployed when the
-	// newest revision itself failed; nil otherwise or when no revision was
-	// ever deployed. After a failed upgrade the previous deployed revision
-	// stays what Helm considers released.
+	// newest revision itself failed or is pending; nil otherwise or when no
+	// revision was ever deployed. After a failed or interrupted upgrade the
+	// previous deployed revision stays what Helm considers released.
 	LastDeployed *DeployedRelease
 	// NeverDeployed is true when the newest revision failed or is pending
 	// and no revision of the release ever reached deployed: no revision is

@@ -98,6 +98,23 @@ credential and certificate delivery systems.
 * The Secret `hypershell-service-issuer` supplies `ca.crt` for the broker and
   `client` for the controller's Keycloak administration credential.
 
+### Hub gRPC endpoint for service sync (OSG-SVCX-15)
+
+Service inventory and access policy sync use their own gRPC connection to the
+hub API server at the controller's `HYPERSHELL_GRPC_SERVER_ADDR`. That
+connection always requires TLS 1.3 with a hybrid key exchange
+(X25519MLKEM768, SecP256r1MLKEM768 or SecP384r1MLKEM1024), and verifies the server certificate against the system
+trust store of the controller image. It never falls back to plaintext or
+classical TLS, even for an in-cluster address.
+
+The base deployment points the controller at `hypershell-api-server:9000`,
+which serves plaintext gRPC. With that address, gateway provisioning works,
+but service sync cannot connect: the controller logs a warning at startup and
+service exposure stays unavailable. Before you include this component, point
+the controller at a hub gRPC endpoint that terminates hybrid TLS 1.3 with a
+certificate that the system trust store accepts, for example the hub's
+public gRPC route.
+
 ## Application Gateway listener (OSG-SVCX-21 gate 3)
 
 The platform provides the application Gateway; the controller only verifies

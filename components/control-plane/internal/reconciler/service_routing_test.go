@@ -3,6 +3,7 @@ package reconciler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"k8s.io/client-go/kubernetes/fake"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/gateway"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/helm"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/servicerouting"
 )
@@ -433,5 +435,176 @@ func TestInactiveServiceRolloutPreservesRoutingWithoutReports(t *testing.T) {
 		if len(client.routingReports) != 0 || h.upgrades != 0 {
 			t.Fatal("inactive rollout wrote service state")
 		}
+	}
+}
+
+// neverDeployed is a first install that never reached deployed: the newest
+// revision has status and every attempt rendered attempted.
+func neverDeployed(status string, attempted helm.RoutingSetting) *helm.DeployedRelease {
+	values := map[string]interface{}{}
+	if attempted != helm.RoutingUnknown {
+		helm.SetValue(values, attempted == helm.RoutingOn, helm.GatewayServiceRoutingPath...)
+	}
+	return &helm.DeployedRelease{Name: helm.ReleaseName, Namespace: rolloutNamespace, Chart: "openshell-gateway", ChartVersion: "0.1.12", Revision: 1, Status: status, Values: values, NeverDeployed: true, AttemptedRouting: attempted}
+}
+
+// A failed or interrupted first install resumes with routing off while
+// service exposure is inactive; it never enables legacy routing and sends
+// no exposure report. A surviving workload whose attempt rendered routing on
+// is genuinely unknown and stays deferred.
+// Verifies: OSG-SVXT-01.08, OSG-SVCX-02.05
+func TestUnfinishedFirstInstallResumesWhileExposureInactive(t *testing.T) {
+	for _, excluded := range []bool{false, true} {
+		for _, status := range []string{"failed", "pending-install"} {
+			t.Run(fmt.Sprintf("excluded=%v/%s", excluded, status), func(t *testing.T) {
+				t.Setenv(appsConfigEnv, "")
+				r, client := newRolloutReconciler(t, "gw-first", hashOf(t, "700m"), "700m")
+				gw := runningGatewayEvent("gw-first").Resource
+				mode := managedWorkspaceMode
+				gw.WorkspaceMode = &mode
+				if excluded {
+					writeAppsConfig(t, configuredIngress)
+					gw.ServiceExposureReason = "cluster_not_enabled"
+				}
+				// The workload of the attempt survives.
+				h := &fakeRoutingHelm{release: neverDeployed(status, helm.RoutingOff)}
+				r.serviceRoutingHelmOverride = h
+				if got, err := r.resolveServiceRouting(t.Context(), gw, rolloutNamespace, true); got || err != nil {
+					t.Fatalf("attempted off: render=%v err=%v, want false and no error", got, err)
+				}
+				h.release = neverDeployed(status, helm.RoutingOn)
+				if _, err := r.resolveServiceRouting(t.Context(), gw, rolloutNamespace, true); !errors.Is(err, errServiceRoutingUnknown) {
+					t.Fatalf("attempted on with a surviving workload must defer, got %v", err)
+				}
+				// Exposure reconciliation alone never recovers an install.
+				h.release = neverDeployed(status, helm.RoutingOff)
+				if _, err := r.resolveServiceRouting(t.Context(), gw, rolloutNamespace, false); err == nil {
+					t.Fatal("a pass that is not provisioning chose an install value")
+				}
+				r.policyKubeOverride = fake.NewSimpleClientset()
+				for _, attempted := range []helm.RoutingSetting{helm.RoutingOn, helm.RoutingUnknown} {
+					h.release = neverDeployed(status, attempted)
+					if got, err := r.resolveServiceRouting(t.Context(), gw, rolloutNamespace, true); got || err != nil {
+						t.Fatalf("attempted %v without a workload: render=%v err=%v", attempted, got, err)
+					}
+				}
+				// A recorded legacy decision cannot be rechecked while
+				// exposure is inactive: a failed reinstall of an existing
+				// gateway defers instead of dropping legacy routing.
+				legacy := servicerouting.RecordLegacy
+				gw.GatewayServiceRouting = &legacy
+				for _, rel := range []*helm.DeployedRelease{neverDeployed(status, helm.RoutingOn), nil} {
+					h.release = rel
+					if _, err := r.resolveServiceRouting(t.Context(), gw, rolloutNamespace, true); !errors.Is(err, errServiceRoutingUnknown) {
+						t.Fatalf("legacy record, release %v, no workload: must defer, got %v", rel != nil, err)
+					}
+				}
+				if len(client.routingReports) != 0 || h.upgrades != 0 {
+					t.Fatalf("inactive exposure sent %d reports and ran %d upgrades", len(client.routingReports), h.upgrades)
+				}
+			})
+		}
+	}
+}
+
+// With exposure configured, an absent record on a failed or interrupted
+// first install whose attempts rendered routing off is established as
+// disabled and renders off.
+// Verifies: OSG-SVXT-01.08
+func TestUnfinishedFirstInstallEstablishesDisabled(t *testing.T) {
+	writeAppsConfig(t, configuredIngress)
+	for _, status := range []string{"failed", "pending-install"} {
+		r, client := newRolloutReconciler(t, "gw-first", hashOf(t, "700m"), "700m")
+		gw := runningGatewayEvent("gw-first").Resource
+		mode := managedWorkspaceMode
+		gw.WorkspaceMode = &mode
+		r.serviceRoutingHelmOverride = &fakeRoutingHelm{release: neverDeployed(status, helm.RoutingOff)}
+		got, err := r.resolveServiceRouting(t.Context(), gw, rolloutNamespace, true)
+		if got || err != nil {
+			t.Fatalf("%s: render=%v err=%v", status, got, err)
+		}
+		var reported []string
+		for _, rep := range client.routingReports {
+			if rep.GetGatewayServiceRouting() != "" {
+				reported = append(reported, rep.GetGatewayServiceRouting())
+			}
+		}
+		if len(reported) != 1 || reported[0] != servicerouting.RecordDisabled {
+			t.Fatalf("%s: reported %v, want disabled", status, reported)
+		}
+	}
+}
+
+// An upgrade or rollback of an existing gateway interrupted by a restart
+// keeps the deployed value when it attempted the same value; otherwise the
+// value is unknown and the change is deferred.
+// Verifies: OSG-SVXT-01.08
+func TestInterruptedUpgradeKeepsTheDeployedRouting(t *testing.T) {
+	t.Setenv(appsConfigEnv, "")
+	for _, status := range []string{"pending-upgrade", "pending-rollback"} {
+		r, client := newRolloutReconciler(t, "gw-upgrade", hashOf(t, "700m"), "700m")
+		gw := runningGatewayEvent("gw-upgrade").Resource
+		pending := deployedWithRouting(true)
+		pending.Revision, pending.Status = 4, status
+		pending.LastDeployed = deployedWithRouting(true)
+		h := &fakeRoutingHelm{release: pending}
+		r.serviceRoutingHelmOverride = h
+		if got, err := r.resolveServiceRouting(t.Context(), gw, rolloutNamespace, true); !got || err != nil {
+			t.Fatalf("%s attempting the deployed value: render=%v err=%v", status, got, err)
+		}
+		helm.SetValue(pending.Values, false, helm.GatewayServiceRoutingPath...)
+		if _, err := r.resolveServiceRouting(t.Context(), gw, rolloutNamespace, true); !errors.Is(err, errServiceRoutingUnknown) {
+			t.Fatalf("%s attempting another value must defer, got %v", status, err)
+		}
+		if len(client.routingReports) != 0 {
+			t.Fatalf("%s: inactive exposure sent %d reports", status, len(client.routingReports))
+		}
+	}
+}
+
+// A deferral reports the routing condition but sends no exposure report
+// while exposure is inactive or the cluster is excluded; a configured
+// controller reports the unknown state.
+// Verifies: OSG-SVCX-02.05, OSG-SVXT-01.03
+func TestDeferralReportsExposureOnlyWhenConfigured(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		apps     bool
+		excluded bool
+		reports  int
+	}{
+		{"exposure off", false, false, 0},
+		{"cluster excluded", true, true, 0},
+		{"exposure configured", true, false, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(appsConfigEnv, "")
+			if tc.apps {
+				writeAppsConfig(t, configuredIngress)
+			}
+			r, client := newRolloutReconciler(t, "gw-defer", hashOf(t, "700m"), "700m")
+			gw := runningGatewayEvent("gw-defer").Resource
+			if tc.excluded {
+				gw.ServiceExposureReason = "cluster_not_enabled"
+			}
+			gw.ProvisioningConditions = []*pb.ProvisioningCondition{{Type: "Ready", ConditionStatus: conditionStatusToProto(gateway.StatusPending)}}
+			err := r.deferServiceRouting(t.Context(), "gw-defer", gw, rolloutNamespace, errServiceRoutingUnknown)
+			if !errors.Is(err, errServiceRoutingUnknown) {
+				t.Fatalf("deferral must return the retryable cause, got %v", err)
+			}
+			if len(client.routingReports) != tc.reports {
+				t.Fatalf("sent %d exposure reports, want %d", len(client.routingReports), tc.reports)
+			}
+			if len(client.requests) != 1 {
+				t.Fatalf("wrote %d condition updates, want 1", len(client.requests))
+			}
+			var kinds []string
+			for _, c := range client.requests[0].GetProvisioningConditions() {
+				kinds = append(kinds, c.GetType())
+			}
+			if len(kinds) != 2 || kinds[0] != "Ready" || kinds[1] != "ServiceRoutingKnown" {
+				t.Fatalf("conditions %v: the deferral must keep the provisioning conditions", kinds)
+			}
+		})
 	}
 }

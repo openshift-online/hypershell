@@ -900,13 +900,18 @@ func main() {
 	}
 
 	if path := os.Getenv("HYPERSHELL_APPS_CONFIG"); path != "" && clientset != nil {
+		if grpcTransport == grpctransport.Plaintext {
+			// The service connection always uses hybrid TLS 1.3 and the system
+			// trust store; a plaintext hub address never connects (OSG-SVCX-15).
+			slog.WarnContext(ctx, "Service sync needs a hub gRPC endpoint with hybrid TLS 1.3 trusted by the system trust store; this address is plaintext, so service inventory and policy sync cannot connect", "address", cfg.GRPCServerAddr)
+		}
 		supervise("application discovery", func(ctx context.Context) error {
 			// Keep discovery reads off the provisioning and health clients' rate limiter.
 			appConfig := rest.CopyConfig(k8sConfig)
 			appConfig.QPS, appConfig.Burst = 15, 30
 			appClient, err := kubernetes.NewForConfig(appConfig)
 			if err != nil {
-				return err
+				return fmt.Errorf("create application discovery client: %w", err)
 			}
 			var restart apps.RestartSandbox
 			if defaultWorkspaceBootstrapper.Configured() {
@@ -917,7 +922,7 @@ func main() {
 			opts := append([]grpc.DialOption{grpc.WithTransportCredentials(grpctransport.ServiceCredentials())}, sharedOpts...)
 			serviceConn, err := grpc.NewClient(cfg.GRPCServerAddr, opts...)
 			if err != nil {
-				return err
+				return fmt.Errorf("create service sync connection to %s: %w", cfg.GRPCServerAddr, err)
 			}
 			defer func() { _ = serviceConn.Close() }()
 			return apps.RunWithReadiness(ctx, appClient, path, serviceConn, dynamicClient, clusterID, restart, appReadiness)
