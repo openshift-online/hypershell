@@ -36,7 +36,7 @@ on:
       cli_image:
         description: Version-matched openshell CLI image (same tag as the gateway)
         required: false
-        default: "quay.io/opendatahub/odh-openshell-cli:v0.1.12-rhaiv.2"
+        default: "quay.io/opendatahub/odh-openshell-cli:v0.1.12-rhaiv.3"
       api_url:
         description: Public HyperShell API URL of the CI token broker
         required: false
