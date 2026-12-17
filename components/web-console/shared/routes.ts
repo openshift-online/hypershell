@@ -15,6 +15,7 @@ export const routes = {
   docsRefusalResourceLimits: "docs/refusals/resource-limits",
   docsRunbookGithubJira: "docs/runbooks/github-jira",
   docsRunbookGitlabJira: "docs/runbooks/gitlab-jira",
+  docsServicesAuthentication: "docs/services/authentication",
   gatewayDetail: "gateways/:gatewayId",
   gatewayList: "gateways",
   gatewayNew: "gateways/new",
@@ -51,6 +52,7 @@ export const routePaths = {
   docsRefusalResourceLimits: routePath("docsRefusalResourceLimits"),
   docsRunbookGithubJira: routePath("docsRunbookGithubJira"),
   docsRunbookGitlabJira: routePath("docsRunbookGitlabJira"),
+  docsServicesAuthentication: routePath("docsServicesAuthentication"),
   gatewayDetail: routePath("gatewayDetail"),
   gatewayList: routePath("gatewayList"),
   gatewayNew: routePath("gatewayNew"),
@@ -73,6 +75,7 @@ export const docsRouteNames = [
   "docsRefusalResourceLimits",
   "docsRunbookGithubJira",
   "docsRunbookGitlabJira",
+  "docsServicesAuthentication",
 ] as const satisfies readonly RouteName[];
 
 export function gatewayDetailPath(gatewayId: string): string {
