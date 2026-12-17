@@ -147,7 +147,7 @@ func leafDER(pemBytes []byte) []byte {
 // Legacy entries are per pod. Verifier proofs also bind the host and
 // route generation so that changing a declaration forces a fresh probe.
 func (c *controller) listenerKey(r route) types.UID {
-	if c.verificationMode() != "" {
+	if c.verificationMode() == "enforce" {
 		return types.UID(r.PodUID + "/" + r.Host + "/" + r.Generation)
 	}
 	return types.UID(r.PodUID)
@@ -189,7 +189,7 @@ func (c *controller) listenerStateFor(ctx context.Context, g Gateway, pod string
 		c.listenerChecks = map[types.UID]*listenerCheck{}
 	}
 	key := uid
-	if c.verificationMode() != "" {
+	if c.verificationMode() == "enforce" {
 		r, ok := c.index[sni]
 		if !ok || r.PodUID != string(uid) || r.Generation == "" {
 			return listenerUnknown

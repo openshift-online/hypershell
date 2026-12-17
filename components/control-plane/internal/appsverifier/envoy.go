@@ -288,10 +288,10 @@ func StreamConfig(cluster string) object {
 }
 
 var (
-	envoyNamespace  = regexp.MustCompile(`^openshell-[a-f0-9]{16}$`)
-	envoyDNSLabel   = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
-	serviceLabel    = regexp.MustCompile(`^[a-z2-7]{16}$`)
-	invalidEvidence = errors.New("invalid application Gateway evidence")
+	envoyNamespace     = regexp.MustCompile(`^openshell-[a-f0-9]{16}$`)
+	envoyDNSLabel      = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
+	serviceLabel       = regexp.MustCompile(`^[a-z2-7]{16}$`)
+	errInvalidEvidence = errors.New("invalid application Gateway evidence")
 )
 
 func (s EnvoyScope) valid() bool {
@@ -334,11 +334,11 @@ func upstream(name string) (ns, label string, ok bool) {
 // Sorted unique lists make comparisons deterministic in shadow mode.
 func ValidateEnvoyEvidence(scope EnvoyScope, e EnvoyEvidence) error {
 	if !scope.valid() || e.Routes == nil || e.Upstreams == nil || len(e.Routes) > maxRoutes || len(e.Upstreams) > maxUpstreams {
-		return invalidEvidence
+		return errInvalidEvidence
 	}
 	for n, h := range e.Routes {
 		if !scope.host(h) || n > 0 && h <= e.Routes[n-1] {
-			return invalidEvidence
+			return errInvalidEvidence
 		}
 	}
 	owners := map[string]bool{}
@@ -346,7 +346,7 @@ func ValidateEnvoyEvidence(scope EnvoyScope, e EnvoyEvidence) error {
 	for n, name := range e.Upstreams {
 		ns, label, ok := upstream(name)
 		if !ok || n > 0 && name <= e.Upstreams[n-1] {
-			return invalidEvidence
+			return errInvalidEvidence
 		}
 		if label == "" {
 			proxies = append(proxies, ns)
@@ -356,7 +356,7 @@ func ValidateEnvoyEvidence(scope EnvoyScope, e EnvoyEvidence) error {
 	}
 	for _, ns := range proxies {
 		if !owners[ns] {
-			return invalidEvidence
+			return errInvalidEvidence
 		}
 	}
 	return nil
@@ -384,16 +384,16 @@ func (s *envoySnapshot) add(obj map[string]any) error {
 		for _, domain := range entries(vh, "domains") {
 			host, ok := domain.(string)
 			if !ok {
-				return invalidEvidence
+				return errInvalidEvidence
 			}
 			host = strings.TrimSuffix(host, ":443")
 			if strings.HasSuffix(host, "."+cfg.Domain) {
 				if !cfg.host(host) {
-					return invalidEvidence
+					return errInvalidEvidence
 				}
 				s.routes[host] = true
 				if len(s.routes) > maxRoutes {
-					return invalidEvidence
+					return errInvalidEvidence
 				}
 			}
 		}
@@ -431,7 +431,7 @@ func (s *envoySnapshot) add(obj map[string]any) error {
 	if nested(protocol, "http_protocol_options") != nil && nested(protocol, "http2_protocol_options") != nil && trustedSocket(obj, label+"."+cfg.Domain, ca, false) {
 		s.services[name] = true
 		if len(s.services) > maxRoutes {
-			return invalidEvidence
+			return errInvalidEvidence
 		}
 	}
 	return nil

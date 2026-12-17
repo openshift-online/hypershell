@@ -124,9 +124,12 @@ func exactIdentity(c *x509.Certificate, name string) bool {
 func hybridConfig() *tls.Config {
 	return &tls.Config{MinVersion: tls.VersionTLS13, SessionTicketsDisabled: true, VerifyConnection: requireHybrid}
 }
+
+var errHybrid = errors.New("hybrid TLS 1.3 required")
+
 func requireHybrid(s tls.ConnectionState) error {
 	if s.Version != tls.VersionTLS13 || s.CurveID != tls.X25519MLKEM768 {
-		return errors.New("hybrid TLS 1.3 required")
+		return errHybrid
 	}
 	return nil
 }

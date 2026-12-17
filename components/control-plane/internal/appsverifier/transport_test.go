@@ -208,3 +208,30 @@ func TestNoConfusedDeputy(t *testing.T) {
 		}
 	}
 }
+
+// Verifies: OSG-SVCX-31.02
+func TestSupervisorHybridRejectionIsNegativeEvidence(t *testing.T) {
+	ca := generate(t, nil, "", 1)
+	server := &credentials{dir: t.TempDir(), identity: "abc.apps.example.org"}
+	issue(t, &ca, server, 2)
+	m, err := server.load(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, group := range []tls.CurveID{tls.X25519MLKEM768, tls.X25519} {
+		srv := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("probe sent application data") }))
+		srv.TLS = &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{m.pair}, CurvePreferences: []tls.CurveID{group}}
+		srv.StartTLS()
+		result, err := handshake(t.Context(), srv.Listener.Addr().String(), server.identity, ca.pem)
+		srv.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if group == tls.X25519 && result.Failure != "invalid" {
+			t.Fatalf("classical negotiation must invalidate existing proof, got %q", result.Failure)
+		}
+		if group == tls.X25519MLKEM768 && len(result.Chain) == 0 {
+			t.Fatal("missing hybrid proof")
+		}
+	}
+}

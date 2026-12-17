@@ -105,6 +105,10 @@ func probe(ctx context.Context, ip, host string, root []byte) (Evidence, error) 
 	if err != nil || !addr.IsGlobalUnicast() || addr.Zone() != "" {
 		return Evidence{}, errDenied
 	}
+	return handshake(ctx, net.JoinHostPort(ip, "9443"), host, root)
+}
+
+func handshake(ctx context.Context, address, host string, root []byte) (Evidence, error) {
 	tc := hybridConfig()
 	tc.ServerName = host
 	tc.RootCAs = x509.NewCertPool()
@@ -112,10 +116,10 @@ func probe(ctx context.Context, ip, host string, root []byte) (Evidence, error) 
 		return Evidence{}, errDenied
 	}
 	dialer := tls.Dialer{Config: tc}
-	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(ip, "9443"))
+	conn, err := dialer.DialContext(ctx, "tcp", address)
 	if err != nil {
 		var invalid *tls.CertificateVerificationError
-		if errors.As(err, &invalid) {
+		if errors.As(err, &invalid) || errors.Is(err, errHybrid) {
 			return Evidence{Failure: "invalid"}, nil
 		}
 		return Evidence{Failure: "unreachable"}, nil

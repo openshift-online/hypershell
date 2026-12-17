@@ -24,7 +24,7 @@ const (
 	gatewayLabel = "gateway.networking.k8s.io/gateway-name"
 )
 
-var denied = errors.New("workload authorization failed")
+var errDenied = errors.New("workload authorization failed")
 
 func Run(ctx context.Context) error {
 	config, err := rest.InClusterConfig()
@@ -41,15 +41,15 @@ func Run(ctx context.Context) error {
 
 func pod(ctx context.Context, k kubernetes.Interface, ns string, w v.Workload, ip, container string) (*core.Pod, error) {
 	if w.UID == "" || len(validation.IsDNS1123Subdomain(w.Name)) != 0 {
-		return nil, denied
+		return nil, errDenied
 	}
 	p, err := k.CoreV1().Pods(ns).Get(ctx, w.Name, meta.GetOptions{})
 	if err != nil || string(p.UID) != w.UID || p.DeletionTimestamp != nil || p.Spec.HostNetwork || p.Status.Phase != core.PodRunning {
-		return nil, denied
+		return nil, errDenied
 	}
 	a, err := netip.ParseAddr(p.Status.PodIP)
 	if err != nil || !a.IsGlobalUnicast() || a.Zone() != "" || (ip != "" && p.Status.PodIP != ip) {
-		return nil, denied
+		return nil, errDenied
 	}
 	for _, cond := range p.Status.Conditions {
 		if cond.Type != core.PodReady || cond.Status != core.ConditionTrue {
@@ -64,7 +64,7 @@ func pod(ctx context.Context, k kubernetes.Interface, ns string, w v.Workload, i
 			}
 		}
 	}
-	return nil, denied
+	return nil, errDenied
 }
 
 // Authority accepts only the source IP observed by the mTLS server. The
@@ -73,15 +73,15 @@ func Authority(k kubernetes.Interface) v.Authority {
 	return func(ctx context.Context, peer string, r v.Resolve) (v.Answer, error) {
 		q := r.Request
 		if peer == "" || r.Source == "" || len(validation.IsDNS1123Label(q.Installation)) != 0 {
-			return v.Answer{}, denied
+			return v.Answer{}, errDenied
 		}
 		p, err := pod(ctx, k, gateway, q.Replica, peer, "istio-proxy")
 		if err != nil || p.Labels[gatewayLabel] != gateway || p.Spec.ServiceAccountName != "hypershell-apps-openshift-default" {
-			return v.Answer{}, denied
+			return v.Answer{}, errDenied
 		}
 		c, err := pod(ctx, k, q.Installation, q.Controller, r.Source, "")
 		if err != nil || c.Labels["app"] != controller || c.Spec.ServiceAccountName != controller {
-			return v.Answer{}, denied
+			return v.Answer{}, errDenied
 		}
 		if q.Target == nil {
 			return v.Answer{}, nil
@@ -92,33 +92,33 @@ func Authority(k kubernetes.Interface) v.Authority {
 
 func destination(ctx context.Context, k kubernetes.Interface, instance string, t v.Target) (v.Answer, error) {
 	if !t.Valid() {
-		return v.Answer{}, denied
+		return v.Answer{}, errDenied
 	}
 	parent, err := k.CoreV1().Namespaces().Get(ctx, t.Gateway, meta.GetOptions{})
 	if err != nil || parent.DeletionTimestamp != nil || parent.Status.Phase != core.NamespaceActive || parent.Labels["hypershell.redhat.io/managed"] != "true" || parent.Labels["hypershell.redhat.io/instance"] != instance {
-		return v.Answer{}, denied
+		return v.Answer{}, errDenied
 	}
 	id := strings.TrimPrefix(t.Gateway, "openshell-")
 	ns := t.Gateway + "-" + t.Workspace
 	space, err := k.CoreV1().Namespaces().Get(ctx, ns, meta.GetOptions{})
 	if err != nil || space.DeletionTimestamp != nil || space.Status.Phase != core.NamespaceActive || string(space.UID) != t.WorkspaceUID ||
 		space.Labels["openshell.ai/managed-by"] != "openshell" || space.Labels["openshell.ai/gateway-id"] != id || space.Labels["openshell.ai/sandbox-workspace"] != t.Workspace {
-		return v.Answer{}, denied
+		return v.Answer{}, errDenied
 	}
 	ca, err := k.CoreV1().ConfigMaps(t.Gateway).Get(ctx, "hsapp-ca", meta.GetOptions{})
 	if err != nil || ca.DeletionTimestamp != nil || ca.Data["ca.crt"] != string(t.Root) || ca.Labels["hypershell.io/app-controller"] != instance || ca.Labels["hypershell.io/app-gateway"] != t.Gateway {
-		return v.Answer{}, denied
+		return v.Answer{}, errDenied
 	}
 	policy, err := k.NetworkingV1().NetworkPolicies(ns).Get(ctx, "hsapp-ingress", meta.GetOptions{})
 	if err != nil || !admitted(policy, t.Gateway, instance) {
-		return v.Answer{}, denied
+		return v.Answer{}, errDenied
 	}
 	p, err := pod(ctx, k, ns, t.Supervisor, "", "supervisor")
 	if err != nil || p.Labels["openshell.ai/managed-by"] != "openshell" || p.Labels["openshell.ai/gateway-id"] != id || p.Labels["openshell.ai/boundary-role"] != "supervisor" || p.Labels["openshell.ai/sandbox-id"] != t.SandboxID {
-		return v.Answer{}, denied
+		return v.Answer{}, errDenied
 	}
 	if ws, ok := p.Labels["openshell.ai/sandbox-workspace"]; ok && ws != t.Workspace {
-		return v.Answer{}, denied
+		return v.Answer{}, errDenied
 	}
 	owner, listener := false, false
 	for _, ref := range p.OwnerReferences {
@@ -136,7 +136,7 @@ func destination(ctx context.Context, k kubernetes.Interface, instance string, t
 		}
 	}
 	if !owner || !listener {
-		return v.Answer{}, denied
+		return v.Answer{}, errDenied
 	}
 	return v.Answer{IP: p.Status.PodIP}, nil
 }
