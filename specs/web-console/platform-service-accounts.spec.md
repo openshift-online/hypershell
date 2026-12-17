@@ -358,7 +358,7 @@ When a page after the last page returns no rows and `total` is greater than 0 (f
 
 ### Requirement: WEB-PSA-07 -- Status Presentation
 
-The console SHALL show an account status with the shared production status component and its bounded status mapping (`patterns/inline-status.md`, `foundations/icon-status-tokens.md`), as an icon or spinner with adjacent visible text. The shared mapping SHALL give the appearance of every status word except `degraded`, which the console overrides to `progress` through the shared component's appearance override. The console SHALL NOT keep a second mapping for the other words. The console supplies the localized label of each status. The resulting appearances are:
+The console SHALL show an account status with the shared production status component and its bounded status mapping (`patterns/inline-status.md`, `foundations/icon-status-tokens.md`), as an icon or spinner with adjacent visible text. The shared mapping SHALL give the appearance of every platform service account status word except `degraded`, which the console overrides to `progress` through the shared component's appearance override. A word outside the platform service account status set is shown as Unknown, so the console SHALL override it to `unknown`, even when the shared mapping gives that word another appearance for another resource (for example `active` or `failed`). The icon then agrees with its label. The console SHALL NOT keep a second mapping for the other words. The console supplies the localized label of each status. The resulting appearances are:
 
 | API status | Appearance | Meaning shown to the user |
 | --- | --- | --- |
@@ -399,6 +399,13 @@ While a page, tab, or table shows an account in `provisioning`, `degraded`, or `
 - WHEN the account becomes `ready` on the server
 - THEN the table SHALL show Ready within about 5 seconds without user action
 - AND the console SHALL stop the periodic refetch when no row is transitional
+
+#### Scenario: WEB-PSA-07.04 -- A status word from another resource shows as unknown
+
+- GIVEN an account whose status is `active`, a word that the shared mapping shows as success for other resources
+- WHEN the account appears in the table
+- THEN its status SHALL use the unknown appearance and the visible text Unknown
+- AND it SHALL NOT use the success, danger, or progress appearance
 
 ---
 

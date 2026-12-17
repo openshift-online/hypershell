@@ -313,7 +313,7 @@ Role submissions SHALL disable their confirm/select control while in flight and 
 - GIVEN an owner is viewing the access list and there is more than one owner
 - WHEN that owner selects a different role on their own row
 - THEN a confirmation modal SHALL appear and the change SHALL NOT be applied until confirmed
-- AND its confirming button SHALL use the `danger` variant
+- AND its confirming button SHALL use the ordinary `primary` variant with no warning icon (WEB-GLIS-20)
 - AND confirming SHALL apply the change; cancelling SHALL leave the role unchanged
 
 #### Scenario: WEB-ACC-05.04 -- Changing another user's role does not require confirmation

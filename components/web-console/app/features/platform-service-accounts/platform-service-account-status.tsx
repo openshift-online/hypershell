@@ -4,7 +4,10 @@ import {
 } from "@openshift-online/hypershell-gateway-management-ui";
 import { useIntl, type IntlShape } from "react-intl";
 
-import type { PlatformServiceAccount } from "../../application/platform-service-accounts/platform-service-account-types";
+import {
+  platformServiceAccountStatuses,
+  type PlatformServiceAccount,
+} from "../../application/platform-service-accounts/platform-service-account-types";
 import { platformServiceAccountsMessages as messages } from "./platform-service-accounts-messages";
 
 /** Refetch interval while a shown account is transitional (WEB-PSA-07). */
@@ -12,17 +15,26 @@ export const platformServiceAccountPollMilliseconds = 5_000;
 
 type StatusSource = Pick<PlatformServiceAccount, "disabledAt" | "status">;
 
+const knownStatuses: ReadonlySet<string> = new Set(
+  platformServiceAccountStatuses,
+);
+
 /**
- * The one appearance override of a platform service account status
- * (WEB-PSA-07, `patterns/inline-status.md`). A platform service account
- * `degraded` only means that a disable or enable is still being applied, so it
- * is a progress status, not a warning. Every other status keeps the shared
- * mapping of the shared status component.
+ * The appearance overrides of a platform service account status (WEB-PSA-07,
+ * `patterns/inline-status.md`). A platform service account `degraded` only
+ * means that a disable or enable is still being applied, so it is a progress
+ * status, not a warning. A word outside the platform service account status
+ * set is shown as Unknown, so it takes the `unknown` appearance even when the
+ * shared mapping knows the word for another resource. Every other status keeps
+ * the shared mapping of the shared status component.
  */
 export function platformServiceAccountStatusAppearanceOverride(
   status: string,
 ): GatewayStatusAppearance | undefined {
-  return status === "degraded" ? "progress" : undefined;
+  if (status === "degraded") {
+    return "progress";
+  }
+  return knownStatuses.has(status) ? undefined : "unknown";
 }
 
 /** The pending change of a `degraded` account, from `disabledAt`. */

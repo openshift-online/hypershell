@@ -31,13 +31,37 @@ describe("PlatformServiceAccountStatus", () => {
       "disabled",
       "deleting",
       "error",
-      "future",
     ]) {
       expect(
         platformServiceAccountStatusAppearanceOverride(status),
       ).toBeUndefined();
     }
   });
+
+  // Verifies: WEB-PSA-07
+  it.each(["future", "active", "failed", "pending", "revoked"])(
+    "gives the unknown appearance to %s, which is not a platform service account status",
+    (status) => {
+      expect(platformServiceAccountStatusAppearanceOverride(status)).toBe(
+        "unknown",
+      );
+    },
+  );
+
+  // Verifies: WEB-PSA-07.04
+  it.each(["active", "failed"])(
+    "shows %s as Unknown without the tone the shared mapping gives it",
+    (status) => {
+      const { container } = renderStatus(status);
+      expect(screen.getByText("Unknown")).toBeTruthy();
+      expect(container.querySelector(spinner)).toBeNull();
+      expect(container.querySelector(statusIcon("success"))).toBeNull();
+      expect(container.querySelector(statusIcon("danger"))).toBeNull();
+      expect(
+        container.querySelector(".pf-v6-c-icon__content svg"),
+      ).toBeTruthy();
+    },
+  );
 
   // Verifies: WEB-PSA-07
   it("shows degraded as a change being applied, not as a warning", () => {

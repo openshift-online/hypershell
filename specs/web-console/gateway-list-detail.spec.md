@@ -991,7 +991,8 @@ The console SHALL block changing or removing the final owner before a confirmati
 
 - GIVEN an owner changes their own gateway role and a confirmation modal appears
 - WHEN the modal renders
-- THEN the confirm button SHALL use the `danger` variant
+- THEN the confirm button SHALL use the ordinary `primary` variant
+- AND the confirm button SHALL NOT use the `danger` variant
 - AND no warning icon SHALL appear
 
 #### Scenario: WEB-GLIS-20.06 -- Final owner controls are disabled

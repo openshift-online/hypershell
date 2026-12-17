@@ -42,6 +42,8 @@ component, and its owning spec records the override. It keeps the shared
 mapping for every other word. For example, a platform service account
 `degraded` means a change is still being applied, so it overrides that word to
 progress (`web-console/platform-service-accounts.spec.md`, WEB-PSA-07).
+When the resource labels a word outside its own status set as Unknown, it
+also overrides that word to unknown, so the icon agrees with the label.
 
 A value that classifies a resource, such as a policy mode or a finding outcome,
 is not a lifecycle status and does not use this pattern. The owning spec

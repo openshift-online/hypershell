@@ -328,7 +328,7 @@ function PoliciesTable({
                 <Td dataLabel="Applied">{rolloutStatus(policy)}</Td>
                 <Td dataLabel="Would reject, last 24 hours">
                   {mode === "enforce" || policy.mode === "enforce"
-                    ? "-"
+                    ? "Not applicable"
                     : policy.wouldReject24h}
                 </Td>
                 <Td isActionCell>
