@@ -7,9 +7,7 @@ const metricsResponseLimit = 4 * 1024 * 1024;
 
 /** Prefix of the settings that configure an authenticated metrics source. */
 export type MetricsCredentialPrefix =
-  | "CLUSTER_PROMETHEUS"
-  | "COST_PROMETHEUS"
-  | "FLEET_PROMETHEUS";
+  "CLUSTER_PROMETHEUS" | "COST_PROMETHEUS" | "FLEET_PROMETHEUS";
 
 export type MetricsSource =
   | string
