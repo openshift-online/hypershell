@@ -19,8 +19,11 @@ import {
   HelperTextItem,
   Label,
   LabelGroup,
+  List,
+  ListItem,
   PageSection,
   Radio,
+  Skeleton,
   Stack,
   StackItem,
   TextInput,
@@ -34,14 +37,20 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useEffect, useMemo, type ReactNode } from "react";
-import { Controller, useForm, useWatch, type Control } from "react-hook-form";
+import {
+  Controller,
+  useForm,
+  useWatch,
+  type Control,
+  type FieldErrors,
+} from "react-hook-form";
 import { FormattedMessage, useIntl } from "react-intl";
 import { SlidersHIcon, StarIcon } from "@patternfly/react-icons";
-import { Tooltip } from "@patternfly/react-core";
 import { z } from "zod";
 
 import { useGatewayUi } from "../gateway-ui-provider";
 import {
+  GatewayOperationError,
   kataRuntimeSelector,
   kindPlacementSelector,
 } from "../application/gateway-types";
@@ -98,6 +107,125 @@ function placementReasonKey(
   return (reasons.find(
     (reason) => reason !== undefined && reason !== null && reason !== "",
   ) ?? "no-eligible-cluster") as keyof typeof placementReasonMessages;
+}
+
+const nameFieldId = "gateway-name";
+const networkFieldId = "internal-services";
+const providerFieldId = "cloud-provider";
+
+function choiceGroupId(id: string): string {
+  return `${id}-group`;
+}
+
+// WEB-PLC-06: the error summary and the focus move follow form order.
+const provisionFieldOrder = ["name", "network", "provider"] as const;
+type ProvisionField = (typeof provisionFieldOrder)[number];
+
+const provisionFieldTargets: Record<ProvisionField, string> = {
+  name: nameFieldId,
+  network: choiceGroupId(networkFieldId),
+  provider: choiceGroupId(providerFieldId),
+};
+
+// Moves focus to an invalid field: the text input, or the checked (else the
+// first enabled) radio of a choice group, else the group itself. Returns false
+// when the field is not rendered.
+function focusProvisionField(field: ProvisionField): boolean {
+  if (field === "name") {
+    const input = document.getElementById(nameFieldId);
+    input?.focus();
+    return input !== null;
+  }
+  const radioName = field === "network" ? networkFieldId : providerFieldId;
+  const radios = Array.from(document.getElementsByName(radioName)).filter(
+    (element): element is HTMLInputElement =>
+      element instanceof HTMLInputElement && !element.disabled,
+  );
+  const target =
+    radios.find((radio) => radio.checked) ??
+    radios.at(0) ??
+    document.getElementById(provisionFieldTargets[field]);
+  target?.focus();
+  return target !== null;
+}
+
+function ProvisionErrorSummary({
+  errors,
+}: {
+  errors: FieldErrors<GatewayFormValues>;
+}) {
+  const intl = useIntl();
+  const invalid = provisionFieldOrder.filter(
+    (field) => errors[field] !== undefined,
+  );
+  if (invalid.length === 0) {
+    return null;
+  }
+  const fieldLabels: Record<ProvisionField, string> = {
+    name: intl.formatMessage(messages.gatewayName),
+    network: intl.formatMessage(messages.provisionNetworkField),
+    provider: intl.formatMessage(messages.cloudProvider),
+  };
+  return (
+    <Alert
+      isInline
+      title={intl.formatMessage(messages.provisionErrorSummaryTitle, {
+        count: invalid.length,
+      })}
+      variant="danger"
+    >
+      <List>
+        {invalid.map((field) => (
+          <ListItem key={field}>
+            <a
+              href={`#${provisionFieldTargets[field]}`}
+              onClick={(event) => {
+                event.preventDefault();
+                focusProvisionField(field);
+              }}
+            >
+              {intl.formatMessage(messages.provisionErrorSummaryEntry, {
+                error: errors[field]?.message ?? "",
+                field: fieldLabels[field],
+              })}
+            </a>
+          </ListItem>
+        ))}
+      </List>
+    </Alert>
+  );
+}
+
+// WEB-PLC-04: while availability loads, skeleton placeholders take the place
+// and approximate shape of the network and provider choices.
+function PlacementChoicesSkeleton() {
+  const intl = useIntl();
+  return (
+    <Stack hasGutter>
+      {[
+        { key: "network", labelWidth: "70%" },
+        { key: "provider", labelWidth: "25%" },
+      ].map(({ key, labelWidth }) => (
+        <StackItem key={key}>
+          <Stack hasGutter>
+            <Skeleton
+              fontSize="sm"
+              screenreaderText={
+                key === "network"
+                  ? intl.formatMessage(messages.placementAvailabilityLoading)
+                  : undefined
+              }
+              width={labelWidth}
+            />
+            <span className={styles.placementSkeletonChoices}>
+              <Skeleton height="1.5rem" width="10rem" />
+              <Skeleton height="1.5rem" width="10rem" />
+            </span>
+          </Stack>
+        </StackItem>
+      ))}
+    </Stack>
+  );
 }
 
 export interface GatewayCreatePageProps {
@@ -229,6 +357,7 @@ function Choice({
 
 function ChoiceQuestion({
   disabledOption,
+  error,
   id,
   label,
   onChange,
@@ -236,6 +365,7 @@ function ChoiceQuestion({
   value,
 }: {
   disabledOption?: { reason: string; value: string };
+  error?: string;
   id: string;
   label: string;
   onChange: (value: string) => void;
@@ -248,8 +378,17 @@ function ChoiceQuestion({
   value: string;
 }) {
   const intl = useIntl();
+  const errorId = `${id}-error`;
   return (
-    <FormGroup fieldId={id} isInline isRequired label={label} role="radiogroup">
+    <FormGroup
+      fieldId={id}
+      id={choiceGroupId(id)}
+      isInline
+      isRequired
+      label={label}
+      role="radiogroup"
+      tabIndex={-1}
+    >
       {options.map((option) => {
         const isDisabled =
           option.isDisabled === true || disabledOption?.value === option.value;
@@ -258,40 +397,47 @@ function ChoiceQuestion({
           (disabledOption?.value === option.value
             ? disabledOption.reason
             : intl.formatMessage(messages.choiceUnavailable));
-        const radio = (
-          <Radio
-            id={`${id}-${option.value}`}
-            isChecked={value === option.value}
-            isDisabled={isDisabled}
-            aria-describedby={
-              isDisabled ? `${id}-${option.value}-description` : undefined
-            }
-            label={option.label}
-            name={id}
-            onChange={() => {
-              onChange(option.value);
-            }}
-            value={option.value}
-          />
-        );
-        return isDisabled ? (
-          <Tooltip content={disabledReason} key={option.value} position="top">
-            <span className={styles.choiceTooltip}>
-              {radio}
-              <span
-                className={styles.visuallyHidden}
-                id={`${id}-${option.value}-description`}
-              >
-                {disabledReason}
-              </span>
-            </span>
-          </Tooltip>
-        ) : (
-          <span className={styles.choiceTooltip} key={option.value}>
-            {radio}
+        const descriptionId = `${id}-${option.value}-description`;
+        // WEB-PLC-04, WEB-PLC-10: a disabled choice shows its reason as
+        // visible helper text and references it as its accessible
+        // description; the reason is never tooltip-only or hidden.
+        const describedBy = [
+          isDisabled ? descriptionId : undefined,
+          error ? errorId : undefined,
+        ]
+          .filter((describedById) => describedById !== undefined)
+          .join(" ");
+        return (
+          <span className={styles.choiceOption} key={option.value}>
+            <Radio
+              aria-describedby={describedBy === "" ? undefined : describedBy}
+              description={
+                isDisabled ? (
+                  <span id={descriptionId}>{disabledReason}</span>
+                ) : undefined
+              }
+              id={`${id}-${option.value}`}
+              isChecked={value === option.value}
+              isDisabled={isDisabled}
+              label={option.label}
+              name={id}
+              onChange={() => {
+                onChange(option.value);
+              }}
+              value={option.value}
+            />
           </span>
         );
       })}
+      {error ? (
+        <FormHelperText>
+          <HelperText>
+            <HelperTextItem id={errorId} variant="error">
+              {error}
+            </HelperTextItem>
+          </HelperText>
+        </FormHelperText>
+      ) : null}
     </FormGroup>
   );
 }
@@ -524,17 +670,24 @@ export function GatewayCreatePage({ onCreated }: GatewayCreatePageProps = {}) {
         }
       });
   }, [requiredMessage]);
-  const { clearErrors, control, handleSubmit, setValue } =
-    useForm<GatewayFormValues>({
-      defaultValues: {
-        name: "",
-        network: null,
-        provider: null,
-        kind: false,
-        kata: false,
-      },
-      resolver: zodResolver(schema) as never,
-    });
+  const {
+    clearErrors,
+    control,
+    formState: { errors, isSubmitted },
+    handleSubmit,
+    setValue,
+  } = useForm<GatewayFormValues>({
+    defaultValues: {
+      name: "",
+      network: null,
+      provider: null,
+      kind: false,
+      kata: false,
+    },
+    resolver: zodResolver(schema) as never,
+    // Focus moves in form order through onInvalid (WEB-PLC-06).
+    shouldFocusError: false,
+  });
 
   const createGateway = useMutation({
     mutationFn: (values: GatewayProvisionInput) => {
@@ -576,6 +729,19 @@ export function GatewayCreatePage({ onCreated }: GatewayCreatePageProps = {}) {
         : ({ signal }) => getPlacementAvailability(requestedSelectors, signal),
     staleTime: 30_000,
   });
+  // WEB-PLC-04: skeleton choices while the first availability request is in
+  // flight; once it settles without data, the choices render disabled with
+  // the reason that availability could not be checked.
+  const availabilityLoading = availability.isLoading;
+  const availabilityUnchecked =
+    availability.data === undefined && !availabilityLoading;
+  const uncheckedReason = intl.formatMessage(
+    messages.placementAvailabilityUnchecked,
+  );
+  // WEB-PLC-13: the alert follows the typed failure kind, never the status.
+  const createDenied =
+    createGateway.error instanceof GatewayOperationError &&
+    createGateway.error.kind === "denied";
   const awsPublic = placementResult(
     availability.data,
     placementSelectors.awsPublic,
@@ -711,7 +877,20 @@ export function GatewayCreatePage({ onCreated }: GatewayCreatePageProps = {}) {
       }
     : null;
 
-  const submit = handleSubmit((values) => {
+  const submit = handleSubmit(
+    (values) => {
+      submitValid(values);
+    },
+    (fieldErrors) => {
+      // WEB-PLC-06: the previous API failure no longer describes the form;
+      // focus moves to the first invalid field that is rendered.
+      createGateway.reset();
+      provisionFieldOrder
+        .filter((field) => fieldErrors[field] !== undefined)
+        .some((field) => focusProvisionField(field));
+    },
+  );
+  function submitValid(values: GatewayFormValues) {
     if (values.kind) {
       createGateway.mutate({
         name: values.name.trim(),
@@ -731,7 +910,7 @@ export function GatewayCreatePage({ onCreated }: GatewayCreatePageProps = {}) {
       name: values.name.trim(),
       placement,
     });
-  });
+  }
   useEffect(() => {
     if (!kataAvailable && kata) {
       setValue("kata", false, { shouldValidate: true });
@@ -836,12 +1015,21 @@ export function GatewayCreatePage({ onCreated }: GatewayCreatePageProps = {}) {
         variant="secondary"
       >
         <Grid hasGutter>
-          <GridItem span={7}>
+          <GridItem md={7}>
             <Form
               aria-label={intl.formatMessage(messages.provisionGateway)}
               onSubmit={(event) => void submit(event)}
             >
-              {createGateway.isError ? (
+              {isSubmitted ? <ProvisionErrorSummary errors={errors} /> : null}
+              {createDenied ? (
+                <Alert
+                  isInline
+                  title={intl.formatMessage(messages.gatewayProvisionDenied)}
+                  variant="danger"
+                >
+                  <FormattedMessage {...messages.gatewayViewDeniedBody} />
+                </Alert>
+              ) : createGateway.isError ? (
                 <Alert
                   isInline
                   title={intl.formatMessage(messages.gatewayProvisionError)}
@@ -852,7 +1040,7 @@ export function GatewayCreatePage({ onCreated }: GatewayCreatePageProps = {}) {
               ) : null}
               <GatewayTextField
                 control={control}
-                fieldId="gateway-name"
+                fieldId={nameFieldId}
                 isDisabled={createGateway.isPending}
                 label={intl.formatMessage(messages.gatewayName)}
                 name="name"
@@ -885,12 +1073,14 @@ export function GatewayCreatePage({ onCreated }: GatewayCreatePageProps = {}) {
                   )}
                 />
               ) : null}
-              {!kindOnlyPlacement ? (
+              {availabilityLoading ? <PlacementChoicesSkeleton /> : null}
+              {!availabilityLoading && !kindOnlyPlacement ? (
                 <Controller
                   control={control}
                   name="network"
-                  render={({ field }) => (
+                  render={({ field, fieldState }) => (
                     <ChoiceQuestion
+                      error={fieldState.error?.message}
                       disabledOption={
                         availability.data && !publicPlacementAvailable
                           ? {
@@ -934,7 +1124,7 @@ export function GatewayCreatePage({ onCreated }: GatewayCreatePageProps = {}) {
                               }
                             : undefined
                       }
-                      id="internal-services"
+                      id={networkFieldId}
                       label={intl.formatMessage(
                         messages.internalServicesQuestion,
                       )}
@@ -966,6 +1156,9 @@ export function GatewayCreatePage({ onCreated }: GatewayCreatePageProps = {}) {
                           label: intl.formatMessage(
                             messages.internalServicesNo,
                           ),
+                          unavailableReason: availabilityUnchecked
+                            ? uncheckedReason
+                            : undefined,
                           value: "no",
                         },
                         {
@@ -975,6 +1168,9 @@ export function GatewayCreatePage({ onCreated }: GatewayCreatePageProps = {}) {
                           label: intl.formatMessage(
                             messages.internalServicesYesVpn,
                           ),
+                          unavailableReason: availabilityUnchecked
+                            ? uncheckedReason
+                            : undefined,
                           value: "yes",
                         },
                       ]}
@@ -993,10 +1189,11 @@ export function GatewayCreatePage({ onCreated }: GatewayCreatePageProps = {}) {
                 <Controller
                   control={control}
                   name="provider"
-                  render={({ field }) => (
+                  render={({ field, fieldState }) => (
                     <ChoiceQuestion
                       disabledOption={undefined}
-                      id="cloud-provider"
+                      error={fieldState.error?.message}
+                      id={providerFieldId}
                       label={intl.formatMessage(messages.cloudProvider)}
                       onChange={(value) => {
                         field.onChange(value);
@@ -1150,7 +1347,7 @@ export function GatewayCreatePage({ onCreated }: GatewayCreatePageProps = {}) {
             </Form>
           </GridItem>
           {recommendation ? (
-            <GridItem span={5}>
+            <GridItem md={5}>
               <RecommendationCard {...recommendation} />
             </GridItem>
           ) : null}

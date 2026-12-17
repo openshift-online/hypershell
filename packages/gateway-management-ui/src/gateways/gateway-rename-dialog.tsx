@@ -45,6 +45,10 @@ export function GatewayRenameDialog({
   const [name, setName] = useState(gatewayName);
   const [showRequired, setShowRequired] = useState(false);
   const trimmedName = name.trim();
+  // Submitting the current name changes nothing, so the submit action stays
+  // disabled and the helper text says why (WEB-UIEX-03, form-section).
+  const isUnchanged = trimmedName === gatewayName;
+  const helperId = `${fieldId}-helper`;
   const rename = useMutation({
     mutationFn: () => gateways.renameGateway(gatewayId, trimmedName),
     onSuccess: async (gateway) => {
@@ -105,7 +109,7 @@ export function GatewayRenameDialog({
               >
                 <TextInput
                   aria-describedby={
-                    showRequired ? `${fieldId}-helper` : undefined
+                    showRequired || isUnchanged ? helperId : undefined
                   }
                   id={fieldId}
                   isDisabled={rename.isPending}
@@ -124,8 +128,16 @@ export function GatewayRenameDialog({
                 {showRequired ? (
                   <FormHelperText>
                     <HelperText>
-                      <HelperTextItem id={`${fieldId}-helper`} variant="error">
+                      <HelperTextItem id={helperId} variant="error">
                         <FormattedMessage {...messages.requiredField} />
+                      </HelperTextItem>
+                    </HelperText>
+                  </FormHelperText>
+                ) : isUnchanged ? (
+                  <FormHelperText>
+                    <HelperText>
+                      <HelperTextItem id={helperId}>
+                        <FormattedMessage {...messages.gatewayRenameNewName} />
                       </HelperTextItem>
                     </HelperText>
                   </FormHelperText>
@@ -138,7 +150,7 @@ export function GatewayRenameDialog({
       <ModalFooter>
         <Button
           form={formId}
-          isDisabled={rename.isPending || trimmedName === gatewayName}
+          isDisabled={rename.isPending || isUnchanged}
           type="submit"
           variant="primary"
           {...(rename.isPending

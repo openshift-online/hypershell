@@ -119,3 +119,28 @@ export const PoliciesEnforced: Story = {
 export const PolicyDetailsDrawer: Story = {
   args: { activeTab: "policies", policyDrawer: "gpu-sandbox-cap" },
 };
+
+// Page-level states without the gateway record (WEB-GLIS-30): no heading,
+// tabs, or actions. The breadcrumb names the generic "Gateway" item.
+
+// Loading: a labelled spinner while the gateway record loads.
+export const Loading: Story = {
+  args: { state: "loading" },
+};
+
+// Not found: an inline danger alert and a link back to the gateway list. It
+// offers no Retry, because repeating the request can't find the gateway.
+export const NotFound: Story = {
+  args: { state: "not-found" },
+};
+
+// Permission limited: the user can't view this gateway. It offers no Retry.
+export const Denied: Story = {
+  args: { state: "denied" },
+};
+
+// Load error: an inline danger alert with Retry, and a link back to the
+// gateway list.
+export const Error: Story = {
+  args: { state: "error" },
+};

@@ -2375,6 +2375,10 @@
     "defaultMessage": "No matching people",
     "description": "No-results sentinel for the directory typeahead."
   },
+  "app.gateway.access.directory.required": {
+    "defaultMessage": "Select a person.",
+    "description": "Helper text next to the person picker of the Grant access dialog while no person is selected, which keeps the Grant access button disabled."
+  },
   "app.gateway.access.directory.searchLabel": {
     "defaultMessage": "Search the identity directory",
     "description": "Accessible label for the directory typeahead."
@@ -2602,6 +2606,10 @@
   "app.gateway.access.serviceAccountFinder.placeholder": {
     "defaultMessage": "Find by name or paste a client ID",
     "description": "Placeholder of the platform service account finder."
+  },
+  "app.gateway.access.serviceAccountFinder.required": {
+    "defaultMessage": "Select or paste a platform service account.",
+    "description": "Helper text next to the platform service account finder of the Grant access dialog while no account is entered, which keeps the Grant access button disabled."
   },
   "app.gateway.access.serviceAccountGrant.conflict": {
     "defaultMessage": "{name} isn't ready or is disabled. An owner of the account must make it ready before it can be granted access.",
@@ -3635,6 +3643,10 @@
     "defaultMessage": "Gateway not found",
     "description": "Title shown when the requested gateway does not exist."
   },
+  "app.gateway.detail.purpose": {
+    "defaultMessage": "Connect to this gateway, manage who can use it, and review its configuration and policies.",
+    "description": "One-sentence purpose line under the gateway name on the gateway detail page."
+  },
   "app.gateway.details.description": {
     "defaultMessage": "Review the gateway's current state and configuration.",
     "description": "Description for the gateway Details tab."
@@ -3907,10 +3919,6 @@
     "defaultMessage": "Refresh policies",
     "description": "Accessible name of the Policies tab refresh button."
   },
-  "app.gateway.policies.retry": {
-    "defaultMessage": "Try again",
-    "description": "Button that retries loading policies."
-  },
   "app.gateway.policies.tab": {
     "defaultMessage": "Policies",
     "description": "Title of the gateway detail Policies tab."
@@ -3998,6 +4006,10 @@
   "app.gateway.rename.error.title": {
     "defaultMessage": "Gateway not renamed",
     "description": "Title shown when gateway renaming fails."
+  },
+  "app.gateway.rename.newName": {
+    "defaultMessage": "Enter a new name.",
+    "description": "Helper text next to the name field of the gateway rename dialog while the name equals the current name, which keeps the submit button disabled."
   },
   "app.gateway.rename.notPermitted": {
     "defaultMessage": "Only a gateway owner or admin can rename this gateway.",
@@ -4831,6 +4843,10 @@
     "defaultMessage": "Cloud provider",
     "description": "Cloud provider for public gateway placement."
   },
+  "app.page.gatewayProvision.denied.title": {
+    "defaultMessage": "You don't have permission to provision gateways",
+    "description": "Title of the alert shown when the gateway create request is denied."
+  },
   "app.page.gatewayProvision.description": {
     "defaultMessage": "Configure a new OpenShell gateway.",
     "description": "Supporting text on the gateway provisioning page."
@@ -4842,6 +4858,14 @@
   "app.page.gatewayProvision.error.title": {
     "defaultMessage": "Gateway not provisioned",
     "description": "Title shown when gateway provisioning fails."
+  },
+  "app.page.gatewayProvision.errorSummary.entry": {
+    "defaultMessage": "{field}: {error}",
+    "description": "One entry of the gateway provision form error summary: the field name and its error. The entry links to the field."
+  },
+  "app.page.gatewayProvision.errorSummary.title": {
+    "defaultMessage": "{count, plural, one {Fix # field} other {Fix # fields}} before you continue",
+    "description": "Title of the danger alert that lists the invalid fields of the gateway provision form."
   },
   "app.page.gatewayProvision.gatewaySetFeatures": {
     "defaultMessage": "Gateway set features",
@@ -4919,6 +4943,10 @@
     "defaultMessage": "Network access",
     "description": "Network exposure mode for a gateway."
   },
+  "app.page.gatewayProvision.networkField": {
+    "defaultMessage": "Network access",
+    "description": "Short name of the internal services network question, used in the form error summary."
+  },
   "app.page.gatewayProvision.noEligibleCluster": {
     "defaultMessage": "no eligible managed cluster is connected.",
     "description": "Provider unavailability reason when no matching connected cluster exists."
@@ -4934,6 +4962,14 @@
   "app.page.gatewayProvision.placementAvailabilityError": {
     "defaultMessage": "Couldn't load placement availability. Cloud placement is disabled until availability can be verified.",
     "description": "Warning shown when current gateway placement availability cannot be retrieved."
+  },
+  "app.page.gatewayProvision.placementAvailabilityLoading": {
+    "defaultMessage": "Loading placement availability",
+    "description": "Screen-reader label for the placeholder choices shown while gateway placement availability loads."
+  },
+  "app.page.gatewayProvision.placementAvailabilityUnchecked": {
+    "defaultMessage": "Availability could not be checked.",
+    "description": "Reason shown next to a disabled placement choice when placement availability could not be loaded."
   },
   "app.page.gatewayProvision.placementHelp": {
     "defaultMessage": "A matching managed cluster is selected at random for the chosen network and provider.",
@@ -7530,6 +7566,10 @@
   "app.platformServiceAccounts.owners.personPlaceholder": {
     "defaultMessage": "Find people by name or user ID",
     "description": "Placeholder of the person typeahead."
+  },
+  "app.platformServiceAccounts.owners.personRequired": {
+    "defaultMessage": "Select an owner.",
+    "description": "Helper text next to the person field of the Add owner modal while no person is selected, which keeps the Add owner button disabled."
   },
   "app.platformServiceAccounts.owners.refresh": {
     "defaultMessage": "Refresh owners",

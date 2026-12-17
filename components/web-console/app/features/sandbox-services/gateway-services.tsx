@@ -8,7 +8,6 @@ import {
 import {
   Alert,
   Button,
-  Spinner,
   Stack,
   Modal,
   ModalBody,
@@ -176,7 +175,6 @@ export default function GatewayServices({ gatewayId }: { gatewayId: string }) {
       ]);
     },
   });
-  if (query.isPending) return <Spinner size="lg" />;
   const statusCode =
     query.isError && "statusCode" in query.error
       ? query.error.statusCode
@@ -463,7 +461,10 @@ export default function GatewayServices({ gatewayId }: { gatewayId: string }) {
       </Stack>
     );
   }
+  // While the first read is pending, the inventory card shows its loading
+  // spinner below the heading block (WEB-GLIS-07).
   const showInventory =
+    query.isPending ||
     state === "enabled" ||
     state === "legacy_routing" ||
     (query.isError && !status);

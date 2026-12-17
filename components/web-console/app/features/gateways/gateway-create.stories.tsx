@@ -6,6 +6,7 @@ import type {
 } from "@openshift-online/hypershell-gateway-management-ui";
 import {
   GatewayCreatePage,
+  GatewayOperationError,
   GatewayUiProvider,
 } from "@openshift-online/hypershell-gateway-management-ui";
 import type { Meta, StoryObj } from "@storybook/react-vite";
@@ -98,17 +99,25 @@ const navigation: GatewayUiNavigation = {
   navigate: () => undefined,
 };
 
+const pending = () => new Promise<never>(() => undefined);
+
 function GatewayCreatePreview({
   availability = placementAvailability,
+  getAvailability,
+  provision,
 }: {
   availability?: GatewayPlacementAvailability;
+  getAvailability?: GatewayOperations["getGatewayPlacementAvailability"];
+  provision?: GatewayOperations["provisionGateway"];
 }) {
+  const resolveAvailability =
+    availability === placementAvailability
+      ? getGatewayPlacementAvailability
+      : () => Promise.resolve(availability);
   const operationsForStory = {
     ...gatewayOperations,
-    getGatewayPlacementAvailability:
-      availability === placementAvailability
-        ? getGatewayPlacementAvailability
-        : () => Promise.resolve(availability),
+    getGatewayPlacementAvailability: getAvailability ?? resolveAvailability,
+    ...(provision ? { provisionGateway: provision } : {}),
   } as GatewayOperations;
   return (
     <GatewayUiProvider gateways={operationsForStory} navigation={navigation}>
@@ -129,12 +138,30 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+const networkQuestion =
+  "Does the gateway need to reach GitLab or other internal Red Hat services?";
+
+async function enterGatewayName(canvasElement: HTMLElement) {
+  const canvas = within(canvasElement);
+  await canvas.findByRole("radiogroup", { name: networkQuestion });
+  await userEvent.type(
+    canvas.getByRole("textbox", { name: "Gateway name" }),
+    "team-gateway",
+  );
+}
+
+async function submitGateway(canvasElement: HTMLElement) {
+  await userEvent.click(
+    within(canvasElement).getByRole("button", { name: "Provision gateway" }),
+  );
+}
+
 export const Default: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
+    await expect(await canvas.findByRole("radio", { name: "No" })).toBeVisible();
     await expect(canvas.queryByRole("radio", { name: "Use Kind" })).toBeNull();
-    await expect(canvas.getByRole("radio", { name: "No" })).toBeVisible();
     await expect(
       canvas.getByRole("radio", { name: "Yes (requires Red Hat VPN)" }),
     ).toBeVisible();
@@ -164,7 +191,9 @@ export const LocalDevelopmentOnly: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
-    await expect(canvas.getByRole("radio", { name: "Use Kind" })).toBeVisible();
+    await expect(
+      await canvas.findByRole("radio", { name: "Use Kind" }),
+    ).toBeVisible();
     await expect(canvas.queryByRole("radio", { name: "No" })).toBeNull();
     await expect(
       canvas.queryByRole("radio", { name: "Yes (requires Red Hat VPN)" }),
@@ -185,7 +214,7 @@ export const VpnUnavailable: Story = {
   ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const publicNetwork = canvas.getByRole("radio", { name: "No" });
+    const publicNetwork = await canvas.findByRole("radio", { name: "No" });
     const vpnNetwork = canvas.getByRole("radio", {
       name: "Yes (requires Red Hat VPN)",
     });
@@ -195,6 +224,131 @@ export const VpnUnavailable: Story = {
     const vpnReason = canvas.getByText(
       "VPN is unavailable: no eligible managed cluster is connected.",
     );
-    await expect(vpnReason.className).toContain("visuallyHidden");
+    // WEB-PLC-04.08: the reason is visible next to the choice.
+    await expect(vpnReason).toBeVisible();
+    await expect(vpnNetwork).toHaveAttribute("aria-describedby", vpnReason.id);
+  },
+};
+
+// WEB-PLC-04.06: skeleton placeholders take the place of the choices.
+export const AvailabilityLoading: Story = {
+  render: () => <GatewayCreatePreview getAvailability={pending} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(
+      canvas.getByText("Loading placement availability"),
+    ).toBeInTheDocument();
+    await expect(canvas.queryAllByRole("radio")).toHaveLength(0);
+    await expect(
+      canvas.getByRole("textbox", { name: "Gateway name" }),
+    ).toBeEnabled();
+  },
+};
+
+// WEB-PLC-04.07: the choices are disabled with a visible reason.
+export const AvailabilityError: Story = {
+  render: () => (
+    <GatewayCreatePreview
+      getAvailability={() =>
+        Promise.reject(new GatewayOperationError("unavailable"))
+      }
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(
+      await canvas.findByText(
+        "Couldn't load placement availability. Cloud placement is disabled until availability can be verified.",
+      ),
+    ).toBeVisible();
+    await expect(canvas.getByRole("radio", { name: "No" })).toBeDisabled();
+    await expect(
+      canvas.getAllByText("Availability could not be checked."),
+    ).toHaveLength(2);
+  },
+};
+
+// WEB-PLC-01: Kata under Advanced options; unavailable Kata shows its reason.
+export const AdvancedExpanded: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Advanced options" }),
+    );
+    await expect(
+      canvas.getByRole("radio", { name: "Yes, use Kata" }),
+    ).toBeVisible();
+  },
+};
+
+// WEB-PLC-06.03: the error summary lists the invalid fields as links.
+export const ValidationFailure: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await canvas.findByRole("radiogroup", { name: networkQuestion });
+    await submitGateway(canvasElement);
+    await expect(
+      await canvas.findByText("Fix 1 field before you continue"),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("link", {
+        name: "Gateway name: This field is required.",
+      }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("textbox", { name: "Gateway name" }),
+    ).toHaveFocus();
+  },
+};
+
+// WEB-PLC-06.02: the Provision gateway button shows progress.
+export const Submitting: Story = {
+  render: () => <GatewayCreatePreview provision={pending} />,
+  play: async ({ canvasElement }) => {
+    await enterGatewayName(canvasElement);
+    await submitGateway(canvasElement);
+    await expect(
+      within(canvasElement).getByRole("button", { name: "Provision gateway" }),
+    ).toBeDisabled();
+  },
+};
+
+// WEB-PLC-13.02: any failure other than denied shows the generic alert.
+export const ApiFailure: Story = {
+  name: "API failure",
+  render: () => (
+    <GatewayCreatePreview
+      provision={() => Promise.reject(new GatewayOperationError("unavailable"))}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    await enterGatewayName(canvasElement);
+    await submitGateway(canvasElement);
+    await expect(
+      await within(canvasElement).findByText("Gateway not provisioned"),
+    ).toBeVisible();
+  },
+};
+
+// WEB-PLC-13.01: a denied create shows the permission-limited alert.
+export const PermissionDeniedApiFailure: Story = {
+  name: "Permission-denied API failure",
+  render: () => (
+    <GatewayCreatePreview
+      provision={() => Promise.reject(new GatewayOperationError("denied"))}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    await enterGatewayName(canvasElement);
+    await submitGateway(canvasElement);
+    await expect(
+      await within(canvasElement).findByText(
+        "You don't have permission to provision gateways",
+      ),
+    ).toBeVisible();
   },
 };

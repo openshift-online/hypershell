@@ -541,3 +541,37 @@ it("states the total of a cut restart list in the cutover review", async () => {
   ).toBeTruthy();
   expect(body.getByText("119 more")).toBeTruthy();
 });
+
+// Verifies: WEB-GLIS-07
+it("keeps the heading block while the services load", () => {
+  api.list.mockReturnValue(new Promise(() => undefined));
+  setup();
+  expect(
+    screen.getByRole("heading", { level: 2, name: "Sandbox services" }),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(
+      "Services exposed through OpenShell require sign-in by default.",
+    ),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("progressbar", { name: "Loading services" }),
+  ).toBeTruthy();
+});
+
+// Verifies: WEB-GLIS-07
+it("keeps the heading block after a load error and retries the services", async () => {
+  api.list
+    .mockRejectedValueOnce(new Error("unavailable"))
+    .mockResolvedValue({ state: "enabled", exposure_enabled: true, items: [] });
+  const user = setup();
+  const alertTitle = await screen.findByText("Service inventory unavailable.");
+  expect(
+    screen.getByRole("heading", { level: 2, name: "Sandbox services" }),
+  ).toBeTruthy();
+  const alert = alertTitle.closest(".pf-v6-c-alert");
+  expect(alert?.classList.contains("pf-m-danger")).toBe(true);
+  await user.click(screen.getByRole("button", { name: "Retry" }));
+  await screen.findByText("No exposed services");
+  expect(api.list).toHaveBeenCalledTimes(2);
+});

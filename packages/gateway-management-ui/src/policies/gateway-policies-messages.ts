@@ -132,11 +132,6 @@ export const gatewayPoliciesMessages = defineMessages({
     defaultMessage: "Try again. If the problem continues, contact support.",
     description: "Error body when the effective policies request fails.",
   },
-  retry: {
-    id: "app.gateway.policies.retry",
-    defaultMessage: "Try again",
-    description: "Button that retries loading policies.",
-  },
   unavailableTitle: {
     id: "app.gateway.policies.unavailableTitle",
     defaultMessage: "Policies are unavailable",
