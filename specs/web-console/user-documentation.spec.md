@@ -604,8 +604,8 @@ with them. Its copy SHALL use plain user language. In order, it SHALL contain:
    WebSocket connection.
 3. **Headers and cookies in detail.** The removed request headers; the identity
    headers that HyperShell SSO adds, with the values they carry; the
-   `Authorization` syntax rule and the `400` response for a duplicate or
-   malformed header; the reserved cookie prefixes and what they cover; the
+   `Authorization` syntax rule and the `400` response for a duplicate,
+   malformed or, in application-managed authentication, non-`Bearer` header; the reserved cookie prefixes and what they cover; the
    request and response cookie rules; the cookies that cannot pass (reserved
    names, cookies with a `Domain` attribute and fields that cannot be parsed);
    the reserved `/oauth2/` path prefix; and the `403` response to a foreign
@@ -622,7 +622,21 @@ with them. Its copy SHALL use plain user language. In order, it SHALL contain:
    example processes in the same sandbox, port forwarding with the OpenShell
    CLI, and gateway-mediated addresses that a gateway with legacy routing still
    serves, and that these paths can carry forged identity headers.
-5. **Application-managed authentication: risks.** The service is reachable from
+5. **Application-managed authentication: two opt-ins.** A caller `Bearer`
+   credential reaches the application only when both hold: the service owner
+   declared the service in OpenShell with bearer passthrough
+   (`openshell service expose <sandbox> <port> <service> --authorization-mode bearer-passthrough`;
+   the OpenShell default is `strip`), and a gateway owner or administrator
+   switched the service to application-managed authentication in HyperShell.
+   The article SHALL show how to check the OpenShell setting
+   (`openshell service list <sandbox>`, `AUTHORIZATION` column), SHALL say
+   that HyperShell cannot verify it, that only the `Bearer` scheme is
+   supported, and that exposing the service again creates a new declaration
+   revision, which ends the earlier grant and needs a new confirmation. It
+   SHALL say that HyperShell SSO removes `Authorization` even when bearer
+   passthrough is enabled, and that switching modes changes only HyperShell
+   policy and restarts nothing.
+6. **Application-managed authentication: risks.** The service is reachable from
    the internet, including by anonymous callers, and HyperShell checks no
    credential. The article SHALL explain token theft and replay; that code
    running in the sandbox, including untrusted code, can read every forwarded
@@ -637,12 +651,12 @@ with them. Its copy SHALL use plain user language. In order, it SHALL contain:
    such a token apart from an application token. It SHALL explain that TLS
    protects the credential in transit and that the destination application can
    read it.
-6. **Sessions, CSRF and origin.** Session cookies of the platform and of the
+7. **Sessions, CSRF and origin.** Session cookies of the platform and of the
    application stay separate. Each service host keeps its own host-only
    cookies. The application still needs CSRF protection for state changes that
    rely on cookies. HyperShell rejects a request whose `Origin` is not the
    service origin.
-7. **Changing or revoking access.** A mode change applies to new requests once
+8. **Changing or revoking access.** A mode change applies to new requests once
    the gateway applies it, and established streams opened under the earlier
    mode end. A replaced service starts with HyperShell SSO. The article SHALL
    explain how to restore HyperShell SSO from the Services tab or with `hsctl`,
@@ -651,28 +665,32 @@ with them. Its copy SHALL use plain user language. In order, it SHALL contain:
    credential: after it was sent to the wrong application, after it was sent to
    any service with application-managed authentication that is not its
    audience, and when a platform credential was sent to such a service.
-8. **Examples.** An HTTP request and a WebSocket opening request that send an
-   application `Authorization` header to a service with application-managed
-   authentication, and an OCE client that connects to a Codex app-server in a
-   sandbox. The examples SHALL use placeholders such as `<service-host>` and
+9. **Examples.** An HTTP request and a WebSocket opening request that send an
+   application `Authorization: Bearer` header to a service with
+   application-managed authentication, and an OCE client that connects to a
+   Codex app-server in a sandbox, including the OpenShell command that
+   declares the service with bearer passthrough. The examples SHALL use placeholders such as `<service-host>` and
    `<application-token>` and never a real host or credential. The article SHALL
    explain that browser WebSocket APIs cannot set an arbitrary `Authorization`
    header, so a browser client needs a non-browser component or another
    mechanism that the application supports.
-9. **Troubleshooting.** For each symptom, the cause and the fix:
+10. **Troubleshooting.** For each symptom, the cause and the fix:
    - a redirect to `/oauth2/start`: the service uses HyperShell SSO, or the
      switch is still being applied;
    - `401` from HyperShell: HyperShell SSO did not find a valid platform
      credential;
    - `401` or `403` from the application: the application rejected the
      credential;
-   - `400`: a duplicate or malformed `Authorization` header;
+   - `400`: a duplicate or malformed `Authorization` header, or a scheme other
+     than `Bearer` in application-managed authentication;
    - `403` from HyperShell: a foreign `Origin`;
    - `421`: the TLS server name and the host differ;
    - `404`: the service host is unknown, withdrawn or not yet served;
    - a credential or cookie that does not reach the application: the service
-     uses HyperShell SSO, the change is not yet applied, the client is a browser
-     WebSocket, or the cookie has a reserved name or a `Domain` attribute.
+     uses HyperShell SSO, the change is not yet applied, the OpenShell
+     authorization mode is `strip`, the service was exposed again and needs a
+     new confirmation, the client is a browser WebSocket, or the cookie has a
+     reserved name or a `Domain` attribute.
 
 The article SHALL follow WEB-UDOC-04 (layout and breadcrumb), WEB-UDOC-10
 (command blocks and content safety), WEB-UDOC-11 (accessibility) and WEB-UDOC-12

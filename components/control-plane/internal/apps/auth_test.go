@@ -33,14 +33,21 @@ func TestAccessPolicy(t *testing.T) {
 	c.public[host] = "previous"
 	denied(tp.StatusCode_Unauthorized)
 	c.public[host] = r.Version
+	// Application-managed authentication rejects a scheme other than Bearer
+	// before forwarding (OSG-SVCX-13.13).
+	denied(tp.StatusCode_BadRequest)
+	req.Headers["authorization"] = "Bearer application-token"
 	ok := check().GetOkResponse()
 	if ok == nil || len(ok.Headers) > 0 {
 		t.Fatal("public requests must never receive identity")
 	}
-	for _, k := range []string{"authorization", "cookie", "x-hypershell-user-id", "x-hypershell-name", "x-hypershell-email"} {
+	for _, k := range []string{"cookie", "x-hypershell-user-id", "x-hypershell-name", "x-hypershell-email"} {
 		if !slices.Contains(ok.HeadersToRemove, k) {
 			t.Errorf("missing removal of %s", k)
 		}
+	}
+	if slices.Contains(ok.HeadersToRemove, "authorization") {
+		t.Error("the application Bearer credential was removed")
 	}
 	attrs.ContextExtensions["installation"] = "stale"
 	denied(tp.StatusCode_NotFound)

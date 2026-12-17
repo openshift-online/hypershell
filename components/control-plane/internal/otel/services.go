@@ -14,7 +14,7 @@ func ServiceEvent(ctx context.Context, event string, count int64) {
 		return
 	}
 	switch event {
-	case "callback_update", "preparation_error", "workspace_error", "discovery_error", "auth_failure", "supervisor_tls_failure",
+	case "callback_update", "preparation_error", "workspace_error", "discovery_error", "auth_failure", "authorization_rejected", "supervisor_tls_failure",
 		"callback_error", "withdrawal", "reload_failed", "certificate_reloaded", "route_error", "inspection_interrupted", "inventory_error":
 		serviceEvents.Add(ctx, count, metric.WithAttributes(attribute.String("event", event)))
 	}

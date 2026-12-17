@@ -3,8 +3,10 @@ package apps
 import (
 	"crypto/sha256"
 	"fmt"
+	"strings"
 	"time"
 
+	core "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
 	ep "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -52,6 +54,9 @@ func (m streamMonitor) Process(s ep.ExternalProcessor_ProcessServer) error {
 	}
 	fields := req.GetMetadataContext().GetFilterMetadata()[authzFilter].GetFields()
 	host, decision := fields["host"].GetStringValue(), fields["decision"].GetStringValue()
+	// Only the OAuth2 Proxy routes may set reserved cookies. Any other value,
+	// including a missing one, filters the response (OSG-SVCX-13).
+	application := fields[responseFilterKey].GetStringValue() != "platform"
 	delay := m.nextCheck(host, decision, time.Now())
 	if req.GetRequestHeaders() == nil || delay <= 0 {
 		return status.Error(codes.PermissionDenied, "inactive application route")
@@ -59,12 +64,36 @@ func (m streamMonitor) Process(s ep.ExternalProcessor_ProcessServer) error {
 	if err := s.Send(&ep.ProcessingResponse{Response: &ep.ProcessingResponse_RequestHeaders{RequestHeaders: &ep.HeadersResponse{}}}); err != nil {
 		return err
 	}
+	// Only this goroutine sends after the request headers. It answers the
+	// response headers with the cookie filter. When Envoy ends its side of
+	// the stream, the monitor keeps running until the HTTP stream ends, so
+	// that a withdrawal can still reset it.
+	failed := make(chan error, 1)
+	go func() {
+		for {
+			next, err := s.Recv()
+			if err != nil {
+				return
+			}
+			response := next.GetResponseHeaders()
+			if response == nil {
+				failed <- status.Error(codes.InvalidArgument, "unexpected processing request")
+				return
+			}
+			if err := s.Send(&ep.ProcessingResponse{Response: &ep.ProcessingResponse_ResponseHeaders{ResponseHeaders: filterSetCookies(response, application)}}); err != nil {
+				failed <- err
+				return
+			}
+		}
+	}()
 	tick := time.NewTimer(delay)
 	defer tick.Stop()
 	for {
 		select {
 		case <-s.Context().Done():
 			return s.Context().Err()
+		case err := <-failed:
+			return err
 		case <-tick.C:
 			delay = m.nextCheck(host, decision, time.Now())
 			if delay <= 0 {
@@ -75,17 +104,49 @@ func (m streamMonitor) Process(s ep.ExternalProcessor_ProcessServer) error {
 	}
 }
 
-// Send only the authority and the trusted authorization decision. In
-// particular the processor never receives cookies, access tokens or bodies.
-// Envoy omits default values in its active configuration dump.
+// filterSetCookies removes from an application response every Set-Cookie
+// field that sets a reserved cookie, has a Domain attribute or cannot be
+// parsed, and keeps the others in order (OSG-SVCX-13). It returns no mutation
+// when nothing is removed. It never logs or reports a cookie value.
+func filterSetCookies(response *ep.HttpHeaders, application bool) *ep.HeadersResponse {
+	if !application {
+		return &ep.HeadersResponse{}
+	}
+	var kept []string
+	dropped := false
+	for _, h := range response.GetHeaders().GetHeaders() {
+		if !strings.EqualFold(h.GetKey(), "set-cookie") {
+			continue
+		}
+		if v := headerValue(h); allowedSetCookie(v) {
+			kept = append(kept, v)
+		} else {
+			dropped = true
+		}
+	}
+	if !dropped {
+		return &ep.HeadersResponse{}
+	}
+	// Envoy applies remove_headers before set_headers.
+	mutation := &ep.HeaderMutation{RemoveHeaders: []string{"set-cookie"}}
+	for _, v := range kept {
+		mutation.SetHeaders = append(mutation.SetHeaders, &core.HeaderValueOption{Header: &core.HeaderValue{Key: "set-cookie", RawValue: []byte(v)}, AppendAction: core.HeaderValueOption_APPEND_IF_EXISTS_OR_ADD})
+	}
+	return &ep.HeadersResponse{Response: &ep.CommonResponse{HeaderMutation: mutation}}
+}
+
+// Send only the authority, the response Set-Cookie fields for the cookie
+// filter and the trusted authorization decision. In particular the processor
+// never receives request cookies, access tokens or bodies. Envoy omits
+// default values in its active configuration dump.
 func streamConfig(cluster string) object {
 	return object{
 		"@type":            "type.googleapis.com/envoy.extensions.filters.http.ext_proc.v3.ExternalProcessor",
 		"grpc_service":     object{"envoy_grpc": object{"cluster_name": cluster}},
 		"message_timeout":  "2s",
-		"forward_rules":    object{"allowed_headers": object{"patterns": []any{object{"exact": ":authority"}}}},
+		"forward_rules":    object{"allowed_headers": object{"patterns": []any{object{"exact": ":authority"}, object{"exact": "set-cookie"}}}},
 		"metadata_options": object{"forwarding_namespaces": object{"untyped": []any{authzFilter}}},
-		"processing_mode":  object{"request_header_mode": "SEND", "response_header_mode": "SKIP"},
+		"processing_mode":  object{"request_header_mode": "SEND", "response_header_mode": "SEND"},
 	}
 }
 

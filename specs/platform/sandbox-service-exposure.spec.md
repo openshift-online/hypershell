@@ -21,9 +21,11 @@ sandbox whose supervisor predates the feature.
 Each service has one of two authentication modes. **HyperShell SSO**, the
 default, admits only callers that HyperShell has verified and sends the
 application a verified identity. **Application-managed authentication** lets
-any caller reach the application and forwards the caller's own `Authorization`
-header, so that the application authenticates and authorizes every request
-itself (OSG-SVCX-13, OSG-SVCX-14). Both modes use the same direct supervisor
+any caller reach the application, and the application authenticates and
+authorizes every request itself (OSG-SVCX-13, OSG-SVCX-14). A caller's
+`Bearer` credential reaches the application only after two independent
+opt-ins: the OpenShell declaration of the service enables bearer passthrough,
+and HyperShell holds a current public grant for that exact declaration. Both modes use the same direct supervisor
 route and the same host, TLS and isolation checks.
 
 The gateway control endpoint and the application endpoints are different
@@ -57,7 +59,9 @@ owner or administrator confirms an explicit cutover; see
 | **Ingress controls** | The resources and conditions that the application Gateway needs to serve a service host safely: the admitted exact-host route and verified backend (OSG-SVCX-08), the authorization check (OSG-SVCX-24), the request sanitization and the response cookie filter (OSG-SVCX-13), the hybrid TLS enforcement on both connections (OSG-SVCX-22), the backend TLS verification (OSG-SVCX-23), the NetworkPolicy (OSG-SVCX-09), and a valid wildcard certificate (OSG-SVCX-15). |
 | **Authentication mode** | How application ingress admits requests to one service and what it forwards. There are exactly two modes. The console and the user documentation SHALL name them **HyperShell SSO** and **Application-managed authentication**, and SHALL use these names consistently (WEB-GLIS-33, WEB-UDOC-14). |
 | **HyperShell SSO** | The default mode. HyperShell admits a request only with a verified platform credential and sends the application a verified identity. The API access policy value is `authenticated`. In this spec, "sign-in required" and "protected" also mean HyperShell SSO. |
-| **Application-managed authentication** | The mode that the public access grant (OSG-SVCX-14) selects. Any caller can reach the application while the grant is current. HyperShell forwards the caller's application `Authorization` header and sends no platform identity. The application authenticates and authorizes every request itself. The API access policy value is `public`. In this spec, a "public service" is a service with application-managed authentication. |
+| **Application-managed authentication** | The mode that the public access grant (OSG-SVCX-14) selects. Any caller can reach the application while the grant is current. HyperShell permits one well-formed caller `Bearer` credential and sends no platform identity. The application authenticates and authorizes every request itself. The API access policy value is `public`. In this spec, a "public service" is a service with application-managed authentication. |
+| **OpenShell authorization mode** | The per-service setting of the OpenShell declaration that controls whether the supervisor delivers the `Authorization` header to the workload: `strip`, the OpenShell default, or `bearer-passthrough`. The service owner sets it when declaring the service, for example `openshell service expose <sandbox> <port> <service> --authorization-mode bearer-passthrough`, and can read it in the `AUTHORIZATION` column of `openshell service list <sandbox>`. Service discovery reports a declaration revision but not this setting, so HyperShell cannot verify it. |
+| **Declaration revision** | The revision that OpenShell service discovery reports for a service declaration. It changes when the service is exposed again, for example to change its OpenShell authorization mode. It is part of the route version (OSG-SVCX-14). |
 | **Platform credential** | A credential that HyperShell issues or verifies for application ingress: the host session cookies of the gateway's OAuth2 Proxy, its CSRF cookies, a platform bearer access token (OSG-SVCX-12), and any credential that the OAuth2 Proxy or the authorization service generates. |
 | **Application credential** | A credential that the caller sends for the application itself, for example a bearer token that the application issued. HyperShell does not interpret it. |
 | **Reserved cookie** | A cookie whose name starts with a reserved platform prefix of OSG-SVCX-13. Only the platform sets or reads it on a service host. |
@@ -717,7 +721,7 @@ and to every response that it returns from an application:
 | Data or decision | HyperShell SSO (default) | Application-managed authentication |
 |---|---|---|
 | Who admits requests | Ingress forwards a request only after it verifies the host session of the gateway's OAuth2 Proxy, or a platform bearer access token that passes the checks of OSG-SVCX-12. The application enforces its own permissions. | Ingress forwards any request while the public grant is current (OSG-SVCX-14). The application authenticates and authorizes every request itself. |
-| Caller `Authorization` | Used only for platform authentication. Never forwarded, also after a successful validation. | One well-formed `Authorization` header is forwarded unchanged, byte for byte, including a `Bearer` credential. Ingress does not validate it as a HyperShell sign-in. When the request has none, the application receives none. |
+| Caller `Authorization` | Used only for platform authentication. Never forwarded, also after a successful validation and also when the OpenShell authorization mode is `bearer-passthrough`. | One well-formed `Bearer` credential is forwarded unchanged, byte for byte. Ingress rejects every other scheme. Ingress does not validate it as a HyperShell sign-in. The workload receives it only when the OpenShell authorization mode is `bearer-passthrough`. When the request has none, the application receives none. |
 | `X-HyperShell-*` | Every caller-supplied header whose name starts with `X-HyperShell-` is removed. Ingress adds only `X-HyperShell-User-ID` (the token subject), `X-HyperShell-Name` when the token has a name, and `X-HyperShell-Email` when the broker supplies a verified email. | Every caller-supplied `X-HyperShell-*` header is removed. Ingress adds no platform identity header. |
 | Proxy credentials, forwarded tokens and forwarded identity headers | Removed | Removed |
 | Platform credentials: reserved cookies and credentials that the OAuth2 Proxy or the authorization service generates | Never forwarded to the application | Never forwarded to the application |
@@ -733,17 +737,33 @@ into a header of the forwarded request. This includes the `Authorization` value
 that the OAuth2 Proxy returns from its session check.
 
 **Authorization syntax.** A request SHALL carry at most one `Authorization`
-field. Its value SHALL be one credentials value in the syntax of RFC 9110,
-section 11.4: an auth-scheme followed by a token68 or by a list of auth-params.
-It SHALL contain only visible ASCII characters and spaces. In both modes, ingress SHALL reject with `400` a request that has
-more than one `Authorization` field, an empty value, or a value outside this
-syntax. It SHALL decide this on the fields as received, before any proxy can
-combine them, and before any authentication call or forwarding. The response
-SHALL NOT echo the value.
+field. Its value SHALL be one `credentials` value in the syntax of RFC 9110,
+section 11.4: `auth-scheme [ 1*SP ( token68 / #auth-param ) ]`. A value that
+has only an auth-scheme is therefore well-formed. It SHALL contain only visible
+ASCII characters and spaces. In both modes, ingress SHALL reject with `400` a
+request that has more than one `Authorization` field, an empty value, or a
+value outside this syntax, before any authentication call or forwarding. The
+response SHALL NOT echo the value.
+
+Ingress SHALL NOT authenticate with, or forward, a value that combines more
+than one field. When the authorization check receives repeated fields as one
+comma-joined value, the combined value is never a supported `Bearer`
+credential, because a token68 contains no comma. Ingress therefore rejects it
+with `400` in application-managed authentication, and in HyperShell SSO it
+rejects it with `400` or denies it as a failed platform authentication.
+
+**Supported scheme.** In application-managed authentication, the only
+supported scheme is `Bearer` (RFC 6750, section 2.1), compared without regard
+to case, followed by one or more spaces and one token68. Ingress SHALL reject
+with `400` a well-formed value with any other scheme, or a `Bearer` value
+without exactly one token68, before forwarding. In HyperShell SSO, a value
+with any scheme other than a platform `Bearer` access token is a failed
+platform authentication (OSG-SVCX-12): ingress denies the request and never
+forwards the value.
 
 **Application credentials.** In application-managed authentication, ingress
-SHALL NOT decode, verify, classify, store or log the forwarded `Authorization`
-value, and SHALL NOT count it as a sign-in failure. The appearance of a bearer
+SHALL NOT decode, verify, classify, store or log the forwarded `Bearer`
+credential beyond the syntax check above, and SHALL NOT count it as a sign-in failure. The appearance of a bearer
 token does not reliably show whether it is a platform credential. The user
 documentation therefore tells clients never to send a platform credential to a
 service with application-managed authentication (WEB-UDOC-14).
@@ -767,6 +787,10 @@ without regard to case:
 
 **Cookies on requests.**
 
+- When a request carries more than one `Cookie` field, for example because an
+  HTTP/2 client splits the header (RFC 9113, section 8.2.3), ingress SHALL join
+  the fields with `; ` before it parses them. A split `Cookie` header is not
+  ambiguous.
 - Ingress SHALL remove every reserved cookie from the `Cookie` header that it
   forwards to the application, and SHALL keep every other cookie in the order
   received.
@@ -818,17 +842,32 @@ confirm both in the active configuration of every replica of the application
 Gateway. Ingress SHALL deny requests to a host while either control is missing
 or not confirmed.
 
-**Delivery to the workload.** Every hop between the application Gateway and the
-workload port, including the supervisor application listener, SHALL deliver the
-forwarded `Authorization` header and the application cookies unchanged.
+**Delivery to the workload: two opt-ins.** The workload receives a caller
+`Bearer` credential only when both of these hold:
+
+1. The OpenShell declaration of the service has the authorization mode
+   `bearer-passthrough`. The service owner opts in once, when declaring the
+   service. With the OpenShell default, `strip`, the supervisor removes
+   `Authorization`, and the workload receives none, also under a public grant.
+2. HyperShell holds a current public grant for the exact route version,
+   including the declaration revision (OSG-SVCX-14), and the credential passes
+   the checks above.
+
+HyperShell SHALL NOT read, set or change the OpenShell authorization mode, and
+the console and the API SHALL NOT claim that HyperShell has verified it. In
+HyperShell SSO, ingress removes `Authorization` before forwarding, so the
+supervisor setting has no effect. Every other hop between the application
+Gateway and the workload port SHALL deliver the forwarded `Authorization`
+header and the application cookies unchanged.
 
 **Documentation.** The deployment documentation of the services component SHALL
 list the removed headers, the reserved cookie prefixes, the `Set-Cookie` rules
 and the reserved paths. It SHALL name the cookies that cannot pass (reserved
 names, cookies with a `Domain` attribute, and fields that cannot be parsed). It
-SHALL state that a service with a public grant receives the caller's
-`Authorization` header and application cookies, and SHALL link to the user
-documentation (WEB-UDOC-14).
+SHALL state that a service with a public grant receives application cookies,
+and a caller's `Bearer` credential only when its OpenShell authorization mode
+is `bearer-passthrough`, and SHALL link to the user documentation
+(WEB-UDOC-14).
 
 #### Scenario: OSG-SVCX-13.01 -- Spoofed identity is removed
 
@@ -847,7 +886,7 @@ documentation (WEB-UDOC-14).
 
 #### Scenario: OSG-SVCX-13.03 -- Application-managed authentication forwards the exact header
 
-- GIVEN a service with application-managed authentication
+- GIVEN a service with application-managed authentication whose OpenShell authorization mode is `bearer-passthrough`
 - WHEN a client sends an HTTP request, and then opens a WebSocket, each with one header `Authorization: Bearer <application-token>`
 - THEN the workload SHALL receive the same `Authorization` field value, byte for byte, on the request and on the opening request of the WebSocket
 - AND it SHALL receive no `X-HyperShell-*` header
@@ -863,9 +902,53 @@ documentation (WEB-UDOC-14).
 #### Scenario: OSG-SVCX-13.05 -- Duplicate or malformed Authorization is rejected
 
 - GIVEN a service in either mode
-- WHEN a request carries two `Authorization` fields, an empty `Authorization` value, or a value with a control character
+- WHEN a request carries two `Bearer` `Authorization` fields, an empty `Authorization` value, or a value with a control character
 - THEN ingress SHALL respond `400` without the value in the response
 - AND neither the workload nor the OAuth2 Proxy SHALL receive the request
+
+#### Scenario: OSG-SVCX-13.13 -- Unsupported scheme in application-managed authentication
+
+Source: issue #1527, owner decision of 17 December 2026 (Bearer requires two independent opt-ins).
+
+- GIVEN a service with application-managed authentication
+- WHEN a client sends `Authorization: Basic <credentials>`, `Authorization: Negotiate` with only a scheme, or `Authorization: Bearer` without a token
+- THEN ingress SHALL respond `400` without the value in the response
+- AND the workload SHALL receive no request
+
+#### Scenario: OSG-SVCX-13.14 -- A scheme without credentials in HyperShell SSO
+
+Source: RFC 9110, section 11.4 `credentials` grammar, which OSG-SVCX-13 cites
+(spec review of #1529, resolved gap 3).
+
+- GIVEN a service with HyperShell SSO
+- WHEN a client sends `Authorization: Negotiate`, which has only an auth-scheme
+- THEN ingress SHALL treat it as a failed platform authentication and SHALL NOT respond `400`
+- AND the workload SHALL receive no request and no `Authorization` value
+
+#### Scenario: OSG-SVCX-13.15 -- OpenShell strip mode withholds the credential
+
+Source: issue #1527, owner decision of 17 December 2026 (Bearer requires two independent opt-ins).
+
+- GIVEN a service with application-managed authentication whose OpenShell authorization mode is `strip`, the OpenShell default
+- WHEN a client sends one header `Authorization: Bearer <application-token>`
+- THEN ingress SHALL forward the request
+- AND the workload SHALL receive the request without an `Authorization` header
+
+#### Scenario: OSG-SVCX-13.16 -- HyperShell SSO strips Authorization with passthrough enabled
+
+Source: issue #1527, owner decision of 17 December 2026 (Bearer requires two independent opt-ins).
+
+- GIVEN a service with HyperShell SSO whose OpenShell authorization mode is `bearer-passthrough`
+- WHEN a signed-in client sends a request with a valid platform bearer access token
+- THEN the workload SHALL receive the verified identity headers and no `Authorization` header
+
+#### Scenario: OSG-SVCX-13.17 -- A split HTTP/2 Cookie header
+
+Source: RFC 9113, section 8.2.3 (spec review of #1529, resolved gap 4).
+
+- GIVEN an HTTP/2 request that carries the cookies `app_session` and `__Host-hs-<gateway>` in two `cookie` fields
+- WHEN ingress forwards it to the application
+- THEN the workload SHALL receive one `Cookie` header with `app_session` and no reserved cookie
 
 #### Scenario: OSG-SVCX-13.06 -- HyperShell SSO never forwards Authorization
 
@@ -936,6 +1019,17 @@ sign-in, an unknown route or an invalid certificate it SHALL deny the request.
 It SHALL NOT serve a service under application-managed authentication because
 a HyperShell SSO check failed (OSG-SVCX-13).
 
+A change of mode changes HyperShell policy only. The switch SHALL NOT restart
+the OpenShell gateway, the supervisor or the sandbox, and SHALL NOT rewrite or
+redeclare the OpenShell service declaration, including its authorization mode.
+
+The route version of a service includes its declaration revision. When the
+service owner exposes an existing service again, for example to change its
+OpenShell authorization mode, OpenShell reports a new declaration revision. The
+earlier public grant SHALL then no longer apply, the service SHALL use
+HyperShell SSO, and application-managed authentication SHALL need a new
+confirmation for the new route version.
+
 A change of mode in either direction SHALL apply to new requests and WebSocket
 upgrades once the controller applies it. Established streams that were opened
 under the earlier mode SHALL end within the OSG-SVCX-05 bound, so that no
@@ -976,6 +1070,26 @@ established streams in the same way.
 - WHEN the grant is revoked because exposure is disabled or the service is replaced
 - THEN the open WebSocket SHALL end within the OSG-SVCX-05 bound
 - AND new requests SHALL follow the rules of the new state
+
+#### Scenario: OSG-SVCX-14.06 -- A switch changes HyperShell policy only
+
+Source: issue #1527, owner decision of 17 December 2026 (Bearer requires two independent opt-ins).
+
+- GIVEN a service in either mode with open streams
+- WHEN an owner switches the mode and the controller applies the change
+- THEN the open streams SHALL end within the OSG-SVCX-05 bound
+- AND the OpenShell gateway, the supervisor and the sandbox SHALL NOT restart
+- AND the OpenShell service declaration and its declaration revision SHALL stay unchanged
+
+#### Scenario: OSG-SVCX-14.07 -- Exposing the service again needs a new confirmation
+
+Source: issue #1527, owner decision of 17 December 2026 (Bearer requires two independent opt-ins).
+
+- GIVEN a service with application-managed authentication
+- WHEN the service owner exposes the same service again with a different OpenShell authorization mode, and OpenShell reports a new declaration revision
+- THEN the earlier public grant SHALL no longer apply and the service SHALL use HyperShell SSO
+- AND a policy change to `public` with the earlier version SHALL receive `409`
+- AND application-managed authentication SHALL apply again only after a confirmed change for the new version
 
 ### Requirement: OSG-SVCX-15 -- Encryption
 
@@ -2020,37 +2134,44 @@ to stop or start sandboxes in other workspaces.
 The end-to-end tests of service exposure SHALL send HTTP requests and WebSocket
 connections through the real application Gateway and a managed OpenShell
 supervisor to a test workload that reports the headers and cookies it received.
-They SHALL prove that the exact caller `Authorization` header reaches the
-workload only under application-managed authentication. They SHALL cover, in
-both modes:
+They SHALL prove that the exact caller `Bearer` credential reaches the workload
+only under application-managed authentication with the OpenShell authorization
+mode `bearer-passthrough`. They SHALL run the matrix of both HyperShell modes
+and both OpenShell authorization modes (`strip` and `bearer-passthrough`), and
+SHALL test each opt-in independently. They SHALL cover, in both HyperShell
+modes:
 
-- a missing, a malformed, a duplicate and a well-formed but wrong credential;
+- a missing, a malformed, an unsupported-scheme, a duplicate and a well-formed
+  but wrong credential;
 - spoofed `X-HyperShell-*` and forwarded identity headers;
 - cookie collisions with reserved names in both directions, `Set-Cookie` with a
   `Domain` attribute, and a `Cookie` header that cannot be parsed;
 - requests under `/oauth2/`;
 - cross-host requests: a mismatched SNI and a foreign `Origin`;
-- a mode change in each direction, a service replacement and a revoked grant,
-  each with an open WebSocket;
+- a mode change in each direction, a service replacement, a new declaration
+  revision and a revoked grant, each with an open WebSocket, with evidence that
+  a mode change ends the streams without a restart of the gateway, supervisor
+  or sandbox and without a change of the OpenShell declaration;
 - the existing HyperShell SSO protections (OSG-SVCX-12, OSG-SVCX-24) and grant
   protections (OSG-SVCX-14).
 
 Test output and evidence SHALL redact every credential and cookie value
 (OSG-SVCX-13).
 
-#### Scenario: OSG-SVCX-30.01 -- Header reaches the workload only in application-managed authentication
+#### Scenario: OSG-SVCX-30.01 -- Header reaches the workload only with both opt-ins
 
 - GIVEN a test workload behind the application Gateway and a managed supervisor
-- WHEN the tests send the same `Authorization` header over HTTP and on a WebSocket opening request, first with HyperShell SSO and then with application-managed authentication
-- THEN the workload SHALL report no `Authorization` header in HyperShell SSO
-- AND it SHALL report the exact header value in application-managed authentication, which proves that the supervisor preserves it
+- WHEN the tests send the same `Authorization: Bearer <application-token>` header over HTTP and on a WebSocket opening request, with each combination of HyperShell SSO or application-managed authentication and the OpenShell authorization mode `strip` or `bearer-passthrough`
+- THEN the workload SHALL report no `Authorization` header in HyperShell SSO with either OpenShell mode
+- AND it SHALL report no `Authorization` header in application-managed authentication with `strip`
+- AND it SHALL report the exact header value in application-managed authentication with `bearer-passthrough`, which proves that the supervisor preserves it
 
 #### Scenario: OSG-SVCX-30.02 -- An application that authenticates its WebSocket handshake
 
 Source: issue #1527 (a client sends a bearer token on the WebSocket handshake
 with a Codex app-server).
 
-- GIVEN a Codex app-server in a managed sandbox that requires an application bearer token, behind a service with application-managed authentication
+- GIVEN a Codex app-server in a managed sandbox that requires an application bearer token, declared with the OpenShell authorization mode `bearer-passthrough`, behind a service with application-managed authentication
 - WHEN a client sends the WebSocket handshake with the correct application token
 - THEN the connection SHALL open and carry application messages in both directions
 - WHEN the client sends the handshake without a token or with a wrong token

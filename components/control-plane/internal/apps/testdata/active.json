@@ -59,6 +59,9 @@
                           "patterns": [
                             {
                               "exact": ":authority"
+                            },
+                            {
+                              "exact": "set-cookie"
                             }
                           ]
                         }
@@ -78,7 +81,7 @@
                       },
                       "processing_mode": {
                         "request_header_mode": "SEND",
-                        "response_header_mode": "SKIP"
+                        "response_header_mode": "SEND"
                       }
                     }
                   },

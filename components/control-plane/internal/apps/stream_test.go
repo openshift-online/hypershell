@@ -2,6 +2,7 @@ package apps
 
 import (
 	"context"
+	"io"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -19,14 +20,36 @@ type streamTestServer struct {
 	ctx      context.Context
 	decision *structpb.Struct
 	accepted bool
+	received int
+	// later messages after the request headers; nil blocks until the
+	// stream ends, as Envoy does while the HTTP stream is open.
+	later chan *ep.ProcessingRequest
+	sent  chan *ep.ProcessingResponse
 }
 
 func (s *streamTestServer) Context() context.Context { return s.ctx }
 func (s *streamTestServer) Recv() (*ep.ProcessingRequest, error) {
-	return &ep.ProcessingRequest{Request: &ep.ProcessingRequest_RequestHeaders{RequestHeaders: &ep.HttpHeaders{}}, MetadataContext: &core.Metadata{FilterMetadata: map[string]*structpb.Struct{authzFilter: s.decision}}}, nil
+	s.received++
+	if s.received == 1 {
+		return &ep.ProcessingRequest{Request: &ep.ProcessingRequest_RequestHeaders{RequestHeaders: &ep.HttpHeaders{}}, MetadataContext: &core.Metadata{FilterMetadata: map[string]*structpb.Struct{authzFilter: s.decision}}}, nil
+	}
+	select {
+	case m, ok := <-s.later:
+		if ok {
+			return m, nil
+		}
+		return nil, io.EOF
+	case <-s.ctx.Done():
+		return nil, s.ctx.Err()
+	}
 }
 func (s *streamTestServer) Send(r *ep.ProcessingResponse) error {
-	s.accepted = r.GetRequestHeaders() != nil
+	if r.GetRequestHeaders() != nil {
+		s.accepted = true
+	}
+	if s.sent != nil {
+		s.sent <- r
+	}
 	return nil
 }
 

@@ -1750,13 +1750,20 @@ actions.
 - WHEN the owner chooses the switch-to-application-managed-authentication action on its row
 - THEN a modal confirmation SHALL open with the treatment of the destructive-action pattern that the dialog uses today: a warning icon beside the title and a confirming button with the danger variant
 - AND it SHALL name the service and its address
-- AND before the confirming button it SHALL warn that anyone on the internet can reach the service, that HyperShell will forward the caller's `Authorization` header to the application, that anyone can use the application if it does not check credentials, and that the owner must confirm that the application protects its data and actions before continuing
+- AND before the confirming button it SHALL warn that anyone on the internet can reach the service, that the application can receive caller `Bearer` tokens if OpenShell bearer passthrough is enabled for the service, that anyone can use the application if it does not check credentials, and that the owner must confirm that the application protects its data and actions before continuing
+- AND it SHALL say that bearer passthrough is a separate opt-in in the OpenShell declaration of the service (`--authorization-mode bearer-passthrough`, off by default), that HyperShell cannot verify it, and that `openshell service list <sandbox>` shows it in the `AUTHORIZATION` column. The console SHALL NOT claim that bearer passthrough is enabled or verified
 - AND it SHALL say that the application stops receiving HyperShell identity headers, that clients must never send HyperShell, Red Hat SSO or gateway tokens to the service, and that the owner can restore HyperShell SSO at any time from the service row
 - AND it SHALL link to the service authentication article (WEB-UDOC-14). The link SHALL open the article in a new browser tab so that the dialog stays open, and its accessible name SHALL say that it opens a new tab
 - AND cancelling SHALL change nothing and return focus to the row action
 - AND confirming SHALL send the access policy `public` with the reviewed service version and the confirmation, prevent a duplicate submission, refresh the row, and announce the result to assistive technology
 - AND the success message SHALL name the address and say that application-managed authentication is in effect, or, when the API reports the change as not yet applied, that it is being applied
 - AND a `409` stale-version response SHALL tell the user to refresh and SHALL NOT report success
+- AND any other failure, for example `403`, `404` `service_not_found`, `409` `inventory_unavailable` or `503`, SHALL show the reason and the recovery step in the dialog and SHALL NOT report success
+
+Source of the last clause: WEB-GLIS-33.09 and the `error-recovery` pattern
+that WEB-GLIS-33 names; the API returns these errors
+(`components/api-server/plugins/gateways/services.go`). Spec review of #1529,
+resolved gap 1.
 
 #### Scenario: WEB-GLIS-33.09 -- Restore HyperShell SSO
 
