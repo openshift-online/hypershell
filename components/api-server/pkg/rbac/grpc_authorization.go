@@ -67,6 +67,17 @@ func isReadMethodName(method string) bool {
 	return strings.HasPrefix(method, "Get") || strings.HasPrefix(method, "List") || strings.HasPrefix(method, "Watch")
 }
 
+// isGatewayImportWriteMethod reports the GatewayService methods the declarative
+// import reconciler calls. Every other GatewayService write is a control-plane
+// report held to the caller's own cluster.
+func isGatewayImportWriteMethod(method string) bool {
+	switch method {
+	case "CreateGateway", "UpdateGateway", "DeleteGateway":
+		return true
+	}
+	return false
+}
+
 func denied() error { return status.Error(codes.PermissionDenied, "forbidden") }
 
 // notFound hides whether a resource the caller may not read exists, like the
@@ -104,12 +115,15 @@ func authorizeControlPlaneGRPC(ctx context.Context, clusterID, fullMethod string
 		// the bootstrap-allowlist guard in the interceptor does not cover them; this
 		// registered-identity path is where their import writes are authorized.
 		//
-		// FinalizeGatewayDeletion is never a declarative-import write: it is the
-		// finalization-completion signal (GTW-DEL-10), authorized ONLY for an
-		// own-cluster tombstone. Excluding it keeps an import-marked context from
-		// routing it to the import-write path, which does not apply the tombstone or
-		// own-cluster check, so its authority cannot be widened beyond the spec.
-		if method != "FinalizeGatewayDeletion" && !isReadMethodName(method) && ImportRepositoryIDFromContext(ctx) != "" {
+		// Only CreateGateway, UpdateGateway, and DeleteGateway are declarative-import
+		// writes. The control plane's controller reports (FinalizeGatewayDeletion,
+		// SetGatewayVersion, the sandbox counts and events, SyncServices, and
+		// ReportServiceRouting) are never import writes: each is authorized ONLY for
+		// a gateway on the caller's own cluster (GTW-DEL-10, OSG-SVXT-01,
+		// SEC-RBAC-09). Keeping them off the import-write path, which does not apply
+		// the own-cluster or tombstone check, means an import-marked context cannot
+		// widen their authority to a foreign cluster's gateway.
+		if isGatewayImportWriteMethod(method) && ImportRepositoryIDFromContext(ctx) != "" {
 			return authorizeImportSpecWrite(ctx, imports, method)
 		}
 		switch method {
@@ -161,6 +175,18 @@ func authorizeControlPlaneGRPC(ctx context.Context, clusterID, fullMethod string
 			return requireNamespaceOnCluster(ctx, gateways, r.GetNamespace(), clusterID)
 		case "SetActiveSandboxCount":
 			r, ok := req.(*pb.SetActiveSandboxCountRequest)
+			if !ok {
+				return unexpectedRequest()
+			}
+			return requireNamespaceOnCluster(ctx, gateways, r.GetNamespace(), clusterID)
+		case "SyncServices":
+			r, ok := req.(*pb.SyncServicesRequest)
+			if !ok {
+				return unexpectedRequest()
+			}
+			return requireNamespaceOnCluster(ctx, gateways, r.GetNamespace(), clusterID)
+		case "ReportServiceRouting":
+			r, ok := req.(*pb.ReportServiceRoutingRequest)
 			if !ok {
 				return unexpectedRequest()
 			}
