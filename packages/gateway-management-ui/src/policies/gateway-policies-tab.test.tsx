@@ -473,4 +473,27 @@ describe("GatewayPoliciesTab", () => {
     expect(otherQuery).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("Couldn't load policies")).toBeNull();
   });
+
+  // Verifies: WEB-GLIS-07.05
+  it("keeps the load error on screen while Retry runs", async () => {
+    const user = userEvent.setup();
+    const read = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockReturnValue(new Promise<never>(() => undefined));
+    renderTab({ read });
+
+    await screen.findByText("Couldn't load policies");
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Couldn't load policies")).toBeTruthy();
+    const alert = screen
+      .getByText("Couldn't load policies")
+      .closest(".pf-v6-c-alert");
+    expect(alert?.querySelector("button")?.disabled).toBe(true);
+    expect(
+      screen.queryByRole("progressbar", { name: "Loading policies" }),
+    ).toBeNull();
+  });
 });

@@ -22,6 +22,11 @@ export type PlatformPolicyLoadStatus = "load-error" | "loading" | "not-found";
 export interface PlatformPolicyLoadStateProps {
   listHref: string;
   onNavigate: (href: string) => void;
+  /**
+   * A Retry refetch after a failure is in flight: the load error stays on
+   * screen with Retry disabled and showing progress (error-recovery).
+   */
+  isRetrying?: boolean;
   /** Refetches the policy. Offered only in the load error state. */
   onRetry: () => void;
   status: PlatformPolicyLoadStatus;
@@ -34,6 +39,7 @@ export interface PlatformPolicyLoadStateProps {
  * Retry; both failure states link back to the platform policies list.
  */
 export function PlatformPolicyLoadState({
+  isRetrying = false,
   listHref,
   onNavigate,
   onRetry,
@@ -55,7 +61,7 @@ export function PlatformPolicyLoadState({
       <EmptyState
         headingLevel="h1"
         titleText={intl.formatMessage(
-          isNotFound ? messages.notFoundTitle : messages.loadErrorTitle,
+          isNotFound ? messages.notFoundTitle : messages.policyLoadErrorTitle,
         )}
       >
         <EmptyStateBody>
@@ -66,7 +72,15 @@ export function PlatformPolicyLoadState({
         <EmptyStateFooter>
           <EmptyStateActions>
             {isNotFound ? null : (
-              <Button onClick={onRetry} variant="primary">
+              <Button
+                isDisabled={isRetrying}
+                onClick={onRetry}
+                spinnerAriaValueText={intl.formatMessage(
+                  gatewayMessages.retrying,
+                )}
+                variant="primary"
+                {...(isRetrying ? { isLoading: true } : {})}
+              >
                 {intl.formatMessage(gatewayMessages.retry)}
               </Button>
             )}

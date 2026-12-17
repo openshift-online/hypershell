@@ -1,5 +1,6 @@
 import {
   Alert,
+  AlertActionLink,
   Button,
   Card,
   CardBody,
@@ -66,6 +67,7 @@ import commandStyles from "../gateways/gateway-connection-steps.module.css";
 import { GatewayStatus } from "../gateways/gateway-status";
 import { messages as commonMessages } from "../messages";
 import { ResourceRefreshButton } from "../shared/resource-refresh-button";
+import { useRetry } from "../shared/use-retry";
 import { gatewayPoliciesMessages as messages } from "./gateway-policies-messages";
 import {
   gatewayEffectivePoliciesQueryKey,
@@ -956,6 +958,9 @@ export function GatewayPoliciesTab({
     retry: false,
     staleTime: gatewayEffectivePoliciesStaleMilliseconds,
   });
+  // A Retry refetch resets the query to pending; the alert stays on screen,
+  // with Retry in progress, until the request settles (error-recovery).
+  const policiesRetry = useRetry(() => policiesQuery.refetch());
 
   if (!isAvailable) {
     return (
@@ -990,16 +995,19 @@ export function GatewayPoliciesTab({
           <PoliciesHeading refresh={refresh} />
         </StackItem>
         <StackItem>
-          {policiesQuery.isError ? (
+          {policiesQuery.isError || policiesRetry.isRetrying ? (
             <Alert
               actionLinks={
-                <Button
-                  isInline
-                  onClick={() => void policiesQuery.refetch()}
-                  variant="link"
+                <AlertActionLink
+                  isDisabled={policiesRetry.isRetrying}
+                  onClick={policiesRetry.retry}
+                  spinnerAriaValueText={intl.formatMessage(
+                    commonMessages.retrying,
+                  )}
+                  {...(policiesRetry.isRetrying ? { isLoading: true } : {})}
                 >
                   {intl.formatMessage(commonMessages.retry)}
-                </Button>
+                </AlertActionLink>
               }
               isInline
               title={intl.formatMessage(messages.loadErrorTitle)}

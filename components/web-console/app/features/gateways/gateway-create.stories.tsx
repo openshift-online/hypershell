@@ -10,7 +10,7 @@ import {
   GatewayUiProvider,
 } from "@openshift-online/hypershell-gateway-management-ui";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
 const placementAvailability: GatewayPlacementAvailability = {
   placements: [
@@ -311,11 +311,15 @@ export const ValidationFailure: Story = {
 export const Submitting: Story = {
   render: () => <GatewayCreatePreview provision={pending} />,
   play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
     await enterGatewayName(canvasElement);
+    const submit = canvas.getByRole("button", { name: "Provision gateway" });
     await submitGateway(canvasElement);
-    await expect(
-      within(canvasElement).getByRole("button", { name: "Provision gateway" }),
-    ).toBeDisabled();
+    // The pending button adds its spinner to the accessible name, so the
+    // check keeps the element found before submit.
+    await waitFor(async () => {
+      await expect(submit).toBeDisabled();
+    });
   },
 };
 

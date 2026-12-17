@@ -5395,6 +5395,10 @@
     "defaultMessage": "Last updated",
     "description": "Term for when the policy last changed."
   },
+  "app.platformPolicies.detail.loadErrorTitle": {
+    "defaultMessage": "Couldn't load the policy",
+    "description": "Title when one platform policy could not be loaded on its detail or edit page."
+  },
   "app.platformPolicies.detail.loading": {
     "defaultMessage": "Loading policy",
     "description": "Accessible label while the policy loads on its detail or edit page."

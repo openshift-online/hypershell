@@ -168,6 +168,8 @@ export interface PlatformPolicyDetailPageProps {
   isError: boolean;
   isLoading: boolean;
   isNotFound: boolean;
+  /** A Retry refetch of the failed policy read is in flight. */
+  isRetrying?: boolean;
   isWriting: boolean;
   links: PlatformPolicyDetailLinks;
   onConfirmDialog: (dialog: PlatformPolicyDialog) => void;
@@ -985,6 +987,7 @@ export function PlatformPolicyDetailPage({
   isError,
   isLoading,
   isNotFound,
+  isRetrying = false,
   isWriting,
   links,
   onConfirmDialog,
@@ -1011,6 +1014,7 @@ export function PlatformPolicyDetailPage({
     }
     return (
       <PlatformPolicyLoadState
+        isRetrying={isRetrying}
         listHref={links.listHref}
         onNavigate={links.onNavigate}
         onRetry={onRetry}

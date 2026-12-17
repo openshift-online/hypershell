@@ -145,7 +145,7 @@ describe("edit platform policy route", () => {
     expect(
       await screen.findByRole("heading", {
         level: 1,
-        name: "Couldn't load platform policies",
+        name: "Couldn't load the policy",
       }),
     ).toBeTruthy();
     expect(
@@ -170,6 +170,33 @@ describe("edit platform policy route", () => {
     expect(operations.getPolicy).toHaveBeenCalledTimes(2);
   });
 
+  // Verifies: WEB-PADM-17.02
+  it("keeps the load error on screen while Retry runs", async () => {
+    const pending = new Promise<never>(() => undefined);
+    operations.getPolicy.mockRejectedValueOnce(
+      new PlatformPolicyOperationError("unavailable"),
+    );
+    operations.getPolicy.mockReturnValueOnce(pending);
+    renderRoute();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Retry" }));
+
+    expect(operations.getPolicy).toHaveBeenCalledTimes(2);
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Couldn't load the policy",
+      }),
+    ).toBeTruthy();
+    const retry = screen
+      .getAllByRole("button")
+      .find((button) => button.textContent.includes("Retry"));
+    expect(retry).toHaveProperty("disabled", true);
+    expect(
+      screen.queryByRole("progressbar", { name: "Loading policy" }),
+    ).toBeNull();
+  });
+
   // Verifies: WEB-PADM-17
   it("chooses the state from the failure kind, not the error text", async () => {
     operations.getPolicy.mockRejectedValue(
@@ -180,7 +207,7 @@ describe("edit platform policy route", () => {
     expect(
       await screen.findByRole("heading", {
         level: 1,
-        name: "Couldn't load platform policies",
+        name: "Couldn't load the policy",
       }),
     ).toBeTruthy();
     expect(screen.queryByText("Policy not found")).toBeNull();

@@ -1,3 +1,4 @@
+import { useRetry } from "@openshift-online/hypershell-gateway-management-ui";
 import type { ReactElement } from "react";
 import { useNavigate, useParams } from "react-router";
 
@@ -29,22 +30,25 @@ function EditPlatformPolicyContent({ policyId }: { policyId: string }) {
   });
 
   // The edit route shows the load states of the policy detail view
-  // (WEB-PADM-17); the typed failure kind selects Not found.
+  // (WEB-PADM-17); the typed failure kind selects Not found. A Retry refetch
+  // keeps the load error on screen until it settles (error-recovery).
   const { load } = editor;
+  const policyRetry = useRetry(() => load?.refetch() ?? Promise.resolve());
   if (load && (load.isPending || load.isError)) {
     let status: PlatformPolicyLoadStatus = "load-error";
-    if (load.isPending) {
+    if (load.isPending && !policyRetry.isRetrying) {
       status = "loading";
     } else if (load.isNotFound) {
       status = "not-found";
     }
     return (
       <PlatformPolicyLoadState
+        isRetrying={policyRetry.isRetrying}
         listHref={routePaths.adminPlatformPolicies}
         onNavigate={(href) => {
           void navigate(href);
         }}
-        onRetry={load.refetch}
+        onRetry={policyRetry.retry}
         status={status}
       />
     );

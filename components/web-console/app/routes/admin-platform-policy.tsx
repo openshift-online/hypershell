@@ -172,6 +172,9 @@ function PlatformPolicyRouteContent() {
   // Retry disabled until it settles (WEB-PADM-04.07).
   const gatewaysRetry = useRetry(() => gatewaysQuery.refetch());
   const findingsRetry = useRetry(() => findingsQuery.refetch());
+  // A Retry refetch of the failed policy read keeps the load error on screen
+  // until it settles (error-recovery).
+  const policyRetry = useRetry(() => policyQuery.refetch());
   const [dialog, setDialog] = useState<PlatformPolicyDialog>();
   const enforcing = dialog?.kind === "policy-mode" && dialog.to === "enforce";
   const policyImpactQuery = usePlatformPolicyImpact(policyId, enforcing);
@@ -241,12 +244,13 @@ function PlatformPolicyRouteContent() {
         total: gatewaysQuery.data?.total ?? 0,
       }}
       gatewaysState={gatewaysState}
-      isError={policyQuery.isError}
-      isLoading={policyQuery.isPending}
+      isError={policyQuery.isError || policyRetry.isRetrying}
+      isLoading={policyQuery.isPending && !policyRetry.isRetrying}
       isNotFound={
         policyQuery.isError &&
         platformPolicyFailureKind(policyQuery.error) === "not-found"
       }
+      isRetrying={policyRetry.isRetrying}
       isWriting={writes.isWriting}
       links={{
         editHref: platformPolicyEditPath,
@@ -282,9 +286,7 @@ function PlatformPolicyRouteContent() {
           urlStateNavigateOptions(reason),
         );
       }}
-      onRetry={() => {
-        void policyQuery.refetch();
-      }}
+      onRetry={policyRetry.retry}
       onTabChange={(tab) => {
         setSearchParams(
           (previous) =>

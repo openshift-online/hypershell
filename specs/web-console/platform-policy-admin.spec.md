@@ -711,7 +711,7 @@ the transport status or the error text:
 | --- | --- | --- |
 | Loading | The policy request has not settled | A spinner with a localized accessible label |
 | Not found | The policy request failed with kind `not-found` (`404`) | A not found state that says the policy may have been deleted, with no **Retry** and a link back to the platform policies list |
-| Load error | The policy request failed with any other kind | A load error state with a **Retry** action that refetches the policy and a link back to the platform policies list |
+| Load error | The policy request failed with any other kind | A load error state with a **Retry** action that refetches the policy, staying on screen with **Retry** disabled and showing progress until the refetch settles, and a link back to the platform policies list |
 
 The not found and load error states SHALL use the titles and bodies of the policy
 detail view's not found and load error states, so the two routes say the same thing.
@@ -731,5 +731,8 @@ The page SHALL NOT show the editor in these states. A user without
 - WHEN the page renders
 - THEN it SHALL show the load error state with an enabled **Retry** action
 - AND it SHALL show a link to the platform policies list
-- WHEN the admin activates **Retry** and the request succeeds
+- WHEN the admin activates **Retry**
+- THEN the load error state SHALL stay on screen, with **Retry** disabled and
+  showing progress, until the request settles (error-recovery)
+- WHEN the request succeeds
 - THEN the editor SHALL render with the policy values

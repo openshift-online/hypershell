@@ -476,7 +476,7 @@ describe("PlatformPolicyDetailPage", () => {
     expect(
       screen.getByRole("heading", {
         level: 1,
-        name: "Couldn't load platform policies",
+        name: "Couldn't load the policy",
       }),
     ).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -487,6 +487,24 @@ describe("PlatformPolicyDetailPage", () => {
     expect(props.links.onNavigate).toHaveBeenCalledWith(
       "/admin/platform-policies",
     );
+  });
+
+  // Verifies: WEB-PADM-17
+  it("keeps the load error with Retry disabled while Retry runs", () => {
+    renderPage({ isError: true, isRetrying: true, policy: undefined });
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Couldn't load the policy",
+      }),
+    ).toBeTruthy();
+    const retry = screen
+      .getAllByRole("button")
+      .find((button) => button.textContent.includes("Retry"));
+    expect(retry).toHaveProperty("disabled", true);
+    expect(
+      screen.queryByRole("progressbar", { name: "Loading policy" }),
+    ).toBeNull();
   });
 
   it("renders the not-found state without retry", () => {

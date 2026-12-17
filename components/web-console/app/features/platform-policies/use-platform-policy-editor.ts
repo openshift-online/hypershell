@@ -168,9 +168,7 @@ export function usePlatformPolicyEditor({
             !policyQuery.data &&
             platformPolicyFailureKind(policyQuery.error) === "not-found",
           isPending: policyQuery.isPending,
-          refetch: () => {
-            void policyQuery.refetch();
-          },
+          refetch: () => policyQuery.refetch(),
         }
       : undefined,
     view: {

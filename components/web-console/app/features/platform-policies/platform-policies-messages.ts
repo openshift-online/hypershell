@@ -847,6 +847,12 @@ export const platformPoliciesMessages = defineMessages({
     description:
       "Accessible label while the policy loads on its detail or edit page.",
   },
+  policyLoadErrorTitle: {
+    id: "app.platformPolicies.detail.loadErrorTitle",
+    defaultMessage: "Couldn't load the policy",
+    description:
+      "Title when one platform policy could not be loaded on its detail or edit page.",
+  },
   notFoundTitle: {
     id: "app.platformPolicies.detail.notFoundTitle",
     defaultMessage: "Policy not found",
