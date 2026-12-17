@@ -817,9 +817,7 @@ describe("AccessPage", () => {
     const confirm = within(dialog).getByRole("button", {
       name: "Grant access",
     });
-    const label = dialog.querySelector(
-      'label[for="gateway-access-directory"]',
-    );
+    const label = dialog.querySelector('label[for="gateway-access-directory"]');
     // The required marker of the form group label.
     expect(label?.textContent).toContain("*");
     expect(picker.getAttribute("aria-required")).toBe("true");

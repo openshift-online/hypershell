@@ -1494,10 +1494,7 @@ export const UserAccessTabLoadError: Story = {
 export const ServiceAccountsTabLoading: Story = {
   args: { activeTab: "service-accounts", tabLoadState: "loading" },
   name: "Gateway service accounts tab loading",
-  play: expectTabLoading(
-    "Gateway service accounts",
-    "Loading service account",
-  ),
+  play: expectTabLoading("Gateway service accounts", "Loading service account"),
 };
 
 export const ServiceAccountsTabLoadError: Story = {
