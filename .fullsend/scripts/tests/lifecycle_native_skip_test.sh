@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as directory:
         'openshell': 'echo "openshell $*" >> "$MOCK_CALLS"\ncase "$*" in *"sandbox create"*) exit 97;; esac\necho "{}"\n',
         'gh': ('echo "gh $*" >> "$MOCK_CALLS"\n'
                'case "$*" in *issues/1/labels*) if [ "${MOCK_AUTHORIZED:-0}" = 1 ]; then printf "agent/allowed\\nagent/scope/test\\nagent/reviewable-code\\n"; fi;; '
-               '*pulls/5*) echo abc1234;; esac\n'),
+               '*pulls/5/files*) echo "[[]]";; *pulls/5*) echo abc1234;; esac\n'),
     }.items():
         stub = path/'bin'/name
         stub.write_text('#!/bin/sh\n'+body)
