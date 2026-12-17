@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -162,5 +163,24 @@ func TestDiagnosticPathComponentIsFilesystemSafe(t *testing.T) {
 	}
 	if got := diagnosticPathComponent(""); got != "setup-failure" {
 		t.Fatalf("empty diagnosticPathComponent = %q", got)
+	}
+}
+
+func TestPreviousTerminationDoesNotExposeWorkloadOutput(t *testing.T) {
+	last := &corev1.ContainerStateTerminated{
+		ExitCode: 137, Signal: 9, Reason: "OOMKilled", Message: "private output", ContainerID: "private container",
+		StartedAt: metav1.NewTime(time.Unix(1, 0)), FinishedAt: metav1.NewTime(time.Unix(22, 0)),
+	}
+	pod := &corev1.Pod{Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{
+		{Name: "controller", RestartCount: 3, State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}, LastTerminationState: corev1.ContainerState{Terminated: last}},
+		{Name: "sibling", Ready: true},
+	}}}
+	var out strings.Builder
+	writePodDescription(&out, pod)
+	if strings.Contains(out.String(), "private") {
+		t.Fatal("previous termination included workload data")
+	}
+	if strings.Count(out.String(), "previous termination") != 1 || !strings.Contains(out.String(), `previous termination reason="OOMKilled" exit=137 signal=9 started=1970-01-01T00:00:01Z finished=1970-01-01T00:00:22Z`) {
+		t.Fatal("missing safe previous termination details")
 	}
 }
