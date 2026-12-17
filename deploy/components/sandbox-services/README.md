@@ -156,8 +156,29 @@ listeners:
 
 ## Authorization listener (OSG-SVCX-24)
 
-The application Gateway's Envoy calls the controller over gRPC for every
-request on the application listener. `authz.yaml` ships what that path needs:
+After verifier qualification and retirement of both port-forward paths,
+GitOps can set `HYPERSHELL_APPS_LOCAL_AUTHORIZATION=true` for one installation
+in enforcement mode. Envoy sends both authorization and stream checks to
+`127.0.0.1:9446` in its own pod. The verifier authenticates the exact Envoy
+client certificate for that installation. The controller sends replacement
+policies over the verifier connection on port 9444. Updates contain no keys.
+They normally refresh every 1.2 to 1.6 seconds. An expired policy stops new
+requests and existing streams within five seconds, even during a controller
+outage. A shorter access or identity deadline still applies.
+
+Before switching, verify hybrid TLS to the issuer signing keys and gateway
+OAuth2 Proxy from each verifier pod. Check the active Envoy clusters, both
+filters and SDS trust. During rollout either endpoint can reject requests
+until configuration and trust converge. Verify public and protected requests,
+a real browser redirect, identity and credential filtering, cross-installation
+denial and WebSocket revocation. During steady traffic confirm zero controller
+authorization calls and no increase in Kubernetes reads with request count.
+Withhold updates on an isolated replica and verify expiry and recovery. Roll
+back through GitOps by disabling local authorization and verifying the original
+filters and trust on every replica. Keep verifier enforcement enabled.
+
+With local authorization off, the application Gateway calls the controller
+over gRPC for each request. `authz.yaml` supplies the following resources.
 
 * The Service `hypershell-service-authz` sends port 19001 to the controller
   pod.

@@ -24,6 +24,7 @@ var ErrInterrupted = errors.New("application verifier transport interrupted")
 // EnvoyScope comes from the verifier's installation policy, never a caller's
 // choice of destination, resource or domain.
 type EnvoyScope struct {
+	LocalAuthorization                        bool
 	SystemNamespace, GatewayNamespace, Domain string
 }
 
@@ -446,7 +447,14 @@ func (s *envoySnapshot) add(obj map[string]any) error {
 	if name == authz {
 		s.authorizationClusters++
 		ping := nested(obj, "typed_extension_protocol_options", upstreamHTTPOptions, "explicit_http_config", "http2_protocol_options", "connection_keepalive")
-		s.checked = hybridSocket(obj) && nested(ping, "interval") == "4s" && nested(ping, "timeout") == "3s" && trustedSocket(obj, fqdn(authzService, cfg.SystemNamespace), "kubernetes://"+authzCASecret(cfg), true) && presentsClientCertificate(obj, cfg)
+		peer := fqdn(authzService, cfg.SystemNamespace)
+		if cfg.LocalAuthorization {
+			if !localAuthorizationEndpoint(obj, authz) {
+				return nil
+			}
+			peer = LocalAuthorizationDNS
+		}
+		s.checked = hybridSocket(obj) && nested(ping, "interval") == "4s" && nested(ping, "timeout") == "3s" && trustedSocket(obj, peer, "kubernetes://"+authzCASecret(cfg), true) && presentsClientCertificate(obj, cfg)
 		return nil
 	}
 	ns, label, ok := upstream(name)
@@ -492,4 +500,38 @@ func (s *envoySnapshot) evidence() (EnvoyEvidence, error) {
 		return EnvoyEvidence{}, err
 	}
 	return e, nil
+}
+
+const (
+	LocalAuthorizationDNS  = verifierDNS
+	LocalAuthorizationPort = 9446
+)
+
+// STATIC is the protobuf default and can be absent from the admin dump.
+// Check the entire assignment so extra localities, fallback addresses and
+// endpoint overrides cannot silently route authorization off the replica.
+func localAuthorizationEndpoint(obj map[string]any, name string) bool {
+	if kind := obj["type"]; kind != nil && kind != "STATIC" {
+		return false
+	}
+	for _, k := range []string{"cluster_type", "eds_cluster_config", "transport_socket_matches", "upstream_config"} {
+		if _, ok := obj[k]; ok {
+			return false
+		}
+	}
+	socket := map[string]any{"address": "127.0.0.1", "port_value": float64(LocalAuthorizationPort)}
+	assignment := obj["load_assignment"]
+	endpoint := only(only(assignment, "endpoints"), "lb_endpoints")
+	if nested(endpoint, "endpoint", "address", "socket_address", "protocol") == "TCP" {
+		socket["protocol"] = "TCP"
+	}
+	expected := map[string]any{
+		"cluster_name": name,
+		"endpoints": []any{map[string]any{
+			"lb_endpoints": []any{map[string]any{
+				"endpoint": map[string]any{"address": map[string]any{"socket_address": socket}},
+			}},
+		}},
+	}
+	return reflect.DeepEqual(assignment, expected)
 }

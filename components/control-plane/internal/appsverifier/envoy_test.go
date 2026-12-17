@@ -253,3 +253,46 @@ func TestIncompleteRouteConfigurationCannotProveWithdrawal(t *testing.T) {
 		})
 	}
 }
+
+// Verifies: OSG-SVCX-24.02, OSG-SVCX-25.06
+func TestLocalAuthorizationActiveConfig(t *testing.T) {
+	scope := EnvoyScope{LocalAuthorization: true, SystemNamespace: "hyp0", GatewayNamespace: "openshift-ingress", Domain: "apps.invalid"}
+	dump, err := os.ReadFile("testdata/active.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e, err := parseEnvoyDump(dump, scope); err != nil || e.Client {
+		t.Fatal("legacy cluster must not prove local authorization")
+	}
+	local := strings.ReplaceAll(string(dump), "hypershell-service-authz.hyp0.svc.cluster.local", LocalAuthorizationDNS)
+	const cluster = `"name": "hypershell-service-authz.hyp0",`
+	const endpoint = `{"endpoint":{"address":{"socket_address":{"address":"127.0.0.1","port_value":9446}}}}`
+	local = strings.Replace(local, cluster, cluster+`
+ "type":"STATIC",
+ "load_assignment":{"cluster_name":"hypershell-service-authz.hyp0","endpoints":[{"lb_endpoints":[`+endpoint+`]}]},`, 1)
+	for _, tc := range []struct {
+		from, to string
+		valid    bool
+	}{
+		{"", "", true},
+		{`"type":"STATIC",`, "", true},
+		{`"port_value":9446`, `"protocol":"TCP","port_value":9446`, true},
+		{"STATIC", "STRICT_DNS", false},
+		{"127.0.0.1", "10.2.3.4", false},
+		{"9446", "19001", false},
+		{endpoint, endpoint + "," + endpoint, false},
+		{`"endpoint":{`, `"endpoint":{"additional_addresses":[{}],`, false},
+		{cluster, cluster + `"transport_socket_matches":[{}],`, false},
+		{LocalAuthorizationDNS, "elsewhere.invalid", false},
+		{"envoy.filters.http.ext_authz", "missing", false},
+		{"envoy.filters.http.ext_proc", "missing", false},
+		{"X25519MLKEM768", "X25519", false},
+		{"hsapp-hyp0-client", "other", false},
+		{"hsapp-hyp0-cacert", "other", false},
+	} {
+		e, err := parseEnvoyDump([]byte(strings.Replace(local, tc.from, tc.to, 1)), scope)
+		if err != nil || e.Client != tc.valid {
+			t.Errorf("change %q to %q client=%t err=%v", tc.from, tc.to, e.Client, err)
+		}
+	}
+}
