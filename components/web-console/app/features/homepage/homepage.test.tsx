@@ -6,6 +6,8 @@ import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
 import { externalLinkUrls } from "@openshift-online/hypershell-gateway-management-ui";
+import { chartStatusColor } from "@openshift-online/hypershell-gateway-management-ui/status";
+import type * as OperationalDashboardUi from "@openshift-online/hypershell-operational-dashboard-ui";
 
 import type {
   HomepagePlatformOverview,
@@ -27,6 +29,26 @@ vi.mock("./use-homepage", () => ({
 vi.mock("../shell/use-session", () => ({
   useSession: vi.fn(),
 }));
+
+const statusDonutChartProps = vi.hoisted(
+  () => [] as OperationalDashboardUi.StatusDonutChartProps[],
+);
+
+// Pass-through spy: the real shared chart renders, and the test reads the
+// props the homepage gives it (WEB-HOME-07.05).
+vi.mock(
+  "@openshift-online/hypershell-operational-dashboard-ui",
+  async (importOriginal) => {
+    const actual = await importOriginal<typeof OperationalDashboardUi>();
+    function SpyStatusDonutChart(
+      props: OperationalDashboardUi.StatusDonutChartProps,
+    ) {
+      statusDonutChartProps.push(props);
+      return <actual.StatusDonutChart {...props} />;
+    }
+    return { ...actual, StatusDonutChart: SpyStatusDonutChart };
+  },
+);
 
 const summary: HomepageSummary = {
   quickCreate: {
@@ -144,6 +166,67 @@ function attentionEntry(name: string): HTMLElement {
 
 function statusIconClass(element: HTMLElement): string | null | undefined {
   return element.querySelector(".pf-v6-c-icon__content")?.getAttribute("class");
+}
+
+type GatewayHealthTone = "danger" | "success" | "unknown" | "warning";
+
+const STATUS_TONE_CLASSES = ["pf-m-danger", "pf-m-success", "pf-m-warning"];
+
+function gatewayHealthCard(): HTMLElement {
+  const card = screen
+    .getByRole("heading", { level: 2, name: "Gateway health" })
+    .closest(".pf-v6-c-card");
+  if (!(card instanceof HTMLElement)) {
+    throw new Error("No Gateway health card");
+  }
+  return card;
+}
+
+/** WEB-HOME-06: the header icon, alert, and progress bar share one tone. */
+function expectGatewayHealthTone(tone: GatewayHealthTone) {
+  const card = gatewayHealthCard();
+  const header = card.querySelector(".pf-v6-c-card__header");
+  const alert = card.querySelector(".pf-v6-c-alert");
+  const progress = card.querySelector(".pf-v6-c-progress");
+  if (
+    !(header instanceof HTMLElement) ||
+    !(alert instanceof HTMLElement) ||
+    !(progress instanceof HTMLElement)
+  ) {
+    throw new Error("The Gateway health header, alert, and progress render");
+  }
+  expect(header.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+
+  const headerIcon = statusIconClass(header) ?? "";
+  const alertClass = alert.getAttribute("class") ?? "";
+  const progressClass = progress.getAttribute("class") ?? "";
+  if (tone === "unknown") {
+    expect(header.querySelector("path")?.getAttribute("d")).toBe(
+      iconPath(<UnknownIcon />),
+    );
+    expect(alertClass).toContain("pf-m-custom");
+    expect(
+      alert.querySelector(".pf-v6-c-alert__icon path")?.getAttribute("d"),
+    ).toBe(iconPath(<UnknownIcon />));
+    for (const toneClass of STATUS_TONE_CLASSES) {
+      expect(headerIcon).not.toContain(toneClass);
+      expect(alertClass).not.toContain(toneClass);
+      expect(progressClass).not.toContain(toneClass);
+    }
+    return;
+  }
+  expect(headerIcon).toContain(`pf-m-${tone}`);
+  expect(alertClass).toContain(`pf-m-${tone}`);
+  expect(progressClass).toContain(`pf-m-${tone}`);
+}
+
+function attentionGateway(status: string, index: number) {
+  return {
+    gatewayId: `gateway-${String(index)}`,
+    name: `${status.toLowerCase()}-gateway-${String(index)}`,
+    reason: `Gateway is ${status.toLowerCase()}`,
+    status,
+  };
 }
 
 function expectPageHeader(container: HTMLElement) {
@@ -340,9 +423,55 @@ describe("HomepagePageSurface", () => {
     expect(screen.queryByText("Running:0")).toBeNull();
     expect(screen.queryByText("active:0")).toBeNull();
     expect(screen.queryByText("expiring:0")).toBeNull();
+    expect(screen.getByText("0 gateways")).toBeTruthy();
+    expect(screen.getByText("0 active sandboxes")).toBeTruthy();
     expect(
-      container.querySelectorAll("div[style*='width: 300px']").length,
-    ).toBe(2);
+      container.querySelector(".hypershell-dashboard-status-donut-chart"),
+    ).toBeNull();
+    expect(container.querySelector("svg[role='img']")).toBeNull();
+  });
+
+  // Verifies: WEB-HOME-07.05
+  it("draws both donuts with the shared chart and status colors", () => {
+    statusDonutChartProps.length = 0;
+    renderSurface({
+      platformOverview: {
+        ...overview,
+        gatewayStatuses: {
+          available: true,
+          counts: { Degraded: 1, Failed: 2, Provisioning: 5, Running: 35 },
+          total: 43,
+        },
+      },
+    });
+
+    const [gateways, sandboxes] = statusDonutChartProps.slice(-2);
+    if (gateways === undefined || sandboxes === undefined) {
+      throw new Error("Both donuts render through StatusDonutChart");
+    }
+    expect(gateways.size).toBe("compact");
+    expect(gateways.ariaTitle).toBe("Gateways");
+    expect(gateways.ariaDesc).toBe("Gateway count by status");
+    expect(gateways.title).toBe("43");
+    expect(gateways.colorScale).toEqual([
+      chartStatusColor("warning"),
+      chartStatusColor("danger"),
+      chartStatusColor("pending"),
+      chartStatusColor("success"),
+    ]);
+    expect(sandboxes.size).toBe("compact");
+    expect(sandboxes.ariaTitle).toBe("Active sandboxes");
+    expect(sandboxes.ariaDesc).toBe("Active sandbox count by status");
+    expect(sandboxes.title).toBe("128");
+    expect(sandboxes.colorScale).toEqual([
+      chartStatusColor("success"),
+      chartStatusColor("warning"),
+      chartStatusColor("pending"),
+      chartStatusColor("danger"),
+    ]);
+    for (const color of [...gateways.colorScale, ...sandboxes.colorScale]) {
+      expect(color).not.toMatch(/#[0-9a-f]{3,8}/i);
+    }
   });
 
   // Verifies: WEB-HOME-06.05
@@ -511,5 +640,116 @@ describe("HomepagePageSurface", () => {
     renderSurface({ summaryIsLoading: true });
 
     expect(screen.getByLabelText("Loading gateway health")).toBeTruthy();
+    const header = gatewayHealthCard().querySelector(".pf-v6-c-card__header");
+    expect(header?.querySelector("path")?.getAttribute("d")).toBe(
+      iconPath(<UnknownIcon />),
+    );
+  });
+
+  // Verifies: WEB-HOME-06.02
+  it("uses the success tone when all gateways are healthy", () => {
+    renderSurface({
+      summaryValue: {
+        gatewayHealth: {
+          attention: [],
+          attentionCount: 0,
+          healthy: 5,
+          total: 5,
+        },
+      },
+    });
+
+    expect(screen.getByText("All 5 gateways are healthy")).toBeTruthy();
+    expectGatewayHealthTone("success");
+    expect(gatewayHealthCard().querySelector("li")).toBeNull();
+  });
+
+  // Verifies: WEB-HOME-06.03
+  it("shows the unknown header icon when the summary is unavailable", () => {
+    renderSurface({
+      summaryValue: { gatewayHealth: { available: false } },
+    });
+
+    const header = gatewayHealthCard().querySelector(".pf-v6-c-card__header");
+    expect(header?.querySelector("path")?.getAttribute("d")).toBe(
+      iconPath(<UnknownIcon />),
+    );
+  });
+
+  // Verifies: WEB-HOME-06.06
+  it("uses the warning tone for degraded-only attention", () => {
+    renderSurface({
+      summaryValue: {
+        gatewayHealth: {
+          attention: [
+            attentionGateway("Degraded", 1),
+            attentionGateway("Degraded", 2),
+          ],
+          attentionCount: 2,
+          healthy: 3,
+          total: 5,
+        },
+      },
+    });
+
+    expect(screen.getByText("2 gateways need attention")).toBeTruthy();
+    expectGatewayHealthTone("warning");
+  });
+
+  // Verifies: WEB-HOME-06.07
+  it("lets a failed gateway take precedence over a degraded one", () => {
+    renderSurface({
+      summaryValue: {
+        gatewayHealth: {
+          attention: [
+            attentionGateway("Degraded", 1),
+            attentionGateway("Failed", 2),
+          ],
+          attentionCount: 2,
+          healthy: 3,
+          total: 5,
+        },
+      },
+    });
+
+    expectGatewayHealthTone("danger");
+  });
+
+  // Verifies: WEB-HOME-06.08
+  it("uses the unknown tone for fewer healthy gateways and no entries", () => {
+    renderSurface({
+      summaryValue: {
+        gatewayHealth: {
+          attention: [],
+          attentionCount: 0,
+          healthy: 3,
+          total: 5,
+        },
+      },
+    });
+
+    expect(screen.getByText("3 of 5 gateways are healthy")).toBeTruthy();
+    expect(screen.queryByText(/All .* gateways are healthy/)).toBeNull();
+    expectGatewayHealthTone("unknown");
+  });
+
+  // Verifies: WEB-HOME-06.09
+  it("uses the unknown tone for in-progress or unrecognized attention", () => {
+    renderSurface({
+      summaryValue: {
+        gatewayHealth: {
+          attention: [
+            attentionGateway("Provisioning", 1),
+            attentionGateway("Initializing", 2),
+          ],
+          attentionCount: 2,
+          healthy: 3,
+          total: 5,
+        },
+      },
+    });
+
+    expect(screen.getByText("2 gateways need attention")).toBeTruthy();
+    expectGatewayHealthTone("unknown");
   });
 });

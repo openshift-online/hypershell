@@ -7,3 +7,23 @@
     --pf-t--global--spacer--action--horizontal--plain--default
   );
 }
+
+/*
+ * WEB-HOME-06: PatternFly has no unknown alert variant, so the unknown Gateway
+ * health tone uses the custom variant with neutral border, icon and title
+ * colors. Verify in light and dark mode.
+ */
+.unknownStatusAlert:global(.pf-v6-c-alert) {
+  --pf-v6-c-alert--m-custom--BorderColor: var(
+    --pf-t--global--border--color--default
+  );
+  --pf-v6-c-alert--m-custom--BorderTopColor: var(
+    --pf-t--global--border--color--default
+  );
+  --pf-v6-c-alert--m-custom__icon--Color: var(
+    --pf-t--global--icon--color--subtle
+  );
+  --pf-v6-c-alert--m-custom__title--Color: var(
+    --pf-t--global--text--color--regular
+  );
+}

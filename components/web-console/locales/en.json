@@ -4547,6 +4547,10 @@
     "defaultMessage": "Loading gateway health",
     "description": "Visible and accessible loading text in the gateway health card."
   },
+  "app.homepage.gatewayHealth.partiallyHealthy": {
+    "defaultMessage": "{healthy} of {total, plural, one {# gateway is} other {# gateways are}} healthy",
+    "description": "Alert title when some gateways are not healthy and no gateway is listed as needing attention, so the health is unknown."
+  },
   "app.homepage.gatewayHealth.progress": {
     "defaultMessage": "{healthy} of {total} gateways healthy",
     "description": "Progress label for healthy gateway count."
@@ -4603,6 +4607,14 @@
     "defaultMessage": "Gateways",
     "description": "Title of the gateway status donut chart."
   },
+  "app.homepage.platformOverview.gatewaysDescription": {
+    "defaultMessage": "Gateway count by status",
+    "description": "Accessible description of the gateway status donut chart."
+  },
+  "app.homepage.platformOverview.gatewaysEmpty": {
+    "defaultMessage": "{count, plural, one {# gateway} other {# gateways}}",
+    "description": "Text shown instead of the gateway status donut chart when there are no gateways."
+  },
   "app.homepage.platformOverview.gatewaysSubTitle": {
     "defaultMessage": "gateways",
     "description": "Center subtitle for the gateway status donut chart."
@@ -4614,6 +4626,14 @@
   "app.homepage.platformOverview.sandboxes": {
     "defaultMessage": "Active sandboxes",
     "description": "Title of the active sandbox status donut chart."
+  },
+  "app.homepage.platformOverview.sandboxesDescription": {
+    "defaultMessage": "Active sandbox count by status",
+    "description": "Accessible description of the active sandbox status donut chart."
+  },
+  "app.homepage.platformOverview.sandboxesEmpty": {
+    "defaultMessage": "{count, plural, one {# active sandbox} other {# active sandboxes}}",
+    "description": "Text shown instead of the active sandbox status donut chart when there are no active sandboxes."
   },
   "app.homepage.platformOverview.sandboxesSubTitle": {
     "defaultMessage": "sandboxes",
