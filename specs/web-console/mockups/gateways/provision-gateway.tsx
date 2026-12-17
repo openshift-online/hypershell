@@ -22,8 +22,6 @@ import {
   HelperTextItem,
   Label,
   LabelGroup,
-  List,
-  ListItem,
   PageSection,
   Radio,
   Skeleton,
@@ -75,13 +73,10 @@ type ChoiceOption = {
   value: string;
 };
 
-function focusField(id: string) {
-  document.getElementById(id)?.focus();
-}
-
 /*
  * One radio group. A disabled choice shows its reason as visible text below
- * the choice and references it as the choice's accessible description
+ * the choice and references it as the choice's accessible description, and
+ * each radio also references the group's required-field error
  * (WEB-PLC-04.08, WEB-PLC-10).
  */
 function ChoiceQuestion({
@@ -102,7 +97,6 @@ function ChoiceQuestion({
   const errorId = `${id}-error`;
   return (
     <FormGroup
-      aria-describedby={error ? errorId : undefined}
       fieldId={id}
       isRequired
       isStack
@@ -111,9 +105,15 @@ function ChoiceQuestion({
     >
       {options.map((option) => {
         const reasonId = `${id}-${option.value}-reason`;
+        const describedBy = [
+          option.disabledReason ? reasonId : undefined,
+          error ? errorId : undefined,
+        ]
+          .filter((describedById) => describedById !== undefined)
+          .join(" ");
         return (
           <Radio
-            aria-describedby={option.disabledReason ? reasonId : undefined}
+            aria-describedby={describedBy === "" ? undefined : describedBy}
             description={
               option.disabledReason ? (
                 <span id={reasonId}>{option.disabledReason}</span>
@@ -284,7 +284,6 @@ export function ProvisionGatewayForm({
       ? undefined
       : "ibm",
   );
-  const [showErrors, setShowErrors] = useState(state === "validation-failure");
   const [isSubmitting, setIsSubmitting] = useState(state === "submitting");
   const [apiFailure, setApiFailure] = useState<ApiFailure | undefined>(
     state === "api-failure"
@@ -298,27 +297,22 @@ export function ProvisionGatewayForm({
   const isVpn = network === "yes";
   const isPlacementLoaded = availability === "loaded";
   const nameError = name.trim() === "" ? requiredFieldError : undefined;
+  const networkError =
+    !localDevelopmentOnly && availability !== "loading" && network === undefined
+      ? requiredFieldError
+      : undefined;
   const providerError =
     !localDevelopmentOnly && isPlacementLoaded && provider === undefined
       ? requiredFieldError
       : undefined;
-  // Invalid fields in form order; each entry links to the field to fix.
-  const invalidFields = [
-    ...(nameError
-      ? [{ error: nameError, focusId: nameFieldId, label: "Gateway name" }]
-      : []),
-    ...(providerError
-      ? [
-          {
-            error: providerError,
-            focusId: `${providerFieldId}-${isVpn ? "aws" : "ibm"}`,
-            label: "Cloud provider",
-          },
-        ]
-      : []),
-  ];
-  const visibleErrors = showErrors ? invalidFields : [];
-  const showNameError = showErrors && nameError !== undefined;
+  // WEB-PLC-06: Provision gateway stays disabled while a required value is
+  // missing or the create was denied; each missing field says why.
+  const isIncomplete =
+    nameError !== undefined ||
+    (!localDevelopmentOnly &&
+      (network === undefined || provider === undefined));
+  const isSubmitDisabled =
+    isSubmitting || isIncomplete || apiFailure === "denied";
   const recommendation =
     isPlacementLoaded && !localDevelopmentOnly && provider !== undefined
       ? {
@@ -344,6 +338,7 @@ export function ProvisionGatewayForm({
   const cloudPlacement = (
     <>
       <ChoiceQuestion
+        error={networkError}
         id={networkFieldId}
         label="Does the gateway need to reach GitLab or other internal Red Hat services?"
         onChange={(value) => {
@@ -375,7 +370,7 @@ export function ProvisionGatewayForm({
         value={network}
       />
       <ChoiceQuestion
-        error={showErrors ? providerError : undefined}
+        error={providerError}
         id={providerFieldId}
         label="Cloud provider"
         onChange={(value) => setProvider(value === "aws" ? "aws" : "ibm")}
@@ -433,47 +428,11 @@ export function ProvisionGatewayForm({
           noValidate
           onSubmit={(event) => {
             event.preventDefault();
+            if (isSubmitDisabled) return;
             setApiFailure(undefined);
-            setShowErrors(true);
-            const firstInvalid = invalidFields.at(0);
-            if (firstInvalid) {
-              focusField(firstInvalid.focusId);
-              return;
-            }
             setIsSubmitting(true);
           }}
         >
-          {visibleErrors.length > 0 ? (
-            <Alert
-              isInline
-              role="alert"
-              title={
-                visibleErrors.length === 1
-                  ? "Fix 1 field before you continue"
-                  : `Fix ${String(visibleErrors.length)} fields before you continue`
-              }
-              variant="danger"
-            >
-              <List>
-                {visibleErrors.map((field) => (
-                  <ListItem key={field.focusId}>
-                    <Button
-                      component="a"
-                      href={`#${field.focusId}`}
-                      isInline
-                      onClick={(event) => {
-                        event.preventDefault();
-                        focusField(field.focusId);
-                      }}
-                      variant="link"
-                    >
-                      {field.label}: {field.error}
-                    </Button>
-                  </ListItem>
-                ))}
-              </List>
-            </Alert>
-          ) : null}
           {apiFailure === "generic" ? (
             <Alert
               isInline
@@ -497,17 +456,15 @@ export function ProvisionGatewayForm({
           ) : null}
           <FormGroup fieldId={nameFieldId} isRequired label="Gateway name">
             <TextInput
-              aria-describedby={
-                showNameError ? `${nameFieldId}-error` : undefined
-              }
+              aria-describedby={nameError ? `${nameFieldId}-error` : undefined}
               id={nameFieldId}
               isDisabled={isSubmitting}
               isRequired
               onChange={(_event, value) => setName(value)}
-              validated={showNameError ? "error" : "default"}
+              validated={nameError ? "error" : "default"}
               value={name}
             />
-            {showNameError ? (
+            {nameError ? (
               <FormHelperText>
                 <HelperText>
                   <HelperTextItem id={`${nameFieldId}-error`} variant="error">
@@ -557,7 +514,7 @@ export function ProvisionGatewayForm({
           ) : null}
           <ActionGroup>
             <Button
-              isDisabled={isSubmitting}
+              isDisabled={isSubmitDisabled}
               isLoading={isSubmitting}
               spinnerAriaValueText={
                 isSubmitting ? "Provisioning gateway" : undefined

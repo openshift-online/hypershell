@@ -4887,14 +4887,6 @@
     "defaultMessage": "Gateway not provisioned",
     "description": "Title shown when gateway provisioning fails."
   },
-  "app.page.gatewayProvision.errorSummary.entry": {
-    "defaultMessage": "{field}: {error}",
-    "description": "One entry of the gateway provision form error summary: the field name and its error. The entry links to the field."
-  },
-  "app.page.gatewayProvision.errorSummary.title": {
-    "defaultMessage": "{count, plural, one {Fix # field} other {Fix # fields}} before you continue",
-    "description": "Title of the danger alert that lists the invalid fields of the gateway provision form."
-  },
   "app.page.gatewayProvision.gatewaySetFeatures": {
     "defaultMessage": "Gateway set features",
     "description": "Accessible label for recommendation card feature labels."
@@ -4970,10 +4962,6 @@
   "app.page.gatewayProvision.networkAccess": {
     "defaultMessage": "Network access",
     "description": "Network exposure mode for a gateway."
-  },
-  "app.page.gatewayProvision.networkField": {
-    "defaultMessage": "Network access",
-    "description": "Short name of the internal services network question, used in the form error summary."
   },
   "app.page.gatewayProvision.noEligibleCluster": {
     "defaultMessage": "no eligible managed cluster is connected.",

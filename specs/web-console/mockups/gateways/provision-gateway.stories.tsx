@@ -20,8 +20,9 @@ export const LocalDevelopmentOnly: Story = {
 };
 
 // Availability loading: skeleton placeholders take the place and shape of
-// the placement choices, with no spinner. The gateway name field and the
-// actions stay usable (WEB-PLC-04.06).
+// the placement choices, with no spinner. The gateway name field stays
+// usable, and Provision gateway stays disabled until a placement can be
+// chosen (WEB-PLC-04, WEB-PLC-06).
 export const AvailabilityLoading: Story = {
   args: { state: "availability-loading" },
 };
@@ -33,9 +34,9 @@ export const AvailabilityError: Story = {
   args: { state: "availability-error" },
 };
 
-// Validation failure: an inline danger alert at the top of the form lists
-// each invalid field as a link to it, and each field shows its error. The
-// summary updates as fields are corrected (WEB-PLC-06.03).
+// Validation failure: each missing required field shows its reason in visible
+// helper text, and Provision gateway stays disabled until the fields are
+// complete (WEB-PLC-06.03).
 export const ValidationFailure: Story = {
   args: { state: "validation-failure" },
 };

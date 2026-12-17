@@ -126,7 +126,7 @@ The form SHALL obtain placement availability from current managed-cluster capabi
 
 The form SHALL disable a provider for the selected network when no eligible cluster matches that pair. When neither provider is available for a network, the form SHALL disable that network choice. Each disabled choice SHALL show the reason it is unavailable as visible helper text next to the choice, associated with the choice for assistive technology (WEB-PLC-10). The reason SHALL NOT be available only in a hover tooltip or only as visually hidden text (`patterns/placement-choice.md`: disabled choices expose the reason both visually and to assistive technology).
 
-While placement availability loads, the form SHALL render PatternFly `Skeleton` placeholders in the place and approximate shape of the placement choices, not a spinner and not disabled choices. The placeholders SHALL keep the space that the loaded choices take, so the layout does not shift when the data arrives, and SHALL carry a localized screen-reader label that says placement availability is loading. The gateway name field and the page actions SHALL stay usable while availability loads.
+While placement availability loads, the form SHALL render PatternFly `Skeleton` placeholders in the place and approximate shape of the placement choices, not a spinner and not disabled choices. The placeholders SHALL keep the space that the loaded choices take, so the layout does not shift when the data arrives, and SHALL carry a localized screen-reader label that says placement availability is loading. The gateway name field SHALL stay usable while availability loads. Provision gateway SHALL stay disabled until a required placement can be chosen (WEB-PLC-06).
 
 When the availability request fails, the form SHALL replace the placeholders with the placement choices, disabled, and SHALL show the existing inline warning alert that placement availability could not be loaded and that cloud placement is disabled until availability can be verified. Each disabled choice SHALL show the visible reason that availability could not be checked; it SHALL NOT say that the choice is unavailable for the selected placement, because the console does not know whether a matching cluster exists.
 
@@ -166,10 +166,11 @@ The provision preview card SHALL render only after placement availability has lo
 #### Scenario: WEB-PLC-04.04 -- Both managed networks are unavailable
 
 - GIVEN no eligible AWS or IBM Cloud cluster matches Public or VPN
+- AND Kind is not available
 - WHEN the provision form renders
 - THEN Public and VPN SHALL be disabled
 - AND the form SHALL explain that no managed placement is currently available
-- AND the Provision gateway button SHALL remain enabled
+- AND the Provision gateway button SHALL be disabled, because no required placement can be chosen (WEB-PLC-06)
 
 #### Scenario: WEB-PLC-04.05 -- Capacity data does not affect availability
 
@@ -268,9 +269,9 @@ The gateway name is required. The form SHALL trim the name, report an empty trim
 #### Scenario: WEB-PLC-06.03 -- Required helpers stay visible while submit is disabled
 
 - GIVEN the gateway name is empty
-- AND no provider is selected for the selected network
+- AND no managed placement is available, so no network can be selected
 - WHEN the user views or changes the form
-- THEN the gateway name and provider fields SHALL each show the required-field error in visible helper text
+- THEN the gateway name and network fields SHALL each show the required-field error in visible helper text
 - AND no provision request SHALL be sent
 - AND the Provision gateway button SHALL be disabled
 
@@ -362,7 +363,7 @@ disabled state through semantic PatternFly form controls. Keyboard users SHALL
 be able to select and change network, provider, Kata, and Kind
 placement without pointer input.
 
-A disabled choice SHALL keep its unavailable reason in visible localized helper text and SHALL reference that text as its accessible description (WEB-PLC-04). The validation summary of WEB-PLC-06 SHALL use the alert semantics of a PatternFly inline danger `Alert`, and its links SHALL move keyboard focus to the invalid field. The skeleton placeholders of WEB-PLC-04 SHALL have a localized screen-reader label.
+A disabled choice SHALL keep its unavailable reason in visible localized helper text and SHALL reference that text as its accessible description (WEB-PLC-04). Each required-field reason of WEB-PLC-06 SHALL be visible helper text that its field (the text input, or each radio of a choice group) references as its accessible description. The skeleton placeholders of WEB-PLC-04 SHALL have a localized screen-reader label.
 
 #### Scenario: WEB-PLC-10.01 -- Disabled provider is announced
 
@@ -392,7 +393,7 @@ At the PatternFly `md` breakpoint and wider, the provision form SHALL take seven
 
 ### Requirement: WEB-PLC-13 -- Provision API Failure
 
-When the create request fails, the form SHALL stay open, keep every entered value, re-enable its fields and actions, and show an inline danger alert at the top of the form. The form SHALL choose the alert from the typed `GatewayOperationError.kind` that the adapter maps (`gateway-list-detail.spec.md`, WEB-GLIS-22, WEB-GLIS-30), never from the transport status or the error text:
+When the create request fails, the form SHALL stay open, keep every entered value, re-enable its fields and actions (except Provision gateway after a `denied` failure, which stays disabled per WEB-PLC-06), and show an inline danger alert at the top of the form. The form SHALL choose the alert from the typed `GatewayOperationError.kind` that the adapter maps (`gateway-list-detail.spec.md`, WEB-GLIS-22, WEB-GLIS-30), never from the transport status or the error text:
 
 | Failure | Alert |
 | --- | --- |
@@ -408,6 +409,7 @@ A placement-related failure SHALL also refresh placement availability (WEB-PLC-0
 - THEN the form SHALL show an inline danger alert that says the user doesn't have permission to provision gateways and to ask an administrator for access
 - AND the alert SHALL NOT suggest checking the values and trying again
 - AND the entered gateway name and placement choices SHALL be kept
+- AND Provision gateway SHALL be disabled
 
 #### Scenario: WEB-PLC-13.02 -- Other failures keep the generic alert
 
@@ -426,14 +428,14 @@ The production Storybook component `Production/Gateways/Create gateway` SHALL ha
 - A disabled choice with its visible reason (the existing `VpnUnavailable` state);
 - No managed placement, and Kind as the only placement (`LocalDevelopmentOnly`, WEB-PLC-05);
 - Advanced options expanded (Kata, WEB-PLC-01);
-- Validation failure, with the error summary of WEB-PLC-06;
+- Validation failure, with the visible required-field helper text and the disabled Provision gateway button of WEB-PLC-06;
 - Submitting, with the pending Provision gateway button;
 - API failure (WEB-PLC-13);
 - Permission-denied API failure (WEB-PLC-13).
 
 The Success state is the gateway detail page with the provisioning timeline (`gateway-list-detail.spec.md`, WEB-GLIS-08), which the `Production/Gateways/Gateway detail` stories cover. Recovery after partial provisioning is the gateway detail attention and timeline states of WEB-GLIS-08 and WEB-GLIS-14.
 
-Component tests SHALL cover the skeleton placeholders, the availability error reasons, the visible disabled reasons and their accessible descriptions, the error summary and the focus move to the first invalid field, the trimmed required name, the denied and generic API failure alerts, and the stacked layout below the `md` breakpoint.
+Component tests SHALL cover the skeleton placeholders, the availability error reasons, the visible disabled reasons and their accessible descriptions, the required-field helper text and the disabled Provision gateway button while a required value is missing, the trimmed required name, the denied and generic API failure alerts, and the stacked layout below the `md` breakpoint.
 
 #### Scenario: WEB-PLC-14.01 -- Every provision state has a story
 

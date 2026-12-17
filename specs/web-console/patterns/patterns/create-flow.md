@@ -56,8 +56,8 @@ The flow must make the result and exit explicit:
 ## Accessibility
 
 - Keep step and field labels associated with their inputs.
-- Summarize validation errors in an alert and link or focus the first invalid
-  field.
+- When validation runs on submit, summarize validation errors in an alert and
+  link or focus the first invalid field.
 - Do not disable the primary action merely to hide validation; if disabled,
   provide an explanatory reason.
 - Preserve entered data during recovery where technically possible.

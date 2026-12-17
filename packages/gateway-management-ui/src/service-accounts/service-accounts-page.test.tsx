@@ -834,6 +834,39 @@ describe("ServiceAccountsPage", () => {
     expect(mocks.create).not.toHaveBeenCalled();
   });
 
+  // Verifies: OSG-SACC-11
+  it("explains a denied create and keeps create disabled", async () => {
+    mocks.create.mockRejectedValue(new GatewayOperationError("denied"));
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("deploy-bot");
+
+    await user.click(
+      screen.getByRole("button", { name: "Create gateway service account" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Create gateway service account",
+    });
+    const submit = within(dialog).getByRole<HTMLButtonElement>("button", {
+      name: "Create gateway service account",
+    });
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Service account name" }),
+      "release-bot",
+    );
+    await user.click(submit);
+
+    expect(
+      await within(dialog).findByText(
+        "You don't have permission to create a gateway service account for this gateway.",
+      ),
+    ).toBeTruthy();
+    expect(dialog.textContent).not.toContain("Review the values and try again.");
+    expect(submit.disabled).toBe(true);
+    expect(within(dialog).getByDisplayValue("release-bot")).toBeTruthy();
+    expect(mocks.create).toHaveBeenCalledOnce();
+  });
+
   it("explains how to recover when a service-account name exists", async () => {
     mocks.create.mockRejectedValue(
       new GatewayOperationError("conflict", {

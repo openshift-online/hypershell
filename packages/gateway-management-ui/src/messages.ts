@@ -1074,25 +1074,6 @@ export const messages = defineMessages({
     description:
       "Reason shown next to a disabled placement choice when placement availability could not be loaded.",
   },
-  provisionNetworkField: {
-    id: "app.page.gatewayProvision.networkField",
-    defaultMessage: "Network access",
-    description:
-      "Short name of the internal services network question, used in the form error summary.",
-  },
-  provisionErrorSummaryTitle: {
-    id: "app.page.gatewayProvision.errorSummary.title",
-    defaultMessage:
-      "{count, plural, one {Fix # field} other {Fix # fields}} before you continue",
-    description:
-      "Title of the danger alert that lists the invalid fields of the gateway provision form.",
-  },
-  provisionErrorSummaryEntry: {
-    id: "app.page.gatewayProvision.errorSummary.entry",
-    defaultMessage: "{field}: {error}",
-    description:
-      "One entry of the gateway provision form error summary: the field name and its error. The entry links to the field.",
-  },
   gatewayProvisionDenied: {
     id: "app.page.gatewayProvision.denied.title",
     defaultMessage: "You don't have permission to provision gateways",

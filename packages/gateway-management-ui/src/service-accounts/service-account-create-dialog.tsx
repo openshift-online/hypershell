@@ -429,7 +429,9 @@ export function ServiceAccountCreateDialog({
                         ? messages.serviceAccountCreateUncertainBody
                         : nameExistsFailure
                           ? messages.serviceAccountNameExistsBody
-                          : messages.serviceAccountCreateErrorBody,
+                          : creationDenied
+                            ? messages.serviceAccountCreateDenied
+                            : messages.serviceAccountCreateErrorBody,
                     )}
                   </Alert>
                 </StackItem>

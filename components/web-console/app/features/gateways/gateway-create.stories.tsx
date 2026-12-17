@@ -286,24 +286,23 @@ export const AdvancedExpanded: Story = {
   },
 };
 
-// WEB-PLC-06.03: the error summary lists the invalid fields as links.
+// WEB-PLC-06.03: a missing required value shows its reason in visible helper
+// text, and Provision gateway stays disabled until it is entered.
 export const ValidationFailure: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
     await canvas.findByRole("radiogroup", { name: networkQuestion });
-    await submitGateway(canvasElement);
+    // The default placement fills the choices, so only the name is missing.
+    await waitFor(async () => {
+      await expect(
+        canvas.getAllByText("This field is required."),
+      ).toHaveLength(1);
+    });
+    await expect(canvas.getByText("This field is required.")).toBeVisible();
     await expect(
-      await canvas.findByText("Fix 1 field before you continue"),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("link", {
-        name: "Gateway name: This field is required.",
-      }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("textbox", { name: "Gateway name" }),
-    ).toHaveFocus();
+      canvas.getByRole("button", { name: "Provision gateway" }),
+    ).toBeDisabled();
   },
 };
 

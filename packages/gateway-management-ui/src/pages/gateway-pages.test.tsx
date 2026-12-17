@@ -2455,10 +2455,17 @@ describe("gateway shell pages", () => {
     expect(submit.hasAttribute("disabled")).toBe(true);
     expect(within(dialog).getByText("This field is required.")).toBeTruthy();
 
-    // Surrounding spaces do not change the name.
+    // A name of only spaces is still missing.
     await user.type(nameInput, " ");
     expect(submit.hasAttribute("disabled")).toBe(true);
     expect(within(dialog).getByText("This field is required.")).toBeTruthy();
+
+    // Surrounding spaces do not change the name.
+    await user.clear(nameInput);
+    await user.type(nameInput, "openshell-gateway-test ");
+    expect(submit.hasAttribute("disabled")).toBe(true);
+    expect(within(dialog).getByText("Enter a new name.")).toBeTruthy();
+    expect(within(dialog).queryByText("This field is required.")).toBeNull();
 
     await user.type(nameInput, "2");
     expect(within(dialog).queryByText("Enter a new name.")).toBeNull();
@@ -2485,12 +2492,12 @@ describe("gateway shell pages", () => {
       name: "Gateway name",
     });
     await user.clear(nameInput);
-    await user.click(
-      within(dialog).getByRole("button", { name: "Rename gateway" }),
-    );
     expect(
-      await within(dialog).findByText("This field is required."),
-    ).toBeTruthy();
+      within(dialog)
+        .getByRole("button", { name: "Rename gateway" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    expect(within(dialog).getByText("This field is required.")).toBeTruthy();
     expect(renameGatewayMock).not.toHaveBeenCalled();
 
     await user.type(nameInput, "Existing gateway");

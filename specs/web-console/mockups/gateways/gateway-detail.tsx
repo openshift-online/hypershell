@@ -1594,15 +1594,23 @@ function DetailDialog({
           <Form>
             <FormGroup fieldId="gateway-name" isRequired label="Gateway name">
               <TextInput
+                aria-describedby="gateway-name-helper"
                 id="gateway-name"
                 isRequired
                 value="payments-gateway"
               />
+              {/* The name is unchanged, so Rename stays disabled and says why
+                  (WEB-UIEX-03, form-section disabled submit). */}
+              <HelperText>
+                <HelperTextItem id="gateway-name-helper">
+                  Enter a new name.
+                </HelperTextItem>
+              </HelperText>
             </FormGroup>
           </Form>
         </ModalBody>
         <ModalFooter>
-          <Button variant="primary">Rename gateway</Button>
+          <Button isDisabled variant="primary">Rename gateway</Button>
           <Button onClick={onClose} variant="link">
             Cancel
           </Button>
@@ -1819,7 +1827,22 @@ function DetailDialog({
                   isRequired
                   label="Service account name"
                 >
-                  <TextInput id="service-account-name" isRequired />
+                  <TextInput
+                    aria-describedby="service-account-name-error"
+                    id="service-account-name"
+                    isRequired
+                    validated="error"
+                  />
+                  {/* The name is missing, so Create stays disabled and says
+                      why (OSG-SACC-11, form-section disabled submit). */}
+                  <HelperText>
+                    <HelperTextItem
+                      id="service-account-name-error"
+                      variant="error"
+                    >
+                      This field is required.
+                    </HelperTextItem>
+                  </HelperText>
                 </FormGroup>
               </StackItem>
               <StackItem>
@@ -1908,7 +1931,7 @@ function DetailDialog({
           </Form>
         </ModalBody>
         <ModalFooter>
-          <Button variant="primary">Create service account</Button>
+          <Button isDisabled variant="primary">Create service account</Button>
           <Button onClick={onClose} variant="link">
             Cancel
           </Button>

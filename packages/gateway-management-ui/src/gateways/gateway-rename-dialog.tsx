@@ -43,10 +43,10 @@ export function GatewayRenameDialog({
   const formId = useId();
   const titleId = useId();
   const [name, setName] = useState(gatewayName);
-  const [showRequired, setShowRequired] = useState(false);
   const trimmedName = name.trim();
-  // Submitting the current name changes nothing, so the submit action stays
-  // disabled and the helper text says why (WEB-UIEX-03, form-section).
+  // An empty name cannot succeed and the current name changes nothing, so the
+  // submit action stays disabled and the helper text says why (WEB-UIEX-03,
+  // form-section).
   const isUnchanged = trimmedName === gatewayName;
   const isMissingName = trimmedName === "";
   const helperId = `${fieldId}-helper`;
@@ -68,10 +68,7 @@ export function GatewayRenameDialog({
   };
   const submit = (event: React.SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!trimmedName) {
-      setShowRequired(true);
-      return;
-    }
+    if (isSubmitDisabled) return;
     rename.mutate();
   };
 
@@ -111,9 +108,7 @@ export function GatewayRenameDialog({
               >
                 <TextInput
                   aria-describedby={
-                    isMissingName || showRequired || isUnchanged
-                      ? helperId
-                      : undefined
+                    isMissingName || isUnchanged ? helperId : undefined
                   }
                   id={fieldId}
                   isDisabled={rename.isPending}
@@ -121,17 +116,14 @@ export function GatewayRenameDialog({
                   name="name"
                   onChange={(_event, value) => {
                     setName(value);
-                    setShowRequired(false);
                     if (rename.isError) {
                       rename.reset();
                     }
                   }}
-                  validated={
-                    showRequired || isMissingName ? "error" : "default"
-                  }
+                  validated={isMissingName ? "error" : "default"}
                   value={name}
                 />
-                {isMissingName || showRequired ? (
+                {isMissingName ? (
                   <FormHelperText>
                     <HelperText>
                       <HelperTextItem id={helperId} variant="error">

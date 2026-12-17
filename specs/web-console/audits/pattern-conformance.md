@@ -265,16 +265,20 @@ pull request, which makes these changes:
   its place, and Retry keeps the alert on screen until the read settles. The
   limits and rules tables of the gateway Policies tab are small, fixed,
   read-only tables, which `collection-table` now exempts from `ResourceTable`.
-- `create-flow` and `form-section`: Provision gateway shows an error summary
-  that links to each invalid field and moves focus to the first one on submit,
-  and the platform policy form moves focus to the first invalid field. A
-  denied create shows a permission-limited alert; every other failure keeps
-  the generic alert. Rename, Grant access, and PSA Add owner keep their submit
-  button disabled and state the missing input in visible helper text next to
-  the field, and the Grant access subject fields are marked required.
+- `create-flow` and `form-section`: Provision gateway keeps its submit button
+  disabled while a required value is missing, and each missing field states
+  the reason in visible helper text (WEB-PLC-06). The platform policy form
+  moves focus to the first invalid field. A denied create shows a
+  permission-limited alert; every other failure keeps the generic alert.
+  Rename (empty or unchanged name), Grant access, PSA Add owner, and the
+  gateway service account create dialog keep their submit button disabled and
+  state the missing input in visible helper text next to the field, and the
+  Grant access subject fields are marked required. The gateway detail mockup
+  shows the same disabled Rename and Create service account states.
   `Production/Gateways/Create gateway` and `Mockups/Gateways/Provision gateway`
-  show availability loading, availability error, validation failure,
-  submitting, API failure, and permission-denied API failure.
+  show availability loading, availability error, validation failure (required
+  helpers with the submit button disabled), submitting, API failure, and
+  permission-denied API failure.
 - `placement-choice`: while availability loads, Provision gateway shows
   skeleton placeholders in the shape of the choices instead of disabled
   radios. Disabled choices show their reason as visible text, also linked to

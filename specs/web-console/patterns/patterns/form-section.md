@@ -51,7 +51,8 @@ only for problems the console can't detect in advance.
 ## Accessibility
 
 - Associate labels, inputs, helper text, and errors.
-- Announce a validation summary and move focus to the first invalid field.
+- When validation runs on submit, announce a validation summary and move
+  focus to the first invalid field.
 - Do not rely on placeholder text as label or constraint.
 - Keep required state perceivable.
 
