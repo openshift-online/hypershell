@@ -24,6 +24,7 @@ function renderProvisioningDashboard(
     failedSources?: readonly DashboardFailedSourceId[];
     hasInitialLoadError?: boolean;
     isRefreshing?: boolean;
+    lastSuccessfulRefresh?: Date;
     onRefresh?: () => void;
     timeRange?: 7 | 30;
   } = {},
@@ -73,7 +74,8 @@ function renderProvisioningDashboard(
               ? undefined
               : {
                   failedSources: options.failedSources,
-                  lastSuccessfulRefresh: new Date(),
+                  lastSuccessfulRefresh:
+                    options.lastSuccessfulRefresh ?? new Date(),
                   metrics: operationalMetrics,
                 }
           }
@@ -106,6 +108,8 @@ function getSummaryTermValue(label: string) {
   expect(group).toBeTruthy();
   return within(group as HTMLElement);
 }
+
+const nodesMetric: readonly OperationalMetric[] = [{ id: "nodes", value: "3" }];
 
 describe("ProvisioningDashboardPage", () => {
   it("does not invent a success-rate change when trend data is unavailable", () => {
@@ -450,5 +454,69 @@ describe("ProvisioningDashboardPage", () => {
     expect(
       screen.getByRole<HTMLButtonElement>("button", { name: "Retry" }).disabled,
     ).toBe(true);
+  });
+
+  // Provisioning FR-034.
+  // Verifies: WEB-OPS-35.05
+  it("shows the partial-load warning when a source of its widgets fails", () => {
+    const onRefresh = vi.fn();
+    renderProvisioningDashboard(nodesMetric, {
+      failedSources: ["cluster-memory"],
+      onRefresh,
+    });
+
+    expect(
+      screen.getByText("Some dashboard metrics are unavailable"),
+    ).toBeTruthy();
+    const refreshButtons = screen.getAllByRole("button", {
+      name: "Refresh all data now",
+    });
+    expect(refreshButtons).toHaveLength(1);
+    fireEvent.click(refreshButtons[0]);
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  // Provisioning FR-034.
+  // Verifies: WEB-OPS-35.05
+  it("disables the partial-load retry while metrics refetch", () => {
+    renderProvisioningDashboard(nodesMetric, {
+      failedSources: ["cluster-cpu"],
+      isRefreshing: true,
+    });
+
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", {
+        name: "Refresh all data now",
+      }).disabled,
+    ).toBe(true);
+  });
+
+  // Provisioning FR-034.
+  // Verifies: WEB-OPS-35.05
+  it("raises no warning for a failed source that feeds none of its widgets", () => {
+    renderProvisioningDashboard(nodesMetric, {
+      failedSources: ["adoption", "certificate-health"],
+    });
+
+    expect(
+      screen.queryByText("Some dashboard metrics are unavailable"),
+    ).toBeNull();
+  });
+
+  // Provisioning FR-034.
+  // Verifies: WEB-OPS-10
+  it("shows the data age from the last successful refresh", async () => {
+    renderProvisioningDashboard(nodesMetric, {
+      lastSuccessfulRefresh: new Date(Date.now() - 3 * 60000 - 5000),
+    });
+
+    expect(await screen.findByText("Updated 3 minutes ago")).toBeTruthy();
+  });
+
+  // Provisioning FR-034.
+  it("shows no update label before the first successful load", () => {
+    renderProvisioningDashboard(undefined, { hasInitialLoadError: true });
+
+    expect(screen.queryByText(/^Updated/)).toBeNull();
   });
 });

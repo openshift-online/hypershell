@@ -534,16 +534,19 @@ The widget reads the `provisioned-gateways` metric (its `status.failed` and `sta
 - When both metrics are present, the widget SHALL show one row for each group whose count is greater than zero. A group whose count field is absent from a present metric SHALL show its row with the localized **Unknown** value (WEB-OPS-08). The combined **Idle or orphaned sandboxes** row SHALL show **Unknown** when either of its two counts is absent.
 - The widget SHALL say that no resources need attention only when both metrics are present, every count is present, and every count is zero.
 
-The widget header icon SHALL be the shared status icon (WEB-OPS-36) of the highest severity present, in the `patterns/status-summary.md` precedence:
+The widget header icon SHALL be the shared status icon (WEB-OPS-36) of the highest severity present, in the `patterns/status-summary.md` precedence. The first matching row applies:
 
 | Header icon | When |
 | --- | --- |
+| Unknown | The widget body is the `DashboardMetricUnavailable` state, because the `provisioned-gateways` or the `provisioned-sandboxes` metric is missing, even when a known count in the other metric is greater than zero. |
 | Danger | The failed-gateway count is greater than zero. |
 | Warning | No gateway failed, and the degraded-gateway, expiring-sandbox, idle-sandbox, or orphaned-sandbox count is greater than zero. |
 | Success (good) | Both metrics are present, every count is present, and every count is zero. |
 | Unknown | Every other case: a metric or a count is missing and no known count is greater than zero. |
 
 The header icon sits next to the widget title, and the body states the counts or the unavailable state in text, so the icon SHALL be hidden from assistive technology.
+
+An unavailable body uses the unknown icon so that the icon never signals a severity that the body does not state in text. Sources: issue #1357 ("missing data is unknown"), the homepage rule that the Gateway health header icon is unknown while the card is unavailable (`homepage.spec.md`, WEB-HOME-06), and the `patterns/status-summary.md` accessibility rules "Keep summary label and icon together" and "Expose affected-resource counts and names in text" (spec review of PR #1505, resolved gap).
 
 #### Scenario: WEB-OPS-30.01 -- Attention widget shows grouped counts
 
@@ -582,6 +585,13 @@ The header icon sits next to the widget title, and the body states the counts or
 - THEN the Expiring sandboxes row SHALL show the localized **Unknown** value
 - AND the widget SHALL NOT say that no resources need attention
 - AND the widget header icon SHALL be the shared unknown status icon
+
+#### Scenario: WEB-OPS-30.06 -- An unavailable body keeps the unknown icon
+
+- GIVEN the `provisioned-gateways` metric reports one failed gateway and the result has no `provisioned-sandboxes` metric
+- WHEN the overview renders
+- THEN the Attention required widget SHALL show the `DashboardMetricUnavailable` state
+- AND the widget header icon SHALL be the shared unknown status icon, not the danger icon
 
 ---
 

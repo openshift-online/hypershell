@@ -24,12 +24,27 @@ export const SANDBOX_STATUS_ORDER = GATEWAY_STATUS_ORDER;
  * uses the success color, Expiring the warning color, Orphaned the danger
  * color, and Idle the info color.
  */
-const SANDBOX_LIFECYCLE_APPEARANCES = {
+export const SANDBOX_LIFECYCLE_APPEARANCES = {
   active: "success",
   expiring: "warning",
   idle: "pending",
   orphaned: "danger",
 } as const satisfies Record<string, GatewayStatusAppearance>;
+
+export type SandboxLifecycleBucket = keyof typeof SANDBOX_LIFECYCLE_APPEARANCES;
+
+/**
+ * WEB-OPS-16: the status appearance of a sandbox lifecycle bucket, so other
+ * surfaces (the web console homepage, WEB-HOME-07) use the same sandbox
+ * vocabulary. An unrecognized bucket is unknown.
+ */
+export function sandboxLifecycleAppearance(
+  bucket: string,
+): GatewayStatusAppearance {
+  return Object.hasOwn(SANDBOX_LIFECYCLE_APPEARANCES, bucket)
+    ? SANDBOX_LIFECYCLE_APPEARANCES[bucket as SandboxLifecycleBucket]
+    : "unknown";
+}
 
 export type SandboxStatusKey = (typeof SANDBOX_STATUS_ORDER)[number];
 

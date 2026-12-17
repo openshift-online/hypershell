@@ -80,6 +80,23 @@ export function getMissingMetricReason(
   return sourceFailed ? "load-failed" : "no-data";
 }
 
+/**
+ * WEB-OPS-35: on a page that shows only some of the shared metrics, a failed
+ * source raises the partial-load warning only when it feeds one of the
+ * metrics that the page shows.
+ */
+export function hasFailedSourceForMetrics(
+  metricIds: readonly string[],
+  failedSources: readonly string[] | undefined,
+  sourceMetricIds: Readonly<Record<string, readonly string[]>>,
+): boolean {
+  return (failedSources ?? []).some((sourceId) =>
+    (sourceMetricIds[sourceId] ?? []).some((metricId) =>
+      metricIds.includes(metricId),
+    ),
+  );
+}
+
 function mergeDashboardMetricsBySourceMap(
   previous: OperationalDashboardMetrics | undefined,
   next: OperationalDashboardMetrics,
