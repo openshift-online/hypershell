@@ -31,6 +31,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
@@ -658,7 +659,22 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 	// gated. In particular, controller startup seeds existing converged gateways;
 	// reconciling before the return below lets newly introduced client settings
 	// converge without forcing a full gateway rollout.
-	if gw.ObservedGeneration != nil && *gw.ObservedGeneration == gw.Generation {
+	//
+	// The convergence gate assumes the gateway's in-cluster state still exists.
+	// After the cluster is lost and rebuilt (HYPERSHELL-537), observed_generation
+	// and generation still match (they live in the hub database, which survives),
+	// but the namespace and workload are gone, so the lightweight path would loop
+	// forever without ever redeploying the gateway. Treat an absent workload like
+	// a failed provisioning pass: fall through to full re-provisioning, which
+	// rebuilds the namespace, workload, bootstrap admin and Vault wiring from the
+	// surviving record.
+	converged := gw.ObservedGeneration != nil && *gw.ObservedGeneration == gw.Generation
+	if converged && r.gatewayWorkloadMissing(ctx, gw.GetNamespace()) {
+		slog.InfoContext(ctx, "Converged gateway has no in-cluster workload; forcing re-provisioning",
+			"gateway_id", event.ResourceID, "namespace", gw.GetNamespace())
+		converged = false
+	}
+	if converged {
 		if err := r.reconcileExistingGatewayKeycloakClient(ctx, event.ResourceID, gw); err != nil {
 			var identityErr *gatewayKeycloakClientIdentityError
 			if errors.As(err, &identityErr) {
@@ -1756,6 +1772,46 @@ func (r *GatewayReconciler) persistGeneratedOIDC(ctx context.Context, gatewayID 
 		"apply_generation", snapshot.GetGeneration(),
 	)
 	return snapshot, nil
+}
+
+// gatewayWorkloadMissing reports true only when a Kubernetes client is available
+// and the gateway's namespace or gateway workload (Deployment or StatefulSet
+// "openshell-gateway") is CONFIRMED absent. Provisioning applies that workload
+// before it acknowledges observed_generation, so a converged gateway whose
+// workload is gone has lost its in-cluster state (a rebuilt cluster), not a
+// transient mid-provision window.
+//
+// It fails safe: with no client, or on any API error other than NotFound, it
+// returns false so the caller does NOT force re-provisioning. Re-provisioning is
+// idempotent, so a false negative only delays recovery to the next reconcile;
+// a false positive from a transient error is avoided.
+func (r *GatewayReconciler) gatewayWorkloadMissing(ctx context.Context, namespace string) bool {
+	if namespace == "" {
+		return false
+	}
+	var kube kubernetes.Interface
+	if r.policyKubeOverride != nil {
+		kube = r.policyKubeOverride
+	} else if r.clientset != nil {
+		kube = r.clientset
+	}
+	if kube == nil {
+		return false
+	}
+	// Check the workload directly: a Get in a missing namespace also returns
+	// NotFound, so this alone covers "namespace gone". Only a confirmed NotFound
+	// on both workload kinds means missing; any other error fails safe.
+	if _, err := kube.AppsV1().Deployments(namespace).Get(ctx, gateway.GatewayDeploymentName, metav1.GetOptions{}); err == nil {
+		return false
+	} else if !apierrors.IsNotFound(err) {
+		return false
+	}
+	if _, err := kube.AppsV1().StatefulSets(namespace).Get(ctx, gateway.GatewayDeploymentName, metav1.GetOptions{}); err == nil {
+		return false
+	} else if !apierrors.IsNotFound(err) {
+		return false
+	}
+	return true
 }
 
 func (r *GatewayReconciler) ensureBootstrapAdmin(ctx context.Context, gatewayID string, gw *pb.Gateway, namespace string) error {
