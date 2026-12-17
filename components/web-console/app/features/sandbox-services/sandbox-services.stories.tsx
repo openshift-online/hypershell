@@ -5,7 +5,11 @@ import { MemoryRouter } from "react-router";
 import { expect, userEvent, within } from "storybook/test";
 import type { CutoverReview } from "../../application/sandbox-services/sandbox-service-types";
 import { CutoverProgress, LegacyRoutingPanel } from "./legacy-routing";
-import { SandboxServices, type Service } from "./sandbox-services";
+import {
+  type AccessChange,
+  SandboxServices,
+  type Service,
+} from "./sandbox-services";
 const demoRow: Service = {
   url: "https://demo.apps.hypershell.localhost/",
   host: "demo.apps.hypershell.localhost",
@@ -32,7 +36,8 @@ const meta = {
   args: {
     refresh: () => undefined,
     copy: () => Promise.resolve(),
-    change: () => Promise.resolve({ applied: true }),
+    // Typed as the prop contract so stories can override it with a failure.
+    change: (): Promise<AccessChange> => Promise.resolve({ applied: true }),
     onStateChange: () => undefined,
     state: {
       query: "",
