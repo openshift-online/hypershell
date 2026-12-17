@@ -77,37 +77,18 @@ namespace `hypershell-ci-pr-<number>` on the shared CI cluster
 run this test for a PR: real OpenShift nodes, the PR's own CI images, and no
 build on your machine.
 
-People cannot run the test there by hand. Only CI's service account has rights
-in those namespaces; a personal `oc login` sees none of them. So CI runs it: the
-opt-in job `OpenShell upgrade (opt-in)` in `.github/workflows/e2e.yml`.
+CI automatically runs the upgrade test after successful OpenShift E2E on an
+origin PR when `OPENSHELL_TAG` differs from the event's base. The same job holds
+the per-PR lock for both suites, cleans up the fixtures, and destroys the
+unretained environment. No label, comment, or extra commit is needed. A failed
+regular E2E skips the upgrade test. Read the job summary and the
+`openshell-upgrade-test-<number>` artifact, and judge the report as step 4 says.
+The base is the event's base commit, not a moving `origin/main`.
 
-1. Ask the user before posting on the PR. Posting is their call. The PR must
-   come from a branch of this repository, not a fork, and the person
-   commenting needs write access.
-2. Comment `/pr-extend` on the PR. The job runs only on a retained environment.
-   The comment does not start the test: it keeps the environment after e2e and
-   redeploys it (about 15 minutes).
-3. Add the label `pr-environment/upgrade-test` to the PR.
-4. Push a commit (`git commit --allow-empty` is enough). The labels are read
-   from the event that starts the run. Re-running the E2E workflow replays the
-   old event, so the job is skipped again; adding a label starts nothing.
-5. The job waits for the OpenShift e2e job, so the two never share the
-   environment. It then runs `doctor`, `build` and `all` with
-   `UPGRADE_TEST_PR_ENV` set, and restores the PR's Deployments at the end.
-6. Read the result. `publish.sh` keeps one comment on the PR up to date: the
-   verdict, a line per step, and what a reviewer must judge (new migrations,
-   new gateway settings, failures). `report.html`, which adds a timeline of the
-   client probes, is stored as an artifact on a closed issue titled
-   "OpenShell upgrade report for PR #<number>", because a PR cannot show one.
-   The comment's "HTML report" row links to it; select **Preview** there,
-   signed in. Each run updates the same artifact. The job summary and the
-   `openshell-upgrade-test-<number>` run artifact hold the same reports. Judge
-   it as step 4 says.
-7. Comment `/pr-destroy` when you are done. `/pr-extend` retains the
-   environment for the rest of the PR's life, on a shared cluster.
-
-The job takes the base from `UPGRADE_TEST_BASE_REF` (`origin/main`). A push to
-the PR while the job runs cancels it; the restore step still runs.
+For other PRs, the existing opt-in job remains available: a human with write
+access may comment `/pr-extend`, add `pr-environment/upgrade-test`, and push a
+commit. Ask the user before posting. The opt-in job publishes a PR comment;
+`/pr-destroy` frees the retained environment when finished.
 
 With `UPGRADE_TEST_PR_ENV=<number>`, the scripts read the API URL, the Keycloak
 issuer and the seeded `admin` test user from the environment, and `build` takes
