@@ -98,6 +98,13 @@ function Harness({
 
 const saveButton = () => screen.getByRole("button", { name: "Create policy" });
 
+/** Submits the policy form, as Enter in a field would. */
+function submitForm() {
+  const form = saveButton().closest("form");
+  if (!form) throw new Error("The save button is outside a form.");
+  fireEvent.submit(form);
+}
+
 describe("PlatformPolicyFormPage", () => {
   // Verifies: WEB-PADM-05
   it("shows diagnostics at the offending line and blocks saving", async () => {
@@ -560,7 +567,7 @@ describe("PlatformPolicyFormPage", () => {
     const description = screen.getByRole("textbox", { name: "Description" });
     await userEvent.click(description);
 
-    fireEvent.submit(saveButton().closest("form") as HTMLFormElement);
+    submitForm();
 
     expect(document.activeElement).toBe(description);
     expect(onSave).not.toHaveBeenCalled();
@@ -587,7 +594,7 @@ describe("PlatformPolicyFormPage", () => {
     });
     await userEvent.click(message);
 
-    fireEvent.submit(saveButton().closest("form") as HTMLFormElement);
+    submitForm();
 
     expect(saveButton().getAttribute("aria-disabled")).toBe("true");
     expect(
