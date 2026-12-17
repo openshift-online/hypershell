@@ -1,8 +1,9 @@
+import type { RepositoryLinkContext } from "@openshift-online/hypershell-gateway-management-ui";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { MemoryRouter } from "react-router";
-import { userEvent, within } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
 
 import {
   PlatformServiceAccountOperationError,
@@ -14,7 +15,10 @@ import {
 } from "../../application/platform-service-accounts/platform-service-account-types";
 import { PlatformServiceAccountDetailPage } from "./platform-service-account-detail-page";
 import { PlatformServiceAccountToastProvider } from "./platform-service-account-toasts";
-import type { PlatformServiceAccountDetailTab } from "./platform-service-account-url-state";
+import type {
+  PlatformServiceAccountDetailTab,
+  PlatformServiceAccountGatewaysPaging,
+} from "./platform-service-account-url-state";
 import { PlatformServiceAccountOperationsContext } from "./use-platform-service-account-list";
 
 interface Scenario {
@@ -22,6 +26,11 @@ interface Scenario {
   gateways?: PlatformServiceAccountGatewayPage;
   notFound?: boolean;
   owners?: readonly PlatformServiceAccountOwner[];
+  /**
+   * The link fields of the declaring `Repository`; without them its read
+   * returns `404`, as for a user without access to it (WEB-PSA-25).
+   */
+  repositoryLinkContext?: RepositoryLinkContext;
   soleOwner?: PlatformServiceAccountGatewayPage;
   tab: PlatformServiceAccountDetailTab;
 }
@@ -106,6 +115,14 @@ function fakeOperations(scenario: Scenario): PlatformServiceAccountOperations {
       }
       return account ? Promise.resolve(account) : pending();
     },
+    getPlatformServiceAccountRepositoryLinkContext: () =>
+      scenario.repositoryLinkContext
+        ? Promise.resolve(scenario.repositoryLinkContext)
+        : Promise.reject(
+            new PlatformServiceAccountOperationError("not-found", {
+              statusCode: 404,
+            }),
+          ),
     listPlatformServiceAccountGateways: (_accountId, request) =>
       Promise.resolve(
         request.soleOwner
@@ -135,6 +152,8 @@ function DetailPreview(scenario: Scenario) {
   );
   const [operations] = useState(() => fakeOperations(scenario));
   const [tab, setTab] = useState(scenario.tab);
+  const [gatewaysPaging, setGatewaysPaging] =
+    useState<PlatformServiceAccountGatewaysPaging>({ page: 1, size: 20 });
   return (
     <MemoryRouter initialEntries={["/platform-service-accounts/psa-1"]}>
       <QueryClientProvider client={queryClient}>
@@ -145,6 +164,8 @@ function DetailPreview(scenario: Scenario) {
               collectionHref="/platform-service-accounts"
               currentUser={{ isPlatformAdmin: false, username: "alovelace" }}
               gatewayHref={(gatewayId) => `/gateways/${gatewayId}`}
+              gatewaysPaging={gatewaysPaging}
+              onGatewaysPagingChange={setGatewaysPaging}
               onTabChange={setTab}
               tab={tab}
             />
@@ -261,6 +282,29 @@ export const RemoveOwner: Story = {
   },
 };
 
+export const RemoveSelfOwner: Story = {
+  args: { account: readyAccount, tab: "owners" },
+  name: "Remove self owner confirmation",
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      await body.findByRole("button", { name: "Actions for Ada Lovelace" }),
+    );
+    await userEvent.click(
+      await body.findByRole("menuitem", { name: "Remove owner" }),
+    );
+    const dialog = await body.findByRole("dialog", {
+      name: "Remove yourself as an owner of fleet-bot?",
+    });
+    await expect(
+      dialog.querySelector(".pf-v6-c-modal-box__title-icon"),
+    ).toBeNull();
+    await expect(
+      within(dialog).getByRole("button", { name: "Remove owner" }).className,
+    ).toContain("pf-m-primary");
+  },
+};
+
 export const DeleteBlocked: Story = {
   args: {
     account: readyAccount,
@@ -295,6 +339,16 @@ const repositoryManagedAccount: PlatformServiceAccountDetail = {
           key: "workflow_ref",
           value:
             "openshift-online/hypershell/.github/workflows/fullsend.yml@refs/heads/main",
+        },
+        {
+          key: "events",
+          value: [
+            "issues",
+            "push",
+            "schedule",
+            "workflow_dispatch",
+            "workflow_run",
+          ],
         },
       ],
     },
@@ -341,4 +395,46 @@ export const RepositoryManagedUnknownRepository: Story = {
     tab: "owners",
   },
   name: "Repository-managed unknown repository",
+};
+
+const sourceCommitSha = "0123456789abcdef0123456789abcdef01234567";
+
+const repositoryLinkContext: RepositoryLinkContext = {
+  forgeDefaultBranch: "main",
+  forgeFullName: "openshift-online/hypershell",
+  importPath: "",
+  importSource: "verified_commit",
+  provider: "github",
+  url: "https://github.com/openshift-online/hypershell",
+  verifiedCommitSha: sourceCommitSha,
+};
+
+const sourceFileAccount: PlatformServiceAccountDetail = {
+  ...repositoryManagedAccount,
+  federatedCredentials: [],
+  sourceCommitSha,
+  sourcePath: ".hypershell/base/platform/fullsend-hosted-psa.yaml",
+};
+
+export const RepositoryManagedSourceFile: Story = {
+  args: {
+    account: sourceFileAccount,
+    repositoryLinkContext,
+    tab: "owners",
+  },
+  name: "Repository-managed source file",
+};
+
+export const RepositoryManagedWithoutSourceFile: Story = {
+  args: {
+    account: { ...sourceFileAccount, sourcePath: "" },
+    repositoryLinkContext,
+    tab: "details",
+  },
+  name: "Repository-managed without a source file",
+};
+
+export const RepositoryManagedWithoutRepositoryAccess: Story = {
+  args: { account: sourceFileAccount, tab: "owners" },
+  name: "Repository-managed without repository access",
 };

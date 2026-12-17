@@ -43,6 +43,16 @@ message CITrust {
   // x-hypershell-import-commit-sha metadata of an import write, never from a
   // request body. Empty for a resource created through the REST API.
   optional string source_commit_sha = 20;
+  // subject_events is the GitHub event list (data-model.spec.md PLAT-DATA-25);
+  // unset means the broker's default list (push, schedule, workflow_dispatch).
+  CISubjectEvents subject_events = 21;
+  // source_path is the path, relative to the repository root, of the file that
+  // declared the resource at source_commit_sha (data-model.spec.md PLAT-DATA-11,
+  // "Source path"). Read-only: the API server sets it only from the source_path of
+  // an import create or update, never from a REST body. Empty for a resource
+  // created through the REST API and for an imported resource that no file of the
+  // repository declares (a remote base or a generator).
+  optional string source_path = 22;
 }
 
 message GetCITrustRequest {
@@ -71,6 +81,12 @@ message CreateCITrustRequest {
   optional string repository_id = 10;
   // subject_workflow_ref matches the GitHub job_workflow_ref claim (PLAT-DATA-25).
   optional string subject_workflow_ref = 11;
+  // subject_events is the GitHub event list (PLAT-DATA-25); unset sets no list.
+  CISubjectEvents subject_events = 12;
+  // source_path is the repository-relative path of the file that declared the
+  // resource (data-model.spec.md PLAT-DATA-11, "Source path"). The API server
+  // stores it only for an import write and ignores it on any other write.
+  optional string source_path = 13;
 }
 
 message CreateCITrustResponse {
@@ -95,6 +111,17 @@ message UpdateCITrustRequest {
   optional string subject_project_path = 11;
   // subject_workflow_ref matches the GitHub job_workflow_ref claim (PLAT-DATA-25).
   optional string subject_workflow_ref = 12;
+  // subject_events replaces the stored GitHub event list when set (PLAT-DATA-25).
+  CISubjectEvents subject_events = 13;
+  // clear_subject_events removes the stored event list. Only the declarative
+  // import sets it, because an import update replaces the whole subject and a
+  // manifest that omits events clears the list (PLAT-CITR-10). It is refused
+  // together with subject_events.
+  bool clear_subject_events = 14;
+  // source_path is the repository-relative path of the file that declared the
+  // resource (data-model.spec.md PLAT-DATA-11, "Source path"). The API server
+  // stores it only for an import write and ignores it on any other write.
+  optional string source_path = 15;
 }
 
 message UpdateCITrustResponse {

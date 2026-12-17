@@ -11,8 +11,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / '.hypershell' / 'execute-sdlc'))
 import sdlc_metrics as sm  # noqa: E402
 
-ENV = dict(FULLSEND_SCOPE='agent/scope/hyp0', FLEET_AUD='openshell-fleet', REQUESTER='ci-federation',
-           IDP_ALIAS='github-actions', KEYCLOAK_URL='https://kc.example', REALM='hypershell')
+ENV = dict(FULLSEND_SCOPE='agent/scope/hyp0', FLEET_AUD='openshell-fleet', HYPERSHELL_API_URL='https://api.example/',
+           FULLSEND_CI_PROVIDER='github-actions', FULLSEND_SERVICE_ACCOUNT='fullsend-hosted')
 
 
 def args(agent='spec-review', status=1, outcome=None):
@@ -79,6 +79,39 @@ class PushTests(unittest.TestCase):
         with redirect_stdout(out):
             self.assertEqual(sm.main(['push', '--agent', 'x', '--status', '0'], env=ENV), 0)
         self.assertIn('no GitHub OIDC token', out.getvalue())
+
+    # Verifies: SDLC-AGT-18.01
+    def test_token_comes_from_the_broker_for_the_telemetry_audience(self):
+        calls = []
+
+        def fake(url, data=None, headers=None, method=None):
+            calls.append((url, json.loads(data) if data else None, method))
+            if 'audience=' in url:
+                return 200, b'{"value": "GHJWT"}'
+            return 200, b'{"access_token": "TELTOKEN", "token_type": "Bearer", "expires_in": 180}'
+        env = dict(ENV, ACTIONS_ID_TOKEN_REQUEST_URL='https://gh/token?x=1', ACTIONS_ID_TOKEN_REQUEST_TOKEN='req')
+        with patch.object(sm, '_request', fake):
+            self.assertEqual(sm.access_token(env), 'TELTOKEN')
+        self.assertEqual(calls[0][0], 'https://gh/token?x=1&audience=openshell-fleet')
+        url, body, method = calls[1]
+        self.assertEqual((url, method), ('https://api.example/api/hypershell/v1/ci/token', 'POST'))
+        self.assertEqual(body, dict(provider='github-actions', subject_token='GHJWT',
+                                    audience='hypershell-sdlc-telemetry', service_account='fullsend-hosted'))
+        self.assertEqual(len(calls), 2)
+
+    # Verifies: SDLC-AGT-18.03
+    def test_broker_refusal_is_a_warning_without_token(self):
+        def fake(url, data=None, headers=None, method=None):
+            if 'audience=' in url:
+                return 200, b'{"value": "GHJWT"}'
+            return 403, b'{"kind": "Error", "code": "ci_token_rejected", "reason": "not on the telemetry allowlist"}'
+        env = dict(ENV, ACTIONS_ID_TOKEN_REQUEST_URL='https://gh/token', ACTIONS_ID_TOKEN_REQUEST_TOKEN='req')
+        out = io.StringIO()
+        with patch.object(sm, '_request', fake), redirect_stdout(out):
+            self.assertEqual(sm.main(['push', '--agent', 'x', '--status', '0'], env=env), 0)
+        self.assertIn('::warning::', out.getvalue())
+        self.assertIn('ci_token_rejected', out.getvalue())
+        self.assertNotIn('GHJWT', out.getvalue())
 
     def test_disabled(self):
         self.assertEqual(sm.push(args(), dict(ENV, FULLSEND_TELEMETRY_URL='none')), 'telemetry disabled')

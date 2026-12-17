@@ -34,9 +34,11 @@ import (
 	listplatformserviceaccountowners "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/platformServiceAccountOwners"
 	listserviceaccounts "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/serviceAccounts"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/regenerate"
+	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/register"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/revoke"
 	secretsource "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/secretSource"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/update"
+	updategateway "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/update/gateway"
 	updategatewayaccess "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/update/gatewayAccess"
 	updateserviceaccount "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/update/serviceAccount"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/verify"
@@ -106,6 +108,11 @@ func wireSubcommands() {
 		// A gateway token for a platform service account (PLAT-PSA-17).
 		create.Cmd.AddCommand(creategatewaytoken.Cmd)
 
+		wireServices(list.Cmd, get.Cmd, update.Cmd)
+		updategateway.Cmd.MarkFlagsMutuallyExclusive("body", "service-discovery-enabled")
+		// Legacy gateway cutover and opt-out warning (OSG-SVXT-06).
+		wireServiceRouting(updategateway.Cmd)
+
 		// Split the help of each parent into core and extension sections. Every
 		// command, generated or hand-written, must be registered before this.
 		extgroup.Apply(create.Cmd, delete.Cmd, get.Cmd, list.Cmd, update.Cmd)
@@ -139,6 +146,8 @@ func addSharedCommands(root *cobra.Command) {
 	root.AddCommand(enable.Cmd)
 	// Request a verification of a Repository registration now (CLI-RVER-02).
 	root.AddCommand(verify.Cmd)
+	// Register a public repository with one request (CLI-RVER-06).
+	root.AddCommand(register.Cmd)
 	root.AddCommand(secretsource.Cmd)
 }
 

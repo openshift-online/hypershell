@@ -40,6 +40,19 @@ type CITrustDao interface {
 	// RepositoryStates returns the verification state of each live Repository
 	// among ids. A deleted or unknown id is absent from the map.
 	RepositoryStates(ctx context.Context, ids []string) (map[string]string, error)
+	// ProviderOptions returns at most limit live CIProviders ordered by name
+	// ascending, with only the fields of the CI trust options, and the number
+	// of live CIProviders (PLAT-CITR-27).
+	ProviderOptions(ctx context.Context, limit int) ([]ProviderOption, int64, error)
+}
+
+// ProviderOption is the part of a CIProvider that the CI trust options show
+// (PLAT-CITR-27): never the issuer, JWKS URL, audience, or alias settings.
+type ProviderOption struct {
+	ID    string
+	Name  string
+	Forge string
+	Ready bool
 }
 
 var _ CITrustDao = &sqlCITrustDao{}
@@ -214,4 +227,34 @@ func (d *sqlCITrustDao) SetRegisteredRepository(ctx context.Context, id, reposit
 		return err
 	}
 	return nil
+}
+
+func (d *sqlCITrustDao) ProviderOptions(ctx context.Context, limit int) ([]ProviderOption, int64, error) {
+	g2 := (*d.sessionFactory).New(ctx)
+	var total int64
+	if err := g2.Table("ci_providers").Where("deleted_at IS NULL").Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("counting CI providers: %w", err)
+	}
+	var rows []struct {
+		ID             string
+		Name           string
+		Forge          string
+		StatusIdpAlias *string
+	}
+	if err := (*d.sessionFactory).New(ctx).Table("ci_providers").
+		Select("id, name, forge, status_idp_alias").
+		Where("deleted_at IS NULL").
+		Order("name ASC, id ASC").
+		Limit(limit).
+		Scan(&rows).Error; err != nil {
+		return nil, 0, fmt.Errorf("listing CI providers: %w", err)
+	}
+	out := make([]ProviderOption, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, ProviderOption{
+			ID: r.ID, Name: r.Name, Forge: r.Forge,
+			Ready: r.StatusIdpAlias != nil && *r.StatusIdpAlias != "",
+		})
+	}
+	return out, total, nil
 }

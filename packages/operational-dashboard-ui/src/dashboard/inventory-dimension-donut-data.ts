@@ -1,10 +1,10 @@
+import {
+  chartCategoricalColor,
+  chartNeutralColor,
+} from "@openshift-online/hypershell-gateway-management-ui/status";
 import type { IntlShape } from "react-intl";
 
 import { messages } from "../messages";
-import {
-  INVENTORY_STATUS_COLORS,
-  INVENTORY_STATUS_UNKNOWN_COLOR,
-} from "./inventory-status-colors";
 import {
   buildStatusDonutData,
   type StatusDonutSeries,
@@ -21,12 +21,6 @@ export function inventoryDimensionLabel(
   }
 
   return dimensionKey;
-}
-
-function inventoryDimensionColor(index: number): string {
-  return (
-    INVENTORY_STATUS_COLORS[index % INVENTORY_STATUS_COLORS.length] ?? "#0066cc"
-  );
 }
 
 export function sortInventoryDimensionEntries(
@@ -59,8 +53,8 @@ export function buildInventoryDimensionDonutData(
       const label = inventoryDimensionLabel(intl, dimensionKey);
       const color =
         dimensionKey === unknownBucketKey
-          ? INVENTORY_STATUS_UNKNOWN_COLOR
-          : inventoryDimensionColor(index);
+          ? chartNeutralColor
+          : chartCategoricalColor(index);
 
       return {
         color,

@@ -29,6 +29,13 @@ page-owned markup.
 
 Keep the icon and label together. Never use color alone to communicate status.
 
+A chart that shows status uses the chart status color of the same appearance
+(`icon-status-tokens`, "Chart status colors"). A chart does not pick a color
+per page.
+
+A status value that the resource cannot have is `Not applicable`, and a status
+the API omits is `Unknown` with the unknown treatment (`content-and-data`).
+
 For summary headings such as `Needs attention`, derive the icon from the
 highest-severity item: danger outranks warning, and warning outranks good.
 

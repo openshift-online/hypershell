@@ -17,6 +17,13 @@ import {
   DashboardPurpose,
 } from "../common/dashboard-controls";
 import {
+  DashboardLoadError,
+  DashboardLoading,
+  DashboardMetricUnavailable,
+  type DashboardMockupState,
+} from "../common/dashboard-states";
+import { chartNeutralColor, chartStatusColor } from "../common/chart-colors";
+import {
   DashboardDonut,
   DashboardSparkline,
   DashboardSummaryList,
@@ -106,7 +113,11 @@ provisioningLayout.sm = provisioningLayout.xl.map((item) => {
   return positioned;
 });
 
-export function HubClusterDashboardPageSurface() {
+export function HubClusterDashboardPageSurface({
+  state = "default",
+}: {
+  state?: DashboardMockupState;
+}) {
   const [timeRange, setTimeRange] = useState<7 | 30>(7);
   const rangeLabel = `Last ${String(timeRange)} days`;
   const memoryTrend =
@@ -155,7 +166,11 @@ export function HubClusterDashboardPageSurface() {
         </Content>
       </PageSection>
       <PageSection data-page-region="body" isFilled variant="secondary">
-        <DashboardNavigation current="Provisioning" showLayoutActions={false} />
+        <DashboardNavigation
+          current="Provisioning"
+          showLayoutActions={false}
+          updatedLabel="Updated 2 minutes ago"
+        />
         <DashboardPurpose>
           Is the hub cluster healthy enough to host HyperShell services and
           provision gateways? Review current utilization, node and pod health,
@@ -180,126 +195,171 @@ export function HubClusterDashboardPageSurface() {
           timeRange={timeRange}
           timeRanges={[7, 30]}
         />
-        <MockupWidgetizedLayout template={provisioningLayout}>
-          <DashboardWidget
-            adminOnly
-            title="System summary"
-            icon={<TachometerAltIcon />}
-          >
-            <DashboardSummaryList
-              footnote="Hub-cluster capacity and platform provisioning totals are visible to platform administrators."
-              gap={18}
-              items={[
-                { label: "Managed clusters", value: "8" },
-                { label: "Nodes", value: "12" },
-                { label: "Pods", value: "184" },
-                {
-                  label: "Gateways",
-                  trend: { direction: "up", tone: "positive" },
-                  value: "42",
-                },
-                {
-                  label: "Memory used",
-                  trend: { direction: "up", tone: "negative" },
-                  value: "68%",
-                },
-                {
-                  label: "CPU used",
-                  trend: { direction: "down", tone: "positive" },
-                  value: "54%",
-                },
-              ]}
-            />
-          </DashboardWidget>
-          <DashboardWidget adminOnly title="Memory" icon={<MemoryIcon />}>
-            <DashboardUtilization total={237} unit="GiB" value={161} />
-            <DashboardSparkline
-              caption={`${rangeLabel} - daily used memory (GiB)`}
-              data={memoryTrend}
-            />
-          </DashboardWidget>
-          <DashboardWidget adminOnly title="CPU" icon={<MicrochipIcon />}>
-            <DashboardUtilization total={60} unit="cores" value={32} />
-            <DashboardSparkline
-              caption={`${rangeLabel} - daily used CPU (cores)`}
-              data={cpuTrend}
-            />
-          </DashboardWidget>
-          <DashboardWidget adminOnly title="Nodes" icon={<ServerIcon />}>
-            <DashboardDonut
-              label="Nodes"
-              value="11 / 12"
-              segments={[
-                { label: "Ready", value: 11, color: "#3e8635" },
-                { label: "Not ready", value: 1, color: "#c9190b" },
-              ]}
-            />
-          </DashboardWidget>
-          <DashboardWidget adminOnly title="Pods" icon={<CubesIcon />}>
-            <DashboardDonut
-              label="Pods"
-              value="184"
-              segments={[
-                { label: "Running", value: 164, color: "#3e8635" },
-                { label: "Pending", value: 8, color: "#f0ab00" },
-                { label: "Failed", value: 4, color: "#c9190b" },
-                { label: "Succeeded", value: 8, color: "#0066cc" },
-                { label: "Unknown", value: 1, color: "#8a8d90" },
-                { label: "Unused", value: 15, color: "#d2d2d2" },
-              ]}
-            />
-          </DashboardWidget>
-          <DashboardWidget
-            adminOnly
-            title="Provision time"
-            icon={<HourglassHalfIcon />}
-          >
-            <DashboardSummaryList
-              gap={8}
-              items={[
-                { label: "Average", value: "5m 12s" },
-                { label: "P50", value: "4m 48s" },
-                { label: "P95", value: "12m 06s" },
-                {
-                  indicator: "attention",
-                  label: "P99",
-                  value: "14m 32s",
-                },
-                { label: "Target", value: "5m 00s" },
-              ]}
-              footnote="P99 target is 5 minutes; the warning state appears when P99 exceeds the target."
+        {state === "loading" ? (
+          <DashboardLoading label="Loading provisioning dashboard metrics" />
+        ) : state === "loadError" ? (
+          <DashboardLoadError
+            body="The provisioning metrics couldn't be loaded. Try again."
+            title="Provisioning dashboard metrics are unavailable"
+          />
+        ) : (
+          <MockupWidgetizedLayout template={provisioningLayout}>
+            <DashboardWidget
+              adminOnly
+              title="System summary"
+              icon={<TachometerAltIcon />}
             >
-              <DashboardSparkline
-                caption={`${rangeLabel} - daily P99 time to ready`}
-                data={provisionP99Trend}
+              <DashboardSummaryList
+                footnote="Hub-cluster capacity and platform provisioning totals are visible to platform administrators."
+                gap={18}
+                items={[
+                  { label: "Managed clusters", value: "8" },
+                  { label: "Nodes", value: "12" },
+                  { label: "Pods", value: "184" },
+                  {
+                    label: "Gateways",
+                    trend: { direction: "up", tone: "positive" },
+                    value: "42",
+                  },
+                  {
+                    label: "Memory used",
+                    trend: { direction: "up", tone: "negative" },
+                    value: "68%",
+                  },
+                  {
+                    label: "CPU used",
+                    trend: { direction: "down", tone: "positive" },
+                    value: "54%",
+                  },
+                ]}
               />
-            </DashboardSummaryList>
-          </DashboardWidget>
-          <DashboardWidget
-            adminOnly
-            title="Provision reliability"
-            icon={<ChartLineIcon />}
-          >
-            <DashboardSummaryList
-              gap={8}
-              items={[
-                { label: "Success rate (24h)", value: "96.2%" },
-                { label: "Successful", value: "52" },
-                { label: "Failed", value: "2" },
-                {
-                  label: "Success rate change",
-                  trend: { direction: "up", tone: "positive" },
-                  value: "+3%",
-                },
-              ]}
+            </DashboardWidget>
+            <DashboardWidget adminOnly title="Memory" icon={<MemoryIcon />}>
+              <DashboardUtilization total={237} unit="GiB" value={161} />
+              <DashboardSparkline
+                caption={`${rangeLabel} - daily used memory (GiB)`}
+                data={memoryTrend}
+              />
+            </DashboardWidget>
+            <DashboardWidget adminOnly title="CPU" icon={<MicrochipIcon />}>
+              <DashboardUtilization total={60} unit="cores" value={32} />
+              <DashboardSparkline
+                caption={`${rangeLabel} - daily used CPU (cores)`}
+                data={cpuTrend}
+              />
+            </DashboardWidget>
+            <DashboardWidget adminOnly title="Nodes" icon={<ServerIcon />}>
+              <DashboardDonut
+                ariaDesc="Node count by readiness"
+                ariaTitle="Node status chart"
+                label="Nodes"
+                value="11 / 12"
+                segments={[
+                  {
+                    label: "Ready",
+                    value: 11,
+                    color: chartStatusColor("success"),
+                  },
+                  {
+                    label: "Not ready",
+                    value: 1,
+                    color: chartStatusColor("danger"),
+                  },
+                ]}
+              />
+            </DashboardWidget>
+            <DashboardWidget adminOnly title="Pods" icon={<CubesIcon />}>
+              <DashboardDonut
+                ariaDesc="Pod count by phase"
+                ariaTitle="Pod status chart"
+                label="Pods"
+                value="184"
+                segments={[
+                  {
+                    label: "Running",
+                    value: 164,
+                    color: chartStatusColor("success"),
+                  },
+                  {
+                    label: "Pending",
+                    value: 8,
+                    color: chartStatusColor("pending"),
+                  },
+                  {
+                    label: "Failed",
+                    value: 4,
+                    color: chartStatusColor("danger"),
+                  },
+                  {
+                    label: "Succeeded",
+                    value: 8,
+                    color: chartStatusColor("success"),
+                  },
+                  {
+                    label: "Unknown",
+                    value: 1,
+                    color: chartStatusColor("unknown"),
+                  },
+                  { label: "Unused", value: 15, color: chartNeutralColor },
+                ]}
+              />
+            </DashboardWidget>
+            <DashboardWidget
+              adminOnly
+              title="Provision time"
+              icon={<HourglassHalfIcon />}
             >
-              <DashboardSparkline
-                caption={`${rangeLabel} - daily success rate`}
-                data={reliabilityTrend}
-              />
-            </DashboardSummaryList>
-          </DashboardWidget>
-        </MockupWidgetizedLayout>
+              {state === "partial" ? (
+                <DashboardMetricUnavailable reason="load-failed" />
+              ) : (
+                <DashboardSummaryList
+                  gap={8}
+                  items={[
+                    { label: "Average", value: "5m 12s" },
+                    { label: "P50", value: "4m 48s" },
+                    { label: "P95", value: "12m 06s" },
+                    {
+                      indicator: "attention",
+                      label: "P99",
+                      value: "14m 32s",
+                    },
+                    { label: "Target", value: "5m 00s" },
+                  ]}
+                  footnote="P99 target is 5 minutes; the warning state appears when P99 exceeds the target."
+                >
+                  <DashboardSparkline
+                    caption={`${rangeLabel} - daily P99 time to ready`}
+                    data={provisionP99Trend}
+                  />
+                </DashboardSummaryList>
+              )}
+            </DashboardWidget>
+            <DashboardWidget
+              adminOnly
+              title="Provision reliability"
+              icon={<ChartLineIcon />}
+            >
+              <DashboardSummaryList
+                gap={8}
+                items={[
+                  { label: "Success rate (24h)", value: "96.2%" },
+                  { label: "Successful", value: "52" },
+                  { label: "Failed", value: "2" },
+                  {
+                    label: "Success rate change",
+                    trend: { direction: "up", tone: "positive" },
+                    value: "+3%",
+                  },
+                ]}
+              >
+                <DashboardSparkline
+                  caption={`${rangeLabel} - daily success rate`}
+                  data={reliabilityTrend}
+                />
+              </DashboardSummaryList>
+            </DashboardWidget>
+          </MockupWidgetizedLayout>
+        )}
       </PageSection>
     </>
   );

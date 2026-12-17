@@ -15,6 +15,15 @@ const gateway: GatewayRecord = {
   name: "Team gateway",
   namespace: "openshell",
 };
+const linkContext = {
+  forgeDefaultBranch: "release/2.x",
+  forgeFullName: "acme/secret-app",
+  importPath: "deploy/hypershell",
+  importSource: "legacy",
+  provider: "github",
+  url: "https://github.com/acme/secret-app",
+  verifiedCommitSha: "0123456789abcdef0123456789abcdef01234567",
+};
 const listRequest = {
   page: 1,
   search: "",
@@ -51,6 +60,7 @@ function setup() {
     status: "ready",
   });
   const grantGatewayAccess = vi.fn().mockResolvedValue(grant);
+  const getRepositoryLinkContext = vi.fn().mockResolvedValue(linkContext);
   const controlPlane: GatewayControlPlane = {
     changeGatewayAccessRole,
     grantGatewayAccess,
@@ -93,6 +103,11 @@ function setup() {
     findGrantablePlatformServiceAccounts,
     getPlatformServiceAccountSubject: vi.fn().mockResolvedValue("sub-1"),
     lookupGatewayAccessServiceAccount,
+    createCiTrust: vi.fn().mockResolvedValue({ id: "cit-1" }),
+    deleteCiTrust: vi.fn().mockResolvedValue(undefined),
+    getCiTrustOptions: vi.fn().mockResolvedValue({ providers: [] }),
+    listCiTrusts: vi.fn().mockResolvedValue({ items: [], total: 0 }),
+    getRepositoryLinkContext,
   };
   const operations = createGatewayOperations({
     controlPlane,
@@ -119,6 +134,7 @@ function setup() {
     changeGatewayAccessRole,
     controlPlane,
     findGrantablePlatformServiceAccounts,
+    getRepositoryLinkContext,
     grantGatewayAccess,
     listGateways,
     lookupGatewayAccessServiceAccount,
@@ -271,6 +287,36 @@ describe("gateway application operations", () => {
       "lookup-access-service-account",
       (operations: ReturnType<typeof setup>["operations"]) =>
         operations.lookupGatewayAccessServiceAccount("gateway-1", " hs-psa-1 "),
+    ],
+    [
+      "list-ci-trusts",
+      (operations: ReturnType<typeof setup>["operations"]) =>
+        operations.listCiTrusts?.("gateway-1", { page: 1, size: 20 }),
+    ],
+    [
+      "get-ci-trust-options",
+      (operations: ReturnType<typeof setup>["operations"]) =>
+        operations.getCiTrustOptions?.("gateway-1"),
+    ],
+    [
+      "create-ci-trust",
+      (operations: ReturnType<typeof setup>["operations"]) =>
+        operations.createCiTrust?.({
+          ciProviderId: "prov-1",
+          gatewayId: "gateway-1",
+          role: "openshell-user",
+          subject: { events: ["push"], repository: "acme/app" },
+        }),
+    ],
+    [
+      "delete-ci-trust",
+      (operations: ReturnType<typeof setup>["operations"]) =>
+        operations.deleteCiTrust?.("cit-1"),
+    ],
+    [
+      "get-repository-link-context",
+      (operations: ReturnType<typeof setup>["operations"]) =>
+        operations.getRepositoryLinkContext?.("repo-1"),
     ],
   ] as const)(
     "publishes one successful %s workflow and dependency outcome",
@@ -456,5 +502,125 @@ describe("gateway application operations", () => {
         allowedConsumers.includes("trace"),
       ),
     ).toBe(true);
+  });
+});
+
+describe("CI trust application operations", () => {
+  // Verifies: WEB-CIT-12
+  it("never puts a subject value, an event name, or the workflow hint in a probe", async () => {
+    const { operations, received } = setup();
+
+    await operations.createCiTrust?.({
+      ciProviderId: "prov-1",
+      gatewayId: "gateway-1",
+      name: "acme-app-ci",
+      role: "openshell-user",
+      subject: {
+        environment: "production",
+        events: ["push", "release"],
+        repository: "acme/app",
+      },
+    });
+
+    const serialized = JSON.stringify(received);
+    for (const value of [
+      "acme/app",
+      "production",
+      "release",
+      "acme-app-ci",
+      "prov-1",
+    ]) {
+      expect(serialized).not.toContain(value);
+    }
+  });
+
+  // Verifies: WEB-CIT-12
+  it("fails the CI trust operations when the host lacks them", async () => {
+    const { controlPlane, operations, received } = setup();
+    delete controlPlane.listCiTrusts;
+    delete controlPlane.getCiTrustOptions;
+    delete controlPlane.createCiTrust;
+    delete controlPlane.deleteCiTrust;
+
+    await expect(
+      operations.listCiTrusts?.("gateway-1", { page: 1, size: 20 }),
+    ).rejects.toMatchObject({ kind: "unknown" });
+    await expect(operations.getCiTrustOptions?.("gateway-1")).rejects.toThrow(
+      GatewayOperationError,
+    );
+    await expect(operations.deleteCiTrust?.("cit-1")).rejects.toThrow(
+      GatewayOperationError,
+    );
+    await expect(
+      operations.createCiTrust?.({
+        ciProviderId: "prov-1",
+        gatewayId: "gateway-1",
+        role: "openshell-user",
+        subject: {},
+      }),
+    ).rejects.toThrow(GatewayOperationError);
+    expect(received.at(-1)?.fields).toMatchObject({
+      action: "create-ci-trust",
+      outcome: "failed",
+    });
+  });
+});
+
+describe("repository link context operation", () => {
+  // Verifies: WEB-UIEX-10
+  it("reads the repository through the driven port with one correlation", async () => {
+    const { getRepositoryLinkContext, operations } = setup();
+
+    await expect(
+      operations.getRepositoryLinkContext?.("repo-1"),
+    ).resolves.toEqual(linkContext);
+    expect(getRepositoryLinkContext).toHaveBeenCalledWith("repo-1", {
+      correlationId: "correlation-1",
+    });
+  });
+
+  // Verifies: WEB-UIEX-10
+  it("never puts a repository field other than its ID in a probe", async () => {
+    const { operations, received } = setup();
+
+    await operations.getRepositoryLinkContext?.("repo-1");
+
+    const serialized = JSON.stringify(received);
+    for (const value of [
+      linkContext.forgeDefaultBranch,
+      linkContext.forgeFullName,
+      linkContext.importPath,
+      linkContext.url,
+      linkContext.verifiedCommitSha,
+    ]) {
+      expect(serialized).not.toContain(value);
+    }
+  });
+
+  // Verifies: WEB-UIEX-10
+  it("publishes a denied outcome and keeps the typed failure", async () => {
+    const { getRepositoryLinkContext, operations, received } = setup();
+    getRepositoryLinkContext.mockRejectedValueOnce(
+      new GatewayOperationError("denied"),
+    );
+
+    await expect(
+      operations.getRepositoryLinkContext?.("repo-1"),
+    ).rejects.toMatchObject({ kind: "denied" });
+    expect(received.at(-1)?.fields).toEqual({
+      action: "get-repository-link-context",
+      failureKind: "denied",
+      outcome: "denied",
+    });
+  });
+
+  // Verifies: WEB-UIEX-10
+  it("fails when the host lacks the operation", async () => {
+    const { controlPlane, operations } = setup();
+    delete controlPlane.getRepositoryLinkContext;
+
+    await expect(
+      operations.getRepositoryLinkContext?.("repo-1"),
+    ).rejects.toMatchObject({ kind: "unknown" });
   });
 });

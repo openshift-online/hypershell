@@ -585,3 +585,37 @@ func writeJWKSet(t *testing.T, kid string, pub *rsa.PublicKey) string {
 	}
 	return path
 }
+
+// TestJourneyRequestsRecordSynthetic covers OBS-PRB-13.11: the outside prober's
+// journey requests (the access and service-account lists of a canary gateway),
+// carrying the prober's verified token, record hypershell.caller.class
+// synthetic, so they stay out of the user API latency and availability
+// indicators (OBS-SLI-11).
+func TestJourneyRequestsRecordSynthetic(t *testing.T) {
+	for _, tc := range []struct{ route, path string }{
+		{"/api/hypershell/v1/gateways/{gateway_id}/access", "/api/hypershell/v1/gateways/gw-1/access"},
+		{"/api/hypershell/v1/gateways/{gateway_id}/service_accounts", "/api/hypershell/v1/gateways/gw-1/service_accounts"},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			reader := installManualReader(t)
+			router := mux.NewRouter()
+			router.Use(routeTagMiddleware)
+			router.HandleFunc(tc.route, func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusOK)
+			}).Methods(http.MethodGet)
+			instrumented := newOTelHTTPHandler(parseSyntheticClientIDs("", false))(router)
+			token := verifiedToken(jwt.MapClaims{"azp": proberClientID, "sub": "prober-sub-123"})
+			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				instrumented.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), auth.ContextAuthKey, token)))
+			})
+
+			handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, tc.path, nil))
+
+			attrs := durationSampleAttrs(t, reader)
+			if class, ok := attrs.Value(callerClassAttr); !ok || class.AsString() != callerClassSynthetic {
+				t.Fatalf("%s = %v (present %v), want %q", callerClassAttr, class.AsString(), ok, callerClassSynthetic)
+			}
+			assertNoIdentityValues(t, attrs, token)
+		})
+	}
+}

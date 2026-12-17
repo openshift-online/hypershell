@@ -5,14 +5,17 @@ import { IntlProvider } from "react-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  defaultGatewayAccessListRequest,
   GatewayOperationError,
   type GatewayAccessCapabilities,
   type GatewayAccessGrantRecord,
+  type GatewayAccessListRequest,
   type GatewayAccessPage,
   type GatewayOperations,
 } from "../application/gateway-types";
 import { GatewayUiProvider } from "../gateway-ui-provider";
-import { AccessPage } from "./access-page";
+import type { GatewayCollectionStateChangeReason } from "../shared/resource-table";
+import { AccessPage, type AccessPageProps } from "./access-page";
 
 const creator: GatewayAccessGrantRecord = {
   grantedAt: "2026-08-21T12:00:00Z",
@@ -92,6 +95,39 @@ const viewerCapabilities: GatewayAccessCapabilities = {
   canManageOwners: false,
 };
 
+type AccessCollectionStateChange = (
+  state: GatewayAccessListRequest,
+  reason: GatewayCollectionStateChangeReason,
+) => void;
+
+// One page of the access list as the server returns it for a request, with
+// `total` grants in all.
+function serverAccessPage(
+  request: { page: number; size: number },
+  total: number,
+): GatewayAccessPage {
+  const start = (request.page - 1) * request.size;
+  const count = Math.max(0, Math.min(request.size, total - start));
+  return {
+    ...accessPage(
+      Array.from({ length: count }, (_unused, index) => {
+        const id = `${String(request.page)}-${String(index)}`;
+        return {
+          ...admin,
+          name: `Person ${id}`,
+          roleBindingId: `rb-${id}`,
+          userId: `u-${id}`,
+          username: `person-${id}`,
+        };
+      }),
+      ownerCapabilities,
+    ),
+    page: request.page,
+    size: request.size,
+    total,
+  };
+}
+
 function accessPage(
   items: readonly GatewayAccessGrantRecord[],
   capabilities: GatewayAccessCapabilities,
@@ -144,14 +180,18 @@ const operations: GatewayOperations = {
   getPlatformServiceAccountSubject: mocks.accountSubject,
 };
 
-function renderPage(currentUser?: { username?: string }) {
+function renderPage(
+  currentUser?: { username?: string },
+  accessProps: Omit<AccessPageProps, "gatewayId"> = {},
+) {
   const queryClient = new QueryClient({
     defaultOptions: {
       mutations: { retry: false },
       queries: { retry: false },
     },
   });
-  const view = render(
+  const navigate = vi.fn();
+  const tree = (props: Omit<AccessPageProps, "gatewayId">) => (
     <IntlProvider locale="en">
       <QueryClientProvider client={queryClient}>
         <GatewayUiProvider
@@ -161,18 +201,31 @@ function renderPage(currentUser?: { username?: string }) {
             collectionHref: "/",
             createHref: "/gateways/new",
             detailHref: (id) => `/gateways/${id}`,
-            navigate: vi.fn(),
+            navigate,
             platformServiceAccountDetailHref: (id) =>
               `/platform-service-accounts/${id}`,
             platformServiceAccountsHref: "/platform-service-accounts",
           }}
         >
-          <AccessPage gatewayId="gateway-1" />
+          <AccessPage gatewayId="gateway-1" {...props} />
         </GatewayUiProvider>
       </QueryClientProvider>
-    </IntlProvider>,
+    </IntlProvider>
   );
-  return { ...view, queryClient };
+  const view = render(tree(accessProps));
+  /** Renders the page with new props, as the host does after a URL change. */
+  const rerenderPage = (props: Omit<AccessPageProps, "gatewayId">) => {
+    view.rerender(tree(props));
+  };
+  return { ...view, queryClient, rerenderPage };
+}
+
+/** The header's sort state; a header without `aria-sort` is not sorted. */
+function columnSortState(name: string): string {
+  return (
+    screen.getByRole("columnheader", { name }).getAttribute("aria-sort") ??
+    "none"
+  );
 }
 
 describe("AccessPage", () => {
@@ -255,7 +308,7 @@ describe("AccessPage", () => {
     expect(screen.getByText("Unavailable")).toBeTruthy();
     expect(screen.getByText("All workspaces")).toBeTruthy();
     expect(screen.queryByText("None")).toBeNull();
-    expect(screen.queryByText("Access could not be loaded")).toBeNull();
+    expect(screen.queryByText("Couldn't load access")).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Filter by workspace" }),
     ).toBeNull();
@@ -276,6 +329,77 @@ describe("AccessPage", () => {
     expect(
       screen.queryByRole("button", { name: "Filter by workspace" }),
     ).toBeNull();
+  });
+
+  // Verifies: WEB-ACC-03.06
+  it("keeps a workspace filter from the URL visible when workspace memberships are unavailable", async () => {
+    const user1 = userEvent.setup();
+    const onCollectionStateChange = vi.fn<AccessCollectionStateChange>();
+    const collectionState: GatewayAccessListRequest = {
+      ...defaultGatewayAccessListRequest,
+      workspace: "team-a",
+    };
+    mocks.list.mockResolvedValue({
+      ...accessPage([creator, user], ownerCapabilities, []),
+      items: [creator, { ...user, workspaces: [] }],
+      workspaceVisibility: { status: "unavailable" },
+    });
+    const { rerenderPage } = renderPage(undefined, {
+      collectionState,
+      onCollectionStateChange,
+    });
+    await screen.findByText("Uma User");
+
+    expect(mocks.list).toHaveBeenCalledWith(
+      "gateway-1",
+      collectionState,
+      expect.any(AbortSignal),
+    );
+    const workspaceFilter = screen.getByRole("button", {
+      name: "Filter by workspace",
+    });
+    expect(workspaceFilter.textContent).toContain("team-a");
+
+    await user1.click(workspaceFilter);
+    await user1.click(screen.getByRole("option", { name: "All workspaces" }));
+    const cleared: GatewayAccessListRequest = {
+      ...collectionState,
+      page: 1,
+      workspace: undefined,
+    };
+    expect(onCollectionStateChange).toHaveBeenLastCalledWith(cleared, "filter");
+
+    rerenderPage({ collectionState: cleared, onCollectionStateChange });
+    await waitFor(() => {
+      expect(mocks.list).toHaveBeenLastCalledWith(
+        "gateway-1",
+        cleared,
+        expect.any(AbortSignal),
+      );
+    });
+    expect(await screen.findByText("Uma User")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Filter by workspace" }),
+    ).toBeNull();
+  });
+
+  // Verifies: WEB-ACC-03.06
+  it("keeps a workspace filter from the URL visible when the gateway has one workspace", async () => {
+    mocks.list.mockResolvedValue(
+      accessPage([user], ownerCapabilities, ["default"]),
+    );
+    renderPage(undefined, {
+      collectionState: {
+        ...defaultGatewayAccessListRequest,
+        workspace: "default",
+      },
+      onCollectionStateChange: vi.fn<AccessCollectionStateChange>(),
+    });
+    await screen.findByText("Uma User");
+
+    expect(
+      screen.getByRole("button", { name: "Filter by workspace" }).textContent,
+    ).toContain("default");
   });
 
   // Verifies: WEB-ACC-08.01
@@ -323,7 +447,7 @@ describe("AccessPage", () => {
 
     await user1.type(
       screen.getByRole("textbox", {
-        name: "Find people or service accounts...",
+        name: "Find people or service accounts",
       }),
       "ali",
     );
@@ -351,6 +475,182 @@ describe("AccessPage", () => {
     });
   });
 
+  // Verifies: WEB-ACC-03, WEB-GLIS-34
+  it("accepts at most 128 search characters", async () => {
+    renderPage();
+    await screen.findByText("Olivia Owner");
+
+    expect(
+      screen
+        .getByRole("textbox", { name: "Find people or service accounts" })
+        .getAttribute("maxlength"),
+    ).toBe("128");
+  });
+
+  // Verifies: WEB-GLIS-34, WEB-ACC-03
+  it("sorts by name, user ID, and role on the server", async () => {
+    const user1 = userEvent.setup();
+    renderPage();
+    await screen.findByText("Olivia Owner");
+
+    // The default sort, newest grant first, has no column, so no column header
+    // is the active sort. Workspaces cannot be sorted (WEB-ACC-03).
+    for (const name of ["Name", "User ID", "Gateway role"]) {
+      expect(columnSortState(name)).toBe("none");
+    }
+    const workspacesHeader = screen.getByRole("columnheader", {
+      name: "Workspaces",
+    });
+    expect(within(workspacesHeader).queryByRole("button")).toBeNull();
+
+    const sortBy = async (name: string) => {
+      const header = screen.getByRole("columnheader", { name });
+      await user1.click(within(header).getByRole("button"));
+    };
+    await sortBy("Name");
+    await waitFor(() => {
+      expect(mocks.list).toHaveBeenLastCalledWith(
+        "gateway-1",
+        expect.objectContaining({ order: "asc", page: 1, sort: "name" }),
+        expect.any(AbortSignal),
+      );
+    });
+    expect(
+      screen
+        .getByRole("columnheader", { name: "Name" })
+        .getAttribute("aria-sort"),
+    ).toBe("ascending");
+
+    await sortBy("Name");
+    await waitFor(() => {
+      expect(mocks.list).toHaveBeenLastCalledWith(
+        "gateway-1",
+        expect.objectContaining({ order: "desc", sort: "name" }),
+        expect.any(AbortSignal),
+      );
+    });
+
+    await sortBy("User ID");
+    await waitFor(() => {
+      expect(mocks.list).toHaveBeenLastCalledWith(
+        "gateway-1",
+        expect.objectContaining({ order: "asc", sort: "username" }),
+        expect.any(AbortSignal),
+      );
+    });
+
+    await sortBy("Gateway role");
+    await waitFor(() => {
+      expect(mocks.list).toHaveBeenLastCalledWith(
+        "gateway-1",
+        expect.objectContaining({ order: "asc", sort: "role" }),
+        expect.any(AbortSignal),
+      );
+    });
+  });
+
+  // Verifies: WEB-GLIS-34.01
+  it("shows the host's table state and reports a sort change on the first page", async () => {
+    const user1 = userEvent.setup();
+    const onCollectionStateChange = vi.fn<AccessCollectionStateChange>();
+    const collectionState: GatewayAccessListRequest = {
+      ...defaultGatewayAccessListRequest,
+      order: "asc",
+      page: 2,
+      role: "admin",
+      search: "dana",
+      sort: "name",
+    };
+    mocks.list.mockImplementation(
+      (_gatewayId: string, request: GatewayAccessListRequest) =>
+        Promise.resolve(serverAccessPage(request, 21)),
+    );
+    renderPage(undefined, { collectionState, onCollectionStateChange });
+    await screen.findByText("Person 2-0");
+
+    expect(mocks.list).toHaveBeenCalledWith(
+      "gateway-1",
+      collectionState,
+      expect.any(AbortSignal),
+    );
+    expect(
+      screen
+        .getByRole("columnheader", { name: "Name" })
+        .getAttribute("aria-sort"),
+    ).toBe("ascending");
+    const search = screen.getByRole<HTMLInputElement>("textbox", {
+      name: "Find people or service accounts",
+    });
+    expect(search.value).toBe("dana");
+
+    const userIdHeader = screen.getByRole("columnheader", { name: "User ID" });
+    await user1.click(within(userIdHeader).getByRole("button"));
+    expect(onCollectionStateChange).toHaveBeenLastCalledWith(
+      { ...collectionState, order: "asc", page: 1, sort: "username" },
+      "sort",
+    );
+  });
+
+  // Verifies: WEB-GLIS-34
+  it("asks the host to replace a page past the last page with the last page", async () => {
+    const onCollectionStateChange = vi.fn<AccessCollectionStateChange>();
+    const collectionState: GatewayAccessListRequest = {
+      ...defaultGatewayAccessListRequest,
+      page: 5,
+      role: "admin",
+    };
+    mocks.list.mockImplementation(
+      (_gatewayId: string, request: GatewayAccessListRequest) =>
+        Promise.resolve(serverAccessPage(request, 25)),
+    );
+    renderPage(undefined, { collectionState, onCollectionStateChange });
+
+    await waitFor(() => {
+      expect(onCollectionStateChange).toHaveBeenCalledWith(
+        { ...collectionState, page: 2 },
+        "page-correction",
+      );
+    });
+    // The empty page past the end shows loading, not the empty state.
+    expect(
+      screen.getByRole("progressbar", { name: "Loading access" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("No matching people")).toBeNull();
+    expect(screen.queryByText("No access grants")).toBeNull();
+  });
+
+  // Verifies: WEB-GLIS-34
+  it("moves to the last page when the current page no longer has rows", async () => {
+    const user1 = userEvent.setup();
+    // 21 grants over a page size of 20: page 2 holds one grant until the
+    // server reports that it was removed.
+    let total = 21;
+    mocks.list.mockImplementation(
+      (_gatewayId: string, request: GatewayAccessListRequest) =>
+        Promise.resolve(serverAccessPage(request, total)),
+    );
+    renderPage();
+    await screen.findByText("Person 1-0");
+
+    const nextPageButton = screen.getAllByRole("button", {
+      name: "Go to next page",
+    })[0];
+    if (!nextPageButton) {
+      throw new Error("Expected the next-page button");
+    }
+    await user1.click(nextPageButton);
+    await screen.findByText("Person 2-0");
+
+    total = 20;
+    await user1.click(
+      screen.getByRole("button", { name: "Refresh access list" }),
+    );
+
+    expect(await screen.findByText("Person 1-0")).toBeTruthy();
+    expect(screen.queryByText("Person 2-0")).toBeNull();
+    expect(screen.queryByText("No access grants")).toBeNull();
+  });
+
   it("changes a role inline", async () => {
     const user1 = userEvent.setup();
     mocks.list.mockResolvedValue(accessPage([user], ownerCapabilities));
@@ -366,7 +666,7 @@ describe("AccessPage", () => {
     });
   });
 
-  // Verifies: WEB-ACC-05.03
+  // Verifies: WEB-ACC-05.03, WEB-GLIS-20.05, WEB-GLIS-25.04
   it("confirms before a user changes their own role", async () => {
     const user1 = userEvent.setup();
     // Two owners so the self owner row is editable (not the last owner), and the
@@ -387,10 +687,22 @@ describe("AccessPage", () => {
       name: "Change your own gateway role?",
     });
     expect(mocks.change).not.toHaveBeenCalled();
+    // Change your own gateway role: a primary confirming button and a plain
+    // title with no warning icon (WEB-GLIS-20.05).
+    const confirm = within(dialog).getByRole("button", {
+      name: "Change my gateway role",
+    });
+    expect(confirm.className).toContain("pf-m-primary");
+    expect(confirm.className).not.toContain("pf-m-danger");
+    expect(
+      within(dialog).getByRole("button", { name: "Cancel" }).className,
+    ).toContain("pf-m-link");
+    expect(dialog.querySelector(".pf-v6-c-modal-box__title-icon")).toBeNull();
+    expect(
+      dialog.querySelector(".pf-v6-c-modal-box__title")?.className,
+    ).not.toContain("pf-m-warning");
 
-    await user1.click(
-      within(dialog).getByRole("button", { name: "Change my gateway role" }),
-    );
+    await user1.click(confirm);
     await waitFor(() => {
       expect(mocks.change).toHaveBeenCalledWith(
         "gateway-1",
@@ -420,6 +732,7 @@ describe("AccessPage", () => {
     ).toBeNull();
   });
 
+  // Verifies: WEB-ACC-06.01, WEB-GLIS-20.04, WEB-GLIS-25.04
   it("removes access with confirmation", async () => {
     const user1 = userEvent.setup();
     mocks.list.mockResolvedValue(accessPage([user], ownerCapabilities));
@@ -430,14 +743,21 @@ describe("AccessPage", () => {
       screen.getByRole("button", { name: "Remove access: Uma User" }),
     );
     const dialog = screen.getByRole("dialog", {
-      name: "Remove access for Uma User?",
+      name: "Warning alert:Remove access for Uma User?",
     });
-    // Remove access: danger treatment, no warning icon.
-    // Verifies: WEB-GLIS-20.04
+    // Remove access: a danger confirming button and a warning icon beside the
+    // title, because the subject loses access at once (WEB-GLIS-20.04).
     expect(
       within(dialog).getByRole("button", { name: "Remove access" }).className,
     ).toContain("pf-m-danger");
-    expect(dialog.querySelector(".pf-v6-c-modal-box__title-icon")).toBeNull();
+    expect(
+      within(dialog).getByRole("button", { name: "Cancel" }).className,
+    ).toContain("pf-m-link");
+    const title = dialog.querySelector(".pf-v6-c-modal-box__title");
+    expect(title?.className).toContain("pf-m-warning");
+    expect(
+      title?.querySelector(".pf-v6-c-modal-box__title-icon svg"),
+    ).toBeTruthy();
     await user1.click(
       within(dialog).getByRole("button", { name: "Remove access" }),
     );
@@ -659,22 +979,23 @@ describe("AccessPage", () => {
     const resultDialog = screen.getByRole("dialog", { name: "Access granted" });
     expect(within(resultDialog).getByText("Access granted.")).toBeTruthy();
     expect(resultDialog.textContent).not.toContain("can now use");
-    const collapsedCommand = within(resultDialog).getByText(
-      /openshell workspace member add/u,
-    );
+    // The command text may be split into highlighted tokens, so the tests
+    // locate the block by its copy action and read the text content.
+    const collapsedCommand = within(resultDialog).getByRole("button", {
+      hidden: true,
+      name: "Copy workspace access command",
+    });
     expect(collapsedCommand.closest("[hidden]")).toBeTruthy();
     await user1.click(
       within(resultDialog).getByRole("button", {
         name: "Advanced: add to another workspace",
       }),
     );
-    expect(
-      within(resultDialog).getByText(/openshell workspace member add/u),
-    ).toBeTruthy();
-    expect(within(resultDialog).getByText(/--subject sub-dana/u)).toBeTruthy();
-    expect(
-      within(resultDialog).getByText(/WORKSPACE_NAME='default'/u),
-    ).toBeTruthy();
+    expect(resultDialog.textContent).toContain(
+      "openshell workspace member add",
+    );
+    expect(resultDialog.textContent).toContain("--subject sub-dana");
+    expect(resultDialog.textContent).toContain("WORKSPACE_NAME='default'");
   });
 
   it("shows grant success while the access list refresh is pending", async () => {
@@ -723,7 +1044,7 @@ describe("AccessPage", () => {
     await user1.click(await screen.findByText(/Dana Scully/u));
     await user1.click(within(dialog).getByRole("radio", { name: /User/u }));
     const defaultWorkspace = within(dialog).getByRole("checkbox", {
-      name: "Automatically add this user to the default workspace",
+      name: "Automatically add this person to the default workspace",
     });
     expect((defaultWorkspace as HTMLInputElement).checked).toBe(true);
     await user1.click(defaultWorkspace);
@@ -810,9 +1131,7 @@ describe("AccessPage", () => {
       expect(
         await screen.findByText("Added to the default workspace"),
       ).toBeTruthy();
-      expect(
-        screen.getByText("Adding to the default workspace..."),
-      ).toBeTruthy();
+      expect(screen.getByText("Adding to the default workspace")).toBeTruthy();
       expect(
         screen.getAllByText("Not added to the default workspace"),
       ).toHaveLength(2);
@@ -846,7 +1165,7 @@ describe("AccessPage", () => {
       renderPage();
 
       expect(
-        await screen.findByText("Adding to the default workspace..."),
+        await screen.findByText("Adding to the default workspace"),
       ).toBeTruthy();
       const ready = await screen.findByText(
         "Added to the default workspace",
@@ -878,7 +1197,7 @@ describe("AccessPage", () => {
       const result = await grantDana();
       expect(
         within(result).getByText(
-          "Access granted. Adding this user to the default workspace... The default workspace is shared with other gateway users.",
+          "Access granted. Adding this person to the default workspace. The default workspace is shared with other gateway users.",
         ),
       ).toBeTruthy();
       expect(result.textContent).not.toContain("can now use");
@@ -898,7 +1217,7 @@ describe("AccessPage", () => {
       );
       expect(
         await within(result).findByText(
-          "Access granted. This user can now use the default workspace. The default workspace is shared with other gateway users.",
+          "Access granted. This person can now use the default workspace. The default workspace is shared with other gateway users.",
         ),
       ).toBeTruthy();
     });
@@ -933,7 +1252,7 @@ describe("AccessPage", () => {
       const result = await grantDana();
       expect(
         await within(result).findByText(
-          "Access granted. HyperShell could not add this user to the default workspace yet. Reason: The gateway refused the member. HyperShell retries automatically.",
+          "Access granted. HyperShell couldn't add this person to the default workspace yet. Reason: The gateway refused the member. HyperShell retries automatically.",
         ),
       ).toBeTruthy();
       expect(
@@ -972,7 +1291,7 @@ describe("AccessPage", () => {
         // The result keeps the state that the grant answered.
         expect(
           within(result).getByText(
-            "Access granted. Adding this user to the default workspace... The default workspace is shared with other gateway users.",
+            "Access granted. Adding this person to the default workspace. The default workspace is shared with other gateway users.",
           ),
         ).toBeTruthy();
       },
@@ -989,7 +1308,7 @@ describe("AccessPage", () => {
       const result = await grantDana();
       expect(
         within(result).getByText(
-          "Access granted. This user can now use the default workspace. The default workspace is shared with other gateway users.",
+          "Access granted. This person can now use the default workspace. The default workspace is shared with other gateway users.",
         ),
       ).toBeTruthy();
       expect(mocks.list).not.toHaveBeenCalledWith(
@@ -998,6 +1317,47 @@ describe("AccessPage", () => {
         expect.any(AbortSignal),
       );
     });
+  });
+
+  // Verifies: WEB-GLIS-29.05
+  it("reports a refused clipboard write for the workspace-access command", async () => {
+    const user1 = userEvent.setup();
+    const clipboardWrite = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockRejectedValue(new Error("denied"));
+    mocks.list.mockResolvedValue(
+      accessPage([creator, admin, user], ownerCapabilities, ["default"]),
+    );
+    mocks.search.mockResolvedValue([
+      { name: "Uma User", subject: "sub-uma", username: "user1" },
+    ]);
+    renderPage();
+    await user1.click(
+      await screen.findByRole("button", {
+        name: "Copy workspace access command",
+      }),
+    );
+    const commandDialog = screen.getByRole("dialog", {
+      name: "Add workspace access",
+    });
+    await user1.click(
+      await within(commandDialog).findByRole("button", {
+        name: "Copy workspace access command",
+      }),
+    );
+
+    // The shared command block shows the inline failure alert and announces
+    // the same text, and never claims success.
+    expect(
+      await within(commandDialog).findAllByText(
+        "Couldn't copy to the clipboard. Select the command and copy it manually, or try again.",
+      ),
+    ).toHaveLength(2);
+    expect(within(commandDialog).queryByText("Copied")).toBeNull();
+    expect(clipboardWrite).toHaveBeenCalledWith(
+      expect.stringContaining("--subject sub-uma"),
+    );
+    clipboardWrite.mockRestore();
   });
 
   it("re-opens the workspace-access command from a row icon", async () => {
@@ -1029,15 +1389,15 @@ describe("AccessPage", () => {
       name: "Add workspace access",
     });
     expect(commandDialog.textContent).toContain(
-      "Run this command to add this user to a workspace:",
+      "Run this command to add this person to a workspace:",
     );
     expect(commandDialog.textContent).toContain(
       "Available workspaces: default, research",
     );
-    expect(
-      within(commandDialog).getByText(/openshell workspace member add/u),
-    ).toBeTruthy();
-    expect(screen.getByText(/--subject sub-uma/u)).toBeTruthy();
+    expect(commandDialog.textContent).toContain(
+      "openshell workspace member add",
+    );
+    expect(commandDialog.textContent).toContain("--subject sub-uma");
     expect(mocks.search).toHaveBeenCalledWith(
       "gateway-1",
       "user1",
@@ -1064,6 +1424,35 @@ describe("AccessPage", () => {
     expect(within(dialog).queryByRole("radio", { name: /Owner/u })).toBeNull();
     expect(within(dialog).getByRole("radio", { name: /Admin/u })).toBeTruthy();
     expect(within(dialog).getByRole("radio", { name: /User/u })).toBeTruthy();
+  });
+
+  // Verifies: WEB-GLIS-31.03
+  it("offers Grant access in the empty state only to a manager", async () => {
+    const user1 = userEvent.setup();
+    mocks.list.mockResolvedValue(accessPage([], ownerCapabilities));
+    const { unmount } = renderPage();
+
+    expect(await screen.findByText("No access grants")).toBeTruthy();
+    const grantButtons = screen.getAllByRole("button", {
+      name: "Grant access",
+    });
+    expect(grantButtons).toHaveLength(2);
+    const emptyStateGrant = grantButtons[1];
+    if (!emptyStateGrant) {
+      throw new Error("The empty state has no Grant access action.");
+    }
+    await user1.click(emptyStateGrant);
+    expect(screen.getByRole("dialog", { name: "Grant access" })).toBeTruthy();
+    unmount();
+
+    mocks.list.mockResolvedValue(accessPage([], viewerCapabilities));
+    renderPage();
+
+    expect(await screen.findByText("No access grants")).toBeTruthy();
+    expect(
+      screen.getByText("No one has access to this gateway yet."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Grant access" })).toBeNull();
   });
 
   // Verifies: WEB-ACC-07.01
@@ -1171,7 +1560,7 @@ describe("AccessPage", () => {
       ).toBeTruthy();
     });
 
-    it("shows the not-available fallback when an account row has no client ID", async () => {
+    it("shows Unknown when an account row has no client ID", async () => {
       mocks.list.mockResolvedValue(
         accessPage(
           [creator, { ...fleetBot, clientId: undefined }],
@@ -1180,7 +1569,10 @@ describe("AccessPage", () => {
       );
       renderPage();
       await screen.findByText("fleet-bot");
-      expect(screen.getByText("Not available")).toBeTruthy();
+      const row = screen.getByRole("row", { name: /fleet-bot/u });
+      expect(row.querySelector("[data-label='User ID']")?.textContent).toBe(
+        "Unknown",
+      );
       expect(screen.queryByText("hs-psa-35GtY7")).toBeNull();
     });
 
@@ -1201,7 +1593,7 @@ describe("AccessPage", () => {
 
       await user1.type(
         screen.getByRole("textbox", {
-          name: "Find people or service accounts...",
+          name: "Find people or service accounts",
         }),
         "hs-psa-35GtY7",
       );
@@ -1726,14 +2118,14 @@ describe("AccessPage", () => {
           "Access granted. The account ml-training-scheduler can now use the default workspace. The default workspace is shared with other gateway users.",
         ),
       ).toBeTruthy();
-      expect(within(result).queryByText(/This user can now use/u)).toBeNull();
+      expect(within(result).queryByText(/This person can now use/u)).toBeNull();
     });
 
     const accountResults = [
       {
         name: "pending",
         state: { status: "pending" },
-        text: "Access granted. Adding the account ml-training-scheduler to the default workspace... The default workspace is shared with other gateway users.",
+        text: "Access granted. Adding the account ml-training-scheduler to the default workspace. The default workspace is shared with other gateway users.",
       },
       {
         name: "failed",
@@ -1741,7 +2133,7 @@ describe("AccessPage", () => {
           message: "gateway OIDC client is not ready",
           status: "failed",
         },
-        text: "Access granted. HyperShell could not add the account ml-training-scheduler to the default workspace yet. Reason: gateway OIDC client is not ready. HyperShell retries automatically.",
+        text: "Access granted. HyperShell couldn't add the account ml-training-scheduler to the default workspace yet. Reason: gateway OIDC client is not ready. HyperShell retries automatically.",
       },
       {
         name: "untracked",
@@ -1804,7 +2196,7 @@ describe("AccessPage", () => {
 
       expect(
         await within(dialog).findByText(
-          "release-pipeline is not ready or is disabled. An owner of the account must make it ready before it can be granted access.",
+          "release-pipeline isn't ready or is disabled. An owner of the account must make it ready before it can be granted access.",
         ),
       ).toBeTruthy();
       expect(
@@ -1826,7 +2218,7 @@ describe("AccessPage", () => {
         screen.getByRole("button", { name: "Remove access: fleet-bot" }),
       );
       const dialog = screen.getByRole("dialog", {
-        name: "Remove access for fleet-bot?",
+        name: "Warning alert:Remove access for fleet-bot?",
       });
       expect(
         within(dialog).getByText(
@@ -1879,7 +2271,9 @@ describe("AccessPage", () => {
       }
       await user1.click(viewableIcon);
       const viewable = await screen.findByRole("dialog");
-      expect(await within(viewable).findByText(/sub-nightly/u)).toBeTruthy();
+      await waitFor(() => {
+        expect(viewable.textContent).toContain("sub-nightly");
+      });
       expect(mocks.accountSubject).toHaveBeenCalledWith(
         "Ne4Qz2",
         expect.any(AbortSignal),
@@ -1894,7 +2288,7 @@ describe("AccessPage", () => {
       const hidden = await screen.findByRole("dialog");
       expect(
         within(hidden).getByText(
-          "The workspace command is not available for this account. An owner of the account can find its subject on the account page.",
+          "The workspace command isn't available for this account. An owner of the account can find its subject on the account page.",
         ),
       ).toBeTruthy();
       expect(mocks.accountSubject).toHaveBeenCalledTimes(1);
@@ -1954,7 +2348,7 @@ describe("AccessPage", () => {
 
       expect(
         await within(dialog).findByText(
-          "You are not allowed to perform this action.",
+          "You don't have permission to make this change. Ask a gateway owner for help.",
         ),
       ).toBeTruthy();
       await waitFor(() => {

@@ -367,6 +367,45 @@ func TestLoadCITokenExchangeMode(t *testing.T) {
 	})
 }
 
+// TestLoadPublicAPIURL covers PLAT-CITR-06: the optional public API URL names the
+// CI token broker in CITrust status. It is empty by default, loses a trailing
+// slash, and a value that is not an http or https URL fails startup with the
+// setting's name.
+// Verifies: PLAT-CITR-06.04
+func TestLoadPublicAPIURL(t *testing.T) {
+	t.Run("unset", func(t *testing.T) {
+		setRequiredEnv(t)
+		t.Setenv(PublicAPIURLSetting, "")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error: %v", err)
+		}
+		if cfg.PublicAPIURL != "" {
+			t.Errorf("PublicAPIURL = %q, want empty", cfg.PublicAPIURL)
+		}
+	})
+	t.Run("trims a trailing slash", func(t *testing.T) {
+		setRequiredEnv(t)
+		t.Setenv(PublicAPIURLSetting, " https://api.example.com/ ")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error: %v", err)
+		}
+		if cfg.PublicAPIURL != "https://api.example.com" {
+			t.Errorf("PublicAPIURL = %q, want https://api.example.com", cfg.PublicAPIURL)
+		}
+	})
+	for _, bad := range []string{"api.example.com", "file" + ":///etc/passwd", "https://", "https://api.example.com?x=1", "https://api.example.com#f"} {
+		t.Run("rejects "+bad, func(t *testing.T) {
+			setRequiredEnv(t)
+			t.Setenv(PublicAPIURLSetting, bad)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), PublicAPIURLSetting) {
+				t.Fatalf("Load() error = %v, want a %s error", err, PublicAPIURLSetting)
+			}
+		})
+	}
+}
+
 // Verifies: OSG-CORE-21.01, OSG-CORE-21.03
 func TestLoadAllowedPodLabels(t *testing.T) {
 	t.Run("unset allows nothing", func(t *testing.T) {

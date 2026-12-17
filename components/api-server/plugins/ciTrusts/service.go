@@ -6,6 +6,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/openshift-online/hypershell/components/api-server/pkg/cibrokerstatus"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/cisubject"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/dberr"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
@@ -56,6 +57,21 @@ type CITrustService interface {
 	// Annotate fills the read-time fields repository_registration and
 	// enforce_would_block (PLAT-DATA-42).
 	Annotate(ctx context.Context, items ...*CITrust) *errors.ServiceError
+	// Options returns the CI trust options of a live gateway (PLAT-CITR-27):
+	// found=false when no live gateway has that id. The caller decides
+	// can_manage and allowed_roles.
+	Options(ctx context.Context, gatewayID string) (opts *Options, found bool, svcErr *errors.ServiceError)
+}
+
+// MaxProviderOptions bounds the providers of the CI trust options
+// (PLAT-CITR-27, STD-API-01).
+const MaxProviderOptions = 100
+
+// Options are the gateway-independent facts of the CI trust options.
+type Options struct {
+	BrokerAvailable bool
+	Providers       []ProviderOption
+	ProvidersTotal  int64
 }
 
 func NewCITrustService(dao CITrustDao, events services.EventService) CITrustService {
@@ -219,6 +235,9 @@ func (s *sqlCITrustService) Create(ctx context.Context, ciTrust *CITrust) (*CITr
 	if svcErr := s.validate(ctx, ciTrust); svcErr != nil {
 		return nil, svcErr
 	}
+	// Events are stored sorted, so the same names in another order are the
+	// same stored value (PLAT-DATA-25).
+	ciTrust.SubjectEvents = cisubject.NormalizeEventsPtr(ciTrust.SubjectEvents)
 	if svcErr := s.lookupRepository(ctx, ciTrust); svcErr != nil {
 		return nil, svcErr
 	}
@@ -266,6 +285,7 @@ func (s *sqlCITrustService) Replace(ctx context.Context, ciTrust *CITrust) (*CIT
 			return nil, svcErr
 		}
 	}
+	ciTrust.SubjectEvents = cisubject.NormalizeEventsPtr(ciTrust.SubjectEvents)
 	item, err := s.dao.Replace(ctx, ciTrust)
 	if err != nil {
 		if svcErr := conflictForDuplicateName(err, ciTrust.Name); svcErr != nil {
@@ -328,4 +348,21 @@ func (s *sqlCITrustService) GatewayRepositoryID(ctx context.Context, gatewayID s
 		return nil, false, errors.GeneralError("unable to resolve gateway ownership: %s", err)
 	}
 	return repositoryID, found, nil
+}
+
+func (s *sqlCITrustService) Options(ctx context.Context, gatewayID string) (*Options, bool, *errors.ServiceError) {
+	exists, err := s.dao.GatewayExists(ctx, gatewayID)
+	if err != nil {
+		return nil, false, errors.GeneralError("unable to resolve the gateway: %s", err)
+	}
+	if !exists {
+		return nil, false, nil
+	}
+	providers, total, err := s.dao.ProviderOptions(ctx, MaxProviderOptions)
+	if err != nil {
+		return nil, false, errors.GeneralError("unable to list the CI providers: %s", err)
+	}
+	// broker_available comes from the broker settings read at start, with no
+	// Keycloak or Kubernetes call (PLAT-CITR-19, PLAT-CITR-27).
+	return &Options{BrokerAvailable: cibrokerstatus.Available(), Providers: providers, ProvidersTotal: total}, true, nil
 }

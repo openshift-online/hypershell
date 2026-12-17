@@ -1,9 +1,12 @@
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { IntlProvider } from "react-intl";
 
 import { createDashboardOperations } from "../application/dashboard-operations";
-import type { OperationalMetric } from "../application/dashboard-types";
+import type {
+  DashboardFailedSourceId,
+  OperationalMetric,
+} from "../application/dashboard-types";
 import { DashboardUiProvider } from "../dashboard-ui-provider";
 import { messages } from "../messages";
 import { ProvisioningDashboardPage } from "./provisioning-dashboard-page";
@@ -17,7 +20,14 @@ const messageCatalog = Object.fromEntries(
 
 function renderProvisioningDashboard(
   metrics: readonly OperationalMetric[] | undefined,
-  options: { hasInitialLoadError?: boolean; timeRange?: 7 | 30 } = {},
+  options: {
+    failedSources?: readonly DashboardFailedSourceId[];
+    hasInitialLoadError?: boolean;
+    isRefreshing?: boolean;
+    lastSuccessfulRefresh?: Date;
+    onRefresh?: () => void;
+    timeRange?: 7 | 30;
+  } = {},
 ) {
   const operationalMetrics = metrics ?? [];
   const dashboard = createDashboardOperations({
@@ -58,15 +68,18 @@ function renderProvisioningDashboard(
       >
         <ProvisioningDashboardPage
           hasInitialLoadError={options.hasInitialLoadError ?? false}
+          isRefreshing={options.isRefreshing ?? false}
           metrics={
             metrics === undefined
               ? undefined
               : {
-                  lastSuccessfulRefresh: new Date(),
+                  failedSources: options.failedSources,
+                  lastSuccessfulRefresh:
+                    options.lastSuccessfulRefresh ?? new Date(),
                   metrics: operationalMetrics,
                 }
           }
-          onRefresh={() => undefined}
+          onRefresh={options.onRefresh ?? (() => undefined)}
           onTimeRangeChange={() => undefined}
           timeRange={options.timeRange ?? 7}
         />
@@ -87,6 +100,17 @@ function getSummaryValue(label: string) {
   return within(row as HTMLElement);
 }
 
+function getSummaryTermValue(label: string) {
+  const group = screen
+    .getAllByText(label)
+    .find((element) => element.closest("dt") !== null)
+    ?.closest(".pf-v6-c-description-list__group");
+  expect(group).toBeTruthy();
+  return within(group as HTMLElement);
+}
+
+const nodesMetric: readonly OperationalMetric[] = [{ id: "nodes", value: "3" }];
+
 describe("ProvisioningDashboardPage", () => {
   it("does not invent a success-rate change when trend data is unavailable", () => {
     renderProvisioningDashboard([
@@ -104,7 +128,7 @@ describe("ProvisioningDashboardPage", () => {
     const successfulValue = getSummaryValue("Successful").getByText("1");
     expect(screen.getByText("Successful").tagName).not.toBe("STRONG");
     expect(successfulValue.tagName).toBe("STRONG");
-    expect(getSuccessRateChangeValue().getByText("-")).toBeTruthy();
+    expect(getSuccessRateChangeValue().getByText("Unknown")).toBeTruthy();
     expect(screen.queryByText("+3%")).toBeNull();
   });
 
@@ -176,7 +200,8 @@ describe("ProvisioningDashboardPage", () => {
     ).toBeTruthy();
   });
 
-  it("shows an unavailable state when provision duration data is missing", () => {
+  // Verifies: WEB-OPS-08
+  it("shows a no-data unavailable state when provision duration data is missing", () => {
     renderProvisioningDashboard([
       {
         id: "provision-time",
@@ -186,8 +211,7 @@ describe("ProvisioningDashboardPage", () => {
 
     expect(screen.getAllByText("Metric unavailable").length).toBeGreaterThan(0);
     expect(
-      screen.getAllByText("This information is not currently available.")
-        .length,
+      screen.getAllByText("No data is available yet.").length,
     ).toBeGreaterThan(0);
   });
 
@@ -224,6 +248,9 @@ describe("ProvisioningDashboardPage", () => {
         ),
     ).toBeTruthy();
     expect(
+      screen.getByRole("button", { name: "P99 exceeds the 5-minute target" }),
+    ).toBeTruthy();
+    expect(
       screen.getByText("Last 7 days - daily P99 time to ready"),
     ).toBeTruthy();
   });
@@ -257,14 +284,55 @@ describe("ProvisioningDashboardPage", () => {
     expect(screen.queryByText(/daily P99 time to ready/)).toBeNull();
   });
 
-  it("shows an unavailable state when the provision time metric is absent", () => {
+  // Verifies: WEB-OPS-08
+  it("shows a no-data unavailable state when the provision time metric is absent", () => {
     renderProvisioningDashboard([]);
 
     expect(screen.getAllByText("Metric unavailable").length).toBeGreaterThan(0);
     expect(
-      screen.getAllByText("This information is not currently available.")
-        .length,
+      screen.getAllByText("No data is available yet.").length,
     ).toBeGreaterThan(0);
+    expect(screen.queryByText("This metric couldn't be loaded.")).toBeNull();
+  });
+
+  // Verifies: WEB-OPS-08
+  it("shows a load-failed unavailable state for metrics whose source failed", () => {
+    renderProvisioningDashboard([], { failedSources: ["gateway-metrics"] });
+
+    // provision-time and provision-reliability come from gateway-metrics.
+    expect(screen.getAllByText("This metric couldn't be loaded.")).toHaveLength(
+      2,
+    );
+    // memory, CPU, nodes, and pods come from sources that did not fail.
+    expect(screen.getAllByText("No data is available yet.")).toHaveLength(4);
+  });
+
+  // Provisioning FR-022.
+  // Verifies: WEB-OPS-08
+  it("shows a no-data unavailable state instead of non-finite values", () => {
+    renderProvisioningDashboard(
+      [
+        { id: "memory", total: "100", unit: "GiB", value: "NaN" },
+        { id: "cpu", total: "Infinity", unit: "cores", value: "1" },
+        { id: "nodes", value: "-Infinity" },
+        { id: "pods", total: "100", unit: "pods", value: "NaN" },
+        { id: "provision-reliability", value: "Infinity" },
+      ],
+      { failedSources: ["cluster-memory"] },
+    );
+
+    expect(screen.getAllByText("No data is available yet.")).toHaveLength(6);
+    expect(screen.queryByText("This metric couldn't be loaded.")).toBeNull();
+    expect(screen.queryByText(/NaN|Infinity/u)).toBeNull();
+    expect(getSummaryTermValue("Nodes").getByText("Unknown")).toBeTruthy();
+    expect(getSummaryTermValue("Pods").getByText("Unknown")).toBeTruthy();
+  });
+
+  // Verifies: WEB-OPS-08
+  it("renders a zero metric value as zero", () => {
+    renderProvisioningDashboard([{ id: "nodes", value: "0" }]);
+
+    expect(getSummaryTermValue("Nodes").getByText("0")).toBeTruthy();
   });
 
   it("uses the selected range for memory, CPU, and reliability captions", () => {
@@ -346,16 +414,111 @@ describe("ProvisioningDashboardPage", () => {
     ).toBeNull();
   });
 
+  // Provisioning FR-020.
+  // Verifies: WEB-OPS-35
   it("shows a danger recovery state when the initial metric load fails", () => {
     renderProvisioningDashboard(undefined, { hasInitialLoadError: true });
 
     expect(
-      screen.getByText("Operational dashboard metrics are unavailable"),
+      screen.getByText("Provisioning dashboard metrics are unavailable"),
     ).toBeTruthy();
     expect(
-      screen.getByText(
-        "An unexpected error occurred while loading dashboard metrics.",
-      ),
+      screen.queryByText("Operational dashboard metrics are unavailable"),
+    ).toBeNull();
+    expect(
+      screen.getByText("The dashboard metrics couldn't be loaded. Try again."),
     ).toBeTruthy();
+  });
+
+  // Verifies: WEB-OPS-35
+  it("retries the initial metric load from the total-failure alert", () => {
+    const onRefresh = vi.fn();
+    renderProvisioningDashboard(undefined, {
+      hasInitialLoadError: true,
+      onRefresh,
+    });
+
+    const retry = screen.getByRole("button", { name: "Retry" });
+    expect((retry as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(retry);
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  // Verifies: WEB-OPS-35
+  it("disables the total-failure Retry while metrics refetch", () => {
+    renderProvisioningDashboard(undefined, {
+      hasInitialLoadError: true,
+      isRefreshing: true,
+    });
+
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Retry" }).disabled,
+    ).toBe(true);
+  });
+
+  // Provisioning FR-034.
+  // Verifies: WEB-OPS-35.05
+  it("shows the partial-load warning when a source of its widgets fails", () => {
+    const onRefresh = vi.fn();
+    renderProvisioningDashboard(nodesMetric, {
+      failedSources: ["cluster-memory"],
+      onRefresh,
+    });
+
+    expect(
+      screen.getByText("Some dashboard metrics are unavailable"),
+    ).toBeTruthy();
+    const refreshButtons = screen.getAllByRole("button", {
+      name: "Refresh all data now",
+    });
+    expect(refreshButtons).toHaveLength(1);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Refresh all data now" }),
+    );
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  // Provisioning FR-034.
+  // Verifies: WEB-OPS-35.05
+  it("disables the partial-load retry while metrics refetch", () => {
+    renderProvisioningDashboard(nodesMetric, {
+      failedSources: ["cluster-cpu"],
+      isRefreshing: true,
+    });
+
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", {
+        name: "Refresh all data now",
+      }).disabled,
+    ).toBe(true);
+  });
+
+  // Provisioning FR-034.
+  // Verifies: WEB-OPS-35.05
+  it("raises no warning for a failed source that feeds none of its widgets", () => {
+    renderProvisioningDashboard(nodesMetric, {
+      failedSources: ["adoption", "certificate-health"],
+    });
+
+    expect(
+      screen.queryByText("Some dashboard metrics are unavailable"),
+    ).toBeNull();
+  });
+
+  // Provisioning FR-034.
+  // Verifies: WEB-OPS-10
+  it("shows the data age from the last successful refresh", async () => {
+    renderProvisioningDashboard(nodesMetric, {
+      lastSuccessfulRefresh: new Date(Date.now() - 3 * 60000 - 5000),
+    });
+
+    expect(await screen.findByText("Updated 3 minutes ago")).toBeTruthy();
+  });
+
+  // Provisioning FR-034.
+  it("shows no update label before the first successful load", () => {
+    renderProvisioningDashboard(undefined, { hasInitialLoadError: true });
+
+    expect(screen.queryByText(/^Updated/)).toBeNull();
   });
 });

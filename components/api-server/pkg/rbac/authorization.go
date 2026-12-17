@@ -1,8 +1,11 @@
 package rbac
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"sort"
@@ -116,8 +119,26 @@ func (a *Authorizer) authorizeHTTP(ctx context.Context, r *http.Request) (authz.
 		}
 	}
 
-	if !isAuthorized(r.Method, resource, resourceID, gatewayID, bindings, jwtRoles, extRequestSurface(r.URL.Path)) {
+	fleetReaderListRead := isFleetReaderListRead(r.Method, resource, gatewayID, isGatewaySubresourceCollection(r, resource), bindings)
+	if !fleetReaderListRead && !isAuthorized(r.Method, resource, resourceID, gatewayID, bindings, jwtRoles, extRequestSurface(r.URL.Path)) {
 		hide := resource == "service_accounts" || resource == "access" || resource == "sandbox_events" || resource == "effective_policies" || (r.Method == http.MethodGet && resourceID != "")
+		if fleetReaderAccessManagement(resource, gatewayID, bindings) {
+			// A fleet:reader can read every gateway, so hiding the gateway
+			// discloses nothing: an access-management attempt is 403, not 404
+			// (SEC-RBAC-29.11, GTW-ACC-08).
+			hide = false
+		}
+		// SEC-RBAC-40: a services sub-route of a gateway the caller cannot read
+		// is 404; a caller who can read it but not manage services gets 403.
+		if resource == "gateways" && gatewayID != "" && isGatewayServicesRequest(r) {
+			hide = !isGatewayAuthorized(http.MethodGet, gatewayID, bindings)
+		}
+		// SEC-RBAC-40: a service_discovery_enabled change on a gateway the
+		// caller cannot read is 404 as well. Other PATCH fields keep their
+		// own denial (SEC-RBAC-36).
+		if resource == "gateways" && gatewayID != "" && r.Method == http.MethodPatch && isGatewaySingletonRequest(r) && !isGatewayAuthorized(http.MethodGet, gatewayID, bindings) && patchSetsServiceDiscovery(r) {
+			hide = true
+		}
 		return authz.Decision{Reason: "forbidden", HideExistence: hide}, nil
 	}
 
@@ -285,10 +306,12 @@ func hasPlatformAdmin(bindings []BindingSummary) bool {
 const roleFleetReader = "fleet:reader"
 
 // hasFleetReader reports whether the caller holds the narrow read-only fleet role
-// (SEC-RBAC-29). It grants read-only, fleet-wide visibility of gateways and
-// nothing else: it is checked only on the gateway read paths (unfiltered list and
-// GET of any gateway), never on a write, access-management, ManagedCluster, or
-// gRPC list/watch path.
+// (SEC-RBAC-29). It grants read-only, fleet-wide visibility: the gateway read
+// paths (unfiltered list and GET of any gateway), the ManagedCluster reads, the
+// platform policy reads, and the collection GET of any gateway's access grants
+// and OpenShellGatewayServiceAccounts (isFleetReaderListRead). It is never
+// checked to authorize a write, an access-management operation, or a gRPC
+// list/watch path.
 func hasFleetReader(bindings []BindingSummary) bool {
 	for _, b := range bindings {
 		if b.RoleName == roleFleetReader {
@@ -296,6 +319,47 @@ func hasFleetReader(bindings []BindingSummary) bool {
 		}
 	}
 	return false
+}
+
+// isFleetReaderListRead reports whether the request is one of the two gateway
+// sub-resource list reads fleet:reader authorizes on any gateway (SEC-RBAC-29):
+// the collection GET of the access grants or of the OpenShellGatewayServiceAccounts.
+// collection must be true only for the exact collection path, so the directory
+// search, the client ID lookup, and every item path stay unauthorized.
+func isFleetReaderListRead(method, resource, gatewayID string, collection bool, bindings []BindingSummary) bool {
+	if method != http.MethodGet || gatewayID == "" || !collection {
+		return false
+	}
+	if resource != "access" && resource != "service_accounts" {
+		return false
+	}
+	return hasFleetReader(bindings)
+}
+
+// fleetReaderAccessManagement reports whether a refused request is an
+// access-facade operation by a fleet:reader. Such a caller can read the gateway,
+// so the refusal is 403 rather than an existence-hiding 404 (SEC-RBAC-29.11,
+// GTW-ACC-08).
+func fleetReaderAccessManagement(resource, gatewayID string, bindings []BindingSummary) bool {
+	return resource == "access" && gatewayID != "" && hasFleetReader(bindings)
+}
+
+// isGatewaySubresourceCollection reports whether the request targets exactly
+// the collection /api/hypershell/v1/gateways/{gateway_id}/{resource}, and not
+// an item or a named sub-path such as /access/directory or
+// /access/service_account.
+func isGatewaySubresourceCollection(r *http.Request, resource string) bool {
+	if route := mux.CurrentRoute(r); route != nil {
+		if pathTemplate, err := route.GetPathTemplate(); err == nil {
+			return strings.HasSuffix(pathTemplate, "/gateways/{gateway_id}/"+resource)
+		}
+	}
+	const prefix = "/api/hypershell/v1/"
+	if !strings.HasPrefix(r.URL.Path, prefix) {
+		return false
+	}
+	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, prefix), "/"), "/")
+	return len(parts) == 3 && parts[0] == "gateways" && parts[1] != "" && parts[2] == resource
 }
 
 // roleDashboardViewer mirrors roles.RoleDashboardViewer; kept local to avoid an
@@ -576,6 +640,11 @@ func extractResourceInfoFromRoute(r *http.Request) (resource string, resourceID 
 		// read (PLAT-PGP-24, SEC-RBAC-30/31), not a kind of its own.
 		return "platform_gateway_policies", "enforcement_impact"
 	}
+	if strings.HasSuffix(pathTemplate, "/ci_trusts/options") {
+		// The CI trust options of a gateway are a ci_trusts read (PLAT-CITR-27),
+		// not a kind of its own.
+		return "ci_trusts", "options"
+	}
 	if strings.HasSuffix(pathTemplate, "/gateways/placement-availability") {
 		return "gateway_placement_availability", ""
 	}
@@ -750,6 +819,14 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 			// per-gateway read access on reads. A bare gateway:creator with no
 			// binding on the referenced gateway is admitted here but rejected
 			// in-handler.
+			//
+			// The CI trust options of a gateway (PLAT-CITR-27) are admitted for
+			// every authenticated caller: the handler answers a caller who may not
+			// read the gateway with the same 404 as for an unknown gateway
+			// (SEC-RBAC-10), which a 403 here would break.
+			if method == http.MethodGet && resourceID == "options" {
+				return true
+			}
 			return hasAnyGatewayBinding(bindings) || hasGatewayCreator(bindings) || hasPlatformAdmin(bindings)
 		case "repositories":
 			// A Repository delete does not require gateway:creator: the owners
@@ -783,7 +860,10 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 		if method == http.MethodGet {
 			// dashboard:viewer reads ManagedClusters for the dashboard's
 			// platform overview (SEC-RBAC-37); it gains no write.
-			return hasDashboardInventoryAccess(bindings, jwtRoles) || hasDashboardViewer(bindings)
+			// fleet:reader reads them so the outside prober can attribute each
+			// gateway to its managed cluster (SEC-RBAC-29, OBS-PRB-02); it gains
+			// no write.
+			return hasDashboardInventoryAccess(bindings, jwtRoles) || hasDashboardViewer(bindings) || hasFleetReader(bindings)
 		}
 		return hasPlatformAdmin(bindings)
 	}
@@ -803,13 +883,17 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 		return isGatewayAuthorized(method, gatewayID, bindings)
 	}
 
+	// The service collection handler filters by gateway owner and administrator bindings.
+	if resource == "services" && resourceID == "" && method == http.MethodGet {
+		return true
+	}
 	if resource == "gateways" && gatewayID == "" {
 		// Collection GET is allowed for any authenticated user. The list
 		// handler filters to accessible IDs and returns 200 with an empty
 		// items array when there are none. Requiring a RoleBinding here
 		// 403s any caller without gateway:creator or a per-gateway binding
 		// (for example a developer whose Keycloak roles grant neither), and
-		// the web console shows "Gateways could not be loaded".
+		// the web console shows "Couldn't load gateways".
 		if method == http.MethodGet {
 			return true
 		}
@@ -891,6 +975,80 @@ func CanReadEveryGateway(bindings []BindingSummary) bool {
 // gateway:viewer and a platform:admin without a per-gateway binding may not.
 func CanEditGateway(bindings []BindingSummary, gatewayID string) bool {
 	return isGatewayAuthorized(http.MethodPatch, gatewayID, bindings)
+}
+
+// CanReadGateway reports whether a caller holding bindings may read (GET) the
+// gateway. It mirrors the enforced GET check (isGatewayAuthorized) so a handler
+// that denies a narrower action can tell a caller who may read the gateway
+// (403) from one who may not (404, existence hidden), as SEC-RBAC-40 requires
+// for the gateway services sub-routes.
+func CanReadGateway(bindings []BindingSummary, gatewayID string) bool {
+	return isGatewayAuthorized(http.MethodGet, gatewayID, bindings)
+}
+
+// isGatewayServicesRequest reports a request to a gateway's services
+// sub-routes (/gateways/{id}/services, .../services/restart,
+// .../services/cutover, and .../services/{service_id}).
+func isGatewayServicesRequest(r *http.Request) bool {
+	if route := mux.CurrentRoute(r); route != nil {
+		if pathTemplate, err := route.GetPathTemplate(); err == nil && strings.Contains(pathTemplate, "/gateways/{id}/services") {
+			return true
+		}
+	}
+	const prefix = "/api/hypershell/v1/gateways/"
+	if !strings.HasPrefix(r.URL.Path, prefix) {
+		return false
+	}
+	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, prefix), "/"), "/")
+	return len(parts) >= 2 && parts[0] != "" && parts[1] == "services"
+}
+
+// isGatewaySingletonRequest reports a request to /gateways/{id} itself.
+func isGatewaySingletonRequest(r *http.Request) bool {
+	if route := mux.CurrentRoute(r); route != nil {
+		if pathTemplate, err := route.GetPathTemplate(); err == nil {
+			return strings.HasSuffix(pathTemplate, "/gateways/{id}")
+		}
+	}
+	const prefix = "/api/hypershell/v1/gateways/"
+	if !strings.HasPrefix(r.URL.Path, prefix) {
+		return false
+	}
+	rest := strings.Trim(strings.TrimPrefix(r.URL.Path, prefix), "/")
+	return rest != "" && !strings.Contains(rest, "/")
+}
+
+// maxPatchPeek bounds the request body read to classify a denied PATCH.
+const maxPatchPeek = 1 << 20
+
+// patchSetsServiceDiscovery reports whether a JSON PATCH body names
+// service_discovery_enabled. It reads at most maxPatchPeek bytes and puts
+// them back in front of the unread rest, so the body is unchanged for any
+// later reader. An unreadable or non-object body reports false.
+func patchSetsServiceDiscovery(r *http.Request) bool {
+	if r.Body == nil || r.Body == http.NoBody {
+		return false
+	}
+	data, err := io.ReadAll(io.LimitReader(r.Body, maxPatchPeek))
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(data), r.Body), r.Body}
+	if err != nil {
+		return false
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(data, &fields) != nil {
+		return false
+	}
+	// encoding/json matches struct fields case-insensitively, so any
+	// casing of the key reaches the handler as the same field.
+	for k := range fields {
+		if strings.EqualFold(k, "service_discovery_enabled") {
+			return true
+		}
+	}
+	return false
 }
 
 func isGatewayAuthorized(method string, gatewayID string, bindings []BindingSummary) bool {

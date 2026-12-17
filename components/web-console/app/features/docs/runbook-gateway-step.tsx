@@ -125,7 +125,12 @@ export function buildGetGatewayHsctlCommand(gatewayId: string): string {
 }
 
 function failureKindOf(error: unknown): DocsRunFailureKind {
-  return error instanceof GatewayOperationError ? error.kind : "unknown";
+  if (!(error instanceof GatewayOperationError)) {
+    return "unknown";
+  }
+  // The runbook step sends no CI trust subject, so an invalid request has no
+  // documented recovery of its own and reports as unknown.
+  return error.kind === "invalid" ? "unknown" : error.kind;
 }
 
 export type RunbookStepPhase = "done" | "failed" | "idle" | "running";

@@ -88,6 +88,8 @@ type NamespaceConfig struct {
 }
 
 type GatewayConfig struct {
+	AppDomain           string
+	DiscoveryName       string
 	Image               string                  `yaml:"image"`
 	SupervisorImage     string                  `yaml:"supervisorImage"`
 	SandboxRuntimeImage string                  `yaml:"sandboxRuntimeImage"`
@@ -371,6 +373,10 @@ type ReconcileOpts struct {
 	// admission cap (GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER, OSG-CORE-20).
 	// Zero leaves OpenShell's default.
 	MutationAdmissionLimitPerCaller uint32
+	// EnableSandboxUpdates is the fleet-wide OpenShell stopped-sandbox updates
+	// switch (GATEWAY_ENABLE_SANDBOX_UPDATES, OSG-CORE-23). Nil leaves
+	// OpenShell's default (off).
+	EnableSandboxUpdates *bool
 	// AppListener enables the supervisor application listener for this gateway
 	// (OSG-APPL-01): it carries the chart values, the wildcard base domain the
 	// listener advertises and the Secret its certificate is issued into. Nil

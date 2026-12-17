@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
-	"strings"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -64,8 +63,15 @@ type RepositoryService interface {
 	// "Repository status write"). It changes no verification field.
 	UpdateStatus(ctx context.Context, id string, status *string) (*Repository, *errors.ServiceError)
 	Delete(ctx context.Context, id string) *errors.ServiceError
+	// DeleteAs is Delete with authorize checked against the Repository as read
+	// under the delete's lock (PLAT-DATA-46).
+	DeleteAs(ctx context.Context, id string, authorize func(*Repository) *errors.ServiceError) *errors.ServiceError
 	All(ctx context.Context) (RepositoryList, *errors.ServiceError)
 	FindByIDs(ctx context.Context, ids []string) (RepositoryList, *errors.ServiceError)
+	// VisibleIDs returns the ids of the registrations that are visible to
+	// username without platform:admin: the registrant or an owner, matched
+	// exactly (PLAT-DATA-41, "Visible registrations").
+	VisibleIDs(ctx context.Context, username string) ([]string, *errors.ServiceError)
 	// Statuses returns the computed status of every live Repository and the
 	// context of the computation (PLAT-DATA-44).
 	Statuses(ctx context.Context) (map[string]repoverify.Status, repoverify.Context, *errors.ServiceError)
@@ -81,6 +87,13 @@ type RepositoryService interface {
 	// BackfillChallenges gives each registration with no challenge its own
 	// challenge and, when it has no state, the state Pending (PLAT-DATT-01.04).
 	BackfillChallenges(ctx context.Context) error
+	// DeleteImpact is what a delete of Repository id removes, and what would
+	// refuse it, at read time (PLAT-DATA-46, "What a delete removes").
+	DeleteImpact(ctx context.Context, id string) (*DeleteImpact, *errors.ServiceError)
+	// LockForImportWrite serializes an import write for Repository id with a
+	// delete of it, until the transaction of ctx ends (PLAT-DATA-46, "Import
+	// writes"). The caller reads the Repository after it.
+	LockForImportWrite(ctx context.Context, id string) error
 }
 
 func NewRepositoryService(dao RepositoryDao, events services.EventService) RepositoryService {
@@ -90,15 +103,23 @@ func NewRepositoryService(dao RepositoryDao, events services.EventService) Repos
 // NewRepositoryServiceWithOwners is NewRepositoryService with the owner
 // validation of PLAT-DATA-39.
 func NewRepositoryServiceWithOwners(dao RepositoryDao, events services.EventService, owners ownerChecker) RepositoryService {
-	return &sqlRepositoryService{dao: dao, events: events, owners: owners}
+	return newRepositoryService(dao, events, owners, nil)
+}
+
+// newRepositoryService is the service with the remover of the imported
+// resources of a delete (PLAT-DATA-46). With a nil remover, a delete of a
+// Repository that imported a resource is incomplete (503).
+func newRepositoryService(dao RepositoryDao, events services.EventService, owners ownerChecker, remover importedResourceRemover) *sqlRepositoryService {
+	return &sqlRepositoryService{dao: dao, events: events, owners: owners, remover: remover}
 }
 
 var _ RepositoryService = &sqlRepositoryService{}
 
 type sqlRepositoryService struct {
-	dao    RepositoryDao
-	events services.EventService
-	owners ownerChecker
+	dao     RepositoryDao
+	events  services.EventService
+	owners  ownerChecker
+	remover importedResourceRemover
 }
 
 // httpError is a ServiceError with an HTTP status that the error code table
@@ -116,6 +137,14 @@ func (s *sqlRepositoryService) Get(ctx context.Context, id string) (*Repository,
 		return nil, services.HandleGetError("Repository", "id", id, err)
 	}
 	return item, nil
+}
+
+func (s *sqlRepositoryService) VisibleIDs(ctx context.Context, username string) ([]string, *errors.ServiceError) {
+	ids, err := s.dao.VisibleIDs(ctx, username)
+	if err != nil {
+		return nil, errors.GeneralError("unable to resolve the visible repository registrations: %s", err)
+	}
+	return ids, nil
 }
 
 // validate enforces the provider vocabulary and the SecretSource foreign key.
@@ -364,27 +393,6 @@ func (s *sqlRepositoryService) UpdateStatus(ctx context.Context, id string, stat
 		return nil, svcErr
 	}
 	return item, nil
-}
-
-func (s *sqlRepositoryService) Delete(ctx context.Context, id string) *errors.ServiceError {
-	refs, err := s.dao.ReferencingAgentRuntimeIDs(ctx, id)
-	if err != nil {
-		return errors.GeneralError("Unable to check repository references: %s", err)
-	}
-	if len(refs) > 0 {
-		return errors.Conflict("Repository %s is still referenced by AgentRuntime(s): %s", id, strings.Join(refs, ", "))
-	}
-	if err := s.dao.Delete(ctx, id); err != nil {
-		return errors.GeneralError("Unable to delete repository: %s", err)
-	}
-	if _, evErr := s.events.Create(ctx, &api.Event{
-		Source:    repositoryEventSource,
-		SourceID:  id,
-		EventType: api.DeleteEventType,
-	}); evErr != nil {
-		return services.HandleDeleteError("Repository", evErr)
-	}
-	return nil
 }
 
 func (s *sqlRepositoryService) All(ctx context.Context) (RepositoryList, *errors.ServiceError) {

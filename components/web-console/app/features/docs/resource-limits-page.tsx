@@ -8,8 +8,10 @@ import {
   Stack,
   Title,
 } from "@patternfly/react-core";
-import { CheckCircleIcon, TimesCircleIcon } from "@patternfly/react-icons";
-import { externalLinkUrls } from "@openshift-online/hypershell-gateway-management-ui";
+import {
+  externalLinkUrls,
+  StatusIcon,
+} from "@openshift-online/hypershell-gateway-management-ui";
 import { FormattedMessage, useIntl } from "react-intl";
 import { useSearchParams } from "react-router";
 
@@ -115,7 +117,7 @@ export function ResourceLimitsSurface({
           <Card component="div">
             <CardTitle>
               <span className={styles.iconLink}>
-                <TimesCircleIcon aria-hidden="true" />
+                <StatusIcon appearance="danger" />
                 <FormattedMessage {...docsMessages.refusalBlocked} />
               </span>
             </CardTitle>
@@ -134,7 +136,7 @@ export function ResourceLimitsSurface({
           <Card component="div">
             <CardTitle>
               <span className={styles.iconLink}>
-                <CheckCircleIcon aria-hidden="true" />
+                <StatusIcon appearance="success" />
                 <FormattedMessage {...docsMessages.refusalAllowed} />
               </span>
             </CardTitle>

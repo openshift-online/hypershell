@@ -183,6 +183,8 @@ func newValuesBuilder(
 ) *helm.ValuesBuilder {
 	return &helm.ValuesBuilder{
 		Gateway: helm.GatewayConfig{
+			AppDomain:           nsConfig.Gateway.AppDomain,
+			DiscoveryName:       nsConfig.Gateway.DiscoveryName,
 			Image:               nsConfig.Gateway.Image,
 			SupervisorImage:     nsConfig.Gateway.SupervisorImage,
 			SandboxRuntimeImage: nsConfig.Gateway.SandboxRuntimeImage,
@@ -221,5 +223,6 @@ func newValuesBuilder(
 		AppListener:                 opts.AppListener,
 
 		MutationAdmissionLimitPerCaller: opts.MutationAdmissionLimitPerCaller,
+		EnableSandboxUpdates:            opts.EnableSandboxUpdates,
 	}
 }

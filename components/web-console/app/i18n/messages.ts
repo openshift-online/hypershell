@@ -70,7 +70,7 @@ export const messages = defineMessages({
   sessionUnavailableBody: {
     id: "app.session.unavailable.body",
     defaultMessage:
-      "HyperShell cannot verify your session right now. The console retries automatically, or you can retry now.",
+      "HyperShell can't verify your session right now. The console retries automatically, or you can retry now.",
     description:
       "Recovery guidance shown when the BFF session store is temporarily unavailable.",
   },
@@ -93,7 +93,7 @@ export const messages = defineMessages({
   },
   errorTitle: {
     id: "app.error.title",
-    defaultMessage: "The page could not be loaded",
+    defaultMessage: "Couldn't load the page",
     description: "Title shown after an unexpected route failure.",
   },
   helloDescription: {
@@ -109,18 +109,20 @@ export const messages = defineMessages({
   homepageTitle: {
     id: "app.page.homepage.title",
     defaultMessage: "HyperShell homepage",
-    description: "Browser metadata title for the HyperShell homepage.",
+    description:
+      "Browser metadata title and visible page heading of the HyperShell homepage.",
   },
   homepageMetaDescription: {
     id: "app.page.homepage.description",
     defaultMessage:
       "Gateway health, quick gateway creation, dashboards, support, and learning resources.",
-    description: "Browser metadata description for the HyperShell homepage.",
+    description:
+      "Browser metadata description and visible page description below the HyperShell homepage heading.",
   },
   homepageWelcomeTitle: {
     id: "app.homepage.welcome.title",
     defaultMessage: "Pick a gateway. Ship your sandboxes.",
-    description: "Primary heading on the HyperShell homepage.",
+    description: "Heading of the welcome card on the HyperShell homepage.",
   },
   homepageWelcomeBody: {
     id: "app.homepage.welcome.body",
@@ -182,7 +184,7 @@ export const messages = defineMessages({
   homepageQuickCreateError: {
     id: "app.homepage.quickCreate.error",
     defaultMessage:
-      "The gateway could not be created. Retry to generate another unique name.",
+      "Couldn't create the gateway. Retry to generate another unique name.",
     description: "Error shown when quick create cannot create a gateway.",
   },
   homepageQuickCreateKindBody: {
@@ -201,10 +203,11 @@ export const messages = defineMessages({
     defaultMessage: "Gateway status is unavailable",
     description: "Alert title when gateway health cannot be loaded.",
   },
-  homepageDataUnavailableBody: {
-    id: "app.homepage.dataUnavailable.body",
-    defaultMessage: "Refresh the page to try again.",
-    description: "Recovery guidance shown when homepage data is unavailable.",
+  homepageRetry: {
+    id: "app.homepage.dataUnavailable.retry",
+    defaultMessage: "Retry",
+    description:
+      "Action in a homepage unavailable state that loads the section data again.",
   },
   homepageAllGatewaysHealthy: {
     id: "app.homepage.gatewayHealth.allHealthy",
@@ -217,15 +220,41 @@ export const messages = defineMessages({
     defaultMessage: "{count} gateways need attention",
     description: "Alert title when gateways need attention.",
   },
+  homepageGatewaysPartiallyHealthy: {
+    id: "app.homepage.gatewayHealth.partiallyHealthy",
+    defaultMessage:
+      "{healthy} of {total, plural, one {# gateway is} other {# gateways are}} healthy",
+    description:
+      "Alert title when some gateways are not healthy and no gateway is listed as needing attention, so the health is unknown.",
+  },
+  homepageUnknownStatusAlertLabel: {
+    id: "app.homepage.gatewayHealth.unknownAlertLabel",
+    defaultMessage: "Unknown status alert:",
+    description:
+      "Screen reader prefix of the Gateway health alert when the health is unknown.",
+  },
   homepageGatewayProgress: {
     id: "app.homepage.gatewayHealth.progress",
     defaultMessage: "{healthy} of {total} gateways healthy",
     description: "Progress label for healthy gateway count.",
   },
-  homepageLoading: {
-    id: "app.homepage.loading",
-    defaultMessage: "Loading",
-    description: "Accessible label for homepage loading states.",
+  homepageGatewayHealthLoading: {
+    id: "app.homepage.gatewayHealth.loading",
+    defaultMessage: "Loading gateway health",
+    description:
+      "Visible and accessible loading text in the gateway health card.",
+  },
+  homepagePlatformOverviewLoading: {
+    id: "app.homepage.platformOverview.loading",
+    defaultMessage: "Loading platform overview",
+    description:
+      "Visible and accessible loading text in the platform overview card.",
+  },
+  homepageRoleLoading: {
+    id: "app.homepage.roleLoading.loading",
+    defaultMessage: "Loading your dashboard",
+    description:
+      "Visible and accessible loading text in the dashboard card while the session role loads.",
   },
   homepageYourDashboardTitle: {
     id: "app.homepage.dashboard.title",
@@ -262,6 +291,30 @@ export const messages = defineMessages({
     id: "app.homepage.platformOverview.sandboxes",
     defaultMessage: "Active sandboxes",
     description: "Title of the active sandbox status donut chart.",
+  },
+  homepageGatewaysChartDescription: {
+    id: "app.homepage.platformOverview.gatewaysDescription",
+    defaultMessage: "Gateway count by status",
+    description: "Accessible description of the gateway status donut chart.",
+  },
+  homepageSandboxesChartDescription: {
+    id: "app.homepage.platformOverview.sandboxesDescription",
+    defaultMessage: "Active sandbox count by status",
+    description:
+      "Accessible description of the active sandbox status donut chart.",
+  },
+  homepageGatewaysZeroCount: {
+    id: "app.homepage.platformOverview.gatewaysEmpty",
+    defaultMessage: "{count, plural, one {# gateway} other {# gateways}}",
+    description:
+      "Text shown instead of the gateway status donut chart when there are no gateways.",
+  },
+  homepageSandboxesZeroCount: {
+    id: "app.homepage.platformOverview.sandboxesEmpty",
+    defaultMessage:
+      "{count, plural, one {# active sandbox} other {# active sandboxes}}",
+    description:
+      "Text shown instead of the active sandbox status donut chart when there are no active sandboxes.",
   },
   homepageGatewaysSubTitle: {
     id: "app.homepage.platformOverview.gatewaysSubTitle",
@@ -332,7 +385,7 @@ export const messages = defineMessages({
   homepageSupportDescription: {
     id: "app.homepage.support.description",
     defaultMessage:
-      "Onboarding, access to a gateway, questions, or something broken. We answer in the channel.",
+      "Onboarding, access to a gateway, questions, or something broken. The HyperShell team answers in the channel.",
     description: "Description for the homepage support channel card.",
   },
   homepageSupportOpenAction: {
@@ -407,7 +460,7 @@ export const messages = defineMessages({
   },
   signIn: {
     id: "app.masthead.signIn",
-    defaultMessage: "Sign in",
+    defaultMessage: "Log in",
     description:
       "Masthead action shown in place of the user identity for a signed-out reader",
   },

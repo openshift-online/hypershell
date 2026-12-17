@@ -54,6 +54,15 @@ type ImportRepositoryResolver interface {
 	RepositoryImport(ctx context.Context, repositoryID string) (RepositoryImportState, error)
 }
 
+// ImportWriteLocker is an optional capability of an ImportRepositoryResolver:
+// it takes the shared import lock of a Repository for the transaction of an
+// import write, without waiting, so the write is serialized with a delete of
+// the Repository (data-model.spec.md PLAT-DATA-46, "Import writes"). Only
+// import writes take it; reads use the lock-free RepositoryExists.
+type ImportWriteLocker interface {
+	LockForImportWrite(ctx context.Context, repositoryID string) error
+}
+
 // Values of a Repository's import_source (data-model.spec.md PLAT-DATA-44,
 // "Import source"). They equal the repoverify constants of the same meaning.
 const (
@@ -198,11 +207,81 @@ func ImportSourceCommit(ctx context.Context, current *string) *string {
 	return &sha
 }
 
+// MaxImportSourcePathBytes is the longest source_path, in bytes, that an import
+// write may carry (PLAT-DATA-11, "Source path").
+const MaxImportSourcePathBytes = 1024
+
+// ValidateImportSourcePath checks the source_path of an import write
+// (PLAT-DATA-11, "Source path"). The empty path is valid: no file of the
+// repository declared the resource. A path longer than MaxImportSourcePathBytes,
+// a path that starts with "/", contains "\", a character from U+0000 to U+001F,
+// or U+007F, or has an empty, "." or ".." segment is InvalidArgument.
+func ValidateImportSourcePath(path string) error {
+	if path == "" {
+		return nil
+	}
+	if len(path) > MaxImportSourcePathBytes {
+		return status.Errorf(codes.InvalidArgument, "source_path must be at most %d bytes", MaxImportSourcePathBytes)
+	}
+	if strings.HasPrefix(path, "/") {
+		return status.Error(codes.InvalidArgument, "source_path must be relative to the repository root and must not start with /")
+	}
+	for i := 0; i < len(path); i++ {
+		c := path[i]
+		if c == '\\' {
+			return status.Error(codes.InvalidArgument, "source_path must use / as the only separator and must not contain \\")
+		}
+		if c < 0x20 || c == 0x7f {
+			return status.Error(codes.InvalidArgument, "source_path must not contain a control character")
+		}
+	}
+	for _, segment := range strings.Split(path, "/") {
+		if segment == "" || segment == "." || segment == ".." {
+			return status.Error(codes.InvalidArgument, "source_path must not have an empty, \".\", or \"..\" segment")
+		}
+	}
+	return nil
+}
+
+// ImportSourcePath returns the source_path that a create or update handler of
+// an importable Kind SHALL store (PLAT-DATA-11, "Source path"; SEC-RBAC-09).
+// requested is the source_path field of the gRPC request and current is the
+// stored value (nil on create). Outside an import context (no reconciled-
+// Repository metadata, for example a control-plane status write-back) the
+// request value is ignored and the stored value is kept. An import write,
+// legacy imports included, stores the requested path, or the empty path when the
+// request carries none; an invalid path is InvalidArgument, and the caller SHALL
+// return it before it writes anything. A REST client value is never passed here.
+func ImportSourcePath(ctx context.Context, requested *string, current *string) (*string, error) {
+	if ImportRepositoryIDFromContext(ctx) == "" {
+		return current, nil
+	}
+	path := ""
+	if requested != nil {
+		path = *requested
+	}
+	if err := ValidateImportSourcePath(path); err != nil {
+		return nil, err
+	}
+	return &path, nil
+}
+
 // authorizeImportWrite decides a control-plane write to an owned import ext kind. It
 // requires the reconciled-Repository metadata to be present and to name a real
 // Repository; a missing resolver or a lookup failure is Unavailable (retryable),
 // never a silent grant.
 func authorizeImportWrite(ctx context.Context, imports ImportRepositoryResolver) error {
+	return authorizeImportBindingLocked(ctx, imports, true)
+}
+
+// authorizeImportBinding is authorizeImportWrite for an import-scoped read: it
+// checks the reconciled-Repository binding the same way, but takes no import
+// lock, so a read is not refused while a delete of the Repository runs.
+func authorizeImportBinding(ctx context.Context, imports ImportRepositoryResolver) error {
+	return authorizeImportBindingLocked(ctx, imports, false)
+}
+
+func authorizeImportBindingLocked(ctx context.Context, imports ImportRepositoryResolver, lock bool) error {
 	repositoryID := ImportRepositoryIDFromContext(ctx)
 	if repositoryID == "" {
 		// No reconciled-Repository binding: this is not an authorized import write.
@@ -210,6 +289,13 @@ func authorizeImportWrite(ctx context.Context, imports ImportRepositoryResolver)
 	}
 	if imports == nil {
 		return status.Error(codes.Unavailable, "repository registry unavailable; cannot verify the reconciled repository")
+	}
+	if locker, ok := imports.(ImportWriteLocker); ok && lock {
+		if err := locker.LockForImportWrite(ctx, repositoryID); err != nil {
+			// A delete of the Repository is in progress, or the lock failed:
+			// retryable, never a grant.
+			return status.Error(codes.Unavailable, "the reconciled repository is locked by a delete in progress; retry the import write")
+		}
 	}
 	exists, err := imports.RepositoryExists(ctx, repositoryID)
 	if err != nil {

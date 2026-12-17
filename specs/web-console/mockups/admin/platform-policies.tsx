@@ -30,6 +30,7 @@ import {
   ModalHeader,
   ModalVariant,
   PageSection,
+  Pagination,
   SearchInput,
   Stack,
   StackItem,
@@ -47,6 +48,7 @@ import {
   Thead,
   Tr,
   type IAction,
+  type ThProps,
 } from "@patternfly/react-table";
 import { ShieldAltIcon } from "@patternfly/react-icons";
 import { useState } from "react";
@@ -80,7 +82,7 @@ function rolloutStatus(policy: Policy) {
   ).length;
   const pending = rollout.filter(({ state }) => state === "pending").length;
   const problems = [
-    unsupported ? `${unsupported} cannot enforce` : undefined,
+    unsupported ? `${unsupported} can't enforce` : undefined,
     pending ? `${pending} pending` : undefined,
   ].filter(Boolean);
   return (
@@ -112,6 +114,67 @@ function enforcementCell(policy: Policy, mode: PolicyEnforcementMode) {
   );
 }
 
+type SortColumn = "name" | "enforcement" | "applied" | "wouldReject";
+type SortDirection = "asc" | "desc";
+
+/** Column index of each sortable column in the policies table. */
+const sortColumns: Partial<Record<number, SortColumn>> = {
+  0: "name",
+  3: "enforcement",
+  4: "applied",
+  5: "wouldReject",
+};
+
+const perPageOptions = [10, 20, 50, 100].map((value) => ({
+  title: String(value),
+  value,
+}));
+
+/**
+ * The sort value of a policy. Would reject does not apply to an enforced
+ * policy, so it has no value and sorts last in both directions.
+ */
+function sortValue(
+  policy: Policy,
+  column: Exclude<SortColumn, "name">,
+  mode: PolicyEnforcementMode,
+): number | undefined {
+  const enforced = mode === "enforce" || policy.mode === "enforce";
+  const rollout = policy.rollout ?? [];
+  if (column === "enforcement") {
+    return enforced ? 1 : 0;
+  }
+  if (column === "applied") {
+    return rollout.filter(({ state }) => state === "applied").length;
+  }
+  return enforced ? undefined : policy.wouldReject24h;
+}
+
+/** Sorts policies; ties and policies without a value go by name ascending. */
+function sortPolicies(
+  policies: Policy[],
+  column: SortColumn,
+  direction: SortDirection,
+  mode: PolicyEnforcementMode,
+): Policy[] {
+  const sign = direction === "asc" ? 1 : -1;
+  return [...policies].sort((left, right) => {
+    const byName = left.name.localeCompare(right.name);
+    if (column === "name") {
+      return sign * byName;
+    }
+    const leftValue = sortValue(left, column, mode);
+    const rightValue = sortValue(right, column, mode);
+    if (leftValue === undefined || rightValue === undefined) {
+      if (leftValue === rightValue) {
+        return byName;
+      }
+      return leftValue === undefined ? 1 : -1;
+    }
+    return sign * (leftValue - rightValue) || byName;
+  });
+}
+
 function PoliciesTable({
   mode,
   onModal,
@@ -119,10 +182,49 @@ function PoliciesTable({
   mode: PolicyEnforcementMode;
   onModal: (modal: PlatformPoliciesModal) => void;
 }) {
+  const [query, setQuery] = useState("");
+  const [sortIndex, setSortIndex] = useState(0);
+  const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(20);
+  const matching = sortPolicies(
+    platformPolicies.filter((policy) =>
+      policy.name.toLowerCase().includes(query.trim().toLowerCase()),
+    ),
+    sortColumns[sortIndex] ?? "name",
+    sortDirection,
+    mode,
+  );
+  const rows = matching.slice((page - 1) * perPage, page * perPage);
+  const sort = (columnIndex: number): ThProps["sort"] => ({
+    columnIndex,
+    onSort: (_event, index, direction) => {
+      setSortIndex(index);
+      setSortDirection(direction);
+      setPage(1);
+    },
+    sortBy: { direction: sortDirection, index: sortIndex },
+  });
+  const pagination = (variant: "top" | "bottom") => (
+    <Pagination
+      isCompact={variant === "top"}
+      itemCount={matching.length}
+      onPerPageSelect={(_event, nextPerPage) => {
+        setPerPage(nextPerPage);
+        setPage(1);
+      }}
+      onSetPage={(_event, nextPage) => setPage(nextPage)}
+      page={page}
+      perPage={perPage}
+      perPageOptions={perPageOptions}
+      variant={variant}
+      widgetId={`mockup-platform-policies-pagination-${variant}`}
+    />
+  );
   const actions = (policy: Policy): IAction[] => [
     policy.mode === "enforce"
       ? {
-          title: "Return to audit only...",
+          title: "Return to audit only",
           isAriaDisabled: mode === "enforce",
           description:
             mode === "enforce"
@@ -131,7 +233,7 @@ function PoliciesTable({
           onClick: () => onModal("start-enforcing"),
         }
       : {
-          title: "Start enforcing...",
+          title: "Start enforcing",
           isAriaDisabled: mode === "enforce",
           description:
             mode === "enforce"
@@ -149,55 +251,99 @@ function PoliciesTable({
   ];
 
   return (
-    <Table aria-label="Platform policies">
-      <Thead>
-        <Tr>
-          <Th width={20}>Policy</Th>
-          <Th width={15}>Applies to</Th>
-          <Th width={20}>Rules</Th>
-          <Th width={15}>Enforcement</Th>
-          <Th width={20}>Applied</Th>
-          <Th modifier="wrap" width={10}>
-            Would reject, last 24 hours
-          </Th>
-          <Th screenReaderText="Actions" />
-        </Tr>
-      </Thead>
-      <Tbody>
-        {platformPolicies.map((policy) => (
-          <Tr key={policy.name}>
-            <Td dataLabel="Policy">
-              <Button component="a" {...detailLink()} isInline variant="link">
-                {policy.name}
+    <>
+      <Toolbar>
+        <ToolbarContent>
+          <ToolbarItem>
+            <SearchInput
+              aria-label="Filter policies by name"
+              maxLength={128}
+              onChange={(_event, value) => {
+                setQuery(value);
+                setPage(1);
+              }}
+              onClear={() => {
+                setQuery("");
+                setPage(1);
+              }}
+              placeholder="Filter by name"
+              resultsCount={query ? matching.length : undefined}
+              resultsCountContext="policies"
+              value={query}
+            />
+          </ToolbarItem>
+          <ToolbarItem variant="pagination">{pagination("top")}</ToolbarItem>
+        </ToolbarContent>
+      </Toolbar>
+      {matching.length === 0 ? (
+        <EmptyState headingLevel="h2" titleText="No policies match this filter">
+          <EmptyStateBody>Change or clear the name filter.</EmptyStateBody>
+          <EmptyStateFooter>
+            <EmptyStateActions>
+              <Button onClick={() => setQuery("")} variant="link">
+                Clear filter
               </Button>
-            </Td>
-            <Td dataLabel="Applies to">{policy.appliesTo}</Td>
-            <Td dataLabel="Rules">
-              <LabelGroup numLabels={2}>
-                {ruleChips(policy.rules).map((chip) => (
-                  <Label isCompact key={chip}>
-                    {chip}
-                  </Label>
-                ))}
-              </LabelGroup>
-            </Td>
-            <Td dataLabel="Enforcement">{enforcementCell(policy, mode)}</Td>
-            <Td dataLabel="Applied">{rolloutStatus(policy)}</Td>
-            <Td dataLabel="Would reject, last 24 hours">
-              {mode === "enforce" || policy.mode === "enforce"
-                ? "-"
-                : policy.wouldReject24h}
-            </Td>
-            <Td isActionCell>
-              <ActionsColumn
-                items={actions(policy)}
-                popperProps={{ position: "right" }}
-              />
-            </Td>
-          </Tr>
-        ))}
-      </Tbody>
-    </Table>
+            </EmptyStateActions>
+          </EmptyStateFooter>
+        </EmptyState>
+      ) : (
+        <Table aria-label="Platform policies" variant="compact">
+          <Thead>
+            <Tr>
+              <Th sort={sort(0)} width={20}>Policy</Th>
+              <Th width={15}>Applies to</Th>
+              <Th width={20}>Rules</Th>
+              <Th sort={sort(3)} width={15}>Enforcement</Th>
+              <Th sort={sort(4)} width={20}>Applied</Th>
+              <Th modifier="wrap" sort={sort(5)} width={10}>
+                Would reject, last 24 hours
+              </Th>
+              <Th screenReaderText="Actions" />
+            </Tr>
+          </Thead>
+          <Tbody>
+            {rows.map((policy) => (
+              <Tr key={policy.name}>
+                <Td dataLabel="Policy">
+                  <Button
+                    component="a"
+                    {...detailLink()}
+                    isInline
+                    variant="link"
+                  >
+                    {policy.name}
+                  </Button>
+                </Td>
+                <Td dataLabel="Applies to">{policy.appliesTo}</Td>
+                <Td dataLabel="Rules">
+                  <LabelGroup numLabels={2}>
+                    {ruleChips(policy.rules).map((chip) => (
+                      <Label isCompact key={chip}>
+                        {chip}
+                      </Label>
+                    ))}
+                  </LabelGroup>
+                </Td>
+                <Td dataLabel="Enforcement">{enforcementCell(policy, mode)}</Td>
+                <Td dataLabel="Applied">{rolloutStatus(policy)}</Td>
+                <Td dataLabel="Would reject, last 24 hours">
+                  {mode === "enforce" || policy.mode === "enforce"
+                    ? "Not applicable"
+                    : policy.wouldReject24h}
+                </Td>
+                <Td isActionCell>
+                  <ActionsColumn
+                    items={actions(policy)}
+                    popperProps={{ position: "right" }}
+                  />
+                </Td>
+              </Tr>
+            ))}
+          </Tbody>
+        </Table>
+      )}
+      {pagination("bottom")}
+    </>
   );
 }
 
@@ -212,14 +358,14 @@ function PlatformPoliciesDialog({
     return (
       <Modal isOpen onClose={onClose} variant={ModalVariant.small}>
         <ModalHeader
-          title="Delete sandbox-resource-baseline?"
+          title="Permanently delete sandbox-resource-baseline?"
           titleIconVariant="warning"
         />
         <ModalBody>
           The policy is removed from 4 gateways. This action cannot be undone.
         </ModalBody>
         <ModalFooter>
-          <Button variant="danger">Delete policy</Button>
+          <Button variant="danger">Delete</Button>
           <Button onClick={onClose} variant="link">
             Cancel
           </Button>
@@ -235,7 +381,7 @@ function PlatformPoliciesDialog({
           titleIconVariant="warning"
         />
         <ModalBody>
-          Policies that are not enforced by their own setting stop rejecting
+          Policies that aren't enforced by their own setting stop rejecting
           operations on 14 gateways. HyperShell records them as audit findings
           instead.
         </ModalBody>
@@ -299,7 +445,7 @@ function PlatformPoliciesDialog({
                   <Td dataLabel="Gateway">edge-lab-gateway</Td>
                   <Td dataLabel="Would reject">0</Td>
                   <Td dataLabel="Note">
-                    Cannot enforce. The VM driver ignores CPU and memory.
+                    Can't enforce. The VM driver ignores CPU and memory.
                   </Td>
                 </Tr>
               </Tbody>
@@ -347,8 +493,8 @@ export function PlatformPoliciesPageSurface({
               Platform policies
             </Title>
             <Content component="p">
-              Set sandbox rules for many gateways. Gateway users see these rules
-              and their audit findings on each gateway.
+              Set sandbox rules for many gateways. Gateway members see these
+              rules and their audit findings on each gateway.
             </Content>
           </FlexItem>
           {isEmpty ? null : (
@@ -383,7 +529,7 @@ export function PlatformPoliciesPageSurface({
                   </AlertActionLink>
                 }
                 isInline
-                title="sandbox-resource-baseline cannot be enforced on 1 gateway"
+                title="sandbox-resource-baseline can't be enforced on 1 gateway"
                 variant="warning"
               >
                 edge-lab-gateway uses the VM compute driver, which ignores
@@ -450,8 +596,8 @@ export function PlatformPoliciesPageSurface({
                   variant="secondary"
                 >
                   {mode === "enforce"
-                    ? "Switch to Audit only..."
-                    : "Switch to Enforced..."}
+                    ? "Switch to Audit only"
+                    : "Switch to Enforced"}
                 </Button>
               </CardFooter>
             </Card>
@@ -555,23 +701,7 @@ export function PlatformPoliciesPageSurface({
                     </EmptyStateFooter>
                   </EmptyState>
                 ) : (
-                  <Stack hasGutter>
-                    <StackItem>
-                      <Toolbar>
-                        <ToolbarContent>
-                          <ToolbarItem>
-                            <SearchInput
-                              aria-label="Filter policies by name"
-                              placeholder="Filter by name"
-                            />
-                          </ToolbarItem>
-                        </ToolbarContent>
-                      </Toolbar>
-                    </StackItem>
-                    <StackItem>
-                      <PoliciesTable mode={mode} onModal={setModal} />
-                    </StackItem>
-                  </Stack>
+                  <PoliciesTable mode={mode} onModal={setModal} />
                 )}
               </CardBody>
             </Card>

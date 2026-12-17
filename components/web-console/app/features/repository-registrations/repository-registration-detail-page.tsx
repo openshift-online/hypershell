@@ -1,7 +1,12 @@
-import { ResourceRefreshButton } from "@openshift-online/hypershell-gateway-management-ui";
+import {
+  formatDateTime,
+  GatewayStatus,
+  ResourceRefreshButton,
+} from "@openshift-online/hypershell-gateway-management-ui";
 import {
   Alert,
   AlertActionLink,
+  Button,
   Content,
   DescriptionList,
   DescriptionListDescription,
@@ -23,15 +28,24 @@ import {
   StackItem,
   Title,
 } from "@patternfly/react-core";
-import { useId } from "react";
+import { useId, useRef, useState } from "react";
 import { useIntl, type IntlShape, type MessageDescriptor } from "react-intl";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 
 import {
   buildRegistrationGuidance,
   canRequestVerification,
 } from "../../application/repository-registrations/registration-guidance";
-import type { RepositoryRegistration } from "../../application/repository-registrations/repository-registration-types";
+import {
+  isFailedRepositoryCheck,
+  type AcceptedRepositoryVerification,
+  type RepositoryDeleteEntryPoint,
+  type RepositoryRegistration,
+} from "../../application/repository-registrations/repository-registration-types";
+import {
+  RepositoryRegistrationDeleteModal,
+  type RepositoryDeleteCloseReason,
+} from "./repository-registration-delete-modal";
 import { repositoryRegistrationError } from "./repository-registration-errors";
 import {
   ExternalLink,
@@ -39,18 +53,29 @@ import {
   RepositoryPullRequestStatus,
   RepositoryRegistrationGuidance,
 } from "./repository-registration-guidance";
+import { RepositoryImportSection } from "./repository-registration-import";
 import { repositoryRegistrationMessages as messages } from "./repository-registration-messages";
 import {
+  repositoryLastCheckReasonExplanation,
+  repositoryLastCheckReasonLabel,
   repositoryVerificationReasonExplanation,
   repositoryVerificationReasonLabel,
   RepositoryVerificationState,
 } from "./repository-registration-status";
+import type {
+  RepositoryRegistrationToast,
+  RepositoryRegistrationToastNavigationState,
+} from "./repository-registration-toasts";
 import { RepositoryVerifyNow } from "./repository-registration-verify-now";
 import { RepositoryRegistrationAccessDenied } from "./require-repository-registration-access";
-import { useRepositoryRegistrationAccess } from "./use-repository-registration-access";
+import {
+  useRepositoryDeleteRule,
+  useRepositoryRegistrationAccess,
+} from "./use-repository-registration-access";
 import {
   useRepositoryRegistration,
   useVerifyNow,
+  type VerificationRequestStatus,
 } from "./use-repository-registrations";
 
 export interface RepositoryRegistrationDetailPageProps {
@@ -67,15 +92,15 @@ const blockMeanings: Readonly<Record<string, MessageDescriptor>> = {
   repository_url_not_canonical: messages.blockRepositoryUrlNotCanonical,
 };
 
+/**
+ * A localized date and time with the time zone (WEB-I18N-01). A missing value
+ * is `undefined`, so the caller shows the fallback of its field; an invalid
+ * value is the localized Unknown value, never the raw API string.
+ */
 function formatTime(intl: IntlShape, value: string | undefined) {
-  if (value === undefined || value === "") {
-    return undefined;
-  }
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return value;
-  }
-  return intl.formatDate(date, { dateStyle: "medium", timeStyle: "short" });
+  return value === undefined || value === ""
+    ? undefined
+    : formatDateTime(intl, value);
 }
 
 /** The one mode and state alert above the Verification section (WEB-REPO-06). */
@@ -198,6 +223,7 @@ export function RepositoryRegistrationDetails({
     repository.verificationState === "Pending" &&
     repository.verificationMode === "enforce";
   const sha = repository.verifiedCommitSha;
+  const lastCheckTime = formatTime(intl, repository.lastCheckedAt);
   return (
     <DescriptionList isHorizontal>
       <DescriptionListGroup>
@@ -330,6 +356,22 @@ export function RepositoryRegistrationDetails({
           {formatTime(intl, repository.verificationRequestedAt) ?? none}
         </DescriptionListDescription>
       </DescriptionListGroup>
+      <DescriptionListGroup>
+        <DescriptionListTerm>
+          {intl.formatMessage(messages.lastCheckTitle)}
+        </DescriptionListTerm>
+        <DescriptionListDescription>
+          {lastCheckTime === undefined
+            ? intl.formatMessage(messages.lastCheckNotYet)
+            : intl.formatMessage(messages.lastCheckDetailsValue, {
+                label: repositoryLastCheckReasonLabel(
+                  intl,
+                  repository.lastCheckReason,
+                ),
+                time: lastCheckTime,
+              })}
+        </DescriptionListDescription>
+      </DescriptionListGroup>
     </DescriptionList>
   );
 }
@@ -362,12 +404,138 @@ export function RepositoryVerificationReason({
   );
 }
 
+/**
+ * The last check at the top of the Verification section (WEB-REPO-06,
+ * PLAT-DATA-45 "Last check"). A failed check uses the `warning` appearance in
+ * both modes, never `danger`: it is a fault of the read, not a state of the
+ * registration. `last_check_message` is rendered only as React text.
+ */
+export function RepositoryLastCheck({
+  repository,
+}: Readonly<{ repository: RepositoryRegistration }>) {
+  const intl = useIntl();
+  const reason = repository.lastCheckReason;
+  const time = formatTime(intl, repository.lastCheckedAt);
+  let content: React.ReactNode;
+  if (time === undefined) {
+    content = (
+      <GatewayStatus
+        appearance="pending"
+        label={intl.formatMessage(messages.lastCheckNotYet)}
+        status="pending"
+      />
+    );
+  } else if (reason === "Observed") {
+    content = (
+      <Content component="p">
+        {intl.formatMessage(messages.lastCheckObservedText, { time })}
+      </Content>
+    );
+  } else {
+    const failed = isFailedRepositoryCheck(reason);
+    const message = repository.lastCheckMessage;
+    content = (
+      <Stack>
+        <StackItem>
+          <GatewayStatus
+            appearance={failed ? "warning" : "unknown"}
+            label={intl.formatMessage(messages.lastCheckStatus, {
+              label: repositoryLastCheckReasonLabel(intl, reason),
+              time,
+            })}
+            status={reason === "" ? "unknown" : reason}
+          />
+        </StackItem>
+        <StackItem>
+          <Content component="p">
+            {repositoryLastCheckReasonExplanation(intl, reason)}
+          </Content>
+        </StackItem>
+        {failed && message !== "" ? (
+          <StackItem>
+            <Content component="p">{message}</Content>
+          </StackItem>
+        ) : null}
+        {failed ? (
+          <StackItem>
+            <Content component="small">
+              {intl.formatMessage(messages.lastCheckRetry)}
+            </Content>
+          </StackItem>
+        ) : null}
+        {failed ? (
+          <StackItem>
+            <Content component="small">
+              {intl.formatMessage(messages.lastCheckStateSource)}
+            </Content>
+          </StackItem>
+        ) : null}
+      </Stack>
+    );
+  }
+  return (
+    <DescriptionList isCompact isHorizontal>
+      <DescriptionListGroup>
+        <DescriptionListTerm>
+          {intl.formatMessage(messages.lastCheckTitle)}
+        </DescriptionListTerm>
+        <DescriptionListDescription>{content}</DescriptionListDescription>
+      </DescriptionListGroup>
+    </DescriptionList>
+  );
+}
+
+/**
+ * Announces the answer to a verification request once (WEB-REPO-07). The
+ * region stays mounted with the loaded page, so that the answer is announced
+ * also when it removes Verify now, for example a Verified registration.
+ */
+function VerificationAnswerAnnouncement({
+  request,
+}: Readonly<{ request: VerificationRequestStatus | undefined }>) {
+  const intl = useIntl();
+  let text = "";
+  if (request?.status === "answered") {
+    const { kind, reason } = request.answer;
+    switch (kind) {
+      case "verified":
+        text = intl.formatMessage(messages.verifyAnswerVerified);
+        break;
+      case "not-verified":
+        text = intl.formatMessage(messages.verifyAnswerNotVerified, {
+          reason: repositoryVerificationReasonLabel(intl, reason),
+        });
+        break;
+      case "read-failed":
+        text = intl.formatMessage(messages.verifyAnswerReadFailed, {
+          reason: repositoryLastCheckReasonLabel(intl, reason),
+        });
+        break;
+      case "unknown":
+        text = intl.formatMessage(messages.verifyAnswerUnknown, {
+          reason: repositoryLastCheckReasonLabel(intl, reason),
+        });
+        break;
+    }
+  }
+  return (
+    <div aria-live="polite" className="pf-v6-screen-reader">
+      {text}
+    </div>
+  );
+}
+
 function DetailHeader({
+  deleteAction = null,
+  headingId,
   isRefreshing,
   name,
   onRefresh,
   state,
 }: Readonly<{
+  /** The delete button, after the refresh control (WEB-REPO-14). */
+  deleteAction?: React.ReactNode;
+  headingId?: string;
   isRefreshing: boolean;
   name: string;
   onRefresh: () => Promise<unknown>;
@@ -390,7 +558,7 @@ function DetailHeader({
             gap={{ default: "gapMd" }}
           >
             <FlexItem>
-              <Title headingLevel="h1" size="2xl" tabIndex={-1}>
+              <Title headingLevel="h1" id={headingId} size="2xl" tabIndex={-1}>
                 {name}
               </Title>
             </FlexItem>
@@ -400,11 +568,21 @@ function DetailHeader({
           </Flex>
         </FlexItem>
         <FlexItem>
-          <ResourceRefreshButton
-            ariaLabel={intl.formatMessage(messages.detailRefresh, { name })}
-            isRefreshing={isRefreshing}
-            onRefresh={onRefresh}
-          />
+          <Flex
+            alignItems={{ default: "alignItemsCenter" }}
+            gap={{ default: "gapSm" }}
+          >
+            <FlexItem>
+              <ResourceRefreshButton
+                ariaLabel={intl.formatMessage(messages.detailRefresh, {
+                  name,
+                })}
+                isRefreshing={isRefreshing}
+                onRefresh={onRefresh}
+              />
+            </FlexItem>
+            {deleteAction === null ? null : <FlexItem>{deleteAction}</FlexItem>}
+          </Flex>
         </FlexItem>
       </Flex>
     </PageSection>
@@ -412,17 +590,28 @@ function DetailHeader({
 }
 
 function LoadedDetailPage({
+  collectionHref,
+  deleteEntryPoint,
   isRefreshing,
+  onDeleteEntryPointChange: setDeleteEntryPoint,
   onRefresh,
   onVerifyAccepted,
   refreshError,
   repository,
+  request,
 }: Readonly<{
+  collectionHref: string;
+  /** The entry point of the open delete confirmation; none when closed. */
+  deleteEntryPoint: RepositoryDeleteEntryPoint | undefined;
   isRefreshing: boolean;
+  onDeleteEntryPointChange: (
+    entryPoint: RepositoryDeleteEntryPoint | undefined,
+  ) => void;
   onRefresh: () => Promise<unknown>;
-  onVerifyAccepted: (baseline: RepositoryRegistration | undefined) => void;
+  onVerifyAccepted: (accepted: AcceptedRepositoryVerification) => void;
   refreshError: React.ReactNode;
   repository: RepositoryRegistration;
+  request: VerificationRequestStatus | undefined;
 }>) {
   const intl = useIntl();
   const access = useRepositoryRegistrationAccess();
@@ -430,14 +619,80 @@ function LoadedDetailPage({
   const guidance = buildRegistrationGuidance(repository, access.username);
   const offersVerifyNow = canRequestVerification(repository, access);
   const verifyNow = offersVerifyNow ? (
-    <RepositoryVerifyNow verify={verify} />
+    <RepositoryVerifyNow request={request} verify={verify} />
   ) : null;
   const pullRequest = repository.pullRequest;
   const showsReason =
     guidance.kind !== "closed" && guidance.kind !== "verified";
+  const navigate = useNavigate();
+  const mayDelete = useRepositoryDeleteRule()(repository);
+  const headingId = useId();
+  const openerRef = useRef<HTMLElement | null>(null);
+  const openDelete = (
+    entryPoint: RepositoryDeleteEntryPoint,
+    opener: HTMLElement,
+  ) => {
+    openerRef.current = opener;
+    setDeleteEntryPoint(entryPoint);
+  };
+  const closeDelete = (reason?: RepositoryDeleteCloseReason) => {
+    // After a delete, the modal stays mounted until the route change unmounts
+    // this page with it. The page's detail query observer then unsubscribes
+    // before the modal forgets the deleted registration, so the page does not
+    // read it again (WEB-REPO-08). The route change focuses the heading of the
+    // collection page (WEB-REPO-10).
+    if (reason === "deleted") {
+      return;
+    }
+    setDeleteEntryPoint(undefined);
+    // Focus returns to the opener; when it is gone, to the page heading
+    // (WEB-REPO-10).
+    window.setTimeout(() => {
+      const opener = openerRef.current;
+      if (opener?.isConnected) {
+        opener.focus();
+      } else {
+        document.getElementById(headingId)?.focus();
+      }
+    }, 0);
+  };
+  // After `204` or `404`, the detail page moves to the collection page,
+  // which shows the toast (WEB-REPO-16).
+  const showDeletedOnCollection = (toast: RepositoryRegistrationToast) => {
+    const state: RepositoryRegistrationToastNavigationState = {
+      repositoryRegistrationToast: toast,
+    };
+    return navigate(collectionHref, { state });
+  };
+  const deleteButton = mayDelete ? (
+    <Button
+      isDanger
+      onClick={(event) => {
+        openDelete("detail", event.currentTarget);
+      }}
+      variant="secondary"
+    >
+      {intl.formatMessage(messages.deleteAction)}
+    </Button>
+  ) : null;
+  const guidanceDeleteAction = mayDelete ? (
+    <Button
+      isInline
+      onClick={(event) => {
+        openDelete("guidance", event.currentTarget);
+      }}
+      variant="link"
+    >
+      {intl.formatMessage(messages.deleteGuidanceAction)}
+    </Button>
+  ) : null;
+  const showsLastCheck =
+    guidance.kind !== "closed" && guidance.kind !== "disabled";
   return (
     <>
       <DetailHeader
+        deleteAction={deleteButton}
+        headingId={headingId}
         isRefreshing={isRefreshing}
         name={repository.name}
         onRefresh={onRefresh}
@@ -453,7 +708,13 @@ function LoadedDetailPage({
             <Title headingLevel="h2" size="xl">
               {intl.formatMessage(messages.verificationTitle)}
             </Title>
+            <VerificationAnswerAnnouncement request={request} />
           </StackItem>
+          {showsLastCheck ? (
+            <StackItem>
+              <RepositoryLastCheck repository={repository} />
+            </StackItem>
+          ) : null}
           {showsReason ? (
             <StackItem>
               <RepositoryVerificationReason
@@ -467,11 +728,18 @@ function LoadedDetailPage({
             </StackItem>
           )}
           <StackItem>
+            {/* Keyed by registration: the expanded state of its sections
+                belongs to one registration (WEB-REPO-06, "Alternatives"). */}
             <RepositoryRegistrationGuidance
+              deleteAction={guidanceDeleteAction}
               guidance={guidance}
+              key={repository.id}
               repository={repository}
               verifyNow={verifyNow}
             />
+          </StackItem>
+          <StackItem>
+            <RepositoryImportSection repository={repository} />
           </StackItem>
           <StackItem>
             <Title headingLevel="h2" size="xl">
@@ -483,6 +751,14 @@ function LoadedDetailPage({
           </StackItem>
         </Stack>
       </PageSection>
+      {deleteEntryPoint === undefined ? null : (
+        <RepositoryRegistrationDeleteModal
+          entryPoint={deleteEntryPoint}
+          onClose={closeDelete}
+          onDeleted={showDeletedOnCollection}
+          repository={repository}
+        />
+      )}
     </>
   );
 }
@@ -494,10 +770,19 @@ export function RepositoryRegistrationDetailPage({
   repositoryId,
 }: RepositoryRegistrationDetailPageProps) {
   const intl = useIntl();
-  const { query, startPolling } = useRepositoryRegistration(repositoryId);
-  const errorKind = query.isError
-    ? repositoryRegistrationError(query.error)?.kind
-    : undefined;
+  const { query, request, startPolling } =
+    useRepositoryRegistration(repositoryId);
+  // The delete confirmation is owned here, so that a refetch that fails while
+  // it is open (`403` or `404` after a delete result) keeps the loaded page and
+  // the modal mounted; the modal handles that result (WEB-REPO-16).
+  const [deleteEntryPoint, setDeleteEntryPoint] =
+    useState<RepositoryDeleteEntryPoint>();
+  const keepsDelete =
+    deleteEntryPoint !== undefined && query.data !== undefined;
+  const errorKind =
+    query.isError && !keepsDelete
+      ? repositoryRegistrationError(query.error)?.kind
+      : undefined;
 
   if (query.isPending) {
     return (
@@ -563,11 +848,15 @@ export function RepositoryRegistrationDetailPage({
   if (query.data !== undefined) {
     return (
       <LoadedDetailPage
+        collectionHref={collectionHref}
+        deleteEntryPoint={deleteEntryPoint}
         isRefreshing={query.isFetching}
+        onDeleteEntryPointChange={setDeleteEntryPoint}
         onRefresh={() => query.refetch()}
         onVerifyAccepted={startPolling}
         refreshError={errorAlert}
         repository={query.data}
+        request={request}
       />
     );
   }

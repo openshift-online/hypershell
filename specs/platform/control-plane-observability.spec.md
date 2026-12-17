@@ -175,7 +175,7 @@ When the control plane makes a Kubernetes API call during a reconcile, the Kuber
 
 Trace spans, span events, and metric attributes SHALL NOT include sensitive data. Bearer tokens, OIDC client secrets, Keycloak credentials, kubeconfig contents, database connection strings, and secret references SHALL NOT appear in telemetry. Raw resource identifiers (KSUIDs, namespace names derived from KSUIDs) SHALL NOT become span-name segments; stable kind names and bounded enumerations SHALL replace raw values. This aligns with `standards/security/security.spec.md`.
 
-Resource identifiers MAY appear as bounded span attributes (for example `hypershell.resource_id`) for per-trace debugging, but SHALL NOT be metric label values or span-name segments.
+Resource identifiers MAY appear as bounded span attributes (for example `hypershell.resource_id`) for per-trace debugging, but SHALL NOT be metric label values or span-name segments. The one exception is the `gateway_namespace` attribute on `gateway.sandbox.total` and `gateway.sandbox.lifetime` (OBS-CPL-13), whose values are bounded by the number of gateways on the cluster.
 
 **Verification:** Run redaction checks with seeded secrets and OIDC credentials; confirm none appear in spans or metric attributes. Confirm span names use kind names with identifiers collapsed.
 
@@ -207,6 +207,7 @@ The control plane SHALL export OpenTelemetry metrics for reconciliation and watc
 | `gateway.sandbox.idle` | Gauge | `{sandbox}` | Cluster-local idle active sandbox count |
 | `reconcile.errors` | Counter | `{error}` | Count of failed reconciliations |
 | `watch.reconnects` | Counter | `{reconnect}` | Count of watch stream reconnections |
+| `hypershell.forge.read.failures` | Counter | `{read}` | Failed forge reads of the `Repository` verification, the pull request search, and the import, with the one attribute `reason` (`credential_rejected`, `rate_limited`, `server_error`, `timeout`, `invalid_response`); exported to Prometheus as `hypershell_forge_read_failures_total` ([`control-plane.spec.md`](./control-plane.spec.md) CTRL-CORE-06, "Forge read health") |
 
 The queue metrics SHALL have a `resource.kind` attribute. They SHALL NOT have a
 resource identifier attribute. Queue depth SHALL include only keys in the ready
@@ -236,7 +237,7 @@ The control plane SHALL export `gateway.sandbox.orphaned`, `gateway.sandbox.expi
 
 When the OTel SDK initializes with a non-empty instance namespace (`HYPERSHELL_NAMESPACE`), the resource SHALL include `k8s.namespace.name` so Prometheus series carry `k8s_namespace_name` for BFF instance scoping (same contract as provision-time metrics).
 
-When exported to Prometheus, the gauges SHALL appear as `gateway_sandbox_orphaned`, `gateway_sandbox_expiring`, and `gateway_sandbox_idle`. The operational dashboard Sandbox status attention fields consume the fleet total through the web-console BFF as `sum(max by (hypershell_cluster_id) (...))`.
+When exported to Prometheus, the gauges SHALL appear as `gateway_sandbox_orphaned`, `gateway_sandbox_expiring`, and `gateway_sandbox_idle`. The operational dashboard Sandbox status attention fields consume the fleet total through the web-console BFF as `sum(max by (hypershell_cluster_id) (...))` (OBS-CPL-13), read from the BFF metrics source for control-plane and gateway series (`platform/gateway-metrics-dashboard.spec.md` OBS-GMD-09).
 
 Metrics SHALL complement any future Prometheus metrics endpoint and SHALL NOT prevent adding one later.
 
@@ -309,7 +310,7 @@ The control plane SHALL export these low-cardinality OpenTelemetry gauges for da
 | `oidc.client.health.success_timestamp_seconds` | `oidc_client_health_success_timestamp_seconds` | Producer Unix timestamp of the last fully synchronized comparison; zero until first success |
 | `hypershell.reconciliation.resources.total` | `hypershell_reconciliation_resources_total` | Non-deleted Gateways in the same watch population as the stale-resource gauge, per OBS-CRM-01 |
 
-The sandbox-ready gauge SHALL use the same population and cluster scope as `gateway.sandbox.total`. Certificate gauges SHALL be derived from the gateway and console TLS secrets or routes that the control plane already reconciles. Missing data or a certificate parse failure SHALL increment unavailable; it SHALL NOT increment valid or expired. Certificate contents, private keys, subject names, and secret data SHALL NOT appear in metrics or logs.
+The sandbox-ready gauge SHALL use the same population and cluster scope as `gateway.sandbox.total`: the sandboxes in the gateway namespaces of this instance and in their workspace namespaces (OBS-CPL-13). Certificate gauges SHALL be derived from the gateway and console TLS secrets or routes that the control plane already reconciles. Missing data or a certificate parse failure SHALL increment unavailable; it SHALL NOT increment valid or expired. Certificate contents, private keys, subject names, and secret data SHALL NOT appear in metrics or logs.
 
 Fleet certificate counts SHALL deduplicate control-plane replicas with
 `max by (hypershell_cluster_id)` and then sum the per-cluster values. Fleet
@@ -345,7 +346,7 @@ fleet-count aggregation below: pod identity is resource metadata, not a new
 per-gateway metric attribute. Workload inventory and alert thresholds are defined
 in the GitOps fleet-alerting runbook.
 
-Every gauge SHALL include only the low-cardinality `hypershell.cluster_id` attribute where cluster scope applies. Fleet dashboard-count PromQL SHALL deduplicate replicas with `max by (hypershell_cluster_id)` before applying the metric's fleet operation: summation for counts and minimum for `gateway_certificate_days_to_expiry_min`. No gauge SHALL contain Gateway, sandbox, certificate, namespace, user, or client identifiers.
+Every gauge SHALL include only the low-cardinality `hypershell.cluster_id` attribute where cluster scope applies. Fleet dashboard-count PromQL SHALL deduplicate replicas with `max by (hypershell_cluster_id)` before applying the metric's fleet operation: summation for counts and minimum for `gateway_certificate_days_to_expiry_min` (OBS-CPL-13). No gauge in this requirement SHALL contain Gateway, sandbox, certificate, namespace, user, or client identifiers.
 
 #### Scenario: OBS-CPL-10.01 -- Unreadable certificate is unavailable
 
@@ -515,6 +516,126 @@ bounded check name, with no identifier or message label.
 - THEN neither health gauge SHALL be exported
 - AND the self-check loop and its hub reporting SHALL still run
 
+### Requirement: OBS-CPL-13 -- Gateway Sandbox Population and Fleet Aggregation
+
+The control plane SHALL export these per-gateway sandbox metrics over OTLP
+(OBS-CPL-01):
+
+| OTel instrument | Prometheus series | Type | Attributes |
+| --- | --- | --- | --- |
+| `gateway.sandbox.total` | `gateway_sandbox_total` | Gauge | `gateway_namespace`, `hypershell.cluster_id` |
+| `gateway.sandbox.lifetime` | `gateway_sandbox_lifetime_seconds` (`_bucket`, `_sum`, `_count`) | Histogram, unit `s` | `gateway_namespace`, `hypershell.cluster_id` |
+
+**Sandbox population.** The sandbox population of a control plane is every
+sandbox whose owning gateway namespace, resolved by the sandbox ownership rule
+(`platform/openshell-gateway-sandbox-count.spec.md` OSG-SBX-08), is a gateway
+namespace that this instance manages. The population includes the sandboxes in
+gateway namespaces (`shared` mode) and in workspace namespaces
+(`openshell-{id-suffix}-{workspace}`, `managed` mode). `gateway.sandbox.total`,
+`gateway.sandbox.ready` (OBS-CPL-10), `gateway.sandbox.lifetime`, and the
+attention gauges (OBS-CPL-07, `platform/gateway-sandbox-attention-status.spec.md`
+OBS-SBXA-05) SHALL use this population.
+
+- `gateway.sandbox.total` SHALL emit one series for each gateway namespace that
+  this instance manages, including gateway namespaces with zero sandboxes. Its
+  value SHALL be the number of provisioned Sandbox custom resources (active or
+  not) whose owning gateway namespace is that namespace. The gauge SHALL NOT emit
+  a series for a workspace namespace.
+- `gateway.sandbox.lifetime` SHALL record each observation with the owning
+  gateway namespace of the sandbox. Recording rules for the lifetime are in
+  `web-console/usage-dashboard.spec.md` WEB-USE-08.
+- Sandboxes in an orphaned workspace namespace (OSG-SBX-08) are not in the
+  population. When they are active, they SHALL count in
+  `gateway.sandbox.orphaned` (OBS-SBXA-01).
+
+**Gateway namespace attribute.** The `gateway_namespace` attribute SHALL carry
+the owning gateway namespace (`openshell-{id-suffix}`). The metrics SHALL NOT
+carry a `namespace` attribute. The scrape target of a collector adds its own
+`namespace` label; the `gateway_namespace` name does not collide with it, so the
+gateway namespace keeps the same label name for every scrape configuration. It
+is also the label name of the API-server per-gateway gauge
+(`platform/gateway-managed-cluster-attribution.spec.md` GTW-ATTR-02). The number
+of `gateway_namespace` values is bounded by the number of gateways on the
+cluster. These two metrics are the only control-plane metrics with a per-gateway
+attribute.
+
+Series recorded before a control plane exported `gateway_namespace` carry the
+earlier `namespace` label instead. Consumers SHALL NOT rewrite those series into
+`gateway_namespace`; scoped queries do not match them, and fleet totals over
+past days can read low, until they leave the retention window or the selected
+range. Current values are correct once every control plane of the instance
+exports `gateway_namespace`.
+
+**Fleet aggregation.** A consumer that adds control-plane gauges across replicas
+or clusters SHALL first deduplicate the replica copies of each entity with `max`
+over the entity labels of the gauge, and then apply the fleet operation:
+
+| Gauge class | Prometheus series | Entity labels | Fleet operation |
+| --- | --- | --- | --- |
+| Per-gateway count | `gateway_sandbox_total` | `hypershell_cluster_id`, `gateway_namespace` | `sum` |
+| Per-cluster count | `gateway_sandbox_ready`, `gateway_sandbox_idle`, `gateway_sandbox_orphaned`, `gateway_sandbox_expiring`, `gateway_certificate_valid`, `gateway_certificate_expired`, `gateway_certificate_unavailable`, `oidc_client_synced`, `oidc_client_expected`, `hypershell_reconciliation_resources_total`, `hypershell_stale_resource_status_count` | `hypershell_cluster_id` | `sum` |
+| Per-cluster minimum or flag | `gateway_certificate_days_to_expiry_min`, `oidc_client_keycloak_connected`, and the source-available flags (`*_source_available`) | `hypershell_cluster_id` | `min` |
+
+For example, the fleet provisioned-sandbox count is:
+
+```promql
+sum(max by (hypershell_cluster_id, gateway_namespace) (gateway_sandbox_total{<selector>}))
+```
+
+`<selector>` holds the instance matcher of the metrics source
+(`platform/gateway-metrics-dashboard.spec.md` OBS-GMD-09) and, for a scoped
+caller, a `gateway_namespace` matcher for the caller's authorized gateways. A
+consumer whose query covers more than one HyperShell instance (for example the
+fleet dashboard) SHALL keep its instance label in both the inner and the outer
+aggregation.
+
+**Verification:** Control-plane unit tests SHALL cover the sandbox ownership
+rule, `gateway.sandbox.total` and `gateway.sandbox.ready` for sandboxes in a
+gateway namespace and in two workspace namespaces of the same gateway, and an
+orphaned workspace namespace. A kind E2E test SHALL create one sandbox on a
+`managed` mode gateway and assert that `gateway_sandbox_total` for that gateway
+namespace is `1`.
+
+#### Scenario: OBS-CPL-13.01 -- Workspace-namespace sandboxes count for the owning gateway
+
+- GIVEN `shared` mode gateway namespace `openshell-ef4a6f126afad10a` has 3 Sandbox resources
+- AND `managed` mode gateway namespace `openshell-e51b8e35dd7241ce` has 0 Sandbox resources
+- AND its workspace namespaces `openshell-e51b8e35dd7241ce-default` and `openshell-e51b8e35dd7241ce-team` have 2 and 1 Sandbox resources
+- AND all 6 sandboxes are Ready
+- WHEN the control plane exports the sandbox metrics
+- THEN `gateway_sandbox_total{gateway_namespace="openshell-ef4a6f126afad10a"}` SHALL be `3`
+- AND `gateway_sandbox_total{gateway_namespace="openshell-e51b8e35dd7241ce"}` SHALL be `3`
+- AND no `gateway_sandbox_total` series SHALL exist for either workspace namespace
+- AND `gateway_sandbox_ready` SHALL be `6`
+
+#### Scenario: OBS-CPL-13.02 -- Managed gateway with one Ready sandbox
+
+- GIVEN a `managed` mode gateway has one Ready sandbox in its workspace namespace
+- WHEN the control plane exports the sandbox metrics
+- THEN `gateway_sandbox_total` for that gateway namespace SHALL be `1`
+- AND that sandbox SHALL contribute `1` to `gateway_sandbox_ready`
+
+#### Scenario: OBS-CPL-13.03 -- Orphaned workspace namespace
+
+- GIVEN workspace namespace `openshell-0123456789abcdef-default` has 2 active sandboxes
+- AND gateway namespace `openshell-0123456789abcdef` does not exist on the cluster
+- WHEN the control plane exports the sandbox metrics
+- THEN those sandboxes SHALL NOT contribute to `gateway_sandbox_total` or `gateway_sandbox_ready`
+- AND they SHALL contribute `2` to `gateway_sandbox_orphaned`
+
+#### Scenario: OBS-CPL-13.04 -- Replica copies are deduplicated before the sum
+
+- GIVEN two control-plane replicas for `hypershell_cluster_id="cluster-a"` each export `gateway_sandbox_total` with value `3` for gateway namespace `A` and `1` for gateway namespace `B`
+- AND a control plane for `hypershell_cluster_id="cluster-b"` exports `2` for gateway namespace `C`
+- WHEN a consumer evaluates the fleet provisioned-sandbox count
+- THEN the result SHALL be `6`
+
+#### Scenario: OBS-CPL-13.05 -- Gateway namespace survives the collector scrape
+
+- GIVEN Prometheus scrapes the OTel collector in namespace `hypershell-observability` without honoring exported labels
+- WHEN the control plane exports `gateway_sandbox_total` for gateway namespace `openshell-ef4a6f126afad10a`
+- THEN the Prometheus series SHALL carry `gateway_namespace="openshell-ef4a6f126afad10a"`
+
 ## Design Decisions
 
 | Decision | Rationale |
@@ -530,6 +651,8 @@ bounded check name, with no identifier or message label.
 | Resource ID as a span attribute, not a span name | Enables per-trace debugging without inflating the span-name namespace |
 | Queue depth and wait use the shared reconcile queue | One bounded resource-kind label covers each shared reconcile queue without resource identifiers |
 | OTLP/gRPC on port 4317 for the control plane | Matches the API server's transport; the development Jaeger exposes 4317 for OTLP/gRPC |
+| `gateway_namespace` attribute on per-gateway sandbox metrics | A `namespace` attribute collides with the scrape-target `namespace` label. Without `honor_labels`, Prometheus renames it to `exported_namespace`, so queries would need a different label for each scrape configuration. A distinct name works for every scrape configuration and matches the API-server gauge. |
+| Deduplicate by entity labels, then sum | Each replica exports a copy of every series. A plain `sum` counts the copies; a `max` over too few labels keeps only the largest entity. Deduplicating by exactly the labels that identify one entity removes only the copies. |
 | Reconcile-trace to request-trace correlation via span links | Reconciliation is asynchronous; the correlation mechanism (span links, trace-context persistence) is defined in `platform/reconcile-trace-correlation.spec.md` |
 
 ## Primary Basis

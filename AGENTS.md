@@ -1,30 +1,53 @@
-# HyperShell agent rules
+# HyperShell
 
-## Mandatory UI change flow
+Distributed API gateway fleet management platform that orchestrates gateway
+deployments across multiple Kubernetes clusters and cloud providers. Built with
+Go (API server, control plane). PostgreSQL is the source of truth; the control
+plane reconciles via gRPC watch streams.
 
-For every new or changed HyperShell web-console UI, read and execute
-`skills/web-console/ui-change-flow/SKILL.md`. Classify the change, make the
-spec decision, determine every applicable check, and validate to completion
-before reporting the UI work.
+This file holds only the rules every change must follow, then an index. Read the
+indexed document whose trigger matches your task before you start it.
 
-Mockups are helpful, optional inputs and never required deliverables. Do not
-create a repository mockup unless the task explicitly asks for one. When asked to
-create or change a mockup, read and execute
-`skills/web-console/mockup-builder/SKILL.md` before writing mockup code; its
-pattern step is mandatory.
-A mockup is design intent, not a spec; production is never compared against it
-by screenshot.
-Human UI review, when triggered by the canonical flow, blocks automatic merge
-eligibility but not automated code review.
+## Rules for every change
 
-## Repository conventions
+- **Hooks first**: run `make hooks-install` from the repository root before
+  making changes. The pre-commit and pre-push hooks run the repository policy
+  checks; `make check` runs the same checks by hand.
+- **Browser code**: before changing the web console, a `packages/*-ui` package,
+  Storybook stories or a mockup, read and follow
+  [docs/agents/web-ui.md](docs/agents/web-ui.md). Its change flow is mandatory.
+- **Errors**: return explicit `fmt.Errorf` with context; no `panic()` in
+  production. Every error path propagates or is collected; partial failures
+  are never silently swallowed.
+- **Reconcile**: use update-or-create patterns, not
+  create-and-ignore-`AlreadyExists`.
+- **PostgreSQL** in the API server's database holds all resource state.
+- **Containers** run with a restricted SecurityContext: `runAsNonRoot`, drop
+  `ALL` capabilities.
+- **Image references** match across the stack: after changing an image name or
+  tag, grep all overlays and manifests.
+- **Components** are registered in CI: use `/maintain-ci` when adding,
+  renaming, moving or removing one.
+- **Deployed environments** (int, stage, prod) are configured in a separate,
+  private deployment repository. This repository holds the product and the
+  generic deploy bases under `deploy/`. When a task targets a running
+  environment (its settings, versions, secrets or clusters), say so and ask
+  for the deployment repository.
+- **Contracts**: verify a contract or reference before building on it.
+- **Configuration** is separate from code: a config change needs no code change.
+- **Commits** are conventional commits, squashed on merge to `main`.
+- **ASCII hyphens** (`-`) in all text files; the pre-commit hook rejects the em
+  dash (U+2014).
 
-Read `CLAUDE.md` before implementation and follow its repository commands and
-critical conventions.
+## Index
 
-## Forbidden browser DOM injection
-
-Never use React's raw-HTML prop, DOM HTML properties or methods, or equivalent
-HTML-injection helpers in browser source, Storybook stories, or mockups. Render
-React elements or use an approved parser that returns React elements. Run
-`make check-forbidden-dom-injection` before handing off browser UI changes.
+| When you need | Read |
+|---------------|------|
+| Where code lives: layout, key files, domain model | [docs/agents/repository-map.md](docs/agents/repository-map.md) |
+| How to build, test, regenerate generated code, lint or run locally | [docs/agents/commands.md](docs/agents/commands.md) |
+| The SDLC lifecycle, `/reconcile`, e2e environments, which skill to use | [docs/agents/workflow.md](docs/agents/workflow.md) |
+| Browser UI rules, flows and checks | [docs/agents/web-ui.md](docs/agents/web-ui.md) |
+| Control-plane code | [specs/standards/control-plane/conventions.spec.md](specs/standards/control-plane/conventions.spec.md) |
+| Security-sensitive code | [specs/standards/security/security.spec.md](specs/standards/security/security.spec.md) |
+| API server code | [components/api-server/AGENTS.md](components/api-server/AGENTS.md) |
+| Desired behaviour of the system | [specs/](specs/) ([platform](specs/platform/), [standards](specs/standards/)) |

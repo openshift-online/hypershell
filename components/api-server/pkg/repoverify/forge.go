@@ -97,18 +97,22 @@ func (c *GitHubClient) PublicCheck(ctx context.Context, path string) ForgeResult
 	if err != nil {
 		return ForgeResult{Outcome: ForgeUnavailable}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return ForgeResult{Outcome: ForgeUnavailable}
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	if token := readToken(settings.GitHubTokenFile); token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	resp, err := c.HTTP.Do(req)
+	token := readToken(settings.GitHubTokenFile)
+	resp, err := c.get(ctx, endpoint, token)
 	if err != nil {
 		slog.WarnContext(ctx, "forge public check failed", "error", err)
 		return ForgeResult{Outcome: ForgeUnavailable}
+	}
+	if token != "" && CredentialRejected(resp) {
+		// A rejected token does not change the result: the same request is
+		// sent once more with no Authorization header (PLAT-DATA-37.13).
+		_ = resp.Body.Close()
+		warnTokenRejected(ctx, time.Now())
+		resp, err = c.get(ctx, endpoint, "")
+		if err != nil {
+			slog.WarnContext(ctx, "forge public check failed", "error", err)
+			return ForgeResult{Outcome: ForgeUnavailable}
+		}
 	}
 	defer func() { _ = resp.Body.Close() }()
 	switch resp.StatusCode {
@@ -127,6 +131,55 @@ func (c *GitHubClient) PublicCheck(ctx context.Context, path string) ForgeResult
 		return ForgeResult{Outcome: ForgeUnavailable}
 	}
 	return classifyGitHubRepository(path, repo)
+}
+
+// get sends one GET of the public check, with the token when it is not empty.
+func (c *GitHubClient) get(ctx context.Context, endpoint, token string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	return c.HTTP.Do(req)
+}
+
+// CredentialRejected reports whether a forge response rejects the credential
+// of its request: a 401, or a 403 that is not a rate limit (neither a
+// Retry-After header nor X-RateLimit-Remaining 0).
+func CredentialRejected(resp *http.Response) bool {
+	switch resp.StatusCode {
+	case http.StatusUnauthorized:
+		return true
+	case http.StatusForbidden:
+		return resp.Header.Get("Retry-After") == "" && strings.TrimSpace(resp.Header.Get("X-RateLimit-Remaining")) != "0"
+	}
+	return false
+}
+
+// tokenRejectedWarnInterval is the shortest time between two warnings that the
+// forge rejected the token (PLAT-DATA-37.13).
+const tokenRejectedWarnInterval = 10 * time.Minute
+
+var (
+	tokenWarnMu   sync.Mutex
+	tokenWarnedAt time.Time
+)
+
+// warnTokenRejected records that the forge rejected the token of
+// HYPERSHELL_GITHUB_TOKEN_FILE, at most once each 10 minutes. The warning
+// holds no token.
+func warnTokenRejected(ctx context.Context, now time.Time) {
+	tokenWarnMu.Lock()
+	if !tokenWarnedAt.IsZero() && now.Sub(tokenWarnedAt) < tokenRejectedWarnInterval {
+		tokenWarnMu.Unlock()
+		return
+	}
+	tokenWarnedAt = now
+	tokenWarnMu.Unlock()
+	slog.WarnContext(ctx, "the forge rejected the GitHub token; the forge request is sent again anonymously", "setting", EnvGitHubToken)
 }
 
 // classifyGitHubRepository applies the rows of "Result by mode" (PLAT-DATA-37)

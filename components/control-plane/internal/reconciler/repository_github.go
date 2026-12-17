@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"strings"
 	"sync"
@@ -185,13 +187,13 @@ func (f *GitHubSubtreeFetcher) getBlob(ctx context.Context, repoPath, sha, token
 		// GitHub wraps base64 blob content at 60 columns.
 		decoded, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(out.Content, "\n", ""))
 		if err != nil {
-			return nil, fmt.Errorf("decode base64 blob: %w", err)
+			return nil, invalidForgeResponse("decode base64 blob", err)
 		}
 		return decoded, nil
 	case "utf-8", "":
 		return []byte(out.Content), nil
 	default:
-		return nil, fmt.Errorf("unsupported blob encoding %q", out.Encoding)
+		return nil, invalidForgeResponse(fmt.Sprintf("unsupported blob encoding %q", out.Encoding), nil)
 	}
 }
 
@@ -218,7 +220,7 @@ func (f *GitHubSubtreeFetcher) HeadRevision(ctx context.Context, repo *pb.Reposi
 	}
 	sha := strings.TrimSpace(string(body))
 	if sha == "" {
-		return "", fmt.Errorf("github returned an empty head revision for %s/%s@%s", owner, name, branch)
+		return "", invalidForgeResponse(fmt.Sprintf("github returned an empty head revision for %s/%s@%s", owner, name, branch), nil)
 	}
 	return sha, nil
 }
@@ -242,7 +244,7 @@ func (f *GitHubSubtreeFetcher) ForgeDefaultBranch(ctx context.Context, repo *pb.
 	}
 	branch := strings.TrimSpace(meta.DefaultBranch)
 	if branch == "" {
-		return "", fmt.Errorf("github returned no default branch for %s/%s", owner, name)
+		return "", invalidForgeResponse(fmt.Sprintf("github returned no default branch for %s/%s", owner, name), nil)
 	}
 	return branch, nil
 }
@@ -253,7 +255,7 @@ func (f *GitHubSubtreeFetcher) getJSON(ctx context.Context, endpoint, token stri
 		return err
 	}
 	if err := json.Unmarshal(body, out); err != nil {
-		return fmt.Errorf("decode response: %w", err)
+		return invalidForgeResponse("decode response", err)
 	}
 	return nil
 }
@@ -332,6 +334,57 @@ type SecretStoreCredentialResolver struct {
 	sources       pb.SecretSourceServiceClient
 	platformToken string
 	minter        *githubAppInstallationTokenMinter
+
+	// tokenFile, when set, is read at each Resolve, so a rotated platform
+	// token takes effect with no restart (CTRL-CORE-06, "Forge settings").
+	tokenFile string
+	now       func() time.Time
+	readFile  func(string) ([]byte, error)
+	fileMu    sync.Mutex
+	// fileWarnedAt bounds the warning of an unreadable token file to one each
+	// 10 minutes.
+	fileWarnedAt time.Time
+}
+
+// WithPlatformTokenFile makes the resolver read the platform token from path at
+// each Resolve. When the file cannot be read, the pass reads with no platform
+// credential, and the resolver logs a warning that names the setting and
+// contains no token, at most once each 10 minutes. It returns r.
+func (r *SecretStoreCredentialResolver) WithPlatformTokenFile(path string) *SecretStoreCredentialResolver {
+	r.tokenFile = path
+	return r
+}
+
+// platformCredential returns the platform token: the content of the token file
+// when one is set, else the token that the resolver was built with.
+func (r *SecretStoreCredentialResolver) platformCredential(ctx context.Context) string {
+	if r.tokenFile == "" {
+		return r.platformToken
+	}
+	read := r.readFile
+	if read == nil {
+		read = os.ReadFile
+	}
+	b, err := read(r.tokenFile)
+	if err == nil {
+		return strings.TrimSpace(string(b))
+	}
+	now := time.Now
+	if r.now != nil {
+		now = r.now
+	}
+	r.fileMu.Lock()
+	warn := r.fileWarnedAt.IsZero() || now().Sub(r.fileWarnedAt) >= credentialWarnInterval
+	if warn {
+		r.fileWarnedAt = now()
+	}
+	r.fileMu.Unlock()
+	if warn {
+		slog.WarnContext(ctx, "Repository import: the platform GitHub token file cannot be read, reading with no platform credential",
+			"setting", platformTokenSource,
+			"error", err)
+	}
+	return ""
 }
 
 // NewSecretStoreCredentialResolverWithGitHubApp builds a resolver whose GitHub App
@@ -353,7 +406,7 @@ func NewSecretStoreCredentialResolverWithGitHubApp(secrets secretstore.Reader, s
 func (r *SecretStoreCredentialResolver) Resolve(ctx context.Context, repo *pb.Repository) (string, error) {
 	sourceID := repo.GetSecretSourceId()
 	if sourceID == "" {
-		return r.platformToken, nil
+		return r.platformCredential(ctx), nil
 	}
 	if r.secrets == nil || r.sources == nil {
 		return "", fmt.Errorf("repository %s declares secret_source_id %s but no secret store client is configured", repo.GetMetadata().GetId(), sourceID)

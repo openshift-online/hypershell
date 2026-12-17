@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { defaultRepositoryRegistrationListRequest } from "../../application/repository-registrations/repository-registration-types";
+import {
+  defaultRepositoryRegistrationListRequest,
+  repositoryRegistrationMaxPage,
+} from "../../application/repository-registrations/repository-registration-types";
+import { urlStateMaxPage } from "../../lib/url-state";
 import {
   hasActiveRepositoryRegistrationFilters,
   hasInvalidRepositoryRegistrationListState,
@@ -55,6 +59,16 @@ describe("repository registration URL state", () => {
         parseRepositoryRegistrationListState(params),
       ).toString(),
     ).toBe("");
+  });
+
+  // Verifies: WEB-REPO-02
+  it("accepts pages up to the shared URL-state page limit", () => {
+    const params = new URLSearchParams("page=999999999");
+
+    expect(repositoryRegistrationMaxPage).toBe(urlStateMaxPage);
+    expect(parseRepositoryRegistrationListState(params).page).toBe(
+      repositoryRegistrationMaxPage,
+    );
   });
 
   // Verifies: WEB-REPO-03

@@ -278,6 +278,9 @@ func checkGuidance(t *testing.T, v variant, guidance string) {
 		fileContent, entry, newLink, editLink = *v.c.Expected.FileContent, *v.c.Expected.Entry, *v.c.Expected.NewFileLink, *v.c.Expected.EditLink
 	}
 	hasLine := func(s string) bool { return strings.Contains("\n"+guidance, "\n"+s+"\n") }
+	// The view link of PLAT-DATA-45 ("View link"); the golden repositories
+	// have names and branches that Path keeps as they are.
+	viewLink := "https://github.com/" + str(repo["forge_full_name"]) + "/blob/" + str(repo["forge_default_branch"]) + "/.hypershell/registration.yaml"
 	switch kind {
 	case "add_file":
 		if !strings.Contains(guidance, "\n\n"+fileContent+"\n") {
@@ -286,18 +289,35 @@ func checkGuidance(t *testing.T, v variant, guidance string) {
 		if !hasLine(newLink) {
 			t.Errorf("no new-file link on its own line:\n%s", guidance)
 		}
-		if str(repo["verification_reason"]) == "AwaitingProof" && (!strings.Contains(guidance, "\n\n"+entry+"\n") || !hasLine(editLink)) {
-			t.Errorf("AwaitingProof has no entry and edit link:\n%s", guidance)
+		if str(repo["verification_reason"]) == "AwaitingProof" {
+			if !strings.Contains(guidance, "\n\n"+entry+"\n") || !hasLine(editLink) || !hasLine(viewLink) {
+				t.Errorf("AwaitingProof has no entry, edit link, and view link:\n%s", guidance)
+			}
+		} else if strings.Contains(guidance, "/blob/") {
+			t.Errorf("add-the-file guidance for %s shows a view link:\n%s", str(repo["verification_reason"]), guidance)
 		}
 	case "change_file":
-		if !strings.Contains(guidance, "\n\n"+entry+"\n") || !hasLine(editLink) {
-			t.Errorf("no exact entry block and edit link:\n%s", guidance)
+		if !strings.Contains(guidance, "\n\n"+entry+"\n") || !hasLine(editLink) || !hasLine(viewLink) {
+			t.Errorf("no exact entry block, edit link, and view link:\n%s", guidance)
 		}
 		if strings.Contains(guidance, "/new/") {
 			t.Errorf("change-the-file guidance shows a new-file link:\n%s", guidance)
 		}
+	case "verified":
+		// PLAT-DATA-45.10: the view link at verified_commit_sha and the edit
+		// link on the default branch, where the owners change.
+		atCommit := "https://github.com/" + str(repo["forge_full_name"]) + "/blob/" + str(repo["verified_commit_sha"]) + "/.hypershell/registration.yaml"
+		edit := "https://github.com/" + str(repo["forge_full_name"]) + "/edit/" + str(repo["forge_default_branch"]) + "/.hypershell/registration.yaml"
+		if !hasLine(atCommit) || !hasLine(edit) || !strings.Contains(guidance, "The owners change in the file") {
+			t.Errorf("verified guidance has no view link at the verified commit and edit link:\n%s", guidance)
+		}
+		for _, forbidden := range []string{"apiVersion:", "- instance:", "https://github.com/acme/app/new/"} {
+			if strings.Contains(guidance, forbidden) {
+				t.Errorf("kind %s shows %q:\n%s", kind, forbidden, guidance)
+			}
+		}
 	default:
-		for _, forbidden := range []string{"apiVersion:", "- instance:", "https://github.com/acme/app/new/", "/edit/"} {
+		for _, forbidden := range []string{"apiVersion:", "- instance:", "https://github.com/acme/app/new/", "/edit/", "/blob/"} {
 			if strings.Contains(guidance, forbidden) {
 				t.Errorf("kind %s shows %q:\n%s", kind, forbidden, guidance)
 			}
@@ -334,6 +354,14 @@ func checkGuidance(t *testing.T, v variant, guidance string) {
 		}
 	}
 
+	showsLastCheck := state != "Superseded" && state != "Expired" && str(repo["instance_url"]) != ""
+	if got := strings.Contains("\n"+guidance, "\nLast check: "); got != showsLastCheck {
+		t.Errorf("last check shown = %t, want %t:\n%s", got, showsLastCheck, guidance)
+	}
+	if showsLastCheck && str(repo["last_checked_at"]) == "" && !hasLine(lastCheckNotYet) {
+		t.Errorf("no last check line for a null last_checked_at:\n%s", guidance)
+	}
+
 	canVerify := (state == "Pending" || state == "Unverified") && str(repo["instance_url"]) != ""
 	if got := strings.Contains(guidance, "hsctl verify repository "+id); got != canVerify {
 		t.Errorf("verify hint shown = %t, want %t:\n%s", got, canVerify, guidance)
@@ -364,7 +392,7 @@ func checkGuidance(t *testing.T, v variant, guidance string) {
 // hsctl get repository writes the JSON object to standard output and the
 // guidance to standard error, for each guidance kind, in observe and enforce,
 // with and without the challenge and the pull request, and exits 0.
-// Verifies: CLI-RVER-01, CLI-RVER-01.02, CLI-RVER-01.04, CLI-RVER-01.05, CLI-RVER-01.06, CLI-RVER-05, PLAT-DATA-45.03, PLAT-DATA-45.05, PLAT-DATA-45.06
+// Verifies: CLI-RVER-01, CLI-RVER-01.02, CLI-RVER-01.04, CLI-RVER-01.05, CLI-RVER-01.06, CLI-RVER-05, PLAT-DATA-45.02, PLAT-DATA-45.03, PLAT-DATA-45.05, PLAT-DATA-45.06, PLAT-DATA-45.10
 func TestGetRepositoryWritesJSONAndGuidance(t *testing.T) {
 	for _, v := range variants(t) {
 		t.Run(v.name(), func(t *testing.T) {
@@ -385,6 +413,42 @@ func TestGetRepositoryWritesJSONAndGuidance(t *testing.T) {
 			}
 			checkGuidance(t, v, stderr)
 		})
+	}
+}
+
+// hsctl get repository of a registration that the user cannot see, and of an
+// ID that names no Repository, gets 404: the same error on standard error
+// apart from the ID, nothing on standard output, no guidance, and a non-zero
+// exit.
+// Verifies: CLI-RVER-01, CLI-RVER-01.08, CLI-RVER-05
+func TestGetRepositoryNotFound(t *testing.T) {
+	notFound := func(id string) func(http.ResponseWriter) {
+		return respondJSON(http.StatusNotFound, `{"kind":"Error","code":"HYPERSHELL-7","reason":"Repository with id='`+id+`' not found"}`)
+	}
+	repoServer(t, "user-b", map[string]func(http.ResponseWriter){
+		"GET /api/hypershell/ext/repositories/r1":      notFound("r1"),
+		"GET /api/hypershell/ext/repositories/unknown": notFound("unknown"),
+	})
+	messages := map[string]string{}
+	for _, id := range []string{"r1", "unknown"} {
+		stdout, stderr, err := runCaptured(t, "get", "repository", id)
+		if err == nil {
+			t.Fatalf("get repository %s succeeded, want a non-zero exit", id)
+		}
+		if stdout != "" {
+			t.Errorf("get repository %s wrote to standard output:\n%s", id, stdout)
+		}
+		if strings.Contains(stderr, "verification state") || strings.Contains(stderr, "hsctl verify repository") {
+			t.Errorf("get repository %s wrote guidance:\n%s", id, stderr)
+		}
+		msg := err.Error()
+		if !strings.Contains(msg, "repository registration "+id+" was not found") {
+			t.Errorf("error = %q, want that the repository registration %s was not found", msg, id)
+		}
+		messages[id] = strings.ReplaceAll(msg, id, "<id>")
+	}
+	if messages["r1"] != messages["unknown"] {
+		t.Errorf("errors differ: %q and %q", messages["r1"], messages["unknown"])
 	}
 }
 
@@ -524,7 +588,8 @@ func TestVerifyRepositoryResponses(t *testing.T) {
 		denied     bool
 	}{
 		{name: "202", respond: verifyResponse(http.StatusAccepted, "", string(pendingRepository(t))),
-			wantStderr: []string{"verification of repository r1 was requested", "within seconds", "hsctl get repository r1", "up to one hour after the file is committed"}},
+			wantStderr: []string{"verification of repository r1 was requested", "within seconds", "also when HyperShell cannot read the repository",
+				"hsctl get repository r1", "up to one hour after the file is committed"}},
 		{name: "202 alias", alias: "repositories", respond: verifyResponse(http.StatusAccepted, "", string(pendingRepository(t))),
 			wantStderr: []string{"was requested"}},
 		{name: "429 Retry-After", respond: verifyResponse(http.StatusTooManyRequests, "40", problem("HYPERSHELL-429", "repository_verify_rate_limited: wait")),
@@ -601,7 +666,7 @@ const observeTrust = `{"kind":"CITrust","id":"t1","name":"app-ci","ci_provider_i
 
 func assertRegistrationSteps(t *testing.T, s string) {
 	t.Helper()
-	for _, want := range []string{"hsctl list repositories", "hsctl apply -f", "hsctl get repository <id>", "hsctl verify repository <id>"} {
+	for _, want := range []string{"hsctl list repositories", "hsctl register repository <url>", "hsctl get repository <id>", "hsctl verify repository <id>"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("missing step %q:\n%s", want, s)
 		}
@@ -818,6 +883,177 @@ func TestGuidanceWithoutUsername(t *testing.T) {
 	}
 }
 
+const lastCheckNotYet = "Last check: HyperShell has not checked the repository yet."
+
+// lastCheckRepository is the Pending R1 of PLAT-DATA-45.09 in observe: the
+// golden case add-file-one-owner-from-registrant with the reason
+// RegistrationFileMissing and the fields in set; a nil value is JSON null.
+func lastCheckRepository(t *testing.T, set map[string]interface{}) []byte {
+	t.Helper()
+	repo := map[string]interface{}{}
+	if err := json.Unmarshal(pendingRepository(t), &repo); err != nil {
+		t.Fatal(err)
+	}
+	repo["verification_reason"] = "RegistrationFileMissing"
+	for k, v := range set {
+		repo[k] = v
+	}
+	data, err := json.Marshal(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// getGuidance runs hsctl get repository r1 against body and returns standard
+// output and the guidance on standard error.
+func getGuidance(t *testing.T, body []byte) (string, string) {
+	t.Helper()
+	repoServer(t, "user-a", map[string]func(http.ResponseWriter){
+		"GET /api/hypershell/ext/repositories/r1": respondJSON(http.StatusOK, string(body)),
+	})
+	stdout, stderr, err := runCaptured(t, "get", "repository", "r1")
+	if err != nil {
+		t.Fatalf("get repository: %v\n%s", err, stderr)
+	}
+	for _, line := range strings.Split(stderr, "\n") {
+		if strings.HasPrefix(line, "Error") || strings.HasPrefix(line, "Warning") {
+			t.Errorf("observe guidance line starts with Error or Warning: %q", line)
+		}
+	}
+	return stdout, stderr
+}
+
+const (
+	failedRead   = "HyperShell could not read the repository at that check"
+	fromLastRead = "The verification state and reason come from the last check that read the repository."
+	triesAgain   = "HyperShell tries again at the next check: a verification request, the hourly drift re-check, or the end of a forge rate-limit backoff."
+	replaceCred  = "The forge rejected the HyperShell forge credential. A platform operator needs to replace it."
+)
+
+// The guidance shows the last check for each last_check_reason, for a null
+// last_checked_at, and for an unanswered verification request, after the pull
+// request and before the verification request command; it writes
+// last_check_message with U+FFFD for control and bidirectional characters, and
+// keeps the guidance kind of verification_reason. A closed registration and an
+// instance without an instance URL show no last check.
+// Verifies: CLI-RVER-01, CLI-RVER-05, PLAT-DATA-45, PLAT-DATA-45.09, PLAT-DATA-43
+func TestGuidanceShowsTheLastCheck(t *testing.T) {
+	const checked = "2026-12-14T20:54:02.123456Z"
+	for _, tc := range []struct {
+		name string
+		set  map[string]interface{}
+		want []string
+		not  []string
+	}{
+		{name: "null last_checked_at", set: map[string]interface{}{"last_checked_at": nil, "last_check_reason": ""},
+			want: []string{lastCheckNotYet}, not: []string{failedRead, "has not answered"}},
+		{name: "absent last_checked_at", set: map[string]interface{}{},
+			want: []string{lastCheckNotYet}},
+		{name: "Observed", set: map[string]interface{}{"last_checked_at": checked, "last_check_reason": "Observed"},
+			want: []string{"Last check: 2026-12-14T20:54:02Z"}, not: []string{failedRead, triesAgain, replaceCred, lastCheckNotYet}},
+		{name: "Observed with an offset", set: map[string]interface{}{"last_checked_at": "2026-12-14T21:54:02+01:00", "last_check_reason": "Observed"},
+			want: []string{"Last check: 2026-12-14T20:54:02Z"}},
+		{name: "ForgeUnavailable", set: map[string]interface{}{"last_checked_at": checked, "last_check_reason": "ForgeUnavailable",
+			"last_check_message": "The read of the default-branch commit failed\u001b[2J\u202e with a forge server error.\nError: injected"},
+			want: []string{"Last check: 2026-12-14T20:54:02Z", failedRead + " (reason ForgeUnavailable).",
+				"Message: The read of the default-branch commit failed\ufffd[2J\ufffd with a forge server error.\ufffdError: injected",
+				fromLastRead, triesAgain},
+			not: []string{replaceCred}},
+		{name: "ForgeCredentialRejected", set: map[string]interface{}{"last_checked_at": checked, "last_check_reason": "ForgeCredentialRejected",
+			"last_check_message": "The forge rejected the credential for the read of the default-branch commit."},
+			want: []string{"Last check: 2026-12-14T20:54:02Z", failedRead + " (reason ForgeCredentialRejected).",
+				"Message: The forge rejected the credential for the read of the default-branch commit.", replaceCred, fromLastRead, triesAgain}},
+		{name: "unknown reason", set: map[string]interface{}{"last_checked_at": checked, "last_check_reason": "ForgeMelted\u202e"},
+			want: []string{"Last check: 2026-12-14T20:54:02Z (reason ForgeMelted\ufffd)"}, not: []string{failedRead, triesAgain, fromLastRead}},
+		{name: "unanswered request", set: map[string]interface{}{"last_checked_at": checked, "last_check_reason": "Observed",
+			"verification_requested_at": "2026-12-14T20:55:00.5Z", "verification_request_answered_at": nil},
+			want: []string{"Last check: 2026-12-14T20:54:02Z", "HyperShell has not answered the verification request of 2026-12-14T20:55:00Z yet."}},
+		{name: "request answered before it", set: map[string]interface{}{"last_checked_at": checked, "last_check_reason": "ForgeUnavailable",
+			"verification_requested_at": "2026-12-14T20:55:00Z", "verification_request_answered_at": checked},
+			want: []string{failedRead + " (reason ForgeUnavailable).", "HyperShell has not answered the verification request of 2026-12-14T20:55:00Z yet."}},
+		{name: "answered request", set: map[string]interface{}{"last_checked_at": checked, "last_check_reason": "ForgeUnavailable",
+			"verification_requested_at": "2026-12-14T20:53:27Z", "verification_request_answered_at": checked},
+			want: []string{failedRead + " (reason ForgeUnavailable).", triesAgain}, not: []string{"has not answered"}},
+		{name: "Verified", set: map[string]interface{}{"verification_state": "Verified", "verification_reason": "", "last_checked_at": checked,
+			"last_check_reason": "ForgeUnavailable"},
+			want: []string{"Last check: 2026-12-14T20:54:02Z", failedRead + " (reason ForgeUnavailable)."}},
+		{name: "Superseded", set: map[string]interface{}{"verification_state": "Superseded", "last_checked_at": checked, "last_check_reason": "ForgeUnavailable",
+			"verification_requested_at": "2026-12-14T20:55:00Z"},
+			not: []string{"Last check:", failedRead, "has not answered"}},
+		{name: "Expired", set: map[string]interface{}{"verification_state": "Expired", "last_checked_at": nil},
+			not: []string{"Last check:"}},
+		{name: "no instance URL", set: map[string]interface{}{"instance_url": "", "last_checked_at": checked, "last_check_reason": "Observed"},
+			not: []string{"Last check:"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stdout, guidance := getGuidance(t, lastCheckRepository(t, tc.set))
+			doc, _ := oneJSONDocument(t, stdout).(map[string]interface{})
+			for k, v := range tc.set {
+				if fmt.Sprint(doc[k]) != fmt.Sprint(v) {
+					t.Errorf("stdout %s = %v, want %v", k, doc[k], v)
+				}
+			}
+			for _, want := range tc.want {
+				if !strings.Contains("\n"+guidance, "\n"+want+"\n") {
+					t.Errorf("guidance has no line %q:\n%s", want, guidance)
+				}
+			}
+			for _, unwanted := range tc.not {
+				if strings.Contains(guidance, unwanted) {
+					t.Errorf("guidance contains %q:\n%s", unwanted, guidance)
+				}
+			}
+		})
+	}
+
+	t.Run("order and kind", func(t *testing.T) {
+		_, guidance := getGuidance(t, lastCheckRepository(t, map[string]interface{}{
+			"last_checked_at": checked, "last_check_reason": "ForgeUnavailable",
+			"pull_request": map[string]interface{}{"number": 42, "url": "https://github.com/acme/app/pull/42", "title": "Add file", "author": "octo"},
+		}))
+		pr, last, verify := strings.Index(guidance, "Pull request 42"), strings.Index(guidance, "\nLast check: "), strings.Index(guidance, "hsctl verify repository r1")
+		if pr < 0 || last < pr || verify < last {
+			t.Errorf("the last check is not between the pull request and the verification request:\n%s", guidance)
+		}
+		if !strings.Contains(guidance, "https://github.com/acme/app/new/main?filename=") {
+			t.Errorf("a failed check changed the guidance kind Add the file:\n%s", guidance)
+		}
+	})
+}
+
+// A failed check is shown with the time of the check, under the guidance kind
+// of verification_reason.
+// Verifies: CLI-RVER-01.09, PLAT-DATA-45.09
+func TestFailedCheckIsShownWithTheTimeOfTheCheck(t *testing.T) {
+	const message = "The forge rejected the HyperShell forge credential for the read of the default-branch commit."
+	var newFileLink, fileContent string
+	for _, c := range loadGuidanceCases(t) {
+		if c.Name == "add-file-one-owner-from-registrant" {
+			newFileLink, fileContent = *c.Expected.NewFileLink, *c.Expected.FileContent
+		}
+	}
+	stdout, guidance := getGuidance(t, lastCheckRepository(t, map[string]interface{}{
+		"last_checked_at": "2026-12-14T20:54:02Z", "last_check_reason": "ForgeCredentialRejected", "last_check_message": message,
+	}))
+	doc, _ := oneJSONDocument(t, stdout).(map[string]interface{})
+	if doc["last_checked_at"] != "2026-12-14T20:54:02Z" || doc["last_check_reason"] != "ForgeCredentialRejected" || doc["last_check_message"] != message {
+		t.Errorf("stdout does not carry the last check: %s", stdout)
+	}
+	want := "Last check: 2026-12-14T20:54:02Z\n" +
+		failedRead + " (reason ForgeCredentialRejected).\n" +
+		"Message: " + message + "\n" +
+		replaceCred + "\n" +
+		fromLastRead + "\n" +
+		triesAgain + "\n"
+	if !strings.Contains(guidance, want) {
+		t.Errorf("guidance has no failed check:\n%s\nwant\n%s", guidance, want)
+	}
+	if !strings.Contains(guidance, "\n\n"+fileContent+"\n") || !strings.Contains(guidance, "\n"+newFileLink+"\n") {
+		t.Errorf("guidance has no file content and new-file link of Add the file:\n%s", guidance)
+	}
+}
+
 // hsctl verify repository runs in the browser build too: it is not local-only.
 // Verifies: CLI-RVER-02, CLI-WASM-04
 func TestVerifyRepositoryIsNotLocalOnly(t *testing.T) {
@@ -856,6 +1092,9 @@ func TestCITrustNotVerifiedAdvisoryFollowsTheMode(t *testing.T) {
 			notWant: []string{"not enforced"}},
 		{name: "get fails", get: respondJSON(http.StatusInternalServerError, `{"code":"HYPERSHELL-500","reason":"boom"}`),
 			want:    []string{"Note for CI trust app-ci", "On an instance in the mode enforce, the CI token broker refuses this trust until the Repository registration is Verified", "hsctl verify repository r1"},
+			notWant: []string{"not enforced", "This instance is in the mode enforce"}},
+		{name: "registration not visible", get: respondJSON(http.StatusNotFound, `{"code":"HYPERSHELL-7","reason":"Repository with id='r1' not found"}`),
+			want:    []string{"Note for CI trust app-ci", "On an instance in the mode enforce, the CI token broker refuses this trust until the Repository registration is Verified"},
 			notWant: []string{"not enforced", "This instance is in the mode enforce"}},
 		{name: "unknown mode", get: pending(""),
 			want:    []string{"On an instance in the mode enforce, the CI token broker refuses this trust"},

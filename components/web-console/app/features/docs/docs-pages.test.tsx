@@ -63,6 +63,25 @@ function LocationProbe() {
   return <output data-testid="location">{href}</output>;
 }
 
+/** Asserts the article breadcrumb above the title (WEB-UDOC-04.02). */
+function expectDocsBreadcrumb(articleTitle: string) {
+  const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+  const items = within(breadcrumb).getAllByRole("listitem");
+  expect(items).toHaveLength(2);
+  const home = within(breadcrumb).getByRole("link", { name: "Documentation" });
+  expect(home.getAttribute("href")).toBe("/docs");
+  expect(within(breadcrumb).getAllByRole("link")).toHaveLength(1);
+  const current = within(breadcrumb).getByText(articleTitle);
+  expect(current.closest("a")).toBeNull();
+  expect(current.getAttribute("aria-current")).toBe("page");
+  const title = screen.getByRole("heading", { level: 1, name: articleTitle });
+  expect(
+    breadcrumb.compareDocumentPosition(title) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "All documentation" })).toBeNull();
+}
+
 function renderAt(path: string, element: ReactNode) {
   return render(
     <IntlProvider locale="en" messages={englishMessages}>
@@ -110,8 +129,12 @@ describe("docs pages", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: "Documentation" }),
     ).toBeTruthy();
-    const github = screen.getByRole("link", { name: "GitHub + Jira sandbox" });
-    const gitlab = screen.getByRole("link", { name: "GitLab + Jira sandbox" });
+    const github = screen.getByRole("link", {
+      name: "GitHub and Jira sandbox",
+    });
+    const gitlab = screen.getByRole("link", {
+      name: "GitLab and Jira sandbox",
+    });
     expect(github.getAttribute("href")).toBe("/docs/runbooks/github-jira");
     expect(gitlab.getAttribute("href")).toBe("/docs/runbooks/gitlab-jira");
     expect(
@@ -133,8 +156,20 @@ describe("docs pages", () => {
         .getAttribute("href"),
     ).toBe("/docs/refusals/resource-limits");
     expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).toBeNull();
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(facts.pageViewed).toHaveBeenCalledWith("/docs", "signed-out");
+  });
+
+  // Verifies: WEB-UDOC-04, WEB-UDOC-04.02
+  it("shows a breadcrumb to the docs home above the Install hsctl title", async () => {
+    const user = userEvent.setup();
+    renderAt("/docs/cli/install-hsctl", <InstallHsctlPage />);
+
+    expectDocsBreadcrumb("Install hsctl");
+
+    await user.click(screen.getByRole("link", { name: "Documentation" }));
+    expect(screen.getByTestId("location").textContent).toBe("/docs");
   });
 
   // Verifies: WEB-UDOC-08, WEB-UDOC-08.01
@@ -260,7 +295,7 @@ describe("docs pages", () => {
       "Rule: sandbox-cpu-limit",
       "Gateway: team-a",
       "I need: [CPU and memory values]",
-      "Because: [why the defaults are not enough]",
+      "Because: [why the defaults aren't enough]",
     ].join("\n");
     await user.click(copyButton);
     expect(await navigator.clipboard.readText()).toBe(expectedMessage);
@@ -281,6 +316,29 @@ describe("docs pages", () => {
     expect(diagram.querySelector("desc")).not.toBeNull();
     expect(diagram.textContent).toContain("Refused (over a limit)");
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-UDOC-04.02, WEB-UDOC-09
+  it("shows the breadcrumb and decorative status icons on the refusal page", () => {
+    renderAt("/docs/refusals/resource-limits", <ResourceLimitsPage />);
+
+    expectDocsBreadcrumb("Your sandbox asked for too much CPU or memory");
+    for (const [outcome, status] of [
+      ["Blocked", "danger"],
+      ["Allowed", "success"],
+    ] as const) {
+      const title = screen.getByText(outcome, { selector: "span" });
+      const icon = title.querySelector(".pf-v6-c-icon");
+      if (icon === null) {
+        throw new Error(`the ${outcome} title has no status icon`);
+      }
+      expect(title.firstElementChild).toBe(icon);
+      expect(title.querySelector(`.pf-m-${status}`)).not.toBeNull();
+      expect(icon.querySelector("svg")?.getAttribute("aria-hidden")).toBe(
+        "true",
+      );
+      expect(within(title).queryByRole("img")).toBeNull();
+    }
   });
 
   // Verifies: WEB-UDOC-09.02

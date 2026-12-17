@@ -1,16 +1,10 @@
 /* eslint-disable @typescript-eslint/no-unused-vars, formatjs/no-literal-string-in-jsx */
+import { StatusIcon } from "@openshift-online/hypershell-gateway-management-ui/status";
 import {
   Alert,
   AlertActionLink,
   Bullseye,
-  Card,
-  CardBody,
-  CardHeader,
-  CardTitle,
   Content,
-  EmptyState,
-  EmptyStateBody,
-  EmptyStateVariant,
   PageSection,
   PageSectionTypes,
   Spinner,
@@ -83,6 +77,10 @@ import {
   stripRemovedWidgetTypes,
 } from "../dashboard/dashboard-layout-persistence";
 import {
+  DASHBOARD_METRIC_SOURCE_METRIC_IDS,
+  getMissingMetricReason,
+} from "../dashboard/dashboard-metric-sources";
+import {
   DashboardFilterToolbar,
   DashboardNavigation,
 } from "../dashboard/dashboard-toolbar";
@@ -97,6 +95,7 @@ import {
   GatewayStatusCard,
   AttentionRequiredCard,
   ActiveSandboxesCard,
+  getAttentionRequiredAppearance,
   SandboxStatusCard,
   InventorySummaryCard,
   ManagedClusterProvidersCard,
@@ -126,25 +125,6 @@ const CUSTOM_COLUMNS: Record<Variants, number> = {
   md: 4,
   sm: 1,
 };
-
-function OverviewCard({
-  title,
-  children,
-  span = 1,
-}: Readonly<{
-  title: string;
-  children: ReactNode;
-  span?: number;
-}>) {
-  return (
-    <Card isFullHeight style={{ gridColumn: `span ${String(span)}` }}>
-      <CardHeader>
-        <CardTitle>{title}</CardTitle>
-      </CardHeader>
-      <CardBody>{children}</CardBody>
-    </Card>
-  );
-}
 
 function getAddedWidgetTypes(
   currentTemplate: ExtendedTemplateConfig,
@@ -230,6 +210,12 @@ function createWidgetMapping(
   const metricById = new Map(
     metrics.metrics.map((metric) => [metric.id, metric]),
   );
+  const missingMetricReason = (metricId: string) =>
+    getMissingMetricReason(
+      metricId,
+      metrics.failedSources,
+      DASHBOARD_METRIC_SOURCE_METRIC_IDS,
+    );
 
   const renderMetric = (
     metricId: string,
@@ -255,16 +241,7 @@ function createWidgetMapping(
 
     if (!metric) {
       return (
-        <Bullseye>
-          <EmptyState headingLevel="h3" variant={EmptyStateVariant.sm}>
-            <Title headingLevel="h3">
-              <FormattedMessage {...messages.metricUnavailableTitle} />
-            </Title>
-            <EmptyStateBody>
-              <FormattedMessage {...messages.metricUnavailableBody} />
-            </EmptyStateBody>
-          </EmptyState>
-        </Bullseye>
+        <DashboardMetricUnavailable reason={missingMetricReason(metricId)} />
       );
     }
 
@@ -385,7 +362,12 @@ function createWidgetMapping(
     "attention-required": {
       ...systemWidgetConfig(
         messages.attentionRequiredWidget,
-        <ExclamationCircleIcon />,
+        <StatusIcon
+          appearance={getAttentionRequiredAppearance(
+            metrics.metrics,
+            metrics.failedSources,
+          )}
+        />,
       ),
       defaults: {
         h: ADOPTION_SANDBOX_STATUS_WIDGET_HEIGHT,
@@ -393,7 +375,12 @@ function createWidgetMapping(
         minH: METRIC_WIDGET_DEFAULTS.minH,
         w: 1,
       },
-      renderWidget: () => <AttentionRequiredCard metrics={metrics.metrics} />,
+      renderWidget: () => (
+        <AttentionRequiredCard
+          failedSources={metrics.failedSources}
+          metrics={metrics.metrics}
+        />
+      ),
     },
     "system-summary": {
       defaults: {
@@ -550,7 +537,9 @@ function createWidgetMapping(
         return metric ? (
           <ResourceReadinessCard metric={metric} />
         ) : (
-          <DashboardMetricUnavailable />
+          <DashboardMetricUnavailable
+            reason={missingMetricReason("pod-and-sandbox-readiness")}
+          />
         );
       },
     },
@@ -570,7 +559,9 @@ function createWidgetMapping(
         return metric ? (
           <CertificateHealthCard metric={metric} />
         ) : (
-          <DashboardMetricUnavailable />
+          <DashboardMetricUnavailable
+            reason={missingMetricReason("certificate-health")}
+          />
         );
       },
     },
@@ -739,8 +730,13 @@ export function OperationalDashboardPage({
         ),
       )
     : undefined;
+  // A Retry refetch resets a query that has no data to pending, so the total
+  // load error stays, with Retry disabled, until the refetch settles; only the
+  // first request shows the spinner (WEB-OPS-35).
   const showTotalInitialLoadError =
-    metrics === undefined && metricsQuery.isError && !metricsQuery.data;
+    metrics === undefined &&
+    metricsQuery.errorUpdateCount > 0 &&
+    !metricsQuery.data;
   const showPartialLoadWarning =
     metrics === undefined && (dashboardMetrics?.failedSources?.length ?? 0) > 0;
   const showRefreshError =
@@ -962,13 +958,25 @@ export function OperationalDashboardPage({
           onTimeRangeChange={setTimeRange}
           timeRange={timeRange}
         />
-        {metricsQuery.isPending && metrics === undefined ? (
+        {metrics === undefined &&
+        metricsQuery.isPending &&
+        metricsQuery.errorUpdateCount === 0 ? (
           <Bullseye>
             <Spinner aria-label={intl.formatMessage(messages.loading)} />
           </Bullseye>
         ) : null}
         {showTotalInitialLoadError ? (
           <Alert
+            actionLinks={
+              <AlertActionLink
+                isDisabled={metricsQuery.isFetching}
+                onClick={() => {
+                  void metricsQuery.refetch();
+                }}
+              >
+                <FormattedMessage {...messages.loadErrorRetryAction} />
+              </AlertActionLink>
+            }
             className="hypershell-dashboard-data-alert"
             title={intl.formatMessage(messages.loadErrorTitle)}
             variant="danger"
@@ -978,6 +986,18 @@ export function OperationalDashboardPage({
         ) : null}
         {showPartialLoadWarning ? (
           <Alert
+            actionLinks={
+              <AlertActionLink
+                isDisabled={metricsQuery.isFetching}
+                onClick={() => {
+                  void metricsQuery.refetch();
+                }}
+              >
+                <FormattedMessage
+                  {...messages.partialLoadWarningRefreshAction}
+                />
+              </AlertActionLink>
+            }
             className="hypershell-dashboard-data-alert"
             title={intl.formatMessage(messages.partialLoadWarningTitle)}
             variant="warning"

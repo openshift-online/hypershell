@@ -1,0 +1,4 @@
+/* Wraps a long repository path or resource name instead of cutting it off. */
+.body {
+  overflow-wrap: anywhere;
+}

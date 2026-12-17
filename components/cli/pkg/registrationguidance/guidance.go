@@ -1,7 +1,7 @@
 // Package registrationguidance builds the registration guidance of a Repository
 // (specs/platform/data-model.spec.md, PLAT-DATA-45): the guidance kind, the
 // registration file content, its entry, the commit message, the new-file link,
-// and the edit link. It reads only the REST representation of the Repository and
+// the edit link, and the view link. It reads only the REST representation of the Repository and
 // the username of the signed-in user, and does no I/O, so hsctl get, hsctl apply,
 // and the tests share one builder (specs/platform/hsctl-repository-verification.spec.md,
 // CLI-RVER-01).
@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // Kind is a guidance kind of PLAT-DATA-45 ("Guidance kind"). The values are the
@@ -47,6 +48,14 @@ const (
 	ReasonInvalidRegistrationFile    = "InvalidRegistrationFile"
 	ReasonRegistrationEntryMismatch  = "RegistrationEntryMismatch"
 	ReasonNoValidOwner               = "NoValidOwner"
+)
+
+// The outcomes of the last check of a registration (PLAT-DATA-38,
+// last_check_reason).
+const (
+	CheckObserved                = "Observed"
+	CheckForgeUnavailable        = "ForgeUnavailable"
+	CheckForgeCredentialRejected = "ForgeCredentialRejected"
 )
 
 // The verification modes of PLAT-DATA-44.
@@ -89,6 +98,13 @@ type Repository struct {
 	VerifiedAt         string       `json:"verified_at"`
 	PendingExpiresAt   string       `json:"pending_expires_at"`
 	ImportAllowed      *bool        `json:"import_allowed"`
+	// The verification request and the last check (PLAT-DATA-38, PLAT-DATA-45
+	// "Last check"). A null timestamp gives "".
+	VerificationRequestedAt       string `json:"verification_requested_at"`
+	VerificationRequestAnsweredAt string `json:"verification_request_answered_at"`
+	LastCheckedAt                 string `json:"last_checked_at"`
+	LastCheckReason               string `json:"last_check_reason"`
+	LastCheckMessage              string `json:"last_check_message"`
 }
 
 // Parse reads the REST representation of a Repository.
@@ -138,6 +154,38 @@ func (r Repository) CanRequestVerification() bool {
 	return (r.VerificationState == StatePending || r.VerificationState == StateUnverified) && r.InstanceURL != ""
 }
 
+// ShowsLastCheck reports whether the guidance shows the last check
+// (PLAT-DATA-45, "Last check"): for a registration that is not Superseded or
+// Expired and has an instance URL, with every guidance kind.
+func (r Repository) ShowsLastCheck() bool {
+	return r.VerificationState != StateSuperseded && r.VerificationState != StateExpired && r.InstanceURL != ""
+}
+
+// VerificationRequestUnanswered reports whether the last verification request
+// is unanswered (PLAT-DATA-38, verification_request_answered_at): it is set,
+// and verification_request_answered_at is null or earlier than it. An answer
+// that is not an RFC 3339 time counts as no answer; a request that is not one
+// counts as no request, so the guidance claims nothing about it.
+func (r Repository) VerificationRequestUnanswered() bool {
+	requested, ok := parseTime(r.VerificationRequestedAt)
+	if !ok {
+		return false
+	}
+	answered, ok := parseTime(r.VerificationRequestAnsweredAt)
+	return !ok || answered.Before(requested)
+}
+
+func parseTime(v string) (time.Time, bool) {
+	if v == "" {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339Nano, v)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return t, true
+}
+
 // Guidance is the registration guidance of a Repository. The text fields are
 // set only for the kinds Change the file and Add the file.
 type Guidance struct {
@@ -149,6 +197,16 @@ type Guidance struct {
 	CommitMessage string
 	NewFileLink   string
 	EditLink      string
+	// ViewLink is the view link of PLAT-DATA-45 ("View link"). For the kinds
+	// Change the file and Add the file it shows the file on the default
+	// branch, and the text shows it with each edit link. For the kind Verified
+	// it shows the file at verified_commit_sha.
+	ViewLink string
+	// OwnersEditLink is the edit link of the kind Verified ("View link"): the
+	// file on the default branch, where the owners change. The shared golden
+	// cases keep EditLink empty for every kind other than Change the file and
+	// Add the file, so it is a field of its own.
+	OwnersEditLink string
 	// NoUsername is set for the kind Hidden when the entry needs the username
 	// of the signed-in user and there is none (CLI-RVER-01).
 	NoUsername bool
@@ -162,7 +220,7 @@ type Guidance struct {
 func Build(repo Repository, username string) Guidance {
 	switch {
 	case repo.VerificationState == StateVerified:
-		return Guidance{Kind: KindVerified}
+		return verified(repo)
 	case repo.VerificationState == StateSuperseded || repo.VerificationState == StateExpired:
 		return Guidance{Kind: KindClosed}
 	case repo.InstanceURL == "":
@@ -199,8 +257,49 @@ func Build(repo Repository, username string) Guidance {
 		CommitMessage: message,
 		NewFileLink: "https://github.com/" + Path(repo.ForgeFullName) + "/new/" + Path(repo.ForgeDefaultBranch) +
 			"?filename=" + Encode(FilePath) + "&value=" + Encode(content) + "&message=" + Encode(message),
-		EditLink: "https://github.com/" + Path(repo.ForgeFullName) + "/edit/" + Path(repo.ForgeDefaultBranch) + "/" + FilePath,
+		EditLink: editLink(repo),
+		ViewLink: viewLink(repo.ForgeFullName, repo.ForgeDefaultBranch),
 	}
+}
+
+// verified is the guidance of the kind Verified, with the view link at
+// verified_commit_sha and the edit link of "View link" when it gives them.
+func verified(repo Repository) Guidance {
+	g := Guidance{Kind: KindVerified}
+	if repo.ForgeFullName == "" || !isCommitSHA(repo.VerifiedCommitSHA) {
+		return g
+	}
+	g.ViewLink = viewLink(repo.ForgeFullName, repo.VerifiedCommitSHA)
+	if repo.ForgeDefaultBranch != "" {
+		g.OwnersEditLink = editLink(repo)
+	}
+	return g
+}
+
+// editLink is the edit link of PLAT-DATA-45 ("Edit link").
+func editLink(repo Repository) string {
+	return "https://github.com/" + Path(repo.ForgeFullName) + "/edit/" + Path(repo.ForgeDefaultBranch) + "/" + FilePath
+}
+
+// viewLink is the view link of PLAT-DATA-45 ("View link") at ref, a branch or
+// a commit.
+func viewLink(forgeFullName, ref string) string {
+	return "https://github.com/" + Path(forgeFullName) + "/blob/" + Path(ref) + "/" + FilePath
+}
+
+// isCommitSHA reports whether v is 40 hexadecimal characters.
+func isCommitSHA(v string) bool {
+	if len(v) != 40 {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		isHex := c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
+		if !isHex {
+			return false
+		}
+	}
+	return true
 }
 
 // isDecimalDigits reports whether v is one or more of the ASCII digits 0 to 9.

@@ -34,11 +34,14 @@ export interface FakeRuntimeScript {
    */
   respond?: (
     argv: readonly string[],
+    stdin: string | undefined,
   ) => HsctlRunResult | Promise<HsctlRunResult> | "forever";
 }
 
 export interface FakeHsctlRuntime extends HsctlRuntime {
   readonly calls: (readonly string[])[];
+  /** The standard input of each call, in the order of `calls`. */
+  readonly stdins: (string | undefined)[];
   loadCount: number;
   cancelCount: number;
 }
@@ -68,9 +71,11 @@ export function createFakeHsctlRuntime(
         : Promise.reject(new HsctlRuntimeError(script.loadFailure));
     },
     loadCount: 0,
-    run: (argv) => {
+    stdins: [],
+    run: (argv, stdin) => {
       runtime.calls.push([...argv]);
-      const response = script.respond?.(argv) ?? {
+      runtime.stdins.push(stdin);
+      const response = script.respond?.(argv, stdin) ?? {
         exitCode: 0,
         mutated: false,
         stderr: "",

@@ -2,6 +2,7 @@ package ciTrusts
 
 import (
 	"github.com/openshift-online/hypershell/components/api-server/pkg/api/openapi"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/cisubject"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api/presenters"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/util"
@@ -22,6 +23,12 @@ func ConvertCITrust(r openapi.CITrust) *CITrust {
 		SubjectRefProtected: r.Subject.RefProtected,
 		SubjectWorkflowRef:  r.Subject.WorkflowRef,
 		Role:                r.Role,
+	}
+	// An absent events key decodes to a nil slice (not set); [] decodes to an
+	// empty slice, which subject validation refuses (PLAT-DATA-25).
+	if r.Subject.Events != nil {
+		events := append([]string{}, r.Subject.Events...)
+		c.SubjectEvents = &events
 	}
 	if r.CreatedAt != nil {
 		c.CreatedAt = *r.CreatedAt
@@ -53,10 +60,12 @@ func PresentCITrust(t *CITrust) openapi.CITrust {
 			Environment:  t.SubjectEnvironment,
 			RefProtected: t.SubjectRefProtected,
 			WorkflowRef:  t.SubjectWorkflowRef,
+			Events:       presentEvents(t.SubjectEvents),
 		},
 		Role:                   t.Role,
 		RepositoryId:           t.RepositoryID,
 		SourceCommitSha:        *openapi.NewNullableString(t.SourceCommitSha),
+		SourcePath:             *openapi.NewNullableString(t.SourcePath),
 		RegisteredRepositoryId: openapi.PtrString(t.RegisteredRepositoryID),
 		RepositoryRegistration: openapi.PtrString(t.RepositoryRegistration),
 		EnforceWouldBlock:      enforceWouldBlock(t),
@@ -77,4 +86,13 @@ func enforceWouldBlock(t *CITrust) []string {
 		return []string{}
 	}
 	return t.EnforceWouldBlock
+}
+
+// presentEvents returns the stored event list in ascending byte order
+// (PLAT-DATA-25), or nil when the subject does not set events.
+func presentEvents(events *[]string) []string {
+	if events == nil {
+		return nil
+	}
+	return cisubject.NormalizeEvents(*events)
 }

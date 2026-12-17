@@ -49,6 +49,9 @@ func init() {
 
 		router := routes.Resource(apiRouter, "ci_trusts").PathPrefix("/ci_trusts").Subrouter()
 		router.HandleFunc("", h.List).Methods(http.MethodGet)
+		// Registered before /{id} so that "options" is not read as an id
+		// (PLAT-CITR-27).
+		router.HandleFunc("/options", h.Options).Methods(http.MethodGet)
 		router.HandleFunc("/{id}", h.Get).Methods(http.MethodGet)
 		router.HandleFunc("", h.Create).Methods(http.MethodPost)
 		router.HandleFunc("/{id}", h.Patch).Methods(http.MethodPatch)
@@ -76,9 +79,9 @@ func init() {
 	if err := extsearch.RegisterKind(func(m *CITrust) (interface{}, error) { return PresentCITrust(m), nil },
 		"id", "created_at", "updated_at", "name", "ci_provider_id", "gateway_id",
 		"subject_repository", "subject_project_path", "subject_ref",
-		"subject_environment", "subject_ref_protected", "subject_workflow_ref",
+		"subject_environment", "subject_ref_protected", "subject_workflow_ref", "subject_events",
 		"role", "repository_id", "status_exchange_endpoint", "status_workspace",
-		"status_workflow_hint", "registered_repository_id", "source_commit_sha",
+		"status_workflow_hint", "registered_repository_id", "source_commit_sha", "source_path",
 	); err != nil {
 		slog.Error("Could not register CITrust searchable fields; every search and orderBy field will be refused", "error", err)
 	}
@@ -90,4 +93,6 @@ func init() {
 	db.RegisterMigration(migrationAddSubjectWorkflowRef())
 	db.RegisterMigration(migrationAddRegisteredRepository())
 	db.RegisterMigration(migrationAddSourceCommit())
+	db.RegisterMigration(migrationAddSourcePath())
+	db.RegisterMigration(migrationAddSubjectEvents())
 }

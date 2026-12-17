@@ -1,3 +1,4 @@
+import { StatusIcon } from "@openshift-online/hypershell-gateway-management-ui/status";
 import {
   GridLayout,
   WidgetDrawer,
@@ -8,15 +9,17 @@ import {
 import "@patternfly/widgetized-dashboard/dist/esm/styles.css";
 import {
   Alert,
+  AlertActionLink,
+  Button,
   Content,
   PageSection,
   Spinner,
   Title,
+  Tooltip,
 } from "@patternfly/react-core";
 import {
   ChartLineIcon,
   CubesIcon,
-  ExclamationCircleIcon,
   HourglassHalfIcon,
   MemoryIcon,
   MicrochipIcon,
@@ -33,6 +36,12 @@ import type {
   OperationalMetric,
 } from "../application/dashboard-types";
 import {
+  DASHBOARD_METRIC_SOURCE_METRIC_IDS,
+  getMissingMetricReason,
+  hasFailedSourceForMetrics,
+} from "../dashboard/dashboard-metric-sources";
+import { useUpdatedMinutesAgo } from "../dashboard/use-updated-minutes-ago";
+import {
   DashboardFilterToolbar,
   DashboardNavigation,
 } from "../dashboard/dashboard-toolbar";
@@ -43,6 +52,7 @@ import {
   DashboardMetricUnavailable,
   DashboardSummaryList,
   DashboardWidgetContent,
+  type DashboardMetricUnavailableReason,
   type DashboardSummaryIndicator,
   NodeStatusCard,
   PodCapacityCard,
@@ -71,10 +81,41 @@ function utilizationSummaryValue(metric: OperationalMetric | undefined) {
     !isDisplayableOperationalMetricValue(metric.total) ||
     Number(metric.total) <= 0
   ) {
-    return "-";
+    return <FormattedMessage {...messages.unknown} />;
   }
 
   return `${String(getUtilizationPercentage(metric.value, metric.total))}%`;
+}
+
+/**
+ * FR-022: a metric whose value, or total when present, is not a finite number
+ * has nothing to display.
+ */
+function hasFiniteValues(metric: OperationalMetric): boolean {
+  return (
+    isDisplayableOperationalMetricValue(metric.value) &&
+    (metric.total === undefined ||
+      isDisplayableOperationalMetricValue(metric.total))
+  );
+}
+
+/** FR-022: a missing or non-finite summary value shows "Unknown". */
+function summaryValue(metric: OperationalMetric | undefined) {
+  return metric && hasFiniteValues(metric) ? (
+    metric.value
+  ) : (
+    <FormattedMessage {...messages.unknown} />
+  );
+}
+
+function UnavailableWidget({
+  reason,
+}: Readonly<{ reason: DashboardMetricUnavailableReason }>) {
+  return (
+    <DashboardWidgetContent>
+      <DashboardMetricUnavailable reason={reason} />
+    </DashboardWidgetContent>
+  );
 }
 
 function utilizationSummaryIndicator(
@@ -203,6 +244,17 @@ function readLayout(intl: IntlShape): ExtendedTemplateConfig {
     return createDefaultLayout(intl);
   }
 }
+/** The shared metrics that this page's widgets show (FR-034, WEB-OPS-35). */
+const PROVISIONING_METRIC_IDS = [
+  "cpu",
+  "managed-clusters",
+  "memory",
+  "nodes",
+  "pods",
+  "provision-reliability",
+  "provision-time",
+  "provisioned-gateways",
+] as const;
 function createWidgetMapping(
   metrics: OperationalDashboardMetrics,
   intl: IntlShape,
@@ -210,11 +262,21 @@ function createWidgetMapping(
 ): WidgetMapping {
   const byId = new Map(metrics.metrics.map((metric) => [metric.id, metric]));
   const metric = (id: string) => byId.get(id);
+  const finiteMetric = (id: string) => {
+    const value = byId.get(id);
+    return value && hasFiniteValues(value) ? value : undefined;
+  };
   const defaults = { h: 5, w: 1, minH: 2, maxH: 8 };
-  const unavailable = (
-    <DashboardWidgetContent>
-      <DashboardMetricUnavailable />
-    </DashboardWidgetContent>
+  const unavailableReason = (id: string): DashboardMetricUnavailableReason =>
+    byId.has(id)
+      ? "no-data"
+      : getMissingMetricReason(
+          id,
+          metrics.failedSources,
+          DASHBOARD_METRIC_SOURCE_METRIC_IDS,
+        );
+  const unavailable = (id: string) => (
+    <UnavailableWidget reason={unavailableReason(id)} />
   );
   const trendCaption = intl.formatMessage(messages.trendLastDays, {
     days: timeRange,
@@ -236,22 +298,22 @@ function createWidgetMapping(
                 label: (
                   <FormattedMessage {...messages.provisioningManagedClusters} />
                 ),
-                value: metric("managed-clusters")?.value ?? "-",
+                value: summaryValue(metric("managed-clusters")),
               },
               {
                 key: "nodes",
                 label: <FormattedMessage {...messages.nodes} />,
-                value: metric("nodes")?.value ?? "-",
+                value: summaryValue(metric("nodes")),
               },
               {
                 key: "pods",
                 label: <FormattedMessage {...messages.widgetPods} />,
-                value: metric("pods")?.value ?? "-",
+                value: summaryValue(metric("pods")),
               },
               {
                 key: "gateways",
                 label: <FormattedMessage {...messages.gateways} />,
-                value: metric("provisioned-gateways")?.value ?? "-",
+                value: summaryValue(metric("provisioned-gateways")),
               },
               {
                 indicator: utilizationSummaryIndicator(metric("memory")),
@@ -283,15 +345,11 @@ function createWidgetMapping(
         wrapperProps: { className: "hypershell-provisioning-widget" },
       },
       renderWidget: () => {
-        const value = metric("memory");
+        const value = finiteMetric("memory");
         return value ? (
-          <UtilizationCard
-            color="#f0ab00"
-            metric={value}
-            trendCaption={trendCaption}
-          />
+          <UtilizationCard metric={value} trendCaption={trendCaption} />
         ) : (
-          unavailable
+          unavailable("memory")
         );
       },
     },
@@ -303,15 +361,11 @@ function createWidgetMapping(
         wrapperProps: { className: "hypershell-provisioning-widget" },
       },
       renderWidget: () => {
-        const value = metric("cpu");
+        const value = finiteMetric("cpu");
         return value ? (
-          <UtilizationCard
-            color="#0066cc"
-            metric={value}
-            trendCaption={trendCaption}
-          />
+          <UtilizationCard metric={value} trendCaption={trendCaption} />
         ) : (
-          unavailable
+          unavailable("cpu")
         );
       },
     },
@@ -323,8 +377,8 @@ function createWidgetMapping(
         wrapperProps: { className: "hypershell-provisioning-widget" },
       },
       renderWidget: () => {
-        const value = metric("nodes");
-        if (!value) return unavailable;
+        const value = finiteMetric("nodes");
+        if (!value) return unavailable("nodes");
         const healthy = value.status?.healthy ?? 0;
         const failed = value.status?.failed ?? 0;
         return (
@@ -346,11 +400,11 @@ function createWidgetMapping(
         wrapperProps: { className: "hypershell-provisioning-widget" },
       },
       renderWidget: () => {
-        const value = metric("pods");
+        const value = finiteMetric("pods");
         return value ? (
           <PodCapacityCard metric={value} showTrend={false} />
         ) : (
-          unavailable
+          unavailable("pods")
         );
       },
     },
@@ -361,10 +415,13 @@ function createWidgetMapping(
         title: intl.formatMessage(messages.provisioningProvisionTimeWidget),
         wrapperProps: { className: "hypershell-provisioning-widget" },
       },
-      renderWidget: () => {
-        const value = metric("provision-time");
-        return <ProvisionTimeWidget metric={value} timeRange={timeRange} />;
-      },
+      renderWidget: () => (
+        <ProvisionTimeWidget
+          metric={metric("provision-time")}
+          timeRange={timeRange}
+          unavailableReason={unavailableReason("provision-time")}
+        />
+      ),
     },
     "provision-reliability": {
       defaults,
@@ -376,11 +433,11 @@ function createWidgetMapping(
         wrapperProps: { className: "hypershell-provisioning-widget" },
       },
       renderWidget: () => {
-        const value = metric("provision-reliability");
+        const value = finiteMetric("provision-reliability");
         return value ? (
           <ProvisionReliabilityWidget metric={value} timeRange={timeRange} />
         ) : (
-          unavailable
+          unavailable("provision-reliability")
         );
       },
     },
@@ -389,18 +446,16 @@ function createWidgetMapping(
 function ProvisionTimeWidget({
   metric,
   timeRange,
+  unavailableReason,
 }: Readonly<{
   metric: OperationalMetric | undefined;
   timeRange: DashboardTimeRange;
+  unavailableReason: DashboardMetricUnavailableReason;
 }>) {
   const intl = useIntl();
   const stats = metric ? parseProvisionDurationStats(metric) : undefined;
   if (!stats) {
-    return (
-      <DashboardWidgetContent>
-        <DashboardMetricUnavailable />
-      </DashboardWidgetContent>
-    );
+    return <UnavailableWidget reason={unavailableReason} />;
   }
 
   const formatDuration = (seconds: number) =>
@@ -412,6 +467,7 @@ function ProvisionTimeWidget({
     stats.p99Seconds !== undefined &&
     stats.targetSeconds !== undefined &&
     stats.p99Seconds > stats.targetSeconds;
+  const p99WarningLabel = intl.formatMessage(messages.provisionTimeP99Warning);
   const items = [
     {
       key: "mean",
@@ -435,7 +491,17 @@ function ProvisionTimeWidget({
             ...(p99ExceedsTarget
               ? {
                   indicator: {
-                    content: <ExclamationCircleIcon aria-hidden />,
+                    content: (
+                      <Tooltip aria="labelledby" content={p99WarningLabel}>
+                        <Button
+                          aria-label={p99WarningLabel}
+                          isInline
+                          variant="plain"
+                        >
+                          <StatusIcon appearance="warning" />
+                        </Button>
+                      </Tooltip>
+                    ),
                     tone: "warning" as const,
                   },
                 }
@@ -489,6 +555,7 @@ function ProvisionReliabilityWidget({
   const intl = useIntl();
   const outcomes = metric.provisionOutcomes;
   const trendChange = getMetricTrendChange(metric);
+  const unknownValue = intl.formatMessage(messages.unknown);
   const successRateChange = trendChange
     ? intl.formatMessage(
         trendChange.direction === "increase"
@@ -496,7 +563,7 @@ function ProvisionReliabilityWidget({
           : messages.percentChangeDecrease,
         { percent: trendChange.percent },
       )
-    : "-";
+    : unknownValue;
 
   return (
     <DashboardWidgetContent>
@@ -514,12 +581,12 @@ function ProvisionReliabilityWidget({
             {
               key: "successful",
               label: <FormattedMessage {...messages.provisioningSuccessful} />,
-              value: outcomes?.successCount24h ?? "-",
+              value: outcomes?.successCount24h ?? unknownValue,
             },
             {
               key: "failed",
               label: <FormattedMessage {...messages.gatewayStatusFailed} />,
-              value: outcomes?.failureCount24h ?? "-",
+              value: outcomes?.failureCount24h ?? unknownValue,
             },
             {
               indicator: trendChange
@@ -585,6 +652,16 @@ export function ProvisioningDashboardPage({
   const [droppingWidgetType, setDroppingWidgetType] = useState<
     string | undefined
   >();
+  const updatedMinutesAgo = useUpdatedMinutesAgo(
+    metrics?.lastSuccessfulRefresh,
+  );
+  const showPartialLoadWarning =
+    metrics !== undefined &&
+    hasFailedSourceForMetrics(
+      PROVISIONING_METRIC_IDS,
+      metrics.failedSources,
+      DASHBOARD_METRIC_SOURCE_METRIC_IDS,
+    );
   const mapping = useMemo(
     () => (metrics ? createWidgetMapping(metrics, intl, timeRange) : undefined),
     [intl, metrics, timeRange],
@@ -649,6 +726,7 @@ export function ProvisioningDashboardPage({
           active="provisioning"
           isRefreshing={isRefreshing}
           onRefresh={onRefresh}
+          updatedMinutesAgo={updatedMinutesAgo}
         />
         <DashboardPurpose
           heading={
@@ -672,11 +750,32 @@ export function ProvisioningDashboardPage({
         ) : null}
         {!metrics && hasInitialLoadError ? (
           <Alert
+            actionLinks={
+              <AlertActionLink isDisabled={isRefreshing} onClick={onRefresh}>
+                <FormattedMessage {...messages.loadErrorRetryAction} />
+              </AlertActionLink>
+            }
             className="hypershell-dashboard-data-alert"
-            title={intl.formatMessage(messages.loadErrorTitle)}
+            title={intl.formatMessage(messages.provisioningLoadErrorTitle)}
             variant="danger"
           >
             <FormattedMessage {...messages.loadErrorBody} />
+          </Alert>
+        ) : null}
+        {showPartialLoadWarning ? (
+          <Alert
+            actionLinks={
+              <AlertActionLink isDisabled={isRefreshing} onClick={onRefresh}>
+                <FormattedMessage
+                  {...messages.partialLoadWarningRefreshAction}
+                />
+              </AlertActionLink>
+            }
+            className="hypershell-dashboard-data-alert"
+            title={intl.formatMessage(messages.partialLoadWarningTitle)}
+            variant="warning"
+          >
+            <FormattedMessage {...messages.partialLoadWarningBody} />
           </Alert>
         ) : null}
         {mapping ? (

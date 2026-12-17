@@ -120,7 +120,7 @@ spec:
 
 No object of type `kubernetes.io/service-account-token` exists in the
 namespace, and the control plane creates none. The account ServiceAccounts set
-`automountServiceAccountToken: false` and list no `secrets`. Check it with:
+`automountServiceAccountToken: false`. Check it with:
 
 ```shell
 kubectl get secrets -n hypershell-psa \
@@ -128,6 +128,34 @@ kubectl get secrets -n hypershell-psa \
 ```
 
 The command must return no object.
+
+### Registry pull secrets (OpenShift)
+
+On OpenShift, the service-account controller gives each new ServiceAccount an
+internal image registry pull secret: the annotation
+`openshift.io/internal-registry-pull-secret-ref`, one `secrets` entry, one
+`imagePullSecrets` entry, and a Secret `<ServiceAccount name>-dockercfg-<suffix>`
+of type `kubernetes.io/dockercfg` whose annotation
+`openshift.io/internal-registry-auth-token.service-account` names the
+ServiceAccount. The control plane writes none of these fields, and accepts an
+account ServiceAccount when it has either no entry, or exactly this one pull
+secret. It checks the Secret with one metadata-only list (field selectors
+`metadata.name=<name>` and `type=kubernetes.io/dockercfg`). It never reads Secret
+data. Every other state keeps the account `ServiceAccountPending` (see "Verify
+IdentityReady").
+
+The registry token in that Secret has the default audience of the Kubernetes
+API server. Keycloak accepts only a client assertion whose audience is the realm
+issuer, so the registry token cannot get a token for the account.
+
+Check the pull secret of an account:
+
+```shell
+kubectl get serviceaccount -n hypershell-psa hs-psa-<account-id> \
+  -o jsonpath='{.metadata.annotations.openshift\.io/internal-registry-pull-secret-ref} {.secrets[*].name} {.imagePullSecrets[*].name}{"\n"}'
+kubectl get secrets -n hypershell-psa \
+  --field-selector type=kubernetes.io/dockercfg
+```
 
 ### Admission policies
 
@@ -218,7 +246,8 @@ spec:
 ### Role and RoleBinding of the control plane
 
 For the control-plane ServiceAccount (`hypershell-controller`): `get`, `list`,
-`watch`, `create`, `patch`, and `delete` on `serviceaccounts`, and `get` on
+`watch`, `create`, `patch`, and `delete` on `serviceaccounts`, `list` on
+`secrets` for the metadata-only check of a registry pull secret, and `get` on
 `resourcequotas` and `networkpolicies` for the namespace self-check, in this
 namespace only. The control plane also has cluster-wide rights from its base
 ClusterRole. Those rights are a documented trust root of the hub control plane,
@@ -234,6 +263,9 @@ rules:
   - apiGroups: [""]
     resources: ["serviceaccounts"]
     verbs: ["get", "list", "watch", "create", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["list"]
   - apiGroups: [""]
     resources: ["resourcequotas"]
     resourceNames: ["no-pods"]
@@ -294,9 +326,29 @@ subjects:
 ### Realm `kubernetes` identity provider
 
 The platform realm configuration owns the identity provider with the alias
-`kubernetes`. It trusts the service-account issuer of the hub cluster. The
-control plane reads it before it creates or converges a client, and reports
-`IdentityProviderMissing` when it does not exist. Example realm import excerpt
+`kubernetes`. It trusts the service-account issuer of the hub cluster. It is a
+deployment prerequisite, and the control plane does not read it. The control
+plane names the alias as the `jwt.credential.issuer` of each imported client,
+and learns about the provider only from the outcomes of its own writes:
+
+- When Keycloak refuses a create or an update of the client with
+  `400 Bad Request` and an error that names the `kubernetes` identity provider
+  or the `jwt.credential.issuer` attribute, the account reports
+  `IdentityProviderMissing`, and the provisioner returns `FailedPrecondition`.
+- When Keycloak accepts the client write, a missing or misconfigured provider
+  fails closed at the first federated exchange: Keycloak refuses the client
+  assertion (`invalid_client` or `unauthorized_client`), and no token is
+  issued. Keycloak 26.7 does not validate the issuer alias when it stores a
+  `federated-jwt` client, so expect this case: `IdentityReady` stays the
+  result of the client convergence. The CI token broker answers
+  `502 ci_exchange_failed`, logs the warning event
+  `psa.federated_assertion_refused` with the account ID, the requested
+  audience, and the Keycloak `error` code, and increments
+  `hypershell_psa_federated_assertion_refused_total{error}` (`invalid_client`,
+  `unauthorized_client`, or `other`). Alert on that counter, and check the
+  provider when it grows for an account that reports `Ready`.
+
+Example realm import excerpt
 (replace the issuer and JWKS URL with the values of the hub cluster, from
 `kubectl get --raw /.well-known/openid-configuration`):
 
@@ -326,20 +378,27 @@ control plane reads it before it creates or converges a client, and reports
   with `KC_FEATURES_DISABLED`.
 - **Control-plane administrator client.** The Keycloak client of the control
   plane (`hypershell-provisioner` in the Secret `hypershell-keycloak-admin`)
-  needs the `realm-management` role `view-identity-providers`, in addition to
-  `manage-clients`, `manage-users`, and `manage-authorization`, and a client
-  scope mapping that puts the role in its token. Without it the read of the
-  `kubernetes` identity provider fails, and no imported client converges. The
-  realm of this repository (`deploy/base/keycloak/keycloak.yaml`) grants it;
-  the platform realm in hypershell-gitops must grant it too.
+  needs the `realm-management` roles `manage-clients`, `manage-users`, and
+  `manage-authorization`, with a client scope mapping that puts them in its
+  token. Imported accounts need no identity-provider role
+  (`view-identity-providers` or `manage-identity-providers`): the control
+  plane makes no request to an identity-provider endpoint of the Keycloak
+  admin API. The realm of this repository (`deploy/base/keycloak/keycloak.yaml`)
+  grants none. A realm that still grants `view-identity-providers` for this
+  feature can remove it. Remove the role only after every hub control plane
+  runs a release that no longer reads the provider, and grant it again before
+  you roll a control plane back to an earlier release. A spoke that runs CI
+  federation still needs the roles of PLAT-CITR-14
+  (`specs/platform/ci-trust-ext-api.spec.md`) for that feature.
 
 ## Test against a real Keycloak
 
-`make kind-psa-identity-it` runs the integration test of PLAT-PSA-29.02 and
-PLAT-PSA-29.03 against the Kind Keycloak and the Kind API server
-(`scripts/kind/psa-identity-it.sh`). It creates the namespace
+`make kind-psa-identity-it` runs the integration test of PLAT-PSA-29.02,
+PLAT-PSA-29.03, and PLAT-PSA-29.21 against the Kind Keycloak and the Kind API
+server (`scripts/kind/psa-identity-it.sh`). It creates the namespace
 `hypershell-psa-it` and the realm's `kubernetes` identity provider with the
-Kind service-account issuer, then shows that:
+Kind service-account issuer, checks that the control-plane administrator
+client has no identity-provider role, then shows that:
 
 - a Client Credentials grant with a client secret fails;
 - a grant for one account's client with the token of another account's
@@ -403,8 +462,8 @@ checks the namespace:
   checks do not run.
 - **Own rights** (`self_rules`): a `SelfSubjectRulesReview` must show the
   rights that the control plane needs: `get`, `list`, `watch`, `create`,
-  `patch`, and `delete` on `serviceaccounts`, `get` on the `ResourceQuota`
-  `no-pods`, and `get` on `networkpolicies`. Only a missing right is drift.
+  `patch`, and `delete` on `serviceaccounts`, `list` on `secrets`, `get` on the
+  `ResourceQuota` `no-pods`, and `get` on `networkpolicies`. Only a missing right is drift.
   Extra rights, including the cluster-wide rights of the base ClusterRole, are
   not.
 - **API server rights** (`api_server_rights`): `SubjectAccessReviews` for the
@@ -453,8 +512,8 @@ API (`GET /api/hypershell/v1/platform_service_accounts/{id}`, field
 | `False` | `RBACDrift` | The namespace self-check found a missing control-plane right, an API server right that is missing or forbidden, or a broad group that can mint a token, write a ServiceAccount, or create a Secret. |
 | `False` | `NamespaceHardeningDrift` | The `ResourceQuota` `no-pods`, the `NetworkPolicy` `default-deny`, or an admission policy or binding is missing or changed. |
 | `False` | `ServiceAccountConflict` | An object named `hs-psa-<lowercase ID>` names another account ID. Remove or rename that object. |
-| `False` | `ServiceAccountPending` | The ServiceAccount does not exist or does not match yet. Check the control-plane Role. A field that another field manager owns, such as a `secrets` entry added out of band, keeps the account here, because server-side apply cannot remove it; remove the field by hand. |
-| `False` | `IdentityProviderMissing` | The realm has no `kubernetes` identity provider. |
+| `False` | `ServiceAccountPending` | The ServiceAccount does not exist or does not match yet, or the metadata-only list of its registry pull secret is `Forbidden`. The message names the ServiceAccount and each failing check, such as a second `imagePullSecrets` entry, a missing or other `openshift.io/internal-registry-pull-secret-ref`, a missing `kubernetes.io/dockercfg` Secret, or a Secret annotation that names another ServiceAccount. Check the control-plane Role, including `list` on `secrets`. A field that another field manager owns, such as a `secrets` entry added out of band, keeps the account here, because server-side apply cannot remove it; remove the field by hand. |
+| `False` | `IdentityProviderMissing` | Keycloak refused the last create or update of the client with an error that names the `kubernetes` identity provider or the `jwt.credential.issuer` attribute. Create the realm `kubernetes` identity provider. |
 | `False` | `KeycloakClientPending` | The client does not exist or does not match yet. |
 | `False` | `Disabled` | The account is disabled; its client is disabled and its ServiceAccount exists. |
 | `True` | `Ready` | The ServiceAccount and the client exist and match. |

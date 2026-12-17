@@ -1,12 +1,13 @@
-import { externalLinkUrls } from "@openshift-online/hypershell-gateway-management-ui";
+import { buildRegistrationFileLinks } from "@openshift-online/hypershell-gateway-management-ui";
 
 import type { RepositoryRegistration } from "./repository-registration-types";
 
 /*
  * Registration guidance of PLAT-DATA-45 (WEB-REPO-06). One function chooses the
- * guidance kind and builds the file content, the entry, the commit message,
- * the new-file link, and the edit link from the `Repository` representation and
- * the signed-in username. It has no React dependency, and its output is data:
+ * guidance kind and builds the file content, the entry, and the commit message
+ * from the `Repository` representation and the signed-in username. It takes the
+ * new-file, edit, and view links of the registration file from the shared link
+ * function (WEB-UIEX-10). It has no React dependency, and its output is data:
  * it is never localized and never enters a probe, log, URL, or query key.
  */
 
@@ -22,11 +23,29 @@ export type RegistrationGuidanceKind =
 
 export interface RegistrationGuidance {
   commitMessage: string | null;
+  /** The edit link of Add the file and Change the file (PLAT-DATA-45). */
   editLink: string | null;
   entry: string | null;
   fileContent: string | null;
   kind: RegistrationGuidanceKind;
   newFileLink: string | null;
+  /**
+   * The edit link of the kind Verified, on the default branch, where the
+   * owners change (PLAT-DATA-45, "View link"). A field of its own, because the
+   * shared golden cases keep `editLink` null for every kind other than Add and
+   * Change the file.
+   */
+  verifiedEditLink: string | null;
+  /**
+   * The view link of the kind Verified: the file at `verified_commit_sha`
+   * (PLAT-DATA-45, "View link").
+   */
+  verifiedViewLink: string | null;
+  /**
+   * The view link of Add the file and Change the file: the file on the
+   * default branch, shown with each edit link (PLAT-DATA-45, "View link").
+   */
+  viewLink: string | null;
 }
 
 /** The input fields that PLAT-DATA-45 reads. */
@@ -42,9 +61,10 @@ export type RegistrationGuidanceInput = Pick<
   | "registrant"
   | "verificationReason"
   | "verificationState"
+  | "verifiedCommitSha"
 >;
 
-export const registrationFilePath = ".hypershell/registration.yaml";
+export { registrationFilePath } from "@openshift-online/hypershell-gateway-management-ui";
 
 /** Reasons that no file change can fix (PLAT-DATA-45, step 4). */
 const repositoryProblemReasons: ReadonlySet<string> = new Set([
@@ -96,39 +116,6 @@ export function yamlDoubleQuoted(value: string): string {
   return `${out}"`;
 }
 
-const utf8 = new TextEncoder();
-
-function isUnreserved(byte: number): boolean {
-  return (
-    (byte >= 0x41 && byte <= 0x5a) ||
-    (byte >= 0x61 && byte <= 0x7a) ||
-    (byte >= 0x30 && byte <= 0x39) ||
-    byte === 0x2d ||
-    byte === 0x2e ||
-    byte === 0x5f ||
-    byte === 0x7e
-  );
-}
-
-/**
- * `Encode(v)` of PLAT-DATA-45: each UTF-8 byte other than an RFC 3986
- * unreserved character as `%` and two uppercase hexadecimal digits.
- */
-export function encodeGuidanceComponent(value: string): string {
-  let out = "";
-  for (const byte of utf8.encode(value)) {
-    out += isUnreserved(byte)
-      ? String.fromCharCode(byte)
-      : `%${byte.toString(16).toUpperCase().padStart(2, "0")}`;
-  }
-  return out;
-}
-
-/** `Path(v)` of PLAT-DATA-45: each `/`-separated segment encoded. */
-export function encodeGuidancePath(value: string): string {
-  return value.split("/").map(encodeGuidanceComponent).join("/");
-}
-
 /** The owners of the entry (PLAT-DATA-45, "Owners of the entry"). */
 export function registrationEntryOwners(
   repository: Pick<RepositoryRegistration, "owners" | "registrant">,
@@ -153,6 +140,30 @@ function guidanceWithoutFile(
     fileContent: null,
     kind,
     newFileLink: null,
+    verifiedEditLink: null,
+    verifiedViewLink: null,
+    viewLink: null,
+  };
+}
+
+/**
+ * The guidance kind Verified: the view link at `verified_commit_sha` and, when
+ * the default branch is known, the edit link where the owners change
+ * (PLAT-DATA-45, "View link").
+ */
+function verifiedGuidance(
+  repository: RegistrationGuidanceInput,
+): RegistrationGuidance {
+  const links = buildRegistrationFileLinks({
+    forgeDefaultBranch: repository.forgeDefaultBranch,
+    forgeFullName: repository.forgeFullName,
+    verifiedCommitSha: repository.verifiedCommitSha,
+  });
+  const verifiedViewLink = links.viewAtVerifiedCommitUrl;
+  return {
+    ...guidanceWithoutFile("verified"),
+    verifiedEditLink: verifiedViewLink === null ? null : links.editUrl,
+    verifiedViewLink,
   };
 }
 
@@ -170,7 +181,7 @@ export function buildRegistrationGuidance(
   const state = repository.verificationState;
   const reason = repository.verificationReason;
   if (state === "Verified") {
-    return guidanceWithoutFile("verified");
+    return verifiedGuidance(repository);
   }
   if (state === "Superseded" || state === "Expired") {
     return guidanceWithoutFile("closed");
@@ -215,21 +226,22 @@ export function buildRegistrationGuidance(
     "  registrations:\n" +
     entry;
   const commitMessage = `Register with HyperShell instance ${repository.instanceUrl} (${repository.challengeId})`;
-  const repositoryPath = encodeGuidancePath(repository.forgeFullName);
-  const branchPath = encodeGuidancePath(repository.forgeDefaultBranch);
-  const newFileLink =
-    `${externalLinkUrls.gitHub}${repositoryPath}/new/${branchPath}` +
-    `?filename=${encodeGuidanceComponent(registrationFilePath)}` +
-    `&value=${encodeGuidanceComponent(fileContent)}` +
-    `&message=${encodeGuidanceComponent(commitMessage)}`;
-  const editLink = `${externalLinkUrls.gitHub}${repositoryPath}/edit/${branchPath}/${registrationFilePath}`;
+  const links = buildRegistrationFileLinks({
+    forgeDefaultBranch: repository.forgeDefaultBranch,
+    forgeFullName: repository.forgeFullName,
+    newFile: { commitMessage, fileContent },
+    verifiedCommitSha: repository.verifiedCommitSha,
+  });
   return {
     commitMessage,
-    editLink,
+    editLink: links.editUrl,
     entry,
     fileContent,
     kind: changeFileReasons.has(reason) ? "change_file" : "add_file",
-    newFileLink,
+    newFileLink: links.newFileUrl,
+    verifiedEditLink: null,
+    verifiedViewLink: null,
+    viewLink: links.viewUrl,
   };
 }
 

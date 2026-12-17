@@ -128,7 +128,6 @@ help:
 	@echo "    kind-teardown            Destroy hypershell-dev and hypershell-oce when present"
 	@echo "                             KIND_CLUSTER_NAME=<name>: target a non-default cluster only"
 	@echo "    kind-seed                Seed platform resources into a running cluster"
-	@echo "                             SEED_OPERATOR_WORKSPACES=true: create dev-gateway with hsctl in operator mode"
 	@echo "    kind-reconcile-keycloak-users  Assign platform:admin to admin on stale Keycloak imports"
 	@echo "                             SKIP_SEED=true: defer seeding during kind-up / openshift-up"
 	@echo "                             SEED_STRICT=true: fail the command if seeding is incomplete"
@@ -279,6 +278,14 @@ test-crypto-guardrails-policy:
 check-crypto-guardrails: test-crypto-guardrails-policy
 	PYTHONDONTWRITEBYTECODE=1 python3 scripts/check_crypto_guardrails.py
 
+.PHONY: test-ci-direct-exchange-policy
+test-ci-direct-exchange-policy:
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_check_ci_direct_exchange.py
+
+.PHONY: check-ci-direct-exchange
+check-ci-direct-exchange: test-ci-direct-exchange-policy
+	PYTHONDONTWRITEBYTECODE=1 python3 scripts/check_ci_direct_exchange.py
+
 .PHONY: test-kind-conformance-policy
 test-kind-conformance-policy:
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_check_kind_conformance.py
@@ -421,7 +428,7 @@ check-ci-impact-scopes: test-ci-impact-scopes-policy
 	PYTHONDONTWRITEBYTECODE=1 python3 scripts/check_ci_impact_scopes.py
 
 .PHONY: check
-check: check-forbidden-terms check-openshell-chart-patches check-forbidden-dom-injection check-crypto-guardrails check-kind-conformance check-dependency-pins check-ci-components check-deploy-orphans check-dependency-age check-openshell-version check-inlined-skill check-cli-drift check-spec-ids check-ci-impact-scopes test-release-bundle test-delivery-replay test-coverage-report
+check: check-forbidden-terms check-openshell-chart-patches check-forbidden-dom-injection check-crypto-guardrails check-ci-direct-exchange check-kind-conformance check-dependency-pins check-ci-components check-deploy-orphans check-dependency-age check-openshell-version check-inlined-skill check-cli-drift check-spec-ids check-ci-impact-scopes test-release-bundle test-delivery-replay test-coverage-report
 
 # ============================================================================
 # Git hooks

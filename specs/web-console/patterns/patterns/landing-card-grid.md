@@ -33,6 +33,17 @@ it.
 Each data-backed card owns its loading and unavailable state. An announcement,
 when present, appears above the grid.
 
+Two cards are approved layouts that do not use the `HomepageCard` shell,
+because their task needs a different hierarchy:
+
+- the welcome card, which holds the page's primary call to action: a heading,
+  a short body, the large primary action, and the secondary action beside it;
+- the support card, a full-width banner with an icon, a heading, a short
+  description, and one action that opens the support channel
+  (`web-console/homepage.spec.md` WEB-HOME-09).
+
+Every other card uses `HomepageCard`.
+
 ## Canonical example
 
 `Production/Homepage`
@@ -68,7 +79,8 @@ when present, appears above the grid.
 
 ## Don't
 
-- Mix one-off card shells when `HomepageCard` fits.
+- Mix one-off card shells when `HomepageCard` fits. Only the welcome and
+  support cards above use their own layout.
 - Add decorative cards without a task purpose.
 - Hide loading state by rendering zero values.
 

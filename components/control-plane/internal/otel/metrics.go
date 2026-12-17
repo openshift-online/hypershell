@@ -57,6 +57,8 @@ var (
 	managedClusterHealth               metric.Int64Gauge
 	managedClusterHealthCheck          metric.Int64Gauge
 	psaNamespaceDrift                  metric.Int64Gauge
+	forgeReadFailures                  metric.Int64Counter
+	serviceEvents                      metric.Int64Counter
 )
 
 // ciBrokerOnlyExchangeValues holds the last broker-only exchange result per
@@ -442,6 +444,23 @@ func registerMetrics() error {
 		return err
 	}
 
+	serviceEvents, err = meter.Int64Counter("sandbox.service.events", metric.WithDescription("Service exposure events by operation"))
+	if err != nil {
+		return err
+	}
+
+	// Forge read health (CTRL-CORE-06, "Forge read health"). Bounded: the one
+	// attribute reason has five values, and no token, URL, repository name, or
+	// Repository ID (OBS-CPL-06).
+	forgeReadFailures, err = meter.Int64Counter(
+		"hypershell.forge.read.failures",
+		metric.WithUnit("{read}"),
+		metric.WithDescription("Failed forge reads of the Repository verification, the pull request search, and the import, by cause"),
+	)
+	if err != nil {
+		return err
+	}
+
 	// Broker-only exchange check (PLAT-CITR-21). Bounded: one series per
 	// CIProvider name, removed when the provider is deleted.
 	// The callback reads ciBrokerOnlyExchangeValues, so no handle is kept.
@@ -609,14 +628,22 @@ func RecordSandboxAttentionCounts(ctx context.Context, clusterID string, orphane
 	}
 }
 
+// GatewayNamespaceAttribute is the per-gateway attribute of gateway.sandbox.total
+// and gateway.sandbox.lifetime: the owning gateway namespace of the sandboxes.
+// It is deliberately not "namespace", which collides with the scrape-target
+// namespace label of a collector (OBS-CPL-13). No other control-plane metric
+// carries a per-gateway attribute.
+const GatewayNamespaceAttribute = "gateway_namespace"
+
 // RecordSandboxTotal exports the total provisioned Sandbox count for one
-// namespace. The gauge is cluster-local and includes inactive sandboxes.
-func RecordSandboxTotal(ctx context.Context, clusterID, namespace string, count int) {
+// owning gateway namespace (OBS-CPL-13). The gauge is cluster-local and
+// includes inactive sandboxes.
+func RecordSandboxTotal(ctx context.Context, clusterID, gatewayNamespace string, count int) {
 	if gatewaySandboxTotal == nil {
 		return
 	}
 	gatewaySandboxTotal.Record(ctx, int64(max(0, count)), metric.WithAttributes(
-		attribute.String("namespace", namespace),
+		attribute.String(GatewayNamespaceAttribute, gatewayNamespace),
 		attribute.String("hypershell.cluster_id", AttentionClusterID(clusterID)),
 	))
 }
@@ -718,13 +745,14 @@ func clusterMetricAttributes(clusterID string) metric.MeasurementOption {
 	return metric.WithAttributes(attribute.String("hypershell.cluster_id", AttentionClusterID(clusterID)))
 }
 
-// RecordSandboxLifetime exports one observed sandbox lifetime in seconds.
-func RecordSandboxLifetime(ctx context.Context, clusterID, namespace string, lifetime time.Duration) {
+// RecordSandboxLifetime exports one observed sandbox lifetime in seconds,
+// attributed to the owning gateway namespace of the sandbox (OBS-CPL-13).
+func RecordSandboxLifetime(ctx context.Context, clusterID, gatewayNamespace string, lifetime time.Duration) {
 	if gatewaySandboxLifetime == nil || lifetime < 0 {
 		return
 	}
 	gatewaySandboxLifetime.Record(ctx, lifetime.Seconds(), metric.WithAttributes(
-		attribute.String("namespace", namespace),
+		attribute.String(GatewayNamespaceAttribute, gatewayNamespace),
 		attribute.String("hypershell.cluster_id", AttentionClusterID(clusterID)),
 	))
 }
@@ -781,6 +809,28 @@ func RecordPSANamespaceDrift(ctx context.Context, check string, drift bool) {
 		value = 1
 	}
 	psaNamespaceDrift.Record(ctx, value, metric.WithAttributes(attribute.String("check", check)))
+}
+
+// forgeReadFailureReasons maps each read_failure value to the reason attribute
+// of hypershell_forge_read_failures_total.
+var forgeReadFailureReasons = map[string]string{
+	"CREDENTIAL_REJECTED": "credential_rejected",
+	"RATE_LIMITED":        "rate_limited",
+	"SERVER_ERROR":        "server_error",
+	"TIMEOUT":             "timeout",
+	"INVALID_RESPONSE":    "invalid_response",
+}
+
+// RecordForgeReadFailure increments hypershell_forge_read_failures_total for
+// one failed forge read. reason is a read_failure value (CREDENTIAL_REJECTED,
+// RATE_LIMITED, SERVER_ERROR, TIMEOUT, or INVALID_RESPONSE); any other value is
+// dropped, so the attribute stays bounded.
+func RecordForgeReadFailure(ctx context.Context, reason string) {
+	attr, ok := forgeReadFailureReasons[reason]
+	if forgeReadFailures == nil || !ok {
+		return
+	}
+	forgeReadFailures.Add(ctx, 1, metric.WithAttributes(attribute.String("reason", attr)))
 }
 
 // RecordReconcileError increments the reconcile error counter.

@@ -19,7 +19,7 @@ var _ MappedNullable = &CITrustAllOfStatus{}
 
 // CITrustAllOfStatus struct for CITrustAllOfStatus
 type CITrustAllOfStatus struct {
-	// The cluster Keycloak token endpoint for token exchange
+	// The CI token broker URL to which CI posts its OIDC token (PLAT-CITR-06)
 	ExchangeEndpoint *string `json:"exchange_endpoint,omitempty"`
 	// The derived forge-namespaced workspace (e.g. gh-myorg, gl-mygroup)
 	Workspace *string `json:"workspace,omitempty"`

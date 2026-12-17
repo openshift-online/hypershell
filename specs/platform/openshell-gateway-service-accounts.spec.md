@@ -229,10 +229,11 @@ The list response SHALL include a browser-safe `capabilities` object at the same
 
 The API SHALL derive these values from the caller's effective binding on the selected gateway.
 
-| Effective binding | `can_create` | `allowed_roles`                     | `can_manage_all` |
-| ----------------- | -----------: | ----------------------------------- | ---------------: |
-| `gateway:owner`   |       `true` | `openshell-user`, `openshell-admin` |           `true` |
-| `gateway:viewer`  |       `true` | `openshell-user`                    |          `false` |
+| Effective binding                         | `can_create` | `allowed_roles`                     | `can_manage_all` |
+| ----------------------------------------- | -----------: | ----------------------------------- | ---------------: |
+| `gateway:owner`                           |       `true` | `openshell-user`, `openshell-admin` |           `true` |
+| `gateway:viewer`                          |       `true` | `openshell-user`                    |          `false` |
+| `fleet:reader` without a gateway binding  |      `false` | (empty)                             |          `false` |
 
 The expiration policy SHALL report the configured values enforced by the create endpoint. It SHALL not vary by gateway binding. `can_create` reports authorization; it does not report quota capacity or gateway readiness.
 
@@ -374,6 +375,7 @@ A viewer can create an OpenShellGatewayServiceAccount for personal use. The API 
 | `gateway:owner`                             | Yes    | `openshell-admin`       | All OpenShellGatewayServiceAccounts on the gateway | Any OpenShellGatewayServiceAccount on the gateway |
 | `gateway:viewer`                            | Yes    | `openshell-user`        | Only OpenShellGatewayServiceAccounts they created  | Only OpenShellGatewayServiceAccounts they created |
 | `platform:admin` without a gateway binding  | No     | None                    | No                                                 | No                                                |
+| `fleet:reader` without a gateway binding    | No     | None                    | List only: all OpenShellGatewayServiceAccounts on the gateway. No get | No                                                |
 | `gateway:creator` without a gateway binding | No     | None                    | No                                                 | No                                                |
 | No applicable binding                       | No     | None                    | No                                                 | No                                                |
 
@@ -384,6 +386,8 @@ The `role` field records the selected highest OpenShell privilege. For `openshel
 The API SHALL accept only the two specified role values. It SHALL compare the selected role with the creator's maximum role. The API SHALL reject a higher role instead of silently lowering it. It SHALL reject all other Keycloak role names.
 
 The `platform:admin` role does not grant OpenShell gateway access. A platform administrator needs a gateway binding to create or inspect OpenShellGatewayServiceAccounts.
+
+The `fleet:reader` role (`security/rbac-enforcement.spec.md` SEC-RBAC-29) authorizes only the list operation, on every gateway, so the outside prober can measure the list read path (`outside-prober.spec.md` OBS-PRB-13). The list carries metadata only, never a client secret or an access token (OSG-SACC-01). `fleet:reader` SHALL NOT authorize create, get, role update, revoke, or delete. A caller that holds `fleet:reader` and a gateway binding sees every OpenShellGatewayServiceAccount in the list; every other operation and the `capabilities` object follow the gateway binding.
 
 The API SHALL enforce creation quotas to limit the number of Keycloak clients. The default limit SHALL be 10 active OpenShellGatewayServiceAccounts for each creator on each gateway. The default gateway quota SHALL be 100 active OpenShellGatewayServiceAccounts.
 
@@ -863,7 +867,7 @@ The toolbar SHALL provide search, result count, and pagination. It SHALL NOT pro
 
 Search SHALL wait 300 milliseconds after the last input change. A new search SHALL cancel the old request and reset the page to one. Wildcard characters SHALL pass to the API as literal text.
 
-The UI SHALL distinguish an empty gateway from a search with no matches. The empty state SHALL retain the create action. The no-match state SHALL provide an action that clears the filters. A collection error SHALL provide a retry action without clearing the current view state. Manual refresh SHALL preserve the current filters, sort, and page.
+The UI SHALL distinguish an empty gateway from a search with no matches. The empty state SHALL offer the create action when the caller can create an account (`can_create` is `true`) and SHALL show its explanation with no action otherwise; the toolbar create action is unaffected (`web-console/gateway-list-detail.spec.md`, WEB-GLIS-31). The no-match state SHALL provide an action that clears the filters. A collection error SHALL provide a retry action without clearing the current view state. Manual refresh SHALL preserve the current filters, sort, and page.
 
 The UI SHALL use the server-provided `capabilities` object for the create action, role choices, and account-scope explanation. It SHALL NOT infer authorization from visible rows, session roles, or hidden controls. When `can_create` is `false`, the create action SHALL be disabled and SHALL explain that the caller lacks permission.
 

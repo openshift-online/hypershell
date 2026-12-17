@@ -83,7 +83,7 @@ test("lets a non-admin member use the OpenShell console", async ({
   );
 
   // The control plane writes the Keycloak role after the grant, and a token
-  // keeps the roles it was issued with. Sign in again in a new browser
+  // keeps the roles it was issued with. Log in again in a new browser
   // context until the role is in the token. The unentitled page is the
   // failure this test catches, so a timeout here reports the last state.
   let memberContext: BrowserContext | undefined;
@@ -165,7 +165,7 @@ test("changes and revokes a granted user", async ({ page }) => {
   await expect(roleControl).toHaveText("Admin", { timeout: pageTimeout });
 
   await row.getByRole("button", { name: /^Remove access:/u }).click();
-  const confirm = page.getByRole("dialog", { name: /^Remove access for/u });
+  const confirm = page.getByRole("dialog", { name: /Remove access for/u });
   await confirm.getByRole("button", { name: "Remove access" }).click();
   await expect(confirm).toBeHidden();
   await expect(accessRow(page, devUsername)).toHaveCount(0, {
@@ -186,7 +186,7 @@ test("shows no results for an unknown directory user", async ({ page }) => {
   await dialog
     .getByRole("combobox", { name: "Search the identity directory" })
     .fill(`ghost-${runId}`);
-  await expect(page.getByText("No matching users")).toBeVisible({
+  await expect(page.getByText("No matching people")).toBeVisible({
     timeout: pageTimeout,
   });
   await expect(

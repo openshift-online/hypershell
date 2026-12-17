@@ -23,11 +23,18 @@ update. Mockup conventions live in
 
 ## Dates
 
-- Use `MMM dd, yyyy` for English date-only values, with a zero-padded two-digit
-  day, for example `Oct 05, 2026`.
-- When a value includes a time, keep the same date format and append the
-  localized time, for example `Oct 05, 2026, 9:35 PM`. Consequential
-  timestamps must also include the required time-zone context.
+- Format dates with the shared formatters (`formatDate` and `formatDateTime`
+  from `@openshift-online/hypershell-gateway-management-ui`), which use the
+  localized `Intl` medium date. In English a date-only value reads
+  `Oct 5, 2026`, without a zero-padded day.
+- A value with a time of day keeps the same date and adds the localized time
+  and its time zone, for example `Oct 5, 2026, 9:35 PM UTC`.
+- Seconds appear only where the owning spec records why users need them. Use
+  the shared formatter with seconds, for example `Oct 5, 2026, 9:35:25 PM UTC`
+  for the gateway Created value (WEB-GLIS-02).
+- A missing or invalid date shows the localized `Unknown` value, never the raw
+  string or an empty cell. See "Dates and times" in
+  `specs/web-console/patterns/foundations/content-and-data.md` and WEB-I18N-01.
 
 ## Alerts and errors
 

@@ -108,7 +108,7 @@ class ComponentDefaultsTest(unittest.TestCase):
         # copies equal: a label missing from either one surfaces as
         # SANDBOX_POD_LABELS_NOT_PERMITTED on the sandbox create, not at startup.
         patches = [item for item in yaml.safe_load_all(
-            (repo / 'deploy/oce-kind/hypershell-operator.yaml').read_text()) if item]
+            (repo / 'deploy/oce-kind/hypershell-controller.yaml').read_text()) if item]
         controller = [item for item in patches
                       if item['metadata']['name'] == 'hypershell-controller'][0]
         env = {entry['name']: entry['value']

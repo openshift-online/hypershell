@@ -419,6 +419,58 @@ Destructive and conflicting changes SHALL follow the interaction and recovery re
 
 **Verification:** Exercise keyboard-only entry, server/client validation disagreement, duplicate submission, network failure, version conflict, session expiry, cancellation, and successful resubmission. Lint presentation components against direct schema `safeParse` calls and inspect form setup for a resolver.
 
+### Requirement: WEB-DATA-05 -- Shared Typed URL State
+
+Every route that keeps collection or tab state in URL search parameters (WEB-DATA-02, `patterns/url-state-persistence.md`) SHALL read and write that state through one shared, typed URL-state module of the web console. A route or feature declares each of its parameters to the module, with its name, its accepted values, and its default. A route SHALL NOT read a raw search parameter value into collection or tab state without the module. The owning spec of each route lists the route's parameters, accepted values, and defaults.
+
+The module SHALL supply one parser for each kind of value:
+
+| Kind | Accepted values |
+| --- | --- |
+| Enumeration (tab, filter, sort field, sort direction) | One of the declared values |
+| Page | An integer from 1 to 999999999 |
+| Page size | One of the collection's declared page-size options |
+| Text (search, typeahead selection) | Text of at most the declared maximum length. Each text parameter SHALL declare a maximum of at most 128 characters, and at most the length that the API adapter sends for it |
+
+A missing, unknown, malformed, or over-long value SHALL fall back to the parameter's default. The console SHALL NOT shorten an over-long value and use the result. With these limits every request URL that a collection sends stays shorter than 2 KiB (`standards/ui/trust-performance.spec.md` UIS-PERF-02 rule 1).
+
+When the module writes state, it SHALL omit every parameter that equals its default and SHALL keep the parameters it does not own, for example the parameters of another collection on the same page. A change to the search text, a filter, the sort, or the page size SHALL return that collection to page 1.
+
+When a page shows more than one URL-addressable collection, or is a detail page that shows a collection, each collection's parameters SHALL use a prefix: the collection's prefix, a hyphen, then the parameter name (for example `access-search` and `access-page`). The detail page's `tab` and `attention` parameters have no prefix. A change to one collection SHALL NOT change the parameters of another.
+
+A change to the search text or a filter, including clearing the filters, SHALL replace the current history entry, so typing does not add one entry per keystroke. A change to the selected tab, the sort, the page, or the page size SHALL add a history entry, so browser Back returns to the previous tab, sort, or page.
+
+**Verification:** Unit-test each parser with missing, valid, unknown, malformed, and over-long values. For each route that keeps URL state, open URLs with invalid and over-long values and confirm the defaults and the request URLs. Type into a search, change a filter, change the page and the tab, and confirm the history entries with browser Back.
+
+#### Scenario: WEB-DATA-05.01 -- An over-long search parameter falls back to the default
+
+- GIVEN a shared link to a gateway detail page with `tab=user-access` and an `access-search` of 3000 characters
+- WHEN the page loads
+- THEN the User access tab SHALL request the access list with no search
+- AND the search input SHALL be empty
+- AND every request URL SHALL be shorter than 2 KiB
+
+#### Scenario: WEB-DATA-05.02 -- Filters replace history and paging adds history
+
+- GIVEN a user is on page 1 of a collection with no search
+- WHEN the user types a three-character search
+- THEN the URL SHALL contain the search and the browser history SHALL contain no new entry
+- WHEN the user then opens page 2 and selects browser Back
+- THEN the collection SHALL show page 1 with the same search
+
+#### Scenario: WEB-DATA-05.03 -- Prefixed parameters keep collections independent
+
+- GIVEN a gateway detail URL with `sa-page=2` and `access-page=3`
+- WHEN the user sorts the User access table by Name
+- THEN the URL SHALL keep `sa-page=2`
+- AND the User access table SHALL return to page 1, so the URL SHALL no longer contain `access-page`
+
+#### Scenario: WEB-DATA-05.04 -- A tab change adds a history entry
+
+- GIVEN a user on the Overview tab of a platform policy
+- WHEN the user selects the Audit findings tab and then selects browser Back
+- THEN the Overview tab SHALL be selected
+
 ### Requirement: WEB-UIEX-01 -- PatternFly-First Presentation
 
 The implementation SHALL follow `standards/ui/patternfly.spec.md`. It SHALL use PatternFly 6 packages from a compatible release set and install optional PatternFly packages only when a feature consumes them. CSS Modules MAY fill product-specific layout or presentation gaps using PatternFly semantic tokens and logical properties.
@@ -437,7 +489,7 @@ React components SHALL be implemented semantically and tested through user-obser
 
 ### Requirement: WEB-UIEX-03 -- Gateway Connection Experience
 
-The gateway landing page SHALL make the shortest useful OpenShell workflow available. Every visible gateway SHALL provide its name, readiness, placement cluster, creation date, endpoint, a link to gateway details, and a row actions menu. The row actions menu SHALL provide the gateway-console link, a copyable `openshell gateway add` command, gateway renaming, and gateway deletion. Copying from the menu SHALL produce visible success or failure feedback. When the gateway table reflows into its narrow responsive presentation, each row's actions trigger SHALL remain in the top-end corner rather than become a trailing content row. The same console, CLI connection, rename, and delete capabilities SHALL remain available on the gateway detail page. The gateway detail page SHALL organize these capabilities into the tabbed experience defined in `WEB-UIEX-05`. The login command SHALL appear in `Connection`, service-account management SHALL appear in `Service accounts`, and operational values SHALL appear in `Details`. Rename and delete SHALL be grouped in a PatternFly Actions dropdown at the far right of the header so infrequent management operations do not compete with connection workflows, and the Open gateway console action SHALL remain a header action.
+The gateway landing page SHALL make the shortest useful OpenShell workflow available. Every visible gateway SHALL provide its name, readiness, placement cluster, creation date and time, endpoint, a link to gateway details, and a row actions menu. The row actions menu SHALL provide the gateway-console link, a copyable `openshell gateway add` command, gateway renaming, and gateway deletion. Copying from the menu SHALL produce visible success or failure feedback. When the gateway table reflows into its narrow responsive presentation, each row's actions trigger SHALL remain in the top-end corner rather than become a trailing content row. The same console, CLI connection, rename, and delete capabilities SHALL remain available on the gateway detail page. The gateway detail page SHALL organize these capabilities into the tabbed experience defined in `WEB-UIEX-05`. The login command SHALL appear in `Connection`, service-account management SHALL appear in `Service accounts`, and operational values SHALL appear in `Details`. Rename and delete SHALL be grouped in a PatternFly Actions dropdown at the far right of the header so infrequent management operations do not compete with connection workflows, and the Open gateway console action SHALL remain a header action.
 
 Gateway renaming SHALL use the existing `PATCH /gateways/{id}` contract and send only the trimmed `name` field. Both rename entry points SHALL use the same required-field validation, prevent unchanged or duplicate submission, preserve user input with recovery guidance on failure, update gateway detail and breadcrumb cache state, invalidate the collection, and provide visible success feedback.
 
@@ -488,7 +540,7 @@ Gateway status presentation SHALL use an explicit bounded mapping and the compac
 
 While the active gateway collection page contains a gateway whose lifecycle is pending, transitional, or not yet initialized, the UI SHALL poll that page with one list request approximately every five seconds. It SHALL also use a bounded polling window when a settled routed Gateway waits for its console address or reconciled runtime version. It SHALL NOT issue one polling request per row or poll inactive pagination requests. The gateway detail page SHALL use the same rules and interval for its selected gateway. Rapid polling SHALL stop when no Gateway needs these updates, when the bounded window ends, when the owning view unmounts, or while the document is in the background.
 
-**Verification:** Exercise the landing and detail experiences with zero, one, many, long-named, unauthorized, and unavailable gateways. Verify this command order: OpenShell installation, gateway registration, and provider setup. Verify that gateway registration and provider setup use one code block. Verify that all command code blocks use the same component and shell syntax highlighting. Verify that the installation command uses the reconciled runtime version, removes a postfix that starts with `-`, does not call `openshell` or `jq`, uses the specified continuation lines, and has no line numbers. Verify that the installation documentation link has the specified name, size, destination, and new-tab behavior. Give a `Provisioning` gateway an endpoint and version and verify that the installation prerequisite, documentation link, and command are absent. Give a `Running` gateway an endpoint but no version and verify the same result. Then publish the version and verify that bounded polling shows the command without a manual refresh. Feed an API gateway with every connection field absent and verify that no preview URL or command appears in the production-composed page. Exercise every documented gateway status plus an unrecognized future value and verify semantic inline indicators with visible text and no label or chip container. Return an uninitialized lifecycle followed by Pending, Provisioning, and Running responses; verify the active collection page uses one periodic list request, detail uses one periodic detail request, each view updates to Running without user input, and polling then stops. Verify inactive pages and background documents do not poll. Verify creation dates are localized and sort through the API's creation-timestamp field. Copy and execute representative safe commands, inject shell metacharacters into every source field, verify the console destination, and test keyboard, screen-reader, zoom, and narrow viewport behavior. At the responsive table breakpoint, verify the row actions trigger occupies the top-end action-cell position and does not appear below the labeled row values.
+**Verification:** Exercise the landing and detail experiences with zero, one, many, long-named, unauthorized, and unavailable gateways. Verify this command order: OpenShell installation, gateway registration, and provider setup. Verify that gateway registration and provider setup use one code block. Verify that all command code blocks use the same component and shell syntax highlighting. Verify that the installation command uses the reconciled runtime version, removes a postfix that starts with `-`, does not call `openshell` or `jq`, uses the specified continuation lines, and has no line numbers. Verify that the installation documentation link has the specified name, size, destination, and new-tab behavior. Give a `Provisioning` gateway an endpoint and version and verify that the installation prerequisite, documentation link, and command are absent. Give a `Running` gateway an endpoint but no version and verify the same result. Then publish the version and verify that bounded polling shows the command without a manual refresh. Feed an API gateway with every connection field absent and verify that no preview URL or command appears in the production-composed page. Exercise every documented gateway status plus an unrecognized future value and verify semantic inline indicators with visible text and no label or chip container. Return an uninitialized lifecycle followed by Pending, Provisioning, and Running responses; verify the active collection page uses one periodic list request, detail uses one periodic detail request, each view updates to Running without user input, and polling then stops. Verify inactive pages and background documents do not poll. Verify creation dates and times are localized to the second in the browser's time zone, with the time zone shown (WEB-GLIS-02, WEB-I18N-01), and sort through the API's creation-timestamp field. Copy and execute representative safe commands, inject shell metacharacters into every source field, verify the console destination, and test keyboard, screen-reader, zoom, and narrow viewport behavior. At the responsive table breakpoint, verify the row actions trigger occupies the top-end action-cell position and does not appear below the labeled row values.
 
 ### Requirement: WEB-UIEX-06 -- Platform Admin Gateway List
 
@@ -654,9 +706,9 @@ The gateway list SHALL let a user select several gateways and delete them togeth
 
 **Eligibility and authorization.** A row the user cannot delete SHALL keep a visible selection checkbox, but that checkbox SHALL be disabled with an accessible explanation of why selection is unavailable. Eligibility SHALL be derived from the gateway's authoritative `can_delete` capability (WEB-UIEX-03, WEB-UIEX-06), never inferred from ownership alone or from the "Show only my gateways" ownership filter. Selection SHALL NOT bypass server authorization: the API remains the authorization boundary and SHALL reject an unauthorized delete with `403` regardless of any client affordance (`security/rbac-enforcement.spec.md`, SEC-RBAC-10).
 
-**Bulk-actions control.** The list SHALL present a PatternFly bulk-actions control aligned with the table's selection controls and the existing toolbar. The control SHALL show the count of selected gateways and SHALL offer a clear way to deselect all. Delete SHALL be its only action, rendered with the destructive styling supported by the chosen PatternFly component, and SHALL be disabled whenever no eligible gateway is selected.
+**Bulk-actions control.** The list SHALL present a PatternFly bulk-actions control aligned with the table's selection controls and the existing toolbar (`patterns/filter-toolbar.md`). The header bulk-selection control SHALL stay visible whenever the current page shows gateway rows, including before anything is selected. The bulk Delete action and the deselect-all action SHALL appear only while at least one gateway is selected; with no selection the toolbar SHALL show no bulk action, not even a disabled one. While a selection exists, the control SHALL show the count of selected gateways and SHALL offer a clear way to deselect all. Delete SHALL be its only action, rendered with the destructive styling supported by the chosen PatternFly component. While bulk deletion requests are in flight, Delete SHALL stay visible and disabled, so the selected count stays visible during the operation.
 
-**Toolbar layout.** The bulk selection control at the leading edge, the search input, filters, the bulk-delete action, the primary provisioning action, and pagination SHALL share one intentionally aligned primary toolbar row. The "Show only my gateways" ownership switch SHALL remain on its own separate row below that row, per WEB-UIEX-07.
+**Toolbar layout.** The bulk selection control at the leading edge, the search input, filters, the bulk-delete action when it is shown, the primary provisioning action, and pagination SHALL share one intentionally aligned primary toolbar row. The "Show only my gateways" ownership switch SHALL remain on its own separate row below that row, per WEB-UIEX-07.
 
 **Confirmation.** Before any deletion, the list SHALL open a confirmation dialog that states how many gateways will be deleted, identifies the selected gateways, and explains the existing deletion consequences (`platform/gateway-deletion-finalization.spec.md`). The dialog SHALL provide explicit Delete and Cancel actions. Cancel SHALL leave every gateway unchanged and perform no deletion.
 
@@ -668,14 +720,14 @@ The gateway list SHALL let a user select several gateways and delete them togeth
 
 **Accessibility.** The selection checkboxes, the header bulk-selection control, the bulk-actions control, and the confirmation dialog SHALL support keyboard and screen-reader operation, visible focus, responsive layouts, and browser zoom per `standards/ui/accessibility.spec.md`.
 
-**Verification:** Exercise a page containing deletable and view-only gateways. Verify every row has a selection checkbox with a gateway-specific accessible name, the view-only row's checkbox is disabled with an accessible explanation, and the header bulk-selection control shows unchecked, checked, and indeterminate states. Verify the header control selects only eligible rows on the current page, the scope is labeled, and selection clears on page, page-size, search, filter, and sort changes. Verify the bulk-actions control shows the selected count, offers deselect-all, and enables Delete only when an eligible gateway is selected. Verify confirmation states the count and names the gateways, Cancel performs no deletion, and Delete reuses the per-gateway deletion workflow. Verify all-success, all-failure, and partial-failure results report per-gateway outcomes, retain and retry failures without resubmitting successes, and distinguish an accepted asynchronous deletion from completed teardown. Verify the list and totals refetch, pagination stays valid, the selection reconciles against refreshed rows, a failed deletion is never shown as success, and a server `403` is returned for an unauthorized delete regardless of the affordance. Run the repository UI build gate against the updated mockup and verify keyboard, screen-reader, focus, responsive, and zoom behavior.
+**Verification:** Exercise a page containing deletable and view-only gateways. Verify every row has a selection checkbox with a gateway-specific accessible name, the view-only row's checkbox is disabled with an accessible explanation, and the header bulk-selection control shows unchecked, checked, and indeterminate states. Verify the header control selects only eligible rows on the current page, the scope is labeled, and selection clears on page, page-size, search, filter, and sort changes. Verify that with no selection the header bulk-selection control is visible and no bulk action is shown, and that after a selection the bulk-actions control shows the selected count, offers deselect-all, and shows an enabled Delete. Verify confirmation states the count and names the gateways, Cancel performs no deletion, and Delete reuses the per-gateway deletion workflow. Verify all-success, all-failure, and partial-failure results report per-gateway outcomes, retain and retry failures without resubmitting successes, and distinguish an accepted asynchronous deletion from completed teardown. Verify the list and totals refetch, pagination stays valid, the selection reconciles against refreshed rows, a failed deletion is never shown as success, and a server `403` is returned for an unauthorized delete regardless of the affordance. Run the repository UI build gate against the updated mockup and verify keyboard, screen-reader, focus, responsive, and zoom behavior.
 
-#### Scenario: WEB-UIEX-08.01 -- Selecting eligible rows shows the count and enables Delete
+#### Scenario: WEB-UIEX-08.01 -- Selecting eligible rows shows the count and the Delete action
 
 - GIVEN the gateway list page shows gateways the user can delete
 - WHEN the user selects one or more eligible rows
 - THEN the bulk-actions control SHALL show the number of selected gateways
-- AND the Delete bulk action SHALL become enabled
+- AND the Delete bulk action SHALL appear, enabled
 - AND the user SHALL have a clear way to deselect all
 
 #### Scenario: WEB-UIEX-08.02 -- Header control reflects the indeterminate state
@@ -741,6 +793,15 @@ The gateway list SHALL let a user select several gateways and delete them togeth
 - WHEN the console reports the result
 - THEN it SHALL present the deletion as accepted with teardown in progress
 - AND it SHALL NOT present the accepted deletion as completed resource cleanup
+
+#### Scenario: WEB-UIEX-08.10 -- No selection shows the selection control and no bulk action
+
+- GIVEN the gateway list page shows gateways and no gateway is selected
+- WHEN the toolbar renders
+- THEN the header bulk-selection control SHALL be visible
+- AND the toolbar SHALL show no Delete bulk action and no deselect-all action, enabled or disabled
+- WHEN the user selects one eligible gateway and then deselects it
+- THEN the Delete bulk action and the deselect-all action SHALL disappear again
 
 ### Requirement: WEB-UIEX-04 -- Gateway Placement Selection
 
@@ -965,6 +1026,123 @@ The tests SHALL also check that the options have no ancestor with `aria-hidden="
 - AND focus SHALL move to the next control in the dialog, not into the menu
 - AND the dialog SHALL stay open
 
+### Requirement: WEB-UIEX-10 -- Repository Source Links
+
+Wherever the console tells the user to change something in a repository, it SHALL point
+at the file: an imported resource's declaration (PLAT-DATA-11) or the registration file
+(PLAT-DATA-39). Each feature specification names its places: the repository-managed
+platform service account (WEB-PSA-25), the repository-managed CI trust (WEB-CIT-06), and
+the registration guidance and delete confirmation of a registration (WEB-REPO-06,
+WEB-REPO-15). Those places SHALL use the rules of this requirement.
+
+**One link function.** One application function with no React dependency SHALL build
+every forge link of these places: the source links of PLAT-DATA-11 ("Source links") and
+the view, edit, and new-file links of the registration file (PLAT-DATA-45). It SHALL be
+part of the application layer of `packages/gateway-management-ui` and exported through
+the package's public exports (WEB-PKG-04), so that the CI trusts tab and the host
+features use the same function. The registration guidance function of WEB-REPO-06 SHALL
+take its links from it. It SHALL take only the `Repository` fields that the rules name
+(`provider`, `url`, `forge_full_name`, `forge_default_branch`, `import_source`,
+`import_path`, `verified_commit_sha`) and the `source_path` and `source_commit_sha` of the
+resource, and SHALL return typed links: view the file, edit the file, or view the import
+root, each with its URL, or none. It SHALL write each path segment and ref with `Encode`
+and `Path` of PLAT-DATA-45, and SHALL apply the "Import root" and "Segments" rules of
+PLAT-DATA-11 ("Source links"). It SHALL parse each result and return none for a URL that is
+not `https`, has user information, or has a host other than `github.com` for `provider`
+`github` or the host of `url` for `provider` `forgejo`. The GitHub base SHALL come from
+the external link registry (`gitHub`), so that browser source has no other forge URL
+literal (`pnpm run external-links:static`).
+
+**Repository read.** For an imported resource, the console SHALL get the `Repository`
+fields through an application port operation, `getRepositoryLinkContext`, that the host
+adapter implements with `GET /api/hypershell/ext/repositories/{id}` and maps to only the
+fields above. The query key SHALL be the `Repository` ID. The query SHALL have a
+5-minute stale time, SHALL be retried at most once, SHALL NOT be retried after `403` or
+`404`, and SHALL be cancelled when no place that needs it is rendered. It SHALL run only
+while a place that shows the links is rendered; a table SHALL NOT read the `Repository`
+of each row on load (UIS-PERF-02). On the registration pages the console SHALL use the
+registration detail query it already holds (WEB-REPO-08) and SHALL send no second
+request.
+
+**States.** The message of each place keeps its text in every state. The links add to
+the message; they never replace it.
+
+| Condition | Presentation |
+| --- | --- |
+| The `Repository` read is loading | The message without a path or links. No spinner and no placeholder. |
+| The read returns `403` or `404` | The message without a path or links, and no field of the `Repository`, because the user cannot read the registration (PLAT-DATA-41). Source: `patterns/permission-gate.md` (no content beyond the user's access). |
+| The read fails for another reason | The message without a path or links, and no error alert, because the message is still correct and complete. The failure is published as a dependency fact (below). |
+| The function returns the file links | The repository-relative path of the file as selectable literal text, then a link that views the file at the imported commit and a link that edits it on the default branch, when the function returns each. |
+| The function returns only the import root link | Text that says that no file of the repository declares the resource (for example a remote base or a generator), then a link that views the import root at the imported commit. |
+| The function returns no link | The message without a path or links. |
+
+**Presentation.** The path SHALL be React text in a code element, never a link. Each
+link SHALL use the external-link treatment of WEB-PSA-10: the PatternFly inline link
+button rendered as an anchor, a new browser tab with `noopener` and `noreferrer`, the
+external-link icon (`foundations/icon-status-tokens.md`, `ExternalLinkAltIcon`), and an
+accessible name that names the action, the repository-relative path of the file (or
+the import root), and that the link opens in a new tab, so that the links of two files
+with the same file name in different directories have different names. The view link SHALL come before the edit link, in the reading
+order and the focus order. One shared presentation component that
+`packages/gateway-management-ui` exports SHALL render the path and the links of an
+imported resource in every place (WEB-PSA-25, WEB-CIT-06, WEB-REPO-15). It SHALL take
+the typed links and the path as props and SHALL fetch nothing. The registration
+guidance keeps the button layout of WEB-REPO-06 and takes its links from the link
+function. At
+narrow widths the path SHALL wrap at any character and the links SHALL wrap below it
+(`foundations/responsive-behavior.md`).
+
+**Security and probes.** The console SHALL build a link only through the link function,
+and SHALL take no URL, host, or path from a manifest value, a status message, or any
+field other than those the function takes. It SHALL NOT use raw HTML injection (`make
+check-forbidden-dom-injection`). Each `Repository` read SHALL run through the shared
+use-case executor and publish its dependency facts through the fan-out probe port
+(`standards/ui/domain-observability.spec.md`). No probe, log, URL, or query key SHALL
+contain a source path, a link, or a `Repository` field other than its ID.
+
+**Localization.** All new text SHALL be React Intl message descriptors in the
+web-console locale catalog. Paths, repository names, and refs are data and SHALL be
+passed to messages as values.
+
+#### Scenario: WEB-UIEX-10.01 -- A message links to the declaring file
+
+- GIVEN the imported resource X of the `Repository` R1, with `source_path` `.hypershell/base/platform/fullsend-hosted-psa.yaml` and `source_commit_sha` C1
+- AND R1 has `provider` `github`, `forge_full_name` `openshift-online/hypershell`, and `forge_default_branch` `main`, and the user can read R1
+- WHEN a place of this requirement shows its message for X
+- THEN the message SHALL show `.hypershell/base/platform/fullsend-hosted-psa.yaml` as text
+- AND a view link SHALL open `https://github.com/openshift-online/hypershell/blob/<C1>/.hypershell/base/platform/fullsend-hosted-psa.yaml` in a new tab with `rel` `noopener noreferrer`
+- AND an edit link SHALL open `https://github.com/openshift-online/hypershell/edit/main/.hypershell/base/platform/fullsend-hosted-psa.yaml` in a new tab with `rel` `noopener noreferrer`
+- AND each link SHALL have an accessible name that names its action, `fullsend-hosted-psa.yaml`, and the new tab
+
+#### Scenario: WEB-UIEX-10.02 -- No file falls back to the import root
+
+- GIVEN the imported resource Y of R1 with an empty `source_path` and `source_commit_sha` C1, and R1 has `import_source` `verified_commit`
+- WHEN a place of this requirement shows its message for Y
+- THEN the message SHALL say that no file of the repository declares the resource
+- AND the only link SHALL open `https://github.com/openshift-online/hypershell/tree/<C1>/.hypershell` in a new tab
+
+#### Scenario: WEB-UIEX-10.03 -- A user who cannot read the Repository gets the text only
+
+- GIVEN the imported resource X of WEB-UIEX-10.01, and the read of R1 returns `404` for the user
+- WHEN a place of this requirement shows its message for X
+- THEN the message SHALL keep its text
+- AND the page SHALL show no source path, no link to a file of R1, and no field of R1
+- AND the console SHALL NOT retry the read
+
+#### Scenario: WEB-UIEX-10.04 -- The function builds no unsafe link
+
+- GIVEN a `Repository` with `provider` `github` and `url` `https://example.com/acme/app`, and another with an unknown `provider`
+- WHEN the link function runs for a resource of each of them
+- THEN it SHALL return no link
+- AND for R1 and a `source_path` `.hypershell/my file#1.yaml`, the view link SHALL end with `/.hypershell/my%20file%231.yaml`
+
+#### Scenario: WEB-UIEX-10.05 -- A table reads no Repository on load
+
+- GIVEN a gateway whose first page of CI trusts has 20 repository-managed trusts of R1
+- WHEN the CI trusts tab cold-loads
+- THEN the console SHALL send no `Repository` request
+- AND when the user expands three of those rows, the console SHALL send one `Repository` request for R1
+
 ### Requirement: WEB-I18N-01 -- Localization from First Implementation
 
 React Intl / FormatJS SHALL own user-facing application messages from the first implementation. Messages SHALL use complete ICU expressions; concatenated translatable fragments and ad hoc pluralization are prohibited. CI SHALL extract and validate message catalogs and reject missing or malformed messages for supported release locales.
@@ -973,7 +1151,44 @@ Dates, times, time zones, numbers, units, and plural rules SHALL use `Intl` thro
 
 Pseudo-localization and an RTL locale SHALL be part of regular verification even before a second production locale ships.
 
+**Dates and times.** The web console, `packages/gateway-management-ui`, and `packages/operational-dashboard-ui` SHALL show dates and times in one format (`patterns/foundations/content-and-data.md`):
+
+- A date-only value SHALL use the localized medium date (`dateStyle: "medium"`, or the equivalent `day: "numeric"`, `month: "short"`, `year: "numeric"`), for example `Oct 5, 2026` in English.
+- A value with a time of day SHALL use the localized medium date with localized time to the minute and SHALL show the time zone, for example `Oct 5, 2026, 9:35 PM UTC`.
+- A value with a time of day SHALL add seconds to that format only when its owning spec records that users must tell apart values within the same minute, and gives the reason. The value still shows the time zone, for example `Oct 5, 2026, 9:35:25 PM UTC`. The gateway **Created** value (WEB-GLIS-02) uses this format.
+- A missing, invalid, or unparsable date SHALL show the localized **Unknown** value, never the raw API string or an empty cell.
+- `packages/gateway-management-ui` SHALL export one shared date formatter, one shared date-and-time formatter, and one shared date-and-time formatter with seconds that apply these rules. The formatter with seconds SHALL use the same options as the date-and-time formatter plus `second: "2-digit"`. The web console and both packages SHALL use these formatters and SHALL NOT keep their own date format options.
+
+**Missing values.** A visible value that has nothing to show SHALL use the value that says why (`patterns/foundations/content-and-data.md`): **Unknown** when the value could exist but is missing, unread, invalid, or not recognized; **Not applicable** when the resource or its state cannot have the value; **None** for an empty collection; `0` only when zero is the real number; and the `metric-unavailable` treatment for a whole unavailable metric, widget, or source. **Not available** SHALL appear only where the owning spec records that a field is hidden by authorization. A bare hyphen SHALL NOT stand for a value; hyphens remain only as literal content such as identifiers, commands, and ranges. An owning spec MAY name another value with a recorded meaning, for example **Not set** for an optional setting nobody entered (WEB-PSA-04).
+
 **Verification:** Extract messages, build with pseudo-localized and RTL catalogs, and test expansion, mixed direction, time-zone transitions, plural categories, and missing translations on critical routes.
+
+#### Scenario: WEB-I18N-01.01 -- Timestamps show their time zone
+
+- GIVEN a policy audit finding whose `occurred_at` is `2026-10-05T21:35:00Z` and a browser in the `UTC` time zone with the `en` locale
+- WHEN the finding row renders
+- THEN its time SHALL read `Oct 5, 2026, 9:35 PM UTC`
+
+#### Scenario: WEB-I18N-01.02 -- An invalid date shows Unknown
+
+- GIVEN a policy whose `updated_at` value is `not-a-date`
+- WHEN the policy detail renders
+- THEN the updated time SHALL show the localized **Unknown** value
+- AND the page SHALL NOT show `not-a-date`
+
+#### Scenario: WEB-I18N-01.03 -- Not applicable replaces a bare hyphen
+
+- GIVEN a platform policy row whose Would reject count does not apply to its effective mode
+- WHEN the policies list renders
+- THEN the cell SHALL show the localized **Not applicable** value
+- AND no value cell on the page SHALL show only a hyphen
+
+#### Scenario: WEB-I18N-01.04 -- A recorded seconds value keeps the shared format and time zone
+
+- GIVEN a gateway whose `created_at` is `2026-10-05T21:35:25Z` and a browser in the `UTC` time zone with the `en` locale
+- WHEN the gateway **Created** value renders through the shared date-and-time formatter with seconds
+- THEN it SHALL read `Oct 5, 2026, 9:35:25 PM UTC`
+- AND a policy audit finding time from the same instant, which has no recorded seconds reason, SHALL read `Oct 5, 2026, 9:35 PM UTC`
 
 ### Requirement: WEB-QUAL-01 -- Static Analysis
 

@@ -2,7 +2,9 @@ package agentRuntimes
 
 import (
 	"context"
+	"net/http"
 
+	"github.com/openshift-online/hypershell/components/api-server/pkg/dberr"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/errors"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/services"
@@ -71,6 +73,13 @@ func (s *sqlAgentRuntimeService) validate(ctx context.Context, agentRuntime *Age
 	}
 	if hasRepository {
 		exists, err := s.dao.RepositoryExists(ctx, *agentRuntime.RepositoryId)
+		if dberr.IsLockNotAvailable(err) {
+			// A delete of the Repository is running (PLAT-DATA-46): answer at
+			// once with a retryable 503 instead of waiting for the delete.
+			e := errors.BadRequest("repository_id %q references a Repository that is being changed or deleted; try again in a moment", *agentRuntime.RepositoryId)
+			e.HttpCode = http.StatusServiceUnavailable
+			return e
+		}
 		if err != nil {
 			return errors.GeneralError("Unable to validate repository_id: %s", err)
 		}

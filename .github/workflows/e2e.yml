@@ -79,6 +79,7 @@ jobs:
       contents: read
     outputs:
       should_run: ${{ steps.plan.outputs.should_run }}
+      openshell_upgrade: ${{ steps.openshell-version.outputs.changed }}
       api_server_image: ${{ steps.plan.outputs.api_server_image }}
       control_plane_image: ${{ steps.plan.outputs.control_plane_image }}
       web_console_image: ${{ steps.plan.outputs.web_console_image }}
@@ -95,6 +96,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+
+      - name: Detect OpenShell version change
+        id: openshell-version
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          bash scripts/ci/detect-openshell-upgrade.sh "${BASE_SHA}" HEAD >> "${GITHUB_OUTPUT}"
 
       # Only components whose path-filtered pipelines actually run may use the
       # event's commit-tagged image and wait for the corresponding check.
@@ -173,6 +182,7 @@ jobs:
           DETECT_API_SERVER: ${{ inputs.api_server }}
           DETECT_CONTROL_PLANE: ${{ inputs.control_plane }}
           DETECT_E2E: ${{ inputs.e2e }}
+          OPENSHELL_UPGRADE: ${{ steps.openshell-version.outputs.changed }}
           KONFLUX_API_SERVER: ${{ steps.detect-konflux.outputs.api_server }}
           KONFLUX_CONTROL_PLANE: ${{ steps.detect-konflux.outputs.control_plane }}
           KONFLUX_WEB_CONSOLE: ${{ steps.detect-konflux.outputs.web_console }}
@@ -280,7 +290,8 @@ jobs:
           # merge_group.base_sha, so a docs PR batched with a component change
           # still runs.
           detect_e2e_relevant=false
-          if [[ "${DETECT_API_SERVER:-false}" == "true" || \
+          if [[ "${OPENSHELL_UPGRADE:-false}" == "true" || \
+                "${DETECT_API_SERVER:-false}" == "true" || \
                 "${DETECT_CONTROL_PLANE:-false}" == "true" || \
                 "${DETECT_E2E:-false}" == "true" || \
                 "${KONFLUX_API_SERVER:-false}" == "true" || \
@@ -304,6 +315,11 @@ jobs:
               api_konflux="${KONFLUX_API_SERVER}"
               cp_konflux="${KONFLUX_CONTROL_PLANE}"
               wc_konflux="${KONFLUX_WEB_CONSOLE}"
+
+              if [[ "${OPENSHELL_UPGRADE:-false}" == "true" && "${cp_konflux}" != "true" ]]; then
+                echo "OpenShell version changed but no PR controller image will be built" >&2
+                exit 1
+              fi
 
               if [[ "${detect_e2e_relevant}" != "true" ]]; then
                 echo "No e2e-relevant components changed"
@@ -1104,7 +1120,7 @@ jobs:
         )
       )
     runs-on: ubuntu-24.04
-    timeout-minutes: 70
+    timeout-minutes: 130
     permissions:
       contents: read
       pull-requests: write
@@ -1126,11 +1142,15 @@ jobs:
       KUBECONFIG: ${{ github.workspace }}/.kube/config
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      UPGRADE_TEST_PR_ENV: ${{ github.event.pull_request.number }}
+      UPGRADE_TEST_DIR: ${{ github.workspace }}/upgrade-test
+      UPGRADE_TEST_BASE_REF: ${{ github.event.pull_request.base.sha }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Set up Go
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
@@ -1216,7 +1236,7 @@ jobs:
       # Setup can fail before TestE2E constructs E2ESuite. Keep that rare path
       # on the same test-owned collector as suite and promotion failures.
       - name: Collect diagnostics after early suite failure
-        if: steps.e2e-suite.outcome == 'failure' && hashFiles('e2e-diagnostics/**') == ''
+        if: failure() && steps.e2e-suite.outcome == 'failure' && hashFiles('e2e-diagnostics/**') == ''
         env:
           E2E_COLLECT_DIAGNOSTICS: "1"
           E2E_INFRA_DRIVER: openshift
@@ -1224,7 +1244,7 @@ jobs:
         run: go -C tests/e2e test . -run '^TestFailureDiagnostics$' -count=1 -v -timeout 2m
 
       - name: Upload diagnostics
-        if: steps.e2e-suite.outcome == 'failure'
+        if: failure() && steps.e2e-suite.outcome == 'failure'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: >-
@@ -1236,6 +1256,64 @@ jobs:
           path: e2e-diagnostics/
           retention-days: 7
           if-no-files-found: ignore
+
+      # Run in this job so the per-PR lock remains held between E2E and the
+      # upgrade and the existing final teardown covers both test suites.
+      - name: Verify upgrade image inputs
+        if: needs.plan-images.outputs.openshell_upgrade == 'true'
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # CI deploys PR-head images while HEAD is GitHub's merge result. Do
+          # not claim an upgrade of that result when controller inputs differ.
+          if ! git diff --quiet "${PR_HEAD_SHA}" HEAD -- \
+            components/api-server components/control-plane components/api-server/go.mod components/api-server/go.sum \
+            components/api-server/cmd components/api-server/pkg components/api-server/plugins \
+            components/api-server/openapi components/api-server/proto \
+            components/cli/go.mod components/cli/go.sum components/cli/pkg/kustomize \
+            charts/openshell OPENSHELL_VERSION Dockerfile; then
+            echo "::error::PR-head image inputs differ from the merge result; rebase the PR before the upgrade test"
+            exit 1
+          fi
+
+      - name: Preflight OpenShell upgrade
+        if: needs.plan-images.outputs.openshell_upgrade == 'true'
+        run: scripts/openshell-upgrade-test/run.sh doctor
+
+      - name: Prepare OpenShell upgrade stacks
+        id: upgrade-build
+        if: needs.plan-images.outputs.openshell_upgrade == 'true'
+        run: scripts/openshell-upgrade-test/run.sh build --new-ref HEAD --base-ref "${UPGRADE_TEST_BASE_REF}"
+
+      - name: Test OpenShell upgrade
+        if: needs.plan-images.outputs.openshell_upgrade == 'true'
+        run: scripts/openshell-upgrade-test/run.sh all
+
+      - name: Render OpenShell upgrade report
+        if: always() && steps.upgrade-build.outcome != 'skipped'
+        run: |
+          scripts/openshell-upgrade-test/run.sh report > /dev/null || true
+          if [[ -f "${UPGRADE_TEST_DIR}/report.md" ]]; then
+            cat "${UPGRADE_TEST_DIR}/report.md" >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+      - name: Upload OpenShell upgrade report
+        if: always() && steps.upgrade-build.outcome != 'skipped'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: openshell-upgrade-test-${{ github.event.pull_request.number }}
+          path: |
+            upgrade-test/report.html
+            upgrade-test/report.md
+            upgrade-test/comment.md
+            upgrade-test/results.tsv
+            upgrade-test/probe.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Clean up OpenShell upgrade fixtures
+        if: always() && steps.upgrade-build.outcome == 'success'
+        run: scripts/openshell-upgrade-test/run.sh cleanup
 
       # Skip ONLY when the environment is retained. Runs on success, failure,
       # and cancel so an unretained namespace is not left behind.
@@ -1257,6 +1335,7 @@ jobs:
     if: >-
       always() &&
       needs.deploy.result == 'success' &&
+      needs.plan-images.outputs.openshell_upgrade != 'true' &&
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       contains(github.event.pull_request.labels.*.name, 'pr-environment/pr-extended') &&

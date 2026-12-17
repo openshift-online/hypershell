@@ -285,6 +285,12 @@ type Config struct {
 	// helm.DefaultMutationAdmissionLimitPerCaller (50000, OSG-CORE-20).
 	MutationAdmissionLimitPerCaller uint32
 
+	// EnableSandboxUpdates turns on OpenShell's stopped-sandbox updates
+	// (SandboxUpdates/UpdateSandbox) in every gateway's [openshell.gateway]
+	// config. Sourced from GATEWAY_ENABLE_SANDBOX_UPDATES; unset uses
+	// helm.DefaultEnableSandboxUpdates (true, OSG-CORE-23).
+	EnableSandboxUpdates bool
+
 	// CITrustEnabled toggles the CI trust reconciler that realizes CIProvider
 	// and CITrust resources as Keycloak IdPs, claim mappers, and token-exchange
 	// permissions. OFF by default: the reconciler requires a Keycloak admin
@@ -300,6 +306,15 @@ type Config struct {
 	// code, so moving the fleet between modes needs no code change. Sourced from
 	// HYPERSHELL_CI_TOKEN_EXCHANGE_MODE; defaults to fgap-v1, the live fleet mode.
 	CITokenExchangeMode string
+
+	// PublicAPIURL is the public base URL of the HyperShell API server (for
+	// example https://api.hyp0.infra.hypershell.app). The CI trust reconciler
+	// writes the CI token broker URL on it into a CITrust's
+	// status.exchange_endpoint and workflow_hint (PLAT-CITR-06). Optional: when
+	// unset, the reconciler writes the broker path /api/hypershell/v1/ci/token
+	// without a host. Sourced from HYPERSHELL_PUBLIC_API_URL; an http or https URL
+	// without a query or fragment.
+	PublicAPIURL string
 
 	// CIWorkspaceProvisioningEnabled toggles gateway-side realization of a CITrust
 	// (PLAT-CITR-15): ensuring the derived workspace exists on the gateway and
@@ -427,6 +442,7 @@ func Load() (*Config, error) {
 
 		CITrustEnabled:                 getEnvBool("HYPERSHELL_CI_TRUST_ENABLED", false),
 		CITokenExchangeMode:            getEnv("HYPERSHELL_CI_TOKEN_EXCHANGE_MODE", CITokenExchangeModeFGAPv1),
+		PublicAPIURL:                   strings.TrimRight(strings.TrimSpace(os.Getenv(PublicAPIURLSetting)), "/"),
 		CIWorkspaceProvisioningEnabled: getEnvBool("HYPERSHELL_CI_WORKSPACE_PROVISIONING_ENABLED", false),
 		GatewayInsecureTLS:             getEnvBool("HYPERSHELL_GATEWAY_INSECURE", true),
 		AppListenerEnabled:             getEnvBool("HYPERSHELL_APP_LISTENER_ENABLED", false),
@@ -509,6 +525,14 @@ func Load() (*Config, error) {
 	}
 	cfg.MutationAdmissionLimitPerCaller = limit
 
+	// A value that is not a boolean fails startup rather than silently turning
+	// sandbox updates off (OSG-CORE-23.03).
+	sandboxUpdates, err := helm.ParseEnableSandboxUpdates(os.Getenv("GATEWAY_ENABLE_SANDBOX_UPDATES"))
+	if err != nil {
+		return nil, fmt.Errorf("invalid GATEWAY_ENABLE_SANDBOX_UPDATES: %w", err)
+	}
+	cfg.EnableSandboxUpdates = sandboxUpdates
+
 	if v := os.Getenv("GATEWAY_OPERATOR_WORKSPACE"); v != "" {
 		workspace, err := helm.ParseOperatorWorkspace(v)
 		if err != nil {
@@ -530,6 +554,16 @@ func Load() (*Config, error) {
 	default:
 		return nil, fmt.Errorf("invalid HYPERSHELL_CI_TOKEN_EXCHANGE_MODE %q: want %q or %q",
 			cfg.CITokenExchangeMode, CITokenExchangeModeFGAPv1, CITokenExchangeModeV2Attribute)
+	}
+
+	// The public API URL names the CI token broker in CITrust status
+	// (PLAT-CITR-06). A malformed value is a deployment error: the reconciler
+	// would publish an endpoint no CI run can reach.
+	if cfg.PublicAPIURL != "" {
+		u, err := url.Parse(cfg.PublicAPIURL)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+			return nil, fmt.Errorf("invalid %s %q: want an http or https URL without a query or fragment", PublicAPIURLSetting, cfg.PublicAPIURL)
+		}
 	}
 
 	// The host platform is REQUIRED deployment configuration with no default and
@@ -579,6 +613,10 @@ func ParseWorkspaceStorageClass(raw string) (string, error) {
 	}
 	return value, nil
 }
+
+// PublicAPIURLSetting names the optional public API server URL that the CI
+// trust reconciler uses for the CI token broker URL (PLAT-CITR-06).
+const PublicAPIURLSetting = "HYPERSHELL_PUBLIC_API_URL"
 
 // The forge settings of control-plane.spec.md CTRL-CORE-06 ("Forge settings").
 // Each one is optional, and an empty value counts as unset.

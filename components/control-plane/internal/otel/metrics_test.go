@@ -47,6 +47,8 @@ func testMetricsReader(t *testing.T) *sdkmetric.ManualReader {
 	previousReconcileFailed := reconcileFailed
 	previousCapabilityInfo := capabilityInfo
 	previousControlPlaneInfo := controlPlaneInfo
+	previousServiceEvents := serviceEvents
+	previousForgeReadFailures := forgeReadFailures
 
 	reader := sdkmetric.NewManualReader()
 	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
@@ -93,6 +95,7 @@ func testMetricsReader(t *testing.T) *sdkmetric.ManualReader {
 	reconcileFailed = nil
 	capabilityInfo = nil
 	controlPlaneInfo = nil
+	forgeReadFailures = nil
 	t.Cleanup(func() {
 		otel.SetMeterProvider(previousProvider)
 		reconcileDuration = previousReconcileDuration
@@ -127,6 +130,8 @@ func testMetricsReader(t *testing.T) *sdkmetric.ManualReader {
 		reconcileFailed = previousReconcileFailed
 		capabilityInfo = previousCapabilityInfo
 		controlPlaneInfo = previousControlPlaneInfo
+		serviceEvents = previousServiceEvents
+		forgeReadFailures = previousForgeReadFailures
 		_ = provider.Shutdown(context.Background())
 	})
 
@@ -321,5 +326,116 @@ func TestCIBrokerOnlyExchangeGauge(t *testing.T) {
 	RemoveCIBrokerOnlyExchange("gitlab")
 	if got := collect(); !reflect.DeepEqual(got, map[string]int64{"github-actions": 0}) {
 		t.Fatalf("gauge after change and delete = %v", got)
+	}
+}
+
+// Each failed forge read increments hypershell_forge_read_failures_total with
+// the one bounded attribute reason; an unknown reason is dropped.
+// Verifies: CTRL-CORE-06.32
+func TestRecordForgeReadFailure(t *testing.T) {
+	reader := testMetricsReader(t)
+	for i := 0; i < 30; i++ {
+		RecordForgeReadFailure(t.Context(), "CREDENTIAL_REJECTED")
+	}
+	RecordForgeReadFailure(t.Context(), "RATE_LIMITED")
+	RecordForgeReadFailure(t.Context(), "SERVER_ERROR")
+	RecordForgeReadFailure(t.Context(), "TIMEOUT")
+	RecordForgeReadFailure(t.Context(), "INVALID_RESPONSE")
+	RecordForgeReadFailure(t.Context(), "https://github.com/acme/app")
+
+	var collected metricdata.ResourceMetrics
+	if err := reader.Collect(t.Context(), &collected); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int64{}
+	for _, scope := range collected.ScopeMetrics {
+		for _, item := range scope.Metrics {
+			if item.Name != "hypershell.forge.read.failures" {
+				continue
+			}
+			for _, dp := range item.Data.(metricdata.Sum[int64]).DataPoints {
+				if dp.Attributes.Len() != 1 {
+					t.Fatalf("attributes = %v, want only reason", dp.Attributes)
+				}
+				got[attributeString(t, dp.Attributes, "reason")] = dp.Value
+			}
+		}
+	}
+	want := map[string]int64{"credential_rejected": 30, "rate_limited": 1, "server_error": 1, "timeout": 1, "invalid_response": 1}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("counter = %v, want %v", got, want)
+	}
+}
+
+// gateway.sandbox.total and gateway.sandbox.lifetime carry the owning gateway
+// namespace as gateway_namespace, never as namespace.
+// Verifies: OBS-CPL-13.05
+func TestSandboxPopulationMetricsUseGatewayNamespaceAttribute(t *testing.T) {
+	reader := testMetricsReader(t)
+	ctx := context.Background()
+	RecordSandboxTotal(ctx, "cluster-a", "openshell-ef4a6f126afad10a", 3)
+	RecordSandboxLifetime(ctx, "cluster-a", "openshell-ef4a6f126afad10a", time.Hour)
+
+	var collected metricdata.ResourceMetrics
+	if err := reader.Collect(ctx, &collected); err != nil {
+		t.Fatalf("Collect() returned an error: %v", err)
+	}
+	var sets []attribute.Set
+	for _, scope := range collected.ScopeMetrics {
+		for _, got := range scope.Metrics {
+			switch got.Name {
+			case "gateway.sandbox.total":
+				for _, point := range got.Data.(metricdata.Gauge[int64]).DataPoints {
+					if point.Value != 3 {
+						t.Fatalf("gateway.sandbox.total = %d, want 3", point.Value)
+					}
+					sets = append(sets, point.Attributes)
+				}
+			case "gateway.sandbox.lifetime":
+				for _, point := range got.Data.(metricdata.Histogram[float64]).DataPoints {
+					sets = append(sets, point.Attributes)
+				}
+			}
+		}
+	}
+	if len(sets) != 2 {
+		t.Fatalf("collected %d sandbox population data points, want 2", len(sets))
+	}
+	for _, set := range sets {
+		assertAttribute(t, set, "gateway_namespace", "openshell-ef4a6f126afad10a")
+		assertAttribute(t, set, "hypershell.cluster_id", "cluster-a")
+		if _, ok := set.Value(attribute.Key("namespace")); ok {
+			t.Fatalf("sandbox population metric carries a namespace attribute: %v", set)
+		}
+		if set.Len() != 2 {
+			t.Fatalf("sandbox population metric attributes = %v, want only gateway_namespace and hypershell.cluster_id", set)
+		}
+	}
+}
+
+func TestServiceEvents(t *testing.T) {
+	reader := testMetricsReader(t)
+	ServiceEvent(t.Context(), "withdrawal", 3)
+	ServiceEvent(t.Context(), "untrusted.example", 1)
+	var collected metricdata.ResourceMetrics
+	if err := reader.Collect(t.Context(), &collected); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int64{}
+	for _, scope := range collected.ScopeMetrics {
+		for _, item := range scope.Metrics {
+			if item.Name != "sandbox.service.events" {
+				continue
+			}
+			for _, dp := range item.Data.(metricdata.Sum[int64]).DataPoints {
+				if dp.Attributes.Len() != 1 {
+					t.Fatalf("attributes = %v, want only event", dp.Attributes)
+				}
+				got[attributeString(t, dp.Attributes, "event")] = dp.Value
+			}
+		}
+	}
+	if !reflect.DeepEqual(got, map[string]int64{"withdrawal": 3}) {
+		t.Fatal(got)
 	}
 }

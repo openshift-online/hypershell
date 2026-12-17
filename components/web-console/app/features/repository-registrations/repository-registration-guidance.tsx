@@ -11,12 +11,17 @@ import {
   Icon,
   List,
   ListItem,
+  Stack,
+  StackItem,
 } from "@patternfly/react-core";
 import { CodeBranchIcon, ExternalLinkAltIcon } from "@patternfly/react-icons";
 import { useState } from "react";
-import { useIntl, type MessageDescriptor } from "react-intl";
+import { FormattedMessage, useIntl, type MessageDescriptor } from "react-intl";
 
-import type { RegistrationGuidance } from "../../application/repository-registrations/registration-guidance";
+import {
+  registrationFilePath,
+  type RegistrationGuidance,
+} from "../../application/repository-registrations/registration-guidance";
 import type {
   RepositoryPullRequest,
   RepositoryRegistration,
@@ -34,7 +39,7 @@ export function ExternalLink({
   ariaLabel: string;
   children: React.ReactNode;
   href: string;
-  variant?: "link" | "secondary";
+  variant?: "link" | "primary" | "secondary";
 }>) {
   return (
     <Button
@@ -143,6 +148,26 @@ function CollapsedSection({
   );
 }
 
+/**
+ * The button and helper text of an ordered step, below its title (WEB-REPO-06,
+ * "Steps"). The title is the first text node of the list item, so that the
+ * list marker aligns with it; a block or flex container as the first child
+ * would put the marker on an empty line. The body is a block below the title,
+ * so it starts at the left edge of the title text, with the same small gap
+ * above it as between its items.
+ */
+function StepBody({ children }: Readonly<{ children: React.ReactNode }>) {
+  return (
+    <Flex
+      className="pf-v6-u-mt-sm"
+      direction={{ default: "column" }}
+      gap={{ default: "gapSm" }}
+    >
+      {children}
+    </Flex>
+  );
+}
+
 function OwnersNote() {
   const intl = useIntl();
   return (
@@ -150,10 +175,51 @@ function OwnersNote() {
   );
 }
 
+/**
+ * The view link of the registration file (PLAT-DATA-45, "View link"). It uses
+ * the `link` variant and comes before the edit link, in the reading order and
+ * the focus order (WEB-REPO-06, "Links of the registration file").
+ */
+function ViewFileLink({ href }: Readonly<{ href: string }>) {
+  const intl = useIntl();
+  return (
+    <ExternalLink
+      ariaLabel={intl.formatMessage(messages.registrationFileLinkName, {
+        label: intl.formatMessage(messages.openViewFile),
+        path: registrationFilePath,
+      })}
+      href={href}
+    >
+      {intl.formatMessage(messages.openViewFile)}
+    </ExternalLink>
+  );
+}
+
+/** The edit link of the registration file (PLAT-DATA-45, "Edit link"). */
+function EditFileLink({
+  href,
+  variant = "secondary",
+}: Readonly<{ href: string; variant?: "link" | "secondary" }>) {
+  const intl = useIntl();
+  return (
+    <ExternalLink
+      ariaLabel={intl.formatMessage(messages.registrationFileLinkName, {
+        label: intl.formatMessage(messages.openEditFile),
+        path: registrationFilePath,
+      })}
+      href={href}
+      variant={variant}
+    >
+      {intl.formatMessage(messages.openEditFile)}
+    </ExternalLink>
+  );
+}
+
 function EntryGuidance({
   entry,
   editLink,
-}: Readonly<{ editLink: string; entry: string }>) {
+  viewLink,
+}: Readonly<{ editLink: string; entry: string; viewLink: string | null }>) {
   const intl = useIntl();
   return (
     <Flex direction={{ default: "column" }} gap={{ default: "gapSm" }}>
@@ -167,16 +233,60 @@ function EntryGuidance({
         />
       </FlexItem>
       <FlexItem>
-        <ExternalLink
-          ariaLabel={intl.formatMessage(messages.externalLinkName, {
-            label: intl.formatMessage(messages.openEditFile),
-          })}
-          href={editLink}
-          variant="secondary"
+        <Flex
+          alignItems={{ default: "alignItemsCenter" }}
+          flexWrap={{ default: "wrap" }}
+          gap={{ default: "gapMd" }}
         >
-          {intl.formatMessage(messages.openEditFile)}
-        </ExternalLink>
+          {viewLink === null ? null : (
+            <FlexItem>
+              <ViewFileLink href={viewLink} />
+            </FlexItem>
+          )}
+          <FlexItem>
+            <EditFileLink href={editLink} />
+          </FlexItem>
+        </Flex>
       </FlexItem>
+    </Flex>
+  );
+}
+
+/**
+ * The registration file of a Verified registration (PLAT-DATA-45, "View
+ * link"; WEB-REPO-06): the path as text, the view link at the verified commit,
+ * and the edit link with the text that the owners change in that file. Each
+ * link is shown only when the guidance gives it.
+ */
+function VerifiedFileLinks({
+  editLink,
+  viewLink,
+}: Readonly<{ editLink: string | null; viewLink: string | null }>) {
+  if (viewLink === null) {
+    return null;
+  }
+  return (
+    <Flex
+      alignItems={{ default: "alignItemsBaseline" }}
+      flexWrap={{ default: "wrap" }}
+      gap={{ default: "gapSm" }}
+    >
+      <FlexItem>
+        <FormattedMessage
+          {...(editLink === null
+            ? messages.verifiedFile
+            : messages.verifiedFileOwnersChange)}
+          values={{ path: <code>{registrationFilePath}</code> }}
+        />
+      </FlexItem>
+      <FlexItem>
+        <ViewFileLink href={viewLink} />
+      </FlexItem>
+      {editLink === null ? null : (
+        <FlexItem>
+          <EditFileLink href={editLink} variant="link" />
+        </FlexItem>
+      )}
     </Flex>
   );
 }
@@ -194,19 +304,24 @@ const nextSteps: Readonly<Record<string, MessageDescriptor>> = {
  * The content of the Verification section by guidance kind (WEB-REPO-06).
  * `verifyNow` is the Verify now control, or null when it is not offered. The
  * reason label and explanation are shown above it by the detail page.
+ * `deleteAction` is the delete action of the `RepositoryNotFound` next step,
+ * or null when the user may not delete the registration (WEB-REPO-14).
  */
 export function RepositoryRegistrationGuidance({
+  deleteAction = null,
   guidance,
   repository,
   verifyNow,
 }: Readonly<{
+  deleteAction?: React.ReactNode;
   guidance: RegistrationGuidance;
   repository: RepositoryRegistration;
   verifyNow: React.ReactNode;
 }>) {
   const intl = useIntl();
   const reason = repository.verificationReason;
-  const { editLink, entry, fileContent, kind, newFileLink } = guidance;
+  const { editLink, entry, fileContent, kind, newFileLink, viewLink } =
+    guidance;
 
   if (
     (kind === "add_file" || kind === "change_file") &&
@@ -233,7 +348,11 @@ export function RepositoryRegistrationGuidance({
             </FlexItem>
           ) : null}
           <FlexItem>
-            <EntryGuidance editLink={editLink} entry={entry} />
+            <EntryGuidance
+              editLink={editLink}
+              entry={entry}
+              viewLink={viewLink}
+            />
           </FlexItem>
           {reason === "InvalidRegistrationFile" ? (
             <FlexItem>
@@ -255,73 +374,90 @@ export function RepositoryRegistrationGuidance({
       );
     }
     return (
-      <Flex direction={{ default: "column" }} gap={{ default: "gapMd" }}>
-        <FlexItem>
+      <Stack hasGutter>
+        <StackItem>
           <List component="ol">
             <ListItem>
-              <Flex
-                direction={{ default: "column" }}
-                gap={{ default: "gapSm" }}
-              >
-                <FlexItem>{intl.formatMessage(messages.stepAddFile)}</FlexItem>
-                <FlexItem>
-                  <CommandBlock
-                    copyAriaLabel={intl.formatMessage(messages.copyFileContent)}
-                    copyText={fileContent}
-                  />
-                </FlexItem>
-              </Flex>
-            </ListItem>
-            <ListItem>
-              <Flex
-                direction={{ default: "column" }}
-                gap={{ default: "gapSm" }}
-              >
-                <FlexItem>
-                  {intl.formatMessage(messages.stepOpenNewFile)}
-                </FlexItem>
+              {intl.formatMessage(messages.stepCreateFile)}
+              <StepBody>
                 <FlexItem>
                   <ExternalLink
-                    ariaLabel={intl.formatMessage(messages.externalLinkName, {
-                      label: intl.formatMessage(messages.openNewFile),
-                    })}
+                    ariaLabel={intl.formatMessage(
+                      messages.registrationFileLinkName,
+                      {
+                        label: intl.formatMessage(messages.openNewFile),
+                        path: registrationFilePath,
+                      },
+                    )}
                     href={newFileLink}
-                    variant="secondary"
+                    variant="primary"
                   >
                     {intl.formatMessage(messages.openNewFile)}
                   </ExternalLink>
                 </FlexItem>
                 <FlexItem>
                   <Content component="small">
+                    {intl.formatMessage(messages.prefilledNote)}
+                  </Content>
+                </FlexItem>
+                <FlexItem>
+                  <Content component="small">
                     {intl.formatMessage(messages.forkNote)}
                   </Content>
                 </FlexItem>
-              </Flex>
+                <FlexItem>
+                  <Content component="small">
+                    {intl.formatMessage(messages.ownersNote)}
+                  </Content>
+                </FlexItem>
+              </StepBody>
             </ListItem>
             <ListItem>
-              <Flex
-                direction={{ default: "column" }}
-                gap={{ default: "gapSm" }}
-              >
-                <FlexItem>{intl.formatMessage(messages.stepVerify)}</FlexItem>
-                {verifyNow === null ? null : <FlexItem>{verifyNow}</FlexItem>}
-              </Flex>
+              {intl.formatMessage(messages.stepVerify)}
+              {verifyNow === null ? null : (
+                <StepBody>
+                  <FlexItem>{verifyNow}</FlexItem>
+                </StepBody>
+              )}
             </ListItem>
           </List>
-        </FlexItem>
-        <FlexItem>
-          <OwnersNote />
-        </FlexItem>
+        </StackItem>
+        <StackItem>
+          <CollapsedSection
+            toggleText={intl.formatMessage(messages.manualToggle)}
+          >
+            <Flex direction={{ default: "column" }} gap={{ default: "gapSm" }}>
+              <FlexItem>
+                <Content component="p">
+                  {intl.formatMessage(messages.manualText)}
+                </Content>
+              </FlexItem>
+              <FlexItem>
+                <CommandBlock
+                  copyAriaLabel={intl.formatMessage(messages.copyFileContent)}
+                  copyText={fileContent}
+                />
+              </FlexItem>
+              <FlexItem>
+                <OwnersNote />
+              </FlexItem>
+            </Flex>
+          </CollapsedSection>
+        </StackItem>
         {reason === "AwaitingProof" ? (
-          <FlexItem>
+          <StackItem>
             <CollapsedSection
               toggleText={intl.formatMessage(messages.existingFileToggle)}
             >
-              <EntryGuidance editLink={editLink} entry={entry} />
+              <EntryGuidance
+                editLink={editLink}
+                entry={entry}
+                viewLink={viewLink}
+              />
             </CollapsedSection>
-          </FlexItem>
+          </StackItem>
         ) : null}
-      </Flex>
+      </Stack>
     );
   }
 
@@ -359,6 +495,9 @@ export function RepositoryRegistrationGuidance({
           </ExternalLink>
         );
       }
+      if (reason === "RepositoryNotFound") {
+        extra = deleteAction;
+      }
       break;
     }
     case "verified":
@@ -381,6 +520,10 @@ export function RepositoryRegistrationGuidance({
                   : repository.verifiedCommitSha.slice(0, 12),
             })}
           </Content>
+          <VerifiedFileLinks
+            editLink={guidance.verifiedEditLink}
+            viewLink={guidance.verifiedViewLink}
+          />
         </>
       );
       break;

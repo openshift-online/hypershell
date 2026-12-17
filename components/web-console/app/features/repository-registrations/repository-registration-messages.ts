@@ -66,7 +66,7 @@ export const repositoryRegistrationMessages = defineMessages({
   accessDeniedBody: {
     id: "app.repositories.access.deniedBody",
     defaultMessage:
-      "Gateway creators and platform admins can see repository registrations. Ask a platform admin for access.",
+      "Gateway creators and platform admins can see and register repositories. Ask a platform admin for access.",
     description:
       "Body of the access-denied state of the repository registrations area.",
   },
@@ -78,8 +78,9 @@ export const repositoryRegistrationMessages = defineMessages({
   intro: {
     id: "app.repositories.list.intro",
     defaultMessage:
-      "A registration connects a repository to HyperShell. The repository proves that it controls the registration by committing a registration file. Registrations are created with hsctl apply.",
-    description: "Intro text of the repository registrations collection page.",
+      "A registration connects a repository to HyperShell. The repository proves that it controls the registration by committing a registration file. Register a repository here or with hsctl register repository. This list shows the registrations that you registered or own, and a platform administrator sees every registration.",
+    description:
+      "Intro text of the repository registrations collection page. It also says which registrations the list shows (PLAT-DATA-41).",
   },
   refresh: {
     id: "app.repositories.list.refresh",
@@ -175,13 +176,28 @@ export const repositoryRegistrationMessages = defineMessages({
   emptyTitle: {
     id: "app.repositories.list.emptyTitle",
     defaultMessage: "No repository is registered",
-    description: "Title of the empty collection state.",
+    description:
+      "Title of the empty collection state for a platform administrator and in no-auth development mode, who see every registration.",
   },
   emptyBody: {
     id: "app.repositories.list.emptyBody",
     defaultMessage:
-      "A registration is created with hsctl apply and a Repository manifest.",
-    description: "Body of the empty collection state.",
+      "Register a public GitHub repository to connect it to HyperShell. You can also register one with hsctl register repository.",
+    description:
+      "Body of the empty collection state for a platform administrator and in no-auth development mode.",
+  },
+  emptyOwnTitle: {
+    id: "app.repositories.list.emptyOwnTitle",
+    defaultMessage: "No registrations that you registered or own",
+    description:
+      "Title of the empty collection state for a user without platform:admin, who sees only the registrations that the user registered or owns (PLAT-DATA-41).",
+  },
+  emptyOwnBody: {
+    id: "app.repositories.list.emptyOwnBody",
+    defaultMessage:
+      "Registrations of other people aren't listed. Register a public GitHub repository to connect it to HyperShell. You can also register one with hsctl register repository.",
+    description:
+      "Body of the empty collection state for a user without platform:admin.",
   },
   noResultsTitle: {
     id: "app.repositories.list.noResultsTitle",
@@ -429,6 +445,95 @@ export const repositoryRegistrationMessages = defineMessages({
     defaultMessage: "Unknown",
     description: "Shown when a registration has no verification reason.",
   },
+  lastCheckObservedLabel: {
+    id: "app.repositories.lastCheck.observed.label",
+    defaultMessage: "Repository read",
+    description: "Short label of the last check reason Observed.",
+  },
+  lastCheckObservedExplanation: {
+    id: "app.repositories.lastCheck.observed.explanation",
+    defaultMessage: "HyperShell read the repository.",
+    description: "One-sentence explanation of the last check reason Observed.",
+  },
+  lastCheckForgeUnavailableLabel: {
+    id: "app.repositories.lastCheck.forgeUnavailable.label",
+    defaultMessage: "Forge unavailable",
+    description: "Short label of the last check reason ForgeUnavailable.",
+  },
+  lastCheckForgeUnavailableExplanation: {
+    id: "app.repositories.lastCheck.forgeUnavailable.explanation",
+    defaultMessage: "HyperShell couldn't read the repository from the forge.",
+    description:
+      "One-sentence explanation of the last check reason ForgeUnavailable.",
+  },
+  lastCheckForgeCredentialRejectedLabel: {
+    id: "app.repositories.lastCheck.forgeCredentialRejected.label",
+    defaultMessage: "Forge credential rejected",
+    description:
+      "Short label of the last check reason ForgeCredentialRejected.",
+  },
+  lastCheckForgeCredentialRejectedExplanation: {
+    id: "app.repositories.lastCheck.forgeCredentialRejected.explanation",
+    defaultMessage:
+      "The forge rejected the HyperShell forge credential, HyperShell couldn't read the repository without it, and a platform operator needs to replace the credential.",
+    description:
+      "One-sentence explanation of the last check reason ForgeCredentialRejected.",
+  },
+  lastCheckUnknownExplanation: {
+    id: "app.repositories.lastCheck.unknown.explanation",
+    defaultMessage: "The console doesn't know the outcome of this check.",
+    description:
+      "Explanation of a last check reason that the console does not know.",
+  },
+  lastCheckNoneLabel: {
+    id: "app.repositories.lastCheck.none.label",
+    defaultMessage: "Unknown",
+    description: "Label of a last check that reports no reason.",
+  },
+  lastCheckTitle: {
+    id: "app.repositories.lastCheck.title",
+    defaultMessage: "Last check",
+    description:
+      "Label of the last check at the top of the Verification section and in the Details list.",
+  },
+  lastCheckNotYet: {
+    id: "app.repositories.lastCheck.notYet",
+    defaultMessage: "HyperShell hasn't checked the repository yet.",
+    description:
+      "Last check before HyperShell has checked the repository for the first time.",
+  },
+  lastCheckObservedText: {
+    id: "app.repositories.lastCheck.observedText",
+    defaultMessage: "HyperShell read the repository at {time}.",
+    description:
+      "Last check that read the repository. {time} is the localized date and time of the check.",
+  },
+  lastCheckStatus: {
+    id: "app.repositories.lastCheck.status",
+    defaultMessage: "{label} at {time}",
+    description:
+      "Status text of a last check that did not read the repository. {label} is the short label of the outcome, {time} the localized date and time of the check.",
+  },
+  lastCheckDetailsValue: {
+    id: "app.repositories.lastCheck.detailsValue",
+    defaultMessage: "{time} ({label})",
+    description:
+      "Value of the Last check item in the Details list. {time} is the localized date and time of the check, {label} the short label of its outcome.",
+  },
+  lastCheckRetry: {
+    id: "app.repositories.lastCheck.retry",
+    defaultMessage:
+      "HyperShell tries again at the next check: a verification request, the hourly re-check, or the end of a forge rate-limit wait.",
+    description:
+      "When HyperShell checks the repository again after a failed check.",
+  },
+  lastCheckStateSource: {
+    id: "app.repositories.lastCheck.stateSource",
+    defaultMessage:
+      "The state and the reason on this page come from the last check that read the repository.",
+    description:
+      "Says that a failed check did not change the state and the reason of the registration.",
+  },
   detailRefresh: {
     id: "app.repositories.detail.refresh",
     defaultMessage: "Refresh registration {name}",
@@ -446,8 +551,10 @@ export const repositoryRegistrationMessages = defineMessages({
   },
   notFoundBody: {
     id: "app.repositories.detail.notFoundBody",
-    defaultMessage: "The registration does not exist or was deleted.",
-    description: "Body of the not-found state.",
+    defaultMessage:
+      "The registration doesn't exist, was deleted, or isn't visible to you. Only its registrant, its owners, and platform administrators see a registration.",
+    description:
+      "Body of the not-found state. The same text is shown for every 404, so it doesn't reveal whether the registration exists (PLAT-DATA-41).",
   },
   notFoundLink: {
     id: "app.repositories.detail.notFoundLink",
@@ -570,6 +677,12 @@ export const repositoryRegistrationMessages = defineMessages({
     defaultMessage: "{label} (opens in a new tab)",
     description: "Accessible name of a link that opens in a new tab.",
   },
+  registrationFileLinkName: {
+    id: "app.repositories.guidance.registrationFileLink",
+    defaultMessage: "{label}: {path} (opens in a new tab)",
+    description:
+      "Accessible name of a link that creates, views, or edits the registration file on GitHub and opens in a new tab. label is the visible link text; path is the repository path of the registration file and is data.",
+  },
   observeTitle: {
     id: "app.repositories.alert.observeTitle",
     defaultMessage: "Verification is not enforced on this instance.",
@@ -655,21 +768,33 @@ export const repositoryRegistrationMessages = defineMessages({
       "It stayed Pending for 14 days. A new registration starts again.",
     description: "Body of the Expired alert.",
   },
-  stepAddFile: {
-    id: "app.repositories.guidance.stepAddFile",
-    defaultMessage: "Copy the file content.",
-    description: "Step 1 of the add-the-file guidance.",
+  stepCreateFile: {
+    id: "app.repositories.guidance.stepCreateFile",
+    defaultMessage: "Create the registration file on GitHub.",
+    description: "Title of step 1 of the add-the-file guidance.",
   },
-  stepOpenNewFile: {
-    id: "app.repositories.guidance.stepOpenNewFile",
+  prefilledNote: {
+    id: "app.repositories.guidance.prefilledNote",
     defaultMessage:
-      "Create .hypershell/registration.yaml on the default branch with this content, and commit it.",
-    description: "Step 2 of the add-the-file guidance.",
+      "GitHub opens a new .hypershell/registration.yaml on the default branch with the file content filled in. Commit the file.",
+    description: "Helper text of the new-file link in step 1.",
   },
   stepVerify: {
     id: "app.repositories.guidance.stepVerify",
     defaultMessage: "Request a verification.",
-    description: "Step 3 of the add-the-file guidance.",
+    description: "Title of step 2 of the add-the-file guidance.",
+  },
+  manualToggle: {
+    id: "app.repositories.guidance.manualToggle",
+    defaultMessage: "Add the file manually",
+    description:
+      "Toggle of the expandable section with the file content to copy by hand.",
+  },
+  manualText: {
+    id: "app.repositories.guidance.manualText",
+    defaultMessage:
+      "Create .hypershell/registration.yaml on the default branch with this content, and commit it.",
+    description: "Text of the manual alternative of the add-the-file guidance.",
   },
   openNewFile: {
     id: "app.repositories.guidance.openNewFile",
@@ -680,6 +805,12 @@ export const repositoryRegistrationMessages = defineMessages({
     id: "app.repositories.guidance.openEditFile",
     defaultMessage: "Edit the file on GitHub",
     description: "Link button that opens the edit page.",
+  },
+  openViewFile: {
+    id: "app.repositories.guidance.openViewFile",
+    defaultMessage: "View the file on GitHub",
+    description:
+      "Link that opens the registration file on GitHub, shown before the link that edits it.",
   },
   forkNote: {
     id: "app.repositories.guidance.forkNote",
@@ -761,6 +892,19 @@ export const repositoryRegistrationMessages = defineMessages({
     id: "app.repositories.guidance.verifiedCommit",
     defaultMessage: "Verified commit: {sha}",
     description: "Verified commit of a Verified registration.",
+  },
+  verifiedFile: {
+    id: "app.repositories.guidance.verifiedFile",
+    defaultMessage: "The registration file {path} verified this registration.",
+    description:
+      "Names the registration file of a Verified registration before the link that views it. path is the file path, shown as code; it is data and is not translated.",
+  },
+  verifiedFileOwnersChange: {
+    id: "app.repositories.guidance.verifiedFileOwnersChange",
+    defaultMessage:
+      "The owners are listed in the registration file {path}. To change them, change that file.",
+    description:
+      "Names the registration file of a Verified registration before the links that view and edit it. path is the file path, shown as code; it is data and is not translated.",
   },
   nextStepRepositoryHostNotSupported: {
     id: "app.repositories.guidance.nextStep.repositoryHostNotSupported",
@@ -879,5 +1023,326 @@ export const repositoryRegistrationMessages = defineMessages({
     id: "app.repositories.verify.failed",
     defaultMessage: "The verification request failed. Try again.",
     description: "Message after another failure.",
+  },
+  deleteAction: {
+    id: "app.repositories.delete.action",
+    defaultMessage: "Delete",
+    description:
+      "Delete action of a registration in the row menu and the detail page header.",
+  },
+  deleteGuidanceAction: {
+    id: "app.repositories.delete.guidanceAction",
+    defaultMessage: "Delete this registration",
+    description:
+      "Link-styled delete action in the next step for RepositoryNotFound.",
+  },
+  deleteRowActions: {
+    id: "app.repositories.delete.rowActions",
+    defaultMessage: "Actions for {name}",
+    description: "Accessible name of a row action menu toggle.",
+  },
+  deleteTitle: {
+    id: "app.repositories.delete.title",
+    defaultMessage: "Permanently delete registration {name}?",
+    description:
+      "Title of the delete confirmation. {name} is the registration.",
+  },
+  deleteRepository: {
+    id: "app.repositories.delete.repository",
+    defaultMessage: "Repository",
+    description: "Term for the repository path in the delete confirmation.",
+  },
+  deleteState: {
+    id: "app.repositories.delete.state",
+    defaultMessage: "State",
+    description: "Term for the verification state in the delete confirmation.",
+  },
+  deletePermanent: {
+    id: "app.repositories.delete.permanent",
+    defaultMessage:
+      "The delete cannot be undone. To use the repository again, register it again, and verify the new registration from the repository.",
+    description: "What a delete means, in the delete confirmation.",
+  },
+  deleteImpactTitle: {
+    id: "app.repositories.delete.impactTitle",
+    defaultMessage: "What the delete removes",
+    description: "Heading of the impact list in the delete confirmation.",
+  },
+  deleteImpactLoading: {
+    id: "app.repositories.delete.impactLoading",
+    defaultMessage: "Loading what the delete removes",
+    description: "Accessible name of the spinner while the impact loads.",
+  },
+  deleteImpactError: {
+    id: "app.repositories.delete.impactError",
+    defaultMessage: "Could not load what the delete removes",
+    description: "Alert title when the detail request of the impact fails.",
+  },
+  deleteImpactUnknown: {
+    id: "app.repositories.delete.impactUnknown",
+    defaultMessage:
+      "The console cannot tell which imported resources the delete removes.",
+    description: "Impact text when imported_resources is absent.",
+  },
+  deleteImpactNone: {
+    id: "app.repositories.delete.impactNone",
+    defaultMessage:
+      "No resource was imported from this repository, so the delete removes only the registration.",
+    description: "Impact text when no resource was imported.",
+  },
+  deleteImpactTotal: {
+    id: "app.repositories.delete.impactTotal",
+    defaultMessage:
+      "{total, plural, one {The # resource imported from this repository is removed:} other {The # resources imported from this repository are removed:}}",
+    description: "Impact text with the number of imported resources.",
+  },
+  deleteKindAgentRuntime: {
+    id: "app.repositories.delete.kind.agentRuntime",
+    defaultMessage:
+      "{count, plural, one {# agent runtime} other {# agent runtimes}}",
+    description: "Count of imported AgentRuntime resources.",
+  },
+  deleteKindCiTrust: {
+    id: "app.repositories.delete.kind.ciTrust",
+    defaultMessage: "{count, plural, one {# CI trust} other {# CI trusts}}",
+    description: "Count of imported CITrust resources.",
+  },
+  deleteKindGateway: {
+    id: "app.repositories.delete.kind.gateway",
+    defaultMessage: "{count, plural, one {# gateway} other {# gateways}}",
+    description: "Count of imported Gateway resources.",
+  },
+  deleteKindInferenceRoute: {
+    id: "app.repositories.delete.kind.inferenceRoute",
+    defaultMessage:
+      "{count, plural, one {# inference route} other {# inference routes}}",
+    description: "Count of imported InferenceRoute resources.",
+  },
+  deleteKindPlatformServiceAccount: {
+    id: "app.repositories.delete.kind.platformServiceAccount",
+    defaultMessage:
+      "{count, plural, one {# platform service account} other {# platform service accounts}}",
+    description: "Count of imported PlatformServiceAccount resources.",
+  },
+  deleteKindProviderBinding: {
+    id: "app.repositories.delete.kind.providerBinding",
+    defaultMessage:
+      "{count, plural, one {# provider binding} other {# provider bindings}}",
+    description: "Count of imported ProviderBinding resources.",
+  },
+  deleteKindProviderSpec: {
+    id: "app.repositories.delete.kind.providerSpec",
+    defaultMessage:
+      "{count, plural, one {# provider spec} other {# provider specs}}",
+    description: "Count of imported ProviderSpec resources.",
+  },
+  deleteKindSandboxTemplate: {
+    id: "app.repositories.delete.kind.sandboxTemplate",
+    defaultMessage:
+      "{count, plural, one {# sandbox template} other {# sandbox templates}}",
+    description: "Count of imported SandboxTemplate resources.",
+  },
+  deleteKindSecretSource: {
+    id: "app.repositories.delete.kind.secretSource",
+    defaultMessage:
+      "{count, plural, one {# secret source} other {# secret sources}}",
+    description: "Count of imported SecretSource resources.",
+  },
+  deleteKindOther: {
+    id: "app.repositories.delete.kind.other",
+    defaultMessage: "{kind}: {count, number}",
+    description: "Count of imported resources of a Kind without a label.",
+  },
+  deleteGateways: {
+    id: "app.repositories.delete.gateways",
+    defaultMessage:
+      "{count, plural, one {This gateway is removed from its cluster with its sandboxes:} other {These gateways are removed from their clusters with their sandboxes:}}",
+    description: "Text before the names of the imported gateways.",
+  },
+  deleteGatewaysMore: {
+    id: "app.repositories.delete.gatewaysMore",
+    defaultMessage:
+      "{count, plural, one {and # more gateway} other {and # more gateways}}",
+    description: "Number of imported gateways that are not named.",
+  },
+  deletePlatformServiceAccounts: {
+    id: "app.repositories.delete.platformServiceAccounts",
+    defaultMessage:
+      "{count, plural, one {CI jobs that use this platform service account stop working:} other {CI jobs that use these platform service accounts stop working:}}",
+    description:
+      "Text before the names of the imported platform service accounts.",
+  },
+  deletePlatformServiceAccountsMore: {
+    id: "app.repositories.delete.platformServiceAccountsMore",
+    defaultMessage:
+      "{count, plural, one {and # more platform service account} other {and # more platform service accounts}}",
+    description:
+      "Number of imported platform service accounts that are not named.",
+  },
+  deleteCiTrustsEnforce: {
+    id: "app.repositories.delete.ciTrustsEnforce",
+    defaultMessage:
+      "{count, plural, one {# CI trust is linked to this registration. It is refused and stops working.} other {# CI trusts are linked to this registration. They are refused and stop working.}}",
+    description: "Linked CI trusts in the mode enforce.",
+  },
+  deleteCiTrustsObserve: {
+    id: "app.repositories.delete.ciTrustsObserve",
+    defaultMessage:
+      "{count, plural, one {# CI trust is linked to this registration. It keeps working now, and the mode enforce would refuse it.} other {# CI trusts are linked to this registration. They keep working now, and the mode enforce would refuse them.}}",
+    description: "Linked CI trusts in the mode observe.",
+  },
+  deleteTypedLabel: {
+    id: "app.repositories.delete.typedLabel",
+    defaultMessage: "Type the repository path to confirm",
+    description: "Visible label of the typed confirmation field.",
+  },
+  deleteTypedHelp: {
+    id: "app.repositories.delete.typedHelp",
+    defaultMessage: "Type {path} exactly, letter case included.",
+    description:
+      "Help text under the typed confirmation field. {path} is the repository path.",
+  },
+  deleteConfirm: {
+    id: "app.repositories.delete.confirm",
+    defaultMessage: "Delete",
+    description: "Confirm action of the delete confirmation.",
+  },
+  deleteRetry: {
+    id: "app.repositories.delete.retry",
+    defaultMessage: "Try again",
+    description: "Confirm action after a failed delete.",
+  },
+  deleting: {
+    id: "app.repositories.delete.deleting",
+    defaultMessage: "Deleting the registration",
+    description: "Accessible text of the confirm action while it submits.",
+  },
+  deleteCancel: {
+    id: "app.repositories.delete.cancel",
+    defaultMessage: "Cancel",
+    description: "Safe action of the delete confirmation.",
+  },
+  deleteRefusedTitle: {
+    id: "app.repositories.delete.refusedTitle",
+    defaultMessage: "{name} cannot be deleted now because it is in use",
+    description: "Warning title when delete_refusal is present.",
+  },
+  deleteInUseTitle: {
+    id: "app.repositories.delete.inUseTitle",
+    defaultMessage: "{name} was not deleted because it is in use",
+    description: "Warning title after a 409 repository_in_use.",
+  },
+  deleteInUseNothingChanged: {
+    id: "app.repositories.delete.inUseNothingChanged",
+    defaultMessage: "Nothing changed.",
+    description: "Text after a 409 repository_in_use.",
+  },
+  deleteInUseGuidance: {
+    id: "app.repositories.delete.inUseGuidance",
+    defaultMessage:
+      "Remove those agent runtimes, or give those gateways another owner, first.",
+    description: "What to do about a registration that is in use.",
+  },
+  deleteDeniedTitle: {
+    id: "app.repositories.delete.deniedTitle",
+    defaultMessage: "{name} was not deleted",
+    description: "Danger title after a 403.",
+  },
+  deleteDeniedBody: {
+    id: "app.repositories.delete.deniedBody",
+    defaultMessage:
+      "The owners of the registration and platform admins can delete it, and its registrant while it has no owners. Nothing changed.",
+    description: "Danger text after a 403.",
+  },
+  deleteIncompleteTitle: {
+    id: "app.repositories.delete.incompleteTitle",
+    defaultMessage: "{name} was not deleted",
+    description: "Danger title after a 503 repository_delete_incomplete.",
+  },
+  deleteIncompleteBody: {
+    id: "app.repositories.delete.incompleteBody",
+    defaultMessage:
+      "The delete possibly removed some of its imported resources. Try again.",
+    description: "Danger text after a 503 repository_delete_incomplete.",
+  },
+  deleteFailedTitle: {
+    id: "app.repositories.delete.failedTitle",
+    defaultMessage: "The delete request failed",
+    description: "Danger title after any other delete failure.",
+  },
+  deleteFailedBody: {
+    id: "app.repositories.delete.failedBody",
+    defaultMessage: "{name} was not deleted. Try again.",
+    description: "Danger text after any other delete failure.",
+  },
+  deleteUnknownTitle: {
+    id: "app.repositories.delete.unknownTitle",
+    defaultMessage: "The outcome is unknown",
+    description: "Warning title when the delete got no response.",
+  },
+  deleteUnknownBody: {
+    id: "app.repositories.delete.unknownBody",
+    defaultMessage:
+      "{name} may have been deleted. Delete again to check: a registration that is gone shows as already deleted.",
+    description: "Warning text when the delete got no response.",
+  },
+  deletedToastTitle: {
+    id: "app.repositories.delete.deletedToastTitle",
+    defaultMessage: "Registration {name} deleted",
+    description: "Success toast after a delete.",
+  },
+  deletedToastImportsBody: {
+    id: "app.repositories.delete.deletedToastImportsBody",
+    defaultMessage: "Its imported resources were removed.",
+    description: "Success toast text when imported resources were removed.",
+  },
+  alreadyDeletedToastTitle: {
+    id: "app.repositories.delete.alreadyDeletedToastTitle",
+    defaultMessage: "Registration {name} was already deleted",
+    description: "Info toast after a 404 delete.",
+  },
+  notifications: {
+    id: "app.repositories.toast.region",
+    defaultMessage: "Repository registration notifications",
+    description: "Accessible name of the toast notification region.",
+  },
+  closeNotification: {
+    id: "app.repositories.toast.close",
+    defaultMessage: "Close notification",
+    description: "Accessible name of the control that closes a toast.",
+  },
+  verifyNotAnswered: {
+    id: "app.repositories.verify.notAnswered",
+    defaultMessage:
+      "HyperShell hasn't answered the verification request yet. This page shows the result when it arrives.",
+    description:
+      "Shown when the page stopped waiting for the answer to a verification request.",
+  },
+  verifyAnswerVerified: {
+    id: "app.repositories.verify.answer.verified",
+    defaultMessage:
+      "HyperShell checked the repository. The registration is Verified.",
+    description:
+      "Announcement when the answer to a verification request is a Verified registration.",
+  },
+  verifyAnswerNotVerified: {
+    id: "app.repositories.verify.answer.notVerified",
+    defaultMessage:
+      "HyperShell read the repository. The registration isn't Verified yet: {reason}.",
+    description:
+      "Announcement when the answer to a verification request read the repository and did not verify it. {reason} is the short label of the verification reason.",
+  },
+  verifyAnswerReadFailed: {
+    id: "app.repositories.verify.answer.readFailed",
+    defaultMessage: "HyperShell couldn't read the repository: {reason}.",
+    description:
+      "Announcement when the answer to a verification request is a failed check. {reason} is the short label of the last check reason.",
+  },
+  verifyAnswerUnknown: {
+    id: "app.repositories.verify.answer.unknown",
+    defaultMessage:
+      "HyperShell answered the verification request. The console doesn't know the outcome of the check: {reason}.",
+    description:
+      "Announcement when the answer to a verification request has a last check reason that the console does not know. {reason} is the raw value.",
   },
 });

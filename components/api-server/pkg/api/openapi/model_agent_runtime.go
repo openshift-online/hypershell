@@ -36,6 +36,8 @@ type AgentRuntime struct {
 	RepositoryId *string `json:"repository_id,omitempty"`
 	// The 40-hex commit from which the declarative .hypershell import last created or changed this resource (PLAT-DATA-11, \"Source commit\"). Null for a resource created directly through the REST API or hsctl apply. Set server-side from the import metadata only; read-only in the client contract.
 	SourceCommitSha NullableString `json:"source_commit_sha,omitempty"`
+	// The path, relative to the repository root, of the file that declared this resource at source_commit_sha (PLAT-DATA-11, \"Source path\"). Empty for an imported resource that no file of the repository declares (a remote base or a generator), and null for a resource created directly through the REST API or hsctl apply. Set server-side only by an import write; read-only in the client contract. A REST value is ignored.
+	SourcePath NullableString `json:"source_path,omitempty"`
 	// Labels selecting repository work items to scan (match-any); requires repository_id
 	Selector    []string `json:"selector,omitempty"`
 	Description *string  `json:"description,omitempty"`
@@ -420,6 +422,49 @@ func (o *AgentRuntime) UnsetSourceCommitSha() {
 	o.SourceCommitSha.Unset()
 }
 
+// GetSourcePath returns the SourcePath field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *AgentRuntime) GetSourcePath() string {
+	if o == nil || IsNil(o.SourcePath.Get()) {
+		var ret string
+		return ret
+	}
+	return *o.SourcePath.Get()
+}
+
+// GetSourcePathOk returns a tuple with the SourcePath field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *AgentRuntime) GetSourcePathOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.SourcePath.Get(), o.SourcePath.IsSet()
+}
+
+// HasSourcePath returns a boolean if a field has been set.
+func (o *AgentRuntime) HasSourcePath() bool {
+	if o != nil && o.SourcePath.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetSourcePath gets a reference to the given NullableString and assigns it to the SourcePath field.
+func (o *AgentRuntime) SetSourcePath(v string) {
+	o.SourcePath.Set(&v)
+}
+
+// SetSourcePathNil sets the value for SourcePath to be an explicit nil
+func (o *AgentRuntime) SetSourcePathNil() {
+	o.SourcePath.Set(nil)
+}
+
+// UnsetSourcePath ensures that no value is present for SourcePath, not even an explicit nil
+func (o *AgentRuntime) UnsetSourcePath() {
+	o.SourcePath.Unset()
+}
+
 // GetSelector returns the Selector field value if set, zero value otherwise.
 func (o *AgentRuntime) GetSelector() []string {
 	if o == nil || IsNil(o.Selector) {
@@ -714,6 +759,9 @@ func (o AgentRuntime) ToMap() (map[string]interface{}, error) {
 	}
 	if o.SourceCommitSha.IsSet() {
 		toSerialize["source_commit_sha"] = o.SourceCommitSha.Get()
+	}
+	if o.SourcePath.IsSet() {
+		toSerialize["source_path"] = o.SourcePath.Get()
 	}
 	if !IsNil(o.Selector) {
 		toSerialize["selector"] = o.Selector

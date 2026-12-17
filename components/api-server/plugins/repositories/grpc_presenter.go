@@ -45,6 +45,11 @@ func repositoryToProto(r *Repository, v view) *pb.Repository {
 		PendingExpiresAt:        timestampOrNil(v.status.PendingExpiresAt),
 		VerifiedAt:              timestampOrNil(r.VerifiedAt),
 		VerificationRequestedAt: timestampOrNil(r.VerificationRequestedAt),
+
+		VerificationRequestAnsweredAt: timestampOrNil(r.VerificationRequestAnsweredAt),
+		LastCheckedAt:                 timestampOrNil(r.LastCheckedAt),
+		LastCheckReason:               r.LastCheckReason,
+		LastCheckMessage:              r.LastCheckMessage,
 	}
 	if v.hasStatus {
 		out.EnforceWouldBlock = v.status.EnforceWouldBlock

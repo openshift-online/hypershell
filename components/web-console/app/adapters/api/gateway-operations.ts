@@ -1,4 +1,11 @@
 import type {
+  CiForge,
+  CiSubjectEntry,
+  CiTrustCreateInput,
+  CiTrustListRequest,
+  CiTrustOptions,
+  CiTrustPage,
+  CiTrustRecord,
   GatewayAccessCapabilities,
   GatewayAccessDefaultWorkspace,
   GatewayAccessGrantRecord,
@@ -22,6 +29,7 @@ import type {
   OpenShellGatewayServiceAccountRecord,
   ProvisioningCondition,
   ProvisioningConditionStatus,
+  RepositoryLinkContext,
   WorkspaceVisibility,
 } from "@openshift-online/hypershell-gateway-management-ui";
 import {
@@ -51,11 +59,13 @@ import {
   asArray,
   asBoolean,
   asNumber,
+  asOptionalString,
   asRecord,
   asString,
   toGatewayEffectivePolicies,
 } from "./policy-mapping";
 import type { PolicyTransportFactory } from "./policy-transport";
+import { readRepositoryLinkContext } from "./repository-registrations";
 
 type GatewayApi = Pick<
   SDKClient["gateways"],
@@ -214,6 +224,10 @@ function toGatewayRecord(gateway: Gateway): GatewayRecord {
   const createdByServiceAccountId = optionalString(
     gateway.created_by_service_account_id,
   );
+  const exposedServiceCount =
+    "exposed_service_count" in gateway
+      ? optionalNumber(gateway.exposed_service_count)
+      : undefined;
   const activeSandboxCount = optionalNumber(gateway.active_sandbox_count);
   const consoleUrl = optionalString(gateway.console_address);
   const gatewayVersion = optionalString(gateway.gateway_version);
@@ -222,7 +236,12 @@ function toGatewayRecord(gateway: Gateway): GatewayRecord {
   );
 
   return {
+    ...(exposedServiceCount !== undefined ? { exposedServiceCount } : {}),
     ...(activeSandboxCount !== undefined ? { activeSandboxCount } : {}),
+    ...("can_manage_services" in gateway &&
+    typeof gateway.can_manage_services === "boolean"
+      ? { canManageServices: gateway.can_manage_services }
+      : {}),
     ...(typeof gateway.can_delete === "boolean"
       ? { canDelete: gateway.can_delete }
       : {}),
@@ -548,6 +567,135 @@ async function mapFailure<T>(task: () => Promise<T>): Promise<T> {
   }
 }
 
+function toCiForge(value: unknown): CiForge | undefined {
+  return value === "github" || value === "gitlab" || value === "forgejo"
+    ? value
+    : undefined;
+}
+
+/**
+ * Keeps every subject key the API sends, including a key this console does
+ * not know, in API order (WEB-CIT-03). A string array (the GitHub `events`
+ * list) keeps its order.
+ */
+function toCiSubject(value: unknown): CiSubjectEntry[] {
+  const entries: CiSubjectEntry[] = [];
+  for (const [key, raw] of Object.entries(asRecord(value))) {
+    if (typeof raw === "boolean") {
+      entries.push({ key, value: raw });
+    } else if (typeof raw === "string" && raw !== "") {
+      entries.push({ key, value: raw });
+    } else if (Array.isArray(raw)) {
+      const values = raw.filter(
+        (item): item is string => typeof item === "string" && item !== "",
+      );
+      if (values.length > 0) {
+        entries.push({ key, value: values });
+      }
+    }
+  }
+  return entries;
+}
+
+function toCiTrust(value: unknown): CiTrustRecord {
+  const record = asRecord(value);
+  const status = asRecord(record.status);
+  const exchangeEndpoint = asOptionalString(status.exchange_endpoint);
+  const workflowHint = asOptionalString(status.workflow_hint);
+  const workspace = asOptionalString(status.workspace);
+  const registeredRepositoryId = asOptionalString(
+    record.registered_repository_id,
+  );
+  const repositoryId = asOptionalString(record.repository_id);
+  const repositoryRegistration = asOptionalString(
+    record.repository_registration,
+  );
+  const sourceCommitSha = asOptionalString(record.source_commit_sha);
+  const sourcePath = asOptionalString(record.source_path);
+  return {
+    ciProviderId: asString(record.ci_provider_id),
+    createdAt: asString(record.created_at),
+    gatewayId: asString(record.gateway_id),
+    id: asString(record.id),
+    name: asString(record.name),
+    ...(registeredRepositoryId ? { registeredRepositoryId } : {}),
+    ...(repositoryId ? { repositoryId } : {}),
+    ...(repositoryRegistration ? { repositoryRegistration } : {}),
+    role: asString(record.role),
+    ...(sourceCommitSha ? { sourceCommitSha } : {}),
+    ...(sourcePath ? { sourcePath } : {}),
+    status: {
+      ...(exchangeEndpoint ? { exchangeEndpoint } : {}),
+      ...(workflowHint ? { workflowHint } : {}),
+      ...(workspace ? { workspace } : {}),
+    },
+    subject: toCiSubject(record.subject),
+    updatedAt: asString(record.updated_at),
+  };
+}
+
+function toCiTrustPage(value: unknown): CiTrustPage {
+  const record = asRecord(value);
+  return {
+    items: asArray(record.items).map(toCiTrust),
+    page: asNumber(record.page),
+    size: asNumber(record.size),
+    total: asNumber(record.total),
+  };
+}
+
+function toCiTrustOptions(value: unknown): CiTrustOptions {
+  const record = asRecord(value);
+  return {
+    allowedRoles: asArray(record.allowed_roles).filter(
+      (role): role is string => typeof role === "string" && role !== "",
+    ),
+    brokerAvailable: asBoolean(record.broker_available),
+    canManage: asBoolean(record.can_manage),
+    gatewayId: asString(record.gateway_id),
+    providers: asArray(record.providers).map((item) => {
+      const provider = asRecord(item);
+      const forge = toCiForge(provider.forge);
+      return {
+        ...(forge ? { forge } : {}),
+        id: asString(provider.id),
+        name: asString(provider.name),
+        ready: asBoolean(provider.ready),
+      };
+    }),
+    providersTotal: asNumber(record.providers_total),
+  };
+}
+
+function toCiTrustCreateBody(input: CiTrustCreateInput) {
+  return {
+    ci_provider_id: input.ciProviderId,
+    gateway_id: input.gatewayId,
+    ...(input.name ? { name: input.name } : {}),
+    role: input.role,
+    subject: input.subject,
+  };
+}
+
+/**
+ * Like `mapFailure`, and a `400` maps to `invalid` with the API reason, whose
+ * reason code the CI trust form presents (WEB-CIT-08).
+ */
+async function mapCiTrustFailure<T>(task: () => Promise<T>): Promise<T> {
+  try {
+    return await task();
+  } catch (error) {
+    if (error instanceof SDKAPIError && error.statusCode === 400) {
+      throw new GatewayOperationError("invalid", {
+        cause: error,
+        detail: error.reason,
+        operationId: error.operationId || undefined,
+      });
+    }
+    throw error;
+  }
+}
+
 export function createGatewayControlPlaneAdapter(
   apiFactory: GatewayApiFactory,
   policyTransportFactory?: PolicyTransportFactory,
@@ -623,6 +771,91 @@ export function createGatewayControlPlaneAdapter(
                 ),
               );
             });
+          },
+          // The CI trusts of one gateway (WEB-CIT-02): one server page,
+          // ordered by name (UIS-PERF-02).
+          async listCiTrusts(
+            gatewayId: string,
+            request: CiTrustListRequest,
+            context: GatewayInvocationContext,
+          ) {
+            return mapFailure(async () => {
+              const query = new URLSearchParams({
+                orderBy: "name asc",
+                page: String(request.page),
+                search: `gateway_id = '${escapeSearchLiteral(gatewayId)}'`,
+                size: String(request.size),
+              });
+              return toCiTrustPage(
+                await policyTransportFactory(context.correlationId).request(
+                  "GET",
+                  `/api/hypershell/ext/ci_trusts?${query.toString()}`,
+                  { signal: context.signal },
+                ),
+              );
+            });
+          },
+          async getCiTrustOptions(
+            gatewayId: string,
+            context: GatewayInvocationContext,
+          ) {
+            return mapFailure(async () => {
+              const query = new URLSearchParams({ gateway_id: gatewayId });
+              return toCiTrustOptions(
+                await policyTransportFactory(context.correlationId).request(
+                  "GET",
+                  `/api/hypershell/ext/ci_trusts/options?${query.toString()}`,
+                  { signal: context.signal },
+                ),
+              );
+            });
+          },
+          async createCiTrust(
+            input: CiTrustCreateInput,
+            context: GatewayInvocationContext,
+          ) {
+            return mapFailure(() =>
+              mapCiTrustFailure(async () =>
+                toCiTrust(
+                  await policyTransportFactory(context.correlationId).request(
+                    "POST",
+                    "/api/hypershell/ext/ci_trusts",
+                    {
+                      body: toCiTrustCreateBody(input),
+                      signal: context.signal,
+                    },
+                  ),
+                ),
+              ),
+            );
+          },
+          async deleteCiTrust(
+            ciTrustId: string,
+            context: GatewayInvocationContext,
+          ) {
+            return mapFailure(async () => {
+              await policyTransportFactory(context.correlationId).request(
+                "DELETE",
+                `/api/hypershell/ext/ci_trusts/${encodeURIComponent(ciTrustId)}`,
+                { signal: context.signal },
+              );
+            });
+          },
+          // The `Repository` fields of the source links of an imported
+          // resource (WEB-UIEX-10): one read by ID, mapped to only those
+          // fields. `403` and `404` become denied and not found, which the
+          // query does not retry.
+          async getRepositoryLinkContext(
+            repositoryId: string,
+            context: GatewayInvocationContext,
+          ): Promise<RepositoryLinkContext> {
+            return mapFailure(() =>
+              readRepositoryLinkContext(
+                policyTransportFactory(context.correlationId),
+                repositoryId,
+                context.signal,
+              ),
+            );
           },
           async getGatewayEffectivePolicies(
             gatewayId: string,

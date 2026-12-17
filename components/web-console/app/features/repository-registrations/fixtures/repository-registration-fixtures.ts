@@ -1,4 +1,7 @@
-import type { RepositoryRegistration } from "../../../application/repository-registrations/repository-registration-types";
+import type {
+  RepositoryImportedResources,
+  RepositoryRegistration,
+} from "../../../application/repository-registrations/repository-registration-types";
 
 /*
  * Story and test fixtures for the repository registrations area. Values are
@@ -15,8 +18,13 @@ export const pendingRepositoryRegistration: RepositoryRegistration = {
   forgeRepositoryId: "123456789",
   id: "r1",
   importAllowed: false,
+  importPath: "",
   importSource: "none",
+  importStatus: "",
   instanceUrl: "https://api.hyp0.infra.hypershell.app",
+  lastCheckedAt: "2026-12-01T09:31:12Z",
+  lastCheckMessage: "",
+  lastCheckReason: "Observed",
   name: "app",
   owners: [],
   pendingExpiresAt: "2026-12-15T09:30:00Z",
@@ -36,6 +44,7 @@ export const verifiedRepositoryRegistration: RepositoryRegistration = {
   id: "r2",
   importAllowed: true,
   importSource: "verified_commit",
+  lastCheckedAt: "2026-12-02T10:00:00Z",
   name: "payments",
   owners: ["srivera", "alovelace"],
   url: "https://github.com/acme/payments",
@@ -66,4 +75,86 @@ export function repositoryRegistrationFixtures(
       verificationState: state,
     };
   });
+}
+
+/** The impact of a registration that imported nothing (WEB-REPO-15). */
+export const noImportedResources: RepositoryImportedResources = {
+  counts: {},
+  gateways: [],
+  platformServiceAccounts: [],
+  registeredCiTrusts: 0,
+  sources: [],
+  total: 0,
+};
+
+/**
+ * The impact of a registration that imported resources (WEB-REPO-15): more
+ * gateways than the API names, so the modal shows how many are not named.
+ */
+export const someImportedResources: RepositoryImportedResources = {
+  counts: {
+    AgentRuntime: 2,
+    Gateway: 12,
+    PlatformServiceAccount: 1,
+    ProviderSpec: 3,
+  },
+  gateways: Array.from(
+    { length: 10 },
+    (_, index) => `payments-gw-${String(index + 1)}`,
+  ),
+  platformServiceAccounts: ["payments-ci"],
+  registeredCiTrusts: 0,
+  sources: [
+    ...Array.from({ length: 10 }, (_, index) => ({
+      kind: "Gateway" as const,
+      name: `payments-gw-${String(index + 1)}`,
+      sourceCommitSha: "4f2c9e1b7a3d5c6e8f9a0b1c2d3e4f5a6b7c8d9e",
+      sourcePath: `.hypershell/gateways/payments-gw-${String(index + 1)}.yaml`,
+    })),
+    {
+      kind: "PlatformServiceAccount" as const,
+      name: "payments-ci",
+      sourceCommitSha: "4f2c9e1b7a3d5c6e8f9a0b1c2d3e4f5a6b7c8d9e",
+      sourcePath: ".hypershell/platform/payments-ci-psa.yaml",
+    },
+  ],
+  total: 18,
+};
+
+/**
+ * Imported resources that no file of the repository declares (for example a
+ * remote base or a generator), so each name links to the import root
+ * (WEB-REPO-15.07, WEB-UIEX-10.02).
+ */
+export const importedResourcesWithoutSourceFile: RepositoryImportedResources = {
+  ...someImportedResources,
+  sources: someImportedResources.sources.map((source) => ({
+    ...source,
+    sourcePath: "",
+  })),
+};
+
+/**
+ * The reason of a refused delete of `payments`. The API gives the same text
+ * as the read-time `delete_refusal` and as the `409` reason (PLAT-DATA-46.08).
+ */
+export const repositoryInUseReason =
+  "payments is referenced by agent runtimes reviewer (ar-1) of gateway team-gw.";
+
+/** A registration whose delete the API refuses before confirm. */
+export const refusedImportedResources: RepositoryImportedResources = {
+  ...someImportedResources,
+  deleteRefusal: repositoryInUseReason,
+};
+
+/** The `Verified` registration `payments` with its delete impact. */
+export function deletableRepositoryRegistration(
+  importedResources: RepositoryImportedResources | undefined,
+  overrides: Partial<RepositoryRegistration> = {},
+): RepositoryRegistration {
+  return {
+    ...verifiedRepositoryRegistration,
+    ...(importedResources === undefined ? {} : { importedResources }),
+    ...overrides,
+  };
 }

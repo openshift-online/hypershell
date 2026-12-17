@@ -137,3 +137,29 @@ func TestLoadAuthRequiresSAR(t *testing.T) {
 		t.Fatal("expected error when auth enabled without SAR attributes")
 	}
 }
+
+// TestLoadSandboxGatewayLabel confirms the active-sandbox gateway label defaults to
+// the API server's gateway_namespace label and is overridable through
+// FD_SANDBOX_GATEWAY_LABEL (gateway-managed-cluster-attribution.spec.md GTW-ATTR-05).
+func TestLoadSandboxGatewayLabel(t *testing.T) {
+	t.Setenv("FD_PROM_URL", "https://prom.example")
+	t.Setenv("FD_PROMOTER_NAMESPACE", "ns")
+	t.Setenv("FD_AUTH_ENABLED", "false")
+
+	c, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if c.SandboxGatewayLabel != "gateway_namespace" {
+		t.Errorf("default SandboxGatewayLabel = %q, want gateway_namespace", c.SandboxGatewayLabel)
+	}
+
+	t.Setenv("FD_SANDBOX_GATEWAY_LABEL", "gw_ns")
+	c, err = Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if c.SandboxGatewayLabel != "gw_ns" {
+		t.Errorf("SandboxGatewayLabel override = %q, want gw_ns", c.SandboxGatewayLabel)
+	}
+}

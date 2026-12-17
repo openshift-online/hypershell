@@ -9,7 +9,9 @@ import {
   DropdownItem,
   DropdownList,
   EmptyState,
+  EmptyStateActions,
   EmptyStateBody,
+  EmptyStateFooter,
   EmptyStateVariant,
   Content,
   List,
@@ -46,7 +48,7 @@ import {
 } from "./gateway-mockup-support";
 import { HealthStatus } from "../common/health-status";
 
-export type GatewayListState = "loaded" | "empty" | "error";
+export type GatewayListState = "loaded" | "empty" | "error" | "error-retrying";
 
 export type GatewayBulkScenario =
   "none" | "selection" | "confirm" | "partial-failure";
@@ -229,22 +231,14 @@ function GatewayToolbar({
             style={{ width: "22rem" }}
           />
         </ToolbarItem>
-        {showBulkControls ? (
+        {showBulkControls && selectedCount > 0 ? (
           <ToolbarGroup>
             <ToolbarItem>
-              <Button
-                isDanger
-                isDisabled={selectedCount === 0}
-                variant="secondary"
-              >
-                Delete
-              </Button>
+              <Button isDanger variant="secondary">Delete</Button>
             </ToolbarItem>
-            {selectedCount > 0 ? (
-              <ToolbarItem>
-                <Button variant="link">Clear selection</Button>
-              </ToolbarItem>
-            ) : null}
+            <ToolbarItem>
+              <Button variant="link">Clear selection</Button>
+            </ToolbarItem>
           </ToolbarGroup>
         ) : null}
         <ToolbarItem>
@@ -311,14 +305,14 @@ function BulkDeleteConfirmModal({ names }: { names: string[] }) {
     >
       <ModalHeader
         labelId={titleId}
-        title={`Delete ${names.length} gateways?`}
+        title={`Permanently delete ${names.length} gateways?`}
         titleIconVariant="warning"
       />
       <ModalBody>
         <Content>
           Deleting a gateway removes it from the platform and starts
           asynchronous teardown of its workload, database, and routing. This
-          cannot be undone. The following gateways will be deleted:
+          can't be undone. The following gateways will be deleted:
         </Content>
         <List>
           {names.map((name) => (
@@ -327,9 +321,7 @@ function BulkDeleteConfirmModal({ names }: { names: string[] }) {
         </List>
       </ModalBody>
       <ModalFooter>
-        <Button isDanger variant="primary">
-          Delete {names.length} gateways
-        </Button>
+        <Button variant="danger">Delete</Button>
         <Button variant="link">Cancel</Button>
       </ModalFooter>
     </Modal>
@@ -419,7 +411,7 @@ function LoadedGatewayList({
         showOwnershipFilter
       />
       {bulk === "partial-failure" ? <BulkDeleteResultBanner /> : null}
-      <Table aria-label="OpenShell Gateways" variant="compact">
+      <Table aria-label="OpenShell gateways" variant="compact">
         <Thead>
           <Tr>
             <Th modifier="fitContent" screenReaderText="Row selection" />
@@ -480,7 +472,7 @@ function LoadedGatewayList({
               <Td dataLabel="Created">{gateway.created}</Td>
               {isPlatformAdmin ? (
                 <Td dataLabel="Created by">
-                  {gateway.createdBy ?? "Not available"}
+                  {gateway.createdBy ?? "Unknown"}
                 </Td>
               ) : null}
               <Td isActionCell modifier="fitContent">
@@ -518,16 +510,34 @@ function EmptyGatewayList() {
         variant={EmptyStateVariant.sm}
       >
         <EmptyStateBody>Provisioned gateways will appear here.</EmptyStateBody>
+        <EmptyStateFooter>
+          <EmptyStateActions>
+            <ProvisionGatewayButton />
+          </EmptyStateActions>
+        </EmptyStateFooter>
       </EmptyState>
     </>
   );
 }
 
-function ErrorGatewayList() {
+// A failed list load keeps the page header and the toolbar, so Provision
+// gateway stays available, and replaces only the table with a danger alert.
+// Retry loads the list again and is disabled while that load runs.
+function ErrorGatewayList({ isRetrying }: { isRetrying: boolean }) {
   return (
     <>
-      <Alert isInline title="Unable to load gateways" variant="danger">
-        The gateway list could not be loaded. Try refreshing the page.
+      <GatewayToolbar />
+      <Alert
+        actionLinks={
+          <AlertActionLink isDisabled={isRetrying} isLoading={isRetrying}>
+            Retry
+          </AlertActionLink>
+        }
+        isInline
+        title="Couldn't load gateways"
+        variant="danger"
+      >
+        The gateways couldn't be loaded. Try again.
       </Alert>
     </>
   );
@@ -557,7 +567,8 @@ export function GatewayListContent({
         />
       ) : null}
       {state === "empty" ? <EmptyGatewayList /> : null}
-      {state === "error" ? <ErrorGatewayList /> : null}
+      {state === "error" ? <ErrorGatewayList isRetrying={false} /> : null}
+      {state === "error-retrying" ? <ErrorGatewayList isRetrying /> : null}
     </>
   );
 }
@@ -577,32 +588,30 @@ export function GatewayListPageSurface({
 }) {
   return (
     <IntlProvider locale="en">
-      {state === "error" ? null : (
-        <PageSection
-          data-page-region="header"
-          hasBodyWrapper={false}
-          variant="default"
+      <PageSection
+        data-page-region="header"
+        hasBodyWrapper={false}
+        variant="default"
+      >
+        <Flex
+          alignItems={{ default: "alignItemsCenter" }}
+          justifyContent={{ default: "justifyContentSpaceBetween" }}
         >
-          <Flex
-            alignItems={{ default: "alignItemsCenter" }}
-            justifyContent={{ default: "justifyContentSpaceBetween" }}
-          >
-            <FlexItem>
-              <Content>
-                <Title headingLevel="h1" size="2xl">
-                  OpenShell Gateways
-                </Title>
-              </Content>
-            </FlexItem>
-            <FlexItem>
-              <ResourceRefreshButton
-                ariaLabel="Refresh gateways"
-                onRefresh={() => undefined}
-              />
-            </FlexItem>
-          </Flex>
-        </PageSection>
-      )}
+          <FlexItem>
+            <Content>
+              <Title headingLevel="h1" size="2xl">
+                OpenShell gateways
+              </Title>
+            </Content>
+          </FlexItem>
+          <FlexItem>
+            <ResourceRefreshButton
+              ariaLabel="Refresh gateways"
+              onRefresh={() => undefined}
+            />
+          </FlexItem>
+        </Flex>
+      </PageSection>
       <PageSection
         data-page-region="body"
         hasBodyWrapper={false}

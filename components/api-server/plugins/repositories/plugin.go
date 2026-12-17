@@ -29,6 +29,7 @@ func NewServiceLocator(env *environments.Env) ServiceLocator {
 	dao := NewRepositoryDao(sessionFactory)
 	var once sync.Once
 	var owners ownerChecker
+	remover := newEnvRemover(env)
 	return func() RepositoryService {
 		once.Do(func() {
 			resolver := ownerResolverOverride
@@ -37,7 +38,7 @@ func NewServiceLocator(env *environments.Env) ServiceLocator {
 			}
 			owners = directoryOwnerChecker{resolver: resolver, isAccount: accountUsernameLookupFrom(sessionFactory)}
 		})
-		return NewRepositoryServiceWithOwners(dao, events.Service(&env.Services), owners)
+		return newRepositoryService(dao, events.Service(&env.Services), owners, remover)
 	}
 }
 
@@ -126,6 +127,8 @@ func init() {
 		"registrant", "verification_state", "verification_reason",
 		"forge_repository_id", "forge_owner_id", "forge_full_name", "forge_default_branch",
 		"verified_at", "verified_commit_sha", "verification_requested_at",
+		"last_checked_at", "last_check_reason", "last_check_message",
+		"verification_request_answered_at",
 	); err != nil {
 		slog.Error("Could not register Repository searchable fields; every search and orderBy field will be refused", "error", err)
 	}
@@ -133,6 +136,7 @@ func init() {
 	db.RegisterMigration(migration())
 	db.RegisterMigration(verificationMigration())
 	db.RegisterMigration(pullRequestDisplayMigration())
+	db.RegisterMigration(lastCheckMigration())
 }
 
 // repositoryGRPCResources declares every RepositoryService method: the

@@ -4,7 +4,7 @@
 **Status:** Draft
 **Applies to:** `packages/gateway-management-ui` (gateway list, detail pages, connection guidance, application shell), `components/web-console` (host routes, BFF, composition root)
 **Parent:** `web-console/architecture.spec.md` -- console stack and trust boundaries
-**Related:** [Issue #976](https://github.com/openshift-online/hypershell/issues/976) - default-workspace UI feedback and opt-out; `web-console/gateway-access-management.spec.md` -- user access tab; `web-console/homepage.spec.md` -- attention continuity from homepage; `platform/openshell-gateway.spec.md` -- gateway provisioning states; `platform/openshell-gateway-service-accounts.spec.md` -- gateway service account lifecycle; `platform/platform-service-accounts.spec.md` (PLAT-PSA) and `web-console/platform-service-accounts.spec.md` (WEB-PSA) -- platform service accounts, the automation identities that span gateways; `platform/data-model.spec.md` (PLAT-DATA-36) -- gateway creator fields; `platform/default-workspace-membership-bootstrap.spec.md` -- default-workspace membership and visibility; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`
+**Related:** [Issue #976](https://github.com/openshift-online/hypershell/issues/976) - default-workspace UI feedback and opt-out; `web-console/gateway-access-management.spec.md` -- user access tab; `web-console/gateway-ci-trusts.spec.md` (WEB-CIT) -- CI trusts tab; `web-console/homepage.spec.md` -- attention continuity from homepage; `platform/openshell-gateway.spec.md` -- gateway provisioning states; `platform/openshell-gateway-service-accounts.spec.md` -- gateway service account lifecycle; `platform/platform-service-accounts.spec.md` (PLAT-PSA) and `web-console/platform-service-accounts.spec.md` (WEB-PSA) -- platform service accounts, the automation identities that span gateways; `platform/data-model.spec.md` (PLAT-DATA-36) -- gateway creator fields; `platform/default-workspace-membership-bootstrap.spec.md` -- default-workspace membership and visibility; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`
 **Design reference:** `specs/web-console/mockups/gateways/gateway-list.stories.tsx`, `specs/web-console/mockups/gateways/gateway-detail.stories.tsx` (design intent, not a contract)
 
 The platform service account changes (WEB-GLIS-02, WEB-GLIS-09, WEB-GLIS-12, WEB-GLIS-16, WEB-GLIS-28) are shown in this interactive mockup (design intent, not a contract). It shows whole pages; only the regions those requirements describe are part of this specification:
@@ -32,25 +32,32 @@ This redesign makes the gateway list easier to scan by rebalancing columns and p
 
 The web console SHALL add persistent primary navigation to the application shell using PatternFly `PageSidebar`, `PageSidebarBody`, and `Nav`. The hamburger `PageToggleButton` SHALL use PatternFly's managed sidebar behavior for narrow viewports. The masthead SHALL remain global and unchanged; page-level actions SHALL NOT move into the sidebar.
 
-The navigation SHALL show three primary destinations:
+The navigation SHALL always show these four primary destinations, in this order:
 
 1. **Overview**: `/` (homepage)
 2. **Gateways**: `/gateways` (gateway list)
 3. **Dashboard**: `/dashboard` (operational dashboard)
+4. **Documentation**: `/docs` (`user-documentation.spec.md`)
 
 Role-gated entries that other specifications define appear between Gateways and
 Dashboard, in this order: Platform service accounts (`platform-service-accounts.spec.md`,
 WEB-PSA-01), then Repositories (`repository-registrations.spec.md`, WEB-REPO-01).
+After the primary list, an **Administration** navigation group with the **Platform
+policies** entry appears only for a user who may administer platform policies
+(`platform-policy-admin.spec.md`, WEB-PADM-01). The navigation SHALL NOT show an entry
+for a destination that the console does not have. The pattern
+`patterns/application-shell.md` describes the whole shell.
 
-The active destination SHALL be marked with PatternFly's current navigation-item state. The active item SHALL be derived from the current route: gateway list, create, and detail routes SHALL be treated as the **Gateways** section; all dashboard routes SHALL be treated as the **Dashboard** section.
+The active destination SHALL be marked with PatternFly's current navigation-item state. The active item SHALL be derived from the current route: gateway list, create, and detail routes SHALL be treated as the **Gateways** section; all dashboard routes SHALL be treated as the **Dashboard** section; all docs routes SHALL be treated as the **Documentation** section.
 
 On narrow viewports, the console SHALL use PatternFly's managed sidebar toggle rather than removing navigation.
 
-#### Scenario: WEB-GLIS-01.01 -- Navigation shows three destinations
+#### Scenario: WEB-GLIS-01.01 -- Navigation shows the primary destinations
 
-- GIVEN an authenticated user opens the web console
+- GIVEN an authenticated user without a role-gated navigation entry opens the web console
 - WHEN the page renders
-- THEN the sidebar SHALL show Overview, Gateways, and Dashboard
+- THEN the sidebar SHALL show Overview, Gateways, Dashboard, and Documentation, in this order
+- AND it SHALL show no Platform service accounts entry, no Repositories entry, and no Administration group
 - AND the active route SHALL mark the corresponding navigation item as current
 
 #### Scenario: WEB-GLIS-01.02 -- Gateway routes mark Gateways as active
@@ -80,20 +87,25 @@ The gateway list table SHALL use this column order:
 
 1. **Gateway name**
 2. **Sandboxes** (active sandbox count)
-3. **Status**
-4. **Version**
-5. **Connect** (CLI connection command copy action)
-6. **Created** (timestamp)
-7. **Created by** (creator name from `created_by`)
-8. **Cluster type** (derived placement category)
-9. **Gateway endpoint** (copy action)
-10. **Actions** (row action menu)
+3. **Services** (exposed service count, WEB-GLIS-02.07)
+4. **Status**
+5. **Version**
+6. **Connect** (CLI connection command copy action)
+7. **Created** (creation date and time from `created_at`)
+8. **Created by** (creator name from `created_by`)
+9. **Cluster type** (derived placement category)
+10. **Gateway endpoint** (copy action)
+11. **Actions** (row action menu)
 
 The console SHALL remove the raw cluster name column. It SHALL keep the **Version** column because it is operationally important and not redundant with other columns.
 
 The **Sandboxes** column SHALL use each Gateway's `active_sandbox_count`. The definition SHALL be an active agent-sandbox pod in a Running or Pending phase. Terminated pods SHALL NOT count. Orphaned sandboxes (active sandbox resources in namespaces with no live Gateway) SHALL NOT be included in the count.
 
-The **Created by** column SHALL be visible only to authenticated users with the `platform:admin` role. It SHALL display the API `created_by` value and use the localized not-available fallback when `created_by` is absent. The value is a username for a human creator and the current PlatformServiceAccount name for a gateway that a PlatformServiceAccount created (`platform/data-model.spec.md`, PLAT-DATA-36). When the gateway carries `created_by_service_account_id`, the cell SHALL show the `created_by` name followed by the compact "Service account" marker of the access table (`web-console/gateway-access-management.spec.md`, WEB-ACC-02), as plain text. The marker SHALL be text that screen readers announce with the name. The console SHALL decide the marker only from `created_by_service_account_id`, never from the shape of the name. The gateway details page SHALL continue to show **Created by** to all users who can access that gateway (WEB-GLIS-09). Generic gateway-list search SHALL match the `created_by` value for platform admins.
+The **Created by** column SHALL be visible only to authenticated users with the `platform:admin` role. It SHALL display the API `created_by` value and use the localized **Unknown** value when `created_by` is absent. The value is a username for a human creator and the current PlatformServiceAccount name for a gateway that a PlatformServiceAccount created (`platform/data-model.spec.md`, PLAT-DATA-36). When the gateway carries `created_by_service_account_id`, the cell SHALL show the `created_by` name followed by the compact "Service account" marker of the access table (`web-console/gateway-access-management.spec.md`, WEB-ACC-02), as plain text. The marker SHALL be text that screen readers announce with the name. The console SHALL decide the marker only from `created_by_service_account_id`, never from the shape of the name. The gateway details page SHALL continue to show **Created by** to all users who can access that gateway (WEB-GLIS-09). Generic gateway-list search SHALL match the `created_by` value for platform admins.
+
+The **Created** column SHALL show the gateway's creation date and time from the API `created_at` value, in the user's locale and the browser's local time zone. The console SHALL format the value with the shared date-and-time formatter with seconds (WEB-I18N-01): the localized medium date, the localized time to the second, and the time zone. In the `en-US` locale in the `America/New_York` time zone the value reads, for example, `Dec 16, 2026, 11:35:25 PM EST`. The locale, not a hard-coded pattern string, SHALL decide the order of the parts, the separators, the 12-hour or 24-hour clock, and the time-zone name. The value includes seconds because teams create several gateways on the same day, often within the same minute, and the user must be able to tell which gateway is newest (`patterns/foundations/content-and-data.md`, keep precision appropriate to the user decision). The value SHALL be in a `<time>` element whose `dateTime` attribute holds the API `created_at` value unchanged, so the full timestamp stays machine-readable. When `created_at` is absent or does not parse as a date, the cell SHALL show the localized **Unknown** value with no `<time>` element (WEB-I18N-01). The gateway list and the gateway details page (WEB-GLIS-09) SHALL use one shared presentation for this value, so both pages show the same text for the same gateway. The value SHALL NOT be truncated or clipped. When the column is narrow, the value MAY wrap between the date and the time.
+
+Sorting by **Created** SHALL order the gateways on the server by the full `created_at` timestamp, through the list `orderBy` values `created_at asc` and `created_at desc`. Gateways with equal `created_at` values SHALL keep the stable secondary order by gateway identifier that the newest-first default uses, applied before pagination, in both directions (WEB-ARCH-02, WEB-API-01). The console SHALL NOT sort the rows by the displayed text. Gateways created on the same day therefore appear in the order of their creation times.
 
 Column widths SHALL be rebalanced so long values do not crowd out short values. The console SHALL keep pagination at the top and add a bottom pagination control for long lists.
 
@@ -101,7 +113,7 @@ Column widths SHALL be rebalanced so long values do not crowd out short values. 
 
 - GIVEN a platform admin opens the gateway list with several gateways
 - WHEN the table is inspected
-- THEN columns SHALL appear in the order: Gateway name, Sandboxes, Status, Version, Connect, Created, Created by, Cluster type, Gateway endpoint, Actions
+- THEN columns SHALL appear in the order: Gateway name, Sandboxes, Services, Status, Version, Connect, Created, Created by, Cluster type, Gateway endpoint, Actions
 - AND the raw cluster name column SHALL NOT be present
 
 #### Scenario: WEB-GLIS-02.02 -- Active sandboxes exclude orphaned pods
@@ -121,7 +133,7 @@ Column widths SHALL be rebalanced so long values do not crowd out short values. 
 - GIVEN a user with the `platform:admin` role opens the gateway list
 - WHEN the table renders
 - THEN the **Created by** column SHALL appear and display each gateway's `created_by` value
-- AND a gateway without `created_by` SHALL display the localized not-available fallback
+- AND a gateway without `created_by` SHALL display the localized **Unknown** value
 
 - GIVEN a user without the `platform:admin` role opens the gateway list
 - WHEN the table renders
@@ -141,6 +153,67 @@ Column widths SHALL be rebalanced so long values do not crowd out short values. 
 - WHEN the table renders
 - THEN the **Created by** cell of `research-gateway` SHALL show `fleet-bot` followed by a compact "Service account" label
 - AND the **Created by** cell of `gw-a` SHALL show `alice` with no label
+
+When no row on the current page grants service management or reports a
+service count, omit the Services column. This includes older API versions
+and deployments where no cluster has opted in. Keep the existing table
+order and accessible column headers. The Services tab requires the server
+capability even for a gateway owner.
+
+When the API omits a gateway's `exposed_service_count`, the **Services** cell
+SHALL show the localized **Not available** value. This is a named value with a
+recorded meaning under WEB-I18N-01 (`architecture.spec.md`): the API omits the
+count both when the inventory is unknown and when the caller cannot manage the
+gateway's services, so the console cannot tell missing data from a count
+hidden by authorization. It SHALL NOT show **Unknown**, which would claim the
+count is only missing. The **Sandboxes** cell keeps the **Unknown** value of
+OSG-SBX-05, because that count is never hidden by authorization. (Source:
+issue #1435, "What the user should be able to do", item 8, reconciled with the
+missing-value table in `patterns/foundations/content-and-data.md`.)
+
+#### Scenario: WEB-GLIS-02.07 -- Count services on each gateway
+
+- GIVEN a gateway list page with a service-management capability or a reported service count
+- WHEN a user loads or refreshes the page
+- THEN the **Services** cell SHALL show the server-computed `exposed_service_count` of each gateway (`platform/sandbox-service-exposure.spec.md`, OSG-SVCX-16): the unexpired public and sign-in-protected services from a fresh inventory, counting each service on a sandbox that has several
+- AND a gateway whose fresh inventory is empty, or whose exposure is disabled, SHALL show `0`
+- AND a gateway for which the API omits the count (unknown, stale, disconnected while enabled, unsupported, ineligible, or the caller cannot manage its services, including a platform administrator without a gateway role) SHALL show the localized **Not available** value, not `0`, **Unknown** or a bare hyphen
+- AND the console SHALL take every count from the gateway list response for that page and SHALL NOT request a service collection per row
+- AND the column SHALL be read-only, not sortable, placed immediately after **Sandboxes**, and kept in the same position in stacked rows on narrow screens
+- AND the count SHALL agree with the gateway's Services tab (WEB-GLIS-33) for the same inventory
+
+#### Scenario: WEB-GLIS-02.08 -- Created shows the local date and time to the second with the time zone
+
+- GIVEN the browser locale is `en-US` and the browser time zone is `America/New_York`
+- AND gateway `gw-a` has `created_at` `2026-12-17T04:35:25Z`
+- WHEN the gateway list renders
+- THEN the **Created** cell of `gw-a` SHALL show `Dec 16, 2026, 11:35:25 PM EST`
+- AND the cell SHALL contain a `<time>` element whose `dateTime` attribute is `2026-12-17T04:35:25Z`
+- AND the value SHALL be shown in full, not truncated
+
+#### Scenario: WEB-GLIS-02.09 -- Created follows the user's locale
+
+- GIVEN the browser locale is `de-DE` and the browser time zone is `Europe/Berlin`
+- AND gateway `gw-a` has `created_at` `2026-12-17T04:35:25Z`
+- WHEN the gateway list renders
+- THEN the **Created** cell of `gw-a` SHALL show `17. Dez. 2026, 5:35:25 MEZ`: the German medium date, the time on a 24-hour clock, and the German short name of the time zone, as the shared date-and-time formatter with seconds gives them for `de-DE`
+
+#### Scenario: WEB-GLIS-02.10 -- Missing or invalid creation time
+
+- GIVEN gateway `gw-a` has no `created_at` value and gateway `gw-b` has the `created_at` value `not-a-date`
+- WHEN the gateway list renders
+- THEN the **Created** cells of `gw-a` and `gw-b` SHALL show the localized **Unknown** value
+- AND neither cell SHALL contain a `<time>` element or the text `not-a-date`
+
+#### Scenario: WEB-GLIS-02.11 -- Created sort orders same-day gateways by time
+
+- GIVEN gateways `gw-early` with `created_at` `2026-12-16T09:00:00Z`, `gw-next` with `created_at` `2026-12-16T09:00:05Z`, and `gw-late` with `created_at` `2026-12-16T15:30:00Z`
+- WHEN the user sorts the **Created** column ascending
+- THEN the gateway list request SHALL send `orderBy` `created_at asc`
+- AND the rows SHALL appear in the order `gw-early`, `gw-next`, `gw-late`
+- WHEN the user sorts the **Created** column descending
+- THEN the gateway list request SHALL send `orderBy` `created_at desc`
+- AND the rows SHALL appear in the order `gw-late`, `gw-next`, `gw-early`
 
 ---
 
@@ -227,7 +300,18 @@ The two actions SHALL be separated in the column order so users do not see two i
 
 The gateway list SHALL store search, sort column, sort direction, page, and page size in the URL using query parameters. The URL SHALL be the source of truth when a user loads, reloads, bookmarks, or shares the view. Query parameters SHALL be removed when they match the default state so common URLs stay readable.
 
-The console SHALL apply these defaults when an unknown or invalid parameter is present:
+The gateway list SHALL read and write these parameters through the shared URL-state module (`architecture.spec.md`, WEB-DATA-05):
+
+| Parameter | Accepted values | Default |
+| --- | --- | --- |
+| `q` | Text of at most 32 characters | Empty |
+| `owner` | `mine` (the "Show only my gateways" filter, WEB-UIEX-07) | All accessible gateways |
+| `sort` | `name`, `activeSandboxes`, `status`, `version` (WEB-VER-01), `cluster`, `endpoint`, `created`, and `owner` (Created by, WEB-ARCH-02; the Created by column shows only for a platform admin) | `created` |
+| `direction` | `asc`, `desc` | `desc` |
+| `page` | Integer from 1 to 999999999 | `1` |
+| `size` | `10`, `20`, `50`, `100` | `20` |
+
+The search input SHALL accept at most 32 characters. The gateway list request repeats the escaped search in one `ilike` clause for each searched field, so this limit keeps the request URL for a search of escaped or multi-byte characters shorter than 2 KiB (`standards/ui/trust-performance.spec.md` UIS-PERF-02 rule 1). The console SHALL apply the default when a parameter is missing, unknown, malformed, or longer than its maximum. The defaults are:
 
 - **Sort**: Created
 - **Direction**: descending (newest first)
@@ -255,6 +339,14 @@ The console SHALL use the dashboard-style subtle **Last refreshed** indicator ra
 - WHEN the page renders
 - THEN the console SHALL apply the default sort (Created descending) and page (1)
 
+#### Scenario: WEB-GLIS-06.04 -- An over-long search falls back to no search
+
+- GIVEN a shared link to `/gateways` with a `q` of 3000 characters
+- WHEN the page renders
+- THEN the console SHALL request the gateway list with no search and show an empty search input
+- AND a `q` of 32 characters SHALL be kept
+- AND the gateway list request for a `q` of 32 escaped or multi-byte characters SHALL have a URL shorter than 2 KiB
+
 ---
 
 ### Requirement: WEB-GLIS-07 -- Gateway Detail Page and Tab Structure
@@ -263,8 +355,11 @@ The gateway detail page SHALL show these tabs in order:
 
 1. **Details** (default)
 2. **Connection**
-3. **User access**
-4. **Gateway service accounts** (WEB-GLIS-28)
+3. **Services** (WEB-GLIS-33; only when the gateway is `managed` and the caller can manage its services)
+4. **User access**
+5. **Gateway service accounts** (WEB-GLIS-28)
+6. **Policies** (WEB-GLIS-26)
+7. **CI trusts** (`web-console/gateway-ci-trusts.spec.md`, WEB-CIT-01)
 
 The **Details** tab SHALL be the first and default tab. Tab navigation SHALL use the existing `?tab=` URL routing. The tab bar and tab content SHALL use white backgrounds. The console SHALL remove the divider between the page header and tabs, using white space to separate the regions and reduce horizontal gray lines.
 
@@ -340,7 +435,7 @@ The **Details** tab SHALL show an **Overview** card as the primary landing card.
 - **Active sandboxes**
 - **Cluster type**
 - **Version**
-- **Created** (timestamp)
+- **Created** (creation date and time from `created_at`, with the same format, time zone, `<time>` element, and **Unknown** value as the gateway list **Created** column in WEB-GLIS-02)
 - **Created by** (creator name from `created_by`; with the "Service account" marker when `created_by_service_account_id` is present, as in WEB-GLIS-02)
 - **Gateway endpoint** (copy control)
 
@@ -372,7 +467,15 @@ The card SHALL use PatternFly vertical description lists, with the label above t
 - GIVEN the platform service account `fleet-bot` created gw-1, so gw-1 has `created_by` `fleet-bot` and a `created_by_service_account_id`
 - WHEN any user who can access gw-1 opens the Details tab
 - THEN **Created by** SHALL show `fleet-bot` followed by a compact "Service account" label
-- AND when `created_by` is absent, **Created by** SHALL show the localized not-available fallback with no label
+- AND when `created_by` is absent, **Created by** SHALL show the localized **Unknown** value with no label
+
+#### Scenario: WEB-GLIS-09.05 -- Created shows the same date, time, and time zone as the gateway list
+
+- GIVEN the browser locale is `en-US` and the browser time zone is `America/New_York`
+- AND gw-1 has `created_at` `2026-12-17T04:35:25Z`
+- WHEN a user opens the Details tab of gw-1
+- THEN **Created** SHALL show `Dec 16, 2026, 11:35:25 PM EST`, the same text as the **Created** cell of gw-1 in the gateway list
+- AND the value SHALL be in a `<time>` element whose `dateTime` attribute is `2026-12-17T04:35:25Z`
 
 ---
 
@@ -435,6 +538,8 @@ Each command SHALL use the approved multiline `CommandBlock` with its own copy a
 
 Commands SHALL be read-only. The console SHALL regenerate the displayed command from the control values so the copy button and manual text selection both copy exactly what is shown. The console SHALL link the final step to **OpenShell connection documentation**. It SHALL add **Copy all setup commands** for experienced users who want the full sequence at once.
 
+**Copy all setup commands** SHALL keep its existing button and SHALL report its copy result as `command-steps` and `command-output` define. When the clipboard write succeeds, the button SHALL show visible success feedback that clears by itself. When the clipboard write is refused, or the browser offers no clipboard API, the button SHALL show the copy failure state (danger treatment and failure text) until the next attempt, and SHALL NOT show success feedback. A polite live region SHALL announce the success, and the failure with an instruction to copy each command manually or try again. The step command blocks SHALL stay visible so that the user can copy each command manually. Source: the `command-steps` required states ("Copy failure, including clipboard unavailable, as `command-output` defines"), the `command-output` accessibility rule "Announce copy success or failure", and the established failure handling of this action in `gateway-connection-steps.tsx` (spec review of #1358, resolved gap).
+
 The console SHALL keep Claude as the single example for this iteration.
 
 #### Scenario: WEB-GLIS-11.01 -- Connection tab shows seven setup steps
@@ -463,6 +568,21 @@ The console SHALL keep Claude as the single example for this iteration.
 - GIVEN the user activates **Copy all setup commands**
 - WHEN the copy action completes
 - THEN all seven commands SHALL be copied in sequence
+
+#### Scenario: WEB-GLIS-11.06 -- Copy all setup commands announces success
+
+- GIVEN the Connection tab of a running gateway
+- WHEN the user activates **Copy all setup commands** and the clipboard write succeeds
+- THEN the button SHALL show success feedback that clears by itself
+- AND a polite live region SHALL announce the success
+
+#### Scenario: WEB-GLIS-11.07 -- Copy all setup commands reports a failed or unavailable clipboard
+
+- GIVEN the Connection tab of a running gateway, and a clipboard write that is refused or a browser with no clipboard API
+- WHEN the user activates **Copy all setup commands**
+- THEN the button SHALL show the copy failure state and SHALL NOT show success feedback
+- AND a polite live region SHALL announce the failure and tell the user to copy each command manually or try again
+- AND every step command block SHALL stay available for a manual copy
 
 #### Scenario: WEB-GLIS-11.05 -- User-facing explanations are clear
 
@@ -581,7 +701,7 @@ User access is a HyperShell management-plane operation backed by RoleBindings an
 
 The **User access** tab SHALL keep search, role filtering, workspace filtering, sorting, and pagination server-side. The console SHALL add bottom pagination to the table. Refreshing SHALL only refresh the active User access query, not other tabs.
 
-The console SHALL show a workspace filter only when the gateway has more than one workspace. Filtering by a workspace SHALL include gateway roles with gateway-wide access, such as owners and gateway admins, as well as user rows attached to that workspace.
+The console SHALL show a workspace filter only when the gateway has more than one workspace, or when `access-workspace` (WEB-GLIS-34) selects a workspace, so an active filter always has a visible control (`gateway-access-management.spec.md`, WEB-ACC-03). Filtering by a workspace SHALL include gateway roles with gateway-wide access, such as owners and gateway admins, as well as user rows attached to that workspace.
 
 #### Scenario: WEB-GLIS-15.01 -- User access available during provisioning
 
@@ -717,7 +837,7 @@ The console SHALL add a **Workspaces** column after **OpenShell role**. For an `
 
 When the service-account list reports `workspace_visibility.status` `unavailable` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-08.03), the table SHALL still render every row. `openshell-user` rows SHALL show **Unavailable** in the **Workspaces** column, and `openshell-admin` rows SHALL still show **All workspaces**. An inline warning titled **Workspace memberships can't be shown right now** SHALL appear above the table with a **Retry** action. Its body SHALL be the server's `workspace_visibility.message`, or the localized fallback **The list is accurate, but the Workspaces column can't be filled in. Try again in a moment.** when the server gives none. This is the same treatment the User access tab uses (WEB-ACC-02). This state has no approved mockup.
 
-An `openshell-user` row whose service-account representation carries `default_workspace` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-04) SHALL show the membership state under its workspaces in the **Workspaces** column, with the same status treatment and text as the User access tab (WEB-ACC-05): **Adding to the default workspace...** while `pending`, **Added to the default workspace** when `ready`, and **Not added to the default workspace** when `failed`, followed by the server's reason (or the localized fallback) and **HyperShell retries automatically.** The state comes from the database, so it SHALL also show when the column reads **Unavailable**. A row without `default_workspace` SHALL show no membership state. While any row on the page is `pending`, the table SHALL refresh the page at the same interval it uses for transitional statuses, and it SHALL stop when no row is `pending` or transitional. This state has no approved mockup.
+An `openshell-user` row whose service-account representation carries `default_workspace` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-04) SHALL show the membership state under its workspaces in the **Workspaces** column, with the same status treatment and text as the User access tab (WEB-ACC-05): **Adding to the default workspace** while `pending`, **Added to the default workspace** when `ready`, and **Not added to the default workspace** when `failed`, followed by the server's reason (or the localized fallback) and **HyperShell retries automatically.** The state comes from the database, so it SHALL also show when the column reads **Unavailable**. A row without `default_workspace` SHALL show no membership state. While any row on the page is `pending`, the table SHALL refresh the page at the same interval it uses for transitional statuses, and it SHALL stop when no row is `pending` or transitional. This state has no approved mockup.
 
 The console SHALL add a **Setup** column between **Service account name** and **OpenShell role**. Each row SHALL use a code icon that opens that account's setup instructions. The icon SHALL have a tooltip and screen-reader label such as **Open setup instructions for ci-pipeline**.
 
@@ -773,7 +893,7 @@ The console SHALL add a **Setup** column between **Service account name** and **
 
 - GIVEN the service-account list contains `openshell-user` rows whose `default_workspace` is `pending`, `failed` with a message, and absent
 - WHEN the Gateway service accounts table renders
-- THEN the pending row SHALL show **Adding to the default workspace...**
+- THEN the pending row SHALL show **Adding to the default workspace**
 - AND the failed row SHALL show **Not added to the default workspace** and the server's message followed by **HyperShell retries automatically.**
 - AND the row without `default_workspace` SHALL show no membership state
 - AND the table SHALL refresh while a row is `pending` and stop when none is
@@ -796,9 +916,9 @@ HyperShell adds a created `openshell-user` account to the default workspace afte
 
 | State | Result text |
 |-------|-------------|
-| `pending` | **Service account created. Adding it to the default workspace...** and the shared-workspace note |
+| `pending` | **Service account created. Adding it to the default workspace** and the shared-workspace note |
 | `ready` | **Service account created. It can now use the default workspace.** and the shared-workspace note |
-| `failed` | **Service account created. HyperShell could not add it to the default workspace yet. Reason: {reason}. HyperShell retries automatically.** The reason is the server's `default_workspace.message`, or the localized fallback |
+| `failed` | **Service account created. HyperShell couldn't add it to the default workspace yet. Reason: {reason}. HyperShell retries automatically.** The reason is the server's `default_workspace.message`, or the localized fallback |
 | Opted out at creation | **Service account created without default-workspace access.** |
 | Absent (not tracked) | **HyperShell does not track default-workspace access for this service account.** and the advanced-command note |
 
@@ -810,7 +930,9 @@ A failed creation SHALL show the existing localized operation error and SHALL NO
 
 The console SHALL collapse **Request an access token** by default because it is an optional automation step. It SHALL explain that the JWT is a short-lived credential used by automation while the client secret remains protected in the caller's secret manager.
 
-For an existing service account, the console SHALL show setup instructions without the one-time client secret. It SHALL show the secret only in the setup modal that appears immediately after account creation. The console SHALL remove the **I saved the client secret** acknowledgement checkbox. It SHALL replace **Finish setup** with **Close**. The modal only presents setup information; it does not verify that the user saved the secret.
+For an existing service account, the console SHALL show setup instructions without the one-time client secret. It SHALL show the secret only in the setup modal that appears immediately after account creation. The setup modal for an existing service account SHALL NOT show the **I saved the client secret** acknowledgement checkbox, and its primary action SHALL be **Close**, not **Finish setup**. That modal only presents setup information; it does not verify that the user saved the secret.
+
+The setup modal that appears immediately after account creation hands over the client secret once and SHALL follow `patterns/one-time-secret.md` and the setup view rules of `platform/openshell-gateway-service-accounts.spec.md`: an acknowledgement checkbox that the user saved the client secret, a **Finish setup** action that is enabled only after that acknowledgement, and one leave confirmation that guards closing the modal, a tab change, an in-app route change, and browser navigation while the secret is unacknowledged.
 
 #### Scenario: WEB-GLIS-19.01 -- Setup modal shows three sections
 
@@ -849,7 +971,7 @@ For an existing service account, the console SHALL show setup instructions witho
 
 #### Scenario: WEB-GLIS-19.06 -- Modal uses Close instead of Finish setup
 
-- GIVEN the setup modal renders
+- GIVEN the setup modal renders for an existing service account
 - WHEN the user inspects the actions
 - THEN the primary action SHALL be **Close**, not **Finish setup**
 - AND no acknowledgement checkbox SHALL be present
@@ -872,7 +994,7 @@ For an existing service account, the console SHALL show setup instructions witho
 - GIVEN a user creates an `openshell-user` service account with **Automatically add this service account to the default workspace** checked
 - AND creation answers with `default_workspace.status` `pending`
 - WHEN the setup modal opens
-- THEN it SHALL state **Service account created. Adding it to the default workspace...**
+- THEN it SHALL state **Service account created. Adding it to the default workspace**
 - AND it SHALL NOT say that the account can use the default workspace
 - AND it SHALL read the account every 3 seconds
 - AND when a read returns `ready` it SHALL state **Service account created. It can now use the default workspace.** and stop reading
@@ -882,25 +1004,33 @@ For an existing service account, the console SHALL show setup instructions witho
 
 - GIVEN a created `openshell-user` service account whose `default_workspace` is `failed` with the message `OpenShell is not reachable.`
 - WHEN the setup modal shows the default-workspace result
-- THEN it SHALL state **Service account created. HyperShell could not add it to the default workspace yet. Reason: OpenShell is not reachable. HyperShell retries automatically.**
+- THEN it SHALL state **Service account created. HyperShell couldn't add it to the default workspace yet. Reason: OpenShell is not reachable. HyperShell retries automatically.**
 - AND it SHALL NOT read the account again
+
+#### Scenario: WEB-GLIS-19.13 -- Fresh creation guards the unacknowledged secret
+
+- GIVEN the setup modal is open immediately after creating a service account, and the user has not acknowledged saving the client secret
+- WHEN the user tries to close the modal, change the gateway detail tab, or follow an in-app link
+- THEN the leave confirmation SHALL explain that the secret can't be shown again and that replacement is the only recovery path
+- AND the leave confirmation SHALL use the destructive-action pattern with a warning icon beside the title and a `danger` **Leave setup** button
+- AND when the user tries to reload or leave the page, the same guard SHALL make the browser ask for confirmation
+- AND **Finish setup** SHALL stay disabled until the user checks the acknowledgement
 
 ---
 
 ### Requirement: WEB-GLIS-20 -- Dialog Treatments
 
-The console SHALL use a danger confirmation button and a warning icon for destructive, irreversible actions. It SHALL NOT show a warning icon for reversible actions. A reversible action SHALL use the confirmation button treatment that its item below states: the danger treatment only where the item says so, and a primary button without the danger treatment otherwise.
+The console SHALL confirm a destructive action with the destructive-action pattern (`patterns/destructive-action.md`): a warning icon beside the modal title, given by the shared `AlertModalHeader` with its warning variant, and a confirming button with the PatternFly `danger` variant. A destructive action deletes something, or removes access or credentials at once. Cancel SHALL be a link button and SHALL NOT use the danger treatment.
 
-**Destructive, irreversible actions** (danger styling + warning icon):
+**Destructive actions** (warning icon beside the title, `danger` confirming button):
 
-- **Delete gateway**: danger button, warning icon beside modal title
-- **Revoke service account**: danger button, warning icon in title
-- **Delete service account**: danger button, warning icon in title
+- **Delete gateway**
+- **Revoke service account** (a gateway service account)
+- **Delete service account** (a gateway service account)
+- **Remove access** (user access, for a person or a platform service account). The subject loses access to the gateway at once (`web-console/gateway-access-management.spec.md`, WEB-ACC-06)
+- **Leave setup** without saving a new service account's one-time client secret (`WEB-GLIS-19.13`)
 
-**Reversible actions** (no warning icon; each item states its button treatment):
-
-- **Remove access** (user access, for a person or a platform service account): primary button with the danger treatment, no warning icon. Access can be granted again, so the dialog does not use the irreversible-action warning icon; the danger treatment marks that the subject loses access at once (`web-console/gateway-access-management.spec.md`, WEB-ACC-06)
-- **Change your own gateway role**: primary button without the danger treatment, no warning icon (consequential but reversible by another owner)
+**Change your own gateway role** SHALL use a confirming button with the ordinary PatternFly `primary` variant and no warning icon. The change may reduce the caller's own access at once, but it deletes nothing and another owner can reverse it (WEB-ACC-05).
 
 The console SHALL block changing or removing the final owner before a confirmation modal is needed, with an explanatory disabled state. The **Edit service account** modal SHALL remove the distracting client-credential note, shorten the role-change alert, and add spacing between the alert and description field.
 
@@ -925,18 +1055,19 @@ The console SHALL block changing or removing the final owner before a confirmati
 - THEN the confirm button SHALL use danger styling
 - AND a warning icon SHALL appear in the title
 
-#### Scenario: WEB-GLIS-20.04 -- Remove access uses the danger treatment without a warning icon
+#### Scenario: WEB-GLIS-20.04 -- Remove access uses danger styling and a warning icon
 
 - GIVEN a user opens the **Remove access** dialog for a person or a platform service account
 - WHEN the modal renders
-- THEN the confirm button SHALL be a primary button with the danger treatment
-- AND no warning icon SHALL appear
+- THEN the confirm button SHALL use the `danger` variant
+- AND a warning icon SHALL appear beside the modal title
 
-#### Scenario: WEB-GLIS-20.05 -- Change your own gateway role uses primary styling
+#### Scenario: WEB-GLIS-20.05 -- Change your own gateway role uses a primary button without a warning icon
 
 - GIVEN an owner changes their own gateway role and a confirmation modal appears
 - WHEN the modal renders
-- THEN the confirm button SHALL use primary styling without the danger treatment
+- THEN the confirm button SHALL use the ordinary `primary` variant
+- AND the confirm button SHALL NOT use the `danger` variant
 - AND no warning icon SHALL appear
 
 #### Scenario: WEB-GLIS-20.06 -- Final owner controls are disabled
@@ -950,13 +1081,15 @@ The console SHALL block changing or removing the final owner before a confirmati
 
 ### Requirement: WEB-GLIS-21 -- Tab Loading and Refresh
 
-Tab panels SHALL mount on entry and unmount on exit. **User access** and **Gateway service accounts** SHALL fetch only while their tab is active. Each list query SHALL have a 5-second stale time. Returning to a tab SHALL show cached data and refetch automatically only if the cache is stale.
+Tab panels SHALL mount on entry and unmount on exit. **Services**, **User access**, **Gateway service accounts**, and **CI trusts** SHALL fetch only while their tab is active. Each list query SHALL have a 5-second stale time. Returning to a tab SHALL show cached data and refetch automatically only if the cache is stale.
 
 Each tab's refresh button SHALL scope its refresh to that tab's query:
 
 - **Details** and **Connection**: Gateway details
+- **Services**: the gateway's service inventory (WEB-GLIS-33)
 - **User access**: access list
 - **Gateway service accounts**: gateway service account list
+- **CI trusts**: CI trust list and CI trust options (WEB-CIT-01)
 
 The console SHALL keep the user informed with the dashboard-style last-refreshed treatment where the page already supports it.
 
@@ -1079,17 +1212,23 @@ The gateway management UI package SHALL include unit/component tests (running th
 - Provisioning timeline visibility rules
 - Overview card field rendering and optional fields
 - Connection tab accordion, customizable commands, and copy-all action
+- The shared command block of WEB-GLIS-29: copy success, copy failure, clipboard unavailable, and preserved command text and highlighting; and its use by the workspace access command, the service-account setup commands, and the Policies tab fitting command
 - User access tab availability during provisioning, filter and action separation, and workspace command modal
 - Gateway service accounts tab availability during provisioning, expandable rows, and setup modal
 - The Gateway service accounts naming of WEB-GLIS-28 in the tab label, heading, create action and dialog, intro link, and state messages
 - The "Service account" marker on **Created by** in the gateway list and the Overview card, and its absence for a human creator
 - Attention alerts and role-aware sandbox links
 - Gateway service account **Workspaces** column rendering and the default-workspace opt-out checkbox
-- Dialog treatments (danger vs. primary styling)
+- Dialog treatments (WEB-GLIS-20): the warning icon and `danger` confirming button of each destructive action, including Leave setup, and the `primary` button without a warning icon of Change your own gateway role
+- The bulk Delete action shown only while a gateway is selected (WEB-UIEX-08)
+- The gateway list and gateway detail URL state (WEB-GLIS-06, WEB-GLIS-34): defaults, invalid and over-long values, prefixes, and history entries
+- Gateway list and detail load states (WEB-GLIS-30): loading, recoverable error, Retry, retry in progress, retry success, retry failure, denied, not found, and the detail back link
+- Initial-empty and filtered-empty table states with the permission-dependent empty-state actions (WEB-GLIS-31)
+- The gateway delete result toast and its asynchronous-teardown body (WEB-GLIS-32)
 - Tab loading, refresh scoping, and stale cache behavior
 - Probe emission (one started + one terminal per operation)
 
-The production API adapter SHALL have contract tests mapping the gateway endpoints and their error codes to domain types. Storybook/fixtures SHALL include gateway list and detail examples with all states (provisioning, running, degraded, attention), and a gateway created by a platform service account in both the gateway list and the Details tab.
+The production API adapter SHALL have contract tests mapping the gateway endpoints and their error codes to domain types. Storybook/fixtures SHALL include gateway list and detail examples with all states (provisioning, running, degraded, attention), and a gateway created by a platform service account in both the gateway list and the Details tab. The production Storybook stories SHALL also cover every page-level state (`patterns/foundations/state-coverage.md`): for the gateway list, Loading, Recoverable error, Denied (WEB-GLIS-30), and Empty (WEB-GLIS-31); for the gateway detail, Loading, Recoverable error, Denied, and Not found (WEB-GLIS-30).
 
 The production pages SHALL keep their established icon choices, descriptions, card hierarchy, spacing, responsive stacking, and PatternFly dark-mode chart text treatment. Changing them is a spec change.
 
@@ -1117,16 +1256,15 @@ The production pages SHALL keep their established icon choices, descriptions, ca
 #### Scenario: WEB-GLIS-25.04 -- CI exercises dialog treatments
 
 - WHEN the UI test suite runs
-- THEN it SHALL assert that Delete gateway, Revoke service account, and Delete service account use danger styling with warning icons
-- AND Remove access uses a primary button with the danger treatment and no warning icon
-- AND Change your own gateway role uses primary styling without a warning icon
+- THEN it SHALL assert that Delete gateway, Revoke service account, Delete service account, and Remove access use a `danger` confirming button with a warning icon
+- AND Change your own gateway role uses a `primary` confirming button without a warning icon
 
 ---
 
 ### Requirement: WEB-GLIS-26 -- Read-Only Policies Tab
 
-The gateway detail page SHALL add a fifth tab, **Policies**, after the tabs defined in
-WEB-GLIS-07, readable at every access level (owner, admin, viewer). It SHALL be
+The gateway detail page SHALL add a **Policies** tab, after **Gateway service accounts**
+in the tab order defined in WEB-GLIS-07, readable at every access level (owner, admin, viewer). It SHALL be
 read-only: a gateway user never authors, edits, or changes the mode of a policy
 (policy authoring lives in the admin console, WEB-PADM). The tab SHALL read `GET
 /gateways/{id}/effective_policies` (PLAT-PGP-19) and SHALL present, from that response:
@@ -1137,7 +1275,7 @@ read-only: a gateway user never authors, edits, or changes the mode of a policy
 - **Additional rules**: policies the renderer cannot summarize, shown with their
   `userMessage` and Cedar source;
 - a copyable `openshell sandbox create` command that fits the limits (using the fleet
-  defaults, not hard-coded values);
+  defaults, not hard-coded values), shown in the shared command block (WEB-GLIS-29);
 - a policy list with a detail drawer (message, documentation link, rendered rules, and
   why the policy is enforced or audit-only);
 - **audit findings** for this gateway, with a "My operations / All operations" filter
@@ -1230,7 +1368,7 @@ The tab intro SHALL say that gateway service accounts are for automation on this
 #### Scenario: WEB-GLIS-28.01 -- Tab, heading, and create action use the gateway service account name
 
 - GIVEN a gateway owner opens a running gateway
-- WHEN the gateway detail tabs render and the owner opens the fourth tab
+- WHEN the gateway detail tabs render and the owner opens the Gateway service accounts tab
 - THEN the tab label and heading SHALL read **Gateway service accounts**
 - AND the create action and the create dialog title SHALL read **Create gateway service account**
 
@@ -1254,6 +1392,448 @@ The tab intro SHALL say that gateway service accounts are for automation on this
 - GIVEN a bookmark to `/gateways/gw-1?tab=service-accounts`
 - WHEN the user opens it
 - THEN the Gateway service accounts tab SHALL be selected
+
+---
+
+### Requirement: WEB-GLIS-29 -- Copyable Commands Use the Shared Command Block
+
+Every copyable command that the gateway management UI package shows SHALL use the package's shared `CommandBlock` (`patterns/command-output.md`). This covers the gateway connection command modal (WEB-GLIS-05), each Connection tab step (WEB-GLIS-11), the user workspace command (WEB-GLIS-16, WEB-ACC-02), the gateway service account setup commands (WEB-GLIS-19), and the Policies tab fitting sandbox command (WEB-GLIS-26). The package SHALL NOT define a second command component, and SHALL NOT show a command in PatternFly `ClipboardCopy`. Host surfaces that reuse `CommandBlock`, such as the docs pages and the platform service account dialogs, get the same behavior.
+
+`CommandBlock` SHALL follow the `command-output` state contract:
+
+- It SHALL show the command with shell syntax highlighting. Until the highlighting is ready, it SHALL show the same command as plain text. Both forms SHALL contain the same characters and line breaks.
+- Its highlighting colors SHALL be PatternFly palette tokens (`--pf-t--color--*`), with one light-theme and one dark-theme token for each highlighter color, each chosen to meet AA contrast on the code block background of its theme. The stylesheet SHALL contain no hex color (RD-013).
+- Its copy action SHALL copy exactly the command that is shown, with any edited value slots resolved.
+- **Copy success:** the copy action SHALL show visible success feedback, and a polite live region SHALL announce it. The feedback SHALL clear by itself.
+- **Copy failure:** when the clipboard write fails, an inline danger alert SHALL appear below the command and a live region SHALL announce it. The alert SHALL say that the copy failed and tell the user to select and copy the command manually or to try again. The command SHALL stay visible and selectable. The alert SHALL stay until the next copy attempt. A copy that does not succeed SHALL NOT show success feedback.
+- **Clipboard unavailable:** when the browser offers no clipboard API, a copy attempt SHALL show the copy failure state. There is no separate visible state.
+
+The copy action's accessible name SHALL name what it copies and the object it applies to:
+
+| Command | Accessible name names |
+|---------|-----------------------|
+| Gateway connection command | The gateway (WEB-GLIS-05) |
+| Connection tab step command | The step |
+| User workspace command | The workspace access command |
+| Service-account setup command | The command it copies (workspace access, OpenShell setup, or access token exchange) |
+| Policies tab fitting sandbox command | The fitting sandbox command and the gateway |
+
+When a command cannot be built, for example a setup command whose connection values are missing, the surface SHALL keep its existing warning alert in place of the command block and SHALL NOT show an incomplete command.
+
+Copyable values that are not commands, such as the gateway endpoint (WEB-GLIS-05), a client ID, or a principal subject, are identifier copy, not command output, and MAY keep their existing copy controls. A read-only PatternFly `ClipboardCopy` used for such a value SHALL have a localized accessible name for its copy control and for its text that names the value and, when the same view can show that value for more than one object, the object it belongs to.
+
+#### Scenario: WEB-GLIS-29.01 -- Copy success is shown and announced
+
+- GIVEN the connection command modal for `payments-gateway` is open
+- WHEN the user activates the copy action and the clipboard write succeeds
+- THEN the clipboard SHALL hold exactly the shown command
+- AND the copy action SHALL show success feedback
+- AND a polite live region SHALL announce the success
+
+#### Scenario: WEB-GLIS-29.02 -- Copy failure stays visible until the next attempt
+
+- GIVEN a command block whose clipboard write is refused
+- WHEN the user activates the copy action
+- THEN an inline danger alert SHALL say that the copy failed and tell the user to copy the command manually or try again
+- AND a live region SHALL announce the failure
+- AND the copy action SHALL NOT show success feedback
+- AND the command SHALL stay visible and selectable
+- AND when a later copy attempt succeeds, the alert SHALL be removed
+
+#### Scenario: WEB-GLIS-29.03 -- Clipboard unavailable shows the copy failure state
+
+- GIVEN a browser context with no clipboard API
+- WHEN the user activates a command block's copy action
+- THEN the command block SHALL show the same inline danger alert as a copy failure
+- AND it SHALL NOT show success feedback
+
+#### Scenario: WEB-GLIS-29.04 -- Highlighting keeps the command text
+
+- GIVEN a multi-line gateway service account setup command
+- WHEN the command block renders before and after the highlighting is ready
+- THEN both forms SHALL show the same characters and line breaks
+- AND the copy action SHALL copy that same text
+
+#### Scenario: WEB-GLIS-29.05 -- Workspace access command reports failures
+
+- GIVEN the **Add workspace access** modal for a user row is open
+- WHEN the user activates the copy action and the clipboard write is refused
+- THEN the command SHALL be shown in the shared command block
+- AND the copy action SHALL keep its workspace access command accessible name
+- AND the command block SHALL show the copy failure state, not success feedback
+
+#### Scenario: WEB-GLIS-29.06 -- Service-account setup commands use the shared command block
+
+- GIVEN the setup modal of an `openshell-user` gateway service account is open
+- WHEN the workspace access, OpenShell setup, and access token exchange commands render
+- THEN each SHALL be shown in the shared command block with shell highlighting
+- AND each copy action SHALL keep its accessible name that names the command
+
+#### Scenario: WEB-GLIS-29.07 -- Policies tab fitting command names the gateway
+
+- GIVEN the Policies tab for `payments-gateway`
+- WHEN the fitting sandbox command renders
+- THEN it SHALL be shown in the shared command block, not in PatternFly `ClipboardCopy`
+- AND its copy action's accessible name SHALL name the fitting sandbox command and `payments-gateway`
+---
+
+### Requirement: WEB-GLIS-30 -- Gateway List and Detail Load States
+
+The gateway list page and the gateway detail page SHALL follow `patterns/error-recovery.md` when the gateway list or the gateway record is not available. Both pages SHALL share one load-state component. The component SHALL choose its state from the typed `GatewayOperationError.kind` that the adapter maps (WEB-GLIS-22), never from the transport status or the error text. The states are:
+
+| State | When | Presentation |
+| --- | --- | --- |
+| Loading | The first request for the list or record has not settled | A centered spinner with a localized accessible label |
+| Recoverable error | The request failed with a kind other than `denied` and `not-found`. On the list page, `not-found` is also recoverable | An inline danger alert with a **Retry** action |
+| Denied | The request failed with kind `denied` (`403`) | An inline danger alert with no retry |
+| Not found | Detail page only: the request failed with kind `not-found` (`404`), or it succeeded without a gateway | An inline danger alert with no retry |
+
+The approved copy for these states is:
+
+| Page | State | Title | Body |
+| --- | --- | --- | --- |
+| List | Recoverable error | Couldn't load gateways | The gateways couldn't be loaded. Try again. |
+| Detail | Recoverable error | Couldn't load the gateway | The gateway couldn't be loaded. Try again. |
+| List | Denied | You can't view gateways | You do not have permission to do this. Ask a platform admin for help. |
+| Detail | Denied | You can't view this gateway | You do not have permission to do this. Ask a platform admin for help. |
+| Detail | Not found | Gateway not found | The gateway may have been deleted, or you may no longer have access to it. |
+
+The **Retry** action SHALL call the failed query's `refetch`. While the refetch is in flight, Retry SHALL be disabled and SHALL show progress. When the refetch succeeds, the page SHALL render its loaded content. When it fails, the page SHALL stay in the state that the new failure selects. Denied and not found SHALL NOT be treated as recoverable load failures and SHALL NOT offer Retry, because repeating the request cannot change the result (`patterns/error-recovery.md`, distinguish temporary failure from permanent denial).
+
+The load state SHALL replace only the region that could not load:
+
+- On the list page, the page heading, its description, and the primary **Provision gateway** action SHALL stay visible in every load state. The alert SHALL take the place of the table.
+- On the detail page, a **Go to gateways** link to `/gateways` SHALL be shown with the alert in the recoverable error, denied, and not found states, so the user can leave the state. The gateway name is unknown in these states, so the page SHALL NOT show a gateway heading, tabs, or gateway actions.
+
+The alert SHALL use the alert role, and focus SHALL NOT move to it (`patterns/error-recovery.md`, Accessibility).
+
+#### Scenario: WEB-GLIS-30.01 -- List load failure keeps the page header
+
+- GIVEN the gateway list request fails with kind `unavailable`
+- WHEN the gateway list page renders
+- THEN the page heading and the **Provision gateway** action SHALL be visible
+- AND an inline danger alert titled "Couldn't load gateways" SHALL take the place of the table
+- AND the alert SHALL offer an enabled **Retry** action
+
+#### Scenario: WEB-GLIS-30.02 -- Retry in progress, then success
+
+- GIVEN the gateway list page shows the recoverable error
+- WHEN the user activates **Retry**
+- THEN the gateway list query SHALL be refetched
+- AND **Retry** SHALL be disabled and show progress until the refetch settles
+- AND when the refetch succeeds, the gateway table SHALL replace the alert
+
+#### Scenario: WEB-GLIS-30.03 -- Retry failure stays in the error state
+
+- GIVEN the gateway list page shows the recoverable error
+- WHEN the user activates **Retry** and the refetch fails with kind `unavailable` again
+- THEN the recoverable error alert SHALL stay visible with an enabled **Retry** action
+
+#### Scenario: WEB-GLIS-30.04 -- Denied list has no retry
+
+- GIVEN the gateway list request fails with kind `denied`
+- WHEN the gateway list page renders
+- THEN an inline danger alert titled "You can't view gateways" SHALL be shown
+- AND no **Retry** action SHALL be offered
+
+#### Scenario: WEB-GLIS-30.05 -- Detail load failure offers retry and a way back
+
+- GIVEN the gateway record request for `gw-1` fails with kind `unknown`
+- WHEN the gateway detail page renders
+- THEN an inline danger alert titled "Couldn't load the gateway" SHALL be shown with an enabled **Retry** action
+- AND a **Go to gateways** link to `/gateways` SHALL be shown
+
+#### Scenario: WEB-GLIS-30.06 -- Detail distinguishes denied from not found
+
+- GIVEN the gateway record request for `gw-1` fails with kind `denied`
+- WHEN the gateway detail page renders
+- THEN an inline danger alert titled "You can't view this gateway" SHALL be shown with no **Retry** action
+
+- GIVEN the gateway record request for `gw-2` fails with kind `not-found`
+- WHEN the gateway detail page renders
+- THEN an inline danger alert titled "Gateway not found" SHALL be shown with no **Retry** action
+- AND in both cases a **Go to gateways** link to `/gateways` SHALL be shown
+
+#### Scenario: WEB-GLIS-30.07 -- Loading shows a labelled spinner
+
+- GIVEN the first gateway list request has not settled
+- WHEN the gateway list page renders
+- THEN a spinner with a localized accessible label SHALL be shown in place of the table
+- AND the page heading and the **Provision gateway** action SHALL be visible
+
+#### Scenario: WEB-GLIS-30.08 -- Every load state has a story
+
+- GIVEN the production gateway list and gateway detail Storybook stories
+- WHEN a reviewer opens them
+- THEN the gateway list SHALL have Loading, Recoverable error, Denied, and Empty stories
+- AND the gateway detail SHALL have Loading, Recoverable error, Denied, and Not found stories
+
+---
+
+### Requirement: WEB-GLIS-31 -- Gateway Collection Empty States
+
+The shared gateway resource table SHALL follow `patterns/empty-state.md`. It SHALL accept an optional empty-state action and SHALL render it only in the initial empty state: no rows, and no search or filter applied. The filtered empty state (no rows match the applied search or filters) SHALL show only the clear-filters action. The empty-state action SHALL be in addition to the table's toolbar primary action, not a replacement for it.
+
+An empty-state action SHALL be shown only when the user can perform it (`patterns/empty-state.md`, Do and Don't). The tables in this package use it as follows:
+
+| Table | Empty-state action | Shown when |
+| --- | --- | --- |
+| Gateway list | **Provision gateway**, the same link as the toolbar action, to `/gateways/new` | Always, as the toolbar action is |
+| User access (WEB-GLIS-16) | **Grant access**, which opens the Grant access dialog | The access capabilities report `canManageAccess` |
+| Gateway service accounts (WEB-GLIS-28) | **Create gateway service account**, which opens the create dialog | The service-account capabilities report `canCreate` and the toolbar create action is enabled (WEB-GLIS-17) |
+
+Each table keeps its existing empty-state title and explanation. The gateway list's explanation says that provisioned gateways appear there.
+
+When the user cannot perform the action, the initial empty state SHALL show its explanation with no action. The toolbar keeps its own treatment: a create action the user cannot use stays disabled with its explanation (`platform/openshell-gateway-service-accounts.spec.md`, OSG-SACC-11).
+
+#### Scenario: WEB-GLIS-31.01 -- Empty gateway list offers to provision
+
+- GIVEN a user with no gateways opens the gateway list with no search applied
+- WHEN the table renders
+- THEN the empty state SHALL explain that provisioned gateways appear there
+- AND it SHALL offer a **Provision gateway** primary action that goes to `/gateways/new`
+- AND the toolbar **Provision gateway** action SHALL still be visible
+
+#### Scenario: WEB-GLIS-31.02 -- Filtered empty result offers only clear filters
+
+- GIVEN the gateway list has gateways but none match the search `zzz`
+- WHEN the table renders
+- THEN the empty state SHALL say that no gateways match
+- AND it SHALL offer a clear-filters action
+- AND it SHALL NOT offer the **Provision gateway** empty-state action
+
+#### Scenario: WEB-GLIS-31.03 -- Access empty state follows the manage capability
+
+- GIVEN the User access list of `gw-1` is empty with no filter applied
+- WHEN a user whose capabilities report `canManageAccess` views the tab
+- THEN the empty state SHALL offer **Grant access**
+
+- GIVEN the same empty list
+- WHEN a user without `canManageAccess` views the tab
+- THEN the empty state SHALL show its explanation with no action
+
+#### Scenario: WEB-GLIS-31.04 -- Service account empty state follows the create capability
+
+- GIVEN the Gateway service accounts list of a running gateway is empty with no filter applied
+- WHEN a user whose capabilities report `canCreate` views the tab
+- THEN the empty state SHALL offer **Create gateway service account**
+
+- GIVEN the same empty list
+- WHEN a user whose capabilities do not report `canCreate` views the tab
+- THEN the empty state SHALL show its explanation with no action
+- AND the toolbar create action SHALL stay disabled with its explanation
+
+---
+
+### Requirement: WEB-GLIS-32 -- Gateway Delete Result
+
+A successful single-gateway delete SHALL be reported with the operation-result toast (`patterns/operation-result.md`). Gateway deletion is accepted at once and its teardown runs in the background (`platform/gateway-deletion-finalization.spec.md`), so the toast SHALL report an accepted asynchronous delete, not finished cleanup:
+
+- **Title**: Gateway {name} deleted
+- **Body**: The gateway is being removed from the platform. Its workload, database, and routing are being torn down in the background.
+
+The toast SHALL name the gateway by the name the user confirmed. It SHALL be in a live alert group, SHALL NOT take focus, SHALL have a named close action, and SHALL close automatically after its timeout. A delete started from the detail page SHALL go to the gateway list and show the toast there. After the toast is closed, by the user or by its timeout, the console SHALL clear the delete result from the navigation state, so that browser history does not show it again.
+
+The bulk-delete result banner (partial failure) is a separate pattern and is unchanged.
+
+#### Scenario: WEB-GLIS-32.01 -- Delete toast says that teardown continues
+
+- GIVEN a user deletes `gw-alpha` from the gateway list and the API accepts the delete
+- WHEN the result is shown
+- THEN a success toast titled "Gateway gw-alpha deleted" SHALL be shown
+- AND its body SHALL say that the workload, database, and routing are being torn down in the background
+
+#### Scenario: WEB-GLIS-32.02 -- Delete from detail shows the toast on the list
+
+- GIVEN a user deletes `gw-alpha` from its detail page and the API accepts the delete
+- WHEN the console goes to the gateway list
+- THEN the delete toast for `gw-alpha` SHALL be shown on the gateway list
+
+#### Scenario: WEB-GLIS-32.03 -- A closed toast is not replayed
+
+- GIVEN the delete toast for `gw-alpha` is shown on the gateway list after a delete from the detail page
+- WHEN the user closes the toast, or it times out, and then goes back and forward in browser history to the gateway list
+- THEN the delete toast SHALL NOT be shown again
+
+### Requirement: WEB-GLIS-33 -- Gateway Services Tab
+
+The gateway detail page SHALL show a **Services** tab immediately after
+**Connection** (WEB-GLIS-07) when the gateway's `workspace_mode` is `managed`
+and the Gateway representation reports `can_manage_services` `true`
+(`security/rbac-enforcement.spec.md`, SEC-RBAC-40). Its URL value SHALL be
+`?tab=services`. Service management SHALL stay inside gateway details; the
+console SHALL NOT add a global Services page or navigation item, a test sign-in
+action, or a redirect-debugging panel. The tab SHALL use the
+`detail-tab-section`, `collection-table`, `filter-toolbar`, `empty-state`,
+`error-recovery`, `destructive-action`, `inline-status` and `permission-gate`
+patterns in `specs/web-console/patterns/`, and PatternFly 6 components. Every
+operation SHALL go through the gateway application ports and emit domain probes
+(WEB-GLIS-22). Localized wording belongs in the message catalog; the
+requirements below name the semantic action.
+
+**Visual source.** The five local console screenshots attached to issue #1435
+(gateway list with service counts, Services tab with protected services and
+the disable action, exposure disabled, restart review, and restart not allowed)
+show the intended layout and states. They are static screenshots, not an
+interactive mockup. This requirement and WEB-GLIS-02.07 capture what they show;
+states that they do not show come from the patterns named above.
+
+**Section heading.** The tab SHALL show a **Sandbox services** heading with a
+description that services exposed through OpenShell require sign-in by default.
+While exposure is `enabled`, `enabling` or `unavailable`, the heading row SHALL
+end with the disable-exposure action as an outlined (secondary) danger button;
+on narrow screens it SHALL wrap below the heading.
+
+**Data source.** The table SHALL read `GET
+/api/hypershell/v1/gateways/{id}/services`, a server-paged collection
+(`platform/sandbox-service-exposure.spec.md`, OSG-SVCX-16) with page size 20 by
+default and at most 100. Search, sort and paging SHALL be server-side; search
+SHALL debounce input for 250 milliseconds and cancel obsolete requests
+(UIS-PERF-02). The query SHALL have the 5-second stale time of WEB-GLIS-21 and
+SHALL poll under WEB-GLIS-24 only while the exposure change or a restart is
+pending, every 15 seconds, paused while the browser tab is in the background.
+The toolbar SHALL offer search, a refresh action and pagination at the top and
+bottom.
+
+**Columns.** Each row SHALL show the service name with its protocol, the
+workspace and sandbox, the access policy as a status label (sign-in required or
+public), the HTTPS address as an external link with a copy action, the current
+status (for example, applying), and the row action. Service, access and address
+SHALL be sortable; service name ascending SHALL be the default order.
+
+**States.** The tab SHALL distinguish, in text, these states: loading; exposure
+disabled; exposure enabling; inventory unavailable, with the reason the API
+returns and a retry action; unsupported, with the guidance to create a new
+compatible gateway with service exposure enabled; no exposed services, with a
+pointer to exposing a service with the OpenShell CLI; no search matches, with a
+clear-search action; load error, with a retry action; and no permission, using
+the `permission-gate` pattern when a deep link reaches the tab without
+`can_manage_services`. After a failed refresh the console SHALL NOT allow a
+change based on the older data.
+
+**Gateways with legacy routing.** A gateway that still has gateway-mediated
+routing from before service exposure reports the state `legacy_routing`. For
+that state the tab SHALL follow
+`platform/sandbox-service-exposure.transitional.spec.md` (OSG-SVXT-05): it shows
+the cutover panel instead of the enable action of WEB-GLIS-33.04, keeps the
+disable-exposure action in the section heading, and offers no access-policy
+actions.
+
+#### Scenario: WEB-GLIS-33.01 -- Make one service public
+
+- GIVEN a gateway owner viewing a service that requires sign-in
+- WHEN the owner chooses the make-public action on its row
+- THEN a modal confirmation SHALL name the service and its address, and explain that anyone with the address can reach it without signing in and that the application stops receiving HyperShell identity headers
+- AND cancelling SHALL change nothing and return focus to the row action
+- AND confirming SHALL send the reviewed service version with the confirmation, prevent a duplicate submission, refresh the row, and announce the result to assistive technology
+- AND a `409` stale-version response SHALL tell the user to refresh and SHALL NOT report success
+- AND the row of a public service SHALL offer the require-sign-in action, which restores sign-in without a confirmation
+
+#### Scenario: WEB-GLIS-33.02 -- Inventory states
+
+- GIVEN the Services tab
+- WHEN the collection loads, fails, is empty, has no search matches, or the API reports the inventory as unavailable
+- THEN the tab SHALL show the matching state from this requirement in text, with its recovery action
+- AND rows and actions SHALL remain usable by keyboard and at narrow widths
+
+#### Scenario: WEB-GLIS-33.03 -- Gateway scope and visibility
+
+- GIVEN an authenticated console session
+- WHEN a gateway owner or administrator opens a `managed` gateway
+- THEN the **Services** tab SHALL appear immediately after **Connection**
+- AND no global Services navigation item SHALL exist
+- AND a `gateway:viewer`, or a `platform:admin` without a gateway role, SHALL see no Services tab, and a `?tab=services` deep link SHALL show the permission-gate state with no inventory request
+- AND a gateway with any other workspace mode SHALL show no Services tab or service actions
+
+#### Scenario: WEB-GLIS-33.04 -- Enable service exposure
+
+- GIVEN a `managed` gateway whose exposure is disabled, or whose setting is absent and whose state is not `enabled`
+- WHEN the owner opens the Services tab
+- THEN the tab SHALL explain, before the action, that enabling restarts the gateway and that new services require sign-in by default
+- AND the enable action SHALL be a primary button that sends `service_discovery_enabled: true`, prevents a duplicate submission, and shows the enabling state until the inventory reports `enabled`
+- AND a failed request, or an `unavailable` or `unsupported` result, SHALL show the reason with a retry action where a retry can help
+- AND a new service exposed with OpenShell SHALL then appear with sign-in required without further configuration
+
+#### Scenario: WEB-GLIS-33.05 -- Disable service exposure
+
+- GIVEN the owner opens the Services tab while exposure is enabled or enabling
+- WHEN the owner chooses the disable-exposure action in the section heading
+- THEN a modal confirmation with the danger treatment SHALL explain that the gateway may restart and that every public and sign-in-protected service on the gateway stops being reachable
+- AND cancelling SHALL keep the setting and return focus to the action
+- AND confirming SHALL send `service_discovery_enabled: false`, prevent a duplicate submission, and show the change as pending until the inventory reports `disabled`
+- AND a failure SHALL show recovery without reporting success
+- AND the disabled state SHALL offer the enable action of WEB-GLIS-33.04
+
+#### Scenario: WEB-GLIS-33.06 -- Review the restart of a sandbox with an older supervisor
+
+- GIVEN the inventory reports sandboxes whose supervisor lacks the application listener (OSG-SVCX-17)
+- WHEN the owner opens the Services tab
+- THEN an inline warning SHALL list each affected sandbox by name, with a review-restart action only for a sandbox whose restart is allowed
+- AND the review dialog SHALL name the sandbox and explain that processes end, terminals disconnect, services in that sandbox go offline, scheduling and image download can take several minutes, persistent workspace files are kept, and unsaved or temporary data can be lost, so the user may need to start the application again
+- AND cancelling SHALL send no request
+- AND confirming SHALL send the reviewed version with the confirmation, and a version change during review SHALL disable confirmation and ask the user to review again
+- AND only one restart per gateway SHALL be in progress; progress SHALL come from the inventory and survive a page reload
+- AND success SHALL say that the supervisor is ready without promising that the application is ready
+- AND failure SHALL tell the user to check the sandbox in OpenShell and start it if it is stopped
+
+#### Scenario: WEB-GLIS-33.07 -- Restart not allowed
+
+- GIVEN a sandbox whose supervisor lacks the listener and whose restart is not allowed because its image cannot be proven identical
+- WHEN the Services tab lists it
+- THEN the warning SHALL name the sandbox, show no restart action for it, and recommend creating a new gateway with service exposure enabled and running the workload there
+- AND other sandboxes whose restart is allowed SHALL keep their own review actions
+
+#### Scenario: WEB-GLIS-33.08 -- Restart to load a renewed service certificate
+
+- GIVEN the inventory reports sandboxes with the `listener_certificate_renewed` or `listener_certificate_unverified` reason (OSG-SVCX-26)
+- WHEN the owner opens the Services tab
+- THEN a separate inline warning SHALL say that these supervisors still use an earlier or unverified service certificate and need a same-image restart before the earlier certificate expires, and that HyperShell does not restart sandboxes automatically
+- AND it SHALL mark each sandbox with the `listener_certificate_unverified` reason with a "Services offline" label
+- AND each sandbox whose restart is allowed SHALL offer the review-restart action and dialog of WEB-GLIS-33.06
+- AND neither the warning nor the truncation notice SHALL say that these supervisors lack the service listener
+
+---
+
+### Requirement: WEB-GLIS-34 -- Gateway Detail URL State
+
+The gateway detail page SHALL keep its selected tab, its attention target, and the table state of its User access and Gateway service accounts collections in validated URL search parameters, read and written through the shared URL-state module (`architecture.spec.md`, WEB-DATA-05). The two collections SHALL use the prefixes `access-` and `sa-`, so their parameters never collide. A shared URL and a browser refresh SHALL restore each value.
+
+| Parameter | Accepted values | Default |
+| --- | --- | --- |
+| `tab` | `details`, `connection`, `services`, `user-access`, `service-accounts`, `policies`, `ci-trusts` (WEB-GLIS-07; `services` only as WEB-GLIS-33 allows) | `details` |
+| `attention` | `gateway-health`, `sandbox-expiring`, `sandbox-idle`, `service-account-expiring` (WEB-GLIS-14) | None |
+| `access-search` | Text of at most 128 characters | Empty |
+| `access-role` | `owner`, `admin`, `user` | All roles |
+| `access-type` | `user`, `service_account` | All types |
+| `access-workspace` | A workspace name: a DNS-1123 label of at most 63 characters | All workspaces |
+| `access-sort` | `granted_at`, `name`, `username`, `role` | `granted_at` |
+| `access-order` | `asc`, `desc` | `desc` |
+| `access-page` | Integer from 1 to 999999999 | `1` |
+| `access-size` | `10`, `20`, `50`, `100` | `20` |
+| `sa-search` | Text of at most 128 characters | Empty |
+| `sa-status` | `provisioning`, `ready`, `degraded`, `revoking`, `revoked`, `expired`, `deleting`, `error` | All statuses |
+| `sa-sort` | `created_at`, `name`, `role`, `status`, `expires_at` | `created_at` |
+| `sa-order` | `asc`, `desc` | `desc` |
+| `sa-page` | Integer from 1 to 999999999 | `1` |
+| `sa-size` | `10`, `20`, `50`, `100` | `20` |
+
+The User access and Gateway service accounts search inputs SHALL accept at most 128 characters. A missing, unknown, malformed, or over-long value SHALL select the default. The `access-*` parameters are the User access table state that WEB-ACC-03 and WEB-GLIS-15 run on the server. An `access-workspace` value keeps the workspace filter visible while it is set (WEB-ACC-03). Dismissing an attention alert SHALL remove `attention` and replace the current history entry. Selecting a tab SHALL remove `attention` and add a history entry. The history rules of WEB-DATA-05 apply to both collections.
+
+#### Scenario: WEB-GLIS-34.01 -- User access table state survives a shared URL
+
+- GIVEN a user on the User access tab of `gw-alpha` filters by the Admin role, searches `dana`, sorts by Name ascending, and opens page 2
+- WHEN another user with access to `gw-alpha` opens the copied URL
+- THEN the URL SHALL contain `tab=user-access`, `access-role=admin`, `access-search=dana`, `access-sort=name`, `access-order=asc`, and `access-page=2`
+- AND the User access table SHALL show the same filter, search, sort, and page
+
+#### Scenario: WEB-GLIS-34.02 -- Invalid access and service account values fall back to defaults
+
+- GIVEN a gateway detail URL with `access-size=7`, `access-role=viewer`, `sa-size=500`, and `sa-status=active`
+- WHEN the page loads
+- THEN the User access table SHALL show 20 rows per page with all roles
+- AND the Gateway service accounts table SHALL show 20 rows per page with all statuses
+
+---
 
 ## Non-Goals
 

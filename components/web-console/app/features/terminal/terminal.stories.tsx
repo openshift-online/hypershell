@@ -9,6 +9,7 @@ import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 
 import {
+  appendTerminalHereDocument,
   appendTerminalNotice,
   appendTerminalOutput,
   emptyTerminalHistory,
@@ -105,6 +106,38 @@ const longHistory = entry(
   ).join("\n"),
 );
 
+const repositoryManifest = [
+  "apiVersion: hypershell.redhat.io/v1",
+  "kind: Repository",
+  "metadata:",
+  "  name: app",
+  "spec:",
+  "  url: https://github.com/acme/app",
+  "  provider: github",
+];
+
+/** A finished `apply -f -` with its here-document as one log entry. */
+function appliedHistory(): TerminalHistory {
+  const started = startTerminalEntry(
+    idleHistory,
+    "typed",
+    "hsctl apply -f - <<'EOF'",
+  );
+  const withBody = appendTerminalHereDocument(
+    started.history,
+    started.entryId,
+    [...repositoryManifest, "EOF"],
+  );
+  return appendTerminalOutput(
+    withBody,
+    started.entryId,
+    splitOutputLines(
+      "repository/app created\n\nThe repository is registered with verification state Pending.\n",
+    ),
+    "stdout",
+  );
+}
+
 function noop() {
   return undefined;
 }
@@ -126,6 +159,7 @@ function PanelFrame({
     commandHistory: [],
     controlsId: "terminal-story-panel",
     dock,
+    hereDocument: null,
     history: emptyTerminalHistory,
     initialFocusRef,
     input,
@@ -137,6 +171,12 @@ function PanelFrame({
     onInputChange: setInput,
     onInputFocusChange: noop,
     onInterrupt: noop,
+    onPaste: ({ value }) => ({
+      cursor: value.length,
+      kind: "edit",
+      value,
+    }),
+    onRecall: noop,
     onResize: noop,
     onRetry: noop,
     onSubmit: () => true,
@@ -268,4 +308,44 @@ export const FailedCommand: Story = {
 
 export const LongOutput: Story = {
   args: { history: longHistory },
+};
+
+/**
+ * The `>` continuation prompt after `hsctl apply -f - <<'EOF'` and two
+ * manifest lines; the input's description names `EOF` and Ctrl+C
+ * (WEB-TERM-15).
+ */
+export const HereDocumentContinuationPrompt: Story = {
+  args: {
+    hereDocument: {
+      argv: ["apply", "-f", "-"],
+      bodyBytes: 53,
+      bodyLines: repositoryManifest.slice(0, 2),
+      commandLine: "hsctl apply -f - <<'EOF'",
+      delimiter: "EOF",
+      kind: "collecting",
+      quoted: true,
+    },
+    history: idleHistory,
+    input: "metadata:",
+  },
+};
+
+/**
+ * ArrowUp recalled an `apply -f -` command: the input holds the command line,
+ * and the block above it shows the body and the delimiter line.
+ */
+export const RecalledHereDocument: Story = {
+  args: {
+    hereDocument: {
+      body: {
+        bodyBytes: 135,
+        bodyLines: repositoryManifest,
+        delimiter: "EOF",
+      },
+      kind: "recalled",
+    },
+    history: appliedHistory(),
+    input: "hsctl apply -f - <<'EOF'",
+  },
 };

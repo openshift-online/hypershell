@@ -148,10 +148,13 @@ type ServiceAccountTokens interface {
 // Fact is the decision fact of one broker request (PLAT-CITR-18). It never
 // carries a token.
 type Fact struct {
-	Outcome      string
-	Path         string
-	Provider     string
-	Repository   string
+	Outcome    string
+	Path       string
+	Provider   string
+	Repository string
+	// EventName is the first 64 bytes of the verified CI token's event_name
+	// claim. It is never a metric label (PLAT-CITR-18).
+	EventName    string
 	AudienceKind string
 	GatewayID    string
 	MatchedKind  string
@@ -161,6 +164,38 @@ type Fact struct {
 	// It is not part of the logged fact; the metric uses it to bound the
 	// provider label (see MetricsProbe).
 	ProviderKnown bool
+}
+
+// Error values of an AssertionRefusal (PLAT-PSA-25). Any other Keycloak
+// error code is AssertionErrorOther, so the metric label stays bounded.
+const (
+	AssertionErrorInvalidClient      = "invalid_client"
+	AssertionErrorUnauthorizedClient = "unauthorized_client"
+	AssertionErrorOther              = "other"
+)
+
+// AssertionRefusal is the refusal fact of PLAT-PSA-25: Keycloak refused the
+// client assertion of a federated exchange on the account path. It is the
+// operator signal for a missing or misconfigured realm identity provider,
+// which the control plane does not read (PLAT-PSA-29). It never carries a
+// token, an assertion, or a Keycloak error_description.
+type AssertionRefusal struct {
+	AccountID string
+	// Audience is the requested audience: hypershell-api,
+	// hypershell-sdlc-telemetry, or a gateway ID.
+	Audience string
+	// Error is one of the AssertionError values, the bounded label of the
+	// refusal counter.
+	Error string
+	// KeycloakError is the Keycloak error code as answered, at most
+	// maxKeycloakErrorLen bytes, for the log record.
+	KeycloakError string
+}
+
+// AssertionProbe receives one fact for each refused client assertion
+// (PLAT-PSA-25). The fact is in addition to the decision fact of the request.
+type AssertionProbe interface {
+	AssertionRefused(ctx context.Context, fact AssertionRefusal)
 }
 
 // Probe receives exactly one decision fact per broker request (UIS-OBS-03).

@@ -25,7 +25,10 @@ severity. Use a trend chart when change over time is the main question.
 ## HyperShell decision
 
 Use the shared `StatusDonutChart` with an accessible title and description,
-center total, vertical legend, and bounded status colors. Compact sizing is for
+center total, vertical legend, and bounded status colors. Each bucket takes
+its color from the shared chart status colors of its appearance
+(`foundations/icon-status-tokens.md`, "Chart status colors"); a chart does not
+keep its own hex or token map. Compact sizing is for
 standard widgets; expanded sizing is used when a subtitle or additional legend
 space is required.
 

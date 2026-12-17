@@ -8,18 +8,43 @@ import type { BrowserSession } from "../../adapters/session/session-adapter";
 import {
   defaultRepositoryRegistrationListRequest,
   RepositoryRegistrationOperationError,
+  type RepositoryRegistration,
   type RepositoryRegistrationListRequest,
   type RepositoryRegistrationOperations,
 } from "../../application/repository-registrations/repository-registration-types";
 import { sessionQueryKey } from "../shell/use-session";
-import { repositoryRegistrationFixtures } from "./fixtures/repository-registration-fixtures";
+import {
+  pendingRepositoryRegistration,
+  repositoryRegistrationFixtures,
+} from "./fixtures/repository-registration-fixtures";
 import { RepositoryRegistrationsPage } from "./repository-registrations-page";
 import { RequireRepositoryRegistrationAccess } from "./require-repository-registration-access";
 import { RepositoryRegistrationOperationsContext } from "./use-repository-registrations";
 
-type ListScenario = "empty" | "error" | "loaded" | "loading";
+type ListScenario =
+  "empty" | "error" | "import-problems" | "loaded" | "loading";
 
 const registrations = repositoryRegistrationFixtures(45);
+
+/** Rows with no line, one refusal, and an import error (WEB-REPO-18). */
+const importStatuses = [
+  "",
+  'PlatformServiceAccount/ci-bot: invalid_owner: spec.owners entry "ghost" is not a user in the realm directory',
+  "Repository: import_error: render failed: .hypershell/accounts.yaml: line 4: mapping values are not allowed here",
+];
+
+function withImportStatus(
+  importStatus: string,
+  index: number,
+): RepositoryRegistration {
+  return {
+    ...(registrations[index] ?? pendingRepositoryRegistration),
+    importAllowed: true,
+    importStatus,
+  };
+}
+
+const importProblemRegistrations = importStatuses.map(withImportStatus);
 
 const creatorSession: BrowserSession = {
   authEnabled: true,
@@ -30,10 +55,18 @@ const creatorSession: BrowserSession = {
 
 const noRoleSession: BrowserSession = { ...creatorSession, roles: [] };
 
+const platformAdminSession: BrowserSession = {
+  ...creatorSession,
+  roles: ["platform:admin"],
+  user: { name: "Ada Lovelace", preferredUsername: "alovelace" },
+};
+
 const pending = () => new Promise<never>(() => undefined);
 
 function fakeOperations(list: ListScenario): RepositoryRegistrationOperations {
   return {
+    deleteRepositoryRegistration: pending,
+    findVerifiedRepositoryRegistration: pending,
     getRepositoryRegistration: pending,
     listRepositoryRegistrations: (request) => {
       if (list === "loading") {
@@ -47,10 +80,12 @@ function fakeOperations(list: ListScenario): RepositoryRegistrationOperations {
         );
       }
       const search = request.search.toLowerCase();
+      const source =
+        list === "import-problems" ? importProblemRegistrations : registrations;
       const matching =
         list === "empty"
           ? []
-          : registrations.filter(
+          : source.filter(
               (item) =>
                 (search === "" || item.name.includes(search)) &&
                 (request.state === undefined ||
@@ -64,16 +99,21 @@ function fakeOperations(list: ListScenario): RepositoryRegistrationOperations {
         total: matching.length,
       });
     },
+    recordRepositoryDeleteRequested: () => undefined,
+    registerRepository: pending,
     requestRepositoryVerification: pending,
   };
 }
 
 function ListPreview({
   initialListState = defaultRepositoryRegistrationListRequest,
+  isPlatformAdmin = false,
   list,
   noAccess = false,
 }: {
   initialListState?: RepositoryRegistrationListRequest;
+  /** Signs in a `platform:admin`, who sees every registration. */
+  isPlatformAdmin?: boolean;
   list: ListScenario;
   /** Renders the area's permission gate for a session it refuses. */
   noAccess?: boolean;
@@ -82,10 +122,13 @@ function ListPreview({
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
-    client.setQueryData(
-      sessionQueryKey,
-      noAccess ? noRoleSession : creatorSession,
-    );
+    let session = creatorSession;
+    if (noAccess) {
+      session = noRoleSession;
+    } else if (isPlatformAdmin) {
+      session = platformAdminSession;
+    }
+    client.setQueryData(sessionQueryKey, session);
     return client;
   });
   const [operations] = useState(() => fakeOperations(list));
@@ -127,10 +170,52 @@ export const Default: Story = {
     await expect(
       within(table).getByRole("link", { name: "service-001" }),
     ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Register repository" }),
+    ).toBeVisible();
   },
 };
 
-export const Empty: Story = { args: { list: "empty" } };
+export const Empty: Story = {
+  args: { list: "empty" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByRole("heading", {
+        name: "No registrations that you registered or own",
+      }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByText(
+        "Registrations of other people aren't listed. Register a public GitHub repository to connect it to HyperShell. You can also register one with hsctl register repository.",
+      ),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Register repository" }),
+    ).toBeVisible();
+  },
+};
+
+export const EmptyForAPlatformAdmin: Story = {
+  args: { isPlatformAdmin: true, list: "empty" },
+  name: "Empty for a platform admin",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByRole("heading", {
+        name: "No repository is registered",
+      }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByText(
+        "Register a public GitHub repository to connect it to HyperShell. You can also register one with hsctl register repository.",
+      ),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Register repository" }),
+    ).toBeVisible();
+  },
+};
 
 export const FilteredEmpty: Story = {
   args: {
@@ -167,5 +252,24 @@ export const NoAccess: Story = {
       }),
     ).toBeVisible();
     await expect(canvas.queryByRole("grid")).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: "Register repository" }),
+    ).toBeNull();
+  },
+};
+
+export const ImportProblems: Story = {
+  args: { list: "import-problems" },
+  name: "Import problems",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByRole("link", {
+        name: "1 problem, import of service-003",
+      }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("link", { name: "1 problem, import of service-002" }),
+    ).toBeVisible();
   },
 };

@@ -57,6 +57,12 @@ func (h *ciTrustGRPCHandler) CreateCITrust(ctx context.Context, req *pb.CreateCI
 	if err := h.enforceImportGatewayOwnership(ctx, req.GatewayId); err != nil {
 		return nil, err
 	}
+	// PLAT-DATA-11 source path: only an import write sets it, from the request;
+	// an invalid path is refused before anything is written.
+	sourcePath, pathErr := pkgrbac.ImportSourcePath(ctx, req.SourcePath, nil)
+	if pathErr != nil {
+		return nil, pathErr
+	}
 	item := &CITrust{
 		Name:                req.GetName(),
 		CIProviderID:        req.CiProviderId,
@@ -67,12 +73,14 @@ func (h *ciTrustGRPCHandler) CreateCITrust(ctx context.Context, req *pb.CreateCI
 		SubjectEnvironment:  req.SubjectEnvironment,
 		SubjectRefProtected: req.SubjectRefProtected,
 		SubjectWorkflowRef:  req.SubjectWorkflowRef,
+		SubjectEvents:       eventsFromProto(req.SubjectEvents),
 		Role:                req.Role,
 		// Import ownership is set server-side from trusted metadata; a client-supplied
 		// repository_id is ignored so ownership cannot be forged (SEC-RBAC-26).
 		RepositoryID: pkgrbac.ImportOwnershipMark(ctx),
 		// PLAT-DATA-11 source commit, from the import metadata only.
 		SourceCommitSha: pkgrbac.ImportSourceCommit(ctx, nil),
+		SourcePath:      sourcePath,
 	}
 	created, svcErr := h.service.Create(ctx, item)
 	if svcErr != nil {
@@ -84,6 +92,11 @@ func (h *ciTrustGRPCHandler) CreateCITrust(ctx context.Context, req *pb.CreateCI
 func (h *ciTrustGRPCHandler) UpdateCITrust(ctx context.Context, req *pb.UpdateCITrustRequest) (*pb.UpdateCITrustResponse, error) {
 	if err := grpcutil.ValidateRequiredID(req.Id); err != nil {
 		return nil, err
+	}
+	// clear_subject_events and subject_events contradict each other
+	// (PLAT-DATA-25): refuse the request before anything is read or changed.
+	if req.ClearSubjectEvents && req.SubjectEvents != nil {
+		return nil, status.Error(codes.InvalidArgument, "clear_subject_events and subject_events are mutually exclusive")
 	}
 	found, svcErr := h.service.Get(ctx, req.Id)
 	if svcErr != nil {
@@ -99,6 +112,13 @@ func (h *ciTrustGRPCHandler) UpdateCITrust(ctx context.Context, req *pb.UpdateCI
 	// for a legacy import); a non-import write (the CITrust reconciler's status
 	// write-back, a human PATCH) keeps the stored value.
 	found.SourceCommitSha = pkgrbac.ImportSourceCommit(ctx, found.SourceCommitSha)
+	// PLAT-DATA-11 source path: an import write stores the request's path (validated
+	// before any write); a non-import write ignores it and keeps the stored value.
+	sourcePath, pathErr := pkgrbac.ImportSourcePath(ctx, req.SourcePath, found.SourcePath)
+	if pathErr != nil {
+		return nil, pathErr
+	}
+	found.SourcePath = sourcePath
 	if pkgrbac.ImportRepositoryIDFromContext(ctx) != "" {
 		// Declarative import is DESIRED STATE: the mutable subject predicate and role
 		// are REPLACED wholesale with the manifest's values, so a subject field the
@@ -113,6 +133,9 @@ func (h *ciTrustGRPCHandler) UpdateCITrust(ctx context.Context, req *pb.UpdateCI
 		found.SubjectEnvironment = req.SubjectEnvironment
 		found.SubjectRefProtected = req.SubjectRefProtected
 		found.SubjectWorkflowRef = req.SubjectWorkflowRef
+		// The event list is replaced too: a manifest that omits events (nil,
+		// or clear_subject_events) clears the stored list (PLAT-CITR-10).
+		found.SubjectEvents = eventsFromProto(req.SubjectEvents)
 		if req.Role != nil {
 			found.Role = *req.Role
 		}
@@ -143,6 +166,16 @@ func (h *ciTrustGRPCHandler) UpdateCITrust(ctx context.Context, req *pb.UpdateCI
 		}
 		if req.SubjectWorkflowRef != nil {
 			found.SubjectWorkflowRef = req.SubjectWorkflowRef
+		}
+		// A set list replaces the stored list; an unset list keeps it
+		// (PLAT-DATA-25). Only the declarative import may clear the list
+		// (clear_subject_events, PLAT-CITR-10), the same way a REST PATCH
+		// cannot set subject.events to null (PLAT-DATA-25.12).
+		if req.ClearSubjectEvents {
+			return nil, status.Error(codes.InvalidArgument, "clear_subject_events is set only by the declarative import; send subject_events to replace the list")
+		}
+		if req.SubjectEvents != nil {
+			found.SubjectEvents = eventsFromProto(req.SubjectEvents)
 		}
 		if req.Role != nil {
 			found.Role = *req.Role

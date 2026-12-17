@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -109,6 +110,20 @@ type vfDao struct {
 	last    time.Time
 	writes  int
 	deletes int
+	// runtimes, imported, soleOwners, and registeredTrusts are the delete
+	// impact of each Repository id (PLAT-DATA-46).
+	runtimes         map[string][]NamedResource
+	imported         map[string][]ImportedResource
+	soleOwners       map[string][]SoleOwnerAccount
+	registeredTrusts map[string]int64
+	// impactErr, when set, fails DeleteImpactSummary.
+	impactErr error
+	// deleteLockErr, when set, fails LockForDelete.
+	deleteLockErr error
+	// locks records each import lock, as "delete:<id>" or "import:<id>".
+	locks []string
+	// getForUpdateHook runs at the start of GetForUpdate.
+	getForUpdateHook func(id string)
 }
 
 func newVFDao() *vfDao {
@@ -192,6 +207,15 @@ func (d *vfDao) sortedIDs() []string {
 	return ids
 }
 
+// GetForUpdate is Get; getForUpdateHook, when set, runs first, so a test can
+// change the Repository between the handler check and the locked read.
+func (d *vfDao) GetForUpdate(ctx context.Context, id string) (*Repository, error) {
+	if d.getForUpdateHook != nil {
+		d.getForUpdateHook(id)
+	}
+	return d.Get(ctx, id)
+}
+
 func (d *vfDao) Get(_ context.Context, id string) (*Repository, error) {
 	if r := d.stored(id); r != nil {
 		return r, nil
@@ -242,12 +266,70 @@ func (d *vfDao) All(_ context.Context) (RepositoryList, error) {
 	return out, nil
 }
 
+func (d *vfDao) VisibleIDs(_ context.Context, username string) ([]string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	ids := []string{}
+	for _, id := range d.sortedIDs() {
+		if visibleWithoutAdmin(username, d.repos[id]) {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
+}
+
 func (d *vfDao) SecretSourceExists(_ context.Context, id string) (bool, error) {
 	return id == "ss-1" || id == "ss-2", nil
 }
 
-func (d *vfDao) ReferencingAgentRuntimeIDs(context.Context, string) ([]string, error) {
-	return nil, nil
+func (d *vfDao) ReferencingAgentRuntimes(_ context.Context, id string) ([]NamedResource, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]NamedResource(nil), d.runtimes[id]...), nil
+}
+
+func (d *vfDao) ImportedResources(_ context.Context, id string) ([]ImportedResource, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]ImportedResource(nil), d.imported[id]...), nil
+}
+
+func (d *vfDao) SoleGatewayOwners(_ context.Context, id string) ([]SoleOwnerAccount, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]SoleOwnerAccount(nil), d.soleOwners[id]...), nil
+}
+
+func (d *vfDao) RegisteredCITrustCount(_ context.Context, id string) (int64, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.registeredTrusts[id], nil
+}
+
+func (d *vfDao) DeleteImpactSummary(_ context.Context, id string) (*DeleteImpact, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.impactErr != nil {
+		return nil, d.impactErr
+	}
+	return NewDeleteImpact(d.imported[id], d.runtimes[id], d.soleOwners[id], d.registeredTrusts[id]), nil
+}
+
+func (d *vfDao) LockForDelete(_ context.Context, id string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.deleteLockErr != nil {
+		return d.deleteLockErr
+	}
+	d.locks = append(d.locks, "delete:"+id)
+	return nil
+}
+
+func (d *vfDao) LockForImportWrite(_ context.Context, id string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.locks = append(d.locks, "import:"+id)
+	return nil
 }
 
 func (d *vfDao) CreateWithUniqueURL(_ context.Context, r *Repository) (*Repository, error) {
@@ -534,14 +616,17 @@ var (
 	vfAdmin   = rbac.BindingSummary{RoleName: "platform:admin", Scope: "global"}
 )
 
-// vfStandardLookup: user-a, user-b, and user-x are gateway:creator; user-p
-// is platform:admin; maint-1, maint-2, and user-c hold no role.
+// vfStandardLookup: user-a, user-b, user-x, alice, and bob are
+// gateway:creator; user-p is platform:admin; maint-1, maint-2, user-c, and
+// bobby hold no role.
 func vfStandardLookup() vfLookup {
 	return vfLookup{
 		"uid-user-a": {vfCreator},
 		"uid-user-b": {vfCreator},
 		"uid-user-x": {vfCreator},
 		"uid-user-p": {vfAdmin},
+		"uid-alice":  {vfCreator},
+		"uid-bob":    {vfCreator},
 	}
 }
 
@@ -557,15 +642,46 @@ func vfCtx(user string) context.Context {
 }
 
 // vfGeneric is the list service of the handler over a vfDao.
-type vfGeneric struct{ dao *vfDao }
+type vfGeneric struct {
+	dao *vfDao
+	// searches records the search of each list call.
+	searches *[]string
+}
 
-func (g vfGeneric) List(ctx context.Context, _ string, _ *services.ListArguments, resourceList interface{}) (*api.PagingMeta, *errors.ServiceError) {
+func (g vfGeneric) List(ctx context.Context, _ string, args *services.ListArguments, resourceList interface{}) (*api.PagingMeta, *errors.ServiceError) {
+	if g.searches != nil {
+		*g.searches = append(*g.searches, args.Search)
+	}
 	all, _ := g.dao.All(ctx)
+	allowed, restricted := vfVisibleIDsOf(args.Search)
 	items := resourceList.(*[]Repository)
 	for _, r := range all {
+		if restricted && !allowed[r.ID] {
+			continue
+		}
 		*items = append(*items, *r)
 	}
-	return &api.PagingMeta{Page: 1, Size: int64(len(all)), Total: int64(len(all))}, nil
+	return &api.PagingMeta{Page: 1, Size: int64(len(*items)), Total: int64(len(*items))}, nil
+}
+
+// vfVisibleIDsRe matches the visibility clause that the handler appends to
+// the search (visibleIDsFilter).
+var vfVisibleIDsRe = regexp.MustCompile(`id in \(([^)]*)\)$`)
+
+// vfVisibleIDsOf returns the ids of the visibility clause at the end of
+// search, and whether there is one. The fake applies only that clause.
+func vfVisibleIDsOf(search string) (map[string]bool, bool) {
+	m := vfVisibleIDsRe.FindStringSubmatch(search)
+	if m == nil {
+		return nil, false
+	}
+	out := map[string]bool{}
+	for _, part := range strings.Split(m[1], ",") {
+		if id := strings.Trim(strings.TrimSpace(part), "'"); id != "" {
+			out[id] = true
+		}
+	}
+	return out, true
 }
 
 // vfFixture is a service and a handler over one vfDao.
@@ -574,18 +690,22 @@ type vfFixture struct {
 	events  *vfEvents
 	svc     RepositoryService
 	handler *repositoryHandler
+	// searches holds the search of each list call that reached the list
+	// service.
+	searches []string
 }
 
 func newVFFixture(owners ownerChecker) *vfFixture {
 	dao := newVFDao()
 	events := &vfEvents{}
 	svc := NewRepositoryServiceWithOwners(dao, events, owners)
-	h := NewRepositoryHandler(svc, vfGeneric{dao: dao}, &accessResolver{bindings: vfStandardLookup()})
-	return &vfFixture{dao: dao, events: events, svc: svc, handler: h}
+	f := &vfFixture{dao: dao, events: events, svc: svc}
+	f.handler = NewRepositoryHandler(svc, vfGeneric{dao: dao, searches: &f.searches}, &accessResolver{bindings: vfStandardLookup()})
+	return f
 }
 
 // do sends one REST request of op ("get", "list", "create", "patch",
-// "verify", "delete") as user.
+// "verify", "delete") as user. For "list", body is the raw query string.
 func (f *vfFixture) do(t *testing.T, op, user, id, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	method := map[string]string{
@@ -598,6 +718,10 @@ func (f *vfFixture) do(t *testing.T, op, user, id, body string) *httptest.Respon
 	}
 	if op == "verify" {
 		path += "/verify"
+	}
+	if op == "list" && body != "" {
+		path += "?" + body
+		body = ""
 	}
 	req := httptest.NewRequest(method, path, strings.NewReader(body)).WithContext(vfCtx(user))
 	if id != "" {

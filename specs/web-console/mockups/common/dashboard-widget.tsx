@@ -3,6 +3,7 @@ import {
   ChartDonut,
   ChartDonutUtilization,
   ChartGroup,
+  ChartLegend,
   ChartLine,
   ChartThemeColor,
 } from "@patternfly/react-charts/victory";
@@ -12,10 +13,10 @@ import {
   Content,
   Divider,
   Label,
+  Title,
 } from "@patternfly/react-core";
 import {
   EllipsisVIcon,
-  ExclamationCircleIcon,
   GripVerticalIcon,
   TrendDownIcon,
   TrendUpIcon,
@@ -29,6 +30,9 @@ import {
 } from "@patternfly/widgetized-dashboard";
 import "@patternfly/widgetized-dashboard/dist/esm/styles.css";
 import "./dashboard-widget.css";
+import { chartCategoricalColor, chartNeutralColor } from "./chart-colors";
+import { DashboardMetricUnavailable } from "./dashboard-states";
+import { HealthStatusIcon } from "./health-status";
 import {
   Children,
   cloneElement,
@@ -56,8 +60,8 @@ export type DashboardSummaryItem = Readonly<{
 function DashboardSummaryRow({ item }: { item: DashboardSummaryItem }) {
   const TrendIcon =
     item.trend?.direction === "down" ? TrendDownIcon : TrendUpIcon;
-  const indicatorColor =
-    item.trend?.tone === "negative" || item.indicator === "attention"
+  const trendColor =
+    item.trend?.tone === "negative"
       ? "var(--pf-t--global--icon--color--status--danger--default)"
       : "var(--pf-t--global--icon--color--status--success--default)";
 
@@ -79,13 +83,14 @@ function DashboardSummaryRow({ item }: { item: DashboardSummaryItem }) {
             width: 20,
           }}
         >
-          {item.trend || item.indicator ? (
-            <span style={{ color: indicatorColor }}>
-              {item.indicator === "attention" ? (
-                <ExclamationCircleIcon />
-              ) : item.trend ? (
-                <TrendIcon />
-              ) : null}
+          {item.indicator === "attention" ? (
+            <HealthStatusIcon
+              accessibleName="Attention required"
+              appearance="danger"
+            />
+          ) : item.trend ? (
+            <span style={{ color: trendColor }}>
+              <TrendIcon />
             </span>
           ) : null}
         </span>
@@ -272,8 +277,10 @@ export function DashboardWidget({
         <div
           style={{
             alignItems: "center",
-            background: "#f0f0f0",
-            borderBottom: "1px solid #d2d2d2",
+            background:
+              "var(--pf-t--global--background--color--secondary--default)",
+            borderBottom:
+              "1px solid var(--pf-t--global--border--color--default)",
             boxSizing: "border-box",
             display: "flex",
             flex: "0 0 40px",
@@ -397,52 +404,168 @@ export function DashboardTrendChart({
     </div>
   );
 }
-export function DashboardDonut({
-  value,
-  label,
-  color = "#3e8635",
-  segments,
-}: {
-  value: string;
+export type DashboardDonutSize = "compact" | "default";
+
+export type DashboardDonutSegment = Readonly<{
+  color: string;
   label: string;
-  color?: string;
-  segments?: Array<{ label: string; value: number; color: string }>;
+  value: number;
+}>;
+
+// Mirrors the production `StatusDonutChart` sizes: every donut always shows
+// the label as a subtitle below the ring.
+const DASHBOARD_DONUT_LAYOUT = {
+  compact: {
+    height: 146,
+    padding: { bottom: 28, left: 4, right: 115, top: 4 },
+  },
+  default: {
+    height: 165,
+    padding: { bottom: 25, left: 8, right: 145, top: 20 },
+  },
+} as const satisfies Record<
+  DashboardDonutSize,
+  {
+    height: number;
+    padding: { bottom: number; left: number; right: number; top: number };
+  }
+>;
+
+function DashboardDonutChart({
+  ariaDesc,
+  ariaTitle,
+  label,
+  segments,
+  size,
+  value,
+}: {
+  ariaDesc: string;
+  ariaTitle: string;
+  label: string;
+  segments: readonly DashboardDonutSegment[];
+  size: DashboardDonutSize;
+  value: string;
 }) {
-  const data = segments ?? [{ label, value: 75, color }];
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(275);
+  const layout = DASHBOARD_DONUT_LAYOUT[size];
+
+  useEffect(() => {
+    const node = containerRef.current;
+    if (!node) {
+      return;
+    }
+
+    const observer = new ResizeObserver((entries) => {
+      const nextWidth = entries[0]?.contentRect.width;
+      if (nextWidth && nextWidth > 0) {
+        setWidth(nextWidth);
+      }
+    });
+    observer.observe(node);
+
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+
   return (
     <div
-      style={{
-        alignItems: "center",
-        display: "flex",
-        justifyContent: "center",
-        padding: "8px 0 12px",
-      }}
+      ref={containerRef}
+      style={{ height: layout.height, minWidth: 0, width: "100%" }}
     >
       <ChartDonut
-        ariaTitle={label}
-        colorScale={data.map((segment) => segment.color)}
-        data={data.map((segment) => ({ x: segment.label, y: segment.value }))}
-        height={130}
-        labels={({ datum }) => `${datum.x}: ${datum.y}`}
-        legendData={data.map((segment) => ({
+        ariaDesc={ariaDesc}
+        ariaTitle={ariaTitle}
+        colorScale={segments.map((segment) => segment.color)}
+        constrainToVisibleArea
+        data={segments.map((segment) => ({
+          x: segment.label,
+          y: segment.value,
+        }))}
+        height={layout.height}
+        labels={({ datum }: { datum: { x: string; y: number } }) =>
+          `${datum.x}: ${datum.y}`
+        }
+        legendComponent={<ChartLegend rowGutter={4} />}
+        legendData={segments.map((segment) => ({
           name: `${segment.label}: ${segment.value}`,
         }))}
         legendOrientation="vertical"
         legendPosition="right"
-        padding={{ bottom: 10, left: 10, right: 100, top: 10 }}
+        padding={layout.padding}
         subTitle={label}
         subTitlePosition="bottom"
         title={value}
-        width={300}
+        width={width}
       />
     </div>
+  );
+}
+
+/**
+ * A status donut widget body that mirrors the production `StatusDonutChart`.
+ * Zero-count segments are dropped. Without `segments` the metric is
+ * unavailable; when every segment is zero only the total and label are shown.
+ */
+export function DashboardDonut({
+  ariaDesc,
+  ariaTitle,
+  label,
+  segments,
+  size = "compact",
+  value,
+}: {
+  ariaDesc: string;
+  ariaTitle: string;
+  label: string;
+  segments?: readonly DashboardDonutSegment[];
+  size?: DashboardDonutSize;
+  value: string;
+}) {
+  if (!segments || segments.length === 0) {
+    return <DashboardMetricUnavailable reason="no-data" />;
+  }
+
+  const visibleSegments = segments.filter((segment) => segment.value > 0);
+  if (visibleSegments.length === 0) {
+    return (
+      <div
+        style={{
+          alignItems: "center",
+          display: "flex",
+          flexDirection: "column",
+          gap: "var(--pf-t--global--spacer--xs)",
+          justifyContent: "center",
+          minHeight: "8.125rem",
+        }}
+      >
+        <Title headingLevel="h3" size="4xl">
+          {value}
+        </Title>
+        <Title headingLevel="h4" size="md">
+          {label}
+        </Title>
+      </div>
+    );
+  }
+
+  return (
+    <DashboardDonutChart
+      ariaDesc={ariaDesc}
+      ariaTitle={ariaTitle}
+      label={label}
+      segments={visibleSegments}
+      size={size}
+      value={value}
+    />
   );
 }
 export function DashboardUtilization({
   value,
   total,
   unit,
-  color = "#b6380b",
+  color = chartCategoricalColor(0),
 }: {
   value: number;
   total: number;
@@ -461,11 +584,11 @@ export function DashboardUtilization({
     >
       <ChartDonutUtilization
         ariaTitle={`${value} ${unit} of ${total} ${unit}`}
+        colorScale={[color, chartNeutralColor]}
         data={{ x: unit, y: Math.round((value / total) * 100) }}
         height={130}
         labels={() => `${Math.round((value / total) * 100)}%`}
         padding={{ bottom: 10, left: 16, right: 10, top: 10 }}
-        thresholds={[{ value: 60 }, { value: 90 }]}
         width={130}
       />
       <div>

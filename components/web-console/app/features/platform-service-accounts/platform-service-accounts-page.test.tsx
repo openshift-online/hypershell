@@ -28,6 +28,7 @@ const { operations } = vi.hoisted(() => ({
     disablePlatformServiceAccount: vi.fn(),
     enablePlatformServiceAccount: vi.fn(),
     getPlatformServiceAccount: vi.fn(),
+    getPlatformServiceAccountRepositoryLinkContext: vi.fn(),
     listPlatformServiceAccountGateways: vi.fn(),
     listPlatformServiceAccountOwners: vi.fn(),
     listPlatformServiceAccounts: vi.fn(),
@@ -91,12 +92,19 @@ const initialListState: PlatformServiceAccountListRequest = {
   ...defaultPlatformServiceAccountListRequest,
 };
 
+type ListStateChange = (
+  next: PlatformServiceAccountListRequest,
+  options: { replace: boolean },
+) => void;
+
 function Harness({
   initial,
   isPlatformAdmin,
+  onListStateChange,
 }: {
   initial: PlatformServiceAccountListRequest;
   isPlatformAdmin: boolean;
+  onListStateChange?: ListStateChange | undefined;
 }) {
   const [listState, setListState] = useState(initial);
   return (
@@ -105,7 +113,8 @@ function Harness({
       gatewaysHref="/gateways"
       isPlatformAdmin={isPlatformAdmin}
       listState={listState}
-      onListStateChange={(next) => {
+      onListStateChange={(next, options) => {
+        onListStateChange?.(next, options);
         setListState(next);
       }}
     />
@@ -125,9 +134,11 @@ function LocationProbe() {
 function renderPage({
   isPlatformAdmin = false,
   listState = initialListState,
+  onListStateChange,
 }: {
   isPlatformAdmin?: boolean;
   listState?: PlatformServiceAccountListRequest;
+  onListStateChange?: ListStateChange;
 } = {}) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -136,7 +147,11 @@ function renderPage({
     [
       {
         element: (
-          <Harness initial={listState} isPlatformAdmin={isPlatformAdmin} />
+          <Harness
+            initial={listState}
+            isPlatformAdmin={isPlatformAdmin}
+            onListStateChange={onListStateChange}
+          />
         ),
         path: "/platform-service-accounts",
       },
@@ -146,7 +161,7 @@ function renderPage({
     { initialEntries: ["/platform-service-accounts"] },
   );
   render(
-    <IntlProvider locale="en" messages={englishMessages}>
+    <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
       <QueryClientProvider client={queryClient}>
         <PlatformServiceAccountToastProvider>
           <RouterProvider router={router} />
@@ -239,6 +254,32 @@ describe("PlatformServiceAccountsPage", () => {
     expect(operations.listPlatformServiceAccountOwners).not.toHaveBeenCalled();
   });
 
+  // Verifies: WEB-I18N-01, WEB-I18N-01.02
+  it("shows the created date, or Unknown for an invalid date", async () => {
+    operations.listPlatformServiceAccounts.mockResolvedValue(
+      page([
+        account(),
+        account({ createdAt: "not-a-date", id: "psa-2", name: "release-bot" }),
+      ]),
+    );
+    renderPage();
+
+    const table = await screen.findByRole("grid");
+    const fleetBot = within(
+      within(table)
+        .getByRole("link", { name: "fleet-bot" })
+        .closest("tr") as HTMLElement,
+    );
+    expect(fleetBot.getByText("Nov 2, 2026")).toBeTruthy();
+    const releaseBot = within(
+      within(table)
+        .getByRole("link", { name: "release-bot" })
+        .closest("tr") as HTMLElement,
+    );
+    expect(releaseBot.getByText("Unknown")).toBeTruthy();
+    expect(within(table).queryByText("not-a-date")).toBeNull();
+  });
+
   it("maps every status to its visible text", async () => {
     operations.listPlatformServiceAccounts.mockResolvedValue(
       page([
@@ -307,6 +348,67 @@ describe("PlatformServiceAccountsPage", () => {
     expect(
       screen.getByRole("button", { name: "Remove filter cc-1042" }),
     ).toBeTruthy();
+  });
+
+  // Verifies: WEB-DATA-05, WEB-DATA-05.02, WEB-PSA-02
+  it("replaces history for filter changes and Clear all, and adds it for a sort", async () => {
+    const onListStateChange = vi.fn<ListStateChange>();
+    renderPage({ onListStateChange });
+    await screen.findByRole("grid");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Filter by status" }),
+    );
+    await userEvent.click(screen.getByRole("option", { name: "Disabled" }));
+    expect(onListStateChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, status: "disabled" }),
+      { replace: true },
+    );
+
+    await userEvent.type(
+      screen.getByLabelText("Filter by exact cost center"),
+      "c",
+    );
+    expect(onListStateChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ costCenter: "c", status: "disabled" }),
+      { replace: true },
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove filter Disabled" }),
+    );
+    expect(onListStateChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ costCenter: "c", status: undefined }),
+      { replace: true },
+    );
+
+    await userEvent.click(
+      within(screen.getByRole("group", { name: "Active filters" })).getByRole(
+        "button",
+        { name: "Clear all filters" },
+      ),
+    );
+    expect(onListStateChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        costCenter: "",
+        search: "",
+        status: undefined,
+      }),
+      { replace: true },
+    );
+
+    await userEvent.click(
+      within(screen.getByRole("grid")).getByRole("button", { name: "Name" }),
+    );
+    await waitFor(() => {
+      expect(onListStateChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ order: "asc", sort: "name" }),
+        { replace: false },
+      );
+    });
+    expect(
+      onListStateChange.mock.calls.filter(([, options]) => !options.replace),
+    ).toHaveLength(1);
   });
 
   it("sorts by name on the server", async () => {
@@ -447,7 +549,7 @@ describe("PlatformServiceAccountsPage", () => {
 
     expect(
       await screen.findByText(
-        "Platform service accounts could not be loaded",
+        "Couldn't load platform service accounts",
         undefined,
         { timeout: 4000 },
       ),
@@ -500,7 +602,9 @@ describe("PlatformServiceAccountsPage", () => {
     expect(operations.enablePlatformServiceAccount).toHaveBeenCalledWith(
       "psa-1",
     );
-    expect(await screen.findByText("payments-ci is enabled")).toBeTruthy();
+    expect(
+      await screen.findByText("Platform service account payments-ci enabled"),
+    ).toBeTruthy();
     expect(
       screen.getByText(
         "It can get tokens again with its existing client secret.",
@@ -533,13 +637,17 @@ describe("PlatformServiceAccountsPage", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: /^Enable/u }));
     await openRowMenu("release-bot");
     await userEvent.click(screen.getByRole("menuitem", { name: /^Enable/u }));
-    expect(await screen.findByText("release-bot is enabled")).toBeTruthy();
+    expect(
+      await screen.findByText("Platform service account release-bot enabled"),
+    ).toBeTruthy();
 
     resolveFirst({
       account: account({ name: "payments-ci" }),
       outcome: "applied",
     });
-    expect(await screen.findByText("payments-ci is enabled")).toBeTruthy();
+    expect(
+      await screen.findByText("Platform service account payments-ci enabled"),
+    ).toBeTruthy();
   });
 
   // Verifies: WEB-PSA-05.04, UIS-PERF-02
@@ -717,7 +825,7 @@ describe("PlatformServiceAccountsPage repository-managed accounts", () => {
       ...overrides,
     });
 
-  // Verifies: WEB-PSA-25.01, WEB-PSA-08
+  // Verifies: WEB-PSA-25.01, WEB-PSA-08, WEB-PSA-25.12
   it("disables Edit, Regenerate secret, and Delete with repository reasons", async () => {
     operations.listPlatformServiceAccounts.mockResolvedValue(
       page([repositoryAccount()]),
@@ -754,6 +862,10 @@ describe("PlatformServiceAccountsPage repository-managed accounts", () => {
     expect(manageOwners.getAttribute("aria-disabled")).not.toBe("true");
     await userEvent.click(edit);
     expect(screen.queryByRole("dialog")).toBeNull();
+    // The collection page never reads the Repository for source file links.
+    expect(
+      operations.getPlatformServiceAccountRepositoryLinkContext,
+    ).not.toHaveBeenCalled();
   });
 
   // Verifies: WEB-PSA-25.06
@@ -790,7 +902,11 @@ describe("PlatformServiceAccountsPage repository-managed accounts", () => {
     await openRowMenu("fullsend-hosted");
     await userEvent.click(screen.getByRole("menuitem", { name: /^Enable/u }));
 
-    expect(await screen.findByText("fullsend-hosted is enabled")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Platform service account fullsend-hosted enabled",
+      ),
+    ).toBeTruthy();
     expect(
       screen.getByText(
         "CI runs that match its federated credentials can get tokens again.",

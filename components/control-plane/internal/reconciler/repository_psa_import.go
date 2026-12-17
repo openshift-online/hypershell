@@ -73,19 +73,90 @@ type psaReport struct {
 	Detail string
 }
 
-// formatPSAStatus renders the reports in the PLAT-PSA-27 "Status format": one
-// line per report, `PlatformServiceAccount/<name>: <reason>: <detail>`,
-// ordered by account name and then by reason. No report is the empty string.
-func formatPSAStatus(reports []psaReport) string {
-	sorted := append([]psaReport(nil), reports...)
-	sort.SliceStable(sorted, func(i, j int) bool {
-		if sorted[i].Name != sorted[j].Name {
-			return sorted[i].Name < sorted[j].Name
+// psaReasonImportError is the reason category of an import error: a failure of
+// the PlatformServiceAccount phase that is not a refusal (PLAT-PSA-27, "Import
+// errors"). It is not an ErrorInfo reason; the API server never returns it.
+const psaReasonImportError = "import_error"
+
+// Operations of an import error (PLAT-PSA-27, "Import errors"). The account
+// operations name the PlatformServiceAccountService call that failed; the phase
+// operations name a read that is not tied to one account.
+const (
+	psaOpCreate            = "create"
+	psaOpUpdate            = "update"
+	psaOpDelete            = "delete"
+	psaOpDisable           = "disable"
+	psaOpListOwnedAccounts = "list owned accounts"
+	psaOpListCIProviders   = "list CI providers"
+)
+
+// psaImportError is one import error of a pass. Name is the account, or "" for
+// a phase line. Message is already sanitized (sanitizeImportErrorMessage).
+type psaImportError struct {
+	Name      string
+	Operation string
+	Code      codes.Code
+	Message   string
+}
+
+// detail renders `<operation> failed (<code>)`, followed by `: <message>` when
+// the message is not empty.
+func (e psaImportError) detail() string {
+	d := fmt.Sprintf("%s failed (%s)", e.Operation, e.Code.String())
+	if e.Message != "" {
+		d += ": " + e.Message
+	}
+	return d
+}
+
+// newPSAImportError builds the import error of a failed operation from err: the
+// canonical name of its gRPC code (Unknown when err carries no gRPC status) and
+// its sanitized gRPC status message, not the chain of wrapped errors.
+func newPSAImportError(name, operation string, err error) psaImportError {
+	// status.Convert of a wrapped status error uses the whole chain as the
+	// message, so take the innermost gRPC status directly.
+	st := status.Convert(err)
+	var withStatus interface{ GRPCStatus() *status.Status }
+	if errors.As(err, &withStatus) {
+		if inner := withStatus.GRPCStatus(); inner != nil {
+			st = inner
 		}
-		return sorted[i].Reason < sorted[j].Reason
+	}
+	return psaImportError{
+		Name:      name,
+		Operation: operation,
+		Code:      st.Code(),
+		Message:   sanitizeImportErrorMessage(st.Message()),
+	}
+}
+
+// formatPSAStatus renders the reports and import errors in the PLAT-PSA-27
+// "Status format": the phase lines first, ordered by operation, then one line
+// per account report or import error, `PlatformServiceAccount/<name>: <reason>:
+// <detail>`, ordered by account name and then by reason, where import_error
+// sorts with the reason codes. No line is the empty string.
+func formatPSAStatus(reports []psaReport, importErrs []psaImportError) string {
+	var phase []psaImportError
+	accounts := append([]psaReport(nil), reports...)
+	for _, ie := range importErrs {
+		if ie.Name == "" {
+			phase = append(phase, ie)
+			continue
+		}
+		accounts = append(accounts, psaReport{Name: ie.Name, Reason: psaReasonImportError, Detail: ie.detail()})
+	}
+	sort.SliceStable(phase, func(i, j int) bool { return phase[i].Operation < phase[j].Operation })
+	sort.SliceStable(accounts, func(i, j int) bool {
+		if accounts[i].Name != accounts[j].Name {
+			return accounts[i].Name < accounts[j].Name
+		}
+		return accounts[i].Reason < accounts[j].Reason
 	})
-	lines := make([]string, 0, len(sorted))
-	for _, rep := range sorted {
+	lines := make([]string, 0, len(phase)+len(accounts))
+	for _, ie := range phase {
+		lines = append(lines, fmt.Sprintf("%s: %s: %s", psaKind, psaReasonImportError, singleLine(ie.detail())))
+	}
+	for _, rep := range accounts {
 		lines = append(lines, fmt.Sprintf("%s/%s: %s: %s", psaKind, singleLine(rep.Name), rep.Reason, singleLine(rep.Detail)))
 	}
 	return strings.Join(lines, "\n")
@@ -312,7 +383,11 @@ func resolvePSACredentials(decl psaDeclaration, providers []*pb.CIProvider) ([]*
 			return nil, err
 		}
 		if err := cisubject.Validate(provider.GetForge(), subject); err != nil {
-			return nil, fmt.Errorf("credential %q: %w", c.Name, err)
+			return nil, credentialSubjectError(c.Name, err)
+		}
+		var events *pb.CISubjectEvents
+		if subject.Events != nil {
+			events = &pb.CISubjectEvents{Names: append([]string(nil), *subject.Events...)}
 		}
 		out = append(out, &pb.PlatformServiceAccountFederatedCredential{
 			Name:                c.Name,
@@ -323,9 +398,42 @@ func resolvePSACredentials(decl psaDeclaration, providers []*pb.CIProvider) ([]*
 			SubjectEnvironment:  subject.Environment,
 			SubjectWorkflowRef:  subject.WorkflowRef,
 			SubjectRefProtected: subject.RefProtected,
+			SubjectEvents:       events,
 		})
 	}
 	return out, nil
+}
+
+// psaContentError is an invalid content report whose reason code is not
+// invalid_content: field_not_supported_by_provider or event_not_allowed, the
+// codes PLAT-PSA-24 names for a subject failure (PLAT-PSA-27 refusal 6).
+type psaContentError struct {
+	reason string
+	detail string
+}
+
+func (e *psaContentError) Error() string { return e.detail }
+
+// credentialSubjectError wraps a subject validation failure of the named
+// credential. A failure with a PLAT-DATA-25 reason code keeps that code as the
+// report reason, and the detail names the credential without repeating the code.
+func credentialSubjectError(credential string, err error) error {
+	var ve *cisubject.ValidationError
+	if errors.As(err, &ve) && ve.Code != "" {
+		detail := strings.TrimPrefix(ve.Error(), ve.Code+": ")
+		return &psaContentError{reason: ve.Code, detail: fmt.Sprintf("credential %q: %s", credential, detail)}
+	}
+	return fmt.Errorf("credential %q: %w", credential, err)
+}
+
+// psaContentReason returns the report reason and detail of a failed content
+// check: the code of a psaContentError, or invalid_content.
+func psaContentReason(err error) (reason, detail string) {
+	var ce *psaContentError
+	if errors.As(err, &ce) {
+		return ce.reason, ce.detail
+	}
+	return psaReasonInvalidContent, err.Error()
 }
 
 // psaSubject maps the declared subject keys to a cisubject.Subject. A key that
@@ -339,6 +447,22 @@ func psaSubject(c psaCredentialDeclaration) (cisubject.Subject, error) {
 	sort.Strings(keys)
 	for _, key := range keys {
 		raw := c.Subject[key]
+		if key == cisubject.KeyEvents {
+			list, ok := raw.([]interface{})
+			if !ok {
+				return s, fmt.Errorf("credential %q: subject.%s must be a list of event names", c.Name, key)
+			}
+			events := make([]string, 0, len(list))
+			for i, item := range list {
+				name, ok := item.(string)
+				if !ok {
+					return s, fmt.Errorf("credential %q: subject.%s[%d] must be a string", c.Name, key, i)
+				}
+				events = append(events, name)
+			}
+			s.Events = &events
+			continue
+		}
 		if key == cisubject.KeyRefProtected {
 			v, ok := raw.(bool)
 			if !ok {
@@ -381,10 +505,47 @@ func psaRefusal(err error) (reason, message string, ok bool) {
 	for _, detail := range st.Details() {
 		info, isInfo := detail.(*errdetails.ErrorInfo)
 		if isInfo && info.GetDomain() == psaErrorDomain && info.GetReason() != "" {
-			return info.GetReason(), st.Message(), true
+			reason, message := subjectRefusalReason(info.GetReason(), st.Message())
+			return reason, message, true
 		}
 	}
 	return "", "", false
+}
+
+// psaSubjectReasons are the subject validation codes of PLAT-DATA-25 that a
+// refusal reports instead of invalid_content (PLAT-PSA-27 refusal 6).
+var psaSubjectReasons = []string{cisubject.CodeFieldNotSupported, cisubject.CodeEventNotAllowed}
+
+// subjectRefusalReason takes the subject validation code from an
+// invalid_content refusal whose message carries it: a message that starts with
+// the code, or that has it after a ": " separator, for example
+// `platform service account "a": credential "c": event_not_allowed: ...`. The
+// returned message drops the code so the status line names it once. Any other
+// refusal is returned unchanged.
+func subjectRefusalReason(reason, message string) (string, string) {
+	for _, code := range psaSubjectReasons {
+		if reason == code {
+			return reason, stripReasonCode(message, code)
+		}
+	}
+	if reason != psaReasonInvalidContent {
+		return reason, message
+	}
+	for _, code := range psaSubjectReasons {
+		if strings.HasPrefix(message, code) || strings.Contains(message, ": "+code+":") {
+			return code, stripReasonCode(message, code)
+		}
+	}
+	return reason, message
+}
+
+// stripReasonCode removes the first `<code>: ` (or a bare leading code) from
+// message.
+func stripReasonCode(message, code string) string {
+	if strings.HasPrefix(message, code) {
+		return strings.TrimLeft(strings.TrimPrefix(strings.TrimPrefix(message, code), ":"), " ")
+	}
+	return strings.Replace(message, ": "+code+": ", ": ", 1)
 }
 
 // normalizeImportPath strips a leading `./` and leading and trailing `/` as
@@ -464,7 +625,9 @@ func defaultBranchRootProblem(ctx context.Context, repo *pb.Repository, forge *f
 // psaPassResult is the outcome of the PlatformServiceAccount phase of a pass.
 type psaPassResult struct {
 	reports []psaReport
-	errs    []error
+	// importErrs are the failures of the phase that are not refusals
+	// (PLAT-PSA-27, "Import errors").
+	importErrs []psaImportError
 	// relevant reports that the Repository owns an imported account or declares
 	// one, so later passes read the forge default branch (PLAT-PSA-27).
 	relevant bool
@@ -476,21 +639,30 @@ type psaPassResult struct {
 // importPlatformServiceAccounts runs the PlatformServiceAccount phase of a pass:
 // refusal 7, the manifest check, create and update of each declaration, and
 // prune of each owned account that is no longer declared (PLAT-PSA-27). A
-// refusal becomes a report; any other failure is an error.
+// refusal becomes a report; any other failure is an import error.
 func (r *RepositoryReconciler) importPlatformServiceAccounts(ctx context.Context, repo *pb.Repository, docs []RenderedResource, forge *forgeDefaultLookup) psaPassResult {
 	var res psaPassResult
 	repoID := repo.GetMetadata().GetId()
 	w, ok := r.writer.(PlatformServiceAccountWriter)
 	if !ok {
 		if len(docs) > 0 {
-			res.errs = append(res.errs, fmt.Errorf("import writer cannot write %s", psaKind))
+			// A control-plane failure before the first call: it stops the list
+			// of owned accounts, so it is that operation's phase line, with the
+			// code Unknown (PLAT-PSA-27, "Import errors").
+			res.importErrs = append(res.importErrs, psaImportError{
+				Operation: psaOpListOwnedAccounts,
+				Code:      codes.Unknown,
+				Message:   fmt.Sprintf("the import writer cannot write %s", psaKind),
+			})
 		}
 		return res
 	}
 	owned, err := w.ListOwnedPlatformServiceAccounts(ctx, repoID)
 	if err != nil {
+		// No account is created, changed, pruned, or disabled, and the phase
+		// line is the only line (PLAT-PSA-27, "Import errors").
 		res.relevant = len(docs) > 0
-		res.errs = append(res.errs, fmt.Errorf("list owned %s: %w", psaKind, err))
+		res.importErrs = append(res.importErrs, newPSAImportError("", psaOpListOwnedAccounts, err))
 		return res
 	}
 	res.relevant = len(docs) > 0 || len(owned) > 0
@@ -518,6 +690,7 @@ func (r *RepositoryReconciler) importPlatformServiceAccounts(ctx context.Context
 	declared := make(map[string]struct{}, len(docs))
 	var providers []*pb.CIProvider
 	providersLoaded := false
+	providersFailed := false
 
 	for _, doc := range docs {
 		declared[doc.Name] = struct{}{}
@@ -526,36 +699,47 @@ func (r *RepositoryReconciler) importPlatformServiceAccounts(ctx context.Context
 			res.reports = append(res.reports, psaReport{Name: doc.Name, Reason: psaReasonInvalidManifest, Detail: err.Error()})
 			continue
 		}
+		if providersFailed {
+			// One phase line for the failed registry read, also when it stops
+			// more than one declaration (PLAT-PSA-27, "Import errors").
+			continue
+		}
 		if !providersLoaded {
 			providers, err = w.ListCIProviders(ctx)
 			if err != nil {
-				res.errs = append(res.errs, fmt.Errorf("%s/%s: %w", psaKind, doc.Name, err))
+				providersFailed = true
+				res.importErrs = append(res.importErrs, newPSAImportError("", psaOpListCIProviders, err))
 				continue
 			}
 			providersLoaded = true
 		}
 		credentials, err := resolvePSACredentials(decl, providers)
 		if err != nil {
-			res.reports = append(res.reports, psaReport{Name: doc.Name, Reason: psaReasonInvalidContent, Detail: err.Error()})
+			reason, detail := psaContentReason(err)
+			res.reports = append(res.reports, psaReport{Name: doc.Name, Reason: reason, Detail: detail})
 			continue
 		}
 		existing, exists := ownedByName[decl.Name]
+		operation := psaOpCreate
 		if exists {
-			if psaMatchesDeclaration(existing, decl, credentials) {
+			// The account is also updated when only its declaring file moved
+			// (PLAT-DATA-11, "Source path").
+			if psaMatchesDeclaration(existing, decl, credentials) && sourcePathUnchanged(existing.SourcePath, doc) {
 				continue
 			}
+			operation = psaOpUpdate
 			err = w.UpdatePlatformServiceAccount(ctx, repoID, &pb.UpdatePlatformServiceAccountRequest{
 				Id: existing.GetId(), Description: decl.Description, CostCenter: decl.CostCenter,
-				Owners: decl.Owners, FederatedCredentials: credentials,
+				Owners: decl.Owners, FederatedCredentials: credentials, SourcePath: sourcePathOf(doc),
 			})
 		} else {
 			err = w.CreatePlatformServiceAccount(ctx, repoID, &pb.CreatePlatformServiceAccountRequest{
 				Name: decl.Name, Description: decl.Description, CostCenter: decl.CostCenter,
-				Owners: decl.Owners, FederatedCredentials: credentials,
+				Owners: decl.Owners, FederatedCredentials: credentials, SourcePath: sourcePathOf(doc),
 			})
 		}
 		if err != nil {
-			res.collect(decl.Name, "write", err)
+			res.collect(decl.Name, operation, err)
 		}
 	}
 
@@ -582,23 +766,38 @@ func (r *RepositoryReconciler) importPlatformServiceAccounts(ctx context.Context
 			// converging, is not disabled again (PLAT-PSA-27, Prune).
 			if account.GetStatus() != psaStatusDisabled && account.GetDisabledAt() == nil {
 				if derr := w.DisablePlatformServiceAccount(ctx, repoID, account.GetId()); derr != nil {
-					res.collect(name, "disable after refused prune", derr)
+					res.collect(name, psaOpDisable, derr)
 				}
 			}
 		}
-		res.collect(name, "prune", err)
+		res.collect(name, psaOpDelete, err)
 	}
 	return res
 }
 
-// collect records err of the named account as a report when it is an import
-// refusal and as an error otherwise.
-func (res *psaPassResult) collect(name, action string, err error) {
+// collect records err of the named account's operation as a report when it is
+// an import refusal and as an import error otherwise.
+func (res *psaPassResult) collect(name, operation string, err error) {
 	if reason, message, ok := psaRefusal(err); ok {
 		res.reports = append(res.reports, psaReport{Name: name, Reason: reason, Detail: message})
 		return
 	}
-	res.errs = append(res.errs, fmt.Errorf("%s %s/%s: %w", action, psaKind, name, err))
+	res.importErrs = append(res.importErrs, newPSAImportError(name, operation, err))
+}
+
+// logImportErrors logs each import error of the pass once, with repository_id,
+// the account name (none for a phase line), the operation, the gRPC code, and
+// the sanitized message, so the log holds no secret (PLAT-PSA-27, "Logs";
+// SEC-STD-01).
+func logImportErrors(ctx context.Context, repoID string, importErrs []psaImportError) {
+	for _, ie := range importErrs {
+		attrs := []any{"repository_id", repoID}
+		if ie.Name != "" {
+			attrs = append(attrs, "name", ie.Name)
+		}
+		attrs = append(attrs, "operation", ie.Operation, "code", ie.Code.String(), "message", ie.Message)
+		slog.WarnContext(ctx, "Repository import: PlatformServiceAccount import error", attrs...)
+	}
 }
 
 // psaMatchesDeclaration reports whether the stored account already has the
@@ -629,7 +828,8 @@ func psaMatchesDeclaration(account *pb.PlatformServiceAccount, decl psaDeclarati
 			!stringPtrEqual(have.SubjectRef, want.SubjectRef) ||
 			!stringPtrEqual(have.SubjectEnvironment, want.SubjectEnvironment) ||
 			!stringPtrEqual(have.SubjectWorkflowRef, want.SubjectWorkflowRef) ||
-			!boolPtrEqual(have.SubjectRefProtected, want.SubjectRefProtected) {
+			!boolPtrEqual(have.SubjectRefProtected, want.SubjectRefProtected) ||
+			!subjectEventsEqual(have.GetSubjectEvents(), want.GetSubjectEvents()) {
 			return false
 		}
 	}
