@@ -175,6 +175,11 @@ type ValuesBuilder struct {
 	// (GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER, OSG-CORE-20). Zero omits
 	// the key, so OpenShell's own default applies.
 	MutationAdmissionLimitPerCaller uint32
+
+	// EnableSandboxUpdates sets [openshell.gateway].enable_sandbox_updates
+	// (GATEWAY_ENABLE_SANDBOX_UPDATES, OSG-CORE-23). Nil omits the key, so
+	// OpenShell's own default (off) applies.
+	EnableSandboxUpdates *bool
 }
 
 // Build computes Helm chart values from the Gateway configuration.
@@ -396,6 +401,14 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 	// builder callers and leaves OpenShell's default.
 	if b.MutationAdmissionLimitPerCaller > 0 {
 		setNestedValue(values, b.MutationAdmissionLimitPerCaller, "gatewayConfig", "openshell.gateway", "mutation_admission_limit_per_caller")
+	}
+	// Stopped-sandbox updates (OSG-CORE-23): OpenShell's
+	// SandboxUpdates/UpdateSandbox answers FAILED_PRECONDITION unless the
+	// gateway enables it. The controller always supplies a value (default true);
+	// nil only reaches here from direct builder callers and leaves OpenShell's
+	// default.
+	if b.EnableSandboxUpdates != nil {
+		setNestedValue(values, *b.EnableSandboxUpdates, "gatewayConfig", "openshell.gateway", "enable_sandbox_updates")
 	}
 
 	// cert-manager configuration
