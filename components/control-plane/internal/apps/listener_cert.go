@@ -155,7 +155,7 @@ func (c *controller) verifiedServices(ctx context.Context, g Gateway, candidates
 			withheld[r.Host] = ReasonListenerCertificate
 			continue
 		}
-		services = append(services, appService{Host: r.Host, IP: r.IP})
+		services = append(services, appService{Host: r.Host, IP: r.IP, Generation: r.Generation})
 	}
 	c.forgetListenerChecks(g, live)
 	return services, withheld
@@ -269,6 +269,10 @@ func (c *controller) checkListener(ctx context.Context, g Gateway, podName strin
 		}
 		if !handshake && !settled {
 			state = boundOffline(state, check.verifiedAt, check.failingSince, now, !local)
+		}
+		if e := c.pending[g.Name]; e != nil {
+			notify(e.routes)
+			notify(e.supervisors)
 		}
 		if check.state != state {
 			slog.InfoContext(ctx, "Supervisor listener certificate checked", "gateway", g.Name, "pod", podName, "state", state.String())

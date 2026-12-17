@@ -1023,7 +1023,7 @@ stale.
 
 The application Gateway SHALL forward a request for a service host only while
 every ingress control for that host is present, accepted, confirmed in the
-generated Envoy configuration and current. When a control is missing, rejected,
+generated Envoy configuration and current under OSG-SVCX-28.04 and OSG-SVCX-28.05. When a control is missing, rejected,
 stale or not confirmed, no request for the affected hosts SHALL reach a
 supervisor. This SHALL hold when:
 
@@ -1642,3 +1642,57 @@ OSG-SVCX-16 (spec review of #1449, resolved gap 2).
 - [`../web-console/gateway-list-detail.spec.md`](../web-console/gateway-list-detail.spec.md) -- WEB-GLIS-02.07, WEB-GLIS-33
 - [`../standards/platform/api-conventions.spec.md`](../standards/platform/api-conventions.spec.md) -- STD-API-01, STD-API-02, STD-API-03
 - [`../standards/security/security.spec.md`](../standards/security/security.spec.md) -- SEC-STD-03, SEC-STD-05
+
+### Requirement: OSG-SVCX-28 -- Event-driven application reconciliation
+
+The controller SHALL isolate application reconciliation from provisioning and
+health checks with a dedicated, rate-limited Kubernetes dynamic client. It
+SHALL coalesce work by gateway, bound concurrency, react to changed desired
+state, inventory, dependencies and admission status and use bounded retries
+for pending or failed work. Stable gateways, including legacy and empty
+gateways, SHALL NOT run periodic individual polling loops for route or proxy
+reconciliation. Lease expiry, revocation and certificate deadlines SHALL
+remain effective independently of the queue.
+
+#### Scenario: OSG-SVCX-28.01 -- Demand wakes only affected gateways
+
+- GIVEN a fleet with idle gateways
+- WHEN a gateway first publishes a sandbox service
+- THEN the controller SHALL enqueue its proxy and route work without waiting for a fleet sweep
+- AND duplicate signals SHALL coalesce without losing a change during reconciliation
+- AND unrelated gateways SHALL NOT repeat cleanup because that service changed
+
+#### Scenario: OSG-SVCX-28.02 -- Unchanged resources
+
+- GIVEN a successful reconciliation and unchanged desired and observed resources
+- WHEN reconciliation repeats
+- THEN the controller SHALL skip redundant writes and share informer observations where permissions and freshness allow
+- AND cached observations SHALL NOT bypass ownership, current acceptance, authorization, trust or withdrawal checks
+
+#### Scenario: OSG-SVCX-28.03 -- Recovery after a missed event
+
+- GIVEN a missed change, expired watch or controller restart
+- WHEN the controller starts or performs its periodic fleet reconciliation
+- THEN it SHALL reconcile the complete fleet, including idle gateways, in bounded batches with jitter or staggering
+- AND it SHALL repair drift and finish interrupted cleanup without requiring another user action
+- AND it SHALL NOT interpret a partial fleet list as proof of deletion
+
+#### Scenario: OSG-SVCX-28.04 -- Short inspection interruption on an unchanged route
+
+- GIVEN a served route and a successful inspection of all application Gateway replicas
+- WHEN pod streaming temporarily times out or terminates unexpectedly
+- THEN the controller MAY retain confirmation for that existing route for at most 150 seconds from the start of the last complete successful inspection
+- AND it SHALL verify the same ready pod UIDs and running container identities, retain only previously confirmed controls and check every reachable replica
+- AND it SHALL recheck served routes against their live resource revisions during the interruption
+- AND it SHALL require the same service generation, supervisor endpoint, service and gateway controls and accepted route
+- AND partial inspections SHALL NOT extend the deadline, authorize new attachments or cutovers, or prove withdrawal
+- AND authorization and stream heartbeats SHALL enforce expiry independently of reconciliation and all other leases
+
+#### Scenario: OSG-SVCX-28.05 -- Negative evidence takes precedence
+
+- GIVEN an active service with a recent successful inspection
+- WHEN a replica reports missing enforcement, a replica is replaced during an interruption, a required check fails or confirmation expires
+- THEN the controller SHALL deny affected routes and reset their streams without waiting for the fleet sweep
+- AND confirmed upstream loss SHALL wake the affected gateway for repair
+- AND recovery SHALL require fresh evidence before serving again
+- AND a canceled reconcile for a deleted gateway SHALL NOT invalidate unrelated routes

@@ -24,7 +24,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/keepalive"
-	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 )
@@ -300,6 +300,7 @@ func authorizationTLS(dir string) (*tls.Config, *authzSource, error) {
 // before each change and on each resync. While one is unmet it detaches
 // every application route (OSG-SVCX-21, OSG-SVCX-25).
 func (c *controller) clusterLoop(ctx context.Context, in *ingress) {
+	var audit time.Time
 	for {
 		unmet := clusterGate(ctx, in.d, in.cfg, time.Now())
 		if unmet == "" {
@@ -313,15 +314,34 @@ func (c *controller) clusterLoop(ctx context.Context, in *ingress) {
 		// detaching: a cutover then never starts on a stale ready result,
 		// and no route loop attaches a route again on the previous result
 		// while the detach runs.
+		ready := unmet
+		if unmet != "" {
+			in.clusterControls = ""
+		} else if in.retained {
+			ready = ReasonClientTLSUnconfirmed
+			slog.WarnContext(ctx, "Application inspection interrupted, retaining verified routes until expiry")
+			cpotel.ServiceEvent(ctx, "inspection_interrupted", 1)
+		}
 		in.readiness.publish(func(ctx context.Context, now time.Time) string {
 			return clusterGate(ctx, in.d, in.cfg, now)
-		}, unmet, time.Now())
+		}, ready, time.Now())
 		c.mu.Lock()
 		changed := c.clusterReason != unmet || !c.clusterChecked
 		c.clusterReason, c.clusterChecked = unmet, true
 		c.mu.Unlock()
 		if changed {
+			c.signalAllRoutes()
 			slog.InfoContext(ctx, "Application ingress evaluated", "reason", unmet)
+		}
+		if unmet == "" {
+			now := time.Now()
+			recheck := in.retained && !now.Before(audit)
+			if recheck {
+				audit = now.Add(30 * time.Second)
+			} else if !in.retained {
+				audit = time.Time{}
+			}
+			c.checkServed(now, recheck)
 		}
 		if unmet != "" {
 			if _, err := in.detachRoutes(ctx, labelAppIngress+"=true", nil); err != nil {
@@ -351,19 +371,55 @@ func (c *controller) routes(ctx context.Context, in *ingress, g Gateway) {
 		}
 		c.mu.Unlock()
 	}()
-	for {
-		c.reconcileRoutes(ctx, in, g, time.Now())
+	ev := c.events(g.Name)
+	notify(ev.routes)
+	var retry, expiry, listenerDue <-chan time.Time
+	failures := 0
+	for ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(3 * time.Second):
+		case <-ev.routes:
+		case <-retry:
+		case <-listenerDue:
+		case <-expiry:
+			c.mu.Lock()
+			c.reindexLocked(time.Now())
+			c.mu.Unlock()
+			expiry = c.routeExpiry(g.Name)
+			continue
+		}
+		if c.routeSlots != nil {
+			select {
+			case c.routeSlots <- struct{}{}:
+			case <-ctx.Done():
+				return
+			}
+		}
+		pending := c.reconcileRoutes(ctx, in, g, time.Now())
+		if c.routeSlots != nil {
+			<-c.routeSlots
+		}
+		expiry = c.routeExpiry(g.Name)
+		listenerDue = nil
+		if !pending {
+			listenerDue = c.listenerDeadline(g.Name)
+		}
+		retry = nil
+		if pending {
+			failures++
+			retry = time.After(retryDelay(failures))
+		} else {
+			failures = 0
 		}
 	}
 }
 
-func (c *controller) reconcileRoutes(ctx context.Context, in *ingress, g Gateway, now time.Time) {
+// reconcileRoutes returns whether a retry is needed in the absence of an event.
+func (c *controller) reconcileRoutes(ctx context.Context, in *ingress, g Gateway, now time.Time) bool {
 	c.mu.RLock()
 	rec, checked, unmet := c.records[g.Name], c.clusterChecked, c.clusterReason
+	ev := c.pending[g.Name]
 	enabled := c.enabled[g.Name]
 	_, authReady := c.proxies[g.Name]
 	var candidates []route
@@ -374,12 +430,18 @@ func (c *controller) reconcileRoutes(ctx context.Context, in *ingress, g Gateway
 	}
 	c.mu.RUnlock()
 	if !checked {
-		return
+		return false
 	}
 	// Read the latest evaluation, not the one of the last gateway list.
 	rec.activation = activationOf(g.GatewayNamespace)
 	serve := rec.directPath() && enabled && unmet == "" && rec.serves()
-	services, withheld := c.probedServices(ctx, in, g, candidates, serve, now)
+	// Startup and the fleet sweep discover abandoned objects with shared
+	// lists. Never spend per-gateway reads proving an empty gateway is empty.
+	clean := ev != nil && !ev.owned.Swap(false)
+	active := serve && len(candidates) > 0
+	if active && ev != nil {
+		ev.owned.Store(true)
+	}
 	set := func(state, reason string, ok bool) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -388,6 +450,19 @@ func (c *controller) reconcileRoutes(ctx context.Context, in *ingress, g Gateway
 		} else {
 			delete(c.exposure, g.Name)
 		}
+	}
+	if !active && clean {
+		c.forgetListenerChecks(g, nil)
+		if serve {
+			set("enabled", "", true)
+		} else {
+			set(observe(rec, unmet))
+		}
+		return false
+	}
+	services, withheld, releaseErr := c.probeAndRelease(ctx, in, g, candidates, serve, now)
+	if releaseErr != nil && ev != nil {
+		ev.owned.Store(true)
 	}
 	if !serve {
 		c.mu.Lock()
@@ -400,16 +475,23 @@ func (c *controller) reconcileRoutes(ctx context.Context, in *ingress, g Gateway
 		c.mu.Unlock()
 		// Legacy gateways, cutovers in progress, disabled exposure and
 		// unmet gates serve no application route.
-		if _, err := in.reconcileGateway(ctx, g, nil, false); err != nil {
+		_, err := in.reconcileGatewayGrant(ctx, g, nil, false, releaseErr != nil)
+		if err != nil {
+			if ev != nil {
+				ev.owned.Store(true)
+			}
 			slog.WarnContext(ctx, "Could not withdraw application routes", "gateway", g.Name, "error", err)
 		}
 		set(observe(rec, unmet))
-		return
+		return err != nil || releaseErr != nil
 	}
-	// probedServices holds the grants while a candidate waits for its
+	// probeAndRelease holds the grants while a candidate waits for its
 	// listener check; keep them until no candidate remains.
-	res, err := in.reconcileGatewayGrant(ctx, g, services, authReady, len(candidates) > 0)
+	res, err := in.reconcileGatewayGrant(ctx, g, services, authReady, len(candidates) > 0 || releaseErr != nil)
 	if err != nil {
+		if ev != nil {
+			ev.owned.Store(true)
+		}
 		cpotel.ServiceEvent(ctx, "route_error", 1)
 		slog.WarnContext(ctx, "Application route reconcile incomplete", "gateway", g.Name, "error", err)
 	}
@@ -426,30 +508,37 @@ func (c *controller) reconcileRoutes(ctx context.Context, in *ingress, g Gateway
 			delete(c.servedBy, host)
 		}
 	}
-	for host := range res.Served {
-		c.served[host] = true
-		c.servedBy[host] = g.Name
+	// A snapshot or gate change can arrive during the apply. Never
+	// authorize a replacement endpoint on the old route's result.
+	for _, candidate := range candidates {
+		current, ok := c.index[candidate.Host]
+		if ok && res.Served[candidate.Host] && current.Generation == candidate.Generation && c.clusterReason == "" && c.enabled[g.Name] && c.records[g.Name].directPath() && time.Now().Before(current.Until) {
+			c.served[candidate.Host] = true
+			c.servedBy[candidate.Host] = g.Name
+		}
 	}
 	c.mu.Unlock()
 	if len(services) > 0 && len(res.Served) == 0 {
 		set("enabling", res.reason(), true)
-		return
+		return true
 	}
 	set("enabled", res.reason(), true)
+	return releaseErr != nil || err != nil || len(res.Withheld) > 0
 }
 
-// probedServices checks the listener certificate of each candidate and
+// probeAndRelease checks the listener certificate of each candidate and
 // returns the hosts that may be served. The controller holds the pod stream
 // grant in the gateway's workspace namespace only while the gateway serves
 // application routes and has a candidate to check (OSG-SVCX-27). Without the
 // grant every candidate is withheld.
-func (c *controller) probedServices(ctx context.Context, in *ingress, g Gateway, candidates []route, serve bool, now time.Time) ([]appService, map[string]string) {
+func (c *controller) probeAndRelease(ctx context.Context, in *ingress, g Gateway, candidates []route, serve bool, now time.Time) ([]appService, map[string]string, error) {
 	if !serve || len(candidates) == 0 {
 		c.forgetListenerChecks(g, nil)
 		if err := in.removeGrant(ctx, g, ProbeGrantRole); err != nil {
 			slog.WarnContext(ctx, "Could not remove the supervisor probe grant", "gateway", g.Name, "error", err)
+			return nil, nil, err
 		}
-		return nil, nil
+		return nil, nil, nil
 	}
 	// Admission checks the parent namespace permission when binding
 	// the workspace probe. Reconcile in that order on a fresh gateway.
@@ -463,9 +552,10 @@ func (c *controller) probedServices(ctx context.Context, in *ingress, g Gateway,
 		for _, r := range candidates {
 			withheld[r.Host] = ReasonListenerCertificate
 		}
-		return nil, withheld
+		return nil, withheld, nil
 	}
-	return c.verifiedServices(ctx, g, candidates, now)
+	services, withheld := c.verifiedServices(ctx, g, candidates, now)
+	return services, withheld, nil
 }
 
 // observation is the state sync reports for a gateway; ok is false while
@@ -542,7 +632,15 @@ func runManaged(ctx context.Context, kube kubernetes.Interface, cfg Config, conn
 	if err != nil {
 		return err
 	}
+	c.inspection, _ = in.confirm.(*activeConfirmer)
+	c.ingress = in
 	c.appGateway = true
+	c.routeSlots = make(chan struct{}, 4)
+	c.manageSlots = make(chan struct{}, 4)
+	in.observedOwner = c.controlObserved
+	if err := c.watchResources(ctx, in); err != nil {
+		return err
+	}
 	go c.reportServiceLevels(ctx)
 	go c.clusterLoop(ctx, in)
 	go c.fleet(ctx, in.d, conn, clusterID, admin, cfg, keys, in)
@@ -577,49 +675,5 @@ var newEnvoyConfirmer = func(kube kubernetes.Interface) (EnvoyConfirmer, error) 
 	if err != nil {
 		return nil, err
 	}
-	return activeConfirmer{kube: kube, config: config}, nil
-}
-
-// activeConfirmer inspects each replica's applied configuration, excluding
-// warming and draining resources and any desired but rejected changes.
-type activeConfirmer struct {
-	kube   kubernetes.Interface
-	config *rest.Config
-}
-
-func (i activeConfirmer) Confirm(ctx context.Context, cfg Config) (EnvoyState, error) {
-	pods, err := i.kube.CoreV1().Pods(cfg.GatewayNamespace).List(ctx, meta.ListOptions{LabelSelector: labelGatewayName + "=" + cfg.GatewayName})
-	if err != nil {
-		return EnvoyState{}, err
-	}
-	if len(pods.Items) == 0 {
-		return EnvoyState{}, errors.New("no Envoy pod for the application Gateway")
-	}
-	var merged EnvoyState
-	for n, p := range pods.Items {
-		call, cancel := context.WithTimeout(ctx, 5*time.Second)
-		endpoint := i.kube.CoreV1().RESTClient().Post().Namespace(p.Namespace).Resource("pods").Name(p.Name).SubResource("portforward").URL()
-		raw, err := activeEnvoyConfig(call, i.config, endpoint)
-		cancel()
-		if err != nil {
-			return EnvoyState{}, err
-		}
-		state, err := parseEnvoyDump(raw, cfg)
-		if err != nil {
-			return EnvoyState{}, err
-		}
-		// Every replica must carry the enforcement.
-		if n == 0 {
-			merged = state
-			continue
-		}
-		merged.Client = merged.Client && state.Client
-		for host := range state.Routes {
-			merged.Routes[host] = true
-		}
-		for k := range merged.Upstreams {
-			merged.Upstreams[k] = merged.Upstreams[k] && state.Upstreams[k]
-		}
-	}
-	return merged, nil
+	return &activeConfirmer{kube: kube, config: config}, nil
 }

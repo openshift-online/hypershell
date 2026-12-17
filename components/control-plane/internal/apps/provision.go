@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"reflect"
 	"strings"
 	"time"
 
@@ -36,7 +37,14 @@ const listener = "hypershell-service-listener"
 
 type object = map[string]any
 
-func apply(ctx context.Context, d dynamic.Interface, ns, group, resource, kind, name string, spec object) error {
+// provisioner lives only as long as the gateway. Retain no secret payloads
+// and compare live resource versions so external edits invalidate the memo.
+type provisioner struct {
+	dynamic.Interface
+	writes writeMemo
+}
+
+func apply(ctx context.Context, d *provisioner, ns, group, resource, kind, name string, spec object) error {
 	version := "v1"
 	if group != "" {
 		version = group + "/v1"
@@ -45,11 +53,28 @@ func apply(ctx context.Context, d dynamic.Interface, ns, group, resource, kind, 
 	if err != nil {
 		return err
 	}
-	_, err = d.Resource(schema.GroupVersionResource{Group: group, Version: "v1", Resource: resource}).Namespace(ns).Patch(ctx, name, types.ApplyPatchType, body, meta.PatchOptions{FieldManager: "hypershell-services"})
+	r := d.Resource(schema.GroupVersionResource{Group: group, Version: "v1", Resource: resource}).Namespace(ns)
+	key := group + "/" + resource + "/" + ns + "/" + name
+	live, err := r.Get(ctx, name, meta.GetOptions{})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("read %s %s/%s: %w", resource, ns, name, err)
+	}
+	if err == nil {
+		if live.GetDeletionTimestamp() != nil {
+			return fmt.Errorf("waiting for %s %s/%s deletion", resource, ns, name)
+		}
+		if d.writes.unchanged(key, body, live.GetResourceVersion()) {
+			return nil
+		}
+	}
+	applied, err := r.Patch(ctx, name, types.ApplyPatchType, body, meta.PatchOptions{FieldManager: "hypershell-services"})
+	if err == nil {
+		d.writes.remember(key, body, applied.GetResourceVersion())
+	}
 	return err
 }
 
-func certificate(ctx context.Context, k kubernetes.Interface, d dynamic.Interface, ns, name, dns string) (*core.Secret, error) {
+func certificate(ctx context.Context, k kubernetes.Interface, d *provisioner, ns, name, dns string) (*core.Secret, error) {
 	spec := object{"secretName": name, "issuerRef": object{"kind": "Issuer", "name": "openshell-gateway-ca-issuer"}, "privateKey": object{"algorithm": "ECDSA", "size": 256, "rotationPolicy": "Always"}}
 	if dns == "" {
 		spec["commonName"] = reader
@@ -72,6 +97,18 @@ func certificate(ctx context.Context, k kubernetes.Interface, d dynamic.Interfac
 }
 
 func writeSecret(ctx context.Context, k kubernetes.Interface, ns, name string, data map[string][]byte) error {
+	live, err := k.CoreV1().Secrets(ns).Get(ctx, name, meta.GetOptions{})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("read managed secret: %w", err)
+	}
+	if err == nil {
+		if live.DeletionTimestamp != nil {
+			return fmt.Errorf("waiting for managed secret deletion")
+		}
+		if live.Labels["app.kubernetes.io/managed-by"] == "hypershell-services" && reflect.DeepEqual(live.Data, data) {
+			return nil
+		}
+	}
 	a := &core.Secret{ObjectMeta: meta.ObjectMeta{Name: name, Namespace: ns, Labels: map[string]string{"app.kubernetes.io/managed-by": "hypershell-services"}}, Data: data}
 	raw, err := json.Marshal(a)
 	if err != nil {
@@ -92,7 +129,7 @@ func writeSecret(ctx context.Context, k kubernetes.Interface, ns, name string, d
 }
 
 // The gateway mounts only the reader grant, never its private key.
-func prepare(ctx context.Context, k kubernetes.Interface, d dynamic.Interface, g Gateway) error {
+func prepare(ctx context.Context, k kubernetes.Interface, d *provisioner, g Gateway) error {
 	ns := g.GatewayNamespace
 	secret, err := certificate(ctx, k, d, ns, reader, "")
 	if err != nil {
@@ -107,7 +144,7 @@ func prepare(ctx context.Context, k kubernetes.Interface, d dynamic.Interface, g
 	return reconcileReader(ctx, k, ns, secret.Data["ca.crt"], grants)
 }
 
-func (c *controller) workspace(ctx context.Context, d dynamic.Interface, g Gateway) error {
+func (c *controller) workspace(ctx context.Context, d *provisioner, g Gateway) error {
 	s, err := certificate(ctx, c.kube, d, g.GatewayNamespace, listener, "*."+c.domain)
 	if err != nil {
 		return err
@@ -132,7 +169,7 @@ func (c *controller) workspace(ctx context.Context, d dynamic.Interface, g Gatew
 	}
 	return writeSecret(ctx, c.kube, namespace, "openshell-app-tls", map[string][]byte{"tls.key": s.Data["tls.key"], "tls.crt": s.Data["tls.crt"]})
 }
-func isolateSupervisor(ctx context.Context, d dynamic.Interface, namespace string) error {
+func isolateSupervisor(ctx context.Context, d *provisioner, namespace string) error {
 	return apply(ctx, d, namespace, "networking.k8s.io", "networkpolicies", "NetworkPolicy", "hypershell-services", object{
 		"podSelector": match("openshell.ai/boundary-role", "supervisor"), "policyTypes": []string{"Ingress"}, "ingress": []object{},
 	})
@@ -153,7 +190,7 @@ func readerTLS(ctx context.Context, k kubernetes.Interface, ns string) (tls.Cert
 	return cert, ca, err
 }
 
-func (c *controller) proxy(ctx context.Context, d dynamic.Interface, admin *keycloak.Client, cfg Config, g *Gateway) error {
+func (c *controller) proxy(ctx context.Context, d *provisioner, admin *keycloak.Client, cfg Config, g *Gateway) error {
 	ns := g.GatewayNamespace
 	host := proxy + "." + ns + ".svc"
 	s, err := certificate(ctx, c.kube, d, ns, proxy+"-tls", host)

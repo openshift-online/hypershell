@@ -33,7 +33,7 @@ func (m streamMonitor) nextCheck(host, decision string, now time.Time) time.Dura
 	if deadline := m.c.syncExpiry[r.Gateway.Name]; m.c.managed && deadline.Before(r.Until) {
 		r.Until = deadline
 	}
-	served, public := m.c.served[host], m.c.public[host] == r.Version
+	served, public := m.c.routeVerifiedLocked(host, now), m.c.public[host] == r.Version
 	m.c.mu.RUnlock()
 	if !ok || !served || !now.Before(r.Until) || decision != streamDecision(r, public) {
 		return 0

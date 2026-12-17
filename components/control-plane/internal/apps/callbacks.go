@@ -24,13 +24,7 @@ func (c *controller) callbacks(ctx context.Context, client *keycloak.Client, gat
 		case now := <-tick.C:
 			active := c.active(now)
 			for _, g := range gateways {
-				urls := []string{}
-				for _, r := range active {
-					if r.Gateway.Name == g.Name {
-						urls = append(urls, "https://"+r.Host+"/oauth2/callback")
-					}
-				}
-				slices.Sort(urls)
+				urls := callbackURLs(active, g.Name)
 				if now.Before(refresh[g.Name]) && slices.Equal(last[g.Name], urls) {
 					continue
 				}
@@ -46,4 +40,15 @@ func (c *controller) callbacks(ctx context.Context, client *keycloak.Client, gat
 			}
 		}
 	}
+}
+
+func callbackURLs(active map[string]route, name string) []string {
+	urls := []string{}
+	for _, r := range active {
+		if r.Gateway.Name == name {
+			urls = append(urls, "https://"+r.Host+"/oauth2/callback")
+		}
+	}
+	slices.Sort(urls)
+	return urls
 }
