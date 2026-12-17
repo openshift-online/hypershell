@@ -166,7 +166,20 @@ func validateImportedSpec(spec ImportedClientSpec) error {
 	if !strings.HasPrefix(spec.Subject, "system:serviceaccount:") {
 		return fmt.Errorf("%w: the subject must be a Kubernetes service-account subject", ErrInvalidPlatformSpec)
 	}
+	if spec.AccessTokenLifespanSeconds < 0 || spec.AccessTokenLifespanSeconds > MaxImportedAccessTokenLifespanSeconds {
+		return fmt.Errorf("%w: the access token lifespan %d is not from 1 to %d seconds",
+			ErrInvalidPlatformSpec, spec.AccessTokenLifespanSeconds, MaxImportedAccessTokenLifespanSeconds)
+	}
 	return nil
+}
+
+// importedAccessTokenLifespan is the access.token.lifespan of the client: the
+// configured value, or the default when the spec leaves it zero.
+func importedAccessTokenLifespan(spec ImportedClientSpec) int {
+	if spec.AccessTokenLifespanSeconds == 0 {
+		return DefaultImportedAccessTokenLifespanSeconds
+	}
+	return spec.AccessTokenLifespanSeconds
 }
 
 func importedClientAttributes(spec ImportedClientSpec) map[string]string {
@@ -176,7 +189,7 @@ func importedClientAttributes(spec ImportedClientSpec) map[string]string {
 		ImportedOriginAttribute:           ImportedOriginValue,
 		jwtCredentialIssuerAttribute:      KubernetesIdentityProviderAlias,
 		jwtCredentialSubAttribute:         spec.Subject,
-		accessTokenLifespanAttribute:      fmt.Sprint(ImportedAccessTokenLifespanSeconds),
+		accessTokenLifespanAttribute:      strconv.Itoa(importedAccessTokenLifespan(spec)),
 		clientRefreshTokenAttribute:       "false",
 		deviceGrantAttribute:              "false",
 		cibaGrantAttribute:                "false",
