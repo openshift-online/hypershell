@@ -2750,7 +2750,12 @@ state, platform workload logs, stand-in PostgreSQL and Keycloak logs when those
 workloads exist, Jaeger and web-console OTEL state, platform events, Gateway /
 GRPCRoute / HTTPRoute status, OpenShift Route status on OpenShift, and managed
 gateway namespace workloads, events, current/previous pod logs, and OpenShell
-console state. Route-readiness failures SHALL also retain the last observed
+console state. Detailed managed namespace collection SHALL select only
+namespaces bearing the controller's managed, managed-by and instance labels
+for the driver's platform namespace. If that identity is unavailable or
+invalid, the suite SHALL skip this collection without listing namespaces.
+The all-cluster pod readiness summary remains available.
+Route-readiness failures SHALL also retain the last observed
 GRPCRoute or parent Gateway condition in the assertion error, and suite-level
 route failures SHALL include management API state and controller logs.
 
