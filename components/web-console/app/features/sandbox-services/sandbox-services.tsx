@@ -20,8 +20,12 @@ import {
   StackItem,
   Title,
 } from "@patternfly/react-core";
+import { ExternalLinkAltIcon } from "@patternfly/react-icons";
 import { type ReactNode, useState } from "react";
-import { useIntl } from "react-intl";
+import { defineMessages, type IntlShape, useIntl } from "react-intl";
+import { Link } from "react-router";
+
+import { routePaths } from "../../../shared/routes";
 
 export interface Service {
   host: string;
@@ -61,6 +65,178 @@ interface Props {
   change: (service: Service) => Promise<AccessChange>;
   copy: (url: string) => Promise<void>;
 }
+interface Notice {
+  text: string;
+  /** The reason and recovery step of a failure. */
+  detail?: string;
+  failed?: boolean;
+}
+
+/*
+ * The two authentication mode names are a terminology contract shared with
+ * the user documentation (WEB-GLIS-33, WEB-UDOC-14).
+ */
+const modeMessages = defineMessages({
+  sso: {
+    id: "sandboxServices.mode.sso",
+    description:
+      "Sandbox services, name of the default authentication mode (HyperShell admits only signed-in callers)",
+    defaultMessage: "HyperShell SSO",
+  },
+  appManaged: {
+    id: "sandboxServices.mode.appManaged",
+    description:
+      "Sandbox services, name of the authentication mode in which the application authenticates every request itself",
+    defaultMessage: "Application-managed authentication",
+  },
+});
+
+/**
+ * The authentication mode in effect (OSG-SVCX-16): the desired mode when
+ * `applied` is true, the other mode while the change is being applied.
+ */
+export function modeInEffect(service: Service): Service["access"] {
+  if (service.applied !== false) return service.access;
+  return service.access === "public" ? "authenticated" : "public";
+}
+
+function successText(
+  intl: IntlShape,
+  toAppManaged: boolean,
+  applied: boolean,
+  host: string,
+): string {
+  if (toAppManaged) {
+    return applied
+      ? intl.formatMessage(
+          {
+            id: "sandboxServices.appManagedInEffect",
+            description:
+              "Sandbox services, switch to application-managed authentication applied",
+            defaultMessage:
+              "Application-managed authentication is in effect for {host}.",
+          },
+          { host },
+        )
+      : intl.formatMessage(
+          {
+            id: "sandboxServices.appManagedApplying",
+            description:
+              "Sandbox services, switch to application-managed authentication accepted and waiting for the gateway",
+            defaultMessage:
+              "The switch to application-managed authentication for {host} is being applied. HyperShell SSO stays in effect until the gateway applies it.",
+          },
+          { host },
+        );
+  }
+  return applied
+    ? intl.formatMessage(
+        {
+          id: "sandboxServices.ssoInEffect",
+          description: "Sandbox services, HyperShell SSO restored and applied",
+          defaultMessage: "HyperShell SSO is in effect for {host}.",
+        },
+        { host },
+      )
+    : intl.formatMessage(
+        {
+          id: "sandboxServices.ssoApplying",
+          description:
+            "Sandbox services, restore of HyperShell SSO accepted and waiting for the gateway",
+          defaultMessage:
+            "The switch to HyperShell SSO for {host} is being applied. Application-managed authentication stays in effect until the gateway applies it.",
+        },
+        { host },
+      );
+}
+
+function failureDetails(failure: unknown): {
+  statusCode?: number;
+  code?: string;
+} {
+  if (typeof failure !== "object" || failure === null) return {};
+  const record = failure as {
+    statusCode?: unknown;
+    code?: unknown;
+    body?: { code?: unknown };
+  };
+  const statusCode =
+    typeof record.statusCode === "number" ? record.statusCode : undefined;
+  const raw =
+    typeof record.body?.code === "string"
+      ? record.body.code
+      : typeof record.code === "string"
+        ? record.code
+        : undefined;
+  // Only a code from the API's bounded vocabulary format is shown.
+  const code = raw && /^[a-z][a-z0-9_]{0,63}$/.test(raw) ? raw : undefined;
+  return { statusCode, code };
+}
+
+/** The reason and the recovery step of a failed access change. */
+function failureText(intl: IntlShape, failure: unknown): string {
+  const { statusCode, code } = failureDetails(failure);
+  if (code === "stale_version")
+    return intl.formatMessage({
+      id: "sandboxServices.staleVersion",
+      description:
+        "Sandbox services, the service changed before the access change",
+      defaultMessage:
+        "The service changed after you reviewed it. Refresh and review the current service.",
+    });
+  if (code === "service_not_found" || statusCode === 404)
+    return intl.formatMessage({
+      id: "sandboxServices.notFound",
+      description:
+        "Sandbox services, the service is no longer in the inventory",
+      defaultMessage:
+        "The service is no longer in the current inventory. Refresh the inventory.",
+    });
+  if (statusCode === 401 || statusCode === 403)
+    return intl.formatMessage({
+      id: "sandboxServices.denied",
+      description:
+        "Sandbox services, the caller may not change the authentication mode",
+      defaultMessage:
+        "You do not have permission to change the authentication mode of this service. Ask a gateway owner or administrator.",
+    });
+  if (code === "inventory_unavailable" && statusCode === 409)
+    return intl.formatMessage({
+      id: "sandboxServices.inventoryOffline",
+      description:
+        "Sandbox services, exposure is off or the controller is disconnected",
+      defaultMessage:
+        "Service exposure is not enabled or the cluster controller is disconnected. Try again when the gateway reports its services.",
+    });
+  if (
+    code === "inventory_unavailable" ||
+    (statusCode !== undefined && statusCode >= 500)
+  )
+    return intl.formatMessage({
+      id: "sandboxServices.unavailable",
+      description: "Sandbox services, the service inventory is unavailable",
+      defaultMessage:
+        "The service inventory could not be updated. Try again later.",
+    });
+  if (code)
+    return intl.formatMessage(
+      {
+        id: "sandboxServices.conflictCode",
+        description:
+          "Sandbox services, access change rejected with an API reason code",
+        defaultMessage:
+          "The authentication mode could not be changed (reason: {code}). Refresh and check the current service.",
+      },
+      { code },
+    );
+  return intl.formatMessage({
+    id: "sandboxServices.conflict",
+    description: "Sandbox services, access change failed without a reason",
+    defaultMessage:
+      "The authentication mode could not be changed. Refresh and check the current service.",
+  });
+}
+
 export function SandboxServices({
   headingAction,
   status,
@@ -81,90 +257,78 @@ export function SandboxServices({
     legacy ? service.legacy_url : service.url;
   const [selected, select] = useState<Service>();
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ text: string; failed?: boolean }>();
+  const [notice, setNotice] = useState<Notice>();
+  // A failed switch keeps the dialog open with the reason and the recovery
+  // (WEB-GLIS-33.01).
+  const [dialogFailure, setDialogFailure] = useState<string>();
+  // The row whose restore of HyperShell SSO is in flight.
+  const [restoring, setRestoring] = useState<string>();
   const current = rows?.find(
     (r) =>
       r.host === selected?.host &&
       r.version === selected.version &&
       r.access === selected.access,
   );
+  const modeName = (access: Service["access"]) =>
+    access === "public"
+      ? intl.formatMessage(modeMessages.appManaged)
+      : intl.formatMessage(modeMessages.sso);
+  /**
+   * Sends the other access policy than the reviewed desired one: a switch to
+   * application-managed authentication from the dialog, or a restore of
+   * HyperShell SSO from the row (WEB-GLIS-33.01, WEB-GLIS-33.09).
+   */
   async function update(row: Service) {
+    const toAppManaged = row.access === "authenticated";
     setBusy(true);
+    setDialogFailure(undefined);
     try {
       const result = await change(row);
       setNotice({
-        text: !result.applied
-          ? intl.formatMessage(
-              {
-                id: "sandboxServices.accepted",
-                description:
-                  "Sandbox services, access change accepted and waiting for the controller",
-                defaultMessage:
-                  "Access change requested for {host}. It shows as applying until the gateway applies it.",
-              },
-              { host: row.host },
-            )
-          : row.access === "public"
-            ? intl.formatMessage(
-                {
-                  id: "sandboxServices.protected",
-                  description: "Sandbox services, protected",
-                  defaultMessage: "Sign-in required for {host}.",
-                },
-                { host: row.host },
-              )
-            : intl.formatMessage(
-                {
-                  id: "sandboxServices.published",
-                  description: "Sandbox services, published",
-                  defaultMessage: "Public access enabled for {host}.",
-                },
-                { host: row.host },
-              ),
+        text: successText(intl, toAppManaged, result.applied, row.host),
       });
-    } catch (failure) {
-      const code =
-        typeof failure === "object" &&
-        failure !== null &&
-        "body" in failure &&
-        typeof (failure as { body?: { code?: unknown } }).body?.code ===
-          "string"
-          ? (failure as { body: { code: string } }).body.code
-          : undefined;
-      setNotice({
-        text:
-          code === "stale_version"
-            ? intl.formatMessage({
-                id: "sandboxServices.staleVersion",
-                description:
-                  "Sandbox services, the service changed before the access change",
-                defaultMessage:
-                  "The service changed after you reviewed it. Refresh and review the current service.",
-              })
-            : code && /^[a-z][a-z0-9_]{0,63}$/.test(code)
-              ? intl.formatMessage(
-                  {
-                    id: "sandboxServices.conflictCode",
-                    description:
-                      "Sandbox services, access change rejected with an API reason code",
-                    defaultMessage:
-                      "Access could not be updated (reason: {code}). Refresh and check the current service.",
-                  },
-                  { code },
-                )
-              : intl.formatMessage({
-                  id: "sandboxServices.conflict",
-                  description: "Sandbox services, conflict",
-                  defaultMessage:
-                    "Access could not be updated. Refresh and check the current service.",
-                }),
-        failed: true,
-      });
-    } finally {
       select(undefined);
+    } catch (failure) {
+      const reason = failureText(intl, failure);
+      if (toAppManaged) {
+        setDialogFailure(reason);
+      } else {
+        setNotice({
+          text: intl.formatMessage(
+            {
+              id: "sandboxServices.restoreFailed",
+              description:
+                "Sandbox services, restoring HyperShell SSO failed; reason follows",
+              defaultMessage: "Could not restore HyperShell SSO for {host}.",
+            },
+            { host: row.host },
+          ),
+          detail: reason,
+          failed: true,
+        });
+      }
+    } finally {
       setBusy(false);
     }
   }
+  const switchToAppManaged = intl.formatMessage({
+    id: "sandboxServices.switchAppManaged",
+    description:
+      "Sandbox services, action that switches a service to application-managed authentication",
+    defaultMessage: "Switch to application-managed authentication",
+  });
+  const restoreSso = intl.formatMessage({
+    id: "sandboxServices.restoreSso",
+    description:
+      "Sandbox services, action that restores HyperShell SSO for a service",
+    defaultMessage: "Restore HyperShell SSO",
+  });
+  const articleName = intl.formatMessage({
+    id: "sandboxServices.articleLink",
+    description:
+      "Sandbox services, link text naming the service authentication article",
+    defaultMessage: "Sandbox service authentication",
+  });
   const actions = intl.formatMessage({
     id: "sandboxServices.actions",
     description: "Sandbox services, actions",
@@ -211,23 +375,13 @@ export function SandboxServices({
         description: "Sandbox services, access",
         defaultMessage: "Access",
       }),
+      // The mode in effect: the desired mode once applied, the other mode
+      // while the change is applied (OSG-SVCX-16, WEB-GLIS-33.10).
       render: (r) =>
-        r.access === "public" ? (
-          <Label color="orange">
-            {intl.formatMessage({
-              id: "sandboxServices.public",
-              description: "Sandbox services, public",
-              defaultMessage: "Public",
-            })}
-          </Label>
+        modeInEffect(r) === "public" ? (
+          <Label color="orange">{modeName("public")}</Label>
         ) : (
-          <Label color="blue">
-            {intl.formatMessage({
-              id: "sandboxServices.login",
-              description: "Sandbox services, sign-in required access label",
-              defaultMessage: "Sign-in required",
-            })}
-          </Label>
+          <Label color="blue">{modeName("authenticated")}</Label>
         ),
     },
     {
@@ -317,11 +471,25 @@ export function SandboxServices({
           })
         ) : r.applied === false ? (
           <Label>
-            {intl.formatMessage({
-              id: "sandboxServices.pending",
-              description: "Waiting for a service access change",
-              defaultMessage: "Applying change…",
-            })}
+            {intl.formatMessage(
+              {
+                id: "sandboxServices.pending",
+                description:
+                  "Sandbox services, status while a change of authentication mode is applied; mode is the desired mode name",
+                defaultMessage: "Switch to {mode} is being applied",
+              },
+              {
+                mode:
+                  r.access === "public"
+                    ? intl.formatMessage({
+                        id: "sandboxServices.pendingAppManaged",
+                        description:
+                          "Sandbox services, desired mode name inside the applying status, lowercase within a sentence",
+                        defaultMessage: "application-managed authentication",
+                      })
+                    : modeName("authenticated"),
+              },
+            )}
           </Label>
         ) : (
           intl.formatMessage({
@@ -335,23 +503,25 @@ export function SandboxServices({
       id: "actions",
       label: actions,
       sortable: false,
+      // The action follows the desired mode, so a pending switch can be
+      // reversed (WEB-GLIS-33).
       render: (r) => (
         <Button
           variant="secondary"
-          isDisabled={busy || r.applied === false}
+          isDisabled={busy}
+          isLoading={busy && restoring === r.host}
           onClick={() => {
             setNotice(undefined);
-            if (r.access === "public") void update(r);
-            else select(r);
+            setDialogFailure(undefined);
+            if (r.access === "public") {
+              setRestoring(r.host);
+              void update(r).finally(() => {
+                setRestoring(undefined);
+              });
+            } else select(r);
           }}
         >
-          {r.access === "public"
-            ? intl.formatMessage({
-                id: "sandboxServices.require",
-                description: "Sandbox services, require sign-in action",
-                defaultMessage: "Require sign-in",
-              })
-            : makePublic}
+          {r.access === "public" ? restoreSso : switchToAppManaged}
         </Button>
       ),
     },
@@ -361,11 +531,6 @@ export function SandboxServices({
   const columns = legacy
     ? allColumns.filter((c) => c.id !== "access" && c.id !== "actions")
     : allColumns;
-  const makePublic = intl.formatMessage({
-    id: "sandboxServices.makePublic",
-    description: "Sandbox services, make public",
-    defaultMessage: "Make public",
-  });
   const title = intl.formatMessage({
     id: "sandboxServices.title",
     description: "Sandbox services, title",
@@ -384,12 +549,22 @@ export function SandboxServices({
               {title}
             </Title>
             <Content component="p">
-              {intl.formatMessage({
-                id: "sandboxServices.subtitle",
-                description: "Sandbox services, subtitle",
-                defaultMessage:
-                  "Services exposed through OpenShell require sign-in by default.",
-              })}
+              {intl.formatMessage(
+                {
+                  id: "sandboxServices.subtitle",
+                  description:
+                    "Sandbox services, heading description; link is the service authentication article link",
+                  defaultMessage:
+                    "Services exposed through OpenShell use HyperShell SSO by default. To compare the authentication modes, read {link}.",
+                },
+                {
+                  link: (
+                    <Link to={routePaths.docsServicesAuthentication}>
+                      {articleName}
+                    </Link>
+                  ),
+                },
+              )}
             </Content>
           </div>
           {headingAction}
@@ -402,7 +577,9 @@ export function SandboxServices({
               isInline
               variant={notice.failed ? "danger" : "success"}
               title={notice.text}
-            />
+            >
+              {notice.detail}
+            </Alert>
           )}
         </div>
       </StackItem>
@@ -525,6 +702,7 @@ export function SandboxServices({
         isOpen={!!selected}
         variant="small"
         aria-labelledby="publish-title"
+        aria-describedby="publish-warning"
         onClose={() => {
           if (!busy) select(undefined);
         }}
@@ -532,36 +710,116 @@ export function SandboxServices({
         <ModalHeader
           title={intl.formatMessage({
             id: "sandboxServices.confirm",
-            description: "Sandbox services, confirm",
-            defaultMessage: "Make service public?",
+            description:
+              "Sandbox services, title of the confirmation for application-managed authentication",
+            defaultMessage: "Switch to application-managed authentication?",
           })}
           titleIconVariant="warning"
           labelId="publish-title"
         />
         <ModalBody>
-          <p>
-            <strong>{selected?.name}</strong>
-          </p>
-          <p style={{ overflowWrap: "anywhere" }}>{selected?.url}</p>
-          <p>
-            {intl.formatMessage({
-              id: "sandboxServices.risk",
-              description: "Sandbox services, risk",
-              defaultMessage:
-                "Anyone who can reach this address can connect without signing in. HyperShell will stop forwarding user identity headers.",
-            })}
-          </p>
-          {(!current || error) && (
-            <Alert
-              variant="danger"
-              isInline
-              title={intl.formatMessage({
-                id: "sandboxServices.stale",
-                description: "Sandbox services, stale",
-                defaultMessage: "The service changed. Cancel and refresh.",
+          <Stack hasGutter>
+            <div>
+              <p>
+                <strong>{selected?.name}</strong>
+              </p>
+              <p style={{ overflowWrap: "anywhere" }}>{selected?.url}</p>
+            </div>
+            <p id="publish-warning">
+              <strong>
+                {intl.formatMessage({
+                  id: "sandboxServices.risk",
+                  description:
+                    "Sandbox services, warning before switching to application-managed authentication",
+                  defaultMessage:
+                    "Anyone on the internet can reach this service. The application can receive caller Bearer tokens if OpenShell bearer passthrough is enabled. If the application does not check credentials, anyone can use it. Confirm that the application protects its data and actions before continuing.",
+                })}
+              </strong>
+            </p>
+            <p>
+              {intl.formatMessage(
+                {
+                  id: "sandboxServices.passthrough",
+                  description:
+                    "Sandbox services, bearer passthrough is a separate OpenShell opt-in; flag and command are code",
+                  defaultMessage:
+                    "Bearer passthrough is a separate opt-in in the OpenShell declaration of the service ({flag}) and is off by default. HyperShell cannot verify it. {command} shows it in the AUTHORIZATION column.",
+                },
+                {
+                  flag: <code>--authorization-mode bearer-passthrough</code>,
+                  command: (
+                    <code>
+                      openshell service list {selected?.sandbox ?? "<sandbox>"}
+                    </code>
+                  ),
+                },
+              )}
+            </p>
+            <p>
+              {intl.formatMessage({
+                id: "sandboxServices.identity",
+                description:
+                  "Sandbox services, effects of application-managed authentication on identity and tokens",
+                defaultMessage:
+                  "The application stops receiving HyperShell identity headers. Clients must never send HyperShell, Red Hat SSO or gateway tokens to this service. You can restore HyperShell SSO at any time from the service row.",
               })}
-            />
-          )}
+            </p>
+            <div>
+              <Button
+                aria-label={intl.formatMessage(
+                  {
+                    id: "sandboxServices.articleLinkNewTab",
+                    description:
+                      "Sandbox services, accessible name of the article link that opens in a new tab",
+                    defaultMessage: "{label} (opens in a new tab)",
+                  },
+                  { label: articleName },
+                )}
+                component="a"
+                href={routePaths.docsServicesAuthentication}
+                icon={<ExternalLinkAltIcon />}
+                iconPosition="end"
+                isInline
+                rel="noopener noreferrer"
+                target="_blank"
+                variant="link"
+              >
+                {articleName}
+              </Button>
+            </div>
+            {/* The reason of a failed switch is announced in the dialog. */}
+            <div aria-live="polite">
+              {dialogFailure && (
+                <Alert
+                  variant="danger"
+                  isInline
+                  title={intl.formatMessage(
+                    {
+                      id: "sandboxServices.switchFailed",
+                      description:
+                        "Sandbox services, switching to application-managed authentication failed; reason follows",
+                      defaultMessage:
+                        "Could not switch {host} to application-managed authentication.",
+                    },
+                    { host: selected?.host ?? "" },
+                  )}
+                >
+                  {dialogFailure}
+                </Alert>
+              )}
+            </div>
+            {!dialogFailure && (!current || error) && (
+              <Alert
+                variant="danger"
+                isInline
+                title={intl.formatMessage({
+                  id: "sandboxServices.stale",
+                  description: "Sandbox services, stale",
+                  defaultMessage: "The service changed. Cancel and refresh.",
+                })}
+              />
+            )}
+          </Stack>
         </ModalBody>
         <ModalFooter>
           <Button
@@ -572,7 +830,7 @@ export function SandboxServices({
               if (current) void update(current);
             }}
           >
-            {makePublic}
+            {switchToAppManaged}
           </Button>
           <Button
             variant="link"
