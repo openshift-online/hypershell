@@ -245,7 +245,7 @@ Gateway request metrics SHALL use the gateway-native Prometheus series:
 
 The implementation SHALL reuse the existing gateway-native series where they are already available. It SHALL add or change scrape wiring only if an existing collector path cannot make those series available. It SHALL NOT assume that a new `ServiceMonitor` or `PodMonitor` is required.
 
-The deployment SHALL configure `PROMETHEUS_URL` to an application metrics endpoint that already exposes the gateway-native series for every managed cluster in the fleet. The dashboard does not own Gateway telemetry collection and does not add a `ServiceMonitor` or `PodMonitor`.
+The BFF SHALL read the gateway-native series from its metrics source for control-plane and gateway series (`platform/gateway-metrics-dashboard.spec.md` OBS-GMD-09): the fleet metrics source when `FLEET_PROMETHEUS_URL` is set, so the series of every physical cluster of the instance are included, and otherwise `PROMETHEUS_URL`. The dashboard does not own Gateway telemetry collection and does not add a `ServiceMonitor` or `PodMonitor`.
 
 The BFF SHALL NOT substitute API-server `api_inbound_request_duration_*`; those series measure the HyperShell API server, not gateway workload traffic.
 
@@ -306,13 +306,18 @@ The control plane SHALL export:
 - OTel instrument `gateway.sandbox.total`, exported to Prometheus as `gateway_sandbox_total`
 - OTel instrument `gateway.sandbox.lifetime`, exported to Prometheus as `gateway_sandbox_lifetime_seconds`
 
-Both metrics SHALL use the OTel scope attributes `namespace` and `hypershell.cluster_id`. Prometheus SHALL export those attributes as the labels `namespace` and `hypershell_cluster_id`.
+Both metrics SHALL carry the attributes `gateway_namespace` and `hypershell.cluster_id`, exported to Prometheus as the labels `gateway_namespace` and `hypershell_cluster_id`. `gateway_namespace` is the owning gateway namespace of the sandbox, so sandboxes in workspace namespaces count for their gateway (`platform/control-plane-observability.spec.md` OBS-CPL-13).
 
-The OTel collector Prometheus scrape SHALL honor exported labels so `namespace` remains the Gateway namespace rather than being renamed to `exported_namespace` by the scrape-target namespace.
-
-The API-server active-sandbox gauge SHALL retain `managed_cluster` and SHALL additionally expose the Gateway namespace as `gateway_namespace`. Authorized non-administrator sandbox queries SHALL filter by `gateway_namespace`, never by the API-server scrape-target namespace.
+The API-server active-sandbox gauge SHALL retain `managed_cluster` and SHALL additionally expose the Gateway namespace as `gateway_namespace`. Authorized non-administrator sandbox queries SHALL filter both the active-sandbox gauge and the control-plane sandbox metrics by `gateway_namespace`, never by a scrape-target `namespace` label.
 
 `gateway.sandbox.total` SHALL count provisioned Sandbox custom resources, including sandboxes that are not currently active.
+
+The BFF SHALL aggregate both gauges by deduplicating replica copies first:
+
+- active sandboxes: `sum(max by (managed_cluster, gateway_namespace) (hypershell_gateways_active_sandboxes_total{<selector>}))` (`platform/gateway-managed-cluster-attribution.spec.md` GTW-ATTR-04), read from `PROMETHEUS_URL`;
+- provisioned sandboxes: `sum(max by (hypershell_cluster_id, gateway_namespace) (gateway_sandbox_total{<selector>}))` (OBS-CPL-13), read from the metrics source for control-plane and gateway series (OBS-GMD-09).
+
+For a non-administrator, `<selector>` includes `gateway_namespace=~"<authorized gateway namespaces>"`. Lifetime queries SHALL use the same `gateway_namespace` matcher.
 
 Sandbox utilization SHALL be:
 
@@ -342,6 +347,20 @@ Lifetime calculations:
 - WHEN the dashboard renders
 - THEN the sandbox utilization widget SHALL show the localized unavailable state
 - AND it SHALL NOT substitute zero
+
+#### Scenario: WEB-USE-08.03 -- Scoped user sees provisioned sandboxes of their gateways
+
+- GIVEN a non-administrator is authorized for gateway namespaces `openshell-aaaaaaaaaaaaaaaa` and `openshell-bbbbbbbbbbbbbbbb`
+- AND `gateway_sandbox_total` reports `2` for `openshell-aaaaaaaaaaaaaaaa`, `1` for `openshell-bbbbbbbbbbbbbbbb`, and `5` for another gateway
+- WHEN the BFF builds the usage sandbox metrics for that user
+- THEN the provisioned sandbox count SHALL be `3`
+
+#### Scenario: WEB-USE-08.04 -- Workspace-namespace sandboxes count for their gateway
+
+- GIVEN a `managed` mode gateway has 2 sandboxes in its workspace namespaces and 2 active sandboxes
+- WHEN the BFF builds the usage sandbox metrics for an authorized user of that gateway
+- THEN the provisioned sandbox count SHALL be `2`
+- AND sandbox utilization SHALL be calculated from `2` active and `2` provisioned sandboxes
 
 ---
 
@@ -406,6 +425,9 @@ The implementation SHALL include tests for:
 - missing versus explicit-zero values
 - partial 30-day data and `null` daily gaps
 - calculation correctness
+- replica-safe aggregation of the active-sandbox and provisioned-sandbox gauges, with fixtures that hold two replica copies and two or more gateways on one managed cluster (OBS-GMD-10)
+- the `gateway_namespace` matcher for scoped provisioned-sandbox and lifetime queries
+- reading the gateway, provisioned-sandbox, and lifetime series from the fleet metrics source when it is configured (OBS-GMD-09)
 
 Mockup verification SHALL run `check_mockup_patternfly.py` for every changed mockup TSX or CSS file.
 

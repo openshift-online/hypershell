@@ -46,12 +46,12 @@ Days before `hypershell_gateways_active_sandboxes_total` instrumentation existed
 
 ### Requirement: OBS-SBXT-02 -- Gauge Snapshot Semantics
 
-Each trend point SHALL represent the **fleet active sandbox total at the range sample timestamp**, not a max, min, average, or increase over the bucket window.
+Each trend point SHALL represent the **fleet active sandbox total at the range sample timestamp**, not a max, min, average, or increase over the bucket window. The fleet active sandbox total is the sum over every gateway of `hypershell_gateways_active_sandboxes_total`, after the replica copies of each gateway are deduplicated (`platform/gateway-managed-cluster-attribution.spec.md` GTW-ATTR-04). The instant `active_sandboxes` value and both trend series SHALL use the same expression.
 
 | Series | Unit | Meaning at each point |
 | --- | --- | --- |
-| Hourly (`hourly_active_sandboxes`) | sandboxes (non-negative integers) | `hypershell_gateways_active_sandboxes_total` at the end of each hourly bucket |
-| Daily (`daily_active_sandboxes`) | sandboxes (non-negative integers) | `hypershell_gateways_active_sandboxes_total` at the end of each daily bucket |
+| Hourly (`hourly_active_sandboxes`) | sandboxes (non-negative integers) | Fleet active sandbox total at the end of each hourly bucket |
+| Daily (`daily_active_sandboxes`) | sandboxes (non-negative integers) | Fleet active sandbox total at the end of each daily bucket |
 
 Trend points SHALL NOT break down counts per gateway, namespace, or sandbox phase.
 
@@ -59,7 +59,7 @@ Daily values SHALL use the same display rounding as the instant `active_sandboxe
 
 #### Scenario: OBS-SBXT-02.01 -- Hourly point reflects fleet total not session creates
 
-- GIVEN Prometheus returns `hypershell_gateways_active_sandboxes_total = 12` at an hourly sample timestamp
+- GIVEN the fleet active sandbox total expression evaluates to `12` at an hourly sample timestamp
 - WHEN the BFF maps that sample into `hourly_active_sandboxes`
 - THEN the corresponding entry SHALL have `count: 12`
 - AND it SHALL NOT represent the number of sandboxes created during that hour
@@ -113,7 +113,7 @@ The BFF SHALL query Prometheus `GET {PROMETHEUS_URL}/api/v1/query_range` (via `f
 
 | Parameter | Value |
 | --- | --- |
-| PromQL | `hypershell_gateways_active_sandboxes_total` (with the same optional namespace selector as the instant query when configured) |
+| PromQL | `sum(max by (managed_cluster, gateway_namespace) (hypershell_gateways_active_sandboxes_total{namespace="<PROMETHEUS_NAMESPACE>"}))` when `PROMETHEUS_NAMESPACE` is set; `sum(max by (namespace, managed_cluster, gateway_namespace) (hypershell_gateways_active_sandboxes_total))` when it is not set (GTW-ATTR-04). The instant `active_sandboxes` query uses the same expression. |
 | Lookback | Rolling last 24 hours ending at current time (UTC) |
 | Step | `3600s` (one sample per hour) |
 | End timestamp | Current time (UTC), Unix seconds |
@@ -137,7 +137,7 @@ The BFF SHALL query Prometheus `query_range` to build `daily_active_sandboxes`.
 
 | Parameter | Value |
 | --- | --- |
-| PromQL | `hypershell_gateways_active_sandboxes_total` (with the same optional namespace selector as the instant query when configured) |
+| PromQL | `sum(max by (managed_cluster, gateway_namespace) (hypershell_gateways_active_sandboxes_total{namespace="<PROMETHEUS_NAMESPACE>"}))` when `PROMETHEUS_NAMESPACE` is set; `sum(max by (namespace, managed_cluster, gateway_namespace) (hypershell_gateways_active_sandboxes_total))` when it is not set (GTW-ATTR-04). The instant `active_sandboxes` query uses the same expression. |
 | Lookback | 7 UTC calendar days inclusive of today |
 | Step | `86400s` (one sample per day) |
 | End timestamp | Current time (UTC) |

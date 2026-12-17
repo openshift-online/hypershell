@@ -103,7 +103,7 @@ The BFF SHALL query Prometheus `GET {PROMETHEUS_URL}/api/v1/query_range` (via `f
 
 | Parameter | Value |
 | --- | --- |
-| PromQL | `sum(hypershell_gateways_total)` when no namespace is configured; `sum(hypershell_gateways_total{namespace="<namespace>"})` when `PROMETHEUS_NAMESPACE` is set (same `namespaceSelector` label as the instant gateway query in OBS-GMD-05) |
+| PromQL | `sum(max by (namespace, managed_cluster, phase) (hypershell_gateways_total))` when no namespace is configured; `sum(max by (managed_cluster, phase) (hypershell_gateways_total{namespace="<namespace>"}))` when `PROMETHEUS_NAMESPACE` is set (same `namespaceSelector` label as the instant gateway query in OBS-GMD-05). The inner `max` deduplicates the API-server replica copies (`platform/gateway-managed-cluster-attribution.spec.md` GTW-ATTR-04). |
 | Lookback | 7 UTC calendar days inclusive of today |
 | Step | `86400s` (one sample per day) |
 | End timestamp | Current time (UTC) |

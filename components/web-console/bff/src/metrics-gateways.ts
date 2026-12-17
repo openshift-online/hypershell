@@ -1,8 +1,8 @@
+import { fetchMetrics, type MetricsSource } from "./metrics-source.js";
 import {
-  fetchMetrics,
-  namespaceSelector,
-  type MetricsSource,
-} from "./metrics-source.js";
+  apiServerPhaseTotal,
+  apiServerPhaseTotals,
+} from "./promql-aggregation.js";
 import {
   alignDailyIntegerSeries,
   dailyRangeStepSeconds,
@@ -22,7 +22,11 @@ export const gatewayPhases = gatewayCanonicalPhaseStrings;
 
 export { emptyGatewayPhaseCounts };
 
-export const gatewayFleetTotalDailyPromql = "sum(hypershell_gateways_total)";
+const gatewaysTotalMetric = "hypershell_gateways_total";
+
+/** Unscoped fleet total trend (OBS-GFT-04): dedupe replicas, then sum. */
+export const gatewayFleetTotalDailyPromql =
+  apiServerPhaseTotal(gatewaysTotalMetric);
 export const gatewayFleetTotalDailyStepSeconds = dailyRangeStepSeconds;
 
 export interface DailyFleetTotal {
@@ -36,11 +40,9 @@ export interface GatewayMetricsResponse {
 }
 
 function gatewayFleetTotalDailyQuery(namespace?: string): string {
-  if (!namespace) {
-    return gatewayFleetTotalDailyPromql;
-  }
-
-  return `sum(hypershell_gateways_total${namespaceSelector(namespace)})`;
+  return apiServerPhaseTotal(gatewaysTotalMetric, {
+    instanceNamespace: namespace,
+  });
 }
 
 interface PrometheusQueryResponse {
@@ -64,14 +66,12 @@ export async function queryGatewayPhaseCounts(
   timeoutMs: number,
   namespace?: string,
 ): Promise<GatewayPhaseCounts> {
-  // API gauges use the scrape target's namespace label. The api-server emits one
-  // series per replica AND per managed_cluster (spoke), so dedupe replicas with an
-  // inner `max by (phase, managed_cluster)` and then sum across spokes: a plain
-  // `sum` would double-count replicas, while the old `max by (phase)` collapsed the
-  // spokes into a single (largest) value once the managed_cluster label was added.
-  const query = namespace
-    ? `sum by (phase) (max by (phase, managed_cluster) (hypershell_gateways_total${namespaceSelector(namespace)}))`
-    : "sum by (phase) (max by (phase, managed_cluster, namespace) (hypershell_gateways_total))";
+  // API gauges use the scrape target's namespace label. Every API-server replica
+  // exports one series per phase and managed cluster, so dedupe the replicas per
+  // (managed_cluster, phase) and then sum across managed clusters (GTW-ATTR-04).
+  const query = apiServerPhaseTotals(gatewaysTotalMetric, {
+    instanceNamespace: namespace,
+  });
 
   const controller = new AbortController();
   const timeoutReason = new Error("Prometheus query timed out");

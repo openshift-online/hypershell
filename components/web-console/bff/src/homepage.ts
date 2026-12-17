@@ -1,5 +1,6 @@
 import { queryAuthorizedGatewayInventory } from "./authorized-gateway-metrics.js";
 import { queryGatewaySandboxes } from "./metrics-gateway-sandboxes.js";
+import type { ControlPlaneMetricsSettings } from "./metrics-source.js";
 
 const homepageListPageSize = 100;
 const clusterHeartbeatMaxAgeMs = 5 * 60 * 1000;
@@ -297,17 +298,12 @@ export async function queryHomepagePlatformOverview(
   apiOrigin: string,
   accessToken: string | undefined,
   apiTimeoutMs: number,
-  prometheusUrl: string,
+  metrics: ControlPlaneMetricsSettings,
   prometheusTimeoutMs: number,
-  prometheusNamespace?: string,
 ): Promise<HomepagePlatformOverview> {
   const [gateways, sandboxes, clusters] = await Promise.allSettled([
     queryAuthorizedGatewayInventory(apiOrigin, accessToken, apiTimeoutMs),
-    queryGatewaySandboxes(
-      prometheusUrl,
-      prometheusTimeoutMs,
-      prometheusNamespace,
-    ),
+    queryGatewaySandboxes(metrics, prometheusTimeoutMs),
     queryClusterAvailability(apiOrigin, accessToken, apiTimeoutMs),
   ]);
 

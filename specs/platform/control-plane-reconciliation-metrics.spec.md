@@ -86,7 +86,10 @@ identical. Replicated control-plane observations SHALL be deduplicated with
 ### Requirement: OBS-CRM-03 -- Historical Query Contract
 
 The BFF SHALL query the metrics through Prometheus `query_range` over the most
-recent **24 hours** with a **3600-second** step.
+recent **24 hours** with a **3600-second** step. The BFF SHALL read every series
+of this route from the metrics source for control-plane and gateway series
+(`platform/gateway-metrics-dashboard.spec.md` OBS-GMD-09), so the control planes
+of every physical cluster of the instance are included.
 
 The BFF SHALL calculate:
 

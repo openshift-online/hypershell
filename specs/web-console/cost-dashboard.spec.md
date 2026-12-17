@@ -110,7 +110,7 @@ deployment.
 | Allocatable CPU / memory per node | `kube_node_status_allocatable{resource=~"cpu\|memory"}`     | `cluster`, `environment`, `provider`, `node` |
 | Requested CPU per namespace       | `namespace_cpu:kube_pod_container_resource_requests:sum`    | `cluster`, `environment`, `namespace`        |
 | Requested memory per namespace    | `namespace_memory:kube_pod_container_resource_requests:sum` | `cluster`, `environment`, `namespace`        |
-| Active sandboxes                  | `gateway_sandbox_total`, API-server active-sandbox gauge    | `namespace` / `gateway_namespace`            |
+| Active sandboxes                  | API-server active-sandbox gauge, aggregated as in GTW-ATTR-04 | `managed_cluster`, `gateway_namespace`     |
 | Gateway inventory                 | Gateway API (as in WEB-USE-07)                              | `namespace`                                  |
 | Active gateways and users         | existing usage + adoption sources                           | -                                            |
 
@@ -139,7 +139,10 @@ headline uses a 730-hour month.
   in v1. `operator`-mode workspace namespaces are owned by an external operator
   and are excluded unless they carry the gateway's namespace label.
 - **Unused gateway cost** = Σ gateway cost of gateways classified as unused by
-  WEB-USE-07. Shown inside the idle widget as its own line.
+  WEB-USE-07. Shown inside the idle widget as its own line. The gateway request
+  series for this classification are read from the metrics source for
+  control-plane and gateway series (OBS-GMD-09), so gateways on every physical
+  cluster of the instance are classified from their own traffic.
 - **Platform overhead** = namespace cost of everything that is not a gateway
   namespace (HyperShell control plane, observability, operators, platform).
 - **Cost per gateway** = Σ gateway cost / current gateway count.
