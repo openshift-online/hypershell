@@ -160,6 +160,8 @@ type fakeAPI struct {
 	onList  func()
 	reports []*pb.ReportPlatformServiceAccountIdentityRequest
 	events  chan *pb.WatchImportedPlatformServiceAccountsResponse
+	// watchMD is the outgoing metadata of the last watch call.
+	watchMD metadata.MD
 }
 
 func newFakeAPI(accounts ...*pb.ImportedPlatformServiceAccount) *fakeAPI {
@@ -189,6 +191,12 @@ func (f *fakeAPI) get(id string) *pb.ImportedPlatformServiceAccount {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return proto.Clone(f.accounts[id]).(*pb.ImportedPlatformServiceAccount)
+}
+
+func (f *fakeAPI) WatchMetadata() metadata.MD {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.watchMD
 }
 
 func (f *fakeAPI) Reports() []*pb.ReportPlatformServiceAccountIdentityRequest {
@@ -222,6 +230,10 @@ func (f *fakeAPI) ListImportedPlatformServiceAccounts(_ context.Context, in *pb.
 }
 
 func (f *fakeAPI) WatchImportedPlatformServiceAccounts(ctx context.Context, _ *pb.WatchImportedPlatformServiceAccountsRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[pb.WatchImportedPlatformServiceAccountsResponse], error) {
+	md, _ := metadata.FromOutgoingContext(ctx)
+	f.mu.Lock()
+	f.watchMD = md
+	f.mu.Unlock()
 	return &fakeStream{ctx: ctx, events: f.events}, nil
 }
 
