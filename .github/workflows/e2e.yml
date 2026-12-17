@@ -1236,7 +1236,7 @@ jobs:
       # Setup can fail before TestE2E constructs E2ESuite. Keep that rare path
       # on the same test-owned collector as suite and promotion failures.
       - name: Collect diagnostics after early suite failure
-        if: steps.e2e-suite.outcome == 'failure' && hashFiles('e2e-diagnostics/**') == ''
+        if: failure() && steps.e2e-suite.outcome == 'failure' && hashFiles('e2e-diagnostics/**') == ''
         env:
           E2E_COLLECT_DIAGNOSTICS: "1"
           E2E_INFRA_DRIVER: openshift
@@ -1244,7 +1244,7 @@ jobs:
         run: go -C tests/e2e test . -run '^TestFailureDiagnostics$' -count=1 -v -timeout 2m
 
       - name: Upload diagnostics
-        if: steps.e2e-suite.outcome == 'failure'
+        if: failure() && steps.e2e-suite.outcome == 'failure'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: >-

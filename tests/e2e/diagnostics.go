@@ -179,7 +179,7 @@ func (d *failureDiagnostics) writePlatformPodLogs(ctx context.Context, w io.Writ
 		"app=hypershell-api-server",
 		"app=hypershell-controller",
 		"app=hypershell-web-console",
-	}, diagnosticLogLimit, false)
+	}, diagnosticLogLimit, true)
 }
 
 func (d *failureDiagnostics) writeKeycloakLogs(ctx context.Context, w io.Writer) {
@@ -468,6 +468,9 @@ func writePodDescription(w io.Writer, pod *corev1.Pod) {
 	}
 	for _, status := range append(append([]corev1.ContainerStatus{}, pod.Status.InitContainerStatuses...), pod.Status.ContainerStatuses...) {
 		writeDiagnosticf(w, "  container %s image=%q ready=%t restarts=%d state=%s\n", status.Name, status.Image, status.Ready, status.RestartCount, containerState(status.State))
+		if status.LastTerminationState.Terminated != nil {
+			writeDiagnosticf(w, "    previous state=%s\n", containerState(status.LastTerminationState))
+		}
 	}
 }
 
