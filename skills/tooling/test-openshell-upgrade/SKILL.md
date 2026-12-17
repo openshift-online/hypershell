@@ -64,6 +64,16 @@ always needs:
 | `UPGRADE_TEST_PLACEMENT` | A capability of the cluster that should host the test gateways |
 | `UPGRADE_TEST_ALLOWED_CLUSTERS` | The ManagedCluster names the fixtures may use, comma-separated. Required for the `generic` and `openshift-pr` drivers, no default. See "Qualification target" |
 
+A complete exposure run also needs these. Without one, the checks it serves are
+`SKIP` and the verdict is `INCOMPLETE`:
+
+| Input | What it is |
+|---|---|
+| `UPGRADE_TEST_INACTIVE_PLACEMENT` (and `UPGRADE_TEST_INACTIVE_CONTEXT`) | A capability of a second allowed cluster that `HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS` does not permit, for the inactive fixture and the supervisor-restart checks (CICD-UPQ-05), and its kube context when it is not the current one |
+| `UPGRADE_TEST_VIEWER_USER`, `UPGRADE_TEST_PLATFORM_ADMIN_USER`, `UPGRADE_TEST_NO_BINDING_USER`, `UPGRADE_TEST_GATEWAY_ADMIN_USER`, each with `_PASSWORD` | Test users for the access-management checks (CICD-UPQ-10). The run binds the viewer and the gateway admin to the gateway itself |
+| `UPGRADE_TEST_LEGACY_REF` | The legacy-origin commit of the L1 and L2 fixtures. Default: the parent of the first main commit that added `gateway_service_routing` (CICD-UPQT-01) |
+| `UPGRADE_TEST_BROKER_HOSTS`, `UPGRADE_TEST_LEASE_GRACE_SECONDS` | Optional: the sign-in broker hosts whose TLS hop is recorded, and the grace after a lease ends |
+
 Put them in a file and export `UPGRADE_TEST_CONFIG=<file>` so every phase sees
 the same values. Ask the user for values you cannot read from the environment;
 keep credentials out of the repository and out of your replies.
@@ -168,6 +178,14 @@ four images yourself:
 `--new-api-image`. For a PR these are the CI images of the base commit and of
 the PR. The script cannot verify that an image matches its commit; you must.
 
+`build` also prepares the legacy-origin stack of the L1 and L2 fixtures in the
+`legacy` worktree. Kind builds its images. A PR environment uses main's Konflux
+images of that commit. Any other cluster needs `--legacy-controller-image` and
+`--legacy-api-image`. Without them the legacy checks are `SKIP`, and the log
+says why. The `legacy` phase also refuses an installation with gateways the
+run does not own: the legacy-origin controller would reconcile them. The legacy
+fixtures need a disposable installation.
+
 Exit code 3 means the change conflicts with the base. Resolve in the worktree the
 message names. Keep the change's side for anything that runs (pins, chart,
 control-plane code). Keep the base's side for skills, agent prompts and docs.
@@ -183,12 +201,14 @@ scripts/openshell-upgrade-test/run.sh all
 
 Each run gets a short identity: CI hashes the workflow run ID and attempt, while
 a local run uses a random suffix. Gateway names are `up-plain-<run>`,
-`up-idle-<run>`, and `up-fresh-<run>`. The suffix is stored in the state
+`up-idle-<run>`, `up-fresh-<run>`, the opt-out fixture `up-optout-<run>`, the
+inactive fixtures `up-inactive-<run>` and `up-inact-fresh-<run>`, and the legacy
+fixtures `up-legacy1-<run>` and `up-legacy2-<run>`. The suffix is stored in the state
 directory so resumed phases and cleanup use the same gateways. After successful
 cleanup, the next build starts a new identity; failed cleanup retains the old one.
 Use separate state directories for concurrent local runs.
 
-It takes about 15 minutes once the images are built, mostly waiting for the exposure probes; run it in the background. If a phase stops, fix the
+It takes about an hour once the images are built, mostly waiting for the exposure probes, lease expiry and controller restarts; run it in the background. If a phase stops, fix the
 cause and continue with the single phases from that one on to diagnose. A phase
 run again replaces its earlier results, but the run is then **partial**
 (CICD-UPQ-15): `phases.log` no longer shows one `all`, and the verdict is
@@ -196,19 +216,31 @@ run again replaces its earlier results, but the run is then **partial**
 
 | Phase | What happens | Claim it tests |
 |---|---|---|
-| `old`, `fixtures`, `before` | Old stack rolled in. Gateways `up-plain-<run>` and `up-idle-<run>`, four sandboxes (running, stopped, with a credential, with a policy that allows `www.redhat.com` and an HTTP server with a run-unique value), an echo service. Records the sandbox kernel and the fixture clusters. Exposes service A and runs the active exposure probe. | The fixtures work before anything changes, including internet egress and service exposure through the application path. |
+| `legacy` | Legacy-origin stack rolled in; L1 and L2 created with a service each; old stack rolled back in; L2 cut over. | Legacy gateways keep gateway routing until they are cut over (CICD-UPQT-01, CICD-UPQT-02). |
+| `old`, `fixtures`, `before` | Old stack rolled in. Gateways `up-plain-<run>`, `up-idle-<run>`, the opt-out fixture with its routing record disabled and, with `UPGRADE_TEST_INACTIVE_PLACEMENT`, the inactive fixture; four sandboxes (running, stopped, with a credential, with a policy that allows `www.redhat.com` and an HTTP server with a run-unique value), an echo service. Records the sandbox kernel and the fixture clusters. Exposes service A and runs the active exposure probe. | The fixtures work before anything changes, including internet egress and service exposure through the application path. |
 | `pending` | `target_bundle` set to the new bundle while the old controller runs. | Nothing moves until the right controller arrives, and the gateway says why. |
 | `upgrade` | New stack rolled in while a CLI probe polls the gateway. | The waiting gateway upgrades by itself. Clients stay connected. A gateway with no target stays behind. |
 | `after` | State compared; stopped sandbox started; new sandbox created; egress tried from an old-supervisor and a new-supervisor sandbox; old CLI used; service A fetched again through the application path, its supervisor pod compared, and service B exposed in the new sandbox. | Data, secrets, database, credentials, egress and service exposure survive, and the policy still blocks what it does not allow. |
 | `current`, `reapply` | `target_bundle=current` on the idle gateway; a `#token` on the upgraded one. | The other two ways to ask for a deploy work. |
 | `fresh` | Gateway `up-fresh-<run>` created on the new stack, with the credential provider and sandbox `s-fresh`. Records the candidate digests. Exposes service C. | A new install works on the new version: new supervisor, credential injection, egress allowed and refused, service exposure. |
+| `protocols` | HTTP/1.1, HTTP/2 and WebSocket through the application path on the upgraded and the fresh gateway; TLS handshakes on every hop. | TLS 1.3 with `X25519MLKEM768`; classical-only, TLS 1.2 and mismatched SNI and Host are rejected (CICD-UPQ-09). |
+| `signin` | Sign-in, cookies, identity headers, spoofed headers, the four RBAC users, a public service and restored protection. | Only signed-in, permitted users reach a protected service, and the workload sees only the verified identity (CICD-UPQ-10). |
+| `lifecycle` | Controller restart, lease expiry, service and sandbox deletion, re-exposure, a second gateway. | Routes follow their lifecycle and gateways stay isolated (CICD-UPQ-12). |
+| `reconcile` | Reapply and controller restart on L1, L2 and the opt-out fixture; the opt-out fixture re-enabled; L1 cut over. | Reconcile never turns routing on by itself; re-enabling needs sign-in and restores no public grant (CICD-UPQ-07, CICD-UPQT-01, CICD-UPQT-02). |
+| `inactive` | Blank and nonmatching cluster allowlists on the inactive fixture; a fresh gateway on that cluster. | A cluster outside the allowlist exposes nothing (CICD-UPQ-05). |
+| `supervisor` | Supervisor restart eligibility on the inactive fixture. | Same-image restarts are allowed, unverifiable images stay blocked, nothing restarts unasked (CICD-UPQ-11). |
 
 The active exposure probe (CICD-UPQ-08) checks, for each service: the gateway
 reports exposure `enabled` with routing record `disabled` and
 `enable_gateway_service_routing = false` rendered; `openshell service expose`
-prints `https://<label>.<app domain>`; the shared OAuth2 Proxy
-`hypershell-service-auth` appears with the first service and is reused; an
-anonymous request is redirected to sign-in; a signed-in request returns the
+prints `https://<label>.<app domain>`; lazy authentication: before the first
+service there is no OAuth2 Proxy and no client cleanup record
+`hs-app-client-<namespace>`; the host answers the pending response before
+sign-in is ready; afterwards the shared OAuth2 Proxy `hypershell-service-auth`
+is ready and the sign-in redirect names the client
+`hypershell-services-<namespace>`; later services reuse both. A first answer
+before readiness that is neither the pending response nor a sign-in redirect,
+such as `404`, is `FAIL`. An anonymous request is redirected to sign-in; a signed-in request returns the
 run-unique value; the HTTPRoute `hsapp-<label>` leads to a Ready supervisor pod
 on port 9443; and the gateway's logs and its HTTP port never carry the request.
 Sign-in needs `UPGRADE_TEST_USER` and `UPGRADE_TEST_PASSWORD`. When application
@@ -348,13 +380,16 @@ A complete run is one `run.sh all` after one `build`, with every phase in
 order, one build, the same candidate digests in `upgrade` and `fresh`, and a run
 identity (CICD-UPQ-15). Anything else is partial and `INCOMPLETE`.
 
-The harness does not yet automate every check in `checks.tsv`: TLS and
-post-quantum key exchange on the application path, HTTP/2 and WebSocket,
-sign-in cookies, identity headers and RBAC, supervisor restart eligibility,
-restarts, expiry, withdrawal and isolation, and the inactive, opt-out and
-legacy fixtures record nothing yet. They count as absent, so every run is
-`INCOMPLETE` until they are automated. That is deliberate: a missing check
-never passes.
+Every check in `checks.tsv` has a recording phase. A check whose fixture or
+input is missing records `SKIP` with the reason, so the run is `INCOMPLETE`,
+never `PASS`. That is deliberate: a missing check never passes. Known limits:
+
+- The WebSocket check needs the `101` upgrade and one echoed frame. The test
+  workload does not compute `Sec-WebSocket-Accept`, because SHA-1 is forbidden
+  in this repository (SEC-STD-05).
+- Evidence never holds credentials, cookie values or tokens (CICD-UPQ-13).
+  Cookie jars stay in the state directory's `private/` directory (mode 700),
+  outside the uploaded evidence, and `cleanup` deletes it.
 
 ## Managed-mode routing
 

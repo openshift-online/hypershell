@@ -570,7 +570,7 @@ For an active service, the run SHALL record:
   | Test user | Expected status |
   |---|---|
   | A `gateway:viewer` binding on the fixture gateway | `403`, because the caller can read the gateway but not manage its services |
-  | Only `platform:admin` | `403`, because a platform role does not grant service management (SEC-RBAC-40.03) |
+  | Only `platform:admin` | `403`, because a platform role does not grant service management (SEC-RBAC-40, SEC-RBAC-40.01) |
   | No binding on the fixture gateway and no platform role | `404`, because the caller cannot read the gateway (SEC-RBAC-05.03, SEC-RBAC-10) |
 
   A user with a `gateway:admin` binding SHALL be able to make the same changes;
@@ -744,9 +744,9 @@ The overall verdict is the worst of the two, in the order `FAIL`, `INCOMPLETE`,
 Every service exposure check is mandatory, except the broker hop checks on a
 diagnostic target (CICD-UPQ-09). The required check set therefore depends on the
 target kind, and the harness SHALL select it from the target kind recorded for
-the run. A check outside service exposure keeps its class. The database comparison, which `UPGRADE_TEST_DB=skip` turns
-off, is optional. An optional check that is `SKIP` or absent SHALL NOT change a
-verdict.
+the run. A check outside service exposure keeps its class. The database
+comparison, which `UPGRADE_TEST_DB=skip` turns off, is optional. An optional
+check that is `SKIP` or absent SHALL NOT change a verdict.
 
 `run.sh all`, `run.sh report` and `run.sh verdict` SHALL exit `0` only when the
 overall verdict is `PASS`, and nonzero for `FAIL` and `INCOMPLETE`.
