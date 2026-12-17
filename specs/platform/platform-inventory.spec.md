@@ -275,6 +275,12 @@ A failed `GET /api/metrics/platform-inventory` request SHALL fail only the `plat
 
 `AbortSignal` cancellation SHALL propagate to in-flight BFF requests.
 
+The Platform inventory dashboard page SHALL show the dashboard load states that the other dashboard pages show (`web-console/operational-dashboard.spec.md` WEB-OPS-09, WEB-OPS-35, `patterns/dashboard-page.md`). The `/dashboard/inventory` route SHALL pass the metrics query's initial-load error state and its refetch to the page:
+
+- **Total initial-load error.** When no metrics have loaded and the first fetch failed for every source, the page SHALL show a danger `Alert` whose localized title names the Platform inventory dashboard, with the localized load-error body and one **Retry** `AlertActionLink`. Retry SHALL refetch the metrics query and SHALL be disabled while the query is fetching. The page SHALL NOT render the empty widget grid under this alert. While the retry is in flight the alert SHALL stay; the initial-load spinner appears only on the first request.
+- **Partial initial-load warning.** When the result lists the `platform-inventory` source as failed while other sources succeeded, the page SHALL show the shared partial-load warning `Alert` with one retry action (labeled **Refresh all data now**, WEB-OPS-35) above the grid, and the inventory widgets SHALL show the `load-failed` metric-unavailable state. A failed source that feeds no Platform inventory metric SHALL NOT raise the warning on this page.
+- **Data age.** The page SHALL show the shared update label next to its refresh control (WEB-OPS-10), computed from the result's last successful refresh. Before the first successful load it SHALL show no update label.
+
 #### Scenario: PLAT-INV-08.01 -- Unauthorized platform-inventory BFF call omits inventory metrics
 
 - GIVEN the signed-in user lacks dashboard-operator BFF authorization
@@ -283,6 +289,29 @@ A failed `GET /api/metrics/platform-inventory` request SHALL fail only the `plat
 - THEN the `platform-inventory` source SHALL be treated as failed
 - AND inventory widgets SHALL render the localized metric-unavailable state
 - AND a warning `Alert` SHALL explain that some metrics could not be loaded
+
+#### Scenario: PLAT-INV-08.02 -- Total failure shows the danger alert with Retry
+
+- GIVEN no metrics have loaded on `/dashboard/inventory`
+- WHEN the first fetch fails for every metric source
+- THEN the page SHALL show a danger `Alert` whose title names the Platform inventory dashboard, with one enabled **Retry** action
+- AND the widget grid SHALL NOT render
+- WHEN the user activates **Retry**
+- THEN the metrics query SHALL be refetched and **Retry** SHALL be disabled until the refetch settles
+- AND when the refetch succeeds, the alert SHALL go away and the inventory widgets SHALL render
+
+#### Scenario: PLAT-INV-08.03 -- An unrelated source failure raises no warning
+
+- GIVEN the first fetch succeeds for the `platform-inventory` source and fails for the `cluster-memory` source
+- WHEN the Platform inventory dashboard renders
+- THEN the inventory widgets SHALL render their loaded values
+- AND the page SHALL NOT show the partial-load warning
+
+#### Scenario: PLAT-INV-08.04 -- The page shows its data age
+
+- GIVEN the metrics result reports a last successful refresh 3 minutes ago
+- WHEN the Platform inventory dashboard renders
+- THEN the update label next to the refresh control SHALL say that the data was updated 3 minutes ago
 
 ---
 
@@ -314,5 +343,6 @@ The production Storybook stories for the Platform inventory dashboard SHALL cove
 
 - GIVEN the production Platform inventory dashboard Storybook stories
 - WHEN a reviewer opens them
-- THEN a Load error story SHALL show the inventory error alert with Retry
-- AND a Partial failure story SHALL show the inventory widgets in the metric-unavailable state while the other metrics render
+- THEN a Load error story SHALL show the danger inventory error alert with Retry and no widget grid
+- AND a Partial failure story SHALL show the partial-load warning with its retry action and the inventory widgets in the `load-failed` metric-unavailable state
+- AND the loaded stories SHALL show the update label
