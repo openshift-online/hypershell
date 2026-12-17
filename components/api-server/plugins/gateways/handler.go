@@ -566,11 +566,14 @@ func (h gatewayHandler) List(w http.ResponseWriter, r *http.Request) {
 				appendSearch(visibilitySearchFilter(ownedIDs))
 			}
 
-			// One evaluation of exposed_service_count serves both the
+			// One serviceCountScope (the caller's permitted gateways, the
+			// service exposure clusters and the request time) serves both the
 			// exposed_service_count order, before pagination, and the counts on
 			// the page, so the page is in the order of the counts it shows and a
 			// count the caller cannot receive sorts as unknown (OSG-SVCX-16,
-			// SEC-RBAC-40).
+			// SEC-RBAC-40). The order and the counts are two statements: an
+			// inventory report committed between them can change a count on
+			// the page.
 			bindings := h.callerBindings(ctx)
 			countScope := h.newServiceCountScope(manageableGatewayIDs(bindings))
 			var gateways []Gateway

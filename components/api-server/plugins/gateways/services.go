@@ -353,8 +353,6 @@ type inventoryRecord struct {
 	CutoverReason             *string
 	GatewayObservedGeneration int64
 	DeployedBundle            *string
-	// Live is the number of unexpired services, set only by serviceCounts.
-	Live int64
 }
 
 func (rec inventoryRecord) gateway() Gateway {

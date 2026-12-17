@@ -41,6 +41,8 @@ type inventory struct {
 	expired  int
 	stale    bool
 	noReport bool
+	// disconnected reports the inventory from a disconnected controller.
+	disconnected bool
 }
 
 func newServiceCountFixture(t *testing.T, bindings serviceTestBindings) *serviceCountFixture {
@@ -111,8 +113,8 @@ func (f *serviceCountFixture) report(name string, inv inventory) {
 	if inv.stale {
 		seen = now.Add(-time.Minute)
 	}
-	Expect(g.Exec(`INSERT INTO gateway_services (gateway_id, connected, seen, items) VALUES (?, true, ?, ?)`,
-		f.ids[name], seen, string(encoded)).Error).To(Succeed())
+	Expect(g.Exec(`INSERT INTO gateway_services (gateway_id, connected, seen, items) VALUES (?, ?, ?, ?)`,
+		f.ids[name], !inv.disconnected, seen, string(encoded)).Error).To(Succeed())
 }
 
 // list requests the gateway list with the query parameters in params.
@@ -189,6 +191,7 @@ func TestGatewayListOrdersOmittedCountsLast(t *testing.T) {
 		f.gateway("shared", inventory{managed: false, state: "enabled", live: 4}),
 		f.gateway("unreported", inventory{managed: true, state: "enabled", noReport: true}),
 		f.gateway("enabling", inventory{managed: true, state: "enabling", live: 4}),
+		f.gateway("disconnected", inventory{managed: true, state: "enabled", live: 4, disconnected: true}),
 	}
 	slices.Sort(omitted)
 	byID := map[string]string{}
@@ -203,25 +206,25 @@ func TestGatewayListOrdersOmittedCountsLast(t *testing.T) {
 		names, counts, _ := f.ordered("exposed_service_count "+direction, nil)
 		Expect(names[2:]).To(Equal(want), direction)
 		Expect(names[:2]).To(ConsistOf("legacy", "counted"), direction)
-		Expect(counts).To(Equal([]string{"1", "1", "-", "-", "-", "-"}), direction)
+		Expect(counts).To(Equal([]string{"1", "1", "-", "-", "-", "-", "-"}), direction)
 
 		// A later term orders equal counts, and the unknown counts, before
 		// the gateway ID tiebreak.
 		names, _, _ = f.ordered("exposed_service_count "+direction+", name desc", nil)
-		Expect(names).To(Equal([]string{"legacy", "counted", "unreported", "shared", "pending", "enabling"}), direction)
+		Expect(names).To(Equal([]string{"legacy", "counted", "unreported", "shared", "pending", "enabling", "disconnected"}), direction)
 	}
 
 	// A search on the joined creator groups by gateway; the order still works.
 	names, _, _ := f.ordered("exposed_service_count desc", url.Values{
 		"search": {"name ilike '" + f.prefix + "-%' or gateway_creators.username ilike '" + f.prefix + "%'"},
 	})
-	Expect(names).To(HaveLen(6))
+	Expect(names).To(HaveLen(7))
 	Expect(names[:2]).To(ConsistOf("counted", "legacy"))
 }
 
 // Equal counts keep one gateway ID order across pages, in both directions.
 //
-// Verifies: OSG-SVCX-16.06, WEB-API-01
+// Verifies: OSG-SVCX-16.06, WEB-API-01, WEB-GLIS-02.13
 func TestGatewayListExposedServiceCountTiesAcrossPages(t *testing.T) {
 	RegisterTestingT(t)
 	f := newServiceCountFixture(t, nil)
