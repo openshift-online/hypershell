@@ -259,7 +259,7 @@ The all-healthy message SHALL appear only when `healthy` equals `total`. When th
 
 ### Requirement: WEB-HOME-07 -- Platform Overview
 
-Platform overview SHALL show a gateway status donut and an active-sandbox status donut. Each donut SHALL show the total in its center and status labels and counts in its legend. The BFF SHALL derive gateway and sandbox counts from authorized aggregate sources; the browser SHALL NOT combine paginated list pages to synthesize platform totals.
+Platform overview SHALL show a gateway status donut and an active-sandbox status donut. Each donut SHALL show the total in its center and status labels and counts in its legend. The BFF SHALL derive gateway and sandbox counts from authorized aggregate sources; the browser SHALL NOT combine paginated list pages to synthesize platform totals. The active-sandbox total SHALL be the replica-safe fleet total of `platform/gateway-managed-cluster-attribution.spec.md` GTW-ATTR-04, the same value that the operational dashboard shows (`platform/gateway-metrics-dashboard.spec.md` OBS-GMD-10). The idle sandbox count SHALL come from the control-plane attention gauges, read from the metrics source for control-plane and gateway series (OBS-GMD-09).
 
 Each donut SHALL use the shared `StatusDonutChart` that `packages/operational-dashboard-ui` exports (WEB-OPS-16, `patterns/status-chart.md`), at its compact size. The homepage SHALL NOT keep its own chart component, a fixed chart size, or its own chart color map. Through the shared chart, each donut SHALL:
 
@@ -308,6 +308,12 @@ When one platform-overview source fails, the affected chart or cluster section S
 - AND no segment color SHALL be a hex value
 - AND each donut SHALL have a localized accessible title and description
 - AND the center total and legend text SHALL be readable in both themes
+
+#### Scenario: WEB-HOME-07.04 -- Active sandboxes count every gateway
+
+- GIVEN two API-server replicas each report active sandboxes of `3` and `1` for two gateways on one managed cluster and `2` for a gateway on another managed cluster
+- WHEN the BFF builds the platform overview
+- THEN the active-sandbox total SHALL be `6`
 
 ### Requirement: WEB-HOME-08 -- Cluster Availability
 

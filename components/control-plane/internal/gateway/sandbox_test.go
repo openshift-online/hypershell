@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -149,5 +150,103 @@ func TestCountActiveSandboxesEmpty(t *testing.T) {
 	}
 	if got != 0 {
 		t.Errorf("CountActiveSandboxes() = %d, want 0", got)
+	}
+}
+
+// ownershipNamespace builds a namespace for the sandbox ownership tests. An
+// empty instance builds an unlabeled namespace (no HyperShell instance manages
+// it).
+func ownershipNamespace(name, instance string) *corev1.Namespace {
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}}
+	if instance != "" {
+		ns.Labels = ManagedNamespaceLabels(instance)
+	}
+	return ns
+}
+
+// Verifies: OSG-SBX-08.01, OSG-SBX-08.02, OSG-SBX-08.03
+func TestOwningGatewayNamespace(t *testing.T) {
+	tests := []struct {
+		namespace string
+		want      string
+		wantOK    bool
+	}{
+		{"openshell-ef4a6f126afad10a", "openshell-ef4a6f126afad10a", true},                  // gateway namespace
+		{"openshell-e51b8e35dd7241ce-default", "openshell-e51b8e35dd7241ce", true},          // workspace namespace
+		{"openshell-e51b8e35dd7241ce-team-with-dashes", "openshell-e51b8e35dd7241ce", true}, // hyphenated workspace
+		{"kube-system", "", false},
+		{"openshell-abc-default", "", false},
+		{"openshell-E51B8E35DD7241CE-default", "", false},
+		{"openshell-e51b8e35dd7241c", "", false},           // 15 hex characters
+		{"openshell-e51b8e35dd7241ce0-default", "", false}, // 17 hex characters
+		{"openshell-e51b8e35dd7241ce-", "", false},         // empty workspace
+		{"other-e51b8e35dd7241ce-default", "", false},
+	}
+	for _, tt := range tests {
+		got, ok := OwningGatewayNamespace(tt.namespace)
+		if got != tt.want || ok != tt.wantOK {
+			t.Errorf("OwningGatewayNamespace(%q) = (%q, %t), want (%q, %t)", tt.namespace, got, ok, tt.want, tt.wantOK)
+		}
+	}
+}
+
+// Verifies: OSG-SBX-08.01, OSG-SBX-08.02, OSG-SBX-08.03, OSG-SBX-08.04, OBS-SBXA-01.04
+func TestSandboxOwnership(t *testing.T) {
+	const instance = "hypershell-system"
+	ownership := NewSandboxOwnership([]*corev1.Namespace{
+		ownershipNamespace("openshell-ef4a6f126afad10a", instance),         // shared mode gateway
+		ownershipNamespace("openshell-e51b8e35dd7241ce", instance),         // managed mode gateway
+		ownershipNamespace("openshell-e51b8e35dd7241ce-default", ""),       // its workspace namespace
+		ownershipNamespace("openshell-48016ed2d57dc5ac", "other-instance"), // another instance's gateway
+		ownershipNamespace("openshell-48016ed2d57dc5ac-default", ""),
+		ownershipNamespace("openshell-0123456789abcdef-default", ""), // gateway namespace absent
+		ownershipNamespace("openshell-1111111111111111-team", instance),
+		ownershipNamespace("kube-system", ""),
+	}, instance)
+
+	wantManaged := map[string]struct{}{
+		"openshell-ef4a6f126afad10a": {},
+		"openshell-e51b8e35dd7241ce": {},
+	}
+	if got := ownership.ManagedGatewayNamespaces(); !reflect.DeepEqual(got, wantManaged) {
+		t.Fatalf("ManagedGatewayNamespaces() = %v, want %v (a workspace-shaped namespace is never a gateway)", got, wantManaged)
+	}
+
+	ownerTests := []struct {
+		namespace string
+		want      string
+		wantOK    bool
+	}{
+		{"openshell-e51b8e35dd7241ce-default", "openshell-e51b8e35dd7241ce", true},
+		{"openshell-e51b8e35dd7241ce-team", "openshell-e51b8e35dd7241ce", true},
+		{"openshell-ef4a6f126afad10a", "openshell-ef4a6f126afad10a", true},
+		{"openshell-48016ed2d57dc5ac-default", "", false},
+		{"openshell-48016ed2d57dc5ac", "", false},
+		{"openshell-0123456789abcdef-default", "", false},
+		{"kube-system", "", false},
+		{"openshell-abc-default", "", false},
+		{"openshell-E51B8E35DD7241CE-default", "", false},
+	}
+	for _, tt := range ownerTests {
+		got, ok := ownership.Owner(tt.namespace)
+		if got != tt.want || ok != tt.wantOK {
+			t.Errorf("Owner(%q) = (%q, %t), want (%q, %t)", tt.namespace, got, ok, tt.want, tt.wantOK)
+		}
+	}
+
+	orphanTests := []struct {
+		namespace string
+		wantOK    bool
+	}{
+		{"openshell-0123456789abcdef-default", true},
+		{"openshell-e51b8e35dd7241ce-default", false}, // gateway namespace managed here
+		{"openshell-48016ed2d57dc5ac-default", false}, // gateway namespace of another instance exists
+		{"openshell-0123456789abcdef", false},         // a gateway-shaped namespace is not a workspace
+		{"kube-system", false},
+	}
+	for _, tt := range orphanTests {
+		if _, ok := ownership.OrphanedWorkspace(tt.namespace); ok != tt.wantOK {
+			t.Errorf("OrphanedWorkspace(%q) = %t, want %t", tt.namespace, ok, tt.wantOK)
+		}
 	}
 }

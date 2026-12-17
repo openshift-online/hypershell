@@ -27,6 +27,15 @@ delete-confirmation warning that consumes this count is defined in
 provisioning mechanics are defined in
 [`openshell-gateway.spec.md`](./openshell-gateway.spec.md).
 
+This spec also owns the **sandbox ownership rule** (OSG-SBX-08): the rule that
+maps the namespace of a sandbox to the gateway namespace that owns it. Every
+control-plane sandbox observation uses this one rule: the active count in this
+spec, the attention counts
+([`gateway-sandbox-attention-status.spec.md`](./gateway-sandbox-attention-status.spec.md)),
+and the provisioned, ready, and lifetime metrics
+([`control-plane-observability.spec.md`](./control-plane-observability.spec.md)
+OBS-CPL-13).
+
 ## Domain Vocabulary
 
 - **Active sandbox** - an agent sandbox pod in the `Running` or `Pending` phase.
@@ -34,13 +43,23 @@ provisioning mechanics are defined in
   agent-sandbox controller), not by this control plane, and are identified by the
   `agents.x-k8s.io/sandbox-name-hash` label the agent-sandbox controller stamps on
   them.
-- **Gateway namespace** - the Kubernetes namespace a gateway's workloads and its
-  sandboxes run in. Its name is API-assigned at Gateway creation and is prefixed
-  `openshell-`. A sandbox pod is attributed to a Gateway solely by the namespace
-  it runs in; sandboxes carry no back-reference to the Gateway.
+- **Gateway namespace** - the Kubernetes namespace a gateway's workloads run in.
+  Its name is API-assigned at Gateway creation and is prefixed `openshell-`. The
+  API assigns the shape `openshell-{id-suffix}`, where `{id-suffix}` is 16
+  lowercase hexadecimal characters (OSG-CORE-18). In `shared` workspace mode the
+  gateway's sandboxes also run in this namespace.
+- **Workspace namespace** - a namespace that the OpenShell Kubernetes driver
+  creates for one workspace of a `managed` mode gateway, named
+  `openshell-{id-suffix}-{workspace}` (OSG-CORE-18). The gateway's sandboxes run
+  in its workspace namespaces.
+- **Owning gateway namespace** - the gateway namespace that a sandbox namespace
+  belongs to, as resolved by the sandbox ownership rule (OSG-SBX-08). A sandbox
+  is attributed to a Gateway solely by the namespace it runs in; sandboxes carry
+  no back-reference to the Gateway.
 - **`active_sandbox_count`** - the read-only Gateway field carrying the number of
-  active sandboxes most recently observed in that gateway's namespace. It is an
-  advisory recent value, not a real-time guarantee.
+  active sandboxes most recently observed in that gateway's namespace and in all
+  of its workspace namespaces. It is an advisory recent value, not a real-time
+  guarantee.
 - **Sandbox pod watch** - the control plane's informer over sandbox pods in
   managed gateway namespaces. Its in-memory cache (lister) is the source of truth
   for both the incremental adjustments and the periodic self-heal, so neither
@@ -63,9 +82,9 @@ A Gateway provisioned in `managed` workspace mode runs its sandbox pods in
 per-workspace namespaces (`openshell-{gateway_id}-{workspace}`, see
 [`openshell-gateway.spec.md`](./openshell-gateway.spec.md) "OSG-CORE-18 -- Gateway
 Workspace Mode") rather than the Gateway's own namespace. A sandbox pod in such a
-namespace SHALL be attributed to the Gateway whose API-assigned namespace
-supplies the `gateway_id` (`openshell-{id-suffix}`), for both event-driven
-deltas and the periodic self-heal, so the count is mode-independent.
+namespace SHALL be attributed to its owning gateway namespace by the sandbox
+ownership rule (OSG-SBX-08), for both event-driven deltas and the periodic
+self-heal, so the count is mode-independent.
 
 #### Scenario: OSG-SBX-01.01 -- Sandbox pod becomes active
 
@@ -214,13 +233,63 @@ The API server SHALL expose a Prometheus gauge `hypershell_gateways_active_sandb
 - WHEN Prometheus scrapes the API server `/metrics` endpoint
 - THEN `hypershell_gateways_active_sandboxes_total` SHALL report `5`
 
+### Requirement: OSG-SBX-08 -- Sandbox Ownership by Namespace
+
+The control plane SHALL resolve the owning gateway namespace of a sandbox from
+the namespace that the sandbox (its pod or its Sandbox custom resource) is in:
+
+| Sandbox namespace | Owning gateway namespace |
+| --- | --- |
+| A gateway namespace that this control-plane instance manages | That namespace |
+| `openshell-{id-suffix}-{workspace}`, where `{id-suffix}` is exactly 16 lowercase hexadecimal characters and `openshell-{id-suffix}` is a gateway namespace that this instance manages | `openshell-{id-suffix}` |
+| Any other namespace | None |
+
+The `openshell-{id-suffix}` shape is the shape of an API-assigned gateway
+namespace and of the `gateway_id` that the control plane sets for `managed` mode
+(OSG-CORE-18). A gateway's sandboxes are the sandboxes in its gateway namespace
+and in all of its workspace namespaces. This is true in both `shared` and
+`managed` workspace modes.
+
+Every control-plane sandbox observation SHALL use this rule: the active count
+(OSG-SBX-01, OSG-SBX-03), the attention counts (OBS-SBXA-01 to OBS-SBXA-05), and
+the provisioned, ready, and lifetime metrics (OBS-CPL-13). A workspace namespace
+whose owning gateway namespace does not exist on the cluster is an orphaned
+workspace namespace (OBS-SBXA-01). A workspace namespace whose owning gateway
+namespace exists but is managed by another HyperShell instance belongs to that
+other instance; this control plane SHALL NOT count its sandboxes.
+
+#### Scenario: OSG-SBX-08.01 -- Workspace namespace resolves to its gateway namespace
+
+- GIVEN this control plane manages gateway namespace `openshell-e51b8e35dd7241ce`
+- WHEN the control plane observes a sandbox in `openshell-e51b8e35dd7241ce-default`
+- THEN the owning gateway namespace SHALL be `openshell-e51b8e35dd7241ce`
+
+#### Scenario: OSG-SBX-08.02 -- Gateway namespace owns its own sandboxes
+
+- GIVEN this control plane manages gateway namespace `openshell-ef4a6f126afad10a` in `shared` mode
+- WHEN the control plane observes a sandbox in `openshell-ef4a6f126afad10a`
+- THEN the owning gateway namespace SHALL be `openshell-ef4a6f126afad10a`
+
+#### Scenario: OSG-SBX-08.03 -- Other namespaces have no owner
+
+- GIVEN namespaces `kube-system`, `openshell-abc-default`, and `openshell-E51B8E35DD7241CE-default`
+- WHEN the control plane resolves their owning gateway namespaces
+- THEN none of them SHALL have an owning gateway namespace
+
+#### Scenario: OSG-SBX-08.04 -- Another instance's workspace namespace is not counted
+
+- GIVEN gateway namespace `openshell-48016ed2d57dc5ac` exists and is managed by another HyperShell instance
+- WHEN this control plane observes a sandbox in `openshell-48016ed2d57dc5ac-default`
+- THEN this control plane SHALL NOT count that sandbox in any of its sandbox observations
+
 ## Design Decisions
 
 | Decision | Rationale |
 |----------|-----------|
 | Maintain the count from a sandbox pod watch, not a periodic full-namespace LIST | A repeated LIST of every pod in every gateway namespace on a fixed cadence is a costly poll of Kubernetes that scales with the fleet. A single informer over sandbox pods delivers create/update/delete events and keeps a local cache, so the count stays current without repeatedly asking the API server. |
 | Event source is a control-plane watch, not a controller callback | The agent-sandbox controller that creates sandbox pods is upstream (`kubernetes-sigs/agent-sandbox`) and cannot call the HyperShell API. The only reliable, in-house signal for sandbox lifecycle is a control-plane watch on the pods it can already observe. |
-| Attribute sandboxes to a Gateway by namespace | Sandbox pods carry no back-reference to their Gateway; the gateway namespace (`openshell-<id>`) is the sole, deterministic linkage, set at Gateway creation. |
+| Attribute sandboxes to a Gateway by namespace | Sandbox pods carry no back-reference to their Gateway; the gateway namespace (`openshell-<id>`) is the sole, deterministic linkage, set at Gateway creation. A workspace namespace (`openshell-<id>-<workspace>`) contains the same `<id>`, so one ownership rule (OSG-SBX-08) covers both workspace modes. |
+| One ownership rule for every sandbox observation | The active count, the attention counts, and the provisioned, ready, and lifetime metrics describe the same sandboxes. If each one picked its own namespace set, the dashboards would show different numbers for the same gateway. |
 | Count active as `Running` or `Pending` pods | This preserves the existing meaning of `active_sandbox_count` and matches what an operator cares about before a disruptive action: sessions that are up or coming up. |
 | Adjust the count atomically at the source of truth, floored at zero | Increments and decrements arrive concurrently from independent pod events; a read-modify-write would lose updates. An atomic adjustment with a zero floor keeps the stored value correct and never negative even under duplicate or out-of-order events. |
 | Self-heal by reconciling to the watch cache, not by polling | Incremental deltas can drift after a missed event or a restart. Periodically setting the count to the absolute number observed in the in-memory cache converges it to the truth without reintroducing a Kubernetes poll. |

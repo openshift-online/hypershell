@@ -284,7 +284,7 @@ describe("homepage aggregation", () => {
         "http://api.example.test",
         "access-token",
         100,
-        "http://prometheus.example.test",
+        { prometheusUrl: "http://prometheus.example.test" },
         100,
       ),
     ).resolves.toEqual({
@@ -326,7 +326,7 @@ describe("homepage aggregation", () => {
         "http://api.example.test",
         "access-token",
         100,
-        "http://prometheus.example.test",
+        { prometheusUrl: "http://prometheus.example.test" },
         100,
       ),
     ).resolves.toEqual({

@@ -250,7 +250,7 @@ The navigation SHALL not expose an admin-only dashboard destination to a non-adm
 
 The host `DashboardControlPlane` adapter SHALL load `provisioned-sandboxes` from BFF `GET /api/metrics/gateway-sandboxes` in the `gateway-metrics` metric source (WEB-OPS-23).
 
-The BFF route SHALL query Prometheus for `hypershell_gateways_active_sandboxes_total`, a gauge emitted by the API server metrics collector, and SHALL aggregate only the gateways in the signed-in user's authorized scope (see `openshell-gateway-sandbox-count.spec.md` for field semantics).
+The BFF route SHALL query Prometheus for `hypershell_gateways_active_sandboxes_total`, a gauge emitted by the API server metrics collector, and SHALL aggregate only the gateways in the signed-in user's authorized scope (see `openshell-gateway-sandbox-count.spec.md` for field semantics). The BFF SHALL deduplicate the replica copies of each gateway and then add every gateway, as in `platform/gateway-managed-cluster-attribution.spec.md` GTW-ATTR-04. The instant value and the trends (`platform/gateway-sandbox-active-trends.spec.md` OBS-SBXT-04, OBS-SBXT-05) SHALL use the same expression.
 
 The adapter SHALL emit a `provisioned-sandboxes` metric whose `value` is the stringified `active_sandboxes` count from the BFF response. The value SHALL NOT be a non-finite number.
 
@@ -443,7 +443,7 @@ When the signed-in user has `platform:admin`, the widget title SHALL display an 
 
 The operational overview SHALL include the admin-only `pod-and-sandbox-readiness` widget. The BFF SHALL expose `GET /api/metrics/resource-readiness` and return independently optional `pod_readiness_percent`, `sandbox_readiness_percent`, and `unready_resources` fields.
 
-Pod readiness SHALL use `100 * sum(kube_pod_status_ready{condition="true"}) / count(kube_pod_info)`. Sandbox readiness SHALL use `100 * sum(gateway_sandbox_ready) / sum(gateway_sandbox_total)` after replica deduplication by `hypershell.cluster_id`. A missing source or zero denominator SHALL make only that field unavailable; the BFF and UI SHALL NOT substitute `0` or `100`.
+Pod readiness SHALL use `100 * sum(kube_pod_status_ready{condition="true"}) / count(kube_pod_info)`. Sandbox readiness SHALL use `100 * sum(max by (hypershell_cluster_id) (gateway_sandbox_ready)) / sum(max by (hypershell_cluster_id, gateway_namespace) (gateway_sandbox_total))`: the ready gauge is deduplicated by cluster, and the per-gateway total gauge by cluster and gateway namespace (`platform/control-plane-observability.spec.md` OBS-CPL-13). The sandbox readiness series SHALL be read from the metrics source for control-plane and gateway series (`platform/gateway-metrics-dashboard.spec.md` OBS-GMD-09). A missing source or zero denominator SHALL make only that field unavailable; the BFF and UI SHALL NOT substitute `0` or `100`.
 
 `unready_resources` SHALL equal the sum of known unready pods and known unready sandboxes. If either contributing total or ready count is unavailable, `unready_resources` SHALL be unavailable rather than a partial total. This route SHALL require `platform:admin` when OIDC is enabled.
 

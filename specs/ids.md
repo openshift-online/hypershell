@@ -108,11 +108,11 @@ listed in `specs/id-rename-map.md`, not here.
 
 | Prefix | File | Requirements |
 |--------|------|--------------|
-| `OBS-CPL` | `platform/control-plane-observability.spec.md` | 12 |
+| `OBS-CPL` | `platform/control-plane-observability.spec.md` | 13 |
 | `OBS-CPU` | `platform/cluster-cpu.spec.md` | 8 |
 | `OBS-CRM` | `platform/control-plane-reconciliation-metrics.spec.md` | 13 |
 | `OBS-GFT` | `platform/gateway-fleet-total-trend.spec.md` | 9 |
-| `OBS-GMD` | `platform/gateway-metrics-dashboard.spec.md` | 8 |
+| `OBS-GMD` | `platform/gateway-metrics-dashboard.spec.md` | 10 |
 | `OBS-GPO` | `platform/gateway-provision-outcomes.spec.md` | 9 |
 | `OBS-GPT` | `platform/gateway-provision-time.spec.md` | 9 |
 | `OBS-HCUT` | `platform/hub-cluster-utilization-trends.spec.md` | 10 |
@@ -144,7 +144,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `OSG-ROT` | `platform/openshell-gateway-secret-rotation.spec.md` | 2 |
 | `OSG-ROUT` | `platform/openshell-gateway-routing.spec.md` | 17 |
 | `OSG-SACC` | `platform/openshell-gateway-service-accounts.spec.md` | 18 |
-| `OSG-SBX` | `platform/openshell-gateway-sandbox-count.spec.md` | 7 |
+| `OSG-SBX` | `platform/openshell-gateway-sandbox-count.spec.md` | 8 |
 | `OSG-SEVT` | `platform/gateway-sandbox-events.spec.md` | 6 |
 | `OSG-SVCX` | `platform/sandbox-service-exposure.spec.md` | 26 |
 | `OSG-SVXT` | `platform/sandbox-service-exposure.transitional.spec.md` | 6 |
