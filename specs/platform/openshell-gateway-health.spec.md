@@ -404,7 +404,7 @@ to `Degraded`, and a `Degraded` Gateway SHALL still be able to return to
 
 #### Scenario: OSG-HLTH-03.09 -- Converged gateway whose workload is absent re-provisions
 
-- GIVEN a Gateway with `phase` `Running` and `observed_generation == generation`
+- GIVEN a Gateway with `observed_generation == generation`, in any `phase`
 - AND neither the `openshell-gateway` Deployment nor the `openshell-gateway`
   StatefulSet exists in its namespace, or the namespace does not exist
 - WHEN the control plane processes a resync, watch event, or startup seed for it
