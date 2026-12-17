@@ -1107,6 +1107,13 @@ func (c *Client) ClientSecret(ctx context.Context, clientUUID string) (string, e
 	return c.getClientSecret(ctx, clientUUID)
 }
 
+// ServiceAccountSubject returns the subject (service-account user id) of a
+// managed client. It lets a caller rebuild a lost credential record from the
+// surviving Keycloak client without rotating anything.
+func (c *Client) ServiceAccountSubject(ctx context.Context, clientUUID string) (string, error) {
+	return c.serviceAccountUserID(ctx, clientUUID)
+}
+
 func (c *Client) getClientSecret(ctx context.Context, clientUUID string) (string, error) {
 	body, status, err := c.admin(ctx, http.MethodGet, fmt.Sprintf("/admin/realms/%s/clients/%s/client-secret", c.realm, url.PathEscape(clientUUID)), nil)
 	if err != nil {
