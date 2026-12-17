@@ -170,20 +170,20 @@ func (p *Prober) journeyCycle(ctx context.Context) {
 	})
 }
 
-// pruneJourneySeries removes the journey counter series of every gateway that
-// is no longer a canary and the duration series of every ManagedCluster that
+// pruneJourneySeries removes the journey counter series of every canary
+// (gateway and ManagedCluster pair) that is no longer one and the duration series of every ManagedCluster that
 // no longer has one, so the series count stays bounded by the ManagedCluster
 // count (OBS-PRB-13.03). It runs only on the journey loop goroutine.
 func (p *Prober) pruneJourneySeries(canaries []CanaryTarget) {
-	gatewaysNow := make(map[string]struct{}, len(canaries))
+	canariesNow := make(map[CanaryTarget]struct{}, len(canaries))
 	clustersNow := make(map[string]struct{}, len(canaries))
 	for _, c := range canaries {
-		gatewaysNow[c.GatewayID] = struct{}{}
+		canariesNow[c] = struct{}{}
 		clustersNow[c.ManagedCluster] = struct{}{}
 	}
-	for id := range p.seenJourneyGateways {
-		if _, ok := gatewaysNow[id]; !ok {
-			p.metrics.DeleteJourneyGatewaySeries(id)
+	for c := range p.seenJourneyCanaries {
+		if _, ok := canariesNow[c]; !ok {
+			p.metrics.DeleteJourneyCanarySeries(c.GatewayID, c.ManagedCluster)
 		}
 	}
 	for cluster := range p.seenJourneyClusters {
@@ -191,7 +191,7 @@ func (p *Prober) pruneJourneySeries(canaries []CanaryTarget) {
 			p.metrics.DeleteJourneyClusterSeries(cluster)
 		}
 	}
-	p.seenJourneyGateways = gatewaysNow
+	p.seenJourneyCanaries = canariesNow
 	p.seenJourneyClusters = clustersNow
 }
 

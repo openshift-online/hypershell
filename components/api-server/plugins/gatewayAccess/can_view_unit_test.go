@@ -3,6 +3,7 @@ package gatewayAccess
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"testing"
 
 	"github.com/openshift-online/hypershell/components/api-server/plugins/roles"
@@ -78,7 +79,7 @@ func boolPtr(value bool) *bool { return &value }
 // management operation returns 403.
 func TestFleetReaderListsWithoutManagementOrAccountViews(t *testing.T) {
 	deps := newBootstrapTestDeps()
-	deps.bindings.byUserGateway["freader:platform"] = roles.RoleFleetReader
+	deps.bindings.globalByUser = map[string]string{"freader": roles.RoleFleetReader}
 
 	_, _, _, caps, problem := deps.service.List(context.Background(), "gateway-id", "freader", ListOptions{})
 	if problem != nil {
@@ -108,5 +109,20 @@ func TestFleetReaderListsWithoutManagementOrAccountViews(t *testing.T) {
 	}
 	if _, problem := deps.service.LookupServiceAccount(ctx, "gateway-id", "freader", "hs-psa-x"); problem == nil || problem.Status != 403 {
 		t.Errorf("LookupServiceAccount() problem = %#v, want 403", problem)
+	}
+}
+
+// Verifies: GTW-ACC-03.12, OBS-PRB-13.08
+// A fleet:reader caller has no binding on the gateway, so the access list reads
+// the gateway: a missing gateway is 404, not an empty list, and the journey
+// probe can confirm the canary is gone.
+func TestFleetReaderListOfMissingGatewayIsNotFound(t *testing.T) {
+	deps := newBootstrapTestDeps()
+	deps.bindings.globalByUser = map[string]string{"freader": roles.RoleFleetReader}
+	deps.service.(*service).gateways = missingGatewayLookup{}
+
+	_, _, _, _, problem := deps.service.List(context.Background(), "gateway-id", "freader", ListOptions{})
+	if problem == nil || problem.Status != http.StatusNotFound {
+		t.Fatalf("List() problem = %#v, want 404", problem)
 	}
 }

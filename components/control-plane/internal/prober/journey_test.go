@@ -241,6 +241,30 @@ func TestJourneyDurationPrunedWhenClusterLosesCanary(t *testing.T) {
 	}
 }
 
+// TestJourneySeriesPrunedWhenCanaryClusterRenamed checks that renaming the
+// ManagedCluster of a canary that stays the canary removes the counter series
+// under the old name (OBS-PRB-13.03).
+func TestJourneySeriesPrunedWhenCanaryClusterRenamed(t *testing.T) {
+	f := &journeyFleet{clusters: twoClusters, gateways: []Gateway{
+		{ID: "g-b", Phase: "Running", ClusterID: "c-0", CreatedAt: day("2026-02-01")},
+	}}
+	p := journeyProber(t, f, time.Second)
+	p.journeyCycle(context.Background())
+
+	f.mu.Lock()
+	f.clusters = []ManagedCluster{{ID: "c-0", Name: "hyp0-spoke0-renamed"}, {ID: "c-1", Name: "hyp0-spoke1"}}
+	f.mu.Unlock()
+	p.journeyCycle(context.Background())
+
+	body := scrape(t, p.metrics)
+	if strings.Contains(body, `managed_cluster="hyp0-spoke0"`) {
+		t.Errorf("journey series under the old ManagedCluster name remain:\n%s", body)
+	}
+	if !strings.Contains(body, journeyLine(JourneyGatewayAccess, ResultSuccess, "hyp0-spoke0-renamed", "g-b")) {
+		t.Errorf("want g-b recorded under the new ManagedCluster name.\ngot:\n%s", body)
+	}
+}
+
 // TestJourneyClassification covers OBS-PRB-13.04, 13.05, and 13.06.
 func TestJourneyClassification(t *testing.T) {
 	cases := []struct {
@@ -389,7 +413,7 @@ func TestJourneyBodyIsNeverLogged(t *testing.T) {
 
 	body := scrape(t, p.metrics)
 	if !strings.Contains(body, journeyLine(JourneyGatewayServiceAccounts, ResultFailure, "hyp0-spoke0", "g-b")) {
-		t.Fatalf("expected a failed service-account journey to be logged at debug level.\ngot:\n%s", body)
+		t.Fatalf("expected the service-account journey to record a failure.\ngot:\n%s", body)
 	}
 	for _, leak := range []string{secret, "alice", "username"} {
 		if strings.Contains(logs.String(), leak) {

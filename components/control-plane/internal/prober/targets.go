@@ -142,10 +142,8 @@ func (c *APIClient) getJSON(ctx context.Context, path string, out any) error {
 	return nil
 }
 
-// get performs an authenticated GET and returns the raw response for the caller
-// to classify. The caller owns closing the body.
 // newRequest builds an authenticated GET request for path. It acquires the
-// token first, so a token failure means no request is built or sent.
+// token before returning, so a token failure means no request is sent.
 func (c *APIClient) newRequest(ctx context.Context, path string) (*http.Request, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
 	if err != nil {
@@ -164,6 +162,8 @@ func (c *APIClient) newRequest(ctx context.Context, path string) (*http.Request,
 	return req, nil
 }
 
+// get performs an authenticated GET and returns the raw response for the caller
+// to classify. The caller owns closing the body.
 func (c *APIClient) get(ctx context.Context, path string) (*http.Response, error) {
 	req, err := c.newRequest(ctx, path)
 	if err != nil {

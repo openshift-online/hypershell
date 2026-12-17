@@ -139,11 +139,12 @@ func (m *Metrics) ObserveJourneyDuration(journey, managedCluster string, d time.
 	m.journeyDuration.WithLabelValues(journey, managedCluster).Observe(d.Seconds())
 }
 
-// DeleteJourneyGatewaySeries removes every journey counter series of a gateway
-// that is no longer a canary, so the series count stays bounded by the
-// ManagedCluster count (OBS-PRB-13.03).
-func (m *Metrics) DeleteJourneyGatewaySeries(gatewayID string) {
-	m.journeyTotal.DeletePartialMatch(prometheus.Labels{"gateway_id": gatewayID})
+// DeleteJourneyCanarySeries removes every journey counter series of a gateway
+// and ManagedCluster pair that is no longer a canary, so the series count stays
+// bounded by the ManagedCluster count (OBS-PRB-13.03). Matching the pair also
+// removes the old series when a canary's ManagedCluster is renamed.
+func (m *Metrics) DeleteJourneyCanarySeries(gatewayID, managedCluster string) {
+	m.journeyTotal.DeletePartialMatch(prometheus.Labels{"gateway_id": gatewayID, "managed_cluster": managedCluster})
 }
 
 // DeleteJourneyClusterSeries removes the journey duration series of a managed

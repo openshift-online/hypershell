@@ -718,8 +718,9 @@ journey interval:
 Each journey request SHALL use the per-probe timeout (`HYPERSHELL_PROBE_TIMEOUT`,
 default 10 seconds, OBS-PRB-08). The prober SHALL refuse to start, with a
 configuration error, when the journey interval is not longer than the per-probe
-timeout. Journey requests SHALL share the bounded worker pool of OBS-PRB-08, so a
-slow canary does not delay the other canaries beyond the journey interval.
+timeout. Journey requests SHALL run concurrently with the bounded worker count
+of OBS-PRB-08, so a slow canary does not delay the other canaries beyond the
+journey interval.
 
 **Result.** The prober SHALL classify each journey probe exactly once:
 

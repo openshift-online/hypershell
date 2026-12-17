@@ -40,10 +40,10 @@ type Prober struct {
 	// eligible, keeping gateway_id cardinality bounded by fleet size (OBS-PRB-07).
 	seenGateways map[string]struct{}
 
-	// seenJourneyGateways and seenJourneyClusters are the canary gateway ids and
-	// the ManagedClusters with a live journey metric series (OBS-PRB-13). They
-	// are touched only by the journey loop goroutine, so they need no lock.
-	seenJourneyGateways map[string]struct{}
+	// seenJourneyCanaries and seenJourneyClusters are the canaries and the
+	// ManagedClusters with a live journey metric series (OBS-PRB-13). They are
+	// touched only by the journey loop goroutine, so they need no lock.
+	seenJourneyCanaries map[CanaryTarget]struct{}
 	seenJourneyClusters map[string]struct{}
 }
 
@@ -80,7 +80,7 @@ func New(cfg *Config) *Prober {
 		tlsDial:         newTLSPostureDialer(nil),
 		seenTLSGateways: map[string]struct{}{},
 
-		seenJourneyGateways: map[string]struct{}{},
+		seenJourneyCanaries: map[CanaryTarget]struct{}{},
 		seenJourneyClusters: map[string]struct{}{},
 	}
 }

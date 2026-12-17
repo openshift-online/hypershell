@@ -389,6 +389,15 @@ func (s *service) List(ctx context.Context, gatewayID, callerUserID string, opts
 	if aerr != nil {
 		return nil, WorkspaceSummary{}, 0, Capabilities{}, aerr
 	}
+	if tier == "" && s.gateways != nil {
+		// A caller authorized fleet-wide (fleet:reader, SEC-RBAC-29) holds no
+		// binding on the gateway, so nothing so far proved the gateway exists.
+		// A missing gateway is 404, not an empty list, so a deleted canary is
+		// told apart from a healthy one (OBS-PRB-13.08).
+		if _, svcErr := s.gateways.Get(ctx, gatewayID); svcErr != nil {
+			return nil, WorkspaceSummary{}, 0, Capabilities{}, fromGatewayServiceError(svcErr)
+		}
+	}
 	allRowsOptions := opts
 	allRowsOptions.Page = 1
 	allRowsOptions.Size = 0
