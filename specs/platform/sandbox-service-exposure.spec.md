@@ -1642,3 +1642,37 @@ OSG-SVCX-16 (spec review of #1449, resolved gap 2).
 - [`../web-console/gateway-list-detail.spec.md`](../web-console/gateway-list-detail.spec.md) -- WEB-GLIS-02.07, WEB-GLIS-33
 - [`../standards/platform/api-conventions.spec.md`](../standards/platform/api-conventions.spec.md) -- STD-API-01, STD-API-02, STD-API-03
 - [`../standards/security/security.spec.md`](../standards/security/security.spec.md) -- SEC-STD-03, SEC-STD-05
+
+### Requirement: OSG-SVCX-28 -- Event-driven application reconciliation
+
+The controller SHALL isolate application reconciliation from provisioning and
+health checks with a dedicated, rate-limited Kubernetes dynamic client. It
+SHALL coalesce work by gateway, bound concurrency, react to changed desired
+state, inventory, dependencies and admission status and use bounded retries
+for pending or failed work. Stable gateways, including legacy and empty
+gateways, SHALL NOT run periodic individual polling loops for route or proxy
+reconciliation. Lease expiry, revocation and certificate deadlines SHALL
+remain effective independently of the queue.
+
+#### Scenario: OSG-SVCX-28.01 -- Demand wakes only affected gateways
+
+- GIVEN a fleet with idle gateways
+- WHEN a gateway first publishes a sandbox service
+- THEN the controller SHALL enqueue its proxy and route work without waiting for a fleet sweep
+- AND duplicate signals SHALL coalesce without losing a change during reconciliation
+- AND unrelated gateways SHALL NOT repeat cleanup because that service changed
+
+#### Scenario: OSG-SVCX-28.02 -- Unchanged resources
+
+- GIVEN a successful reconciliation and unchanged desired and observed resources
+- WHEN reconciliation repeats
+- THEN the controller SHALL skip redundant writes and share informer observations where permissions and freshness allow
+- AND cached observations SHALL NOT bypass ownership, current acceptance, authorization, trust or withdrawal checks
+
+#### Scenario: OSG-SVCX-28.03 -- Recovery after a missed event
+
+- GIVEN a missed change, expired watch or controller restart
+- WHEN the controller starts or performs its periodic fleet reconciliation
+- THEN it SHALL reconcile the complete fleet, including idle gateways, in bounded batches with jitter or staggering
+- AND it SHALL repair drift and finish interrupted cleanup without requiring another user action
+- AND it SHALL NOT interpret a partial fleet list as proof of deletion

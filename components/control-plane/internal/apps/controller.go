@@ -78,9 +78,11 @@ type route struct {
 	Until                       time.Time
 }
 type controller struct {
-	podReads   supervisorReads
-	restart    RestartSandbox
-	syncExpiry map[string]time.Time
+	pending                 map[string]*gatewayEvents
+	routeSlots, manageSlots chan struct{}
+	podReads                supervisorReads
+	restart                 RestartSandbox
+	syncExpiry              map[string]time.Time
 	auth.UnimplementedAuthorizationServer
 	mu        sync.RWMutex
 	health    map[string]*discoveryHealth
@@ -167,6 +169,18 @@ func (c *controller) replace(ctx context.Context, g Gateway, s *pb.ServiceRouteS
 			next = nil
 		}
 	}
+	now := time.Now()
+	live := func(rs []route) bool {
+		for _, r := range rs {
+			if now.Before(r.Until) {
+				return true
+			}
+		}
+		return false
+	}
+	if e := c.pending[g.Name]; e != nil && live(c.views[g.Name]) != live(next) {
+		notify(e.manage)
+	}
 	c.views[g.Name] = next
 	c.reindexLocked(time.Now())
 	return nil
@@ -208,6 +222,18 @@ func (c *controller) reindexLocked(now time.Time) {
 	for host, version := range c.public {
 		if index[host].Version != version || index[host].Generation != c.index[host].Generation || !now.Before(c.index[host].Until) {
 			delete(c.public, host)
+		}
+	}
+	for host, r := range c.index {
+		if index[host].Generation != r.Generation {
+			c.signalLocked(r.Gateway.Name)
+			delete(c.served, host)
+			delete(c.servedBy, host)
+		}
+	}
+	for host, r := range index {
+		if c.index[host].Generation != r.Generation {
+			c.signalLocked(r.Gateway.Name)
 		}
 	}
 	c.index = index

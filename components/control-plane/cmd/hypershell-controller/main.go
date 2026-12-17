@@ -925,7 +925,13 @@ func main() {
 				return fmt.Errorf("create service sync connection to %s: %w", cfg.GRPCServerAddr, err)
 			}
 			defer func() { _ = serviceConn.Close() }()
-			return apps.RunWithReadiness(ctx, appClient, path, serviceConn, dynamicClient, clusterID, restart, appReadiness)
+			// The dynamic client performs route and proxy writes. Give it its
+			// own budget, separate from fleet provisioning and gateway health.
+			appDynamic, err := dynamic.NewForConfig(appConfig)
+			if err != nil {
+				return fmt.Errorf("create application ingress client: %w", err)
+			}
+			return apps.RunWithReadiness(ctx, appClient, path, serviceConn, appDynamic, clusterID, restart, appReadiness)
 		})
 	}
 

@@ -56,9 +56,11 @@ type EnvoyConfirmer interface {
 // after every control for it is applied and confirmed, and detaches a route
 // before it removes any control (OSG-SVCX-25).
 type ingress struct {
-	cfg     Config
-	d       dynamic.Interface
-	confirm EnvoyConfirmer
+	writes        writeMemo
+	observedOwner func(string)
+	cfg           Config
+	d             dynamic.Interface
+	confirm       EnvoyConfirmer
 	// authz returns the authorization material published to the
 	// application Gateway: the trust root of the controller's authorization
 	// listener and Envoy's client certificate for it. nil, or an error,
@@ -68,7 +70,7 @@ type ingress struct {
 	// (OSG-SVXT-02 precondition 3); nil publishes nothing.
 	readiness *Readiness
 	// grants caches the last known state of the namespace-scoped grants,
-	// so the 3-second route loop does not write RoleBindings on every pass
+	// so consecutive route events do not rewrite RoleBindings
 	// (OSG-SVCX-27).
 	grantMu sync.Mutex
 	grants  map[string]grantState
@@ -116,6 +118,11 @@ func (in *ingress) applyOnce(ctx context.Context, gvr schema.GroupVersionResourc
 	if detachGuarded(gvr) {
 		o.SetFinalizers([]string{filterFinalizer})
 	}
+	key := gvr.String() + "/" + o.GetNamespace() + "/" + o.GetName()
+	desired, err := json.Marshal(o.Object)
+	if err != nil {
+		return nil, err
+	}
 	current, err := in.d.Resource(gvr).Namespace(o.GetNamespace()).Get(ctx, o.GetName(), meta.GetOptions{})
 	if err == nil {
 		if !in.owns(current) {
@@ -134,6 +141,9 @@ func (in *ingress) applyOnce(ctx context.Context, gvr schema.GroupVersionResourc
 				}
 			}
 			return nil, fmt.Errorf("waiting for deletion of %s %s", gvr.Resource, o.GetName())
+		}
+		if in.writes.unchanged(key, desired, current.GetResourceVersion()) {
+			return current, nil
 		}
 		o.SetResourceVersion(current.GetResourceVersion())
 	} else if apierrors.IsNotFound(err) {
@@ -155,7 +165,11 @@ func (in *ingress) applyOnce(ctx context.Context, gvr schema.GroupVersionResourc
 		return nil, err
 	}
 	force := true
-	return in.d.Resource(gvr).Namespace(o.GetNamespace()).Patch(ctx, o.GetName(), types.ApplyPatchType, body, meta.PatchOptions{FieldManager: appManagedBy, Force: &force})
+	applied, err := in.d.Resource(gvr).Namespace(o.GetNamespace()).Patch(ctx, o.GetName(), types.ApplyPatchType, body, meta.PatchOptions{FieldManager: appManagedBy, Force: &force})
+	if err == nil {
+		in.writes.remember(key, desired, applied.GetResourceVersion())
+	}
+	return applied, err
 }
 
 func (in *ingress) owns(o *unstructured.Unstructured) bool {
@@ -644,6 +658,9 @@ func (in *ingress) cleanup(ctx context.Context, live map[string]bool) error {
 	for _, r := range routes {
 		gw := r.GetLabels()[labelAppGateway]
 		if live[gw] {
+			if in.observedOwner != nil {
+				in.observedOwner(gw)
+			}
 			continue
 		}
 		if err := in.remove(ctx, gvrHTTPRoute, r.GetNamespace(), r.GetName()); err != nil {
@@ -666,6 +683,9 @@ func (in *ingress) cleanup(ctx context.Context, live map[string]bool) error {
 		}
 		for _, o := range items {
 			gw, ok := o.GetLabels()[labelAppGateway]
+			if live[gw] && in.observedOwner != nil {
+				in.observedOwner(gw)
+			}
 			if !ok || live[gw] || blocked[gw] || (blockAll && gvr == gvrRoleBinding) {
 				continue
 			}

@@ -101,6 +101,12 @@ func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g 
 	done := make(chan *pb.SupervisorRestart, 1)
 	var result *pb.SupervisorRestart
 	busy := false
+	var changes <-chan struct{}
+	c.mu.RLock()
+	if e := c.pending[g.Name]; e != nil {
+		changes = e.supervisors
+	}
+	c.mu.RUnlock()
 	var nextRead time.Time
 	var missing []*pb.SupervisorRestart
 	var last *pb.SyncServicesResponse
@@ -128,6 +134,11 @@ func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g 
 		default:
 		}
 		req.Result = result
+		select {
+		case <-changes:
+			nextRead = time.Time{}
+		default:
+		}
 		if !req.Connected || result != nil {
 			nextRead = time.Time{}
 			missing = nil
@@ -137,7 +148,10 @@ func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g 
 			list, err := c.supervisors(read, g)
 			stop()
 			missing = nil
-			nextRead = time.Now().Add(12 * time.Second)
+			nextRead = time.Now().Add(jitterDelay(driftInterval))
+			if err != nil {
+				nextRead = time.Now().Add(retryDelay(2))
+			}
 			if err == nil {
 				for _, s := range list {
 					if !s.listener || s.certificate != "" {
@@ -192,6 +206,9 @@ func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g 
 			c.syncExpiry = map[string]time.Time{}
 		}
 		c.syncExpiry[g.Name] = lastGood.Add(syncLifetime)
+		if c.enabled[g.Name] != enabled || c.disabled[g.Name] != (err == nil && !enabled && !pending) {
+			c.signalLocked(g.Name)
+		}
 		c.enabled[g.Name] = enabled
 		c.disabled[g.Name] = err == nil && !enabled && !pending
 		if !enabled {
