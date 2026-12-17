@@ -81,3 +81,20 @@ func TestBrokeredSession(t *testing.T) {
 		t.Fatal("rejected brokered login")
 	}
 }
+
+// Verifies: OSG-SVCX-08.03
+func TestMisdirectedApplicationRequest(t *testing.T) {
+	const host = "second.apps.example.test"
+	r := route{Host: host, Version: "live", Until: time.Now().Add(time.Minute)}
+	c := &controller{appGateway: true, index: map[string]route{host: r}, public: map[string]string{host: r.Version}, served: map[string]bool{host: true}}
+	for _, authority := range []string{host, "unknown.apps.example.test"} {
+		for _, path := range []string{"/", "/oauth2/start", "/oauth2/callback"} {
+			req := &auth.AttributeContext_HttpRequest{Host: authority, Method: "GET", Path: path, Protocol: "HTTP/2"}
+			attrs := &auth.AttributeContext{Request: &auth.AttributeContext_Request{Http: req}, TlsSession: &auth.AttributeContext_TLSSession{Sni: "first.apps.example.test"}}
+			resp, err := c.Check(t.Context(), &auth.CheckRequest{Attributes: attrs})
+			if err != nil || resp.GetDeniedResponse().GetStatus().GetCode() != tp.StatusCode_MisdirectedRequest || resp.GetDynamicMetadata() != nil || resp.GetOkResponse() != nil {
+				t.Fatalf("mismatched authority %s on %s was not rejected with 421", authority, path)
+			}
+		}
+	}
+}

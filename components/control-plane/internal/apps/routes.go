@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 
 	cpotel "github.com/openshift-online/hypershell/components/control-plane/internal/otel"
@@ -35,6 +36,8 @@ const (
 // EnvoyState is what the generated Envoy configuration of the application
 // Gateway is confirmed to contain.
 type EnvoyState struct {
+	// retained marks a transport outage. Only an unchanged, previously served route can rely on this result.
+	retained bool
 	// Client is true when the port 443 filter chain for *.<Domain> enforces
 	// TLS 1.3 with X25519MLKEM768 and carries the fail-closed authorization
 	// filter.
@@ -56,9 +59,14 @@ type EnvoyConfirmer interface {
 // after every control for it is applied and confirmed, and detaches a route
 // before it removes any control (OSG-SVCX-25).
 type ingress struct {
-	cfg     Config
-	d       dynamic.Interface
-	confirm EnvoyConfirmer
+	writes          writeMemo
+	observedOwner   func(string)
+	proofs          sync.Map // host to routeProof
+	clusterControls string   // owned by clusterLoop
+	retained        bool     // owned by clusterLoop
+	cfg             Config
+	d               dynamic.Interface
+	confirm         EnvoyConfirmer
 	// authz returns the authorization material published to the
 	// application Gateway: the trust root of the controller's authorization
 	// listener and Envoy's client certificate for it. nil, or an error,
@@ -68,7 +76,7 @@ type ingress struct {
 	// (OSG-SVXT-02 precondition 3); nil publishes nothing.
 	readiness *Readiness
 	// grants caches the last known state of the namespace-scoped grants,
-	// so the 3-second route loop does not write RoleBindings on every pass
+	// so consecutive route events do not rewrite RoleBindings
 	// (OSG-SVCX-27).
 	grantMu sync.Mutex
 	grants  map[string]grantState
@@ -116,6 +124,11 @@ func (in *ingress) applyOnce(ctx context.Context, gvr schema.GroupVersionResourc
 	if detachGuarded(gvr) {
 		o.SetFinalizers([]string{filterFinalizer})
 	}
+	key := gvr.String() + "/" + o.GetNamespace() + "/" + o.GetName()
+	desired, err := json.Marshal(o.Object)
+	if err != nil {
+		return nil, err
+	}
 	current, err := in.d.Resource(gvr).Namespace(o.GetNamespace()).Get(ctx, o.GetName(), meta.GetOptions{})
 	if err == nil {
 		if !in.owns(current) {
@@ -134,6 +147,9 @@ func (in *ingress) applyOnce(ctx context.Context, gvr schema.GroupVersionResourc
 				}
 			}
 			return nil, fmt.Errorf("waiting for deletion of %s %s", gvr.Resource, o.GetName())
+		}
+		if in.writes.unchanged(key, desired, current.GetResourceVersion()) {
+			return current, nil
 		}
 		o.SetResourceVersion(current.GetResourceVersion())
 	} else if apierrors.IsNotFound(err) {
@@ -155,7 +171,11 @@ func (in *ingress) applyOnce(ctx context.Context, gvr schema.GroupVersionResourc
 		return nil, err
 	}
 	force := true
-	return in.d.Resource(gvr).Namespace(o.GetNamespace()).Patch(ctx, o.GetName(), types.ApplyPatchType, body, meta.PatchOptions{FieldManager: appManagedBy, Force: &force})
+	applied, err := in.d.Resource(gvr).Namespace(o.GetNamespace()).Patch(ctx, o.GetName(), types.ApplyPatchType, body, meta.PatchOptions{FieldManager: appManagedBy, Force: &force})
+	if err == nil {
+		in.writes.remember(key, desired, applied.GetResourceVersion())
+	}
+	return applied, err
 }
 
 func (in *ingress) owns(o *unstructured.Unstructured) bool {
@@ -166,6 +186,9 @@ func (in *ingress) owns(o *unstructured.Unstructured) bool {
 // remove deletes one owned object and confirms it is gone. An object that
 // this controller does not own is never deleted (OSG-SVCX-18).
 func (in *ingress) remove(ctx context.Context, gvr schema.GroupVersionResource, ns, name string) error {
+	if gvr == gvrHTTPRoute {
+		in.proofs.Delete(strings.TrimPrefix(name, "hsapp-") + "." + in.cfg.Domain)
+	}
 	r := in.d.Resource(gvr).Namespace(ns)
 	o, err := r.Get(ctx, name, meta.GetOptions{})
 	if apierrors.IsNotFound(err) {
@@ -238,6 +261,9 @@ func (in *ingress) routesDetached(ctx context.Context, gvr schema.GroupVersionRe
 	state, err := in.confirm.Confirm(ctx, in.cfg)
 	if err != nil {
 		return err
+	}
+	if state.retained {
+		return errors.New("fresh inspection required for withdrawal")
 	}
 	if len(state.Routes) == 0 {
 		return nil
@@ -319,7 +345,8 @@ func (in *ingress) ensureCluster(ctx context.Context) (string, error) {
 	if pub.CA == "" || len(pub.ClientCert) == 0 || len(pub.ClientKey) == 0 {
 		return ReasonAuthorizationUnavailable, nil
 	}
-	if _, err := in.apply(ctx, gvrSecret, buildAuthzCASecret(in.cfg, pub.CA)); err != nil {
+	var controls controlVersions
+	if _, err := controls.apply(ctx, in, gvrSecret, buildAuthzCASecret(in.cfg, pub.CA)); err != nil {
 		return ReasonControlsFailed, err
 	}
 	// The listener requires a client certificate; Envoy presents this one
@@ -328,19 +355,21 @@ func (in *ingress) ensureCluster(ctx context.Context) (string, error) {
 	if err != nil {
 		return ReasonControlsFailed, err
 	}
-	if _, err := in.apply(ctx, gvrSecret, client); err != nil {
+	if _, err := controls.apply(ctx, in, gvrSecret, client); err != nil {
 		return ReasonControlsFailed, err
 	}
-	if _, err := in.apply(ctx, gvrEnvoyFilter, buildClusterEnvoyFilter(in.cfg)); err != nil {
+	if _, err := controls.apply(ctx, in, gvrEnvoyFilter, buildClusterEnvoyFilter(in.cfg)); err != nil {
 		return ReasonControlsFailed, err
 	}
 	if in.confirm == nil {
 		return ReasonClientTLSUnconfirmed, nil
 	}
 	state, err := in.confirm.Confirm(ctx, in.cfg)
-	if err != nil || !state.Client {
+	if err != nil || !state.Client || (state.retained && in.clusterControls != string(controls)) {
 		return ReasonClientTLSUnconfirmed, err
 	}
+	in.retained = state.retained
+	in.clusterControls = string(controls)
 	return "", nil
 }
 
@@ -399,7 +428,7 @@ func (in *ingress) removeServiceControls(ctx context.Context, ns, name string) e
 // is reported served only after the route is accepted. Failures are
 // collected per service; one failing service never withholds another.
 func (in *ingress) reconcileGateway(ctx context.Context, g Gateway, services []appService, authReady bool) (gatewayResult, error) {
-	return in.reconcileGatewayGrant(ctx, g, services, authReady, false)
+	return in.reconcileGatewayGrant(ctx, g, services, authReady, false, nil, nil)
 }
 
 // reconcileGatewayGrant is reconcileGateway. holdEndpointGrant keeps the
@@ -408,7 +437,7 @@ func (in *ingress) reconcileGateway(ctx context.Context, g Gateway, services []a
 // permission when it binds the probe grant. Releasing it on each pass would
 // delete and recreate the RoleBinding every few seconds while a candidate
 // fails its check (OSG-SVCX-27.07).
-func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, services []appService, authReady, holdEndpointGrant bool) (gatewayResult, error) {
+func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, services []appService, authReady, holdEndpointGrant bool, suspended []route, currentGate func() bool) (gatewayResult, error) {
 	res := gatewayResult{Served: map[string]bool{}, Withheld: map[string]string{}}
 	var errs []error
 	want := map[string]bool{}
@@ -420,6 +449,15 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 	if _, err := in.detachRoutes(ctx, selector, want); err != nil {
 		return res, err
 	}
+	// Suspension never keeps an HTTPRoute. A brief loss of cluster proof or
+	// a pending listener check does not retire a live candidate. Avoid one
+	// full fleet inspection per finalizer and rebuilding identical controls.
+	wantedWorkspaces := map[string]bool{}
+	for _, r := range suspended {
+		want[hostLabel(r.Host)] = true
+		wantedWorkspaces[r.Gateway.Namespace] = true
+	}
+	hasSuspendedSlice := false
 	// Check both new withdrawals and ones interrupted after API deletion.
 	// Keep the old backend policies and TLS patches until every replica drains.
 	stale := map[string]bool{}
@@ -429,8 +467,11 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 			return res, err
 		}
 		for _, o := range items {
-			if host := o.GetLabels()[labelAppHost]; host != "" && !want[host] {
+			host := o.GetLabels()[labelAppHost]
+			if host != "" && !want[host] {
 				stale[host] = true
+			} else if gvr == gvrEndpointSlice && want[host] {
+				hasSuspendedSlice = true
 			}
 		}
 	}
@@ -441,6 +482,9 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 		state, err := in.confirm.Confirm(ctx, in.cfg)
 		if err != nil {
 			return res, err
+		}
+		if state.retained {
+			return res, errors.New("fresh inspection required for withdrawal")
 		}
 		for label := range stale {
 			if state.Routes[label+"."+in.cfg.Domain] {
@@ -459,9 +503,21 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 			}
 		}
 	}
+	for _, s := range services {
+		if scoped, ok := serviceWorkspace(g, s); ok {
+			wantedWorkspaces[scoped.Namespace] = true
+		}
+	}
+	if err := in.pruneWorkspaceObjects(ctx, g, gvrNetworkPolicy, appNetworkPolicy, wantedWorkspaces); err != nil {
+		return res, err
+	}
 	if len(services) == 0 {
-		if err := in.removeGatewayControls(ctx, g); err != nil {
-			return res, err
+		if len(suspended) == 0 {
+			if err := in.removeGatewayControls(ctx, g); err != nil {
+				return res, err
+			}
+		} else if hasSuspendedSlice {
+			return res, nil
 		}
 		if holdEndpointGrant {
 			return res, nil
@@ -481,13 +537,33 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 		return res, errors.Join(errs...)
 	}
 	// Gateway-level controls.
-	if _, err := in.apply(ctx, gvrNetworkPolicy, buildNetworkPolicy(in.cfg, g)); err != nil {
-		withholdAll(ReasonNetworkPolicyFailed)
-		return res, errors.Join(append(errs, err)...)
+	var controls controlVersions
+	// Track policy proofs by workspace, so changing one workspace does
+	// not invalidate the proof for an unrelated service.
+	network := map[string]controlVersions{}
+	for _, s := range services {
+		scoped, ok := serviceWorkspace(g, s)
+		if ok {
+			if _, exists := network[scoped.Namespace]; exists {
+				continue
+			}
+			var v controlVersions
+			if _, err := v.apply(ctx, in, gvrNetworkPolicy, buildNetworkPolicy(in.cfg, scoped)); err == nil {
+				network[scoped.Namespace] = v
+				continue
+			} else {
+				errs = append(errs, err)
+			}
+		}
+		res.Withheld[s.Host] = ReasonNetworkPolicyFailed
+		if err := in.remove(ctx, gvrHTTPRoute, g.GatewayNamespace, serviceObjectName(s.Host)); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	trust, err := in.d.Resource(gvrSecret).Namespace(g.GatewayNamespace).Get(ctx, listener, meta.GetOptions{})
 	var ca []byte
 	if err == nil {
+		controls.record(trust)
 		ca = secretBytes(trust, "ca.crt")
 	}
 	if len(ca) == 0 {
@@ -499,11 +575,11 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 	}
 	// The CA is written before any policy and no policy is written after a
 	// failed CA write (OSG-SVCX-23).
-	if _, err := in.apply(ctx, gvrConfigMap, buildCAConfigMap(g, string(ca))); err != nil {
+	if _, err := controls.apply(ctx, in, gvrConfigMap, buildCAConfigMap(g, string(ca))); err != nil {
 		withholdAll(ReasonTrustMaterialMissing)
 		return res, errors.Join(append(errs, err)...)
 	}
-	proxyPolicy, err := in.apply(ctx, gvrBackendTLS, buildProxyBackendTLSPolicy(g))
+	proxyPolicy, err := controls.apply(ctx, in, gvrBackendTLS, buildProxyBackendTLSPolicy(g))
 	if err != nil {
 		withholdAll(ReasonBackendTLSRejected)
 		return res, errors.Join(append(errs, err)...)
@@ -514,20 +590,27 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 		return res, errors.Join(append(errs, err)...)
 	}
 	// Per-service backends and policies.
+	backends := map[string]controlVersions{}
 	policies := map[string]*unstructured.Unstructured{}
 	for _, s := range services {
+		if res.Withheld[s.Host] != "" {
+			continue
+		}
+		scoped, _ := serviceWorkspace(g, s)
+		backend := network[scoped.Namespace]
 		var serr error
 		for _, step := range []struct {
 			gvr schema.GroupVersionResource
 			obj *unstructured.Unstructured
 		}{{gvrService, buildService(g, s)}, {gvrEndpointSlice, buildEndpointSlice(g, s)}, {gvrBackendTLS, buildBackendTLSPolicy(g, s)}} {
-			applied, err := in.apply(ctx, step.gvr, step.obj)
+			applied, err := backend.apply(ctx, in, step.gvr, step.obj)
 			if err != nil {
 				serr = err
 				break
 			}
 			if step.gvr == gvrBackendTLS {
 				policies[s.Host] = applied
+				backends[s.Host] = backend
 			}
 		}
 		if serr != nil {
@@ -538,7 +621,13 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 			errs = append(errs, fmt.Errorf("service %s: %w", hostLabel(s.Host), serr))
 		}
 	}
-	if _, err := in.apply(ctx, gvrEnvoyFilter, buildGatewayEnvoyFilter(in.cfg, g, services)); err != nil {
+	// Keep TLS enforcement for detached backends while verified siblings
+	// resume. A suspended host never appears in the attachment loop below.
+	protected := services
+	for _, r := range suspended {
+		protected = append(protected, appService{Host: r.Host})
+	}
+	if _, err := controls.apply(ctx, in, gvrEnvoyFilter, buildGatewayEnvoyFilter(in.cfg, g, protected)); err != nil {
 		withholdAll(ReasonUpstreamTLSMissing)
 		return res, errors.Join(append(errs, err)...)
 	}
@@ -560,7 +649,7 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 		switch {
 		case !proxyAccepted || !in.policyAccepted(ctx, policies[s.Host], false):
 			reason = ReasonBackendTLSRejected
-		case !state.Client:
+		case !state.Client || (currentGate != nil && !currentGate()):
 			reason = ReasonClientTLSUnconfirmed
 		case !proxyUpstream || !state.Upstreams[upstreamCluster(name, g.GatewayNamespace, supervisorPort)]:
 			reason = ReasonUpstreamTLSMissing
@@ -574,7 +663,22 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 			}
 			continue
 		}
-		route, err := in.apply(ctx, gvrHTTPRoute, buildHTTPRoute(in.cfg, g, s))
+		proof := routeProof{controls: controls, backend: backends[s.Host], generation: s.Generation, ip: s.IP}
+		var route *unstructured.Unstructured
+		if state.retained {
+			// A GET cannot recreate a withdrawn route or attach a new backend.
+			route, err = in.d.Resource(gvrHTTPRoute).Namespace(g.GatewayNamespace).Get(ctx, name, meta.GetOptions{})
+			old, known := in.proofs.Load(s.Host)
+			if err != nil || !known || !proof.matches(old.(routeProof), route) || !state.Routes[s.Host] {
+				res.Withheld[s.Host] = ReasonClientTLSUnconfirmed
+				if e := in.remove(ctx, gvrHTTPRoute, g.GatewayNamespace, name); e != nil {
+					errs = append(errs, e)
+				}
+				continue
+			}
+		} else {
+			route, err = in.apply(ctx, gvrHTTPRoute, buildHTTPRoute(in.cfg, g, s))
+		}
 		if err != nil {
 			res.Withheld[s.Host] = ReasonRouteNotAccepted
 			errs = append(errs, fmt.Errorf("attach route %s: %w", hostLabel(s.Host), err))
@@ -603,6 +707,10 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 			}
 			continue
 		}
+		if !state.retained {
+			proof.route.record(route)
+			in.proofs.Store(s.Host, proof)
+		}
 		res.Served[s.Host] = true
 	}
 	return res, errors.Join(errs...)
@@ -620,7 +728,6 @@ func (in *ingress) removeGatewayControls(ctx context.Context, g Gateway) error {
 		{gvrEnvoyFilter, in.cfg.GatewayNamespace, gatewayFilterName(g.GatewayNamespace)},
 		{gvrBackendTLS, g.GatewayNamespace, proxyPolicyName},
 		{gvrConfigMap, g.GatewayNamespace, appCAConfigMap},
-		{gvrNetworkPolicy, g.Namespace, appNetworkPolicy},
 	} {
 		if err := in.remove(ctx, item.gvr, item.ns, item.name); err != nil {
 			return err
@@ -644,6 +751,9 @@ func (in *ingress) cleanup(ctx context.Context, live map[string]bool) error {
 	for _, r := range routes {
 		gw := r.GetLabels()[labelAppGateway]
 		if live[gw] {
+			if in.observedOwner != nil {
+				in.observedOwner(gw)
+			}
 			continue
 		}
 		if err := in.remove(ctx, gvrHTTPRoute, r.GetNamespace(), r.GetName()); err != nil {
@@ -666,6 +776,9 @@ func (in *ingress) cleanup(ctx context.Context, live map[string]bool) error {
 		}
 		for _, o := range items {
 			gw, ok := o.GetLabels()[labelAppGateway]
+			if live[gw] && in.observedOwner != nil {
+				in.observedOwner(gw)
+			}
 			if !ok || live[gw] || blocked[gw] || (blockAll && gvr == gvrRoleBinding) {
 				continue
 			}

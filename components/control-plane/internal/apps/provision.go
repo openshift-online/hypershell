@@ -11,9 +11,11 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
+	"reflect"
 	"strings"
 	"time"
 
@@ -36,7 +38,14 @@ const listener = "hypershell-service-listener"
 
 type object = map[string]any
 
-func apply(ctx context.Context, d dynamic.Interface, ns, group, resource, kind, name string, spec object) error {
+// provisioner lives only as long as the gateway. Retain no secret payloads
+// and compare live resource versions so external edits invalidate the memo.
+type provisioner struct {
+	dynamic.Interface
+	writes writeMemo
+}
+
+func apply(ctx context.Context, d *provisioner, ns, group, resource, kind, name string, spec object) error {
 	version := "v1"
 	if group != "" {
 		version = group + "/v1"
@@ -45,11 +54,31 @@ func apply(ctx context.Context, d dynamic.Interface, ns, group, resource, kind, 
 	if err != nil {
 		return err
 	}
-	_, err = d.Resource(schema.GroupVersionResource{Group: group, Version: "v1", Resource: resource}).Namespace(ns).Patch(ctx, name, types.ApplyPatchType, body, meta.PatchOptions{FieldManager: "hypershell-services"})
+	r := d.Resource(schema.GroupVersionResource{Group: group, Version: "v1", Resource: resource}).Namespace(ns)
+	key := group + "/" + resource + "/" + ns + "/" + name
+	live, err := r.Get(ctx, name, meta.GetOptions{})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("read %s %s/%s: %w", resource, ns, name, err)
+	}
+	if err == nil {
+		if resource == "networkpolicies" && name == appManagedBy && live.GetLabels()[labelManagedBy] != appManagedBy {
+			return errors.New("unexpected supervisor isolation policy owner")
+		}
+		if live.GetDeletionTimestamp() != nil {
+			return fmt.Errorf("waiting for %s %s/%s deletion", resource, ns, name)
+		}
+		if d.writes.unchanged(key, body, live.GetResourceVersion()) {
+			return nil
+		}
+	}
+	applied, err := r.Patch(ctx, name, types.ApplyPatchType, body, meta.PatchOptions{FieldManager: "hypershell-services"})
+	if err == nil {
+		d.writes.remember(key, body, applied.GetResourceVersion())
+	}
 	return err
 }
 
-func certificate(ctx context.Context, k kubernetes.Interface, d dynamic.Interface, ns, name, dns string) (*core.Secret, error) {
+func certificate(ctx context.Context, k kubernetes.Interface, d *provisioner, ns, name, dns string) (*core.Secret, error) {
 	spec := object{"secretName": name, "issuerRef": object{"kind": "Issuer", "name": "openshell-gateway-ca-issuer"}, "privateKey": object{"algorithm": "ECDSA", "size": 256, "rotationPolicy": "Always"}}
 	if dns == "" {
 		spec["commonName"] = reader
@@ -71,8 +100,41 @@ func certificate(ctx context.Context, k kubernetes.Interface, d dynamic.Interfac
 	return k.CoreV1().Secrets(ns).Get(ctx, name, meta.GetOptions{})
 }
 
+const workspaceTLSSecret = "openshell-app-tls"
+
 func writeSecret(ctx context.Context, k kubernetes.Interface, ns, name string, data map[string][]byte) error {
+	live, err := k.CoreV1().Secrets(ns).Get(ctx, name, meta.GetOptions{})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("read managed secret: %w", err)
+	}
+	if err == nil {
+		if name == workspaceTLSSecret && live.Labels[labelManagedBy] != appManagedBy {
+			return errors.New("unexpected workspace listener secret owner")
+		}
+		if live.DeletionTimestamp != nil {
+			return fmt.Errorf("waiting for managed secret deletion")
+		}
+		if live.Labels["app.kubernetes.io/managed-by"] == "hypershell-services" && reflect.DeepEqual(live.Data, data) {
+			return nil
+		}
+	}
 	a := &core.Secret{ObjectMeta: meta.ObjectMeta{Name: name, Namespace: ns, Labels: map[string]string{"app.kubernetes.io/managed-by": "hypershell-services"}}, Data: data}
+	// An unowned Secret must never acquire the gateway key, including a
+	// replacement racing this write. Retry AlreadyExists or Conflict on the
+	// next pass and verify ownership from scratch.
+	if name == workspaceTLSSecret {
+		if apierrors.IsNotFound(err) {
+			_, err = k.CoreV1().Secrets(ns).Create(ctx, a, meta.CreateOptions{FieldManager: appManagedBy})
+		} else {
+			replacement := live.DeepCopy()
+			replacement.Data = data
+			_, err = k.CoreV1().Secrets(ns).Update(ctx, replacement, meta.UpdateOptions{FieldManager: appManagedBy})
+		}
+		if err != nil {
+			return fmt.Errorf("write workspace listener: %w", err)
+		}
+		return nil
+	}
 	raw, err := json.Marshal(a)
 	if err != nil {
 		return err
@@ -92,7 +154,7 @@ func writeSecret(ctx context.Context, k kubernetes.Interface, ns, name string, d
 }
 
 // The gateway mounts only the reader grant, never its private key.
-func prepare(ctx context.Context, k kubernetes.Interface, d dynamic.Interface, g Gateway) error {
+func prepare(ctx context.Context, k kubernetes.Interface, d *provisioner, g Gateway) error {
 	ns := g.GatewayNamespace
 	secret, err := certificate(ctx, k, d, ns, reader, "")
 	if err != nil {
@@ -103,36 +165,89 @@ func prepare(ctx context.Context, k kubernetes.Interface, d dynamic.Interface, g
 		return errors.New("discovery certificate unavailable")
 	}
 	fingerprint := sha256.Sum256(crt.Bytes)
-	grants := fmt.Sprintf(`{"readers":[{"certificate_sha256":"%x","workspaces":["default"]}]}`, fingerprint)
+	grants := fmt.Sprintf(`{"readers":[{"certificate_sha256":"%x","all_workspaces":true}]}`, fingerprint)
 	return reconcileReader(ctx, k, ns, secret.Data["ca.crt"], grants)
 }
 
-func (c *controller) workspace(ctx context.Context, d dynamic.Interface, g Gateway) error {
+func (c *controller) workspace(ctx context.Context, d *provisioner, g Gateway) error {
 	s, err := certificate(ctx, c.kube, d, g.GatewayNamespace, listener, "*."+c.domain)
 	if err != nil {
 		return err
 	}
-	ns, err := c.kube.CoreV1().Namespaces().Get(ctx, g.Namespace, meta.GetOptions{})
-	if apierrors.IsNotFound(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	l := ns.Labels
-	if l["openshell.ai/managed-by"] != "openshell" || l["openshell.ai/gateway-id"] != strings.TrimPrefix(g.GatewayNamespace, "openshell-") || l["openshell.ai/sandbox-workspace"] != g.Workspace {
-		return errors.New("workspace ownership mismatch")
-	}
-
-	namespace := g.Namespace
-	// Isolate the listener before mounting its key. NetworkPolicy grants
-	// are additive. Only the per-gateway Envoy rule may admit port 9443.
-	if err := isolateSupervisor(ctx, d, namespace); err != nil {
-		return err
-	}
-	return writeSecret(ctx, c.kube, namespace, "openshell-app-tls", map[string][]byte{"tls.key": s.Data["tls.key"], "tls.crt": s.Data["tls.crt"]})
+	return c.provisionWorkspaces(ctx, d, g, s)
 }
-func isolateSupervisor(ctx context.Context, d dynamic.Interface, namespace string) error {
+
+// A complete namespace list can contain individual failures. Retry those
+// without suspending the shared discovery stream or proxy.
+type workspaceFailures struct{ error }
+
+// The baseline deny policy and mounted TLS key live with the workspace.
+// On disable, remove the route and its allow policy independently. Removing
+// isolation here would open the still-running listener. Removing the mounted
+// key could prevent a supervisor restart. Namespace deletion reclaims both.
+func (c *controller) provisionWorkspaces(ctx context.Context, d *provisioner, g Gateway, s *core.Secret) error {
+	if !gatewayNamespace.MatchString(g.GatewayNamespace) {
+		return errors.New("invalid gateway namespace")
+	}
+	if len(s.Data["tls.key"]) == 0 || len(s.Data["tls.crt"]) == 0 {
+		return errors.New("listener material unavailable")
+	}
+	selector := "openshell.ai/managed-by=openshell,openshell.ai/gateway-id=" + strings.TrimPrefix(g.GatewayNamespace, "openshell-") + ",openshell.ai/sandbox-workspace"
+	workspaces, err := c.kube.CoreV1().Namespaces().List(ctx, meta.ListOptions{LabelSelector: selector})
+	if err != nil {
+		return fmt.Errorf("list managed service workspaces: %w", err)
+	}
+	ready := make(map[string]types.UID)
+	var errs []error
+	for i := range workspaces.Items {
+		ns := &workspaces.Items[i]
+		scope, ok := workspaceGateway(g, ns.Labels["openshell.ai/sandbox-workspace"])
+		if !ok || !ownsWorkspace(scope, ns) {
+			continue
+		}
+		if err := c.provisionWorkspace(ctx, d, scope, ns, s); err != nil {
+			errs = append(errs, fmt.Errorf("prepare service workspace %s: %w", ns.Name, err))
+		} else {
+			ready[scope.Namespace] = ns.UID
+		}
+		if ctx.Err() != nil {
+			return errors.Join(ctx.Err(), errors.Join(errs...))
+		}
+	}
+	// Publish only successful preparations, bound to namespace incarnation.
+	// Reindex immediately so a failed repair also withdraws an existing host.
+	c.mu.Lock()
+	if !maps.Equal(c.readyWorkspaces[g.Name], ready) {
+		if c.readyWorkspaces == nil {
+			c.readyWorkspaces = make(map[string]map[string]types.UID)
+		}
+		c.readyWorkspaces[g.Name] = ready
+		c.reindexLocked(time.Now())
+	}
+	c.mu.Unlock()
+	if err := errors.Join(errs...); err != nil {
+		return workspaceFailures{err}
+	}
+	return nil
+}
+
+func (c *controller) provisionWorkspace(ctx context.Context, d *provisioner, scope Gateway, ns *core.Namespace, s *core.Secret) error {
+	// Kubernetes policies are additive. Establish isolation before exposing
+	// the key. Verify namespace identity again after waiting on the API.
+	if err := isolateSupervisor(ctx, d, ns.Name); err != nil {
+		return err
+	}
+	live, err := c.kube.CoreV1().Namespaces().Get(ctx, ns.Name, meta.GetOptions{})
+	if err != nil {
+		return fmt.Errorf("confirm service workspace ownership: %w", err)
+	}
+	if live.UID != ns.UID || !ownsWorkspace(scope, live) {
+		return errors.New("service workspace ownership changed")
+	}
+	return writeSecret(ctx, c.kube, ns.Name, workspaceTLSSecret, map[string][]byte{"tls.key": s.Data["tls.key"], "tls.crt": s.Data["tls.crt"]})
+}
+
+func isolateSupervisor(ctx context.Context, d *provisioner, namespace string) error {
 	return apply(ctx, d, namespace, "networking.k8s.io", "networkpolicies", "NetworkPolicy", "hypershell-services", object{
 		"podSelector": match("openshell.ai/boundary-role", "supervisor"), "policyTypes": []string{"Ingress"}, "ingress": []object{},
 	})
@@ -153,7 +268,7 @@ func readerTLS(ctx context.Context, k kubernetes.Interface, ns string) (tls.Cert
 	return cert, ca, err
 }
 
-func (c *controller) proxy(ctx context.Context, d dynamic.Interface, admin *keycloak.Client, cfg Config, g *Gateway) error {
+func (c *controller) proxy(ctx context.Context, d *provisioner, admin *keycloak.Client, cfg Config, g *Gateway) error {
 	ns := g.GatewayNamespace
 	host := proxy + "." + ns + ".svc"
 	s, err := certificate(ctx, c.kube, d, ns, proxy+"-tls", host)

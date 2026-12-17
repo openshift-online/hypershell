@@ -63,6 +63,7 @@ type Config struct {
 	ServiceAccountName string
 }
 type Gateway struct {
+	allWorkspaces                                                      bool // only set by managed fleet admission
 	InlineCA, AuthName, AuthIP                                         string
 	AuthClient                                                         *http.Client `json:"-"`
 	GatewayNamespace                                                   string
@@ -70,6 +71,7 @@ type Gateway struct {
 	AuthPort                                                           int
 }
 type route struct {
+	workspaceUID                types.UID
 	Generation                  string
 	PodName, PodUID, SandboxID  string
 	Host, IP, Version           string
@@ -78,9 +80,12 @@ type route struct {
 	Until                       time.Time
 }
 type controller struct {
-	podReads   supervisorReads
-	restart    RestartSandbox
-	syncExpiry map[string]time.Time
+	readyWorkspaces         map[string]map[string]types.UID
+	pending                 map[string]*gatewayEvents
+	routeSlots, manageSlots chan struct{}
+	podReads                supervisorReads
+	restart                 RestartSandbox
+	syncExpiry              map[string]time.Time
 	auth.UnimplementedAuthorizationServer
 	mu        sync.RWMutex
 	health    map[string]*discoveryHealth
@@ -96,13 +101,16 @@ type controller struct {
 	domain    string
 	kube      kubernetes.Interface
 	// Application Gateway runtime (OSG-SVCX-21 to OSG-SVCX-25).
-	appGateway     bool
-	clusterChecked bool
-	clusterReason  string
-	records        map[string]routingRecord
-	exposure       map[string][2]string
-	served         map[string]bool
-	servedBy       map[string]string
+	appGateway        bool
+	inspection        *activeConfirmer
+	ingress           *ingress
+	clusterGeneration uint64
+	clusterChecked    bool
+	clusterReason     string
+	records           map[string]routingRecord
+	exposure          map[string][2]string
+	served            map[string]bool
+	servedBy          map[string]string
 	// Served supervisor listener certificates (OSG-SVCX-26), by pod UID.
 	listenerProbe  ListenerProbe
 	listenerChecks map[types.UID]*listenerCheck
@@ -134,28 +142,49 @@ func (c *controller) replace(ctx context.Context, g Gateway, s *pb.ServiceRouteS
 		return errors.New("missing discovery snapshot")
 	}
 	var next []route
-	var allowed map[string]observedSupervisor
+	allowed := map[string]map[string]observedSupervisor{}
+	uids := map[string]types.UID{}
 	for _, r := range s.Routes {
 		ep := r.GetEndpoint()
 		ip, err := netip.ParseAddr(ep.GetHost())
-		if r == nil || err != nil || !ip.IsGlobalUnicast() || ep.Port != 9443 || r.Workspace == "" || r.Sandbox == "" || r.InstallationVersion == "" || !r.ExpiresAt.IsValid() || g.Workspace != "" && r.Workspace != g.Workspace || r.Hostname != hostname(g.Name, r.Workspace, r.Sandbox, r.Name, c.domain) {
+		if r == nil || err != nil || !ip.IsGlobalUnicast() || ep.Port != 9443 || r.Workspace == "" || r.Sandbox == "" || r.InstallationVersion == "" || !r.ExpiresAt.IsValid() || !g.allWorkspaces && g.Workspace != "" && r.Workspace != g.Workspace || r.Hostname != hostname(g.Name, r.Workspace, r.Sandbox, r.Name, c.domain) {
 			continue
 		}
 		if !reportableNames(r.Workspace, r.Sandbox, r.Name) {
 			c.logUnreportable(ctx, g.Name, r.Workspace, r.Sandbox)
 			continue
 		}
-		if allowed == nil {
-			allowed, err = c.supervisorIPs(ctx, g)
-			if err != nil {
-				return err
+		scoped := g
+		if g.allWorkspaces {
+			var ok bool
+			scoped, ok = workspaceGateway(g, r.Workspace)
+			if !ok {
+				continue
 			}
 		}
-		owner := allowed[ip.String()]
+		if _, seen := allowed[scoped.Namespace]; !seen {
+			allowed[scoped.Namespace] = nil
+			if g.allWorkspaces {
+				ns, err := c.kube.CoreV1().Namespaces().Get(ctx, scoped.Namespace, meta.GetOptions{})
+				if err != nil || !ownsWorkspace(scoped, ns) {
+					continue
+				}
+				uids[scoped.Namespace] = ns.UID
+			}
+			allowed[scoped.Namespace], err = c.supervisorIPs(ctx, scoped)
+			if err != nil {
+				if !g.allWorkspaces {
+					return err
+				}
+				slog.WarnContext(ctx, "Could not verify workspace supervisors", "gateway", g.Name, "workspace", r.Workspace, "error", err)
+				continue
+			}
+		}
+		owner := allowed[scoped.Namespace][ip.String()]
 		if owner.name != r.Sandbox || !owner.listener {
 			continue
 		}
-		next = append(next, route{Host: r.Hostname, IP: ip.String(), PodName: owner.pod, PodUID: owner.version, SandboxID: owner.id, Version: fmt.Sprintf("%s-%d", r.InstallationVersion, r.DeclarationRevision), Gateway: g, Until: r.ExpiresAt.AsTime(), Workspace: r.Workspace, Sandbox: r.Sandbox, Service: r.Name})
+		next = append(next, route{workspaceUID: uids[scoped.Namespace], Host: r.Hostname, IP: ip.String(), PodName: owner.pod, PodUID: owner.version, SandboxID: owner.id, Version: fmt.Sprintf("%s-%d", r.InstallationVersion, r.DeclarationRevision), Gateway: scoped, Until: r.ExpiresAt.AsTime(), Workspace: r.Workspace, Sandbox: r.Sandbox, Service: r.Name})
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -166,6 +195,18 @@ func (c *controller) replace(ctx context.Context, g Gateway, s *pb.ServiceRouteS
 		if !c.enabled[g.Name] {
 			next = nil
 		}
+	}
+	now := time.Now()
+	live := func(rs []route) bool {
+		for _, r := range rs {
+			if now.Before(r.Until) {
+				return true
+			}
+		}
+		return false
+	}
+	if e := c.pending[g.Name]; e != nil && live(c.views[g.Name]) != live(next) {
+		notify(e.manage)
 	}
 	c.views[g.Name] = next
 	c.reindexLocked(time.Now())
@@ -190,10 +231,17 @@ func (c *controller) reindexLocked(now time.Time) {
 			// Discovery establishes demand. Only publish after the installation's
 			// authentication proxy and verifier are ready.
 			if c.managed && r.Gateway.Credentials == "" {
+				if r.Gateway.allWorkspaces {
+					uid, prepared := c.readyWorkspaces[r.Gateway.Name][r.Gateway.Namespace]
+					if !prepared || uid != r.workspaceUID {
+						continue
+					}
+				}
 				g, ready := c.proxies[r.Gateway.Name]
 				if !ready {
 					continue
 				}
+				g.Namespace, g.Workspace = r.Gateway.Namespace, r.Workspace
 				r.Gateway = g
 			}
 			previous := c.index[r.Host]
@@ -208,6 +256,18 @@ func (c *controller) reindexLocked(now time.Time) {
 	for host, version := range c.public {
 		if index[host].Version != version || index[host].Generation != c.index[host].Generation || !now.Before(c.index[host].Until) {
 			delete(c.public, host)
+		}
+	}
+	for host, r := range c.index {
+		if index[host].Generation != r.Generation {
+			c.signalLocked(r.Gateway.Name)
+			delete(c.served, host)
+			delete(c.servedBy, host)
+		}
+	}
+	for host, r := range index {
+		if c.index[host].Generation != r.Generation {
+			c.signalLocked(r.Gateway.Name)
 		}
 	}
 	c.index = index
@@ -241,6 +301,14 @@ func (c *controller) watch(ctx context.Context, g Gateway) error {
 	}, func(s *pb.ServiceRouteSnapshot) error { return c.replace(ctx, g, s) })
 }
 
+func discoveryScope(g Gateway) *dm.WorkspaceSelector {
+	scope := &dm.WorkspaceSelector{Selection: &dm.WorkspaceSelector_AllWorkspaces{AllWorkspaces: &dm.AllWorkspaces{}}}
+	if !g.allWorkspaces && g.Workspace != "" {
+		scope.Selection = &dm.WorkspaceSelector_Workspace{Workspace: g.Workspace}
+	}
+	return scope
+}
+
 func (c *controller) readDiscovery(ctx context.Context, g Gateway, send func(*pb.ServiceRouteSnapshot) error) error {
 	var cert tls.Certificate
 	var pool *x509.CertPool
@@ -262,11 +330,7 @@ func (c *controller) readDiscovery(ctx context.Context, g Gateway, send func(*pb
 		return fmt.Errorf("connect to gateway %s discovery: %w", g.Name, err)
 	}
 	defer func() { _ = conn.Close() }()
-	scope := &dm.WorkspaceSelector{Selection: &dm.WorkspaceSelector_AllWorkspaces{AllWorkspaces: &dm.AllWorkspaces{}}}
-	if g.Workspace != "" {
-		scope.Selection = &dm.WorkspaceSelector_Workspace{Workspace: g.Workspace}
-	}
-	stream, err := pb.NewServiceDiscoveryClient(conn).WatchServiceRoutes(ctx, &pb.WatchServiceRoutesRequest{WorkspaceScope: scope})
+	stream, err := pb.NewServiceDiscoveryClient(conn).WatchServiceRoutes(ctx, &pb.WatchServiceRoutesRequest{WorkspaceScope: discoveryScope(g)})
 	if err != nil {
 		return fmt.Errorf("watch service routes of gateway %s: %w", g.Name, err)
 	}
@@ -413,7 +477,7 @@ func (c *controller) supervisorIPs(ctx context.Context, g Gateway) (map[string]o
 // A fresh snapshot alone cannot protect against IP reuse between renewals.
 // Verify the live owner at authorization, including the pod incarnation.
 func (c *controller) currentSupervisor(ctx context.Context, r route) bool {
-	if r.PodName == "" || r.PodUID == "" || r.SandboxID == "" || r.Gateway.Namespace != r.Gateway.GatewayNamespace+"-default" || r.Workspace != "default" {
+	if r.PodName == "" || r.PodUID == "" || r.SandboxID == "" || r.Gateway.Namespace != r.Gateway.GatewayNamespace+"-"+r.Workspace || r.Workspace != r.Gateway.Workspace || (!r.Gateway.allWorkspaces && r.Workspace != "default") || (r.Gateway.allWorkspaces && workspaceOwner(r.Gateway.Namespace) != r.Gateway.GatewayNamespace) {
 		return false
 	}
 	p := c.livePod(ctx, r.Gateway.Namespace, r.PodName)

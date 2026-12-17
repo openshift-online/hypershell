@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   queryHomepagePlatformOverview,
   queryHomepageSummary,
+  sandboxLifecycleCounts,
 } from "../src/homepage.js";
 
 const { gatewayInventoryMock, gatewaySandboxesMock } = vi.hoisted(() => ({
@@ -344,5 +345,52 @@ describe("homepage aggregation", () => {
       gatewayStatuses: { available: false },
       sandboxStatuses: { available: false },
     });
+  });
+
+  // Verifies: WEB-HOME-07.06
+  it("sends active sandboxes as the lifecycle remainder", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(jsonResponse({ items: [], page: 1, total: 0 })),
+    );
+    gatewayInventoryMock.mockRejectedValue(new Error("Inventory unavailable"));
+    gatewaySandboxesMock.mockResolvedValue({
+      active_sandboxes: 128,
+      expiring_sandboxes: 9,
+      idle_sandboxes: 5,
+      orphaned_sandboxes: 2,
+    });
+
+    const overview = await queryHomepagePlatformOverview(
+      "http://api.example.test",
+      "access-token",
+      100,
+      { prometheusUrl: "http://prometheus.example.test" },
+      100,
+    );
+
+    expect(overview.sandboxStatuses).toEqual({
+      available: true,
+      counts: { active: 112, expiring: 9, idle: 5, orphaned: 2 },
+      total: 128,
+    });
+  });
+
+  // Verifies: WEB-HOME-07.06
+  it("keeps the bucket counts within the active total", () => {
+    expect(sandboxLifecycleCounts({ active_sandboxes: 6 })).toEqual({
+      active: 6,
+    });
+    expect(
+      sandboxLifecycleCounts({ active_sandboxes: 6, idle_sandboxes: 0 }),
+    ).toEqual({ active: 6, idle: 0 });
+    // Gauges scraped at different times can briefly exceed the total.
+    expect(
+      sandboxLifecycleCounts({
+        active_sandboxes: 3,
+        expiring_sandboxes: 2,
+        orphaned_sandboxes: 4,
+      }),
+    ).toEqual({ active: 0, expiring: 2, orphaned: 4 });
   });
 });

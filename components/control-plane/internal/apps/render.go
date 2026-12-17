@@ -58,7 +58,8 @@ func decodeBase64(s string) ([]byte, error) { return base64.StdEncoding.DecodeSt
 // appService is one verified service backend (OSG-SVCX-08): the host that
 // OpenShell issued and the ready supervisor pod IP that serves it.
 type appService struct {
-	Host, IP string
+	Host, IP, Workspace string
+	Generation          string
 }
 
 // hostLabel is the hashed DNS label of a service host; it names every

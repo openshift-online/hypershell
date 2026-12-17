@@ -52,7 +52,11 @@ export function PlatformInventoryDashboardPageSurface({
         isFilled
         variant="secondary"
       >
-        <DashboardNavigation current="Inventory" showLayoutActions={false} />
+        <DashboardNavigation
+          current="Inventory"
+          showLayoutActions={false}
+          updatedLabel="Updated 2 minutes ago"
+        />
         <DashboardPurpose>
           How large is the managed cluster fleet, and where is it distributed?
           Use this system-wide view to understand provider and regional
@@ -104,6 +108,8 @@ export function PlatformInventoryDashboardPageSurface({
             </DashboardWidget>
             <DashboardWidget adminOnly title="Cluster providers">
               <DashboardDonut
+                ariaDesc="Managed cluster count by provider"
+                ariaTitle="Managed cluster providers chart"
                 label="Providers"
                 value="8"
                 segments={[
@@ -126,6 +132,8 @@ export function PlatformInventoryDashboardPageSurface({
                 <DashboardMetricUnavailable reason="load-failed" />
               ) : (
                 <DashboardDonut
+                  ariaDesc="Managed cluster count by region"
+                  ariaTitle="Managed cluster regions chart"
                   label="Regions"
                   value="8"
                   segments={[

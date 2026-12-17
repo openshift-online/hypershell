@@ -40,7 +40,8 @@ type grantState struct {
 var (
 	gvrRoleBinding = schema.GroupVersionResource{Group: "rbac.authorization.k8s.io", Version: "v1", Resource: "rolebindings"}
 
-	workspaceNamespacePattern = regexp.MustCompile(`^openshell-[0-9a-f]{16}-default$`)
+	workspaceNamespacePattern = regexp.MustCompile(`^openshell-[0-9a-f]{16}-[a-z0-9]([-a-z0-9]{0,34}[a-z0-9])?$`)
+	workspaceName             = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,34}[a-z0-9])?$`)
 )
 
 // grantName is the RoleBinding name of a role for this controller instance.
@@ -56,7 +57,8 @@ func grantNamespace(role string, g Gateway) (string, bool) {
 	case EndpointGrantRole:
 		return g.GatewayNamespace, gatewayNamespace.MatchString(g.GatewayNamespace)
 	case ProbeGrantRole:
-		return g.Namespace, g.Namespace == g.GatewayNamespace+"-default" && workspaceNamespacePattern.MatchString(g.Namespace)
+		expected, ok := workspaceGateway(g, g.Workspace)
+		return g.Namespace, ok && g.Namespace == expected.Namespace
 	}
 	return "", false
 }

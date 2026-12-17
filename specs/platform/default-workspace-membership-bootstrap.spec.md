@@ -38,6 +38,7 @@ This specification supersedes the desired-state and control-plane reconciliation
 | What happens if OpenShell rejects the add?                        | The grant or service account stays. It reports `default_workspace` `failed` with a reason, and the worker retries the add with backoff (GTW-ACC-19, GTW-BOOT-04).                                    |
 | Does HyperShell remove membership later?                          | No. Revoke, role change, expiration, service-account deletion, and manual OpenShell changes do not trigger HyperShell membership removal.                                                            |
 | How are existing gateways handled?                                | The control plane may lazily provision a missing gateway bootstrap admin and publish readiness; unmarked gateways retain pre-bootstrap request behavior.                                             |
+| What if the credential Secret is lost but the identity survives?  | The control plane rebuilds the Secret from the surviving client's current credential and subject, without rotating it or provisioning a new client (GTW-BOOT-01).                                   |
 | How are mixed-version rollouts handled?                           | Only a gateway whose `DefaultWorkspaceBootstrapReady` provisioning condition is complete participates in bootstrap; unmarked gateways skip the one-shot add without failing the originating request. |
 | Is gateway deletion cleanup blocking?                             | No. Gateway deletion attempts cleanup and records a failure if OpenShell or the identity provider is unavailable.                                                                                    |
 
@@ -52,6 +53,11 @@ Gateway creation SHALL provision the gateway bootstrap admin and mark the gatewa
 The API server SHALL NOT call OpenShell `AddMember` unless the gateway's `DefaultWorkspaceBootstrapReady` condition is complete. A gateway without that completed condition SHALL skip default-workspace bootstrap while still allowing eligible gateway-access grants and OpenShellGatewayServiceAccount creation to succeed. This compatibility rule prevents an API server rollout from failing requests for gateways that have not yet been marked ready by a control plane that supports the bootstrap contract.
 
 HyperShell SHALL reuse the same gateway bootstrap admin for later default-workspace bootstrap calls on that gateway. HyperShell SHALL NOT create a new ephemeral admin identity for each membership add.
+
+The gateway bootstrap admin's credential is stored in a Kubernetes Secret in the gateway namespace. When the control plane manages the bootstrap admin of a gateway on its own cluster and finds that the credential Secret is missing, is incomplete (a client ID, client UUID, client credential, or subject is empty), or names a different client than the gateway's live bootstrap admin client, it SHALL do one of the following:
+
+- When the gateway's HyperShell-managed bootstrap admin client exists in the identity provider, the control plane SHALL rebuild the Secret from that client's current credential and subject. It SHALL first confirm that the client is the HyperShell-managed bootstrap admin for that gateway. It SHALL NOT rotate the credential, change the client's roles, or provision a new client. It SHALL NOT replace or delete the existing Secret until the reads of the client's credential and subject succeed; a failed read SHALL leave the existing Secret in place and fail the call with a retryable error.
+- When no such client exists, the control plane SHALL remove any unusable Secret and provision the gateway bootstrap admin as for a gateway that has none.
 
 The gateway bootstrap admin SHALL be scoped to exactly one gateway. Version 1 uses the gateway-scoped OpenShell admin role required to call `AddMember` for the gateway's `default` workspace. Narrowing that role to a dedicated workspace-admin privilege is a follow-up OpenShell contract change; until then, HyperShell SHALL document and review this scoped-admin trade-off.
 
@@ -82,6 +88,42 @@ The gateway bootstrap admin SHALL be scoped to exactly one gateway. Version 1 us
 - GIVEN a gateway has a gateway bootstrap admin
 - WHEN two eligible originating requests occur for that gateway
 - THEN both `AddMember` calls SHALL authenticate as the same gateway bootstrap admin
+
+#### Scenario: GTW-BOOT-01.05 -- Lost credential Secret is rebuilt from the surviving client
+
+- GIVEN gw-1 runs on the control plane's own cluster
+- AND the identity provider still has gw-1's HyperShell-managed bootstrap admin client
+- AND gw-1's bootstrap admin credential Secret does not exist
+- WHEN the control plane ensures gw-1's bootstrap admin
+- THEN it SHALL write the credential Secret with that client's ID, UUID, current credential, and subject
+- AND SHALL NOT rotate the credential, change the client's roles, or provision a new client
+- AND SHALL record a `BootstrapAdminRecovered` Event in gw-1's namespace
+
+#### Scenario: GTW-BOOT-01.06 -- Mismatched credential Secret is replaced from the gateway's own client
+
+- GIVEN gw-1 runs on the control plane's own cluster
+- AND the identity provider has gw-1's HyperShell-managed bootstrap admin client
+- AND gw-1's credential Secret names a different client
+- WHEN the control plane ensures gw-1's bootstrap admin
+- THEN it SHALL replace the Secret's contents with gw-1's own client ID, UUID, current credential, and subject
+- AND SHALL NOT provision a new client
+
+#### Scenario: GTW-BOOT-01.07 -- Incomplete credential Secret is rebuilt
+
+- GIVEN gw-1 runs on the control plane's own cluster
+- AND the identity provider has gw-1's HyperShell-managed bootstrap admin client
+- AND gw-1's credential Secret exists but one of its fields is empty
+- WHEN the control plane ensures gw-1's bootstrap admin
+- THEN it SHALL rebuild the Secret from that client's current credential and subject
+- AND the call SHALL succeed without provisioning a new client
+
+#### Scenario: GTW-BOOT-01.08 -- Failed identity-provider read keeps the existing Secret
+
+- GIVEN gw-1's credential Secret names a different client than gw-1's live bootstrap admin client
+- AND reading that client's credential or subject from the identity provider fails
+- WHEN the control plane ensures gw-1's bootstrap admin
+- THEN the call SHALL fail with an error that contains no credential
+- AND the existing Secret SHALL remain unchanged
 
 ### Requirement: GTW-BOOT-02 -- Bootstrap Admin Security
 
@@ -286,7 +328,7 @@ HyperShell SHALL audit each default-workspace bootstrap attempt, that is each `A
 - Outcome
 - Correlation ID. This is the operation ID of the originating grant, role-change, or service-account creation request.
 
-HyperShell SHALL audit bootstrap-admin creation and gateway-deletion cleanup failures. Bootstrap-admin creation SHALL be recorded as a Kubernetes Event in the gateway namespace. Gateway-deletion cleanup failures SHALL continue to be recorded through the existing Keycloak-client cleanup orphan Event. Audit records SHALL NOT contain the gateway bootstrap admin credential.
+HyperShell SHALL audit bootstrap-admin creation, bootstrap-admin credential recovery, and gateway-deletion cleanup failures. Bootstrap-admin creation and credential recovery (GTW-BOOT-01) SHALL be recorded as Kubernetes Events in the gateway namespace, with reasons `BootstrapAdminCreated` and `BootstrapAdminRecovered`. Gateway-deletion cleanup failures SHALL continue to be recorded through the existing Keycloak-client cleanup orphan Event. Audit records SHALL NOT contain the gateway bootstrap admin credential.
 
 Tests SHALL cover:
 
@@ -299,6 +341,7 @@ Tests SHALL cover:
 - Stable OIDC subject use for human users
 - Credential redaction
 - Existing-gateway lazy bootstrap-admin provisioning
+- Bootstrap-admin credential recovery: a missing, incomplete, or mismatched credential Secret rebuilt from the surviving client, the `BootstrapAdminRecovered` Event, and a failed identity-provider read that keeps the existing Secret
 - Gateway-deletion cleanup and cleanup failure
 - Gateway-scoped workspace visibility enrichment for the access and service-account list APIs
 

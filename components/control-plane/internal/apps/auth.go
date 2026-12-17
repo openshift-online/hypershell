@@ -101,6 +101,12 @@ func permit(r route, public bool, ok *auth.OkHttpResponse) *auth.CheckResponse {
 func (c *controller) Check(ctx context.Context, in *auth.CheckRequest) (*auth.CheckResponse, error) {
 	req := in.GetAttributes().GetRequest().GetHttp()
 	host := strings.TrimSuffix(req.GetHost(), ":443")
+	// Browsers can reuse an HTTP/2 connection across wildcard hosts.
+	// Reject before lookup so the client can retry with the correct SNI
+	// without disclosing whether this host has a route (OSG-SVCX-08.03).
+	if c.appGateway && in.GetAttributes().GetTlsSession().GetSni() != host {
+		return deny(tp.StatusCode_MisdirectedRequest), nil
+	}
 	r, ok, public := c.lookup(host)
 	if !ok {
 		return deny(tp.StatusCode_NotFound), nil
@@ -110,7 +116,7 @@ func (c *controller) Check(ctx context.Context, in *auth.CheckRequest) (*auth.Ch
 		// The application Gateway checks every request on the service
 		// filter chain. The TLS SNI must name the requested host
 		// (OSG-SVCX-08), and the host must have a served route.
-		if in.GetAttributes().GetTlsSession().GetSni() != host || !c.isServed(host) || (c.managed && !c.currentSupervisor(ctx, r)) {
+		if !c.isServed(host) || (c.managed && !c.currentSupervisor(ctx, r)) {
 			return deny(tp.StatusCode_NotFound), nil
 		}
 		// The OAuth2 Proxy serves the sign-in and callback paths of the
@@ -163,5 +169,5 @@ func (c *controller) Check(ctx context.Context, in *auth.CheckRequest) (*auth.Ch
 func (c *controller) isServed(host string) bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return c.served[host] && (!c.managed || time.Now().Before(c.syncExpiry[c.index[host].Gateway.Name]))
+	return c.routeVerifiedLocked(host, time.Now()) && (!c.managed || time.Now().Before(c.syncExpiry[c.index[host].Gateway.Name]))
 }

@@ -58,7 +58,7 @@ owner or administrator confirms an explicit cutover; see
 ### Requirement: OSG-SVCX-01 -- Eligible Gateways
 
 Service exposure SHALL apply only to a Gateway with `workspace_mode` `managed`
-and only to services in the gateway's managed default workspace. A gateway is
+and to services in every managed workspace owned by that gateway. A gateway is
 **compatible** when the deployed OpenShell gateway advertises the
 `WatchServiceRoutes` capability and the deployed supervisor configuration
 supports the supervisor application listener. The control plane SHALL decide
@@ -435,8 +435,8 @@ route snapshot and then watch for updates (`WatchServiceRoutes`). The controller
 SHALL:
 
 - use a dedicated, short-lived discovery-only client certificate per gateway
-  whose identity has a grant limited to read service routes in the managed
-  default workspace and has no gateway administration privilege; it SHALL rotate
+  whose identity has a grant limited to reading service routes in all managed
+  workspaces of that gateway and has no gateway administration privilege. It SHALL rotate
   the certificate before expiry and revoke it on disable or deletion;
 - enable the supervisor application listener and mount the grant before
   discovery starts;
@@ -557,6 +557,8 @@ hash SHALL NOT be treated as authorization.
 - GIVEN a TLS connection with SNI for service A
 - WHEN the request carries a Host or `:authority` for service B
 - THEN application ingress SHALL reject the request without forwarding it
+- AND it SHALL return HTTP 421 before route lookup so a browser reusing an HTTP/2 connection can retry with the correct SNI
+- AND the retry SHALL require all normal authorization checks
 
 ### Requirement: OSG-SVCX-09 -- Direct Supervisor Routing and Network Isolation
 
@@ -1023,7 +1025,7 @@ stale.
 
 The application Gateway SHALL forward a request for a service host only while
 every ingress control for that host is present, accepted, confirmed in the
-generated Envoy configuration and current. When a control is missing, rejected,
+generated Envoy configuration and current under OSG-SVCX-28.04 and OSG-SVCX-28.05. When a control is missing, rejected,
 stale or not confirmed, no request for the affected hosts SHALL reach a
 supervisor. This SHALL hold when:
 
@@ -1266,9 +1268,9 @@ namespace whose only subject is its own ServiceAccount:
   permission when the controller binds the probe role, so the controller
   SHALL keep the binding, and SHALL NOT delete and create it again on each
   pass, while a check is pending or keeps failing;
-- the probe role in that gateway's workspace namespace
-  (`openshell-<id>-default`), before the first check, only while the gateway
-  serves application routes and has a service to check, and removed otherwise.
+- the probe role separately in each managed workspace namespace
+  (`openshell-<id>-<workspace>`), before its first check, only while that
+  workspace has a service to check, and removed otherwise.
 
 A failed grant SHALL withhold the affected hosts, with no EndpointSlice
 written and no check run. The controller MAY skip applying a grant that it
@@ -1642,3 +1644,123 @@ OSG-SVCX-16 (spec review of #1449, resolved gap 2).
 - [`../web-console/gateway-list-detail.spec.md`](../web-console/gateway-list-detail.spec.md) -- WEB-GLIS-02.07, WEB-GLIS-33
 - [`../standards/platform/api-conventions.spec.md`](../standards/platform/api-conventions.spec.md) -- STD-API-01, STD-API-02, STD-API-03
 - [`../standards/security/security.spec.md`](../standards/security/security.spec.md) -- SEC-STD-03, SEC-STD-05
+
+### Requirement: OSG-SVCX-28 -- Event-driven application reconciliation
+
+The controller SHALL isolate application reconciliation from provisioning and
+health checks with a dedicated, rate-limited Kubernetes dynamic client. It
+SHALL coalesce work by gateway, bound concurrency, react to changed desired
+state, inventory, dependencies and admission status and use bounded retries
+for pending or failed work. Stable gateways, including legacy and empty
+gateways, SHALL NOT run periodic individual polling loops for route or proxy
+reconciliation. Lease expiry, revocation and certificate deadlines SHALL
+remain effective independently of the queue.
+
+#### Scenario: OSG-SVCX-28.01 -- Demand wakes only affected gateways
+
+- GIVEN a fleet with idle gateways
+- WHEN a gateway first publishes a sandbox service
+- THEN the controller SHALL enqueue its proxy and route work without waiting for a fleet sweep
+- AND duplicate signals SHALL coalesce without losing a change during reconciliation
+- AND unrelated gateways SHALL NOT repeat cleanup because that service changed
+
+#### Scenario: OSG-SVCX-28.02 -- Unchanged resources
+
+- GIVEN a successful reconciliation and unchanged desired and observed resources
+- WHEN reconciliation repeats
+- THEN the controller SHALL skip redundant writes and share informer observations where permissions and freshness allow
+- AND cached observations SHALL NOT bypass ownership, current acceptance, authorization, trust or withdrawal checks
+
+#### Scenario: OSG-SVCX-28.03 -- Recovery after a missed event
+
+- GIVEN a missed change, expired watch or controller restart
+- WHEN the controller starts or performs its periodic fleet reconciliation
+- THEN it SHALL reconcile the complete fleet, including idle gateways, in bounded batches with jitter or staggering
+- AND it SHALL repair drift and finish interrupted cleanup without requiring another user action
+- AND it SHALL NOT interpret a partial fleet list as proof of deletion
+
+#### Scenario: OSG-SVCX-28.04 -- Short inspection interruption on an unchanged route
+
+- GIVEN a served route and a successful inspection of all application Gateway replicas
+- WHEN pod streaming temporarily times out or terminates unexpectedly
+- THEN the controller MAY retain confirmation for that existing route for at most 150 seconds from the start of the last complete successful inspection
+- AND it SHALL verify the same ready pod UIDs and running container identities, retain only previously confirmed controls and check every reachable replica
+- AND it SHALL recheck served routes against their live resource revisions during the interruption
+- AND it SHALL require the same service generation, supervisor endpoint, service and gateway controls and accepted route
+- AND partial inspections SHALL NOT extend the deadline, authorize new attachments or cutovers, or prove withdrawal
+- AND authorization and stream heartbeats SHALL enforce expiry independently of reconciliation and all other leases
+
+#### Scenario: OSG-SVCX-28.05 -- Negative evidence takes precedence
+
+- GIVEN an active service with a recent successful inspection
+- WHEN a replica reports missing enforcement, a replica is replaced during an interruption, a required check fails or confirmation expires
+- THEN the controller SHALL deny affected routes and reset their streams without waiting for the fleet sweep
+- AND confirmed upstream loss SHALL wake the affected gateway for repair
+- AND recovery SHALL require fresh evidence before serving again
+- AND a canceled reconcile for a deleted gateway SHALL NOT invalidate unrelated routes
+
+#### Scenario: OSG-SVCX-28.06 -- Additional application Gateway replicas starting
+
+- GIVEN a service with a complete, unexpired inspection of all serving replicas
+- WHEN additional pods start and have yet to become ready
+- THEN the controller MAY retain only the existing confirmations under the deadline and restrictions of OSG-SVCX-28.04
+- AND all previously verified replicas SHALL remain ready with unchanged identities and pass fresh inspection
+- AND each excluded pod SHALL be newly created, without restart, termination or evidence of prior readiness
+- AND live Service and EndpointSlice data SHALL confirm a serving gateway backend and exclude publication of each starting pod
+- AND uncertain observations or negative evidence SHALL fail closed
+- AND a ready pod SHALL participate in the next full inspection before the controller renews confirmation
+- AND concurrent callers MAY share an inspection only if the first live read starts after each caller requests confirmation
+
+#### Scenario: OSG-SVCX-28.07 -- Recovery after application TLS confirmation is lost
+
+- GIVEN an enabled gateway with a verified service and an unexpired lease
+- WHEN the controller loses confirmation of application Gateway TLS enforcement
+- THEN it SHALL immediately deny access, detach the route, discard listener results and release unused probe grants
+- AND an outage that starts and ends before the gateway reconciles SHALL invalidate prior evidence and prevent an in-flight pass from restoring access
+- AND it SHALL keep existing backend controls for the same live service generation during the interruption and its pending listener check
+- AND it SHALL retain the EndpointSlice grant only as required by OSG-SVCX-27
+- AND a lease break, withdrawal, changed generation or disabled exposure SHALL still trigger ordered cleanup
+- AND it SHALL verify the supervisor listener again and require fresh confirmation of every serving application Gateway replica before reattaching
+- AND it SHALL inspect replicas concurrently with at most three simultaneous replica reads per controller and preserve all checks in OSG-SVCX-28.04 through OSG-SVCX-28.06
+
+### Requirement: OSG-SVCX-29 -- Discovery across managed workspaces
+
+The service reader SHALL discover all active workspaces of its own managed
+gateway, including workspaces created after initial provisioning. A user
+SHALL be able to expose a service directly through OpenShell without
+registering the workspace separately in HyperShell. Every workspace SHALL
+use the same default sign-in, authorization, expiry and withdrawal rules.
+The gateway-wide setting SHALL apply to all its workspaces. The existing
+default-workspace restart operation (OSG-SVCX-17) SHALL NOT gain authority
+to stop or start sandboxes in other workspaces.
+
+#### Scenario: OSG-SVCX-29.01 -- Same service names in different workspaces
+
+- GIVEN managed workspaces default and team-a with identically named sandboxes and services
+- WHEN OpenShell publishes both services
+- THEN the controller SHALL expose distinct hosts and report both workspace identities and a gateway count of two
+- AND changing one service's access policy SHALL leave the other service protected
+
+#### Scenario: OSG-SVCX-29.02 -- Verify ownership at the workspace boundary
+
+- GIVEN a discovered endpoint for a workspace
+- WHEN the controller prepares a workspace, grants access or routes to a supervisor
+- THEN the namespace SHALL match the exact gateway ID and workspace name and carry matching OpenShell ownership labels
+- AND a missing, terminating, mismatched or foreign namespace SHALL NOT authorize a probe or route
+- AND a namespace name or a sandbox name alone SHALL NOT establish ownership
+
+#### Scenario: OSG-SVCX-29.03 -- Independent withdrawal
+
+- GIVEN a gateway serving multiple workspaces
+- WHEN a service disappears or its workspace is removed
+- THEN the controller SHALL withdraw its routes and release unused workspace probe grants
+- AND it SHALL preserve isolation and controls required by surviving supervisors and other workspaces
+- AND repeated events and full fleet reconciliation SHALL converge without widening a binding to the cluster
+
+#### Scenario: OSG-SVCX-29.04 -- One workspace fails preparation
+
+- GIVEN a managed gateway with two workspaces
+- WHEN a conflicting resource prevents isolation or certificate provisioning in one workspace
+- THEN the controller SHALL withhold routes for the affected workspace and retry preparation
+- AND discovery, proxy reconciliation and routing for the healthy workspace SHALL continue
+- AND namespace replacement SHALL require fresh preparation before routing resumes

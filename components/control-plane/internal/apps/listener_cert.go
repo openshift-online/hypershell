@@ -151,11 +151,11 @@ func (c *controller) verifiedServices(ctx context.Context, g Gateway, candidates
 	live := map[types.UID]bool{}
 	for _, r := range candidates {
 		live[types.UID(r.PodUID)] = true
-		if !c.listenerStateFor(ctx, g, r.PodName, types.UID(r.PodUID), r.Host, now).serves() {
+		if !c.listenerStateFor(ctx, r.Gateway, r.PodName, types.UID(r.PodUID), r.Host, now).serves() {
 			withheld[r.Host] = ReasonListenerCertificate
 			continue
 		}
-		services = append(services, appService{Host: r.Host, IP: r.IP})
+		services = append(services, appService{Host: r.Host, IP: r.IP, Generation: r.Generation, Workspace: r.Gateway.Workspace})
 	}
 	c.forgetListenerChecks(g, live)
 	return services, withheld
@@ -171,6 +171,9 @@ func (c *controller) listenerStateFor(ctx context.Context, g Gateway, pod string
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.clusterReason != "" {
+		return listenerUnknown
+	}
 	if c.listenerChecks == nil {
 		c.listenerChecks = map[types.UID]*listenerCheck{}
 	}
@@ -185,7 +188,7 @@ func (c *controller) listenerStateFor(ctx context.Context, g Gateway, pod string
 	}
 	if !check.running && (check.at.IsZero() || now.Sub(check.at) >= wait) && c.listenerProbe != nil {
 		check.running = true
-		go c.checkListener(ctx, g, pod, uid, sni, check.chain, check.sni, check.state)
+		go c.checkListener(ctx, g, pod, uid, sni, check)
 	}
 	return check.state
 }
@@ -209,7 +212,8 @@ func (c *controller) listenerChecked(uid types.UID) bool {
 	return check != nil && (check.state != listenerUnknown || check.chain != nil)
 }
 
-func (c *controller) checkListener(ctx context.Context, g Gateway, podName string, uid types.UID, sni string, chain []*x509.Certificate, verifiedSNI string, previous listenerState) {
+func (c *controller) checkListener(ctx context.Context, g Gateway, podName string, uid types.UID, sni string, started *listenerCheck) {
+	chain, verifiedSNI, previous := started.chain, started.sni, started.state
 	select {
 	case listenerSlots <- struct{}{}:
 		defer func() { <-listenerSlots }()
@@ -258,7 +262,7 @@ func (c *controller) checkListener(ctx context.Context, g Gateway, podName strin
 	now := time.Now()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if check := c.listenerChecks[uid]; check != nil {
+	if check := c.listenerChecks[uid]; check == started {
 		switch {
 		case handshake:
 			check.verifiedAt, check.failingSince = now, time.Time{}
@@ -269,6 +273,10 @@ func (c *controller) checkListener(ctx context.Context, g Gateway, podName strin
 		}
 		if !handshake && !settled {
 			state = boundOffline(state, check.verifiedAt, check.failingSince, now, !local)
+		}
+		if e := c.pending[g.Name]; e != nil {
+			notify(e.routes)
+			notify(e.supervisors)
 		}
 		if check.state != state {
 			slog.InfoContext(ctx, "Supervisor listener certificate checked", "gateway", g.Name, "pod", podName, "state", state.String())
@@ -293,7 +301,7 @@ func (c *controller) probeListener(ctx context.Context, g Gateway, podName strin
 		slog.WarnContext(ctx, "Supervisor listener certificate check will retry", "gateway", g.Name, "pod", podName, "error", err)
 		return listenerUnknown, nil, false, true
 	}
-	if _, ok := identifySupervisor(pod, g); !ok {
+	if _, ok := identifySupervisor(pod, g); !ok || (g.allWorkspaces && !c.liveWorkspace(ctx, g)) {
 		return listenerUnknown, nil, true, false
 	}
 	served, err := c.listenerProbe(ctx, pod, sni, pool)
@@ -394,7 +402,7 @@ func (c *controller) forgetListenerChecks(g Gateway, live map[types.UID]bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for uid, check := range c.listenerChecks {
-		if check.gateway == g.Name && !live[uid] && !check.running {
+		if check.gateway == g.Name && !live[uid] {
 			delete(c.listenerChecks, uid)
 		}
 	}

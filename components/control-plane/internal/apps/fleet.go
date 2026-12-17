@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"maps"
+	"reflect"
 	"regexp"
 	"time"
 
@@ -93,6 +94,8 @@ func (c *controller) fleet(ctx context.Context, d dynamic.Interface, conn grpc.C
 	// offset paging skips an item when one is deleted from an earlier page
 	// and another created between page reads, with an unchanged total.
 	var previous map[string]bool
+	var nextSweep time.Time
+	go c.drift(ctx)
 	for {
 		live := map[string]bool{}
 		gateways, complete := listFleet(ctx, client, clusterID)
@@ -106,9 +109,14 @@ func (c *controller) fleet(ctx context.Context, d dynamic.Interface, conn grpc.C
 				continue
 			}
 			live[ns] = true
+			c.events(g.Name)
 			c.mu.Lock()
 			if c.records != nil {
-				c.records[g.Name] = recordOf(gw)
+				r := recordOf(gw)
+				if !reflect.DeepEqual(c.records[g.Name], r) {
+					c.records[g.Name] = r
+					c.signalLocked(g.Name)
+				}
 			}
 			c.mu.Unlock()
 			if children[ns] != nil {
@@ -127,19 +135,28 @@ func (c *controller) fleet(ctx context.Context, d dynamic.Interface, conn grpc.C
 			maps.Copy(keep, previous)
 			for ns, stop := range children {
 				if !keep[ns] {
+					nextSweep = time.Time{}
 					stop()
 					delete(children, ns)
+					c.mu.Lock()
+					delete(c.pending, ns)
+					c.mu.Unlock()
 				}
 			}
-			// Withdraw the application Gateway objects of deleted gateways,
-			// routes first, only after complete lists (OSG-SVCX-18).
-			if in != nil {
-				if err := in.cleanup(ctx, keep); err != nil {
-					slog.WarnContext(ctx, "Could not clean up application routes", "error", err)
+			if !time.Now().Before(nextSweep) {
+				nextSweep = time.Now().Add(jitterDelay(driftInterval))
+				// Withdraw the application Gateway objects of deleted gateways,
+				// routes first, only after complete lists (OSG-SVCX-18).
+				if in != nil {
+					if err := in.cleanup(ctx, keep); err != nil {
+						nextSweep = time.Time{}
+						slog.WarnContext(ctx, "Could not clean up application routes", "error", err)
+					}
 				}
-			}
-			if err := cleanupClients(ctx, c.kube, admin, cfg.SystemNamespace, keep); err != nil {
-				slog.WarnContext(ctx, "Application client cleanup will retry", "error", err)
+				if err := cleanupClients(ctx, c.kube, admin, cfg.SystemNamespace, keep); err != nil {
+					nextSweep = time.Time{}
+					slog.WarnContext(ctx, "Application client cleanup will retry", "error", err)
+				}
 			}
 		}
 		if complete {
@@ -154,25 +171,31 @@ func (c *controller) fleet(ctx context.Context, d dynamic.Interface, conn grpc.C
 }
 
 func (c *controller) manage(ctx context.Context, d dynamic.Interface, admin *keycloak.Client, cfg Config, g Gateway, keys oidc.KeySet) {
-	tick := time.NewTicker(2 * time.Second)
-	defer tick.Stop()
-	var watchStop, proxyStop context.CancelFunc
-	var refresh, prepareAt, revokeAt time.Time
+	events := c.events(g.Name)
+	resources := &provisioner{Interface: d}
+	var watchStop context.CancelFunc
+	var retryAt, expiry time.Time
 	// Allow fresh snapshots to arrive after controller restarts.
 	idleAt := time.Now().Add(30 * time.Second)
-	var cleaned bool
-	var prepareFailures int
+	var failed int
+	var hadDemand bool
+	var held bool
+	release := func() {
+		if held {
+			<-c.manageSlots
+			held = false
+		}
+	}
 	defer func() {
+		release()
 		if watchStop != nil {
 			watchStop()
-		}
-		if proxyStop != nil {
-			proxyStop()
 		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		delete(c.health, g.Name)
 		delete(c.views, g.Name)
+		delete(c.readyWorkspaces, g.Name)
 		delete(c.verifiers, g.Name)
 		delete(c.enabled, g.Name)
 		delete(c.connected, g.Name)
@@ -183,119 +206,189 @@ func (c *controller) manage(ctx context.Context, d dynamic.Interface, admin *key
 		c.dropListenerChecksLocked(g.Name)
 		c.reindexLocked(time.Now())
 	}()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case now := <-tick.C:
-			c.mu.RLock()
-			enabled, disabled := c.enabled[g.Name], c.disabled[g.Name]
-			desired := c.records[g.Name].desired
-			demand := false
-			for _, r := range c.views[g.Name] {
-				if now.Before(r.Until) {
-					demand = true
-					break
+	// A timer is armed only for a specific outstanding deadline. A lease
+	// renewal can extend expiry without re-running provisioning.
+	initial := true
+	for ctx.Err() == nil {
+		release()
+		if !initial {
+			var wake <-chan time.Time
+			var deadline time.Time
+			for _, at := range []time.Time{retryAt, idleAt, expiry} {
+				if !at.IsZero() && (deadline.IsZero() || at.Before(deadline)) {
+					deadline = at
 				}
 			}
-			c.mu.RUnlock()
-			if !enabled && watchStop != nil {
-				watchStop()
-				watchStop = nil
-				prepareAt = time.Time{}
+			if !deadline.IsZero() {
+				wake = time.After(time.Until(deadline))
 			}
-			if enabled {
-				revokeAt = time.Time{}
-			}
-			if disabled && desired != nil && !*desired && !now.Before(revokeAt) {
-				// Retry independently of proxy cleanup. An idle gateway may already
-				// have no proxy when the user opts out.
-				if err := revokeReader(ctx, c.kube, g.GatewayNamespace); err != nil {
-					slog.WarnContext(ctx, "Could not revoke discovery reader", "gateway", g.Name, "error", err)
-				} else {
-					revokeAt = now.Add(30 * time.Second)
-				}
-			}
-			if enabled && !now.Before(prepareAt) {
-				if err := prepare(ctx, c.kube, d, g); err != nil {
-					c.prepared(g.Name, "service_preparation_failed")
-					prepareFailures++
-					prepareAt = now.Add(retryDelay(prepareFailures))
-					cpotel.ServiceEvent(ctx, "preparation_error", 1)
-					slog.WarnContext(ctx, "Could not prepare service discovery", "gateway", g.Name, "error", redactError(err))
-					continue
-				}
-				if err := c.workspace(ctx, d, g); err != nil {
-					c.prepared(g.Name, "service_workspace_failed")
-					prepareFailures++
-					prepareAt = now.Add(retryDelay(prepareFailures))
-					cpotel.ServiceEvent(ctx, "workspace_error", 1)
-					slog.WarnContext(ctx, "Could not prepare the discovery workspace", "gateway", g.Name, "error", redactError(err))
-					continue
-				}
-				c.prepared(g.Name, "")
-				prepareFailures = 0
-				prepareAt = now.Add(10 * time.Second)
-				if watchStop == nil {
-					watchStop = c.startDiscovery(ctx, g)
+			select {
+			case <-ctx.Done():
+				return
+			case <-events.manage:
+			case <-events.drift:
+			case now := <-wake:
+				if !expiry.IsZero() && !now.Before(expiry) && (retryAt.IsZero() || now.Before(retryAt)) && (idleAt.IsZero() || now.Before(idleAt)) {
+					// Heartbeats refresh the in-memory lease only.
+					next := c.demandExpiry(g.Name, now)
+					if !next.IsZero() && c.allLeasesCurrent(g.Name, now) {
+						expiry = next
+						continue
+					}
 				}
 			}
-			if !enabled && !disabled {
-				continue
+		}
+		initial = false
+		if c.manageSlots != nil {
+			select {
+			case <-ctx.Done():
+				return
+			case c.manageSlots <- struct{}{}:
+				held = true
 			}
-			if !demand || disabled {
-				if cleaned || (!disabled && now.Before(idleAt)) {
-					continue
-				}
-				if proxyStop != nil {
-					proxyStop()
-					proxyStop = nil
-				}
+		}
+		now := time.Now()
+		retryAt = time.Time{}
+		retry := func() {
+			if retryAt.IsZero() {
+				failed++
+				retryAt = time.Now().Add(retryDelay(failed))
+			}
+		}
+		c.mu.RLock()
+		enabled, disabled := c.enabled[g.Name], c.disabled[g.Name]
+		desired := c.records[g.Name].desired
+		_, ready := c.proxies[g.Name]
+		c.mu.RUnlock()
+		expiry = c.demandExpiry(g.Name, now)
+		demand := enabled && !expiry.IsZero()
+		if !enabled && watchStop != nil {
+			watchStop()
+			watchStop = nil
+		}
+		if disabled && desired != nil && !*desired {
+			if err := revokeReader(ctx, c.kube, g.GatewayNamespace); err != nil {
+				slog.WarnContext(ctx, "Could not revoke discovery reader", "gateway", g.Name, "error", redactError(err))
+				retry()
+			}
+		}
+		if !idleAt.IsZero() && !now.Before(idleAt) {
+			idleAt = time.Time{}
+		}
+		if !enabled && !disabled {
+			continue
+		}
+		if demand || disabled {
+			idleAt = time.Time{}
+		} else if hadDemand {
+			idleAt = now.Add(20 * time.Second)
+		}
+		hadDemand = demand
+		if !demand && idleAt.IsZero() {
+			if ready {
 				c.mu.Lock()
 				delete(c.proxies, g.Name)
 				delete(c.verifiers, g.Name)
 				c.reindexLocked(now)
 				c.mu.Unlock()
-				if err := removeProxy(ctx, d, admin, g); err != nil {
-					slog.WarnContext(ctx, "Could not remove service proxy", "gateway", g.Name, "error", redactError(err))
+				c.signalRoutes(g.Name)
+			}
+			if err := removeProxy(ctx, d, admin, g); err != nil {
+				slog.WarnContext(ctx, "Could not remove service proxy", "gateway", g.Name, "error", redactError(err))
+				retry()
+			}
+		}
+		if enabled {
+			if err := prepare(ctx, c.kube, resources, g); err != nil {
+				c.prepared(g.Name, "service_preparation_failed")
+				retry()
+				cpotel.ServiceEvent(ctx, "preparation_error", 1)
+				slog.WarnContext(ctx, "Could not prepare service discovery", "gateway", g.Name, "error", redactError(err))
+				continue
+			}
+			if err := c.workspace(ctx, resources, g); err != nil {
+				retry()
+				cpotel.ServiceEvent(ctx, "workspace_error", 1)
+				slog.WarnContext(ctx, "Could not prepare the discovery workspace", "gateway", g.Name, "error", redactError(err))
+				if _, partial := err.(workspaceFailures); !partial {
+					c.prepared(g.Name, "service_workspace_failed")
 					continue
 				}
-				cleaned = true
-				refresh = time.Time{}
-				continue
 			}
-			cleaned = false
-			idleAt = now.Add(20 * time.Second)
-			if now.Before(refresh) {
-				continue
+			c.prepared(g.Name, "")
+			if watchStop == nil {
+				watchStop = c.startDiscovery(ctx, g)
 			}
-			ready := g
-			if err := c.proxy(ctx, d, admin, cfg, &ready); err != nil {
-				slog.WarnContext(ctx, "Could not reconcile service proxy", "gateway", g.Name, "error", err)
+		}
+		if demand {
+			prepared := g
+			if err := c.proxy(ctx, resources, admin, cfg, &prepared); err != nil {
+				slog.WarnContext(ctx, "Could not reconcile service proxy", "gateway", g.Name, "error", redactError(err))
+				retry()
 				continue
 			}
 			deploy, err := c.kube.AppsV1().Deployments(g.GatewayNamespace).Get(ctx, proxy, meta.GetOptions{})
 			if err != nil {
-				slog.WarnContext(ctx, "Could not read service proxy Deployment", "gateway", g.Name, "error", err)
+				slog.WarnContext(ctx, "Could not read service proxy Deployment", "gateway", g.Name, "error", redactError(err))
+				retry()
 				continue
 			}
 			if deploy.Status.AvailableReplicas < 1 {
+				retry()
 				continue
 			}
 			c.mu.Lock()
-			c.proxies[g.Name] = ready
-			c.verifiers[g.Name] = oidc.NewVerifier(cfg.Issuer, keys, &oidc.Config{ClientID: g.ClientID})
-			c.reindexLocked(time.Now())
-			c.mu.Unlock()
-			if proxyStop == nil {
-				cb, stop := context.WithCancel(ctx)
-				done := make(chan struct{})
-				go func() { defer close(done); c.callbacks(cb, admin, []Gateway{g}) }()
-				proxyStop = func() { stop(); <-done }
+			if !c.enabled[g.Name] {
+				c.mu.Unlock()
+				continue
 			}
-			refresh = now.Add(10 * time.Second)
+			prev, exists := c.proxies[g.Name]
+			changed := !exists || prev.AuthIP != prepared.AuthIP || prev.InlineCA != prepared.InlineCA
+			if changed {
+				c.proxies[g.Name] = prepared
+				c.verifiers[g.Name] = oidc.NewVerifier(cfg.Issuer, keys, &oidc.Config{ClientID: g.ClientID})
+				c.reindexLocked(time.Now())
+			}
+			c.mu.Unlock()
+			if changed {
+				c.signalRoutes(g.Name)
+			}
+			ready = true
+		}
+		if ready && (demand || !idleAt.IsZero()) {
+			if err := admin.ReconcileAppRedirects(ctx, g.ClientID, g.Name, callbackURLs(c.active(time.Now()), g.Name)); err != nil {
+				cpotel.ServiceEvent(ctx, "callback_error", 1)
+				slog.WarnContext(ctx, "Could not reconcile application redirects", "gateway", g.Name, "error", redactError(err))
+				retry()
+			}
+		}
+		if retryAt.IsZero() {
+			failed = 0
 		}
 	}
+}
+
+func (c *controller) demandExpiry(name string, now time.Time) time.Time {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	var expiry time.Time
+	for _, r := range c.views[name] {
+		if now.Before(r.Until) && (expiry.IsZero() || r.Until.Before(expiry)) {
+			expiry = r.Until
+		}
+	}
+	return expiry
+}
+
+func (c *controller) allLeasesCurrent(name string, now time.Time) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	for _, r := range c.views[name] {
+		if !now.Before(r.Until) {
+			return false
+		}
+	}
+	return true
 }
 
 func (c *controller) discover(ctx context.Context, g Gateway) {
@@ -326,7 +419,7 @@ func discoveryGateway(ns, mode string) (Gateway, bool) {
 	if mode != "managed" || !gatewayNamespace.MatchString(ns) {
 		return Gateway{}, false
 	}
-	return Gateway{Name: ns, GatewayNamespace: ns, Workspace: "default", Namespace: ns + "-default", ClientID: "hypershell-services-" + ns, Endpoint: "openshell-gateway." + ns + ".svc:8080"}, true
+	return Gateway{allWorkspaces: true, Name: ns, GatewayNamespace: ns, Workspace: "default", Namespace: ns + "-default", ClientID: "hypershell-services-" + ns, Endpoint: "openshell-gateway." + ns + ".svc:8080"}, true
 }
 
 // startDiscovery runs discovery until the returned function is called; the

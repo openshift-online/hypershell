@@ -38,7 +38,9 @@ import type {
 import {
   DASHBOARD_METRIC_SOURCE_METRIC_IDS,
   getMissingMetricReason,
+  hasFailedSourceForMetrics,
 } from "../dashboard/dashboard-metric-sources";
+import { useUpdatedMinutesAgo } from "../dashboard/use-updated-minutes-ago";
 import {
   DashboardFilterToolbar,
   DashboardNavigation,
@@ -242,6 +244,17 @@ function readLayout(intl: IntlShape): ExtendedTemplateConfig {
     return createDefaultLayout(intl);
   }
 }
+/** The shared metrics that this page's widgets show (FR-034, WEB-OPS-35). */
+const PROVISIONING_METRIC_IDS = [
+  "cpu",
+  "managed-clusters",
+  "memory",
+  "nodes",
+  "pods",
+  "provision-reliability",
+  "provision-time",
+  "provisioned-gateways",
+] as const;
 function createWidgetMapping(
   metrics: OperationalDashboardMetrics,
   intl: IntlShape,
@@ -639,6 +652,16 @@ export function ProvisioningDashboardPage({
   const [droppingWidgetType, setDroppingWidgetType] = useState<
     string | undefined
   >();
+  const updatedMinutesAgo = useUpdatedMinutesAgo(
+    metrics?.lastSuccessfulRefresh,
+  );
+  const showPartialLoadWarning =
+    metrics !== undefined &&
+    hasFailedSourceForMetrics(
+      PROVISIONING_METRIC_IDS,
+      metrics.failedSources,
+      DASHBOARD_METRIC_SOURCE_METRIC_IDS,
+    );
   const mapping = useMemo(
     () => (metrics ? createWidgetMapping(metrics, intl, timeRange) : undefined),
     [intl, metrics, timeRange],
@@ -703,6 +726,7 @@ export function ProvisioningDashboardPage({
           active="provisioning"
           isRefreshing={isRefreshing}
           onRefresh={onRefresh}
+          updatedMinutesAgo={updatedMinutesAgo}
         />
         <DashboardPurpose
           heading={
@@ -736,6 +760,22 @@ export function ProvisioningDashboardPage({
             variant="danger"
           >
             <FormattedMessage {...messages.loadErrorBody} />
+          </Alert>
+        ) : null}
+        {showPartialLoadWarning ? (
+          <Alert
+            actionLinks={
+              <AlertActionLink isDisabled={isRefreshing} onClick={onRefresh}>
+                <FormattedMessage
+                  {...messages.partialLoadWarningRefreshAction}
+                />
+              </AlertActionLink>
+            }
+            className="hypershell-dashboard-data-alert"
+            title={intl.formatMessage(messages.partialLoadWarningTitle)}
+            variant="warning"
+          >
+            <FormattedMessage {...messages.partialLoadWarningBody} />
           </Alert>
         ) : null}
         {mapping ? (

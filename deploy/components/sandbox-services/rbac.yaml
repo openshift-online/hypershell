@@ -52,7 +52,7 @@ rules:
     resources: ["endpointslices/restricted"]
     verbs: ["create"]
 ---
-# Bound by the controller in an openshell-<id>-default workspace namespace
+# Bound by the controller in an openshell-<id>-<workspace> workspace namespace
 # only, while its gateway serves application routes. An authenticated pod
 # stream checks the listener certificate each supervisor serves (OSG-SVCX-26)
 # with no new listening socket or NetworkPolicy grant. No ClusterRoleBinding

@@ -560,7 +560,7 @@ func TestWaitForAppliedWithdrawal(t *testing.T) {
 func TestSupervisorHasNoImplicitControllerGrant(t *testing.T) {
 	k := newCluster(t)
 	ns := testGateway().Namespace
-	if err := isolateSupervisor(t.Context(), k, ns); err != nil {
+	if err := isolateSupervisor(t.Context(), &provisioner{Interface: k}, ns); err != nil {
 		t.Fatal(err)
 	}
 	obj, err := k.Tracker().Get(gvrNetworkPolicy, ns, "hypershell-services")
