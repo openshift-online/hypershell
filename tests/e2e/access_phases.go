@@ -115,24 +115,29 @@ func (s *E2ESuite) p2_5GatewayAccessManagement(t *testing.T) {
 		&sdktypes.GatewayAccessChangeRoleRequest{Role: sdktypes.GatewayAccessRoleUser})
 	s.Require().NoError(err, "owner restores runtime user role")
 
-	s.Require().NoError(s.driver.AssignRealmRole(ctx, s.platformAdminCreds().Username, "platform:admin"), "grant platform:admin")
-	platformAPI := s.apiClientForCreds(t, s.platformAdminCreds())
-	crossGateway := s.createGateway(t, "e2e-access-"+s.runID)
-	crossGateway = s.waitGatewayRunning(t, crossGateway.ID)
-	s.trackGateway(crossGateway.ID)
-	crossGrant, err := platformAPI.GatewayAccesses().Create(ctx, crossGateway.ID, &sdktypes.GatewayAccessGrantRequest{
-		Username: devUsername,
-		Role:     sdktypes.GatewayAccessRoleUser,
-	})
-	s.Require().NoError(err, "platform admin grants access on a gateway it does not own")
-	_, err = platformAPI.GatewayAccesses().Delete(ctx, crossGateway.ID, crossGrant.UserID)
-	s.Require().NoError(err, "platform admin revokes access on a gateway it does not own")
-
 	_, err = access.Delete(ctx, gatewayID, devGrant.UserID)
 	s.Require().NoError(err, "owner revokes developer access")
 	finalList, err := access.List(ctx, gatewayID, nil)
 	s.Require().NoError(err, "list access after revoke")
 	s.Assert().False(accessListContains(finalList.Items, devUsername), "revoked developer absent from access list")
+
+	// The primary belongs to the suite owner. Use the separate platform
+	// administrator on that running gateway after removing the owner's grant
+	// to the developer. This exercises both operations without provisioning
+	// another gateway solely for an access check.
+	s.Assert().False(accessListContains(finalList.Items, s.platformAdminCreds().Username), "platform admin has no gateway binding")
+	s.Require().NoError(s.driver.AssignRealmRole(ctx, s.platformAdminCreds().Username, "platform:admin"), "grant platform:admin")
+	platformAPI := s.apiClientForCreds(t, s.platformAdminCreds())
+	platformGrant, err := platformAPI.GatewayAccesses().Create(ctx, gatewayID, &sdktypes.GatewayAccessGrantRequest{
+		Username: devUsername,
+		Role:     sdktypes.GatewayAccessRoleUser,
+	})
+	s.Require().NoError(err, "platform admin grants access on a gateway it does not own")
+	_, err = platformAPI.GatewayAccesses().Delete(ctx, gatewayID, platformGrant.UserID)
+	s.Require().NoError(err, "platform admin revokes access on a gateway it does not own")
+	finalList, err = access.List(ctx, gatewayID, nil)
+	s.Require().NoError(err, "list access after platform admin revoke")
+	s.Assert().False(accessListContains(finalList.Items, devUsername), "developer absent after platform admin revoke")
 }
 
 // Verifies: E2E-CORE-15.01, GTW-BOOT-03.01, OSG-KCLK-05.03
@@ -225,7 +230,24 @@ func (s *E2ESuite) p2_6GatewayServiceAccounts(t *testing.T) {
 		})
 	s.Require().NoError(err, "update gateway service-account role in place")
 	s.Require().Equal(sdktypes.OpenShellGatewayServiceAccountRoleOpenshellUser, updated.Role)
-	s.Require().Equal(sdktypes.OpenShellGatewayServiceAccountStatusReady, updated.Status)
+	// UpdateRole also accepts a pending Keycloak projection (HTTP 202).
+	// Wait for the reconciler without replaying the role change. Keep the
+	// token checks below as independent proof of the effective permissions.
+	statusAfterUpdate := updated.Status
+	if statusAfterUpdate == sdktypes.OpenShellGatewayServiceAccountStatusDegraded {
+		s.Require().NoError(harness.Poll(ctx, 3*time.Second, 90*time.Second, func(ctx context.Context) (bool, error) {
+			current, err := s.admin.OpenShellGatewayServiceAccounts().Get(ctx, s.primary.ID, created.ID)
+			if err != nil {
+				return false, fmt.Errorf("read updated service account: %w", err)
+			}
+			if current.Role != updated.Role {
+				return false, fmt.Errorf("service account role changed to %q during reconciliation", current.Role)
+			}
+			statusAfterUpdate = current.Status
+			return statusAfterUpdate != sdktypes.OpenShellGatewayServiceAccountStatusDegraded, nil
+		}), "Keycloak converges after the role update")
+	}
+	s.Require().Equal(sdktypes.OpenShellGatewayServiceAccountStatusReady, statusAfterUpdate)
 	s.Require().Equal(description, *updated.Description)
 
 	postUpdateToken, status, tokenErr := requestClientCredentialsToken(ctx, created.Credential)
