@@ -203,6 +203,16 @@ behavior for search, the ownership filter, pagination and URL state
 page: no service collection request per row and no polling. The default sort
 stays **Created** descending.
 
+When the gateway list request for a **Services** sort fails because the API
+does not accept the `exposed_service_count` order, for example an older API
+that returns `400`, the console SHALL show the existing recoverable error state
+of the gateway list (WEB-GLIS-30, `patterns/error-recovery.md`). It SHALL keep
+the `sort=exposedServices` URL state, SHALL NOT fall back to another sort or
+sort the rows itself, and SHALL add no special fallback for this case.
+(Source: spec review of issue #1530, Resolved gaps, from WEB-GLIS-30 and
+`patterns/error-recovery.md`, which the gateway list already uses for a failed
+list request.)
+
 #### Scenario: WEB-GLIS-02.07 -- Count services on each gateway
 
 - GIVEN a gateway list page with a service-management capability or a reported service count
@@ -293,6 +303,15 @@ stays **Created** descending.
 - WHEN the user opens the last page
 - THEN the page SHALL still show the **Services** column as the active sort column
 - AND each row SHALL show **Not available** in the **Services** cell
+
+#### Scenario: WEB-GLIS-02.17 -- An API that rejects the Services sort shows the recoverable error
+
+- GIVEN the gateway list URL holds `sort=exposedServices`
+- AND the API rejects the gateway list request with `orderBy` `exposed_service_count desc` with `400`
+- WHEN the gateway list page renders
+- THEN the page heading and the **Provision gateway** action SHALL be visible
+- AND an inline danger alert titled "Couldn't load gateways" SHALL take the place of the table, with an enabled **Retry** action (WEB-GLIS-30)
+- AND the console SHALL NOT request the gateway list with another sort
 
 ---
 
@@ -1294,7 +1313,7 @@ The gateway management UI package SHALL include unit/component tests (running th
 
 - Application shell navigation rendering and active state
 - Gateway list table column order, sorting, pagination, and state persistence
-- The **Services** sort of WEB-GLIS-02: both directions, multi-digit counts, equal counts across pages, unavailable and permission-hidden counts last, the column kept while it is the sort, URL restoration, and the keyboard operation and assistive-technology sort state of the header
+- The **Services** sort of WEB-GLIS-02: both directions, multi-digit counts, equal counts across pages, unavailable and permission-hidden counts last, the column kept while it is the sort, URL restoration, the recoverable error when the API rejects the sort, and the keyboard operation and assistive-technology sort state of the header
 - Cluster type display and data derivation
 - Copy actions for gateway endpoint and CLI connection command
 - Gateway detail tab structure and default tab
