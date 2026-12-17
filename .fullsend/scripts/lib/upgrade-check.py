@@ -14,6 +14,10 @@ def api(path, paginate=False):
 
 
 def upgrade_state(repo, number, sha, get=api):
+    if (not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo)
+            or any(part in ('.', '..') for part in repo.split('/'))
+            or not str(number).isdigit() or not re.fullmatch(r'[0-9a-f]{7,40}', sha)):
+        return 'pending'
     pages = get(f'repos/{repo}/pulls/{number}/files', True)
     if not isinstance(pages, list) or not all(isinstance(page, list) for page in pages):
         return 'pending'

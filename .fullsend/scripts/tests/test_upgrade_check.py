@@ -12,17 +12,17 @@ class UpgradeCheckTest(unittest.TestCase):
     def setUp(self):
         self.files = [[{'filename': 'OPENSHELL_VERSION', 'patch': '-OPENSHELL_TAG=v1\n+OPENSHELL_TAG=v2'}]]
         self.runs = [{'check_runs': []}]
-        self.job = {'head_sha': 'head', 'run_id': 77, 'status': 'completed', 'conclusion': 'success', 'steps': []}
+        self.job = {'head_sha': 'abcdef0', 'run_id': 77, 'status': 'completed', 'conclusion': 'success', 'steps': []}
         self.workflow = {'event': 'pull_request', 'pull_requests': [
-            {'number': 5, 'head': {'sha': 'head'}, 'base': {'sha': 'base'}}]}
+            {'number': 5, 'head': {'sha': 'abcdef0'}, 'base': {'sha': 'base'}}]}
 
     def get(self, path, paginate=False):
         if path.endswith('/pulls/5'):
-            return {'head': {'sha': 'head'}, 'base': {'sha': 'base'}}
+            return {'head': {'sha': 'abcdef0'}, 'base': {'sha': 'base'}}
         if path.endswith('/files'):
             return self.files
         if path.endswith('/check-runs'):
-            self.assertIn('/commits/head/', path)
+            self.assertIn('/commits/abcdef0/', path)
             return self.runs
         if path.endswith('/actions/runs/77'):
             return self.workflow
@@ -31,12 +31,18 @@ class UpgradeCheckTest(unittest.TestCase):
         self.fail(f'unexpected API path: {path}')
 
     def state(self):
-        return module.upgrade_state('org/repo', 5, 'head', self.get)
+        return module.upgrade_state('org/repo', 5, 'abcdef0', self.get)
 
     def set_run(self, conclusion='success', status='completed'):
         self.runs = [{'check_runs': [{'id': 8, 'name': 'E2E / OpenShift', 'status': status,
                                      'conclusion': conclusion,
                                      'details_url': 'https://github.com/org/repo/actions/runs/77/job/123'}]}]
+
+    def test_invalid_identifiers_fail_closed_without_api(self):
+        for args in [('org/repo;bad', 5, 'abcdef0'), ('../..', 5, 'abcdef0'),
+                     ('org/repo', '5x', 'abcdef0'),
+                     ('org/repo', 5, 'bad-commit')]:
+            self.assertEqual('pending', module.upgrade_state(*args, self.get))
 
     def test_irrelevant_and_missing_patch(self):
         self.files = [[]]
@@ -63,7 +69,7 @@ class UpgradeCheckTest(unittest.TestCase):
         self.assertEqual('green', self.state())
         self.job['head_sha'] = 'other'
         self.assertEqual('pending', self.state())
-        self.job['head_sha'] = 'head'
+        self.job['head_sha'] = 'abcdef0'
         self.workflow['pull_requests'][0]['base']['sha'] = 'old-base'
         self.assertEqual('pending', self.state())
 
