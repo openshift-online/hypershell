@@ -1276,6 +1276,17 @@ jobs:
             exit 1
           fi
 
+      - name: Limit the upgrade run to the PR environment's clusters
+        if: needs.plan-images.outputs.openshell_upgrade == 'true'
+        run: |
+          names=$(bash -c 'source scripts/openshell-upgrade-test/lib.sh && api GET "/managed_clusters?size=500"' \
+            | jq -r '.items[]?.name' | paste -sd, -)
+          if test -z "${names}"; then
+            echo "::error::The PR environment registered no ManagedCluster."
+            exit 1
+          fi
+          echo "UPGRADE_TEST_ALLOWED_CLUSTERS=${names}" >> "${GITHUB_ENV}"
+
       - name: Preflight OpenShell upgrade
         if: needs.plan-images.outputs.openshell_upgrade == 'true'
         run: scripts/openshell-upgrade-test/run.sh doctor
@@ -1306,6 +1317,8 @@ jobs:
             upgrade-test/report.html
             upgrade-test/report.md
             upgrade-test/comment.md
+            upgrade-test/verdict.json
+            upgrade-test/run-meta.json
             upgrade-test/results.tsv
             upgrade-test/probe.log
           retention-days: 7
