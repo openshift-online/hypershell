@@ -146,16 +146,85 @@ func (d *sqlGatewayDao) Create(ctx context.Context, gateway *Gateway) (*Gateway,
 	return gateway, nil
 }
 
+type initialServicePlacementKey struct{}
+
 func (d *sqlGatewayDao) Replace(ctx context.Context, gateway *Gateway) (*Gateway, error) {
 	g2 := (*d.sessionFactory).New(ctx)
 	// Omit fields that have dedicated reconciliation writers. Saving these
 	// values here could overwrite a concurrent observation with stale data.
-	if err := g2.Omit(clause.Associations, "ActiveSandboxCount", "GatewayVersion").Save(gateway).Error; err != nil {
+	// Exposure observations have a dedicated writer (SyncServices).
+	// The exposure generation is advanced only in SQL below.
+	omit := []string{clause.Associations, "ActiveSandboxCount", "GatewayVersion", "ObservedServiceExposureGeneration", "ServiceExposureState", "ServiceExposureReason", "ServiceExposureGeneration"}
+	// The routing record and the cutover have dedicated writers
+	// (changeServiceRouting, ReportServiceRouting, the cutover request).
+	omit = append(omit, serviceRoutingColumns...)
+	if ctx.Value(serviceManagerKey{}) != true {
+		// Only the owner/admin exposure PATCH writes the setting, so a
+		// concurrent write from a stale read cannot revert it.
+		omit = append(omit, "ServiceDiscoveryEnabled")
+	}
+	if err := g2.Omit(omit...).Save(gateway).Error; err != nil {
 		db.MarkForRollback(ctx, err)
 		return nil, err
 	}
+	if ctx.Value(initialServicePlacementKey{}) == true {
+		result := g2.Exec(`UPDATE gateways SET service_discovery_enabled = true,
+ service_exposure_generation = 1, gateway_service_routing = 'disabled'
+ WHERE id = ? AND cluster_id = ? AND service_discovery_enabled IS NULL
+ AND service_exposure_generation = 0 AND gateway_service_routing IS NULL`, gateway.ID, gateway.ClusterId)
+		if result.Error != nil {
+			db.MarkForRollback(ctx, result.Error)
+			return nil, result.Error
+		}
+		if result.RowsAffected == 1 {
+			enabled, routing := true, serviceRoutingDisabled
+			gateway.ServiceDiscoveryEnabled, gateway.GatewayServiceRouting = &enabled, &routing
+			gateway.ServiceExposureGeneration = 1
+		}
+	}
+	if ctx.Value(serviceManagerKey{}) != true || ctx.Value(exposureChangedKey{}) != true {
+		return gateway, nil
+	}
+	// Advance the exposure generation atomically so concurrent changes are
+	// each counted (OSG-SVCX-03).
+	if err := g2.Raw("UPDATE gateways SET service_exposure_generation = service_exposure_generation + 1 WHERE id = ? RETURNING service_exposure_generation", gateway.ID).Scan(&gateway.ServiceExposureGeneration).Error; err != nil {
+		db.MarkForRollback(ctx, err)
+		return nil, err
+	}
+	// Revoke grants in the same transaction when exposure turns off, even if
+	// it is turned back on before the next controller heartbeat. A restart
+	// that may already have stopped its sandbox (restarting, starting or
+	// verifying) keeps its operation ID and reviewed version so the controller
+	// still starts the sandbox it stopped (OSG-SVCX-17.03). Only an
+	// undispatched (queued) or finished restart is dropped.
+	if gateway.ServiceDiscoveryEnabled != nil && !*gateway.ServiceDiscoveryEnabled {
+		if err := g2.Exec(disableExposureSQL, gateway.ID).Error; err != nil {
+			db.MarkForRollback(ctx, err)
+			return nil, err
+		}
+		// Opting out ends gateway-mediated routing and a cutover that has not
+		// started switching, in the same write (OSG-SVXT-04).
+		if err := optOutServiceRouting(g2, gateway.ID); err != nil {
+			db.MarkForRollback(ctx, err)
+			return nil, err
+		}
+		var stored Gateway
+		if err := g2.Select("gateway_service_routing", "service_routing_cutover_phase", "service_routing_cutover_reason").Where("id = ?", gateway.ID).Take(&stored).Error; err != nil {
+			db.MarkForRollback(ctx, err)
+			return nil, fmt.Errorf("read service routing of gateway %s: %w", gateway.ID, err)
+		}
+		gateway.GatewayServiceRouting = stored.GatewayServiceRouting
+		gateway.ServiceRoutingCutoverPhase = stored.ServiceRoutingCutoverPhase
+		gateway.ServiceRoutingCutoverReason = stored.ServiceRoutingCutoverReason
+	}
 	return gateway, nil
 }
+
+// disableExposureSQL revokes the inventory and public grants of one gateway
+// and keeps only a restart whose stop may already have been dispatched.
+const disableExposureSQL = `UPDATE gateway_services SET items='[]', supervisors='[]', connected=false,
+ restart = CASE WHEN restart::jsonb->>'state' IN ('restarting','starting','verifying') THEN restart ELSE '{}' END
+ WHERE gateway_id=?`
 
 // Delete soft-deletes the gateway row and, in the same transaction, deletes
 // the gateway's platform gateway policy rollout entries from every policy

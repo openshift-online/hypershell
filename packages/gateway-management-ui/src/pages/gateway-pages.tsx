@@ -335,7 +335,7 @@ export function GatewaysPage({
   const clearSelection = () => {
     setSelectedIds(new Set());
   };
-  const baseColumns: readonly ResourceTableColumn<GatewayConnection>[] = [
+  const allColumns: readonly ResourceTableColumn<GatewayConnection>[] = [
     {
       id: "name",
       label: intl.formatMessage(messages.gatewayName),
@@ -345,7 +345,7 @@ export function GatewaysPage({
     {
       // The API orders this column directly; an unset (never observed)
       // count follows the database null-ordering convention and renders
-      // the localized not-available fallback rather than a misleading zero.
+      // the localized Unknown value rather than a misleading zero.
       id: "activeSandboxes",
       label: intl.formatMessage(messages.sandboxes),
       render: ({ activeSandboxCount }) =>
@@ -353,6 +353,16 @@ export function GatewaysPage({
           ? String(activeSandboxCount)
           : intl.formatMessage(messages.unknownValue),
       width: 15,
+    },
+    {
+      id: "exposedServices",
+      label: intl.formatMessage(messages.exposedServices),
+      render: ({ exposedServiceCount }) =>
+        exposedServiceCount === undefined
+          ? intl.formatMessage(messages.exposedServicesNotAvailable)
+          : String(exposedServiceCount),
+      sortable: false,
+      width: 10,
     },
     {
       id: "status",
@@ -379,10 +389,23 @@ export function GatewaysPage({
     },
   ];
 
+  const showServices = visibleItems.some(
+    (gateway) =>
+      gateway.canManageServices === true ||
+      gateway.exposedServiceCount !== undefined,
+  );
+  const baseColumns = showServices
+    ? allColumns
+    : allColumns.filter((column) => column.id !== "exposedServices");
   const columns: readonly ResourceTableColumn<GatewayConnection>[] =
     currentUser?.isPlatformAdmin
       ? [
-          ...baseColumns,
+          // Let PatternFly fit the extra creator column without truncating the count headings.
+          ...baseColumns.map((column) =>
+            column.id === "activeSandboxes"
+              ? column
+              : { ...column, width: undefined },
+          ),
           {
             id: "owner",
             label: intl.formatMessage(messages.createdBy),
@@ -392,7 +415,6 @@ export function GatewaysPage({
                 createdByServiceAccountId={createdByServiceAccountId}
               />
             ),
-            width: 15,
           },
         ]
       : baseColumns;

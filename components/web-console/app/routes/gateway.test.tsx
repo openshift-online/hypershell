@@ -8,6 +8,7 @@ import type {
   ServiceAccountLeaveDecision,
   ServiceAccountLeaveGuard,
 } from "@openshift-online/hypershell-gateway-management-ui";
+import { IntlProvider } from "react-intl";
 import { useEffect, useRef, useState } from "react";
 import {
   createMemoryRouter,
@@ -48,6 +49,7 @@ vi.mock(
     function StubGatewayPage({
       accessCollectionState,
       activeTab,
+      servicesDenied,
       attention,
       isProvisioningSession,
       onAccessCollectionStateChange,
@@ -59,6 +61,7 @@ vi.mock(
     }: {
       accessCollectionState?: GatewayAccessListRequest;
       activeTab?: string;
+      servicesDenied?: React.ReactNode;
       attention?: GatewayDetailAttention;
       isProvisioningSession?: boolean;
       onAccessCollectionStateChange?: (
@@ -90,6 +93,9 @@ vi.mock(
           onLeaveGuardChange?.(null);
         };
       }, [onLeaveGuardChange]);
+      if (activeTab === "services") {
+        return servicesDenied;
+      }
       return (
         <div>
           <button
@@ -228,13 +234,33 @@ function renderRoute(
     ],
     { initialEntries, initialIndex },
   );
-  render(<RouterProvider router={router} />);
+  render(
+    <IntlProvider locale="en">
+      <RouterProvider router={router} />
+    </IntlProvider>,
+  );
   return router;
 }
 
 describe("GatewayRoute navigation blocker", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  // Verifies: WEB-GLIS-33.03
+  it("shows the Services permission gate with a way back to this gateway", async () => {
+    const user = userEvent.setup();
+    const router = renderRoute(["/gateways/gateway-a?tab=services"]);
+    expect(
+      screen.getByRole("heading", {
+        name: "You don't have access to sandbox services",
+      }),
+    ).toBeTruthy();
+    await user.click(
+      screen.getByRole("link", { name: "Back to gateway details" }),
+    );
+    expect(router.state.location.pathname).toBe("/gateways/gateway-a");
+    expect(router.state.location.search).toBe("");
   });
 
   it("navigates freely when nothing is protected", async () => {
@@ -259,7 +285,7 @@ describe("GatewayRoute navigation blocker", () => {
     });
   });
 
-  // Verifies: WEB-GLIS-33, WEB-DATA-05.04
+  // Verifies: WEB-GLIS-34, WEB-DATA-05.04
   it("clears attention context and adds history when the user changes tabs", async () => {
     const user = userEvent.setup();
     const router = renderRoute([
@@ -311,7 +337,7 @@ describe("GatewayRoute navigation blocker", () => {
       expect(router.state.location.search).toBe("");
       expect(screen.getByTestId(ATTENTION_TESTID).textContent).toBe("");
     });
-    // Dismissing attention replaces the history entry (WEB-GLIS-33).
+    // Dismissing attention replaces the history entry (WEB-GLIS-34).
     expect(router.state.historyAction).toBe("REPLACE");
   });
 
@@ -434,7 +460,7 @@ describe("GatewayRoute collection URL state", () => {
     expect(renderedState(ACCESS_STATE_TESTID)).toMatchObject({ search: "" });
   });
 
-  // Verifies: WEB-GLIS-33
+  // Verifies: WEB-GLIS-34
   it("keeps a 128-character access-search and sa-search", () => {
     const search = "a".repeat(128);
     renderRoute([
@@ -469,7 +495,7 @@ describe("GatewayRoute collection URL state", () => {
     });
   });
 
-  // Verifies: WEB-GLIS-33.01
+  // Verifies: WEB-GLIS-34.01
   it("writes the User access table state to a shareable URL", async () => {
     const user = userEvent.setup();
     const router = renderRoute(["/gateways/gateway-a?tab=user-access"]);
@@ -487,7 +513,7 @@ describe("GatewayRoute collection URL state", () => {
     });
   });
 
-  // Verifies: WEB-GLIS-33.01
+  // Verifies: WEB-GLIS-34.01
   it("restores the User access table state from a shared URL", () => {
     renderRoute([
       "/gateways/gateway-a?tab=user-access&access-role=admin&access-search=dana&access-sort=name&access-order=asc&access-page=2",
@@ -504,7 +530,7 @@ describe("GatewayRoute collection URL state", () => {
     });
   });
 
-  // Verifies: WEB-GLIS-33.02
+  // Verifies: WEB-GLIS-34.02
   it("falls back to defaults for invalid access and service account values", () => {
     renderRoute([
       "/gateways/gateway-a?access-size=7&access-role=viewer&sa-size=500&sa-status=active",
@@ -526,7 +552,7 @@ describe("GatewayRoute collection URL state", () => {
     });
   });
 
-  // Verifies: WEB-GLIS-33
+  // Verifies: WEB-GLIS-34
   it("reads every valid access and service account value", () => {
     renderRoute([
       "/gateways/gateway-a?access-type=service_account&access-workspace=team-a&access-size=50&access-sort=username&sa-status=ready&sa-sort=expires_at&sa-order=asc&sa-page=4&sa-size=100",
@@ -551,7 +577,7 @@ describe("GatewayRoute collection URL state", () => {
     });
   });
 
-  // Verifies: WEB-GLIS-33
+  // Verifies: WEB-GLIS-34
   it.each([
     "access-workspace=Team_A",
     "access-workspace=-team",
@@ -582,7 +608,7 @@ describe("GatewayRoute collection URL state", () => {
     });
   });
 
-  // Verifies: WEB-GLIS-33
+  // Verifies: WEB-GLIS-34
   it("falls back to the Details tab for an unknown tab and attention", () => {
     renderRoute(["/gateways/gateway-a?tab=settings&attention=unknown"]);
 

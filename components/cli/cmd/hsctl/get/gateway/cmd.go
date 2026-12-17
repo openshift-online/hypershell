@@ -7,13 +7,14 @@ package gateway
 import (
 	"fmt"
 	"io"
-	"os"
+	"net/url"
 
 	"github.com/spf13/cobra"
 
 	"github.com/openshift-online/hypershell/components/cli/pkg/config"
 	"github.com/openshift-online/hypershell/components/cli/pkg/connection"
 	"github.com/openshift-online/hypershell/components/cli/pkg/dump"
+	"github.com/openshift-online/hypershell/components/cli/pkg/servicerouting"
 	"github.com/openshift-online/hypershell/components/cli/pkg/sourcelink"
 	"github.com/openshift-online/hypershell/components/cli/pkg/urls"
 )
@@ -41,7 +42,7 @@ func run(cmd *cobra.Command, argv []string) error {
 	}
 	defer conn.Close()
 
-	resp, err := conn.Get(urls.GatewayPath(id), nil)
+	resp, err := conn.Get(urls.GatewayPath(url.PathEscape(id)), nil)
 	if err != nil {
 		return fmt.Errorf("can't retrieve gateway: %v", err)
 	}
@@ -56,11 +57,17 @@ func run(cmd *cobra.Command, argv []string) error {
 		return fmt.Errorf("API returned %d: %s", resp.StatusCode, string(body))
 	}
 
-	if err := dump.Pretty(os.Stdout, body); err != nil {
+	if err := dump.Pretty(cmd.OutOrStdout(), body); err != nil {
 		return err
 	}
 	// The source lines of an imported resource go to standard error and do not
 	// change standard output or the exit status (CLI-EXT-07).
 	sourcelink.WriteForConnection(cmd.ErrOrStderr(), conn, body)
+	// Keep the routing summary on stderr too (OSG-SVXT-06).
+	gateway, err := servicerouting.ParseGateway(body)
+	if err != nil {
+		return err
+	}
+	fmt.Fprint(cmd.ErrOrStderr(), servicerouting.Summary(gateway))
 	return nil
 }

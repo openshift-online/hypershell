@@ -265,7 +265,7 @@ describe("ServiceAccountsPage", () => {
   });
 
   // Verifies: GTW-BOOT-08.03
-  // Verifies: WEB-ACC-03.05, WEB-GLIS-33
+  // Verifies: WEB-ACC-03.05, WEB-GLIS-34
   it("asks the host to replace a page past the last page with the last page", async () => {
     const onCollectionStateChange =
       vi.fn<NonNullable<ServiceAccountsPageProps["onCollectionStateChange"]>>();

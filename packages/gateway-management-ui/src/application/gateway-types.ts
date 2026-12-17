@@ -21,8 +21,10 @@ export type GatewayClusterType = "AWS VPN" | "IBM Public" | "IBM Public Kata";
 
 export interface GatewayRecord {
   activeSandboxCount?: number;
+  exposedServiceCount?: number;
   canDelete?: boolean;
   canEdit?: boolean;
+  canManageServices?: boolean;
   clusterId: string;
   clusterType?: GatewayClusterType;
   consoleUrl?: string;
@@ -92,7 +94,7 @@ export const gatewayListPageSizes = [10, 20, 50, 100] as const;
 
 /**
  * Longest search text that the User access table and the Gateway service
- * accounts table accept and keep in the URL (WEB-GLIS-33, WEB-DATA-05). These
+ * accounts table accept and keep in the URL (WEB-GLIS-34, WEB-DATA-05). These
  * tables send the search once, as its own request parameter.
  */
 export const gatewayCollectionSearchMaxLength = 128;

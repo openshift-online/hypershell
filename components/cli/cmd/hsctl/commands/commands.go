@@ -38,6 +38,7 @@ import (
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/revoke"
 	secretsource "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/secretSource"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/update"
+	updategateway "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/update/gateway"
 	updategatewayaccess "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/update/gatewayAccess"
 	updateserviceaccount "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/update/serviceAccount"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/verify"
@@ -106,6 +107,11 @@ func wireSubcommands() {
 
 		// A gateway token for a platform service account (PLAT-PSA-17).
 		create.Cmd.AddCommand(creategatewaytoken.Cmd)
+
+		wireServices(list.Cmd, get.Cmd, update.Cmd)
+		updategateway.Cmd.MarkFlagsMutuallyExclusive("body", "service-discovery-enabled")
+		// Legacy gateway cutover and opt-out warning (OSG-SVXT-06).
+		wireServiceRouting(updategateway.Cmd)
 
 		// Split the help of each parent into core and extension sections. Every
 		// command, generated or hand-written, must be registered before this.

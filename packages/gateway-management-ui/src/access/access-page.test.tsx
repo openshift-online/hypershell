@@ -475,7 +475,7 @@ describe("AccessPage", () => {
     });
   });
 
-  // Verifies: WEB-ACC-03, WEB-GLIS-33
+  // Verifies: WEB-ACC-03, WEB-GLIS-34
   it("accepts at most 128 search characters", async () => {
     renderPage();
     await screen.findByText("Olivia Owner");
@@ -487,7 +487,7 @@ describe("AccessPage", () => {
     ).toBe("128");
   });
 
-  // Verifies: WEB-GLIS-33, WEB-ACC-03
+  // Verifies: WEB-GLIS-34, WEB-ACC-03
   it("sorts by name, user ID, and role on the server", async () => {
     const user1 = userEvent.setup();
     renderPage();
@@ -549,7 +549,7 @@ describe("AccessPage", () => {
     });
   });
 
-  // Verifies: WEB-GLIS-33.01
+  // Verifies: WEB-GLIS-34.01
   it("shows the host's table state and reports a sort change on the first page", async () => {
     const user1 = userEvent.setup();
     const onCollectionStateChange = vi.fn<AccessCollectionStateChange>();
@@ -591,7 +591,7 @@ describe("AccessPage", () => {
     );
   });
 
-  // Verifies: WEB-GLIS-33
+  // Verifies: WEB-GLIS-34
   it("asks the host to replace a page past the last page with the last page", async () => {
     const onCollectionStateChange = vi.fn<AccessCollectionStateChange>();
     const collectionState: GatewayAccessListRequest = {
@@ -619,7 +619,7 @@ describe("AccessPage", () => {
     expect(screen.queryByText("No access grants")).toBeNull();
   });
 
-  // Verifies: WEB-GLIS-33
+  // Verifies: WEB-GLIS-34
   it("moves to the last page when the current page no longer has rows", async () => {
     const user1 = userEvent.setup();
     // 21 grants over a page size of 20: page 2 holds one grant until the
