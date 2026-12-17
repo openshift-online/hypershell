@@ -27,6 +27,24 @@
       ],
       "datasourceTemplate": "docker",
       "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-rhaiv\\.(?<build>\\d+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "Fullsend sandbox image pinned by digest in the .fullsend harnesses; follows the floating \"main\" tag the sandbox push pipeline stamps",
+      "managerFilePatterns": ["/^\\.fullsend/harness/[^/]+\\.yaml$/"],
+      "matchStrings": ["image: (?<depName>quay\\.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-fullsend-sandbox-main)@(?<currentDigest>sha256:[a-f0-9]{64})"],
+      "currentValueTemplate": "main",
+      "datasourceTemplate": "docker",
+      "autoReplaceStringTemplate": "image: {{{depName}}}@{{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "Full agent-runtime image pinned by digest in the .fullsend harnesses that use it as their sandbox (ARI-08); follows the floating \"main\" tag the agent-runtime push pipeline stamps",
+      "managerFilePatterns": ["/^\\.fullsend/harness/[^/]+\\.yaml$/"],
+      "matchStrings": ["image: (?<depName>quay\\.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-agent-runtime-main)@(?<currentDigest>sha256:[a-f0-9]{64})"],
+      "currentValueTemplate": "main",
+      "datasourceTemplate": "docker",
+      "autoReplaceStringTemplate": "image: {{{depName}}}@{{{newDigest}}}"
     }
   ],
   "packageRules": [
@@ -125,6 +143,30 @@
       ],
       "groupName": "workspace UI peer providers",
       "automerge": true
+    },
+    {
+      "description": "Digest-only bumps of the Fullsend sandbox image: one grouped PR for all harnesses, auto-merged on green CI. Our own Konflux build, so no release-age wait or weekly schedule.",
+      "matchManagers": ["custom.regex"],
+      "matchPackageNames": ["quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-fullsend-sandbox-main"],
+      "matchUpdateTypes": ["digest"],
+      "groupName": "Fullsend sandbox image",
+      "minimumReleaseAge": "0 days",
+      "schedule": ["at any time"],
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": true
+    },
+    {
+      "description": "Digest-only bumps of the full agent-runtime image in the .fullsend harnesses that run in it: one grouped PR, auto-merged on green CI. Our own Konflux build, so no release-age wait or weekly schedule.",
+      "matchManagers": ["custom.regex"],
+      "matchPackageNames": ["quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-agent-runtime-main"],
+      "matchUpdateTypes": ["digest"],
+      "groupName": "Fullsend agent-runtime sandbox image",
+      "minimumReleaseAge": "0 days",
+      "schedule": ["at any time"],
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": true
     }
   ]
 }

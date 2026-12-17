@@ -7,26 +7,31 @@ import type { ReactElement, ReactNode } from "react";
 import { useIntl } from "react-intl";
 
 import { messages } from "../messages";
+import {
+  formatDateTimeWithSeconds,
+  parseDateValue,
+} from "../shared/date-format";
 
+/**
+ * The gateway Created value on the list and the details page (WEB-GLIS-02,
+ * WEB-GLIS-09): the localized date and time to the second with the time zone,
+ * in a `<time>` element that keeps the API value. Seconds tell apart gateways
+ * created within the same minute.
+ */
 export function GatewayCreatedDate({
   createdAt,
 }: {
   createdAt?: string;
 }): ReactNode {
   const intl = useIntl();
-  const createdDate = createdAt ? new Date(createdAt) : undefined;
 
-  if (!createdDate || Number.isNaN(createdDate.getTime())) {
-    return intl.formatMessage(messages.notAvailable);
+  if (parseDateValue(createdAt) === undefined) {
+    return intl.formatMessage(messages.unknownValue);
   }
 
   return (
     <time dateTime={createdAt}>
-      {intl.formatDate(createdDate, {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      })}
+      {formatDateTimeWithSeconds(intl, createdAt)}
     </time>
   );
 }
@@ -88,7 +93,11 @@ export function GatewaySuccessAlerts({
             gatewayName: deletedGatewayName,
           })}
           variant="success"
-        />
+        >
+          {/* The body says that teardown continues in the background
+              (WEB-GLIS-32). */}
+          {intl.formatMessage(messages.gatewayDeletedBody)}
+        </Alert>
       ) : null}
     </AlertGroup>
   );

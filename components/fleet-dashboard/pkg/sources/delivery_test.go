@@ -83,6 +83,22 @@ type fakeDeliveryGitHub struct {
 	// failures are each check run's titled failure annotations, by id.
 	failures     map[int64][]string
 	failureCalls map[int64]int
+	// openPRs are the application repository's open pull requests, and
+	// named each head's merge queue check run (FLT-DLV-26).
+	openPRs    []OpenPR
+	openPRsErr error
+	named      map[string]*CheckRun
+	queueCalls struct{ list, named int }
+}
+
+func (f *fakeDeliveryGitHub) OpenPullRequests(context.Context) ([]OpenPR, error) {
+	f.queueCalls.list++
+	return f.openPRs, f.openPRsErr
+}
+
+func (f *fakeDeliveryGitHub) NamedCheckRun(_ context.Context, sha, _ string) (*CheckRun, error) {
+	f.queueCalls.named++
+	return f.named[sha], nil
 }
 
 func (f *fakeDeliveryGitHub) CheckFailures(_ context.Context, id int64) ([]string, error) {
@@ -644,6 +660,35 @@ func TestDeliveryCallBudget(t *testing.T) {
 	}
 }
 
+func TestDeliveryGroupPolicyCheckDecides(t *testing.T) {
+	// Verifies: FLT-DLV-05.05
+	f := newFixture(t)
+	passed, failed := f.repo.sha(10), f.repo.sha(9)
+	f.gh.checks[passed] = []CheckRun{
+		konflux("demo-agent-main-on-push", "completed", "success"),
+		// The per-component Snapshot held another component's older image.
+		konflux("demo-main-enterprise-contract / demo-agent-main", "completed", "failure"),
+		konflux("demo-main-enterprise-contract / pr group", "completed", "neutral"),
+	}
+	f.gh.checks[failed] = []CheckRun{
+		konflux("demo-agent-main-on-push", "completed", "success"),
+		konflux("demo-main-enterprise-contract / demo-agent-main", "completed", "neutral"),
+		konflux("demo-main-enterprise-contract / pr group", "completed", "failure"),
+	}
+	p := f.refresh(t)
+	if s := stage(t, change(t, p, passed), stagePolicy); s.State != StagePassed {
+		t.Errorf("group passed: policy = %+v, want passed", s)
+	}
+	if s := stage(t, change(t, p, failed), stagePolicy); s.State != StageFailed {
+		t.Errorf("group failed: policy = %+v, want failed", s)
+	}
+	before := f.gh.checkCalls[passed]
+	f.refresh(t)
+	if f.gh.checkCalls[passed] != before {
+		t.Errorf("check runs settled by a passed group check were read again")
+	}
+}
+
 func TestDeliveryStopsReadingSettledCheckRuns(t *testing.T) {
 	// Verifies: FLT-DLV-12.01
 	f := newFixture(t)
@@ -1030,5 +1075,20 @@ func TestGateOutcome(t *testing.T) {
 	}
 	if got, _ := gateOutcome(nil, nil); got != OutcomePassed {
 		t.Errorf("no gates: outcome %s, want passed", got)
+	}
+}
+
+func TestWithStartTimesNoStartAfterEnd(t *testing.T) {
+	// Verifies: FLT-DLV-19.05
+	got := withStartTimes([]DeliveryStage{
+		{Key: stagePolicy, State: StagePassed, FinishedAt: "2026-12-09T14:15:01Z"},
+		{Key: stageRelease, State: StagePassed, FinishedAt: "2026-12-09T14:13:13Z"},
+		{Key: stageGitOps, State: StagePassed, FinishedAt: "2026-12-09T14:23:42Z"},
+	})
+	if got[1].StartedAt != "" {
+		t.Errorf("release start = %q, want none: it finished before the policy check", got[1].StartedAt)
+	}
+	if got[2].StartedAt != "2026-12-09T14:13:13Z" {
+		t.Errorf("renovate start = %q, want the release finish", got[2].StartedAt)
 	}
 }

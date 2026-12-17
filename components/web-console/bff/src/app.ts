@@ -14,7 +14,6 @@ import Fastify, {
 } from "fastify";
 
 import {
-  AUTH_DENIED_PAGE_HTML,
   endSession,
   registerAuth,
   respondSessionStoreUnavailable,
@@ -22,7 +21,7 @@ import {
 import { queryAuthorizedGatewayInventory } from "./authorized-gateway-metrics.js";
 import { createRateCardSource, type RateCardSource } from "./cost-rate-card.js";
 import { registerCostRoutes } from "./cost-routes.js";
-import { hasDashboardAdminRole } from "./roles.js";
+import { hasDashboardViewerRole } from "./roles.js";
 import {
   browserRuntimeConfig,
   type BrowserRuntimeConfig,
@@ -50,6 +49,11 @@ import { queryGatewaySandboxes } from "./metrics-gateway-sandboxes.js";
 import { queryUsageGatewayMetrics } from "./metrics-usage-gateways.js";
 import { queryUsageSandboxLifetime } from "./metrics-usage-sandbox-lifetime.js";
 import { queryUsageSandboxMetrics } from "./metrics-usage-sandboxes.js";
+import {
+  controlPlaneMetricsSource,
+  gatewayMetricsSource,
+  setMetricsFailureReporter,
+} from "./metrics-source.js";
 import { queryPlatformInventory } from "./metrics-platform-inventory.js";
 import { queryRegisteredUsers } from "./metrics-registered-users.js";
 import { queryClusterPods } from "./metrics-cluster-pods.js";
@@ -277,10 +281,6 @@ function inlineScriptHashes(document: string): string[] {
   );
 }
 
-function inlineStyleHashes(document: string): string[] {
-  return cspHashes(document, /<style\b[^>]*>([\s\S]*?)<\/style>/giu);
-}
-
 function cspHashes(document: string, pattern: RegExp): string[] {
   const hashes = new Set<string>();
   for (const match of document.matchAll(pattern)) {
@@ -341,6 +341,13 @@ export async function buildApp(
     trustProxy: config.nodeEnv !== "development" || !!config.oidcIssuer,
   });
 
+  // Optional dashboard values are omitted when their query fails. Log every
+  // failed metrics request, including the fleet source (OBS-GMD-09), so a
+  // wrong endpoint or an expired credential is not silent.
+  setMetricsFailureReporter((failure) => {
+    app.log.warn(failure, "metrics query failed");
+  });
+
   // The index template is read once; only the injected runtime-config meta tag
   // (which carries the API build version) changes over the pod's lifetime.
   const indexTemplate = await readFile(indexPath, "utf8");
@@ -358,7 +365,6 @@ export async function buildApp(
   // version value never affects the CSP script hashes -- compute them once from
   // the initial render; later re-renders only swap the meta content.
   const scriptHashes = inlineScriptHashes(indexDocument);
-  const styleHashes = inlineStyleHashes(AUTH_DENIED_PAGE_HTML);
 
   const refreshApiVersion = async (): Promise<void> => {
     const next = await fetchApiVersion(config, app.log);
@@ -409,8 +415,14 @@ export async function buildApp(
         imgSrc: ["'self'", "data:"],
         objectSrc: ["'none'"],
         scriptSrc: ["'self'", ...scriptHashes],
-        styleSrc: ["'self'", ...styleHashes],
-        styleSrcAttr: ["'none'"],
+        // Inline styles are a reviewed exception (WEB-SEC-01): Monaco, inside
+        // the PatternFly CodeEditor (UIS-PFLY-11), positions view lines with
+        // style attributes and injects token colours as a runtime <style>,
+        // with no nonce support. Hashes cannot be listed alongside, because
+        // browsers ignore 'unsafe-inline' when a hash is present. Scripts
+        // stay hash-only.
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        styleSrcAttr: ["'unsafe-inline'"],
         // The hsctl terminal runs in a same-origin dedicated worker, and the
         // installable app window reads the same-origin web app manifest
         // (WEB-TERM-10, WEB-TERM-11). The document never allows WebAssembly
@@ -540,7 +552,7 @@ export async function buildApp(
         }
         if (
           requiresDashboardAdminAccess(pathname) &&
-          !hasDashboardAdminRole(request.session.get("roles") ?? [])
+          !hasDashboardViewerRole(request.session.get("roles") ?? [])
         ) {
           reply.redirect(
             pathname === "/" && isDashboardHost(request.headers.host)
@@ -627,12 +639,13 @@ export async function buildApp(
     },
   ) => {
     const pathname = new URL(request.url, "http://bff.invalid").pathname;
-    // Dashboard admin enforcement applies only when OIDC is configured. In
-    // no-auth dev mode (OIDC_ISSUER unset) the operational dashboard is open.
+    // Dashboard viewer enforcement (dashboard:viewer or platform:admin,
+    // WEB-OPS-04) applies only when OIDC is configured. In no-auth dev mode
+    // (OIDC_ISSUER unset) the operational dashboard is open.
     if (
       config.oidcIssuer &&
       requiresDashboardAdminAccess(pathname) &&
-      !hasDashboardAdminRole(request.session.get("roles") ?? [])
+      !hasDashboardViewerRole(request.session.get("roles") ?? [])
     ) {
       return reply.redirect(
         pathname === "/" && isDashboardHost(request.headers.host)
@@ -675,7 +688,7 @@ export async function buildApp(
     if (!request.session.get("accessToken")) {
       return reply.send(respondReauth(reply));
     }
-    if (!hasDashboardAdminRole(request.session.get("roles") ?? [])) {
+    if (!hasDashboardViewerRole(request.session.get("roles") ?? [])) {
       return reply.code(403).send({ error: "Forbidden", statusCode: 403 });
     }
   };
@@ -735,9 +748,8 @@ export async function buildApp(
         config.apiOrigin,
         config.oidcIssuer ? request.session.get("accessToken") : undefined,
         config.apiTimeoutMs,
-        config.prometheusUrl,
+        config,
         config.prometheusQueryTimeoutMs,
-        config.prometheusNamespace,
       );
     },
   );
@@ -749,7 +761,7 @@ export async function buildApp(
       try {
         if (
           config.oidcIssuer &&
-          !hasDashboardAdminRole(request.session.get("roles") ?? [])
+          !hasDashboardViewerRole(request.session.get("roles") ?? [])
         ) {
           return await queryAuthorizedGatewayMetrics(
             config.apiOrigin,
@@ -851,10 +863,10 @@ export async function buildApp(
         }
         const isAdmin =
           !config.oidcIssuer ||
-          hasDashboardAdminRole(request.session.get("roles") ?? []);
+          hasDashboardViewerRole(request.session.get("roles") ?? []);
         const scope = await usageScope(request, accessToken);
         return await queryUsageGatewayMetrics(
-          config.prometheusUrl,
+          gatewayMetricsSource(config),
           config.prometheusQueryTimeoutMs,
           range,
           {
@@ -887,16 +899,13 @@ export async function buildApp(
         }
         const isAdmin =
           !config.oidcIssuer ||
-          hasDashboardAdminRole(request.session.get("roles") ?? []);
+          hasDashboardViewerRole(request.session.get("roles") ?? []);
         const scope = await usageScope(request, accessToken);
         return await queryUsageSandboxMetrics(
-          config.prometheusUrl,
+          config,
           config.prometheusQueryTimeoutMs,
           range,
-          {
-            activeSandboxes: scope.activeSandboxes,
-            namespaces: isAdmin ? undefined : scope.namespaces,
-          },
+          { namespaces: isAdmin ? undefined : scope.namespaces },
         );
       } catch (error) {
         const storeUnavailable = storeFailure(error, reply);
@@ -922,18 +931,18 @@ export async function buildApp(
         }
         if (
           config.oidcIssuer &&
-          !hasDashboardAdminRole(request.session.get("roles") ?? [])
+          !hasDashboardViewerRole(request.session.get("roles") ?? [])
         ) {
           const scope = await usageScope(request, accessToken);
           return await queryUsageSandboxLifetime(
-            config.prometheusUrl,
+            controlPlaneMetricsSource(config),
             config.prometheusQueryTimeoutMs,
             range,
             scope.namespaces,
           );
         }
         return await queryUsageSandboxLifetime(
-          config.prometheusUrl,
+          controlPlaneMetricsSource(config),
           config.prometheusQueryTimeoutMs,
           range,
         );
@@ -1089,7 +1098,7 @@ export async function buildApp(
       try {
         if (
           config.oidcIssuer &&
-          !hasDashboardAdminRole(request.session.get("roles") ?? [])
+          !hasDashboardViewerRole(request.session.get("roles") ?? [])
         ) {
           const authorizedMetrics = await queryAuthorizedGatewayMetrics(
             config.apiOrigin,
@@ -1099,9 +1108,8 @@ export async function buildApp(
           return { active_sandboxes: authorizedMetrics.activeSandboxes };
         }
         return await queryGatewaySandboxes(
-          config.prometheusUrl,
+          config,
           config.prometheusQueryTimeoutMs,
-          config.prometheusNamespace,
           dashboardRange(request),
         );
       } catch (error) {
@@ -1201,7 +1209,7 @@ export async function buildApp(
     async (request, reply) => {
       try {
         return await queryControlPlaneReconciliation(
-          config.prometheusUrl,
+          controlPlaneMetricsSource(config),
           config.prometheusQueryTimeoutMs,
         );
       } catch (error) {
@@ -1226,7 +1234,7 @@ export async function buildApp(
           caFile: config.clusterPrometheusCaFile,
         },
         config.prometheusQueryTimeoutMs,
-        config.prometheusUrl,
+        controlPlaneMetricsSource(config),
       ),
   );
 
@@ -1236,7 +1244,7 @@ export async function buildApp(
     async (request, reply) => {
       try {
         return await queryCertificateHealth(
-          config.prometheusUrl,
+          controlPlaneMetricsSource(config),
           config.prometheusQueryTimeoutMs,
         );
       } catch (error) {
@@ -1255,7 +1263,7 @@ export async function buildApp(
     { preHandler: requireDashboardMetricsAccess },
     async () =>
       queryOidcClientSync(
-        config.prometheusUrl,
+        controlPlaneMetricsSource(config),
         config.prometheusQueryTimeoutMs,
       ),
   );

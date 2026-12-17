@@ -28,6 +28,8 @@ _dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "${_dir}/lib/lifecycle-logic.sh"
 # shellcheck source=lib/github.sh
 . "${_dir}/lib/github.sh"
+# shellcheck source=lib/issue-images.sh
+. "${_dir}/lib/issue-images.sh"
 
 PHASE="${PHASE:-}"
 ISSUE_URL="${ISSUE_URL:-${GITHUB_ISSUE_URL:-${FULLSEND_WORK_ITEM_URL:-}}}"
@@ -92,7 +94,8 @@ case "${PHASE}" in
   triage)
     for l in agent/workable agent/needs-input agent/duplicate \
              agent/reviewable-spec agent/review-spec-approved agent/review-spec-rejected \
-             agent/reviewable-code agent/review-code-approved agent/review-code-rejected; do
+             agent/code-conflicts agent/reviewable-code agent/review-code-approved agent/review-code-rejected \
+             agent/release-pending agent/release-verified agent/release-verification-failed; do
       _has "${l}" && _skip "already triaged or in flight (${l} present)"
     done
     ;;
@@ -170,6 +173,11 @@ if [[ -n "${FULLSEND_PRESCRIPT_OUTPUT:-}" ]]; then
     "${PHASE}" "${REPO}" "${NUMBER}" \
     "${recorded_pr_number}" "${recorded_pr_head_sha}"
 fi
+# Stage authorized issue images for the sandbox (UI mockups, screenshots).
+# Best-effort: a staging problem never fails or skips the run. Called in an ||
+# list so set -e cannot abort inside it.
+stage_issue_images || echo "pre-lifecycle: issue image staging failed; continuing without images" >&2
+
 _relay skipped false
 
 echo "pre-lifecycle: ${PHASE} prerequisites satisfied for ${REPO}#${NUMBER}" >&2

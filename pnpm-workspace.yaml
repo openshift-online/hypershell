@@ -20,6 +20,13 @@ injectWorkspacePackages: true
 syncInjectedDepsAfterScripts:
   - build
 strictPeerDependencies: true
+# @patternfly/react-code-editor 6.6.1 imports @patternfly/react-tokens (Monaco
+# theme colors) without declaring it, so strict resolution (Storybook build)
+# fails. Declare the missing dependency at the version react-core uses.
+packageExtensions:
+  "@patternfly/react-code-editor@6.6.1":
+    dependencies:
+      "@patternfly/react-tokens": 6.6.1
 disallowWorkspaceCycles: true
 failIfNoMatch: true
 # engines.node is the compatibility floor (Mintmaker/Renovate runs Node 24.11.0).
@@ -46,8 +53,8 @@ allowBuilds:
   esbuild@0.28.2: true
   msw@2.15.0: false
 minimumReleaseAgeExclude:
-  # Renovate security update: vite@8.1.6
-  - vite@8.1.6
+  # Renovate security update: vite@8.1.6 || 8.1.7
+  - vite@8.1.6 || 8.1.7
   # Renovate security update: zod@4.6.6
   - zod@4.6.6
   # Renovate security update: fastify@5.12.6
@@ -58,3 +65,7 @@ minimumReleaseAgeExclude:
   - vitest@4.1.11
   # Renovate security update: @vitest/coverage-v8@4.1.11
   - "@vitest/coverage-v8@4.1.11"
+  # Renovate security update: react-router@8.5.1
+  - react-router@8.5.1
+  - "@react-router/node@8.5.1"
+  - "@react-router/dev@8.5.1"

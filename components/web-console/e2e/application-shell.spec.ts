@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 const gateway = {
   cluster_id: "cluster-east",
   created_at: "2026-08-10T14:30:00Z",
+  exposed_service_count: 3,
   external_dns: "gateway.example.test",
   href: "/api/hypershell/v1/gateways/openshell-gateway-test",
   id: "openshell-gateway-test",
@@ -148,9 +149,9 @@ test("makes gateway management the primary HyperShell experience", async ({
   await page.goto("/gateways");
 
   await expect(
-    page.getByRole("heading", { level: 1, name: "OpenShell Gateways" }),
+    page.getByRole("heading", { level: 1, name: "OpenShell gateways" }),
   ).toBeVisible();
-  await expect(page).toHaveTitle("HyperShell - OpenShell Gateways");
+  await expect(page).toHaveTitle("HyperShell - OpenShell gateways");
   await expect(
     page.getByRole("link", { name: "HyperShell", exact: true }),
   ).toBeVisible();
@@ -159,13 +160,21 @@ test("makes gateway management the primary HyperShell experience", async ({
     page.getByText("Provision and manage OpenShell gateways."),
   ).toHaveCount(0);
   await expect(
-    page.getByRole("heading", { level: 1, name: "OpenShell Gateways" }),
+    page.getByRole("heading", { level: 1, name: "OpenShell gateways" }),
   ).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Provision gateway" }),
   ).toBeVisible();
-  const gatewayGrid = page.getByRole("grid", { name: "OpenShell Gateways" });
-  await expect(gatewayGrid.getByText("Not available")).toBeVisible();
+  const gatewayGrid = page.getByRole("grid", { name: "OpenShell gateways" });
+  // The fixture reports neither a sandbox count nor a version, so more than one
+  // cell shows the shared Unknown value.
+  await expect(
+    gatewayGrid.getByText("Unknown", { exact: true }).first(),
+  ).toBeVisible();
+  await expect(
+    gatewayGrid.getByRole("columnheader", { name: "Services", exact: true }),
+  ).toBeVisible();
+  await expect(gatewayGrid.getByText("3", { exact: true })).toBeVisible();
   await expect(
     gatewayGrid.getByRole("columnheader", { name: "Created", exact: true }),
   ).toBeVisible();
@@ -178,7 +187,7 @@ test("makes gateway management the primary HyperShell experience", async ({
     primaryNavigation.getByRole("link", { name: "Overview" }),
   ).toBeVisible();
   await expect(
-    primaryNavigation.getByRole("link", { name: "OpenShell Gateways" }),
+    primaryNavigation.getByRole("link", { name: "OpenShell gateways" }),
   ).toBeVisible();
   await expect(
     primaryNavigation.getByRole("link", { name: "Dashboard" }),
@@ -220,7 +229,7 @@ test("keeps unknown gateway status readable in every theme", async ({
 
   await page.goto("/gateways");
   await expect(
-    page.getByRole("heading", { level: 1, name: "OpenShell Gateways" }),
+    page.getByRole("heading", { level: 1, name: "OpenShell gateways" }),
   ).toBeVisible();
   await expect(page.getByText("Future status", { exact: true })).toBeVisible();
   let results = await new AxeBuilder({ page }).analyze();
@@ -286,7 +295,7 @@ test("operates gateway rows and opens provisioning", async ({ page }) => {
   await expect(
     page.getByRole("link", { name: "openshell-gateway-test", exact: true }),
   ).toBeVisible();
-  await expect(page).toHaveURL(/\?q=Cluster\+East&sort=name&direction=asc$/u);
+  await expect(page).toHaveURL(/\?sort=name&direction=asc&q=Cluster\+East$/u);
   await page.goBack();
   await expect(page).toHaveURL(/\/gateways$/u);
   await expect(
@@ -428,7 +437,7 @@ test("deletes a gateway from its row after confirmation", async ({ page }) => {
   await page.getByRole("menuitem", { name: "Delete gateway" }).click();
 
   let dialog = page.getByRole("dialog", {
-    name: "Delete openshell-gateway-test?",
+    name: "Permanently delete openshell-gateway-test?",
   });
   await expect(dialog).toBeVisible();
   const results = await new AxeBuilder({ page }).analyze();
@@ -443,9 +452,9 @@ test("deletes a gateway from its row after confirmation", async ({ page }) => {
     .click();
   await page.getByRole("menuitem", { name: "Delete gateway" }).click();
   dialog = page.getByRole("dialog", {
-    name: "Delete openshell-gateway-test?",
+    name: "Permanently delete openshell-gateway-test?",
   });
-  await dialog.getByRole("button", { name: "Delete gateway" }).click();
+  await dialog.getByRole("button", { name: "Delete" }).click();
 
   await expect(
     page.getByText("Gateway openshell-gateway-test deleted"),
@@ -462,9 +471,9 @@ test("deletes a gateway from its details and returns to the list", async ({
   await page.getByRole("button", { name: "Actions", exact: true }).click();
   await page.getByRole("menuitem", { name: "Delete gateway" }).click();
   const dialog = page.getByRole("dialog", {
-    name: "Delete openshell-gateway-test?",
+    name: "Permanently delete openshell-gateway-test?",
   });
-  await dialog.getByRole("button", { name: "Delete gateway" }).click();
+  await dialog.getByRole("button", { name: "Delete" }).click();
 
   await expect(page).toHaveURL(/\/gateways$/u);
   await expect(
@@ -553,7 +562,9 @@ test("provisions a gateway on an existing managed cluster", async ({
   });
 
   await page.goto("/gateways");
-  await page.getByRole("link", { name: "Provision gateway" }).click();
+  // An empty gateway list also offers Provision gateway in its empty state
+  // (WEB-GLIS-31); the toolbar action comes first.
+  await page.getByRole("link", { name: "Provision gateway" }).first().click();
   await expect(
     page.getByRole("heading", { level: 1, name: "Provision gateway" }),
   ).toBeFocused();
@@ -588,7 +599,7 @@ test("provisions a gateway on an existing managed cluster", async ({
     .getByRole("button", { name: "2 Add this gateway One-time" })
     .click();
   await expect(
-    page.getByText("Waiting for gateway provisioning..."),
+    page.getByText("Waiting for gateway provisioning"),
   ).toBeVisible();
   // Operational values remain under the Details tab.
   await page.getByRole("tab", { name: "Details" }).click();
@@ -596,7 +607,7 @@ test("provisions a gateway on an existing managed cluster", async ({
   await expect(gatewayEndpoint).toBeVisible();
   await expect(
     gatewayEndpoint.locator("xpath=ancestor::dt[1]/following-sibling::dd[1]"),
-  ).toHaveText("Not available");
+  ).toHaveText("Unknown");
   expect(requestBody).toEqual({
     name: "team-gateway",
     placement: {
@@ -645,7 +656,7 @@ test("reflows the gateway table without horizontal page overflow", async ({
   await page.goto("/gateways");
 
   await expect(
-    page.getByRole("heading", { level: 1, name: "OpenShell Gateways" }),
+    page.getByRole("heading", { level: 1, name: "OpenShell gateways" }),
   ).toBeVisible();
   const hasOverflow = await page.evaluate(
     () =>
@@ -655,7 +666,7 @@ test("reflows the gateway table without horizontal page overflow", async ({
   expect(hasOverflow).toBe(false);
 
   const gatewayRow = page
-    .getByRole("grid", { name: "OpenShell Gateways" })
+    .getByRole("grid", { name: "OpenShell gateways" })
     .getByRole("row")
     .filter({ hasText: "openshell-gateway-test" });
   const actionsButton = gatewayRow.getByRole("button", {
@@ -678,4 +689,29 @@ test("reflows the gateway table without horizontal page overflow", async ({
 
   const results = await new AxeBuilder({ page }).analyze();
   expect(results.violations).toEqual([]);
+});
+
+// Verifies: WEB-GLIS-33.03
+test("denies a Services deep link before inventory loads", async ({ page }) => {
+  const inventory: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/") && path.endsWith("/services"))
+      inventory.push(path);
+  });
+  await page.goto("/gateways/openshell-gateway-test?tab=services");
+  await expect(
+    page.getByRole("heading", {
+      name: "You don't have access to sandbox services",
+      level: 1,
+    }),
+  ).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Services" })).toHaveCount(0);
+  const results = await new AxeBuilder({ page }).analyze();
+  expect(results.violations).toEqual([]);
+  await page.getByRole("link", { name: "Back to gateway details" }).click();
+  await expect(
+    page.getByRole("tab", { name: "Details", selected: true }),
+  ).toBeVisible();
+  expect(inventory).toEqual([]);
 });

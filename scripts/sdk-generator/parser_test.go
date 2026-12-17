@@ -310,3 +310,35 @@ func TestParseSpecPreservesWritableCreateFieldsWithoutPostOperation(t *testing.T
 	}
 	t.Fatal("role resource is missing")
 }
+
+// The owners of a platform service account are a nested collection with a
+// POST but an unpaged list, so they are not a scoped resource; the owner
+// schema that the account references is emitted with the account.
+func TestParseSpecSkipsUnpagedScopedListsAndEmitsReferencedModels(t *testing.T) {
+	specPath := filepath.Join("..", "..", "components", "api-server", "openapi", "openapi.yaml")
+	spec, err := parseSpec(specPath, "/api/hypershell")
+	if err != nil {
+		t.Fatalf("parse spec: %v", err)
+	}
+	var account *Resource
+	for index := range spec.Resources {
+		switch spec.Resources[index].Name {
+		case "PlatformServiceAccountOwner":
+			t.Fatal("the unpaged owners collection must not be projected as a scoped resource")
+		case "PlatformServiceAccount":
+			account = &spec.Resources[index]
+		}
+	}
+	if account == nil {
+		t.Fatal("PlatformServiceAccount was not projected")
+	}
+	for _, model := range account.Models {
+		if model.Name == "PlatformServiceAccountOwner" {
+			return
+		}
+		if model.Name == "PlatformServiceAccount" {
+			t.Fatal("the resource model must not be repeated among its models")
+		}
+	}
+	t.Fatalf("models = %#v, want PlatformServiceAccountOwner", account.Models)
+}

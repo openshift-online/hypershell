@@ -257,6 +257,14 @@ continuously renewed while a quiet one expires.
 `make openshift-up` itself SHALL NOT stamp or refresh that timebox; local
 environments are not time-boxed by this spec.
 
+For an origin pull request whose `OPENSHELL_TAG` differs between the event base
+and its merge result, Tests / E2E / OpenShift SHALL run the live OpenShell
+upgrade test after successful regular E2E, while holding the same per-PR lock.
+The test SHALL use the event base commit, publish its report as an artifact,
+and clean up its fixtures before the existing teardown. A failed regular E2E
+SHALL skip the upgrade test. The automatic test SHALL NOT require retention or
+post an upgrade report comment on the pull request.
+
 The teardown that ends a non-retained cycle SHALL be the last step of
 Tests / E2E / OpenShift, after diagnostics, so the suite has a live target.
 It SHALL run on success, failure, and cancel of that job. The only skip is

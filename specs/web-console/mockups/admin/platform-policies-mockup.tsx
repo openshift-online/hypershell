@@ -1,11 +1,7 @@
 import { MockupShell } from "../shell/mockup-template";
 import { PlatformPoliciesPageSurface } from "./platform-policies";
 
-/*
- * Full-shell design-review wrapper. It lives apart from the page surface so
- * the surface stays shell-free for the Storybook parity gate
- * (skills/build/ui-build-gate).
- */
+/* Full-shell design-review wrapper around the page surface. */
 export function PlatformPoliciesMockup(
   props: Parameters<typeof PlatformPoliciesPageSurface>[0],
 ) {

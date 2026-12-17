@@ -607,23 +607,6 @@ endpoints and view SHALL remain open, matching the other planes.
 - WHEN the caller requests any `/api/e2e/*` endpoint
 - THEN the BFF SHALL deny the request through the same middleware as the other planes
 
-### Requirement: E2E-LOG-16 -- No Approved Mockup
-
-No approved mockup exists for the e2e test-run view. Per the repository no-mockup
-rule, the view SHALL be built against the UI standards and canonical shared
-components without inventing an approval block or a placeholder mockup, and the
-`ui-build-gate` mockup-to-production parity checks SHALL be skipped while all
-non-parity checks (PatternFly 6 usage, hexagonal boundary, accessibility,
-localization, tests) still run. If an approved mockup is later supplied, the parity
-path applies.
-
-#### Scenario: E2E-LOG-16.01 -- Built without a fabricated mockup
-
-- GIVEN no approved mockup for the e2e-run view
-- WHEN the view is built and verified
-- THEN no mockup or approval block SHALL be fabricated
-- AND the non-parity UI checks SHALL still be run
-
 ### Requirement: E2E-LOG-17 -- Tests and Fixtures
 
 The repository SHALL include tests that validate behavior without a live fleet,

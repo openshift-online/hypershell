@@ -1,5 +1,6 @@
-// cmd_connection.go is hand-authored. The generator owns cmd.go (basic get-by-ID);
-// this file extends Cmd with the --show-connection feature without touching cmd.go.
+// cmd_connection.go is hand-authored. cmd.go (basic get-by-ID, with the source
+// lines of CLI-EXT-07) is hand-maintained with the generated command's standard
+// output; this file extends Cmd with the --show-connection feature.
 package gateway
 
 import (
@@ -12,6 +13,7 @@ import (
 	"github.com/openshift-online/hypershell/components/cli/pkg/config"
 	"github.com/openshift-online/hypershell/components/cli/pkg/connection"
 	"github.com/openshift-online/hypershell/components/cli/pkg/gatewayconnect"
+	"github.com/openshift-online/hypershell/components/cli/pkg/saauth"
 	"github.com/openshift-online/hypershell/components/cli/pkg/urls"
 )
 
@@ -25,6 +27,11 @@ func init() {
 			return base(cmd, argv)
 		}
 		id := argv[0]
+		// A platform service account has no browser login (PLAT-PSA-17).
+		if _, active := saauth.Active(); active {
+			gatewayconnect.WriteServiceAccountInstructions(os.Stdout, id)
+			return nil
+		}
 
 		cfg, err := config.Load()
 		if err != nil {

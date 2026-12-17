@@ -30,11 +30,13 @@ type GatewayVisibilityFilter interface {
 
 var _ handlers.RestHandler = gatewayHandler{}
 
+// GatewayOwnerLookup resolves the created_by fields of gateways (PLAT-DATA-36).
 type GatewayOwnerLookup interface {
-	FindOwnerUsernamesByGatewayIDs(ctx context.Context, gatewayIDs []string) (map[string]string, error)
+	FindCreatorsByGatewayIDs(ctx context.Context, gatewayIDs []string) (map[string]rbac.GatewayCreator, error)
 }
 
 type gatewayHandler struct {
+	inventory         inventoryStore
 	gateway           GatewayService
 	generic           services.GenericService
 	ownerBinding      OwnerBindingCreator
@@ -70,15 +72,17 @@ func (h gatewayHandler) callerBindings(ctx context.Context) []rbac.BindingSummar
 	return bindings
 }
 
-func (h gatewayHandler) creatorUsername(ctx context.Context, gatewayID string) string {
+func (h gatewayHandler) creator(ctx context.Context, gatewayID string) rbac.GatewayCreator {
 	if h.ownerLookup == nil {
-		return ""
+		return rbac.GatewayCreator{}
 	}
-	owners, err := h.ownerLookup.FindOwnerUsernamesByGatewayIDs(ctx, []string{gatewayID})
+	creators, err := h.ownerLookup.FindCreatorsByGatewayIDs(ctx, []string{gatewayID})
 	if err != nil {
-		return ""
+		// created_by is display data; the response omits it rather than fail.
+		slog.WarnContext(ctx, "gateway creator lookup failed", "gateway_id", gatewayID, "error", err)
+		return rbac.GatewayCreator{}
 	}
-	return owners[gatewayID]
+	return creators[gatewayID]
 }
 
 // callerCanDelete reports whether the caller holding bindings may DELETE the
@@ -296,7 +300,7 @@ func (h gatewayHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 			// The creator just received a gateway:owner binding (or RBAC is off), so
 			// they can always delete and edit what they just created.
-			return PresentGateway(gatewayModel, h.creatorUsername(ctx, gatewayModel.ID), true, true), nil
+			return PresentGateway(gatewayModel, h.creator(ctx, gatewayModel.ID), true, true, true), nil
 		},
 		ErrorHandler: handlers.HandleError,
 	}
@@ -315,7 +319,8 @@ func (h gatewayHandler) Create(w http.ResponseWriter, r *http.Request) {
 // (SEC-RBAC-18); the service Replace funnel remains the authoritative backstop for the
 // gRPC and import paths.
 type gatewayPatchRequest struct {
-	Name *string `json:"name,omitempty"`
+	ServiceDiscoveryEnabled *bool   `json:"service_discovery_enabled,omitempty"`
+	Name                    *string `json:"name,omitempty"`
 	// TargetBundle is writable by platform:admin only (PLAT-DATA-33,
 	// SEC-RBAC-36).
 	TargetBundle *string `json:"target_bundle,omitempty"`
@@ -350,11 +355,6 @@ func (h gatewayHandler) Patch(w http.ResponseWriter, r *http.Request) {
 				return nil, err
 			}
 
-			// name is the only user-writable field on update (PLAT-DATA-23). Every other
-			// gateway field is platform-managed / control-plane-only and is not part of
-			// the REST PATCH contract (GatewayPatchRequest exposes only name); the service
-			// write funnel enforces the default-deny field policy as the authoritative
-			// backstop (SEC-RBAC-18).
 			bindings := h.callerBindings(ctx)
 			// The middleware lets platform:admin PATCH any gateway so it can set
 			// target_bundle (SEC-RBAC-36); every other change still needs a
@@ -364,6 +364,26 @@ func (h gatewayHandler) Patch(w http.ResponseWriter, r *http.Request) {
 			}
 			if patch.Name != nil {
 				found.Name = *patch.Name
+			}
+			if patch.ServiceDiscoveryEnabled != nil {
+				if !h.canManageServices(bindings, id) {
+					return nil, errors.Forbidden("service management requires gateway:owner or gateway:admin on this gateway")
+				}
+				if !serviceClusterEnabled(found.ClusterId) {
+					return nil, errors.Conflict("service exposure is unavailable on this cluster")
+				}
+				if !found.supportsServices() {
+					return nil, errors.Conflict("ineligible: service exposure needs workspace_mode managed; create a managed gateway to expose services")
+				}
+				// The change is desired state: accept it while the controller
+				// is offline and show it as pending (OSG-SVCX-02.04).
+				// Whether the setting changes is decided by the service under
+				// the gateway's advisory lock against the stored value, so
+				// concurrent PATCHes cannot skip an increment or an opt-out
+				// (OSG-SVCX-03, OSG-SVXT-04).
+				ctx = context.WithValue(ctx, serviceManagerKey{}, true)
+				enabled := *patch.ServiceDiscoveryEnabled
+				found.ServiceDiscoveryEnabled = &enabled
 			}
 			if patch.TargetBundle != nil {
 				if h.callerIsPlatformAdmin(ctx) {
@@ -381,7 +401,9 @@ func (h gatewayHandler) Patch(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return nil, err
 			}
-			return PresentGateway(gatewayModel, h.creatorUsername(ctx, gatewayModel.ID), h.callerCanDelete(bindings, gatewayModel.ID), h.callerCanEdit(bindings, gatewayModel.ID)), nil
+			converted := PresentGateway(gatewayModel, h.creator(ctx, gatewayModel.ID), h.callerCanDelete(bindings, gatewayModel.ID), h.callerCanEdit(bindings, gatewayModel.ID), h.canManageServices(bindings, gatewayModel.ID))
+			h.setServiceCount(ctx, gatewayModel, bindings, &converted)
+			return converted, nil
 		},
 		ErrorHandler: handlers.HandleError,
 	}
@@ -439,10 +461,12 @@ func (h gatewayHandler) List(w http.ResponseWriter, r *http.Request) {
 			onlyMine := r.URL.Query().Get("mine") == "true"
 
 			userID := rbac.GetUserIDFromContext(ctx)
-			// platform:admin and fleet:reader both see the whole fleet unfiltered
-			// (SEC-RBAC-07, SEC-RBAC-29); every other caller is scoped to its
-			// accessible gateways (SEC-RBAC-10).
-			hasFleetWideRead := rbac.HasPlatformAdminRole(ctx, userID) || rbac.HasFleetReaderRole(ctx, userID)
+			// platform:admin, fleet:reader, and dashboard:viewer see the whole
+			// fleet unfiltered (SEC-RBAC-07, SEC-RBAC-29, SEC-RBAC-37); every
+			// other caller is scoped to its accessible gateways (SEC-RBAC-10).
+			hasFleetWideRead := rbac.HasPlatformAdminRole(ctx, userID) ||
+				rbac.HasFleetReaderRole(ctx, userID) ||
+				rbac.HasDashboardViewerRole(ctx, userID)
 			scoped := userID != "" && h.visibilityFilter != nil && !hasFleetWideRead
 
 			// Check the caller's search on its own before any restriction is
@@ -566,15 +590,21 @@ func (h gatewayHandler) List(w http.ResponseWriter, r *http.Request) {
 			for i, gw := range gateways {
 				gatewayIDs[i] = gw.ID
 			}
-			ownerUsernames := map[string]string{}
+			creators := map[string]rbac.GatewayCreator{}
 			if h.ownerLookup != nil {
-				if owners, lookupErr := h.ownerLookup.FindOwnerUsernamesByGatewayIDs(ctx, gatewayIDs); lookupErr == nil {
-					ownerUsernames = owners
+				if found, lookupErr := h.ownerLookup.FindCreatorsByGatewayIDs(ctx, gatewayIDs); lookupErr == nil {
+					creators = found
+				} else {
+					slog.WarnContext(ctx, "gateway creator lookup failed", "gateway_count", len(gatewayIDs), "error", lookupErr)
 				}
 			}
 			bindings := h.callerBindings(ctx)
+			counts := h.inventory.serviceCounts(ctx, gateways, func(id string) bool { return h.canManageServices(bindings, id) })
 			for _, gateway := range gateways {
-				converted := PresentGateway(&gateway, ownerUsernames[gateway.ID], h.callerCanDelete(bindings, gateway.ID), h.callerCanEdit(bindings, gateway.ID))
+				converted := PresentGateway(&gateway, creators[gateway.ID], h.callerCanDelete(bindings, gateway.ID), h.callerCanEdit(bindings, gateway.ID), h.canManageServices(bindings, gateway.ID))
+				if count, ok := counts[gateway.ID]; ok {
+					converted.ExposedServiceCount = openapi.PtrInt32(count)
+				}
 				gatewayList.Items = append(gatewayList.Items, converted)
 			}
 			if listArgs.Fields != nil {
@@ -589,6 +619,16 @@ func (h gatewayHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 
 	handlers.HandleList(w, r, cfg)
+}
+
+// setServiceCount sets exposed_service_count on one Gateway representation
+// with the list computation in one query, and leaves it omitted when the
+// count is unknown or the caller cannot manage services (OSG-SVCX-16).
+func (h gatewayHandler) setServiceCount(ctx context.Context, gateway *Gateway, bindings []rbac.BindingSummary, out *openapi.Gateway) {
+	counts := h.inventory.serviceCounts(ctx, []Gateway{*gateway}, func(id string) bool { return h.canManageServices(bindings, id) })
+	if count, ok := counts[gateway.ID]; ok {
+		out.ExposedServiceCount = openapi.PtrInt32(count)
+	}
 }
 
 func visibilitySearchFilter(ids []string) string {
@@ -612,7 +652,9 @@ func (h gatewayHandler) Get(w http.ResponseWriter, r *http.Request) {
 			// Platform-admin view is captured by the framework audit trail on
 			// both REST and gRPC (SEC-AUD-01); no hand-written log line here.
 			bindings := h.callerBindings(ctx)
-			return PresentGateway(gateway, h.creatorUsername(ctx, gateway.ID), h.callerCanDelete(bindings, gateway.ID), h.callerCanEdit(bindings, gateway.ID)), nil
+			converted := PresentGateway(gateway, h.creator(ctx, gateway.ID), h.callerCanDelete(bindings, gateway.ID), h.callerCanEdit(bindings, gateway.ID), h.canManageServices(bindings, gateway.ID))
+			h.setServiceCount(ctx, gateway, bindings, &converted)
+			return converted, nil
 		},
 	}
 
@@ -650,4 +692,25 @@ func (h gatewayHandler) MetricsGateways(w http.ResponseWriter, r *http.Request) 
 	if err := json.NewEncoder(w).Encode(map[string]interface{}{"counts": counts}); err != nil {
 		slog.ErrorContext(r.Context(), "Failed to encode gateway metrics response", "error", err)
 	}
+}
+
+type serviceManagerKey struct{}
+
+// exposureChangedKey marks a PATCH that changes the stored exposure setting.
+type exposureChangedKey struct{}
+
+func (h gatewayHandler) canManageServices(bindings []rbac.BindingSummary, id string) bool {
+	if !h.enforceRBAC {
+		return true
+	}
+	for _, b := range bindings {
+		if serviceManagerBinding(b) && *b.GatewayID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func serviceManagerBinding(b rbac.BindingSummary) bool {
+	return b.Scope == "gateway" && (b.RoleName == "gateway:owner" || b.RoleName == "gateway:admin") && b.GatewayID != nil && *b.GatewayID != ""
 }

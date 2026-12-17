@@ -3,6 +3,7 @@ package reconciler
 import (
 	"context"
 	"fmt"
+	"sort"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"google.golang.org/grpc"
@@ -22,7 +23,9 @@ const importRepositoryMetadataKey = "x-hypershell-import-repository-id"
 // Repository-owned ext resources over the generated gRPC write path, attaching the
 // x-hypershell-import-repository-id ownership binding (#585) to every write so the
 // API server sets and enforces Repository ownership server-side (the client-side
-// repository_id is never trusted). It supports all eight importable Kinds:
+// repository_id is never trusted). It supports all nine importable Kinds. The
+// PlatformServiceAccount writes go through the PlatformServiceAccountWriter
+// methods (repository_psa_import.go); the other eight go through UpsertAll:
 // SandboxTemplate, ProviderSpec, ProviderBinding, SecretSource and Gateway (name
 // identity, create/update/delete), AgentRuntime (name identity,
 // create/update/delete), InferenceRoute (tuple identity, immutable, create/delete),
@@ -47,6 +50,7 @@ type grpcImportWriter struct {
 	agentRuntimes    pb.AgentRuntimeServiceClient
 	ciTrusts         pb.CITrustServiceClient
 	ciProviders      pb.CIProviderServiceClient
+	psas             pb.PlatformServiceAccountServiceClient
 	pageSize         int32
 }
 
@@ -63,6 +67,7 @@ func NewGRPCImportWriter(conn *grpc.ClientConn) ImportWriter {
 		agentRuntimes:    pb.NewAgentRuntimeServiceClient(conn),
 		ciTrusts:         pb.NewCITrustServiceClient(conn),
 		ciProviders:      pb.NewCIProviderServiceClient(conn),
+		psas:             pb.NewPlatformServiceAccountServiceClient(conn),
 		pageSize:         100,
 	}
 }
@@ -72,6 +77,44 @@ func NewGRPCImportWriter(conn *grpc.ClientConn) ImportWriter {
 // Repository's import.
 func withOwnership(ctx context.Context, repoID string) context.Context {
 	return metadata.AppendToOutgoingContext(ctx, importRepositoryMetadataKey, repoID)
+}
+
+// importCommitMetadataKey is the gRPC metadata header that carries the commit
+// an import create or update was read from, which the API server records as the
+// resource's source_commit_sha (data-model.spec.md PLAT-DATA-11, "Source
+// commit"; control-plane.spec.md CTRL-CORE-06, step 4). It MUST stay identical to
+// the API server constant of the same header.
+const importCommitMetadataKey = "x-hypershell-import-commit-sha"
+
+// importCommitKey is the context key of the commit the current import pass read.
+type importCommitKey struct{}
+
+// withImportCommit records on ctx the commit the import pass read: the verified
+// commit for the import_source verified_commit, or the head SHA of
+// default_branch for legacy. An empty sha records nothing.
+func withImportCommit(ctx context.Context, sha string) context.Context {
+	if sha == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, importCommitKey{}, sha)
+}
+
+// importCommitFrom returns the commit recorded by withImportCommit, or "".
+func importCommitFrom(ctx context.Context) string {
+	sha, _ := ctx.Value(importCommitKey{}).(string)
+	return sha
+}
+
+// withImportWrite is the context of an import create or update: the ownership
+// binding of withOwnership plus, when the pass recorded one, the commit
+// metadata. List, delete, and disable calls use withOwnership only: the API
+// server needs no commit for them (PLAT-DATA-11).
+func withImportWrite(ctx context.Context, repoID string) context.Context {
+	octx := withOwnership(ctx, repoID)
+	if sha := importCommitFrom(ctx); sha != "" {
+		octx = metadata.AppendToOutgoingContext(octx, importCommitMetadataKey, sha)
+	}
+	return octx
 }
 
 func (w *grpcImportWriter) ListOwned(ctx context.Context, repoID string, cache *citrustPassCache) ([]ResourceRef, error) {
@@ -284,22 +327,25 @@ func (w *grpcImportWriter) upsertSandboxTemplate(ctx context.Context, repoID str
 		}
 		if existing.GetImage() == image &&
 			stringPtrEqual(existing.NamePrefix, namePrefix) &&
-			stringPtrEqual(existing.Policy, policy) {
+			stringPtrEqual(existing.Policy, policy) &&
+			sourcePathUnchanged(existing.SourcePath, res) {
 			return nil
 		}
-		_, err := w.sandboxTemplates.UpdateSandboxTemplate(withOwnership(ctx, repoID), &pb.UpdateSandboxTemplateRequest{
+		_, err := w.sandboxTemplates.UpdateSandboxTemplate(withImportWrite(ctx, repoID), &pb.UpdateSandboxTemplateRequest{
 			Id:         existing.GetMetadata().GetId(),
 			Image:      &image,
 			NamePrefix: namePrefix,
 			Policy:     policy,
+			SourcePath: sourcePathOf(res),
 		})
 		return err
 	}
-	_, err = w.sandboxTemplates.CreateSandboxTemplate(withOwnership(ctx, repoID), &pb.CreateSandboxTemplateRequest{
+	_, err = w.sandboxTemplates.CreateSandboxTemplate(withImportWrite(ctx, repoID), &pb.CreateSandboxTemplateRequest{
 		Name:       res.Name,
 		Image:      image,
 		NamePrefix: namePrefix,
 		Policy:     policy,
+		SourcePath: sourcePathOf(res),
 	})
 	return err
 }
@@ -340,21 +386,24 @@ func (w *grpcImportWriter) upsertProviderSpec(ctx context.Context, repoID string
 		}
 		// category is immutable (no field on UpdateProviderSpecRequest); only
 		// capability and profile can change.
-		if stringPtrEqual(existing.Capability, capability) && stringPtrEqual(existing.Profile, profile) {
+		if stringPtrEqual(existing.Capability, capability) && stringPtrEqual(existing.Profile, profile) &&
+			sourcePathUnchanged(existing.SourcePath, res) {
 			return nil
 		}
-		_, err := w.providerSpecs.UpdateProviderSpec(withOwnership(ctx, repoID), &pb.UpdateProviderSpecRequest{
+		_, err := w.providerSpecs.UpdateProviderSpec(withImportWrite(ctx, repoID), &pb.UpdateProviderSpecRequest{
 			Id:         existing.GetMetadata().GetId(),
 			Capability: capability,
 			Profile:    profile,
+			SourcePath: sourcePathOf(res),
 		})
 		return err
 	}
-	_, err = w.providerSpecs.CreateProviderSpec(withOwnership(ctx, repoID), &pb.CreateProviderSpecRequest{
+	_, err = w.providerSpecs.CreateProviderSpec(withImportWrite(ctx, repoID), &pb.CreateProviderSpecRequest{
 		Name:       res.Name,
 		Category:   category,
 		Capability: capability,
 		Profile:    profile,
+		SourcePath: sourcePathOf(res),
 	})
 	return err
 }
@@ -396,22 +445,25 @@ func (w *grpcImportWriter) upsertProviderBinding(ctx context.Context, repoID str
 		}
 		// workspace_id and provider_spec_id are immutable (not on the update
 		// request); only secret_source_id and refresh_strategy can change.
-		if stringPtrEqual(existing.SecretSourceId, secretSourceID) && stringPtrEqual(existing.RefreshStrategy, refreshStrategy) {
+		if stringPtrEqual(existing.SecretSourceId, secretSourceID) && stringPtrEqual(existing.RefreshStrategy, refreshStrategy) &&
+			sourcePathUnchanged(existing.SourcePath, res) {
 			return nil
 		}
-		_, err := w.providerBindings.UpdateProviderBinding(withOwnership(ctx, repoID), &pb.UpdateProviderBindingRequest{
+		_, err := w.providerBindings.UpdateProviderBinding(withImportWrite(ctx, repoID), &pb.UpdateProviderBindingRequest{
 			Id:              existing.GetMetadata().GetId(),
 			SecretSourceId:  secretSourceID,
 			RefreshStrategy: refreshStrategy,
+			SourcePath:      sourcePathOf(res),
 		})
 		return err
 	}
-	_, err = w.providerBindings.CreateProviderBinding(withOwnership(ctx, repoID), &pb.CreateProviderBindingRequest{
+	_, err = w.providerBindings.CreateProviderBinding(withImportWrite(ctx, repoID), &pb.CreateProviderBindingRequest{
 		Name:            res.Name,
 		WorkspaceId:     workspaceID,
 		ProviderSpecId:  providerSpecID,
 		SecretSourceId:  secretSourceID,
 		RefreshStrategy: refreshStrategy,
+		SourcePath:      sourcePathOf(res),
 	})
 	return err
 }
@@ -454,25 +506,28 @@ func (w *grpcImportWriter) upsertSecretSource(ctx context.Context, repoID string
 		if existing.GetPurpose() == purpose &&
 			existing.GetBackend() == backend &&
 			existing.GetPath() == pathValue &&
-			stringPtrEqual(existing.KeyMappings, keyMappings) {
+			stringPtrEqual(existing.KeyMappings, keyMappings) &&
+			sourcePathUnchanged(existing.SourcePath, res) {
 			return nil
 		}
-		_, err := w.secretSources.UpdateSecretSource(withOwnership(ctx, repoID), &pb.UpdateSecretSourceRequest{
+		_, err := w.secretSources.UpdateSecretSource(withImportWrite(ctx, repoID), &pb.UpdateSecretSourceRequest{
 			Id:          existing.GetMetadata().GetId(),
 			Purpose:     &purpose,
 			Backend:     &backend,
 			Path:        &pathValue,
 			KeyMappings: keyMappings,
+			SourcePath:  sourcePathOf(res),
 		})
 		return err
 	}
-	_, err = w.secretSources.CreateSecretSource(withOwnership(ctx, repoID), &pb.CreateSecretSourceRequest{
+	_, err = w.secretSources.CreateSecretSource(withImportWrite(ctx, repoID), &pb.CreateSecretSourceRequest{
 		Name:           res.Name,
 		AgentRuntimeId: specString(res.Spec, "agent_runtime_id"),
 		Purpose:        purpose,
 		Backend:        backend,
 		Path:           pathValue,
 		KeyMappings:    keyMappings,
+		SourcePath:     sourcePathOf(res),
 	})
 	return err
 }
@@ -501,7 +556,11 @@ func (w *grpcImportWriter) ownedInferenceRoutes(ctx context.Context, repoID stri
 // upsertInferenceRoute creates the route when its (workspace_id,
 // provider_binding_id, model) tuple is not already owned. InferenceRoute is
 // immutable (no Update RPC): a field change is a new tuple, realized as a create
-// here plus a prune of the old tuple by the reconciler.
+// here plus a prune of the old tuple by the reconciler. The create carries the
+// source path (data-model.spec.md PLAT-DATA-11, "Source path"). A route whose
+// tuple is unchanged keeps the source path of its create: with no Update RPC, a
+// path-only change would need a delete and a create of a live route, which
+// would interrupt its traffic and change its ID, so the import makes no write.
 func (w *grpcImportWriter) upsertInferenceRoute(ctx context.Context, repoID string, res RenderedResource) error {
 	owned, err := w.ownedInferenceRoutes(ctx, repoID)
 	if err != nil {
@@ -517,10 +576,11 @@ func (w *grpcImportWriter) upsertInferenceRoute(ctx context.Context, repoID stri
 			return nil
 		}
 	}
-	_, err = w.inferenceRoutes.CreateInferenceRoute(withOwnership(ctx, repoID), &pb.CreateInferenceRouteRequest{
+	_, err = w.inferenceRoutes.CreateInferenceRoute(withImportWrite(ctx, repoID), &pb.CreateInferenceRouteRequest{
 		WorkspaceId:       workspaceID,
 		ProviderBindingId: providerBindingID,
 		Model:             model,
+		SourcePath:        sourcePathOf(res),
 	})
 	return err
 }
@@ -600,9 +660,18 @@ func (w *grpcImportWriter) upsertGateway(ctx context.Context, repoID string, res
 		}
 		// The gateway is already imported. An import's writable surface is name + placement
 		// (create-only); name is the match key here and placement cannot be mutated after
-		// create, so there is nothing an import may update (PLAT-DATA-23). The platform
-		// fields the control plane owns are left untouched. The re-import is a no-op.
-		return nil
+		// create, so there is no field an import may update (PLAT-DATA-23). The platform
+		// fields the control plane owns are left untouched. The only update is of the
+		// source path, when the declaring file moved (PLAT-DATA-11, "Source path"); it
+		// carries no other field. Otherwise the re-import is a no-op.
+		if sourcePathUnchanged(existing.SourcePath, res) {
+			return nil
+		}
+		_, err := w.gateways.UpdateGateway(withImportWrite(ctx, repoID), &pb.UpdateGatewayRequest{
+			Id:         existing.GetMetadata().GetId(),
+			SourcePath: sourcePathOf(res),
+		})
+		return err
 	}
 	// On create, supply the user-writable allowlist only: name and exactly one of
 	// cluster_id (pinned) or placement (late-bound), matching the api-server's
@@ -610,10 +679,11 @@ func (w *grpcImportWriter) upsertGateway(ctx context.Context, repoID string, res
 	// sent; the control plane authors those itself (PLAT-DATA-23, CTRL-CORE-15). The
 	// API server rejects an import pin by cluster_id (SEC-RBAC-34.04); its error is
 	// returned as the import failure for this resource.
-	_, err = w.gateways.CreateGateway(withOwnership(ctx, repoID), &pb.CreateGatewayRequest{
-		Name:      res.Name,
-		ClusterId: clusterID,
-		Placement: placement,
+	_, err = w.gateways.CreateGateway(withImportWrite(ctx, repoID), &pb.CreateGatewayRequest{
+		Name:       res.Name,
+		ClusterId:  clusterID,
+		Placement:  placement,
+		SourcePath: sourcePathOf(res),
 	})
 	return err
 }
@@ -695,10 +765,11 @@ func (w *grpcImportWriter) upsertAgentRuntime(ctx context.Context, repoID string
 			stringPtrEqual(existing.CoordinatorImage, coordinatorImage) &&
 			stringPtrEqual(existing.ConcurrencyPolicy, concurrencyPolicy) &&
 			int32PtrEqual(existing.LoginRefreshSeconds, loginRefreshSeconds) &&
-			stringPtrEqual(existing.Parameters, parameters) {
+			stringPtrEqual(existing.Parameters, parameters) &&
+			sourcePathUnchanged(existing.SourcePath, res) {
 			return nil
 		}
-		_, err := w.agentRuntimes.UpdateAgentRuntime(withOwnership(ctx, repoID), &pb.UpdateAgentRuntimeRequest{
+		_, err := w.agentRuntimes.UpdateAgentRuntime(withImportWrite(ctx, repoID), &pb.UpdateAgentRuntimeRequest{
 			Id:                  existing.GetMetadata().GetId(),
 			GatewayId:           &gatewayID,
 			SandboxTemplateId:   &sandboxTemplateID,
@@ -710,10 +781,11 @@ func (w *grpcImportWriter) upsertAgentRuntime(ctx context.Context, repoID string
 			ConcurrencyPolicy:   concurrencyPolicy,
 			LoginRefreshSeconds: loginRefreshSeconds,
 			Parameters:          parameters,
+			SourcePath:          sourcePathOf(res),
 		})
 		return err
 	}
-	_, err = w.agentRuntimes.CreateAgentRuntime(withOwnership(ctx, repoID), &pb.CreateAgentRuntimeRequest{
+	_, err = w.agentRuntimes.CreateAgentRuntime(withImportWrite(ctx, repoID), &pb.CreateAgentRuntimeRequest{
 		Name:                res.Name,
 		GatewayId:           gatewayID,
 		SandboxTemplateId:   sandboxTemplateID,
@@ -725,6 +797,7 @@ func (w *grpcImportWriter) upsertAgentRuntime(ctx context.Context, repoID string
 		ConcurrencyPolicy:   concurrencyPolicy,
 		LoginRefreshSeconds: loginRefreshSeconds,
 		Parameters:          parameters,
+		SourcePath:          sourcePathOf(res),
 	})
 	return err
 }
@@ -887,6 +960,11 @@ func (w *grpcImportWriter) upsertCITrust(ctx context.Context, repoID string, res
 	subjectRef := specStringPtr(subject, "ref")
 	subjectEnvironment := specStringPtr(subject, "environment")
 	subjectRefProtected := specBoolPtr(subject, "ref_protected")
+	subjectWorkflowRef := specStringPtr(subject, "workflow_ref")
+	subjectEvents, err := specSubjectEvents(subject)
+	if err != nil {
+		return fmt.Errorf("CI trust %s: %w", res.Name, err)
+	}
 
 	// Resolve the immutable foreign keys by name up front. They are needed both to
 	// create a trust and to detect a changed FK on an existing one (FINDING 2). A name
@@ -922,10 +1000,16 @@ func (w *grpcImportWriter) upsertCITrust(ctx context.Context, repoID string, res
 			stringPtrEqual(existing.SubjectProjectPath, subjectProjectPath) &&
 			stringPtrEqual(existing.SubjectRef, subjectRef) &&
 			stringPtrEqual(existing.SubjectEnvironment, subjectEnvironment) &&
-			boolPtrEqual(existing.SubjectRefProtected, subjectRefProtected) {
+			stringPtrEqual(existing.SubjectWorkflowRef, subjectWorkflowRef) &&
+			boolPtrEqual(existing.SubjectRefProtected, subjectRefProtected) &&
+			subjectEventsEqual(existing.GetSubjectEvents(), subjectEvents) &&
+			sourcePathUnchanged(existing.SourcePath, res) {
 			return nil
 		}
-		_, err := w.ciTrusts.UpdateCITrust(withOwnership(ctx, repoID), &pb.UpdateCITrustRequest{
+		// The import update replaces the whole subject (PLAT-CITR-10). The event list
+		// is a field with presence, so an unset field keeps the stored list; a manifest
+		// that omits events clears it explicitly.
+		_, err := w.ciTrusts.UpdateCITrust(withImportWrite(ctx, repoID), &pb.UpdateCITrustRequest{
 			Id:                  existing.GetMetadata().GetId(),
 			Role:                &role,
 			SubjectRepository:   subjectRepository,
@@ -933,6 +1017,10 @@ func (w *grpcImportWriter) upsertCITrust(ctx context.Context, repoID string, res
 			SubjectRef:          subjectRef,
 			SubjectEnvironment:  subjectEnvironment,
 			SubjectRefProtected: subjectRefProtected,
+			SubjectWorkflowRef:  subjectWorkflowRef,
+			SubjectEvents:       subjectEvents,
+			ClearSubjectEvents:  subjectEvents == nil,
+			SourcePath:          sourcePathOf(res),
 		})
 		return err
 	}
@@ -947,7 +1035,7 @@ func (w *grpcImportWriter) upsertCITrust(ctx context.Context, repoID string, res
 		}
 	}
 	name := res.Name
-	_, err = w.ciTrusts.CreateCITrust(withOwnership(ctx, repoID), &pb.CreateCITrustRequest{
+	_, err = w.ciTrusts.CreateCITrust(withImportWrite(ctx, repoID), &pb.CreateCITrustRequest{
 		Name:                &name,
 		CiProviderId:        ciProviderID,
 		GatewayId:           gatewayID,
@@ -957,8 +1045,58 @@ func (w *grpcImportWriter) upsertCITrust(ctx context.Context, repoID string, res
 		SubjectRef:          subjectRef,
 		SubjectEnvironment:  subjectEnvironment,
 		SubjectRefProtected: subjectRefProtected,
+		SubjectWorkflowRef:  subjectWorkflowRef,
+		SubjectEvents:       subjectEvents,
+		SourcePath:          sourcePathOf(res),
 	})
 	return err
+}
+
+// specSubjectEvents reads the optional GitHub event list `events` of a subject
+// (PLAT-DATA-25). It returns nil when the key is absent, so an absent key and an
+// empty list stay different values: the API server refuses an empty list. A value
+// that is not a list of strings is an error, never silently dropped.
+func specSubjectEvents(subject map[string]interface{}) (*pb.CISubjectEvents, error) {
+	raw, ok := subject["events"]
+	if !ok || raw == nil {
+		return nil, nil
+	}
+	items, ok := raw.([]interface{})
+	if !ok {
+		return nil, fmt.Errorf("subject.events must be a list of event names")
+	}
+	names := make([]string, 0, len(items))
+	for i, it := range items {
+		name, ok := it.(string)
+		if !ok {
+			return nil, fmt.Errorf("subject.events[%d] must be a string", i)
+		}
+		names = append(names, name)
+	}
+	return &pb.CISubjectEvents{Names: names}, nil
+}
+
+// subjectEventsEqual compares two optional event lists as the API server stores
+// them: unset equals only unset, and two set lists are equal when they hold the
+// same names in any order (the server stores them sorted), so re-importing the
+// same set in another order makes no write.
+func subjectEventsEqual(a, b *pb.CISubjectEvents) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	x := append([]string(nil), a.GetNames()...)
+	y := append([]string(nil), b.GetNames()...)
+	if len(x) != len(y) {
+		return false
+	}
+	sort.Strings(x)
+	sort.Strings(y)
+	for i := range x {
+		if x[i] != y[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // specStringPtr reads an optional string field, returning nil when absent or
@@ -969,6 +1107,24 @@ func specStringPtr(spec map[string]interface{}, key string) *string {
 		return nil
 	}
 	return &v
+}
+
+// sourcePathOf returns the source_path that an import create or update of res
+// sends. It is always set, also when it is empty, so that an update clears the
+// path of a resource that no file of the repository declares any more
+// (data-model.spec.md, PLAT-DATA-11, "Source path").
+func sourcePathOf(res RenderedResource) *string {
+	sp := res.SourcePath
+	return &sp
+}
+
+// sourcePathUnchanged reports whether the stored source_path of a resource is
+// the computed source path of res, with an unset stored path equal to an empty
+// one, so that the import updates a resource whose declaring file moved, also
+// when its content did not change, and makes no write otherwise
+// (data-model.spec.md, PLAT-DATA-11, "Source path"; CTRL-CORE-06 step 4).
+func sourcePathUnchanged(stored *string, res RenderedResource) bool {
+	return stringPtrEqual(stored, &res.SourcePath)
 }
 
 // stringPtrEqual compares two optional strings treating nil and empty as equal,

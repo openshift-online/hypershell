@@ -1,4 +1,7 @@
-import { GatewayOperationError } from "@openshift-online/hypershell-gateway-management-ui";
+import {
+  gatewayListSearchMaxLength,
+  GatewayOperationError,
+} from "@openshift-online/hypershell-gateway-management-ui";
 import {
   SDKAPIError,
   type Gateway,
@@ -62,15 +65,20 @@ function gateway(overrides: Partial<Gateway> = {}): Gateway {
   return {
     active_sandbox_count: 0,
     can_delete: false,
+    can_manage_services: false,
+    service_discovery_enabled: true,
     can_edit: false,
     cluster_id: "",
     console_address: "",
     created_at: null,
     created_by: "",
+    created_by_service_account_id: "",
     credential_driver: "",
     dedicated_route: false,
     deployed_bundle: "",
+    exposed_service_count: 0,
     external_dns: "gateway.example.com",
+    gateway_service_routing: null,
     gateway_version: "",
     generation: 1,
     href: "/api/hypershell/v1/gateways/gateway-1",
@@ -80,6 +88,7 @@ function gateway(overrides: Partial<Gateway> = {}): Gateway {
     name: "Team gateway",
     namespace: "openshell",
     observed_generation: 1,
+    observed_service_exposure_generation: 0,
     oidc: "",
     phase: "",
     provisioning_conditions: [],
@@ -87,7 +96,16 @@ function gateway(overrides: Partial<Gateway> = {}): Gateway {
     route: "",
     route_address: "",
     server_dns_names: [],
+    service_exposure_generation: 0,
+    service_exposure_reason: "",
+    service_exposure_state: "enabling",
+    service_routing_cutover_phase: "requested",
+    service_routing_cutover_reason: "",
+    service_routing_cutover_requested_at: "",
+    service_routing_cutover_requested_by: "",
     service_type: "",
+    source_commit_sha: null,
+    source_path: null,
     status: "Ready",
     supervisor_image: "",
     target_bundle: "",
@@ -107,6 +125,7 @@ function gatewayList(
     items,
     kind: "GatewayList",
     page,
+    // eslint-disable-next-line no-restricted-syntax -- UIS-PERF-02: a fake API response page, not a request; the request size is the declared constant.
     size: items.length,
     total,
   };
@@ -144,6 +163,7 @@ function managedClusterList(
     items,
     kind: "ManagedClusterList",
     page: 1,
+    // eslint-disable-next-line no-restricted-syntax -- UIS-PERF-02: a fake API response page, not a request; the request size is the declared constant.
     size: items.length,
     total,
   };
@@ -422,12 +442,60 @@ describe("gateway API operations adapter", () => {
       {
         orderBy: "id asc",
         page: 1,
+        // eslint-disable-next-line no-restricted-syntax -- UIS-PERF-02: test expectation for one batch of 20 ids, below the declared batch size of 25.
         search: `id in (${clusterIds.map((id) => `'${id}'`).join(", ")})`,
-        size: 20,
+        size: 25,
       },
       { signal: undefined },
     );
     expect(managedClusterApi.get).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-UDOC-07.02, UIS-PERF-02.03
+  it("splits 101 distinct cluster ids into 5 declared batches of at most 25", async () => {
+    const distinct = Array.from(
+      { length: 101 },
+      (_, index) => `cluster-${String(index).padStart(3, "0")}`,
+    );
+    managedClusterApi.list.mockImplementation(
+      (request: { search?: string }) => {
+        const ids = [...(request.search ?? "").matchAll(/'([^']+)'/gu)].map(
+          (match) => match[1] ?? "",
+        );
+        return Promise.resolve(
+          managedClusterList(ids.map((id) => managedCluster({ id }))),
+        );
+      },
+    );
+
+    await expect(
+      controlPlane.getGatewayPlacements(
+        [...distinct, "cluster-000", "cluster-050", "cluster-100"],
+        context,
+      ),
+    ).resolves.toHaveLength(101);
+
+    expect(managedClusterApi.list).toHaveBeenCalledTimes(5);
+    const requested: string[] = [];
+    for (const [request] of managedClusterApi.list.mock.calls as [
+      { search: string; size: number },
+    ][]) {
+      const ids = [...request.search.matchAll(/'([^']+)'/gu)].map(
+        (match) => match[1] ?? "",
+      );
+      expect(ids.length).toBeLessThanOrEqual(25);
+      expect(request.size).toBe(25);
+      const url = `/api/hypershell/v1/managed_clusters?${new URLSearchParams({
+        orderBy: "id asc",
+        page: "1",
+        search: request.search,
+        size: String(request.size),
+      }).toString()}`;
+      expect(url.length).toBeLessThan(2048);
+      requested.push(...ids);
+    }
+    expect(requested).toHaveLength(101);
+    expect(new Set(requested).size).toBe(101);
   });
 
   it("rejects an inconsistent cluster batch response", async () => {
@@ -605,6 +673,40 @@ describe("gateway API operations adapter", () => {
     );
   });
 
+  // Verifies: WEB-GLIS-06.04, UIS-PERF-02
+  it.each(["a", "_", "'", "\\", "é", "界", "😀"])(
+    "keeps a maximum-length %s gateway search URL shorter than 2 KiB",
+    async (character) => {
+      const page = 999999999;
+      // The adapter rejects a response for a different page, so echo it.
+      gatewayApi.list.mockResolvedValue(gatewayList([], 0, page));
+      const search = character.repeat(
+        Math.floor(gatewayListSearchMaxLength / character.length),
+      );
+
+      await controlPlane.listGateways(
+        {
+          ...listRequest,
+          onlyMine: true,
+          page,
+          search,
+          searchCreatedBy: true,
+          size: 100,
+          sortField: "activeSandboxes",
+        },
+        context,
+      );
+
+      const [[request]] = gatewayApi.list.mock.calls as [
+        [Record<string, boolean | number | string>],
+      ];
+      const url = `/api/hypershell/v1/gateways?${new URLSearchParams(
+        Object.entries(request).map(([key, value]) => [key, String(value)]),
+      ).toString()}`;
+      expect(url.length).toBeLessThan(2048);
+    },
+  );
+
   it("sorts gateway creators by the API created-by field", async () => {
     gatewayApi.list.mockResolvedValue(gatewayList([], 0, 1));
 
@@ -765,6 +867,30 @@ describe("gateway API operations adapter", () => {
       { signal: undefined },
     );
   });
+
+  // Verifies: WEB-GLIS-02.11
+  it.each(["asc", "desc"] as const)(
+    "sorts Created %s on the server by the full creation timestamp",
+    async (sortDirection) => {
+      gatewayApi.list.mockResolvedValue(gatewayList([], 0, 1));
+
+      await controlPlane.listGateways(
+        {
+          ...listRequest,
+          page: 1,
+          search: "",
+          sortDirection,
+          sortField: "created",
+        },
+        context,
+      );
+
+      expect(gatewayApi.list).toHaveBeenCalledWith(
+        { orderBy: `created_at ${sortDirection}`, page: 1, size: 20 },
+        { signal: undefined },
+      );
+    },
+  );
 
   it("sorts gateways by the API creation timestamp", async () => {
     gatewayApi.list.mockResolvedValue(gatewayList([], 0, 1));
@@ -940,36 +1066,46 @@ describe("gateway API operations adapter", () => {
     expect((failure as Error).message).not.toContain("raw provider detail");
   });
 
-  it("preserves the user-facing workspace bootstrap failure detail", async () => {
-    const detail =
-      "HyperShell could not connect to the OpenShell gateway to add a default workspace member.";
-    serviceAccountApi.create.mockRejectedValue(
-      new SDKAPIError({
-        code: "default_workspace_bootstrap_failed",
-        href: "",
-        id: "",
-        kind: "Error",
-        operation_id: "operation-1",
-        reason: detail,
-        status_code: 503,
-      }),
+  // Verifies: WEB-GLIS-18.08
+  it("maps the default-workspace membership state of service accounts", async () => {
+    serviceAccountApi.list.mockResolvedValue(
+      serviceAccountList([
+        serviceAccount({ default_workspace: { status: "pending" } }),
+        serviceAccount({ default_workspace: { status: "ready" } }),
+        serviceAccount({
+          default_workspace: {
+            message: " OpenShell is not reachable. ",
+            reason: "openshell_unavailable",
+            status: "failed",
+          },
+        }),
+        serviceAccount(),
+      ]),
     );
 
-    await expect(
-      controlPlane.createOpenShellGatewayServiceAccount(
-        "gateway-1",
-        {
-          expiresAt: "2026-11-19T12:00:00Z",
-          name: "deploy-bot",
-          role: "openshell-user",
-        },
-        context,
-      ),
-    ).rejects.toMatchObject({
-      code: "default-workspace-bootstrap-failed",
-      detail,
-      kind: "unavailable",
-    });
+    const page = await controlPlane.listOpenShellGatewayServiceAccounts(
+      "gateway-1",
+      {
+        order: "desc",
+        page: 1,
+        search: "",
+        size: 20,
+        sort: "created_at",
+      },
+      context,
+    );
+
+    expect(page.items.map((item) => item.defaultWorkspace)).toEqual([
+      { status: "pending" },
+      { status: "ready" },
+      {
+        message: "OpenShell is not reachable.",
+        reason: "openshell_unavailable",
+        status: "failed",
+      },
+      undefined,
+    ]);
+    expect(page.items[3]).not.toHaveProperty("defaultWorkspace");
   });
 
   it("maps the gateway access list to a domain page with joined fields", async () => {
@@ -1259,5 +1395,722 @@ describe("gateway effective policies adapter", () => {
 
   it("omits effective policies without a policy transport", () => {
     expect("getGatewayEffectivePolicies" in controlPlane).toBe(false);
+  });
+});
+
+describe("gateway access platform service account adapter", () => {
+  function sdkError(statusCode: number, code = "error") {
+    return new SDKAPIError({
+      code,
+      href: "",
+      id: "",
+      kind: "Error",
+      operation_id: "op-psa",
+      reason: "refused",
+      status_code: statusCode,
+    });
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  // Verifies: WEB-ACC-02.02, WEB-ACC-03.02
+  it("maps account rows and sends the subject type filter", async () => {
+    gatewayAccessApi.list.mockResolvedValue({
+      capabilities: { can_manage_access: true, can_manage_owners: true },
+      items: [
+        {
+          can_view_service_account: false,
+          client_id: "hs-psa-35GtY7",
+          granted_at: "2026-11-04T10:20:00Z",
+          name: "fleet-bot",
+          role: "admin",
+          role_binding_id: "rb-psa",
+          service_account_id: "35GtY7",
+          user_id: "u-psa",
+          username: "service-account-hs-psa-35GtY7",
+          workspaces: [],
+        },
+        {
+          can_view_service_account: true,
+          granted_at: "2026-10-01T00:00:00Z",
+          name: "Ann Owner",
+          role: "owner",
+          role_binding_id: "rb-1",
+          user_id: "u-1",
+          username: "ann",
+          workspaces: [],
+        },
+      ],
+      page: 1,
+      size: 20,
+      total: 2,
+      workspace_visibility: { status: "available" },
+      workspaces: [],
+    });
+
+    const page = await controlPlane.listGatewayAccess(
+      "gateway-1",
+      {
+        order: "desc",
+        page: 1,
+        search: "hs-psa-35GtY7",
+        size: 20,
+        sort: "granted_at",
+        type: "service_account",
+      },
+      context,
+    );
+
+    expect(gatewayAccessApi.list).toHaveBeenCalledWith(
+      "gateway-1",
+      {
+        order: "desc",
+        page: 1,
+        search: "hs-psa-35GtY7",
+        size: 20,
+        sort: "granted_at",
+        type: "service_account",
+      },
+      { signal: undefined },
+    );
+    expect(page.items[0]).toMatchObject({
+      canViewServiceAccount: false,
+      clientId: "hs-psa-35GtY7",
+      name: "fleet-bot",
+      serviceAccountId: "35GtY7",
+    });
+    // People rows carry no account fields, even if the server sent one.
+    expect(page.items[1]).not.toHaveProperty("serviceAccountId");
+    expect(page.items[1]).not.toHaveProperty("canViewServiceAccount");
+  });
+
+  // Verifies: WEB-ACC-05.08
+  it("maps the default-workspace membership state of user rows", async () => {
+    const row = {
+      granted_at: "2026-12-01T09:00:00Z",
+      name: "Dana Scully",
+      role: "user" as const,
+      user_id: "u-dana",
+      username: "dana",
+      workspaces: [],
+    };
+    gatewayAccessApi.list.mockResolvedValue({
+      capabilities: { can_manage_access: true, can_manage_owners: true },
+      items: [
+        {
+          ...row,
+          default_workspace: { status: "pending" },
+          role_binding_id: "rb-pending",
+        },
+        {
+          ...row,
+          default_workspace: { status: "ready" },
+          role_binding_id: "rb-ready",
+        },
+        {
+          ...row,
+          default_workspace: {
+            message: " The gateway refused the member. ",
+            reason: "default_workspace_bootstrap_failed",
+            status: "failed",
+          },
+          role_binding_id: "rb-failed",
+        },
+        {
+          ...row,
+          default_workspace: { message: " ", status: "failed" },
+          role_binding_id: "rb-failed-bare",
+        },
+        {
+          ...row,
+          // A status this console does not know is never shown as ready.
+          default_workspace: { status: "retrying" as "pending" },
+          role_binding_id: "rb-unknown",
+        },
+        { ...row, role_binding_id: "rb-untracked" },
+      ],
+      page: 1,
+      size: 20,
+      total: 6,
+      workspace_visibility: { status: "available" },
+      workspaces: [],
+    });
+
+    const page = await controlPlane.listGatewayAccess(
+      "gateway-1",
+      {
+        order: "desc",
+        page: 1,
+        search: "dana",
+        size: 20,
+        sort: "granted_at",
+      },
+      context,
+    );
+
+    expect(page.items.map((item) => item.defaultWorkspace)).toEqual([
+      { status: "pending" },
+      { status: "ready" },
+      {
+        message: "The gateway refused the member.",
+        reason: "default_workspace_bootstrap_failed",
+        status: "failed",
+      },
+      { status: "failed" },
+      undefined,
+      undefined,
+    ]);
+    expect(page.items[5]).not.toHaveProperty("defaultWorkspace");
+  });
+
+  // Verifies: WEB-ACC-13.01
+  it("grants a platform service account by ID without a username", async () => {
+    gatewayAccessApi.create.mockResolvedValue({
+      granted_at: "2026-12-08T00:00:00Z",
+      name: "ml-training-scheduler",
+      role: "user",
+      role_binding_id: "rb-psa",
+      service_account_id: "psa-8Tr5",
+      user_id: "u-psa",
+      username: "service-account-hs-psa-8Tr5",
+      workspaces: ["default"],
+    });
+
+    const record = await controlPlane.grantGatewayAccess(
+      "gateway-1",
+      {
+        role: "user",
+        serviceAccountId: "psa-8Tr5",
+        skipDefaultWorkspaceBootstrap: false,
+      },
+      context,
+    );
+
+    expect(gatewayAccessApi.create).toHaveBeenCalledWith(
+      "gateway-1",
+      {
+        role: "user",
+        service_account_id: "psa-8Tr5",
+        skip_default_workspace_bootstrap: false,
+      },
+      { signal: undefined },
+    );
+    expect(record.serviceAccountId).toBe("psa-8Tr5");
+  });
+
+  // Verifies: WEB-ACC-13.02
+  it("maps a 409 account grant refusal to a conflict", async () => {
+    gatewayAccessApi.create.mockRejectedValue(sdkError(409, "conflict"));
+
+    await expect(
+      controlPlane.grantGatewayAccess(
+        "gateway-1",
+        { role: "admin", serviceAccountId: "psa-1" },
+        context,
+      ),
+    ).rejects.toMatchObject({ kind: "conflict" });
+  });
+
+  // Verifies: WEB-ACC-12.01
+  it("lists the caller's accounts as one bounded page sorted by name", async () => {
+    const request = vi.fn(() =>
+      Promise.resolve({
+        items: [
+          {
+            client_id: "hs-psa-Rp1",
+            id: "Rp1",
+            name: "release-pipeline",
+            status: "ready",
+            subject: "sub-1",
+          },
+          {
+            client_id: "hs-psa-Pc2",
+            disabled_at: "2026-12-01T00:00:00Z",
+            id: "Pc2",
+            name: "payments-ci",
+            status: "ready",
+          },
+          {
+            client_id: "hs-psa-X",
+            id: "X",
+            name: "future-bot",
+            status: "something-new",
+          },
+        ],
+        page: 1,
+        size: 20,
+        total: 31,
+      }),
+    );
+    const adapter = createGatewayControlPlaneAdapter(gatewayApiFactory, () => ({
+      request,
+    }));
+
+    const page = await adapter.findGrantablePlatformServiceAccounts?.(
+      "release",
+      context,
+    );
+
+    expect(request).toHaveBeenCalledWith(
+      "GET",
+      "/api/hypershell/v1/platform_service_accounts?order=asc&page=1&size=20&sort=name&search=release",
+      { signal: undefined },
+    );
+    expect(page).toEqual({
+      items: [
+        {
+          clientId: "hs-psa-Rp1",
+          id: "Rp1",
+          name: "release-pipeline",
+          status: "ready",
+          subject: "sub-1",
+        },
+        {
+          clientId: "hs-psa-Pc2",
+          id: "Pc2",
+          name: "payments-ci",
+          status: "disabled",
+        },
+        {
+          clientId: "hs-psa-X",
+          id: "X",
+          name: "future-bot",
+          status: "error",
+        },
+      ],
+      total: 31,
+    });
+  });
+
+  // Verifies: WEB-ACC-12.02, WEB-ACC-12.03, WEB-ACC-12.04
+  it("looks up a client ID on the gateway and maps 404 to not found", async () => {
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce({
+        has_access: true,
+        id: "9Wq4Lm",
+        name: "security-scanner",
+        role: "user",
+        status: "ready",
+      })
+      .mockRejectedValueOnce(sdkError(404, "not_found"));
+    const adapter = createGatewayControlPlaneAdapter(gatewayApiFactory, () => ({
+      request,
+    }));
+
+    await expect(
+      adapter.lookupGatewayAccessServiceAccount?.(
+        "gateway/1",
+        "hs-psa-9Wq4Lm",
+        context,
+      ),
+    ).resolves.toEqual({
+      hasAccess: true,
+      id: "9Wq4Lm",
+      name: "security-scanner",
+      role: "user",
+      status: "ready",
+    });
+    expect(request).toHaveBeenCalledWith(
+      "GET",
+      "/api/hypershell/v1/gateways/gateway%2F1/access/service_account?client_id=hs-psa-9Wq4Lm",
+      { signal: undefined },
+    );
+    await expect(
+      adapter.lookupGatewayAccessServiceAccount?.(
+        "gateway-1",
+        "hs-psa-unknown",
+        context,
+      ),
+    ).rejects.toMatchObject({ kind: "not-found" });
+  });
+
+  // Verifies: WEB-ACC-02
+  it("reads the subject of one platform service account", async () => {
+    const request = vi.fn(() =>
+      Promise.resolve({ id: "Ne4Qz2", subject: "sub-nightly" }),
+    );
+    const adapter = createGatewayControlPlaneAdapter(gatewayApiFactory, () => ({
+      request,
+    }));
+
+    await expect(
+      adapter.getPlatformServiceAccountSubject?.("Ne4Qz2", context),
+    ).resolves.toBe("sub-nightly");
+    expect(request).toHaveBeenCalledWith(
+      "GET",
+      "/api/hypershell/v1/platform_service_accounts/Ne4Qz2",
+      { signal: undefined },
+    );
+  });
+
+  // Verifies: WEB-GLIS-02.06
+  it("maps the platform service account creator marker", async () => {
+    gatewayApi.get.mockResolvedValue({
+      cluster_id: "cluster-1",
+      created_by: "fleet-bot",
+      created_by_service_account_id: "35GtY7",
+      id: "gateway-1",
+      name: "research-gateway",
+      namespace: "openshell",
+    });
+
+    const record = await controlPlane.getGateway("gateway-1", context);
+
+    expect(record).toMatchObject({
+      createdBy: "fleet-bot",
+      createdByServiceAccountId: "35GtY7",
+    });
+  });
+});
+
+describe("gateway CI trusts adapter", () => {
+  function sdkError(statusCode: number, reason = "refused") {
+    return new SDKAPIError({
+      code: "error",
+      href: "",
+      id: "",
+      kind: "Error",
+      operation_id: "op-cit",
+      reason,
+      status_code: statusCode,
+    });
+  }
+
+  // Verifies: WEB-CIT-02, WEB-CIT-03, WEB-CIT-11, WEB-CIT-14
+  it("lists one server page of a gateway's CI trusts and keeps every subject key", async () => {
+    const request = vi.fn(() =>
+      Promise.resolve({
+        items: [
+          {
+            ci_provider_id: "prov-1",
+            created_at: "2026-12-01T00:00:00Z",
+            gateway_id: "gw'1",
+            id: "cit-1",
+            name: "acme-app-ci",
+            repository_id: "",
+            repository_registration: "repository_not_verified",
+            registered_repository_id: "R1",
+            role: "openshell-user",
+            status: {
+              exchange_endpoint: "https://broker.example/exchange",
+              workflow_hint: "uses: hypershell/login@v1",
+              workspace: "ci",
+            },
+            subject: {
+              environment: "production",
+              events: ["push", "workflow_dispatch"],
+              future_key: "kept",
+              ref_protected: true,
+              repository: "acme/app",
+            },
+            updated_at: "2026-12-01T00:00:00Z",
+          },
+        ],
+        kind: "CITrustList",
+        page: 2,
+        size: 20,
+        total: 21,
+      }),
+    );
+    const adapter = createGatewayControlPlaneAdapter(gatewayApiFactory, () => ({
+      request,
+    }));
+
+    const page = await adapter.listCiTrusts?.(
+      "gw'1",
+      { page: 2, size: 20 },
+      context,
+    );
+
+    expect(request).toHaveBeenCalledWith(
+      "GET",
+      `/api/hypershell/ext/ci_trusts?${new URLSearchParams({
+        orderBy: "name asc",
+        page: "2",
+        search: "gateway_id = 'gw''1'",
+        size: "20",
+      }).toString()}`,
+      { signal: undefined },
+    );
+    expect(page?.total).toBe(21);
+    const trust = page?.items[0];
+    expect(trust?.repositoryId).toBeUndefined();
+    expect(trust?.registeredRepositoryId).toBe("R1");
+    expect(trust?.repositoryRegistration).toBe("repository_not_verified");
+    expect(trust?.status).toEqual({
+      exchangeEndpoint: "https://broker.example/exchange",
+      workflowHint: "uses: hypershell/login@v1",
+      workspace: "ci",
+    });
+    expect(trust?.subject).toEqual([
+      { key: "environment", value: "production" },
+      { key: "events", value: ["push", "workflow_dispatch"] },
+      { key: "future_key", value: "kept" },
+      { key: "ref_protected", value: true },
+      { key: "repository", value: "acme/app" },
+    ]);
+  });
+
+  // Verifies: WEB-CIT-07, WEB-CIT-08
+  it("reads the CI trust options of a gateway", async () => {
+    const request = vi.fn(() =>
+      Promise.resolve({
+        allowed_roles: ["openshell-user", "openshell-admin"],
+        broker_available: true,
+        can_manage: true,
+        gateway_id: "gw-1",
+        providers: [
+          {
+            forge: "github",
+            id: "prov-1",
+            name: "github-actions",
+            ready: true,
+          },
+          { forge: "svn", id: "prov-2", name: "odd", ready: false },
+        ],
+        providers_total: 2,
+      }),
+    );
+    const adapter = createGatewayControlPlaneAdapter(gatewayApiFactory, () => ({
+      request,
+    }));
+
+    const options = await adapter.getCiTrustOptions?.("gw-1", context);
+
+    expect(request).toHaveBeenCalledWith(
+      "GET",
+      "/api/hypershell/ext/ci_trusts/options?gateway_id=gw-1",
+      { signal: undefined },
+    );
+    expect(options).toEqual({
+      allowedRoles: ["openshell-user", "openshell-admin"],
+      brokerAvailable: true,
+      canManage: true,
+      gatewayId: "gw-1",
+      providers: [
+        { forge: "github", id: "prov-1", name: "github-actions", ready: true },
+        { id: "prov-2", name: "odd", ready: false },
+      ],
+      providersTotal: 2,
+    });
+  });
+
+  // Verifies: WEB-CIT-08, WEB-CIT-09
+  it("creates a CI trust with a snake_case body and no empty name", async () => {
+    const request = vi.fn(() =>
+      Promise.resolve({
+        ci_provider_id: "prov-1",
+        gateway_id: "gw-1",
+        id: "cit-2",
+        name: "derived",
+        role: "openshell-user",
+        status: {},
+        subject: { events: ["push"], repository: "acme/app" },
+      }),
+    );
+    const adapter = createGatewayControlPlaneAdapter(gatewayApiFactory, () => ({
+      request,
+    }));
+
+    const trust = await adapter.createCiTrust?.(
+      {
+        ciProviderId: "prov-1",
+        gatewayId: "gw-1",
+        role: "openshell-user",
+        subject: { events: ["push"], repository: "acme/app" },
+      },
+      context,
+    );
+
+    expect(request).toHaveBeenCalledWith(
+      "POST",
+      "/api/hypershell/ext/ci_trusts",
+      {
+        body: {
+          ci_provider_id: "prov-1",
+          gateway_id: "gw-1",
+          role: "openshell-user",
+          subject: { events: ["push"], repository: "acme/app" },
+        },
+        signal: undefined,
+      },
+    );
+    expect(trust?.name).toBe("derived");
+    expect(trust?.status).toEqual({});
+  });
+
+  // Verifies: WEB-CIT-08
+  it.each([
+    [400, "invalid", "event_not_allowed: subject.events: pull_request_target"],
+    [403, "denied", "refused"],
+    [409, "conflict", "refused"],
+    [503, "unavailable", "refused"],
+  ] as const)(
+    "maps a %s create refusal to %s",
+    async (statusCode, kind, reason) => {
+      const adapter = createGatewayControlPlaneAdapter(
+        gatewayApiFactory,
+        () => ({
+          request: () => Promise.reject(sdkError(statusCode, reason)),
+        }),
+      );
+
+      const failure: unknown = await adapter
+        .createCiTrust?.(
+          {
+            ciProviderId: "prov-1",
+            gatewayId: "gw-1",
+            role: "openshell-user",
+            subject: { repository: "acme/app" },
+          },
+          context,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(GatewayOperationError);
+      expect(failure).toMatchObject({ kind, operationId: "op-cit" });
+      if (statusCode === 400) {
+        expect(failure).toMatchObject({ detail: reason });
+      }
+    },
+  );
+
+  // Verifies: WEB-CIT-10
+  it("deletes a CI trust and maps a missing trust to not-found", async () => {
+    const request = vi.fn(() => Promise.resolve(undefined));
+    const adapter = createGatewayControlPlaneAdapter(gatewayApiFactory, () => ({
+      request,
+    }));
+
+    await adapter.deleteCiTrust?.("cit/1", context);
+
+    expect(request).toHaveBeenCalledWith(
+      "DELETE",
+      "/api/hypershell/ext/ci_trusts/cit%2F1",
+      { signal: undefined },
+    );
+
+    const missing = createGatewayControlPlaneAdapter(gatewayApiFactory, () => ({
+      request: () => Promise.reject(sdkError(404)),
+    }));
+    await expect(
+      missing.deleteCiTrust?.("cit-1", context),
+    ).rejects.toMatchObject({ kind: "not-found" });
+  });
+
+  // Verifies: WEB-CIT-06, WEB-UIEX-10
+  it("maps the source path and commit of a repository-managed CI trust", async () => {
+    const sha = "4f2c9e1b7a3d5c6e8f9a0b1c2d3e4f5a6b7c8d9e";
+    const trust = (source: Record<string, unknown>) => ({
+      ci_provider_id: "prov-1",
+      created_at: "2026-12-01T00:00:00Z",
+      gateway_id: "gw-1",
+      id: "cit-1",
+      name: "acme-app-ci",
+      repository_id: "R1",
+      role: "openshell-user",
+      status: {},
+      subject: { repository: "acme/app" },
+      updated_at: "2026-12-01T00:00:00Z",
+      ...source,
+    });
+    const adapter = createGatewayControlPlaneAdapter(gatewayApiFactory, () => ({
+      request: () =>
+        Promise.resolve({
+          items: [
+            trust({
+              source_commit_sha: sha,
+              source_path: ".hypershell/ci/acme-app-ci.yaml",
+            }),
+            trust({ source_commit_sha: null, source_path: null }),
+          ],
+          page: 1,
+          size: 20,
+          total: 2,
+        }),
+    }));
+
+    const page = await adapter.listCiTrusts?.(
+      "gw-1",
+      { page: 1, size: 20 },
+      context,
+    );
+
+    expect(page?.items[0]).toMatchObject({
+      repositoryId: "R1",
+      sourceCommitSha: sha,
+      sourcePath: ".hypershell/ci/acme-app-ci.yaml",
+    });
+    expect(page?.items[1]?.sourcePath).toBeUndefined();
+    expect(page?.items[1]?.sourceCommitSha).toBeUndefined();
+  });
+
+  // Verifies: WEB-UIEX-10
+  it("reads only the link fields of a Repository by ID", async () => {
+    const controller = new AbortController();
+    const request = vi.fn(() =>
+      Promise.resolve({
+        challenge: "hsrc_not_mapped",
+        forge_default_branch: "main",
+        forge_full_name: "openshift-online/hypershell",
+        id: "R1",
+        import_path: null,
+        import_source: "verified_commit",
+        owners: ["maint-1"],
+        provider: "github",
+        url: "https://github.com/openshift-online/hypershell",
+        verified_commit_sha: "4f2c9e1b7a3d5c6e8f9a0b1c2d3e4f5a6b7c8d9e",
+      }),
+    );
+    const adapter = createGatewayControlPlaneAdapter(gatewayApiFactory, () => ({
+      request,
+    }));
+
+    const linkContext = await adapter.getRepositoryLinkContext?.("R/1", {
+      ...context,
+      signal: controller.signal,
+    });
+
+    expect(request).toHaveBeenCalledWith(
+      "GET",
+      "/api/hypershell/ext/repositories/R%2F1",
+      { signal: controller.signal },
+    );
+    expect(linkContext).toStrictEqual({
+      forgeDefaultBranch: "main",
+      forgeFullName: "openshift-online/hypershell",
+      importPath: "",
+      importSource: "verified_commit",
+      provider: "github",
+      url: "https://github.com/openshift-online/hypershell",
+      verifiedCommitSha: "4f2c9e1b7a3d5c6e8f9a0b1c2d3e4f5a6b7c8d9e",
+    });
+  });
+
+  // Verifies: WEB-UIEX-10
+  it.each([
+    [403, "denied"],
+    [404, "not-found"],
+    [503, "unavailable"],
+  ] as const)("maps a %s Repository read to %s", async (statusCode, kind) => {
+    const adapter = createGatewayControlPlaneAdapter(gatewayApiFactory, () => ({
+      request: () => Promise.reject(sdkError(statusCode)),
+    }));
+
+    const failure: unknown = await adapter
+      .getRepositoryLinkContext?.("R1", context)
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(GatewayOperationError);
+    expect(failure).toMatchObject({ kind });
+  });
+
+  it("omits the CI trust operations without a policy transport", () => {
+    expect("listCiTrusts" in controlPlane).toBe(false);
+    expect("createCiTrust" in controlPlane).toBe(false);
+    expect("getRepositoryLinkContext" in controlPlane).toBe(false);
   });
 });

@@ -88,6 +88,8 @@ type NamespaceConfig struct {
 }
 
 type GatewayConfig struct {
+	AppDomain           string
+	DiscoveryName       string
 	Image               string                  `yaml:"image"`
 	SupervisorImage     string                  `yaml:"supervisorImage"`
 	SandboxRuntimeImage string                  `yaml:"sandboxRuntimeImage"`
@@ -347,6 +349,10 @@ type ReconcileOpts struct {
 	// Empty string uses the cluster default (runc). Set to "kata" or "kata-remote"
 	// to run sandboxes inside lightweight VMs for hardware-enforced isolation.
 	SandboxRuntimeClass string
+	// WorkspaceStorageClass is the StorageClass of every new sandbox workspace
+	// claim (GATEWAY_WORKSPACE_STORAGE_CLASS, OSG-CORE-22). Empty uses the
+	// cluster default StorageClass.
+	WorkspaceStorageClass string
 	// AllowedPodLabels is the deployment-wide set of Pod label keys, or
 	// `<prefix>/*` patterns, a gateway client may set on its sandbox Pods
 	// (GATEWAY_ALLOWED_POD_LABELS, OSG-CORE-21). It applies to every workspace mode.
@@ -367,6 +373,10 @@ type ReconcileOpts struct {
 	// admission cap (GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER, OSG-CORE-20).
 	// Zero leaves OpenShell's default.
 	MutationAdmissionLimitPerCaller uint32
+	// EnableSandboxUpdates is the fleet-wide OpenShell stopped-sandbox updates
+	// switch (GATEWAY_ENABLE_SANDBOX_UPDATES, OSG-CORE-23). Nil leaves
+	// OpenShell's default (off).
+	EnableSandboxUpdates *bool
 }
 
 // OrphanRecorder records a durable, operator-visible signal that a gateway-owned

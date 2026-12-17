@@ -1,0 +1,60 @@
+/*
+ * Cedar token colors. Hues follow the PatternFly code editor's Monaco theme
+ * (keyword and annotation purple, variable blue, string green, number orange,
+ * type yellow, comment gray), so Cedar reads the same in the editor and in
+ * read-only blocks. Each role uses one PatternFly palette token for the light
+ * theme and one for the dark theme, each with at least AA (4.5:1) contrast on
+ * the code block background of its theme. Light shades are one step darker
+ * where the editor's shade misses AA contrast on the light code block
+ * background.
+ */
+.annotation,
+.keyword {
+  color: var(--pf-t--color--purple--50);
+}
+
+.variable {
+  color: var(--pf-t--color--blue--50);
+}
+
+.string {
+  color: var(--pf-t--color--green--60);
+}
+
+.number {
+  color: var(--pf-t--color--orange--60);
+}
+
+.type {
+  color: var(--pf-t--color--yellow--70);
+}
+
+.comment {
+  color: var(--pf-t--color--gray--60);
+  font-style: italic;
+}
+
+:global(html.pf-v6-theme-dark) .annotation,
+:global(html.pf-v6-theme-dark) .keyword {
+  color: var(--pf-t--color--purple--30);
+}
+
+:global(html.pf-v6-theme-dark) .variable {
+  color: var(--pf-t--color--blue--30);
+}
+
+:global(html.pf-v6-theme-dark) .string {
+  color: var(--pf-t--color--green--30);
+}
+
+:global(html.pf-v6-theme-dark) .number {
+  color: var(--pf-t--color--orange--30);
+}
+
+:global(html.pf-v6-theme-dark) .type {
+  color: var(--pf-t--color--yellow--30);
+}
+
+:global(html.pf-v6-theme-dark) .comment {
+  color: var(--pf-t--color--gray--30);
+}

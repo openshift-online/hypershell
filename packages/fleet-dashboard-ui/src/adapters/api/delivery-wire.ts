@@ -11,8 +11,12 @@ import {
   type DeliveryData,
   type DeliveryEnvState,
   type DeliveryImageCheck,
+  type DeliveryReleaseStep,
+  type DeliveryReleaseStepKind,
   type DeliveryNow,
   type DeliveryNextEvent,
+  type DeliveryQueue,
+  type DeliveryQueueState,
   type DeliveryPartly,
   type DeliveryRestart,
   type DeliveryTrainBundle,
@@ -143,6 +147,21 @@ interface WireChange {
   } | null;
   readonly environments?: readonly WireEnv[] | null;
   readonly imageCheck?: WireImageCheck | null;
+  readonly releaseSteps?: readonly WireReleaseStep[] | null;
+}
+
+interface WireReleaseStep {
+  readonly kind?: string;
+  readonly component?: string;
+  readonly state?: string;
+  readonly startedAt?: string;
+  readonly finishedAt?: string;
+  readonly url?: string;
+  readonly blocking?: boolean;
+  readonly inferred?: boolean;
+  readonly bundle?: WireBundle | null;
+  readonly estimateSeconds?: number;
+  readonly slowestSeconds?: number;
 }
 
 interface WireSource {
@@ -267,6 +286,54 @@ interface WireNow {
         readonly at?: string;
       }[]
     | null;
+  readonly queue?: {
+    readonly entries?:
+      | readonly {
+          readonly number?: number;
+          readonly title?: string;
+          readonly url?: string;
+          readonly author?: string;
+          readonly state?: string;
+          readonly detail?: string;
+          readonly since?: string;
+        }[]
+      | null;
+    readonly omitted?: number;
+  } | null;
+}
+
+const QUEUE_STATES: readonly DeliveryQueueState[] = [
+  "checking",
+  "queued",
+  "waiting",
+  "dequeued",
+  "unknown",
+];
+
+function mapQueue(raw: WireNow["queue"]): DeliveryQueue | null {
+  if (raw === undefined || raw === null) {
+    return null;
+  }
+  return {
+    entries: (raw.entries ?? []).flatMap((e) =>
+      e.number
+        ? [
+            {
+              number: e.number,
+              title: e.title ?? "",
+              url: str(e.url),
+              author: str(e.author),
+              state: (QUEUE_STATES as readonly string[]).includes(e.state ?? "")
+                ? (e.state as DeliveryQueueState)
+                : "unknown",
+              detail: str(e.detail),
+              since: str(e.since),
+            },
+          ]
+        : [],
+    ),
+    omitted: Math.max(0, raw.omitted ?? 0),
+  };
 }
 
 interface WireDelivery {
@@ -510,6 +577,7 @@ function mapNow(raw: WireNow | null | undefined): DeliveryNow {
           ]
         : [],
     ),
+    queue: mapQueue(raw?.queue),
   };
 }
 
@@ -612,7 +680,37 @@ function mapChange(raw: WireChange): DeliveryChange {
         : null,
     environments: (raw.environments ?? []).map(mapEnv),
     imageCheck: mapImageCheck(raw.imageCheck),
+    releaseSteps: (raw.releaseSteps ?? []).flatMap(mapReleaseStep),
   };
+}
+
+const RELEASE_STEP_KINDS: readonly DeliveryReleaseStepKind[] = [
+  "build",
+  "image-policy",
+  "group-policy",
+  "managed-release",
+];
+
+/** An unknown kind is dropped: the popup cannot label it (FLT-DLV-27). */
+function mapReleaseStep(raw: WireReleaseStep): DeliveryReleaseStep[] {
+  if (!(RELEASE_STEP_KINDS as readonly string[]).includes(raw.kind ?? "")) {
+    return [];
+  }
+  return [
+    {
+      kind: raw.kind as DeliveryReleaseStepKind,
+      component: str(raw.component),
+      state: mapState(raw.state),
+      startedAt: str(raw.startedAt),
+      finishedAt: str(raw.finishedAt),
+      url: str(raw.url),
+      blocking: raw.blocking === true,
+      inferred: raw.inferred === true,
+      bundle: mapBundle(raw.bundle),
+      estimateMs: secondsMs(raw.estimateSeconds),
+      slowestMs: secondsMs(raw.slowestSeconds),
+    },
+  ];
 }
 
 function mapStageDef(raw: WireStageDef): DeliveryStageDef {

@@ -1,0 +1,8 @@
+/*
+ * Wraps a long detail, account name, or unrecognized line, also inside a
+ * word, so that the page has no horizontal scroll (WEB-REPO-17).
+ */
+.problem {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

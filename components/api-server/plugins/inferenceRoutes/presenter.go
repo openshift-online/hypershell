@@ -37,5 +37,7 @@ func PresentInferenceRoute(ir *InferenceRoute) openapi.InferenceRoute {
 		ProviderBindingId: ir.ProviderBindingId,
 		Model:             ir.Model,
 		RepositoryId:      ir.RepositoryId,
+		SourceCommitSha:   *openapi.NewNullableString(ir.SourceCommitSha),
+		SourcePath:        *openapi.NewNullableString(ir.SourcePath),
 	}
 }

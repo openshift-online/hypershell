@@ -62,7 +62,7 @@ assert_contains "-e E2E_MODE" "$out" "E2E_* variables are passed through"
 assert_contains "-e E2E_OIDC_USERNAME" "$out" "login identity is passed through"
 assert_contains "-e CI" "$out" "CI is passed through"
 assert_absent "-e E2E_CONSOLE_CONTAINER_DRY_RUN" "$out" "launcher-only variables stay outside"
-assert_contains "./node_modules/.bin/playwright test --config playwright.live.config.ts console.live.spec.ts" \
+assert_contains "./node_modules/.bin/playwright test --config playwright.live.config.ts --project=console" \
   "$out" "runs the workspace Playwright on the live console spec"
 
 out="$(run_dry CONTAINER_ENGINE=docker E2E_CONSOLE_URL=https://console.example.localhost)"

@@ -1,8 +1,12 @@
+import {
+  chartNeutralColor,
+  chartStatusColor,
+  type GatewayStatusAppearance,
+} from "@openshift-online/hypershell-gateway-management-ui/status";
 import type { IntlShape } from "react-intl";
 
 import type { OperationalMetricPodPhases } from "../application/dashboard-types";
 import { messages } from "../messages";
-import { STATUS_DONUT_COLORS } from "./status-donut-colors";
 import {
   buildStatusDonutData,
   type StatusDonutDatum,
@@ -20,6 +24,7 @@ export const POD_CAPACITY_PHASE_ORDER = [
 ] as const;
 
 type PodCapacityPhaseKey = (typeof POD_CAPACITY_PHASE_ORDER)[number];
+type PodPhaseKey = Exclude<PodCapacityPhaseKey, "unused">;
 
 export type PodCapacityDatum = StatusDonutDatum;
 export type PodCapacityLegendDatum = StatusDonutLegendDatum;
@@ -42,22 +47,18 @@ function podCapacityPhaseLabel(
   }
 }
 
-function podCapacityPhaseColor(
-  phase: Exclude<PodCapacityPhaseKey, "unused">,
-): string {
-  switch (phase) {
-    case "running":
-      return STATUS_DONUT_COLORS.healthy;
-    case "pending":
-      return STATUS_DONUT_COLORS.provisioning;
-    case "failed":
-      return STATUS_DONUT_COLORS.failed;
-    case "succeeded":
-      return STATUS_DONUT_COLORS.degraded;
-    case "unknown":
-      return "#8b8d8f";
-  }
-}
+/**
+ * WEB-OPS-17: Running and Succeeded use the success color, because a
+ * succeeded pod completed normally; Pending uses the info color; Failed uses
+ * the danger color; Unknown uses the gray color.
+ */
+export const POD_CAPACITY_PHASE_APPEARANCES = {
+  failed: "danger",
+  pending: "pending",
+  running: "success",
+  succeeded: "success",
+  unknown: "unknown",
+} as const satisfies Record<PodPhaseKey, GatewayStatusAppearance>;
 
 export function buildPodCapacityData(
   intl: IntlShape,
@@ -82,7 +83,7 @@ export function buildPodCapacityData(
     const label = podCapacityPhaseLabel(intl, phase);
 
     return {
-      color: podCapacityPhaseColor(phase),
+      color: chartStatusColor(POD_CAPACITY_PHASE_APPEARANCES[phase]),
       count,
       label,
       legendName: intl.formatMessage(messages.statusDonutLegend, {
@@ -97,7 +98,7 @@ export function buildPodCapacityData(
   return buildStatusDonutData([
     ...phaseEntries,
     {
-      color: STATUS_DONUT_COLORS.unused,
+      color: chartNeutralColor,
       count: unusedPods,
       label: unusedLabel,
       legendName: intl.formatMessage(messages.statusDonutLegend, {

@@ -1,0 +1,19 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hypershell-controller
+  namespace: hypershell-system
+spec:
+  template:
+    spec:
+      containers:
+        - name: controller
+          env:
+            # The deployment-wide Pod label allowlist (OSG-CORE-21): the labels OCE
+            # sets on its sandbox Pods, which a managed gateway renders into
+            # allowed_pod_labels. Unset would leave the gateway with no
+            # client-settable sandbox Pod labels at all. Keep it equal to
+            # deploy/components/oce-sandbox-pod-labels/controller.yaml, which
+            # render_test.sh checks.
+            - name: GATEWAY_ALLOWED_POD_LABELS
+              value: "openclaw.dev/*,app.kubernetes.io/name,app.kubernetes.io/managed-by"

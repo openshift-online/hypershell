@@ -84,7 +84,10 @@ class SharedAgentTests(unittest.TestCase):
                 for field in ('model','timeout_minutes','role','image','effort','agent','validation_loop'):
                     self.assertEqual(effective[field], canonical[field])
                 self.assertEqual(effective['env']['sandbox']['CUSTOM_INPUT'], '${CUSTOM_INPUT}')
-                self.assertEqual(effective['providers'], canonical['providers'] + ['providers/local-dispatch-jira.yaml'])
+                # Local runs replace the hosted-only Jira provider (SDLC-HOST-10) with the local snapshot.
+                hosted_only = 'providers/hypershell-jira.yaml'
+                self.assertEqual(effective['providers'],
+                                 [p for p in canonical['providers'] if p != hosted_only] + ['providers/local-dispatch-jira.yaml'])
                 self.assertEqual(effective['openshell']['profiles'], ['custom-profile','profiles/local-dispatch-jira.yaml'])
                 provider = yaml.safe_load((target/'providers/local-dispatch-jira.yaml').read_text())
                 profile = yaml.safe_load((target/'profiles/local-dispatch-jira.yaml').read_text())

@@ -70,6 +70,6 @@ type: <user|feedback|project|reference>
 - Code patterns derivable from reading current code
 - Git history
 - Debugging solutions (the fix is in the code)
-- Anything in CLAUDE.md
+- Anything in AGENTS.md or the documents it indexes
 - Ephemeral task details
 - Secrets or credentials

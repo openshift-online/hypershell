@@ -32,6 +32,16 @@ paths:
     $ref: 'openapi.managedClusters.yaml#/paths/~1api~1hypershell~1v1~1managed_clusters~1registration'
   /api/hypershell/v1/managed_clusters/{id}:
     $ref: 'openapi.managedClusters.yaml#/paths/~1api~1hypershell~1v1~1managed_clusters~1{id}'
+  /api/hypershell/v1/services:
+    $ref: 'openapi.gateways.yaml#/paths/~1api~1hypershell~1v1~1services'
+  /api/hypershell/v1/gateways/{id}/services:
+    $ref: 'openapi.gateways.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{id}~1services'
+  /api/hypershell/v1/gateways/{id}/services/restart:
+    $ref: 'openapi.gateways.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{id}~1services~1restart'
+  /api/hypershell/v1/gateways/{id}/services/cutover:
+    $ref: 'openapi.gateways.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{id}~1services~1cutover'
+  /api/hypershell/v1/gateways/{id}/services/{service_id}:
+    $ref: 'openapi.gateways.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{id}~1services~1{service_id}'
   /api/hypershell/v1/gateways:
     $ref: 'openapi.gateways.yaml#/paths/~1api~1hypershell~1v1~1gateways'
   /api/hypershell/v1/gateways/placement-availability:
@@ -46,6 +56,24 @@ paths:
     $ref: 'openapi.serviceAccounts.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{gateway_id}~1service_accounts~1{service_account_id}~1revoke'
   /api/hypershell/v1/gateways/{gateway_id}/service_accounts/{service_account_id}/role:
     $ref: 'openapi.serviceAccounts.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{gateway_id}~1service_accounts~1{service_account_id}~1role'
+  /api/hypershell/v1/platform_service_accounts:
+    $ref: 'openapi.platformServiceAccounts.yaml#/paths/~1api~1hypershell~1v1~1platform_service_accounts'
+  /api/hypershell/v1/platform_service_accounts/{id}:
+    $ref: 'openapi.platformServiceAccounts.yaml#/paths/~1api~1hypershell~1v1~1platform_service_accounts~1{id}'
+  /api/hypershell/v1/platform_service_accounts/{id}/regenerate_secret:
+    $ref: 'openapi.platformServiceAccounts.yaml#/paths/~1api~1hypershell~1v1~1platform_service_accounts~1{id}~1regenerate_secret'
+  /api/hypershell/v1/platform_service_accounts/{id}/disable:
+    $ref: 'openapi.platformServiceAccounts.yaml#/paths/~1api~1hypershell~1v1~1platform_service_accounts~1{id}~1disable'
+  /api/hypershell/v1/platform_service_accounts/{id}/enable:
+    $ref: 'openapi.platformServiceAccounts.yaml#/paths/~1api~1hypershell~1v1~1platform_service_accounts~1{id}~1enable'
+  /api/hypershell/v1/platform_service_accounts/{id}/gateways:
+    $ref: 'openapi.platformServiceAccounts.yaml#/paths/~1api~1hypershell~1v1~1platform_service_accounts~1{id}~1gateways'
+  /api/hypershell/v1/platform_service_accounts/{id}/owners:
+    $ref: 'openapi.platformServiceAccounts.yaml#/paths/~1api~1hypershell~1v1~1platform_service_accounts~1{id}~1owners'
+  /api/hypershell/v1/platform_service_accounts/{id}/owners/directory:
+    $ref: 'openapi.platformServiceAccounts.yaml#/paths/~1api~1hypershell~1v1~1platform_service_accounts~1{id}~1owners~1directory'
+  /api/hypershell/v1/platform_service_accounts/{id}/owners/{user_id}:
+    $ref: 'openapi.platformServiceAccounts.yaml#/paths/~1api~1hypershell~1v1~1platform_service_accounts~1{id}~1owners~1{user_id}'
   /api/hypershell/v1/roles:
     $ref: 'openapi.roles.yaml#/paths/~1api~1hypershell~1v1~1roles'
   /api/hypershell/v1/roles/{id}:
@@ -66,6 +94,8 @@ paths:
     $ref: 'openapi.platformGatewayPolicies.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{gateway_id}~1effective_policies'
   /api/hypershell/v1/gateways/{gateway_id}/access/directory:
     $ref: 'openapi.gatewayAccess.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{gateway_id}~1access~1directory'
+  /api/hypershell/v1/gateways/{gateway_id}/access/service_account:
+    $ref: 'openapi.gatewayAccess.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{gateway_id}~1access~1service_account'
   /api/hypershell/v1/gateways/{gateway_id}/access/{user_id}:
     $ref: 'openapi.gatewayAccess.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{gateway_id}~1access~1{user_id}'
   /api/hypershell/ext/agent_runtimes:
@@ -98,6 +128,8 @@ paths:
     $ref: 'openapi.repositories.yaml#/paths/~1api~1hypershell~1ext~1repositories'
   /api/hypershell/ext/repositories/{id}:
     $ref: 'openapi.repositories.yaml#/paths/~1api~1hypershell~1ext~1repositories~1{id}'
+  /api/hypershell/ext/repositories/{id}/verify:
+    $ref: 'openapi.repositories.yaml#/paths/~1api~1hypershell~1ext~1repositories~1{id}~1verify'
   /api/hypershell/ext/agent_workspaces:
     $ref: 'openapi.agentWorkspaces.yaml#/paths/~1api~1hypershell~1ext~1agent_workspaces'
   /api/hypershell/ext/agent_workspaces/{id}:
@@ -112,6 +144,8 @@ paths:
     $ref: 'openapi.ciProviders.yaml#/paths/~1api~1hypershell~1ext~1ci_providers~1{id}'
   /api/hypershell/ext/ci_trusts:
     $ref: 'openapi.ciTrusts.yaml#/paths/~1api~1hypershell~1ext~1ci_trusts'
+  /api/hypershell/ext/ci_trusts/options:
+    $ref: 'openapi.ciTrusts.yaml#/paths/~1api~1hypershell~1ext~1ci_trusts~1options'
   /api/hypershell/ext/ci_trusts/{id}:
     $ref: 'openapi.ciTrusts.yaml#/paths/~1api~1hypershell~1ext~1ci_trusts~1{id}'
   /api/hypershell/ext/platform_gateway_policies:
@@ -122,6 +156,12 @@ paths:
     $ref: 'openapi.platformGatewayPolicies.yaml#/paths/~1api~1hypershell~1ext~1platform_gateway_policies~1{id}'
   /api/hypershell/ext/platform_gateway_policies/{id}/findings:
     $ref: 'openapi.platformGatewayPolicies.yaml#/paths/~1api~1hypershell~1ext~1platform_gateway_policies~1{id}~1findings'
+  /api/hypershell/ext/platform_gateway_policies/{id}/gateways:
+    $ref: 'openapi.platformGatewayPolicies.yaml#/paths/~1api~1hypershell~1ext~1platform_gateway_policies~1{id}~1gateways'
+  /api/hypershell/ext/platform_gateway_policies/{id}/enforcement_impact:
+    $ref: 'openapi.platformGatewayPolicies.yaml#/paths/~1api~1hypershell~1ext~1platform_gateway_policies~1{id}~1enforcement_impact'
+  /api/hypershell/ext/platform_gateway_policies/enforcement_impact:
+    $ref: 'openapi.platformGatewayPolicies.yaml#/paths/~1api~1hypershell~1ext~1platform_gateway_policies~1enforcement_impact'
   /api/hypershell/ext/platform_policy_settings:
     $ref: 'openapi.platformGatewayPolicies.yaml#/paths/~1api~1hypershell~1ext~1platform_policy_settings'
   # AUTO-ADD NEW PATHS
@@ -182,6 +222,24 @@ components:
       $ref: 'openapi.managedClusters.yaml#/components/schemas/ManagedClusterRegistrationResponse'
     Gateway:
       $ref: 'openapi.gateways.yaml#/components/schemas/Gateway'
+    SandboxService:
+      $ref: 'openapi.gateways.yaml#/components/schemas/SandboxService'
+    ServiceSupervisor:
+      $ref: 'openapi.gateways.yaml#/components/schemas/ServiceSupervisor'
+    ServiceRestartRequest:
+      $ref: 'openapi.gateways.yaml#/components/schemas/ServiceRestartRequest'
+    SandboxServicePatch:
+      $ref: 'openapi.gateways.yaml#/components/schemas/SandboxServicePatch'
+    SandboxServiceList:
+      $ref: 'openapi.gateways.yaml#/components/schemas/SandboxServiceList'
+    SandboxServiceInventory:
+      $ref: 'openapi.gateways.yaml#/components/schemas/SandboxServiceInventory'
+    ServiceRoutingCutoverReview:
+      $ref: 'openapi.gateways.yaml#/components/schemas/ServiceRoutingCutoverReview'
+    ServiceRoutingCutoverRequest:
+      $ref: 'openapi.gateways.yaml#/components/schemas/ServiceRoutingCutoverRequest'
+    ServiceRoutingCutoverResponse:
+      $ref: 'openapi.gateways.yaml#/components/schemas/ServiceRoutingCutoverResponse'
     GatewayList:
       $ref: 'openapi.gateways.yaml#/components/schemas/GatewayList'
     GatewayPatchRequest:
@@ -202,6 +260,8 @@ components:
       $ref: 'openapi.serviceAccounts.yaml#/components/schemas/OpenShellGatewayServiceAccountConnection'
     OpenShellGatewayServiceAccountCredential:
       $ref: 'openapi.serviceAccounts.yaml#/components/schemas/OpenShellGatewayServiceAccountCredential'
+    OpenShellGatewayServiceAccountDefaultWorkspace:
+      $ref: 'openapi.serviceAccounts.yaml#/components/schemas/OpenShellGatewayServiceAccountDefaultWorkspace'
     OpenShellGatewayServiceAccountGetResponse:
       $ref: 'openapi.serviceAccounts.yaml#/components/schemas/OpenShellGatewayServiceAccountGetResponse'
     OpenShellGatewayServiceAccountCreateResponse:
@@ -214,6 +274,34 @@ components:
       $ref: 'openapi.serviceAccounts.yaml#/components/schemas/OpenShellGatewayServiceAccountList'
     OpenShellGatewayServiceAccountWorkspaceVisibility:
       $ref: 'openapi.serviceAccounts.yaml#/components/schemas/OpenShellGatewayServiceAccountWorkspaceVisibility'
+    PlatformServiceAccountCreateRequest:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountCreateRequest'
+    PlatformServiceAccountPatchRequest:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountPatchRequest'
+    PlatformServiceAccount:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccount'
+    PlatformServiceAccountConnection:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountConnection'
+    PlatformServiceAccountCredential:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountCredential'
+    PlatformServiceAccountGetResponse:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountGetResponse'
+    PlatformServiceAccountSecretResponse:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountSecretResponse'
+    PlatformServiceAccountList:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountList'
+    PlatformServiceAccountOwner:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountOwner'
+    PlatformServiceAccountOwnerList:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountOwnerList'
+    PlatformServiceAccountOwnerAddRequest:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountOwnerAddRequest'
+    PlatformServiceAccountGateway:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountGateway'
+    PlatformServiceAccountGatewayList:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountGatewayList'
+    PlatformServiceAccountSoleGatewayOwnerError:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountSoleGatewayOwnerError'
     Role:
       $ref: 'openapi.roles.yaml#/components/schemas/Role'
     RoleList:
@@ -242,6 +330,10 @@ components:
       $ref: 'openapi.gatewayAccess.yaml#/components/schemas/GatewayAccessList'
     GatewayAccessWorkspaceVisibility:
       $ref: 'openapi.gatewayAccess.yaml#/components/schemas/GatewayAccessWorkspaceVisibility'
+    GatewayAccessDefaultWorkspace:
+      $ref: 'openapi.gatewayAccess.yaml#/components/schemas/GatewayAccessDefaultWorkspace'
+    GatewayAccessServiceAccountLookup:
+      $ref: 'openapi.gatewayAccess.yaml#/components/schemas/GatewayAccessServiceAccountLookup'
     GatewaySandboxEvent:
       $ref: 'openapi.sandboxEvents.yaml#/components/schemas/GatewaySandboxEvent'
     GatewaySandboxEventGroup:

@@ -7,6 +7,27 @@ import globals from "globals";
 import query from "@tanstack/eslint-plugin-query";
 import tseslint from "typescript-eslint";
 
+/*
+ * Bounded requests (UIS-PERF-02 rules 1-3). A page size computed from the
+ * data, or a query built as an `in (...)` list from an array, grows with the
+ * fleet. An exception needs an eslint-disable comment that names the declared
+ * bound keeping the request within rules 1 to 3. Flat config replaces a rule of
+ * the same name, so every block that sets no-restricted-syntax spreads these.
+ */
+const boundedRequestSelectors = [
+  {
+    selector:
+      "Property[key.name='size'] > MemberExpression[property.name='length']",
+    message:
+      "UIS-PERF-02 rules 1-3: a page size must be a declared constant, not a `.length` of the data. For a bounded exception, add an eslint-disable comment naming the declared bound.",
+  },
+  {
+    selector: "TemplateLiteral > TemplateElement[value.raw=/\\bin \\($/]",
+    message:
+      "UIS-PERF-02 rules 1-3: do not build an `in (...)` list from an array; use a server-side join, a sub-collection, or a declared batch limit. For a bounded exception, add an eslint-disable comment naming the declared bound.",
+  },
+];
+
 export default tseslint.config(
   {
     ignores: ["coverage/**", "node_modules/**"],
@@ -76,6 +97,12 @@ export default tseslint.config(
     },
   },
   {
+    files: ["src/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-syntax": ["error", ...boundedRequestSelectors],
+    },
+  },
+  {
     files: ["src/messages.ts"],
     rules: {
       "sort-keys": [
@@ -95,6 +122,7 @@ export default tseslint.config(
           message:
             "Integrate form schemas through a React Hook Form resolver instead of parsing again in a presentation component.",
         },
+        ...boundedRequestSelectors,
       ],
     },
   },
@@ -167,6 +195,7 @@ export default tseslint.config(
             "CallExpression[callee.object.name='Math'][callee.property.name='random']",
           message: "Read randomness through GatewayWorkflowRuntime.",
         },
+        ...boundedRequestSelectors,
       ],
     },
   },

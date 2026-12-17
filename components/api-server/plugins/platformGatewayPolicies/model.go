@@ -89,22 +89,39 @@ func (t Target) Applies(gatewayID string) bool {
 	return false
 }
 
-// GatewayStatus is one gateway's rollout entry in the stored status.
+// maxNonCompliantSandboxNames bounds the sandbox names a rollout entry keeps;
+// the entry still carries the full count (PLAT-PGP-16, PLAT-DATA-35).
+const maxNonCompliantSandboxNames = 20
+
+// GatewayStatus is one gateway's rollout entry (PLAT-PGP-22), stored as one row
+// of platform_gateway_policy_gateway_status (PLAT-DATA-35). GatewayName and
+// WouldReject24h are read-time joins; GatewayName is nil when the caller may
+// not read the gateway (SEC-RBAC-30).
 type GatewayStatus struct {
-	GatewayID             string     `json:"gateway_id"`
-	Condition             string     `json:"condition"`
-	Revision              string     `json:"revision,omitempty"`
-	AppliedRevision       string     `json:"applied_revision,omitempty"`
-	EffectiveMode         string     `json:"effective_mode,omitempty"`
-	Message               string     `json:"message,omitempty"`
-	NonCompliantSandboxes []string   `json:"non_compliant_sandboxes,omitempty"`
-	ObservedAt            *time.Time `json:"observed_at,omitempty"`
+	GatewayID                string
+	GatewayName              *string
+	Condition                string
+	Revision                 string
+	AppliedRevision          string
+	EffectiveMode            string
+	Message                  string
+	NonCompliantSandboxCount int32
+	NonCompliantSandboxes    []string
+	WouldReject24h           int32
+	ObservedAt               *time.Time
+	UpdatedAt                *time.Time
 }
 
-// StoredStatus is the jsonb status document: per-gateway rollout keyed by id.
-type StoredStatus struct {
-	Gateways map[string]GatewayStatus `json:"gateways,omitempty"`
+// RolloutCounts are the server-computed rollout counts over live gateways
+// (PLAT-PGP-22, STD-API-03).
+type RolloutCounts struct {
+	Applied     int32
+	Pending     int32
+	Unsupported int32
 }
+
+// Total is the sum of the three conditions.
+func (c RolloutCounts) Total() int32 { return c.Applied + c.Pending + c.Unsupported }
 
 // PolicySettings is the platform-wide singleton holding the global toggle
 // (PLAT-DATA-29) and the accepted fleet defaults (PLAT-PGP-08). The row id is

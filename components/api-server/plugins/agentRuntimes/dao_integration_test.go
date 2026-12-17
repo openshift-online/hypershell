@@ -2,10 +2,13 @@ package agentRuntimes_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
+	"github.com/openshift-online/hypershell/components/api-server/pkg/dberr"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/agentRuntimes"
 	"github.com/openshift-online/hypershell/components/api-server/test"
+	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/environments"
 )
 
@@ -78,5 +81,46 @@ func TestDaoUpdateStatus_NotFound(t *testing.T) {
 	dao := agentRuntimes.NewAgentRuntimeDao(&environments.Environment().Database.SessionFactory)
 	if _, err := dao.UpdateStatus(ctx, "does-not-exist", "Running", nil); err == nil {
 		t.Fatalf("expected an error updating a missing agent runtime")
+	}
+}
+
+// TestDaoRepositoryExists_NoWaitWhileRepositoryLocked holds the row lock that a
+// Repository delete holds for its whole run (FOR NO KEY UPDATE) in another
+// transaction: RepositoryExists fails at once with lock_not_available instead
+// of waiting for the delete, and reads the row once the lock is released
+// (PLAT-DATA-46).
+// Verifies: PLAT-DATA-46.11
+func TestDaoRepositoryExists_NoWaitWhileRepositoryLocked(t *testing.T) {
+	test.RegisterIntegration(t)
+	ctx := context.Background()
+	factory := environments.Environment().Database.SessionFactory
+	id := strings.ToLower(api.NewID())
+	if err := factory.New(ctx).Exec(`INSERT INTO repositories (id, created_at, updated_at, name, url, provider, secret_source_id)
+		VALUES (?, now(), now(), 'locked', ?, 'github', '')`, id, "https://github.com/acme-"+id+"/locked").Error; err != nil {
+		t.Fatalf("insert repository: %v", err)
+	}
+
+	holder := factory.New(ctx).Begin()
+	if holder.Error != nil {
+		t.Fatalf("begin: %v", holder.Error)
+	}
+	var ids []string
+	if err := holder.Raw("SELECT id FROM repositories WHERE id = ? FOR NO KEY UPDATE", id).Scan(&ids).Error; err != nil {
+		t.Fatalf("lock repository: %v", err)
+	}
+
+	dao := agentRuntimes.NewAgentRuntimeDao(&factory)
+	_, err := dao.RepositoryExists(ctx, id)
+	if !dberr.IsLockNotAvailable(err) {
+		holder.Rollback()
+		t.Fatalf("RepositoryExists while locked: err = %v, want lock_not_available", err)
+	}
+
+	if err := holder.Rollback().Error; err != nil {
+		t.Fatalf("rollback: %v", err)
+	}
+	exists, err := dao.RepositoryExists(ctx, id)
+	if err != nil || !exists {
+		t.Fatalf("RepositoryExists after release = %v, %v; want true, nil", exists, err)
 	}
 }

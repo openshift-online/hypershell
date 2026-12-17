@@ -26,10 +26,4 @@ metadata:
   name: eg
 spec:
   controllerName: gateway.envoyproxy.io/gatewayclass-controller
----
-apiVersion: node.k8s.io/v1
-kind: RuntimeClass
-metadata:
-  name: openshell-sandbox
-handler: runc
 YAML

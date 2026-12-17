@@ -40,6 +40,8 @@ func PresentProviderBinding(pb *ProviderBinding) openapi.ProviderBinding {
 		ProviderSpecId:  pb.ProviderSpecId,
 		RefreshStrategy: pb.RefreshStrategy,
 		RepositoryId:    pb.RepositoryId,
+		SourceCommitSha: *openapi.NewNullableString(pb.SourceCommitSha),
+		SourcePath:      *openapi.NewNullableString(pb.SourcePath),
 		Status:          pb.Status,
 	}
 	if pb.SecretSourceId != "" {

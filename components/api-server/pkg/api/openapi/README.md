@@ -78,6 +78,8 @@ All URIs are relative to *http://localhost:8000*
 
 Class | Method | HTTP request | Description
 ------------ | ------------- | ------------- | -------------
+*DefaultAPI* | [**AddPlatformServiceAccountOwner**](docs/DefaultAPI.md#addplatformserviceaccountowner) | **Put** /api/hypershell/v1/platform_service_accounts/{id}/owners/{user_id} | Add an owner
+*DefaultAPI* | [**AddPlatformServiceAccountOwnerByUsername**](docs/DefaultAPI.md#addplatformserviceaccountownerbyusername) | **Post** /api/hypershell/v1/platform_service_accounts/{id}/owners | Add an owner by realm username
 *DefaultAPI* | [**ChangeGatewayAccessRole**](docs/DefaultAPI.md#changegatewayaccessrole) | **Patch** /api/hypershell/v1/gateways/{gateway_id}/access/{user_id} | Change a user&#39;s access role on a gateway
 *DefaultAPI* | [**CreateAgentRuntime**](docs/DefaultAPI.md#createagentruntime) | **Post** /api/hypershell/ext/agent_runtimes | Create a new agent runtime
 *DefaultAPI* | [**CreateAgentWorkspace**](docs/DefaultAPI.md#createagentworkspace) | **Post** /api/hypershell/ext/agent_workspaces | Create a new agent workspace
@@ -88,6 +90,7 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**CreateInferenceRoute**](docs/DefaultAPI.md#createinferenceroute) | **Post** /api/hypershell/ext/inference_routes | Create a new inference route
 *DefaultAPI* | [**CreateManagedCluster**](docs/DefaultAPI.md#createmanagedcluster) | **Post** /api/hypershell/v1/managed_clusters | Create a new managedCluster
 *DefaultAPI* | [**CreatePlatformGatewayPolicy**](docs/DefaultAPI.md#createplatformgatewaypolicy) | **Post** /api/hypershell/ext/platform_gateway_policies | Create a platform gateway policy (always stored in audit mode)
+*DefaultAPI* | [**CreatePlatformServiceAccount**](docs/DefaultAPI.md#createplatformserviceaccount) | **Post** /api/hypershell/v1/platform_service_accounts | Create a platform service account
 *DefaultAPI* | [**CreateProviderBinding**](docs/DefaultAPI.md#createproviderbinding) | **Post** /api/hypershell/ext/provider_bindings | Create a new provider binding
 *DefaultAPI* | [**CreateProviderSpec**](docs/DefaultAPI.md#createproviderspec) | **Post** /api/hypershell/ext/provider_specs | Create a new provider spec
 *DefaultAPI* | [**CreateRepository**](docs/DefaultAPI.md#createrepository) | **Post** /api/hypershell/ext/repositories | Register a new repository
@@ -95,6 +98,7 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**CreateSandboxTemplate**](docs/DefaultAPI.md#createsandboxtemplate) | **Post** /api/hypershell/ext/sandbox_templates | Create a new sandbox template
 *DefaultAPI* | [**CreateSecretSource**](docs/DefaultAPI.md#createsecretsource) | **Post** /api/hypershell/ext/secret_sources | Create a new secret source
 *DefaultAPI* | [**CreateWorkspaceMembership**](docs/DefaultAPI.md#createworkspacemembership) | **Post** /api/hypershell/ext/workspace_memberships | Create a new workspace membership
+*DefaultAPI* | [**CutoverServiceRouting**](docs/DefaultAPI.md#cutoverservicerouting) | **Post** /api/hypershell/v1/gateways/{id}/services/cutover | Request the explicit cutover of a legacy gateway from gateway-mediated routing to the application Gateway (OSG-SVXT-02)
 *DefaultAPI* | [**DeleteAgentRuntime**](docs/DefaultAPI.md#deleteagentruntime) | **Delete** /api/hypershell/ext/agent_runtimes/{id} | Delete an agent runtime
 *DefaultAPI* | [**DeleteAgentWorkspace**](docs/DefaultAPI.md#deleteagentworkspace) | **Delete** /api/hypershell/ext/agent_workspaces/{id} | Delete an agent workspace
 *DefaultAPI* | [**DeleteCIProvider**](docs/DefaultAPI.md#deleteciprovider) | **Delete** /api/hypershell/ext/ci_providers/{id} | Delete a CI provider
@@ -104,6 +108,7 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**DeleteInferenceRoute**](docs/DefaultAPI.md#deleteinferenceroute) | **Delete** /api/hypershell/ext/inference_routes/{id} | Delete an inference route
 *DefaultAPI* | [**DeleteManagedCluster**](docs/DefaultAPI.md#deletemanagedcluster) | **Delete** /api/hypershell/v1/managed_clusters/{id} | Delete a managed cluster
 *DefaultAPI* | [**DeletePlatformGatewayPolicy**](docs/DefaultAPI.md#deleteplatformgatewaypolicy) | **Delete** /api/hypershell/ext/platform_gateway_policies/{id} | Delete a platform gateway policy (built-in policies cannot be deleted)
+*DefaultAPI* | [**DeletePlatformServiceAccount**](docs/DefaultAPI.md#deleteplatformserviceaccount) | **Delete** /api/hypershell/v1/platform_service_accounts/{id} | Delete a platform service account
 *DefaultAPI* | [**DeleteProviderBinding**](docs/DefaultAPI.md#deleteproviderbinding) | **Delete** /api/hypershell/ext/provider_bindings/{id} | Delete a provider binding
 *DefaultAPI* | [**DeleteProviderSpec**](docs/DefaultAPI.md#deleteproviderspec) | **Delete** /api/hypershell/ext/provider_specs/{id} | Delete a provider spec
 *DefaultAPI* | [**DeleteRepository**](docs/DefaultAPI.md#deleterepository) | **Delete** /api/hypershell/ext/repositories/{id} | Delete a repository
@@ -111,25 +116,33 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**DeleteSandboxTemplate**](docs/DefaultAPI.md#deletesandboxtemplate) | **Delete** /api/hypershell/ext/sandbox_templates/{id} | Delete a sandbox template
 *DefaultAPI* | [**DeleteSecretSource**](docs/DefaultAPI.md#deletesecretsource) | **Delete** /api/hypershell/ext/secret_sources/{id} | Delete a secret source
 *DefaultAPI* | [**DeleteWorkspaceMembership**](docs/DefaultAPI.md#deleteworkspacemembership) | **Delete** /api/hypershell/ext/workspace_memberships/{id} | Delete a workspace membership
+*DefaultAPI* | [**DisablePlatformServiceAccount**](docs/DefaultAPI.md#disableplatformserviceaccount) | **Post** /api/hypershell/v1/platform_service_accounts/{id}/disable | Stop the account from obtaining tokens
+*DefaultAPI* | [**EnablePlatformServiceAccount**](docs/DefaultAPI.md#enableplatformserviceaccount) | **Post** /api/hypershell/v1/platform_service_accounts/{id}/enable | Let a disabled account obtain tokens again
 *DefaultAPI* | [**EvaluatePlatformGatewayPolicy**](docs/DefaultAPI.md#evaluateplatformgatewaypolicy) | **Post** /api/hypershell/ext/platform_gateway_policies/evaluate | Validate a draft policy and evaluate a sample request without saving
 *DefaultAPI* | [**GetAgentRuntime**](docs/DefaultAPI.md#getagentruntime) | **Get** /api/hypershell/ext/agent_runtimes/{id} | Get an agent runtime by ID
 *DefaultAPI* | [**GetAgentWorkspace**](docs/DefaultAPI.md#getagentworkspace) | **Get** /api/hypershell/ext/agent_workspaces/{id} | Get an agent workspace by ID
 *DefaultAPI* | [**GetCIProvider**](docs/DefaultAPI.md#getciprovider) | **Get** /api/hypershell/ext/ci_providers/{id} | Get a CI provider by ID
 *DefaultAPI* | [**GetCITrust**](docs/DefaultAPI.md#getcitrust) | **Get** /api/hypershell/ext/ci_trusts/{id} | Get a CI trust by ID
+*DefaultAPI* | [**GetCITrustOptions**](docs/DefaultAPI.md#getcitrustoptions) | **Get** /api/hypershell/ext/ci_trusts/options | CI trust options of a gateway
 *DefaultAPI* | [**GetGateway**](docs/DefaultAPI.md#getgateway) | **Get** /api/hypershell/v1/gateways/{id} | Get an gateway by id
 *DefaultAPI* | [**GetGatewayEffectivePolicies**](docs/DefaultAPI.md#getgatewayeffectivepolicies) | **Get** /api/hypershell/v1/gateways/{gateway_id}/effective_policies | Read the platform policies, fleet defaults, global mode, and audit findings for one gateway
 *DefaultAPI* | [**GetGatewayPlacementAvailability**](docs/DefaultAPI.md#getgatewayplacementavailability) | **Post** /api/hypershell/v1/gateways/placement-availability | Returns current placement eligibility for a batch of selectors
 *DefaultAPI* | [**GetGatewayServiceAccount**](docs/DefaultAPI.md#getgatewayserviceaccount) | **Get** /api/hypershell/v1/gateways/{gateway_id}/service_accounts/{service_account_id} | Get an OpenShell gateway service account
+*DefaultAPI* | [**GetGatewayServices**](docs/DefaultAPI.md#getgatewayservices) | **Get** /api/hypershell/v1/gateways/{id}/services | Get the exposure state and a page of services for one gateway
 *DefaultAPI* | [**GetInferenceRoute**](docs/DefaultAPI.md#getinferenceroute) | **Get** /api/hypershell/ext/inference_routes/{id} | Get an inference route by ID
 *DefaultAPI* | [**GetManagedCluster**](docs/DefaultAPI.md#getmanagedcluster) | **Get** /api/hypershell/v1/managed_clusters/{id} | Get an managedCluster by id
 *DefaultAPI* | [**GetMetadata**](docs/DefaultAPI.md#getmetadata) | **Get** /api/hypershell/v1/metadata | Service metadata
+*DefaultAPI* | [**GetPlatformGatewayPoliciesEnforcementImpact**](docs/DefaultAPI.md#getplatformgatewaypoliciesenforcementimpact) | **Get** /api/hypershell/ext/platform_gateway_policies/enforcement_impact | Read the server-computed impact summary of the global enforcement toggle
 *DefaultAPI* | [**GetPlatformGatewayPolicy**](docs/DefaultAPI.md#getplatformgatewaypolicy) | **Get** /api/hypershell/ext/platform_gateway_policies/{id} | Get a platform gateway policy by ID
+*DefaultAPI* | [**GetPlatformGatewayPolicyEnforcementImpact**](docs/DefaultAPI.md#getplatformgatewaypolicyenforcementimpact) | **Get** /api/hypershell/ext/platform_gateway_policies/{id}/enforcement_impact | Read the server-computed impact summary of one policy&#39;s mode change
 *DefaultAPI* | [**GetPlatformPolicySettings**](docs/DefaultAPI.md#getplatformpolicysettings) | **Get** /api/hypershell/ext/platform_policy_settings | Read the global policy enforcement toggle and the fleet defaults
+*DefaultAPI* | [**GetPlatformServiceAccount**](docs/DefaultAPI.md#getplatformserviceaccount) | **Get** /api/hypershell/v1/platform_service_accounts/{id} | Get a platform service account
 *DefaultAPI* | [**GetProviderBinding**](docs/DefaultAPI.md#getproviderbinding) | **Get** /api/hypershell/ext/provider_bindings/{id} | Get a provider binding by ID
 *DefaultAPI* | [**GetProviderSpec**](docs/DefaultAPI.md#getproviderspec) | **Get** /api/hypershell/ext/provider_specs/{id} | Get a provider spec by ID
 *DefaultAPI* | [**GetRepository**](docs/DefaultAPI.md#getrepository) | **Get** /api/hypershell/ext/repositories/{id} | Get a repository by ID
 *DefaultAPI* | [**GetRole**](docs/DefaultAPI.md#getrole) | **Get** /api/hypershell/v1/roles/{id} | Get a role by ID
 *DefaultAPI* | [**GetRoleBinding**](docs/DefaultAPI.md#getrolebinding) | **Get** /api/hypershell/v1/role_bindings/{id} | Get a role binding by ID
+*DefaultAPI* | [**GetSandboxService**](docs/DefaultAPI.md#getsandboxservice) | **Get** /api/hypershell/v1/gateways/{id}/services/{service_id} | Get one sandbox service on a gateway the caller manages
 *DefaultAPI* | [**GetSandboxTemplate**](docs/DefaultAPI.md#getsandboxtemplate) | **Get** /api/hypershell/ext/sandbox_templates/{id} | Get a sandbox template by ID
 *DefaultAPI* | [**GetSecretSource**](docs/DefaultAPI.md#getsecretsource) | **Get** /api/hypershell/ext/secret_sources/{id} | Get a secret source by ID
 *DefaultAPI* | [**GetUser**](docs/DefaultAPI.md#getuser) | **Get** /api/hypershell/v1/users/{id} | Get a registered user by ID
@@ -147,19 +160,29 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**ListManagedClusters**](docs/DefaultAPI.md#listmanagedclusters) | **Get** /api/hypershell/v1/managed_clusters | Returns a list of managedClusters
 *DefaultAPI* | [**ListPlatformGatewayPolicies**](docs/DefaultAPI.md#listplatformgatewaypolicies) | **Get** /api/hypershell/ext/platform_gateway_policies | Returns a list of platform gateway policies
 *DefaultAPI* | [**ListPlatformGatewayPolicyFindings**](docs/DefaultAPI.md#listplatformgatewaypolicyfindings) | **Get** /api/hypershell/ext/platform_gateway_policies/{id}/findings | List the audit findings that name a platform gateway policy
+*DefaultAPI* | [**ListPlatformGatewayPolicyGateways**](docs/DefaultAPI.md#listplatformgatewaypolicygateways) | **Get** /api/hypershell/ext/platform_gateway_policies/{id}/gateways | List the per-gateway rollout entries of a platform gateway policy
+*DefaultAPI* | [**ListPlatformServiceAccountGateways**](docs/DefaultAPI.md#listplatformserviceaccountgateways) | **Get** /api/hypershell/v1/platform_service_accounts/{id}/gateways | List the gateways of a platform service account
+*DefaultAPI* | [**ListPlatformServiceAccountOwners**](docs/DefaultAPI.md#listplatformserviceaccountowners) | **Get** /api/hypershell/v1/platform_service_accounts/{id}/owners | List the owners of a platform service account
+*DefaultAPI* | [**ListPlatformServiceAccounts**](docs/DefaultAPI.md#listplatformserviceaccounts) | **Get** /api/hypershell/v1/platform_service_accounts | List platform service accounts
 *DefaultAPI* | [**ListProviderBindings**](docs/DefaultAPI.md#listproviderbindings) | **Get** /api/hypershell/ext/provider_bindings | Returns a list of provider bindings
 *DefaultAPI* | [**ListProviderSpecs**](docs/DefaultAPI.md#listproviderspecs) | **Get** /api/hypershell/ext/provider_specs | Returns a list of provider specs
 *DefaultAPI* | [**ListRepositories**](docs/DefaultAPI.md#listrepositories) | **Get** /api/hypershell/ext/repositories | Returns a list of repositories
 *DefaultAPI* | [**ListRoleBindings**](docs/DefaultAPI.md#listrolebindings) | **Get** /api/hypershell/v1/role_bindings | List role bindings
 *DefaultAPI* | [**ListRoles**](docs/DefaultAPI.md#listroles) | **Get** /api/hypershell/v1/roles | List all roles
+*DefaultAPI* | [**ListSandboxServices**](docs/DefaultAPI.md#listsandboxservices) | **Get** /api/hypershell/v1/services | List sandbox services on the gateways the caller manages (OSG-SVCX-16, SEC-RBAC-40)
 *DefaultAPI* | [**ListSandboxTemplates**](docs/DefaultAPI.md#listsandboxtemplates) | **Get** /api/hypershell/ext/sandbox_templates | Returns a list of sandbox templates
 *DefaultAPI* | [**ListSecretSources**](docs/DefaultAPI.md#listsecretsources) | **Get** /api/hypershell/ext/secret_sources | Returns a list of secret sources
 *DefaultAPI* | [**ListUsers**](docs/DefaultAPI.md#listusers) | **Get** /api/hypershell/v1/users | List registered users
 *DefaultAPI* | [**ListWorkspaceMemberships**](docs/DefaultAPI.md#listworkspacememberships) | **Get** /api/hypershell/ext/workspace_memberships | Returns a list of workspace memberships
+*DefaultAPI* | [**LookupGatewayAccessServiceAccount**](docs/DefaultAPI.md#lookupgatewayaccessserviceaccount) | **Get** /api/hypershell/v1/gateways/{gateway_id}/access/service_account | Find a platform service account by its client ID before a grant
+*DefaultAPI* | [**RegeneratePlatformServiceAccountSecret**](docs/DefaultAPI.md#regenerateplatformserviceaccountsecret) | **Post** /api/hypershell/v1/platform_service_accounts/{id}/regenerate_secret | Replace the client secret
 *DefaultAPI* | [**RegisterManagedCluster**](docs/DefaultAPI.md#registermanagedcluster) | **Post** /api/hypershell/v1/managed_clusters/registration | Self-register a control plane as a managed cluster
+*DefaultAPI* | [**RemovePlatformServiceAccountOwner**](docs/DefaultAPI.md#removeplatformserviceaccountowner) | **Delete** /api/hypershell/v1/platform_service_accounts/{id}/owners/{user_id} | Remove an owner
+*DefaultAPI* | [**RestartServiceSandbox**](docs/DefaultAPI.md#restartservicesandbox) | **Post** /api/hypershell/v1/gateways/{id}/services/restart | Stop and start a default-workspace sandbox whose supervisor lacks the application listener
 *DefaultAPI* | [**RevokeGatewayAccess**](docs/DefaultAPI.md#revokegatewayaccess) | **Delete** /api/hypershell/v1/gateways/{gateway_id}/access/{user_id} | Revoke a user&#39;s access to a gateway
 *DefaultAPI* | [**RevokeGatewayServiceAccount**](docs/DefaultAPI.md#revokegatewayserviceaccount) | **Post** /api/hypershell/v1/gateways/{gateway_id}/service_accounts/{service_account_id}/revoke | Permanently revoke an OpenShell gateway service account
 *DefaultAPI* | [**SearchGatewayDirectory**](docs/DefaultAPI.md#searchgatewaydirectory) | **Get** /api/hypershell/v1/gateways/{gateway_id}/access/directory | Search the Keycloak realm directory for candidate users
+*DefaultAPI* | [**SearchPlatformServiceAccountOwnerDirectory**](docs/DefaultAPI.md#searchplatformserviceaccountownerdirectory) | **Get** /api/hypershell/v1/platform_service_accounts/{id}/owners/directory | Search the Keycloak realm directory for people to add as owners
 *DefaultAPI* | [**UpdateAgentRuntime**](docs/DefaultAPI.md#updateagentruntime) | **Patch** /api/hypershell/ext/agent_runtimes/{id} | Update an agent runtime
 *DefaultAPI* | [**UpdateAgentWorkspace**](docs/DefaultAPI.md#updateagentworkspace) | **Patch** /api/hypershell/ext/agent_workspaces/{id} | Update an agent workspace
 *DefaultAPI* | [**UpdateCIProvider**](docs/DefaultAPI.md#updateciprovider) | **Patch** /api/hypershell/ext/ci_providers/{id} | Update a CI provider
@@ -169,13 +192,16 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**UpdateManagedCluster**](docs/DefaultAPI.md#updatemanagedcluster) | **Patch** /api/hypershell/v1/managed_clusters/{id} | Update an managedCluster
 *DefaultAPI* | [**UpdatePlatformGatewayPolicy**](docs/DefaultAPI.md#updateplatformgatewaypolicy) | **Patch** /api/hypershell/ext/platform_gateway_policies/{id} | Update a platform gateway policy, including its enforcement mode
 *DefaultAPI* | [**UpdatePlatformPolicySettings**](docs/DefaultAPI.md#updateplatformpolicysettings) | **Patch** /api/hypershell/ext/platform_policy_settings | Change the global policy enforcement toggle
+*DefaultAPI* | [**UpdatePlatformServiceAccount**](docs/DefaultAPI.md#updateplatformserviceaccount) | **Patch** /api/hypershell/v1/platform_service_accounts/{id} | Change the name, description or cost center
 *DefaultAPI* | [**UpdateProviderBinding**](docs/DefaultAPI.md#updateproviderbinding) | **Patch** /api/hypershell/ext/provider_bindings/{id} | Update a provider binding
 *DefaultAPI* | [**UpdateProviderSpec**](docs/DefaultAPI.md#updateproviderspec) | **Patch** /api/hypershell/ext/provider_specs/{id} | Update a provider spec
 *DefaultAPI* | [**UpdateRepository**](docs/DefaultAPI.md#updaterepository) | **Patch** /api/hypershell/ext/repositories/{id} | Update a repository
+*DefaultAPI* | [**UpdateSandboxService**](docs/DefaultAPI.md#updatesandboxservice) | **Patch** /api/hypershell/v1/gateways/{id}/services/{service_id} | Change the sign-in requirement on a current service installation
 *DefaultAPI* | [**UpdateSandboxTemplate**](docs/DefaultAPI.md#updatesandboxtemplate) | **Patch** /api/hypershell/ext/sandbox_templates/{id} | Update a sandbox template
 *DefaultAPI* | [**UpdateSecretSource**](docs/DefaultAPI.md#updatesecretsource) | **Patch** /api/hypershell/ext/secret_sources/{id} | Update a secret source
 *DefaultAPI* | [**UpdateWorkspaceMembership**](docs/DefaultAPI.md#updateworkspacemembership) | **Patch** /api/hypershell/ext/workspace_memberships/{id} | Update a workspace membership
 *DefaultAPI* | [**UploadSecretSourceMaterial**](docs/DefaultAPI.md#uploadsecretsourcematerial) | **Post** /api/hypershell/ext/secret_sources/{id}/material | Upload the durable material for an existing secret source
+*DefaultAPI* | [**VerifyRepository**](docs/DefaultAPI.md#verifyrepository) | **Post** /api/hypershell/ext/repositories/{id}/verify | Request a verification of a repository registration
 
 
 ## Documentation For Models
@@ -188,12 +214,15 @@ Class | Method | HTTP request | Description
  - [AgentWorkspacePatchRequest](docs/AgentWorkspacePatchRequest.md)
  - [CIProvider](docs/CIProvider.md)
  - [CIProviderAllOfStatus](docs/CIProviderAllOfStatus.md)
+ - [CIProviderCondition](docs/CIProviderCondition.md)
  - [CIProviderList](docs/CIProviderList.md)
  - [CIProviderPatchRequest](docs/CIProviderPatchRequest.md)
  - [CITrust](docs/CITrust.md)
  - [CITrustAllOfStatus](docs/CITrustAllOfStatus.md)
  - [CITrustAllOfSubject](docs/CITrustAllOfSubject.md)
  - [CITrustList](docs/CITrustList.md)
+ - [CITrustOptions](docs/CITrustOptions.md)
+ - [CITrustOptionsProvider](docs/CITrustOptionsProvider.md)
  - [CITrustPatchRequest](docs/CITrustPatchRequest.md)
  - [CITrustPatchRequestSubject](docs/CITrustPatchRequestSubject.md)
  - [EffectivePolicy](docs/EffectivePolicy.md)
@@ -202,11 +231,13 @@ Class | Method | HTTP request | Description
  - [Gateway](docs/Gateway.md)
  - [GatewayAccessCapabilities](docs/GatewayAccessCapabilities.md)
  - [GatewayAccessChangeRoleRequest](docs/GatewayAccessChangeRoleRequest.md)
+ - [GatewayAccessDefaultWorkspace](docs/GatewayAccessDefaultWorkspace.md)
  - [GatewayAccessGrantRequest](docs/GatewayAccessGrantRequest.md)
  - [GatewayAccessGrantResponse](docs/GatewayAccessGrantResponse.md)
  - [GatewayAccessList](docs/GatewayAccessList.md)
  - [GatewayAccessListItem](docs/GatewayAccessListItem.md)
  - [GatewayAccessRole](docs/GatewayAccessRole.md)
+ - [GatewayAccessServiceAccountLookup](docs/GatewayAccessServiceAccountLookup.md)
  - [GatewayAccessWorkspaceVisibility](docs/GatewayAccessWorkspaceVisibility.md)
  - [GatewayAllOfProvisioningConditions](docs/GatewayAllOfProvisioningConditions.md)
  - [GatewayCreateRequest](docs/GatewayCreateRequest.md)
@@ -238,6 +269,7 @@ Class | Method | HTTP request | Description
  - [OpenShellGatewayServiceAccountCreateRequest](docs/OpenShellGatewayServiceAccountCreateRequest.md)
  - [OpenShellGatewayServiceAccountCreateResponse](docs/OpenShellGatewayServiceAccountCreateResponse.md)
  - [OpenShellGatewayServiceAccountCredential](docs/OpenShellGatewayServiceAccountCredential.md)
+ - [OpenShellGatewayServiceAccountDefaultWorkspace](docs/OpenShellGatewayServiceAccountDefaultWorkspace.md)
  - [OpenShellGatewayServiceAccountExpirationPolicy](docs/OpenShellGatewayServiceAccountExpirationPolicy.md)
  - [OpenShellGatewayServiceAccountGetResponse](docs/OpenShellGatewayServiceAccountGetResponse.md)
  - [OpenShellGatewayServiceAccountList](docs/OpenShellGatewayServiceAccountList.md)
@@ -249,6 +281,7 @@ Class | Method | HTTP request | Description
  - [PlatformGatewayPolicy](docs/PlatformGatewayPolicy.md)
  - [PlatformGatewayPolicyEvaluation](docs/PlatformGatewayPolicyEvaluation.md)
  - [PlatformGatewayPolicyEvaluationRequest](docs/PlatformGatewayPolicyEvaluationRequest.md)
+ - [PlatformGatewayPolicyGatewayList](docs/PlatformGatewayPolicyGatewayList.md)
  - [PlatformGatewayPolicyGatewayStatus](docs/PlatformGatewayPolicyGatewayStatus.md)
  - [PlatformGatewayPolicyList](docs/PlatformGatewayPolicyList.md)
  - [PlatformGatewayPolicyPatchRequest](docs/PlatformGatewayPolicyPatchRequest.md)
@@ -259,11 +292,30 @@ Class | Method | HTTP request | Description
  - [PlatformPolicySettings](docs/PlatformPolicySettings.md)
  - [PlatformPolicySettingsDefaults](docs/PlatformPolicySettingsDefaults.md)
  - [PlatformPolicySettingsPatchRequest](docs/PlatformPolicySettingsPatchRequest.md)
+ - [PlatformServiceAccount](docs/PlatformServiceAccount.md)
+ - [PlatformServiceAccountCondition](docs/PlatformServiceAccountCondition.md)
+ - [PlatformServiceAccountConnection](docs/PlatformServiceAccountConnection.md)
+ - [PlatformServiceAccountCreateRequest](docs/PlatformServiceAccountCreateRequest.md)
+ - [PlatformServiceAccountCredential](docs/PlatformServiceAccountCredential.md)
+ - [PlatformServiceAccountFederatedCredential](docs/PlatformServiceAccountFederatedCredential.md)
+ - [PlatformServiceAccountFederatedCredentialSubject](docs/PlatformServiceAccountFederatedCredentialSubject.md)
+ - [PlatformServiceAccountGateway](docs/PlatformServiceAccountGateway.md)
+ - [PlatformServiceAccountGatewayList](docs/PlatformServiceAccountGatewayList.md)
+ - [PlatformServiceAccountGetResponse](docs/PlatformServiceAccountGetResponse.md)
+ - [PlatformServiceAccountList](docs/PlatformServiceAccountList.md)
+ - [PlatformServiceAccountOwner](docs/PlatformServiceAccountOwner.md)
+ - [PlatformServiceAccountOwnerAddRequest](docs/PlatformServiceAccountOwnerAddRequest.md)
+ - [PlatformServiceAccountOwnerList](docs/PlatformServiceAccountOwnerList.md)
+ - [PlatformServiceAccountPatchRequest](docs/PlatformServiceAccountPatchRequest.md)
+ - [PlatformServiceAccountSecretResponse](docs/PlatformServiceAccountSecretResponse.md)
+ - [PlatformServiceAccountSoleGatewayOwnerError](docs/PlatformServiceAccountSoleGatewayOwnerError.md)
  - [PolicyAuditFinding](docs/PolicyAuditFinding.md)
  - [PolicyAuditFindingList](docs/PolicyAuditFindingList.md)
  - [PolicyBound](docs/PolicyBound.md)
  - [PolicyDiagnostic](docs/PolicyDiagnostic.md)
+ - [PolicyEnforcementImpact](docs/PolicyEnforcementImpact.md)
  - [PolicyFindingCounts](docs/PolicyFindingCounts.md)
+ - [PolicyImpactGateway](docs/PolicyImpactGateway.md)
  - [PolicyRenderedRule](docs/PolicyRenderedRule.md)
  - [PolicySampleRequest](docs/PolicySampleRequest.md)
  - [ProviderBinding](docs/ProviderBinding.md)
@@ -273,12 +325,20 @@ Class | Method | HTTP request | Description
  - [ProviderSpecList](docs/ProviderSpecList.md)
  - [ProviderSpecPatchRequest](docs/ProviderSpecPatchRequest.md)
  - [Repository](docs/Repository.md)
+ - [RepositoryImportedResourceSource](docs/RepositoryImportedResourceSource.md)
+ - [RepositoryImportedResources](docs/RepositoryImportedResources.md)
  - [RepositoryList](docs/RepositoryList.md)
  - [RepositoryPatchRequest](docs/RepositoryPatchRequest.md)
+ - [RepositoryPullRequest](docs/RepositoryPullRequest.md)
+ - [RestartServiceSandbox202Response](docs/RestartServiceSandbox202Response.md)
  - [Role](docs/Role.md)
  - [RoleBinding](docs/RoleBinding.md)
  - [RoleBindingList](docs/RoleBindingList.md)
  - [RoleList](docs/RoleList.md)
+ - [SandboxService](docs/SandboxService.md)
+ - [SandboxServiceInventory](docs/SandboxServiceInventory.md)
+ - [SandboxServiceList](docs/SandboxServiceList.md)
+ - [SandboxServicePatch](docs/SandboxServicePatch.md)
  - [SandboxTemplate](docs/SandboxTemplate.md)
  - [SandboxTemplateList](docs/SandboxTemplateList.md)
  - [SandboxTemplatePatchRequest](docs/SandboxTemplatePatchRequest.md)
@@ -286,6 +346,11 @@ Class | Method | HTTP request | Description
  - [SecretSourceList](docs/SecretSourceList.md)
  - [SecretSourceMaterialUploadRequest](docs/SecretSourceMaterialUploadRequest.md)
  - [SecretSourcePatchRequest](docs/SecretSourcePatchRequest.md)
+ - [ServiceRestartRequest](docs/ServiceRestartRequest.md)
+ - [ServiceRoutingCutoverRequest](docs/ServiceRoutingCutoverRequest.md)
+ - [ServiceRoutingCutoverResponse](docs/ServiceRoutingCutoverResponse.md)
+ - [ServiceRoutingCutoverReview](docs/ServiceRoutingCutoverReview.md)
+ - [ServiceSupervisor](docs/ServiceSupervisor.md)
  - [User](docs/User.md)
  - [UserList](docs/UserList.md)
  - [WorkspaceMembership](docs/WorkspaceMembership.md)

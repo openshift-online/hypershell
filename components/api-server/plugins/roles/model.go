@@ -102,6 +102,17 @@ const (
 	// ci-federation:admin it is NOT Keycloak-owned: it is granted through the
 	// RoleBinding API (scope=global) by a platform:admin.
 	RolePlatformPolicyAdmin = "platform-policy:admin"
+	// RoleDashboardViewer is the narrow operational-dashboard role (SEC-RBAC-37,
+	// WEB-OPS-04). It lets a caller open the platform-wide operational dashboard
+	// in the web console and grants only the read access its API-backed panels
+	// need: listing all gateways (unfiltered), reading any gateway, listing any
+	// gateway's access grants (read-only, for cost billing-owner attribution),
+	// and reading ManagedClusters. It confers no create, modify, or delete, no
+	// access management or RoleBinding writes, no gateway login, and no gRPC
+	// list/watch. platform:admin implies it: every check that admits
+	// dashboard:viewer also admits platform:admin. Like fleet:reader it is
+	// Keycloak-owned (JWT-synced).
+	RoleDashboardViewer = "dashboard:viewer"
 )
 
 // JWTSyncedRoles is the set of roles whose bindings are reconciled from the
@@ -123,6 +134,9 @@ var JWTSyncedRoles = map[string]bool{
 	// Keycloak and reconciled by SyncJWTRoles exactly like gateway:creator and
 	// platform:admin.
 	RoleFleetReader: true,
+	// RoleDashboardViewer is Keycloak-owned (SEC-RBAC-37), reconciled exactly
+	// like fleet:reader.
+	RoleDashboardViewer: true,
 	// RolePlatformPolicyAdmin is intentionally absent for the same reason as
 	// RoleCIFederationAdmin below: it is API-assignable (SEC-RBAC-30).
 	// RoleCIFederationAdmin is intentionally absent: it is granted through the

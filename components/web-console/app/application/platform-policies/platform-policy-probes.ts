@@ -18,9 +18,12 @@ export type PlatformPolicyAction =
   | "delete"
   | "evaluate"
   | "get"
+  | "get-impact"
+  | "get-policy-impact"
   | "get-settings"
   | "list"
   | "list-findings"
+  | "list-gateways"
   | "set-global-mode"
   | "update";
 
@@ -50,7 +53,14 @@ export type PlatformPolicyLoadedProbe = DomainProbe<
   "platform-policy.loaded",
   1,
   {
-    readonly action: "get" | "get-settings" | "list" | "list-findings";
+    readonly action:
+      | "get"
+      | "get-impact"
+      | "get-policy-impact"
+      | "get-settings"
+      | "list"
+      | "list-findings"
+      | "list-gateways";
     readonly itemCount: number;
   }
 >;

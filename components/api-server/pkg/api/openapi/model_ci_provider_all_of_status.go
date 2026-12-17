@@ -21,6 +21,8 @@ var _ MappedNullable = &CIProviderAllOfStatus{}
 type CIProviderAllOfStatus struct {
 	// The Keycloak IdP alias the control plane created or adopted
 	IdpAlias *string `json:"idp_alias,omitempty"`
+	// Status conditions that the control plane writes, at most one of each type, for example BrokerOnlyExchange (PLAT-DATA-24, PLAT-CITR-21). Read-only; a condition holds no secret or token.
+	Conditions []CIProviderCondition `json:"conditions,omitempty"`
 }
 
 // NewCIProviderAllOfStatus instantiates a new CIProviderAllOfStatus object
@@ -72,6 +74,38 @@ func (o *CIProviderAllOfStatus) SetIdpAlias(v string) {
 	o.IdpAlias = &v
 }
 
+// GetConditions returns the Conditions field value if set, zero value otherwise.
+func (o *CIProviderAllOfStatus) GetConditions() []CIProviderCondition {
+	if o == nil || IsNil(o.Conditions) {
+		var ret []CIProviderCondition
+		return ret
+	}
+	return o.Conditions
+}
+
+// GetConditionsOk returns a tuple with the Conditions field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *CIProviderAllOfStatus) GetConditionsOk() ([]CIProviderCondition, bool) {
+	if o == nil || IsNil(o.Conditions) {
+		return nil, false
+	}
+	return o.Conditions, true
+}
+
+// HasConditions returns a boolean if a field has been set.
+func (o *CIProviderAllOfStatus) HasConditions() bool {
+	if o != nil && !IsNil(o.Conditions) {
+		return true
+	}
+
+	return false
+}
+
+// SetConditions gets a reference to the given []CIProviderCondition and assigns it to the Conditions field.
+func (o *CIProviderAllOfStatus) SetConditions(v []CIProviderCondition) {
+	o.Conditions = v
+}
+
 func (o CIProviderAllOfStatus) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -84,6 +118,9 @@ func (o CIProviderAllOfStatus) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	if !IsNil(o.IdpAlias) {
 		toSerialize["idp_alias"] = o.IdpAlias
+	}
+	if !IsNil(o.Conditions) {
+		toSerialize["conditions"] = o.Conditions
 	}
 	return toSerialize, nil
 }

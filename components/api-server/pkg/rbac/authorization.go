@@ -1,8 +1,11 @@
 package rbac
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"sort"
@@ -116,8 +119,26 @@ func (a *Authorizer) authorizeHTTP(ctx context.Context, r *http.Request) (authz.
 		}
 	}
 
-	if !isAuthorized(r.Method, resource, resourceID, gatewayID, bindings, jwtRoles, extRequestSurface(r.URL.Path)) {
+	fleetReaderListRead := isFleetReaderListRead(r.Method, resource, gatewayID, isGatewaySubresourceCollection(r, resource), bindings)
+	if !fleetReaderListRead && !isAuthorized(r.Method, resource, resourceID, gatewayID, bindings, jwtRoles, extRequestSurface(r.URL.Path)) {
 		hide := resource == "service_accounts" || resource == "access" || resource == "sandbox_events" || resource == "effective_policies" || (r.Method == http.MethodGet && resourceID != "")
+		if fleetReaderAccessManagement(resource, gatewayID, bindings) {
+			// A fleet:reader can read every gateway, so hiding the gateway
+			// discloses nothing: an access-management attempt is 403, not 404
+			// (SEC-RBAC-29.11, GTW-ACC-08).
+			hide = false
+		}
+		// SEC-RBAC-40: a services sub-route of a gateway the caller cannot read
+		// is 404; a caller who can read it but not manage services gets 403.
+		if resource == "gateways" && gatewayID != "" && isGatewayServicesRequest(r) {
+			hide = !isGatewayAuthorized(http.MethodGet, gatewayID, bindings)
+		}
+		// SEC-RBAC-40: a service_discovery_enabled change on a gateway the
+		// caller cannot read is 404 as well. Other PATCH fields keep their
+		// own denial (SEC-RBAC-36).
+		if resource == "gateways" && gatewayID != "" && r.Method == http.MethodPatch && isGatewaySingletonRequest(r) && !isGatewayAuthorized(http.MethodGet, gatewayID, bindings) && patchSetsServiceDiscovery(r) {
+			hide = true
+		}
 		return authz.Decision{Reason: "forbidden", HideExistence: hide}, nil
 	}
 
@@ -268,6 +289,9 @@ func CanRequestGatewayOperatorWorkspace(bindings []BindingSummary) bool {
 	return hasPlatformAdmin(bindings) || hasGatewayOperatorWorkspaceCreator(bindings)
 }
 
+// IsPlatformAdmin reports whether bindings hold platform:admin.
+func IsPlatformAdmin(bindings []BindingSummary) bool { return hasPlatformAdmin(bindings) }
+
 func hasPlatformAdmin(bindings []BindingSummary) bool {
 	for _, b := range bindings {
 		if b.RoleName == "platform:admin" {
@@ -282,13 +306,75 @@ func hasPlatformAdmin(bindings []BindingSummary) bool {
 const roleFleetReader = "fleet:reader"
 
 // hasFleetReader reports whether the caller holds the narrow read-only fleet role
-// (SEC-RBAC-29). It grants read-only, fleet-wide visibility of gateways and
-// nothing else: it is checked only on the gateway read paths (unfiltered list and
-// GET of any gateway), never on a write, access-management, ManagedCluster, or
-// gRPC list/watch path.
+// (SEC-RBAC-29). It grants read-only, fleet-wide visibility: the gateway read
+// paths (unfiltered list and GET of any gateway), the ManagedCluster reads, the
+// platform policy reads, and the collection GET of any gateway's access grants
+// and OpenShellGatewayServiceAccounts (isFleetReaderListRead). It is never
+// checked to authorize a write, an access-management operation, or a gRPC
+// list/watch path.
 func hasFleetReader(bindings []BindingSummary) bool {
 	for _, b := range bindings {
 		if b.RoleName == roleFleetReader {
+			return true
+		}
+	}
+	return false
+}
+
+// isFleetReaderListRead reports whether the request is one of the two gateway
+// sub-resource list reads fleet:reader authorizes on any gateway (SEC-RBAC-29):
+// the collection GET of the access grants or of the OpenShellGatewayServiceAccounts.
+// collection must be true only for the exact collection path, so the directory
+// search, the client ID lookup, and every item path stay unauthorized.
+func isFleetReaderListRead(method, resource, gatewayID string, collection bool, bindings []BindingSummary) bool {
+	if method != http.MethodGet || gatewayID == "" || !collection {
+		return false
+	}
+	if resource != "access" && resource != "service_accounts" {
+		return false
+	}
+	return hasFleetReader(bindings)
+}
+
+// fleetReaderAccessManagement reports whether a refused request is an
+// access-facade operation by a fleet:reader. Such a caller can read the gateway,
+// so the refusal is 403 rather than an existence-hiding 404 (SEC-RBAC-29.11,
+// GTW-ACC-08).
+func fleetReaderAccessManagement(resource, gatewayID string, bindings []BindingSummary) bool {
+	return resource == "access" && gatewayID != "" && hasFleetReader(bindings)
+}
+
+// isGatewaySubresourceCollection reports whether the request targets exactly
+// the collection /api/hypershell/v1/gateways/{gateway_id}/{resource}, and not
+// an item or a named sub-path such as /access/directory or
+// /access/service_account.
+func isGatewaySubresourceCollection(r *http.Request, resource string) bool {
+	if route := mux.CurrentRoute(r); route != nil {
+		if pathTemplate, err := route.GetPathTemplate(); err == nil {
+			return strings.HasSuffix(pathTemplate, "/gateways/{gateway_id}/"+resource)
+		}
+	}
+	const prefix = "/api/hypershell/v1/"
+	if !strings.HasPrefix(r.URL.Path, prefix) {
+		return false
+	}
+	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, prefix), "/"), "/")
+	return len(parts) == 3 && parts[0] == "gateways" && parts[1] != "" && parts[2] == resource
+}
+
+// roleDashboardViewer mirrors roles.RoleDashboardViewer; kept local to avoid an
+// import cycle with the roles plugin package.
+const roleDashboardViewer = "dashboard:viewer"
+
+// hasDashboardViewer reports whether the caller holds the narrow operational
+// dashboard role (SEC-RBAC-37). It grants only the read surface the dashboard's
+// API-backed panels use: the unfiltered gateway list, GET of any gateway, GET of
+// any gateway's access facade, and ManagedCluster reads. It is never checked on a
+// write, access-management, or gRPC path. platform:admin implies it, but the
+// existing platform:admin checks already admit every path it opens.
+func hasDashboardViewer(bindings []BindingSummary) bool {
+	for _, b := range bindings {
+		if b.RoleName == roleDashboardViewer {
 			return true
 		}
 	}
@@ -366,6 +452,13 @@ func CanSeePolicyTargets(bindings []BindingSummary) bool {
 	return CanAdministerPlatformPolicies(bindings) || hasFleetReader(bindings)
 }
 
+// CanReadAllGateways reports whether the caller may read every gateway:
+// platform:admin or fleet:reader (SEC-RBAC-29). Policy reads use it to decide
+// whether to join every gateway name (SEC-RBAC-30); it widens no authority.
+func CanReadAllGateways(bindings []BindingSummary) bool {
+	return hasPlatformAdmin(bindings) || hasFleetReader(bindings)
+}
+
 // canReadEffectivePolicies authorizes GET /gateways/{id}/effective_policies:
 // every access level of the gateway plus the policy, fleet, and platform roles
 // (SEC-RBAC-31). Everyone else is masked as 404.
@@ -434,6 +527,14 @@ func ExtKinds() []string {
 	}
 	sort.Strings(kinds)
 	return kinds
+}
+
+// IsExtKind reports whether kind is a registered Extension API kind plural
+// name (an extKinds allow-list key). The shared list search path uses it to
+// fail closed on an ext Kind that has no searchable-field registration
+// (STD-API-04).
+func IsExtKind(kind string) bool {
+	return extKinds[kind]
 }
 
 // extRequestSurface reports whether the request path targets the Extension
@@ -523,15 +624,26 @@ func extractResourceInfoFromRoute(r *http.Request) (resource string, resourceID 
 		return "effective_policies", ""
 	}
 	if strings.Contains(pathTemplate, "/gateways/{gateway_id}/access") {
-		// Collection, item (/access/{user_id}), and directory (/access/directory)
-		// all resolve to the "access" resource; user_id is empty for the
-		// collection and directory sub-paths.
+		// Collection, item (/access/{user_id}), directory (/access/directory),
+		// and client ID lookup (/access/service_account) all resolve to the
+		// "access" resource; user_id is empty for the collection, directory,
+		// and lookup sub-paths.
 		return "access", mux.Vars(r)["user_id"]
 	}
 	if strings.HasSuffix(pathTemplate, "/platform_gateway_policies/evaluate") {
 		// The policy editor dry run is a platform_gateway_policies write
 		// (SEC-RBAC-30), not a kind of its own.
 		return "platform_gateway_policies", "evaluate"
+	}
+	if strings.HasSuffix(pathTemplate, "/platform_gateway_policies/enforcement_impact") {
+		// The global enforcement impact summary is a platform_gateway_policies
+		// read (PLAT-PGP-24, SEC-RBAC-30/31), not a kind of its own.
+		return "platform_gateway_policies", "enforcement_impact"
+	}
+	if strings.HasSuffix(pathTemplate, "/ci_trusts/options") {
+		// The CI trust options of a gateway are a ci_trusts read (PLAT-CITR-27),
+		// not a kind of its own.
+		return "ci_trusts", "options"
 	}
 	if strings.HasSuffix(pathTemplate, "/gateways/placement-availability") {
 		return "gateway_placement_availability", ""
@@ -605,7 +717,9 @@ func splitResourcePath(remainder string) (resource string, resourceID string) {
 	if strings.Contains(remainder, "gateways/") && strings.Contains(remainder, "/access") {
 		for i, part := range parts {
 			if part == "access" {
-				if i+1 < len(parts) && parts[i+1] != "directory" {
+				// /access/directory and /access/service_account are
+				// collection reads, not a user's grant (GTW-ACC-09, GTW-ACC-16).
+				if i+1 < len(parts) && parts[i+1] != "directory" && parts[i+1] != "service_account" {
 					return "access", parts[i+1]
 				}
 				return "access", ""
@@ -705,7 +819,26 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 			// per-gateway read access on reads. A bare gateway:creator with no
 			// binding on the referenced gateway is admitted here but rejected
 			// in-handler.
+			//
+			// The CI trust options of a gateway (PLAT-CITR-27) are admitted for
+			// every authenticated caller: the handler answers a caller who may not
+			// read the gateway with the same 404 as for an unknown gateway
+			// (SEC-RBAC-10), which a 403 here would break.
+			if method == http.MethodGet && resourceID == "options" {
+				return true
+			}
 			return hasAnyGatewayBinding(bindings) || hasGatewayCreator(bindings) || hasPlatformAdmin(bindings)
+		case "repositories":
+			// A Repository delete does not require gateway:creator: the owners
+			// come from the registration file, not from HyperShell roles, so an
+			// owner without a role can remove the registration. The handler
+			// allows only an owner, the registrant of a registration with no
+			// owners, or platform:admin (PLAT-DATA-41, SEC-RBAC-19). Every other
+			// Repository request keeps the gateway:creator gate.
+			if method == http.MethodDelete {
+				return true
+			}
+			return hasDashboardInventoryAccess(bindings, jwtRoles)
 		default:
 			// Every method requires gateway:creator or platform:admin at this gate
 			// (the authoring posture of "these kinds are authored over HTTP",
@@ -725,7 +858,12 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 		// and a delete detaches every gateway on the cluster. A control plane
 		// deregistering itself is decided in AuthorizeApi before this.
 		if method == http.MethodGet {
-			return hasDashboardInventoryAccess(bindings, jwtRoles)
+			// dashboard:viewer reads ManagedClusters for the dashboard's
+			// platform overview (SEC-RBAC-37); it gains no write.
+			// fleet:reader reads them so the outside prober can attribute each
+			// gateway to its managed cluster (SEC-RBAC-29, OBS-PRB-02); it gains
+			// no write.
+			return hasDashboardInventoryAccess(bindings, jwtRoles) || hasDashboardViewer(bindings) || hasFleetReader(bindings)
 		}
 		return hasPlatformAdmin(bindings)
 	}
@@ -745,13 +883,17 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 		return isGatewayAuthorized(method, gatewayID, bindings)
 	}
 
+	// The service collection handler filters by gateway owner and administrator bindings.
+	if resource == "services" && resourceID == "" && method == http.MethodGet {
+		return true
+	}
 	if resource == "gateways" && gatewayID == "" {
 		// Collection GET is allowed for any authenticated user. The list
 		// handler filters to accessible IDs and returns 200 with an empty
 		// items array when there are none. Requiring a RoleBinding here
 		// 403s any caller without gateway:creator or a per-gateway binding
 		// (for example a developer whose Keycloak roles grant neither), and
-		// the web console shows "Gateways could not be loaded".
+		// the web console shows "Couldn't load gateways".
 		if method == http.MethodGet {
 			return true
 		}
@@ -772,6 +914,13 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 	}
 
 	if resource == "access" && gatewayID != "" {
+		if method == http.MethodGet && resourceID == "" && hasDashboardViewer(bindings) {
+			// dashboard:viewer may read any gateway's access grants for cost
+			// billing-owner attribution (SEC-RBAC-37). The access service still
+			// resolves its management tier from real bindings, so it reports no
+			// management capability and every write is refused there.
+			return true
+		}
 		return isAccessFacadeAuthorized(gatewayID, bindings)
 	}
 
@@ -781,6 +930,15 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 
 	if resource == "effective_policies" && gatewayID != "" {
 		return canReadEffectivePolicies(gatewayID, bindings)
+	}
+
+	if resource == "platform_service_accounts" {
+		// Any provisioned caller reaches the handler, which decides per account:
+		// create needs gateway:creator or platform:admin, and an account is
+		// visible only to its owners, platform:admin, and the account itself
+		// (PLAT-PSA-02, PLAT-PSA-06). Ownership is not a RoleBinding, so it
+		// cannot be decided here.
+		return true
 	}
 
 	if resource == "role_bindings" {
@@ -799,6 +957,17 @@ func CanDeleteGateway(bindings []BindingSummary, gatewayID string) bool {
 	return isGatewayAuthorized(http.MethodDelete, gatewayID, bindings)
 }
 
+// CanReadEveryGateway reports whether the caller may read every gateway
+// without a per-gateway binding: platform:admin, fleet:reader (SEC-RBAC-29),
+// or dashboard:viewer (SEC-RBAC-37). It is the fleet-wide part of the GET rule
+// in isGatewayAuthorized; the rest of that rule is a gateway:owner,
+// gateway:admin, or gateway:viewer binding on the gateway. Views that report
+// other gateways, such as the gateways of a platform service account
+// (PLAT-PSA-19), apply the per-gateway part in SQL and this part here.
+func CanReadEveryGateway(bindings []BindingSummary) bool {
+	return hasPlatformAdmin(bindings) || hasFleetReader(bindings) || hasDashboardViewer(bindings)
+}
+
 // CanEditGateway reports whether a caller holding bindings may modify (PATCH) the
 // gateway, e.g. rename it. Like CanDeleteGateway it mirrors the enforced check
 // (isGatewayAuthorized) so the Gateway.can_edit capability the REST API advertises
@@ -806,6 +975,80 @@ func CanDeleteGateway(bindings []BindingSummary, gatewayID string) bool {
 // gateway:viewer and a platform:admin without a per-gateway binding may not.
 func CanEditGateway(bindings []BindingSummary, gatewayID string) bool {
 	return isGatewayAuthorized(http.MethodPatch, gatewayID, bindings)
+}
+
+// CanReadGateway reports whether a caller holding bindings may read (GET) the
+// gateway. It mirrors the enforced GET check (isGatewayAuthorized) so a handler
+// that denies a narrower action can tell a caller who may read the gateway
+// (403) from one who may not (404, existence hidden), as SEC-RBAC-40 requires
+// for the gateway services sub-routes.
+func CanReadGateway(bindings []BindingSummary, gatewayID string) bool {
+	return isGatewayAuthorized(http.MethodGet, gatewayID, bindings)
+}
+
+// isGatewayServicesRequest reports a request to a gateway's services
+// sub-routes (/gateways/{id}/services, .../services/restart,
+// .../services/cutover, and .../services/{service_id}).
+func isGatewayServicesRequest(r *http.Request) bool {
+	if route := mux.CurrentRoute(r); route != nil {
+		if pathTemplate, err := route.GetPathTemplate(); err == nil && strings.Contains(pathTemplate, "/gateways/{id}/services") {
+			return true
+		}
+	}
+	const prefix = "/api/hypershell/v1/gateways/"
+	if !strings.HasPrefix(r.URL.Path, prefix) {
+		return false
+	}
+	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, prefix), "/"), "/")
+	return len(parts) >= 2 && parts[0] != "" && parts[1] == "services"
+}
+
+// isGatewaySingletonRequest reports a request to /gateways/{id} itself.
+func isGatewaySingletonRequest(r *http.Request) bool {
+	if route := mux.CurrentRoute(r); route != nil {
+		if pathTemplate, err := route.GetPathTemplate(); err == nil {
+			return strings.HasSuffix(pathTemplate, "/gateways/{id}")
+		}
+	}
+	const prefix = "/api/hypershell/v1/gateways/"
+	if !strings.HasPrefix(r.URL.Path, prefix) {
+		return false
+	}
+	rest := strings.Trim(strings.TrimPrefix(r.URL.Path, prefix), "/")
+	return rest != "" && !strings.Contains(rest, "/")
+}
+
+// maxPatchPeek bounds the request body read to classify a denied PATCH.
+const maxPatchPeek = 1 << 20
+
+// patchSetsServiceDiscovery reports whether a JSON PATCH body names
+// service_discovery_enabled. It reads at most maxPatchPeek bytes and puts
+// them back in front of the unread rest, so the body is unchanged for any
+// later reader. An unreadable or non-object body reports false.
+func patchSetsServiceDiscovery(r *http.Request) bool {
+	if r.Body == nil || r.Body == http.NoBody {
+		return false
+	}
+	data, err := io.ReadAll(io.LimitReader(r.Body, maxPatchPeek))
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(data), r.Body), r.Body}
+	if err != nil {
+		return false
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(data, &fields) != nil {
+		return false
+	}
+	// encoding/json matches struct fields case-insensitively, so any
+	// casing of the key reaches the handler as the same field.
+	for k := range fields {
+		if strings.EqualFold(k, "service_discovery_enabled") {
+			return true
+		}
+	}
+	return false
 }
 
 func isGatewayAuthorized(method string, gatewayID string, bindings []BindingSummary) bool {
@@ -817,6 +1060,12 @@ func isGatewayAuthorized(method string, gatewayID string, bindings []BindingSumm
 	// it may GET any gateway, but never modify or delete one. Deliberately scoped
 	// to GET so it confers no write authority.
 	if hasFleetReader(bindings) && method == http.MethodGet {
+		return true
+	}
+
+	// dashboard:viewer reads any gateway for the operational dashboard
+	// (SEC-RBAC-37); like fleet:reader it is scoped to GET.
+	if hasDashboardViewer(bindings) && method == http.MethodGet {
 		return true
 	}
 

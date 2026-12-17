@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strings"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
@@ -69,6 +70,10 @@ type CITrustReconciler struct {
 	// endpoint (the gateway serves its gRPC API under the self-signed openshell CA).
 	gatewayInsecure   bool
 	gatewayBaseDomain string
+	// brokerURL is the CI token broker URL written to status.exchange_endpoint
+	// and shown in the workflow hint (PLAT-CITR-06, PLAT-CITR-22): the broker path
+	// on the public API URL, or the bare path when no public URL is configured.
+	brokerURL string
 	// dialGateway opens a session to a gateway's OpenShell provisioning API. It is a
 	// field so tests can inject a fake; production uses openshellclient.Dial.
 	dialGateway func(endpoint, adminToken string, insecure bool) (gatewayWorkspaceSession, error)
@@ -82,7 +87,7 @@ type gatewayWorkspaceSession interface {
 	Close() error
 }
 
-func NewCITrustReconciler(kc *keycloak.Client, conn *grpc.ClientConn, clusterID string, tokenExchangeMode keycloak.TokenExchangeMode, workspaceProvisioning, gatewayInsecure bool, gatewayBaseDomain string) *CITrustReconciler {
+func NewCITrustReconciler(kc *keycloak.Client, conn *grpc.ClientConn, clusterID string, tokenExchangeMode keycloak.TokenExchangeMode, workspaceProvisioning, gatewayInsecure bool, gatewayBaseDomain, publicAPIURL string) *CITrustReconciler {
 	var client ciFederationKeycloak
 	// A typed-nil *keycloak.Client stored in an interface is non-nil, which would
 	// defeat the nil guard in Handle; only wrap a real client.
@@ -100,6 +105,7 @@ func NewCITrustReconciler(kc *keycloak.Client, conn *grpc.ClientConn, clusterID 
 		workspaceProvisioning: workspaceProvisioning,
 		gatewayInsecure:       gatewayInsecure,
 		gatewayBaseDomain:     gatewayBaseDomain,
+		brokerURL:             ciBrokerURL(publicAPIURL),
 		dialGateway: func(endpoint, adminToken string, insecure bool) (gatewayWorkspaceSession, error) {
 			return openshellclient.Dial(endpoint, adminToken, insecure)
 		},
@@ -190,8 +196,12 @@ func (r *CITrustReconciler) handleUpsert(ctx context.Context, id string, trust *
 		return fmt.Errorf("CITrust %s: provision gateway workspace: %w", id, err)
 	}
 
-	exchangeEndpoint := r.keycloakClient.Issuer() + "/protocol/openid-connect/token"
-	workflowHint := workflowHint(provider.GetForge(), exchangeEndpoint, provider.GetAudience(), r.federationClientID, spec.IdpAlias, gatewayClientID, spec.Workspace)
+	exchangeEndpoint := r.brokerURL
+	if exchangeEndpoint == "" {
+		exchangeEndpoint = ciBrokerPath
+	}
+	workflowHint := workflowHint(provider.GetForge(), exchangeEndpoint, provider.GetAudience(), provider.GetName(), trust.GetGatewayId(), spec.Workspace) +
+		githubSubjectHint(provider.GetForge(), trust)
 	// Write status only when it changed. Every write emits a watch event that
 	// reconciles this trust again (STD-RCON-02.01). The federation step above
 	// still runs on every pass, so Keycloak drift is still repaired.
@@ -360,7 +370,8 @@ func (r *CITrustReconciler) federationSpec(id string, provider *pb.CIProvider, t
 			ProjectPath:     trust.GetSubjectProjectPath(),
 			Environment:     trust.GetSubjectEnvironment(),
 			Ref:             trust.GetSubjectRef(),
-			RefProtected:    trust.GetSubjectRefProtected(),
+			RefProtected:    trust.SubjectRefProtected,
+			WorkflowRef:     trust.GetSubjectWorkflowRef(),
 		},
 	}
 }
@@ -381,13 +392,60 @@ func (r *CITrustReconciler) resolveGatewayClientID(ctx context.Context, gatewayI
 	return clientID, gw.GetClusterId(), nil
 }
 
+// ciBrokerPath is the path of the CI token broker on the API server
+// (PLAT-CITR-17).
+const ciBrokerPath = "/api/hypershell/v1/ci/token"
+
+// ciBrokerURL returns the CI token broker URL on the public API URL, or the bare
+// broker path when no public API URL is configured.
+func ciBrokerURL(publicAPIURL string) string {
+	return strings.TrimRight(strings.TrimSpace(publicAPIURL), "/") + ciBrokerPath
+}
+
 // workflowHint renders a runnable, secret-free CI snippet hint for the provider's
-// forge that mints the OIDC token with the pinned audience and exchanges it at
-// the cluster Keycloak (PLAT-CITR-06).
-func workflowHint(forge, exchangeEndpoint, audience, federationClientID, idpAlias, gatewayClientID, workspace string) string {
+// forge: mint the OIDC token with the provider's pinned audience and post it to
+// the CI token broker with the trust's gateway ID as audience (PLAT-CITR-06).
+// The broker is the only exchange it shows: it names no Keycloak token endpoint
+// and no token-exchange grant type (PLAT-CITR-22).
+func workflowHint(forge, brokerURL, oidcAudience, providerName, gatewayID, workspace string) string {
 	return fmt.Sprintf(
-		"forge=%s workspace=%s: mint an OIDC token with aud=%s, then POST grant_type=urn:ietf:params:oauth:grant-type:token-exchange "+
-			"client_id=%s subject_issuer=%s subject_token_type=urn:ietf:params:oauth:token-type:jwt audience=%s to %s",
-		forge, workspace, audience, federationClientID, idpAlias, gatewayClientID, exchangeEndpoint,
+		"forge=%s workspace=%s: mint an OIDC token with aud=%s, then POST the JSON body "+
+			`{"provider":%q,"subject_token":"<the CI OIDC token>","audience":%q}`+
+			" to the CI token broker %s and use its access_token (it expires within 180 seconds and works once per request; request a new one with a new CI OIDC token)",
+		forge, workspace, oidcAudience, providerName, gatewayID, brokerURL,
 	)
+}
+
+// defaultGitHubEvents is the event list of a github subject that does not set
+// events (data-model.spec.md PLAT-DATA-25, "Event rule").
+var defaultGitHubEvents = []string{"push", "schedule", "workflow_dispatch"}
+
+// githubSubjectHint renders the part of the workflow hint of a github trust that
+// names the events the CI token broker accepts and, when the trust sets
+// environment, the environment the job must declare (PLAT-CITR-06, PLAT-CITR-26).
+// It speaks only of the broker: while Keycloak still accepts a direct exchange,
+// the hint must not say that a run of another event gets no token at all
+// (PLAT-CITT-01). The CI token carries the environment claim only for a job that
+// declares it. Other forges have no event rule, so the suffix is empty for them.
+// It contains no secret.
+func githubSubjectHint(forge string, trust *pb.CITrust) string {
+	if !strings.EqualFold(forge, "github") {
+		return ""
+	}
+	var b strings.Builder
+	if listed := trust.GetSubjectEvents(); listed != nil {
+		events := append([]string(nil), listed.GetNames()...)
+		sort.Strings(events)
+		fmt.Fprintf(&b, ". Accepted events at the CI token broker: %s (subject.events)", strings.Join(events, ", "))
+	} else {
+		fmt.Fprintf(&b, ". Accepted events at the CI token broker: %s (the default list; set subject.events to accept other events)",
+			strings.Join(defaultGitHubEvents, ", "))
+	}
+	// Only the broker applies the event rule (PLAT-DATA-25 "Event rule"), so the
+	// sentence is scoped to the broker (PLAT-CITT-01.02).
+	b.WriteString("; the CI token broker refuses a run of any other event with ci_token_rejected")
+	if env := trust.GetSubjectEnvironment(); env != "" {
+		fmt.Fprintf(&b, ". This trust requires the GitHub Environment %q: declare it on the job that requests the token with the line `environment: %s`", env, env)
+	}
+	return b.String()
 }

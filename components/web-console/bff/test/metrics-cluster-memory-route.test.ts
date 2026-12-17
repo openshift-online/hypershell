@@ -372,6 +372,59 @@ describe("GET /api/metrics/cluster-memory", () => {
     });
   });
 
+  // Verifies: WEB-OPS-04.08
+  it("allows dashboard:viewer without platform:admin when OIDC is enabled", async () => {
+    oidcServer = await createOidcServer();
+    const prometheusUrl = await startPrometheusStub((request, response) => {
+      const url = new URL(request.url ?? "", "http://127.0.0.1");
+      const query = url.searchParams.get("query");
+      response.setHeader("content-type", "application/json");
+      if (query === clusterMemoryCapacityPromql) {
+        response.end(prometheusSample("1000"));
+        return;
+      }
+      if (query === clusterMemoryAvailablePromql) {
+        response.end(prometheusSample("250"));
+        return;
+      }
+      response.statusCode = 400;
+      response.end();
+    });
+
+    app = await buildTestApp({
+      oidcClientId: "test-client",
+      oidcIssuer: oidcServer.issuer,
+      oidcRedirectUri: "http://127.0.0.1:8080/auth/callback",
+      prometheusUrl,
+      sessionSecret: Buffer.from(testSessionSecret, "hex"),
+    });
+
+    const cookie = await signIn(repository, {
+      accessToken: "test-access-token",
+      email: "test@example.com",
+      expiresAt: Math.floor(Date.now() / 1000) + 3600,
+      name: "Test User",
+      preferredUsername: "testuser",
+      roles: ["dashboard:viewer"],
+      sub: "user-123",
+    });
+
+    const response = await app.inject({
+      headers: {
+        cookie,
+      },
+      method: "GET",
+      url: "/api/metrics/cluster-memory",
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      available_bytes: 250,
+      capacity_bytes: 1000,
+      used_bytes: 750,
+    });
+  });
+
   // Verifies: OBS-MEM-04.02
   it("rejects authenticated non-admin callers when OIDC is enabled", async () => {
     oidcServer = await createOidcServer();

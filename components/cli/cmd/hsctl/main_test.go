@@ -21,6 +21,7 @@ func subcommand(parent *cobra.Command, name string) *cobra.Command {
 
 // main.go and the registration files wire hand-maintained commands into the
 // generated command tree; the generator never rewrites them, so guard them.
+// Verifies: CLI-RVER-05
 func TestCommandTree(t *testing.T) {
 	for _, path := range [][]string{
 		{"tui"}, {"login"}, {"logout"}, {"whoami"}, {"apply"}, {"revoke", "serviceAccount"},
@@ -29,8 +30,16 @@ func TestCommandTree(t *testing.T) {
 		{"delete", "gateway"}, {"delete", "managedCluster"}, {"delete", "roleBinding"}, {"delete", "sandboxTemplate"},
 		// Hand-maintained service account commands live beside the generated ones.
 		{"create", "serviceAccount"}, {"get", "serviceAccount"}, {"list", "serviceAccounts"}, {"delete", "serviceAccount"},
-		// Repository is read-only from the CLI: hand-written get and list only.
-		{"get", "repository"}, {"list", "repositories"},
+		// Platform service accounts: generated and hand-written commands together.
+		{"create", "platformServiceAccount"}, {"list", "platformServiceAccounts"}, {"get", "platformServiceAccount"},
+		{"update", "platformServiceAccount"}, {"delete", "platformServiceAccount"},
+		{"regenerate", "platformServiceAccountSecret"}, {"disable", "platformServiceAccount"}, {"enable", "platformServiceAccount"},
+		{"list", "platformServiceAccountOwners"}, {"create", "platformServiceAccountOwner"}, {"delete", "platformServiceAccountOwner"},
+		{"list", "platformServiceAccountGateways"},
+		// Repository: hand-written get and list, and the hand-written verify and
+		// register verbs
+		// (CLI-RVER-02, CLI-RVER-06, CLI-EXT-01).
+		{"get", "repository"}, {"list", "repositories"}, {"verify", "repository"}, {"register", "repository"},
 	} {
 		cmd := root
 		for _, name := range path {
@@ -96,5 +105,24 @@ func TestConfigLocationErrorsOnlyWhenUsed(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", "")
 	if _, err := config.Load(); err == nil {
 		t.Error("Load() succeeded with no resolvable config location, want an error")
+	}
+}
+
+// The platform service account login is added to the generated login command
+// from main.go, and every account command answers to the dashed alias.
+func TestPlatformServiceAccountWiring(t *testing.T) {
+	login := subcommand(root, "login")
+	if login == nil || login.Flags().Lookup("client-secret-file") == nil {
+		t.Fatal("login has no --client-secret-file flag")
+	}
+	for _, verb := range []string{"create", "get", "update", "delete", "disable", "enable"} {
+		parent := subcommand(root, verb)
+		if parent == nil {
+			t.Errorf("%s is not registered", verb)
+			continue
+		}
+		if cmd, _, err := parent.Find([]string{"platform-service-account"}); err != nil || cmd.Name() != "platformServiceAccount" {
+			t.Errorf("%s platform-service-account does not resolve", verb)
+		}
 	}
 }

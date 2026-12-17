@@ -5,6 +5,7 @@ import (
 	"log/slog"
 
 	"github.com/openshift-online/hypershell/components/api-server/pkg/api/openapi"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api/presenters"
 )
 
@@ -20,39 +21,53 @@ func ConvertGateway(gateway openapi.GatewayCreateRequest) *Gateway {
 }
 
 // PresentGateway converts a Gateway model to its REST representation.
-func PresentGateway(gateway *Gateway, createdBy string, canDelete bool, canEdit bool) openapi.Gateway {
+// creator carries the read-time created_by fields (PLAT-DATA-36).
+func PresentGateway(gateway *Gateway, creator rbac.GatewayCreator, canDelete bool, canEdit, canManageServices bool) openapi.Gateway {
 	reference := presenters.PresentReference(gateway.ID, gateway)
 	g := openapi.Gateway{
-		CanDelete:          openapi.PtrBool(canDelete),
-		CanEdit:            openapi.PtrBool(canEdit),
-		Id:                 reference.Id,
-		Kind:               reference.Kind,
-		Href:               reference.Href,
-		CreatedAt:          openapi.PtrTime(gateway.CreatedAt),
-		UpdatedAt:          openapi.PtrTime(gateway.UpdatedAt),
-		Name:               gateway.Name,
-		ClusterId:          gateway.ClusterId,
-		Namespace:          gateway.Namespace,
-		ExternalDns:        gateway.ExternalDns,
-		TlsMode:            gateway.TlsMode,
-		ServiceType:        gateway.ServiceType,
-		Status:             gateway.Status,
-		Phase:              gateway.Phase,
-		Image:              gateway.Image,
-		SupervisorImage:    gateway.SupervisorImage,
-		RouteAddress:       gateway.RouteAddress,
-		ConsoleAddress:     gateway.ConsoleAddress,
-		GatewayVersion:     gateway.GatewayVersion,
-		DeployedBundle:     gateway.DeployedBundle,
-		TargetBundle:       gateway.TargetBundle,
-		Oidc:               gateway.Oidc,
-		Route:              gateway.Route,
-		DedicatedRoute:     gateway.DedicatedRoute,
-		CredentialDriver:   gateway.CredentialDriver,
-		WorkspaceMode:      gateway.WorkspaceMode,
-		RepositoryId:       gateway.RepositoryId,
-		Generation:         &gateway.Generation,
-		ObservedGeneration: &gateway.ObservedGeneration,
+		CanManageServices:                 openapi.PtrBool(canManageServices && gateway.supportsServices()),
+		CanDelete:                         openapi.PtrBool(canDelete),
+		CanEdit:                           openapi.PtrBool(canEdit),
+		Id:                                reference.Id,
+		Kind:                              reference.Kind,
+		Href:                              reference.Href,
+		CreatedAt:                         openapi.PtrTime(gateway.CreatedAt),
+		UpdatedAt:                         openapi.PtrTime(gateway.UpdatedAt),
+		Name:                              gateway.Name,
+		ClusterId:                         gateway.ClusterId,
+		Namespace:                         gateway.Namespace,
+		ExternalDns:                       gateway.ExternalDns,
+		TlsMode:                           gateway.TlsMode,
+		ServiceType:                       gateway.ServiceType,
+		Status:                            gateway.Status,
+		Phase:                             gateway.Phase,
+		Image:                             gateway.Image,
+		SupervisorImage:                   gateway.SupervisorImage,
+		RouteAddress:                      gateway.RouteAddress,
+		ConsoleAddress:                    gateway.ConsoleAddress,
+		GatewayVersion:                    gateway.GatewayVersion,
+		DeployedBundle:                    gateway.DeployedBundle,
+		ServiceDiscoveryEnabled:           *openapi.NewNullableBool(gateway.ServiceDiscoveryEnabled),
+		ServiceExposureGeneration:         openapi.PtrInt64(gateway.ServiceExposureGeneration),
+		ObservedServiceExposureGeneration: openapi.PtrInt64(gateway.ObservedServiceExposureGeneration),
+		ServiceExposureState:              openapi.PtrString(gateway.exposureState()),
+		ServiceExposureReason:             gateway.ServiceExposureReason,
+		TargetBundle:                      gateway.TargetBundle,
+		GatewayServiceRouting:             *openapi.NewNullableString(gateway.GatewayServiceRouting),
+		ServiceRoutingCutoverPhase:        gateway.ServiceRoutingCutoverPhase,
+		ServiceRoutingCutoverReason:       gateway.ServiceRoutingCutoverReason,
+		ServiceRoutingCutoverRequestedBy:  gateway.ServiceRoutingCutoverRequestedBy,
+		ServiceRoutingCutoverRequestedAt:  gateway.ServiceRoutingCutoverRequestedAt,
+		Oidc:                              gateway.Oidc,
+		Route:                             gateway.Route,
+		DedicatedRoute:                    gateway.DedicatedRoute,
+		CredentialDriver:                  gateway.CredentialDriver,
+		WorkspaceMode:                     gateway.WorkspaceMode,
+		RepositoryId:                      gateway.RepositoryId,
+		SourceCommitSha:                   *openapi.NewNullableString(gateway.SourceCommitSha),
+		Generation:                        &gateway.Generation,
+		ObservedGeneration:                &gateway.ObservedGeneration,
+		SourcePath:                        *openapi.NewNullableString(gateway.SourcePath),
 		ActiveSandboxCount: func() *int32 {
 			if gateway.ActiveSandboxCount != nil {
 				return openapi.PtrInt32(int32(*gateway.ActiveSandboxCount))
@@ -61,8 +76,11 @@ func PresentGateway(gateway *Gateway, createdBy string, canDelete bool, canEdit 
 		}(),
 	}
 
-	if createdBy != "" {
-		g.CreatedBy = &createdBy
+	if creator.Name != "" {
+		g.CreatedBy = openapi.PtrString(creator.Name)
+		if creator.ServiceAccountID != "" {
+			g.CreatedByServiceAccountId = openapi.PtrString(creator.ServiceAccountID)
+		}
 	}
 
 	if gateway.ServerDnsNames != nil {

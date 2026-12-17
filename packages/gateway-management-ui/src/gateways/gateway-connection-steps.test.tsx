@@ -50,6 +50,15 @@ function renderSteps(
   );
 }
 
+// The polite live region that follows the Copy all commands button.
+function copyAllAnnouncement(copyAll: HTMLElement): Element {
+  const region = copyAll.nextElementSibling;
+  if (region?.getAttribute("aria-live") !== "polite") {
+    throw new Error("Copy all commands has no live region.");
+  }
+  return region;
+}
+
 function expandedToggles() {
   return screen
     .getAllByRole("button")
@@ -190,17 +199,63 @@ describe("GatewayConnectionSteps", () => {
     );
   });
 
-  it("reports a failed copy-all operation", async () => {
+  // Verifies: WEB-GLIS-11.06
+  it("announces a successful copy-all operation", async () => {
+    const user = userEvent.setup();
+    renderSteps();
+    const copyAll = screen.getByRole("button", { name: "Copy all commands" });
+
+    await user.click(copyAll);
+
+    await waitFor(() => {
+      expect(copyAll.textContent).toContain("Copied");
+      expect(copyAllAnnouncement(copyAll).textContent).toBe("Copied");
+    });
+  });
+
+  // Verifies: WEB-GLIS-11.07
+  it("reports and announces a failed copy-all operation", async () => {
     const user = userEvent.setup();
     const clipboardWrite = vi
       .spyOn(navigator.clipboard, "writeText")
       .mockRejectedValue(new Error("denied"));
     renderSteps();
+    const copyAll = screen.getByRole("button", { name: "Copy all commands" });
 
-    await user.click(screen.getByRole("button", { name: "Copy all commands" }));
+    await user.click(copyAll);
 
     expect(await screen.findByText("Copy failed")).toBeTruthy();
+    expect(copyAllAnnouncement(copyAll).textContent).toBe(
+      "Couldn't copy to the clipboard. Copy each command manually, or try again.",
+    );
+    expect(copyAll.textContent).not.toContain("Copied");
     clipboardWrite.mockRestore();
+  });
+
+  // Verifies: WEB-GLIS-11.07
+  it("shows the copy-all failure state when the browser has no clipboard API", async () => {
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: undefined,
+    });
+    try {
+      renderSteps();
+      const copyAll = screen.getByRole("button", { name: "Copy all commands" });
+
+      fireEvent.click(copyAll);
+
+      expect(await screen.findByText("Copy failed")).toBeTruthy();
+      expect(copyAllAnnouncement(copyAll).textContent).toBe(
+        "Couldn't copy to the clipboard. Copy each command manually, or try again.",
+      );
+    } finally {
+      if (original) {
+        Object.defineProperty(navigator, "clipboard", original);
+      } else {
+        Reflect.deleteProperty(navigator, "clipboard");
+      }
+    }
   });
 
   it("uses form values in the provider and sandbox commands", async () => {
@@ -219,6 +274,11 @@ describe("GatewayConnectionSteps", () => {
     const providerCommand = await navigator.clipboard.readText();
     expect(providerCommand).toContain("--name acme");
     expect(providerCommand).toContain("openshell provider create");
+    // The macOS CLI wrapper runs OpenShell in a container and forwards only
+    // the variables it is told about, so the key must be named explicitly.
+    expect(providerCommand).toContain(
+      'ANTHROPIC_API_KEY="$ENMAAS_KEY" OPENSHELL_FORWARD_ENV=ANTHROPIC_API_KEY openshell provider create',
+    );
 
     await user.click(getStepToggle("Create a Claude sandbox"));
     fireEvent.change(screen.getByLabelText("Sandbox name"), {
@@ -254,9 +314,7 @@ describe("GatewayConnectionSteps", () => {
 
     await user.click(getStepToggle("Add this gateway"));
 
-    expect(
-      screen.getByText("Waiting for gateway provisioning..."),
-    ).toBeTruthy();
+    expect(screen.getByText("Waiting for gateway provisioning")).toBeTruthy();
     expect(
       screen.queryByRole("button", {
         name: "Copy command for step 2, Add this gateway",
@@ -277,9 +335,7 @@ describe("GatewayConnectionSteps", () => {
 
     for (const { number, title } of gatewayDependentSteps) {
       await user.click(getStepToggle(title));
-      expect(
-        screen.getByText("Waiting for gateway provisioning..."),
-      ).toBeTruthy();
+      expect(screen.getByText("Waiting for gateway provisioning")).toBeTruthy();
       expect(
         screen.queryByRole("button", {
           name: `Copy command for step ${String(number)}, ${title}`,

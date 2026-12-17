@@ -410,6 +410,12 @@ export function toGatewayConnection(
   const status = resolveGatewayDisplayStatus(phase, gateway.status);
 
   return {
+    ...(typeof gateway.canManageServices === "boolean"
+      ? { canManageServices: gateway.canManageServices }
+      : {}),
+    ...(typeof gateway.exposedServiceCount === "number"
+      ? { exposedServiceCount: gateway.exposedServiceCount }
+      : {}),
     ...(typeof gateway.activeSandboxCount === "number"
       ? { activeSandboxCount: gateway.activeSandboxCount }
       : {}),
@@ -426,6 +432,9 @@ export function toGatewayConnection(
     ...(gateway.consoleUrl ? { consoleUrl: gateway.consoleUrl } : {}),
     ...(gateway.createdAt ? { createdAt: gateway.createdAt } : {}),
     ...(gateway.createdBy ? { createdBy: gateway.createdBy } : {}),
+    ...(gateway.createdByServiceAccountId
+      ? { createdByServiceAccountId: gateway.createdByServiceAccountId }
+      : {}),
     endpoint: gatewayEndpoint(gateway),
     ...(gateway.gatewayVersion?.trim()
       ? { gatewayVersion: gateway.gatewayVersion.trim() }

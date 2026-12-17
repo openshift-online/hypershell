@@ -76,7 +76,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Platform view for an administrator (matches Parity/Dashboards/Cost). */
+/** Platform view for an administrator. */
 export const Default: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -84,7 +84,7 @@ export const Default: Story = {
   },
 };
 
-/** My cost for a non-administrator (matches Parity/Dashboards/My cost). */
+/** My cost for a non-administrator. */
 export const MyCost: Story = {
   render: () => <CostDashboardPreview />,
   play: async ({ canvasElement }) => {

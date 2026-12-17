@@ -28,6 +28,28 @@ const externalEffectSyntax = [
   },
 ];
 
+/*
+ * Bounded requests (UIS-PERF-02 rules 1-3). A page size computed from the
+ * data, or a query built as an `in (...)` list from an array, grows with the
+ * fleet. An exception needs an eslint-disable comment that names the declared
+ * bound keeping the request within rules 1 to 3.
+ */
+export const boundedRequestSelectors = [
+  {
+    selector:
+      "Property[key.name='size'] > MemberExpression[property.name='length']",
+    message:
+      "UIS-PERF-02 rules 1-3: a page size must be a declared constant, not a `.length` of the data. For a bounded exception, add an eslint-disable comment naming the declared bound.",
+  },
+  {
+    selector: "TemplateLiteral > TemplateElement[value.raw=/\\bin \\($/]",
+    message:
+      "UIS-PERF-02 rules 1-3: do not build an `in (...)` list from an array; use a server-side join, a sub-collection, or a declared batch limit. For a bounded exception, add an eslint-disable comment naming the declared bound.",
+  },
+];
+
+export const boundedRequestSyntax = ["error", ...boundedRequestSelectors];
+
 export const rawDiagnosticRules = {
   "no-console": "error",
   "no-restricted-properties": [
@@ -158,7 +180,9 @@ export const browserApplicationRules = {
       ],
     },
   ],
-  "no-restricted-syntax": externalEffectSyntax,
+  // Flat config replaces a rule of the same name, so the browser application
+  // rule merges the bounded-request selectors with the external-effect ones.
+  "no-restricted-syntax": [...externalEffectSyntax, ...boundedRequestSelectors],
 };
 
 export const serverApplicationRules = {

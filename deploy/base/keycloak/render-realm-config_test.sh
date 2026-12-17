@@ -58,6 +58,8 @@ assert_eq 'false' "${kind_idp}" "Kind leaves GitHub IdP disabled as JSON boolean
 kind_github_roles="$(python3 -c 'import json,sys; realm=json.load(open(sys.argv[1])); print(",".join(sorted(m["config"]["role"] for m in realm["identityProviderMappers"])))' "${WORKDIR}/kind.json")"
 assert_eq 'gateway:creator,github-identity,platform:admin' \
   "${kind_github_roles}" "Kind omits GitHub Keycloak admin-console impersonation mappers"
+kind_viewer_role="$(python3 -c 'import json,sys; realm=json.load(open(sys.argv[1])); print(any(r["name"]=="dashboard:viewer" and not r.get("composite") for r in realm["roles"]["realm"]))' "${WORKDIR}/kind.json")"
+assert_eq 'True' "${kind_viewer_role}" "Realm defines the dashboard:viewer role (SEC-RBAC-37)"
 kind_e2e="$(python3 -c 'import json,sys; realm=json.load(open(sys.argv[1])); print(any(c.get("clientId")=="hypershell-e2e" for c in realm["clients"]))' "${WORKDIR}/kind.json")"
 assert_eq 'False' "${kind_e2e}" "Kind omits hypershell-e2e from the imported realm"
 kind_e2e_user="$(python3 -c 'import json,sys; realm=json.load(open(sys.argv[1])); print(any(u.get("serviceAccountClientId")=="hypershell-e2e" or u.get("username")=="service-account-hypershell-e2e" for u in realm["users"]))' "${WORKDIR}/kind.json")"
@@ -137,6 +139,44 @@ assert_eq 'profile' "${pr_e2e_pref}" "hypershell-e2e must not hardcode preferred
 
 pr_humans="$(python3 -c 'import json,sys; realm=json.load(open(sys.argv[1])); print(sorted(u.get("username") for u in realm["users"] if u.get("username") in {"admin","developer","platform-admin"}))' "${WORKDIR}/pr.json")"
 assert_eq '[]' "${pr_humans}" "PR env import strips human test-tier principals"
+
+# PLAT-PSA-18.02: the realm defines Keycloak's built-in client scopes of a
+# deployed (upgrade-migrated) realm, so the Kind tests run against the same
+# scope set. They stay out of the realm default lists and out of every client.
+builtin_scopes="$(python3 -c '
+import json, sys
+realm = json.load(open(sys.argv[1]))
+names = {s["name"] for s in realm["clientScopes"]}
+print(",".join(n for n in ("service_account", "basic", "organization") if n in names))
+' "${WORKDIR}/kind.json")"
+assert_eq 'service_account,basic,organization' "${builtin_scopes}" \
+  "Realm defines the built-in service_account, basic, and organization client scopes (PLAT-PSA-18.02)"
+builtin_mappers="$(python3 -c '
+import json, sys
+realm = json.load(open(sys.argv[1]))
+scopes = {s["name"]: s for s in realm["clientScopes"]}
+out = []
+for name in ("service_account", "basic", "organization"):
+    mappers = sorted((m["protocolMapper"], m["config"].get("claim.name", "")) for m in scopes[name]["protocolMappers"])
+    out.append(name + "=" + ";".join(p + ":" + c for p, c in mappers))
+print(" ".join(out))
+' "${WORKDIR}/kind.json")"
+assert_eq 'service_account=oidc-usersessionmodel-note-mapper:clientAddress;oidc-usersessionmodel-note-mapper:clientHost;oidc-usersessionmodel-note-mapper:client_id basic=oidc-sub-mapper:;oidc-usersessionmodel-note-mapper:auth_time organization=oidc-organization-membership-mapper:organization' \
+  "${builtin_mappers}" "Built-in client scopes carry Keycloak's own protocol mappers"
+builtin_linked="$(python3 -c '
+import json, sys
+realm = json.load(open(sys.argv[1]))
+builtin = {"service_account", "basic", "organization"}
+linked = []
+for key in ("defaultDefaultClientScopes", "defaultOptionalClientScopes"):
+    linked += ["realm." + key + ":" + n for n in realm.get(key) or [] if n in builtin]
+for client in realm["clients"]:
+    for key in ("defaultClientScopes", "optionalClientScopes"):
+        linked += [client["clientId"] + "." + key + ":" + n for n in client.get(key) or [] if n in builtin]
+print(",".join(linked))
+' "${WORKDIR}/kind.json")"
+assert_eq '' "${builtin_linked}" \
+  "Built-in client scopes are not realm defaults and no realm client lists them (PLAT-PSA-18.02)"
 
 if grep -q 'value: "token-exchange,admin-fine-grained-authz:v1"' "${REALM_YAML}"; then
   PASS=$((PASS + 1))

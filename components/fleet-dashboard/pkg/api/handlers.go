@@ -14,6 +14,7 @@ import (
 
 	"github.com/openshift-online/hypershell/components/fleet-dashboard/pkg/cache"
 	"github.com/openshift-online/hypershell/components/fleet-dashboard/pkg/sources"
+	"github.com/openshift-online/hypershell/components/fleet-dashboard/pkg/version"
 )
 
 // E2ERunPlane is the e2e-run detail and live-stream surface the handlers need.
@@ -77,6 +78,24 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/e2e/diagnostics", h.serveE2ERunDiagnostics())
 	mux.HandleFunc("GET /api/e2e/stream", h.serveE2EStream())
 	mux.HandleFunc("GET /api/delivery", h.serveDelivery())
+	mux.HandleFunc("GET /api/version", serveVersion)
+}
+
+// VersionPayload is the dashboard's own build stamp: the source commit and the
+// build time injected at build time (SDLC-VIS-07). Both are "unknown" in local
+// builds.
+type VersionPayload struct {
+	Version   string `json:"version"`
+	BuildTime string `json:"buildTime"`
+}
+
+// serveVersion reports the running dashboard's build stamp in the usual
+// envelope, so the SPA can show which commit it runs (SDLC-VIS-07).
+func serveVersion(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, r, http.StatusOK, cache.Snapshot{
+		Data:        VersionPayload{Version: version.Version, BuildTime: version.BuildTime},
+		GeneratedAt: time.Now(),
+	})
 }
 
 // serveDelivery serves the delivery plane, or a healthy enabled=false body when

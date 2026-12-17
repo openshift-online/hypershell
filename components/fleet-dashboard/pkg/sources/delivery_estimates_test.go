@@ -58,6 +58,72 @@ func TestStageEstimateSlowestComponent(t *testing.T) {
 	}
 }
 
+func TestGateTimesFromEnvironmentRuns(t *testing.T) {
+	// Verifies: FLT-DLV-08.06
+	keys := []string{"analysis", "health"}
+	runs := []CheckRun{
+		{Name: "health", Status: "completed", Conclusion: "success", StartedAt: "2026-12-07T06:26:02Z", CompletedAt: "2026-12-07T06:26:02Z"},
+		{Name: "analysis", Status: "completed", Conclusion: "success", StartedAt: "2026-12-07T06:26:03Z", CompletedAt: "2026-12-07T06:26:03Z"},
+		{Name: "health/env/int-a", Status: "completed", Conclusion: "success", StartedAt: "2026-12-06T01:46:52Z", CompletedAt: "2026-12-06T01:54:41Z"},
+		{Name: "analysis/env/int-a", Status: "completed", Conclusion: "success", StartedAt: "2026-12-06T01:46:50Z", CompletedAt: "2026-12-06T02:01:10Z"},
+		// Another environment's run on the same commit is not this one's.
+		{Name: "health/env/stage-a", Status: "completed", Conclusion: "failure", StartedAt: "2026-12-06T01:40:00Z", CompletedAt: "2026-12-06T01:41:00Z"},
+	}
+	scoped := envGateRuns(runs, keys, "env/int-a")
+	if o, _ := gateOutcome(scoped, keys); o != OutcomePassed {
+		t.Errorf("outcome = %s, want passed", o)
+	}
+	if when, rerun := gateTimes(scoped, keys); when != "2026-12-06T02:01:10Z" || rerun {
+		t.Errorf("gate times = %s, %v; want the environment runs' pass 02:01:10", when, rerun)
+	}
+
+	// A gate the promoter did not run for the environment keeps its own runs.
+	partial := envGateRuns(runs[:3], keys, "env/int-a")
+	if when, _ := gateTimes(partial, keys); when != "2026-12-07T06:26:03Z" {
+		t.Errorf("gate times = %s, want the analysis run named after the gate", when)
+	}
+	// Without environment runs, the runs are unchanged.
+	if got := envGateRuns(runs[:2], keys, "env/int-a"); len(got) != 2 {
+		t.Errorf("runs = %v, want the 2 runs unchanged", got)
+	}
+}
+
+func TestCapGatesByDependents(t *testing.T) {
+	// Verifies: FLT-DLV-08.07
+	promo := &PromotionPayload{Environments: map[string]Environment{
+		"int-a":   {},
+		"stage-a": {DependsOn: []string{"int-a"}},
+		"prod-a":  {DependsOn: []string{"stage-a"}},
+	}}
+	promo2 := func(merged, digest, gates string) histPromotion {
+		return histPromotion{EnvPromotion: EnvPromotion{MergedAt: merged}, digest: digest, gatesAt: gates}
+	}
+	history := map[string][]histPromotion{
+		"int-a": {
+			promo2("2026-12-06T01:46:00Z", "B", "2026-12-07T05:04:10Z"),
+			// No dependent promoted C: its time stands.
+			promo2("2026-12-07T06:38:00Z", "C", "2026-12-07T06:53:00Z"),
+		},
+		"stage-a": {
+			// An earlier promotion of B, before int-a's, bounds nothing.
+			promo2("2026-12-05T10:00:00Z", "B", "2026-12-05T10:20:00Z"),
+			promo2("2026-12-06T02:02:07Z", "B", "2026-12-06T02:20:00Z"),
+		},
+		// prod-a depends on stage-a only: its promotions do not bound int-a's gates.
+		"prod-a": {promo2("2026-12-06T01:50:00Z", "B", "")},
+	}
+	capGatesByDependents(history, promo)
+	if got := history["int-a"][0].gatesAt; got != "2026-12-06T02:02:07Z" {
+		t.Errorf("int-a B gates = %s, want stage-a's promotion of B at 02:02:07", got)
+	}
+	if got := history["int-a"][1].gatesAt; got != "2026-12-07T06:53:00Z" {
+		t.Errorf("int-a C gates = %s, want unchanged", got)
+	}
+	if got := history["stage-a"][1].gatesAt; got != "2026-12-06T02:20:00Z" {
+		t.Errorf("stage-a gates = %s, want unchanged: prod-a promoted B before it", got)
+	}
+}
+
 func TestGateTimesSkipRerun(t *testing.T) {
 	// Verifies: FLT-DLV-09.05, FLT-DLV-08
 	keys := []string{"analysis", "health"}
@@ -152,6 +218,58 @@ func TestPhaseSamplesOncePerBundle(t *testing.T) {
 	got := phaseSamples(in, placeBundles(in), nil)[stageGitOps]
 	if len(got) != 2 {
 		t.Fatalf("GitOps update runs = %d, want one per bundle (2), not one per change", len(got))
+	}
+}
+
+// policyPass is a passed policy check run of component that completed at hm.
+func policyPass(component, hm string) CheckRun {
+	return CheckRun{Name: "Konflux / demo-main-enterprise-contract / " + component, App: "konflux",
+		Status: "completed", Conclusion: "neutral", CompletedAt: "2026-11-01T" + hm + ":00Z"}
+}
+
+func releaseMinutes(runs []phaseRun) []int {
+	out := make([]int, len(runs))
+	for i, r := range runs {
+		out[i] = int(r.dur.Minutes())
+	}
+	return out
+}
+
+func TestReleaseSamplesSkipRecut(t *testing.T) {
+	// Verifies: FLT-DLV-09.07
+	comps := map[string]string{"demo-api-main": "c1", "demo-web-main": "c1"}
+	in := deliveryInput{
+		bundles: []*Release{
+			{Tag: "b1", Digest: "sha256:b1", Date: "2026-11-01T10:01:00Z", ManifestsRev: "c1", Components: comps},
+			{Tag: "b2", Digest: "sha256:b2", Date: "2026-11-01T19:01:00Z", ManifestsRev: "c1", Components: comps},
+		},
+		published: map[string]time.Time{"b1": at("10:03"), "b2": at("19:03")},
+		checks:    map[string][]CheckRun{"c1": {policyPass("demo-api-main", "09:58"), policyPass("demo-web-main", "10:00")}},
+	}
+	got := releaseMinutes(phaseSamples(in, placement{}, nil)[stageRelease])
+	if !slices.Equal(got, []int{3}) {
+		t.Errorf("Release runs = %v min, want only B1's 3 min run: B2 is a re-cut", got)
+	}
+}
+
+func TestReleaseSamplesStartBeforePublication(t *testing.T) {
+	// Verifies: FLT-DLV-09.08
+	in := deliveryInput{
+		bundles: []*Release{
+			{Tag: "b1", Digest: "sha256:b1", Date: "2026-11-01T10:01:00Z", ManifestsRev: "c1",
+				Components: map[string]string{"demo-api-main": "c1", "demo-web-main": "c0"}},
+			{Tag: "b2", Digest: "sha256:b2", Date: "2026-11-01T10:05:00Z", ManifestsRev: "c1",
+				Components: map[string]string{"demo-api-main": "c1", "demo-web-main": "c1"}},
+			// B3 adds no policy pass of its own: the 10:05 pass already made B2.
+			{Tag: "b3", Digest: "sha256:b3", Date: "2026-11-01T12:00:00Z", ManifestsRev: "c1",
+				Components: map[string]string{"demo-api-main": "c1", "demo-web-main": "c1", "demo-cli-main": "c0"}},
+		},
+		published: map[string]time.Time{"b1": at("10:02"), "b2": at("10:06"), "b3": at("12:02")},
+		checks:    map[string][]CheckRun{"c1": {policyPass("demo-api-main", "10:00"), policyPass("demo-web-main", "10:05")}},
+	}
+	got := releaseMinutes(phaseSamples(in, placement{}, nil)[stageRelease])
+	if !slices.Equal(got, []int{2, 1}) {
+		t.Errorf("Release runs = %v min, want [2 1]: each from the latest pass before its own publication, and none for B3", got)
 	}
 }
 

@@ -2,12 +2,12 @@ module github.com/openshift-online/hypershell/components/cli
 
 go 1.26.4
 
-toolchain go1.26.11
+toolchain go1.27.5
 
 require (
 	github.com/golang-jwt/jwt/v4 v4.5.2
 	github.com/nwidger/jsoncolor v0.3.2
-	github.com/openshift-online/rh-trex-ai/components/api-server v0.0.0-20261104131823-af39aef36b4e
+	github.com/openshift-online/rh-trex-ai/components/api-server v0.1.1-0.20261211160746-4bac793791fd
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	gitlab.com/c0b/go-ordered-json v0.0.0-20201030195603-febf46534d5a

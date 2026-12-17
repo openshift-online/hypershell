@@ -5,6 +5,9 @@ import type {
   UsageDashboardMetrics,
 } from "../application/dashboard-types";
 import {
+  DASHBOARD_METRIC_SOURCE_METRIC_IDS,
+  getMissingMetricReason,
+  hasFailedSourceForMetrics,
   mergeOperationalDashboardMetrics,
   mergeReliabilityDashboardMetrics,
   mergeUsageDashboardMetrics,
@@ -152,5 +155,63 @@ describe("mergeUsageDashboardMetrics", () => {
     };
 
     expect(mergeUsageDashboardMetrics(previousUsage, next)).toEqual(next);
+  });
+});
+
+describe("getMissingMetricReason", () => {
+  // Verifies: WEB-OPS-08
+  it("returns load-failed when a failed source owns the metric", () => {
+    expect(
+      getMissingMetricReason(
+        "provision-time",
+        ["gateway-metrics"],
+        DASHBOARD_METRIC_SOURCE_METRIC_IDS,
+      ),
+    ).toBe("load-failed");
+  });
+
+  // Verifies: WEB-OPS-08
+  it("returns no-data when no failed source owns the metric", () => {
+    expect(
+      getMissingMetricReason(
+        "provision-time",
+        ["cluster-cpu"],
+        DASHBOARD_METRIC_SOURCE_METRIC_IDS,
+      ),
+    ).toBe("no-data");
+    expect(
+      getMissingMetricReason(
+        "provision-time",
+        undefined,
+        DASHBOARD_METRIC_SOURCE_METRIC_IDS,
+      ),
+    ).toBe("no-data");
+  });
+});
+
+describe("hasFailedSourceForMetrics", () => {
+  // Verifies: WEB-OPS-35.05
+  it("is true only when a failed source feeds one of the page metrics", () => {
+    expect(
+      hasFailedSourceForMetrics(
+        ["managed-clusters"],
+        ["platform-inventory"],
+        DASHBOARD_METRIC_SOURCE_METRIC_IDS,
+      ),
+    ).toBe(true);
+    expect(
+      hasFailedSourceForMetrics(
+        ["managed-clusters"],
+        ["cluster-memory", "adoption"],
+        DASHBOARD_METRIC_SOURCE_METRIC_IDS,
+      ),
+    ).toBe(false);
+    expect(
+      hasFailedSourceForMetrics(
+        ["managed-clusters"],
+        undefined,
+        DASHBOARD_METRIC_SOURCE_METRIC_IDS,
+      ),
+    ).toBe(false);
   });
 });

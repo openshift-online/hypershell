@@ -33,8 +33,21 @@ type ProviderSpec struct {
 	Profile    *string                `protobuf:"bytes,5,opt,name=profile,proto3,oneof" json:"profile,omitempty"`
 	// repository_id is the control-plane import ownership mark; read-only, set
 	// server-side, never by a client.
-	RepositoryId  *string `protobuf:"bytes,6,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
-	Status        *string `protobuf:"bytes,7,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	RepositoryId *string `protobuf:"bytes,6,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
+	Status       *string `protobuf:"bytes,7,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	// source_commit_sha is the 40-hex commit from which the declarative import last
+	// created or changed the resource (data-model.spec.md PLAT-DATA-11, "Source
+	// commit"). Read-only: the API server sets it only from the
+	// x-hypershell-import-commit-sha metadata of an import write, never from a
+	// request body. Empty for a resource created through the REST API.
+	SourceCommitSha *string `protobuf:"bytes,8,opt,name=source_commit_sha,json=sourceCommitSha,proto3,oneof" json:"source_commit_sha,omitempty"`
+	// source_path is the path, relative to the repository root, of the file that
+	// declared the resource at source_commit_sha (data-model.spec.md PLAT-DATA-11,
+	// "Source path"). Read-only: the API server sets it only from the source_path of
+	// an import create or update, never from a REST body. Empty for a resource
+	// created through the REST API and for an imported resource that no file of the
+	// repository declares (a remote base or a generator).
+	SourcePath    *string `protobuf:"bytes,9,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -114,6 +127,20 @@ func (x *ProviderSpec) GetRepositoryId() string {
 func (x *ProviderSpec) GetStatus() string {
 	if x != nil && x.Status != nil {
 		return *x.Status
+	}
+	return ""
+}
+
+func (x *ProviderSpec) GetSourceCommitSha() string {
+	if x != nil && x.SourceCommitSha != nil {
+		return *x.SourceCommitSha
+	}
+	return ""
+}
+
+func (x *ProviderSpec) GetSourcePath() string {
+	if x != nil && x.SourcePath != nil {
+		return *x.SourcePath
 	}
 	return ""
 }
@@ -207,12 +234,16 @@ func (x *GetProviderSpecResponse) GetProviderSpec() *ProviderSpec {
 }
 
 type CreateProviderSpecRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Category      string                 `protobuf:"bytes,2,opt,name=category,proto3" json:"category,omitempty"`
-	Capability    *string                `protobuf:"bytes,3,opt,name=capability,proto3,oneof" json:"capability,omitempty"`
-	Profile       *string                `protobuf:"bytes,4,opt,name=profile,proto3,oneof" json:"profile,omitempty"`
-	RepositoryId  *string                `protobuf:"bytes,5,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Name         string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Category     string                 `protobuf:"bytes,2,opt,name=category,proto3" json:"category,omitempty"`
+	Capability   *string                `protobuf:"bytes,3,opt,name=capability,proto3,oneof" json:"capability,omitempty"`
+	Profile      *string                `protobuf:"bytes,4,opt,name=profile,proto3,oneof" json:"profile,omitempty"`
+	RepositoryId *string                `protobuf:"bytes,5,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
+	// source_path is the repository-relative path of the file that declared the
+	// resource (data-model.spec.md PLAT-DATA-11, "Source path"). The API server
+	// stores it only for an import write and ignores it on any other write.
+	SourcePath    *string `protobuf:"bytes,6,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -282,6 +313,13 @@ func (x *CreateProviderSpecRequest) GetRepositoryId() string {
 	return ""
 }
 
+func (x *CreateProviderSpecRequest) GetSourcePath() string {
+	if x != nil && x.SourcePath != nil {
+		return *x.SourcePath
+	}
+	return ""
+}
+
 type CreateProviderSpecResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ProviderSpec  *ProviderSpec          `protobuf:"bytes,1,opt,name=provider_spec,json=providerSpec,proto3" json:"provider_spec,omitempty"`
@@ -327,11 +365,15 @@ func (x *CreateProviderSpecResponse) GetProviderSpec() *ProviderSpec {
 }
 
 type UpdateProviderSpecRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Name          *string                `protobuf:"bytes,2,opt,name=name,proto3,oneof" json:"name,omitempty"`
-	Capability    *string                `protobuf:"bytes,3,opt,name=capability,proto3,oneof" json:"capability,omitempty"`
-	Profile       *string                `protobuf:"bytes,4,opt,name=profile,proto3,oneof" json:"profile,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name       *string                `protobuf:"bytes,2,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Capability *string                `protobuf:"bytes,3,opt,name=capability,proto3,oneof" json:"capability,omitempty"`
+	Profile    *string                `protobuf:"bytes,4,opt,name=profile,proto3,oneof" json:"profile,omitempty"`
+	// source_path is the repository-relative path of the file that declared the
+	// resource (data-model.spec.md PLAT-DATA-11, "Source path"). The API server
+	// stores it only for an import write and ignores it on any other write.
+	SourcePath    *string `protobuf:"bytes,5,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -390,6 +432,13 @@ func (x *UpdateProviderSpecRequest) GetCapability() string {
 func (x *UpdateProviderSpecRequest) GetProfile() string {
 	if x != nil && x.Profile != nil {
 		return *x.Profile
+	}
+	return ""
+}
+
+func (x *UpdateProviderSpecRequest) GetSourcePath() string {
+	if x != nil && x.SourcePath != nil {
+		return *x.SourcePath
 	}
 	return ""
 }
@@ -722,7 +771,7 @@ var File_hypershell_v1_provider_specs_proto protoreflect.FileDescriptor
 
 const file_hypershell_v1_provider_specs_proto_rawDesc = "" +
 	"\n" +
-	"\"hypershell/v1/provider_specs.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\xbd\x02\n" +
+	"\"hypershell/v1/provider_specs.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\xba\x03\n" +
 	"\fProviderSpec\x12:\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
@@ -732,16 +781,21 @@ const file_hypershell_v1_provider_specs_proto_rawDesc = "" +
 	"capability\x88\x01\x01\x12\x1d\n" +
 	"\aprofile\x18\x05 \x01(\tH\x01R\aprofile\x88\x01\x01\x12(\n" +
 	"\rrepository_id\x18\x06 \x01(\tH\x02R\frepositoryId\x88\x01\x01\x12\x1b\n" +
-	"\x06status\x18\a \x01(\tH\x03R\x06status\x88\x01\x01B\r\n" +
+	"\x06status\x18\a \x01(\tH\x03R\x06status\x88\x01\x01\x12/\n" +
+	"\x11source_commit_sha\x18\b \x01(\tH\x04R\x0fsourceCommitSha\x88\x01\x01\x12$\n" +
+	"\vsource_path\x18\t \x01(\tH\x05R\n" +
+	"sourcePath\x88\x01\x01B\r\n" +
 	"\v_capabilityB\n" +
 	"\n" +
 	"\b_profileB\x10\n" +
 	"\x0e_repository_idB\t\n" +
-	"\a_status\"(\n" +
+	"\a_statusB\x14\n" +
+	"\x12_source_commit_shaB\x0e\n" +
+	"\f_source_path\"(\n" +
 	"\x16GetProviderSpecRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"[\n" +
 	"\x17GetProviderSpecResponse\x12@\n" +
-	"\rprovider_spec\x18\x01 \x01(\v2\x1b.hypershell.v1.ProviderSpecR\fproviderSpec\"\xe6\x01\n" +
+	"\rprovider_spec\x18\x01 \x01(\v2\x1b.hypershell.v1.ProviderSpecR\fproviderSpec\"\x9c\x02\n" +
 	"\x19CreateProviderSpecRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
 	"\bcategory\x18\x02 \x01(\tR\bcategory\x12#\n" +
@@ -749,24 +803,30 @@ const file_hypershell_v1_provider_specs_proto_rawDesc = "" +
 	"capability\x18\x03 \x01(\tH\x00R\n" +
 	"capability\x88\x01\x01\x12\x1d\n" +
 	"\aprofile\x18\x04 \x01(\tH\x01R\aprofile\x88\x01\x01\x12(\n" +
-	"\rrepository_id\x18\x05 \x01(\tH\x02R\frepositoryId\x88\x01\x01B\r\n" +
+	"\rrepository_id\x18\x05 \x01(\tH\x02R\frepositoryId\x88\x01\x01\x12$\n" +
+	"\vsource_path\x18\x06 \x01(\tH\x03R\n" +
+	"sourcePath\x88\x01\x01B\r\n" +
 	"\v_capabilityB\n" +
 	"\n" +
 	"\b_profileB\x10\n" +
-	"\x0e_repository_id\"^\n" +
+	"\x0e_repository_idB\x0e\n" +
+	"\f_source_path\"^\n" +
 	"\x1aCreateProviderSpecResponse\x12@\n" +
-	"\rprovider_spec\x18\x01 \x01(\v2\x1b.hypershell.v1.ProviderSpecR\fproviderSpec\"\xac\x01\n" +
+	"\rprovider_spec\x18\x01 \x01(\v2\x1b.hypershell.v1.ProviderSpecR\fproviderSpec\"\xe2\x01\n" +
 	"\x19UpdateProviderSpecRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01\x12#\n" +
 	"\n" +
 	"capability\x18\x03 \x01(\tH\x01R\n" +
 	"capability\x88\x01\x01\x12\x1d\n" +
-	"\aprofile\x18\x04 \x01(\tH\x02R\aprofile\x88\x01\x01B\a\n" +
+	"\aprofile\x18\x04 \x01(\tH\x02R\aprofile\x88\x01\x01\x12$\n" +
+	"\vsource_path\x18\x05 \x01(\tH\x03R\n" +
+	"sourcePath\x88\x01\x01B\a\n" +
 	"\x05_nameB\r\n" +
 	"\v_capabilityB\n" +
 	"\n" +
-	"\b_profile\"^\n" +
+	"\b_profileB\x0e\n" +
+	"\f_source_path\"^\n" +
 	"\x1aUpdateProviderSpecResponse\x12@\n" +
 	"\rprovider_spec\x18\x01 \x01(\v2\x1b.hypershell.v1.ProviderSpecR\fproviderSpec\"+\n" +
 	"\x19DeleteProviderSpecRequest\x12\x0e\n" +

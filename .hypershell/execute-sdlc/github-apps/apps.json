@@ -1,0 +1,68 @@
+{
+  "org": "openshift-online",
+  "repository": "openshift-online/hypershell",
+  "name_prefix": "hypershell-fullsend",
+  "description": "Hosted Fullsend role identities (specs/platform/hosted-sdlc-dispatch.spec.md, SDLC-HOST-07)",
+  "roles": [
+    {
+      "role": "triage",
+      "summary": "Triage agent: classifies authorized issues and applies the first phase label.",
+      "harnesses": [
+        "issue-triage"
+      ],
+      "permissions": {
+        "issues": "write",
+        "metadata": "read"
+      }
+    },
+    {
+      "role": "coder",
+      "summary": "Implementation agents: push branches and open/update the linked pull request.",
+      "harnesses": [
+        "spec-implementation",
+        "code-implementation",
+        "update-openshell",
+        "ingest",
+        "reconcile"
+      ],
+      "permissions": {
+        "contents": "write",
+        "pull_requests": "write",
+        "issues": "write",
+        "metadata": "read"
+      }
+    },
+    {
+      "role": "review",
+      "summary": "Review agents: record spec/code verdicts. Must differ from coder (no self-approval).",
+      "harnesses": [
+        "spec-review",
+        "code-review",
+        "release-verification"
+      ],
+      "permissions": {
+        "pull_requests": "write",
+        "issues": "write",
+        "contents": "read",
+        "checks": "read",
+        "actions": "read",
+        "metadata": "read"
+      }
+    },
+    {
+      "role": "dispatch",
+      "summary": "The workflow itself: gate checks, code-state convergence, failure markers and blocking.",
+      "harnesses": [],
+      "permissions": {
+        "issues": "write",
+        "pull_requests": "write",
+        "checks": "read",
+        "metadata": "read"
+      }
+    }
+  ],
+  "aws": {
+    "region": "us-east-1",
+    "secret_prefix": "hypershell/fullsend/github-app/"
+  }
+}

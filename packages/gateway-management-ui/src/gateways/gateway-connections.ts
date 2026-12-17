@@ -4,6 +4,8 @@ import { type GatewayClusterType } from "../application/gateway-types";
 
 export interface GatewayConnection {
   activeSandboxCount?: number;
+  exposedServiceCount?: number;
+  canManageServices?: boolean;
   canDelete?: boolean;
   canEdit?: boolean;
   clusterId: string;
@@ -12,6 +14,7 @@ export interface GatewayConnection {
   consoleUrl?: string;
   createdAt?: string;
   createdBy?: string;
+  createdByServiceAccountId?: string;
   endpoint?: string;
   gatewayVersion?: string;
   id: string;
@@ -347,44 +350,7 @@ export function buildOneTimeSetupScript(
   ].join("\n");
 }
 
-export type GatewayStatusAppearance =
-  | "danger"
-  | "inactive"
-  | "pending"
-  | "progress"
-  | "success"
-  | "unknown"
-  | "warning";
-
-export function gatewayStatusAppearance(
-  status: string,
-): GatewayStatusAppearance {
-  switch (status.trim().toLocaleLowerCase()) {
-    case "active":
-    case "available":
-    case "healthy":
-    case "ready":
-    case "running":
-    case "succeeded":
-      return "success";
-    case "degraded":
-    case "warning":
-      return "warning";
-    case "expired":
-    case "revoked":
-      return "inactive";
-    case "pending":
-      return "pending";
-    case "provisioning":
-    case "reconciling":
-    case "revoking":
-    case "deleting":
-    case "updating":
-      return "progress";
-    case "error":
-    case "failed":
-      return "danger";
-    default:
-      return "unknown";
-  }
-}
+export {
+  type GatewayStatusAppearance,
+  gatewayStatusAppearance,
+} from "../status/status-appearance";

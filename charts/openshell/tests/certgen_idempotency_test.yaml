@@ -1,0 +1,61 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+suite: certgen hook cannot rewrite keys that already exist
+templates:
+  - templates/certgen.yaml
+release:
+  name: openshell
+  namespace: my-namespace
+
+tests:
+  - it: grants the hook only get and create on Secrets, so a second run cannot rotate keys
+    template: templates/certgen.yaml
+    asserts:
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: ["secrets"]
+              verbs: ["get", "create"]
+        documentIndex: 1
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: pre-install,pre-upgrade
+        documentIndex: 3
+
+  - it: keeps the same Secret permissions in cert-manager JWT-only mode
+    template: templates/certgen.yaml
+    set:
+      certManager.enabled: true
+      pkiInitJob.enabled: false
+    asserts:
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: ["secrets"]
+              verbs: ["get", "create"]
+        documentIndex: 1
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: "--jwt-only"
+        documentIndex: 3
+
+  - it: adds no Secret write verb when BackendTLSPolicy is enabled
+    template: templates/certgen.yaml
+    set:
+      grpcRoute.backendTLSPolicy.enabled: true
+    asserts:
+      - equal:
+          path: rules[0].resources
+          value: ["secrets"]
+        documentIndex: 1
+      - equal:
+          path: rules[0].verbs
+          value: ["get", "create"]
+        documentIndex: 1
+      - equal:
+          path: rules[1].resources
+          value: ["configmaps"]
+        documentIndex: 1

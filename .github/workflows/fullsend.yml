@@ -1,0 +1,570 @@
+# Hosted Fullsend dispatch: GitHub events -> fullsend agents on a disposable
+# OpenShell gateway. Contract: specs/platform/hosted-sdlc-dispatch.spec.md
+# (SDLC-HOST). Setup: docs/development/fullsend-hosted.md.
+#
+#   plan  Resolve the items a trigger affects, apply the authorization gate,
+#         and route them with `fullsend dispatch` (read-only).
+#   item  One serialized job per item (SDLC-HOST-05): converge code state,
+#         select agents, create a gateway as the imported PlatformServiceAccount
+#         fullsend-hosted (CI token broker, no stored secret), run each agent with
+#         its role's GitHub App identity and keyless Vertex, and always remove the
+#         gateway.
+#
+# Only the default-branch revision is checked out and executed (SDLC-HOST-01).
+name: Fullsend
+
+on:
+  issues:
+    types: [labeled, unlabeled, reopened] # unlabeled: human unblock (SDLC-HOST-14)
+  workflow_run:
+    workflows: [Checks, Tests]
+    types: [completed]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "*/30 * * * *" # SDLC-HOST-06 sweep
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: "Work item number (blank = sweep every authorized item)"
+        required: false
+        default: ""
+      agent:
+        description: "Force one phase harness for issue_number (still gated)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+  checks: read
+  actions: read
+  id-token: write # GitHub OIDC: CI token broker (gateway, telemetry) and AWS STS (credentials)
+
+env:
+  FULLSEND_VERSION: v0.55.0
+  FULLSEND_SCOPE: ${{ vars.FULLSEND_SCOPE || 'agent/scope/hyp0' }}
+  FULLSEND_DRY_RUN: ${{ vars.FULLSEND_DRY_RUN || 'false' }}
+  FULLSEND_LIFECYCLE: ${{ vars.FULLSEND_LIFECYCLE || 'github-only' }}
+  FULLSEND_MAX_FAILURES: ${{ vars.FULLSEND_MAX_FAILURES || '3' }}
+  DISPATCH: python3 .hypershell/execute-sdlc/hosted_dispatch.py
+  # GitHub App keys live in AWS Secrets Manager, read via OIDC -> STS (SDLC-HOST-07).
+  FULLSEND_AWS_ROLE_ARN: ${{ vars.FULLSEND_AWS_ROLE_ARN }}
+  FULLSEND_AWS_REGION: ${{ vars.FULLSEND_AWS_REGION || 'us-east-1' }}
+  FULLSEND_AWS_SECRET_PREFIX: ${{ vars.FULLSEND_AWS_SECRET_PREFIX || 'hypershell/fullsend/github-app/' }}
+
+jobs:
+  plan:
+    # Only agent/* label additions can route work. A removal continues only when a
+    # person (sender type User) removes agent/blocked or agent/needs-input
+    # (SDLC-HOST-14; hosted_dispatch.is_unblock_event applies the same rule).
+    # Every other label event stops here, before any step or credential.
+    if: >-
+      github.repository == 'openshift-online/hypershell' &&
+      (github.event.action != 'labeled' || startsWith(github.event.label.name, 'agent/')) &&
+      (github.event.action != 'unlabeled' || (github.event.sender.type == 'User' &&
+      (github.event.label.name == 'agent/blocked' || github.event.label.name == 'agent/needs-input')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The environment (main-only deployment branches) scopes the OIDC subject the
+    # AWS role trusts: repo:openshift-online/hypershell:environment:fullsend.
+    environment: fullsend
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - name: Checkout default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch || 'main' }}
+          persist-credentials: false
+
+      - name: Validate configuration
+        run: |
+          set -euo pipefail
+          case "${FULLSEND_LIFECYCLE}" in
+            github-only) ;;
+            jira) echo "::error::FULLSEND_LIFECYCLE=jira is not enabled yet (SDLC-HOST-10)"; exit 1 ;;
+            *) echo "::error::FULLSEND_LIFECYCLE must be github-only or jira"; exit 1 ;;
+          esac
+          case "${FULLSEND_DRY_RUN}" in true|false) ;; *) echo "::error::FULLSEND_DRY_RUN must be true or false"; exit 1 ;; esac
+
+      - name: Check configuration
+        id: configured
+        run: |
+          if [ -n "${FULLSEND_AWS_ROLE_ARN}" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Hosted Fullsend is not configured (FULLSEND_AWS_ROLE_ARN); nothing dispatched. See docs/development/fullsend-hosted.md."
+          fi
+
+      - name: Assume the key-reader role (OIDC, keyless)
+        if: steps.configured.outputs.ok == 'true'
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ env.FULLSEND_AWS_ROLE_ARN }}
+          aws-region: ${{ env.FULLSEND_AWS_REGION }}
+          role-session-name: fullsend-plan-${{ github.run_id }}
+
+      - name: Install cosign (verifies the fullsend release signature)
+        if: steps.configured.outputs.ok == 'true'
+        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+
+      - name: Install fullsend
+        if: steps.configured.outputs.ok == 'true'
+        env:
+          HOSTED_REQUIRE_SIGSTORE: "true"
+        run: bash .hypershell/execute-sdlc/hosted-install.sh fullsend
+
+      - name: Stage DISPATCH App key (runner only)
+        if: steps.configured.outputs.ok == 'true'
+        env:
+          KEY_DIR: ${{ runner.temp }}/keys
+        run: bash .hypershell/execute-sdlc/hosted-keys.sh dispatch
+
+      - name: Mint DISPATCH token
+        if: steps.configured.outputs.ok == 'true'
+        id: dispatch-token
+        run: |
+          set -euo pipefail
+          # Under Actions the command first prints an ::add-mask:: line; the JSON result is the last line.
+          out="$(${DISPATCH} app-token --role dispatch --out "${RUNNER_TEMP}/gh-dispatch" | tail -n1)"
+          [ -n "$(jq -r '.login // empty' <<<"$out")" ] || { echo "::error::could not resolve the DISPATCH App login"; exit 1; }
+          echo "login=$(jq -r .login <<<"$out")" >> "$GITHUB_OUTPUT"
+          rm -rf "${RUNNER_TEMP}/keys"
+
+      - name: Plan
+        if: steps.configured.outputs.ok == 'true'
+        id: plan
+        env:
+          FULLSEND_DISPATCH_LOGIN: ${{ steps.dispatch-token.outputs.login }}
+          ISSUE_INPUT: ${{ github.event.inputs.issue_number }}
+          AGENT_INPUT: ${{ github.event.inputs.agent }}
+        run: |
+          set -euo pipefail
+          GH_TOKEN="$(cat "${RUNNER_TEMP}/gh-dispatch")"; export GH_TOKEN
+          [[ -z "${ISSUE_INPUT}" || "${ISSUE_INPUT}" =~ ^[0-9]+$ ]] || { echo "::error::issue_number must be numeric"; exit 1; }
+          [[ -z "${AGENT_INPUT}" || -n "${ISSUE_INPUT}" ]] || { echo "::error::agent requires issue_number"; exit 1; }
+          result="$(${DISPATCH} plan --issue "${ISSUE_INPUT}" --agent "${AGENT_INPUT}")"
+          echo "matrix=$(jq -c .matrix <<<"$result")" >> "$GITHUB_OUTPUT"
+          # SDLC-HOST-11: per item, the trigger kind, the labels read and the choice or reason.
+          {
+            echo "# Fullsend plan (${GITHUB_EVENT_NAME})"
+            echo "- Scope: \`${FULLSEND_SCOPE}\`, dry run: \`${FULLSEND_DRY_RUN}\`"
+            echo
+            echo "| Item | Trigger | Labels read | Result |"
+            echo "|------|---------|-------------|--------|"
+            jq -r '.summary[] | "| #\(.item) | \(.mode // "-") | \((.labels // []) | map("`\(.)`") | join(" ")) | \(if .planned then (if (.agents // []) | length > 0 then "planned: \(.agents | join(", "))" else "planned: agents chosen after code-state convergence" end) elif .held then "held: \(.held) backoff until \(.until)" elif .error then "error: \(.error)" else "skipped: \(.skipped)" end) |"' <<<"$result"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if jq -e '[.summary[] | select(.error)] | length > 0' <<<"$result" >/dev/null; then
+            jq -r '.summary[] | select(.error) | "::warning::#\(.item): \(.error)"' <<<"$result"
+          fi
+
+  item:
+    needs: plan
+    if: needs.plan.outputs.matrix != '' && fromJSON(needs.plan.outputs.matrix).include[0] != null
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    environment: fullsend
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    # SDLC-HOST-05: one run per item; never cancel an active run.
+    concurrency:
+      group: fullsend-item-${{ github.repository }}-${{ vars.FULLSEND_SCOPE || 'agent/scope/hyp0' }}-${{ matrix.item }}
+      cancel-in-progress: false
+    env:
+      ITEM: ${{ matrix.item }}
+      MODE: ${{ matrix.mode }}
+      FORCED_AGENT: ${{ matrix.agent }}
+      KEY_DIR: ${{ github.workspace }}/../keys
+      # CI token broker identity + gateway placement (SDLC-HOST-08). The run acts
+      # as the imported PlatformServiceAccount FULLSEND_SERVICE_ACCOUNT; every
+      # HyperShell and gateway token comes from the broker on HYPERSHELL_API_URL.
+      OPENSHELL_VERSION: ${{ vars.FULLSEND_OPENSHELL_VERSION || 'v0.1.12-rhaiv.2' }}
+      HYPERSHELL_API_URL: ${{ vars.FULLSEND_API_URL || 'https://api.hyp0.infra.hypershell.app' }}
+      FULLSEND_CI_PROVIDER: ${{ vars.FULLSEND_CI_PROVIDER || 'github-actions' }}
+      FULLSEND_SERVICE_ACCOUNT: ${{ vars.FULLSEND_SERVICE_ACCOUNT || 'fullsend-hosted' }}
+      FLEET_AUD: ${{ vars.FULLSEND_FLEET_AUDIENCE || 'openshell-fleet' }}
+      GATEWAY_PLACEMENT: ${{ vars.FULLSEND_GATEWAY_PLACEMENT || 'network/public,provider/ibm' }}
+      # Capability labels a gateway cluster must NOT advertise; a selector alone
+      # does not exclude clusters with extra labels such as runtime/kata. "none" disables.
+      GATEWAY_EXCLUDED_PLACEMENT: ${{ vars.FULLSEND_GATEWAY_EXCLUDED_PLACEMENT || 'runtime/kata' }}
+      # Vertex via the gateway's OpenShell provider (SDLC-HOST-09): the service-
+      # account key from AWS is gateway refresh material; sandboxes get placeholders.
+      ANTHROPIC_VERTEX_PROJECT_ID: ${{ vars.FULLSEND_VERTEX_PROJECT_ID || 'hypershell-976970' }}
+      CLOUD_ML_REGION: ${{ vars.FULLSEND_VERTEX_REGION || 'global' }}
+      # Keyless sdlc_* telemetry to the cluster collector (SDLC-AGT-18); "none" disables.
+      FULLSEND_TELEMETRY_URL: ${{ vars.FULLSEND_TELEMETRY_URL || 'https://otlp.hyp0.infra.hypershell.app/v1/metrics' }}
+    steps:
+      - name: Checkout default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch || 'main' }}
+          persist-credentials: false
+
+      - name: Install cosign (verifies the fullsend release signature)
+        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+
+      - name: Install fullsend
+        env:
+          HOSTED_REQUIRE_SIGSTORE: "true"
+        run: bash .hypershell/execute-sdlc/hosted-install.sh fullsend
+
+      - name: Assume the key-reader role (OIDC, keyless)
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ env.FULLSEND_AWS_ROLE_ARN }}
+          aws-region: ${{ env.FULLSEND_AWS_REGION }}
+          role-session-name: fullsend-item-${{ github.run_id }}-${{ matrix.item }}
+
+      - name: Stage GitHub App keys (runner only)
+        run: bash .hypershell/execute-sdlc/hosted-keys.sh triage coder review dispatch vertex jira
+
+      - name: Select agents
+        id: select
+        run: |
+          set -euo pipefail
+          # Under Actions the command first prints an ::add-mask:: line; the JSON result is the last line.
+          out="$(${DISPATCH} app-token --role dispatch --out "${RUNNER_TEMP}/gh-dispatch" | tail -n1)"
+          [ -n "$(jq -r '.login // empty' <<<"$out")" ] || { echo "::error::could not resolve the DISPATCH App login"; exit 1; }
+          FULLSEND_DISPATCH_LOGIN="$(jq -r .login <<<"$out")"; export FULLSEND_DISPATCH_LOGIN
+          echo "FULLSEND_DISPATCH_LOGIN=${FULLSEND_DISPATCH_LOGIN}" >> "$GITHUB_ENV"
+          GH_TOKEN="$(cat "${RUNNER_TEMP}/gh-dispatch")"; export GH_TOKEN
+          # SDLC-HOST-03/04: every trigger kind routes the item's live labels.
+          result="$(${DISPATCH} select --item "${ITEM}" --mode "${MODE}" --agent "${FORCED_AGENT}")"
+          echo "agents=$(jq -c .agents <<<"$result")" >> "$GITHUB_OUTPUT"
+          echo "route=$(jq -r .route <<<"$result")" >> "$GITHUB_OUTPUT"
+          # Delimited writes: a reason or label can carry tool text, which must not inject outputs.
+          delim="REASON_$(openssl rand -hex 8)"
+          { echo "reason<<${delim}"; jq -r .reason <<<"$result"; echo "${delim}"; } >> "$GITHUB_OUTPUT"
+          { echo "labels<<${delim}"; jq -r '.labels | map("`\(.)`") | join(" ")' <<<"$result"; echo "${delim}"; } >> "$GITHUB_OUTPUT"
+          { echo "notes<<${delim}"; jq -r '.notes[]' <<<"$result"; echo "${delim}"; } >> "$GITHUB_OUTPUT"
+          echo "#${ITEM} (${MODE}): labels=$(jq -c .labels <<<"$result") agents=$(jq -c '[.agents[].agent]' <<<"$result") $(jq -r .reason <<<"$result")"
+          run=false
+          if [ "$(jq '.agents | length' <<<"$result")" -gt 0 ] && [ "${FULLSEND_DRY_RUN}" != "true" ]; then run=true; fi
+          echo "run=${run}" >> "$GITHUB_OUTPUT"
+
+      - name: Validate run configuration
+        if: steps.select.outputs.run == 'true'
+        env:
+          AGENTS: ${{ steps.select.outputs.agents }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [ -s "${HYPERSHELL_VERTEX_CREDENTIALS_FILE:-/nonexistent}" ] || missing+=("AWS secret hypershell/fullsend/vertex")
+          for role in $(jq -r '.[].role' <<<"${AGENTS}" | sort -u); do
+            upper="$(tr '[:lower:]' '[:upper:]' <<<"$role")"
+            id_var="FULLSEND_${upper}_APP_CLIENT_ID"; key_var="FULLSEND_${upper}_APP_KEY_FILE"
+            [ -n "${!id_var:-}" ] && [ -s "${!key_var:-/nonexistent}" ] || missing+=("AWS secret ${FULLSEND_AWS_SECRET_PREFIX}${role}")
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::missing required settings: ${missing[*]}"; exit 1
+          fi
+
+      - name: Install openshell + hsctl
+        if: steps.select.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash .hypershell/execute-sdlc/hosted-install.sh openshell hsctl
+          # Harness validation_loop preflight checks run on the runner's python3.
+          python3 -I -c 'import jsonschema' 2>/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq python3-jsonschema; }
+          # github_provider.py prepare rewrites harness YAML.
+          python3 -c 'import yaml' 2>/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq python3-yaml; }
+
+      - name: Create gateway (CI token broker)
+        if: steps.select.outputs.run == 'true'
+        id: gw
+        run: |
+          set -euo pipefail
+          # Management token from the CI token broker as FULLSEND_SERVICE_ACCOUNT
+          # (SDLC-HOST-08 step 1), retried on transient failures with a new GitHub
+          # OIDC token per attempt (ci-broker-exchange.sh). A 403 means the account
+          # is disabled or does not trust this run: fail before any gateway exists.
+          relogin() {
+            local f="${RUNNER_TEMP}/hs-access" rc=0
+            CI_PROVIDER="${FULLSEND_CI_PROVIDER}" BROKER_AUDIENCE=hypershell-api BROKER_SERVICE_ACCOUNT="${FULLSEND_SERVICE_ACCOUNT}" \
+              bash .hypershell/execute-sdlc/ci-broker-exchange.sh "$f" || rc=$?
+            if [ "$rc" -eq 3 ]; then
+              echo "::error::the CI token broker refused the management token: the PlatformServiceAccount ${FULLSEND_SERVICE_ACCOUNT} is disabled or does not trust this run"
+              return 3
+            fi
+            [ "$rc" -eq 0 ] || return "$rc"
+            hsctl login --token-file "$f" --url "${HYPERSHELL_API_URL}" >/dev/null || { rm -f "$f"; return 1; }
+            rm -f "$f"
+            login_at=$SECONDS
+          }
+          relogin
+          GW_NAME="fs-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${ITEM}"
+          sel="$(printf '%s' "${GATEWAY_PLACEMENT}" | jq -R 'split(",")')"
+          excl="[]"
+          [ "${GATEWAY_EXCLUDED_PLACEMENT}" = none ] || excl="$(printf '%s' "${GATEWAY_EXCLUDED_PLACEMENT}" | jq -R 'split(",") | map(select(length > 0))')"
+          jq -nc --arg n "$GW_NAME" --argjson sel "$sel" --argjson excl "$excl" \
+            '{apiVersion:"hypershell.redhat.io/v1", kind:"Gateway", metadata:{name:$n},
+              spec:{placement:({selector:$sel} + (if ($excl|length) > 0 then {excludedSelector:$excl} else {} end))}}' \
+            | hsctl apply -f - -o json >/dev/null
+          GW_ID="$(hsctl list gateways -o json | jq -r --arg n "$GW_NAME" '(.items//.)[] | select(.name==$n) | .id' | head -1)"
+          [ -n "$GW_ID" ] || { echo "could not resolve gateway id" >&2; exit 1; }
+          echo "name=$GW_NAME" >> "$GITHUB_OUTPUT"; echo "id=$GW_ID" >> "$GITHUB_OUTPUT"
+          # Wait for the gateway's route and OIDC client, then log the CLI in with a
+          # broker gateway token: the gateway ID as audience, same service account
+          # (SDLC-HOST-08 step 3). The run mints no gateway service account.
+          # A broker token lives at most 180s, so renew the management login at 120s.
+          # A broker refusal (exit 3) is final; other failures wait for the gateway.
+          ok=false
+          for i in $(seq 1 40); do
+            if [ $((SECONDS - login_at)) -ge 120 ]; then
+              rc=0; relogin || rc=$?
+              if [ "$rc" -eq 3 ]; then exit 3; fi
+            fi
+            rc=0
+            if hsctl get gateway "$GW_ID" > "${RUNNER_TEMP}/gateway.json" 2>"${RUNNER_TEMP}/gw.err"; then
+              ${DISPATCH} gateway-login --gateway "$GW_NAME" --gateway-file "${RUNNER_TEMP}/gateway.json" 2>>"${RUNNER_TEMP}/gw.err" || rc=$?
+              if [ "$rc" -eq 0 ]; then ok=true; echo "gateway token issued at t=$((i*15))s"; break; fi
+              if [ "$rc" -eq 3 ]; then echo "::error::$(tail -n1 "${RUNNER_TEMP}/gw.err")"; exit 3; fi
+            fi
+            echo "  waiting for gateway ${GW_ID} (attempt ${i}/40): $(tail -n1 "${RUNNER_TEMP}/gw.err")"
+            sleep 15
+          done
+          [ "$ok" = true ] || { echo "::error::gateway ${GW_ID} did not become ready for a broker gateway token" >&2; exit 1; }
+
+      - name: Wait for the gateway to answer
+        if: steps.select.outputs.run == 'true'
+        env:
+          GW_NAME: ${{ steps.gw.outputs.name }}
+        run: |
+          set -euo pipefail
+          # Each attempt renews the gateway token: it lives at most 180s.
+          for i in $(seq 1 24); do
+            rc=0
+            ${DISPATCH} gateway-login --gateway "${GW_NAME}" --gateway-file "${RUNNER_TEMP}/gateway.json" >/dev/null || rc=$?
+            if [ "$rc" -eq 3 ]; then exit 3; fi
+            openshell -g "${GW_NAME}" status >/dev/null 2>&1 && { echo "gateway answering at t=$((i*15))s"; break; }
+            sleep 15
+          done
+
+      - name: Configure the gateway's Vertex provider
+        if: steps.select.outputs.run == 'true'
+        env:
+          GW_NAME: ${{ steps.gw.outputs.name }}
+        run: |
+          set -euo pipefail
+          # SDLC-HOST-08: a fresh broker gateway token, renewed in the background while
+          # the provider is configured (the loop starts renewing 120s from now).
+          ${DISPATCH} gateway-login --gateway "${GW_NAME}" --gateway-file "${RUNNER_TEMP}/gateway.json" >/dev/null
+          ${DISPATCH} gateway-login --gateway "${GW_NAME}" --gateway-file "${RUNNER_TEMP}/gateway.json" --loop 120 &
+          gw_login=$!
+          trap 'kill "${gw_login}" 2>/dev/null || true' EXIT
+          python3 .hypershell/execute-sdlc/vertex_provider.py ensure --fullsend-dir .fullsend \
+            --credentials-file "${HYPERSHELL_VERTEX_CREDENTIALS_FILE}" \
+            --project "${ANTHROPIC_VERTEX_PROJECT_ID}" --region "${CLOUD_ML_REGION}" --gateway "${GW_NAME}"
+
+      - name: Prepare hosted harnesses
+        if: steps.select.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          # Hosted copy of .fullsend whose harnesses use the gateway-refreshed
+          # hypershell-github provider instead of the built-in github provider
+          # (SDLC-HOST-07). Canonical harnesses and local runs are unchanged.
+          python3 .hypershell/execute-sdlc/github_provider.py prepare --fullsend-dir .fullsend --out "${RUNNER_TEMP}/fullsend"
+
+      - name: Run agents
+        if: steps.select.outputs.run == 'true'
+        id: run
+        env:
+          AGENTS: ${{ steps.select.outputs.agents }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          FULLSEND_FORGE: github
+          OPENSHELL_GATEWAY: ${{ steps.gw.outputs.name }}
+          FULLSEND_GATEWAY_NAME: ${{ steps.gw.outputs.name }}
+          REPOSITORY: ${{ github.repository }}
+          REPO_FULL_NAME: ${{ github.repository }}
+          LABEL_SCOPE: ${{ env.FULLSEND_SCOPE }}
+          DRY_RUN: "false"
+          # Optional harness inputs this scheduler does not supply (empty is valid).
+          PR_NUMBER: ""
+          PR_URL: ""
+          PREVIOUS_PHASE: ""
+          RELEASE_BUNDLE: ""
+          GITOPS_REPO: ""
+          RELEASE_STRATEGY_OVERLAY: ""
+          ITEM_KUBECONFIG_FILE: ""
+          FULLSEND_ISSUE_IMAGES_DIR: ""
+        run: |
+          set -euo pipefail
+          export ISSUE_NUMBER="${ITEM}"
+          export JIRA_EMAIL="${JIRA_EMAIL:-}"
+          export JIRA_API_BASE_URL="${JIRA_API_BASE_URL:-}"
+          export FULLSEND_WORK_ITEM_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/issues/${ITEM}"
+          export GITHUB_ISSUE_URL="${FULLSEND_WORK_ITEM_URL}"
+          results=()
+          rc=0
+          # SDLC-HOST-08: a fresh broker gateway token now (a refusal or an outage
+          # fails the step here), then renewed in the background every 120s (a
+          # broker token lives at most 180s) for long agent runs.
+          ${DISPATCH} gateway-login --gateway "${OPENSHELL_GATEWAY}" --gateway-file "${RUNNER_TEMP}/gateway.json" >/dev/null
+          ${DISPATCH} gateway-login --gateway "${OPENSHELL_GATEWAY}" --gateway-file "${RUNNER_TEMP}/gateway.json" --loop 120 &
+          gw_login=$!
+          trap 'kill "${gw_login}" 2>/dev/null || true' EXIT
+          while IFS=$'\t' read -r agent role; do
+            [ -n "$agent" ] || continue
+            # SDLC-HOST-02: re-check authorization immediately before the agent.
+            ${DISPATCH} app-token --role dispatch --out "${RUNNER_TEMP}/gh-dispatch" >/dev/null
+            if ! GH_TOKEN="$(cat "${RUNNER_TEMP}/gh-dispatch")" ${DISPATCH} gate --item "${ITEM}" | jq -e .authorized >/dev/null; then
+              results+=("${agent}=skipped (authorization changed)"); continue
+            fi
+            # SDLC-HOST-13: skip an agent whose attempt another run has in flight;
+            # otherwise record this run's claim before the agent starts.
+            if ! claim="$(GH_TOKEN="$(cat "${RUNNER_TEMP}/gh-dispatch")" ${DISPATCH} claim --item "${ITEM}" --agent "${agent}" --run-url "${RUN_URL}")"; then
+              rc=1; results+=("${agent}=skipped (could not record the attempt claim)"); continue
+            fi
+            if [ "$(jq -r .claimed <<<"${claim}")" != true ]; then
+              results+=("${agent}=skipped ($(jq -r .reason <<<"${claim}"))"); continue
+            fi
+            claim_id="$(jq -r .comment_id <<<"${claim}")"
+            # The always() step below records an outcome for a claim this loop cannot finish.
+            printf '%s %s\n' "${claim_id}" "${agent}" >> "${RUNNER_TEMP}/open-claims"
+            token_file="${RUNNER_TEMP}/gh-${role}"
+            ${DISPATCH} app-token --role "${role}" --out "${token_file}" >/dev/null
+            # SDLC-HOST-07: keep the role identity valid for the whole harness timeout.
+            # Keeps the HOST token file fresh for pre/post scripts. The sandbox's
+            # GitHub token is refreshed by the gateway itself (below).
+            ${DISPATCH} refresh-token --role "${role}" --file "${token_file}" &
+            refresher=$!
+            # SDLC-AGT-18: best-effort sdlc_* telemetry for the fleet dashboard (never fails the step).
+            python3 .hypershell/execute-sdlc/sdlc_metrics.py push --agent "${agent}" --status 1 || true
+            # The run's GitHub provider: the gateway mints and rotates this role
+            # App's installation tokens itself, so runs longer than the 1-hour token
+            # lifetime keep GitHub access in the sandbox (SDLC-HOST-07).
+            python3 .hypershell/execute-sdlc/github_provider.py ensure --role "${role}" \
+              --repo "${GITHUB_REPOSITORY}" --fullsend-dir "${RUNNER_TEMP}/fullsend" --gateway "${OPENSHELL_GATEWAY}"
+            echo "::group::fullsend run ${agent} (role ${role})"
+            # Per-agent folder for issue images staged by the pre-script
+            # (.fullsend/scripts/lib/issue-images.sh) and mounted via host_files.
+            export FULLSEND_ISSUE_IMAGES_DIR="${RUNNER_TEMP}/fullsend-issue-images-${agent}"
+            set +e
+            # The Jira token reaches only the lifecycle agents' gateway provider.
+            jira_token=""
+            case "${agent}" in ingest|reconcile) [ -s "${HYPERSHELL_JIRA_TOKEN_FILE:-}" ] && jira_token="$(cat "${HYPERSHELL_JIRA_TOKEN_FILE}")" ;; esac
+            # Under GITHUB_ACTIONS, fullsend refuses a Vertex agent unless the runner
+            # process names a credential file (or WIF inputs). It only checks that
+            # the file is non-empty JSON with a "type", so a placeholder satisfies it
+            # and the real key (gateway refresh material) is never visible to fullsend.
+            # No harness mounts it (host_files); the sandbox sees only the
+            # hypershell-vertex provider placeholder (SDLC-HOST-09).
+            gac_placeholder="${RUNNER_TEMP}/fullsend-gac-placeholder.json"
+            printf '{"type":"service_account","note":"placeholder: Vertex credentials live in the hypershell-vertex gateway provider"}\n' > "${gac_placeholder}"
+            # The linked PR the dispatcher resolved for this agent (review and
+            # implementation phases read it through PR_NUMBER/PR_URL); empty otherwise.
+            # Looked up by name, not read as TSV columns: read collapses empty fields.
+            pr_number="$(jq -r --arg a "${agent}" '.[] | select(.agent == $a) | .pr_number // ""' <<<"${AGENTS}")"
+            pr_url="$(jq -r --arg a "${agent}" '.[] | select(.agent == $a) | .pr_url // ""' <<<"${AGENTS}")"
+            GH_TOKEN="$(cat "${token_file}")" FULLSEND_GH_TOKEN_FILE="${token_file}" HYPERSHELL_JIRA_API_TOKEN="${jira_token}" \
+              GOOGLE_APPLICATION_CREDENTIALS="${gac_placeholder}" \
+              PR_NUMBER="${pr_number}" PR_URL="${pr_url}" \
+              fullsend run "${agent}" --fullsend-dir "${RUNNER_TEMP}/fullsend" --target-repo .
+            agent_rc=$?
+            unset jira_token
+            set -e
+            echo "::endgroup::"
+            kill "${refresher}" 2>/dev/null || true
+            wait "${refresher}" 2>/dev/null || true
+            rm -f "${token_file}"
+            outcome=success; [ "${agent_rc}" -eq 0 ] || outcome=failure
+            # Kept for the always() step if this step stops before the claim is released.
+            printf '%s\n' "${outcome}" > "${RUNNER_TEMP}/claim-${claim_id}.outcome"
+            python3 .hypershell/execute-sdlc/sdlc_metrics.py push --agent "${agent}" --status 0 --outcome "${outcome}" || true
+            ${DISPATCH} app-token --role dispatch --out "${RUNNER_TEMP}/gh-dispatch" >/dev/null
+            if [ "${agent_rc}" -eq 0 ]; then
+              results+=("${agent}=success")
+            else
+              rc=1
+              results+=("${agent}=failure (exit ${agent_rc})")
+              GH_TOKEN="$(cat "${RUNNER_TEMP}/gh-dispatch")" \
+                ${DISPATCH} record-failure --item "${ITEM}" --agent "${agent}" --run-url "${RUN_URL}" || true
+              : > "${RUNNER_TEMP}/claim-${claim_id}.failure-recorded"
+            fi
+            # SDLC-HOST-13: record the outcome against the claim, which releases it.
+            if GH_TOKEN="$(cat "${RUNNER_TEMP}/gh-dispatch")" ${DISPATCH} release --comment-id "${claim_id}" --outcome "${outcome}" >/dev/null; then
+              grep -vxF "${claim_id} ${agent}" "${RUNNER_TEMP}/open-claims" > "${RUNNER_TEMP}/open-claims.next" || true
+              mv "${RUNNER_TEMP}/open-claims.next" "${RUNNER_TEMP}/open-claims"
+            fi
+          done < <(jq -r '.[] | [.agent, .role] | @tsv' <<<"${AGENTS}")
+          printf '%s\n' "${results[@]}" > "${RUNNER_TEMP}/agent-results"
+          exit $rc
+
+      - name: Record unfinished attempt outcomes (always)
+        # SDLC-HOST-13: a failed or cancelled step leaves no claim holding until
+        # the harness timeout. Runs before the staged credentials are removed.
+        if: always() && steps.select.outputs.run == 'true'
+        env:
+          OUTCOME: ${{ job.status == 'cancelled' && 'cancelled' || 'interrupted' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          [ -s "${RUNNER_TEMP}/open-claims" ] || exit 0
+          ${DISPATCH} app-token --role dispatch --out "${RUNNER_TEMP}/gh-dispatch" >/dev/null
+          rc=0
+          while read -r claim_id agent; do
+            [ -n "${claim_id}" ] || continue
+            # An attempt that ended keeps its own outcome; one that never ended takes the job's.
+            outcome="${OUTCOME}"
+            if [ -s "${RUNNER_TEMP}/claim-${claim_id}.outcome" ]; then
+              outcome="$(cat "${RUNNER_TEMP}/claim-${claim_id}.outcome")"
+            fi
+            GH_TOKEN="$(cat "${RUNNER_TEMP}/gh-dispatch")" ${DISPATCH} release --comment-id "${claim_id}" --outcome "${outcome}" >/dev/null || rc=1
+            # SDLC-HOST-06/13: an interrupted or failed attempt counts toward backoff and blocking.
+            case "${outcome}" in
+              failure | interrupted)
+                if [ ! -e "${RUNNER_TEMP}/claim-${claim_id}.failure-recorded" ]; then
+                  GH_TOKEN="$(cat "${RUNNER_TEMP}/gh-dispatch")" \
+                    ${DISPATCH} record-failure --item "${ITEM}" --agent "${agent}" --run-url "${RUN_URL}" || rc=1
+                fi
+                ;;
+            esac
+          done < "${RUNNER_TEMP}/open-claims"
+          exit $rc
+
+      - name: Tear down the gateway (always)
+        if: always() && steps.gw.outputs.id != ''
+        run: |
+          set -euo pipefail
+          # Same retried broker exchange as gateway creation (management token as
+          # FULLSEND_SERVICE_ACCOUNT); a leaked gateway costs more than a slow teardown.
+          f="${RUNNER_TEMP}/hs-access"
+          if CI_PROVIDER="${FULLSEND_CI_PROVIDER}" BROKER_AUDIENCE=hypershell-api BROKER_SERVICE_ACCOUNT="${FULLSEND_SERVICE_ACCOUNT}" \
+               bash .hypershell/execute-sdlc/ci-broker-exchange.sh "$f"; then
+            hsctl login --token-file "$f" --url "${HYPERSHELL_API_URL}" >/dev/null
+          fi
+          rm -f "$f"
+          hsctl delete gateway "${{ steps.gw.outputs.id }}" --yes
+          echo "Teardown requested for gateway ${{ steps.gw.outputs.id }}."
+
+      - name: Remove staged credentials (always)
+        if: always()
+        run: rm -rf "${KEY_DIR}" "${RUNNER_TEMP}"/gh-* "${RUNNER_TEMP}/hs-access" "${RUNNER_TEMP}/gateway.json" "${HOME}/.config/openshell"
+
+      - name: Summary
+        if: always()
+        env:
+          AGENTS: ${{ steps.select.outputs.agents }}
+          REASON: ${{ steps.select.outputs.reason }}
+          ROUTE: ${{ steps.select.outputs.route }}
+          LABELS: ${{ steps.select.outputs.labels }}
+          NOTES: ${{ steps.select.outputs.notes }}
+          GW_NAME: ${{ steps.gw.outputs.name }}
+        run: |
+          # SDLC-HOST-11: the trigger kind, the labels read and the choice or reason.
+          {
+            echo "## #${ITEM} (${MODE})"
+            echo "- Trigger: \`${MODE}\`, route: \`${ROUTE:-none}\`"
+            echo "- Labels read: ${LABELS:-none}"
+            echo "- Selected: \`$(jq -c '[.[]?.agent]' <<<"${AGENTS:-[]}" 2>/dev/null || echo '[]')\` ${REASON}"
+            if [ -n "${NOTES}" ]; then printf '%s\n' "${NOTES}" | sed 's/^/- /'; fi
+            echo "- Dry run: \`${FULLSEND_DRY_RUN}\`"
+            echo "- Gateway: \`${GW_NAME:-none}\`"
+            if [ -s "${RUNNER_TEMP}/agent-results" ]; then sed 's/^/- Outcome: /' "${RUNNER_TEMP}/agent-results"; fi
+          } >> "$GITHUB_STEP_SUMMARY"

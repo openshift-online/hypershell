@@ -39,10 +39,30 @@ import { Link, Outlet, useLocation, useNavigate } from "react-router";
 
 import { dashboardOperations } from "../../composition/dashboard-composition";
 import { gatewayOperations } from "../../composition/gateway-composition";
-import { hasDashboardAdminRole } from "../../lib/session-roles";
+import { platformServiceAccountOperations } from "../../composition/platform-service-account-composition";
+import { repositoryRegistrationOperations } from "../../composition/repository-registration-composition";
+import {
+  hasDashboardViewerRole,
+  hasPlatformAdminRole,
+} from "../../lib/session-roles";
 import { messages } from "../../i18n/messages";
 import productLogo from "../../../../../images/brand/logo.png";
 import { platformPoliciesMessages } from "../platform-policies/platform-policies-messages";
+import {
+  platformServiceAccountError,
+  retryPlatformServiceAccountQuery,
+} from "../platform-service-accounts/platform-service-account-errors";
+import { platformServiceAccountsMessages } from "../platform-service-accounts/platform-service-accounts-messages";
+import { platformServiceAccountQueryKeys } from "../platform-service-accounts/platform-service-account-query-keys";
+import { usePlatformServiceAccountAccess } from "../platform-service-accounts/use-platform-service-account-access";
+import {
+  repositoryRegistrationError,
+  retryRepositoryRegistrationQuery,
+} from "../repository-registrations/repository-registration-errors";
+import { repositoryRegistrationMessages } from "../repository-registrations/repository-registration-messages";
+import { repositoryRegistrationQueryKeys } from "../repository-registrations/repository-registration-query-keys";
+import { useRepositoryRegistrationAccess } from "../repository-registrations/use-repository-registration-access";
+import { repositoryRegistrationDetailStaleMilliseconds } from "../repository-registrations/use-repository-registrations";
 import { TerminalProvider } from "../terminal/terminal-context";
 import { TerminalDrawer } from "../terminal/terminal-drawer";
 import { TerminalTrigger } from "../terminal/terminal-trigger";
@@ -57,6 +77,7 @@ import { UserMenu } from "./user-menu";
 import {
   gatewayDetailPath,
   platformPolicyDetailPath,
+  platformServiceAccountDetailPath,
   routePaths,
 } from "../../../shared/routes";
 import styles from "./application-shell.module.css";
@@ -73,6 +94,8 @@ export function ApplicationShell() {
       createHref: routePaths.gatewayNew,
       detailHref: gatewayDetailPath,
       navigate: (href, options) => navigate(href, options),
+      platformServiceAccountDetailHref: platformServiceAccountDetailPath,
+      platformServiceAccountsHref: routePaths.platformServiceAccounts,
     }),
     [navigate],
   );
@@ -92,7 +115,7 @@ export function ApplicationShell() {
   );
   const gatewayCurrentUser = useMemo(
     () => ({
-      isPlatformAdmin: hasDashboardAdminRole(session?.roles ?? []),
+      isPlatformAdmin: hasPlatformAdminRole(session?.roles ?? []),
       subject: session?.user?.sub,
       username: session?.user?.preferredUsername,
     }),
@@ -129,6 +152,46 @@ export function ApplicationShell() {
       ? policySegment
       : "";
   const policyQuery = usePlatformPolicy(policyId);
+  // Platform service accounts are open to gateway creators and platform
+  // admins (WEB-PSA-01). The detail breadcrumb shares the detail page's query.
+  const platformServiceAccountAccess = usePlatformServiceAccountAccess();
+  const isPlatformServiceAccountRoute =
+    segments[0] === "platform-service-accounts";
+  const platformServiceAccountId =
+    isPlatformServiceAccountRoute && platformServiceAccountAccess.isAllowed
+      ? segments[1]
+      : undefined;
+  const platformServiceAccountQuery = useQuery({
+    enabled: platformServiceAccountId !== undefined,
+    queryFn: ({ signal }) =>
+      platformServiceAccountOperations.getPlatformServiceAccount(
+        platformServiceAccountId ?? "",
+        signal,
+      ),
+    queryKey: platformServiceAccountQueryKeys.detail(
+      platformServiceAccountId ?? "",
+    ),
+    retry: retryPlatformServiceAccountQuery,
+  });
+  // Repository registrations are open to gateway creators and platform
+  // admins (WEB-REPO-01). The detail breadcrumb shares the detail page's query.
+  const repositoryAccess = useRepositoryRegistrationAccess();
+  const isRepositoryRoute = segments[0] === "repositories";
+  const repositoryId =
+    isRepositoryRoute && repositoryAccess.isAllowed ? segments[1] : undefined;
+  const repositoryQuery = useQuery({
+    enabled: repositoryId !== undefined,
+    queryFn: ({ signal }) =>
+      repositoryRegistrationOperations.getRepositoryRegistration(
+        repositoryId ?? "",
+        signal,
+      ),
+    queryKey: repositoryRegistrationQueryKeys.detail(repositoryId ?? ""),
+    retry: retryRepositoryRegistrationQuery,
+    // The detail page's stale time, so the shared query does not refetch
+    // more often than the page allows (WEB-REPO-08).
+    staleTime: repositoryRegistrationDetailStaleMilliseconds,
+  });
 
   const skipToContent = (
     <SkipToContent href="#main-content">
@@ -244,6 +307,65 @@ export function ApplicationShell() {
     );
   }
 
+  if (platformServiceAccountId !== undefined) {
+    let currentItem: string;
+    if (platformServiceAccountQuery.data) {
+      currentItem = platformServiceAccountQuery.data.name;
+    } else if (
+      platformServiceAccountError(platformServiceAccountQuery.error)?.kind ===
+      "not-found"
+    ) {
+      currentItem = intl.formatMessage(
+        platformServiceAccountsMessages.breadcrumbNotFound,
+      );
+    } else if (platformServiceAccountQuery.isError) {
+      currentItem = intl.formatMessage(
+        platformServiceAccountsMessages.breadcrumbUnavailable,
+      );
+    } else {
+      currentItem = intl.formatMessage(
+        platformServiceAccountsMessages.breadcrumbLoading,
+      );
+    }
+    breadcrumb = (
+      <Breadcrumb aria-label={intl.formatMessage(messages.breadcrumbLabel)}>
+        <BreadcrumbItem to={routePaths.platformServiceAccounts}>
+          {intl.formatMessage(platformServiceAccountsMessages.navEntry)}
+        </BreadcrumbItem>
+        <BreadcrumbItem isActive>{currentItem}</BreadcrumbItem>
+      </Breadcrumb>
+    );
+  }
+
+  if (repositoryId !== undefined) {
+    let currentItem: string;
+    if (repositoryQuery.data) {
+      currentItem = repositoryQuery.data.name;
+    } else if (
+      repositoryRegistrationError(repositoryQuery.error)?.kind === "not-found"
+    ) {
+      currentItem = intl.formatMessage(
+        repositoryRegistrationMessages.breadcrumbNotFound,
+      );
+    } else if (repositoryQuery.isError) {
+      currentItem = intl.formatMessage(
+        repositoryRegistrationMessages.breadcrumbUnavailable,
+      );
+    } else {
+      currentItem = intl.formatMessage(
+        repositoryRegistrationMessages.breadcrumbLoading,
+      );
+    }
+    breadcrumb = (
+      <Breadcrumb aria-label={intl.formatMessage(messages.breadcrumbLabel)}>
+        <BreadcrumbItem to={routePaths.repositories}>
+          {intl.formatMessage(repositoryRegistrationMessages.navEntry)}
+        </BreadcrumbItem>
+        <BreadcrumbItem isActive>{currentItem}</BreadcrumbItem>
+      </Breadcrumb>
+    );
+  }
+
   // Determine active navigation item based on current route
   const isGatewayRoute =
     pathname.startsWith(routePaths.gatewayList) ||
@@ -266,6 +388,29 @@ export function ApplicationShell() {
                 {intl.formatMessage(gatewayMessages.gateways)}
               </Link>
             </NavItem>
+            {platformServiceAccountAccess.isAllowed ? (
+              <NavItem
+                isActive={isPlatformServiceAccountRoute}
+                key={routePaths.platformServiceAccounts}
+              >
+                <Link
+                  className={styles.navLink}
+                  to={routePaths.platformServiceAccounts}
+                >
+                  {intl.formatMessage(platformServiceAccountsMessages.navEntry)}
+                </Link>
+              </NavItem>
+            ) : null}
+            {repositoryAccess.isAllowed ? (
+              <NavItem
+                isActive={isRepositoryRoute}
+                key={routePaths.repositories}
+              >
+                <Link className={styles.navLink} to={routePaths.repositories}>
+                  {intl.formatMessage(repositoryRegistrationMessages.navEntry)}
+                </Link>
+              </NavItem>
+            ) : null}
             <NavItem isActive={isDashboardRoute} key={routePaths.dashboard}>
               <Link className={styles.navLink} to={routePaths.dashboard}>
                 {intl.formatMessage(messages.dashboard)}
@@ -307,7 +452,7 @@ export function ApplicationShell() {
     <TerminalProvider>
       <DashboardUiProvider
         dashboard={dashboardOperations}
-        isAdmin={hasDashboardAdminRole(session?.roles ?? [])}
+        isAdmin={hasDashboardViewerRole(session?.roles ?? [])}
         navigation={dashboardNavigation}
       >
         <GatewayUiProvider

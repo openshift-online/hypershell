@@ -105,7 +105,11 @@ assert_contains "${sql}" "WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datn
 assert_contains "${sql}" 'ALTER DATABASE :"dbname" OWNER TO :"role";' "role owns its database"
 assert_contains "${sql}" 'REVOKE ALL ON DATABASE :"dbname" FROM PUBLIC;' "PUBLIC cannot connect to the session database"
 assert_contains "${sql}" 'REVOKE ALL ON DATABASE :"platform_db" FROM PUBLIC;' "PUBLIC cannot connect to the platform database"
-assert_contains "${sql}" "d.datname LIKE 'gw\\_%'" "privilege check covers gateway databases"
+assert_contains "${sql}" "WHERE d.datname = :'platform_db'" "privilege check covers the platform database"
+# Gateway databases keep PUBLIC's default TEMPORARY right; the control plane
+# revokes only CONNECT, so the role cannot use it. Checking them would abort
+# every redeploy once a gateway exists.
+assert_not_contains "${sql}" "gw\\_" "privilege check ignores gateway databases"
 assert_contains "${sql}" 'RAISE EXCEPTION USING MESSAGE' "privilege check fails the run"
 assert_contains "${sql}" "\\set platform_db 'hypershell'" "platform database is parameterized"
 assert_not_contains "${sql}" 'GRANT ' "SQL grants nothing"
@@ -116,6 +120,57 @@ assert_fail "invalid role identifier rejected" \
   console_session_db_sql hypershell_console_sessions 'x; DROP' "${existing_pw}" hypershell
 assert_fail "invalid password rejected" \
   console_session_db_sql hypershell_console_sessions hypershell_console_sessions "short" hypershell
+
+# Run the SQL on a real PostgreSQL server when docker or podman works. A gateway
+# database that revokes only CONNECT from PUBLIC (as the control plane does) must
+# pass; any privilege on the platform database must fail.
+# Verifies: SEC-OIDC-14.03
+live_cli=""
+for candidate in docker podman; do
+  if command -v "${candidate}" >/dev/null 2>&1 && "${candidate}" info >/dev/null 2>&1; then
+    live_cli="${candidate}"
+    break
+  fi
+done
+if [[ -z "${live_cli}" || -n "${CONSOLE_SESSION_DB_SKIP_LIVE:-}" ]]; then
+  echo "SKIP: live PostgreSQL checks (no working docker or podman)"
+else
+  live_cid="$("${live_cli}" run -d --rm -e POSTGRES_PASSWORD=test docker.io/library/postgres:15 2>/dev/null | tail -1)"
+  live_psql() { "${live_cli}" exec -i "${live_cid}" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres "$@"; }
+  live_ready=""
+  for _ in $(seq 1 100); do
+    # TCP probe: the image's init-time server listens only on the socket.
+    if "${live_cli}" exec "${live_cid}" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then
+      live_ready=1
+      break
+    fi
+    sleep 0.3
+  done
+  if [[ -z "${live_ready}" ]]; then
+    FAIL=$((FAIL + 1))
+    echo 'FAIL: live PostgreSQL did not become ready'
+  else
+    live_psql >/dev/null <<'LIVE'
+CREATE DATABASE hypershell;
+CREATE DATABASE gw_2abcdefghijklmnopqrstuvwxyz;
+REVOKE CONNECT ON DATABASE gw_2abcdefghijklmnopqrstuvwxyz FROM PUBLIC;
+LIVE
+    temp_public="$(live_psql -tA -c "SELECT has_database_privilege('public', 'gw_2abcdefghijklmnopqrstuvwxyz', 'TEMPORARY')")"
+    assert_eq "t" "${temp_public}" "live: PUBLIC keeps TEMPORARY on the gateway database"
+    assert_ok "live: provisioning passes with a gateway database present" \
+      live_psql < <(console_session_db_sql hypershell_console_sessions hypershell_console_sessions "${existing_pw}" hypershell)
+    assert_ok "live: provisioning is idempotent" \
+      live_psql < <(console_session_db_sql hypershell_console_sessions hypershell_console_sessions "${existing_pw}" hypershell)
+    connect_gw="$(live_psql -tA -c "SELECT has_database_privilege('hypershell_console_sessions', 'gw_2abcdefghijklmnopqrstuvwxyz', 'CONNECT')")"
+    assert_eq "f" "${connect_gw}" "live: console session role cannot connect to the gateway database"
+    # The SQL revokes direct grants on the platform database before the check,
+    # so use a role membership to prove the check still fails closed.
+    live_psql -c 'CREATE ROLE platform_reader; GRANT platform_reader TO hypershell_console_sessions;' >/dev/null
+    assert_fail "live: an over-privileged role fails the run" \
+      live_psql < <(console_session_db_sql hypershell_console_sessions hypershell_console_sessions "${existing_pw}" hypershell)
+  fi
+  "${live_cli}" rm -f "${live_cid}" >/dev/null 2>&1 || true
+fi
 
 # ensure_console_session_database against a fake kubectl.
 CA_FILE="${WORKDIR}/ca.crt"

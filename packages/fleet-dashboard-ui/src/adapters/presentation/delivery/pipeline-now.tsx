@@ -1,6 +1,7 @@
 // Pipeline now panel (fleet-dashboard-delivery-pipeline.spec FLT-DLV-22,
-// FLT-DLV-23): both heads, what is in flight, what happens next, the bundle
-// train, and every environment, from the payload alone.
+// FLT-DLV-23, FLT-DLV-26): both heads, what is in flight, what happens next,
+// the merge queue, the bundle train, and every environment, from the payload
+// alone.
 
 import {
   Card,
@@ -21,6 +22,7 @@ import {
   Title,
 } from "@patternfly/react-core";
 import { Table, Tbody, Td, Th, Thead, Tr } from "@patternfly/react-table";
+import type { ReactNode } from "react";
 import { useIntl, type IntlShape } from "react-intl";
 
 import {
@@ -30,12 +32,15 @@ import {
   type DeliveryData,
   type DeliveryEnvNow,
   type DeliveryNextEvent,
+  type DeliveryQueue,
+  type DeliveryQueueState,
   type DeliveryStageState,
   type DeliveryTrainBundle,
 } from "../../../domain/delivery";
 import { identiName } from "../../../domain/map/identiname";
 import {
   BundleName,
+  ExternalLink,
   RichText,
   STATE_LABEL,
   StageStateIcon,
@@ -74,16 +79,19 @@ interface NowItem extends Rich {
 function StateText({
   state,
   text,
+  label,
 }: {
   readonly state: DeliveryStageState;
   readonly text: Rich;
+  /** Replaces the state's own label. */
+  readonly label?: string;
 }) {
   const intl = useIntl();
   return (
     <>
       <StageStateIcon state={state} />
       <span className={styles.iconGap}>
-        {intl.formatMessage(STATE_LABEL[state])}
+        {label ?? intl.formatMessage(STATE_LABEL[state])}
       </span>
       {text.text ? (
         <span className={styles.subtle}>
@@ -365,6 +373,121 @@ function nextLine(
     : rich(text);
 }
 
+/** Each merge queue state's icon and label (FLT-DLV-26). */
+const QUEUE_STATE: Readonly<
+  Record<
+    DeliveryQueueState,
+    { readonly icon: DeliveryStageState; readonly label: typeof m.queueQueued }
+  >
+> = {
+  checking: { icon: "running", label: m.queueChecking },
+  queued: { icon: "waiting", label: m.queueQueued },
+  waiting: { icon: "not-started", label: m.queueWaiting },
+  dequeued: { icon: "failed", label: m.queueDequeued },
+  unknown: { icon: "unknown", label: m.queueUnknownState },
+};
+
+/**
+ * A queue check title without a leading repeat of the state's label:
+ * "Dequeued - checks failed" under Dequeued reads "checks failed".
+ */
+function queueDetail(detail: string | null, label: string): string {
+  if (detail === null) {
+    return "";
+  }
+  return detail.startsWith(label)
+    ? detail.slice(label.length).replace(/^[\s\-\u2013\u2014:]+/, "")
+    : detail;
+}
+
+/** The merge queue section (FLT-DLV-26). */
+function MergeQueue({
+  queue,
+  never,
+  nowMs,
+}: {
+  readonly queue: DeliveryQueue | null;
+  readonly never: boolean;
+  readonly nowMs: number;
+}) {
+  const intl = useIntl();
+  const title = intl.formatMessage(m.queueTitle);
+  let body: ReactNode;
+  if (queue === null || never) {
+    body = (
+      <StateText
+        state="unknown"
+        text={rich(intl.formatMessage(m.queueUnknown))}
+      />
+    );
+  } else if (queue.entries.length === 0) {
+    body = <Content component="p">{intl.formatMessage(m.queueEmpty)}</Content>;
+  } else {
+    body = (
+      <>
+        <Table aria-label={title} variant="compact">
+          <Thead>
+            <Tr>
+              <Th>{intl.formatMessage(m.queuePr)}</Th>
+              <Th>{intl.formatMessage(m.queueState)}</Th>
+              <Th>{intl.formatMessage(m.queueSince)}</Th>
+            </Tr>
+          </Thead>
+          <Tbody>
+            {queue.entries.map((e) => {
+              const number = `#${String(e.number)}`;
+              const state = QUEUE_STATE[e.state];
+              const label = intl.formatMessage(state.label);
+              return (
+                <Tr key={e.number}>
+                  <Td dataLabel={intl.formatMessage(m.queuePr)}>
+                    {e.url !== null ? (
+                      <ExternalLink href={e.url}>{number}</ExternalLink>
+                    ) : (
+                      number
+                    )}
+                    <span className={styles.iconGap}>
+                      {e.author !== null
+                        ? intl.formatMessage(m.queueBy, {
+                            title: e.title,
+                            author: e.author,
+                          })
+                        : e.title}
+                    </span>
+                  </Td>
+                  <Td dataLabel={intl.formatMessage(m.queueState)}>
+                    <StateText
+                      state={state.icon}
+                      text={rich(queueDetail(e.detail, label))}
+                      label={label}
+                    />
+                  </Td>
+                  <Td dataLabel={intl.formatMessage(m.queueSince)}>
+                    {elapsed(intl, e.since, nowMs)}
+                  </Td>
+                </Tr>
+              );
+            })}
+          </Tbody>
+        </Table>
+        {queue.omitted > 0 ? (
+          <Content component="p">
+            {intl.formatMessage(m.queueOmitted, { count: queue.omitted })}
+          </Content>
+        ) : null}
+      </>
+    );
+  }
+  return (
+    <>
+      <Title headingLevel="h3" size="md">
+        {title}
+      </Title>
+      {body}
+    </>
+  );
+}
+
 function trainWhere(intl: IntlShape, b: DeliveryTrainBundle): string {
   if (b.restarts.length > 0) {
     return intl.formatMessage(m.trainRestarts, {
@@ -595,6 +718,15 @@ export function PipelineNow({
               </GridItem>
             </Grid>
           </StackItem>
+          {now.queue !== null || data.sources.queue !== undefined ? (
+            <StackItem>
+              <MergeQueue
+                never={data.sources.queue?.never === true}
+                nowMs={nowMs}
+                queue={now.queue}
+              />
+            </StackItem>
+          ) : null}
           {data.train.length > 0 ? (
             <StackItem>
               {/* FLT-DLV-22: one bundle per finished build. */}

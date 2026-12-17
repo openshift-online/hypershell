@@ -210,11 +210,15 @@ The dedicated Platform inventory summary SHALL include these rows:
 | Healthy clusters               | the count of `inventoryStatus` buckets whose key is case-insensitive `Ready`           |
 | Clusters needing attention     | `managed-clusters.value` minus the healthy-cluster count                               |
 
-When the managed cluster metric exposes non-zero failure or warning `inventoryStatus` buckets, the summary SHALL show an exception row beneath the total using the same danger/warning icon semantics as gateway and node summary rows: any bucket whose label matches `/fail/i` uses the danger icon; any bucket whose label matches `/degrad/i` or `/pending/i` uses the warning icon. Healthy-only inventories (no matching failure or warning buckets) SHALL omit the exception status row, including when multiple non-exception status buckets exist.
+When the managed cluster metric exposes non-zero failure or warning `inventoryStatus` buckets, the summary SHALL show an exception row beneath the total using the same danger/warning icon semantics as gateway and node summary rows: any bucket whose label matches `/fail/i` uses the danger icon; any bucket whose label matches `/degrad/i` or `/pending/i` uses the warning icon. The icons SHALL be the shared status icons of the danger and warning appearances, and each icon SHALL have a localized accessible name that states its severity and count (`web-console/operational-dashboard.spec.md` WEB-OPS-36). The page SHALL NOT render a bare icon with no accessible name. Healthy-only inventories (no matching failure or warning buckets) SHALL omit the exception status row, including when multiple non-exception status buckets exist.
 
 When a metric is absent from the adapter response, the corresponding inventory summary rows SHALL render the localized **Metric unavailable** empty-state message for that row group (not a silent zero).
 
-The web console SHALL expose the dedicated route `/dashboard/inventory`. It SHALL use the existing operational metrics query, refresh policy, and 7/30-day time-range selector. The route SHALL be visible only to callers holding `platform:admin`; an authenticated non-admin SHALL be redirected to `/dashboard` by the SPA and away from the protected dashboard surface by the BFF, matching the provisioning dashboard rule.
+The web console SHALL expose the dedicated route `/dashboard/inventory`. It SHALL use the existing operational metrics query, refresh policy, and 7/30-day time-range selector. The route SHALL be visible only to dashboard operators, callers holding `dashboard:viewer` or `platform:admin` (`web-console/operational-dashboard.spec.md` WEB-OPS-04); an authenticated caller who is not a dashboard operator SHALL be redirected to `/dashboard` by the SPA and away from the protected dashboard surface by the BFF, matching the provisioning dashboard rule. When authentication is enabled and the caller is not signed in, the SPA SHALL also redirect to `/dashboard`, whose route permission gate offers the login (`web-console/architecture.spec.md` WEB-AUTH-05).
+
+This redirect is an approved exception to the `permission-gate` pattern, which otherwise replaces the route with a Signed out or No role state. The operational dashboard is the shared entry to every dashboard and is open to every signed-in user, so the redirect lands the caller on a dashboard they can use. The same exception is recorded for the provisioning dashboard (`web-console/provisioning-dashboard.spec.md` FR-002a) and in the audit file `specs/web-console/audits/pattern-conformance.md` (`permission-gate` column, dashboard row).
+
+For its other states the route SHALL use the shared route permission gate: while the session is loading, it SHALL show the gate's Checking state for the Platform inventory dashboard, and when the session request fails, it SHALL show the gate's Access check failed state. It SHALL NOT render the dashboard page or request metrics until the caller is authorized; the metrics query SHALL start only after the access decision resolves to allowed.
 
 #### Scenario: PLAT-INV-06.01 -- Inventory summary shows totals
 
@@ -224,11 +228,21 @@ The web console SHALL expose the dedicated route `/dashboard/inventory`. It SHAL
 - WHEN the time range changes to 30 days and metrics reload
 - THEN `Recently added (30d)` SHALL use `createdLast30Days`
 
-#### Scenario: PLAT-INV-06.02 -- Non-admin cannot open the inventory route
+#### Scenario: PLAT-INV-06.02 -- Non-operator cannot open the inventory route
 
-- GIVEN an authenticated caller without `platform:admin`
+- GIVEN an authenticated caller who is not a dashboard operator (without `dashboard:viewer` or `platform:admin`)
 - WHEN the caller navigates to `/dashboard/inventory`
 - THEN the SPA SHALL redirect the caller to `/dashboard`
+- AND the console SHALL NOT request operational metrics for the inventory route
+
+#### Scenario: PLAT-INV-06.03 -- No metrics request before the session resolves
+
+- GIVEN the session request for a caller has not returned
+- WHEN the caller navigates to `/dashboard/inventory`
+- THEN the SPA SHALL show the gate's Checking state
+- AND the console SHALL NOT request operational metrics
+- WHEN the session resolves for a dashboard operator
+- THEN the Platform inventory dashboard SHALL render and request its metrics
 
 ---
 
@@ -261,6 +275,12 @@ A failed `GET /api/metrics/platform-inventory` request SHALL fail only the `plat
 
 `AbortSignal` cancellation SHALL propagate to in-flight BFF requests.
 
+The Platform inventory dashboard page SHALL show the dashboard load states that the other dashboard pages show (`web-console/operational-dashboard.spec.md` WEB-OPS-09, WEB-OPS-35, `patterns/dashboard-page.md`). The `/dashboard/inventory` route SHALL pass the metrics query's initial-load error state and its refetch to the page:
+
+- **Total initial-load error.** When no metrics have loaded and the first fetch failed for every source, the page SHALL show a danger `Alert` whose localized title names the Platform inventory dashboard, with the localized load-error body and one **Retry** `AlertActionLink`. Retry SHALL refetch the metrics query and SHALL be disabled while the query is fetching. The page SHALL NOT render the empty widget grid under this alert. While the retry is in flight the alert SHALL stay; the initial-load spinner appears only on the first request.
+- **Partial initial-load warning.** When the result lists the `platform-inventory` source as failed while other sources succeeded, the page SHALL show the shared partial-load warning `Alert` with one retry action (labeled **Refresh all data now**, WEB-OPS-35) above the grid, and the inventory widgets SHALL show the `load-failed` metric-unavailable state. A failed source that feeds no Platform inventory metric SHALL NOT raise the warning on this page.
+- **Data age.** The page SHALL show the shared update label next to its refresh control (WEB-OPS-10), computed from the result's last successful refresh. Before the first successful load it SHALL show no update label.
+
 #### Scenario: PLAT-INV-08.01 -- Unauthorized platform-inventory BFF call omits inventory metrics
 
 - GIVEN the signed-in user lacks dashboard-operator BFF authorization
@@ -269,6 +289,29 @@ A failed `GET /api/metrics/platform-inventory` request SHALL fail only the `plat
 - THEN the `platform-inventory` source SHALL be treated as failed
 - AND inventory widgets SHALL render the localized metric-unavailable state
 - AND a warning `Alert` SHALL explain that some metrics could not be loaded
+
+#### Scenario: PLAT-INV-08.02 -- Total failure shows the danger alert with Retry
+
+- GIVEN no metrics have loaded on `/dashboard/inventory`
+- WHEN the first fetch fails for every metric source
+- THEN the page SHALL show a danger `Alert` whose title names the Platform inventory dashboard, with one enabled **Retry** action
+- AND the widget grid SHALL NOT render
+- WHEN the user activates **Retry**
+- THEN the metrics query SHALL be refetched and **Retry** SHALL be disabled until the refetch settles
+- AND when the refetch succeeds, the alert SHALL go away and the inventory widgets SHALL render
+
+#### Scenario: PLAT-INV-08.03 -- An unrelated source failure raises no warning
+
+- GIVEN the first fetch succeeds for the `platform-inventory` source and fails for the `cluster-memory` source
+- WHEN the Platform inventory dashboard renders
+- THEN the inventory widgets SHALL render their loaded values
+- AND the page SHALL NOT show the partial-load warning
+
+#### Scenario: PLAT-INV-08.04 -- The page shows its data age
+
+- GIVEN the metrics result reports a last successful refresh 3 minutes ago
+- WHEN the Platform inventory dashboard renders
+- THEN the update label next to the refresh control SHALL say that the data was updated 3 minutes ago
 
 ---
 
@@ -288,8 +331,18 @@ The API server SHALL include RBAC tests for dashboard-operator List access to `m
 
 The operational dashboard package SHALL extend `mockOperationalDashboardMetrics` with representative inventory fields and add Storybook coverage for the inventory summary widget.
 
+The production Storybook stories for the Platform inventory dashboard SHALL cover loaded data for the 30-day and 7-day ranges, the initial loading state, the inventory load error with Retry (`patterns/error-recovery.md`), and a partial failure in which the inventory source fails while another metric source succeeds (PLAT-INV-08). Inventory provider and region donuts SHALL use the shared categorical chart colors, and an `unknown` bucket SHALL use the gray chart color (WEB-OPS-36).
+
 #### Scenario: PLAT-INV-09.01 -- CI exercises adapter mapping
 
 - GIVEN a `platform-inventory` BFF fixture with mixed inventory buckets
 - WHEN dashboard adapter unit tests run
 - THEN they SHALL assert the stringified total, `inventoryStatus` buckets, `createdLast7Days`, `createdLast30Days`, `inventoryProviders`, and `inventoryRegions` mapping
+
+#### Scenario: PLAT-INV-09.02 -- Stories cover the load error and partial failure
+
+- GIVEN the production Platform inventory dashboard Storybook stories
+- WHEN a reviewer opens them
+- THEN a Load error story SHALL show the danger inventory error alert with Retry and no widget grid
+- AND a Partial failure story SHALL show the partial-load warning with its retry action and the inventory widgets in the `load-failed` metric-unavailable state
+- AND the loaded stories SHALL show the update label

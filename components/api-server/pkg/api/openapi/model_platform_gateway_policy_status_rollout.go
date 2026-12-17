@@ -17,11 +17,12 @@ import (
 // checks if the PlatformGatewayPolicyStatusRollout type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &PlatformGatewayPolicyStatusRollout{}
 
-// PlatformGatewayPolicyStatusRollout struct for PlatformGatewayPolicyStatusRollout
+// PlatformGatewayPolicyStatusRollout Rollout counts computed on the server over live gateways (PLAT-PGP-22)
 type PlatformGatewayPolicyStatusRollout struct {
 	Applied     *int32 `json:"applied,omitempty"`
 	Pending     *int32 `json:"pending,omitempty"`
 	Unsupported *int32 `json:"unsupported,omitempty"`
+	Total       *int32 `json:"total,omitempty"`
 }
 
 // NewPlatformGatewayPolicyStatusRollout instantiates a new PlatformGatewayPolicyStatusRollout object
@@ -137,6 +138,38 @@ func (o *PlatformGatewayPolicyStatusRollout) SetUnsupported(v int32) {
 	o.Unsupported = &v
 }
 
+// GetTotal returns the Total field value if set, zero value otherwise.
+func (o *PlatformGatewayPolicyStatusRollout) GetTotal() int32 {
+	if o == nil || IsNil(o.Total) {
+		var ret int32
+		return ret
+	}
+	return *o.Total
+}
+
+// GetTotalOk returns a tuple with the Total field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *PlatformGatewayPolicyStatusRollout) GetTotalOk() (*int32, bool) {
+	if o == nil || IsNil(o.Total) {
+		return nil, false
+	}
+	return o.Total, true
+}
+
+// HasTotal returns a boolean if a field has been set.
+func (o *PlatformGatewayPolicyStatusRollout) HasTotal() bool {
+	if o != nil && !IsNil(o.Total) {
+		return true
+	}
+
+	return false
+}
+
+// SetTotal gets a reference to the given int32 and assigns it to the Total field.
+func (o *PlatformGatewayPolicyStatusRollout) SetTotal(v int32) {
+	o.Total = &v
+}
+
 func (o PlatformGatewayPolicyStatusRollout) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -155,6 +188,9 @@ func (o PlatformGatewayPolicyStatusRollout) ToMap() (map[string]interface{}, err
 	}
 	if !IsNil(o.Unsupported) {
 		toSerialize["unsupported"] = o.Unsupported
+	}
+	if !IsNil(o.Total) {
+		toSerialize["total"] = o.Total
 	}
 	return toSerialize, nil
 }

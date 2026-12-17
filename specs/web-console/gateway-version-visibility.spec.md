@@ -4,7 +4,7 @@
 **Status:** Draft
 **Applies to:** `packages/gateway-management-ui` (gateway list and detail pages, application ports, probes), `components/web-console` (host routes, API adapter, composition root, BFF)
 **Parent:** `web-console/architecture.spec.md` -- console stack and trust boundaries
-**Related:** `platform/openshell-gateway-health.spec.md` -- how the control plane observes a gateway's running `gateway_version`; `web-console/user_flows.md` -- the gateway Details tab; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`
+**Related:** `platform/openshell-gateway-health.spec.md` -- how the control plane observes a gateway's running `gateway_version`; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`
 
 ---
 
@@ -28,8 +28,8 @@ anywhere.
 
 The gateway list page SHALL present the running version as its own sortable
 column. The column SHALL render `GatewayRecord.gatewayVersion` for each gateway,
-and SHALL render a localized placeholder (for example a dash) for a gateway that
-has no observed version yet. The list SHALL NOT render a version chip on list
+and SHALL render the localized **Unknown** value for a gateway that has no
+observed version yet (`patterns/foundations/content-and-data.md`). The list SHALL NOT render a version chip on list
 rows; the running version appears on the list only as this column.
 
 Sorting by the version column SHALL be a server-side sort, consistent with the
@@ -41,7 +41,7 @@ query contract.
 - GIVEN the gateway list returns gateways with and without an observed version
 - WHEN the list renders
 - THEN each row SHALL show its running version in the version column
-- AND a gateway with no observed version SHALL show the localized placeholder
+- AND a gateway with no observed version SHALL show the localized **Unknown** value
 - AND activating the column header SHALL request the list sorted by `version`
 
 #### Scenario: WEB-VER-01.02 -- No chip on list rows
@@ -62,7 +62,7 @@ and nowhere else:
 
 Both placements SHALL render `GatewayRecord.gatewayVersion`. When no running
 version has been observed, the header chip SHALL be omitted and the Details-tab
-field SHALL show a localized placeholder.
+field SHALL show the localized **Unknown** value.
 
 #### Scenario: WEB-VER-02.01 -- Header chip and Details-tab field render
 
@@ -76,7 +76,7 @@ field SHALL show a localized placeholder.
 - GIVEN a gateway with no observed running version
 - WHEN the details page renders
 - THEN the header SHALL NOT show a version chip
-- AND the Details tab version field SHALL show the localized placeholder
+- AND the Details tab version field SHALL show the localized **Unknown** value
 
 ### Requirement: WEB-VER-04 -- Version Facts Behind the Application Boundary
 
@@ -98,7 +98,7 @@ raw console or telemetry calls.
 ### Requirement: WEB-VER-05 -- Accessibility and Localization
 
 The version column header, header version chip, Details-tab version field, and
-the no-version placeholder SHALL be localized. The header chip SHALL expose an
+the no-version **Unknown** value SHALL be localized. The header chip SHALL expose an
 accessible name. New message IDs SHALL be added to the gateway-management-ui
 message catalog and `locales/en.json` regenerated.
 

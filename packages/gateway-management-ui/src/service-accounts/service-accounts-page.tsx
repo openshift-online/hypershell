@@ -16,14 +16,16 @@ import {
   Title,
 } from "@patternfly/react-core";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 
 import { accessListQueryKey } from "../access/access-data";
+import { DefaultWorkspaceStatus } from "../access/default-workspace-status";
 import {
   defaultGatewayAccessListRequest,
   defaultOpenShellGatewayServiceAccountListRequest,
   gatewayAccessPageSizes,
+  gatewayCollectionSearchMaxLength,
   GatewayOperationError,
   openShellGatewayServiceAccountPageSizes,
   type OpenShellGatewayServiceAccountListRequest,
@@ -34,12 +36,15 @@ import {
 import { useGatewayUi } from "../gateway-ui-provider";
 import { GatewayStatus } from "../gateways/gateway-status";
 import { messages } from "../messages";
+import { formatDateTime, parseDateValue } from "../shared/date-format";
 import {
   ResourceTable,
+  type GatewayCollectionStateChangeReason,
   type ResourceTableColumn,
   type ResourceTableState,
   type ResourceTableStateChangeReason,
 } from "../shared/resource-table";
+import { PlatformServiceAccountsLink } from "../shared/host-link";
 import { ResourceRefreshButton } from "../shared/resource-refresh-button";
 import { WorkspaceList } from "../shared/workspace-list";
 import { WorkspaceVisibilityAlert } from "../shared/workspace-visibility-alert";
@@ -81,16 +86,10 @@ function serviceAccountStatusLabel(
 
 function LocalDate({ value }: { value: string }) {
   const intl = useIntl();
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? (
-    intl.formatMessage(messages.notAvailable)
+  return parseDateValue(value) === undefined ? (
+    intl.formatMessage(messages.unknownValue)
   ) : (
-    <time dateTime={value}>
-      {intl.formatDate(date, {
-        dateStyle: "medium",
-        timeStyle: "short",
-      })}
-    </time>
+    <time dateTime={value}>{formatDateTime(intl, value)}</time>
   );
 }
 
@@ -115,7 +114,7 @@ function AccountDetails({
             {intl.formatMessage(messages.serviceAccountDescription)}
           </DescriptionListTerm>
           <DescriptionListDescription>
-            {account.description ?? intl.formatMessage(messages.notAvailable)}
+            {account.description ?? intl.formatMessage(messages.unknownValue)}
           </DescriptionListDescription>
         </DescriptionListGroup>
         <DescriptionListGroup>
@@ -135,10 +134,15 @@ function AccountDetails({
               <StackItem>
                 <ClipboardCopy
                   clickTip={intl.formatMessage(messages.copied)}
-                  copyAriaLabel={`${intl.formatMessage(messages.copy)} ${intl.formatMessage(messages.subject)}`}
+                  copyAriaLabel={intl.formatMessage(messages.copySubjectOf, {
+                    name: account.name,
+                  })}
                   hoverTip={intl.formatMessage(messages.copy)}
                   isCode
                   isReadOnly
+                  textAriaLabel={intl.formatMessage(messages.subjectOf, {
+                    name: account.name,
+                  })}
                 >
                   {account.subject}
                 </ClipboardCopy>
@@ -171,7 +175,7 @@ export interface ServiceAccountsPageProps {
   isActive?: boolean;
   onCollectionStateChange?: (
     state: OpenShellGatewayServiceAccountListRequest,
-    reason: ResourceTableStateChangeReason,
+    reason: GatewayCollectionStateChangeReason,
   ) => void;
   registerLeaveGuard?: (guard: ServiceAccountLeaveGuard | null) => void;
 }
@@ -270,6 +274,42 @@ export function ServiceAccountsPage({
       setLocalState(next);
     }
   };
+  // A page past the last page of results, for example after the last account
+  // of the last page was deleted or from a shared URL with a large `sa-page`,
+  // moves to the last page (WEB-ACC-03.05, WEB-PSA-06.05). An empty page with
+  // matching rows shows loading, not the empty state. The move waits for
+  // settled results of the current request, so it never uses the previous page
+  // that keepPreviousData keeps while a request is in flight.
+  const lastAccountPage = Math.max(
+    1,
+    Math.ceil((page?.total ?? 0) / currentState.size),
+  );
+  const isPastLastPage = page?.items.length === 0 && page.total > 0;
+  const pageExceedsResults =
+    isPastLastPage &&
+    !accounts.isFetching &&
+    !accounts.isPlaceholderData &&
+    currentState.page > lastAccountPage;
+  // Uncontrolled: adjust own state during render. The new request makes the
+  // condition false on the next render, so it runs once and does not loop.
+  if (pageExceedsResults && !onCollectionStateChange) {
+    setLocalState((previous) => ({ ...previous, page: lastAccountPage }));
+  }
+  // Controlled: notify the host after render. The host owns the state and
+  // replaces the current history entry for a page correction.
+  useEffect(() => {
+    if (pageExceedsResults && onCollectionStateChange) {
+      onCollectionStateChange(
+        { ...currentState, page: lastAccountPage },
+        "page-correction",
+      );
+    }
+  }, [
+    currentState,
+    lastAccountPage,
+    onCollectionStateChange,
+    pageExceedsResults,
+  ]);
   const changeTableState = (
     next: ResourceTableState,
     reason: ResourceTableStateChangeReason,
@@ -327,17 +367,33 @@ export function ServiceAccountsPage({
       {
         id: "workspaces",
         label: intl.formatMessage(messages.accessWorkspacesColumn),
-        render: ({ role, workspaces }) =>
-          role === "openshell-admin" ? (
-            intl.formatMessage(messages.adminWorkspaceAccess)
-          ) : page?.workspaceVisibility.status === "unavailable" ? (
-            intl.formatMessage(messages.workspacesUnavailable)
+        sortable: false,
+        render: ({ defaultWorkspace, role, workspaces }) => {
+          if (role === "openshell-admin") {
+            return intl.formatMessage(messages.adminWorkspaceAccess);
+          }
+          const workspaceList =
+            page?.workspaceVisibility.status === "unavailable" ? (
+              intl.formatMessage(messages.workspacesUnavailable)
+            ) : (
+              <WorkspaceList
+                emptyLabel={intl.formatMessage(messages.noWorkspaces)}
+                workspaces={workspaces}
+              />
+            );
+          // The membership state comes from the database, so it shows even
+          // when workspace memberships cannot be read (WEB-GLIS-18).
+          return defaultWorkspace ? (
+            <Stack hasGutter>
+              <StackItem>{workspaceList}</StackItem>
+              <StackItem>
+                <DefaultWorkspaceStatus state={defaultWorkspace} />
+              </StackItem>
+            </Stack>
           ) : (
-            <WorkspaceList
-              emptyLabel={intl.formatMessage(messages.noWorkspaces)}
-              workspaces={workspaces}
-            />
-          ),
+            workspaceList
+          );
+        },
         width: 50,
       },
     ];
@@ -354,7 +410,13 @@ export function ServiceAccountsPage({
               {intl.formatMessage(messages.serviceAccountsHeading)}
             </Title>
             <Content component="p">
-              {intl.formatMessage(messages.serviceAccountsDescription)}
+              {intl.formatMessage(messages.serviceAccountsDescription, {
+                link: (chunks) => (
+                  <PlatformServiceAccountsLink>
+                    {chunks}
+                  </PlatformServiceAccountsLink>
+                ),
+              })}
             </Content>
           </FlexItem>
           <FlexItem>
@@ -449,6 +511,21 @@ export function ServiceAccountsPage({
           <ResourceTable
             ariaLabel={intl.formatMessage(messages.serviceAccountsHeading)}
             columns={columns}
+            emptyAction={
+              // With no accounts yet, creating one is the next step for a
+              // caller who can; the toolbar's disabled Create explains a
+              // denial (WEB-GLIS-31).
+              page.capabilities.canCreate ? (
+                <Button
+                  onClick={() => {
+                    setIsCreateOpen(true);
+                  }}
+                  variant="primary"
+                >
+                  {intl.formatMessage(messages.createServiceAccount)}
+                </Button>
+              ) : undefined
+            }
             getRowKey={({ id }) => id}
             hasActiveFilters={
               currentState.search.trim().length > 0 ||
@@ -514,7 +591,17 @@ export function ServiceAccountsPage({
               />
             )}
             rows={page.items}
+            searchMaxLength={gatewayCollectionSearchMaxLength}
             state={tableState}
+            statusContent={
+              isPastLastPage && (accounts.isFetching || pageExceedsResults) ? (
+                <Spinner
+                  aria-label={intl.formatMessage(
+                    messages.loadingServiceAccount,
+                  )}
+                />
+              ) : undefined
+            }
           />
         </StackItem>
       ) : null}

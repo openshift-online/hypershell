@@ -4,6 +4,7 @@
 
 import type { AgentSdlcData } from "../domain/agent-sdlc";
 import type { DeliveryData } from "../domain/delivery";
+import type { BuildVersion } from "../domain/version";
 import type {
   E2eDiagnosticsData,
   E2eRunDetail,
@@ -76,6 +77,13 @@ export function getDelivery(
   signal?: AbortSignal,
 ): Promise<Plane<DeliveryData>> {
   return api.getDelivery(signal);
+}
+
+export function getVersion(
+  api: FleetApi,
+  signal?: AbortSignal,
+): Promise<Plane<BuildVersion>> {
+  return api.getVersion(signal);
 }
 
 export function getSdlcAgents(

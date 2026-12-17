@@ -13,6 +13,9 @@ resources:
   # on this server and the hypershell-web-console-session-db Secret the web
   # console mounts (deploy/base/applications/web-console.yaml); direct
   # consumers must create that Secret too.
+  # Direct consumers must also add db.rootcert (the server CA) to
+  # hypershell-db-app after applying: see "Stage the PostgreSQL CA" in
+  # skills/deploy/deploy-cluster/SKILL.md.
   - ../base/postgres.yaml
   - ../base/keycloak/
   - ../base

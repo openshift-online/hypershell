@@ -1,4 +1,5 @@
 import {
+  CedarCodeBlock,
   GatewayStatus,
   policyMessages,
   policyResourceLabel,
@@ -490,9 +491,7 @@ function SnippetModal({
             label={intl.formatMessage(messages.snippetPreview)}
           >
             {result.ok ? (
-              <CodeBlock id="snippet-preview">
-                <CodeBlockCode>{result.cedar}</CodeBlockCode>
-              </CodeBlock>
+              <CedarCodeBlock id="snippet-preview" source={result.cedar} />
             ) : (
               <Content component="small" id="snippet-preview">
                 {intl.formatMessage(messages.snippetPreviewEmpty)}
@@ -1004,9 +1003,10 @@ export function PlatformPolicyFormPage({
     saveBlocked = messages.saveBlockedFields;
   }
 
+  const unknownDefault = intl.formatMessage(messages.defaultUnknown);
   const defaultsValues = {
-    cpu: defaults.cpuRequest ?? "-",
-    memory: defaults.memoryRequest ?? "-",
+    cpu: defaults.cpuRequest ?? unknownDefault,
+    memory: defaults.memoryRequest ?? unknownDefault,
   };
   const statementCount = evaluation?.rendered.length ?? 0;
 

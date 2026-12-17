@@ -380,6 +380,120 @@ describe("DeliveryView progress bar and Where to look (FLT-DLV-19, FLT-DLV-20)",
   });
 });
 
+const RELEASING_SHA = "3ad06c5".padEnd(40, "0");
+
+function renderReleasing() {
+  const data = mapDelivery({
+    enabled: true,
+    stages: [
+      { key: "merged", kind: "pipeline" },
+      { key: "build", kind: "pipeline" },
+      { key: "policy", kind: "pipeline" },
+      { key: "release", kind: "pipeline" },
+    ],
+    changes: [
+      {
+        sha: RELEASING_SHA,
+        shortSha: "3ad06c5",
+        mergedAt: "2026-11-01T23:00:00Z",
+        title: "Releasing change",
+        stages: [
+          { key: "merged", state: "passed" },
+          { key: "build", state: "passed" },
+          { key: "policy", state: "running" },
+          { key: "release", state: "not-started" },
+        ],
+        releaseSteps: [
+          {
+            kind: "build",
+            component: "agent",
+            state: "passed",
+            startedAt: "2026-11-01T23:00:00Z",
+            finishedAt: "2026-11-01T23:20:00Z",
+            url: "https://example.test/build/1",
+            blocking: true,
+            estimateSeconds: 1200,
+            slowestSeconds: 1500,
+          },
+          {
+            kind: "image-policy",
+            component: "agent",
+            state: "failed",
+            startedAt: "2026-11-01T23:20:00Z",
+            finishedAt: "2026-11-01T23:24:00Z",
+            blocking: false,
+          },
+          {
+            kind: "group-policy",
+            state: "running",
+            startedAt: "2026-11-01T23:27:00Z",
+            url: "https://example.test/group/1",
+            blocking: true,
+            estimateSeconds: 120,
+            slowestSeconds: 180,
+          },
+          {
+            kind: "managed-release",
+            state: "not-started",
+            blocking: true,
+            inferred: true,
+          },
+          { kind: "unknown-kind", state: "passed" },
+        ],
+      },
+    ],
+  });
+  render(
+    <IntlProvider locale="en" defaultLocale="en" timeZone="UTC">
+      <DeliveryView
+        state={{
+          status: "ready",
+          plane: {
+            data,
+            generatedAt: "2026-11-01T23:30:00Z",
+            stale: false,
+            error: null,
+          },
+        }}
+        selectedSha={null}
+        nowMs={Date.parse("2026-11-01T23:30:00Z")}
+        onNavigate={() => undefined}
+        onRefresh={() => undefined}
+      />
+    </IntlProvider>,
+  );
+}
+
+describe("DeliveryView Release details (FLT-DLV-27)", () => {
+  // Verifies: FLT-DLV-27.03
+  it("lists the release steps with their times and typical durations on demand", async () => {
+    renderReleasing();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const bar = screen.getByRole("list", { name: /Delivery progress of/ });
+    fireEvent.click(
+      within(bar).getByRole("button", { name: "Release details" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const rows = within(dialog).getAllByRole("row").slice(1);
+    expect(rows.map((r) => r.querySelector("td")?.textContent)).toEqual([
+      expect.stringContaining("Build agent"),
+      expect.stringContaining("Policy check agent"),
+      expect.stringContaining("Group policy check"),
+      expect.stringContaining("Konflux release"),
+    ]);
+    expect(rows[1]?.textContent).toContain("Does not block the release");
+    expect(rows[2]?.textContent).toContain("3 min so far");
+    expect(rows[2]?.textContent).toContain("2 min");
+    expect(rows[0]?.textContent).toContain("23:00 - 23:20");
+    expect(rows[3]?.textContent).toContain("Times inferred");
+    expect(
+      within(dialog)
+        .getAllByRole("link", { name: /View/ })
+        .map((a) => a.getAttribute("href")),
+    ).toEqual(["https://example.test/build/1", "https://example.test/group/1"]);
+  });
+});
+
 const NEW_SHA = "b81f3e2".padEnd(40, "0");
 const OLD_SHA = "c53fb9b".padEnd(40, "0");
 

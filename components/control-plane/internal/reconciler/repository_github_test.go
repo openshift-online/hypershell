@@ -106,7 +106,7 @@ func TestGitHubSubtreeFetcher_FetchSubtree(t *testing.T) {
 	if fSys.Exists("/README.md") {
 		t.Error("README.md outside the import path was fetched")
 	}
-	resources, err := renderImportables(fSys, root)
+	resources, err := renderImportables(fSys, root, defaultImportPath)
 	if err != nil {
 		t.Fatalf("renderImportables(fetched) error = %v", err)
 	}

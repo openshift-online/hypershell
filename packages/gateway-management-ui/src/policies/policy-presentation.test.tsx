@@ -14,10 +14,9 @@ import {
 const intl = createIntl({ locale: "en" });
 
 describe("policy presentation", () => {
-  it("formats operations, times, and findings without values", () => {
+  it("formats operations and findings without values", () => {
     expect(policyOperationText(intl, "CreateSandbox")).toBe("Create sandbox");
     expect(policyOperationText(intl, "ResumeSandbox")).toBe("ResumeSandbox");
-    expect(formatPolicyTime(intl, "not-a-date")).toBe("not-a-date");
     expect(
       policyFindingDetail(intl, {
         gatewayId: "g",
@@ -30,6 +29,21 @@ describe("policy presentation", () => {
         requestSummary: { image: 1 },
       }),
     ).toBe("No resource values recorded (a and b)");
+  });
+
+  // Verifies: WEB-I18N-01.01, WEB-PADM-11
+  it("shows policy times with the time zone", () => {
+    const utcIntl = createIntl({ locale: "en", timeZone: "UTC" });
+    // ICU may separate the time and day period with a narrow no-break space.
+    expect(
+      formatPolicyTime(utcIntl, "2026-10-05T21:35:00Z").replace(/\s/g, " "),
+    ).toBe("Oct 5, 2026, 9:35 PM UTC");
+  });
+
+  // Verifies: WEB-I18N-01.02
+  it("shows Unknown, not the raw value, for an invalid policy time", () => {
+    expect(formatPolicyTime(intl, "not-a-date")).toBe("Unknown");
+    expect(formatPolicyTime(intl, "")).toBe("Unknown");
   });
 
   it("explains enforcement in a popover", async () => {

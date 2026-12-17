@@ -88,6 +88,9 @@ func (a *Authorizer) Enrich(ctx context.Context, s authz.Subject) (context.Conte
 
 // Authorize decides one REST request or gRPC call.
 func (a *Authorizer) Authorize(ctx context.Context, req authz.Request) (authz.Decision, error) {
+	if a.enforced() && platformAccountStopped(ctx, req) {
+		return authz.Deny("the service account is disabled or deleted"), nil
+	}
 	if req.GRPCMethod != "" {
 		if a.grpcPassThrough {
 			return authz.Allow(), nil

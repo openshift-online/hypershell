@@ -19,6 +19,8 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
+	GatewayService_SyncServices_FullMethodName             = "/hypershell.v1.GatewayService/SyncServices"
+	GatewayService_ReportServiceRouting_FullMethodName     = "/hypershell.v1.GatewayService/ReportServiceRouting"
 	GatewayService_GetGateway_FullMethodName               = "/hypershell.v1.GatewayService/GetGateway"
 	GatewayService_CreateGateway_FullMethodName            = "/hypershell.v1.GatewayService/CreateGateway"
 	GatewayService_UpdateGateway_FullMethodName            = "/hypershell.v1.GatewayService/UpdateGateway"
@@ -36,6 +38,8 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type GatewayServiceClient interface {
+	SyncServices(ctx context.Context, in *SyncServicesRequest, opts ...grpc.CallOption) (*SyncServicesResponse, error)
+	ReportServiceRouting(ctx context.Context, in *ReportServiceRoutingRequest, opts ...grpc.CallOption) (*ReportServiceRoutingResponse, error)
 	GetGateway(ctx context.Context, in *GetGatewayRequest, opts ...grpc.CallOption) (*GetGatewayResponse, error)
 	CreateGateway(ctx context.Context, in *CreateGatewayRequest, opts ...grpc.CallOption) (*CreateGatewayResponse, error)
 	UpdateGateway(ctx context.Context, in *UpdateGatewayRequest, opts ...grpc.CallOption) (*UpdateGatewayResponse, error)
@@ -55,6 +59,26 @@ type gatewayServiceClient struct {
 
 func NewGatewayServiceClient(cc grpc.ClientConnInterface) GatewayServiceClient {
 	return &gatewayServiceClient{cc}
+}
+
+func (c *gatewayServiceClient) SyncServices(ctx context.Context, in *SyncServicesRequest, opts ...grpc.CallOption) (*SyncServicesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SyncServicesResponse)
+	err := c.cc.Invoke(ctx, GatewayService_SyncServices_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *gatewayServiceClient) ReportServiceRouting(ctx context.Context, in *ReportServiceRoutingRequest, opts ...grpc.CallOption) (*ReportServiceRoutingResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReportServiceRoutingResponse)
+	err := c.cc.Invoke(ctx, GatewayService_ReportServiceRouting_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *gatewayServiceClient) GetGateway(ctx context.Context, in *GetGatewayRequest, opts ...grpc.CallOption) (*GetGatewayResponse, error) {
@@ -180,6 +204,8 @@ func (c *gatewayServiceClient) FinalizeGatewayDeletion(ctx context.Context, in *
 // All implementations must embed UnimplementedGatewayServiceServer
 // for forward compatibility.
 type GatewayServiceServer interface {
+	SyncServices(context.Context, *SyncServicesRequest) (*SyncServicesResponse, error)
+	ReportServiceRouting(context.Context, *ReportServiceRoutingRequest) (*ReportServiceRoutingResponse, error)
 	GetGateway(context.Context, *GetGatewayRequest) (*GetGatewayResponse, error)
 	CreateGateway(context.Context, *CreateGatewayRequest) (*CreateGatewayResponse, error)
 	UpdateGateway(context.Context, *UpdateGatewayRequest) (*UpdateGatewayResponse, error)
@@ -201,6 +227,12 @@ type GatewayServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedGatewayServiceServer struct{}
 
+func (UnimplementedGatewayServiceServer) SyncServices(context.Context, *SyncServicesRequest) (*SyncServicesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SyncServices not implemented")
+}
+func (UnimplementedGatewayServiceServer) ReportServiceRouting(context.Context, *ReportServiceRoutingRequest) (*ReportServiceRoutingResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReportServiceRouting not implemented")
+}
 func (UnimplementedGatewayServiceServer) GetGateway(context.Context, *GetGatewayRequest) (*GetGatewayResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetGateway not implemented")
 }
@@ -253,6 +285,42 @@ func RegisterGatewayServiceServer(s grpc.ServiceRegistrar, srv GatewayServiceSer
 		t.testEmbeddedByValue()
 	}
 	s.RegisterService(&GatewayService_ServiceDesc, srv)
+}
+
+func _GatewayService_SyncServices_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SyncServicesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GatewayServiceServer).SyncServices(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: GatewayService_SyncServices_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GatewayServiceServer).SyncServices(ctx, req.(*SyncServicesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _GatewayService_ReportServiceRouting_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReportServiceRoutingRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GatewayServiceServer).ReportServiceRouting(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: GatewayService_ReportServiceRouting_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GatewayServiceServer).ReportServiceRouting(ctx, req.(*ReportServiceRoutingRequest))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func _GatewayService_GetGateway_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -453,6 +521,14 @@ var GatewayService_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "hypershell.v1.GatewayService",
 	HandlerType: (*GatewayServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "SyncServices",
+			Handler:    _GatewayService_SyncServices_Handler,
+		},
+		{
+			MethodName: "ReportServiceRouting",
+			Handler:    _GatewayService_ReportServiceRouting_Handler,
+		},
 		{
 			MethodName: "GetGateway",
 			Handler:    _GatewayService_GetGateway_Handler,

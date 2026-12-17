@@ -61,6 +61,47 @@ paths:
                 $ref: 'openapi.yaml#/components/schemas/Error'
         '500':
           $ref: 'openapi.yaml#/components/responses/InternalServerError'
+  /api/hypershell/ext/ci_trusts/options:
+    get:
+      operationId: getCITrustOptions
+      summary: CI trust options of a gateway
+      description: >-
+        Returns the facts that a client needs to show and create the CITrust
+        records of one gateway (PLAT-CITR-27). Answered only for a caller who
+        may read the gateway's CITrust records; every other caller and an
+        unknown gateway get 404.
+      security:
+        - Bearer: []
+      parameters:
+        - name: gateway_id
+          in: query
+          required: true
+          description: The gateway whose CI trust options are returned
+          schema:
+            type: string
+      responses:
+        '200':
+          description: CI trust options
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CITrustOptions'
+        '400':
+          description: gateway_id is missing
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '401':
+          $ref: 'openapi.yaml#/components/responses/UnauthorizedError'
+        '404':
+          description: The gateway does not exist or the caller may not read its CI trusts
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '500':
+          $ref: 'openapi.yaml#/components/responses/InternalServerError'
   /api/hypershell/ext/ci_trusts/{id}:
     get:
       operationId: getCITrust
@@ -190,10 +231,25 @@ components:
                   description: Optional git ref constraint (e.g. refs/heads/main)
                 environment:
                   type: string
-                  description: Optional deployment environment constraint
+                  description: >-
+                    Optional GitHub Environment (GitLab: environment) that the CI job
+                    must run in; the broker requires the token's environment claim to
+                    equal it (PLAT-CITR-26)
                 ref_protected:
                   type: boolean
-                  description: 'GitLab: require a protected ref'
+                  description: 'GitHub/GitLab: require the ref_protected claim to equal this value'
+                workflow_ref:
+                  type: string
+                  description: 'GitHub: require the job_workflow_ref claim (e.g. owner/repo/.github/workflows/ci.yml@refs/heads/main)'
+                events:
+                  type: array
+                  description: >-
+                    GitHub only: 1 to 20 distinct GitHub event names whose runs the
+                    trust accepts, stored sorted. When absent, the broker accepts
+                    push, schedule, and workflow_dispatch. pull_request_target can
+                    never be listed (PLAT-DATA-25).
+                  items:
+                    type: string
             role:
               type: string
               description: The gateway role granted to the federated CI session
@@ -201,13 +257,37 @@ components:
               type: string
               readOnly: true
               description: Repository that owns this CITrust through the control-plane .hypershell import. Null for trusts created directly through the REST API or hsctl apply. Set server-side; read-only in the client contract.
+            source_commit_sha:
+              type: string
+              nullable: true
+              readOnly: true
+              description: The 40-hex commit from which the declarative .hypershell import last created or changed this resource (PLAT-DATA-11, "Source commit"). Null for a resource created directly through the REST API or hsctl apply. Set server-side from the import metadata only; read-only in the client contract.
+            source_path:
+              type: string
+              nullable: true
+              readOnly: true
+              description: The path, relative to the repository root, of the file that declared this resource at source_commit_sha (PLAT-DATA-11, "Source path"). Empty for an imported resource that no file of the repository declares (a remote base or a generator), and null for a resource created directly through the REST API or hsctl apply. Set server-side only by an import write; read-only in the client contract. A REST value is ignored.
+            registered_repository_id:
+              type: string
+              readOnly: true
+              description: The Repository registration of the repository that the subject names, recorded at create and at a subject or ci_provider_id change (PLAT-DATA-42). Empty when no registration was found.
+            repository_registration:
+              type: string
+              readOnly: true
+              description: verified, repository_not_verified, or repository_not_registered; computed at read time
+            enforce_would_block:
+              type: array
+              readOnly: true
+              items:
+                type: string
+              description: What the verification mode enforce blocks for this CITrust; computed at read time
             status:
               type: object
               readOnly: true
               properties:
                 exchange_endpoint:
                   type: string
-                  description: The cluster Keycloak token endpoint for token exchange
+                  description: The CI token broker URL to which CI posts its OIDC token (PLAT-CITR-06)
                 workspace:
                   type: string
                   description: The derived forge-namespaced workspace (e.g. gh-myorg, gl-mygroup)
@@ -239,8 +319,69 @@ components:
               type: string
             ref_protected:
               type: boolean
+            workflow_ref:
+              type: string
+            events:
+              type: array
+              description: >-
+                Replaces the stored event list. Omit to keep it. JSON null is
+                refused with 400 (PLAT-DATA-25).
+              items:
+                type: string
         role:
           type: string
+    CITrustOptions:
+      type: object
+      description: >-
+        The facts a client needs to show and create the CITrust records of one
+        gateway without the ci-federation:admin role (PLAT-CITR-27).
+      required:
+        - gateway_id
+        - can_manage
+        - allowed_roles
+        - broker_available
+        - providers
+        - providers_total
+      properties:
+        gateway_id:
+          type: string
+        can_manage:
+          type: boolean
+          description: True when the caller passes the SEC-RBAC-22 write check for this gateway
+        allowed_roles:
+          type: array
+          description: Roles a CITrust the caller creates on this gateway may grant; empty when can_manage is false
+          items:
+            type: string
+        broker_available:
+          type: boolean
+          description: False when the CI token broker is not configured on this instance (PLAT-CITR-19)
+        providers:
+          type: array
+          description: Non-deleted CIProviders ordered by name, at most 100
+          items:
+            $ref: '#/components/schemas/CITrustOptionsProvider'
+        providers_total:
+          type: integer
+          format: int32
+          description: The number of non-deleted CIProvider records
+    CITrustOptionsProvider:
+      type: object
+      required:
+        - id
+        - name
+        - forge
+        - ready
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        forge:
+          type: string
+        ready:
+          type: boolean
+          description: True when the provider's status.idp_alias is set
   parameters:
     id:
       name: id

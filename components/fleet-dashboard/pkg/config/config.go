@@ -63,10 +63,15 @@ type Config struct {
 	// ManagedClusterLabel is the APPLICATION-EMITTED label naming the managed
 	// cluster (spoke) each gateway runs on (== ManagedCluster.Name / GitOps spoke
 	// name); it is the correct dimension for per-spoke attribution
-	// (gateway-managed-cluster-attribution.spec.md).
+	// (gateway-managed-cluster-attribution.spec.md). SandboxGatewayLabel is the
+	// APPLICATION-EMITTED label naming the gateway (its namespace) on each
+	// active-sandbox series; with ManagedClusterLabel it identifies one gateway, so
+	// replica copies are merged per gateway before the gateways are added
+	// (GTW-ATTR-04/05).
 	SandboxMetric       string
 	ClusterLabel        string
 	ManagedClusterLabel string
+	SandboxGatewayLabel string
 	// UserMetric is the registered-user total gauge; UserLoginsMetric is the
 	// rolling 7-day unique-login count. Both carry the same instance label as the
 	// sandbox gauge, so they fold into the per-instance fleet record the same way.
@@ -181,7 +186,15 @@ type Config struct {
 	DeliveryReleaseLogURL string
 	DeliveryReleaseAppURL string
 	DeliveryReleasePaths  []string
-	RefreshDelivery       time.Duration
+	// DeliveryQueueLabel puts an application pull request in the merge queue;
+	// empty turns the Pipeline now merge queue section off. DeliveryQueueCheck
+	// names the check run whose title states the queue place, and
+	// DeliveryQueueBranchPrefix is the head branch prefix of the draft pull
+	// requests the queue opens to check queued ones (FLT-DLV-26).
+	DeliveryQueueLabel        string
+	DeliveryQueueCheck        string
+	DeliveryQueueBranchPrefix string
+	RefreshDelivery           time.Duration
 	// RefreshE2E is the e2e-run history source's refresh cadence (the bounded Loki
 	// query_range sweep of recent runs). Live updates do not use this interval;
 	// they ride the Loki tail (e2e-run-log-visibility.spec E2E-LOG-04/05).
@@ -264,6 +277,7 @@ func Load() (*Config, error) {
 		SandboxMetric:         env("FD_SANDBOX_METRIC", "hypershell_gateways_active_sandboxes_total"),
 		ClusterLabel:          env("FD_CLUSTER_LABEL", "cluster"),
 		ManagedClusterLabel:   env("FD_MANAGED_CLUSTER_LABEL", "managed_cluster"),
+		SandboxGatewayLabel:   env("FD_SANDBOX_GATEWAY_LABEL", "gateway_namespace"),
 		UserMetric:            env("FD_USER_METRIC", "hypershell_users_registered_total"),
 		UserLoginsMetric:      env("FD_USER_LOGINS_METRIC", "hypershell_users_unique_logins_last_7_days_total"),
 		AuthEnabled:           envBool("FD_AUTH_ENABLED", true),
@@ -303,16 +317,19 @@ func Load() (*Config, error) {
 		E2ELogTimeMargin:  envDuration("FD_E2E_LOG_TIME_MARGIN", 5*time.Minute),
 		RefreshE2E:        envDuration("FD_REFRESH_E2E", 30*time.Second),
 
-		DeliveryBundleRepository: strings.Trim(env("FD_DELIVERY_BUNDLE_REPOSITORY", ""), "/"),
-		DeliveryReleasePRBranch:  env("FD_DELIVERY_RELEASE_PR_BRANCH", ""),
-		DeliveryCheckApp:         env("FD_DELIVERY_CHECK_APP", "red-hat-konflux"),
-		DeliveryImageCheck:       env("FD_DELIVERY_IMAGE_CHECK", "E2E / Wait for Konflux images"),
-		DeliveryWindow:           envInt("FD_DELIVERY_WINDOW", 30),
-		DeliveryHistoryDays:      envInt("FD_DELIVERY_HISTORY_DAYS", 7),
-		DeliveryReleaseLogURL:    env("FD_DELIVERY_RELEASE_LOG_URL", ""),
-		DeliveryReleaseAppURL:    env("FD_DELIVERY_RELEASE_APP_URL", ""),
-		DeliveryReleasePaths:     csv(env("FD_DELIVERY_RELEASE_PATHS", "pipelines/release-bundle/,scripts/release_bundle.py")),
-		RefreshDelivery:          envDuration("FD_REFRESH_DELIVERY", 60*time.Second),
+		DeliveryBundleRepository:  strings.Trim(env("FD_DELIVERY_BUNDLE_REPOSITORY", ""), "/"),
+		DeliveryReleasePRBranch:   env("FD_DELIVERY_RELEASE_PR_BRANCH", ""),
+		DeliveryCheckApp:          env("FD_DELIVERY_CHECK_APP", "red-hat-konflux"),
+		DeliveryImageCheck:        env("FD_DELIVERY_IMAGE_CHECK", "E2E / Wait for Konflux images"),
+		DeliveryWindow:            envInt("FD_DELIVERY_WINDOW", 30),
+		DeliveryHistoryDays:       envInt("FD_DELIVERY_HISTORY_DAYS", 7),
+		DeliveryReleaseLogURL:     env("FD_DELIVERY_RELEASE_LOG_URL", ""),
+		DeliveryReleaseAppURL:     env("FD_DELIVERY_RELEASE_APP_URL", ""),
+		DeliveryReleasePaths:      csv(env("FD_DELIVERY_RELEASE_PATHS", "pipelines/release-bundle/,scripts/release_bundle.py")),
+		DeliveryQueueLabel:        strings.TrimSpace(env("FD_DELIVERY_QUEUE_LABEL", "agent/review-code-approved")),
+		DeliveryQueueCheck:        env("FD_DELIVERY_QUEUE_CHECK", "Mergify Merge Queue"),
+		DeliveryQueueBranchPrefix: env("FD_DELIVERY_QUEUE_BRANCH_PREFIX", "mergify/merge-queue/"),
+		RefreshDelivery:           envDuration("FD_REFRESH_DELIVERY", 60*time.Second),
 	}
 
 	if c.PromURL == "" {

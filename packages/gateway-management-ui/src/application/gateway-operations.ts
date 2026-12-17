@@ -73,6 +73,12 @@ function probe(
   });
 }
 
+function ciTrustsUnavailable(): never {
+  throw new GatewayOperationError("unknown", {
+    cause: new Error("CI trusts are unavailable"),
+  });
+}
+
 export function createGatewayOperations({
   controlPlane,
   probes,
@@ -213,6 +219,30 @@ export function createGatewayOperations({
         }
         return controlPlane.getGatewayPlacementAvailability(selectors, context);
       }),
+    findGrantablePlatformServiceAccounts: (search, signal) =>
+      execute("find-platform-service-accounts", signal, (context) => {
+        if (!controlPlane.findGrantablePlatformServiceAccounts) {
+          throw new GatewayOperationError("unknown", {
+            cause: new Error("platform service accounts are unavailable"),
+          });
+        }
+        return controlPlane.findGrantablePlatformServiceAccounts(
+          search.trim(),
+          context,
+        );
+      }),
+    getPlatformServiceAccountSubject: (serviceAccountId, signal) =>
+      execute("get-platform-service-account-subject", signal, (context) => {
+        if (!controlPlane.getPlatformServiceAccountSubject) {
+          throw new GatewayOperationError("unknown", {
+            cause: new Error("platform service accounts are unavailable"),
+          });
+        }
+        return controlPlane.getPlatformServiceAccountSubject(
+          serviceAccountId,
+          context,
+        );
+      }),
     getGatewayPlacement: (clusterId, signal) =>
       execute("get-placement", signal, (context) =>
         controlPlane.getGatewayPlacement(clusterId, context),
@@ -234,6 +264,39 @@ export function createGatewayOperations({
         }
         return controlPlane.getGatewayEffectivePolicies(gatewayId, context);
       }),
+    listCiTrusts: (gatewayId, request, signal) =>
+      execute("list-ci-trusts", signal, (context) =>
+        controlPlane.listCiTrusts
+          ? controlPlane.listCiTrusts(gatewayId, request, context)
+          : ciTrustsUnavailable(),
+      ),
+    getCiTrustOptions: (gatewayId, signal) =>
+      execute("get-ci-trust-options", signal, (context) =>
+        controlPlane.getCiTrustOptions
+          ? controlPlane.getCiTrustOptions(gatewayId, context)
+          : ciTrustsUnavailable(),
+      ),
+    createCiTrust: (input, signal) =>
+      execute("create-ci-trust", signal, (context) =>
+        controlPlane.createCiTrust
+          ? controlPlane.createCiTrust(input, context)
+          : ciTrustsUnavailable(),
+      ),
+    deleteCiTrust: (ciTrustId, signal) =>
+      execute("delete-ci-trust", signal, (context) =>
+        controlPlane.deleteCiTrust
+          ? controlPlane.deleteCiTrust(ciTrustId, context)
+          : ciTrustsUnavailable(),
+      ),
+    getRepositoryLinkContext: (repositoryId, signal) =>
+      execute("get-repository-link-context", signal, (context) => {
+        if (!controlPlane.getRepositoryLinkContext) {
+          throw new GatewayOperationError("unknown", {
+            cause: new Error("repository link context is unavailable"),
+          });
+        }
+        return controlPlane.getRepositoryLinkContext(repositoryId, context);
+      }),
     grantGatewayAccess: (gatewayId, input, signal) =>
       execute("grant-access", signal, (context) =>
         controlPlane.grantGatewayAccess(gatewayId, input, context),
@@ -242,6 +305,19 @@ export function createGatewayOperations({
       execute("list-access", signal, (context) =>
         controlPlane.listGatewayAccess(gatewayId, request, context),
       ),
+    lookupGatewayAccessServiceAccount: (gatewayId, clientId, signal) =>
+      execute("lookup-access-service-account", signal, (context) => {
+        if (!controlPlane.lookupGatewayAccessServiceAccount) {
+          throw new GatewayOperationError("unknown", {
+            cause: new Error("platform service account lookup is unavailable"),
+          });
+        }
+        return controlPlane.lookupGatewayAccessServiceAccount(
+          gatewayId,
+          clientId.trim(),
+          context,
+        );
+      }),
     getOpenShellGatewayServiceAccount: (gatewayId, serviceAccountId, signal) =>
       execute("get-service-account", signal, (context) =>
         controlPlane.getOpenShellGatewayServiceAccount(

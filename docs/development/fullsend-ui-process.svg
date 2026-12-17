@@ -1,0 +1,172 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1620" height="930" viewBox="0 0 1620 930" role="img" aria-labelledby="t d" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title id="t">How a UI change moves through Fullsend</title>
+<desc id="d">1 Write issue with an optional static or Storybook mockup. 2 A person verifies the mockup and adds Fullsend labels. 3 Triage. 4 Write spec: the mockup is broken down and the pull request is opened. 5 Review spec. 6 Build, running all UI checks. 7 Review code. 8 Human UI review when needed; the agent/human-review-required label on the issue and pull request blocks merge until a person removes it. 9 Merge by Mergify after agent/review-code-approved. 10 Verify release. Done.</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#57606a"/></marker><marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b42318"/></marker></defs>
+<rect width="1620" height="930" fill="#ffffff"/>
+<text x="60" y="56" font-size="28" font-weight="700" fill="#1f2328">How a UI change moves through Fullsend</text>
+<rect x="60" y="110" width="230" height="100" rx="14" fill="#f3efff" stroke="#6d4fc2" stroke-width="2"/>
+<circle cx="90" cy="160.0" r="17" fill="#6d4fc2"/>
+<text x="90" y="166.0" font-size="16" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+<text x="118" y="148.0" font-size="18" font-weight="700" fill="#1f2328">Write issue</text>
+<text x="118" y="170.0" font-size="13" fill="#57606a">static or Storybook</text>
+<text x="118" y="188.0" font-size="13" fill="#57606a">mockup optional</text>
+<rect x="244" y="98" width="34.120000000000005" height="24" rx="12" fill="#fff4d6" stroke="#b26a00" stroke-width="1.8"/>
+<text x="261.06" y="115" font-size="13" font-weight="700" fill="#b26a00" text-anchor="middle">UI</text>
+<rect x="340" y="110" width="230" height="100" rx="14" fill="#f3efff" stroke="#6d4fc2" stroke-width="2"/>
+<circle cx="370" cy="160.0" r="17" fill="#6d4fc2"/>
+<text x="370" y="166.0" font-size="16" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+<text x="398" y="148.0" font-size="18" font-weight="700" fill="#1f2328">Verify &amp; label</text>
+<text x="398" y="170.0" font-size="13" fill="#57606a">check the mockup,</text>
+<text x="398" y="188.0" font-size="13" fill="#57606a">add Fullsend labels</text>
+<rect x="524" y="98" width="34.120000000000005" height="24" rx="12" fill="#fff4d6" stroke="#b26a00" stroke-width="1.8"/>
+<text x="541.06" y="115" font-size="13" font-weight="700" fill="#b26a00" text-anchor="middle">UI</text>
+<rect x="620" y="110" width="230" height="100" rx="14" fill="#eaf3ff" stroke="#1f5fa8" stroke-width="2"/>
+<circle cx="650" cy="160.0" r="17" fill="#1f5fa8"/>
+<text x="650" y="166.0" font-size="16" font-weight="700" fill="#ffffff" text-anchor="middle">3</text>
+<text x="678" y="157.0" font-size="18" font-weight="700" fill="#1f2328">Triage</text>
+<text x="678" y="179.0" font-size="13" fill="#57606a">ready to work?</text>
+<rect x="900" y="110" width="230" height="100" rx="14" fill="#eaf3ff" stroke="#1f5fa8" stroke-width="2"/>
+<circle cx="930" cy="160.0" r="17" fill="#1f5fa8"/>
+<text x="930" y="166.0" font-size="16" font-weight="700" fill="#ffffff" text-anchor="middle">4</text>
+<text x="958" y="148.0" font-size="18" font-weight="700" fill="#1f2328">Write spec</text>
+<text x="958" y="170.0" font-size="13" fill="#57606a">breaks down mockup,</text>
+<text x="958" y="188.0" font-size="13" fill="#57606a">opens the PR</text>
+<rect x="1084" y="98" width="34.120000000000005" height="24" rx="12" fill="#fff4d6" stroke="#b26a00" stroke-width="1.8"/>
+<text x="1101.06" y="115" font-size="13" font-weight="700" fill="#b26a00" text-anchor="middle">UI</text>
+<rect x="916" y="98" width="84.96" height="24" rx="12" fill="#ffffff" stroke="#1a7f37" stroke-width="1.8"/>
+<text x="958.48" y="115" font-size="12" font-weight="700" fill="#1a7f37" text-anchor="middle">PR opened</text>
+<rect x="1180" y="110" width="230" height="100" rx="14" fill="#eaf3ff" stroke="#1f5fa8" stroke-width="2"/>
+<circle cx="1210" cy="160.0" r="17" fill="#1f5fa8"/>
+<text x="1210" y="166.0" font-size="16" font-weight="700" fill="#ffffff" text-anchor="middle">5</text>
+<text x="1238" y="157.0" font-size="18" font-weight="700" fill="#1f2328">Review spec</text>
+<text x="1238" y="179.0" font-size="13" fill="#57606a">checks the breakdown</text>
+<rect x="1364" y="98" width="34.120000000000005" height="24" rx="12" fill="#fff4d6" stroke="#b26a00" stroke-width="1.8"/>
+<text x="1381.06" y="115" font-size="13" font-weight="700" fill="#b26a00" text-anchor="middle">UI</text>
+<rect x="60" y="420" width="230" height="100" rx="14" fill="#eaf3ff" stroke="#1f5fa8" stroke-width="2"/>
+<circle cx="90" cy="470.0" r="17" fill="#1f5fa8"/>
+<text x="90" y="476.0" font-size="16" font-weight="700" fill="#ffffff" text-anchor="middle">6</text>
+<text x="118" y="467.0" font-size="18" font-weight="700" fill="#1f2328">Build</text>
+<text x="118" y="489.0" font-size="13" fill="#57606a">runs all UI checks</text>
+<rect x="244" y="408" width="34.120000000000005" height="24" rx="12" fill="#fff4d6" stroke="#b26a00" stroke-width="1.8"/>
+<text x="261.06" y="425" font-size="13" font-weight="700" fill="#b26a00" text-anchor="middle">UI</text>
+<rect x="340" y="420" width="230" height="100" rx="14" fill="#eaf3ff" stroke="#1f5fa8" stroke-width="2"/>
+<circle cx="370" cy="470.0" r="17" fill="#1f5fa8"/>
+<text x="370" y="476.0" font-size="16" font-weight="700" fill="#ffffff" text-anchor="middle">7</text>
+<text x="398" y="467.0" font-size="18" font-weight="700" fill="#1f2328">Review code</text>
+<text x="398" y="489.0" font-size="13" fill="#57606a">reviews the PR</text>
+<rect x="620" y="420" width="230" height="100" rx="14" fill="#f3efff" stroke="#6d4fc2" stroke-width="2" stroke-dasharray="7 5"/>
+<circle cx="650" cy="470.0" r="17" fill="#6d4fc2"/>
+<text x="650" y="476.0" font-size="16" font-weight="700" fill="#ffffff" text-anchor="middle">8</text>
+<text x="678" y="458.0" font-size="18" font-weight="700" fill="#1f2328">Human UI review</text>
+<text x="678" y="480.0" font-size="13" fill="#57606a">when a trigger</text>
+<text x="678" y="498.0" font-size="13" fill="#57606a">below applies</text>
+<rect x="804" y="408" width="34.120000000000005" height="24" rx="12" fill="#fff4d6" stroke="#b26a00" stroke-width="1.8"/>
+<text x="821.06" y="425" font-size="13" font-weight="700" fill="#b26a00" text-anchor="middle">UI</text>
+<rect x="900" y="420" width="230" height="100" rx="14" fill="#f2f4f7" stroke="#57606a" stroke-width="2"/>
+<circle cx="930" cy="470.0" r="17" fill="#57606a"/>
+<text x="930" y="476.0" font-size="16" font-weight="700" fill="#ffffff" text-anchor="middle">9</text>
+<text x="958" y="467.0" font-size="18" font-weight="700" fill="#1f2328">Merge</text>
+<text x="958" y="489.0" font-size="13" fill="#57606a">by Mergify</text>
+<rect x="1180" y="420" width="230" height="100" rx="14" fill="#eaf3ff" stroke="#1f5fa8" stroke-width="2"/>
+<circle cx="1210" cy="470.0" r="17" fill="#1f5fa8"/>
+<text x="1210" y="476.0" font-size="16" font-weight="700" fill="#ffffff" text-anchor="middle">10</text>
+<text x="1238" y="467.0" font-size="18" font-weight="700" fill="#1f2328">Verify release</text>
+<text x="1238" y="489.0" font-size="13" fill="#57606a">deployed and healthy</text>
+<path d="M290,150.0 L336,150.0" fill="none" stroke="#57606a" stroke-width="2.2" marker-end="url(#a)"/>
+<path d="M290,460.0 L336,460.0" fill="none" stroke="#57606a" stroke-width="2.2" marker-end="url(#a)"/>
+<path d="M570,150.0 L616,150.0" fill="none" stroke="#57606a" stroke-width="2.2" marker-end="url(#a)"/>
+<path d="M570,460.0 L616,460.0" fill="none" stroke="#57606a" stroke-width="2.2" marker-end="url(#a)"/>
+<path d="M850,150.0 L896,150.0" fill="none" stroke="#57606a" stroke-width="2.2" marker-end="url(#a)"/>
+<path d="M850,460.0 L896,460.0" fill="none" stroke="#57606a" stroke-width="2.2" marker-end="url(#a)"/>
+<path d="M1130,150.0 L1176,150.0" fill="none" stroke="#57606a" stroke-width="2.2" marker-end="url(#a)"/>
+<path d="M1130,460.0 L1176,460.0" fill="none" stroke="#57606a" stroke-width="2.2" marker-end="url(#a)"/>
+<path d="M1178,174.0 L1134,174.0" fill="none" stroke="#b42318" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#r)"/>
+<path d="M338,484.0 L294,484.0" fill="none" stroke="#b42318" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#r)"/>
+<path d="M1410,188.0 L1450,188.0 L1450,396 L175.0,396 L175.0,416" fill="none" stroke="#57606a" stroke-width="2.2" marker-end="url(#a)"/>
+<rect x="1468" y="430.0" width="104" height="60" rx="30" fill="#e8f6ec" stroke="#1a7f37" stroke-width="2"/>
+<text x="1520" y="467.0" font-size="18" font-weight="700" fill="#1a7f37" text-anchor="middle">Done</text>
+<path d="M1410,460.0 L1464,460.0" fill="none" stroke="#57606a" stroke-width="2.2" marker-end="url(#a)"/>
+<rect x="900" y="236" width="510" height="150" rx="12" fill="#fff4d6" stroke="#b26a00" stroke-width="1.5"/>
+<text x="916" y="263" font-size="15" font-weight="700" fill="#1f2328" text-anchor="start">Mockup breakdown (spec writing and review)</text>
+<path d="M1015.0,210 L1015.0,236" stroke="#b26a00" stroke-width="1.6" stroke-dasharray="2 4" fill="none"/>
+<path d="M1295.0,210 L1295.0,236" stroke="#b26a00" stroke-width="1.6" stroke-dasharray="2 4" fill="none"/>
+<circle cx="922" cy="284" r="3" fill="#b26a00"/>
+<text x="932" y="288" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">Visible elements, by page region</text>
+<circle cx="1196" cy="284" r="3" fill="#b26a00"/>
+<text x="1206" y="288" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">Interactions and keyboard</text>
+<circle cx="922" cy="303" r="3" fill="#b26a00"/>
+<text x="932" y="307" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">PatternFly or app component for each</text>
+<circle cx="1196" cy="303" r="3" fill="#b26a00"/>
+<text x="1206" y="307" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">Layout and narrow screens</text>
+<circle cx="922" cy="322" r="3" fill="#b26a00"/>
+<text x="932" y="326" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">Data shown and where it comes from</text>
+<circle cx="1196" cy="322" r="3" fill="#b26a00"/>
+<text x="1206" y="326" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">Wording and status labels</text>
+<circle cx="922" cy="341" r="3" fill="#b26a00"/>
+<text x="932" y="345" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">States: loading, empty, error, missing</text>
+<circle cx="1196" cy="341" r="3" fill="#b26a00"/>
+<text x="1206" y="345" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">Changes needed to fit patterns</text>
+<circle cx="922" cy="360" r="3" fill="#b26a00"/>
+<text x="932" y="364" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">Missing pieces filled from patterns</text>
+<rect x="60" y="546" width="510" height="196" rx="12" fill="#fff4d6" stroke="#b26a00" stroke-width="1.5"/>
+<text x="76" y="573" font-size="15" font-weight="700" fill="#1f2328" text-anchor="start">UI checks during Build (evidence goes in the PR)</text>
+<path d="M175.0,520 L175.0,546" stroke="#b26a00" stroke-width="1.6" stroke-dasharray="2 4" fill="none"/>
+<path d="M455.0,520 L455.0,546" stroke="#b26a00" stroke-width="1.6" stroke-dasharray="2 4" fill="none"/>
+<circle cx="82" cy="594" r="3" fill="#b26a00"/>
+<text x="92" y="598" font-size="13" font-weight="700" fill="#1f2328" text-anchor="start">Rules and design</text>
+<text x="220" y="598" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">PatternFly 6, tokens, no raw HTML</text>
+<circle cx="82" cy="614" r="3" fill="#b26a00"/>
+<text x="92" y="618" font-size="13" font-weight="700" fill="#1f2328" text-anchor="start">Coverage</text>
+<text x="220" y="618" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">every state, role, and screen size</text>
+<circle cx="82" cy="634" r="3" fill="#b26a00"/>
+<text x="92" y="638" font-size="13" font-weight="700" fill="#1f2328" text-anchor="start">Accessibility</text>
+<text x="220" y="638" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">keyboard, focus, semantics, contrast</text>
+<circle cx="82" cy="654" r="3" fill="#b26a00"/>
+<text x="92" y="658" font-size="13" font-weight="700" fill="#1f2328" text-anchor="start">Usability</text>
+<text x="220" y="658" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">progress, forms, errors, findability</text>
+<circle cx="82" cy="674" r="3" fill="#b26a00"/>
+<text x="92" y="678" font-size="13" font-weight="700" fill="#1f2328" text-anchor="start">Conformance</text>
+<text x="220" y="678" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">tests, lint, types, build, Storybook</text>
+<circle cx="82" cy="694" r="3" fill="#b26a00"/>
+<text x="92" y="698" font-size="13" font-weight="700" fill="#1f2328" text-anchor="start">Visual input</text>
+<text x="220" y="698" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">matches the spec, differences recorded</text>
+<circle cx="82" cy="714" r="3" fill="#b26a00"/>
+<text x="92" y="718" font-size="13" font-weight="700" fill="#1f2328" text-anchor="start">New pattern</text>
+<text x="220" y="718" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">reuse first; a new one starts as a candidate</text>
+<rect x="620" y="546" width="510" height="306" rx="12" fill="#ffffff" stroke="#d0d7de" stroke-width="1.5"/>
+<path d="M735.0,520 L735.0,546" stroke="#8c959f" stroke-width="1.6" stroke-dasharray="2 4"/>
+<path d="M1015.0,520 L1015.0,546" stroke="#8c959f" stroke-width="1.6" stroke-dasharray="2 4"/>
+<text x="636" y="573" font-size="15" font-weight="700" fill="#1f2328" text-anchor="start">Human UI review is needed when:</text>
+<circle cx="642" cy="594" r="3" fill="#6d4fc2"/>
+<text x="652" y="598" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">The result differs from the mockup, issue, or spec</text>
+<circle cx="642" cy="614" r="3" fill="#6d4fc2"/>
+<text x="652" y="618" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">It adds a new page, shared component, or flow</text>
+<circle cx="642" cy="634" r="3" fill="#6d4fc2"/>
+<text x="652" y="638" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">The agent made a design choice</text>
+<circle cx="642" cy="654" r="3" fill="#6d4fc2"/>
+<text x="652" y="658" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">It adds a new pattern to the pattern library</text>
+<circle cx="642" cy="674" r="3" fill="#6d4fc2"/>
+<text x="652" y="678" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">An accessibility or usability risk is unresolved</text>
+<text x="636" y="698" font-size="12.5" font-weight="400" fill="#57606a" text-anchor="start">Gaps filled from patterns do not count.</text>
+<path d="M636,716 L1114,716" stroke="#d0d7de" stroke-width="1"/>
+<text x="636" y="740" font-size="13" font-weight="700" fill="#1f2328" text-anchor="start">Stops the merge:</text>
+<rect x="760" y="726" width="225.2" height="22" rx="11" fill="#ffffff" stroke="#b42318" stroke-width="1.8"/>
+<text x="770" y="742" font-size="12.5" font-weight="700" fill="#b42318" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">agent/human-review-required</text>
+<text x="636" y="764" font-size="12.5" font-weight="400" fill="#1f2328" text-anchor="start">on the issue and the PR. A person reviews, then removes it from both.</text>
+<text x="636" y="802" font-size="13" font-weight="700" fill="#1f2328" text-anchor="start">Allows the merge:</text>
+<rect x="766" y="788" width="217.6" height="22" rx="11" fill="#ffffff" stroke="#1a7f37" stroke-width="1.8"/>
+<text x="776" y="804" font-size="12.5" font-weight="700" fill="#1a7f37" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">agent/review-code-approved</text>
+<text x="636" y="826" font-size="12.5" font-weight="400" fill="#1f2328" text-anchor="start">on the PR after code review approves. Then Mergify merges.</text>
+<rect x="60" y="890" width="22" height="18" rx="5" fill="#f3efff" stroke="#6d4fc2" stroke-width="2"/>
+<text x="92" y="904" font-size="14" font-weight="400" fill="#1f2328" text-anchor="start">Person</text>
+<rect x="170" y="890" width="22" height="18" rx="5" fill="#eaf3ff" stroke="#1f5fa8" stroke-width="2"/>
+<text x="202" y="904" font-size="14" font-weight="400" fill="#1f2328" text-anchor="start">Fullsend agent</text>
+<rect x="340" y="890" width="22" height="18" rx="5" fill="#f2f4f7" stroke="#57606a" stroke-width="2"/>
+<text x="372" y="904" font-size="14" font-weight="400" fill="#1f2328" text-anchor="start">Automatic</text>
+<rect x="470" y="889" width="32" height="20" rx="10" fill="#fff4d6" stroke="#b26a00" stroke-width="1.8"/>
+<text x="486" y="904" font-size="11" font-weight="700" fill="#b26a00" text-anchor="middle">UI</text>
+<text x="512" y="904" font-size="14" font-weight="400" fill="#1f2328" text-anchor="start">Changed for UI work</text>
+<path d="M680,899 L716,899" stroke="#b42318" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#r)"/>
+<text x="726" y="904" font-size="14" font-weight="400" fill="#1f2328" text-anchor="start">Changes needed</text>
+<text x="1560" y="904" font-size="14" font-weight="400" fill="#57606a" text-anchor="end">Mockups help but are never required. Fullsend does not compare screenshots.</text>
+</svg>

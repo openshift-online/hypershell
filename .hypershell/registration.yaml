@@ -1,0 +1,8 @@
+apiVersion: hypershell.redhat.io/v1
+kind: RepositoryRegistration
+spec:
+  registrations:
+    - instance: "https://api.hyp0.infra.hypershell.app"
+      repository_id: 1321912258
+      challenge: "hsrc_gHRhn1pkcjKKk-taW7dgXFENqh-CEPmiZE4VFJybx8Q"
+      owners: ["jsell", "amarin", "jjaggars"]

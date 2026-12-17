@@ -1,12 +1,14 @@
 # Operational Dashboard
 
+> **Dashboard-operator access (WEB-OPS-04, SEC-RBAC-37):** wherever this document uses `platform:admin` as the gate for a dashboard page, metric route, fleet-wide aggregate, navigation item, or badge, the gate SHALL admit a dashboard operator: a user with `dashboard:viewer` or `platform:admin` (`platform:admin` implies `dashboard:viewer`). Gateway-administration capabilities outside the dashboard keep requiring `platform:admin`.
+
 **Status:** Active
-**Version:** 0.4.0
+**Version:** 0.6.0
 **Applies to:** `packages/operational-dashboard-ui`, `components/web-console` SPA and BFF, `packages/gateway-management-ui` (display-status aggregation), `components/sdk-typescript` (gateway list client)
 
 ## Purpose
 
-Provide a widgetized operational dashboard in the HyperShell web console where users can assess the health of resources they are authorized to operate. The dashboard composes summary and detail widgets in a customizable grid layout. Live data is loaded through a narrow application port (`DashboardControlPlane`) implemented by the web-console host; a widget whose source is unavailable renders a localized unavailable state rather than disappearing. The approved overview design is represented by the shell-free `Parity/Dashboards/Operational` Storybook story in `specs/web-console/mockups/dashboards/operational-dashboard.parity.stories.tsx`; its approved source visual is GitHub issue #808 and pull request #816.
+Provide a widgetized operational dashboard in the HyperShell web console where users can assess the health of resources they are authorized to operate. The dashboard composes summary and detail widgets in a customizable grid layout. Live data is loaded through a narrow application port (`DashboardControlPlane`) implemented by the web-console host; a widget whose source is unavailable renders a localized unavailable state rather than disappearing. The design reference is the `Mockups/Dashboards/Operational dashboard` Storybook story in `specs/web-console/mockups/dashboards/operational-dashboard.stories.tsx`, sourced from GitHub issue #808 and pull request #816 (design intent, not a contract).
 
 This specification covers the reusable `operational-dashboard-ui` package, the host adapter that loads operational metrics from BFF Prometheus proxy routes and HyperShell REST where noted below, access-scoped dashboard data, SPA and BFF route surfaces, layout persistence, and the widget catalog. Platform inventory metrics (managed clusters and managed databases) are defined in `platform/platform-inventory.spec.md`. Prometheus gateway phase counts (`hypershell_gateways_total`, BFF `GET /api/metrics/gateways`) are defined in `platform/gateway-metrics-dashboard.spec.md` and consumed by this dashboard for `provisioned-gateways` and `gateway-status`. Gateway provision duration and provision outcomes are defined in `platform/gateway-provision-time.spec.md` and `platform/gateway-provision-outcomes.spec.md`. Gateway release adoption (`gateway-releases`, REST gateway-list aggregation grouped by observed `gateway_version`) is defined in `platform/gateway-release-distribution.spec.md` (WEB-OPS-25). The embeddable `GatewayMetricsDashboard` component remains a separate surface.
 
@@ -88,32 +90,42 @@ The application shell SHALL wrap authenticated routes in `DashboardUiProvider`, 
 
 ### Requirement: WEB-OPS-04 -- Access Control and Resource Scope
 
-Access to the operational dashboard SHALL require an authenticated user with permission to view at least one dashboard resource. The legacy Keycloak realm role `hypershell-admins` SHALL NOT grant access on its own.
+Access to the operational dashboard at `/dashboard` SHALL require a signed-in user. Each signed-in user sees the dashboard over their own authorized resource scope (below); a user with no authorized resources sees zero counts (WEB-OPS-04.04). The legacy Keycloak realm role `hypershell-admins` SHALL NOT grant dashboard-operator access on its own.
 
 The dashboard SHALL apply authorization scope before calculating or returning aggregate metrics. The browser SHALL NOT receive fleet aggregates and filter those aggregates locally.
 
-Users with gateway- or sandbox-scoped access SHALL see only gateways and sandboxes authorized for the signed-in user. A user with the `platform:admin` realm role SHALL see all gateways and sandboxes in the platform scope. This resource-scope rule is independent of dashboard-navigation visibility: a non-admin sees the dashboard widgets populated from the resources they can access, while an admin sees the platform-wide resource totals and details.
+Users with gateway- or sandbox-scoped access SHALL see only gateways and sandboxes authorized for the signed-in user. A dashboard operator SHALL see all gateways and sandboxes in the platform scope. A dashboard operator is a user with the `dashboard:viewer` realm role (`security/rbac-enforcement.spec.md` SEC-RBAC-37) or the `platform:admin` realm role; `platform:admin` implies `dashboard:viewer`. Every dashboard-operator gate (the platform-wide dashboard pages, the platform-only metric routes, fleet-wide aggregates, and dashboard navigation) SHALL use this one check. Holding only `dashboard:viewer` SHALL NOT grant any platform-administration capability outside the dashboard, such as the gateway list's search by creator. This resource-scope rule is independent of dashboard-navigation visibility: a non-admin sees the dashboard widgets populated from the resources they can access, while an admin sees the platform-wide resource totals and details.
 
-The dashboard SHALL display an `Admin` badge in the resource-summary widget title when the signed-in user has `platform:admin`. The badge SHALL NOT appear for non-admin users.
+The dashboard SHALL display an `Admin` badge in the resource-summary widget title when the signed-in user is a dashboard operator. The badge SHALL NOT appear for other users.
 
-The SPA route module for `/dashboard` and the dashboard-host root (`/`) SHALL wrap the operational dashboard page in an authorization guard, which:
+The SPA route modules for `/dashboard` and for the dashboard-host root (`/` on a host whose hostname starts with `dashboard.`) SHALL wrap the operational dashboard page in the shared route permission gate (WEB-AUTH-05), with these values:
 
-- Shows a localized access-denied `EmptyState` when OIDC is enabled and the user is unauthenticated
-- Shows a localized access-denied `EmptyState` when the user is authenticated but lacks permission to view dashboard resources
-- Renders children when OIDC is disabled (no-auth dev mode) or when the user has permission to view dashboard resources
+| Route | Access rule | Area | Signed-out explanation | No-role explanation | Next action |
+| --- | --- | --- | --- | --- | --- |
+| `/dashboard` | Any signed-in user | The operational dashboard | A HyperShell account is needed to view this dashboard | Not applicable: every signed-in user is allowed | None |
+| `/` on the dashboard host | Dashboard operator | The operational dashboard | The dashboard is available to platform administrators and dashboard viewers | The dashboard is available to platform administrators and dashboard viewers; ask a platform administrator for the `dashboard:viewer` role | None, because it is the only page on the dashboard host |
 
-The SPA route module for `/dashboard/reliability` SHALL retain the existing `RequireDashboardAdmin` guard.
+When OIDC is disabled (no-auth development mode), both routes SHALL render the operational dashboard. The SPA route module for `/dashboard/reliability` SHALL use the same gate with the dashboard-operator rule (REL-DASH-04).
 
-When OIDC is enabled, the BFF SHALL enforce the same authenticated-access requirement for browser navigations to `/dashboard`, `/dashboard/reliability`, and for `/` on hosts whose hostname starts with `dashboard.`. Users without dashboard resource access SHALL receive the localized access-denied state. Reliability-route details are also specified in REL-OBS-GMD-04 / REL-OBS-GMD-05.
+When OIDC is enabled, the BFF SHALL enforce the same authenticated-access requirement for browser navigations to `/dashboard`, `/dashboard/reliability`, and for `/` on hosts whose hostname starts with `dashboard.`. When the SPA route still mounts for a user who does not meet the route's access rule, the shared route permission gate SHALL show its Signed out or No role state instead of dashboard data (WEB-AUTH-05). Reliability-route details are also specified in REL-OBS-GMD-04 / REL-OBS-GMD-05.
 
 When OIDC is enabled, the BFF SHALL enforce authentication and resource authorization on every `GET /api/metrics/*` route consumed by the operational or reliability dashboard host adapters (`cluster-memory`, `cluster-cpu`, `cluster-pods`, `cluster-nodes`, `gateways`, `gateway-sandboxes`, `gateway-provision-duration`, `gateway-provision-outcomes`, `resource-readiness`, `certificate-health`, `platform-inventory`, `registered-users` per WEB-OPS-08, and `api-reliability` per OBS-REL-03). The BFF SHALL apply the signed-in user's resource scope before returning metrics. Unauthenticated callers SHALL receive HTTP `401` or the standard BFF re-authentication response. Authenticated callers without access to any resource represented by a route SHALL receive HTTP `403` or an empty authorized-scope response according to the route contract. When OIDC is disabled (no-auth dev mode), these routes SHALL remain open to unauthenticated callers, matching page behavior.
 
-#### Scenario: WEB-OPS-04.01 -- User without dashboard resource access is turned away from /dashboard
+#### Scenario: WEB-OPS-04.01 -- Signed-out user is sent to log in from /dashboard
 
-- GIVEN OIDC is enabled and the signed-in user has no permission to view a dashboard resource
+- GIVEN OIDC is enabled and the browser has no signed-in session
 - WHEN the user navigates to `/dashboard`
-- THEN the BFF SHALL redirect away from the dashboard route
-- AND the SPA SHALL render the access-denied empty state if the route still mounts
+- THEN the BFF SHALL redirect the browser to log in
+- AND if the SPA route still mounts without a signed-in session, it SHALL render the gate's Signed out state with a Log in action that returns to `/dashboard` (WEB-AUTH-05)
+- AND it SHALL NOT request dashboard metrics
+
+#### Scenario: WEB-OPS-04.09 -- Dashboard host root without the dashboard-operator role
+
+- GIVEN OIDC is enabled and the signed-in user has neither `dashboard:viewer` nor `platform:admin`
+- WHEN the SPA renders `/` on the dashboard host
+- THEN the gate SHALL show the No role state, which names platform administrators and dashboard viewers and tells the user to ask a platform administrator for the `dashboard:viewer` role
+- AND the No role state SHALL offer no next-action link
+- AND the console SHALL NOT request dashboard metrics
 
 #### Scenario: WEB-OPS-04.02 -- Platform admin can open the dashboard
 
@@ -121,6 +133,13 @@ When OIDC is enabled, the BFF SHALL enforce authentication and resource authoriz
 - WHEN the user navigates to `/dashboard`
 - THEN the BFF SHALL serve `index.html` with HTTP `200`
 - AND `OperationalDashboardPage` SHALL render
+
+#### Scenario: WEB-OPS-04.08 -- Dashboard viewer can open the dashboard without platform:admin
+
+- GIVEN OIDC is enabled and the signed-in user has `dashboard:viewer` and not `platform:admin`
+- WHEN the user navigates to a platform-wide dashboard page or requests a platform-only metric route
+- THEN the BFF SHALL serve the page or the fleet-wide metrics as for `platform:admin`
+- AND the gateway list SHALL NOT offer the platform-admin search by creator
 
 #### Scenario: WEB-OPS-04.03 -- User cannot fetch metrics outside the authorized scope
 
@@ -231,7 +250,7 @@ The navigation SHALL not expose an admin-only dashboard destination to a non-adm
 
 The host `DashboardControlPlane` adapter SHALL load `provisioned-sandboxes` from BFF `GET /api/metrics/gateway-sandboxes` in the `gateway-metrics` metric source (WEB-OPS-23).
 
-The BFF route SHALL query Prometheus for `hypershell_gateways_active_sandboxes_total`, a gauge emitted by the API server metrics collector, and SHALL aggregate only the gateways in the signed-in user's authorized scope (see `openshell-gateway-sandbox-count.spec.md` for field semantics).
+The BFF route SHALL query Prometheus for `hypershell_gateways_active_sandboxes_total`, a gauge emitted by the API server metrics collector, and SHALL aggregate only the gateways in the signed-in user's authorized scope (see `openshell-gateway-sandbox-count.spec.md` for field semantics). The BFF SHALL deduplicate the replica copies of each gateway and then add every gateway, as in `platform/gateway-managed-cluster-attribution.spec.md` GTW-ATTR-04. The instant value and the trends (`platform/gateway-sandbox-active-trends.spec.md` OBS-SBXT-04, OBS-SBXT-05) SHALL use the same expression.
 
 The adapter SHALL emit a `provisioned-sandboxes` metric whose `value` is the stringified `active_sandboxes` count from the BFF response. The value SHALL NOT be a non-finite number.
 
@@ -345,7 +364,17 @@ When a connected metric is missing because its source failed (WEB-OPS-19), the
 affected widget SHALL render the localized "Metric unavailable" state instead
 of failing the entire dashboard.
 
-Summary rows that reference a missing metric SHALL render a dash in place of the value instead of omitting the row or showing a blank cell. Whole-widget unavailable states SHALL continue to render the localized metric-unavailable empty state.
+Summary rows that reference a missing metric SHALL render the localized **Unknown** value in place of the value instead of omitting the row, showing a blank cell, or showing a bare hyphen (`patterns/foundations/content-and-data.md`). Whole-widget unavailable states SHALL continue to render the localized metric-unavailable empty state.
+
+The package SHALL provide one shared whole-widget unavailable state, `DashboardMetricUnavailable`, and every dashboard page in the package SHALL use it rather than a local copy (`patterns/metric-unavailable.md`). It SHALL take a required `reason` that says why the metric is missing, and the page SHALL choose the reason from what it knows about the metric's source:
+
+| `reason` | When | Body |
+| --- | --- | --- |
+| `no-data` | The metric's source loaded, but the metric has no value yet | No data is available yet. |
+| `not-configured` | The metric's source reports that the metric is not configured | This metric isn't configured. |
+| `load-failed` | The metric's source failed (it is in the result's failed sources, WEB-OPS-19) while other dashboard data is still available | This metric couldn't be loaded. |
+
+A metric that is missing from a successful source, with no failure reported for that source, SHALL use `no-data`. The state SHALL keep the widget title visible, SHALL stay a small centered EmptyState with a heading inside the widget, and SHALL NOT offer its own retry: retry stays at dashboard level, because one refresh reloads the source (WEB-OPS-35). A zero value is data and SHALL render as zero, not as unavailable.
 
 The package SHALL maintain `DATA_SOURCES.md` documenting connected metrics,
 source ownership, missing-value behavior, and the adapter update procedure.
@@ -357,6 +386,25 @@ source ownership, missing-value behavior, and the adapter update procedure.
 - THEN it SHALL render the localized metric-unavailable empty state
 - AND the rest of the dashboard SHALL remain interactive
 
+#### Scenario: WEB-OPS-08.02 -- Failed source names a load failure
+
+- GIVEN the result lists the `gateway-release-distribution` source as failed and other sources succeeded
+- WHEN the Gateway releases widget renders
+- THEN its unavailable state SHALL use the `load-failed` reason and say that the metric couldn't be loaded
+- AND the widget title SHALL stay visible
+
+#### Scenario: WEB-OPS-08.03 -- Loaded source without a value shows no data
+
+- GIVEN every source succeeded and the result omits `certificate-health`
+- WHEN the Certificate health widget renders
+- THEN its unavailable state SHALL use the `no-data` reason and say that no data is available yet
+
+#### Scenario: WEB-OPS-08.04 -- Unconfigured metric says so
+
+- GIVEN a metric's source reports that the metric is not configured
+- WHEN the widget for that metric renders
+- THEN its unavailable state SHALL use the `not-configured` reason and say that the metric isn't configured
+
 ---
 
 ### Requirement: WEB-OPS-32 -- Operational Overview Summary
@@ -367,7 +415,7 @@ The summary SHALL calculate every row from the same authorized resource scope us
 
 The summary SHALL show an up or down trend indicator only for the Gateways and Sandboxes rows. The summary SHALL reserve the same value-column width for rows with and without an indicator so all numeric values align.
 
-The Resources needing attention row SHALL show a red danger icon when its value is greater than zero and SHALL show no danger icon when its value is zero.
+The Resources needing attention row SHALL show the shared danger status icon (WEB-OPS-36) when its value is greater than zero and SHALL show no danger icon when its value is zero.
 
 When the signed-in user has `platform:admin`, the widget title SHALL display an `Admin` badge. The badge SHALL identify the scope of the displayed data and SHALL NOT change the underlying authorization behavior.
 
@@ -393,9 +441,9 @@ When the signed-in user has `platform:admin`, the widget title SHALL display an 
 
 ### Requirement: WEB-OPS-33 -- Pod and Sandbox Readiness
 
-The operational overview SHALL include the admin-only `pod-and-sandbox-readiness` widget from the approved `Parity/Dashboards/Operational` story. The BFF SHALL expose `GET /api/metrics/resource-readiness` and return independently optional `pod_readiness_percent`, `sandbox_readiness_percent`, and `unready_resources` fields.
+The operational overview SHALL include the admin-only `pod-and-sandbox-readiness` widget. The BFF SHALL expose `GET /api/metrics/resource-readiness` and return independently optional `pod_readiness_percent`, `sandbox_readiness_percent`, and `unready_resources` fields.
 
-Pod readiness SHALL use `100 * sum(kube_pod_status_ready{condition="true"}) / count(kube_pod_info)`. Sandbox readiness SHALL use `100 * sum(gateway_sandbox_ready) / sum(gateway_sandbox_total)` after replica deduplication by `hypershell.cluster_id`. A missing source or zero denominator SHALL make only that field unavailable; the BFF and UI SHALL NOT substitute `0` or `100`.
+Pod readiness SHALL use `100 * sum(kube_pod_status_ready{condition="true"}) / count(kube_pod_info)`. Sandbox readiness SHALL use `100 * sum(max by (hypershell_cluster_id) (gateway_sandbox_ready)) / sum(max by (hypershell_cluster_id, gateway_namespace) (gateway_sandbox_total))`: the ready gauge is deduplicated by cluster, and the per-gateway total gauge by cluster and gateway namespace (`platform/control-plane-observability.spec.md` OBS-CPL-13). The sandbox readiness series SHALL be read from the metrics source for control-plane and gateway series (`platform/gateway-metrics-dashboard.spec.md` OBS-GMD-09). A missing source or zero denominator SHALL make only that field unavailable; the BFF and UI SHALL NOT substitute `0` or `100`.
 
 `unready_resources` SHALL equal the sum of known unready pods and known unready sandboxes. If either contributing total or ready count is unavailable, `unready_resources` SHALL be unavailable rather than a partial total. This route SHALL require `platform:admin` when OIDC is enabled.
 
@@ -409,7 +457,7 @@ Pod readiness SHALL use `100 * sum(kube_pod_status_ready{condition="true"}) / co
 
 ### Requirement: WEB-OPS-34 -- Certificate Health
 
-The operational overview SHALL include the admin-only `certificate-health` widget from the approved `Parity/Dashboards/Operational` story. The BFF SHALL expose `GET /api/metrics/certificate-health` and return `valid_certificates`, `total_certificates`, `expired_certificates`, `status_unavailable`, and nullable `soonest_days_to_expiry` fields derived from the OBS-CPL-10 certificate gauges.
+The operational overview SHALL include the admin-only `certificate-health` widget. The BFF SHALL expose `GET /api/metrics/certificate-health` and return `valid_certificates`, `total_certificates`, `expired_certificates`, `status_unavailable`, and nullable `soonest_days_to_expiry` fields derived from the OBS-CPL-10 certificate gauges.
 
 The widget SHALL show Valid certificates as `x / y`, Days to expiry (soonest), Expired certificates, and Status unavailable. `total_certificates` SHALL equal valid plus expired plus unavailable certificates. Per OBS-CPL-10, `soonest_days_to_expiry` SHALL be the minimum of the replica-deduplicated per-cluster minimums and SHALL be unavailable when no valid finite sample exists; it SHALL NOT be their sum. This route SHALL require `platform:admin` when OIDC is enabled. If no certificate can be evaluated, the widget SHALL show the localized unavailable state. A missing or unreadable certificate SHALL contribute to status unavailable and SHALL NOT be treated as valid or expired.
 
@@ -478,7 +526,27 @@ The widget SHALL show grouped counts for authorized resources requiring attentio
 
 The widget SHALL show grouped counts rather than individual resource identities in the initial overview release. Individual resource rows are out of scope until the API exposes authorized resource identifiers and attention reasons.
 
-The widget SHALL present grouped counts only. Resource-list navigation is out of scope for this overview release.
+The widget SHALL present grouped counts only. Resource-list navigation is out of scope for this overview release. The widget is the reference example of a count-only status summary, which `patterns/status-summary.md` allows while no filtered resource list exists.
+
+The widget reads the `provisioned-gateways` metric (its `status.failed` and `status.degraded` counts) and the `provisioned-sandboxes` metric (its `expiringSandboxes`, `idleSandboxes`, and `orphanedSandboxes` counts). It SHALL NOT turn a missing metric or a missing count into `0`:
+
+- When the `provisioned-gateways` or the `provisioned-sandboxes` metric is missing from the result, the widget body SHALL be the shared `DashboardMetricUnavailable` state (WEB-OPS-08). Its reason SHALL follow WEB-OPS-08 for the missing metric, using the gateway metric when both are missing.
+- When both metrics are present, the widget SHALL show one row for each group whose count is greater than zero. A group whose count field is absent from a present metric SHALL show its row with the localized **Unknown** value (WEB-OPS-08). The combined **Idle or orphaned sandboxes** row SHALL show **Unknown** when either of its two counts is absent.
+- The widget SHALL say that no resources need attention only when both metrics are present, every count is present, and every count is zero.
+
+The widget header icon SHALL be the shared status icon (WEB-OPS-36) of the highest severity present, in the `patterns/status-summary.md` precedence. The first matching row applies:
+
+| Header icon | When |
+| --- | --- |
+| Unknown | The widget body is the `DashboardMetricUnavailable` state, because the `provisioned-gateways` or the `provisioned-sandboxes` metric is missing, even when a known count in the other metric is greater than zero. |
+| Danger | The failed-gateway count is greater than zero. |
+| Warning | No gateway failed, and the degraded-gateway, expiring-sandbox, idle-sandbox, or orphaned-sandbox count is greater than zero. |
+| Success (good) | Both metrics are present, every count is present, and every count is zero. |
+| Unknown | Every other case: a metric or a count is missing and no known count is greater than zero. |
+
+The header icon sits next to the widget title, and the body states the counts or the unavailable state in text, so the icon SHALL be hidden from assistive technology.
+
+An unavailable body uses the unknown icon so that the icon never signals a severity that the body does not state in text. Sources: issue #1357 ("missing data is unknown"), the homepage rule that the Gateway health header icon is unknown while the card is unavailable (`homepage.spec.md`, WEB-HOME-06), and the `patterns/status-summary.md` accessibility rules "Keep summary label and icon together" and "Expose affected-resource counts and names in text" (spec review of PR #1505, resolved gap).
 
 #### Scenario: WEB-OPS-30.01 -- Attention widget shows grouped counts
 
@@ -491,6 +559,39 @@ The widget SHALL present grouped counts only. Resource-list navigation is out of
 - GIVEN every authorized gateway and sandbox is healthy or active
 - WHEN the overview renders
 - THEN the Attention required widget SHALL show zero attention items and no danger icon in the summary row
+- AND the widget header icon SHALL be the shared success status icon
+
+#### Scenario: WEB-OPS-30.03 -- A missing metric is unavailable, not zero
+
+- GIVEN the `gateway-metrics` source failed while other sources succeeded, so the result omits `provisioned-gateways` and `provisioned-sandboxes`
+- WHEN the overview renders
+- THEN the Attention required widget SHALL show the `DashboardMetricUnavailable` state with the `load-failed` reason
+- AND it SHALL NOT say that no resources need attention
+- AND the widget header icon SHALL be the shared unknown status icon
+
+#### Scenario: WEB-OPS-30.04 -- Header icon follows the highest severity
+
+- GIVEN the authorized scope contains one failed gateway and two degraded gateways
+- WHEN the overview renders
+- THEN the Attention required widget header icon SHALL be the shared danger status icon
+- GIVEN instead the authorized scope contains no failed gateway, two degraded gateways, and three idle sandboxes
+- WHEN the overview renders
+- THEN the widget header icon SHALL be the shared warning status icon
+
+#### Scenario: WEB-OPS-30.05 -- A missing count shows Unknown
+
+- GIVEN both metrics are present, the gateway status reports zero failed and zero degraded gateways, and the `provisioned-sandboxes` metric has no `expiringSandboxes` count
+- WHEN the overview renders
+- THEN the Expiring sandboxes row SHALL show the localized **Unknown** value
+- AND the widget SHALL NOT say that no resources need attention
+- AND the widget header icon SHALL be the shared unknown status icon
+
+#### Scenario: WEB-OPS-30.06 -- An unavailable body keeps the unknown icon
+
+- GIVEN the `provisioned-gateways` metric reports one failed gateway and the result has no `provisioned-sandboxes` metric
+- WHEN the overview renders
+- THEN the Attention required widget SHALL show the `DashboardMetricUnavailable` state
+- AND the widget header icon SHALL be the shared unknown status icon, not the danger icon
 
 ---
 
@@ -517,7 +618,7 @@ The page SHALL expose a manual refresh control that calls `refetch()` on the que
 - WHEN at least one metric source succeeds and at least one metric source fails
 - THEN a warning `Alert` with localized title and body SHALL be shown indicating that some metrics could not be loaded and the dashboard may be incomplete
 - AND the widget grid SHALL render with every successfully loaded metric
-- AND widgets for omitted metrics SHALL render the localized metric-unavailable state while summary rows render a dash (WEB-OPS-08)
+- AND widgets for omitted metrics SHALL render the localized metric-unavailable state while summary rows render the localized **Unknown** value (WEB-OPS-08)
 
 #### Scenario: WEB-OPS-09.03 -- Refresh with partial failure preserves last data for failed sources
 
@@ -533,6 +634,72 @@ The page SHALL expose a manual refresh control that calls `refetch()` on the que
 - WHEN a subsequent refetch fails for every metric source
 - THEN a warning `Alert` SHALL be shown
 - AND the widget grid SHALL continue displaying the last successful metrics from the prior fetch
+
+---
+
+### Requirement: WEB-OPS-35 -- Dashboard Load Error Recovery
+
+Every dashboard page in `packages/operational-dashboard-ui` SHALL offer recovery from a load failure (`patterns/error-recovery.md`, `patterns/metric-unavailable.md`):
+
+- The **total initial-load error** (no data has ever loaded and every source failed, WEB-OPS-09.01) SHALL be a danger `Alert` whose title names that page's dashboard, with a **Retry** `AlertActionLink`.
+- The **partial initial-load warning** (some sources failed on the first load, WEB-OPS-09.02) SHALL be a warning `Alert` with a **Retry** `AlertActionLink`.
+
+On the partial initial-load warning, the retry action SHALL keep the label **Refresh all data now** that the adoption, reliability, usage, and cost pages already use for this warning, so the same warning has the same action on every dashboard. In the table below, "Retry" names the retry action, not its label.
+
+Retry SHALL call the page's metrics query `refetch`, which reloads every source of the page. While the query is fetching, Retry SHALL be disabled. When the refetch succeeds, the alert SHALL go away and the grid SHALL render the loaded metrics. When it fails, the page SHALL show the state that the new result selects (WEB-OPS-09). Each alert SHALL have one Retry action; a page that already has one SHALL NOT get a second.
+
+This applies to these pages and alerts:
+
+| Page | Total initial-load error | Partial initial-load warning |
+| --- | --- | --- |
+| Operational (this spec) | Retry | Retry |
+| Provisioning (`provisioning-dashboard.spec.md`, FR-020, FR-034) | Retry; the title names the provisioning dashboard, not the operational dashboard | Retry |
+| Platform inventory (`platform/platform-inventory.spec.md`, PLAT-INV-08) | Retry; the title names the Platform inventory dashboard | Retry |
+| Adoption (`adoption-dashboard.spec.md`, ADO-DASH-08) | Retry | Retry (existing) |
+| Reliability (`reliability-dashboard.spec.md`, REL-DASH-09) | Retry | Retry (existing) |
+| Usage (`usage-dashboard.spec.md`, WEB-USE-05) | Retry | Retry on the partial-source warning (existing) |
+| Cost (`cost-dashboard.spec.md`, WEB-COST-06) | Retry | Retry on the partial-source warning (existing) |
+
+The provisioning and Platform inventory pages show only some of the metrics that the shared metrics query loads. On those two pages the partial initial-load warning SHALL appear when the result lists a failed source that feeds a metric the page shows (`DASHBOARD_METRIC_SOURCE_METRIC_IDS`); a failed source whose metrics the page does not show SHALL NOT raise the warning there. The refresh-error warning that follows an earlier successful load (WEB-OPS-09.03, WEB-OPS-09.04) keeps the page's refresh control as its recovery.
+
+#### Scenario: WEB-OPS-35.01 -- Total initial-load error offers retry
+
+- GIVEN no operational metrics have loaded
+- WHEN every metric source fails on the first fetch
+- THEN a danger `Alert` titled for the operational dashboard SHALL be shown with an enabled **Retry** action
+- AND activating **Retry** SHALL refetch the metrics query
+- AND **Retry** SHALL be disabled while the refetch is in flight
+
+#### Scenario: WEB-OPS-35.02 -- Retry after a total failure renders the grid
+
+- GIVEN the operational dashboard shows the total initial-load error
+- WHEN the user activates **Retry** and every source succeeds
+- THEN the danger alert SHALL go away
+- AND the widget grid SHALL render the loaded metrics
+
+#### Scenario: WEB-OPS-35.03 -- Partial initial-load warning offers retry
+
+- GIVEN no operational metrics have loaded
+- WHEN at least one source succeeds and at least one fails on the first fetch
+- THEN the partial-load warning `Alert` SHALL offer a **Retry** action
+- AND the widgets for the failed sources SHALL show the `load-failed` unavailable state (WEB-OPS-08)
+
+#### Scenario: WEB-OPS-35.04 -- Each dashboard names itself and has one retry
+
+- GIVEN the provisioning, adoption, reliability, usage, and cost dashboards each fail every source on the first fetch
+- WHEN each page renders
+- THEN each danger `Alert` title SHALL name that page's dashboard
+- AND each SHALL offer exactly one **Retry** action
+- AND a page whose partial-load warning already had a Retry action SHALL still show exactly one Retry action on it
+
+#### Scenario: WEB-OPS-35.05 -- Provisioning and inventory warnings are scoped to the page
+
+- GIVEN the first fetch of the shared metrics query succeeds for some sources, and the `platform-inventory` source fails
+- WHEN the Platform inventory dashboard renders
+- THEN it SHALL show the partial initial-load warning with one Retry action
+- WHEN instead only a source that feeds none of the Platform inventory metrics fails
+- THEN the Platform inventory dashboard SHALL NOT show the partial initial-load warning
+- AND the provisioning dashboard SHALL show the warning only when a failed source feeds one of its widgets
 
 ---
 
@@ -577,7 +744,7 @@ The dashboard page SHALL derive partial-failure warnings from the adapter result
 - WHEN `getOperationalMetrics` runs
 - THEN `provisioned-gateways` and `provisioned-sandboxes` SHALL still be emitted
 - AND `provision-time` SHALL be omitted
-- AND the Provisioning snapshot SHALL render a dash for provision time
+- AND the Provisioning snapshot SHALL render the localized **Unknown** value for provision time
 - AND the dashboard SHALL NOT enter the total load-error state
 
 #### Scenario: WEB-OPS-19.05 -- No qualifying provision-outcomes omit only provision reliability
@@ -587,7 +754,7 @@ The dashboard page SHALL derive partial-failure warnings from the adapter result
 - WHEN `getOperationalMetrics` runs
 - THEN `provisioned-gateways` SHALL still be emitted
 - AND `provision-reliability` SHALL be omitted
-- AND the Provisioning snapshot SHALL render a dash for provision reliability
+- AND the Provisioning snapshot SHALL render the localized **Unknown** value for provision reliability
 - AND the dashboard SHALL NOT enter the total load-error state
 
 #### Scenario: WEB-OPS-19.06 -- Gateway metrics failure does not hide release distribution
@@ -612,7 +779,7 @@ The dashboard page SHALL derive partial-failure warnings from the adapter result
 
 The dashboard SHALL use PatternFly's `@patternfly/widgetized-dashboard` (`GridLayout`, `WidgetDrawer`, `AddWidgetsButton`) with a four-column grid on `xl`, `lg`, and `md` breakpoints and a single-column stack on `sm`.
 
-The default overview layout template (`defaultDashboardLayoutTemplate`) SHALL place the compact overview widgets from the approved operational parity story. The overview SHALL NOT include the Provisioning dashboard widgets; those widgets belong on `/dashboard/provisioning`.
+The default overview layout template (`defaultDashboardLayoutTemplate`) SHALL place the compact overview widgets listed below. The overview SHALL NOT include the Provisioning dashboard widgets; those widgets belong on `/dashboard/provisioning`.
 
 | Widget type             | Layout item `i`           | Default position (4-column) |
 | ----------------------- | ------------------------- | --------------------------- |
@@ -629,6 +796,8 @@ The default overview layout template (`defaultDashboardLayoutTemplate`) SHALL pl
 On `sm`, the nine overview widgets SHALL stack in the table order above. The dashboard SHALL retain widgetized-dashboard drag, resize, remove, add-widget, reset, and sanitized local persistence behavior at every supported breakpoint.
 
 The dashboard SHALL place the manual refresh control and relative update label together beside the secondary navigation. The range selector and reset/add-widget controls SHALL appear above the grid, with reset and add-widget controls aligned to the right when space permits. The update label SHALL use `Updated under 1 minute ago`, `Updated 1 minute ago`, or `Updated X minutes ago` based on elapsed time since the last successful refresh.
+
+Every dashboard page in the package, including the provisioning and Platform inventory pages, SHALL show this update label next to its refresh control in the shared `DashboardNavigation` (`patterns/dashboard-page.md`, data age). The elapsed time SHALL come from the `lastSuccessfulRefresh` time of the page's metrics result and SHALL update at least once a minute. Before the first successful load the page SHALL show no update label.
 
 Widget titles in the layout template SHALL be localized via `localizeDashboardLayoutTemplate` using the package `messages` catalog.
 
@@ -678,7 +847,7 @@ The default layout template SHALL place `gateway-status` at `GATEWAY_STATUS_WIDG
 The chart SHALL:
 
 - Include only buckets with count greater than zero
-- Use status colors aligned with PatternFly alert/label semantics (healthy: chart green, provisioning: chart blue, degraded: warning yellow, failed: danger red)
+- Use the shared chart status colors (WEB-OPS-36): healthy uses the success color, provisioning the info color, degraded the warning color, and failed the danger color
 - Resize with its container via `ResizeObserver`
 - Expose localized `ariaTitle` and `ariaDesc` attributes
 - Show the total gateway count as the chart title and a localized "Gateways" subtitle
@@ -705,10 +874,20 @@ Gateway and node inventory metrics that expose `OperationalMetric.value` plus `O
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
 | `StatusDonutChart`                               | Shared `ChartDonut` shell: resize handling, padding, legend layout, and dark-mode label tokens |
 | `buildStatusDonutData`                           | Shared series builder that omits zero-count buckets                                            |
-| `buildGatewayStatusData` / `buildNodeStatusData` | Domain-specific bucket order, colors, and localized labels                                     |
+| `buildGatewayStatusData` / `buildNodeStatusData` | Domain-specific bucket order, bucket appearances, and localized labels                         |
 | `GatewayStatusChart` / `NodeStatusChart`         | Thin wrappers that map each metric to the shared chart                                         |
 
+The package SHALL export `StatusDonutChart`, its data types, the Sandbox status bucket-to-appearance mapping, the Sandbox status builder (`buildSandboxStatusData`), and the localized status donut legend and data label helpers (`statusDonutLegendName`, `statusDonutDataLabel`) from its public entry point (`src/index.ts`), so the web console homepage donuts use the same chart, the same sandbox buckets and labels, and the same legend text (`homepage.spec.md` WEB-HOME-07).
+
 `GatewayStatusChart` SHALL remain the presentation for the `gateway-status` widget (`provisioned-gateways` metric). `NodeStatusChart` SHALL be the presentation for the `nodes` widget and metric.
+
+Each domain builder SHALL map its buckets to status appearances and SHALL take each bucket color from the shared chart status colors (WEB-OPS-36):
+
+| Donut | Success | Warning | Danger | Info | Gray |
+| --- | --- | --- | --- | --- | --- |
+| Gateway status | Healthy | Degraded | Failed | Provisioning | - |
+| Sandbox status | Active | Expiring | Orphaned | Idle | - |
+| Node status | Ready | - | Not ready | - | - |
 
 Node status donuts SHALL reuse the same `status.healthy` and `status.failed` keys as the adapter mapping in `platform/cluster-nodes.spec.md` OBS-NODE-05, but SHALL render localized **Ready** and **Not ready** labels instead of gateway vocabulary.
 
@@ -731,7 +910,7 @@ When `status` is absent or all bucket counts are zero, status donut charts SHALL
 
 The `pods` widget SHALL render `PodCapacityChart` when the metric includes `unit`, `total`, and `podPhases`. `PodCapacityCard` SHALL wrap `PodCapacityChart` with the same card shell used by `GatewayStatusCard` and `NodeStatusCard`.
 
-`PodCapacityChart` SHALL use the compact `StatusDonutChart` size. When a donut subtitle is rendered, the chart SHALL use expanded compact height and padding so the subtitle and legend are not clipped. The chart center title SHALL show **used** pods (`value`). The chart subtitle SHALL read "of {total} pods". Segments SHALL include Running, Pending, Failed, Succeeded, Unknown (from `podPhases`), plus an **Unused** segment (gray) for `total - value` (available capacity).
+`PodCapacityChart` SHALL use the compact `StatusDonutChart` size. When a donut subtitle is rendered, the chart SHALL use expanded compact height and padding so the subtitle and legend are not clipped. The chart center title SHALL show **used** pods (`value`). The chart subtitle SHALL read "of {total} pods". Segments SHALL include Running, Pending, Failed, Succeeded, Unknown (from `podPhases`), plus an **Unused** segment for `total - value` (available capacity). Segment colors SHALL come from the shared chart status colors (WEB-OPS-36): Running and Succeeded use the success color, because a succeeded pod completed normally; Pending uses the info color; Failed uses the danger color; Unknown and Unused use the gray color.
 
 The `pods` widget SHALL appear on the Provisioning dashboard (`web-console/provisioning-dashboard.spec.md` FR-011). The operational overview default layout and add-widgets drawer SHALL NOT offer a `pods` widget.
 
@@ -748,6 +927,14 @@ When `podPhases` is absent, `PodCapacityChart` SHALL render nothing while its wi
 - AND the chart subtitle SHALL read "of 2000 pods"
 - AND the widget title SHALL be localized "Pods"
 
+#### Scenario: WEB-OPS-17.04 -- Succeeded pods use the success color
+
+- GIVEN the `pods` metric has `podPhases: { running: 500, pending: 12, succeeded: 20, failed: 16, unknown: 3 }`
+- WHEN `PodCapacityChart` renders
+- THEN the Running and Succeeded segments SHALL use the shared success chart color
+- AND the Pending segment SHALL use the info color, the Failed segment the danger color, and the Unknown and Unused segments the gray color
+- AND no segment SHALL use the warning color
+
 #### Scenario: WEB-OPS-17.03 -- Pods widget shows capacity donut without a trend sparkline
 
 - GIVEN the `pods` metric has instant capacity and phase fields
@@ -762,7 +949,7 @@ When `podPhases` is absent, `PodCapacityChart` SHALL render nothing while its wi
 
 **Metric cards** (`MetricCard`) SHALL center a large heading with the metric value and an optional subtitle. When `trend.points` is present, a `TrendSparklineChart` SHALL render beneath the heading.
 
-**Utilization widgets** (`cpu`, `memory`) SHALL render `UtilizationCard`, which wraps `UtilizationChart` when the metric includes both `unit` and `total`. Utilization percentage SHALL be `round((value / total) * 100)`. Status icons SHALL use thresholds: warning at `>= 60%`, danger at `>= 90%`.
+**Utilization widgets** (`cpu`, `memory`) SHALL render `UtilizationCard`, which wraps `UtilizationChart` when the metric includes both `unit` and `total`. Utilization percentage SHALL be `round((value / total) * 100)`. Status icons SHALL use thresholds: warning at `>= 60%`, danger at `>= 90%`, and success below `60%`. The icon for each level SHALL come from the shared status icons (WEB-OPS-36). The utilization donut SHALL color the used share with a categorical chart color and the unused share with the gray color (WEB-OPS-36); a page SHALL NOT pass its own color. Because the fill does not change with the level, `UtilizationChart` SHALL show the level next to the donut: the shared status icon of the level, hidden from assistive technology, followed by visible localized text that names the level and the percentage (`Normal utilization: 45%`, `High utilization: 63%`, `Critical utilization: 95%`). Every widget that renders `UtilizationChart`, including the operational dashboard CPU and memory widgets and the usage dashboard sandbox utilization widget, SHALL therefore show the level inside the widget.
 
 When `trend.points` contains at least two entries, `UtilizationCard` SHALL render
 a `TrendSparklineChart` below the utilization chart with a caption matching the
@@ -781,6 +968,14 @@ count when `podPhases.failed` is non-zero.
 - WHEN the memory widget renders
 - THEN the utilization donut SHALL NOT render
 - AND the widget SHALL show the raw value only
+
+#### Scenario: WEB-OPS-13.02 -- Utilization level shows inside the widget
+
+- GIVEN the usage dashboard sandbox utilization metric has `value` `323` and `total` `340`
+- WHEN the sandbox utilization widget renders
+- THEN the donut SHALL color the used share with a categorical chart color
+- AND the widget SHALL show the shared danger status icon followed by the visible text `Critical utilization: 95%`
+- AND a value below `60%` SHALL show the success icon with `Normal utilization`, and a value from `60%` to below `90%` SHALL show the warning icon with `High utilization`
 
 ---
 
@@ -801,11 +996,44 @@ Loading states SHALL use a `Spinner` with a localized `aria-label` on the initia
 
 ---
 
+### Requirement: WEB-OPS-36 -- Shared Status Colors and Icons
+
+Every dashboard page, widget, and chart in `packages/operational-dashboard-ui` SHALL take status icons, status colors, and chart colors from the shared status module that `packages/gateway-management-ui` exports next to `GatewayStatus` (`patterns/foundations/icon-status-tokens.md`). The operational dashboard package SHALL declare that package as a workspace dependency and SHALL import only its public exports. The package SHALL NOT keep its own status-to-icon or status-to-color map, and SHALL NOT pick a status icon in page code.
+
+- **Chart status colors.** A segment, bar, or line that shows a status SHALL use the chart status color of its appearance: success, warning, danger, info for pending and in-progress values, and the chart neutral color for unknown, inactive, unused, and neutral values. The colors are PatternFly tokens passed as CSS `var()` values.
+- **Categorical colors.** A series that is a category and not a status, such as a provider, a region, or the CPU and memory utilization fill, SHALL use the shared saturated PatternFly chart color tokens in this fixed order: blue, purple, teal, then black/neutral. Categorical colors SHALL NOT use red, yellow, green, or other status-like hues. An unknown category bucket SHALL use the chart neutral color.
+- **No hex values.** Production TypeScript and CSS in the package SHALL contain no hex color for a status, a category, or a chart, and no hex fallback.
+- **Status icons.** An icon that shows a status, such as the utilization level, a summary-row gateway status count, the attention danger icon, or the inventory exception indicator, SHALL be the shared status icon of its appearance. An icon that sits next to visible text with the same meaning SHALL be hidden from assistive technology. An indicator with no visible status text SHALL expose a localized name that states the severity and count through its `Tooltip` and button label (WEB-OPS-14).
+- **Legends.** Every colored series SHALL have a legend entry or label, so color is not the only carrier of meaning.
+
+#### Scenario: WEB-OPS-36.01 -- Charts use token colors
+
+- GIVEN the operational, provisioning, and platform inventory dashboards render with fixture metrics that include every status bucket
+- WHEN the chart color scales are inspected
+- THEN every status segment SHALL use the `var()` token of its appearance from the shared module
+- AND no chart color SHALL be a hex value
+
+#### Scenario: WEB-OPS-36.02 -- Inventory exception icons carry their meaning
+
+- GIVEN the managed cluster metric has 1 failed and 2 degraded `inventoryStatus` buckets
+- WHEN the Platform inventory exception row renders
+- THEN it SHALL show the shared danger and warning status icons
+- AND each icon SHALL have a localized accessible name that states its severity and count
+
+#### Scenario: WEB-OPS-36.03 -- The package keeps no local status map
+
+- GIVEN the package source
+- WHEN it is searched for status colors and status icon choices
+- THEN status icons and colors SHALL come only from the shared status module
+- AND no production file SHALL contain a hex color
+
+---
+
 ### Requirement: WEB-OPS-18 -- Non-Displayable Metric Values
 
 The dashboard SHALL never render the literal strings `NaN`, `Infinity`, or `-Infinity` to users.
 
-When an `OperationalMetric.value` (or utilization `total`) is not a finite decimal string - including when numeric coercion yields `NaN` or another non-finite number - presentation widgets SHALL display the localized message **Metric could not be determined** instead of the raw value.
+When an `OperationalMetric.value` (or utilization `total`) is not a finite decimal string - including when numeric coercion yields `NaN` or another non-finite number - presentation widgets SHALL display the localized message **Metric couldn't be determined** instead of the raw value.
 
 This rule SHALL apply to metric cards, summary rows, utilization widgets, and status-donut center titles. Widgets that normally combine a value with a label or unit (for example `{value} {label}` or `{value} {unit}`) SHALL show only the fallback message when the value is non-displayable; they SHALL NOT append the metric label or unit after the fallback.
 
@@ -817,14 +1045,14 @@ The fallback message SHALL be declared in the operational-dashboard-ui `messages
 
 - GIVEN the `provisioned-sandboxes` metric has `value: "NaN"`
 - WHEN the Active sandboxes widget or Resource summary row renders
-- THEN the user SHALL see the localized **Metric could not be determined** message
+- THEN the user SHALL see the localized **Metric couldn't be determined** message
 - AND the user SHALL NOT see `NaN`
 
 #### Scenario: WEB-OPS-18.02 -- Utilization row omits percentage for non-displayable capacity
 
 - GIVEN the `memory` metric has `value: "4"`, `unit: "GiB"`, and `total: "NaN"`
 - WHEN the Provisioning dashboard System summary memory row renders
-- THEN the user SHALL see the localized **Metric could not be determined** message
+- THEN the user SHALL see the localized **Metric couldn't be determined** message
 - AND no utilization status icon SHALL appear
 
 ---
@@ -833,7 +1061,7 @@ The fallback message SHALL be declared in the operational-dashboard-ui `messages
 
 The operational-dashboard-ui package SHALL ship `mockOperationalDashboardMetrics` containing all widget metric IDs with representative fields matching production adapter output (`status`, `podPhases`, `unit`, `total`, and `trend` where applicable). Fixtures for hub-cluster `memory`, `cpu`, and `pods` SHALL include representative 7-day `trend.points` to match adapter output (`platform/hub-cluster-utilization-trends.spec.md` OBS-HCUT-10). The `memory` and `cpu` fixtures exercise usage trend sparklines. The `pods` fixture exercises the rule that the pods widget ignores `trend` (WEB-OPS-17).
 
-The web console SHALL provide Storybook stories for default, loading, partial-load-warning, total-initial-load-error, and refresh-partial-failure states using mock or stub `DashboardControlPlane` adapters.
+The web console SHALL provide Storybook stories for default, loading, partial-load-warning, total-initial-load-error, and refresh-partial-failure states using mock or stub `DashboardControlPlane` adapters. The operational stories SHALL also show the Attention required widget in its metric-unavailable state (WEB-OPS-30), for example in the partial-load-warning story with the gateway source failed.
 
 The host mock adapter (`createMockDashboardControlPlane`) MAY introduce an artificial delay for demo purposes; production adapters SHALL NOT.
 

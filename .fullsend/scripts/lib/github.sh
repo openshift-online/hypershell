@@ -12,6 +12,14 @@
 
 GH_MAX_ATTEMPTS="${GH_MAX_ATTEMPTS:-4}"
 
+# Hosted dispatch renews the role's GitHub App token in a file during long runs
+# (SDLC-HOST-07). A non-empty token file wins over the GH_TOKEN this process
+# inherited, which may have expired. Unset (local dispatch): GH_TOKEN is used.
+if [ -n "${FULLSEND_GH_TOKEN_FILE:-}" ] && [ -s "${FULLSEND_GH_TOKEN_FILE}" ]; then
+  GH_TOKEN="$(cat "${FULLSEND_GH_TOKEN_FILE}")"
+  export GH_TOKEN
+fi
+
 # Run `gh "$@"`, retrying on failure with capped backoff. Returns the last
 # exit code. stdout from the final attempt is forwarded to the caller.
 gh_retry() {

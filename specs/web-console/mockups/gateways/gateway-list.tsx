@@ -4,10 +4,14 @@ import {
   Button,
   Checkbox,
   Dropdown,
+  Flex,
+  FlexItem,
   DropdownItem,
   DropdownList,
   EmptyState,
+  EmptyStateActions,
   EmptyStateBody,
+  EmptyStateFooter,
   EmptyStateVariant,
   Content,
   List,
@@ -18,9 +22,11 @@ import {
   ModalFooter,
   ModalHeader,
   ModalVariant,
+  PageSection,
   Pagination,
   SearchInput,
   Switch,
+  Title,
   Toolbar,
   ToolbarContent,
   ToolbarGroup,
@@ -30,16 +36,19 @@ import {
 import { EllipsisVIcon } from "@patternfly/react-icons";
 import { Table, Tbody, Td, Th, Thead, Tr } from "@patternfly/react-table";
 import { useId, useState } from "react";
+import { IntlProvider } from "react-intl";
 
 import { ProvisionGatewayButton } from "../common/provision-gateway-button";
 import { MockupShell } from "../shell/mockup-template";
-import { GatewayBulkSelectControl } from "../../../../packages/gateway-management-ui/src/gateways/gateway-bulk-delete";
-import { GatewayConnectionCommandModal } from "../../../../packages/gateway-management-ui/src/gateways/gateway-connection-command-modal";
-import { GatewayStatus } from "../../../../packages/gateway-management-ui/src/gateways/gateway-status";
-import type { GatewayConnection } from "../../../../packages/gateway-management-ui/src/gateways/gateway-connections";
-import { GatewayListPageSurface } from "./gateway-list-page-surface";
+import {
+  GatewayBulkSelectControl,
+  GatewayConnectionCommandModal,
+  ResourceRefreshButton,
+  type GatewayConnection,
+} from "./gateway-mockup-support";
+import { HealthStatus } from "../common/health-status";
 
-export type GatewayListState = "loaded" | "empty" | "error";
+export type GatewayListState = "loaded" | "empty" | "error" | "error-retrying";
 
 export type GatewayBulkScenario =
   "none" | "selection" | "confirm" | "partial-failure";
@@ -222,22 +231,14 @@ function GatewayToolbar({
             style={{ width: "22rem" }}
           />
         </ToolbarItem>
-        {showBulkControls ? (
+        {showBulkControls && selectedCount > 0 ? (
           <ToolbarGroup>
             <ToolbarItem>
-              <Button
-                isDanger
-                isDisabled={selectedCount === 0}
-                variant="secondary"
-              >
-                Delete
-              </Button>
+              <Button isDanger variant="secondary">Delete</Button>
             </ToolbarItem>
-            {selectedCount > 0 ? (
-              <ToolbarItem>
-                <Button variant="link">Clear selection</Button>
-              </ToolbarItem>
-            ) : null}
+            <ToolbarItem>
+              <Button variant="link">Clear selection</Button>
+            </ToolbarItem>
           </ToolbarGroup>
         ) : null}
         <ToolbarItem>
@@ -304,14 +305,14 @@ function BulkDeleteConfirmModal({ names }: { names: string[] }) {
     >
       <ModalHeader
         labelId={titleId}
-        title={`Delete ${names.length} gateways?`}
+        title={`Permanently delete ${names.length} gateways?`}
         titleIconVariant="warning"
       />
       <ModalBody>
         <Content>
           Deleting a gateway removes it from the platform and starts
           asynchronous teardown of its workload, database, and routing. This
-          cannot be undone. The following gateways will be deleted:
+          can't be undone. The following gateways will be deleted:
         </Content>
         <List>
           {names.map((name) => (
@@ -320,9 +321,7 @@ function BulkDeleteConfirmModal({ names }: { names: string[] }) {
         </List>
       </ModalBody>
       <ModalFooter>
-        <Button isDanger variant="primary">
-          Delete {names.length} gateways
-        </Button>
+        <Button variant="danger">Delete</Button>
         <Button variant="link">Cancel</Button>
       </ModalFooter>
     </Modal>
@@ -412,7 +411,7 @@ function LoadedGatewayList({
         showOwnershipFilter
       />
       {bulk === "partial-failure" ? <BulkDeleteResultBanner /> : null}
-      <Table aria-label="OpenShell Gateways" variant="compact">
+      <Table aria-label="OpenShell gateways" variant="compact">
         <Thead>
           <Tr>
             <Th modifier="fitContent" screenReaderText="Row selection" />
@@ -460,13 +459,20 @@ function LoadedGatewayList({
               </Td>
               <Td dataLabel="Sandboxes">{gateway.activeSandboxCount ?? 0}</Td>
               <Td dataLabel="Status">
-                <GatewayStatus status={gateway.status} />
+                <HealthStatus
+                  appearance={
+                    gateway.status === "Attention required"
+                      ? "warning"
+                      : "success"
+                  }
+                  label={gateway.status}
+                />
               </Td>
               <Td dataLabel="Version">{gateway.gatewayVersion}</Td>
               <Td dataLabel="Created">{gateway.created}</Td>
               {isPlatformAdmin ? (
                 <Td dataLabel="Created by">
-                  {gateway.createdBy ?? "Not available"}
+                  {gateway.createdBy ?? "Unknown"}
                 </Td>
               ) : null}
               <Td isActionCell modifier="fitContent">
@@ -504,16 +510,34 @@ function EmptyGatewayList() {
         variant={EmptyStateVariant.sm}
       >
         <EmptyStateBody>Provisioned gateways will appear here.</EmptyStateBody>
+        <EmptyStateFooter>
+          <EmptyStateActions>
+            <ProvisionGatewayButton />
+          </EmptyStateActions>
+        </EmptyStateFooter>
       </EmptyState>
     </>
   );
 }
 
-function ErrorGatewayList() {
+// A failed list load keeps the page header and the toolbar, so Provision
+// gateway stays available, and replaces only the table with a danger alert.
+// Retry loads the list again and is disabled while that load runs.
+function ErrorGatewayList({ isRetrying }: { isRetrying: boolean }) {
   return (
     <>
-      <Alert isInline title="Unable to load gateways" variant="danger">
-        The gateway list could not be loaded. Try refreshing the page.
+      <GatewayToolbar />
+      <Alert
+        actionLinks={
+          <AlertActionLink isDisabled={isRetrying} isLoading={isRetrying}>
+            Retry
+          </AlertActionLink>
+        }
+        isInline
+        title="Couldn't load gateways"
+        variant="danger"
+      >
+        The gateways couldn't be loaded. Try again.
       </Alert>
     </>
   );
@@ -543,8 +567,66 @@ export function GatewayListContent({
         />
       ) : null}
       {state === "empty" ? <EmptyGatewayList /> : null}
-      {state === "error" ? <ErrorGatewayList /> : null}
+      {state === "error" ? <ErrorGatewayList isRetrying={false} /> : null}
+      {state === "error-retrying" ? <ErrorGatewayList isRetrying /> : null}
     </>
+  );
+}
+
+export function GatewayListPageSurface({
+  bulk = "none",
+  connectionModalGateway,
+  isPlatformAdmin = false,
+  ownershipFilterOn = false,
+  state,
+}: {
+  bulk?: GatewayBulkScenario;
+  connectionModalGateway?: string;
+  isPlatformAdmin?: boolean;
+  ownershipFilterOn?: boolean;
+  state: GatewayListState;
+}) {
+  return (
+    <IntlProvider locale="en">
+      <PageSection
+        data-page-region="header"
+        hasBodyWrapper={false}
+        variant="default"
+      >
+        <Flex
+          alignItems={{ default: "alignItemsCenter" }}
+          justifyContent={{ default: "justifyContentSpaceBetween" }}
+        >
+          <FlexItem>
+            <Content>
+              <Title headingLevel="h1" size="2xl">
+                OpenShell gateways
+              </Title>
+            </Content>
+          </FlexItem>
+          <FlexItem>
+            <ResourceRefreshButton
+              ariaLabel="Refresh gateways"
+              onRefresh={() => undefined}
+            />
+          </FlexItem>
+        </Flex>
+      </PageSection>
+      <PageSection
+        data-page-region="body"
+        hasBodyWrapper={false}
+        isFilled
+        variant="secondary"
+      >
+        <GatewayListContent
+          bulk={bulk}
+          connectionModalGateway={connectionModalGateway}
+          isPlatformAdmin={isPlatformAdmin}
+          ownershipFilterOn={ownershipFilterOn}
+          state={state}
+        />
+      </PageSection>
+    </IntlProvider>
   );
 }
 

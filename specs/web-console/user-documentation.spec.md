@@ -107,24 +107,24 @@ Docs pages SHALL find the session state from the browser session resource
 console's re-authentication redirect never starts on page load.
 
 For a signed-out reader, every docs page SHALL render its full prose, diagrams,
-and copyable commands. Each executable cell SHALL show a link labeled "Sign in to
+and copyable commands. Each executable cell SHALL show a link labeled "Log in to
 run this step here" in place of its Run action. The link SHALL go to
 `/auth/login?return_to=<path and query of the current docs page>`, so the reader
 returns to the same page after sign-in. The application masthead on a docs page
-SHALL show a sign-in action in place of the user identity. When the session
+SHALL show a login action in place of the user identity. When the session
 resource cannot be read, the page SHALL render as signed out. This includes a
 session store that is unavailable (SEC-OIDC-16): on docs routes the console SHALL
 render the docs page as signed out in place of the retryable unavailable state
-that other routes show. The docs page, including its masthead sign-in action and
-the cell sign-in links, SHALL then follow the signed-out rules above, because the
+that other routes show. The docs page, including its masthead login action and
+the cell login links, SHALL then follow the signed-out rules above, because the
 reader chooses to follow them and nothing navigates by itself. On other routes,
-the masthead SHALL NOT show the sign-in action during the outage (SEC-OIDC-16.02).
+the masthead SHALL NOT show the login action during the outage (SEC-OIDC-16.02).
 The `hsctl` terminal SHALL follow WEB-TERM-01 during the outage on every route.
 
 For a signed-in reader, executable cells (WEB-UDOC-05) and the `hsctl` terminal
 (WEB-TERM) SHALL run against the HyperShell API through the existing session
 cookie. When a cell request needs re-authentication, the cell SHALL show the same
-sign-in link with the current docs path as `return_to`.
+login link with the current docs path as `return_to`.
 
 No request on a docs page, including the application shell's own requests such
 as the platform policy access check (WEB-PADM-01), SHALL navigate to sign-in when
@@ -137,7 +137,7 @@ masthead and the cells show the reader as signed out.
 - GIVEN a signed-out reader
 - WHEN the reader opens `/docs/runbooks/github-jira`
 - THEN all steps, prose, and copyable commands SHALL render
-- AND each executable cell SHALL show "Sign in to run this step here" linked to `/auth/login?return_to=%2Fdocs%2Frunbooks%2Fgithub-jira`
+- AND each executable cell SHALL show "Log in to run this step here" linked to `/auth/login?return_to=%2Fdocs%2Frunbooks%2Fgithub-jira`
 - AND the page SHALL send no `/api/*` request
 
 #### Scenario: WEB-UDOC-03.02 -- Sign-in returns the reader to the page
@@ -151,7 +151,7 @@ masthead and the cells show the reader as signed out.
 - GIVEN the session resource reports a signed-in reader whose session can no longer be refreshed
 - WHEN the reader opens `/docs/runbooks/github-jira` and any Step 1 read on page load (the gateway list, cluster placements, or placement availability) needs re-authentication
 - THEN the console SHALL read the session resource again
-- AND when it reports the reader signed out, Step 1 SHALL show "Sign in to run this step here" linked to `/auth/login?return_to=%2Fdocs%2Frunbooks%2Fgithub-jira`
+- AND when it reports the reader signed out, Step 1 SHALL show "Log in to run this step here" linked to `/auth/login?return_to=%2Fdocs%2Frunbooks%2Fgithub-jira`
 
 #### Scenario: WEB-UDOC-03.04 -- Expired session on a refusal link stays on the page
 
@@ -159,7 +159,7 @@ masthead and the cells show the reader as signed out.
 - WHEN the reader opens `/docs/refusals/resource-limits?policy=sandbox-cpu-limit` and the application shell's platform policy access check needs re-authentication
 - THEN the page SHALL NOT navigate to sign-in
 - AND the platform policy navigation item SHALL stay hidden
-- AND the console SHALL read the session resource again, and the masthead SHALL show the sign-in action linked to `/auth/login?return_to=%2Fdocs%2Frefusals%2Fresource-limits%3Fpolicy%3Dsandbox-cpu-limit`
+- AND the console SHALL read the session resource again, and the masthead SHALL show the login action linked to `/auth/login?return_to=%2Fdocs%2Frefusals%2Fresource-limits%3Fpolicy%3Dsandbox-cpu-limit`
 
 ### Requirement: WEB-UDOC-04 -- Calm Layout and Docs Home
 
@@ -173,9 +173,9 @@ The docs home SHALL contain, in order:
 1. A title and a one-line subtitle.
 2. Two clickable cards, each with a title, a one-sentence description, and a
    trailing arrow:
-   - **GitHub + Jira sandbox**: "Set up a sandbox that can reach GitHub and Jira
+   - **GitHub and Jira sandbox**: "Set up a sandbox that can reach GitHub and Jira
      Cloud." It links to `/docs/runbooks/github-jira`.
-   - **GitLab + Jira sandbox**: "Set up a sandbox that can reach internal Red Hat
+   - **GitLab and Jira sandbox**: "Set up a sandbox that can reach internal Red Hat
      GitLab and Jira. Requires Red Hat VPN." It links to
      `/docs/runbooks/gitlab-jira`.
 3. One muted line of text with links to **Install hsctl**
@@ -184,6 +184,15 @@ The docs home SHALL contain, in order:
 
 The docs home SHALL send no HyperShell API request.
 
+Every docs article page (the two runbooks, Install hsctl, and the resource limit
+help page) SHALL show a PatternFly `Breadcrumb` above its title as its way back
+to the docs home (`patterns/foundations/page-layout.md`). The breadcrumb SHALL
+have two items: the docs home, which links to `/docs`, and the current article,
+which is not a link and is marked as the current page. The breadcrumb SHALL use
+the shared localized breadcrumb navigation name. Article pages SHALL NOT also
+show a separate back link to the docs home. The docs home itself shows no
+breadcrumb.
+
 #### Scenario: WEB-UDOC-04.01 -- Docs home shows two task cards
 
 - GIVEN any reader
@@ -191,6 +200,15 @@ The docs home SHALL send no HyperShell API request.
 - THEN the page SHALL show the title, the subtitle, the two runbook cards, and the muted help line
 - AND each card SHALL be one link target with the described title and description
 - AND the page SHALL send no `/api/hypershell/*` request
+
+#### Scenario: WEB-UDOC-04.02 -- Article pages show a breadcrumb to the docs home
+
+- GIVEN any reader
+- WHEN the reader opens `/docs/cli/install-hsctl`
+- THEN a breadcrumb SHALL appear above the page title
+- AND its first item SHALL link to `/docs`
+- AND its last item SHALL name the Install hsctl article, SHALL NOT be a link, and SHALL be marked as the current page
+- AND the page SHALL show no separate back link to the docs home
 
 ### Requirement: WEB-UDOC-05 -- Notebook-Style Executable Cells
 
@@ -261,7 +279,7 @@ load, on navigation, or when a prefilled value changes.
    controls again, so the reader can choose another gateway. A run SHALL also
    end when a background status request fails; polling SHALL stop until the
    reader runs the step again, and a request that needs re-authentication SHALL
-   show the sign-in link of WEB-UDOC-03.
+   show the login link of WEB-UDOC-03.
 2. **Connect the OpenShell CLI (run in your local terminal).** The cell SHALL show
    the OpenShell CLI installation command and the `openshell gateway add` command,
    built with the same builders, shell-argument encoding, readiness rule, and
@@ -270,10 +288,10 @@ load, on navigation, or when a prefilled value changes.
 3. **Create the sandbox (run in your local terminal).** The cell SHALL show
    OpenShell provider commands for GitHub and Jira that read their credentials
    from the reader's own environment, then an `openshell sandbox create` command
-   that attaches those providers, sets the console's standard sandbox resource
-   requests and limits (WEB-UIEX-05), and connects to the sandbox only when the
-   create succeeds (the connect command is chained to it with `&&`). The page
-   SHALL NOT ask for, display, or store a GitHub or Jira credential.
+   that attaches those providers (without `--driver-config-json`, so the gateway
+   applies the platform default resources), and connects to the sandbox only
+   when the create succeeds (the connect command is chained to it with `&&`).
+   The page SHALL NOT ask for, display, or store a GitHub or Jira credential.
 
 #### Scenario: WEB-UDOC-06.01 -- Public placement unavailable
 
@@ -302,7 +320,7 @@ load, on navigation, or when a prefilled value changes.
 - GIVEN Step 1 follows a gateway that is `Provisioning`
 - WHEN a background status request needs re-authentication
 - THEN the run SHALL end as failed and polling SHALL stop
-- AND the cell SHALL show "Sign in to run this step here" with the current docs path as `return_to`
+- AND the cell SHALL show "Log in to run this step here" with the current docs path as `return_to`
 
 ### Requirement: WEB-UDOC-07 -- GitLab and Jira Sandbox Runbook
 
@@ -316,7 +334,14 @@ its subtitle and SHALL contain three steps.
    gateway that is still waiting for placement is not eligible), and a new gateway uses
    `selector: ["network/vpn", "provider/aws"]` (WEB-PLC-01). When the availability
    response reports no eligible VPN cluster, Run SHALL be disabled and the cell
-   SHALL show the unavailability reason (WEB-PLC-04).
+   SHALL show the unavailability reason (WEB-PLC-04). The step SHALL read the
+   capabilities of the placed clusters with a deduplicated batch lookup of
+   ManagedCluster records by id (UIS-PERF-02 rule 3). Each batch SHALL carry at
+   most 25 cluster ids, with `size` set to the constant 25, so every request URL
+   stays shorter than 2 KiB; larger input SHALL be split into consecutive batches.
+   For a gateway page of at most 100 gateways, the lookup SHALL send at most 4
+   requests. The gateway response does not embed cluster capabilities, because a
+   gateway reader may not hold ManagedCluster read authority.
 2. **Check the VPN and connect the OpenShell CLI (run in your local terminal).**
    The cell SHALL first show a `curl` command that requests the internal Red Hat
    GitLab URL from the shared external-link registry and explain that HTTP `200`
@@ -332,6 +357,13 @@ its subtitle and SHALL contain three steps.
 - WHEN a signed-in reader views Step 1
 - THEN the create Run action SHALL be disabled
 - AND the cell SHALL show why VPN placement is unavailable
+
+#### Scenario: WEB-UDOC-07.02 -- Cluster capability lookup is batched
+
+- GIVEN the placement lookup receives 101 distinct cluster ids, some of them repeated
+- WHEN the lookup runs
+- THEN it SHALL send 5 ManagedCluster list requests, each with at most 25 ids and `size=25`
+- AND every request URL SHALL be shorter than 2 KiB, and no id SHALL be requested twice
 
 ### Requirement: WEB-UDOC-08 -- Install hsctl Page
 
@@ -414,12 +446,16 @@ In order, the page SHALL show:
 1. A short statement that a platform rule refused the sandbox because of its CPU
    or memory values, and that the refusal message names each value and its limit.
 2. Above the fold, a copyable `openshell sandbox create` command with no resource
-   settings, with the explanation that the gateway then applies the platform
-   default resources, which every policy allows (PLAT-PGP-04, PLAT-PGP-08). It
-   SHALL also show a second command with the console's standard resource values
-   (WEB-UIEX-05) marked as values to change so they stay within the limit in the
-   refusal message.
-3. A Blocked and Allowed comparison of one refused and one allowed request.
+   settings (and no `--driver-config-json`), with the explanation that the
+   gateway then applies the platform default resources, which every policy allows
+   (PLAT-PGP-04, PLAT-PGP-08). It SHALL also show a second command using the
+   `--cpu` and `--memory` flags (for example `--cpu 500m --memory 512Mi`) for
+   readers who need explicit limits within the policy bound.
+3. A Blocked and Allowed comparison of one refused and one allowed request. The
+   Blocked title SHALL start with the shared danger status icon and the Allowed
+   title with the shared success status icon, in their status colors
+   (`patterns/foundations/icon-status-tokens.md`). The icons SHALL be hidden from
+   assistive technology, because the visible title names the outcome.
 4. A copyable exception request message for the platform team, prefilled with the
    shown `policy` and `gateway` values or clearly marked placeholders, and a link
    to the HyperShell support channel from the shared external-link registry

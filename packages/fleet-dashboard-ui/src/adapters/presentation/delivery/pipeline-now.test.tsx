@@ -380,3 +380,77 @@ describe("Times and bundle identity (FLT-DLV-24)", () => {
     );
   });
 });
+
+describe("Merge queue (FLT-DLV-26)", () => {
+  const QUEUE = {
+    entries: [
+      {
+        number: 10,
+        title: "Add gateway quotas",
+        url: "https://github.example/pull/10",
+        author: "ana",
+        state: "checking",
+        detail: "The pull request is embarked",
+        since: "2026-11-01T13:25:00Z",
+      },
+      {
+        number: 11,
+        title: "Fix login",
+        state: "dequeued",
+        detail: "Dequeued - checks failed",
+        since: "2026-11-01T12:00:00Z",
+      },
+    ],
+    omitted: 2,
+  };
+
+  // Verifies: FLT-DLV-26.05, FLT-DLV-26.01
+  it("lists queued pull requests with their state and time in the queue", () => {
+    renderView({ ...BUSY, now: { ...BUSY.now, queue: QUEUE } });
+    const table = screen.getByRole("grid", { name: "Merge queue" });
+    const rows = within(table).getAllByRole("row").slice(1).map(text);
+    expect(rows[0]).toContain("#10");
+    expect(rows[0]).toContain("Add gateway quotas by ana");
+    expect(rows[0]).toContain("Checking - The pull request is embarked");
+    expect(rows[0]).toContain("3 min");
+    // The state's label is not repeated from the queue check title.
+    expect(rows[1]).toContain("Dequeued - checks failed");
+    expect(rows[1]).not.toContain("Dequeued - Dequeued");
+    expect(
+      within(table).getByRole("link", { name: /#10/ }).getAttribute("href"),
+    ).toBe("https://github.example/pull/10");
+    expect(
+      screen.getByText("2 more pull requests are queued and not shown."),
+    ).toBeTruthy();
+  });
+
+  // Verifies: FLT-DLV-26.05
+  it("reads empty when nothing is queued", () => {
+    renderView({
+      ...BUSY,
+      now: { ...BUSY.now, queue: { entries: [], omitted: 0 } },
+    });
+    expect(
+      screen.getByText("No pull requests in the merge queue."),
+    ).toBeTruthy();
+  });
+
+  // Verifies: FLT-DLV-26.03
+  it("shows no section when the merge queue is not configured", () => {
+    renderView(BUSY);
+    expect(screen.queryByText("Merge queue")).toBeNull();
+  });
+
+  // Verifies: FLT-DLV-26
+  it("says the merge queue is unknown when it was never read", () => {
+    renderView({
+      ...BUSY,
+      sources: { queue: { never: true, stale: true, error: "down" } },
+    });
+    expect(
+      screen.getByText(/The merge queue is unknown: it has not been read yet/),
+    ).toBeTruthy();
+    // The queue outage hides none of the other answers.
+    expect(screen.queryByText(/Cannot tell/)).toBeNull();
+  });
+});

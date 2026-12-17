@@ -31,6 +31,12 @@ type updateRoleRequest struct {
 }
 
 func (h *handler) Create(w http.ResponseWriter, r *http.Request) {
+	// A PlatformServiceAccount may not create another service account of
+	// either kind (PLAT-PSA-11).
+	if rbac.CallerIsPlatformServiceAccount(r) {
+		writeProblem(w, &APIError{Status: http.StatusForbidden, Code: "service_account_cannot_create_service_accounts", Message: "A service account cannot create service accounts"})
+		return
+	}
 	var request createRequest
 	if err := decodeStrictJSON(r, &request); err != nil {
 		writeProblem(w, validationProblem("The request body is not valid JSON or contains an unknown field"))

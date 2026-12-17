@@ -17,6 +17,7 @@ import type {
 import type { FleetData } from "../domain/fleet";
 import type { Plane } from "../domain/plane";
 import type { PromotionData } from "../domain/promotion";
+import type { BuildVersion } from "../domain/version";
 
 // The topology plane is modelled in the domain (per-hub spoke layout); the wire
 // adapter decodes /api/topology into it. Re-exported here so FleetApi's port stays
@@ -69,6 +70,8 @@ export interface FleetApi {
   getE2eRuns(signal?: AbortSignal): Promise<Plane<E2eRunsData>>;
   /** The delivery pipeline plane (fleet-dashboard-delivery-pipeline.spec). */
   getDelivery(signal?: AbortSignal): Promise<Plane<DeliveryData>>;
+  /** The dashboard's own build stamp (SDLC-VIS-07). */
+  getVersion(signal?: AbortSignal): Promise<Plane<BuildVersion>>;
   getE2eRun(id: string, signal?: AbortSignal): Promise<Plane<E2eRunDetail>>;
   /**
    * Lazily fetch the failure-diagnostics sections for a run (DIAGNOSTICS_CONTRACT).

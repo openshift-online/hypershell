@@ -45,21 +45,20 @@ export const messages = defineMessages({
   bulkDeleteConfirmBody: {
     id: "app.gateway.bulkDelete.confirmBody",
     defaultMessage:
-      "Deleting a gateway removes it from the platform and starts asynchronous teardown of its workload, database, and routing. This cannot be undone. The following gateways will be deleted:",
+      "Deleting a gateway removes it from the platform and starts asynchronous teardown of its workload, database, and routing. This can't be undone. The following gateways will be deleted:",
     description:
       "Explanation shown in the bulk-delete confirmation dialog before deletion.",
   },
   bulkDeleteConfirmButton: {
     id: "app.gateway.bulkDelete.confirmButton",
-    defaultMessage:
-      "Delete {count, plural, one {# gateway} other {# gateways}}",
+    defaultMessage: "Delete",
     description:
-      "Confirming action in the bulk-delete dialog, stating how many gateways will be deleted.",
+      "Confirming action in the bulk-delete dialog. It repeats only the title's verb; the title states how many gateways will be deleted.",
   },
   bulkDeleteConfirmTitle: {
     id: "app.gateway.bulkDelete.confirmTitle",
     defaultMessage:
-      "Delete {count, plural, one {# gateway} other {# gateways}}?",
+      "Permanently delete {count, plural, one {# gateway} other {# gateways}}?",
     description: "Title of the bulk-delete confirmation dialog.",
   },
   bulkDeleteResultAccepted: {
@@ -165,7 +164,7 @@ export const messages = defineMessages({
   cliConnectionCommandCopyFailed: {
     id: "app.gateway.cliConnectionCommandCopyFailed",
     defaultMessage:
-      "CLI connection command for {gatewayName} could not be copied",
+      "Couldn't copy the CLI connection command for {gatewayName}",
     description: "Error notification when copying a gateway CLI command fails.",
   },
   clipboardCopyFailed: {
@@ -186,7 +185,7 @@ export const messages = defineMessages({
   },
   clusterLoadError: {
     id: "app.gateway.cluster.loadError.title",
-    defaultMessage: "Managed clusters could not be loaded",
+    defaultMessage: "Couldn't load managed clusters",
     description: "Title shown when remote gateway placements cannot be loaded.",
   },
   clusterLoadErrorBody: {
@@ -201,6 +200,13 @@ export const messages = defineMessages({
     defaultMessage: "Cluster type",
     description:
       "Heading for the gateway cluster type column showing the derived placement category.",
+  },
+  commandCopyFailed: {
+    id: "app.command.copyFailed",
+    defaultMessage:
+      "Couldn't copy to the clipboard. Select the command and copy it manually, or try again.",
+    description:
+      "Inline error and live announcement when a command could not be copied to the clipboard.",
   },
   connect: {
     id: "app.gateway.column.connect",
@@ -221,7 +227,7 @@ export const messages = defineMessages({
   connectionBeforeYouBegin: {
     id: "app.gateway.connection.beforeYouBegin",
     defaultMessage:
-      "Export your EnMaaS key as ENMAAS_KEY in your terminal. The provider command will prompt for it if the variable is not set.",
+      "Export your EnMaaS key as ENMAAS_KEY in your terminal. The provider command will prompt for it if the variable isn't set.",
     description: "Prerequisite guidance shown above the connection steps.",
   },
   connectionBeforeYouBeginTitle: {
@@ -294,7 +300,7 @@ export const messages = defineMessages({
   connectionImportProfileDescription: {
     id: "app.gateway.connection.importProfile.description",
     defaultMessage:
-      "Validates and imports the EnMaaS provider profile if it is not already installed.",
+      "Validates and imports the EnMaaS provider profile if it isn't already installed.",
     description: "Supporting text for the import-profile connection step.",
   },
   connectionImportProfileTitle: {
@@ -392,12 +398,12 @@ export const messages = defineMessages({
   connectionTabsLabel: {
     id: "app.gateway.connection.tabsLabel",
     defaultMessage:
-      "Gateway details, connection, user access, service accounts, and policies",
+      "Gateway details, connection, user access, gateway service accounts, and policies",
     description: "Accessible label for the gateway detail tabs.",
   },
   connectionWaitingForProvisioning: {
     id: "app.gateway.connection.waitingForProvisioning",
-    defaultMessage: "Waiting for gateway provisioning...",
+    defaultMessage: "Waiting for gateway provisioning",
     description:
       "Shown in the connection tab while the gateway is still being provisioned.",
   },
@@ -415,6 +421,13 @@ export const messages = defineMessages({
     id: "app.gateway.connection.copyAll",
     defaultMessage: "Copy all commands",
     description: "Action that copies every visible connection command.",
+  },
+  copyAllConnectionCommandsFailed: {
+    id: "app.gateway.connection.copyAllFailed",
+    defaultMessage:
+      "Couldn't copy to the clipboard. Copy each command manually, or try again.",
+    description:
+      "Live announcement when the full connection command sequence could not be copied.",
   },
   copyCliConnectionCommand: {
     id: "app.gateway.copyCliConnectionCommand",
@@ -495,6 +508,12 @@ export const messages = defineMessages({
     description:
       "Warning shown before deleting a gateway that still has running sandboxes.",
   },
+  deleteGatewayConfirm: {
+    id: "app.gateway.delete.confirm",
+    defaultMessage: "Delete",
+    description:
+      "Confirming button of the gateway deletion dialog. It reuses the verb of the dialog title.",
+  },
   deleteGatewayConfirmation: {
     id: "app.gateway.delete.confirmation",
     defaultMessage:
@@ -504,13 +523,13 @@ export const messages = defineMessages({
   deleteGatewayNotPermitted: {
     id: "app.gateway.delete.notPermitted",
     defaultMessage:
-      "Only a gateway owner or platform admin can delete this gateway.",
+      "Only a gateway owner or platform administrator can delete this gateway.",
     description:
       "Tooltip explaining why the Delete gateway action is disabled for a caller who lacks delete permission.",
   },
   deleteGatewayTitle: {
     id: "app.gateway.delete.title",
-    defaultMessage: "Delete {gatewayName}?",
+    defaultMessage: "Permanently delete {gatewayName}?",
     description: "Title for the gateway deletion confirmation dialog.",
   },
   deletingGateway: {
@@ -558,6 +577,17 @@ export const messages = defineMessages({
     defaultMessage: "Error:",
     description: "Screen-reader prefix for an error message.",
   },
+  exposedServices: {
+    id: "app.gateway.column.services",
+    defaultMessage: "Services",
+    description: "Number of exposed services on this gateway.",
+  },
+  exposedServicesNotAvailable: {
+    id: "app.gateway.column.services.notAvailable",
+    defaultMessage: "Not available",
+    description:
+      "Shown in the gateway list Services cell when the API omits the count, because the inventory is unknown or stale or the caller cannot manage the gateway's services (WEB-GLIS-02.07).",
+  },
   filterGateways: {
     id: "app.page.gateways.filter",
     defaultMessage: "Filter by name, status, or endpoint",
@@ -579,9 +609,16 @@ export const messages = defineMessages({
     defaultMessage: "Gateway {gatewayName} deleted",
     description: "Success notification after deleting a gateway.",
   },
+  gatewayDeletedBody: {
+    id: "app.gateway.deleted.body",
+    defaultMessage:
+      "The gateway is being removed from the platform. Its workload, database, and routing are being torn down in the background.",
+    description:
+      "Body of the gateway delete notification. The delete is accepted and teardown continues in the background.",
+  },
   gatewayDeleteError: {
     id: "app.gateway.delete.error.title",
-    defaultMessage: "Gateway could not be deleted",
+    defaultMessage: "Gateway not deleted",
     description: "Title shown when gateway deletion fails.",
   },
   gatewayDeleteErrorBody: {
@@ -593,6 +630,34 @@ export const messages = defineMessages({
     id: "app.page.gateway.description",
     defaultMessage: "Connect to this gateway and review its configuration.",
     description: "Metadata description for the gateway detail page.",
+  },
+  gatewayDetailDenied: {
+    id: "app.gateway.detail.denied.title",
+    defaultMessage: "You can't view this gateway",
+    description:
+      "Title shown when the caller lacks permission to read a gateway record.",
+  },
+  gatewayDetailLoadError: {
+    id: "app.gateway.detail.load.error.title",
+    defaultMessage: "Couldn't load the gateway",
+    description: "Title shown when a gateway record cannot be loaded.",
+  },
+  gatewayDetailLoadErrorBody: {
+    id: "app.gateway.detail.load.error.body",
+    defaultMessage: "The gateway couldn't be loaded. Try again.",
+    description:
+      "Body shown with a Retry action when a gateway record cannot be loaded.",
+  },
+  gatewayDetailNotFound: {
+    id: "app.gateway.detail.notFound.title",
+    defaultMessage: "Gateway not found",
+    description: "Title shown when the requested gateway does not exist.",
+  },
+  gatewayDetailNotFoundBody: {
+    id: "app.gateway.detail.notFound.body",
+    defaultMessage:
+      "The gateway may have been deleted, or you may no longer have access to it.",
+    description: "Body shown when the requested gateway does not exist.",
   },
   gatewayDetailsTitle: {
     id: "app.page.gatewayDetails.title",
@@ -611,18 +676,31 @@ export const messages = defineMessages({
   },
   gatewayEndpointCopyFailed: {
     id: "app.gateway.endpoint.copyFailed",
-    defaultMessage: "Endpoint for {gatewayName} could not be copied",
+    defaultMessage: "Couldn't copy the endpoint for {gatewayName}",
     description: "Error shown when copying a gateway endpoint fails.",
   },
-  gatewayLoadError: {
-    id: "app.gateway.load.error.title",
-    defaultMessage: "Gateways could not be loaded",
-    description: "Title shown when gateway data cannot be loaded from the API.",
+  gatewayEndpointFor: {
+    id: "app.gateway.endpoint.for",
+    defaultMessage: "Gateway endpoint for {gatewayName}",
+    description:
+      "Accessible name of the read-only endpoint value of the named gateway.",
   },
-  gatewayLoadErrorBody: {
-    id: "app.gateway.load.error.body",
-    defaultMessage: "Refresh the page to try again.",
-    description: "Recovery guidance when gateway data cannot be loaded.",
+  gatewayListDenied: {
+    id: "app.gateway.list.denied.title",
+    defaultMessage: "You can't view gateways",
+    description:
+      "Title shown when the caller lacks permission to read the gateway list.",
+  },
+  gatewayListLoadError: {
+    id: "app.gateway.list.load.error.title",
+    defaultMessage: "Couldn't load gateways",
+    description: "Title shown when the gateway list cannot be loaded.",
+  },
+  gatewayListLoadErrorBody: {
+    id: "app.gateway.list.load.error.body",
+    defaultMessage: "The gateways couldn't be loaded. Try again.",
+    description:
+      "Body shown with a Retry action when the gateway list cannot be loaded.",
   },
   gatewayName: {
     id: "app.gateway.name",
@@ -631,7 +709,7 @@ export const messages = defineMessages({
   },
   gatewayProvisionError: {
     id: "app.page.gatewayProvision.error.title",
-    defaultMessage: "Gateway could not be provisioned",
+    defaultMessage: "Gateway not provisioned",
     description: "Title shown when gateway provisioning fails.",
   },
   gatewayProvisionErrorBody: {
@@ -646,7 +724,7 @@ export const messages = defineMessages({
   },
   gatewayRenameError: {
     id: "app.gateway.rename.error.title",
-    defaultMessage: "Gateway could not be renamed",
+    defaultMessage: "Gateway not renamed",
     description: "Title shown when gateway renaming fails.",
   },
   gatewayRenameErrorBody: {
@@ -662,7 +740,7 @@ export const messages = defineMessages({
   },
   gateways: {
     id: "app.nav.gateways",
-    defaultMessage: "OpenShell Gateways",
+    defaultMessage: "OpenShell gateways",
     description: "Page and resource collection label for OpenShell gateways.",
   },
   gatewaysDescription: {
@@ -680,6 +758,19 @@ export const messages = defineMessages({
     defaultMessage: "No gateways",
     description: "Heading when the gateway list is empty.",
   },
+  gatewayViewDeniedBody: {
+    id: "app.gateway.view.denied.body",
+    defaultMessage:
+      "You do not have permission to do this. Ask a platform admin for help.",
+    description:
+      "Body shown when the caller lacks permission to read the gateway list or a gateway record.",
+  },
+  goToGateways: {
+    id: "app.gateway.goToGateways",
+    defaultMessage: "Go to gateways",
+    description:
+      "Link from a gateway that could not be shown back to the gateway list.",
+  },
   loadingClusterName: {
     id: "app.gateway.cluster.loadingName",
     defaultMessage: "Loading cluster name",
@@ -690,6 +781,11 @@ export const messages = defineMessages({
     id: "app.gateway.cluster.loading",
     defaultMessage: "Loading managed clusters",
     description: "Status shown while remote gateway placements are loading.",
+  },
+  loadingGateway: {
+    id: "app.gateway.loadingOne",
+    defaultMessage: "Loading the gateway",
+    description: "Accessible label shown while a gateway record is loading.",
   },
   loadingGateways: {
     id: "app.gateway.loading",
@@ -732,7 +828,7 @@ export const messages = defineMessages({
   noOwnedGatewaysBody: {
     id: "app.page.gateways.noOwned.body",
     defaultMessage:
-      "You do not own any gateways yet. Turn off the ownership filter to see the full list.",
+      "You don't own any gateways yet. Turn off the ownership filter to see the full list.",
     description:
       "Guidance when the ownership filter is on but the user owns no gateways.",
   },
@@ -742,10 +838,11 @@ export const messages = defineMessages({
     description:
       "Heading when the ownership filter is on but the user owns no gateways.",
   },
-  notAvailable: {
-    id: "app.value.notAvailable",
-    defaultMessage: "Not available",
-    description: "Shown when the API does not provide a value.",
+  notApplicableValue: {
+    id: "app.value.notApplicable",
+    defaultMessage: "Not applicable",
+    description:
+      "Shown in place of a value that the resource or its state cannot have.",
   },
   notifications: {
     id: "app.notifications",
@@ -785,6 +882,12 @@ export const messages = defineMessages({
     description:
       "Heading for the gateways table column showing the active sandbox count.",
   },
+  unknownValue: {
+    id: "app.value.unknown",
+    defaultMessage: "Unknown",
+    description:
+      "Shown when a value could exist but is missing, unread, invalid, or not recognized.",
+  },
   viewConnectionCommand: {
     id: "app.gateway.column.viewConnectionCommand",
     defaultMessage: "View connection command for {gatewayName}",
@@ -816,13 +919,13 @@ export const messages = defineMessages({
   },
   internalServicesYesVpn: {
     id: "app.page.gatewayProvision.internalServicesYesVpn",
-    defaultMessage: "Yes (Requires Red Hat VPN)",
+    defaultMessage: "Yes (requires Red Hat VPN)",
     description:
       "Option for a gateway that needs internal Red Hat services and VPN access.",
   },
   choiceUnavailable: {
     id: "app.page.gatewayProvision.choiceUnavailable",
-    defaultMessage: "This option is not available for the selected placement.",
+    defaultMessage: "This option isn't available for the selected placement.",
     description: "Fallback reason shown when a placement choice is disabled.",
   },
   cloudProvider: {
@@ -942,7 +1045,7 @@ export const messages = defineMessages({
   placementAvailabilityError: {
     id: "app.page.gatewayProvision.placementAvailabilityError",
     defaultMessage:
-      "Placement availability could not be loaded. Cloud placement is disabled until availability can be verified.",
+      "Couldn't load placement availability. Cloud placement is disabled until availability can be verified.",
     description:
       "Warning shown when current gateway placement availability cannot be retrieved.",
   },
@@ -954,7 +1057,7 @@ export const messages = defineMessages({
   },
   provisioningGatewayConsole: {
     id: "app.gateway.provisioningConsole",
-    defaultMessage: "Provisioning console...",
+    defaultMessage: "Provisioning the console",
     description:
       "Tooltip on the disabled console button while the console is not yet ready.",
   },
@@ -1006,6 +1109,11 @@ export const messages = defineMessages({
     defaultMessage: "Retry",
     description: "Action that repeats a failed request.",
   },
+  retrying: {
+    id: "app.action.retrying",
+    defaultMessage: "Retrying",
+    description: "Accessible progress text while a failed request is repeated.",
+  },
   selectCluster: {
     id: "app.gateway.cluster.select",
     defaultMessage: "Select a cluster",
@@ -1043,34 +1151,36 @@ export const messages = defineMessages({
   /* eslint-disable sort-keys -- Keep this secret-sensitive workflow's descriptors together so localization review can audit the complete journey as one unit. */
   serviceAccountsTab: {
     id: "app.gateway.serviceAccounts.tab",
-    defaultMessage: "Service accounts",
+    defaultMessage: "Gateway service accounts",
     description: "Label for the gateway detail service-accounts tab.",
   },
   serviceAccountsHeading: {
     id: "app.gateway.serviceAccounts.heading",
-    defaultMessage: "Service accounts",
+    defaultMessage: "Gateway service accounts",
     description: "Heading for gateway-scoped service-account management.",
   },
   serviceAccountsDescription: {
     id: "app.gateway.serviceAccounts.description",
     defaultMessage:
-      "Use service accounts for automation. Each account exchanges client credentials for short-lived JWTs that work only with this gateway.",
-    description: "Introductory text for gateway service accounts.",
+      "Use gateway service accounts for automation on this gateway. Each account exchanges client credentials for short-lived JWTs that work only with this gateway. For automation that spans gateways, use a <link>platform service account</link> and grant it access on the User access tab.",
+    description:
+      "Introductory text for gateway service accounts. The link tag wraps the words that open the platform service accounts area.",
   },
   createServiceAccount: {
     id: "app.gateway.serviceAccounts.create",
-    defaultMessage: "Create service account",
-    description: "Action that creates a gateway service account.",
+    defaultMessage: "Create gateway service account",
+    description:
+      "Action and dialog title that create a gateway service account.",
   },
   creatingServiceAccount: {
     id: "app.gateway.serviceAccounts.creating",
-    defaultMessage: "Creating service account",
-    description: "Progress text while a service account is created.",
+    defaultMessage: "Creating gateway service account",
+    description: "Progress text while a gateway service account is created.",
   },
   refreshServiceAccounts: {
     id: "app.gateway.serviceAccounts.refresh",
-    defaultMessage: "Refresh service accounts",
-    description: "Accessible label for refreshing service accounts.",
+    defaultMessage: "Refresh gateway service accounts",
+    description: "Accessible label for refreshing gateway service accounts.",
   },
   filterServiceAccounts: {
     id: "app.gateway.serviceAccounts.filter",
@@ -1137,18 +1247,18 @@ export const messages = defineMessages({
   },
   serviceAccountsEmptyTitle: {
     id: "app.gateway.serviceAccounts.empty.title",
-    defaultMessage: "No service accounts",
-    description: "Heading for a gateway with no service accounts.",
+    defaultMessage: "No gateway service accounts",
+    description: "Heading for a gateway with no gateway service accounts.",
   },
   serviceAccountsEmptyBody: {
     id: "app.gateway.serviceAccounts.empty.body",
     defaultMessage:
-      "Create a service account when automation needs this gateway.",
-    description: "Guidance for a gateway with no service accounts.",
+      "Create a gateway service account when automation needs this gateway.",
+    description: "Guidance for a gateway with no gateway service accounts.",
   },
   noMatchingServiceAccounts: {
     id: "app.gateway.serviceAccounts.noResults.title",
-    defaultMessage: "No matching service accounts",
+    defaultMessage: "No matching gateway service accounts",
     description: "Heading when service-account filters have no matches.",
   },
   noMatchingServiceAccountsBody: {
@@ -1159,7 +1269,7 @@ export const messages = defineMessages({
   },
   serviceAccountsLoadError: {
     id: "app.gateway.serviceAccounts.loadError.title",
-    defaultMessage: "Service accounts could not be loaded",
+    defaultMessage: "Couldn't load gateway service accounts",
     description: "Title for a service-account collection error.",
   },
   serviceAccountsLoadErrorBody: {
@@ -1169,27 +1279,28 @@ export const messages = defineMessages({
   },
   serviceAccountsNoAccess: {
     id: "app.gateway.serviceAccounts.noAccess.title",
-    defaultMessage: "You do not have access to this gateway's service accounts",
+    defaultMessage:
+      "You don't have access to the gateway service accounts on this gateway",
     description:
       "Title shown when the caller has no role on the gateway, so the service-account list is not available to them.",
   },
   serviceAccountsNoAccessBody: {
     id: "app.gateway.serviceAccounts.noAccess.body",
     defaultMessage:
-      "Service accounts require an owner, admin, or user role on this gateway. Platform administrators also need a gateway role. Ask a gateway owner to grant you access, or add yourself on the User access tab.",
+      "Gateway service accounts require an owner, admin, or user role on this gateway. Platform administrators also need a gateway role. Ask a gateway owner to grant you access, or add yourself on the User access tab.",
     description:
       "Explains which gateway roles can view service accounts and how to get one.",
   },
   serviceAccountOwnScope: {
     id: "app.gateway.serviceAccounts.ownScope",
     defaultMessage:
-      "This list contains only service accounts that you created.",
+      "This list contains only gateway service accounts that you created.",
     description: "Explains creator-scoped service-account visibility.",
   },
   serviceAccountCreateDenied: {
     id: "app.gateway.serviceAccounts.createDenied",
     defaultMessage:
-      "You do not have permission to create a service account for this gateway.",
+      "You don't have permission to create a gateway service account for this gateway.",
     description: "Explanation for a disabled service-account create action.",
   },
   gatewayNeedsAttention: {
@@ -1214,8 +1325,9 @@ export const messages = defineMessages({
   serviceAccountExpiringTitle: {
     id: "app.gateway.detail.attention.serviceAccountExpiring.title",
     defaultMessage:
-      "{count, plural, one {# service account expires} other {# service accounts expire}} within 7 days",
-    description: "Title for service accounts expiring within seven days.",
+      "{count, plural, one {# gateway service account expires} other {# gateway service accounts expire}} within 7 days",
+    description:
+      "Title for gateway service accounts expiring within seven days.",
   },
   serviceAccountExpiringBody: {
     id: "app.gateway.detail.attention.serviceAccountExpiring.body",
@@ -1237,8 +1349,8 @@ export const messages = defineMessages({
   },
   reviewServiceAccounts: {
     id: "app.gateway.detail.attention.serviceAccountExpiring.action",
-    defaultMessage: "Review service accounts",
-    description: "Action that opens the service-accounts tab.",
+    defaultMessage: "Review gateway service accounts",
+    description: "Action that opens the Gateway service accounts tab.",
   },
   dismissGatewayAttention: {
     id: "app.gateway.detail.attention.dismiss",
@@ -1292,14 +1404,14 @@ export const messages = defineMessages({
   },
   serviceAccountRoleNotAllowed: {
     id: "app.gateway.serviceAccounts.editRole.notAllowed.title",
-    defaultMessage: "The requested role is not permitted",
+    defaultMessage: "The requested role isn't permitted",
     description:
       "Title shown when a role update exceeds the creator's gateway role.",
   },
   serviceAccountRoleNotAllowedBody: {
     id: "app.gateway.serviceAccounts.editRole.notAllowed.body",
     defaultMessage:
-      "A service account is capped by its creator's current gateway role, so this account cannot receive that role.",
+      "A service account is capped by its creator's current gateway role, so this account can't receive that role.",
     description:
       "Guidance shown when a role update exceeds the creator's gateway role.",
   },
@@ -1318,10 +1430,22 @@ export const messages = defineMessages({
     defaultMessage: "Service account subject",
     description: "Label for the stable OIDC subject of a service account.",
   },
+  subjectOf: {
+    id: "app.gateway.serviceAccounts.subjectOf",
+    defaultMessage: "Service account subject of {name}",
+    description:
+      "Accessible name of the read-only subject value of the named service account.",
+  },
+  copySubjectOf: {
+    id: "app.gateway.serviceAccounts.copySubjectOf",
+    defaultMessage: "Copy service account subject of {name}",
+    description:
+      "Accessible name of the control that copies the subject of the named service account.",
+  },
   subjectHelp: {
     id: "app.gateway.serviceAccounts.subjectHelp",
     defaultMessage:
-      "This stable ID is the JWT subject (sub). Gateway administrators use it to grant workspace access.",
+      "This stable ID is the JWT subject (sub). Gateway admins use it to grant workspace access.",
     description: "Explains the service-account subject identifier.",
   },
   serviceAccountName: {
@@ -1364,7 +1488,7 @@ export const messages = defineMessages({
   },
   serviceAccountCreateError: {
     id: "app.gateway.serviceAccounts.createError.title",
-    defaultMessage: "Service account could not be created",
+    defaultMessage: "Service account not created",
     description: "Title for a definitive service-account create failure.",
   },
   serviceAccountCreateErrorBody: {
@@ -1391,7 +1515,7 @@ export const messages = defineMessages({
   serviceAccountCreateUncertainBody: {
     id: "app.gateway.serviceAccounts.createUncertain.body",
     defaultMessage:
-      "Refresh the list. If the account exists, delete it and create a replacement. Retrying this request cannot recover its client secret.",
+      "Refresh the list. If the account exists, delete it and create a replacement. Retrying this request can't recover its client secret.",
     description: "Recovery guidance for an uncertain create result.",
   },
   serviceAccountSetupTitle: {
@@ -1402,7 +1526,7 @@ export const messages = defineMessages({
   serviceAccountSecretOnce: {
     id: "app.gateway.serviceAccounts.secretOnce",
     defaultMessage:
-      "Save this client secret now. HyperShell cannot show it again.",
+      "Save this client secret now. HyperShell can't show it again.",
     description: "One-time client-secret warning.",
   },
   serviceAccountSecretUnavailable: {
@@ -1429,7 +1553,7 @@ export const messages = defineMessages({
   serviceAccountCopyFailed: {
     id: "app.gateway.serviceAccounts.copyFailed",
     defaultMessage:
-      "Could not copy to the clipboard. Copy the value manually or try again.",
+      "Couldn't copy to the clipboard. Copy the value manually or try again.",
     description:
       "Recovery guidance when copying service-account setup data fails.",
   },
@@ -1462,7 +1586,7 @@ export const messages = defineMessages({
   workspaceMembershipNote: {
     id: "app.gateway.serviceAccounts.workspaceMembership",
     defaultMessage:
-      "This service account does not inherit your workspace access. Give the service account subject above to a gateway administrator. The administrator must add it to each required workspace.",
+      "This service account doesn't inherit your workspace access. Give the service account subject above to a gateway admin, who adds it to each required workspace.",
     description: "Explains the separate OpenShell workspace grant.",
   },
   serviceAccountDefaultWorkspaceTitle: {
@@ -1476,6 +1600,27 @@ export const messages = defineMessages({
       "Service account created. It can now use the default workspace. The default workspace is shared with other gateway users.",
     description:
       "Result shown after creating an openshell-user service account with default-workspace membership.",
+  },
+  serviceAccountDefaultWorkspacePendingResult: {
+    id: "app.gateway.serviceAccounts.defaultWorkspace.pending",
+    defaultMessage:
+      "Service account created. Adding it to the default workspace. The default workspace is shared with other gateway users.",
+    description:
+      "Result shown after creating an openshell-user service account while HyperShell is still adding it to the default workspace.",
+  },
+  serviceAccountDefaultWorkspaceFailedResult: {
+    id: "app.gateway.serviceAccounts.defaultWorkspace.failed",
+    defaultMessage:
+      "Service account created. HyperShell couldn't add it to the default workspace yet. Reason: {reason}. HyperShell retries automatically.",
+    description:
+      "Result shown for an openshell-user service account when adding it to the default workspace failed; reason is the server's explanation.",
+  },
+  serviceAccountUntrackedDefaultWorkspaceResult: {
+    id: "app.gateway.serviceAccounts.defaultWorkspace.untracked",
+    defaultMessage:
+      "HyperShell does not track default-workspace access for this service account. Run the advanced command only when you want to add it to a workspace.",
+    description:
+      "Result shown for an openshell-user service account whose default-workspace membership HyperShell does not track.",
   },
   serviceAccountWithoutDefaultWorkspaceResult: {
     id: "app.gateway.serviceAccounts.defaultWorkspace.skipped",
@@ -1492,7 +1637,7 @@ export const messages = defineMessages({
   workspaceGrantInstructions: {
     id: "app.gateway.serviceAccounts.workspaceGrant.instructions",
     defaultMessage:
-      "After selecting this gateway, a gateway administrator can replace the workspace name and run:",
+      "After selecting this gateway, a gateway admin can replace the workspace name and run:",
     description: "Instructions for granting service-account workspace access.",
   },
   copyWorkspaceGrantCommand: {
@@ -1523,7 +1668,7 @@ export const messages = defineMessages({
   leaveWithoutSecretBody: {
     id: "app.gateway.serviceAccounts.secret.leave.body",
     defaultMessage:
-      "HyperShell cannot recover this secret. You must delete this service account and create a replacement.",
+      "HyperShell can't recover this secret. To get a new secret, delete this service account and create a replacement.",
     description: "Consequence of closing one-time setup without saving.",
   },
   leaveSetup: {
@@ -1556,6 +1701,18 @@ export const messages = defineMessages({
     defaultMessage: "Delete service account",
     description: "Action that deletes a service account and Keycloak identity.",
   },
+  deleteServiceAccountConfirm: {
+    id: "app.gateway.serviceAccounts.delete.confirm",
+    defaultMessage: "Delete",
+    description:
+      "Confirming button of the service-account deletion dialog. It reuses the verb of the dialog title.",
+  },
+  revokeServiceAccountConfirm: {
+    id: "app.gateway.serviceAccounts.revoke.confirm",
+    defaultMessage: "Revoke",
+    description:
+      "Confirming button of the service-account revoke dialog. It reuses the verb of the dialog title.",
+  },
   revokeServiceAccountTitle: {
     id: "app.gateway.serviceAccounts.revoke.title",
     defaultMessage: "Revoke {serviceAccountName}?",
@@ -1569,7 +1726,7 @@ export const messages = defineMessages({
   },
   deleteServiceAccountTitle: {
     id: "app.gateway.serviceAccounts.delete.title",
-    defaultMessage: "Delete {serviceAccountName}?",
+    defaultMessage: "Permanently delete {serviceAccountName}?",
     description: "Title for service-account delete confirmation.",
   },
   deleteServiceAccountBody: {
@@ -1590,7 +1747,7 @@ export const messages = defineMessages({
   },
   serviceAccountActionError: {
     id: "app.gateway.serviceAccounts.actionError.title",
-    defaultMessage: "The service account could not be updated",
+    defaultMessage: "Service account not updated",
     description: "Title for a service-account lifecycle action failure.",
   },
   serviceAccountActionErrorBody: {
@@ -1705,7 +1862,7 @@ export const messages = defineMessages({
   accessDescription: {
     id: "app.gateway.access.description",
     defaultMessage:
-      "Manage who can access this gateway and at what gateway role.",
+      "Manage which people and platform service accounts can access this gateway and at what gateway role.",
     description: "Description under the Manage access heading.",
   },
   accessUserName: {
@@ -1790,20 +1947,8 @@ export const messages = defineMessages({
   },
   accessDefaultWorkspaceLabel: {
     id: "app.gateway.access.defaultWorkspace.label",
-    defaultMessage: "Automatically add this user to the default workspace",
+    defaultMessage: "Automatically add this person to the default workspace",
     description: "Checkbox that controls default-workspace membership.",
-  },
-  defaultWorkspaceBootstrapError: {
-    id: "app.gateway.defaultWorkspace.bootstrapError",
-    defaultMessage: "Could not add to the default workspace",
-    description:
-      "Error title when a user or service account cannot be added to the default workspace.",
-  },
-  retryWithoutDefaultWorkspace: {
-    id: "app.gateway.defaultWorkspace.retryWithout",
-    defaultMessage: "Retry without adding to the default workspace",
-    description:
-      "Action to retry a failed user grant or service-account creation and skip the default workspace membership step.",
   },
   defaultWorkspaceHelp: {
     id: "app.gateway.access.defaultWorkspace.help",
@@ -1812,7 +1957,7 @@ export const messages = defineMessages({
   },
   accessFindPeople: {
     id: "app.gateway.access.findPeople",
-    defaultMessage: "Find people...",
+    defaultMessage: "Find people",
     description: "Placeholder and label for the access list search input.",
   },
   accessRoleFilterLabel: {
@@ -1835,10 +1980,16 @@ export const messages = defineMessages({
     defaultMessage: "All workspaces",
     description: "Workspace filter option that clears the filter.",
   },
-  accessAddUsers: {
-    id: "app.gateway.access.addUsers",
-    defaultMessage: "Add users",
-    description: "Button that opens the directory picker.",
+  accessGrantAccessOpen: {
+    id: "app.gateway.access.grantAccess.open",
+    defaultMessage: "Grant access",
+    description:
+      "Toolbar button that opens the Grant access dialog for a person or a platform service account.",
+  },
+  accessGrantDialogTitle: {
+    id: "app.gateway.access.grantAccess.title",
+    defaultMessage: "Grant access",
+    description: "Title of the Grant access dialog.",
   },
   accessDirectorySearchLabel: {
     id: "app.gateway.access.directory.searchLabel",
@@ -1847,17 +1998,17 @@ export const messages = defineMessages({
   },
   accessDirectoryLoading: {
     id: "app.gateway.access.directory.loading",
-    defaultMessage: "Searching directory...",
+    defaultMessage: "Searching the directory",
     description: "Loading sentinel for the directory typeahead.",
   },
   accessDirectoryNoResults: {
     id: "app.gateway.access.directory.noResults",
-    defaultMessage: "No matching users",
+    defaultMessage: "No matching people",
     description: "No-results sentinel for the directory typeahead.",
   },
   accessDirectoryError: {
     id: "app.gateway.access.directory.error",
-    defaultMessage: "The directory could not be searched",
+    defaultMessage: "Couldn't search the directory",
     description: "Error title for the directory typeahead.",
   },
   accessDirectoryClear: {
@@ -1877,7 +2028,7 @@ export const messages = defineMessages({
   },
   accessGranting: {
     id: "app.gateway.access.granting",
-    defaultMessage: "Granting access...",
+    defaultMessage: "Granting access",
     description: "Spinner label while a grant is in flight.",
   },
   accessChangeRoleLabel: {
@@ -1916,12 +2067,12 @@ export const messages = defineMessages({
   },
   accessRemoveBody: {
     id: "app.gateway.access.remove.body",
-    defaultMessage: "This revokes the user's access to the gateway.",
+    defaultMessage: "This revokes this person's access to the gateway.",
     description: "Body of the remove-access confirmation.",
   },
   accessRemoving: {
     id: "app.gateway.access.removing",
-    defaultMessage: "Removing access...",
+    defaultMessage: "Removing access",
     description: "Spinner label while a removal is in flight.",
   },
   accessEmptyTitle: {
@@ -1931,12 +2082,12 @@ export const messages = defineMessages({
   },
   accessEmptyBody: {
     id: "app.gateway.access.empty.body",
-    defaultMessage: "No users have access to this gateway yet.",
+    defaultMessage: "No one has access to this gateway yet.",
     description: "Empty-state body for the access list.",
   },
   accessNoResultsTitle: {
     id: "app.gateway.access.noResults.title",
-    defaultMessage: "No matching users",
+    defaultMessage: "No matching people",
     description: "No-results title for the access list.",
   },
   accessNoResultsBody: {
@@ -1946,7 +2097,7 @@ export const messages = defineMessages({
   },
   accessLoadError: {
     id: "app.gateway.access.loadError",
-    defaultMessage: "Access could not be loaded",
+    defaultMessage: "Couldn't load access",
     description: "Error title when the access list fails to load.",
   },
   accessLoadErrorBody: {
@@ -1956,7 +2107,7 @@ export const messages = defineMessages({
   },
   accessLoading: {
     id: "app.gateway.access.loading",
-    defaultMessage: "Loading access...",
+    defaultMessage: "Loading access",
     description: "Spinner label while the access list loads.",
   },
   accessRefresh: {
@@ -1984,17 +2135,18 @@ export const messages = defineMessages({
   },
   accessActionErrorDenied: {
     id: "app.gateway.access.actionError.denied",
-    defaultMessage: "You are not allowed to perform this action.",
+    defaultMessage:
+      "You don't have permission to make this change. Ask a gateway owner for help.",
     description: "Error shown when the server denies an access mutation.",
   },
   accessActionErrorGeneric: {
     id: "app.gateway.access.actionError.generic",
-    defaultMessage: "The action could not be completed. Try again.",
+    defaultMessage: "Couldn't complete the action. Try again.",
     description: "Generic error shown when an access mutation fails.",
   },
   accessGrantErrorNotFound: {
     id: "app.gateway.access.grantError.notFound",
-    defaultMessage: "That user was not found in the identity directory.",
+    defaultMessage: "That person wasn't found in the identity directory.",
     description: "Error shown when a grant target is absent from the realm.",
   },
   accessViewerReadOnly: {
@@ -2004,7 +2156,7 @@ export const messages = defineMessages({
   },
   accessWorkspaceGrantIntro: {
     id: "app.gateway.access.workspaceGrant.intro",
-    defaultMessage: "Run this command to add this user to a workspace:",
+    defaultMessage: "Run this command to add this person to a workspace:",
     description:
       "Instructions for adding a newly granted user to an OpenShell workspace.",
   },
@@ -2021,9 +2173,59 @@ export const messages = defineMessages({
   accessGrantDefaultWorkspaceResult: {
     id: "app.gateway.access.grant.defaultWorkspace",
     defaultMessage:
-      "Access granted. This user can now use the default workspace. The default workspace is shared with other gateway users.",
+      "Access granted. This person can now use the default workspace. The default workspace is shared with other gateway users.",
     description:
       "Result shown after granting user access with default-workspace membership.",
+  },
+  accessGrantDefaultWorkspacePendingResult: {
+    id: "app.gateway.access.grant.defaultWorkspacePending",
+    defaultMessage:
+      "Access granted. Adding this person to the default workspace. The default workspace is shared with other gateway users.",
+    description:
+      "Result shown after a user grant while HyperShell is still adding the user to the default workspace.",
+  },
+  accessGrantDefaultWorkspaceFailedResult: {
+    id: "app.gateway.access.grant.defaultWorkspaceFailed",
+    defaultMessage:
+      "Access granted. HyperShell couldn't add this person to the default workspace yet. Reason: {reason}. HyperShell retries automatically.",
+    description:
+      "Result shown after a user grant when adding the user to the default workspace failed; reason is the server's explanation.",
+  },
+  accessGrantResult: {
+    id: "app.gateway.access.grant.result",
+    defaultMessage: "Access granted.",
+    description:
+      "Result shown after a user grant on a gateway where HyperShell does not track default-workspace membership.",
+  },
+  accessDefaultWorkspacePending: {
+    id: "app.gateway.access.defaultWorkspace.pending",
+    defaultMessage: "Adding to the default workspace",
+    description:
+      "Access or service-account row status while HyperShell adds the member to the default workspace.",
+  },
+  accessDefaultWorkspaceReady: {
+    id: "app.gateway.access.defaultWorkspace.ready",
+    defaultMessage: "Added to the default workspace",
+    description:
+      "Access or service-account row status after HyperShell added the member to the default workspace.",
+  },
+  accessDefaultWorkspaceFailed: {
+    id: "app.gateway.access.defaultWorkspace.failed",
+    defaultMessage: "Not added to the default workspace",
+    description:
+      "Access or service-account row status when HyperShell couldn't add the member to the default workspace yet.",
+  },
+  accessDefaultWorkspaceFailedDetail: {
+    id: "app.gateway.access.defaultWorkspace.failedDetail",
+    defaultMessage: "{reason}. HyperShell retries automatically.",
+    description:
+      "Detail under a failed default-workspace status; reason is the server's explanation.",
+  },
+  accessDefaultWorkspaceFailedReasonFallback: {
+    id: "app.gateway.access.defaultWorkspace.failedReasonFallback",
+    defaultMessage: "The gateway did not accept the request",
+    description:
+      "Reason shown for a failed default-workspace membership when the server gives none; the surrounding message adds the final punctuation.",
   },
   accessGrantWithoutDefaultWorkspaceResult: {
     id: "app.gateway.access.grant.withoutDefaultWorkspace",
@@ -2039,16 +2241,255 @@ export const messages = defineMessages({
   },
   accessWorkspaceLookupPending: {
     id: "app.gateway.access.workspaceGrant.lookupPending",
-    defaultMessage: "Looking up the user's subject ID...",
+    defaultMessage: "Looking up this person's subject ID",
     description:
       "Loading text shown while resolving a user's subject for the workspace command.",
   },
   accessWorkspaceSubjectUnavailable: {
     id: "app.gateway.access.workspaceGrant.subjectUnavailable",
     defaultMessage:
-      "Could not determine this user's subject ID. The identity directory may be unavailable; try again.",
+      "Couldn't determine this person's subject ID. The identity directory may be unavailable. Try again.",
     description:
       "Error shown when a user's subject cannot be resolved for the workspace command.",
+  },
+  accessFindSubjects: {
+    id: "app.gateway.access.findSubjects",
+    defaultMessage: "Find people or service accounts",
+    description:
+      "Placeholder and accessible name for the access list search, which matches people and platform service accounts.",
+  },
+  accessTypeFilterLabel: {
+    id: "app.gateway.access.typeFilter.label",
+    defaultMessage: "Filter by type",
+    description:
+      "Accessible label for the filter that shows people, platform service accounts, or both.",
+  },
+  accessTypeFilterAll: {
+    id: "app.gateway.access.typeFilter.all",
+    defaultMessage: "All types",
+    description: "Type filter option that shows people and service accounts.",
+  },
+  accessTypeFilterPeople: {
+    id: "app.gateway.access.typeFilter.people",
+    defaultMessage: "People",
+    description: "Type filter option that shows only people.",
+  },
+  accessTypeFilterServiceAccounts: {
+    id: "app.gateway.access.typeFilter.serviceAccounts",
+    defaultMessage: "Platform service accounts",
+    description:
+      "Type filter option that shows only platform service accounts.",
+  },
+  serviceAccountMarker: {
+    id: "app.gateway.access.serviceAccountMarker",
+    defaultMessage: "Service account",
+    description:
+      "Compact label after a name that identifies a platform service account, in the access list and in Created by.",
+  },
+  accessSubjectChoiceLabel: {
+    id: "app.gateway.access.subjectChoice.label",
+    defaultMessage: "Grant access to",
+    description:
+      "Accessible name of the choice between a person and a platform service account.",
+  },
+  accessSubjectPerson: {
+    id: "app.gateway.access.subjectChoice.person",
+    defaultMessage: "Person",
+    description: "Subject choice that grants access to a person.",
+  },
+  accessSubjectPlatformServiceAccount: {
+    id: "app.gateway.access.subjectChoice.platformServiceAccount",
+    defaultMessage: "Platform service account",
+    description:
+      "Subject choice that grants access to a platform service account.",
+  },
+  accessDefaultWorkspaceAccountLabel: {
+    id: "app.gateway.access.defaultWorkspace.accountLabel",
+    defaultMessage: "Automatically add this account to the default workspace",
+    description:
+      "Checkbox that controls default-workspace membership for a platform service account.",
+  },
+  accessGrantDefaultWorkspaceAccountResult: {
+    id: "app.gateway.access.grant.defaultWorkspaceAccount",
+    defaultMessage:
+      "Access granted. The account {name} can now use the default workspace. The default workspace is shared with other gateway users.",
+    description:
+      "Result shown after granting a platform service account user access with default-workspace membership.",
+  },
+  accessGrantDefaultWorkspacePendingAccountResult: {
+    id: "app.gateway.access.grant.defaultWorkspacePendingAccount",
+    defaultMessage:
+      "Access granted. Adding the account {name} to the default workspace. The default workspace is shared with other gateway users.",
+    description:
+      "Result shown after a platform service account user grant while HyperShell is still adding the account to the default workspace.",
+  },
+  accessGrantDefaultWorkspaceFailedAccountResult: {
+    id: "app.gateway.access.grant.defaultWorkspaceFailedAccount",
+    defaultMessage:
+      "Access granted. HyperShell couldn't add the account {name} to the default workspace yet. Reason: {reason}. HyperShell retries automatically.",
+    description:
+      "Result shown after a platform service account user grant when adding the account to the default workspace failed; reason is the server's explanation.",
+  },
+  accessGrantAccountResult: {
+    id: "app.gateway.access.grant.accountResult",
+    defaultMessage: "Access granted to the account {name}.",
+    description:
+      "Result shown after a platform service account user grant on a gateway where HyperShell does not track default-workspace membership.",
+  },
+  accessGrantWithoutDefaultWorkspaceAccountResult: {
+    id: "app.gateway.access.grant.withoutDefaultWorkspaceAccount",
+    defaultMessage:
+      "Access granted to the account {name} without default-workspace access.",
+    description:
+      "Result shown after granting a platform service account access without default-workspace membership.",
+  },
+  accessAccountSubjectUnavailable: {
+    id: "app.gateway.access.workspaceGrant.accountSubjectUnavailable",
+    defaultMessage:
+      "The workspace command isn't available for this account. An owner of the account can find its subject on the account page.",
+    description:
+      "Shown in place of the workspace command when a platform service account's subject cannot be read.",
+  },
+  serviceAccountFinderLabel: {
+    id: "app.gateway.access.serviceAccountFinder.label",
+    defaultMessage: "Find a platform service account",
+    description: "Label of the platform service account finder.",
+  },
+  serviceAccountFinderPlaceholder: {
+    id: "app.gateway.access.serviceAccountFinder.placeholder",
+    defaultMessage: "Find by name or paste a client ID",
+    description: "Placeholder of the platform service account finder.",
+  },
+  serviceAccountFinderHelp: {
+    id: "app.gateway.access.serviceAccountFinder.help",
+    defaultMessage:
+      "The list shows the platform service accounts you own (every account, for a platform administrator). To add another team's account, paste its full client ID.",
+    description: "Helper text of the platform service account finder.",
+  },
+  serviceAccountFinderLoading: {
+    id: "app.gateway.access.serviceAccountFinder.loading",
+    defaultMessage: "Searching platform service accounts",
+    description: "Loading option of the platform service account finder.",
+  },
+  serviceAccountFinderNoResults: {
+    id: "app.gateway.access.serviceAccountFinder.noResults",
+    defaultMessage:
+      "No matching platform service accounts. To add another team's account, paste its full client ID.",
+    description: "No-results option of the platform service account finder.",
+  },
+  serviceAccountFinderMore: {
+    id: "app.gateway.access.serviceAccountFinder.more",
+    defaultMessage: "More accounts match. Refine your search to see them.",
+    description:
+      "Shown after the finder options when more accounts match than are listed.",
+  },
+  serviceAccountFinderError: {
+    id: "app.gateway.access.serviceAccountFinder.error",
+    defaultMessage: "Couldn't load platform service accounts",
+    description: "Error title when the finder cannot list accounts.",
+  },
+  serviceAccountFinderClear: {
+    id: "app.gateway.access.serviceAccountFinder.clear",
+    defaultMessage: "Clear platform service account search",
+    description: "Accessible label for clearing the finder input.",
+  },
+  serviceAccountFinderOptions: {
+    id: "app.gateway.access.serviceAccountFinder.options",
+    defaultMessage: "Platform service accounts",
+    description: "Accessible name of the finder option list.",
+  },
+  serviceAccountUnavailableProvisioning: {
+    id: "app.gateway.access.serviceAccountUnavailable.provisioning",
+    defaultMessage: "Provisioning - grant access when it is ready",
+    description:
+      "Why a provisioning platform service account cannot be granted access yet.",
+  },
+  serviceAccountUnavailableDisabled: {
+    id: "app.gateway.access.serviceAccountUnavailable.disabled",
+    defaultMessage: "Disabled - enable it before granting access",
+    description: "Why a disabled platform service account cannot be granted.",
+  },
+  serviceAccountUnavailableDeleting: {
+    id: "app.gateway.access.serviceAccountUnavailable.deleting",
+    defaultMessage: "Being deleted - it can't be granted access",
+    description:
+      "Why a platform service account that is being deleted cannot be granted.",
+  },
+  serviceAccountUnavailableError: {
+    id: "app.gateway.access.serviceAccountUnavailable.error",
+    defaultMessage: "Failed - an owner must fix it before granting access",
+    description:
+      "Why a platform service account in the error status cannot be granted.",
+  },
+  serviceAccountLookupChecking: {
+    id: "app.gateway.access.serviceAccountLookup.checking",
+    defaultMessage: "Checking the account",
+    description:
+      "Helper text while the console checks a platform service account on this gateway.",
+  },
+  serviceAccountLookupFound: {
+    id: "app.gateway.access.serviceAccountLookup.found",
+    defaultMessage: "Found {name}",
+    description:
+      "Helper text when a pasted client ID finds a grantable account.",
+  },
+  serviceAccountLookupSelected: {
+    id: "app.gateway.access.serviceAccountLookup.selected",
+    defaultMessage: "Client ID {clientId}",
+    description:
+      "Helper text that shows the client ID of the selected platform service account.",
+  },
+  serviceAccountLookupHasAccess: {
+    id: "app.gateway.access.serviceAccountLookup.hasAccess",
+    defaultMessage:
+      "Found {name}. It already has access to this gateway ({role}). To change its role, use the access list.",
+    description:
+      "Helper text when the found platform service account already has a role on this gateway.",
+  },
+  serviceAccountLookupUnavailable: {
+    id: "app.gateway.access.serviceAccountLookup.unavailable",
+    defaultMessage: "Found {name}. {reason}",
+    description:
+      "Helper text when the found platform service account cannot be granted; reason is a status reason.",
+  },
+  serviceAccountLookupNotFound: {
+    id: "app.gateway.access.serviceAccountLookup.notFound",
+    defaultMessage:
+      "No platform service account has the client ID {clientId}. Check the ID with the account's owner.",
+    description:
+      "Helper text when no platform service account has the client ID.",
+  },
+  serviceAccountLookupError: {
+    id: "app.gateway.access.serviceAccountLookup.error",
+    defaultMessage: "Couldn't check the account.",
+    description: "Helper text when the client ID lookup fails.",
+  },
+  serviceAccountGrantConflict: {
+    id: "app.gateway.access.serviceAccountGrant.conflict",
+    defaultMessage:
+      "{name} isn't ready or is disabled. An owner of the account must make it ready before it can be granted access.",
+    description:
+      "Error when the grant API refuses a platform service account that is not ready or is disabled.",
+  },
+  serviceAccountGrantNotFound: {
+    id: "app.gateway.access.serviceAccountGrant.notFound",
+    defaultMessage: "The platform service account wasn't found.",
+    description:
+      "Error when the platform service account no longer exists at grant time.",
+  },
+  accessRemoveServiceAccountBody: {
+    id: "app.gateway.access.remove.serviceAccountBody",
+    defaultMessage:
+      "{name} is a platform service account. Automation that uses it will no longer be able to manage or use this gateway.",
+    description:
+      "First paragraph of the remove-access confirmation for a platform service account.",
+  },
+  accessRemoveServiceAccountKeepsAccount: {
+    id: "app.gateway.access.remove.serviceAccountKeepsAccount",
+    defaultMessage:
+      "The account itself isn't changed, and it keeps its access to other gateways.",
+    description:
+      "Second paragraph of the remove-access confirmation for a platform service account.",
   },
   /* eslint-enable sort-keys */
   /* eslint-disable sort-keys -- Keep gateway version-visibility descriptors together so localization review can audit the running-version column, chip, and drift indicator as one unit. */
@@ -2057,12 +2498,6 @@ export const messages = defineMessages({
     defaultMessage: "Version",
     description:
       "Heading for the gateway running-version column and the Details tab version field.",
-  },
-  versionPlaceholder: {
-    id: "app.gateway.version.placeholder",
-    defaultMessage: "-",
-    description:
-      "Placeholder shown for a gateway that has no observed running version yet.",
   },
   versionChipAriaLabel: {
     id: "app.gateway.version.chipAriaLabel",
@@ -2093,7 +2528,7 @@ export const messages = defineMessages({
   },
   kataUnavailableReason: {
     id: "app.page.gatewayProvision.kataUnavailableReason",
-    defaultMessage: "Kata is not available for the selected placement.",
+    defaultMessage: "Kata isn't available for the selected placement.",
     description: "Tooltip explaining why Kata cannot be selected.",
   },
   kataFeature: {
@@ -2191,13 +2626,15 @@ export const messages = defineMessages({
   },
   automateThisGatewayDescription: {
     id: "app.gateway.connection.automateThisGatewayDescription",
-    defaultMessage: "CI/CD pipelines and bots should use service accounts.",
+    defaultMessage:
+      "CI/CD pipelines and bots should use gateway service accounts.",
     description: "Description for the automation entry point card.",
   },
   viewServiceAccounts: {
     id: "app.gateway.connection.viewServiceAccounts",
-    defaultMessage: "View service accounts",
-    description: "Link to the service accounts tab from the automation card.",
+    defaultMessage: "View gateway service accounts",
+    description:
+      "Link to the Gateway service accounts tab from the automation card.",
   },
   /* eslint-enable sort-keys */
 });

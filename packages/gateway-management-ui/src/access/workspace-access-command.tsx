@@ -1,9 +1,6 @@
 import {
   Alert,
   Button,
-  ClipboardCopyButton,
-  CodeBlock,
-  CodeBlockCode,
   Content,
   ExpandableSection,
   Modal,
@@ -23,70 +20,46 @@ import { useIntl } from "react-intl";
 
 import type { GatewayAccessGrantRecord } from "../application/gateway-types";
 import { useGatewayUi } from "../gateway-ui-provider";
+import { CommandBlock } from "../gateways/editable-command";
+import commandStyles from "../gateways/gateway-connection-steps.module.css";
 import { messages } from "../messages";
 import { buildWorkspaceMembershipCommand } from "../service-accounts/service-account-commands";
 import { accessDirectoryQueryKey } from "./access-data";
+import { grantDisplayName } from "./access-role";
 
 // The default OpenShell workspace new users are added to (GAM). The admin can
 // change WORKSPACE_NAME in the copied command before running it.
 const defaultWorkspace = "default";
 
-function CommandBlock({ command }: { command: string }) {
-  const intl = useIntl();
-  const id = useId();
-  const [copied, setCopied] = useState(false);
-  // Overlay the copy button on the code's top-right corner instead of using
-  // CodeBlock's `actions`, which renders a separate (near-empty) header row.
-  return (
-    <div style={{ position: "relative" }}>
-      <ClipboardCopyButton
-        aria-label={intl.formatMessage(messages.copyWorkspaceGrantCommand)}
-        id={`${id}-copy`}
-        onClick={() => {
-          void navigator.clipboard.writeText(command);
-          setCopied(true);
-        }}
-        onTooltipHidden={() => {
-          setCopied(false);
-        }}
-        style={{
-          insetBlockStart: "var(--pf-t--global--spacer--xs)",
-          insetInlineEnd: "var(--pf-t--global--spacer--xs)",
-          position: "absolute",
-          zIndex: 1,
-        }}
-        variant="plain"
-      >
-        {intl.formatMessage(copied ? messages.copied : messages.copy)}
-      </ClipboardCopyButton>
-      <CodeBlock>
-        <CodeBlockCode id={id}>{command}</CodeBlockCode>
-      </CodeBlock>
-    </div>
-  );
-}
-
 // WorkspaceAccessCommand renders the gateway-admin instructions plus the copyable
 // `openshell workspace member add` command for a resolved subject. subject is
 // undefined while a lookup is pending/failed; the caller passes isPending so this
 // can show a spinner rather than the "unavailable" error during the lookup.
+// result is the grant result text; it can change while the dialog is open as
+// the default-workspace membership state changes, so it is a polite live
+// region (WEB-ACC-05).
 export function WorkspaceAccessCommand({
   availableWorkspaces,
   isCommandAdvanced = true,
-  isDefaultWorkspaceMembershipSkipped,
   isPending = false,
+  result,
+  serviceAccountName,
   subject,
 }: {
   availableWorkspaces?: readonly string[];
   isCommandAdvanced?: boolean;
-  isDefaultWorkspaceMembershipSkipped?: boolean;
   isPending?: boolean;
+  result?: string;
+  /** Set for a platform service account: the unavailable command alert says
+   * "account" (WEB-ACC-02). */
+  serviceAccountName?: string;
   subject: string | undefined;
 }) {
   const intl = useIntl();
   const command = subject
     ? buildWorkspaceMembershipCommand(subject, defaultWorkspace)
     : undefined;
+  const isServiceAccount = serviceAccountName !== undefined;
 
   if (isPending) {
     return (
@@ -97,26 +70,54 @@ export function WorkspaceAccessCommand({
     );
   }
   if (!command) {
-    return (
+    // The grant result stays visible when no command can be built, for
+    // example for an account found by client ID, whose subject the caller
+    // cannot read.
+    const unavailable = (
       <Alert
         isInline
-        title={intl.formatMessage(messages.accessWorkspaceSubjectUnavailable)}
-        variant="warning"
+        title={intl.formatMessage(
+          isServiceAccount
+            ? messages.accessAccountSubjectUnavailable
+            : messages.accessWorkspaceSubjectUnavailable,
+        )}
+        variant={isServiceAccount ? "info" : "warning"}
       />
     );
+    return result === undefined ? (
+      unavailable
+    ) : (
+      <Stack hasGutter>
+        <StackItem>
+          <Content aria-live="polite" component="p">
+            {result}
+          </Content>
+        </StackItem>
+        <StackItem>{unavailable}</StackItem>
+      </Stack>
+    );
   }
+  // The shared command block reports copy success and failure (WEB-GLIS-29).
+  const commandBlock = (
+    <div className={commandStyles.steps}>
+      <CommandBlock
+        copyAriaLabel={intl.formatMessage(messages.copyWorkspaceGrantCommand)}
+        copyText={command}
+      />
+    </div>
+  );
   return (
     <Stack hasGutter>
       <StackItem>
-        <Content component="p">
-          {isDefaultWorkspaceMembershipSkipped === undefined
-            ? intl.formatMessage(messages.accessWorkspaceGrantIntro)
-            : intl.formatMessage(
-                isDefaultWorkspaceMembershipSkipped
-                  ? messages.accessGrantWithoutDefaultWorkspaceResult
-                  : messages.accessGrantDefaultWorkspaceResult,
-              )}
-        </Content>
+        {result === undefined ? (
+          <Content component="p">
+            {intl.formatMessage(messages.accessWorkspaceGrantIntro)}
+          </Content>
+        ) : (
+          <Content aria-live="polite" component="p">
+            {result}
+          </Content>
+        )}
       </StackItem>
       {availableWorkspaces?.length ? (
         <StackItem>
@@ -136,10 +137,10 @@ export function WorkspaceAccessCommand({
           <ExpandableSection
             toggleText={intl.formatMessage(messages.advancedWorkspaceCommand)}
           >
-            <CommandBlock command={command} />
+            {commandBlock}
           </ExpandableSection>
         ) : (
-          <CommandBlock command={command} />
+          commandBlock
         )}
       </StackItem>
     </Stack>
@@ -174,6 +175,32 @@ function useSubjectLookup(
   });
 }
 
+// usePlatformServiceAccountSubject reads an account row's subject from the
+// account record, which only a caller who may read the account can do
+// (PLAT-PSA-06). One request when the command opens, never one per row.
+function usePlatformServiceAccountSubject(
+  gatewayId: string,
+  serviceAccountId: string,
+  enabled: boolean,
+) {
+  const { gateways } = useGatewayUi();
+  return useQuery({
+    enabled,
+    queryFn: ({ signal }) =>
+      gateways.getPlatformServiceAccountSubject(serviceAccountId, signal),
+    queryKey: [
+      "gateways",
+      "detail",
+      gatewayId,
+      "access",
+      "service-account-subject",
+      serviceAccountId,
+    ],
+    retry: false,
+    staleTime: 60_000,
+  });
+}
+
 // GrantWorkspaceAccessAction is the per-row icon that re-opens the "Grant
 // workspace access" command for an existing user, looking the subject up on open.
 export function GrantWorkspaceAccessAction({
@@ -188,7 +215,23 @@ export function GrantWorkspaceAccessAction({
   const intl = useIntl();
   const titleId = useId();
   const [isOpen, setIsOpen] = useState(false);
-  const lookup = useSubjectLookup(gatewayId, grant.username, isOpen);
+  // The realm directory holds no platform service accounts, so an account
+  // row reads its subject from the account record when the caller may read
+  // it (PLAT-PSA-06, PLAT-PSA-09).
+  const isServiceAccount = grant.serviceAccountId !== undefined;
+  const canReadAccount =
+    isServiceAccount && grant.canViewServiceAccount === true;
+  const personLookup = useSubjectLookup(
+    gatewayId,
+    grant.username,
+    isOpen && !isServiceAccount,
+  );
+  const accountLookup = usePlatformServiceAccountSubject(
+    gatewayId,
+    grant.serviceAccountId ?? "",
+    isOpen && canReadAccount,
+  );
+  const lookup = isServiceAccount ? accountLookup : personLookup;
   const label = intl.formatMessage(messages.copyWorkspaceGrantCommand);
 
   return (
@@ -220,8 +263,15 @@ export function GrantWorkspaceAccessAction({
             <WorkspaceAccessCommand
               availableWorkspaces={availableWorkspaces}
               isCommandAdvanced={false}
-              isPending={lookup.isPending}
-              subject={lookup.data}
+              isPending={
+                (!isServiceAccount || canReadAccount) && lookup.isPending
+              }
+              serviceAccountName={
+                isServiceAccount ? grantDisplayName(grant) : undefined
+              }
+              subject={
+                !isServiceAccount || canReadAccount ? lookup.data : undefined
+              }
             />
           </ModalBody>
           <ModalFooter>

@@ -62,13 +62,17 @@ func evaluateCertificateHealth(materials [][]byte, now time.Time) certificateHea
 	return result
 }
 
-func readySandboxCount(sandboxes []*unstructured.Unstructured, eligible map[string]struct{}) int {
+// readySandboxCount counts the Ready Sandbox custom resources in the sandbox
+// population: sandboxes whose owning gateway namespace (OSG-SBX-08) is managed
+// by this instance, in a gateway namespace or one of its workspace namespaces
+// (OBS-CPL-10, OBS-CPL-13).
+func readySandboxCount(sandboxes []*unstructured.Unstructured, ownership gateway.SandboxOwnership) int {
 	ready := 0
 	for _, sandbox := range sandboxes {
 		if sandbox == nil {
 			continue
 		}
-		if _, ok := eligible[sandbox.GetNamespace()]; !ok {
+		if _, ok := ownership.Owner(sandbox.GetNamespace()); !ok {
 			continue
 		}
 		conditions, found, err := unstructured.NestedSlice(sandbox.Object, "status", "conditions")

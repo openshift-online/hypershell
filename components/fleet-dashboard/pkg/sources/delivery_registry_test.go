@@ -16,13 +16,26 @@ func TestQuayBundleRegistry(t *testing.T) {
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasPrefix(r.URL.Path, "/api/v1/repository/ns/app/tag/"):
-			if got := r.URL.Query().Get("filter_tag_name"); got != "like:release-bundle-%" {
-				t.Errorf("filter = %q", got)
+			// Like Quay, "like:" keeps the tags that contain the text, with no
+			// wildcards: a filter with "%" matches no tag.
+			filter := r.URL.Query().Get("filter_tag_name")
+			if filter != "like:release-bundle-" {
+				t.Errorf("filter = %q, want %q", filter, "like:release-bundle-")
 			}
-			_, _ = w.Write([]byte(`{"tags":[
-				{"name":"release-bundle-20261101T100100000000Z-a","manifest_digest":"sha256:a","start_ts":1793527260},
-				{"name":"release-bundle-20261101T100200000000Z-b","manifest_digest":"sha256:b","start_ts":1793527320},
-				{"name":"other","manifest_digest":"sha256:c"}]}`))
+			text, _ := strings.CutPrefix(filter, "like:")
+			var tags []string
+			for _, tag := range []string{
+				`{"name":"release-bundle-20261101T100100000000Z-a","manifest_digest":"sha256:a","start_ts":1793527260}`,
+				`{"name":"release-bundle-20261101T100200000000Z-b","manifest_digest":"sha256:b","start_ts":1793527320}`,
+				`{"name":"other-release-bundle","manifest_digest":""}`,
+				`{"name":"other","manifest_digest":"sha256:c"}`,
+			} {
+				name := strings.SplitN(tag, `"`, 5)[3]
+				if strings.Contains(name, text) {
+					tags = append(tags, tag)
+				}
+			}
+			_, _ = w.Write([]byte(`{"tags":[` + strings.Join(tags, ",") + `]}`))
 		case r.URL.Path == "/token":
 			_, _ = w.Write([]byte(`{"token":"anon"}`))
 		case strings.HasPrefix(r.URL.Path, "/v2/"):

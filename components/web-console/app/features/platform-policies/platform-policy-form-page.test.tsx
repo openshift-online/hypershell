@@ -152,6 +152,21 @@ describe("PlatformPolicyFormPage", () => {
     expect(onSave).toHaveBeenCalledTimes(1);
   });
 
+  // Verifies: WEB-I18N-01
+  it("shows Unknown, not a hyphen, for a fleet default the server omits", () => {
+    render(
+      <Harness
+        cedar={validCedar}
+        evaluation={{ ...validEvaluation, defaults: { cpuRequest: "500m" } }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "The fleet defaults pass: CPU request 500m, memory request Unknown, GPUs 0.",
+      ),
+    ).toBeTruthy();
+  });
+
   // Verifies: WEB-PADM-06
   it("inserts a CPU request range rule from the snippet form", async () => {
     render(<Harness cedar="" evaluation={undefined} />);
@@ -369,7 +384,7 @@ describe("PlatformPolicyFormPage", () => {
     render(<Harness cedar={validCedar} evaluation={validEvaluation} />);
     expect(
       screen.getByText(
-        "Everyone who uses an affected gateway can read this message. Do not include secrets, credentials, or internal hostnames.",
+        "Everyone who uses an affected gateway can read this message. Don't include secrets, credentials, or internal hostnames.",
       ),
     ).toBeTruthy();
   });
@@ -384,9 +399,7 @@ describe("PlatformPolicyFormPage", () => {
       />,
     );
     expect(
-      screen.getByText(
-        "You do not have permission to change platform policies",
-      ),
+      screen.getByText("You don't have permission to change platform policies"),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: /try again/iu })).toBeNull();
     rerender(
@@ -416,7 +429,7 @@ describe("PlatformPolicyFormPage", () => {
         overrides={{ saveFailure: { kind: "unavailable" } }}
       />,
     );
-    expect(screen.getByText("Could not save the policy")).toBeTruthy();
+    expect(screen.getByText("Couldn't save the policy")).toBeTruthy();
   });
 
   it("requires details and manages gateway targets", async () => {
@@ -447,7 +460,9 @@ describe("PlatformPolicyFormPage", () => {
     render(<Empty />);
     await userEvent.click(saveButton());
     expect(screen.getByText("Enter a name.")).toBeTruthy();
-    expect(screen.getByText("Enter a message for users.")).toBeTruthy();
+    expect(
+      screen.getByText("Enter a message for gateway members."),
+    ).toBeTruthy();
     await userEvent.click(screen.getByLabelText("Selected gateways"));
     expect(screen.getByText("Add at least one gateway.")).toBeTruthy();
     const input = screen.getByRole("textbox", {
@@ -495,7 +510,7 @@ describe("PlatformPolicyFormPage", () => {
     expect(screen.getByRole("button", { name: "Save changes" })).toBeTruthy();
     expect(
       screen.getByText(
-        "The name identifies the policy in rejections and cannot change.",
+        "The name identifies the policy in rejections and can't change.",
       ),
     ).toBeTruthy();
   });

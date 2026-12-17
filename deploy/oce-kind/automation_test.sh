@@ -55,6 +55,7 @@ elif name == 'kubectl':
     elif 'metadata.name=openshell-gateway' in args:
         print('{"items":[{"metadata":{"namespace":"openshell-0123456789abcdef"}}]}')
     elif 'get' in args and 'ns' in args: print('{"items":[{"metadata":{"name":"tenant-one"}}]}')
+    elif 'nodes' in args: print('arm64')
     elif 'envoyproxy' in args:
         print('{"spec":{"provider":{"kubernetes":{"envoyDeployment":{"container":{"image":"envoy:pinned"}}}}}}')
     elif 'port-forward' in args: sys.exit('unexpected port forward')
@@ -72,16 +73,16 @@ elif name == 'make':
         for key in ('LOCAL_IMAGES', 'BUILD_SOURCE', 'KIND_SKIP_BUILD', 'KIND_COVERAGE'):
             assert settings.get(key, '') == os.environ.get('TEST_EXPECT_' + key, ''), key
     elif args[0] == 'kind-seed':
-        assert 'SEED_STRICT=true' in args and 'SEED_OPERATOR_WORKSPACES=true' in args
+        assert 'SEED_STRICT=true' in args
+        assert not any(arg.startswith('SEED_OPERATOR') for arg in args), args
         calls = [json.loads(line) for line in (infra / 'calls').read_text().splitlines()]
         patches = [yaml.safe_load(call[-1]) for call in calls if 'patch' in call]
         by_name = {p['metadata']['name']: p for p in patches}
-        assert set(by_name) == {'hypershell-controller', 'hypershell-api-server'}, by_name
-        api_env = {e['name']: e['value'] for e in by_name['hypershell-api-server']['spec']['template']['spec']['containers'][0]['env']}
-        assert api_env['HYPERSHELL_ENABLE_OPERATOR_WORKSPACE_MODE'] == 'true'
+        assert set(by_name) == {'hypershell-controller'}, by_name
         settings = {e['name']: e['value'] for e in by_name['hypershell-controller']['spec']['template']['spec']['containers'][0]['env']}
-        assert settings['GATEWAY_OPERATOR_NAMESPACE_LABEL_KEY'] == 'hypershell.io/gateway'
-        assert settings['GATEWAY_OPERATOR_SANDBOX_RUNTIME_CLASS'] == 'openshell-sandbox'
+        # OSG-CORE-21: the managed dev-gateway takes its sandbox Pod label allowlist
+        # from this deployment-wide setting; no operator settings remain.
+        assert settings == {'GATEWAY_ALLOWED_POD_LABELS': 'openclaw.dev/*,app.kubernetes.io/name,app.kubernetes.io/managed-by'}, settings
         assert calls.index(['prepare-oce']) < len(calls) - 1
     else: raise AssertionError(args)
     if os.environ.get('TEST_FAIL') == args[0]: sys.exit(42)
@@ -98,7 +99,9 @@ API = r'''import json, os, re, sys
 from pathlib import Path
 state = Path(os.environ['OCE_KIND_STATE'])
 method, path = sys.argv[1:3]
-body = json.load(sys.stdin) if method == 'POST' else None
+extra = sys.argv[3:]
+body = (json.load(sys.stdin) if extra == ['--data-binary', '@-'] else
+        json.loads(extra[1]) if extra[:1] == ['--data'] else None)
 with (state / 'api-calls').open('a') as log: log.write(json.dumps([method, path, body]) + '\n')
 namespace = 'ns_one'
 base = '/namespaces/' + namespace
@@ -107,32 +110,47 @@ db = json.loads(store.read_text()) if store.exists() else {}
 failure = os.environ.get('TEST_FAIL', '')
 if method == 'GET':
     if path == base: data = {'status': 'ready'}
-    elif '/agents/provision/' in path:
-        data = {'status': 'failed' if failure == 'deployment' else 'succeeded',
-                'agentId': 'agt_one', 'revisionId': 'rev_one'}
     else: data = db[path]
 else:
     assert (state / 'provider-ready').exists(), 'provider must be installed before credentials'
-    if path == base + '/agents/provision':
-        assert re.fullmatch(r'req_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}', body['requestId'])
-        assert body['name'] == 'codex-test' and body['nativeAdmin'] is True
-        assert body['executionMode'] == 'dedicated' and body['gatewayManagedMode'] is True
-        assert body['harnessAuth'] == {'method': 'credential_source', 'sourceId': 'src_one'}
-        assert body['configuration']['values']['agents']['defaults']['model'] == 'codex/gpt-6-luna'
-        if 'provision-body' in db: assert body == db['provision-body'], 'retry changed the request'
-        db['provision-body'] = body
-        data = {'provisioning': {'workId': 'work_one'}}
+    agent_path = base + '/agents/agt_one'
+    if path == agent_path + '/deploy':
+        if failure == 'deployment': sys.exit(42)
+        data = {'id': 'rev_one'}
+    elif path == agent_path + '/runtime-credentials':
+        data = {'transport': 'ready'}
     else:
-        assert path in (base + '/secrets', base + '/credential-sources')
-        ident = 'sec_one' if path.endswith('/secrets') else 'src_one'
-        assert path + '/' + ident not in db, 'duplicate credential mutation'
-        data = {**body, 'id': ident, 'namespaceId': namespace, 'ref': 'secret:sec_one', 'state': 'ready'}
-        data.pop('value', None)
+        idents = {'/connection-templates': 'tpl_one', base + '/credential-sources': 'src_one',
+                  base + '/configurations': 'cfg_one', base + '/agents': 'agt_one',
+                  base + '/iam/roles': 'role_one', base + '/iam/access-bindings': 'bind_one'}
+        assert path in idents, path
+        ident = idents[path]
+        if path == '/connection-templates':
+            assert body == {'mode': 'static', 'displayName': 'kind-codex-enmaas', 'namespaceId': namespace,
+                            'destinations': [{'host': 'api.enmaas.devshift.net', 'port': 443,
+                                              'path': '/v1/responses', 'method': 'POST'}]}, body
+        elif path.endswith('/credential-sources'):
+            assert body['type'] == 'static' and body['connectionTemplateId'] == 'tpl_one', body
+        elif path.endswith('/agents'):
+            assert body['name'] == 'codex-test' and body['nativeAdmin'] is True
+            assert body['executionMode'] == 'dedicated' and body['gatewayManagedMode'] is True
+            assert body['configurationId'] == 'cfg_one' and body['expectedConfigurationGeneration'] == 1
+            assert body['harnessAuth'] == {'method': 'credential_source', 'sourceId': 'src_one'}
+            assert body['credentialSources'] == [{'sourceId': 'src_one'}]
+        elif path.endswith('/configurations'):
+            assert body['values']['agents']['defaults']['model'] == 'codex/gpt-6-luna'
+        elif path.endswith('/access-bindings'):
+            assert body == {'subjectKind': 'identity', 'subjectId': 'sp_one', 'roleId': 'role_one',
+                            'resourceKind': 'credential_source', 'resourceId': 'src_one'}, body
+        assert path + '/' + ident not in db, 'duplicate mutation'
+        data = {**body, 'id': ident, 'namespaceId': namespace, 'state': 'ready', 'generation': 1,
+                'servicePrincipalId': 'sp_one'}
+        data.pop('secret', None)
         db[path + '/' + ident] = data
     store.write_text(json.dumps(db))
     marker = state / ('lost-' + failure)
-    if ((failure == 'lost-secret' and path.endswith('/secrets')) or
-        (failure == 'lost-provision' and path.endswith('/agents/provision'))) and not marker.exists():
+    if ((failure == 'lost-source' and path.endswith('/credential-sources')) or
+        (failure == 'lost-agent' and path == base + '/agents')) and not marker.exists():
         marker.touch(); sys.exit(42)
 print(json.dumps({'data': data}))
 '''
@@ -174,9 +192,9 @@ class AutomationTest(unittest.TestCase):
 
     def prepare_up(self):
         target = self.repo / 'deploy/oce-kind'; target.mkdir(parents=True)
-        for file in ('up.sh', 'select-state.py', 'kind.yaml', 'pod-security.yaml', 'hypershell-operator.yaml'):
+        for file in ('up.sh', 'select-state.py', 'kind.yaml', 'pod-security.yaml', 'hypershell-controller.yaml'):
             shutil.copyfile(helpers / file, target / file)
-        for file in ('cmd/occ/main.go', 'deploy/helm/openclaw-enterprise/Chart.yaml', 'docs/assets/openshell-quickstart/chat.mjs',
+        for file in ('cmd/occ/main.go', 'deploy/helm/openclaw-enterprise/Chart.yaml', 'docs/snippets/openshell-quickstart/chat.mts',
                      'apps/controller/src/gateway/native-admin-host.mjs',
                      'docs/snippets/openshell-quickstart/operator-session.sh',
                      'docs/snippets/openshell-quickstart/platform-kubernetes.sh',
@@ -184,7 +202,7 @@ class AutomationTest(unittest.TestCase):
             path = self.oce / file; path.parent.mkdir(parents=True, exist_ok=True); path.touch()
         (self.assets / 'kubernetes/service-policies.py').write_text('print("--openshell-namespace")')
         self.env['OCE_TEST_SOURCE'] = str(self.oce)
-        for stage in ('pull-oce', 'prepare-oce', 'install-oce', 'activate-oce', 'browser-access', 'seed-agent', 'access'):
+        for stage in ('pull-oce', 'prepare-oce', 'gateway-identity', 'install-oce', 'activate-oce', 'browser-access', 'seed-agent', 'access'):
             (target / (stage + '.sh')).write_text('set -eu\n'
                 f'echo \'["{stage}"]\' >> "$OCE_TEST_INFRA/calls"\n'
                 f'[[ $TEST_FAIL != {stage} ]]\n'
@@ -210,7 +228,9 @@ request() { python3 "$OCE_TEST_API" "$@"; }
 kube() { kubectl "$@"; }
 upgrade_installation() {
   [[ $TEST_FAIL != provider ]]
-  jq -e '.drivers.compute.configuration.runtime.modelProvider.baseUrl=="https://api.enmaas.devshift.net/v1"' "$INSTALLATION_FILE" >/dev/null
+  jq -e '.drivers.compute.configuration.runtime.modelProvider.baseUrl=="https://api.enmaas.devshift.net/v1" and
+    .sandboxNetworkPolicyCeiling==[{id:"kind-codex-enmaas",binary:"/app/codex/aarch64-unknown-linux-musl/bin/codex",
+      host:"api.enmaas.devshift.net",ports:[{from:443,to:443}]}]' "$INSTALLATION_FILE" >/dev/null
   touch "$RUN_DIR/provider-ready"
 }
 wait_deployment() {
@@ -219,16 +239,29 @@ wait_deployment() {
   echo '["network-and-deployment"]' >> "$OCE_TEST_INFRA/calls"
   [[ $TEST_FAIL != network ]]
 }
+deploy_and_wait() {
+  local revision
+  deployment_preflight
+  revision=$(request POST "$base/agents/$agent/deploy" | jq -er .data.id)
+  printf '%s\n' "$revision" > "$RUN_DIR/requested-revision"
+  wait_deployment "$revision"
+}
 turn() {
   [[ $TEST_FAIL != probe ]]
   echo '{"outcome":{"status":"ok","terminalReply":{"text":"OCE_READY"}}}'
 }
 ''')
         (self.assets / 'platform-kubernetes.sh').write_text('deployment_preflight() { [[ $ENVOY_IMAGE == envoy:pinned ]]; }\n')
-        for name in ('request.mjs', 'kubernetes/service-policies.py', 'kubernetes/trusted-envoy-peers.sh'):
+        for name in ('kubernetes/service-policies.py', 'kubernetes/trusted-envoy-peers.sh'):
             (self.assets / name).touch()
-        chat = self.oce / 'docs/assets/openshell-quickstart/chat.mjs'
-        chat.parent.mkdir(parents=True); chat.touch()
+        (self.assets / 'request.mts').write_text('const namespacePath = /^\\/namespaces(?:\\/|$)/;\n')
+        codex = self.oce / 'apps/controller/src/drivers/sandbox/openshell/codex-artifacts.ts'
+        codex.parent.mkdir(parents=True, exist_ok=True)
+        codex.write_text('export const OPEN_SHELL_CODEX_BINARIES = [\n'
+                         '  "/app/codex/x86_64-unknown-linux-musl/bin/codex",\n'
+                         '  "/app/codex/aarch64-unknown-linux-musl/bin/codex",\n] as const;\n')
+        chat = self.oce / 'docs/snippets/openshell-quickstart/chat.mts'
+        chat.parent.mkdir(parents=True, exist_ok=True); chat.touch()
         (self.assets / 'codex-configuration.jq').write_text('{kind:"agent",values:{agents:{defaults:{model:("codex/"+$model)}}}}')
 
     def test_up_orders_steps_and_resumes_without_reapplying_baseline(self):
@@ -241,8 +274,8 @@ turn() {
         self.assertEqual(sum(c == ['pull-oce'] for c in calls), 1)
         self.assertEqual(sum(c[:3] == ['kind', 'create', 'cluster'] for c in calls), 1)
         stages = [c[0] for c in calls if len(c) == 1]
-        expected = ['prepare-oce', 'install-oce', 'activate-oce', 'browser-access', 'seed-agent', 'access']
-        self.assertEqual(stages, ['prepare-oce', 'pull-oce', *expected[1:], *expected])
+        expected = ['prepare-oce', 'gateway-identity', 'install-oce', 'activate-oce', 'browser-access', 'seed-agent', 'access']
+        self.assertEqual(stages, [*expected[:2], 'pull-oce', *expected[2:], *expected])
         self.assertEqual(self.state.stat().st_mode & 0o777, 0o700)
         self.assertIn(str(self.repo), (self.state / 'kind.yaml').read_text())
 
@@ -427,38 +460,43 @@ turn() {
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(any(c[0] == 'kind' for c in self.calls()))
 
-    def test_seed_uses_provisioning_contract_and_reuses_resources(self):
+    def test_seed_creates_agent_directly_and_reuses_resources(self):
         self.prepare_seed()
         for _ in range(2):
             result = self.run_script(helpers / 'seed-agent.sh')
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('Codex agent answered OCE_READY', result.stdout)
             self.assertNotIn(self.key.read_text().strip(), result.stdout + result.stderr)
-        posts = [c for c in self.calls('api-calls') if c[0] == 'POST']
-        self.assertEqual(len(posts), 3)
-        self.assertEqual(posts[0][2]['value'], self.key.read_text().strip())
-        self.assertEqual(posts[1][2]['config']['authorized_base_url'], 'https://api.enmaas.devshift.net/v1')
+        posts = [c[1] for c in self.calls('api-calls') if c[0] == 'POST']
+        self.assertEqual(posts, ['/connection-templates', '/namespaces/ns_one/credential-sources',
+                                 '/namespaces/ns_one/configurations', '/namespaces/ns_one/agents',
+                                 '/namespaces/ns_one/iam/roles', '/namespaces/ns_one/iam/access-bindings',
+                                 '/namespaces/ns_one/agents/agt_one/runtime-credentials',
+                                 '/namespaces/ns_one/agents/agt_one/deploy'])
+        source = [c for c in self.calls('api-calls') if c[1].endswith('/credential-sources')][0][2]
+        self.assertEqual(source['secret'], self.key.read_text().strip())
+        self.assertIn('connection-templates', (self.state / 'request.mts').read_text())
         self.assertEqual((self.state / 'codex-agent-id').read_text(), 'agt_one\n')
-        self.assertEqual((self.state / 'codex-secret.json').stat().st_mode & 0o777, 0o600)
+        self.assertEqual((self.state / 'codex-source.json').stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.calls().count(['network-and-deployment']), 2)
 
-    def test_seed_resumes_same_provision_request_after_lost_response(self):
-        self.prepare_seed()
-        first = self.run_script(helpers / 'seed-agent.sh', TEST_FAIL='lost-provision')
-        self.assertNotEqual(first.returncode, 0)
-        second = self.run_script(helpers / 'seed-agent.sh', TEST_FAIL='lost-provision')
-        self.assertEqual(second.returncode, 0, second.stderr)
-        posts = [c for c in self.calls('api-calls') if c[1].endswith('/agents/provision')]
-        self.assertEqual(len(posts), 2)
-        self.assertEqual(posts[0][2], posts[1][2])
+    def test_seed_does_not_replay_uncertain_writes(self):
+        for failure in ('lost-source', 'lost-agent'):
+            with self.subTest(failure=failure):
+                self.setUp(); self.prepare_seed()
+                for _ in range(2):
+                    result = self.run_script(helpers / 'seed-agent.sh', TEST_FAIL=failure)
+                    self.assertNotEqual(result.returncode, 0)
+                self.assertIn('Unconfirmed creation', result.stderr)
+                kind = '/credential-sources' if failure == 'lost-source' else '/agents'
+                self.assertEqual(len([c for c in self.calls('api-calls') if c[0] == 'POST' and c[1].endswith(kind)]), 1)
 
-    def test_seed_does_not_replay_uncertain_secret_write(self):
+    def test_seed_rejects_unexpected_request_helper(self):
         self.prepare_seed()
-        for _ in range(2):
-            result = self.run_script(helpers / 'seed-agent.sh', TEST_FAIL='lost-secret')
-            self.assertNotEqual(result.returncode, 0)
-        self.assertIn('Unconfirmed creation', result.stderr)
-        self.assertEqual(len([c for c in self.calls('api-calls') if c[0] == 'POST']), 1)
+        (self.assets / 'request.mts').write_text('const other = 1;\n')
+        result = self.run_script(helpers / 'seed-agent.sh')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Unexpected OCE request helper', result.stderr)
 
     def test_provider_failure_stops_before_credentials(self):
         self.prepare_seed()

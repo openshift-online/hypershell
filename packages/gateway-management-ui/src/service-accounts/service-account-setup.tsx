@@ -1,46 +1,34 @@
 import {
   Alert,
-  Button,
   Checkbox,
   ClipboardCopy,
-  ClipboardCopyButton,
-  CodeBlock,
-  CodeBlockAction,
-  CodeBlockCode,
   Content,
   DescriptionList,
   DescriptionListDescription,
   DescriptionListGroup,
   DescriptionListTerm,
   ExpandableSection,
-  InputGroup,
-  InputGroupItem,
   Stack,
   StackItem,
-  TextInput,
   Title,
 } from "@patternfly/react-core";
-import { EyeIcon, EyeSlashIcon } from "@patternfly/react-icons";
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { useIntl } from "react-intl";
 
+import { defaultWorkspaceServiceAccountResult } from "../access/default-workspace-status";
 import type {
   OpenShellGatewayServiceAccountConnection,
   OpenShellGatewayServiceAccountRecord,
 } from "../application/gateway-types";
-import {
-  type CommandPart,
-  highlightTemplate,
-} from "../gateways/command-highlight";
+import { CommandBlock } from "../gateways/editable-command";
 import commandStyles from "../gateways/gateway-connection-steps.module.css";
 import { messages } from "../messages";
+import { SecretValueField } from "../shared/secret-value-field";
 import {
   buildClientCredentialsScript,
   buildOpenShellServiceAccountScript,
   buildWorkspaceMembershipCommand,
 } from "./service-account-commands";
-
-const noCommandMarkers: readonly string[] = [];
 
 function CopyableValue({ label, value }: { label: string; value?: string }) {
   const intl = useIntl();
@@ -56,11 +44,16 @@ function CopyableValue({ label, value }: { label: string; value?: string }) {
       {value}
     </ClipboardCopy>
   ) : (
-    intl.formatMessage(messages.notAvailable)
+    intl.formatMessage(messages.unknownValue)
   );
 }
 
-function CopyableCommand({
+/**
+ * A setup command in the shared command block, which reports copy success and
+ * failure (WEB-GLIS-29). When the command cannot be built, the warning alert
+ * takes its place and no incomplete command is shown.
+ */
+function SetupCommand({
   copyLabel,
   script,
 }: {
@@ -68,29 +61,6 @@ function CopyableCommand({
   script?: string;
 }) {
   const intl = useIntl();
-  const id = useId();
-  const [copied, setCopied] = useState(false);
-  const [copyFailed, setCopyFailed] = useState(false);
-  const [highlighted, setHighlighted] = useState<{
-    parts: CommandPart[];
-    script: string;
-  }>();
-
-  useEffect(() => {
-    if (!script) {
-      return;
-    }
-    let active = true;
-    void highlightTemplate(script, noCommandMarkers).then((parts) => {
-      if (active) {
-        setHighlighted({ parts, script });
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [script]);
-
   if (!script) {
     return (
       <Alert
@@ -100,73 +70,10 @@ function CopyableCommand({
       />
     );
   }
-
-  const copyScript = async () => {
-    try {
-      await navigator.clipboard.writeText(script);
-      setCopied(true);
-      setCopyFailed(false);
-    } catch {
-      setCopied(false);
-      setCopyFailed(true);
-    }
-  };
-
   return (
-    <Stack hasGutter>
-      <StackItem>
-        <div className={commandStyles.steps}>
-          <CodeBlock
-            actions={
-              <CodeBlockAction>
-                <ClipboardCopyButton
-                  aria-label={copyLabel}
-                  id={`${id}-copy`}
-                  onClick={() => {
-                    void copyScript();
-                  }}
-                  onTooltipHidden={() => {
-                    setCopied(false);
-                  }}
-                  variant="plain"
-                >
-                  {copied
-                    ? intl.formatMessage(messages.copied)
-                    : intl.formatMessage(messages.copy)}
-                </ClipboardCopyButton>
-              </CodeBlockAction>
-            }
-          >
-            {highlighted?.script === script ? (
-              <div className={commandStyles.highlighted}>
-                <pre className="shiki">
-                  <code>
-                    {highlighted.parts.map((part, index) =>
-                      part.kind === "text" ? (
-                        <span className={part.className} key={index}>
-                          {part.value}
-                        </span>
-                      ) : null,
-                    )}
-                  </code>
-                </pre>
-              </div>
-            ) : (
-              <CodeBlockCode id={id}>{script}</CodeBlockCode>
-            )}
-          </CodeBlock>
-        </div>
-      </StackItem>
-      {copyFailed ? (
-        <StackItem>
-          <Alert
-            isInline
-            title={intl.formatMessage(messages.serviceAccountCopyFailed)}
-            variant="danger"
-          />
-        </StackItem>
-      ) : null}
-    </Stack>
+    <div className={commandStyles.steps}>
+      <CommandBlock copyAriaLabel={copyLabel} copyText={script} />
+    </div>
   );
 }
 
@@ -188,11 +95,7 @@ export function ServiceAccountSetupView({
   const intl = useIntl();
   const [isJwtExpanded, setIsJwtExpanded] = useState(false);
   const [isOpenShellExpanded, setIsOpenShellExpanded] = useState(true);
-  const [isSecretVisible, setIsSecretVisible] = useState(false);
-  const [secretCopied, setSecretCopied] = useState(false);
-  const [secretCopyFailed, setSecretCopyFailed] = useState(false);
   const acknowledgementId = useId();
-  const secretId = useId();
   const openShellScript = buildOpenShellServiceAccountScript(
     account.name,
     connection,
@@ -202,19 +105,6 @@ export function ServiceAccountSetupView({
     account.role === "openshell-user"
       ? buildWorkspaceMembershipCommand(account.subject)
       : undefined;
-  const copyClientSecret = async () => {
-    if (!clientSecret) {
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(clientSecret);
-      setSecretCopied(true);
-      setSecretCopyFailed(false);
-    } catch {
-      setSecretCopied(false);
-      setSecretCopyFailed(true);
-    }
-  };
   return (
     <Stack hasGutter>
       <StackItem>
@@ -247,70 +137,7 @@ export function ServiceAccountSetupView({
                 {intl.formatMessage(messages.clientSecret)}
               </DescriptionListTerm>
               <DescriptionListDescription>
-                <Stack hasGutter>
-                  <StackItem>
-                    <InputGroup>
-                      <InputGroupItem isFill>
-                        <TextInput
-                          aria-label={intl.formatMessage(messages.clientSecret)}
-                          id={secretId}
-                          readOnlyVariant="default"
-                          type={isSecretVisible ? "text" : "password"}
-                          value={clientSecret}
-                        />
-                      </InputGroupItem>
-                      <InputGroupItem>
-                        <Button
-                          aria-label={intl.formatMessage(
-                            isSecretVisible
-                              ? messages.hideClientSecret
-                              : messages.showClientSecret,
-                          )}
-                          icon={
-                            isSecretVisible ? (
-                              <EyeSlashIcon aria-hidden />
-                            ) : (
-                              <EyeIcon aria-hidden />
-                            )
-                          }
-                          onClick={() => {
-                            setIsSecretVisible((visible) => !visible);
-                          }}
-                          variant="control"
-                        />
-                      </InputGroupItem>
-                      <InputGroupItem>
-                        <ClipboardCopyButton
-                          aria-label={intl.formatMessage(
-                            messages.copyClientSecret,
-                          )}
-                          id={`${secretId}-copy`}
-                          onClick={() => {
-                            void copyClientSecret();
-                          }}
-                          onTooltipHidden={() => {
-                            setSecretCopied(false);
-                          }}
-                        >
-                          {intl.formatMessage(
-                            secretCopied ? messages.copied : messages.copy,
-                          )}
-                        </ClipboardCopyButton>
-                      </InputGroupItem>
-                    </InputGroup>
-                  </StackItem>
-                  {secretCopyFailed ? (
-                    <StackItem>
-                      <Alert
-                        isInline
-                        title={intl.formatMessage(
-                          messages.serviceAccountCopyFailed,
-                        )}
-                        variant="danger"
-                      />
-                    </StackItem>
-                  ) : null}
-                </Stack>
+                <SecretValueField secret={clientSecret} />
               </DescriptionListDescription>
             </DescriptionListGroup>
           ) : null}
@@ -343,11 +170,10 @@ export function ServiceAccountSetupView({
               {intl.formatMessage(messages.serviceAccountDefaultWorkspaceTitle)}
             </Title>
             <Content component="p">
-              {intl.formatMessage(
-                skippedDefaultWorkspace
-                  ? messages.serviceAccountWithoutDefaultWorkspaceResult
-                  : messages.serviceAccountDefaultWorkspaceResult,
-              )}
+              {defaultWorkspaceServiceAccountResult(intl.formatMessage, {
+                isSkipped: skippedDefaultWorkspace,
+                state: account.defaultWorkspace,
+              })}
             </Content>
           </StackItem>
           <StackItem>
@@ -362,7 +188,7 @@ export function ServiceAccountSetupView({
                   </Content>
                 </StackItem>
                 <StackItem>
-                  <CopyableCommand
+                  <SetupCommand
                     copyLabel={intl.formatMessage(
                       messages.copyWorkspaceGrantCommand,
                     )}
@@ -383,7 +209,7 @@ export function ServiceAccountSetupView({
           toggleText={intl.formatMessage(messages.openShellCliSetup)}
           toggleWrapper="h3"
         >
-          <CopyableCommand
+          <SetupCommand
             copyLabel={intl.formatMessage(
               messages.copyOpenShellServiceAccountCommands,
             )}
@@ -400,7 +226,7 @@ export function ServiceAccountSetupView({
           toggleText={intl.formatMessage(messages.exchangeCredentialsForJwt)}
           toggleWrapper="h3"
         >
-          <CopyableCommand
+          <SetupCommand
             copyLabel={intl.formatMessage(messages.copyJwtExchangeCommands)}
             script={jwtScript}
           />

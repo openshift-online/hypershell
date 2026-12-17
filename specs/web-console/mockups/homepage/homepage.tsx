@@ -38,23 +38,22 @@ import {
   BookOpenIcon,
   BoltIcon,
   ChartLineIcon,
-  CheckCircleIcon,
   CodeIcon,
   CompassIcon,
   CubesIcon,
-  ExclamationCircleIcon,
-  ExclamationTriangleIcon,
   HashtagIcon,
   RocketIcon,
   ServerAltIcon,
   TerminalIcon,
 } from "@patternfly/react-icons";
-import { ChartDonut } from "@patternfly/react-charts/victory";
 
 import { useId, useState } from "react";
 
-import { externalLinkUrls } from "../../../../packages/gateway-management-ui/src/application/external-links";
-import { MockupTemplate } from "../shell/mockup-template";
+const supportSlackChannelUrl =
+  "https://redhat.enterprise.slack.com/archives/C0BR5Q2NNJ0";
+import { chartStatusColor } from "../common/chart-colors";
+import { DashboardDonut } from "../common/dashboard-widget";
+import { HealthStatus, HealthStatusIcon } from "../common/health-status";
 
 export type HomepageState =
   | "announcement"
@@ -67,12 +66,6 @@ export type HomepageState =
 
 type StatusTone = "success" | "warning" | "danger";
 
-const statusIcon = {
-  danger: ExclamationCircleIcon,
-  success: CheckCircleIcon,
-  warning: ExclamationTriangleIcon,
-} satisfies Record<StatusTone, typeof CheckCircleIcon>;
-
 function StatusHeading({
   children,
   tone,
@@ -80,20 +73,15 @@ function StatusHeading({
   children: React.ReactNode;
   tone: StatusTone;
 }) {
-  const StatusIcon = statusIcon[tone];
-
   return (
     <Flex
       alignItems={{ default: "alignItemsCenter" }}
       gap={{ default: "gapSm" }}
     >
       <FlexItem>
-        <Icon status={tone} title={tone}>
-          <StatusIcon aria-hidden />
-        </Icon>
-      </FlexItem>
-      <FlexItem>
-        <CardTitle>{children}</CardTitle>
+        <CardTitle>
+          <HealthStatus appearance={tone} label={children} />
+        </CardTitle>
       </FlexItem>
     </Flex>
   );
@@ -273,14 +261,21 @@ function GatewayHealthCard({ state }: { state: HomepageState }) {
           };
 
   return (
-    <HomepageCard icon={<CubesIcon />} title="Gateway health">
+    <HomepageCard
+      icon={
+        <HealthStatusIcon
+          appearance={state === "partial" ? "unknown" : status.tone}
+        />
+      }
+      title="Gateway health"
+    >
       <Stack hasGutter>
         <StackItem>
           <Alert isInline title={status.title} variant={status.tone} />
         </StackItem>
         {state === "partial" ? (
           <StackItem>
-            <Content>Gateway details could not be loaded.</Content>
+            <Content>Couldn't load gateway details.</Content>
           </StackItem>
         ) : (
           <>
@@ -317,10 +312,7 @@ function GatewayHealthCard({ state }: { state: HomepageState }) {
                           alignItems={{ default: "alignItemsCenter" }}
                           gap={{ default: "gapXs" }}
                         >
-                          <Icon status="warning" title="Degraded">
-                            <ExclamationTriangleIcon aria-hidden />
-                          </Icon>
-                          <span>Degraded</span>
+                          <HealthStatus appearance="warning" label="Degraded" />
                         </Flex>
                       </FlexItem>
                     </Flex>
@@ -344,10 +336,7 @@ function GatewayHealthCard({ state }: { state: HomepageState }) {
                           alignItems={{ default: "alignItemsCenter" }}
                           gap={{ default: "gapXs" }}
                         >
-                          <Icon status="danger" title="Failed">
-                            <ExclamationCircleIcon aria-hidden />
-                          </Icon>
-                          <span>Failed</span>
+                          <HealthStatus appearance="danger" label="Failed" />
                         </Flex>
                       </FlexItem>
                     </Flex>
@@ -392,7 +381,7 @@ function ClusterAvailabilityContent({ state }: { state: HomepageState }) {
     <Stack hasGutter>
       {state === "partial" ? (
         <StackItem>
-          <Content>Cluster availability could not be loaded.</Content>
+          <Content>Couldn't load cluster availability.</Content>
         </StackItem>
       ) : (
         <StackItem>
@@ -419,14 +408,10 @@ function ClusterAvailabilityContent({ state }: { state: HomepageState }) {
                       alignItems={{ default: "alignItemsCenter" }}
                       gap={{ default: "gapXs" }}
                     >
-                      <Icon status={clusterState.tone} title="Unavailable">
-                        {clusterState.tone === "danger" ? (
-                          <ExclamationCircleIcon aria-hidden />
-                        ) : (
-                          <ExclamationTriangleIcon aria-hidden />
-                        )}
-                      </Icon>
-                      <span>Unavailable</span>
+                      <HealthStatus
+                        appearance={clusterState.tone}
+                        label="Unavailable"
+                      />
                     </Flex>
                   </FlexItem>
                 </Flex>
@@ -440,12 +425,8 @@ function ClusterAvailabilityContent({ state }: { state: HomepageState }) {
   );
 }
 
-type StatusDatum = {
-  color: string;
-  label: string;
-  value: number;
-};
-
+// Keeps the PatternFly dark-mode chart text treatment of the production
+// homepage donuts (WEB-HOME-07).
 const statusDonutTextStyle = {
   "--pf-v6-chart-donut--label--subtitle--Fill":
     "var(--pf-t--global--text--color--subtle)",
@@ -455,52 +436,45 @@ const statusDonutTextStyle = {
     "var(--pf-t--global--text--color--regular)",
 } as React.CSSProperties;
 
-function StatusDonut({
-  ariaTitle,
-  data,
-  subTitle,
-  title,
-}: {
-  ariaTitle: string;
-  data: readonly StatusDatum[];
-  subTitle: string;
-  title: string;
-}) {
-  return (
-    <div style={statusDonutTextStyle}>
-      <ChartDonut
-        ariaDesc={`${ariaTitle} by status`}
-        ariaTitle={ariaTitle}
-        colorScale={data.map((status) => status.color)}
-        data={data.map((status) => ({ x: status.label, y: status.value }))}
-        height={120}
-        labels={({ datum }) => `${datum.x}: ${datum.y}`}
-        legendData={data.map((status) => ({
-          name: `${status.label}: ${status.value}`,
-        }))}
-        legendOrientation="vertical"
-        legendPosition="right"
-        padding={{ bottom: 8, left: 8, right: 100, top: 8 }}
-        subTitle={subTitle}
-        subTitlePosition="bottom"
-        title={title}
-        width={300}
-      />
-    </div>
-  );
-}
-
 function PlatformOverviewCard({ state }: { state: HomepageState }) {
   const gatewayStatuses = [
-    { label: "Healthy", value: 35, color: "#63993d" },
-    { label: "Provisioning", value: 5, color: "#0066cc" },
-    { label: "Failed", value: 2, color: "#c9190b" },
+    {
+      label: "Healthy",
+      value: 35,
+      color: chartStatusColor("success"),
+    },
+    {
+      label: "Provisioning",
+      value: 5,
+      color: chartStatusColor("pending"),
+    },
+    {
+      label: "Failed",
+      value: 2,
+      color: chartStatusColor("danger"),
+    },
   ];
   const sandboxStatuses = [
-    { label: "Active", value: 112, color: "#63993d" },
-    { label: "Expiring", value: 9, color: "#f0ab00" },
-    { label: "Idle", value: 5, color: "#0066cc" },
-    { label: "Orphaned", value: 2, color: "#c9190b" },
+    {
+      label: "Active",
+      value: 112,
+      color: chartStatusColor("success"),
+    },
+    {
+      label: "Expiring soon",
+      value: 9,
+      color: chartStatusColor("warning"),
+    },
+    {
+      label: "Idle",
+      value: 5,
+      color: chartStatusColor("pending"),
+    },
+    {
+      label: "Orphaned",
+      value: 2,
+      color: chartStatusColor("danger"),
+    },
   ];
 
   return (
@@ -529,23 +503,29 @@ function PlatformOverviewCard({ state }: { state: HomepageState }) {
                   Gateways
                 </Title>
               </StackItem>
-              <StatusDonut
-                ariaTitle="Gateways"
-                data={gatewayStatuses}
-                subTitle="gateways"
-                title="42"
-              />
+              <div style={statusDonutTextStyle}>
+                <DashboardDonut
+                  ariaDesc="Gateway count by status"
+                  ariaTitle="Gateways"
+                  label="gateways"
+                  segments={gatewayStatuses}
+                  value="42"
+                />
+              </div>
               <StackItem className="pf-v6-u-mt-md">
                 <Title headingLevel="h3" size="md">
                   Active sandboxes
                 </Title>
               </StackItem>
-              <StatusDonut
-                ariaTitle="Active sandboxes"
-                data={sandboxStatuses}
-                subTitle="sandboxes"
-                title="128"
-              />
+              <div style={statusDonutTextStyle}>
+                <DashboardDonut
+                  ariaDesc="Active sandbox count by status"
+                  ariaTitle="Active sandboxes"
+                  label="sandboxes"
+                  segments={sandboxStatuses}
+                  value="128"
+                />
+              </div>
             </>
           )}
         </StackItem>
@@ -673,13 +653,13 @@ function SlackCard() {
             </Title>
             <Content>
               Onboarding, access to a gateway, questions, or something broken.
-              We answer in the channel.
+              The HyperShell team answers in the channel.
             </Content>
           </FlexItem>
           <FlexItem>
             <Button
               component="a"
-              href={externalLinkUrls.supportSlackChannel}
+              href={supportSlackChannelUrl}
               target="_blank"
               variant="primary"
             >
@@ -700,6 +680,20 @@ export function HomepagePageSurface({
   return (
     <>
       <PageSection
+        data-page-region="header"
+        hasBodyWrapper={false}
+        variant="default"
+      >
+        <Title headingLevel="h1" size="2xl">
+          HyperShell homepage
+        </Title>
+        <Content>
+          Gateway health, quick gateway creation, dashboards, support, and
+          learning resources.
+        </Content>
+      </PageSection>
+      <PageSection
+        data-page-region="body"
         hasBodyWrapper={false}
         isFilled
         style={{
@@ -715,7 +709,7 @@ export function HomepagePageSurface({
             variant="info"
           >
             HyperShell will be unavailable on Oct 24 from 02:00 to 03:00 CT
-            while we upgrade the platform.
+            during a platform upgrade.
           </Alert>
         ) : null}
         <Grid hasGutter>
@@ -749,22 +743,5 @@ export function HomepagePageSurface({
         </Grid>
       </PageSection>
     </>
-  );
-}
-
-export function HomepageMockup({
-  state = "loaded",
-}: {
-  state?: HomepageState;
-}) {
-  return (
-    <MockupTemplate
-      contentVariant="secondary"
-      description="A friendly starting point for your HyperShell work."
-      showBreadcrumbs={false}
-      title="Welcome to HyperShell"
-    >
-      <HomepagePageSurface state={state} />
-    </MockupTemplate>
   );
 }

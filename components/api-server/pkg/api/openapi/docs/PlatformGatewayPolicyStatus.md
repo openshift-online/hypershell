@@ -5,7 +5,6 @@
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **Validation** | Pointer to [**PlatformGatewayPolicyValidation**](PlatformGatewayPolicyValidation.md) |  | [optional]
-**Gateways** | Pointer to [**[]PlatformGatewayPolicyGatewayStatus**](PlatformGatewayPolicyGatewayStatus.md) |  | [optional]
 **Rollout** | Pointer to [**PlatformGatewayPolicyStatusRollout**](PlatformGatewayPolicyStatusRollout.md) |  | [optional]
 **FindingsLast24h** | Pointer to [**PolicyFindingCounts**](PolicyFindingCounts.md) |  | [optional]
 
@@ -52,31 +51,6 @@ SetValidation sets Validation field to given value.
 `func (o *PlatformGatewayPolicyStatus) HasValidation() bool`
 
 HasValidation returns a boolean if a field has been set.
-
-### GetGateways
-
-`func (o *PlatformGatewayPolicyStatus) GetGateways() []PlatformGatewayPolicyGatewayStatus`
-
-GetGateways returns the Gateways field if non-nil, zero value otherwise.
-
-### GetGatewaysOk
-
-`func (o *PlatformGatewayPolicyStatus) GetGatewaysOk() (*[]PlatformGatewayPolicyGatewayStatus, bool)`
-
-GetGatewaysOk returns a tuple with the Gateways field if it's non-nil, zero value otherwise
-and a boolean to check if the value has been set.
-
-### SetGateways
-
-`func (o *PlatformGatewayPolicyStatus) SetGateways(v []PlatformGatewayPolicyGatewayStatus)`
-
-SetGateways sets Gateways field to given value.
-
-### HasGateways
-
-`func (o *PlatformGatewayPolicyStatus) HasGateways() bool`
-
-HasGateways returns a boolean if a field has been set.
 
 ### GetRollout
 

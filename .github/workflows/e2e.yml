@@ -40,8 +40,9 @@ name: E2E
 # merge_group never fires here. They are not a guarantee of native-queue support
 # -- the concurrency groups no longer carry a merge_group key, so enabling native
 # merge queue would need those guards revisited, not merely left in place. The
-# Kind job runs the Go E2ESuite (make e2e -> go test TestE2E) alongside the
-# Playwright console suite (tests/e2e/e2e-console.sh) and then the trace
+# Kind job first runs the realm-changing Kind integration tests (make
+# kind-realm-it), then the Go E2ESuite (make e2e -> go test TestE2E) alongside
+# the Playwright console suite (tests/e2e/e2e-console.sh) and then the trace
 # verification on every event that does reach it. The OpenShift job runs only the
 # Go E2ESuite: its GitHub-brokered login cannot be completed by a headless
 # browser.
@@ -78,6 +79,7 @@ jobs:
       contents: read
     outputs:
       should_run: ${{ steps.plan.outputs.should_run }}
+      openshell_upgrade: ${{ steps.openshell-version.outputs.changed }}
       api_server_image: ${{ steps.plan.outputs.api_server_image }}
       control_plane_image: ${{ steps.plan.outputs.control_plane_image }}
       web_console_image: ${{ steps.plan.outputs.web_console_image }}
@@ -94,6 +96,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+
+      - name: Detect OpenShell version change
+        id: openshell-version
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          bash scripts/ci/detect-openshell-upgrade.sh "${BASE_SHA}" HEAD >> "${GITHUB_OUTPUT}"
 
       # Only components whose path-filtered pipelines actually run may use the
       # event's commit-tagged image and wait for the corresponding check.
@@ -172,6 +182,7 @@ jobs:
           DETECT_API_SERVER: ${{ inputs.api_server }}
           DETECT_CONTROL_PLANE: ${{ inputs.control_plane }}
           DETECT_E2E: ${{ inputs.e2e }}
+          OPENSHELL_UPGRADE: ${{ steps.openshell-version.outputs.changed }}
           KONFLUX_API_SERVER: ${{ steps.detect-konflux.outputs.api_server }}
           KONFLUX_CONTROL_PLANE: ${{ steps.detect-konflux.outputs.control_plane }}
           KONFLUX_WEB_CONSOLE: ${{ steps.detect-konflux.outputs.web_console }}
@@ -279,7 +290,8 @@ jobs:
           # merge_group.base_sha, so a docs PR batched with a component change
           # still runs.
           detect_e2e_relevant=false
-          if [[ "${DETECT_API_SERVER:-false}" == "true" || \
+          if [[ "${OPENSHELL_UPGRADE:-false}" == "true" || \
+                "${DETECT_API_SERVER:-false}" == "true" || \
                 "${DETECT_CONTROL_PLANE:-false}" == "true" || \
                 "${DETECT_E2E:-false}" == "true" || \
                 "${KONFLUX_API_SERVER:-false}" == "true" || \
@@ -303,6 +315,11 @@ jobs:
               api_konflux="${KONFLUX_API_SERVER}"
               cp_konflux="${KONFLUX_CONTROL_PLANE}"
               wc_konflux="${KONFLUX_WEB_CONSOLE}"
+
+              if [[ "${OPENSHELL_UPGRADE:-false}" == "true" && "${cp_konflux}" != "true" ]]; then
+                echo "OpenShell version changed but no PR controller image will be built" >&2
+                exit 1
+              fi
 
               if [[ "${detect_e2e_relevant}" != "true" ]]; then
                 echo "No e2e-relevant components changed"
@@ -810,6 +827,31 @@ jobs:
           SEED_STRICT: "true"
         run: make kind-seed
 
+      # The long-mode Go suite shortens the controller's namespace-GC timing
+      # (and directory refresh) for its P2.3 orphan-reaper check. Applying it
+      # in the suite restarts the controller while the console browser suite is
+      # already running, so for a few seconds the directory is unavailable and
+      # then empty. Apply the same values here, before the suites start; the Go
+      # suite then finds them set and leaves the controller alone (defaults in
+      # tests/e2e/suite.go and tests/e2e/driver/kind_infra.go).
+      - name: Configure controller timing for the e2e suites
+        run: |
+          kube=(kubectl --context "kind-${KIND_CLUSTER_NAME:-hypershell-dev}" -n hypershell-system)
+          "${kube[@]}" set env deployment/hypershell-controller -c controller \
+            GATEWAY_NAMESPACE_GC_INTERVAL=30s \
+            GATEWAY_NAMESPACE_GC_GRACE_PERIOD=30s \
+            GATEWAY_DIRECTORY_REFRESH_INTERVAL=15s
+          "${kube[@]}" rollout status deployment/hypershell-controller --timeout=300s
+
+      # Kind integration tests that change the platform's Keycloak realm (an
+      # identity provider, clients and their service-account users) run here,
+      # to completion, before run-parallel.sh starts the console suite: a realm
+      # change during that suite can hide a user from the directory pickers
+      # (E2E-CORE-25.20). A failure fails the job. `make e2e` no longer runs
+      # them, so they cannot overlap the console suite.
+      - name: Run Kind realm integration tests
+        run: make kind-realm-it
+
       # Browser toolchain for the trace verification and the console suite. It is
       # installed before the e2e suites so the console browser suite can run
       # alongside the Go suite below instead of after it (the installs are
@@ -890,6 +932,9 @@ jobs:
           # command it echoes: about 70 of them in the bash suite, ~70s of idle.
           E2E_PAUSE: "0"
           E2E_CONSOLE_ARTIFACT_DIR: ${{ github.workspace }}/e2e-console-artifacts
+          # Join the failed browser tests' videos into one reel with a title
+          # card per failure (console-reel.webm in the console artifacts).
+          E2E_VIDEO_REEL: failed
           # Force plain, non-graphical output from the openshell CLI. Off a TTY
           # its miette-style renderer wraps long diagnostics with a box-drawing
           # gutter (│) at an assumed 80-col width, which garbles captured logs.
@@ -922,6 +967,8 @@ jobs:
 
       - name: Verify end-to-end traces reach Jaeger
         if: github.event_name != 'merge_group'
+        env:
+          E2E_VIDEO_REEL: failed
         run: pnpm --filter @openshift-online/hypershell-web-console test:e2e:tracing:live
 
       # TestE2E collects on its own failure. A later console/tracing failure
@@ -1073,7 +1120,7 @@ jobs:
         )
       )
     runs-on: ubuntu-24.04
-    timeout-minutes: 70
+    timeout-minutes: 130
     permissions:
       contents: read
       pull-requests: write
@@ -1095,11 +1142,15 @@ jobs:
       KUBECONFIG: ${{ github.workspace }}/.kube/config
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      UPGRADE_TEST_PR_ENV: ${{ github.event.pull_request.number }}
+      UPGRADE_TEST_DIR: ${{ github.workspace }}/upgrade-test
+      UPGRADE_TEST_BASE_REF: ${{ github.event.pull_request.base.sha }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Set up Go
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
@@ -1185,7 +1236,7 @@ jobs:
       # Setup can fail before TestE2E constructs E2ESuite. Keep that rare path
       # on the same test-owned collector as suite and promotion failures.
       - name: Collect diagnostics after early suite failure
-        if: steps.e2e-suite.outcome == 'failure' && hashFiles('e2e-diagnostics/**') == ''
+        if: failure() && steps.e2e-suite.outcome == 'failure' && hashFiles('e2e-diagnostics/**') == ''
         env:
           E2E_COLLECT_DIAGNOSTICS: "1"
           E2E_INFRA_DRIVER: openshift
@@ -1193,7 +1244,7 @@ jobs:
         run: go -C tests/e2e test . -run '^TestFailureDiagnostics$' -count=1 -v -timeout 2m
 
       - name: Upload diagnostics
-        if: steps.e2e-suite.outcome == 'failure'
+        if: failure() && steps.e2e-suite.outcome == 'failure'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: >-
@@ -1206,8 +1257,179 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+      # Run in this job so the per-PR lock remains held between E2E and the
+      # upgrade and the existing final teardown covers both test suites.
+      - name: Verify upgrade image inputs
+        if: needs.plan-images.outputs.openshell_upgrade == 'true'
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # CI deploys PR-head images while HEAD is GitHub's merge result. Do
+          # not claim an upgrade of that result when controller inputs differ.
+          if ! git diff --quiet "${PR_HEAD_SHA}" HEAD -- \
+            components/api-server components/control-plane components/api-server/go.mod components/api-server/go.sum \
+            components/api-server/cmd components/api-server/pkg components/api-server/plugins \
+            components/api-server/openapi components/api-server/proto \
+            components/cli/go.mod components/cli/go.sum components/cli/pkg/kustomize \
+            charts/openshell OPENSHELL_VERSION Dockerfile; then
+            echo "::error::PR-head image inputs differ from the merge result; rebase the PR before the upgrade test"
+            exit 1
+          fi
+
+      - name: Preflight OpenShell upgrade
+        if: needs.plan-images.outputs.openshell_upgrade == 'true'
+        run: scripts/openshell-upgrade-test/run.sh doctor
+
+      - name: Prepare OpenShell upgrade stacks
+        id: upgrade-build
+        if: needs.plan-images.outputs.openshell_upgrade == 'true'
+        run: scripts/openshell-upgrade-test/run.sh build --new-ref HEAD --base-ref "${UPGRADE_TEST_BASE_REF}"
+
+      - name: Test OpenShell upgrade
+        if: needs.plan-images.outputs.openshell_upgrade == 'true'
+        run: scripts/openshell-upgrade-test/run.sh all
+
+      - name: Render OpenShell upgrade report
+        if: always() && steps.upgrade-build.outcome != 'skipped'
+        run: |
+          scripts/openshell-upgrade-test/run.sh report > /dev/null || true
+          if [[ -f "${UPGRADE_TEST_DIR}/report.md" ]]; then
+            cat "${UPGRADE_TEST_DIR}/report.md" >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+      - name: Upload OpenShell upgrade report
+        if: always() && steps.upgrade-build.outcome != 'skipped'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: openshell-upgrade-test-${{ github.event.pull_request.number }}
+          path: |
+            upgrade-test/report.html
+            upgrade-test/report.md
+            upgrade-test/comment.md
+            upgrade-test/results.tsv
+            upgrade-test/probe.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Clean up OpenShell upgrade fixtures
+        if: always() && steps.upgrade-build.outcome == 'success'
+        run: scripts/openshell-upgrade-test/run.sh cleanup
+
       # Skip ONLY when the environment is retained. Runs on success, failure,
       # and cancel so an unretained namespace is not left behind.
       - name: Destroy unretained environment
         if: always()
         run: bash scripts/ci/teardown-unretained-pr-env.sh
+
+  # Live OpenShell upgrade test (skills/tooling/test-openshell-upgrade/SKILL.md).
+  # Opt-in: the PR must be retained (/pr-extend) and carry the
+  # pr-environment/upgrade-test label when the commit is pushed. It runs after
+  # the OpenShift e2e job, so the two never share the environment. It rolls the
+  # environment back to main's images, creates gateways and sandboxes there,
+  # upgrades them to this PR's images, and restores the PR's Deployments at the
+  # end. Humans have no rights in PR namespaces, so this job is how the skill
+  # reaches them.
+  upgrade-openshift:
+    name: OpenShell upgrade (opt-in)
+    needs: [plan-images, deploy, e2e-openshift]
+    if: >-
+      always() &&
+      needs.deploy.result == 'success' &&
+      needs.plan-images.outputs.openshell_upgrade != 'true' &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.event.pull_request.labels.*.name, 'pr-environment/pr-extended') &&
+      contains(github.event.pull_request.labels.*.name, 'pr-environment/upgrade-test')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+      pull-requests: write
+    # Same group as deploy and e2e-openshift: a new commit's deploy cancels this
+    # run, and the restore step below still runs.
+    concurrency:
+      group: pr-env-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      KUBECONFIG: ${{ github.workspace }}/.kube/config
+      UPGRADE_TEST_PR_ENV: ${{ github.event.pull_request.number }}
+      UPGRADE_TEST_DIR: ${{ github.workspace }}/upgrade-test
+      UPGRADE_TEST_BASE_REF: origin/main
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Resolve OpenShift namespace
+        run: bash scripts/ci/resolve-openshift-namespace.sh
+
+      - name: Install oc
+        run: |
+          mkdir -p "$(dirname "${KUBECONFIG}")"
+          curl -LsS https://mirror.openshift.com/pub/openshift-v4/clients/ocp/stable/openshift-client-linux.tar.gz \
+            | sudo tar -xz -C /usr/local/bin oc kubectl
+          oc version --client
+
+      - name: Log in to the target cluster
+        uses: ./.github/actions/openshift-cluster-login
+        with:
+          role-arn: ${{ env.PR_ENV_AWS_ROLE_ARN }}
+
+      - name: Check that the environment is up
+        run: bash scripts/ci/pr-env-is-up.sh
+
+      - name: Preflight
+        run: scripts/openshell-upgrade-test/run.sh doctor
+
+      - name: Prepare both stacks
+        run: scripts/openshell-upgrade-test/run.sh build --new-ref HEAD --base-ref "${UPGRADE_TEST_BASE_REF}"
+
+      - name: Run the upgrade test
+        run: scripts/openshell-upgrade-test/run.sh all
+
+      # `all` renders the reports on success; render again so a run that
+      # stopped early still gets a comment saying how far it came.
+      - name: Render the reports
+        if: always()
+        run: scripts/openshell-upgrade-test/run.sh report > /dev/null || true
+
+      - name: Publish the report in the job summary
+        if: always()
+        run: |
+          if [[ -f "${UPGRADE_TEST_DIR}/report.md" ]]; then
+            cat "${UPGRADE_TEST_DIR}/report.md" >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+      # A comment on the PR with the summary, and report.html as an artifact on
+      # a closed issue linked to the PR. Both are updated in place on each run.
+      - name: Publish the report on the pull request
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: scripts/openshell-upgrade-test/publish.sh "${PR_NUMBER}"
+
+      # The reports and the probe log only: snapshots and gateway configs stay
+      # on the runner, so nothing environment-specific lands in a public artifact.
+      - name: Upload the reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: openshell-upgrade-test-${{ github.event.pull_request.number }}
+          path: |
+            upgrade-test/report.html
+            upgrade-test/report.md
+            upgrade-test/comment.md
+            upgrade-test/results.tsv
+            upgrade-test/probe.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Restore the environment
+        if: always()
+        run: scripts/openshell-upgrade-test/run.sh cleanup

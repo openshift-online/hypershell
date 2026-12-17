@@ -22,6 +22,16 @@ export default [
     route(routes.gatewayNew, "./routes/gateway-new.tsx"),
     route(routes.gatewayDetail, "./routes/gateway.tsx"),
     route(routes.metrics, "./routes/metrics.tsx"),
+    route(
+      routes.platformServiceAccounts,
+      "./routes/platform-service-accounts.tsx",
+    ),
+    route(
+      routes.platformServiceAccountDetail,
+      "./routes/platform-service-account.tsx",
+    ),
+    route(routes.repositories, "./routes/repositories.tsx"),
+    route(routes.repositoryDetail, "./routes/repository.tsx"),
     // Public docs routes (WEB-UDOC-01). Each is its own lazily loaded route
     // module, so docs code adds nothing to other route bundles.
     route(routes.docs, "./routes/docs.tsx"),

@@ -1,49 +1,53 @@
-# HyperShell agent rules
+# HyperShell
 
-## Mandatory web-console completion gate
+Distributed API gateway fleet management platform that orchestrates gateway
+deployments across multiple Kubernetes clusters and cloud providers. Built with
+Go (API server, control plane). PostgreSQL is the source of truth; the control
+plane reconciles via gRPC watch streams.
 
-For every new or materially changed production page with an approved mockup,
-read and execute `skills/build/ui-build-gate/SKILL.md`. Do not report or hand
-off the page until the gate returns a completion state. In image-capable runs,
-treat pending stories, fixtures, captures, inspection, or mismatches as
-implementation work.
+This file holds only the rules every change must follow, then an index. Read the
+indexed document whose trigger matches your task before you start it.
 
-If the current agent runtime cannot inspect images, follow the gate's
-`Complete without visual review` path: skip screenshot capture and comparison,
-record the capability reason, and continue all non-parity checks.
+## Rules for every change
 
-When a build or reconcile task changes UI and no corresponding mockup exists,
-warn the user and continue. Do not create a mockup unless the task includes
-mockup or spec work. Skip `ui-build-gate` and all mockup-to-production parity
-checks. Continue running all non-parity checks required by the task.
+- **Hooks first**: run `make hooks-install` from the repository root before
+  making changes. The pre-commit and pre-push hooks run the repository policy
+  checks; `make check` runs the same checks by hand.
+- **Browser code**: before changing the web console, a `packages/*-ui` package,
+  Storybook stories or a mockup, read and follow
+  [docs/agents/web-ui.md](docs/agents/web-ui.md). Its change flow is mandatory.
+- **Errors**: return explicit `fmt.Errorf` with context; no `panic()` in
+  production. Every error path propagates or is collected; partial failures
+  are never silently swallowed.
+- **Reconcile**: use update-or-create patterns, not
+  create-and-ignore-`AlreadyExists`.
+- **PostgreSQL** in the API server's database holds all resource state.
+- **Containers** run with a restricted SecurityContext: `runAsNonRoot`, drop
+  `ALL` capabilities.
+- **Image references** match across the stack: after changing an image name or
+  tag, grep all overlays and manifests.
+- **Components** are registered in CI: use `/maintain-ci` when adding,
+  renaming, moving or removing one.
+- **Deployed environments** (int, stage, prod) are configured in a separate,
+  private deployment repository. This repository holds the product and the
+  generic deploy bases under `deploy/`. When a task targets a running
+  environment (its settings, versions, secrets or clusters), say so and ask
+  for the deployment repository.
+- **Contracts**: verify a contract or reference before building on it.
+- **Configuration** is separate from code: a config change needs no code change.
+- **Commits** are conventional commits, squashed on merge to `main`.
+- **ASCII hyphens** (`-`) in all text files; the pre-commit hook rejects the em
+  dash (U+2014).
 
-## Spec-to-mockup requirement
+## Index
 
-When a feature spec describes a new or materially changed visual web-console
-page and includes an approved screenshot or visual reference:
-
-1. Create or update the corresponding repository mockup under
-   `specs/web-console/mockups/`.
-2. Treat the mockup as part of the spec deliverable, not optional later
-   implementation work.
-3. Add or update the mockup Storybook story and required styles.
-4. Run `check_mockup_patternfly.py` for every changed mockup TSX/CSS file.
-5. Reference the mockup story and source visual reference in the feature spec.
-6. Do not finalize the spec until the mockup exists and the mockup checks pass.
-
-When the condition above applies, the deliverable requires both artifacts:
-
-- the written feature spec
-- the repository mockup and Storybook design-review story
-
-## Repository conventions
-
-Read `CLAUDE.md` before implementation and follow its repository commands and
-critical conventions.
-
-## Forbidden browser DOM injection
-
-Never use React's raw-HTML prop, DOM HTML properties or methods, or equivalent
-HTML-injection helpers in browser source, Storybook stories, or mockups. Render
-React elements or use an approved parser that returns React elements. Run
-`make check-forbidden-dom-injection` before handing off browser UI changes.
+| When you need | Read |
+|---------------|------|
+| Where code lives: layout, key files, domain model | [docs/agents/repository-map.md](docs/agents/repository-map.md) |
+| How to build, test, regenerate generated code, lint or run locally | [docs/agents/commands.md](docs/agents/commands.md) |
+| The SDLC lifecycle, `/reconcile`, e2e environments, which skill to use | [docs/agents/workflow.md](docs/agents/workflow.md) |
+| Browser UI rules, flows and checks | [docs/agents/web-ui.md](docs/agents/web-ui.md) |
+| Control-plane code | [specs/standards/control-plane/conventions.spec.md](specs/standards/control-plane/conventions.spec.md) |
+| Security-sensitive code | [specs/standards/security/security.spec.md](specs/standards/security/security.spec.md) |
+| API server code | [components/api-server/AGENTS.md](components/api-server/AGENTS.md) |
+| Desired behaviour of the system | [specs/](specs/) ([platform](specs/platform/), [standards](specs/standards/)) |

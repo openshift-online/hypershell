@@ -612,7 +612,7 @@ func TestEnsureCIFederation_TighterClaimsIncluded(t *testing.T) {
 		RepositoryOwner: "acme",
 		Environment:     "production",
 		Ref:             "refs/heads/main",
-		RefProtected:    true,
+		RefProtected:    boolPtr(true),
 	}
 	if err := client.EnsureCIFederation(t.Context(), spec); err != nil {
 		t.Fatalf("EnsureCIFederation: %v", err)
@@ -790,7 +790,7 @@ func TestEnsureCIFederation_GitLabRefProtectedIncluded(t *testing.T) {
 
 	spec := githubSpec()
 	spec.Forge = "gitlab"
-	spec.Subject = CISubjectPredicate{ProjectPath: "acme/app", RefProtected: true}
+	spec.Subject = CISubjectPredicate{ProjectPath: "acme/app", RefProtected: boolPtr(true)}
 	if err := client.EnsureCIFederation(t.Context(), spec); err != nil {
 		t.Fatalf("EnsureCIFederation: %v", err)
 	}
@@ -1018,4 +1018,75 @@ func assertClaim(t *testing.T, claims []map[string]string, key, value string) {
 		}
 	}
 	t.Errorf("claim %q not present in %v", key, claims)
+}
+
+// A github workflow_ref compiles to the job_workflow_ref claim, and an unset
+// workflow_ref adds no claim.
+// Verifies: PLAT-DATA-25.04
+func TestSubjectClaimsWorkflowRef(t *testing.T) {
+	ref := "acme/app/.github/workflows/ci.yml@refs/heads/main"
+	claims := subjectClaims("github", CISubjectPredicate{Repository: "acme/app", WorkflowRef: ref})
+	found := false
+	for _, c := range claims {
+		if c["key"] == "job_workflow_ref" {
+			found = c["value"] == ref
+		}
+	}
+	if !found {
+		t.Fatalf("github claims %v lack job_workflow_ref %q", claims, ref)
+	}
+	for _, c := range subjectClaims("github", CISubjectPredicate{Repository: "acme/app"}) {
+		if c["key"] == "job_workflow_ref" {
+			t.Fatalf("unset workflow_ref added a claim: %v", c)
+		}
+	}
+	for _, c := range subjectClaims("gitlab", CISubjectPredicate{ProjectPath: "acme/app", WorkflowRef: ref}) {
+		if c["key"] == "job_workflow_ref" {
+			t.Fatalf("gitlab predicate emitted job_workflow_ref: %v", c)
+		}
+	}
+}
+
+func boolPtr(v bool) *bool { return &v }
+
+// refProtectedClaims returns the values of every ref_protected claim.
+func refProtectedClaims(claims []map[string]string) []string {
+	var out []string
+	for _, c := range claims {
+		if c["key"] == "ref_protected" {
+			out = append(out, c["value"])
+		}
+	}
+	return out
+}
+
+// An explicit ref_protected: false compiles to a ref_protected "false" claim,
+// so the trust does not accept a token from a protected ref; true compiles to
+// "true"; and an unset value adds no claim. This is the same rule as the API
+// server matcher, for github and gitlab.
+// Verifies: PLAT-DATA-25
+func TestSubjectClaimsRefProtectedBothDirections(t *testing.T) {
+	for _, tc := range []struct {
+		forge string
+		base  CISubjectPredicate
+	}{
+		{"github", CISubjectPredicate{Repository: "acme/app"}},
+		{"gitlab", CISubjectPredicate{ProjectPath: "acme/app"}},
+	} {
+		for _, want := range []struct {
+			v      *bool
+			claims []string
+		}{
+			{boolPtr(false), []string{"false"}},
+			{boolPtr(true), []string{"true"}},
+			{nil, nil},
+		} {
+			s := tc.base
+			s.RefProtected = want.v
+			got := refProtectedClaims(subjectClaims(tc.forge, s))
+			if fmt.Sprint(got) != fmt.Sprint(want.claims) {
+				t.Errorf("%s ref_protected=%v: claims %v, want %v", tc.forge, want.v, got, want.claims)
+			}
+		}
+	}
 }

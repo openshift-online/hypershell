@@ -33,6 +33,11 @@ set -euo pipefail
 export LC_ALL="${LC_ALL:-C.UTF-8}"
 
 : "${ISSUE_URL:?ISSUE_URL must be set}"
+# Hosted dispatch renews the role token in a file (SDLC-HOST-07).
+if [ -n "${FULLSEND_GH_TOKEN_FILE:-}" ] && [ -s "${FULLSEND_GH_TOKEN_FILE}" ]; then
+  GH_TOKEN="$(cat "${FULLSEND_GH_TOKEN_FILE}")"
+  export GH_TOKEN
+fi
 : "${GH_TOKEN:?GH_TOKEN must be set}"
 
 MARKER="<!-- fullsend:update-openshell-agent -->"

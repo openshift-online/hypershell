@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,6 +21,7 @@ import (
 type recordedRequest struct {
 	method string
 	path   string
+	query  string
 	body   string
 }
 
@@ -33,7 +36,7 @@ func policyServer(t *testing.T, responses map[string]func(w http.ResponseWriter)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		mu.Lock()
-		requests = append(requests, recordedRequest{method: r.Method, path: r.URL.Path, body: string(body)})
+		requests = append(requests, recordedRequest{method: r.Method, path: r.URL.Path, query: r.URL.RawQuery, body: string(body)})
 		mu.Unlock()
 		respond, ok := responses[r.Method+" "+r.URL.Path]
 		if !ok {
@@ -84,20 +87,17 @@ const policyWithStatus = `{
   "enforcement_mode": "audit",
   "effective_mode": "audit",
   "status": {
-    "gateways": [
-      {"gateway_id": "g1", "condition": "Applied", "would_reject_24h": 7},
-      {"gateway_id": "g2", "condition": "Pending", "would_reject_24h": 0}
-    ],
-    "rollout": {"applied": 1, "pending": 1, "unsupported": 0},
+    "rollout": {"total": 2, "applied": 1, "pending": 1, "unsupported": 0},
     "findings_last_24h": {"would_reject": 7, "would_add_defaults": 3}
   }
 }`
 
 // hsctl get platform-gateway-policy (the spec's hyphenated name is an alias of
 // the camelCase command, like the sibling extension commands) calls the
-// extension get-by-id path and renders the read-only status: per-gateway
-// rollout condition and the 24-hour finding counts. list calls the extension
-// collection path.
+// extension get-by-id path and renders the read-only status: the rollout
+// counts, including total, and the 24-hour finding counts. Per-gateway rows
+// are not part of the policy; they are a paginated sub-collection, so get
+// makes exactly one request and renders no per-gateway rows.
 // Verifies: CLI-EXT-06.01
 func TestPlatformGatewayPolicyGetRendersStatus(t *testing.T) {
 	requests, mu := policyServer(t, map[string]func(http.ResponseWriter){
@@ -112,12 +112,9 @@ func TestPlatformGatewayPolicyGetRendersStatus(t *testing.T) {
 	}
 	var got struct {
 		Status struct {
-			Gateways []struct {
-				GatewayID      string `json:"gateway_id"`
-				Condition      string `json:"condition"`
-				WouldReject24h int    `json:"would_reject_24h"`
-			} `json:"gateways"`
-			Rollout struct {
+			Gateways json.RawMessage `json:"gateways"`
+			Rollout  struct {
+				Total   int `json:"total"`
 				Applied int `json:"applied"`
 				Pending int `json:"pending"`
 			} `json:"rollout"`
@@ -130,10 +127,10 @@ func TestPlatformGatewayPolicyGetRendersStatus(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatalf("get output is not the policy JSON: %v\n%s", err, out)
 	}
-	if len(got.Status.Gateways) != 2 || got.Status.Gateways[0].Condition != "Applied" || got.Status.Gateways[0].WouldReject24h != 7 {
-		t.Errorf("per-gateway rollout status missing from output: %+v", got.Status.Gateways)
+	if got.Status.Gateways != nil {
+		t.Errorf("get rendered per-gateway rows %s, want only rollout counts", got.Status.Gateways)
 	}
-	if got.Status.Rollout.Applied != 1 || got.Status.Rollout.Pending != 1 {
+	if got.Status.Rollout.Total != 2 || got.Status.Rollout.Applied != 1 || got.Status.Rollout.Pending != 1 {
 		t.Errorf("rollout counts missing from output: %+v", got.Status.Rollout)
 	}
 	if got.Status.Findings.WouldReject != 7 || got.Status.Findings.WouldAddDefaults != 3 {
@@ -175,6 +172,86 @@ func TestPlatformPolicyReadCommandsCallTheirPaths(t *testing.T) {
 			}
 		})
 	}
+}
+
+// hsctl list platformGatewayPolicyGateways requests exactly the page the user
+// asked for from the policy's gateways sub-collection and prints its rows. The
+// flags pass through unchanged: an out-of-range --size is not rejected or
+// clamped by the CLI, so the API 400 naming size reaches the user.
+// Verifies: CLI-EXT-06.03
+func TestPlatformGatewayPolicyGatewaysListsOnePage(t *testing.T) {
+	const path = "/api/hypershell/ext/platform_gateway_policies/p1/gateways"
+	var items []string
+	for i := 51; i <= 100; i++ {
+		items = append(items, fmt.Sprintf(`{"gateway_id":"g%03d","gateway_name":"gw-%03d","condition":"Applied","revision":3,"applied_revision":3,"effective_mode":"audit","message":"","non_compliant_sandbox_count":0,"non_compliant_sandboxes":[],"would_reject_24h":%d}`, i, i, i))
+	}
+	page2 := fmt.Sprintf(`{"kind":"PlatformGatewayPolicyGatewayList","page":2,"size":50,"total":500,"items":[%s]}`, strings.Join(items, ","))
+
+	t.Run("page 2 of size 50", func(t *testing.T) {
+		requests, mu := policyServer(t, map[string]func(http.ResponseWriter){
+			"GET " + path: func(w http.ResponseWriter) { _, _ = io.WriteString(w, page2) },
+		})
+		out, err := runHsctl(t, "list", "platformGatewayPolicyGateways", "p1", "--size", "50", "--page", "2",
+			"--search", "condition = 'Applied'", "--order-by", "would_reject_24h desc")
+		if err != nil {
+			t.Fatalf("list: %v", err)
+		}
+
+		mu.Lock()
+		defer mu.Unlock()
+		if len(*requests) != 1 || (*requests)[0].method != http.MethodGet || (*requests)[0].path != path {
+			t.Fatalf("requests = %+v, want exactly one GET %s", *requests, path)
+		}
+		query, err := url.ParseQuery((*requests)[0].query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := url.Values{"page": {"2"}, "size": {"50"}, "search": {"condition = 'Applied'"}, "orderBy": {"would_reject_24h desc"}}
+		for key, value := range want {
+			if query.Get(key) != value[0] {
+				t.Errorf("query %s = %q, want %q (full query %q)", key, query.Get(key), value[0], (*requests)[0].query)
+			}
+		}
+
+		lines := strings.Split(strings.TrimSpace(out), "\n")
+		if len(lines) != 51 {
+			t.Fatalf("output has %d lines, want a header and 50 rows:\n%s", len(lines), out)
+		}
+		if !strings.Contains(lines[0], "GATEWAY ID") || !strings.Contains(lines[0], "WOULD REJECT 24H") {
+			t.Errorf("header = %q, want the gateway_id column", lines[0])
+		}
+		if !strings.Contains(lines[1], "g051") || !strings.Contains(lines[50], "g100") {
+			t.Errorf("rows are not page 2: first %q, last %q", lines[1], lines[50])
+		}
+	})
+
+	t.Run("size 101 surfaces the API 400", func(t *testing.T) {
+		requests, mu := policyServer(t, map[string]func(http.ResponseWriter){
+			"GET " + path: func(w http.ResponseWriter) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, `{"kind":"Error","code":"HYPERSHELL-400","reason":"size must be between 1 and 100"}`)
+			},
+		})
+		_, err := runHsctl(t, "list", "platform-gateway-policy-gateways", "p1", "--size", "101")
+		if err == nil {
+			t.Fatal("list --size 101 succeeded, want the API 400")
+		}
+		for _, want := range []string{"400", "size"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("error %q does not contain %q", err, want)
+			}
+		}
+
+		mu.Lock()
+		defer mu.Unlock()
+		if len(*requests) != 1 {
+			t.Fatalf("requests = %+v, want the CLI to send --size 101 to the API once", *requests)
+		}
+		if q, _ := url.ParseQuery((*requests)[0].query); q.Get("size") != "101" {
+			t.Errorf("size = %q, want 101 passed through unchanged", q.Get("size"))
+		}
+	})
 }
 
 // A policy create, update, delete, or toggle change by a caller without

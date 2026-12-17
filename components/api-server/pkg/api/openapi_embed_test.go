@@ -55,8 +55,27 @@ func TestGetOpenAPISpecReturnsCompleteContract(t *testing.T) {
 			operationIDs[operation.OperationID] = method + " " + path
 		}
 	}
-	if operationCount != 98 {
-		t.Fatalf("embedded operation count = %d, want 98", operationCount)
+	// The 117 operations through PLAT-PSA-21, PLAT-PSA-22, GTW-ACC-16, PLAT-DATA-43
+	// and PLAT-CITR-27 plus the six sandbox service operations below.
+	const expectedCount = 123
+	if operationCount != expectedCount {
+		t.Fatalf("embedded operation count = %d, want %d", operationCount, expectedCount)
+	}
+	const services = "/api/hypershell/v1/gateways/{id}/services"
+	for id, want := range map[string]string{
+		"listSandboxServices":   "GET /api/hypershell/v1/services",
+		"getGatewayServices":    "GET " + services,
+		"restartServiceSandbox": "POST " + services + "/restart",
+		"cutoverServiceRouting": "POST " + services + "/cutover",
+		"getSandboxService":     "GET " + services + "/{service_id}",
+		"updateSandboxService":  "PATCH " + services + "/{service_id}",
+	} {
+		if got := operationIDs[id]; got != want {
+			t.Errorf("embedded %s = %q, want %q", id, got, want)
+		}
+	}
+	if operation := spec.Paths["/api/hypershell/ext/ci_trusts/options"].Get; operation == nil {
+		t.Fatal("embedded specification is missing the CI trust options endpoint")
 	}
 	if operation := spec.Paths["/api/hypershell/v1/gateways/{gateway_id}/sandbox_events"].Get; operation == nil || operation.OperationID != "listGatewaySandboxEvents" {
 		t.Fatal("embedded specification is missing the sandbox events endpoint")

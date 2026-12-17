@@ -1,7 +1,9 @@
 # Reliability Dashboard
 
+> **Dashboard-operator access (WEB-OPS-04, SEC-RBAC-37):** wherever this document uses `platform:admin` as the gate for a dashboard page, metric route, fleet-wide aggregate, navigation item, or badge, the gate SHALL admit a dashboard operator: a user with `dashboard:viewer` or `platform:admin` (`platform:admin` implies `dashboard:viewer`). Gateway-administration capabilities outside the dashboard keep requiring `platform:admin`.
+
 **Status:** Active
-**Version:** 0.5.0
+**Version:** 0.6.0
 **Created:** 2026-09-23
 **Applies to:** `packages/operational-dashboard-ui`, `components/web-console` SPA and BFF
 **Tracks:** [HYPERSHELL-286](https://redhat.atlassian.net/browse/HYPERSHELL-286), [HYPERSHELL-455](https://redhat.atlassian.net/browse/HYPERSHELL-455)
@@ -10,7 +12,7 @@
 
 Provide a **widgetized reliability dashboard** in the HyperShell web console where administrators can assess API and control-plane reliability at a glance. This specification includes control-plane reconciliation health alongside the existing API reliability metrics.
 
-The approved visual is the shell-free `Parity/Dashboards/Reliability` Storybook story in `specs/web-console/mockups/dashboards/reliability-dashboard.parity.stories.tsx`, sourced from GitHub issue #808 and pull request #816.
+The design reference is the `Mockups/Dashboards/Reliability dashboard` Storybook story in `specs/web-console/mockups/dashboards/reliability-dashboard.stories.tsx`, sourced from GitHub issue #808 and pull request #816 (design intent, not a contract).
 
 The reliability dashboard lives in the same reusable package as the operational dashboard (`@openshift-online/hypershell-operational-dashboard-ui`) to share hexagonal ports, widgetized-dashboard infrastructure, localization patterns, and presentation helpers - while remaining a **separate route and layout** so reliability metrics do not clutter the operational overview.
 
@@ -83,7 +85,12 @@ The web console host SHALL extend dashboard composition so `ReliabilityDashboard
 
 Access to the reliability dashboard SHALL use the **same** dashboard-admin gate as the operational dashboard (WEB-OPS-04): users with the `platform:admin` realm role (effective `platform:admin` RoleBinding, including JWT-synced `platform:admin` realm role). The legacy Keycloak realm role `hypershell-admins` SHALL NOT grant access on its own.
 
-The SPA route module for `/dashboard/reliability` SHALL wrap `ReliabilityDashboardPage` in `RequireDashboardAdmin` with the same empty-state behavior as `/dashboard`.
+The SPA route module for `/dashboard/reliability` SHALL wrap `ReliabilityDashboardPage` in the shared route permission gate (WEB-AUTH-05) with the dashboard-operator access rule (WEB-OPS-04). The gate values are:
+
+- **Area:** the Reliability dashboard.
+- **Signed-out explanation:** the dashboard is available to platform administrators and dashboard viewers.
+- **No-role explanation:** the user doesn't have access to the Reliability dashboard; it is available to platform administrators and dashboard viewers; ask a platform administrator for the `dashboard:viewer` role.
+- **Next action:** a link to the operational dashboard (`/dashboard`).
 
 When OIDC is enabled, the BFF SHALL enforce the same role requirement for browser navigations to `/dashboard/reliability` and for `GET /api/metrics/api-reliability`, `GET /api/metrics/control-plane-reconciliation`, and `GET /api/metrics/oidc-client-sync`. Authenticated non-admins SHALL receive HTTP `403` on these metrics routes. Unauthenticated callers SHALL receive HTTP `401` or the standard BFF re-authentication response. When OIDC is disabled (no-auth dev mode), page and metrics routes SHALL remain open, matching operational dashboard behavior.
 
@@ -92,7 +99,8 @@ When OIDC is enabled, the BFF SHALL enforce the same role requirement for browse
 - GIVEN OIDC is enabled and the signed-in user has only `hypershell-users`
 - WHEN the user navigates to `/dashboard/reliability`
 - THEN the BFF SHALL redirect away from the reliability route
-- AND the SPA SHALL render the access-denied empty state if the route still mounts
+- AND if the SPA route still mounts, the gate SHALL show the No role state with a link to the operational dashboard (WEB-AUTH-05)
+- AND the console SHALL NOT request reliability metrics
 
 #### Scenario: REL-DASH-04.02 -- Platform admin can open the reliability dashboard
 
@@ -150,8 +158,8 @@ The navigation SHALL:
 - Be keyboard-accessible and expose an accessible name for the navigation region
 
 The navigation SHALL show only destinations available to the signed-in user.
-Access-denied states SHALL NOT show the secondary navigation as an alternate
-entry path.
+The route permission gate's states other than Allowed (WEB-AUTH-05) SHALL NOT
+show the secondary navigation as an alternate entry path.
 
 PatternFly Tabs SHALL NOT be used as the primary cross-dashboard switcher. Tabs remain appropriate inside a single page for local perspective changes; these are peer destinations with distinct routes.
 
@@ -264,7 +272,7 @@ The default layout SHALL include:
 | `reconciliation-lag`          | Trend graph tile                       |
 | `stale-resource-status-count` | Trend graph tile                       |
 
-Exact column coordinates SHALL follow the approved `Parity/Dashboards/Reliability` story. The default SHALL place all approved metrics without requiring the widget drawer.
+The default SHALL place all listed metrics without requiring the widget drawer.
 
 Users SHALL be able to add widgets from the drawer, drag to rearrange, remove widgets, and reset to the reliability default template. Layout persistence SHALL use the separate `localStorage` key `hypershell.reliability-dashboard.layout.v3` so the approved widget additions invalidate incompatible saved layouts without rewriting the operational dashboard.
 
@@ -292,7 +300,7 @@ include provider, region, or time-range selectors in version 1.
 
 The reliability dashboard SHALL load metrics through TanStack Query with `reliabilityDashboardRefreshMilliseconds` equal to `operationalDashboardRefreshMilliseconds` (15 minutes).
 
-Manual refresh SHALL re-fetch the `api-reliability` and `control-plane-reconciliation` sources immediately. Refresh-in-flight, partial-failure, and total-failure presentation SHALL follow the operational dashboard patterns (WEB-OPS-09): spinner on initial load only; warning alert on partial failure; danger empty state on total initial-load failure; keep last successful values for failed sources on refresh when applicable.
+Manual refresh SHALL re-fetch the `api-reliability` and `control-plane-reconciliation` sources immediately. Refresh-in-flight, partial-failure, and total-failure presentation SHALL follow the operational dashboard patterns (WEB-OPS-09): spinner on initial load only; warning alert with a Retry action on partial failure; danger alert with a Retry action on total initial-load failure (WEB-OPS-35); keep last successful values for failed sources on refresh when applicable. Widgets for failed sources SHALL use the reasons of WEB-OPS-08.
 
 #### Scenario: REL-DASH-09.01 -- Manual refresh re-queries Prometheus via BFF
 
@@ -323,7 +331,7 @@ The repository SHALL include:
 
 - Unit tests for secondary nav selection and route targets on both dashboard pages
 - Unit tests for adapter mapping (covered jointly with OBS-REL-07)
-- Unit or component tests for reliability summary and trend widgets (present value; sparkline when trend exists; a dash in summary rows and a metric-unavailable empty state in whole widgets when metric omitted)
+- Unit or component tests for reliability summary and trend widgets (present value; sparkline when trend exists; the localized **Unknown** value in summary rows and a metric-unavailable empty state in whole widgets when metric omitted)
 - Storybook stories for default, loading, partial-load-warning, and total-initial-load-error states using a mock reliability control plane
 
 BFF and SPA access-control tests SHALL cover `/dashboard/reliability` and `GET /api/metrics/api-reliability` alongside existing operational dashboard admin tests.

@@ -1,5 +1,7 @@
 # Cost Dashboard
 
+> **Dashboard-operator access (WEB-OPS-04, SEC-RBAC-37):** wherever this document uses `platform:admin` as the gate for a dashboard page, metric route, fleet-wide aggregate, navigation item, or badge, the gate SHALL admit a dashboard operator: a user with `dashboard:viewer` or `platform:admin` (`platform:admin` implies `dashboard:viewer`). Gateway-administration capabilities outside the dashboard keep requiring `platform:admin`.
+
 **Status:** Draft
 **Version:** 0.6.0
 **Created:** 2026-11-26
@@ -42,7 +44,7 @@ Prometheus and never receives the rate card.
 - Estimate cost from CPU and memory **requests** against node **allocatable**
   capacity, per cluster and per namespace.
 - Attribute namespace cost to gateways through the `openshell-<id>` namespace.
-- Render the widgets in the approved mockup:
+- Render these widgets:
   - cost summary (estimated monthly total)
   - idle capacity cost
   - cost per active user
@@ -108,7 +110,7 @@ deployment.
 | Allocatable CPU / memory per node | `kube_node_status_allocatable{resource=~"cpu\|memory"}`     | `cluster`, `environment`, `provider`, `node` |
 | Requested CPU per namespace       | `namespace_cpu:kube_pod_container_resource_requests:sum`    | `cluster`, `environment`, `namespace`        |
 | Requested memory per namespace    | `namespace_memory:kube_pod_container_resource_requests:sum` | `cluster`, `environment`, `namespace`        |
-| Active sandboxes                  | `gateway_sandbox_total`, API-server active-sandbox gauge    | `namespace` / `gateway_namespace`            |
+| Active sandboxes                  | API-server active-sandbox gauge, aggregated as in GTW-ATTR-04 | `managed_cluster`, `gateway_namespace`     |
 | Gateway inventory                 | Gateway API (as in WEB-USE-07)                              | `namespace`                                  |
 | Active gateways and users         | existing usage + adoption sources                           | -                                            |
 
@@ -137,7 +139,10 @@ headline uses a 730-hour month.
   in v1. `operator`-mode workspace namespaces are owned by an external operator
   and are excluded unless they carry the gateway's namespace label.
 - **Unused gateway cost** = Σ gateway cost of gateways classified as unused by
-  WEB-USE-07. Shown inside the idle widget as its own line.
+  WEB-USE-07. Shown inside the idle widget as its own line. The gateway request
+  series for this classification are read from the metrics source for
+  control-plane and gateway series (OBS-GMD-09), so gateways on every physical
+  cluster of the instance are classified from their own traffic.
 - **Platform overhead** = namespace cost of everything that is not a gateway
   namespace (HyperShell control plane, observability, operators, platform).
 - **Cost per gateway** = Σ gateway cost / current gateway count.
@@ -328,7 +333,10 @@ propagation as WEB-USE-02.
 
 ### Requirement: WEB-COST-02 -- Access by view
 
-The `/dashboard/cost` route SHALL use `RequireAuthenticatedDashboard`. The
+The `/dashboard/cost` route SHALL use the shared route permission gate
+(WEB-AUTH-05) with the any-signed-in-user access rule. Its area is the Cost
+dashboard, its signed-out explanation says a HyperShell account is needed to view
+this dashboard, and it has no No role state. The
 platform-view routes (`summary`, `breakdown`, `gateways`) SHALL require
 `platform:admin`; other callers SHALL receive the standard forbidden response. The
 `me/*` routes SHALL be available to every authenticated user and SHALL follow the
@@ -349,10 +357,11 @@ the `System` label; My cost widget headers SHALL NOT.
 
 The BFF SHALL load the rate card from the file named by `COST_RATE_CARD_FILE` at
 startup and on file change. A missing variable SHALL disable the cost routes, which
-then return a `not-configured` status that the UI renders as a localized
-"cost model not configured" state. An invalid rate card SHALL fail readiness. The
-rate card SHALL NOT be sent to the browser; responses SHALL carry only `currency`
-and the rate card `version`.
+then return a `not-configured` status that the UI renders in every widget as the
+shared metric-unavailable state with the `not-configured` reason
+(`operational-dashboard.spec.md`, WEB-OPS-08). An invalid rate card SHALL fail
+readiness. The rate card SHALL NOT be sent to the browser; responses SHALL carry
+only `currency` and the rate card `version`.
 
 #### Scenario: WEB-COST-03.01 -- No rate card
 
@@ -410,9 +419,25 @@ whether they are unused.
 
 ### Requirement: WEB-COST-06 -- Missing versus zero
 
-Missing series SHALL make the dependent metric unavailable, never zero. A range
+Missing series SHALL make the dependent metric unavailable, never zero. A widget
+whose metric is unavailable SHALL render the shared metric-unavailable state
+(`operational-dashboard.spec.md`, WEB-OPS-08), not a local copy. A range
 with partial coverage SHALL return coverage dates, and the UI SHALL show the shared
-partial-data notice. Each route fails independently, as in WEB-USE-04.
+partial-data notice. Each route fails independently, as in WEB-USE-04. The total
+initial-load error SHALL offer a Retry action, and the partial-source warning SHALL
+keep its existing one (`operational-dashboard.spec.md`, WEB-OPS-35).
+
+#### Scenario: WEB-COST-06.01 -- Unavailable widget names the reason
+
+- GIVEN a cost widget has no value to show
+- WHEN the widget renders
+- THEN its unavailable state SHALL use the `not-configured` reason when the response status is `not-configured`
+- AND otherwise it SHALL use the `load-failed` reason when the widget's route is in the response's failed sources
+- AND otherwise it SHALL use the `no-data` reason
+- AND no widget SHALL show `$0` for a missing value
+
+Source: spec review of #1356, resolved gap; WEB-OPS-08 and
+`patterns/metric-unavailable.md`.
 
 ---
 
@@ -492,13 +517,13 @@ be added and approved before implementation.
 
 ### Requirement: WEB-COST-08 -- Layout, localization, tests
 
-The page SHALL use the approved mockup
-(`specs/web-console/mockups/dashboards/cost-dashboard.tsx`), the shared widget
-framework, and the dashboard message catalog for all text and currency formatting.
+The page SHALL use the shared widget framework and the dashboard message catalog for all text and currency formatting.
 `DATA_SOURCES.md` SHALL document every cost metric with the same fields as
 WEB-USE-09 plus the rate card fields it uses. Tests SHALL cover admin-only access,
 rate card loading and resolution order, every calculation in this spec, unpriced
-clusters, missing versus zero, partial coverage, and mockup parity.
+clusters, missing versus zero, and partial coverage. The design reference is
+`specs/web-console/mockups/dashboards/cost-dashboard.tsx` (design intent, not a
+contract).
 
 ## Open questions
 

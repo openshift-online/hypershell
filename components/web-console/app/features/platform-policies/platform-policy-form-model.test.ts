@@ -24,11 +24,10 @@ const policy: PlatformPolicy = {
   effectiveMode: "audit",
   enforcementMode: "audit",
   findingsLast24h: { wouldAddDefaults: 0, wouldReject: 0 },
-  gateways: [],
   id: "p1",
   name: "baseline",
   rendered: [],
-  rollout: { applied: 0, pending: 0, unsupported: 0 },
+  rollout: { applied: 0, pending: 0, total: 0, unsupported: 0 },
   target: { all: true, exclude: [], gatewayIds: [] },
   userMessage: "message",
 };

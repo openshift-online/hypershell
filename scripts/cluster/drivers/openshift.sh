@@ -318,6 +318,24 @@ ensure_gateway_database_admin_secret() {
   success "Admin Secret hypershell-gateway-database-admin staged (sslmode=verify-full)"
 }
 
+# stage_api_server_db_ca adds the bundled server's CA to hypershell-db-app as
+# db.rootcert, which the api-server and its migrate init container read
+# (--db-rootcert=/secrets/db.rootcert). The framework no longer falls back to
+# plaintext when the CA is unreadable, so the Secret must carry it. A merge
+# patch (not apply) keeps the key through later applies of the base Secret.
+stage_api_server_db_ca() {
+  local ns="${OPENSHIFT_NAMESPACE}" ca_b64
+  ca_b64="$(oc_cli get secret hypershell-postgres-tls -n "${ns}" \
+    -o go-template='{{index .data "ca.crt"}}' 2>/dev/null || true)"
+  if [[ -z "${ca_b64}" ]]; then
+    error "Secret hypershell-postgres-tls in ${ns} has no ca.crt; delete it and re-run openshift-up"
+    return 1
+  fi
+  oc_cli patch secret hypershell-db-app -n "${ns}" --type=merge \
+    -p "{\"data\":{\"db.rootcert\":\"${ca_b64}\"}}" >/dev/null || return 1
+  success "hypershell-db-app carries the PostgreSQL CA (db.rootcert)"
+}
+
 # ensure_web_console_session_db_secret provisions the web console's session
 # database on the bundled PostgreSQL server and stages its Secret,
 # hypershell-web-console-session-db, in the platform project
@@ -327,8 +345,8 @@ ensure_gateway_database_admin_secret() {
 # without it, so it runs after the server is ready and before the overlay that
 # deploys the web console. It connects over the pod's local socket as the
 # server's superuser (hypershell-db-app user), creates a login role that owns
-# only the hypershell_console_sessions database and has no privileges on the
-# platform or gateway databases, and reuses the password already in the Secret
+# only the hypershell_console_sessions database, has no privileges on the
+# platform database and cannot connect to gateway databases, and reuses the password already in the Secret
 # (scripts/cluster/console-session-db.sh). The Secret carries the same host and
 # CA as hypershell-gateway-database-admin, with sslmode=verify-full. The bundled
 # server keeps its data in an emptyDir, so this runs on every openshift-up.
@@ -783,6 +801,9 @@ apply_overlay() {
   # database on this server, so the server must be up and the database, role,
   # and Secret in place before the overlay below deploys the web console.
   wait_for_named_rollout hypershell-postgres "${OPENSHIFT_NAMESPACE}" 300s
+  if ! stage_api_server_db_ca; then
+    exit 1
+  fi
   if ! ensure_web_console_session_db_secret; then
     exit 1
   fi

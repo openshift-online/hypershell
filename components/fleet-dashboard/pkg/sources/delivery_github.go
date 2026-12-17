@@ -35,6 +35,21 @@ type CheckRun struct {
 	URL         string
 	// Summary is the check run's output summary (gate attempts, FLT-DLV-23).
 	Summary string
+	// Title is the check run's output title (merge queue place, FLT-DLV-26).
+	Title string
+}
+
+// OpenPR is one open pull request on the application repository's default
+// branch (merge queue, FLT-DLV-26).
+type OpenPR struct {
+	Number  int
+	Title   string
+	URL     string
+	Author  string
+	HeadSHA string
+	HeadRef string
+	Draft   bool
+	Labels  []string
 }
 
 // BundlePR is the open automated bundle-update pull request in the GitOps
@@ -86,6 +101,12 @@ type DeliveryGitHub interface {
 	// CheckFailures returns the titled failure annotations of one check run on
 	// the application repository (image check, FLT-DLV-20).
 	CheckFailures(ctx context.Context, id int64) ([]string, error)
+	// OpenPullRequests lists the open pull requests on the application
+	// repository's default branch (one call per refresh, FLT-DLV-26).
+	OpenPullRequests(ctx context.Context) ([]OpenPR, error)
+	// NamedCheckRun returns the newest check run called name on an application
+	// commit, or nil when it has none (merge queue, FLT-DLV-26).
+	NamedCheckRun(ctx context.Context, sha, name string) (*CheckRun, error)
 }
 
 // GitHubDelivery implements DeliveryGitHub over the GitHub REST API with the
@@ -286,6 +307,7 @@ type deliveryCheckRuns struct {
 		CompletedAt string `json:"completed_at"`
 		HTMLURL     string `json:"html_url"`
 		Output      struct {
+			Title   string `json:"title"`
 			Summary string `json:"summary"`
 		} `json:"output"`
 		App struct {
@@ -312,9 +334,72 @@ func (g *GitHubDelivery) readCheckRuns(ctx context.Context, repo, tokenFile, sha
 		out = append(out, CheckRun{
 			ID: r.ID, Name: r.Name, App: r.App.Slug, Status: r.Status, Conclusion: r.Conclusion,
 			StartedAt: r.StartedAt, CompletedAt: r.CompletedAt, URL: r.HTMLURL, Summary: r.Output.Summary,
+			Title: r.Output.Title,
 		})
 	}
 	return out, nil
+}
+
+// OpenPullRequests implements DeliveryGitHub. One page of 100 holds every open
+// pull request this repository has had at once.
+func (g *GitHubDelivery) OpenPullRequests(ctx context.Context) ([]OpenPR, error) {
+	var raw []struct {
+		Number  int    `json:"number"`
+		Title   string `json:"title"`
+		HTMLURL string `json:"html_url"`
+		Draft   bool   `json:"draft"`
+		User    struct {
+			Login string `json:"login"`
+		} `json:"user"`
+		Labels []struct {
+			Name string `json:"name"`
+		} `json:"labels"`
+		Head struct {
+			SHA string `json:"sha"`
+			Ref string `json:"ref"`
+		} `json:"head"`
+		Base struct {
+			Ref  string `json:"ref"`
+			Repo struct {
+				DefaultBranch string `json:"default_branch"`
+			} `json:"repo"`
+		} `json:"base"`
+	}
+	u := fmt.Sprintf("%s/repos/%s/pulls?state=open&per_page=100", g.base, g.upstreamRepo)
+	if !getGitHubJSON(ctx, g.client, g.upstreamTokenFile, g.logger, u, &raw) {
+		return nil, fmt.Errorf("list application pull requests failed")
+	}
+	out := make([]OpenPR, 0, len(raw))
+	for _, p := range raw {
+		if p.Base.Ref != p.Base.Repo.DefaultBranch {
+			continue
+		}
+		pr := OpenPR{Number: p.Number, Title: p.Title, URL: p.HTMLURL, Author: p.User.Login,
+			HeadSHA: p.Head.SHA, HeadRef: p.Head.Ref, Draft: p.Draft}
+		for _, l := range p.Labels {
+			pr.Labels = append(pr.Labels, l.Name)
+		}
+		out = append(out, pr)
+	}
+	return out, nil
+}
+
+// NamedCheckRun implements DeliveryGitHub.
+func (g *GitHubDelivery) NamedCheckRun(ctx context.Context, sha, name string) (*CheckRun, error) {
+	var resp deliveryCheckRuns
+	u := fmt.Sprintf("%s/repos/%s/commits/%s/check-runs?per_page=10&filter=latest&check_name=%s",
+		g.base, g.upstreamRepo, sha, url.QueryEscape(name))
+	if !getGitHubJSON(ctx, g.client, g.upstreamTokenFile, g.logger, u, &resp) {
+		return nil, fmt.Errorf("list %s check runs failed", name)
+	}
+	for _, r := range resp.CheckRuns {
+		if r.Name == name {
+			return &CheckRun{ID: r.ID, Name: r.Name, App: r.App.Slug, Status: r.Status, Conclusion: r.Conclusion,
+				StartedAt: r.StartedAt, CompletedAt: r.CompletedAt, URL: r.HTMLURL,
+				Summary: r.Output.Summary, Title: r.Output.Title}, nil
+		}
+	}
+	return nil, nil
 }
 
 // OpenBundlePR implements DeliveryGitHub.

@@ -1,0 +1,6 @@
+# Jira token provider (SDLC-HOST-10). fullsend expands the value from the runner
+# environment into the gateway provider; the sandbox only sees a placeholder.
+name: hypershell-jira
+type: hypershell-jira
+credentials:
+  JIRA_API_TOKEN: "${HYPERSHELL_JIRA_API_TOKEN}"

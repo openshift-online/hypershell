@@ -17,7 +17,7 @@ export const docsMessages = defineMessages({
   },
   homeGithubCardTitle: {
     id: "app.docs.home.githubCard.title",
-    defaultMessage: "GitHub + Jira sandbox",
+    defaultMessage: "GitHub and Jira sandbox",
     description: "Title of the docs home card that opens the GitHub runbook",
   },
   homeGithubCardBody: {
@@ -27,7 +27,7 @@ export const docsMessages = defineMessages({
   },
   homeGitlabCardTitle: {
     id: "app.docs.home.gitlabCard.title",
-    defaultMessage: "GitLab + Jira sandbox",
+    defaultMessage: "GitLab and Jira sandbox",
     description: "Title of the docs home card that opens the GitLab runbook",
   },
   homeGitlabCardBody: {
@@ -52,14 +52,9 @@ export const docsMessages = defineMessages({
     defaultMessage: "View resource limit help",
     description: "Docs home link to the resource limit help page",
   },
-  backToDocs: {
-    id: "app.docs.backToDocs",
-    defaultMessage: "All documentation",
-    description: "Link from a docs page back to the docs home",
-  },
   signInToRun: {
     id: "app.docs.signInToRun",
-    defaultMessage: "Sign in to run this step here",
+    defaultMessage: "Log in to run this step here",
     description:
       "Link shown in place of a runbook Run action when the reader is signed out",
   },
@@ -95,7 +90,7 @@ export const docsMessages = defineMessages({
   },
   running: {
     id: "app.docs.step.running",
-    defaultMessage: "Running...",
+    defaultMessage: "Running",
     description: "Run action label while a runbook step runs",
   },
   recheck: {
@@ -117,7 +112,7 @@ export const docsMessages = defineMessages({
   },
   githubRunbookTitle: {
     id: "app.docs.runbook.github.title",
-    defaultMessage: "GitHub + Jira sandbox",
+    defaultMessage: "GitHub and Jira sandbox",
     description: "Title of the GitHub and Jira runbook",
   },
   githubRunbookSubtitle: {
@@ -128,7 +123,7 @@ export const docsMessages = defineMessages({
   },
   gitlabRunbookTitle: {
     id: "app.docs.runbook.gitlab.title",
-    defaultMessage: "GitLab + Jira sandbox",
+    defaultMessage: "GitLab and Jira sandbox",
     description: "Title of the GitLab and Jira runbook",
   },
   gitlabRunbookSubtitle: {
@@ -172,13 +167,13 @@ export const docsMessages = defineMessages({
   },
   gatewayChoiceLoading: {
     id: "app.docs.step.gateway.choiceLoading",
-    defaultMessage: "Loading your gateways...",
+    defaultMessage: "Loading your gateways",
     description: "Shown while the existing gateways load in Step 1",
   },
   gatewayChoiceError: {
     id: "app.docs.step.gateway.choiceError",
     defaultMessage:
-      "Your gateways could not be loaded. You can still create a new one.",
+      "Couldn't load your gateways. You can still create a new one.",
     description: "Shown when the existing gateways could not be loaded",
   },
   gatewayNameLabel: {
@@ -200,7 +195,7 @@ export const docsMessages = defineMessages({
   },
   placementChecking: {
     id: "app.docs.step.placement.checking",
-    defaultMessage: "Checking where a new gateway can run...",
+    defaultMessage: "Checking where a new gateway can run",
     description: "Shown while placement availability loads",
   },
   placementTarget: {
@@ -231,7 +226,7 @@ export const docsMessages = defineMessages({
   publicPlacementUnavailable: {
     id: "app.docs.step.placement.publicUnavailable",
     defaultMessage:
-      "No public placement is currently available, so a new gateway cannot be created right now. No cluster with public internet access has room.",
+      "No public placement is currently available, so a new gateway can't be created right now. No cluster with public internet access has room.",
     description:
       "Explains why Run is disabled when no public placement is available",
   },
@@ -245,7 +240,7 @@ export const docsMessages = defineMessages({
   placementError: {
     id: "app.docs.step.placement.error",
     defaultMessage:
-      "Placement availability could not be checked. Try again in a moment.",
+      "Couldn't check placement availability. Try again in a moment.",
     description: "Shown when the placement availability request fails",
   },
   noVpnGateways: {
@@ -256,12 +251,12 @@ export const docsMessages = defineMessages({
   },
   outputCreating: {
     id: "app.docs.output.creating",
-    defaultMessage: "Creating gateway {name}...",
+    defaultMessage: "Creating gateway {name}",
     description: "Output line when Step 1 starts creating a gateway",
   },
   outputChecking: {
     id: "app.docs.output.checking",
-    defaultMessage: "Checking gateway {name}...",
+    defaultMessage: "Checking gateway {name}",
     description: "Output line when Step 1 checks an existing gateway",
   },
   outputCreated: {
@@ -335,7 +330,8 @@ export const docsMessages = defineMessages({
   },
   failureDenied: {
     id: "app.docs.failure.denied",
-    defaultMessage: "you are not allowed to do this.",
+    defaultMessage:
+      "you don't have permission to do this. Ask a gateway owner for access, or ask a platform administrator for help.",
     description: "Run failure reason for a denied request",
   },
   failureNotFound: {
@@ -384,7 +380,7 @@ export const docsMessages = defineMessages({
   vpnCheckBody: {
     id: "app.docs.step.vpnCheck.body",
     defaultMessage:
-      "First check that you are on the Red Hat VPN. HTTP 200 or 302 means you are connected. Any other result means you must connect to the Red Hat VPN first.",
+      "First check that you're on the Red Hat VPN. HTTP 200 or 302 means you're connected. For any other result, connect to the Red Hat VPN, then run the check again.",
     description: "Explains the VPN check command of the VPN runbook",
   },
   vpnCheckLabel: {
@@ -499,7 +495,7 @@ export const docsMessages = defineMessages({
   openTerminalBody: {
     id: "app.docs.install.openTerminalBody",
     defaultMessage:
-      "Signed in? You can run hsctl commands in your browser without installing anything.",
+      "Logged in? You can run hsctl commands in your browser without installing anything.",
     description: "Prose next to the Open hsctl terminal button",
   },
   refusalTitle: {
@@ -544,23 +540,16 @@ export const docsMessages = defineMessages({
     defaultMessage: "Create a sandbox with default resources",
     description: "Label of the default resources command block",
   },
-  refusalStandardFixBody: {
-    id: "app.docs.refusal.standardFixBody",
+  refusalBoundedFixBody: {
+    id: "app.docs.refusal.boundedFixBody",
     defaultMessage:
-      "Need specific values? Start from the standard values below and change them so they stay within the limit in the refusal message.",
-    description: "Explains the standard values command",
+      "Need specific limits? Pass --cpu and --memory values within the limit in the refusal message.",
+    description: "Explains setting explicit --cpu and --memory flags",
   },
-  refusalStandardFixLabel: {
-    id: "app.docs.refusal.standardFixLabel",
-    defaultMessage: "Create a sandbox with values to change",
-    description: "Label of the standard values command block",
-  },
-  refusalStandardValues: {
-    id: "app.docs.refusal.standardValues",
-    defaultMessage:
-      "Values to change: CPU request {cpuRequest}, CPU limit {cpuLimit}, memory request {memoryRequest}, memory limit {memoryLimit}.",
-    description:
-      "Lists the standard resource values marked as values to change",
+  refusalBoundedFixLabel: {
+    id: "app.docs.refusal.boundedFixLabel",
+    defaultMessage: "Create a sandbox with CPU and memory limits",
+    description: "Label of the bounded --cpu and --memory command block",
   },
   refusalCompareTitle: {
     id: "app.docs.refusal.compareTitle",
@@ -633,7 +622,7 @@ export const docsMessages = defineMessages({
   },
   refusalExceptionReason: {
     id: "app.docs.refusal.exceptionReason",
-    defaultMessage: "Because: [why the defaults are not enough]",
+    defaultMessage: "Because: [why the defaults aren't enough]",
     description:
       "Last line of the prefilled exception request message; the square-bracket part is a placeholder the reader replaces",
   },
@@ -661,7 +650,7 @@ export const docsMessages = defineMessages({
   refusalDiagramDescription: {
     id: "app.docs.refusal.diagramDescription",
     defaultMessage:
-      "Your request goes to the platform rule check. When its CPU and memory values are within the limits, the sandbox is created; when they are not, the sandbox is refused.",
+      "Your request goes to the platform rule check. When its CPU and memory values are within the limits, the sandbox is created; when they aren't, the sandbox is refused.",
     description: "Text description of the refusal diagram",
   },
   refusalDiagramRequest: {
@@ -692,7 +681,7 @@ export const docsMessages = defineMessages({
   pageError: {
     id: "app.docs.pageError",
     defaultMessage:
-      "Part of this page could not load. The commands below still work.",
+      "Part of this page couldn't load. The commands below still work.",
     description: "Shown on a docs page when a supporting request fails",
   },
 });

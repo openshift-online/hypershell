@@ -104,14 +104,40 @@ as incomplete as implementation work, exactly like a failing test.
 
 ## UI completion contract
 
-For a new or materially changed production page with an approved mockup,
-execute `skills/build/ui-build-gate/SKILL.md` before closing its wave. Pending
-gate work is not a terminal state.
+For every new or changed web-console UI, execute
+`skills/web-console/ui-change-flow/SKILL.md` before closing its wave. The flow
+records the UI tier, applicable checks, validation loop, and human-review
+decision.
 
-If the UI change has no corresponding mockup, warn the user and continue the
-wave. Do not create a mockup unless the task includes mockup or spec work. Skip
-`ui-build-gate` and all mockup-to-production parity checks; run the remaining
-wave checks.
+Production is not compared against a mockup by screenshot. If the UI change
+has no corresponding mockup, do not create one; continue the remaining wave
+checks.
+
+When designing a page, feature, or adapter, run "Data fetching rules" below
+before writing the query code, whether or not a mockup exists.
+
+## Data fetching rules
+
+Apply this checklist when designing a web-console page, feature, or adapter, and
+when designing an API representation or presenter. A change that breaks a rule
+is not done.
+
+- [ ] Rule 1 (UIS-PERF-02): every request URL is under 2 KiB; no query string or
+  header carries a list of IDs that grows with the data.
+- [ ] Rule 2 (UIS-PERF-02): page `size` is a declared constant (at most 100),
+  never computed from the data, such as `size: ids.length`.
+- [ ] Rule 3 (UIS-PERF-02): a related-data lookup deduplicates its input and
+  splits it into batches of a declared maximum size (at most 100); prefer data
+  the API joins on the server.
+- [ ] Rule 4 (UIS-PERF-02, STD-API-03): counts and summaries come from
+  server-computed fields over live records; never fetch per-row fan-out data to
+  count it.
+- [ ] Rule 5 (UIS-PERF-02, STD-API-01, STD-API-02): a relationship that grows with
+  the fleet is a paginated sub-collection (`page`, `size` 1-100 default 20,
+  `search`, `orderBy`), not an array in the representation; the view pages,
+  searches, and sorts it on the server.
+- [ ] Cold-load request count for the largest page does not grow with the number
+  of rows; the view has a test fixture with at least 500 related items.
 
 ## User Input
 
@@ -146,14 +172,15 @@ Read the relevant spec in full. Extract:
 - All relationships and API routes
 - Design decisions
 
-For any spec that includes web-console UI, check
+For any spec that includes web-console UI, use the spec's mockup reference when
+it has one (it may point at another branch or fork; read it as described in
+`skills/web-console/ui-change-flow/references/visual-input.md`). Otherwise, check
 `specs/web-console/mockups/` for the corresponding mockup before implementation.
 
-- If no corresponding mockup exists, warn the user and continue without
-  mockup-to-production parity checks.
-- If an approved mockup exists, read its stories and relevant shared components
-  and use it as the visual and interaction reference. The browser experience
-  SHOULD remain recognizably consistent with it.
+- If no corresponding mockup exists, continue. A missing mockup is not a
+  problem to report.
+- If a mockup exists, read its stories and use it as design intent. Implement
+  to the spec; the mockup is not a spec production must match.
 
 Do not copy mockup code into production. The implementer MAY refine structure,
 component selection, responsive behavior, accessibility, localization, and
@@ -199,6 +226,10 @@ Gateway         CLI         partial     get/list implemented, delete missing
 **Wave 2 -- API** (gates everything downstream)
 - Update `openapi/*.yaml` for all new entities and routes
 - Register routes in `routes.go`; add handler stubs
+- Data gate: apply "Data fetching rules" above. No representation field is an
+  array that grows with the fleet (STD-API-01, rule 5); expose it as a paginated
+  sub-collection (STD-API-02) and put server-computed counts on the parent
+  (STD-API-03)
 - Security gate: new routes use `environments.JWTMiddleware` (when auth enabled)
 - Acceptance: `make test`, `make binary`, `make lint` clean
 
@@ -216,6 +247,9 @@ Gateway         CLI         partial     get/list implemented, delete missing
 
 **Wave 4 -- BE + gRPC** (parallel after Wave 3)
 - BE: migrations (raw SQL, never `AutoMigrate`), DAOs, service logic, presenters
+- Presenters: no presenter writes a slice whose length grows with the fleet;
+  counts are computed in the data store over live records ("Data fetching
+  rules", STD-API-01, STD-API-03)
 - gRPC: proto updates, `make proto`, handler/presenter implementation
 - Tests: the mandatory DB-backed integration test (create/get/list/delete over the
   real stack) and authorization test for every Kind in this change
@@ -245,20 +279,6 @@ Gateway         CLI         partial     get/list implemented, delete missing
   (OpenShift: `E2E_INFRA_DRIVER=openshift`; pull-request CI is the ephemeral
   PR environment workflow. The legacy `components/pr-test/e2e-openshell.sh`
   script has been removed.)
-
-#### Capability-gated Storybook screenshot hard stop
-
-For a new or materially changed production page with an approved mockup, read
-and execute `skills/build/ui-build-gate/SKILL.md` after the production page and
-story render together. If the agent runtime can inspect images, wait for
-`Complete`, and record the validated manifest path in the wave handoff.
-
-If the runtime cannot inspect images, record `Complete without visual review`
-and the capability reason in the wave handoff, then continue all non-parity
-checks. Do not block the wave on unavailable visual comparison.
-
-If no corresponding mockup exists, retain the earlier warning in the wave
-handoff and skip this hard stop.
 
 Each wave is a gate. Do not start downstream work against an unstable upstream.
 

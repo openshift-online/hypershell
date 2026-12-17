@@ -36,6 +36,10 @@ import type {
   OperationalMetricTrend,
 } from "../application/dashboard-types";
 import {
+  DASHBOARD_METRIC_SOURCE_METRIC_IDS,
+  getMissingMetricReason,
+} from "../dashboard/dashboard-metric-sources";
+import {
   DashboardFilterToolbar,
   DashboardNavigation,
 } from "../dashboard/dashboard-toolbar";
@@ -54,25 +58,13 @@ import {
   DashboardMetricUnavailable,
   DashboardSummaryList,
   DashboardWidgetContent,
+  type DashboardMetricUnavailableReason,
 } from "./dashboard-widget";
 import { useGetAdoptionMetricsData } from "./get-adoption-metrics-data";
 import "./dashboard-widget.css";
 
 const STORAGE_KEY = "hypershell.adoption-dashboard.layout.v2";
 const columns: Record<Variants, number> = { xl: 3, lg: 3, md: 3, sm: 1 };
-
-function UnavailableMetricValue() {
-  return (
-    <span className="hypershell-adoption-dashboard__unavailable">
-      <strong>
-        <FormattedMessage {...messages.metricUnavailableTitle} />
-      </strong>
-      <small>
-        <FormattedMessage {...messages.metricUnavailableBody} />
-      </small>
-    </span>
-  );
-}
 
 function limitTrendToTimeRange(
   trend: OperationalMetricTrend | undefined,
@@ -163,18 +155,21 @@ function readLayout(intl: IntlShape): ExtendedTemplateConfig {
 function AdoptionSummaryCard({
   metric,
   timeRange,
+  unavailableReason,
 }: Readonly<{
   metric: OperationalMetric | undefined;
   timeRange: DashboardTimeRange;
+  unavailableReason: DashboardMetricUnavailableReason;
 }>) {
   const intl = useIntl();
 
   if (metric === undefined) {
-    return <DashboardMetricUnavailable />;
+    return <DashboardMetricUnavailable reason={unavailableReason} />;
   }
 
   const newRegistrations =
     timeRange === 7 ? metric.createdLast7Days : metric.createdLast30Days;
+  const unknownValue = intl.formatMessage(messages.unknown);
 
   return (
     <DashboardWidgetContent>
@@ -190,39 +185,39 @@ function AdoptionSummaryCard({
           {
             key: "new-registrations",
             label: <FormattedMessage {...messages.adoptionNewRegistrations} />,
-            value: newRegistrations ?? "-",
+            value: newRegistrations ?? unknownValue,
           },
           {
             key: "daily-active-users",
             label: <FormattedMessage {...messages.adoptionDailyActiveUsers} />,
-            value: metric.dailyActiveUsers ?? "-",
+            value: metric.dailyActiveUsers ?? unknownValue,
           },
           {
             key: "weekly-active-users",
             label: <FormattedMessage {...messages.adoptionWeeklyActiveUsers} />,
-            value: metric.uniqueLoginsLast7Days ?? "-",
+            value: metric.uniqueLoginsLast7Days ?? unknownValue,
           },
           {
             key: "monthly-active-users",
             label: (
               <FormattedMessage {...messages.adoptionMonthlyActiveUsers} />
             ),
-            value: metric.uniqueLoginsLast30Days ?? "-",
+            value: metric.uniqueLoginsLast30Days ?? unknownValue,
           },
           {
             key: "inactive-users",
             label: <FormattedMessage {...messages.adoptionInactiveUsers} />,
-            value: metric.inactiveUsersLast30Days ?? "-",
+            value: metric.inactiveUsersLast30Days ?? unknownValue,
           },
           {
             key: "retention-7-days",
             label: <FormattedMessage {...messages.adoptionRetention} />,
-            value: metric.retention7DaysPercent ?? "-",
+            value: metric.retention7DaysPercent ?? unknownValue,
           },
           {
             key: "retention-30-days",
             label: <FormattedMessage {...messages.adoptionRetention30Days} />,
-            value: "-",
+            value: unknownValue,
           },
         ]}
       />
@@ -232,14 +227,18 @@ function AdoptionSummaryCard({
 
 function AdoptionConversionCard({
   metric,
+  unavailableReason,
 }: Readonly<{
   metric: OperationalMetric | undefined;
+  unavailableReason: DashboardMetricUnavailableReason;
 }>) {
   const intl = useIntl();
 
   if (metric === undefined) {
-    return <DashboardMetricUnavailable />;
+    return <DashboardMetricUnavailable reason={unavailableReason} />;
   }
+
+  const unknownValue = intl.formatMessage(messages.unknown);
 
   return (
     <DashboardWidgetContent bodyClassName="hypershell-dashboard-status-donut-card--compact">
@@ -247,9 +246,7 @@ function AdoptionConversionCard({
         {metric.gatewayConversionPercent !== undefined ? (
           <AdoptionConversionChart metric={metric} />
         ) : (
-          <Title headingLevel="h3" size="lg">
-            <UnavailableMetricValue />
-          </Title>
+          <DashboardMetricUnavailable reason="no-data" />
         )}
       </Content>
       <DashboardSummaryList
@@ -260,14 +257,14 @@ function AdoptionConversionCard({
             label: (
               <FormattedMessage {...messages.adoptionFirstGatewayConversion} />
             ),
-            value: metric.usersWithGateway ?? "-",
+            value: metric.usersWithGateway ?? unknownValue,
           },
           {
             key: "first-sandbox-conversion",
             label: (
               <FormattedMessage {...messages.adoptionFirstSandboxConversion} />
             ),
-            value: "-",
+            value: unknownValue,
           },
           {
             key: "median-time-to-first-resource",
@@ -276,7 +273,7 @@ function AdoptionConversionCard({
                 {...messages.adoptionMedianTimeToFirstResource}
               />
             ),
-            value: "-",
+            value: unknownValue,
           },
         ]}
       />
@@ -287,14 +284,16 @@ function AdoptionConversionCard({
 function AdoptionTrendsCard({
   metric,
   timeRange,
+  unavailableReason,
 }: Readonly<{
   metric: OperationalMetric | undefined;
   timeRange: DashboardTimeRange;
+  unavailableReason: DashboardMetricUnavailableReason;
 }>) {
   const intl = useIntl();
 
   if (metric === undefined) {
-    return <DashboardMetricUnavailable />;
+    return <DashboardMetricUnavailable reason={unavailableReason} />;
   }
 
   const createdTrend = limitTrendToTimeRange(metric.createdTrend, timeRange);
@@ -316,7 +315,7 @@ function AdoptionTrendsCard({
             trend={createdTrend}
           />
         ) : (
-          <UnavailableMetricValue />
+          <DashboardMetricUnavailable reason="no-data" />
         )}
         <Title headingLevel="h4" size="md">
           <FormattedMessage {...messages.adoptionActiveUsersTrendTitle} />
@@ -328,7 +327,7 @@ function AdoptionTrendsCard({
             trend={activeUsersTrend}
           />
         ) : (
-          <UnavailableMetricValue />
+          <DashboardMetricUnavailable reason="no-data" />
         )}
       </div>
     </DashboardWidgetContent>
@@ -362,6 +361,19 @@ export function AdoptionDashboardPage({
   const metric = dashboardMetrics?.metrics.find(
     (candidate) => candidate.id === "adoption",
   );
+  // A Retry refetch resets a query that has no data to pending, so the total
+  // load error stays, with Retry disabled, until the refetch settles; only the
+  // first request shows the spinner (WEB-OPS-35).
+  const showTotalInitialLoadError =
+    dashboardMetrics === undefined && metricsQuery.errorUpdateCount > 0;
+  const unavailableReason: DashboardMetricUnavailableReason =
+    showTotalInitialLoadError
+      ? "load-failed"
+      : getMissingMetricReason(
+          "adoption",
+          dashboardMetrics?.failedSources,
+          DASHBOARD_METRIC_SOURCE_METRIC_IDS,
+        );
   const adoptionWidgetConfig = (
     titleMessage: (typeof messages)[keyof typeof messages],
     icon: ReactNode,
@@ -392,7 +404,11 @@ export function AdoptionDashboardPage({
       ...adoptionWidgetConfig(messages.adoptionWidgetSummary, <UsersIcon />),
       defaults: { h: 5, w: 2, minH: 4, maxH: 8 },
       renderWidget: () => (
-        <AdoptionSummaryCard metric={metric} timeRange={timeRange} />
+        <AdoptionSummaryCard
+          metric={metric}
+          timeRange={timeRange}
+          unavailableReason={unavailableReason}
+        />
       ),
     },
     "adoption-conversion": {
@@ -401,13 +417,22 @@ export function AdoptionDashboardPage({
         <ArrowRightIcon />,
       ),
       defaults: { h: 5, w: 1, minH: 4, maxH: 8 },
-      renderWidget: () => <AdoptionConversionCard metric={metric} />,
+      renderWidget: () => (
+        <AdoptionConversionCard
+          metric={metric}
+          unavailableReason={unavailableReason}
+        />
+      ),
     },
     "adoption-trends": {
       ...adoptionWidgetConfig(messages.adoptionTrendsWidget, <ChartLineIcon />),
       defaults: { h: 6, w: 3, minH: 4, maxH: 10 },
       renderWidget: () => (
-        <AdoptionTrendsCard metric={metric} timeRange={timeRange} />
+        <AdoptionTrendsCard
+          metric={metric}
+          timeRange={timeRange}
+          unavailableReason={unavailableReason}
+        />
       ),
     },
   };
@@ -513,15 +538,27 @@ export function AdoptionDashboardPage({
           onTimeRangeChange={setTimeRange}
           timeRange={timeRange}
         />
-        {metricsQuery.isPending && metrics === undefined ? (
+        {metrics === undefined &&
+        metricsQuery.isPending &&
+        metricsQuery.errorUpdateCount === 0 ? (
           <Bullseye>
             <Spinner
               aria-label={intl.formatMessage(messages.adoptionLoading)}
             />
           </Bullseye>
         ) : null}
-        {metrics === undefined && metricsQuery.isError && !metricsQuery.data ? (
+        {metrics === undefined && showTotalInitialLoadError ? (
           <Alert
+            actionLinks={
+              <AlertActionLink
+                isDisabled={metricsQuery.isFetching}
+                onClick={() => {
+                  void metricsQuery.refetch();
+                }}
+              >
+                <FormattedMessage {...messages.loadErrorRetryAction} />
+              </AlertActionLink>
+            }
             title={intl.formatMessage(messages.adoptionLoadErrorTitle)}
             variant="danger"
           >

@@ -2,15 +2,16 @@
 // .spec): durations, clock times with their full date on hover, bundle names
 // with their identicon, gate names, and stage state icons.
 
-import { Icon, Tooltip } from "@patternfly/react-core";
+import { Button, Icon, Tooltip } from "@patternfly/react-core";
 import {
   CheckCircleIcon,
   ExclamationCircleIcon,
+  ExternalLinkAltIcon,
   InProgressIcon,
   PendingIcon,
   QuestionCircleIcon,
 } from "@patternfly/react-icons";
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 import { useIntl, type IntlShape, type MessageDescriptor } from "react-intl";
 
 import type {
@@ -299,4 +300,29 @@ export const SOURCE_LABEL: Readonly<
   gitops: m.sourceGitops,
   promotion: m.sourcePromotion,
   history: m.sourceHistory,
+  queue: m.sourceQueue,
 };
+
+/** A link that opens in a new tab. */
+export function ExternalLink({
+  href,
+  children,
+}: {
+  readonly href: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <Button
+      component="a"
+      href={href}
+      icon={<ExternalLinkAltIcon />}
+      iconPosition="end"
+      isInline
+      rel="noopener noreferrer"
+      target="_blank"
+      variant="link"
+    >
+      {children}
+    </Button>
+  );
+}

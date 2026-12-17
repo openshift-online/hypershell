@@ -1,9 +1,21 @@
 import type {
+  CiForge,
+  CiSubjectEntry,
+  CiTrustCreateInput,
+  CiTrustListRequest,
+  CiTrustOptions,
+  CiTrustPage,
+  CiTrustRecord,
   GatewayAccessCapabilities,
+  GatewayAccessDefaultWorkspace,
   GatewayAccessGrantRecord,
   GatewayAccessPage,
+  GatewayAccessRole,
+  GatewayAccessServiceAccountLookup,
   GatewayControlPlane,
   GatewayDirectoryUser,
+  GatewayGrantablePlatformServiceAccount,
+  GatewayPlatformServiceAccountStatus,
   GatewayFailureCode,
   GatewayFailureKind,
   GatewayInvocationContext,
@@ -17,11 +29,13 @@ import type {
   OpenShellGatewayServiceAccountRecord,
   ProvisioningCondition,
   ProvisioningConditionStatus,
+  RepositoryLinkContext,
   WorkspaceVisibility,
 } from "@openshift-online/hypershell-gateway-management-ui";
 import {
   defaultGatewayListRequest,
   GatewayOperationError,
+  grantablePlatformServiceAccountPageSize,
   normalizeGatewayPlacementClusterIds,
 } from "@openshift-online/hypershell-gateway-management-ui";
 import {
@@ -40,8 +54,18 @@ import {
   type SDKClient,
 } from "@openshift-online/hypershell-sdk";
 
-import { toGatewayEffectivePolicies } from "./policy-mapping";
+import { boundPlatformServiceAccountSearch } from "../../application/platform-service-accounts/platform-service-account-types";
+import {
+  asArray,
+  asBoolean,
+  asNumber,
+  asOptionalString,
+  asRecord,
+  asString,
+  toGatewayEffectivePolicies,
+} from "./policy-mapping";
 import type { PolicyTransportFactory } from "./policy-transport";
+import { readRepositoryLinkContext } from "./repository-registrations";
 
 type GatewayApi = Pick<
   SDKClient["gateways"],
@@ -77,6 +101,13 @@ const gatewaySortFields = {
   status: "status",
   version: "gateway_version",
 } as const satisfies Record<GatewayListRequest["sortField"], string>;
+
+/**
+ * Declared batch size of the ManagedCluster capability lookup (UIS-PERF-02
+ * rule 3, WEB-UDOC-07). 25 quoted ids keep every request URL under 2 KiB, and
+ * a gateway page of at most 100 gateways needs at most 4 batches.
+ */
+export const MANAGED_CLUSTER_LOOKUP_BATCH_SIZE = 25;
 
 function escapeIlikeLiteral(value: string): string {
   // Escape backslashes first so the escapes added for SQL wildcards remain
@@ -190,6 +221,13 @@ function toGatewayRecord(gateway: Gateway): GatewayRecord {
   const oidcClientId = optionalString(oidc?.client_id);
   const oidcIssuer = optionalString(oidc?.issuer);
   const createdBy = optionalString(gateway.created_by);
+  const createdByServiceAccountId = optionalString(
+    gateway.created_by_service_account_id,
+  );
+  const exposedServiceCount =
+    "exposed_service_count" in gateway
+      ? optionalNumber(gateway.exposed_service_count)
+      : undefined;
   const activeSandboxCount = optionalNumber(gateway.active_sandbox_count);
   const consoleUrl = optionalString(gateway.console_address);
   const gatewayVersion = optionalString(gateway.gateway_version);
@@ -198,7 +236,12 @@ function toGatewayRecord(gateway: Gateway): GatewayRecord {
   );
 
   return {
+    ...(exposedServiceCount !== undefined ? { exposedServiceCount } : {}),
     ...(activeSandboxCount !== undefined ? { activeSandboxCount } : {}),
+    ...("can_manage_services" in gateway &&
+    typeof gateway.can_manage_services === "boolean"
+      ? { canManageServices: gateway.can_manage_services }
+      : {}),
     ...(typeof gateway.can_delete === "boolean"
       ? { canDelete: gateway.can_delete }
       : {}),
@@ -209,6 +252,7 @@ function toGatewayRecord(gateway: Gateway): GatewayRecord {
     ...(consoleUrl ? { consoleUrl } : {}),
     ...(gateway.created_at ? { createdAt: gateway.created_at } : {}),
     ...(createdBy ? { createdBy } : {}),
+    ...(createdByServiceAccountId ? { createdByServiceAccountId } : {}),
     externalDns:
       gateway.external_dns || endpointFromRouteAddress(gateway.route_address),
     ...(gatewayVersion ? { gatewayVersion } : {}),
@@ -259,12 +303,54 @@ type ApiServiceAccountRecord =
   | OpenShellGatewayServiceAccountGetResponse
   | OpenShellGatewayServiceAccountListItem;
 
+/**
+ * Maps the tracked default-workspace membership of a grant (GTW-ACC-19) or a
+ * service account (GTW-BOOT-04). An unrecognized status is left out, so the
+ * console never presents it as ready.
+ */
+function toAccessDefaultWorkspace(
+  value:
+    | ApiGatewayAccessListItem["default_workspace"]
+    | ApiServiceAccountRecord["default_workspace"],
+): GatewayAccessDefaultWorkspace | undefined {
+  switch (value?.status) {
+    case "pending":
+      return { status: "pending" };
+    case "ready":
+      return { status: "ready" };
+    case "failed": {
+      const message = optionalString(value.message);
+      const reason = optionalString(value.reason);
+      return {
+        ...(message ? { message } : {}),
+        ...(reason ? { reason } : {}),
+        status: "failed",
+      };
+    }
+    default:
+      return undefined;
+  }
+}
+
 function toAccessGrantRecord(
   item: ApiGatewayAccessListItem,
 ): GatewayAccessGrantRecord {
+  const defaultWorkspace = toAccessDefaultWorkspace(item.default_workspace);
   const email = optionalString(item.email);
   const name = optionalString(item.name);
+  const serviceAccountId = optionalString(item.service_account_id);
+  const clientId = optionalString(item.client_id);
   return {
+    // Platform service account fields are joined by the server; the console
+    // issues no per-row account lookup (WEB-ACC-09).
+    ...(serviceAccountId
+      ? {
+          canViewServiceAccount: item.can_view_service_account === true,
+          ...(clientId ? { clientId } : {}),
+          serviceAccountId,
+        }
+      : {}),
+    ...(defaultWorkspace ? { defaultWorkspace } : {}),
     ...(email ? { email } : {}),
     grantedAt: item.granted_at,
     ...(name ? { name } : {}),
@@ -273,6 +359,57 @@ function toAccessGrantRecord(
     userId: item.user_id,
     username: item.username,
     workspaces: workspaceNames(item.workspaces),
+  };
+}
+
+const platformServiceAccountStatuses: readonly GatewayPlatformServiceAccountStatus[] =
+  ["degraded", "deleting", "disabled", "error", "provisioning", "ready"];
+
+/** An unknown status is treated as not grantable, never as ready. */
+function toPlatformServiceAccountStatus(
+  value: unknown,
+): GatewayPlatformServiceAccountStatus {
+  return (
+    platformServiceAccountStatuses.find((status) => status === value) ?? "error"
+  );
+}
+
+function toAccessRole(value: unknown): GatewayAccessRole | undefined {
+  return value === "owner" || value === "admin" || value === "user"
+    ? value
+    : undefined;
+}
+
+function toGrantablePlatformServiceAccount(
+  value: unknown,
+): GatewayGrantablePlatformServiceAccount {
+  const record = asRecord(value);
+  const subject = optionalString(record.subject);
+  // A disabled account may keep its last status, so disabled_at wins.
+  const status = optionalString(record.disabled_at)
+    ? "disabled"
+    : toPlatformServiceAccountStatus(record.status);
+  return {
+    clientId: asString(record.client_id),
+    id: asString(record.id),
+    name: asString(record.name),
+    status,
+    ...(subject ? { subject } : {}),
+  };
+}
+
+function toServiceAccountLookup(
+  value: unknown,
+): GatewayAccessServiceAccountLookup {
+  const record = asRecord(value);
+  const hasAccess = asBoolean(record.has_access);
+  const role = toAccessRole(record.role);
+  return {
+    hasAccess,
+    id: asString(record.id),
+    name: asString(record.name),
+    ...(hasAccess && role ? { role } : {}),
+    status: toPlatformServiceAccountStatus(record.status),
   };
 }
 
@@ -303,6 +440,7 @@ function toDirectoryUser(user: ApiGatewayDirectoryUser): GatewayDirectoryUser {
 function toServiceAccountRecord(
   account: ApiServiceAccountRecord,
 ): OpenShellGatewayServiceAccountRecord {
+  const defaultWorkspace = toAccessDefaultWorkspace(account.default_workspace);
   const description = optionalString(account.description);
   const lastError = optionalString(account.last_error);
   const revokedAt = optionalString(account.revoked_at);
@@ -310,6 +448,7 @@ function toServiceAccountRecord(
     clientId: account.client_id,
     createdAt: account.created_at,
     createdByUserId: account.created_by_user_id,
+    ...(defaultWorkspace ? { defaultWorkspace } : {}),
     ...(description ? { description } : {}),
     expiresAt: account.expires_at,
     gatewayId: account.gateway_id,
@@ -403,15 +542,6 @@ function gatewayFailureKind(statusCode: number): GatewayFailureKind {
 }
 
 function gatewayFailureCode(code: string): GatewayFailureCode | undefined {
-  if (
-    code === "default_workspace_bootstrap_failed" ||
-    code === "default_workspace_bootstrap_unavailable"
-  ) {
-    return "default-workspace-bootstrap-failed";
-  }
-  if (code === "default_workspace_bootstrap_cleanup_failed") {
-    return "default-workspace-bootstrap-cleanup-failed";
-  }
   if (code === "service_account_name_exists") {
     return "service-account-name-exists";
   }
@@ -430,11 +560,135 @@ async function mapFailure<T>(task: () => Promise<T>): Promise<T> {
       throw new GatewayOperationError(gatewayFailureKind(error.statusCode), {
         cause: error,
         code,
-        detail:
-          code === "default-workspace-bootstrap-failed" ||
-          code === "default-workspace-bootstrap-cleanup-failed"
-            ? error.reason
-            : undefined,
+        operationId: error.operationId || undefined,
+      });
+    }
+    throw error;
+  }
+}
+
+function toCiForge(value: unknown): CiForge | undefined {
+  return value === "github" || value === "gitlab" || value === "forgejo"
+    ? value
+    : undefined;
+}
+
+/**
+ * Keeps every subject key the API sends, including a key this console does
+ * not know, in API order (WEB-CIT-03). A string array (the GitHub `events`
+ * list) keeps its order.
+ */
+function toCiSubject(value: unknown): CiSubjectEntry[] {
+  const entries: CiSubjectEntry[] = [];
+  for (const [key, raw] of Object.entries(asRecord(value))) {
+    if (typeof raw === "boolean") {
+      entries.push({ key, value: raw });
+    } else if (typeof raw === "string" && raw !== "") {
+      entries.push({ key, value: raw });
+    } else if (Array.isArray(raw)) {
+      const values = raw.filter(
+        (item): item is string => typeof item === "string" && item !== "",
+      );
+      if (values.length > 0) {
+        entries.push({ key, value: values });
+      }
+    }
+  }
+  return entries;
+}
+
+function toCiTrust(value: unknown): CiTrustRecord {
+  const record = asRecord(value);
+  const status = asRecord(record.status);
+  const exchangeEndpoint = asOptionalString(status.exchange_endpoint);
+  const workflowHint = asOptionalString(status.workflow_hint);
+  const workspace = asOptionalString(status.workspace);
+  const registeredRepositoryId = asOptionalString(
+    record.registered_repository_id,
+  );
+  const repositoryId = asOptionalString(record.repository_id);
+  const repositoryRegistration = asOptionalString(
+    record.repository_registration,
+  );
+  const sourceCommitSha = asOptionalString(record.source_commit_sha);
+  const sourcePath = asOptionalString(record.source_path);
+  return {
+    ciProviderId: asString(record.ci_provider_id),
+    createdAt: asString(record.created_at),
+    gatewayId: asString(record.gateway_id),
+    id: asString(record.id),
+    name: asString(record.name),
+    ...(registeredRepositoryId ? { registeredRepositoryId } : {}),
+    ...(repositoryId ? { repositoryId } : {}),
+    ...(repositoryRegistration ? { repositoryRegistration } : {}),
+    role: asString(record.role),
+    ...(sourceCommitSha ? { sourceCommitSha } : {}),
+    ...(sourcePath ? { sourcePath } : {}),
+    status: {
+      ...(exchangeEndpoint ? { exchangeEndpoint } : {}),
+      ...(workflowHint ? { workflowHint } : {}),
+      ...(workspace ? { workspace } : {}),
+    },
+    subject: toCiSubject(record.subject),
+    updatedAt: asString(record.updated_at),
+  };
+}
+
+function toCiTrustPage(value: unknown): CiTrustPage {
+  const record = asRecord(value);
+  return {
+    items: asArray(record.items).map(toCiTrust),
+    page: asNumber(record.page),
+    size: asNumber(record.size),
+    total: asNumber(record.total),
+  };
+}
+
+function toCiTrustOptions(value: unknown): CiTrustOptions {
+  const record = asRecord(value);
+  return {
+    allowedRoles: asArray(record.allowed_roles).filter(
+      (role): role is string => typeof role === "string" && role !== "",
+    ),
+    brokerAvailable: asBoolean(record.broker_available),
+    canManage: asBoolean(record.can_manage),
+    gatewayId: asString(record.gateway_id),
+    providers: asArray(record.providers).map((item) => {
+      const provider = asRecord(item);
+      const forge = toCiForge(provider.forge);
+      return {
+        ...(forge ? { forge } : {}),
+        id: asString(provider.id),
+        name: asString(provider.name),
+        ready: asBoolean(provider.ready),
+      };
+    }),
+    providersTotal: asNumber(record.providers_total),
+  };
+}
+
+function toCiTrustCreateBody(input: CiTrustCreateInput) {
+  return {
+    ci_provider_id: input.ciProviderId,
+    gateway_id: input.gatewayId,
+    ...(input.name ? { name: input.name } : {}),
+    role: input.role,
+    subject: input.subject,
+  };
+}
+
+/**
+ * Like `mapFailure`, and a `400` maps to `invalid` with the API reason, whose
+ * reason code the CI trust form presents (WEB-CIT-08).
+ */
+async function mapCiTrustFailure<T>(task: () => Promise<T>): Promise<T> {
+  try {
+    return await task();
+  } catch (error) {
+    if (error instanceof SDKAPIError && error.statusCode === 400) {
+      throw new GatewayOperationError("invalid", {
+        cause: error,
+        detail: error.reason,
         operationId: error.operationId || undefined,
       });
     }
@@ -449,6 +703,160 @@ export function createGatewayControlPlaneAdapter(
   return {
     ...(policyTransportFactory
       ? {
+          // The accounts the caller can see (PLAT-PSA-06): one page of a
+          // declared size, sorted by name; the search is bounded so the URL
+          // stays short (UIS-PERF-02 rules 1-2).
+          async findGrantablePlatformServiceAccounts(
+            search: string,
+            context: GatewayInvocationContext,
+          ) {
+            return mapFailure(async () => {
+              const query = new URLSearchParams({
+                order: "asc",
+                page: "1",
+                size: String(grantablePlatformServiceAccountPageSize),
+                sort: "name",
+              });
+              const bounded = boundPlatformServiceAccountSearch(search);
+              if (bounded) {
+                query.set("search", bounded);
+              }
+              const record = asRecord(
+                await policyTransportFactory(context.correlationId).request(
+                  "GET",
+                  `/api/hypershell/v1/platform_service_accounts?${query.toString()}`,
+                  { signal: context.signal },
+                ),
+              );
+              return {
+                items: asArray(record.items).map(
+                  toGrantablePlatformServiceAccount,
+                ),
+                total: asNumber(record.total),
+              };
+            });
+          },
+          // The subject of an account the caller may read (PLAT-PSA-06), for
+          // the workspace command of one access row.
+          async getPlatformServiceAccountSubject(
+            serviceAccountId: string,
+            context: GatewayInvocationContext,
+          ) {
+            return mapFailure(async () =>
+              asString(
+                asRecord(
+                  await policyTransportFactory(context.correlationId).request(
+                    "GET",
+                    `/api/hypershell/v1/platform_service_accounts/${encodeURIComponent(serviceAccountId)}`,
+                    { signal: context.signal },
+                  ),
+                ).subject,
+              ),
+            );
+          },
+          // Finds any platform service account by its exact client ID on this
+          // gateway (GTW-ACC-16).
+          async lookupGatewayAccessServiceAccount(
+            gatewayId: string,
+            clientId: string,
+            context: GatewayInvocationContext,
+          ) {
+            return mapFailure(async () => {
+              const query = new URLSearchParams({ client_id: clientId });
+              return toServiceAccountLookup(
+                await policyTransportFactory(context.correlationId).request(
+                  "GET",
+                  `/api/hypershell/v1/gateways/${encodeURIComponent(gatewayId)}/access/service_account?${query.toString()}`,
+                  { signal: context.signal },
+                ),
+              );
+            });
+          },
+          // The CI trusts of one gateway (WEB-CIT-02): one server page,
+          // ordered by name (UIS-PERF-02).
+          async listCiTrusts(
+            gatewayId: string,
+            request: CiTrustListRequest,
+            context: GatewayInvocationContext,
+          ) {
+            return mapFailure(async () => {
+              const query = new URLSearchParams({
+                orderBy: "name asc",
+                page: String(request.page),
+                search: `gateway_id = '${escapeSearchLiteral(gatewayId)}'`,
+                size: String(request.size),
+              });
+              return toCiTrustPage(
+                await policyTransportFactory(context.correlationId).request(
+                  "GET",
+                  `/api/hypershell/ext/ci_trusts?${query.toString()}`,
+                  { signal: context.signal },
+                ),
+              );
+            });
+          },
+          async getCiTrustOptions(
+            gatewayId: string,
+            context: GatewayInvocationContext,
+          ) {
+            return mapFailure(async () => {
+              const query = new URLSearchParams({ gateway_id: gatewayId });
+              return toCiTrustOptions(
+                await policyTransportFactory(context.correlationId).request(
+                  "GET",
+                  `/api/hypershell/ext/ci_trusts/options?${query.toString()}`,
+                  { signal: context.signal },
+                ),
+              );
+            });
+          },
+          async createCiTrust(
+            input: CiTrustCreateInput,
+            context: GatewayInvocationContext,
+          ) {
+            return mapFailure(() =>
+              mapCiTrustFailure(async () =>
+                toCiTrust(
+                  await policyTransportFactory(context.correlationId).request(
+                    "POST",
+                    "/api/hypershell/ext/ci_trusts",
+                    {
+                      body: toCiTrustCreateBody(input),
+                      signal: context.signal,
+                    },
+                  ),
+                ),
+              ),
+            );
+          },
+          async deleteCiTrust(
+            ciTrustId: string,
+            context: GatewayInvocationContext,
+          ) {
+            return mapFailure(async () => {
+              await policyTransportFactory(context.correlationId).request(
+                "DELETE",
+                `/api/hypershell/ext/ci_trusts/${encodeURIComponent(ciTrustId)}`,
+                { signal: context.signal },
+              );
+            });
+          },
+          // The `Repository` fields of the source links of an imported
+          // resource (WEB-UIEX-10): one read by ID, mapped to only those
+          // fields. `403` and `404` become denied and not found, which the
+          // query does not retry.
+          async getRepositoryLinkContext(
+            repositoryId: string,
+            context: GatewayInvocationContext,
+          ): Promise<RepositoryLinkContext> {
+            return mapFailure(() =>
+              readRepositoryLinkContext(
+                policyTransportFactory(context.correlationId),
+                repositoryId,
+                context.signal,
+              ),
+            );
+          },
           async getGatewayEffectivePolicies(
             gatewayId: string,
             context: GatewayInvocationContext,
@@ -494,8 +902,15 @@ export function createGatewayControlPlaneAdapter(
                     input.skipDefaultWorkspaceBootstrap,
                 }),
             role: input.role,
-            ...(input.subject === undefined ? {} : { subject: input.subject }),
-            username: input.username,
+            // A grant names exactly one subject (GTW-ACC-04, WEB-ACC-13).
+            ...(input.serviceAccountId === undefined
+              ? {
+                  ...(input.subject === undefined
+                    ? {}
+                    : { subject: input.subject }),
+                  username: input.username,
+                }
+              : { service_account_id: input.serviceAccountId }),
           },
           { signal: context.signal },
         );
@@ -516,6 +931,7 @@ export function createGatewayControlPlaneAdapter(
             ...(request.search ? { search: request.search } : {}),
             size: request.size,
             sort: request.sort,
+            ...(request.type ? { type: request.type } : {}),
             ...(request.workspace ? { workspace: request.workspace } : {}),
           },
           { signal: context.signal },
@@ -669,35 +1085,57 @@ export function createGatewayControlPlaneAdapter(
           return [];
         }
 
-        const requestedClusterIds = new Set(normalizedClusterIds);
-        const result = await apiClient(
-          apiFactory,
-          context,
-        ).managedClusters.list(
-          {
-            orderBy: "id asc",
-            page: 1,
-            search: `id in (${normalizedClusterIds
-              .map((clusterId) => `'${escapeSearchLiteral(clusterId)}'`)
-              .join(", ")})`,
-            size: normalizedClusterIds.length,
-          },
-          { signal: context.signal },
-        );
-        const returnedClusterIds = result.items.map(({ id }) => id);
-        if (
-          result.page !== 1 ||
-          result.total < 0 ||
-          result.total > normalizedClusterIds.length ||
-          result.items.length !== result.total ||
-          new Set(returnedClusterIds).size !== returnedClusterIds.length ||
-          returnedClusterIds.some(
-            (clusterId) => !requestedClusterIds.has(clusterId),
-          )
+        // Deduplicated, declared batches (UIS-PERF-02 rule 3, WEB-UDOC-07.02):
+        // each request carries at most MANAGED_CLUSTER_LOOKUP_BATCH_SIZE ids
+        // and the constant page size, so its URL stays under 2 KiB.
+        const uniqueClusterIds = [...new Set(normalizedClusterIds)];
+        const batches: string[][] = [];
+        for (
+          let start = 0;
+          start < uniqueClusterIds.length;
+          start += MANAGED_CLUSTER_LOOKUP_BATCH_SIZE
         ) {
-          throw new GatewayOperationError("unavailable");
+          batches.push(
+            uniqueClusterIds.slice(
+              start,
+              start + MANAGED_CLUSTER_LOOKUP_BATCH_SIZE,
+            ),
+          );
         }
-        return result.items.map(toGatewayPlacement);
+        const client = apiClient(apiFactory, context);
+        const results = await Promise.all(
+          batches.map(async (batch) => {
+            const requestedClusterIds = new Set(batch);
+            // eslint-disable-next-line no-restricted-syntax -- UIS-PERF-02: the id list is bounded by MANAGED_CLUSTER_LOOKUP_BATCH_SIZE (25).
+            const search = `id in (${batch
+              .map((clusterId) => `'${escapeSearchLiteral(clusterId)}'`)
+              .join(", ")})`;
+            const result = await client.managedClusters.list(
+              {
+                orderBy: "id asc",
+                page: 1,
+                search,
+                size: MANAGED_CLUSTER_LOOKUP_BATCH_SIZE,
+              },
+              { signal: context.signal },
+            );
+            const returnedClusterIds = result.items.map(({ id }) => id);
+            if (
+              result.page !== 1 ||
+              result.total < 0 ||
+              result.total > batch.length ||
+              result.items.length !== result.total ||
+              new Set(returnedClusterIds).size !== returnedClusterIds.length ||
+              returnedClusterIds.some(
+                (clusterId) => !requestedClusterIds.has(clusterId),
+              )
+            ) {
+              throw new GatewayOperationError("unavailable");
+            }
+            return result.items;
+          }),
+        );
+        return results.flat().map(toGatewayPlacement);
       });
     },
     async getGateway(gatewayId, context) {

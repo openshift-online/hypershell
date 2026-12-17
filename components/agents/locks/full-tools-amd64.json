@@ -5,5 +5,40 @@
     "url": "https://registry.npmjs.org/pnpm/-/pnpm-11.15.1.tgz",
     "sha256": "27460629b10111604e7f98882753b53398986820c20e0a065f3a4a5e9e7db71f",
     "directory": "pnpm"
+  },
+  {
+    "name": "openapi-generator-cli.jar",
+    "version": "7.16.0",
+    "url": "https://repo1.maven.org/maven2/org/openapitools/openapi-generator-cli/7.16.0/openapi-generator-cli-7.16.0.jar",
+    "sha256": "6999b18cece5b58f5d5b246fef5a43bdf61239491c4f0ed6513214e0f6e8464b",
+    "data": true
+  },
+  {
+    "name": "chromium-headless-shell",
+    "version": "149.0.7827.55 (Playwright 1.61.1, revision 1228)",
+    "url": "https://cdn.playwright.dev/builds/cft/149.0.7827.55/linux64/chrome-headless-shell-linux64.zip",
+    "sha256": "410c9407d5de3fea80d9398666be06f2aa09154a3fa7b327dc254e336bb4c4b7",
+    "directory": "chromium_headless_shell-1228"
+  },
+  {
+    "name": "tirith",
+    "version": "0.4.2",
+    "url": "https://github.com/sheeki03/tirith/releases/download/v0.4.2/tirith-x86_64-unknown-linux-gnu.tar.gz",
+    "sha256": "efa6bf414a83dba385d4f13137e8677f850ced9102fe74ebb14c72f31df0dc77",
+    "member": "tirith"
+  },
+  {
+    "name": "fd",
+    "version": "10.5.0",
+    "url": "https://github.com/sharkdp/fd/releases/download/v10.5.0/fd-v10.5.0-x86_64-unknown-linux-musl.tar.gz",
+    "sha256": "761c72dc8e120d85b22292063be8a796e2eeb20eb3e4f38b8fa2343ccf3514a7",
+    "member": "fd-v10.5.0-x86_64-unknown-linux-musl/fd"
+  },
+  {
+    "name": "shellcheck",
+    "version": "0.10.0",
+    "url": "https://github.com/koalaman/shellcheck/releases/download/v0.10.0/shellcheck-v0.10.0.linux.x86_64.tar.xz",
+    "sha256": "6c881ab0698e4e6ea235245f22832860544f17ba386442fe7e9d629f8cbedf87",
+    "member": "shellcheck-v0.10.0/shellcheck"
   }
 ]

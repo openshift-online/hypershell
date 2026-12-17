@@ -1,7 +1,7 @@
 # Gateway Managed-Cluster Attribution
 
 **Status:** Active
-**Applies to:** `components/api-server` gateway Prometheus collectors and DAO, `components/fleet-dashboard` BFF Prometheus source
+**Applies to:** `components/api-server` gateway Prometheus collectors and DAO, `components/web-console` BFF metric queries, `components/fleet-dashboard` BFF Prometheus source
 
 ## Purpose
 
@@ -37,6 +37,8 @@ topology.
 | ------------------------------------------------------- | ---------------------------------------------- | --------------------------------------------------------------- |
 | Gateway phase counts (fleet-wide)                       | Adds the per-spoke dimension                   | `platform/gateway-metrics-dashboard.spec.md` (OBS-GMD-01, OBS-GMD-05) |
 | Active sandbox counts (fleet-wide)                      | Adds the per-spoke dimension                   | `platform/gateway-sandbox-active-trends.spec.md`                |
+| Replica-safe aggregation of API-server gauges           | Owns the expression forms (GTW-ATTR-04)        | `platform/gateway-metrics-dashboard.spec.md` (OBS-GMD-10)       |
+| Replica-safe aggregation of control-plane gauges        | Out of scope                                   | `platform/control-plane-observability.spec.md` (OBS-CPL-13)     |
 | Managed cluster inventory (registry totals)             | Out of scope                                   | `platform/platform-inventory.spec.md`                           |
 | Map rendering of spokes (nest co-located / link remote) | Out of scope; this spec delivers the data only | `web-console/operational-dashboard.spec.md`                     |
 
@@ -106,14 +108,16 @@ A gateway whose `cluster_id` does not resolve to a registered ManagedCluster
 SHALL contribute to `managed_cluster="unknown"`. When the database query fails,
 the collector SHALL emit `prometheus.NewInvalidMetric`.
 
-#### Scenario: GTW-ATTR-02.01 -- Active sandboxes are attributed per spoke
+#### Scenario: GTW-ATTR-02.01 -- Active sandboxes are attributed per spoke and per gateway
 
-- GIVEN gateways on `hyp0-spoke0` have 4 active sandboxes in total and gateways on `hyp0-spoke1` have 1
+- GIVEN two gateways on `hyp0-spoke0`, in namespaces `openshell-aaaaaaaaaaaaaaaa` and `openshell-bbbbbbbbbbbbbbbb`, with 3 and 1 active sandboxes
+- AND one gateway on `hyp0-spoke1` with 1 active sandbox
 - WHEN Prometheus scrapes the metrics endpoint
-- THEN `hypershell_gateways_active_sandboxes_total{managed_cluster="hyp0-spoke0"}` SHALL be `4`
-- AND `hypershell_gateways_active_sandboxes_total{managed_cluster="hyp0-spoke1"}` SHALL be `1`
-- AND the sum across all `managed_cluster` values SHALL equal the fleet-wide active-sandbox total
-- AND each sample SHALL retain the Gateway namespace in `gateway_namespace`
+- THEN `hypershell_gateways_active_sandboxes_total{managed_cluster="hyp0-spoke0",gateway_namespace="openshell-aaaaaaaaaaaaaaaa"}` SHALL be `3`
+- AND `hypershell_gateways_active_sandboxes_total{managed_cluster="hyp0-spoke0",gateway_namespace="openshell-bbbbbbbbbbbbbbbb"}` SHALL be `1`
+- AND the per-managed-cluster result for `hyp0-spoke0`, aggregated as in GTW-ATTR-04, SHALL be `4`
+- AND the per-managed-cluster result for `hyp0-spoke1` SHALL be `1`
+- AND the fleet result, aggregated as in GTW-ATTR-04, SHALL be `5`
 
 ---
 
@@ -140,9 +144,35 @@ clusters, not the number of gateways.
 
 ### Requirement: GTW-ATTR-04 -- Fleet Aggregation Across Managed Clusters
 
-Summing either metric over the `managed_cluster` label SHALL yield the fleet-wide
-total for the hub: every gateway counted by the hub SHALL appear under exactly one
-`managed_cluster` value.
+After replica copies are deduplicated, summing either metric over the
+`managed_cluster` label SHALL yield the fleet-wide total for the hub: every
+gateway counted by the hub SHALL appear under exactly one `managed_cluster`
+value.
+
+Each API-server replica exports a full copy of every series, and Prometheus can
+scrape more than one replica at the same time (more than one replica, or a
+rollout with surge). A consumer of an API-server gauge (the web-console BFF and
+the fleet-dashboard BFF) SHALL first deduplicate the replica copies of each
+entity with `max` over the entity labels of the gauge, and then add the
+entities. A consumer SHALL NOT add the replica copies with a plain `sum`, and
+SHALL NOT deduplicate over fewer labels than the entity labels (that keeps only
+the largest entity):
+
+| Gauge class | Series | Entity labels | Canonical expression (single instance) |
+| --- | --- | --- | --- |
+| Per-gateway | `hypershell_gateways_active_sandboxes_total` | `managed_cluster`, `gateway_namespace` | `sum(max by (managed_cluster, gateway_namespace) (hypershell_gateways_active_sandboxes_total{<selector>}))` |
+| Per-cluster phase | `hypershell_gateways_total` | `managed_cluster`, `phase` | `sum(max by (managed_cluster, phase) (hypershell_gateways_total{<selector>}))`; phase counts use `sum by (phase) (...)` as the outer aggregation |
+| Instance scalar | `hypershell_users_registered_total`, `hypershell_users_unique_logins_last_7_days_total`, `hypershell_managed_clusters_total` | none | `max(<series>{<selector>})` |
+
+`<selector>` holds the instance scope of the query. In the web-console BFF it is
+`namespace="<PROMETHEUS_NAMESPACE>"` when `PROMETHEUS_NAMESPACE` is set, and for
+a scoped caller it also holds a `gateway_namespace` matcher for the caller's
+authorized gateways. A query that is not scoped to one instance (no
+`PROMETHEUS_NAMESPACE` in the web-console BFF, or every fleet-dashboard query)
+SHALL keep the instance label in both the inner and the outer aggregation, so
+copies are merged only within one instance. For example, the unscoped web-console
+form of the per-gateway expression is
+`sum(max by (namespace, managed_cluster, gateway_namespace) (hypershell_gateways_active_sandboxes_total))`.
 
 The scrape-injected hub identity labels (`cluster`, `provider`, `region`) SHALL
 keep their hub meaning and SHALL NOT be reinterpreted as spoke identity. Consumers
@@ -152,8 +182,22 @@ scrape-injected `cluster` label.
 #### Scenario: GTW-ATTR-04.01 -- Fleet totals sum across managed clusters
 
 - GIVEN a hub with gateways in several phases across several managed clusters
-- WHEN a consumer computes `sum by (phase) (hypershell_gateways_total{...})`
+- WHEN a consumer computes `sum by (phase) (max by (managed_cluster, phase) (hypershell_gateways_total{...}))`
 - THEN each per-phase total SHALL equal the number of the hub's gateways in that phase
+
+#### Scenario: GTW-ATTR-04.02 -- Replica copies are not added
+
+- GIVEN two API-server replicas are scraped at the same time
+- AND each replica exports `hypershell_gateways_active_sandboxes_total` with `3` for (`hyp0-spoke0`, `openshell-aaaaaaaaaaaaaaaa`), `1` for (`hyp0-spoke0`, `openshell-bbbbbbbbbbbbbbbb`), and `1` for (`hyp0-spoke1`, `openshell-cccccccccccccccc`)
+- WHEN a consumer computes the fleet active-sandbox total
+- THEN the result SHALL be `5`
+- AND it SHALL NOT be `10` (replica copies added) or `4` (only the largest gateway on each managed cluster)
+
+#### Scenario: GTW-ATTR-04.03 -- Instance scalars are not added
+
+- GIVEN two API-server replicas of one instance each export `hypershell_users_registered_total` with value `42`
+- WHEN a consumer computes the registered-user count of that instance
+- THEN the result SHALL be `42`
 
 ---
 
@@ -169,6 +213,23 @@ Per-instance and fleet-wide totals surfaced by the BFF SHALL remain unchanged by
 this grouping. A managed-cluster breakdown with no gateways SHALL contribute no
 rows rather than synthesizing zero-count spokes.
 
+The fleet-dashboard queries cover several instances. They SHALL aggregate as in
+GTW-ATTR-04 and keep the instance label (`FD_INSTANCE_LABEL`) in both the inner
+and the outer aggregation:
+
+| Value | Expression form |
+| --- | --- |
+| Gateway phase counts per managed cluster (instant and history) | `sum by (<instance>, <managed_cluster>, phase) (max by (<instance>, <managed_cluster>, phase) (<gateway metric>{...}))` |
+| Gateway phase counts per instance (history) | `sum by (<instance>, phase) (max by (<instance>, <managed_cluster>, phase) (<gateway metric>{...}))` |
+| Active sandboxes per managed cluster (node cards, instant and history) | `sum by (<instance>, <cluster>, <managed_cluster>) (max by (<instance>, <cluster>, <managed_cluster>, <gateway namespace>) (<sandbox metric>{...}))` |
+| Active sandboxes per instance (instant and history) | the sum of the per-managed-cluster values of that instance |
+| Registered users, unique logins, managed clusters | `max by (<instance>) (<series>{...})` |
+
+`<gateway namespace>` is the label set by `FD_SANDBOX_GATEWAY_LABEL`. The setting
+is optional; its default is `gateway_namespace`, the label of GTW-ATTR-02. Each
+node card SHALL show the sum of all gateways on its managed cluster, and the
+instance total SHALL equal the sum of its node cards.
+
 #### Scenario: GTW-ATTR-05.01 -- BFF reports counts per managed cluster
 
 - GIVEN Prometheus holds `hypershell_gateways_total{managed_cluster="hyp0-spoke0"}` and `{managed_cluster="hyp0-spoke1"}` under hub instance `hyp0`
@@ -183,6 +244,21 @@ rows rather than synthesizing zero-count spokes.
 - THEN it SHALL group by `managed_cluster`, not `cluster`
 - AND a spoke's counts SHALL NOT be attributed to the hub's physical cluster
 
+#### Scenario: GTW-ATTR-05.03 -- Node card adds every gateway on its managed cluster
+
+- GIVEN two API-server replicas of `hyp0` each export `hypershell_gateways_active_sandboxes_total` with `3` and `1` for two gateways on `hyp0-spoke0` and `1` for one gateway on `hyp0-spoke1`
+- WHEN the BFF builds the fleet view for `hyp0`
+- THEN the `hyp0-spoke0` node card SHALL show `4` sandboxes
+- AND the `hyp0-spoke1` node card SHALL show `1` sandbox
+- AND the `hyp0` instance total and the latest sandbox history point SHALL be `5`
+
+#### Scenario: GTW-ATTR-05.04 -- Instance scalars and phase counts are not doubled
+
+- GIVEN two API-server replicas of `hyp0` each export `hypershell_users_registered_total = 42` and `hypershell_gateways_total{managed_cluster="hyp0-spoke0",phase="Running"} = 7`
+- WHEN the BFF builds the fleet view for `hyp0`
+- THEN the user count SHALL be `42`
+- AND the `Running` gateway count for `hyp0-spoke0` SHALL be `7`
+
 ---
 
 ### Requirement: GTW-ATTR-06 -- Verification
@@ -195,7 +271,12 @@ across managed clusters equals the fleet total.
 
 The fleet-dashboard BFF SHALL include tests asserting that gateway and
 active-sandbox counts are grouped by `managed_cluster` and that per-instance
-totals are preserved.
+totals are preserved. The test fixtures SHALL use the `gateway_namespace` label,
+two or more gateways on one managed cluster, and two replica copies of each
+series. The tests SHALL assert the per-managed-cluster sandbox counts, the
+instance sandbox total, the instance sandbox history, the per-managed-cluster
+sandbox history, the phase counts, and the user, login, and managed-cluster
+counts.
 
 #### Scenario: GTW-ATTR-06.01 -- CI exercises per-spoke attribution
 

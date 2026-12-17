@@ -27,8 +27,13 @@ message PlatformGatewayPolicyGatewayStatus {
   string applied_revision = 4;
   string effective_mode = 5;
   string message = 6;
+  // A sample of at most 20 non-compliant sandbox names, sorted (PLAT-PGP-16).
   repeated string non_compliant_sandboxes = 7;
   google.protobuf.Timestamp observed_at = 8;
+  // The total number of running sandboxes on the gateway that do not comply
+  // with this enforced policy (PLAT-PGP-16). It is not capped and can exceed
+  // the number of names in non_compliant_sandboxes.
+  int32 non_compliant_sandbox_count = 9;
 }
 
 // PlatformGatewayPolicy is a platform-scoped admission rule set: forbid-only

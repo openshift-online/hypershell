@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -550,6 +551,157 @@ func TestBuild_SandboxRuntimeClassRendersInChart(t *testing.T) {
 	}
 }
 
+// TestBuild_WorkspaceStorageClass locks in that the sandbox workspace
+// StorageClass is deployment-wide and mode-independent (OSG-CORE-22): unset
+// renders no server.workspaceStorageClass key so new claims use the cluster
+// default class, a set value renders for a managed, shared and operator gateway
+// alike, and the gateway data StorageClass is never set because the gateway is a
+// Deployment with no data claim (OSG-DBS-06).
+//
+// Verifies: OSG-CORE-22.01, OSG-CORE-22.02
+func TestBuild_WorkspaceStorageClass(t *testing.T) {
+	operatorWorkspace := &OperatorWorkspaceConfig{NamespaceLabelKey: "hypershell.io/gateway"}
+	const class = "ibmc-vpc-block-metro-10iops-tier"
+
+	tests := []struct {
+		name    string
+		builder ValuesBuilder
+		want    string // empty means the key must be absent
+	}{
+		{
+			name:    "managed gateway, setting unset omits the key",
+			builder: ValuesBuilder{Gateway: GatewayConfig{WorkspaceMode: "managed"}},
+		},
+		{
+			name: "operator gateway, setting unset omits the key",
+			builder: ValuesBuilder{
+				Gateway:                     GatewayConfig{WorkspaceMode: "operator"},
+				OperatorWorkspace:           operatorWorkspace,
+				OperatorNamespaceLabelKey:   operatorWorkspace.NamespaceLabelKey,
+				OperatorSandboxRuntimeClass: "kata",
+			},
+		},
+		{
+			name: "managed gateway renders the configured class",
+			builder: ValuesBuilder{
+				Gateway:               GatewayConfig{WorkspaceMode: "managed"},
+				WorkspaceStorageClass: class,
+			},
+			want: class,
+		},
+		{
+			name: "shared gateway renders the configured class",
+			builder: ValuesBuilder{
+				Gateway:               GatewayConfig{WorkspaceMode: "shared"},
+				WorkspaceStorageClass: class,
+			},
+			want: class,
+		},
+		{
+			name: "operator gateway renders the configured class",
+			builder: ValuesBuilder{
+				Gateway:                     GatewayConfig{WorkspaceMode: "operator"},
+				OperatorWorkspace:           operatorWorkspace,
+				OperatorNamespaceLabelKey:   operatorWorkspace.NamespaceLabelKey,
+				OperatorSandboxRuntimeClass: "kata",
+				WorkspaceStorageClass:       class,
+			},
+			want: class,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			builder := tc.builder
+			builder.Namespace = "openshell-deadbeefdeadbeef"
+			values, err := builder.Build()
+			if err != nil {
+				t.Fatalf("Build() returned error: %v", err)
+			}
+			server, _ := values["server"].(map[string]interface{})
+			if server == nil {
+				t.Fatalf("values carry no server block: %v", values)
+			}
+			got, present := server["workspaceStorageClass"]
+			if tc.want == "" {
+				if present {
+					t.Fatalf("server.workspaceStorageClass = %v, want the key omitted", got)
+				}
+			} else if got != tc.want {
+				t.Fatalf("server.workspaceStorageClass = %v, want %q", got, tc.want)
+			}
+			if data, present := server["dataStorageClass"]; present {
+				t.Errorf("server.dataStorageClass = %v, want the key never set", data)
+			}
+		})
+	}
+}
+
+// TestBuild_WorkspaceStorageClassRendersInChart guards the value path
+// end-to-end: the vendored chart must render the configured class as
+// workspace_storage_class in gateway.toml, and omit it when unset, for a
+// managed and an operator gateway. Skipped without a helm binary.
+//
+// Verifies: OSG-CORE-22.01, OSG-CORE-22.02
+func TestBuild_WorkspaceStorageClassRendersInChart(t *testing.T) {
+	helmBin, err := exec.LookPath("helm")
+	if err != nil {
+		t.Skip("helm binary not found on PATH")
+	}
+	chart, err := filepath.Abs(filepath.Join("..", "..", "..", "..", "charts", "openshell"))
+	if err != nil {
+		t.Fatalf("resolve chart path: %v", err)
+	}
+	operatorWorkspace := &OperatorWorkspaceConfig{NamespaceLabelKey: "hypershell.io/gateway"}
+	render := func(t *testing.T, builder ValuesBuilder) string {
+		t.Helper()
+		builder.Namespace = "openshell-deadbeefdeadbeef"
+		builder.Gateway.Image = "quay.io/test/gateway:v1"
+		builder.Gateway.SupervisorImage = "quay.io/test/supervisor:v1"
+		values, err := builder.Build()
+		if err != nil {
+			t.Fatalf("Build() returned error: %v", err)
+		}
+		raw, err := json.Marshal(values)
+		if err != nil {
+			t.Fatalf("marshal values: %v", err)
+		}
+		valuesFile := filepath.Join(t.TempDir(), "values.json")
+		if err := os.WriteFile(valuesFile, raw, 0o600); err != nil {
+			t.Fatalf("write values: %v", err)
+		}
+		out, err := exec.Command(helmBin, "template", "t", chart, "-f", valuesFile,
+			"--set", "agentSandbox.preflight.enabled=false").CombinedOutput()
+		if err != nil {
+			t.Fatalf("helm template: %v\n%s", err, out)
+		}
+		return string(out)
+	}
+
+	const want = `workspace_storage_class = "ibmc-vpc-block-metro-10iops-tier"`
+	for _, tc := range []struct {
+		name    string
+		builder ValuesBuilder
+	}{
+		{name: "managed", builder: ValuesBuilder{Gateway: GatewayConfig{WorkspaceMode: "managed"}}},
+		{name: "operator", builder: ValuesBuilder{
+			Gateway:                     GatewayConfig{WorkspaceMode: "operator"},
+			OperatorWorkspace:           operatorWorkspace,
+			OperatorNamespaceLabelKey:   operatorWorkspace.NamespaceLabelKey,
+			OperatorSandboxRuntimeClass: "kata",
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if out := render(t, tc.builder); strings.Contains(out, "workspace_storage_class") {
+				t.Errorf("unset setting rendered workspace_storage_class")
+			}
+			tc.builder.WorkspaceStorageClass = "ibmc-vpc-block-metro-10iops-tier"
+			if out := render(t, tc.builder); !strings.Contains(out, want) {
+				t.Errorf("rendered chart does not contain %q", want)
+			}
+		})
+	}
+}
+
 // TestBuild_SandboxRuntimeImageRendersInChart guards the value path itself: a
 // key the chart does not read silently no-ops, which leaves the runtime on the
 // moving chart default. It renders the vendored chart with the builder's values
@@ -670,10 +822,11 @@ func TestBuild_VaultCredentialDriver(t *testing.T) {
 
 		// Projected vault-audience token via extraVolumes.
 		extraVolumes, _ := server["extraVolumes"].([]interface{})
-		if len(extraVolumes) != 1 {
-			t.Fatalf("hasCA=%v: expected 1 extraVolume, got %d", hasCA, len(extraVolumes))
+		// Index 0 is the database CA mount every gateway gets.
+		if len(extraVolumes) != 2 {
+			t.Fatalf("hasCA=%v: expected 2 extraVolumes (database CA, vault token), got %d", hasCA, len(extraVolumes))
 		}
-		vol, _ := extraVolumes[0].(map[string]interface{})
+		vol, _ := extraVolumes[1].(map[string]interface{})
 		if vol["name"] != "vault-sa-token" {
 			t.Errorf("extraVolume name = %v, want vault-sa-token", vol["name"])
 		}
@@ -692,10 +845,10 @@ func TestBuild_VaultCredentialDriver(t *testing.T) {
 		}
 
 		mounts, _ := server["extraVolumeMounts"].([]interface{})
-		if len(mounts) != 1 {
-			t.Fatalf("expected 1 extraVolumeMount, got %d", len(mounts))
+		if len(mounts) != 2 {
+			t.Fatalf("expected 2 extraVolumeMounts (database CA, vault token), got %d", len(mounts))
 		}
-		mount, _ := mounts[0].(map[string]interface{})
+		mount, _ := mounts[1].(map[string]interface{})
 		if mount["mountPath"] != "/var/run/secrets/vault" || mount["name"] != "vault-sa-token" {
 			t.Errorf("extraVolumeMount = %v, want name=vault-sa-token mountPath=/var/run/secrets/vault", mount)
 		}
@@ -728,8 +881,35 @@ func TestBuild_KekDbCredentialDriver(t *testing.T) {
 	if ks == nil || ks["enabled"] != false {
 		t.Errorf("kek-db: kubernetesSecrets.enabled should be false, got %v", ks)
 	}
-	if server["extraVolumes"] != nil {
-		t.Errorf("kek-db: no extraVolumes expected, got %v", server["extraVolumes"])
+	if vols, _ := server["extraVolumes"].([]interface{}); len(vols) != 1 {
+		t.Errorf("kek-db: only the database CA volume expected, got %v", server["extraVolumes"])
+	}
+}
+
+// TestBuild_DatabaseCAMount checks the gateway pod mounts the CA ConfigMap that
+// the tenant database uri's sslrootcert points into.
+// Verifies: OSG-DBS-04.01
+func TestBuild_DatabaseCAMount(t *testing.T) {
+	builder := ValuesBuilder{
+		Gateway:   GatewayConfig{WorkspaceMode: "shared", Image: "quay.io/test/gateway:latest"},
+		Namespace: "test-ns",
+	}
+	values, err := builder.Build()
+	if err != nil {
+		t.Fatalf("Build() returned error: %v", err)
+	}
+	server, _ := values["server"].(map[string]interface{})
+	vols, _ := server["extraVolumes"].([]interface{})
+	mounts, _ := server["extraVolumeMounts"].([]interface{})
+	if len(vols) != 1 || len(mounts) != 1 {
+		t.Fatalf("want one CA volume and mount, got %v / %v", vols, mounts)
+	}
+	cm, _ := vols[0].(map[string]interface{})["configMap"].(map[string]interface{})
+	if cm["name"] != DatabaseCAConfigMapName {
+		t.Errorf("volume ConfigMap = %v, want %s", cm["name"], DatabaseCAConfigMapName)
+	}
+	if mounts[0].(map[string]interface{})["mountPath"] != DatabaseCAMountDir {
+		t.Errorf("mountPath = %v, want %s", mounts[0], DatabaseCAMountDir)
 	}
 }
 
@@ -949,7 +1129,7 @@ func TestBuild_AllowedPodLabels(t *testing.T) {
 // control-plane-built values must reach the chart's rendered gateway.toml as
 // workspace_mode = "managed" and the derived gateway_id must land in both the
 // gateway JWT identity and the Kubernetes driver section. Skipped without helm.
-// It also checks that gateway service routing is on in every mode.
+// Managed gateways must never enable gateway forwarding.
 // Verifies: OSG-OPWS-08.01, OSG-OPWS-08.03, OSG-ROUT-13.04
 func TestBuild_WorkspaceModeRendersInChart(t *testing.T) {
 	helmBin, err := exec.LookPath("helm")
@@ -966,6 +1146,7 @@ func TestBuild_WorkspaceModeRendersInChart(t *testing.T) {
 		optIn bool
 	}{
 		{name: "managed", mode: "managed"},
+		{name: "shared", mode: "shared"},
 		{name: "operator defaults", mode: "operator"},
 		{name: "operator opt-in", mode: "operator", optIn: true},
 	} {
@@ -992,6 +1173,15 @@ func TestBuild_WorkspaceModeRendersInChart(t *testing.T) {
 					MTLSAuth:                 tc.optIn,
 					AllowedPodLabels:         []string{"openclaw.dev/*"},
 				},
+			}
+			builder.Gateway.AppDomain = "apps.example.test"
+			builder.Gateway.DiscoveryName = "openshell-deadbeefdeadbeef"
+			if mode != "managed" {
+				if _, err := builder.Build(); err == nil {
+					t.Fatal("discovery must reject non-managed gateways")
+				}
+				builder.Gateway.AppDomain = ""
+				builder.Gateway.DiscoveryName = ""
 			}
 			values, err := builder.Build()
 			if err != nil {
@@ -1024,18 +1214,23 @@ func TestBuild_WorkspaceModeRendersInChart(t *testing.T) {
 
 				allowedPodLabels,
 
-				// The chart defaults this to false for Kubernetes since upstream
-				// #5672; sandbox-service routing needs it on (OSG-ROUT-13).
-				"enable_gateway_service_routing = true",
+				// Shared and operator gateways keep gateway-mediated service
+				// routing; managed gateways never use it (OSG-ROUT-13.04).
+				fmt.Sprintf("enable_gateway_service_routing = %t", mode != "managed"),
+
+				// In-cluster clients reach sandbox services through OpenShell's
+				// internal routing domain in every mode, so the server
+				// certificate covers it, after the gateway's own names.
+				`server_sans = ["gateway.example.com", "*.openshell.localhost"]`, `- "*.openshell.localhost"`,
 			}
 			if mode == "managed" {
+				want = append(want, `discovery_grants_file = "/run/discovery/grants.json"`, "[openshell.supervisor.app_listener]", `base_url = "https://apps.example.test"`)
+
 				want = append(want, `gateway_id = "deadbeefdeadbeef"`)
 			}
 			if mode == "operator" {
 				want = append(want, `operator_namespace_label = "hypershell.io/gateway=openshell-deadbeefdeadbeef"`, fmt.Sprintf("allow_driver_config = %t", tc.optIn))
 				want = append(want, fmt.Sprintf("[openshell.drivers.kubernetes.resource_admission]\n    enabled = %t", !tc.optIn), fmt.Sprintf("[openshell.gateway.mtls_auth]\n    enabled = %t", tc.optIn))
-				// The advertised service domain must also be covered by the server certificate.
-				want = append(want, `server_sans = ["gateway.example.com", "*.openshell.localhost"]`, `- "*.openshell.localhost"`)
 			}
 			for _, expected := range want {
 				if !strings.Contains(string(out), expected) {
@@ -1071,6 +1266,8 @@ func TestBuild_ServerDnsNames(t *testing.T) {
 	}
 
 	dnsNames := []string{"gw-test-ns.apps.example.com", "internal.example.com"}
+	// The internal service-routing SAN is appended after the gateway's names.
+	wantNames := []string{"gw-test-ns.apps.example.com", "internal.example.com", "*.openshell.localhost"}
 
 	tests := []struct {
 		name             string
@@ -1114,8 +1311,8 @@ func TestBuild_ServerDnsNames(t *testing.T) {
 
 			pkiNames := nested(values, "pkiInitJob", "serverDnsNames")
 			if tc.wantPkiInitNames {
-				if !reflect.DeepEqual(pkiNames, dnsNames) {
-					t.Errorf("pkiInitJob.serverDnsNames = %v, want %v", pkiNames, dnsNames)
+				if !reflect.DeepEqual(pkiNames, wantNames) {
+					t.Errorf("pkiInitJob.serverDnsNames = %v, want %v", pkiNames, wantNames)
 				}
 			} else if pkiNames != nil {
 				t.Errorf("pkiInitJob.serverDnsNames should be absent, got %v", pkiNames)
@@ -1123,11 +1320,48 @@ func TestBuild_ServerDnsNames(t *testing.T) {
 
 			certMgrNames := nested(values, "certManager", "serverDnsNames")
 			if tc.wantCertMgrNames {
-				if !reflect.DeepEqual(certMgrNames, dnsNames) {
-					t.Errorf("certManager.serverDnsNames = %v, want %v", certMgrNames, dnsNames)
+				if !reflect.DeepEqual(certMgrNames, wantNames) {
+					t.Errorf("certManager.serverDnsNames = %v, want %v", certMgrNames, wantNames)
 				}
 			} else if certMgrNames != nil {
 				t.Errorf("certManager.serverDnsNames should be absent, got %v", certMgrNames)
+			}
+		})
+	}
+}
+
+// TestBuild_InternalServiceRoutingSAN guards that every workspace mode covers
+// OpenShell's internal routing domain once, last, without changing the
+// caller's slice: in-cluster clients reach sandbox services as
+// <workspace>--<sandbox>.openshell.localhost on the gateway's TLS port.
+func TestBuild_InternalServiceRoutingSAN(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		names []string
+		want  []string
+	}{
+		{"appended after the gateway names", []string{"gw.example.com", "*.gw.example.com"},
+			[]string{"gw.example.com", "*.gw.example.com", "*.openshell.localhost"}},
+		{"not duplicated", []string{"*.openshell.localhost", "gw.example.com"},
+			[]string{"*.openshell.localhost", "gw.example.com"}},
+		{"added with no names", nil, []string{"*.openshell.localhost"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := slices.Clone(tc.names)
+			builder := ValuesBuilder{
+				Gateway:   GatewayConfig{WorkspaceMode: "managed", Image: "quay.io/test/gateway:latest", ServerDnsNames: input},
+				Namespace: "openshell-deadbeefdeadbeef",
+			}
+			values, err := builder.Build()
+			if err != nil {
+				t.Fatalf("Build() returned error: %v", err)
+			}
+			got := values["pkiInitJob"].(map[string]interface{})["serverDnsNames"]
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("pkiInitJob.serverDnsNames = %v, want %v", got, tc.want)
+			}
+			if !reflect.DeepEqual(input, tc.names) {
+				t.Errorf("Build() changed the caller's ServerDnsNames to %v", input)
 			}
 		})
 	}

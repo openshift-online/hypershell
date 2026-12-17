@@ -246,7 +246,7 @@ sequenceDiagram
     MC-->>CP: StatefulSet created
     CP->>GDB: CREATE ROLE / CREATE DATABASE<br/>gw_<gateway-id>
     GDB-->>CP: PostgreSQL database provisioned
-    CP->>MC: kubectl apply<br/>openshell-gateway-db-credentials Secret
+    CP->>MC: kubectl apply<br/>openshell-gateway-db-uri Secret
     CP->>DB: UPDATE gateway status
     DB-->>CP: Status updated
     CP->>API: gRPC status update
@@ -669,7 +669,7 @@ NOT install the CRD/controller, which is a cluster prerequisite on par with
 cert-manager. The gateway's Kubernetes compute driver watches this CRD; when it is
 absent the sandbox RPCs surface as gRPC `Unimplemented` and the driver logs `no
 supported Agent Sandbox API version is available`. The version installed SHALL
-serve the API version the gateway requires (`v1beta1` for gateway 0.1.10-rhaiv.0; upstream
+serve the API version the gateway requires (`v1beta1` for gateway 0.1.12-rhaiv.2; upstream
 `v0.5.x`).
 
 ### Requirement: PLAT-ARCH-17 -- Sandbox Base Image Supports an In-Cluster Registry
@@ -734,7 +734,7 @@ platform relies on, so HyperShell does not reimplement them.
 Gateway database servers SHALL be provisioned outside the clusters and their admin
 credentials supplied to the control plane as a mounted Secret. The control plane SHALL
 provision each gateway's database and role on that server with in-process DDL, and
-SHALL write only the `openshell-gateway-db-credentials` Secret into the gateway
+SHALL write only the `openshell-gateway-db-uri` Secret into the gateway
 namespace.
 
 #### Scenario: PLAT-ARCH-18.01 -- Gateway Database Provisioning
@@ -743,7 +743,7 @@ namespace.
 - WHEN the control plane reconciles the Gateway
 - THEN it SHALL create the database and login role `gw_<gateway-id>` on the server
 - AND it SHALL create no PostgreSQL workload in any cluster
-- AND it SHALL write the `openshell-gateway-db-credentials` Secret into the gateway namespace
+- AND it SHALL write the `openshell-gateway-db-uri` Secret into the gateway namespace
 
 ### Requirement: PLAT-ARCH-19 -- Database Server Lifecycle Independence
 
@@ -767,7 +767,7 @@ graph TB
             CM[ConfigMaps]
             SEC[TLS Secrets]
             VSEC[Vault Secrets]
-            DBC[DB credentials Secret<br/>openshell-gateway-db-credentials]
+            DBC[DB credentials Secret<br/>openshell-gateway-db-uri]
         end
         
         subgraph Security
@@ -800,7 +800,7 @@ graph TB
 
 **Resources per Gateway Namespace**:
 - **Workloads**: Gateway StatefulSet (with Supervisor sidecar), dynamic Sandbox pods
-- **Config**: ConfigMaps, TLS secrets (cert-manager or certgen), Vault-backed secrets, `openshell-gateway-db-credentials`
+- **Config**: ConfigMaps, TLS secrets (cert-manager or certgen), Vault-backed secrets, `openshell-gateway-db-uri`
 - **Security**: ServiceAccounts, Roles, RoleBindings
 
 **Gateway Database (outside the cluster)**: Provisioned by the control plane on the registered PostgreSQL server - a per-gateway database and login role (`gw_<gateway-id>`). See the [naming & multi-tenancy standard](../standards/platform/naming-multitenancy.spec.md).

@@ -72,6 +72,9 @@ func parseSpec(specPath, apiPrefix string) (*Spec, error) {
 // hand-added. Scoped collections carry their list parameters on their own
 // per-resource ListOptions type (see Resource.ListParameters) and are excluded
 // here so the shared type is not polluted with scope-specific filters.
+// A parameter restricted to an enum is excluded for the same reason: its value
+// set belongs to one resource (a status or a sort field list), so it cannot be
+// typed on the option type that every resource shares.
 func collectExtraListParameters(document *ir.Document, apiPrefix string) []Field {
 	views := primaryCollectionViews(document, apiPrefix)
 	seen := make(map[string]bool)
@@ -86,6 +89,9 @@ func collectExtraListParameters(document *ir.Document, apiPrefix string) []Field
 				continue
 			}
 			if standardListParameters[parameter.Name] || seen[parameter.Name] {
+				continue
+			}
+			if schema := document.Schema(parameter.Schema.Ref); schema != nil && len(schema.Enum) > 0 {
 				continue
 			}
 			seen[parameter.Name] = true
@@ -338,11 +344,28 @@ func scopedCollectionViews(document *ir.Document, apiPrefix string) []*ir.Resour
 		if operationAt(document, view.Path, "POST") == nil {
 			continue
 		}
+		// HyperShell local adjustment: the scoped templates page through a
+		// list with page, size, and total. A nested collection whose list is
+		// not paged (for example the owners of a platform service account) is
+		// not projected as a scoped resource.
+		if !pagedList(document, successSchemaName(document, operationAt(document, view.Path, "GET"), "200")) {
+			continue
+		}
 		seen[view.Path] = true
 		result = append(result, view)
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].Path < result[j].Path })
 	return result
+}
+
+// pagedList reports whether the named list schema carries the paging total
+// that the scoped list templates read.
+func pagedList(document *ir.Document, listType string) bool {
+	listSchema := document.Schema(listType)
+	if listSchema == nil {
+		return false
+	}
+	return document.EffectiveProperties(listSchema.Ref)["total"] != nil
 }
 
 func operationAt(document *ir.Document, path, method string) *ir.Operation {
@@ -621,7 +644,11 @@ func tsPathExpression(path string, scope []PathParameter, item *PathParameter) s
 func projectResource(document *ir.Document, schema *ir.Schema, collection *ir.ResourceView) (Resource, error) {
 	fields, required := projectFields(document, schema.Ref, true)
 	createFields, _ := fieldsForCreate(document, schema.Name, collection.Path)
-	var roots []string
+	// HyperShell local adjustment: the resource schema is a root too, so a
+	// named schema that one of its fields references (for example the owners
+	// of a platform service account) is emitted with the resource. The
+	// resource model itself is filtered out below.
+	roots := []string{schema.Name}
 	if createSchema := createRequestSchema(document, collection.Path); createSchema != "" {
 		roots = append(roots, createSchema)
 	}

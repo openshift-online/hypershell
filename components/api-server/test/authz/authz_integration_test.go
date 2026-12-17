@@ -335,7 +335,7 @@ func createGateway(t *testing.T, client *openapi.APIClient, owner principal, clu
 	Expect(roleBindings.Service(&environments.Environment().Services).CreateGatewayOwnerBinding(
 		context.Background(), user.ID, id,
 	)).To(Succeed(), "bind gateway owner")
-	return &openapi.Gateway{Id: &id, Namespace: created.GetGateway().GetNamespace()}
+	return &openapi.Gateway{Id: &id, Name: created.GetGateway().GetName(), Namespace: created.GetGateway().GetNamespace()}
 }
 
 // Verifies: PLAT-CLUS-11.02, PLAT-CLUS-11.06

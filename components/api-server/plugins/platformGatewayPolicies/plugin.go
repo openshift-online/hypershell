@@ -147,10 +147,14 @@ func init() {
 		router.HandleFunc("", h.List).Methods(http.MethodGet)
 		router.HandleFunc("", h.Create).Methods(http.MethodPost)
 		router.HandleFunc("/evaluate", h.Evaluate).Methods(http.MethodPost)
+		// Registered before /{id} so the literal path is not read as an id.
+		router.HandleFunc("/enforcement_impact", h.GlobalEnforcementImpact).Methods(http.MethodGet)
 		router.HandleFunc("/{id}", h.Get).Methods(http.MethodGet)
 		router.HandleFunc("/{id}", h.Patch).Methods(http.MethodPatch)
 		router.HandleFunc("/{id}", h.Delete).Methods(http.MethodDelete)
 		router.HandleFunc("/{id}/findings", h.Findings).Methods(http.MethodGet)
+		router.HandleFunc("/{id}/gateways", h.PolicyGateways).Methods(http.MethodGet)
+		router.HandleFunc("/{id}/enforcement_impact", h.PolicyEnforcementImpact).Methods(http.MethodGet)
 
 		settings := routes.Resource(apiRouter, "platform_policy_settings").PathPrefix("/platform_policy_settings").Subrouter()
 		settings.HandleFunc("", h.GetSettings).Methods(http.MethodGet)
@@ -177,9 +181,23 @@ func init() {
 	presenters.RegisterKind(PlatformGatewayPolicy{}, "PlatformGatewayPolicy")
 	presenters.RegisterKind(&PlatformGatewayPolicy{}, "PlatformGatewayPolicy")
 
+	// Search and orderBy accept only the columns that the REST representation
+	// returns (STD-API-04).
+	// The stored status column is not searchable: the REST status is computed.
+	if err := extsearch.RegisterKind(func(m *PlatformGatewayPolicy) (interface{}, error) {
+		return PresentPolicy(m, policyView{includeTarget: true}), nil
+	},
+		"id", "created_at", "updated_at", "name", "description", "target",
+		"enforcement_mode", "user_message", "documentation_url", "cedar",
+		"built_in",
+	); err != nil {
+		slog.Error("Could not register PlatformGatewayPolicy searchable fields; every search and orderBy field will be refused", "error", err)
+	}
+
 	db.RegisterMigration(migration())
 	db.RegisterMigration(migrationSeedCanary())
 	db.RegisterMigration(migrationSettingsDefaults())
+	db.RegisterMigration(migrationRolloutTable())
 }
 
 func grpcResources() authz.GRPCResources {

@@ -5,6 +5,7 @@ import (
 
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/gateways"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/managedClusters"
+	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/platformServiceAccounts"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/roleBindings"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/roles"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/users"
@@ -19,6 +20,7 @@ var Cmd = &cobra.Command{
 func init() {
 	Cmd.AddCommand(gateways.Cmd)
 	Cmd.AddCommand(managedClusters.Cmd)
+	Cmd.AddCommand(platformServiceAccounts.Cmd)
 	Cmd.AddCommand(roles.Cmd)
 	Cmd.AddCommand(roleBindings.Cmd)
 	Cmd.AddCommand(users.Cmd)

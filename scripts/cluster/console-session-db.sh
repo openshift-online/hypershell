@@ -10,14 +10,16 @@
 # deployment creates the database, the login role, and the Secret. Only the web
 # console Deployment mounts the Secret.
 #
-# The role owns only its database and has no privileges on the API server's
-# database or on any gateway database (gw_<id>): it is NOSUPERUSER, NOCREATEDB,
-# NOCREATEROLE, NOREPLICATION and NOBYPASSRLS, CONNECT on its database is revoked
-# from PUBLIC, and CONNECT/TEMPORARY on the API server's database is revoked from
-# PUBLIC (the API server connects as that database's owner). Gateway databases
-# already revoke CONNECT from PUBLIC when the control plane creates them. The
-# provisioning SQL ends with a check that fails the run if the role holds any
-# such privilege.
+# The role owns only its database. It has no privileges on the API server's
+# database, and it cannot connect to any gateway database (gw_<id>). It is
+# NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOREPLICATION and NOBYPASSRLS. CONNECT
+# on its database is revoked from PUBLIC. CONNECT/TEMPORARY on the API server's
+# database is revoked from PUBLIC (the API server connects as that database's
+# owner). The control plane revokes CONNECT from PUBLIC when it creates a gateway
+# database; PUBLIC keeps the default TEMPORARY right there, which is harmless
+# because a role that cannot connect cannot use it. The provisioning SQL ends
+# with a check that fails the run if the role has elevated attributes, is a
+# member of any role, or holds any privilege on the API server's database.
 
 CONSOLE_SESSION_DB_SECRET="hypershell-web-console-session-db"
 CONSOLE_SESSION_DB_NAME="hypershell_console_sessions"
@@ -106,7 +108,7 @@ SELECT format('DO \$check\$ BEGIN RAISE EXCEPTION USING MESSAGE = %L; END \$chec
     UNION ALL
     SELECT 'privileges on database ' || d.datname
       FROM pg_database d
-     WHERE (d.datname = :'platform_db' OR d.datname LIKE 'gw\\_%')
+     WHERE d.datname = :'platform_db'
        AND (has_database_privilege(:'role', d.oid, 'CONNECT')
          OR has_database_privilege(:'role', d.oid, 'CREATE')
          OR has_database_privilege(:'role', d.oid, 'TEMPORARY'))

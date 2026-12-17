@@ -1,0 +1,17 @@
+{
+  "description": "Shared active-sandbox fixture (platform/gateway-metrics-dashboard.spec.md OBS-GMD-10). Two API-server replica copies of hypershell_gateways_active_sandboxes_total for instance hyp2 (gateways with 3 and 1 active sandboxes on hyp2-spoke0 and 2 on hyp2-spoke1), plus one other instance (hyp0). The web-console BFF and fleet-dashboard tests evaluate these series and assert the same hyp2 total.",
+  "metric": "hypershell_gateways_active_sandboxes_total",
+  "series": [
+    {"labels": {"namespace": "hyp2", "cluster": "hypc-ibm-02", "instance": "10.0.0.11:8080", "pod": "hypershell-api-server-a", "managed_cluster": "hyp2-spoke0", "gateway_namespace": "openshell-aaaaaaaaaaaaaaaa"}, "value": 3},
+    {"labels": {"namespace": "hyp2", "cluster": "hypc-ibm-02", "instance": "10.0.0.11:8080", "pod": "hypershell-api-server-a", "managed_cluster": "hyp2-spoke0", "gateway_namespace": "openshell-bbbbbbbbbbbbbbbb"}, "value": 1},
+    {"labels": {"namespace": "hyp2", "cluster": "hypc-ibm-02", "instance": "10.0.0.11:8080", "pod": "hypershell-api-server-a", "managed_cluster": "hyp2-spoke1", "gateway_namespace": "openshell-cccccccccccccccc"}, "value": 2},
+    {"labels": {"namespace": "hyp2", "cluster": "hypc-ibm-02", "instance": "10.0.0.12:8080", "pod": "hypershell-api-server-b", "managed_cluster": "hyp2-spoke0", "gateway_namespace": "openshell-aaaaaaaaaaaaaaaa"}, "value": 3},
+    {"labels": {"namespace": "hyp2", "cluster": "hypc-ibm-02", "instance": "10.0.0.12:8080", "pod": "hypershell-api-server-b", "managed_cluster": "hyp2-spoke0", "gateway_namespace": "openshell-bbbbbbbbbbbbbbbb"}, "value": 1},
+    {"labels": {"namespace": "hyp2", "cluster": "hypc-ibm-02", "instance": "10.0.0.12:8080", "pod": "hypershell-api-server-b", "managed_cluster": "hyp2-spoke1", "gateway_namespace": "openshell-cccccccccccccccc"}, "value": 2},
+    {"labels": {"namespace": "hyp0", "cluster": "hypc-ibm-01", "instance": "10.1.0.11:8080", "pod": "hypershell-api-server-c", "managed_cluster": "hyp0", "gateway_namespace": "openshell-dddddddddddddddd"}, "value": 9}
+  ],
+  "expected": {
+    "hyp2": {"total": 6, "per_managed_cluster": {"hyp2-spoke0": 4, "hyp2-spoke1": 2}},
+    "hyp0": {"total": 9, "per_managed_cluster": {"hyp0": 9}}
+  }
+}

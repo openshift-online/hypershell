@@ -290,7 +290,7 @@ grep -rn  "<OLD_VERSION>" . | grep -v '\.git/'      # must return only intention
 | `specs/platform/openshell-gateway-database.spec.md` | none since the 2026-09-16 rewrite (no gateway image refs remain) | Keep in the discovery grep; historically **was pinned to a git SHA, not a semver tag** |
 | `scripts/kind/lib.sh`, `scripts/kind/up.sh` | Defaults sourced from `OPENSHELL_VERSION` | Kind preload must use the same workload image as e2e |
 | `tests/e2e/{suite.go,phases.go,access_phases.go,smoke.sh}` | Shared workload pin passed explicitly with `sandbox create --from` | No independent image literal; Go suite reads the file, smoke sources it through `lib.sh` |
-| `skills/deploy/ibm-cluster/SKILL.md` | mirror + `openshell gateway add` commands + `v1beta1` API-version note | ROKS mirror docs |
+| `skills/deploy/ibm-cluster/SKILL.md` | mirror + `openshell gateway add` commands + `v1beta1` API-version note | ROKS mirror docs. When the run cannot reach Quay, drop the old digests, keep tag-only references, and say so in the comment above the commands |
 | `skills/deploy/gcp-cluster/SKILL.md` | gateway image in the example REST calls | Pin, not a fixture |
 | `skills/deploy/deploy-cluster/SKILL.md` | gateway and supervisor image examples | Pin |
 | `specs/platform/openshell-image-auto-update.spec.md` | example gateway tag | Pin citation |
@@ -298,7 +298,8 @@ grep -rn  "<OLD_VERSION>" . | grep -v '\.git/'      # must return only intention
 | `tests/e2e/cli_test.go` | `odh-openshell-cli:<TAG>` image pin used by the CLI e2e | Pin, not a fixture |
 | `DEVELOPMENT.md` | the `for example` tag in the "Controller image OpenShell release label" section | Prose doc example that is kept in sync with the real pin (it matched the current pin exactly before every prior bump); treat as a pin. Added on the v0.1.8-rhaiv.0 bump after the full-image grep missed it and the bare-digits grep caught it |
 | `components/control-plane/Dockerfile` | none | The image build stamps the packaged chart from `OPENSHELL_TAG`: version `<tag without v>+hs`, appVersion `<tag>` (OSG-HELM-07, CICD-IMG-07). Never edit `version`/`appVersion` in `charts/openshell/Chart.yaml`; it keeps upstream's placeholders. `make check` fails if the stamp wiring breaks or the new tag is not valid SemVer |
-| `.github/workflows/{fullsend-dispatch,fullsend-agent-run}.yml` | fallback `OPENSHELL_VERSION` (`vars.FULLSEND_OPENSHELL_VERSION \|\| '<TAG>'`) | Pin. Installs the CLI that drives fullsend's disposable gateway. A GitHub App token without the `workflows` permission cannot push these files (issue #1096); a run as a person can |
+| `.github/workflows/fullsend.yml` | fallback `OPENSHELL_VERSION` (`vars.FULLSEND_OPENSHELL_VERSION \|\| '<TAG>'`) | Pin. Installs the CLI that drives fullsend's disposable gateway. Before the v0.1.11-rhaiv.1 bump this pin lived in `fullsend-dispatch.yml` and `fullsend-agent-run.yml`, which no longer exist; the bare-digits grep finds it wherever it moves. A GitHub App token without the `workflows` permission cannot push workflow files (issue #1096); a run as a person can |
+| `specs/platform/hosted-sdlc-dispatch.spec.md`, `docs/development/fullsend-hosted.md` | `FULLSEND_OPENSHELL_VERSION` default in the variables table | Prose copy of the `fullsend.yml` fallback; keep them equal. Added on the v0.1.11-rhaiv.1 bump after a rebase brought them in (#1288) |
 | `.github/workflows/ci-federation-e2e-sandbox.yml` | `odh-openshell-cli:<TAG>` input default | Pin; same push limit as the row above |
 | `.tekton/hypershell-control-plane-main-{push,pull-request,merge-queue}.yaml` | `OPENSHELL_TAG` build arg | Stamped by `make sync-openshell-version`; check the stamp output lists all three |
 | `components/control-plane/internal/policyinterceptor/bindings_test.go` | the "at <TAG> (unchanged through <TAG>)" note above `routesAllowlist` | Diff upstream `crates/openshell-gateway-interceptors/src/routes.rs` between the two tags first. If the allowlist changed, update the list and the interceptor bindings, not only the note (see Contract surfaces) |
@@ -329,6 +330,15 @@ facts rather than the active pin:
   verbatim, not that it matches the real pin. Found while sweeping the
   footprint on the v0.1.6-rhaiv.4 bump (the full-image-string grep flags it
   because it contains `odh-openshell-gateway:`).
+- the example tag in the chart-version stamp: the comment in
+  `components/control-plane/Dockerfile`, the `tag` constant in
+  `components/control-plane/internal/helm/chart_version_stamp_test.go`, the
+  `chart_version_for_tag` case in `scripts/test_check_controller_image_label.py`,
+  and the OSG-HELM-07 scenario in
+  `specs/platform/openshell-gateway-helm-adoption.spec.md`. They show how a tag
+  becomes `<tag without v>+hs`, and they kept `v0.1.10-rhaiv.0` while `main`
+  pinned v0.1.8. The bare-digits grep flags them. (Noted on the
+  v0.1.11-rhaiv.0 bump.)
 
 If unsure whether an occurrence is a pin or a fixture, treat it as a pin and note
 the ambiguity in the [Learnings log](#learnings-log).
@@ -527,9 +537,19 @@ patch is present, not that it renders correctly; run
    git init -q /tmp/os && cd /tmp/os
    git fetch -q --depth 400 https://github.com/opendatahub-io/openshell.git \
      tag <CURRENT_TAG> tag <TARGET_TAG>
-   git diff --stat <CURRENT_TAG> <TARGET_TAG> -- '*.proto' deploy/helm
+   git diff --stat <CURRENT_TAG> <TARGET_TAG> -- '*.proto' deploy/helm \
+     '*migrations*' crates/openshell-gateway-interceptors/src/routes.rs
    # Removed non-comment lines in a proto = possible breaking change (Step 3b)
    git diff <CURRENT_TAG> <TARGET_TAG> -- proto/ | grep -E '^-[^-]' | grep -v '^-\s*//'
+   ```
+
+   NVIDIA release notes overstate what a midstream bump brings. The midstream
+   merges upstream `main` continuously, so a feature in NVIDIA's `vX.Y.Z` notes
+   can already be in an older `rhaiv` tag. Before calling a release-note item
+   new, check that its upstream PR is not in the current tag:
+
+   ```bash
+   git log --oneline <CURRENT_TAG> | grep '(#<upstream PR>)'   # a hit: not new
    ```
 
    Classify each change against the [Contract surfaces](#contract-surfaces-to-triage).
@@ -724,6 +744,15 @@ patch is present, not that it renders correctly; run
    a maintainer call. If this run was triggered by a pending `needs-decision` issue
    (Step 0), close it now with a link to the PR.
 
+9. **Live-test the upgrade.** CI creates every gateway fresh on the new
+   version, so it cannot show that existing gateways survive the bump. Run
+   [`test-openshell-upgrade`](../test-openshell-upgrade/SKILL.md) on the PR's
+   own environment and judge its report. Give it the behaviours triage flagged
+   (its step 5), in particular release notes that limit rollback or require
+   gateways and supervisors to move together. Its CI job tests from
+   `origin/main`, so when a previous bump PR is still open, merge that one
+   first or the test starts from the older pin.
+
 ## Contract surfaces to triage
 
 A release is only a mechanical tag bump if it touches **none** of these. If it
@@ -741,6 +770,7 @@ does, the item is `needs-decision`:
 | Auth (OIDC) | OIDC is the client auth mechanism (no client mTLS) | `ValidateOIDCConfig`, gateway OIDC config |
 | Chart defaults that turn a feature off | A new chart default can switch off a path HyperShell uses, with no build or test failure. Read every `values.yaml` default that changes, and every release-note line that says "no longer ... by default" | `internal/helm/values.go`; for example `enable_gateway_service_routing` (OSG-ROUT-13.04) |
 | Gateway interceptor method allowlist | The gateway rejects an interceptor binding to a method outside its allowlist, and an older gateway can crash on it | upstream `crates/openshell-gateway-interceptors/src/routes.rs`; `internal/policyinterceptor/` bindings and `bindings_test.go` |
+| Gateway database migrations | Each gateway migrates its own PostgreSQL database on start, forward only. A rollback to an older tag then runs against a newer schema | `crates/openshell-server/migrations/postgres/`; per-gateway database (`openshell-gateway-database.spec.md`). Record new migrations in the impact report so a rollback decision knows about them |
 | Image availability on Quay | A midstream tag can exist on GitHub before all its images are on Quay | Check gateway, supervisor, sandbox and CLI for the target tag (Step 1); pin the newest tag that has all four |
 
 Note: there is no `components/control-plane/manifests/gateway/` directory in
@@ -790,6 +820,97 @@ If a run produced no new lessons, that is itself worth a one-line log entry
 ## Learnings log
 
 Newest first. Each entry: version, date, what happened, what changed in the repo.
+
+- **v0.1.12-rhaiv.2 (2026-12-15, v0.1.11-rhaiv.1 -> v0.1.12-rhaiv.2, Fullsend
+  code phase of #1442 on spec PR #1443):** Mechanical bump, no control-plane
+  code change. 35 commits.
+  - **Superseded PR.** #1341 (v0.1.12-rhaiv.0) was still open. From rhaiv.0 to
+    rhaiv.2 the only changes are midstream CI, `ubi-minimal-pqc` base image
+    digests in the four Konflux Dockerfiles, OWNERS and the RHOAI installer
+    (`deploy/rhoai/`). The vendored chart is byte for byte the same as in
+    #1341, and the proto, migration and `routes.rs` diffs are empty. So the
+    #1341 triage and its live upgrade result (46 of 46) still describe the
+    gateway code. Reuse an open superseded PR's triage this way, but still
+    run the live test on the new PR.
+  - **Images.** The sandbox could not reach `quay.io`, but the GitHub check
+    runs on the tag commit show the four `Red Hat Konflux / odh-openshell-*-on-tag`
+    builds (gateway, supervisor, sandbox, CLI) passed:
+    `gh api repos/opendatahub-io/openshell/commits/<sha>/check-runs`. Their
+    output has no digest. The ROKS mirror commands in `ibm-cluster/SKILL.md`
+    are tag-only until a run with Quay access pins them.
+  - **Console.** v0.1.6 is still the newest release on line 0.1. Its digest
+    came from #1341, which read it from Quay. The v0.1.5 to v0.1.6 env
+    contract changed only the `AUTH_DISABLED` description.
+  - **Upgrade test.** OSG-ROUT-13.05 asks that a sandbox created after the
+    upgrade serves a service through the upgraded gateway. `run.sh after` now
+    exposes and fetches a service in `s-new` as well as in `s-web`.
+  - **Bot accounts cannot start the live test.** `/pr-extend` from a GitHub
+    App account is skipped (`comment.user.type != 'Bot'`). A person with write
+    access comments `/pr-extend`, then pushes to the PR with the
+    `pr-environment/upgrade-test` label.
+
+- **v0.1.11-rhaiv.1 (2026-12-08, v0.1.11-rhaiv.0 -> v0.1.11-rhaiv.1, interactive
+  no-arg run):** Mechanical bump, no code change. 27 commits, same NVIDIA base.
+  `go build/vet/test` and `make check` pass.
+  - **Step 0.** The only `needs-decision` issue naming a version, #1096
+    (workflow pins to v0.1.8-rhaiv.2), has no human reply. It is also stale:
+    the workflow pins were bumped past it by later runs. Reported, not closed.
+  - **Images.** Gateway, supervisor, sandbox and CLI were all on Quay for the
+    target tag.
+  - **New gateway migration** `011_supervisor_retirement.sql`: two indexes and
+    a rewrite of retired supervisor assignments to a new object type. Additive,
+    but forward only. Added "Gateway database migrations" to Contract surfaces
+    and `*migrations*` to the triage diff.
+  - **Opt-in features, inert in HyperShell.** Gateway service authentication
+    (upstream #4963: `enable_gateway_service_auth`, `service_auth_login_origins`,
+    default off in `config.rs`) authenticates sandbox application requests
+    reached through gateway service routing. It overlaps the open sandbox
+    service URL work (#234, OSG-ROUT-13); not adopted. Also discovery-only
+    certificate readers (#4964) and template-driven sandbox warm pools (#5518).
+    `values.yaml` did not change, so none of them renders.
+  - **Chart.** Only a `role.yaml` comment and chart tests changed. All three
+    `charts/patches/` applied. `routes.rs` and the vendored protos' wire shape
+    are unchanged (proto diffs are comments plus new optional fields).
+    `OPENSHELL_SANDBOX_IMAGE` unchanged. Console stays on v0.1.5.
+  - **Footprint fix.** The fullsend workflow pin moved to
+    `.github/workflows/fullsend.yml`; the table still named two deleted files.
+  - **Rebase found new pins.** #1288 landed on `main` during review and
+    added the `FULLSEND_OPENSHELL_VERSION` default to a spec and a doc table.
+    Re-run the bare-digits grep after every rebase, not only before the first
+    commit.
+
+- **v0.1.11-rhaiv.0 (2026-12-07, v0.1.8-rhaiv.0 -> v0.1.11-rhaiv.0, interactive
+  run after a revert):** `main` had gone back to v0.1.8 (#1240) because
+  v0.1.10 broke all sandbox egress on kernels older than 6.4, which includes
+  RHEL 9 and RHCOS nodes (upstream issue 6069, fixed by upstream PR 6076).
+  - **Start from a revert of the revert.** `git revert --no-commit <revert>`
+    brought back #1199 (routing fix, TLS spec, pins) and #1228 (mutation
+    admission limit, needs v0.1.9 or newer) with no conflicts. Then the run
+    moved the pin from v0.1.10 to v0.1.11. Check the fix is in the target:
+    the fix's merge commit must be an ancestor of the tag
+    (`gh api .../compare/<fix-sha>...<tag>` shows `behind_by` 0).
+  - **Test on a RHEL 9 or RHCOS node before release.** Kind on a recent
+    kernel passed every e2e on v0.1.10 and still missed the egress break.
+    The release and fleet clusters run kernel 5.14.
+  - **Read-only gateway root filesystem** (upstream PR 6011) is now the chart
+    default, with an emptyDir at `/tmp`. HyperShell only adds a read-only
+    projected token mount, so nothing needs changing.
+  - **Upstream's default gateway resource limits** (upstream PR 6018, a 2Gi
+    memory limit) are in the NVIDIA release notes but not in the midstream
+    chart: `values.yaml` still has `resources: {}`. Re-check on every bump,
+    because a 2Gi limit can OOM-kill busy gateways.
+  - **Mechanical.** ClusterRole narrowed the SSH NetworkPolicy rule (fewer
+    verbs, so the controller RBAC still covers it). New StorageClass
+    preflight is off by default. No migrations changed. The interceptor,
+    datamodel and extension protos and `routes.rs` are unchanged; the other
+    protos only gained fields. Both chart patches applied unchanged. Console
+    stays on v0.1.5, still the newest release on line 0.1.
+  - **Tooling.** The GitHub compare API stops at 300 files, and this range
+    had 678 commits. Compare `git/trees/<tag>?recursive=1` blob SHAs between
+    the two tags instead; it lists every changed file.
+  - **Client behaviour to announce.** The v0.1.11 CLI verifies sandbox SSH
+    host keys and refuses sandboxes without a published fingerprint until
+    they are stopped and started again (upstream PR 5703).
 
 - **v0.1.10-rhaiv.0 + console v0.1.5 (2026-11-26, v0.1.8-rhaiv.0 -> v0.1.10-rhaiv.0,
   interactive run):** Crosses two upstream base versions (v0.1.9, v0.1.10). One
@@ -1060,7 +1181,7 @@ Newest first. Each entry: version, date, what happened, what changed in the repo
   branch-naming pattern that earlier runs never closed or even flagged:
   `#810` (`rhaiv.4`), `#822` (`rhaiv.0`), `#845` (`rhaiv.1`) - each superseded by
   the next day's run, none mentioning the others. This is the
-  create-and-ignore anti-pattern the repo's own CLAUDE.md warns against
+  create-and-ignore anti-pattern the repo's own AGENTS.md warns against
   ("Reconcile, don't create-or-skip"), just applied to PRs instead of resources.
   Fix: added a "check for an already-open PR" step right after the version
   exit-condition (see above) that greps open PRs for the

@@ -33,3 +33,44 @@ func (v targetVisibility) canSeeTargets(ctx context.Context) (bool, *errors.Serv
 	}
 	return rbac.CanSeePolicyTargets(bindings), nil
 }
+
+// gatewayNameScope returns the gateways whose names the caller may read under
+// the gateway read rules (SEC-RBAC-30): every gateway for platform:admin and
+// fleet:reader (and when RBAC is not enforced), otherwise the gateways the
+// caller holds an owner, admin, or viewer binding on. It never widens gateway
+// read authority.
+func (v targetVisibility) gatewayNameScope(ctx context.Context) (GatewayNameScope, *errors.ServiceError) {
+	if !v.enforced {
+		return GatewayNameScope{All: true}, nil
+	}
+	userID := rbac.GetUserIDFromContext(ctx)
+	if userID == "" {
+		return GatewayNameScope{}, nil
+	}
+	if v.bindings == nil {
+		return GatewayNameScope{}, errors.GeneralError("gateway read authorization is unavailable")
+	}
+	bindings, err := v.bindings.FindBindingsByUserID(ctx, userID)
+	if err != nil {
+		return GatewayNameScope{}, errors.GeneralError("unable to resolve caller access: %s", err)
+	}
+	return nameScopeFromBindings(bindings), nil
+}
+
+func nameScopeFromBindings(bindings []rbac.BindingSummary) GatewayNameScope {
+	if rbac.CanReadAllGateways(bindings) {
+		return GatewayNameScope{All: true}
+	}
+	seen := map[string]bool{}
+	scope := GatewayNameScope{IDs: []string{}}
+	for _, b := range bindings {
+		if b.GatewayID == nil || seen[*b.GatewayID] {
+			continue
+		}
+		if rbac.CanReadGatewayResources(bindings, *b.GatewayID) {
+			seen[*b.GatewayID] = true
+			scope.IDs = append(scope.IDs, *b.GatewayID)
+		}
+	}
+	return scope
+}

@@ -31,6 +31,28 @@ describe("hsctlCommandPathOf", () => {
     );
   });
 
+  // Verifies: WEB-REPO-09, WEB-TERM-13
+  it("maps the repository verification request", () => {
+    expect(hsctlCommandPathOf(["verify", "repository", "r1"])).toBe(
+      "verify repository",
+    );
+    expect(hsctlCommandPathOf(["verify", "repositories", "r1"])).toBe(
+      "verify repository",
+    );
+  });
+
+  // Verifies: WEB-REPO-09, WEB-TERM-13
+  it("maps the repository register command", () => {
+    expect(hsctlCommandPathOf(["register", "repository", "u"])).toBe(
+      "register repository",
+    );
+    expect(hsctlCommandPathOf(["register", "repositories"])).toBe(
+      "register repository",
+    );
+    expect(hsctlCommandPathOf(["register"])).toBe("register");
+    expect(knownHsctlCommandPaths).toContain("register repository");
+  });
+
   // Verifies: WEB-TERM-13
   it("uses the bare verb, root, leaf commands, or other", () => {
     expect(hsctlCommandPathOf([])).toBe("hsctl");

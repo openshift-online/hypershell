@@ -77,6 +77,9 @@ func (s *E2ESuite) p2_5GatewayAccessManagement(t *testing.T) {
 	s.Require().NoError(err, "gateway user access grant request")
 	s.Assert().Equalf(http.StatusForbidden, status, "gateway user cannot grant access (body: %s)", string(body))
 
+	// A user grant answers before the gateway adds the member; the developer
+	// uses the default workspace only once its membership is ready.
+	s.waitDefaultWorkspaceReady(t, gatewayID, devGrant.UserID)
 	s.exerciseDeveloperSandbox(t)
 
 	updated, err := access.Update(ctx, gatewayID, devGrant.UserID,
@@ -112,24 +115,29 @@ func (s *E2ESuite) p2_5GatewayAccessManagement(t *testing.T) {
 		&sdktypes.GatewayAccessChangeRoleRequest{Role: sdktypes.GatewayAccessRoleUser})
 	s.Require().NoError(err, "owner restores runtime user role")
 
-	s.Require().NoError(s.driver.AssignRealmRole(ctx, s.platformAdminCreds().Username, "platform:admin"), "grant platform:admin")
-	platformAPI := s.apiClientForCreds(t, s.platformAdminCreds())
-	crossGateway := s.createGateway(t, "e2e-access-"+s.runID)
-	crossGateway = s.waitGatewayRunning(t, crossGateway.ID)
-	s.trackGateway(crossGateway.ID)
-	crossGrant, err := platformAPI.GatewayAccesses().Create(ctx, crossGateway.ID, &sdktypes.GatewayAccessGrantRequest{
-		Username: devUsername,
-		Role:     sdktypes.GatewayAccessRoleUser,
-	})
-	s.Require().NoError(err, "platform admin grants access on a gateway it does not own")
-	_, err = platformAPI.GatewayAccesses().Delete(ctx, crossGateway.ID, crossGrant.UserID)
-	s.Require().NoError(err, "platform admin revokes access on a gateway it does not own")
-
 	_, err = access.Delete(ctx, gatewayID, devGrant.UserID)
 	s.Require().NoError(err, "owner revokes developer access")
 	finalList, err := access.List(ctx, gatewayID, nil)
 	s.Require().NoError(err, "list access after revoke")
 	s.Assert().False(accessListContains(finalList.Items, devUsername), "revoked developer absent from access list")
+
+	// The primary belongs to the suite owner. Use the separate platform
+	// administrator on that running gateway after removing the owner's grant
+	// to the developer. This exercises both operations without provisioning
+	// another gateway solely for an access check.
+	s.Assert().False(accessListContains(finalList.Items, s.platformAdminCreds().Username), "platform admin has no gateway binding")
+	s.Require().NoError(s.driver.AssignRealmRole(ctx, s.platformAdminCreds().Username, "platform:admin"), "grant platform:admin")
+	platformAPI := s.apiClientForCreds(t, s.platformAdminCreds())
+	platformGrant, err := platformAPI.GatewayAccesses().Create(ctx, gatewayID, &sdktypes.GatewayAccessGrantRequest{
+		Username: devUsername,
+		Role:     sdktypes.GatewayAccessRoleUser,
+	})
+	s.Require().NoError(err, "platform admin grants access on a gateway it does not own")
+	_, err = platformAPI.GatewayAccesses().Delete(ctx, gatewayID, platformGrant.UserID)
+	s.Require().NoError(err, "platform admin revokes access on a gateway it does not own")
+	finalList, err = access.List(ctx, gatewayID, nil)
+	s.Require().NoError(err, "list access after platform admin revoke")
+	s.Assert().False(accessListContains(finalList.Items, devUsername), "developer absent after platform admin revoke")
 }
 
 // Verifies: E2E-CORE-15.01, GTW-BOOT-03.01, OSG-KCLK-05.03
@@ -153,12 +161,10 @@ func (s *E2ESuite) exerciseDeveloperSandbox(t *testing.T) {
 	}, tok.AccessToken)
 
 	name := fmt.Sprintf("dev-%06d", time.Now().UnixNano()%1000000)
-	var out string
-	if out, err = s.cli(t, developerLocal, "sandbox", "create", "--from", s.sandboxImage, "--name", name); err != nil {
-		s.Logf("developer sandbox create returned an error (continuing to poll): %v\n%s", err, out)
-	}
+	sandboxTimeout := durationSecondsEnv("E2E_SANDBOX_TIMEOUT", 120*time.Second)
+	createOut := s.createSandboxUntilAccepted(t, developerLocal, name, sandboxTimeout)
 	s.Require().NoError(s.waitPodRunning(ctx, sandboxPodNamespace(s.primaryWorkspaceMode, s.primary.Namespace, "default"), sandboxPodName(s.primaryWorkspaceMode, "default", name),
-		durationSecondsEnv("E2E_SANDBOX_TIMEOUT", 120*time.Second)), "developer may create sandbox as workspace user")
+		sandboxTimeout), "developer may create sandbox as workspace user (last create output: %s)", createOut)
 	s.deleteSandboxAndWaitForCount(t, developerLocal, name, s.primary.ID, 0)
 }
 
@@ -224,7 +230,24 @@ func (s *E2ESuite) p2_6GatewayServiceAccounts(t *testing.T) {
 		})
 	s.Require().NoError(err, "update gateway service-account role in place")
 	s.Require().Equal(sdktypes.OpenShellGatewayServiceAccountRoleOpenshellUser, updated.Role)
-	s.Require().Equal(sdktypes.OpenShellGatewayServiceAccountStatusReady, updated.Status)
+	// UpdateRole also accepts a pending Keycloak projection (HTTP 202).
+	// Wait for the reconciler without replaying the role change. Keep the
+	// token checks below as independent proof of the effective permissions.
+	statusAfterUpdate := updated.Status
+	if statusAfterUpdate == sdktypes.OpenShellGatewayServiceAccountStatusDegraded {
+		s.Require().NoError(harness.Poll(ctx, 3*time.Second, 90*time.Second, func(ctx context.Context) (bool, error) {
+			current, err := s.admin.OpenShellGatewayServiceAccounts().Get(ctx, s.primary.ID, created.ID)
+			if err != nil {
+				return false, fmt.Errorf("read updated service account: %w", err)
+			}
+			if current.Role != updated.Role {
+				return false, fmt.Errorf("service account role changed to %q during reconciliation", current.Role)
+			}
+			statusAfterUpdate = current.Status
+			return statusAfterUpdate != sdktypes.OpenShellGatewayServiceAccountStatusDegraded, nil
+		}), "Keycloak converges after the role update")
+	}
+	s.Require().Equal(sdktypes.OpenShellGatewayServiceAccountStatusReady, statusAfterUpdate)
 	s.Require().Equal(description, *updated.Description)
 
 	postUpdateToken, status, tokenErr := requestClientCredentialsToken(ctx, created.Credential)
@@ -350,6 +373,12 @@ func (s *E2ESuite) exerciseDefaultWorkspaceServiceAccount(t *testing.T) {
 		defer cancel()
 		_, _ = s.admin.OpenShellGatewayServiceAccounts().Delete(cleanupCtx, s.primary.ID, created.ID)
 	}()
+	// Creation commits the account and answers at once; the default
+	// workspace membership converges in the background.
+	s.Require().NotNil(created.DefaultWorkspace, "an openshell-user service account reports default_workspace")
+	s.Require().Contains([]string{"pending", "ready"}, created.DefaultWorkspace.Status,
+		"creation answers before the membership is attempted")
+	s.waitServiceAccountDefaultWorkspaceReady(t, s.primary.ID, created.ID)
 
 	token, status, tokenErr := requestClientCredentialsToken(ctx, created.Credential)
 	s.Require().NoError(tokenErr, "mint default-workspace service-account token")
@@ -369,14 +398,13 @@ func (s *E2ESuite) exerciseDefaultWorkspaceServiceAccount(t *testing.T) {
 	}, token)
 
 	name := fmt.Sprintf("sa-workspace-%06d", time.Now().UnixNano()%1000000)
-	if out, cliErr := s.cli(t, local, "sandbox", "create", "--from", s.sandboxImage, "--name", name); cliErr != nil {
-		s.Logf("service-account sandbox create returned an error (continuing to poll): %v\n%s", cliErr, out)
-	}
+	sandboxTimeout := durationSecondsEnv("E2E_SANDBOX_TIMEOUT", 120*time.Second)
+	createOut := s.createSandboxUntilAccepted(t, local, name, sandboxTimeout)
 	s.Require().NoError(s.waitPodRunning(ctx,
 		sandboxPodNamespace(s.primaryWorkspaceMode, s.primary.Namespace, "default"),
 		sandboxPodName(s.primaryWorkspaceMode, "default", name),
-		durationSecondsEnv("E2E_SANDBOX_TIMEOUT", 120*time.Second)),
-		"openshell-user service account may create a sandbox in the default workspace")
+		sandboxTimeout),
+		"openshell-user service account may create a sandbox in the default workspace (last create output: %s)", createOut)
 	s.deleteSandboxAndWaitForCount(t, local, name, s.primary.ID, 0)
 }
 
@@ -387,6 +415,73 @@ func directoryContains(items []sdktypes.GatewayDirectoryUser, username string) b
 		}
 	}
 	return false
+}
+
+// waitDefaultWorkspaceReady waits until the access list shows the reserved
+// default workspace membership of userID on gatewayID as ready. A grant
+// answers with the membership pending, and a background worker adds the
+// member; a failed attempt is retried, so the wait reports the last state when
+// it times out.
+//
+// Verifies: GTW-ACC-19.03
+func (s *E2ESuite) waitDefaultWorkspaceReady(t *testing.T, gatewayID, userID string) {
+	t.Helper()
+	ctx := t.Context()
+	last := "not listed"
+	err := harness.Poll(ctx, 2*time.Second, durationSecondsEnv("E2E_ROLE_GRANT_TIMEOUT", 120*time.Second), func(ctx context.Context) (bool, error) {
+		list, err := s.admin.GatewayAccesses().List(ctx, gatewayID, nil)
+		if err != nil {
+			last = err.Error()
+			return false, nil
+		}
+		for _, item := range list.Items {
+			if item.UserID != userID {
+				continue
+			}
+			if item.DefaultWorkspace == nil {
+				last = "no default_workspace state"
+				return false, nil
+			}
+			last = item.DefaultWorkspace.Status
+			if item.DefaultWorkspace.Reason != "" {
+				last += " (" + item.DefaultWorkspace.Reason + ": " + item.DefaultWorkspace.Message + ")"
+			}
+			return item.DefaultWorkspace.Status == "ready", nil
+		}
+		last = "not listed"
+		return false, nil
+	})
+	s.Require().NoErrorf(err, "default_workspace of user %s on gateway %s becomes ready (last: %s)", userID, gatewayID, last)
+}
+
+// waitServiceAccountDefaultWorkspaceReady waits until the gateway service
+// account accountID reports its default workspace membership as ready.
+// Creation answers with the membership pending, and a background worker adds
+// the account; a failed attempt is retried, so the wait reports the last state
+// when it times out.
+//
+// Verifies: GTW-BOOT-04.01, GTW-BOOT-04.05
+func (s *E2ESuite) waitServiceAccountDefaultWorkspaceReady(t *testing.T, gatewayID, accountID string) {
+	t.Helper()
+	ctx := t.Context()
+	last := "not read"
+	err := harness.Poll(ctx, 2*time.Second, durationSecondsEnv("E2E_ROLE_GRANT_TIMEOUT", 120*time.Second), func(ctx context.Context) (bool, error) {
+		account, err := s.admin.OpenShellGatewayServiceAccounts().Get(ctx, gatewayID, accountID)
+		if err != nil {
+			last = err.Error()
+			return false, nil
+		}
+		if account.DefaultWorkspace == nil {
+			last = "no default_workspace state"
+			return false, nil
+		}
+		last = account.DefaultWorkspace.Status
+		if account.DefaultWorkspace.Reason != "" {
+			last += " (" + account.DefaultWorkspace.Reason + ": " + account.DefaultWorkspace.Message + ")"
+		}
+		return account.DefaultWorkspace.Status == "ready", nil
+	})
+	s.Require().NoErrorf(err, "default_workspace of service account %s on gateway %s becomes ready (last: %s)", accountID, gatewayID, last)
 }
 
 func accessListContains(items []sdktypes.GatewayAccessListItem, username string) bool {

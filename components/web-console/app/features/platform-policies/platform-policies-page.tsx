@@ -1,6 +1,7 @@
 import {
   GatewayStatus,
   policyMessages,
+  ResourceTable,
   PolicyModeExplanationPopover,
   PolicyModeLabel,
   PolicyModeWithReason,
@@ -8,6 +9,9 @@ import {
   policyRuleResources,
   additionalRules,
   type PolicyMode,
+  type ResourceTableColumn,
+  type ResourceTableState,
+  type ResourceTableStateChangeReason,
 } from "@openshift-online/hypershell-gateway-management-ui";
 import {
   Alert,
@@ -34,49 +38,42 @@ import {
   Label,
   LabelGroup,
   PageSection,
-  SearchInput,
   Spinner,
   Stack,
   StackItem,
   Title,
-  Toolbar,
-  ToolbarContent,
-  ToolbarItem,
 } from "@patternfly/react-core";
-import { ShieldAltIcon } from "@patternfly/react-icons";
-import {
-  ActionsColumn,
-  Table,
-  Tbody,
-  Td,
-  Th,
-  Thead,
-  Tr,
-  type IAction,
-} from "@patternfly/react-table";
+import { ActionsColumn, type IAction } from "@patternfly/react-table";
+import { useEffect } from "react";
 import { useIntl } from "react-intl";
 
 import type {
   PlatformPolicy,
   PlatformPolicySettings,
 } from "../../application/platform-policies/platform-policy-types";
+import type { UrlStateChangeReason } from "../../lib/url-state";
 import { platformPoliciesMessages as messages } from "./platform-policies-messages";
 import {
   navigationLinkProps,
   PlatformPolicyDialogs,
   PlatformPolicyWriteAlert,
+  type PlatformPolicyImpactView,
 } from "./platform-policy-dialogs";
+import { platformPolicyListView } from "./platform-policy-list";
+import { platformPolicyPageSizes } from "./platform-policy-query-keys";
 import {
-  affectedGateways,
-  filterAndSortPolicies,
-  gatewayLabel,
   policyTargetSummary,
   rolloutStatusToken,
   rolloutSummary,
   type PlatformPolicyDialog,
   type PlatformPolicyWriteFailure,
-  type PolicySortDirection,
 } from "./platform-policy-summary";
+import {
+  platformPolicyListSortFields,
+  platformPolicyNameSearchMaxLength,
+  toPlatformPolicyPageSize,
+  type PlatformPolicyListState,
+} from "./platform-policy-url-state";
 
 export interface PlatformPolicyLinks {
   createHref: string;
@@ -88,20 +85,26 @@ export interface PlatformPolicyLinks {
 
 export interface PlatformPoliciesPageProps {
   dialog?: PlatformPolicyDialog;
-  filterText: string;
+  /** The impact summary of the open confirmation (WEB-PADM-03). */
+  dialogImpact: PlatformPolicyImpactView;
+  /** The global enforcement impact summary (WEB-PADM-02, PLAT-PGP-24). */
+  globalImpact: PlatformPolicyImpactView;
   isError: boolean;
   isLoading: boolean;
   isWriting: boolean;
   links: PlatformPolicyLinks;
+  /** Search, sort, and paging of the list, kept in the URL (WEB-PADM-02). */
+  listState: PlatformPolicyListState;
   onConfirmDialog: (dialog: PlatformPolicyDialog) => void;
   onDialogChange: (dialog: PlatformPolicyDialog | undefined) => void;
   onDismissWriteFailure: () => void;
-  onFilterTextChange: (text: string) => void;
+  onListStateChange: (
+    state: PlatformPolicyListState,
+    reason: UrlStateChangeReason,
+  ) => void;
   onRetry: () => void;
-  onSortDirectionChange: (direction: PolicySortDirection) => void;
   policies: readonly PlatformPolicy[];
   settings?: PlatformPolicySettings;
-  sortDirection: PolicySortDirection;
   writeFailure?: PlatformPolicyWriteFailure;
 }
 
@@ -177,29 +180,34 @@ export function policyModeReason(
 function PoliciesTable({
   globalMode,
   links,
+  listState,
   onDialogChange,
-  onSortDirectionChange,
+  onListStateChange,
   policies,
-  sortDirection,
 }: {
   globalMode: PolicyMode;
   links: PlatformPolicyLinks;
+  listState: PlatformPolicyListState;
   onDialogChange: (dialog: PlatformPolicyDialog) => void;
-  onSortDirectionChange: (direction: PolicySortDirection) => void;
+  onListStateChange: (
+    state: PlatformPolicyListState,
+    reason: UrlStateChangeReason,
+  ) => void;
   policies: readonly PlatformPolicy[];
-  sortDirection: PolicySortDirection;
 }) {
   const intl = useIntl();
   const globalEnforced = globalMode === "enforce";
-  const heading = {
-    actions: intl.formatMessage(messages.columnActions),
-    applied: intl.formatMessage(messages.columnApplied),
-    appliesTo: intl.formatMessage(messages.columnAppliesTo),
-    enforcement: intl.formatMessage(messages.columnEnforcement),
-    policy: intl.formatMessage(messages.columnPolicy),
-    rules: intl.formatMessage(messages.columnRules),
-    wouldReject: intl.formatMessage(messages.columnWouldReject),
-  };
+  // Search, sort, and paging run on the loaded list (WEB-PADM-02.03).
+  const { lastPage, rows, total } = platformPolicyListView(policies, listState);
+  // A page past the end, after a delete or from a shared URL, moves to the
+  // last page and replaces the history entry (WEB-PADM-02).
+  const isPastLastPage = listState.page > lastPage;
+  useEffect(() => {
+    if (isPastLastPage) {
+      onListStateChange({ ...listState, page: lastPage }, "page-correction");
+    }
+  }, [isPastLastPage, lastPage, listState, onListStateChange]);
+
   const actions = (policy: PlatformPolicy): IAction[] => [
     policy.enforcementMode === "enforce"
       ? {
@@ -250,88 +258,146 @@ function PoliciesTable({
     },
   ];
 
+  // Applies to and Rules have no scalar order (Approved Departures).
+  const columns: ResourceTableColumn<PlatformPolicy>[] = [
+    {
+      id: "name",
+      label: intl.formatMessage(messages.columnPolicy),
+      render: (policy) => (
+        <Button
+          component="a"
+          isInline
+          variant="link"
+          {...navigationLinkProps(
+            links.detailHref(policy.id),
+            links.onNavigate,
+          )}
+        >
+          {policy.name}
+        </Button>
+      ),
+      width: 20,
+    },
+    {
+      id: "applies_to",
+      label: intl.formatMessage(messages.columnAppliesTo),
+      render: (policy) =>
+        intl.formatMessage(
+          messages.appliesTo,
+          policyTargetSummary(policy.target),
+        ),
+      sortable: false,
+      width: 15,
+    },
+    {
+      id: "rules",
+      label: intl.formatMessage(messages.columnRules),
+      render: (policy) => <PolicyRuleChips policy={policy} />,
+      sortable: false,
+      width: 20,
+    },
+    {
+      id: "enforcement",
+      label: intl.formatMessage(messages.columnEnforcement),
+      render: (policy) => (
+        <PolicyModeWithReason
+          enforced={policy.effectiveMode === "enforce"}
+          reason={intl.formatMessage(
+            globalEnforced
+              ? policyMessages.reasonPlatformEnforced
+              : policyMessages.reasonPolicySetting,
+          )}
+        />
+      ),
+      width: 15,
+    },
+    {
+      id: "applied",
+      label: intl.formatMessage(messages.columnApplied),
+      render: (policy) => <RolloutStatus policy={policy} />,
+      width: 20,
+    },
+    {
+      id: "would_reject",
+      label: intl.formatMessage(messages.columnWouldReject),
+      render: (policy) =>
+        policy.effectiveMode === "enforce"
+          ? intl.formatMessage(messages.notApplicable)
+          : policy.findingsLast24h.wouldReject,
+      width: 10,
+    },
+  ];
+
+  const tableState: ResourceTableState = {
+    page: listState.page,
+    pageSize: listState.size,
+    query: listState.query,
+    sortColumnId: listState.sort,
+    sortDirection: listState.order,
+  };
+  const changeTableState = (
+    state: ResourceTableState,
+    reason: ResourceTableStateChangeReason,
+  ) => {
+    onListStateChange(
+      {
+        order: state.sortDirection,
+        page: state.page,
+        query: state.query,
+        size: toPlatformPolicyPageSize(state.pageSize, listState.size),
+        sort:
+          platformPolicyListSortFields.find(
+            (field) => field === state.sortColumnId,
+          ) ?? listState.sort,
+      },
+      reason,
+    );
+  };
+
   return (
-    <Table aria-label={intl.formatMessage(messages.tableLabel)}>
-      <Thead>
-        <Tr>
-          <Th
-            sort={{
-              columnIndex: 0,
-              onSort: (_event, _index, direction) => {
-                onSortDirectionChange(direction);
-              },
-              sortBy: { direction: sortDirection, index: 0 },
-            }}
-            width={20}
-          >
-            {heading.policy}
-          </Th>
-          <Th width={15}>{heading.appliesTo}</Th>
-          <Th width={20}>{heading.rules}</Th>
-          <Th width={15}>{heading.enforcement}</Th>
-          <Th width={20}>{heading.applied}</Th>
-          <Th modifier="wrap" width={10}>
-            {heading.wouldReject}
-          </Th>
-          <Th screenReaderText={heading.actions} />
-        </Tr>
-      </Thead>
-      <Tbody>
-        {policies.map((policy) => {
-          const enforced = policy.effectiveMode === "enforce";
-          return (
-            <Tr key={policy.id}>
-              <Td dataLabel={heading.policy}>
-                <Button
-                  component="a"
-                  isInline
-                  variant="link"
-                  {...navigationLinkProps(
-                    links.detailHref(policy.id),
-                    links.onNavigate,
-                  )}
-                >
-                  {policy.name}
-                </Button>
-              </Td>
-              <Td dataLabel={heading.appliesTo}>
-                {intl.formatMessage(
-                  messages.appliesTo,
-                  policyTargetSummary(policy.target),
-                )}
-              </Td>
-              <Td dataLabel={heading.rules}>
-                <PolicyRuleChips policy={policy} />
-              </Td>
-              <Td dataLabel={heading.enforcement}>
-                <PolicyModeWithReason
-                  enforced={enforced}
-                  reason={intl.formatMessage(
-                    globalEnforced
-                      ? policyMessages.reasonPlatformEnforced
-                      : policyMessages.reasonPolicySetting,
-                  )}
-                />
-              </Td>
-              <Td dataLabel={heading.applied}>
-                <RolloutStatus policy={policy} />
-              </Td>
-              <Td dataLabel={heading.wouldReject}>
-                {enforced
-                  ? intl.formatMessage(messages.notApplicable)
-                  : policy.findingsLast24h.wouldReject}
-              </Td>
-              <Td isActionCell>
-                <ActionsColumn
-                  items={actions(policy)}
-                  popperProps={{ position: "right" }}
-                />
-              </Td>
-            </Tr>
-          );
-        })}
-      </Tbody>
-    </Table>
+    <ResourceTable
+      ariaLabel={intl.formatMessage(messages.tableLabel)}
+      columns={columns}
+      emptyAction={
+        <Button
+          component="a"
+          variant="primary"
+          {...navigationLinkProps(links.createHref, links.onNavigate)}
+        >
+          {intl.formatMessage(messages.createPolicy)}
+        </Button>
+      }
+      getRowKey={(policy) => policy.id}
+      id="platform-policies"
+      itemCount={total}
+      labels={{
+        actions: intl.formatMessage(messages.columnActions),
+        clearFilters: intl.formatMessage(messages.clearFilter),
+        emptyBody: intl.formatMessage(messages.emptyBody),
+        emptyTitle: intl.formatMessage(messages.emptyTitle),
+        noResultsBody: intl.formatMessage(messages.noMatchesBody),
+        noResultsTitle: intl.formatMessage(messages.noMatchesTitle),
+        resultsCountContext: intl.formatMessage(messages.resultsCountContext),
+        searchAriaLabel: intl.formatMessage(messages.filterLabel),
+        searchPlaceholder: intl.formatMessage(messages.filterPlaceholder),
+      }}
+      onStateChange={changeTableState}
+      pageSizeOptions={platformPolicyPageSizes}
+      renderRowAction={(policy) => (
+        <ActionsColumn
+          items={actions(policy)}
+          popperProps={{ position: "right" }}
+        />
+      )}
+      rows={rows}
+      searchMaxLength={platformPolicyNameSearchMaxLength}
+      state={tableState}
+      statusContent={
+        isPastLastPage ? (
+          <Spinner aria-label={intl.formatMessage(messages.loading)} />
+        ) : undefined
+      }
+    />
   );
 }
 
@@ -356,45 +422,35 @@ function CardHeading({ children }: { children: React.ReactNode }) {
  */
 export function PlatformPoliciesPage({
   dialog,
-  filterText,
+  dialogImpact,
+  globalImpact,
   isError,
   isLoading,
   isWriting,
   links,
+  listState,
   onConfirmDialog,
   onDialogChange,
   onDismissWriteFailure,
-  onFilterTextChange,
+  onListStateChange,
   onRetry,
-  onSortDirectionChange,
   policies,
   settings,
-  sortDirection,
   writeFailure,
 }: PlatformPoliciesPageProps): React.ReactNode {
   const intl = useIntl();
   const globalMode: PolicyMode = settings?.mode ?? "audit";
   const globalEnforced = globalMode === "enforce";
   const isEmpty = !isLoading && !isError && policies.length === 0;
-  const visible = filterAndSortPolicies(policies, filterText, sortDirection);
-  const unsupported = policies.flatMap((policy) => {
-    const gateways = policy.gateways.filter(
-      ({ condition }) => condition === "unsupported",
-    );
-    return gateways.length ? [{ gateways, policy }] : [];
-  });
+  // Rollout problems come from the server-computed counts (UIS-PERF-02 rule 4).
+  const unsupported = policies.filter(({ rollout }) => rollout.unsupported > 0);
   const auditPolicies = policies.filter(
     ({ effectiveMode }) => effectiveMode === "audit",
   );
-  const wouldReject = auditPolicies.reduce(
-    (total, policy) => total + policy.findingsLast24h.wouldReject,
-    0,
-  );
-  const wouldAddDefaults = auditPolicies.reduce(
-    (total, policy) => total + policy.findingsLast24h.wouldAddDefaults,
-    0,
-  );
-  const gateways = affectedGateways(policies);
+  // The fleet-wide summary comes from the global enforcement impact summary
+  // (WEB-PADM-02, PLAT-PGP-24), never from per-gateway rows.
+  const fleet = globalImpact.data;
+  const wouldReject = fleet?.wouldReject24h ?? 0;
   const noAuditFindings = globalEnforced || auditPolicies.length === 0;
 
   let body: React.ReactNode;
@@ -429,8 +485,7 @@ export function PlatformPoliciesPage({
             />
           </GridItem>
         ) : null}
-        {unsupported.map(({ gateways: blocked, policy }) => {
-          const [first] = blocked;
+        {unsupported.map((policy) => {
           return (
             <GridItem key={policy.id}>
               <Alert
@@ -447,19 +502,12 @@ export function PlatformPoliciesPage({
                 }
                 isInline
                 title={intl.formatMessage(messages.unsupportedAlertTitle, {
-                  count: blocked.length,
+                  count: policy.rollout.unsupported,
                   name: policy.name,
                 })}
                 variant="warning"
               >
-                {first?.message
-                  ? intl.formatMessage(messages.unsupportedAlertBody, {
-                      gateway: gatewayLabel(first),
-                      message: first.message,
-                    })
-                  : intl.formatMessage(messages.unsupportedAlertBodyNoReason, {
-                      gateway: first ? gatewayLabel(first) : "",
-                    })}
+                {intl.formatMessage(messages.unsupportedAlertBodyCount)}
               </Alert>
             </GridItem>
           );
@@ -540,7 +588,7 @@ export function PlatformPoliciesPage({
                   {intl.formatMessage(messages.findingsTitle)}
                 </Title>
               </FlexItem>
-              {!noAuditFindings && wouldReject > 0 ? (
+              {!noAuditFindings && fleet && wouldReject > 0 ? (
                 <FlexItem>
                   <GatewayStatus
                     label={intl.formatMessage(
@@ -556,6 +604,17 @@ export function PlatformPoliciesPage({
               {noAuditFindings ? (
                 <Content component="p">
                   {intl.formatMessage(messages.findingsNothing)}
+                </Content>
+              ) : globalImpact.isLoading ? (
+                <Spinner
+                  aria-label={intl.formatMessage(
+                    messages.findingsSummaryLoading,
+                  )}
+                  size="lg"
+                />
+              ) : !fleet ? (
+                <Content component="p">
+                  {intl.formatMessage(messages.findingsSummaryError)}
                 </Content>
               ) : (
                 <DescriptionList
@@ -578,7 +637,7 @@ export function PlatformPoliciesPage({
                     </DescriptionListTerm>
                     <DescriptionListDescription>
                       {intl.formatMessage(messages.operationsCount, {
-                        count: wouldAddDefaults,
+                        count: fleet.wouldAddDefaults24h,
                       })}
                     </DescriptionListDescription>
                   </DescriptionListGroup>
@@ -588,8 +647,8 @@ export function PlatformPoliciesPage({
                     </DescriptionListTerm>
                     <DescriptionListDescription>
                       {intl.formatMessage(messages.countOfTotal, {
-                        count: gateways.affected,
-                        total: gateways.total,
+                        count: fleet.affectedGateways,
+                        total: fleet.gateways,
                       })}
                     </DescriptionListDescription>
                   </DescriptionListGroup>
@@ -608,88 +667,14 @@ export function PlatformPoliciesPage({
               </CardTitle>
             </CardHeader>
             <CardBody>
-              {isEmpty ? (
-                <EmptyState
-                  headingLevel="h3"
-                  icon={ShieldAltIcon}
-                  titleText={intl.formatMessage(messages.emptyTitle)}
-                >
-                  <EmptyStateBody>
-                    {intl.formatMessage(messages.emptyBody)}
-                  </EmptyStateBody>
-                  <EmptyStateFooter>
-                    <EmptyStateActions>
-                      <Button
-                        component="a"
-                        variant="primary"
-                        {...navigationLinkProps(
-                          links.createHref,
-                          links.onNavigate,
-                        )}
-                      >
-                        {intl.formatMessage(messages.createPolicy)}
-                      </Button>
-                    </EmptyStateActions>
-                  </EmptyStateFooter>
-                </EmptyState>
-              ) : (
-                <Stack hasGutter>
-                  <StackItem>
-                    <Toolbar>
-                      <ToolbarContent>
-                        <ToolbarItem>
-                          <SearchInput
-                            aria-label={intl.formatMessage(
-                              messages.filterLabel,
-                            )}
-                            onChange={(_event, value) => {
-                              onFilterTextChange(value);
-                            }}
-                            onClear={() => {
-                              onFilterTextChange("");
-                            }}
-                            placeholder={intl.formatMessage(
-                              messages.filterPlaceholder,
-                            )}
-                            value={filterText}
-                          />
-                        </ToolbarItem>
-                      </ToolbarContent>
-                    </Toolbar>
-                  </StackItem>
-                  <StackItem>
-                    {visible.length ? (
-                      <PoliciesTable
-                        globalMode={globalMode}
-                        links={links}
-                        onDialogChange={onDialogChange}
-                        onSortDirectionChange={onSortDirectionChange}
-                        policies={visible}
-                        sortDirection={sortDirection}
-                      />
-                    ) : (
-                      <EmptyState
-                        headingLevel="h3"
-                        titleText={intl.formatMessage(messages.noMatchesTitle)}
-                        variant="sm"
-                      >
-                        <EmptyStateFooter>
-                          <EmptyStateActions>
-                            <Button
-                              onClick={() => {
-                                onFilterTextChange("");
-                              }}
-                              variant="link"
-                            >
-                              {intl.formatMessage(messages.clearFilter)}
-                            </Button>
-                          </EmptyStateActions>
-                        </EmptyStateFooter>
-                      </EmptyState>
-                    )}
-                  </StackItem>
-                </Stack>
-              )}
+              <PoliciesTable
+                globalMode={globalMode}
+                links={links}
+                listState={listState}
+                onDialogChange={onDialogChange}
+                onListStateChange={onListStateChange}
+                policies={policies}
+              />
             </CardBody>
           </Card>
         </GridItem>
@@ -739,6 +724,7 @@ export function PlatformPoliciesPage({
       </PageSection>
       <PlatformPolicyDialogs
         dialog={dialog}
+        impact={dialogImpact}
         isWriting={isWriting}
         onClose={() => {
           onDialogChange(undefined);

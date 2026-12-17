@@ -10,6 +10,7 @@ export const queryKeys = {
   sdlcAgents: ["sdlc-agents"] as const,
   e2eRuns: ["e2e", "runs"] as const,
   delivery: ["delivery"] as const,
+  version: ["version"] as const,
   e2eRun: (id: string) => ["e2e", "run", id] as const,
   e2eDiagnostics: (id: string) => ["e2e", "diagnostics", id] as const,
 };
