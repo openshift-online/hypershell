@@ -7,8 +7,17 @@ import type { ReactElement, ReactNode } from "react";
 import { useIntl } from "react-intl";
 
 import { messages } from "../messages";
-import { formatDate, parseDateValue } from "../shared/date-format";
+import {
+  formatDateTimeWithSeconds,
+  parseDateValue,
+} from "../shared/date-format";
 
+/**
+ * The gateway Created value on the list and the details page (WEB-GLIS-02,
+ * WEB-GLIS-09): the localized date and time to the second with the time zone,
+ * in a `<time>` element that keeps the API value. Seconds tell apart gateways
+ * created within the same minute.
+ */
 export function GatewayCreatedDate({
   createdAt,
 }: {
@@ -20,7 +29,11 @@ export function GatewayCreatedDate({
     return intl.formatMessage(messages.unknownValue);
   }
 
-  return <time dateTime={createdAt}>{formatDate(intl, createdAt)}</time>;
+  return (
+    <time dateTime={createdAt}>
+      {formatDateTimeWithSeconds(intl, createdAt)}
+    </time>
+  );
 }
 
 export function GatewaySuccessAlerts({
