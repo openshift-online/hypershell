@@ -557,6 +557,8 @@ hash SHALL NOT be treated as authorization.
 - GIVEN a TLS connection with SNI for service A
 - WHEN the request carries a Host or `:authority` for service B
 - THEN application ingress SHALL reject the request without forwarding it
+- AND it SHALL return HTTP 421 before route lookup so a browser reusing an HTTP/2 connection can retry with the correct SNI
+- AND the retry SHALL require all normal authorization checks
 
 ### Requirement: OSG-SVCX-09 -- Direct Supervisor Routing and Network Isolation
 
@@ -1708,6 +1710,18 @@ remain effective independently of the queue.
 - AND uncertain observations or negative evidence SHALL fail closed
 - AND a ready pod SHALL participate in the next full inspection before the controller renews confirmation
 - AND concurrent callers MAY share an inspection only if the first live read starts after each caller requests confirmation
+
+#### Scenario: OSG-SVCX-28.07 -- Recovery after application TLS confirmation is lost
+
+- GIVEN an enabled gateway with a verified service and an unexpired lease
+- WHEN the controller loses confirmation of application Gateway TLS enforcement
+- THEN it SHALL immediately deny access, detach the route, discard listener results and release unused probe grants
+- AND an outage that starts and ends before the gateway reconciles SHALL invalidate prior evidence and prevent an in-flight pass from restoring access
+- AND it SHALL keep existing backend controls for the same live service generation during the interruption and its pending listener check
+- AND it SHALL retain the EndpointSlice grant only as required by OSG-SVCX-27
+- AND a lease break, withdrawal, changed generation or disabled exposure SHALL still trigger ordered cleanup
+- AND it SHALL verify the supervisor listener again and require fresh confirmation of every serving application Gateway replica before reattaching
+- AND it SHALL inspect replicas concurrently with at most three simultaneous replica reads per controller and preserve all checks in OSG-SVCX-28.04 through OSG-SVCX-28.06
 
 ### Requirement: OSG-SVCX-29 -- Discovery across managed workspaces
 

@@ -428,7 +428,7 @@ func (in *ingress) removeServiceControls(ctx context.Context, ns, name string) e
 // is reported served only after the route is accepted. Failures are
 // collected per service; one failing service never withholds another.
 func (in *ingress) reconcileGateway(ctx context.Context, g Gateway, services []appService, authReady bool) (gatewayResult, error) {
-	return in.reconcileGatewayGrant(ctx, g, services, authReady, false)
+	return in.reconcileGatewayGrant(ctx, g, services, authReady, false, nil, nil)
 }
 
 // reconcileGatewayGrant is reconcileGateway. holdEndpointGrant keeps the
@@ -437,7 +437,7 @@ func (in *ingress) reconcileGateway(ctx context.Context, g Gateway, services []a
 // permission when it binds the probe grant. Releasing it on each pass would
 // delete and recreate the RoleBinding every few seconds while a candidate
 // fails its check (OSG-SVCX-27.07).
-func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, services []appService, authReady, holdEndpointGrant bool) (gatewayResult, error) {
+func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, services []appService, authReady, holdEndpointGrant bool, suspended []route, currentGate func() bool) (gatewayResult, error) {
 	res := gatewayResult{Served: map[string]bool{}, Withheld: map[string]string{}}
 	var errs []error
 	want := map[string]bool{}
@@ -449,6 +449,15 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 	if _, err := in.detachRoutes(ctx, selector, want); err != nil {
 		return res, err
 	}
+	// Suspension never keeps an HTTPRoute. A brief loss of cluster proof or
+	// a pending listener check does not retire a live candidate. Avoid one
+	// full fleet inspection per finalizer and rebuilding identical controls.
+	wantedWorkspaces := map[string]bool{}
+	for _, r := range suspended {
+		want[hostLabel(r.Host)] = true
+		wantedWorkspaces[r.Gateway.Namespace] = true
+	}
+	hasSuspendedSlice := false
 	// Check both new withdrawals and ones interrupted after API deletion.
 	// Keep the old backend policies and TLS patches until every replica drains.
 	stale := map[string]bool{}
@@ -458,8 +467,11 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 			return res, err
 		}
 		for _, o := range items {
-			if host := o.GetLabels()[labelAppHost]; host != "" && !want[host] {
+			host := o.GetLabels()[labelAppHost]
+			if host != "" && !want[host] {
 				stale[host] = true
+			} else if gvr == gvrEndpointSlice && want[host] {
+				hasSuspendedSlice = true
 			}
 		}
 	}
@@ -491,7 +503,6 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 			}
 		}
 	}
-	wantedWorkspaces := map[string]bool{}
 	for _, s := range services {
 		if scoped, ok := serviceWorkspace(g, s); ok {
 			wantedWorkspaces[scoped.Namespace] = true
@@ -501,8 +512,12 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 		return res, err
 	}
 	if len(services) == 0 {
-		if err := in.removeGatewayControls(ctx, g); err != nil {
-			return res, err
+		if len(suspended) == 0 {
+			if err := in.removeGatewayControls(ctx, g); err != nil {
+				return res, err
+			}
+		} else if hasSuspendedSlice {
+			return res, nil
 		}
 		if holdEndpointGrant {
 			return res, nil
@@ -606,7 +621,13 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 			errs = append(errs, fmt.Errorf("service %s: %w", hostLabel(s.Host), serr))
 		}
 	}
-	if _, err := controls.apply(ctx, in, gvrEnvoyFilter, buildGatewayEnvoyFilter(in.cfg, g, services)); err != nil {
+	// Keep TLS enforcement for detached backends while verified siblings
+	// resume. A suspended host never appears in the attachment loop below.
+	protected := services
+	for _, r := range suspended {
+		protected = append(protected, appService{Host: r.Host})
+	}
+	if _, err := controls.apply(ctx, in, gvrEnvoyFilter, buildGatewayEnvoyFilter(in.cfg, g, protected)); err != nil {
 		withholdAll(ReasonUpstreamTLSMissing)
 		return res, errors.Join(append(errs, err)...)
 	}
@@ -628,7 +649,7 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 		switch {
 		case !proxyAccepted || !in.policyAccepted(ctx, policies[s.Host], false):
 			reason = ReasonBackendTLSRejected
-		case !state.Client:
+		case !state.Client || (currentGate != nil && !currentGate()):
 			reason = ReasonClientTLSUnconfirmed
 		case !proxyUpstream || !state.Upstreams[upstreamCluster(name, g.GatewayNamespace, supervisorPort)]:
 			reason = ReasonUpstreamTLSMissing

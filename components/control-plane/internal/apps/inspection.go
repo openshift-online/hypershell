@@ -56,7 +56,7 @@ func (i *activeConfirmer) inspectPod(ctx context.Context, p *core.Pod, cfg Confi
 // data and a successful read showing absent controls always fail closed.
 func inspectionInterrupted(err error) bool {
 	var network net.Error
-	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+	return errors.Is(err, net.ErrClosed) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
 		errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &network) && network.Timeout()) ||
 		strings.HasSuffix(err.Error(), "error dialing backend: EOF")
 }
@@ -95,6 +95,37 @@ func intersectStates(a, b EnvoyState) EnvoyState {
 	maps.Copy(out.Routes, a.Routes)
 	maps.Copy(out.Routes, b.Routes)
 	return out
+}
+
+// Confirm serializes fleet snapshots. Bound the number of simultaneous
+// pod streams within each snapshot, and merge in stable order only after
+// all workers have stopped.
+const replicaReaders = 3
+
+func (i *activeConfirmer) inspectReady(ctx context.Context, ready []*core.Pod, cfg Config) []replicaResult {
+	results := make([]replicaResult, len(ready))
+	workers := min(replicaReaders, len(ready))
+	var wg sync.WaitGroup
+	for start := range workers {
+		wg.Go(func() {
+			for n := start; n < len(ready); n += workers {
+				if ctx.Err() != nil {
+					results[n].err = ctx.Err()
+					continue
+				}
+				call, cancel := context.WithTimeout(ctx, 5*time.Second)
+				results[n].state, results[n].err = i.inspectPod(call, ready[n], cfg)
+				cancel()
+			}
+		})
+	}
+	wg.Wait()
+	return results
+}
+
+type replicaResult struct {
+	state EnvoyState
+	err   error
 }
 
 func (i *activeConfirmer) Confirm(ctx context.Context, cfg Config) (EnvoyState, error) {
@@ -161,10 +192,8 @@ func (i *activeConfirmer) Confirm(ctx context.Context, cfg Config) (EnvoyState, 
 		retained = true
 		until = previous.until
 	}
-	for n, p := range ready {
-		call, cancel := context.WithTimeout(ctx, 5*time.Second)
-		state, err := i.inspectPod(call, p, cfg)
-		cancel()
+	for n, read := range i.inspectReady(ctx, ready, cfg) {
+		state, err := read.state, read.err
 		if err != nil {
 			if len(starting) > 0 || ctx.Err() != nil || !inspectionInterrupted(err) || !canRetain {
 				return EnvoyState{}, err

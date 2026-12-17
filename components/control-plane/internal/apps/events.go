@@ -20,6 +20,9 @@ type gatewayEvents struct {
 	routes, manage, drift, supervisors chan struct{}
 	// Observed resources or an attempted apply require a live cleanup pass.
 	owned atomic.Bool
+	// Protected by controller.mu. A matching generation
+	// may keep detached controls, never authorize a route.
+	backends map[string]string
 }
 
 func notify(ch chan struct{}) {

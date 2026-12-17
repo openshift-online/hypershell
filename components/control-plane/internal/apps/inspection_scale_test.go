@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"runtime"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -146,8 +147,8 @@ func TestStartingReplicaRejectsUncertainPublication(t *testing.T) {
 // Verifies: OSG-SVCX-28.06
 func TestCoalesceOnlyQueuedInspections(t *testing.T) {
 	i, _, _, good := inspectionFixture(t)
-	calls := 0
-	i.read = func(context.Context, *core.Pod, Config) (EnvoyState, error) { calls++; return *good, nil }
+	var calls atomic.Int32
+	i.read = func(context.Context, *core.Pod, Config) (EnvoyState, error) { calls.Add(1); return *good, nil }
 	done := make(chan error, 4)
 	i.mu.Lock()
 	for range 4 {
@@ -163,13 +164,13 @@ func TestCoalesceOnlyQueuedInspections(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if calls != 2 {
-		t.Fatalf("got %d reads, want 2", calls)
+	if calls.Load() != 2 {
+		t.Fatalf("got %d reads, want 2", calls.Load())
 	}
 	if _, err := i.Confirm(t.Context(), testConfig()); err != nil {
 		t.Fatal(err)
 	}
-	if calls != 4 {
+	if calls.Load() != 4 {
 		t.Fatal("later request reused a stale inspection")
 	}
 }
