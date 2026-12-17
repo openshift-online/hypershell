@@ -1,4 +1,9 @@
-import { ResourceRefreshButton } from "@openshift-online/hypershell-gateway-management-ui";
+import {
+  ResourceRefreshButton,
+  ResourceTable,
+  type ResourceTableColumn,
+  type ResourceTableState,
+} from "@openshift-online/hypershell-gateway-management-ui";
 import {
   Alert,
   AlertActionLink,
@@ -8,14 +13,12 @@ import {
   EmptyStateVariant,
   Flex,
   FlexItem,
-  Pagination,
   Spinner,
   Stack,
   StackItem,
   Title,
 } from "@patternfly/react-core";
-import { Table, Tbody, Td, Th, Thead, Tr } from "@patternfly/react-table";
-import { useState } from "react";
+import { useEffect } from "react";
 import { useIntl, type IntlShape } from "react-intl";
 import { Link } from "react-router";
 
@@ -23,20 +26,38 @@ import {
   platformServiceAccountPageSizes,
   type PlatformServiceAccount,
   type PlatformServiceAccountGateway,
-  type PlatformServiceAccountGatewayListRequest,
 } from "../../application/platform-service-accounts/platform-service-account-types";
+import { lastUrlStatePage } from "../../lib/url-state";
 import {
   platformServiceAccountDetailMessages as detailMessages,
   platformServiceAccountGatewaysMessages as messages,
 } from "./platform-service-account-detail-messages";
+import type { PlatformServiceAccountGatewaysPaging } from "./platform-service-account-url-state";
+import { platformServiceAccountListMessages as listMessages } from "./platform-service-accounts-list-messages";
 import { platformServiceAccountsMessages as sharedMessages } from "./platform-service-accounts-messages";
 import {
   usePlatformServiceAccountGateways,
   usePlatformServiceAccountSoleOwnerGateways,
 } from "./use-platform-service-account-detail";
 
-/** Default page size of the Gateways tab (WEB-PSA-20). */
-export const platformServiceAccountGatewaysDefaultPageSize = 20;
+/**
+ * Why the Gateways tab paging changed. A page or page-size change adds a
+ * history entry; a correction of a page after the last page replaces it
+ * (WEB-DATA-05, WEB-PSA-20).
+ */
+export type PlatformServiceAccountGatewaysPagingChangeReason =
+  "page" | "page-correction" | "page-size";
+
+export interface PlatformServiceAccountGatewaysTabProps {
+  account: PlatformServiceAccount;
+  gatewayHref: (gatewayId: string) => string;
+  onPagingChange: (
+    next: PlatformServiceAccountGatewaysPaging,
+    reason: PlatformServiceAccountGatewaysPagingChangeReason,
+  ) => void;
+  /** The page and page size from the URL (WEB-PSA-02). */
+  paging: PlatformServiceAccountGatewaysPaging;
+}
 
 /** The account's role on a gateway, in the access list vocabulary. */
 export function platformServiceAccountGatewayRoleLabel(
@@ -69,22 +90,17 @@ function ownershipLabel(
 /**
  * The Gateways tab (WEB-PSA-20): one API page of visible gateways, a hidden
  * count, and the sole-owner notice. The API orders the list, so no column is
- * sortable and there is no search.
+ * sortable and there is no search. The page and page size come from the URL
+ * (WEB-PSA-02).
  */
 export function PlatformServiceAccountGatewaysTab({
   account,
   gatewayHref,
-}: {
-  account: PlatformServiceAccount;
-  gatewayHref: (gatewayId: string) => string;
-}) {
+  onPagingChange,
+  paging,
+}: PlatformServiceAccountGatewaysTabProps) {
   const intl = useIntl();
-  const [request, setRequest] =
-    useState<PlatformServiceAccountGatewayListRequest>({
-      page: 1,
-      size: platformServiceAccountGatewaysDefaultPageSize,
-    });
-  const gateways = usePlatformServiceAccountGateways(account.id, request, true);
+  const gateways = usePlatformServiceAccountGateways(account.id, paging, true);
   const soleOwner = usePlatformServiceAccountSoleOwnerGateways(
     account.id,
     true,
@@ -92,20 +108,24 @@ export function PlatformServiceAccountGatewaysTab({
   const isRefreshing =
     (gateways.isFetching && !gateways.isPending) ||
     (soleOwner.isFetching && !soleOwner.isPending);
-  // A page after the last page (roles removed before a refresh) moves to the
-  // last page instead of showing an empty table body (WEB-PSA-20).
+  // A page after the last page (roles removed before a refresh, or a shared
+  // link) moves to the last page instead of showing an empty table body. The
+  // correction replaces the history entry (WEB-PSA-20). It waits for a refetch
+  // to settle, as the gateway User access and Service accounts tables do.
   const visibleTotal = gateways.data?.total ?? 0;
-  const lastPage = Math.max(1, Math.ceil(visibleTotal / request.size));
+  const lastPage = lastUrlStatePage(visibleTotal, paging.size);
   const isPastLastPage =
     !gateways.isPlaceholderData &&
+    !gateways.isFetching &&
     gateways.data?.items.length === 0 &&
     visibleTotal > 0 &&
-    request.page > lastPage;
-  if (isPastLastPage) {
-    // Adjusting state while rendering: the next render requests the last
-    // page, and the condition no longer holds.
-    setRequest({ ...request, page: lastPage });
-  }
+    paging.page > lastPage;
+  const { size } = paging;
+  useEffect(() => {
+    if (isPastLastPage) {
+      onPagingChange({ page: lastPage, size }, "page-correction");
+    }
+  }, [isPastLastPage, lastPage, onPagingChange, size]);
   // While the corrected page loads, the earlier empty page is placeholder
   // data; show loading rather than an empty table body.
   const isLoadingBehindEmptyPage =
@@ -175,34 +195,42 @@ export function PlatformServiceAccountGatewaysTab({
   const soleOwnerCount = soleOwner.data
     ? soleOwner.data.total + soleOwner.data.hiddenCount
     : 0;
-  const perPageOptions = platformServiceAccountPageSizes.map((value) => ({
-    title: String(value),
-    value,
-  }));
-  const pagination = (position: "bottom" | "top") => (
-    <Pagination
-      isCompact={position === "top"}
-      itemCount={page.total}
-      onPerPageSelect={(_event, size) => {
-        setRequest({ page: 1, size });
-      }}
-      onSetPage={(_event, nextPage) => {
-        setRequest((current) => ({ ...current, page: nextPage }));
-      }}
-      page={request.page}
-      perPage={request.size}
-      perPageOptions={perPageOptions}
-      titles={{
-        paginationAriaLabel: intl.formatMessage(
-          position === "top"
-            ? messages.paginationTop
-            : messages.paginationBottom,
-        ),
-      }}
-      variant={position}
-      widgetId={`platform-service-account-gateways-${position}`}
-    />
-  );
+  // The API returns the gateways in one fixed order and accepts no sort, so
+  // no column is sortable (WEB-PSA-20, Approved Departures).
+  const columns: ResourceTableColumn<PlatformServiceAccountGateway>[] = [
+    {
+      id: "gateway",
+      label: intl.formatMessage(messages.columnGateway),
+      render: (gateway) => (
+        <Link to={gatewayHref(gateway.id)}>{gateway.name}</Link>
+      ),
+      sortable: false,
+    },
+    {
+      id: "role",
+      label: intl.formatMessage(messages.columnRole),
+      render: (gateway) =>
+        platformServiceAccountGatewayRoleLabel(intl, gateway.role),
+      sortable: false,
+    },
+    {
+      id: "ownership",
+      label: intl.formatMessage(messages.columnOwnership),
+      render: (gateway) => ownershipLabel(intl, gateway),
+      sortable: false,
+    },
+  ];
+  // No sort column: the table marks no header as sorted.
+  const tableState: ResourceTableState = {
+    page: paging.page,
+    pageSize: paging.size,
+    query: "",
+    sortColumnId: "",
+    sortDirection: "asc",
+  };
+  const tableLabel = intl.formatMessage(messages.tableLabel, {
+    accountName: account.name,
+  });
 
   return (
     <Stack hasGutter>
@@ -248,37 +276,43 @@ export function PlatformServiceAccountGatewaysTab({
       ) : null}
       {page.total > 0 ? (
         <StackItem>
-          {pagination("top")}
-          <Table
-            aria-label={intl.formatMessage(messages.tableLabel, {
-              accountName: account.name,
-            })}
-            variant="compact"
-          >
-            <Thead>
-              <Tr>
-                <Th>{intl.formatMessage(messages.columnGateway)}</Th>
-                <Th>{intl.formatMessage(messages.columnRole)}</Th>
-                <Th>{intl.formatMessage(messages.columnOwnership)}</Th>
-              </Tr>
-            </Thead>
-            <Tbody>
-              {page.items.map((gateway) => (
-                <Tr key={gateway.id}>
-                  <Td dataLabel={intl.formatMessage(messages.columnGateway)}>
-                    <Link to={gatewayHref(gateway.id)}>{gateway.name}</Link>
-                  </Td>
-                  <Td dataLabel={intl.formatMessage(messages.columnRole)}>
-                    {platformServiceAccountGatewayRoleLabel(intl, gateway.role)}
-                  </Td>
-                  <Td dataLabel={intl.formatMessage(messages.columnOwnership)}>
-                    {ownershipLabel(intl, gateway)}
-                  </Td>
-                </Tr>
-              ))}
-            </Tbody>
-          </Table>
-          {pagination("bottom")}
+          <ResourceTable
+            ariaLabel={tableLabel}
+            columns={columns}
+            getRowKey={(gateway) => gateway.id}
+            hasActiveFilters={false}
+            id="platform-service-account-gateways"
+            itemCount={page.total}
+            labels={{
+              actions: intl.formatMessage(listMessages.columnActions),
+              clearFilters: intl.formatMessage(listMessages.clearAllFilters),
+              emptyBody: intl.formatMessage(messages.emptyBody),
+              emptyTitle: intl.formatMessage(messages.emptyTitle),
+              noResultsBody: intl.formatMessage(messages.emptyBody),
+              noResultsTitle: intl.formatMessage(messages.emptyTitle),
+              resultsCountContext: intl.formatMessage(
+                listMessages.resultsCountContext,
+              ),
+              searchAriaLabel: tableLabel,
+              searchPlaceholder: tableLabel,
+            }}
+            onStateChange={(next, reason) => {
+              onPagingChange(
+                {
+                  page: next.page,
+                  size:
+                    platformServiceAccountPageSizes.find(
+                      (option) => option === next.pageSize,
+                    ) ?? paging.size,
+                },
+                reason === "page-size" ? "page-size" : "page",
+              );
+            }}
+            pageSizeOptions={platformServiceAccountPageSizes}
+            rows={page.items}
+            showSearch={false}
+            state={tableState}
+          />
         </StackItem>
       ) : null}
       {page.hiddenCount > 0 ? (

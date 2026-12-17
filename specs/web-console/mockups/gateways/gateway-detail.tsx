@@ -1791,10 +1791,13 @@ function DetailDialog({
   if (modal === "remove-access") {
     return (
       <Modal isOpen onClose={onClose} variant={small}>
-        <ModalHeader title="Remove access for Jordan Automation?" />
+        <ModalHeader
+          title="Remove access for Jordan Automation?"
+          titleIconVariant="warning"
+        />
         <ModalBody>This revokes this person's access to the gateway.</ModalBody>
         <ModalFooter>
-          <Button variant="primary">Remove access</Button>
+          <Button variant="danger">Remove access</Button>
           <Button onClick={onClose} variant="link">
             Cancel
           </Button>

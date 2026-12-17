@@ -419,6 +419,58 @@ Destructive and conflicting changes SHALL follow the interaction and recovery re
 
 **Verification:** Exercise keyboard-only entry, server/client validation disagreement, duplicate submission, network failure, version conflict, session expiry, cancellation, and successful resubmission. Lint presentation components against direct schema `safeParse` calls and inspect form setup for a resolver.
 
+### Requirement: WEB-DATA-05 -- Shared Typed URL State
+
+Every route that keeps collection or tab state in URL search parameters (WEB-DATA-02, `patterns/url-state-persistence.md`) SHALL read and write that state through one shared, typed URL-state module of the web console. A route or feature declares each of its parameters to the module, with its name, its accepted values, and its default. A route SHALL NOT read a raw search parameter value into collection or tab state without the module. The owning spec of each route lists the route's parameters, accepted values, and defaults.
+
+The module SHALL supply one parser for each kind of value:
+
+| Kind | Accepted values |
+| --- | --- |
+| Enumeration (tab, filter, sort field, sort direction) | One of the declared values |
+| Page | An integer from 1 to 999999999 |
+| Page size | One of the collection's declared page-size options |
+| Text (search, typeahead selection) | Text of at most the declared maximum length. Each text parameter SHALL declare a maximum of at most 128 characters, and at most the length that the API adapter sends for it |
+
+A missing, unknown, malformed, or over-long value SHALL fall back to the parameter's default. The console SHALL NOT shorten an over-long value and use the result. With these limits every request URL that a collection sends stays shorter than 2 KiB (`standards/ui/trust-performance.spec.md` UIS-PERF-02 rule 1).
+
+When the module writes state, it SHALL omit every parameter that equals its default and SHALL keep the parameters it does not own, for example the parameters of another collection on the same page. A change to the search text, a filter, the sort, or the page size SHALL return that collection to page 1.
+
+When a page shows more than one URL-addressable collection, or is a detail page that shows a collection, each collection's parameters SHALL use a prefix: the collection's prefix, a hyphen, then the parameter name (for example `access-search` and `access-page`). The detail page's `tab` and `attention` parameters have no prefix. A change to one collection SHALL NOT change the parameters of another.
+
+A change to the search text or a filter, including clearing the filters, SHALL replace the current history entry, so typing does not add one entry per keystroke. A change to the selected tab, the sort, the page, or the page size SHALL add a history entry, so browser Back returns to the previous tab, sort, or page.
+
+**Verification:** Unit-test each parser with missing, valid, unknown, malformed, and over-long values. For each route that keeps URL state, open URLs with invalid and over-long values and confirm the defaults and the request URLs. Type into a search, change a filter, change the page and the tab, and confirm the history entries with browser Back.
+
+#### Scenario: WEB-DATA-05.01 -- An over-long search parameter falls back to the default
+
+- GIVEN a shared link to a gateway detail page with `tab=user-access` and an `access-search` of 3000 characters
+- WHEN the page loads
+- THEN the User access tab SHALL request the access list with no search
+- AND the search input SHALL be empty
+- AND every request URL SHALL be shorter than 2 KiB
+
+#### Scenario: WEB-DATA-05.02 -- Filters replace history and paging adds history
+
+- GIVEN a user is on page 1 of a collection with no search
+- WHEN the user types a three-character search
+- THEN the URL SHALL contain the search and the browser history SHALL contain no new entry
+- WHEN the user then opens page 2 and selects browser Back
+- THEN the collection SHALL show page 1 with the same search
+
+#### Scenario: WEB-DATA-05.03 -- Prefixed parameters keep collections independent
+
+- GIVEN a gateway detail URL with `sa-page=2` and `access-page=3`
+- WHEN the user sorts the User access table by Name
+- THEN the URL SHALL keep `sa-page=2`
+- AND the User access table SHALL return to page 1, so the URL SHALL no longer contain `access-page`
+
+#### Scenario: WEB-DATA-05.04 -- A tab change adds a history entry
+
+- GIVEN a user on the Overview tab of a platform policy
+- WHEN the user selects the Audit findings tab and then selects browser Back
+- THEN the Overview tab SHALL be selected
+
 ### Requirement: WEB-UIEX-01 -- PatternFly-First Presentation
 
 The implementation SHALL follow `standards/ui/patternfly.spec.md`. It SHALL use PatternFly 6 packages from a compatible release set and install optional PatternFly packages only when a feature consumes them. CSS Modules MAY fill product-specific layout or presentation gaps using PatternFly semantic tokens and logical properties.
@@ -654,9 +706,9 @@ The gateway list SHALL let a user select several gateways and delete them togeth
 
 **Eligibility and authorization.** A row the user cannot delete SHALL keep a visible selection checkbox, but that checkbox SHALL be disabled with an accessible explanation of why selection is unavailable. Eligibility SHALL be derived from the gateway's authoritative `can_delete` capability (WEB-UIEX-03, WEB-UIEX-06), never inferred from ownership alone or from the "Show only my gateways" ownership filter. Selection SHALL NOT bypass server authorization: the API remains the authorization boundary and SHALL reject an unauthorized delete with `403` regardless of any client affordance (`security/rbac-enforcement.spec.md`, SEC-RBAC-10).
 
-**Bulk-actions control.** The list SHALL present a PatternFly bulk-actions control aligned with the table's selection controls and the existing toolbar. The control SHALL show the count of selected gateways and SHALL offer a clear way to deselect all. Delete SHALL be its only action, rendered with the destructive styling supported by the chosen PatternFly component, and SHALL be disabled whenever no eligible gateway is selected.
+**Bulk-actions control.** The list SHALL present a PatternFly bulk-actions control aligned with the table's selection controls and the existing toolbar (`patterns/filter-toolbar.md`). The header bulk-selection control SHALL stay visible whenever the current page shows gateway rows, including before anything is selected. The bulk Delete action and the deselect-all action SHALL appear only while at least one gateway is selected; with no selection the toolbar SHALL show no bulk action, not even a disabled one. While a selection exists, the control SHALL show the count of selected gateways and SHALL offer a clear way to deselect all. Delete SHALL be its only action, rendered with the destructive styling supported by the chosen PatternFly component. While bulk deletion requests are in flight, Delete SHALL stay visible and disabled, so the selected count stays visible during the operation.
 
-**Toolbar layout.** The bulk selection control at the leading edge, the search input, filters, the bulk-delete action, the primary provisioning action, and pagination SHALL share one intentionally aligned primary toolbar row. The "Show only my gateways" ownership switch SHALL remain on its own separate row below that row, per WEB-UIEX-07.
+**Toolbar layout.** The bulk selection control at the leading edge, the search input, filters, the bulk-delete action when it is shown, the primary provisioning action, and pagination SHALL share one intentionally aligned primary toolbar row. The "Show only my gateways" ownership switch SHALL remain on its own separate row below that row, per WEB-UIEX-07.
 
 **Confirmation.** Before any deletion, the list SHALL open a confirmation dialog that states how many gateways will be deleted, identifies the selected gateways, and explains the existing deletion consequences (`platform/gateway-deletion-finalization.spec.md`). The dialog SHALL provide explicit Delete and Cancel actions. Cancel SHALL leave every gateway unchanged and perform no deletion.
 
@@ -668,14 +720,14 @@ The gateway list SHALL let a user select several gateways and delete them togeth
 
 **Accessibility.** The selection checkboxes, the header bulk-selection control, the bulk-actions control, and the confirmation dialog SHALL support keyboard and screen-reader operation, visible focus, responsive layouts, and browser zoom per `standards/ui/accessibility.spec.md`.
 
-**Verification:** Exercise a page containing deletable and view-only gateways. Verify every row has a selection checkbox with a gateway-specific accessible name, the view-only row's checkbox is disabled with an accessible explanation, and the header bulk-selection control shows unchecked, checked, and indeterminate states. Verify the header control selects only eligible rows on the current page, the scope is labeled, and selection clears on page, page-size, search, filter, and sort changes. Verify the bulk-actions control shows the selected count, offers deselect-all, and enables Delete only when an eligible gateway is selected. Verify confirmation states the count and names the gateways, Cancel performs no deletion, and Delete reuses the per-gateway deletion workflow. Verify all-success, all-failure, and partial-failure results report per-gateway outcomes, retain and retry failures without resubmitting successes, and distinguish an accepted asynchronous deletion from completed teardown. Verify the list and totals refetch, pagination stays valid, the selection reconciles against refreshed rows, a failed deletion is never shown as success, and a server `403` is returned for an unauthorized delete regardless of the affordance. Run the repository UI build gate against the updated mockup and verify keyboard, screen-reader, focus, responsive, and zoom behavior.
+**Verification:** Exercise a page containing deletable and view-only gateways. Verify every row has a selection checkbox with a gateway-specific accessible name, the view-only row's checkbox is disabled with an accessible explanation, and the header bulk-selection control shows unchecked, checked, and indeterminate states. Verify the header control selects only eligible rows on the current page, the scope is labeled, and selection clears on page, page-size, search, filter, and sort changes. Verify that with no selection the header bulk-selection control is visible and no bulk action is shown, and that after a selection the bulk-actions control shows the selected count, offers deselect-all, and shows an enabled Delete. Verify confirmation states the count and names the gateways, Cancel performs no deletion, and Delete reuses the per-gateway deletion workflow. Verify all-success, all-failure, and partial-failure results report per-gateway outcomes, retain and retry failures without resubmitting successes, and distinguish an accepted asynchronous deletion from completed teardown. Verify the list and totals refetch, pagination stays valid, the selection reconciles against refreshed rows, a failed deletion is never shown as success, and a server `403` is returned for an unauthorized delete regardless of the affordance. Run the repository UI build gate against the updated mockup and verify keyboard, screen-reader, focus, responsive, and zoom behavior.
 
-#### Scenario: WEB-UIEX-08.01 -- Selecting eligible rows shows the count and enables Delete
+#### Scenario: WEB-UIEX-08.01 -- Selecting eligible rows shows the count and the Delete action
 
 - GIVEN the gateway list page shows gateways the user can delete
 - WHEN the user selects one or more eligible rows
 - THEN the bulk-actions control SHALL show the number of selected gateways
-- AND the Delete bulk action SHALL become enabled
+- AND the Delete bulk action SHALL appear, enabled
 - AND the user SHALL have a clear way to deselect all
 
 #### Scenario: WEB-UIEX-08.02 -- Header control reflects the indeterminate state
@@ -741,6 +793,15 @@ The gateway list SHALL let a user select several gateways and delete them togeth
 - WHEN the console reports the result
 - THEN it SHALL present the deletion as accepted with teardown in progress
 - AND it SHALL NOT present the accepted deletion as completed resource cleanup
+
+#### Scenario: WEB-UIEX-08.10 -- No selection shows the selection control and no bulk action
+
+- GIVEN the gateway list page shows gateways and no gateway is selected
+- WHEN the toolbar renders
+- THEN the header bulk-selection control SHALL be visible
+- AND the toolbar SHALL show no Delete bulk action and no deselect-all action, enabled or disabled
+- WHEN the user selects one eligible gateway and then deselects it
+- THEN the Delete bulk action and the deselect-all action SHALL disappear again
 
 ### Requirement: WEB-UIEX-04 -- Gateway Placement Selection
 

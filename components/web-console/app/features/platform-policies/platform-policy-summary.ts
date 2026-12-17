@@ -108,20 +108,3 @@ export function writeFailureFor(
 ): PlatformPolicyWriteFailure {
   return kind === "denied" || kind === "conflicted" ? kind : "failed";
 }
-
-export type PolicySortDirection = "asc" | "desc";
-
-export function filterAndSortPolicies(
-  policies: readonly PlatformPolicy[],
-  filterText: string,
-  direction: PolicySortDirection,
-): readonly PlatformPolicy[] {
-  const needle = filterText.trim().toLocaleLowerCase();
-  return policies
-    .filter((policy) => policy.name.toLocaleLowerCase().includes(needle))
-    .sort((left, right) =>
-      direction === "asc"
-        ? left.name.localeCompare(right.name)
-        : right.name.localeCompare(left.name),
-    );
-}

@@ -32,9 +32,10 @@ export const OwnershipFilterOn: Story = {
 };
 
 // Row selection active: one eligible gateway is selected, so the table-header
-// select-all checkbox is indeterminate and the Delete bulk action is enabled.
-// The viewer-only "shared-gateway" row keeps a disabled checkbox with an
-// accessible explanation (WEB-UIEX-08).
+// select-all checkbox is indeterminate and the Delete and Clear selection bulk
+// actions appear; with no selection they are not shown. The viewer-only
+// "shared-gateway" row keeps a disabled checkbox with an accessible
+// explanation (WEB-UIEX-08).
 export const SelectionActive: Story = {
   args: { state: "loaded", bulk: "selection" },
 };

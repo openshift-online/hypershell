@@ -32,25 +32,32 @@ This redesign makes the gateway list easier to scan by rebalancing columns and p
 
 The web console SHALL add persistent primary navigation to the application shell using PatternFly `PageSidebar`, `PageSidebarBody`, and `Nav`. The hamburger `PageToggleButton` SHALL use PatternFly's managed sidebar behavior for narrow viewports. The masthead SHALL remain global and unchanged; page-level actions SHALL NOT move into the sidebar.
 
-The navigation SHALL show three primary destinations:
+The navigation SHALL always show these four primary destinations, in this order:
 
 1. **Overview**: `/` (homepage)
 2. **Gateways**: `/gateways` (gateway list)
 3. **Dashboard**: `/dashboard` (operational dashboard)
+4. **Documentation**: `/docs` (`user-documentation.spec.md`)
 
 Role-gated entries that other specifications define appear between Gateways and
 Dashboard, in this order: Platform service accounts (`platform-service-accounts.spec.md`,
 WEB-PSA-01), then Repositories (`repository-registrations.spec.md`, WEB-REPO-01).
+After the primary list, an **Administration** navigation group with the **Platform
+policies** entry appears only for a user who may administer platform policies
+(`platform-policy-admin.spec.md`, WEB-PADM-01). The navigation SHALL NOT show an entry
+for a destination that the console does not have. The pattern
+`patterns/application-shell.md` describes the whole shell.
 
-The active destination SHALL be marked with PatternFly's current navigation-item state. The active item SHALL be derived from the current route: gateway list, create, and detail routes SHALL be treated as the **Gateways** section; all dashboard routes SHALL be treated as the **Dashboard** section.
+The active destination SHALL be marked with PatternFly's current navigation-item state. The active item SHALL be derived from the current route: gateway list, create, and detail routes SHALL be treated as the **Gateways** section; all dashboard routes SHALL be treated as the **Dashboard** section; all docs routes SHALL be treated as the **Documentation** section.
 
 On narrow viewports, the console SHALL use PatternFly's managed sidebar toggle rather than removing navigation.
 
-#### Scenario: WEB-GLIS-01.01 -- Navigation shows three destinations
+#### Scenario: WEB-GLIS-01.01 -- Navigation shows the primary destinations
 
-- GIVEN an authenticated user opens the web console
+- GIVEN an authenticated user without a role-gated navigation entry opens the web console
 - WHEN the page renders
-- THEN the sidebar SHALL show Overview, Gateways, and Dashboard
+- THEN the sidebar SHALL show Overview, Gateways, Dashboard, and Documentation, in this order
+- AND it SHALL show no Platform service accounts entry, no Repositories entry, and no Administration group
 - AND the active route SHALL mark the corresponding navigation item as current
 
 #### Scenario: WEB-GLIS-01.02 -- Gateway routes mark Gateways as active
@@ -293,7 +300,18 @@ The two actions SHALL be separated in the column order so users do not see two i
 
 The gateway list SHALL store search, sort column, sort direction, page, and page size in the URL using query parameters. The URL SHALL be the source of truth when a user loads, reloads, bookmarks, or shares the view. Query parameters SHALL be removed when they match the default state so common URLs stay readable.
 
-The console SHALL apply these defaults when an unknown or invalid parameter is present:
+The gateway list SHALL read and write these parameters through the shared URL-state module (`architecture.spec.md`, WEB-DATA-05):
+
+| Parameter | Accepted values | Default |
+| --- | --- | --- |
+| `q` | Text of at most 32 characters | Empty |
+| `owner` | `mine` (the "Show only my gateways" filter, WEB-UIEX-07) | All accessible gateways |
+| `sort` | `name`, `activeSandboxes`, `status`, `version` (WEB-VER-01), `cluster`, `endpoint`, `created`, and `owner` (Created by, WEB-ARCH-02; the Created by column shows only for a platform admin) | `created` |
+| `direction` | `asc`, `desc` | `desc` |
+| `page` | Integer from 1 to 999999999 | `1` |
+| `size` | `10`, `20`, `50`, `100` | `20` |
+
+The search input SHALL accept at most 32 characters. The gateway list request repeats the escaped search in one `ilike` clause for each searched field, so this limit keeps the request URL for a search of escaped or multi-byte characters shorter than 2 KiB (`standards/ui/trust-performance.spec.md` UIS-PERF-02 rule 1). The console SHALL apply the default when a parameter is missing, unknown, malformed, or longer than its maximum. The defaults are:
 
 - **Sort**: Created
 - **Direction**: descending (newest first)
@@ -320,6 +338,14 @@ The console SHALL use the dashboard-style subtle **Last refreshed** indicator ra
 - GIVEN the URL contains an invalid sort column or page number
 - WHEN the page renders
 - THEN the console SHALL apply the default sort (Created descending) and page (1)
+
+#### Scenario: WEB-GLIS-06.04 -- An over-long search falls back to no search
+
+- GIVEN a shared link to `/gateways` with a `q` of 3000 characters
+- WHEN the page renders
+- THEN the console SHALL request the gateway list with no search and show an empty search input
+- AND a `q` of 32 characters SHALL be kept
+- AND the gateway list request for a `q` of 32 escaped or multi-byte characters SHALL have a URL shorter than 2 KiB
 
 ---
 
@@ -675,7 +701,7 @@ User access is a HyperShell management-plane operation backed by RoleBindings an
 
 The **User access** tab SHALL keep search, role filtering, workspace filtering, sorting, and pagination server-side. The console SHALL add bottom pagination to the table. Refreshing SHALL only refresh the active User access query, not other tabs.
 
-The console SHALL show a workspace filter only when the gateway has more than one workspace. Filtering by a workspace SHALL include gateway roles with gateway-wide access, such as owners and gateway admins, as well as user rows attached to that workspace.
+The console SHALL show a workspace filter only when the gateway has more than one workspace, or when `access-workspace` (WEB-GLIS-34) selects a workspace, so an active filter always has a visible control (`gateway-access-management.spec.md`, WEB-ACC-03). Filtering by a workspace SHALL include gateway roles with gateway-wide access, such as owners and gateway admins, as well as user rows attached to that workspace.
 
 #### Scenario: WEB-GLIS-15.01 -- User access available during provisioning
 
@@ -986,6 +1012,7 @@ The setup modal that appears immediately after account creation hands over the c
 - GIVEN the setup modal is open immediately after creating a service account, and the user has not acknowledged saving the client secret
 - WHEN the user tries to close the modal, change the gateway detail tab, or follow an in-app link
 - THEN the leave confirmation SHALL explain that the secret can't be shown again and that replacement is the only recovery path
+- AND the leave confirmation SHALL use the destructive-action pattern with a warning icon beside the title and a `danger` **Leave setup** button
 - AND when the user tries to reload or leave the page, the same guard SHALL make the browser ask for confirmation
 - AND **Finish setup** SHALL stay disabled until the user checks the acknowledgement
 
@@ -993,18 +1020,17 @@ The setup modal that appears immediately after account creation hands over the c
 
 ### Requirement: WEB-GLIS-20 -- Dialog Treatments
 
-The console SHALL use a danger confirmation button and a warning icon for destructive, irreversible actions. It SHALL NOT show a warning icon for reversible actions. A reversible action SHALL use the confirmation button treatment that its item below states: the danger treatment only where the item says so, and a primary button without the danger treatment otherwise.
+The console SHALL confirm a destructive action with the destructive-action pattern (`patterns/destructive-action.md`): a warning icon beside the modal title, given by the shared `AlertModalHeader` with its warning variant, and a confirming button with the PatternFly `danger` variant. A destructive action deletes something, or removes access or credentials at once. Cancel SHALL be a link button and SHALL NOT use the danger treatment.
 
-**Destructive, irreversible actions** (danger styling + warning icon):
+**Destructive actions** (warning icon beside the title, `danger` confirming button):
 
-- **Delete gateway**: danger button, warning icon beside modal title
-- **Revoke service account**: danger button, warning icon in title
-- **Delete service account**: danger button, warning icon in title
+- **Delete gateway**
+- **Revoke service account** (a gateway service account)
+- **Delete service account** (a gateway service account)
+- **Remove access** (user access, for a person or a platform service account). The subject loses access to the gateway at once (`web-console/gateway-access-management.spec.md`, WEB-ACC-06)
+- **Leave setup** without saving a new service account's one-time client secret (`WEB-GLIS-19.13`)
 
-**Reversible actions** (no warning icon; each item states its button treatment):
-
-- **Remove access** (user access, for a person or a platform service account): primary button with the danger treatment, no warning icon. Access can be granted again, so the dialog does not use the irreversible-action warning icon; the danger treatment marks that the subject loses access at once (`web-console/gateway-access-management.spec.md`, WEB-ACC-06)
-- **Change your own gateway role**: primary button without the danger treatment, no warning icon (consequential but reversible by another owner)
+**Change your own gateway role** SHALL use a confirming button with the ordinary PatternFly `primary` variant and no warning icon. The change may reduce the caller's own access at once, but it deletes nothing and another owner can reverse it (WEB-ACC-05).
 
 The console SHALL block changing or removing the final owner before a confirmation modal is needed, with an explanatory disabled state. The **Edit service account** modal SHALL remove the distracting client-credential note, shorten the role-change alert, and add spacing between the alert and description field.
 
@@ -1029,18 +1055,19 @@ The console SHALL block changing or removing the final owner before a confirmati
 - THEN the confirm button SHALL use danger styling
 - AND a warning icon SHALL appear in the title
 
-#### Scenario: WEB-GLIS-20.04 -- Remove access uses the danger treatment without a warning icon
+#### Scenario: WEB-GLIS-20.04 -- Remove access uses danger styling and a warning icon
 
 - GIVEN a user opens the **Remove access** dialog for a person or a platform service account
 - WHEN the modal renders
-- THEN the confirm button SHALL be a primary button with the danger treatment
-- AND no warning icon SHALL appear
+- THEN the confirm button SHALL use the `danger` variant
+- AND a warning icon SHALL appear beside the modal title
 
-#### Scenario: WEB-GLIS-20.05 -- Change your own gateway role uses primary styling
+#### Scenario: WEB-GLIS-20.05 -- Change your own gateway role uses a primary button without a warning icon
 
 - GIVEN an owner changes their own gateway role and a confirmation modal appears
 - WHEN the modal renders
-- THEN the confirm button SHALL use primary styling without the danger treatment
+- THEN the confirm button SHALL use the ordinary `primary` variant
+- AND the confirm button SHALL NOT use the `danger` variant
 - AND no warning icon SHALL appear
 
 #### Scenario: WEB-GLIS-20.06 -- Final owner controls are disabled
@@ -1192,7 +1219,9 @@ The gateway management UI package SHALL include unit/component tests (running th
 - The "Service account" marker on **Created by** in the gateway list and the Overview card, and its absence for a human creator
 - Attention alerts and role-aware sandbox links
 - Gateway service account **Workspaces** column rendering and the default-workspace opt-out checkbox
-- Dialog treatments (danger vs. primary styling)
+- Dialog treatments (WEB-GLIS-20): the warning icon and `danger` confirming button of each destructive action, including Leave setup, and the `primary` button without a warning icon of Change your own gateway role
+- The bulk Delete action shown only while a gateway is selected (WEB-UIEX-08)
+- The gateway list and gateway detail URL state (WEB-GLIS-06, WEB-GLIS-34): defaults, invalid and over-long values, prefixes, and history entries
 - Gateway list and detail load states (WEB-GLIS-30): loading, recoverable error, Retry, retry in progress, retry success, retry failure, denied, not found, and the detail back link
 - Initial-empty and filtered-empty table states with the permission-dependent empty-state actions (WEB-GLIS-31)
 - The gateway delete result toast and its asynchronous-teardown body (WEB-GLIS-32)
@@ -1227,9 +1256,8 @@ The production pages SHALL keep their established icon choices, descriptions, ca
 #### Scenario: WEB-GLIS-25.04 -- CI exercises dialog treatments
 
 - WHEN the UI test suite runs
-- THEN it SHALL assert that Delete gateway, Revoke service account, and Delete service account use danger styling with warning icons
-- AND Remove access uses a primary button with the danger treatment and no warning icon
-- AND Change your own gateway role uses primary styling without a warning icon
+- THEN it SHALL assert that Delete gateway, Revoke service account, Delete service account, and Remove access use a `danger` confirming button with a warning icon
+- AND Change your own gateway role uses a `primary` confirming button without a warning icon
 
 ---
 
@@ -1763,6 +1791,49 @@ actions.
 - AND it SHALL mark each sandbox with the `listener_certificate_unverified` reason with a "Services offline" label
 - AND each sandbox whose restart is allowed SHALL offer the review-restart action and dialog of WEB-GLIS-33.06
 - AND neither the warning nor the truncation notice SHALL say that these supervisors lack the service listener
+
+---
+
+### Requirement: WEB-GLIS-34 -- Gateway Detail URL State
+
+The gateway detail page SHALL keep its selected tab, its attention target, and the table state of its User access and Gateway service accounts collections in validated URL search parameters, read and written through the shared URL-state module (`architecture.spec.md`, WEB-DATA-05). The two collections SHALL use the prefixes `access-` and `sa-`, so their parameters never collide. A shared URL and a browser refresh SHALL restore each value.
+
+| Parameter | Accepted values | Default |
+| --- | --- | --- |
+| `tab` | `details`, `connection`, `services`, `user-access`, `service-accounts`, `policies`, `ci-trusts` (WEB-GLIS-07; `services` only as WEB-GLIS-33 allows) | `details` |
+| `attention` | `gateway-health`, `sandbox-expiring`, `sandbox-idle`, `service-account-expiring` (WEB-GLIS-14) | None |
+| `access-search` | Text of at most 128 characters | Empty |
+| `access-role` | `owner`, `admin`, `user` | All roles |
+| `access-type` | `user`, `service_account` | All types |
+| `access-workspace` | A workspace name: a DNS-1123 label of at most 63 characters | All workspaces |
+| `access-sort` | `granted_at`, `name`, `username`, `role` | `granted_at` |
+| `access-order` | `asc`, `desc` | `desc` |
+| `access-page` | Integer from 1 to 999999999 | `1` |
+| `access-size` | `10`, `20`, `50`, `100` | `20` |
+| `sa-search` | Text of at most 128 characters | Empty |
+| `sa-status` | `provisioning`, `ready`, `degraded`, `revoking`, `revoked`, `expired`, `deleting`, `error` | All statuses |
+| `sa-sort` | `created_at`, `name`, `role`, `status`, `expires_at` | `created_at` |
+| `sa-order` | `asc`, `desc` | `desc` |
+| `sa-page` | Integer from 1 to 999999999 | `1` |
+| `sa-size` | `10`, `20`, `50`, `100` | `20` |
+
+The User access and Gateway service accounts search inputs SHALL accept at most 128 characters. A missing, unknown, malformed, or over-long value SHALL select the default. The `access-*` parameters are the User access table state that WEB-ACC-03 and WEB-GLIS-15 run on the server. An `access-workspace` value keeps the workspace filter visible while it is set (WEB-ACC-03). Dismissing an attention alert SHALL remove `attention` and replace the current history entry. Selecting a tab SHALL remove `attention` and add a history entry. The history rules of WEB-DATA-05 apply to both collections.
+
+#### Scenario: WEB-GLIS-34.01 -- User access table state survives a shared URL
+
+- GIVEN a user on the User access tab of `gw-alpha` filters by the Admin role, searches `dana`, sorts by Name ascending, and opens page 2
+- WHEN another user with access to `gw-alpha` opens the copied URL
+- THEN the URL SHALL contain `tab=user-access`, `access-role=admin`, `access-search=dana`, `access-sort=name`, `access-order=asc`, and `access-page=2`
+- AND the User access table SHALL show the same filter, search, sort, and page
+
+#### Scenario: WEB-GLIS-34.02 -- Invalid access and service account values fall back to defaults
+
+- GIVEN a gateway detail URL with `access-size=7`, `access-role=viewer`, `sa-size=500`, and `sa-status=active`
+- WHEN the page loads
+- THEN the User access table SHALL show 20 rows per page with all roles
+- AND the Gateway service accounts table SHALL show 20 rows per page with all statuses
+
+---
 
 ## Non-Goals
 

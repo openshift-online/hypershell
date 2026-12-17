@@ -91,7 +91,7 @@ The table SHALL show localized empty, loading, no-results, and error states and 
 
 For a `user` row, the **Workspaces** column SHALL show every gateway-scoped workspace name returned by GTW-ACC-03, regardless of the user's OpenShell workspace-level role. For `owner` and `admin` rows, the console SHALL show **All workspaces** and SHALL NOT list workspace memberships; admin-scope presentation takes precedence over user-scope membership.
 
-When the access list reports `workspace_visibility.status` `unavailable` (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-08.03), the table SHALL still render every row. `user` rows SHALL show **Unavailable** in the **Workspaces** column, the workspace filter SHALL be hidden, and an inline warning titled **Workspace memberships can't be shown right now** SHALL appear above the table with the server's reason (or a localized fallback) and a **Retry** action. It reuses the inline alert pattern of the table's error state.
+When the access list reports `workspace_visibility.status` `unavailable` (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-08.03), the table SHALL still render every row. `user` rows SHALL show **Unavailable** in the **Workspaces** column, the workspace filter SHALL be hidden unless `access-workspace` selects a workspace (WEB-ACC-03), and an inline warning titled **Workspace memberships can't be shown right now** SHALL appear above the table with the server's reason (or a localized fallback) and a **Retry** action. It reuses the inline alert pattern of the table's error state.
 
 #### Scenario: WEB-ACC-02.01 -- Access rows render user name, user ID, and role
 
@@ -129,7 +129,15 @@ When the access list reports `workspace_visibility.status` `unavailable` (`defau
 
 The table toolbar SHALL provide a search input, a **gateway role** filter (All, Owner, Admin, User), a **subject type** filter, and a workspace filter when the gateway has more than one workspace. The search input's placeholder and accessible name SHALL say that it finds people or service accounts. The subject type filter SHALL be a PatternFly single `Select` placed in the filter group after the search input and the role filter and before the workspace filter. It SHALL offer All types (the default), People, and Platform service accounts, which map to omitting `type`, `type=user`, and `type=service_account` (GTW-ACC-03).
 
-Search SHALL be debounced, SHALL cancel superseded in-flight requests, SHALL treat the entered text as a literal, and SHALL issue a bounded number of requests. Search, the gateway-role filter, the subject type filter, and the workspace filter SHALL be applied server-side via the access list query (GTW-ACC-03), so `total` and paging count only matching rows. Search SHALL match a name, a user ID, or a platform service account client ID, as the server defines. A change to search or a filter SHALL return to the first page. Filtering by a workspace SHALL include owner and admin rows because those gateway roles have gateway-wide access. A localized no-results state SHALL offer clearing the filters, and clearing SHALL reset the subject type filter to All types.
+Search SHALL be debounced, SHALL cancel superseded in-flight requests, SHALL treat the entered text as a literal, and SHALL issue a bounded number of requests. Search, the gateway-role filter, the subject type filter, and the workspace filter SHALL be applied server-side via the access list query (GTW-ACC-03), so `total` and paging count only matching rows. Search SHALL match a name, a user ID, or a platform service account client ID, as the server defines. A change to search or a filter SHALL return to the first page. Filtering by a workspace SHALL include owner and admin rows because those gateway roles have gateway-wide access. A localized no-results state SHALL offer clearing the filters, and clearing SHALL reset the subject type filter to All types. The search input SHALL accept at most 128 characters.
+
+The search text, the filters, the sort, the page, and the page size SHALL be kept in the `access-` prefixed URL search parameters of the gateway detail page (`gateway-list-detail.spec.md`, WEB-GLIS-34), through the shared URL-state module (`architecture.spec.md`, WEB-DATA-05), so a shared URL, a refresh, and browser Back and Forward restore the table state.
+
+When `access-workspace` selects a workspace, for example from a shared URL, the workspace filter SHALL stay visible with that workspace selected, so the user can see and clear the active filter. This applies also when the gateway has one workspace or when workspace visibility is `unavailable` (WEB-ACC-02). The filter SHALL offer **All workspaces** and the workspaces that the access list returns; a selected workspace that the list does not return SHALL show as the selected value. When the user selects **All workspaces** or clears the filters, the filter SHALL follow the rule above again and hide when the gateway has one workspace or workspace visibility is `unavailable`.
+
+The **Name**, **User ID**, and **Role** columns SHALL be sortable on the server through the access list `sort` values `name`, `username`, and `role` (GTW-ACC-03). The **Workspaces** column SHALL NOT be sortable, because the access list query has no sort for it. The default order, newest grant first (`granted_at`, descending), is not a column, so no column header shows an active sort until the user sorts one.
+
+When the `access-page` value is past the last page of the matching rows, for example from a shared URL with a large `access-page` or after rows are removed, the table SHALL show its loading state and then replace the URL state with the last page, without adding a history entry. This follows the page-past-end rule of the platform service accounts list (`platform-service-accounts.spec.md`, WEB-PSA-06.05) for every collection of the shared URL-state module (WEB-DATA-05).
 
 #### Scenario: WEB-ACC-03.01 -- Filtering narrows the list
 
@@ -153,6 +161,30 @@ Search SHALL be debounced, SHALL cancel superseded in-flight requests, SHALL tre
 - WHEN the user enters `hs-psa-35GtY7` in the search input
 - THEN the access list request SHALL send that text as `search`
 - AND the table SHALL show the `fleet-bot` row
+
+#### Scenario: WEB-ACC-03.04 -- Sorting runs on the server
+
+- GIVEN the User access tab of gw-1 shows the default order
+- WHEN the user sorts the **Name** column ascending
+- THEN the access list request SHALL send `sort=name` and `order=asc`
+- AND the URL SHALL contain `access-sort=name` and `access-order=asc`
+- AND the **Workspaces** column header SHALL NOT offer a sort control
+
+#### Scenario: WEB-ACC-03.05 -- A page past the end moves to the last page
+
+- GIVEN gw-1 has 25 grants and a user opens a shared URL with `tab=user-access` and `access-page=9`
+- WHEN the access list response has no rows and a total of 25
+- THEN the table SHALL show its loading state
+- AND the URL SHALL be replaced with `access-page=2`, with no new history entry
+- AND the table SHALL show the last 5 grants
+
+#### Scenario: WEB-ACC-03.06 -- A workspace filter from the URL stays visible
+
+- GIVEN the access list of gw-1 reports `workspace_visibility.status` `unavailable` and no workspaces
+- WHEN a user opens a shared URL with `tab=user-access` and `access-workspace=team-a`
+- THEN the access list request SHALL include `workspace=team-a`
+- AND the workspace filter SHALL be visible with `team-a` selected
+- AND selecting **All workspaces** SHALL remove `access-workspace` and hide the workspace filter
 
 ---
 
@@ -216,7 +248,7 @@ While the state is `pending`, the dialog SHALL read the access list again every 
 
 Changing an existing grant's role SHALL use the inline role control in that row (WEB-ACC-02), offering the same role set the caller may assign. Selecting a different role SHALL change the user's access (GTW-ACC-05). The change SHALL reflect in the row on success.
 
-When the caller changes **their own** role (the row's user is the signed-in user), the console SHALL require a confirmation modal before applying the change, warning that it alters the caller's own access, because self-demotion is easy to do by accident. Changing another user's role SHALL NOT require this confirmation. Self-recognition is a client-side convenience (the host supplies the caller's identity); the server remains authoritative for the change itself.
+When the caller changes **their own** role (the row's user is the signed-in user), the console SHALL require a confirmation modal before applying the change, warning that it alters the caller's own access, because self-demotion is easy to do by accident. The confirming button SHALL use the ordinary PatternFly `primary` variant, and the title SHALL have no warning icon, because the change is reversible by another owner (WEB-GLIS-20). Changing another user's role SHALL NOT require this confirmation. Self-recognition is a client-side convenience (the host supplies the caller's identity); the server remains authoritative for the change itself.
 
 Role submissions SHALL disable their confirm/select control while in flight and SHALL surface a localized error (keeping the user's selection) on failure.
 
@@ -281,6 +313,7 @@ Role submissions SHALL disable their confirm/select control while in flight and 
 - GIVEN an owner is viewing the access list and there is more than one owner
 - WHEN that owner selects a different role on their own row
 - THEN a confirmation modal SHALL appear and the change SHALL NOT be applied until confirmed
+- AND its confirming button SHALL use the ordinary `primary` variant with no warning icon (WEB-GLIS-20)
 - AND confirming SHALL apply the change; cancelling SHALL leave the role unchanged
 
 #### Scenario: WEB-ACC-05.04 -- Changing another user's role does not require confirmation
@@ -299,14 +332,16 @@ Role submissions SHALL disable their confirm/select control while in flight and 
 
 ### Requirement: WEB-ACC-06 -- Remove Access
 
-Each row the caller may manage SHALL offer a **Remove access** action that opens a confirmation modal (reusing the lifecycle-dialog pattern) and, on confirm, revokes the grant (GTW-ACC-06), then closes and refreshes the list. The action SHALL be disabled per WEB-ACC-07 (owner rows for non-owners) and WEB-ACC-08 (last owner). The confirm button SHALL use the danger treatment without a warning icon in the title (WEB-GLIS-20).
+Each row the caller may manage SHALL offer a **Remove access** action that opens a confirmation modal (reusing the lifecycle-dialog pattern) and, on confirm, revokes the grant (GTW-ACC-06), then closes and refreshes the list. The action SHALL be disabled per WEB-ACC-07 (owner rows for non-owners) and WEB-ACC-08 (last owner). The confirmation SHALL follow the destructive-action pattern (`patterns/destructive-action.md`, WEB-GLIS-20): a warning icon beside the title from the shared `AlertModalHeader`, and a confirming button with the PatternFly `danger` variant, because the subject loses access at once.
 
 The confirmation SHALL name the person or platform service account being removed. For a platform service account row, the confirmation SHALL say that the subject is a platform service account, that automation that uses it will no longer be able to manage or use this gateway, and that the account itself is not changed and keeps its access to other gateways. Revocation uses the row's `user_id`, the account user, as for a person (GTW-ACC-06, PLAT-PSA-09). Removing one's own access SHALL be permitted unless the caller is the last remaining owner (WEB-ACC-08). Removing an owner SHALL be offered only to owners.
 
 #### Scenario: WEB-ACC-06.01 -- Remove a user's access with confirmation
 
 - GIVEN `dana` has User access to the gateway
-- WHEN an administrator removes `dana` and confirms
+- WHEN an administrator chooses **Remove access** on the `dana` row
+- THEN the confirmation SHALL show a warning icon beside its title and a `danger` confirming button
+- WHEN the administrator confirms
 - THEN `dana`'s access SHALL be revoked
 - AND the access list SHALL no longer include `dana`
 

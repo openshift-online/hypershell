@@ -5235,6 +5235,10 @@
     "defaultMessage": "All outcomes",
     "description": "Findings outcome filter option for every outcome."
   },
+  "app.platformPolicies.detail.findingsClearFilters": {
+    "defaultMessage": "Clear filters",
+    "description": "Clears the findings gateway and outcome filters."
+  },
   "app.platformPolicies.detail.findingsEmptyBody": {
     "defaultMessage": "No operations match these filters.",
     "description": "Empty body when no finding matches the filters."
@@ -5267,6 +5271,10 @@
     "defaultMessage": "Loading audit findings",
     "description": "Accessible label while findings load."
   },
+  "app.platformPolicies.detail.findingsNoneBody": {
+    "defaultMessage": "This policy has no audit findings.",
+    "description": "Empty body when the policy has no finding and no filter."
+  },
   "app.platformPolicies.detail.findingsOutcomeFilter": {
     "defaultMessage": "Outcome",
     "description": "Accessible name of the findings outcome filter."
@@ -5287,6 +5295,10 @@
     "defaultMessage": "Rollout condition",
     "description": "Label of the rollout condition filter on the policy Gateways tab."
   },
+  "app.platformPolicies.detail.gatewaysEmptyTitle": {
+    "defaultMessage": "No gateways",
+    "description": "Empty title when the policy applies to no gateway."
+  },
   "app.platformPolicies.detail.gatewaysError": {
     "defaultMessage": "Couldn't load the gateways of this policy.",
     "description": "Text when the policy gateways could not be loaded."
@@ -5296,8 +5308,16 @@
     "description": "Accessible label while the policy gateways load."
   },
   "app.platformPolicies.detail.gatewaysNoMatches": {
-    "defaultMessage": "No gateways match these filters.",
-    "description": "Text when no policy gateway matches the search or filter."
+    "defaultMessage": "No gateways match these filters",
+    "description": "Title when no policy gateway matches the search or filter."
+  },
+  "app.platformPolicies.detail.gatewaysNoMatchesBody": {
+    "defaultMessage": "Change or clear the search and the condition filter.",
+    "description": "Body when no policy gateway matches the search or filter."
+  },
+  "app.platformPolicies.detail.gatewaysResultsCountContext": {
+    "defaultMessage": "gateways",
+    "description": "Screen reader context of the result count of the policy gateway search."
   },
   "app.platformPolicies.detail.gatewaysSearchLabel": {
     "defaultMessage": "Search gateways by name or ID",
@@ -6219,6 +6239,10 @@
     "defaultMessage": "Platform policies",
     "description": "Navigation entry and breadcrumb for platform policies."
   },
+  "app.platformPolicies.noMatches.body": {
+    "defaultMessage": "Change or clear the name filter.",
+    "description": "Empty state body when the name filter matches nothing."
+  },
   "app.platformPolicies.noMatches.clear": {
     "defaultMessage": "Clear filter",
     "description": "Clears the policy name filter."
@@ -6266,6 +6290,10 @@
   "app.platformPolicies.policiesTitle": {
     "defaultMessage": "Policies",
     "description": "Heading of the platform policies table card."
+  },
+  "app.platformPolicies.resultsCountContext": {
+    "defaultMessage": "policies",
+    "description": "Screen reader context of the result count of the policy name filter."
   },
   "app.platformPolicies.retry": {
     "defaultMessage": "Try again",
@@ -7190,14 +7218,6 @@
   "app.platformServiceAccounts.gateways.ownershipSole": {
     "defaultMessage": "Only owner",
     "description": "Ownership when the account is the gateway's only owner."
-  },
-  "app.platformServiceAccounts.gateways.paginationBottom": {
-    "defaultMessage": "Gateways pagination, bottom",
-    "description": "Accessible name of the pagination below the table."
-  },
-  "app.platformServiceAccounts.gateways.paginationTop": {
-    "defaultMessage": "Gateways pagination, top",
-    "description": "Accessible name of the pagination above the table."
   },
   "app.platformServiceAccounts.gateways.refresh": {
     "defaultMessage": "Refresh gateways",

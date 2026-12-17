@@ -457,16 +457,6 @@ export const platformServiceAccountGatewaysMessages = defineMessages({
     defaultMessage: "Gateways of {accountName}",
     description: "Accessible name of the gateways table.",
   },
-  paginationTop: {
-    id: "app.platformServiceAccounts.gateways.paginationTop",
-    defaultMessage: "Gateways pagination, top",
-    description: "Accessible name of the pagination above the table.",
-  },
-  paginationBottom: {
-    id: "app.platformServiceAccounts.gateways.paginationBottom",
-    defaultMessage: "Gateways pagination, bottom",
-    description: "Accessible name of the pagination below the table.",
-  },
   columnGateway: {
     id: "app.platformServiceAccounts.gateways.columnGateway",
     defaultMessage: "Gateway",

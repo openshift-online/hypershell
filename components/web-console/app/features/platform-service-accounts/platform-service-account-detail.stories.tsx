@@ -3,7 +3,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { MemoryRouter } from "react-router";
-import { userEvent, within } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
 
 import {
   PlatformServiceAccountOperationError,
@@ -15,7 +15,10 @@ import {
 } from "../../application/platform-service-accounts/platform-service-account-types";
 import { PlatformServiceAccountDetailPage } from "./platform-service-account-detail-page";
 import { PlatformServiceAccountToastProvider } from "./platform-service-account-toasts";
-import type { PlatformServiceAccountDetailTab } from "./platform-service-account-url-state";
+import type {
+  PlatformServiceAccountDetailTab,
+  PlatformServiceAccountGatewaysPaging,
+} from "./platform-service-account-url-state";
 import { PlatformServiceAccountOperationsContext } from "./use-platform-service-account-list";
 
 interface Scenario {
@@ -149,6 +152,8 @@ function DetailPreview(scenario: Scenario) {
   );
   const [operations] = useState(() => fakeOperations(scenario));
   const [tab, setTab] = useState(scenario.tab);
+  const [gatewaysPaging, setGatewaysPaging] =
+    useState<PlatformServiceAccountGatewaysPaging>({ page: 1, size: 20 });
   return (
     <MemoryRouter initialEntries={["/platform-service-accounts/psa-1"]}>
       <QueryClientProvider client={queryClient}>
@@ -159,6 +164,8 @@ function DetailPreview(scenario: Scenario) {
               collectionHref="/platform-service-accounts"
               currentUser={{ isPlatformAdmin: false, username: "alovelace" }}
               gatewayHref={(gatewayId) => `/gateways/${gatewayId}`}
+              gatewaysPaging={gatewaysPaging}
+              onGatewaysPagingChange={setGatewaysPaging}
               onTabChange={setTab}
               tab={tab}
             />
@@ -272,6 +279,29 @@ export const RemoveOwner: Story = {
     await userEvent.click(
       await body.findByRole("menuitem", { name: "Remove owner" }),
     );
+  },
+};
+
+export const RemoveSelfOwner: Story = {
+  args: { account: readyAccount, tab: "owners" },
+  name: "Remove self owner confirmation",
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      await body.findByRole("button", { name: "Actions for Ada Lovelace" }),
+    );
+    await userEvent.click(
+      await body.findByRole("menuitem", { name: "Remove owner" }),
+    );
+    const dialog = await body.findByRole("dialog", {
+      name: "Remove yourself as an owner of fleet-bot?",
+    });
+    await expect(
+      dialog.querySelector(".pf-v6-c-modal-box__title-icon"),
+    ).toBeNull();
+    await expect(
+      within(dialog).getByRole("button", { name: "Remove owner" }).className,
+    ).toContain("pf-m-primary");
   },
 };
 

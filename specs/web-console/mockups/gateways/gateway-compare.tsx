@@ -223,7 +223,7 @@ export function GatewayCompareMockup({
   initialRightGateway?: string;
 }) {
   return (
-    <MockupShell activeSection="gateway-compare">
+    <MockupShell activeSection="gateways">
       <PageSection hasBodyWrapper={false} variant="default">
         <Flex
           alignItems={{ default: "alignItemsCenter" }}
