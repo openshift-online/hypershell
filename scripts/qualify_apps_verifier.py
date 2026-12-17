@@ -100,9 +100,7 @@ def replicas(cluster):
 
 
 def identity(pod):
-    return pod["metadata"]["uid"], tuple(
-        sorted(s["containerID"] for s in pod["status"]["containerStatuses"])
-    )
+    return pod["metadata"]["uid"], tuple(sorted(s["containerID"] for s in pod["status"]["containerStatuses"]))
 
 
 def check_pods(cluster, opt):
@@ -205,6 +203,21 @@ def certs(cluster, installation):
     return result
 
 
+def active_parent(parent, generation):
+    ref = parent["parentRef"]
+    return (
+        ref.get("kind", "Gateway") == "Gateway"
+        and ref.get("group", "gateway.networking.k8s.io") == "gateway.networking.k8s.io"
+        and ref.get("namespace") == ref["name"] == APPS
+        and {"Accepted", "ResolvedRefs"}
+        <= {
+            condition["type"]
+            for condition in parent.get("conditions", [])
+            if condition["status"] == "True" and condition.get("observedGeneration") == generation
+        }
+    )
+
+
 def permission_checks(cluster, opt):
     ns = opt.installation
     retired = opt.phase == "retired"
@@ -259,9 +272,7 @@ def permission_checks(cluster, opt):
             route["spec"]["hostnames"] == [label + ".apps." + ns + ".infra.hypershell.app"]
             and route["metadata"]["labels"]["hypershell.io/app-controller"] == ns
             and any(
-                ready(parent, "Accepted")
-                and ready(parent, "ResolvedRefs")
-                and parent["parentRef"]["name"] == APPS
+                active_parent(parent, route["metadata"]["generation"])
                 for parent in route["status"]["parents"]
             ),
             "unaccepted or unrelated canary HTTPRoute",

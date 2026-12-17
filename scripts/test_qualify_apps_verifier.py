@@ -8,6 +8,22 @@ from scripts import qualify_apps_verifier as check
 
 
 class Qualification(unittest.TestCase):
+    def test_http_route_conditions_are_scoped_to_each_parent(self):
+        parent = {
+            "parentRef": {"namespace": check.APPS, "name": check.APPS},
+            "conditions": [
+                {"type": kind, "status": "True", "observedGeneration": 3}
+                for kind in ("Accepted", "ResolvedRefs")
+            ],
+        }
+        self.assertTrue(check.active_parent(parent, 3))
+        self.assertFalse(check.active_parent(parent, 4))
+        parent["parentRef"]["namespace"] = "sibling"
+        self.assertFalse(check.active_parent(parent, 3))
+        parent["parentRef"]["namespace"] = check.APPS
+        parent["conditions"][1]["status"] = "False"
+        self.assertFalse(check.active_parent(parent, 3))
+
     def test_effective_access_requires_real_denial(self):
         cluster = check.Cluster("approved")
         for code, out, answer in [
