@@ -652,6 +652,8 @@ class VerifierReleaseTests(unittest.TestCase):
         self.graph = {"amd64": "a", "arm64": "b"}
         self.platforms = list(self.graph)
         self.corrupt = False
+        self.squashed = False
+        self.files = 1
         self.image = bundle.RELEASE_PREFIX + "hypershell-control-plane-main@sha256:" + "3" * 64
         self.pipeline = ".tekton/hypershell-control-plane-main-push.yaml"
         self.main = "components/control-plane/cmd/hypershell-controller/main.go"
@@ -684,10 +686,15 @@ class VerifierReleaseTests(unittest.TestCase):
             data = ("github.com/openshift-online/hypershell/" + bundle.VERIFIER_ROOT + " foo/bar\n"
                     "crypto/tls " + self.graph[arch] + "/tls\n").encode()
             content = io.BytesIO()
-            with tarfile.open(fileobj=content, mode="w") as archive:
-                member = tarfile.TarInfo(bundle.VERIFIER_INPUT)
-                member.size = len(data)
-                archive.addfile(member, io.BytesIO(data))
+            with tarfile.open(fileobj=content, mode="w:gz" if self.squashed else "w") as archive:
+                if self.squashed:
+                    binary = tarfile.TarInfo("usr/local/bin/hypershell-controller")
+                    binary.size = 2 * 1024 * 1024
+                    archive.addfile(binary, io.BytesIO(os.urandom(binary.size)))
+                for _ in range(self.files):
+                    member = tarfile.TarInfo(bundle.VERIFIER_INPUT)
+                    member.size = len(data)
+                    archive.addfile(member, io.BytesIO(data))
             self.layer = content.getvalue()
             return json.dumps({"layers": [{"digest": "sha256:" + hashlib.sha256(self.layer).hexdigest(),
                                            "size": len(self.layer)}]})
@@ -717,6 +724,14 @@ class VerifierReleaseTests(unittest.TestCase):
         self.assertNotEqual(rebuilt, changed)
         self.add(bundle.VERIFIER_ROOT + "/SECURITY_REBUILD", "1")
         self.assertNotEqual(self.fingerprint(), rebuilt)
+
+    def test_squashed_native_layers_require_one_verifier_graph(self):
+        separate = self.fingerprint()
+        self.squashed = True
+        self.assertEqual(self.fingerprint(), separate)
+        for self.files in (0, 2):
+            with self.assertRaisesRegex(ValueError, "verifier input"):
+                self.fingerprint()
 
     def test_incomplete_or_tampered_evidence_blocks_publication(self):
         self.corrupt = True

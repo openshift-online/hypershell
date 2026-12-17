@@ -370,22 +370,32 @@ VERIFIER_INPUT = "usr/share/hypershell/verifier.inputs"
 
 
 def verifier_graph(repository, manifest, directory):
-    """Read only the bounded input file from the controller's final COPY."""
+    """Verify the final layer, which Konflux may squash with other COPYs."""
     layer = manifest["layers"][-1]
     digest = layer["digest"]
-    require(re.fullmatch(r"sha256:[0-9a-f]{64}", digest) and 0 < layer["size"] <= 1024 * 1024,
-            "Expected a dedicated verifier input layer")
+    require(re.fullmatch(r"sha256:[0-9a-f]{64}", digest) and 0 < layer["size"] <= 256 * 1024 * 1024,
+            "Invalid controller layer digest or size")
     blob = directory / (digest.split(":")[1] + ".tar")
     run("oras", "blob", "fetch", "--output", str(blob), repository + "@" + digest)
-    require(blob.stat().st_size == layer["size"] and
-            "sha256:" + hashlib.sha256(blob.read_bytes()).hexdigest() == digest,
+    # The native controller, policy interceptor, Helm and chart share a layer
+    # in production. Avoid loading that layer into memory or unpacking it.
+    checksum = hashlib.sha256()
+    with blob.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            checksum.update(chunk)
+    require(blob.stat().st_size == layer["size"] and "sha256:" + checksum.hexdigest() == digest,
             "Verifier layer digest mismatch")
-    with tarfile.open(blob) as archive:
-        files = [m for m in archive if not m.isdir()]
-        require(len(files) == 1 and files[0].name.removeprefix("./") == VERIFIER_INPUT and
-                files[0].isfile() and 0 < files[0].size <= 1024 * 1024, "Invalid verifier input layer")
-        with archive.extractfile(files[0]) as stream:
-            rows = sorted(stream.read().decode("utf-8").splitlines())
+    rows = None
+    with tarfile.open(blob, mode="r|*") as archive:
+        for member in archive:
+            if member.name.removeprefix("./") != VERIFIER_INPUT:
+                continue
+            require(rows is None and member.isfile() and 0 < member.size <= 1024 * 1024,
+                    "Invalid verifier input layer")
+            with archive.extractfile(member) as stream:
+                rows = sorted(stream.read().decode("utf-8").splitlines())
+    require(rows, "Missing verifier input file")
+    blob.unlink()
     prefix = "github.com/openshift-online/hypershell/" + VERIFIER_ROOT + " "
     require(sum(row.startswith(prefix) for row in rows) == 1 and
             all(re.fullmatch(r"\S+ [A-Za-z0-9_-]+/[A-Za-z0-9_-]+", row) for row in rows),

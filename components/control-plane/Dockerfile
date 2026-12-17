@@ -121,7 +121,7 @@ COPY --from=builder --chown=1001:0 /workspace/hypershell-policy-interceptor /usr
 COPY --from=builder --chown=1001:0 /workspace/charts/ /charts/
 COPY --from=builder --chown=1001:0 /workspace/helm-runtime /usr/local/bin/helm
 
-# Keep this small file in its own final layer for digest-verified extraction.
+# Keep this the final COPY. The publisher also handles squashed Buildah layers.
 COPY --from=builder --chown=1001:0 /workspace/verifier.inputs /usr/share/hypershell/verifier.inputs
 
 ENTRYPOINT ["/usr/local/bin/hypershell-controller"]

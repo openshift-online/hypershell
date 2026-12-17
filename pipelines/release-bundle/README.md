@@ -232,9 +232,11 @@ For the agent runtime rollout and separate tenant/managed MRs, see
 
 [CICD-VRF](../../specs/platform/apps-verifier-release.spec.md) adds
 `appsVerifier: {protocol, fingerprint}` to bundles whose controller contains
-the verifier. Each native build stores a small final layer of Go package build IDs
-from `go list -trimpath -deps -export`. The publisher reads only that layer
-from each released controller image by digest. The sorted input graph covers
+the verifier. Each native build stores Go package build IDs from
+`go list -trimpath -deps -export` in `/usr/share/hypershell/verifier.inputs`.
+The publisher verifies the digest of each architecture's final layer and streams
+the archive. Konflux can squash the controller binaries into that layer. Only
+one regular input file of at most 1 MiB is accepted. The sorted input graph covers
 compiled sources, embeds, protocol and transitive TLS dependencies. Keep the
 entry point in `apps_verifier.go`, using only the standard library and
 `internal/appsverifier`. Keep the early dispatch first in main. The fingerprint
