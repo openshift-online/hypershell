@@ -550,7 +550,7 @@ func changePolicy(w http.ResponseWriter, r *http.Request, conn *gorm.DB, id, ser
 		return
 	}
 	if change.Access == "public" && !change.Confirm {
-		serviceError(w, http.StatusBadRequest, "confirmation_required", "Public access lets anyone with the URL reach the service. Resend with confirm true.")
+		serviceError(w, http.StatusBadRequest, "confirmation_required", "Application-managed authentication lets anyone with the URL reach the service, which checks credentials itself. Resend with confirm true.")
 		return
 	}
 	var result serviceItem
@@ -573,10 +573,7 @@ func changePolicy(w http.ResponseWriter, r *http.Request, conn *gorm.DB, id, ser
 			if v.Version != change.Version {
 				return errStaleVersion
 			}
-			if v.Access != change.Access {
-				items[i].Access = change.Access
-				items[i].Applied = false
-			}
+			items[i] = switchPolicy(v, change.Access)
 			result = items[i]
 			b, err := json.Marshal(items)
 			if err != nil {
@@ -600,6 +597,20 @@ func changePolicy(w http.ResponseWriter, r *http.Request, conn *gorm.DB, id, ser
 		w.WriteHeader(http.StatusAccepted)
 		_ = json.NewEncoder(w).Encode(result)
 	}
+}
+
+// switchPolicy sets the desired access of one stored item. applied compares
+// the new desired policy with the access the controller last reported, which
+// is recovered from the stored access and applied flag, so switching back
+// before the controller applied the first change reports applied (OSG-SVCX-14).
+func switchPolicy(v serviceItem, access string) serviceItem {
+	if v.Access == access {
+		return v
+	}
+	reported := (v.Access == "public") == v.Applied
+	v.Access = access
+	v.Applied = reported == (access == "public")
+	return v
 }
 
 // restagePolicies sets the access of each staged item from the current public
