@@ -831,6 +831,30 @@ describe("gateway API operations adapter", () => {
     );
   });
 
+  // Verifies: WEB-GLIS-02.11
+  it.each(["asc", "desc"] as const)(
+    "sorts Created %s on the server by the full creation timestamp",
+    async (sortDirection) => {
+      gatewayApi.list.mockResolvedValue(gatewayList([], 0, 1));
+
+      await controlPlane.listGateways(
+        {
+          ...listRequest,
+          page: 1,
+          search: "",
+          sortDirection,
+          sortField: "created",
+        },
+        context,
+      );
+
+      expect(gatewayApi.list).toHaveBeenCalledWith(
+        { orderBy: `created_at ${sortDirection}`, page: 1, size: 20 },
+        { signal: undefined },
+      );
+    },
+  );
+
   it("sorts gateways by the API creation timestamp", async () => {
     gatewayApi.list.mockResolvedValue(gatewayList([], 0, 1));
 

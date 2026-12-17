@@ -84,7 +84,7 @@ The gateway list table SHALL use this column order:
 4. **Status**
 5. **Version**
 6. **Connect** (CLI connection command copy action)
-7. **Created** (timestamp)
+7. **Created** (creation date and time from `created_at`)
 8. **Created by** (creator name from `created_by`)
 9. **Cluster type** (derived placement category)
 10. **Gateway endpoint** (copy action)
@@ -95,6 +95,10 @@ The console SHALL remove the raw cluster name column. It SHALL keep the **Versio
 The **Sandboxes** column SHALL use each Gateway's `active_sandbox_count`. The definition SHALL be an active agent-sandbox pod in a Running or Pending phase. Terminated pods SHALL NOT count. Orphaned sandboxes (active sandbox resources in namespaces with no live Gateway) SHALL NOT be included in the count.
 
 The **Created by** column SHALL be visible only to authenticated users with the `platform:admin` role. It SHALL display the API `created_by` value and use the localized **Unknown** value when `created_by` is absent. The value is a username for a human creator and the current PlatformServiceAccount name for a gateway that a PlatformServiceAccount created (`platform/data-model.spec.md`, PLAT-DATA-36). When the gateway carries `created_by_service_account_id`, the cell SHALL show the `created_by` name followed by the compact "Service account" marker of the access table (`web-console/gateway-access-management.spec.md`, WEB-ACC-02), as plain text. The marker SHALL be text that screen readers announce with the name. The console SHALL decide the marker only from `created_by_service_account_id`, never from the shape of the name. The gateway details page SHALL continue to show **Created by** to all users who can access that gateway (WEB-GLIS-09). Generic gateway-list search SHALL match the `created_by` value for platform admins.
+
+The **Created** column SHALL show the gateway's creation date and time from the API `created_at` value, in the user's locale and the browser's local time zone. The console SHALL format the value with the shared date-and-time formatter with seconds (WEB-I18N-01): the localized medium date, the localized time to the second, and the time zone. In the `en-US` locale in the `America/New_York` time zone the value reads, for example, `Dec 16, 2026, 11:35:25 PM EST`. The locale, not a hard-coded pattern string, SHALL decide the order of the parts, the separators, the 12-hour or 24-hour clock, and the time-zone name. The value includes seconds because teams create several gateways on the same day, often within the same minute, and the user must be able to tell which gateway is newest (`patterns/foundations/content-and-data.md`, keep precision appropriate to the user decision). The value SHALL be in a `<time>` element whose `dateTime` attribute holds the API `created_at` value unchanged, so the full timestamp stays machine-readable. When `created_at` is absent or does not parse as a date, the cell SHALL show the localized **Unknown** value with no `<time>` element (WEB-I18N-01). The gateway list and the gateway details page (WEB-GLIS-09) SHALL use one shared presentation for this value, so both pages show the same text for the same gateway. The value SHALL NOT be truncated or clipped. When the column is narrow, the value MAY wrap between the date and the time.
+
+Sorting by **Created** SHALL order the gateways on the server by the full `created_at` timestamp, through the list `orderBy` values `created_at asc` and `created_at desc`. Gateways with equal `created_at` values SHALL keep the stable secondary order by gateway identifier that the newest-first default uses, applied before pagination, in both directions (WEB-ARCH-02, WEB-API-01). The console SHALL NOT sort the rows by the displayed text. Gateways created on the same day therefore appear in the order of their creation times.
 
 Column widths SHALL be rebalanced so long values do not crowd out short values. The console SHALL keep pagination at the top and add a bottom pagination control for long lists.
 
@@ -170,6 +174,39 @@ missing-value table in `patterns/foundations/content-and-data.md`.)
 - AND the console SHALL take every count from the gateway list response for that page and SHALL NOT request a service collection per row
 - AND the column SHALL be read-only, not sortable, placed immediately after **Sandboxes**, and kept in the same position in stacked rows on narrow screens
 - AND the count SHALL agree with the gateway's Services tab (WEB-GLIS-33) for the same inventory
+
+#### Scenario: WEB-GLIS-02.08 -- Created shows the local date and time to the second with the time zone
+
+- GIVEN the browser locale is `en-US` and the browser time zone is `America/New_York`
+- AND gateway `gw-a` has `created_at` `2026-12-17T04:35:25Z`
+- WHEN the gateway list renders
+- THEN the **Created** cell of `gw-a` SHALL show `Dec 16, 2026, 11:35:25 PM EST`
+- AND the cell SHALL contain a `<time>` element whose `dateTime` attribute is `2026-12-17T04:35:25Z`
+- AND the value SHALL be shown in full, not truncated
+
+#### Scenario: WEB-GLIS-02.09 -- Created follows the user's locale
+
+- GIVEN the browser locale is `de-DE` and the browser time zone is `Europe/Berlin`
+- AND gateway `gw-a` has `created_at` `2026-12-17T04:35:25Z`
+- WHEN the gateway list renders
+- THEN the **Created** cell of `gw-a` SHALL show `17. Dez. 2026, 5:35:25 MEZ`: the German medium date, the time on a 24-hour clock, and the German short name of the time zone, as the shared date-and-time formatter with seconds gives them for `de-DE`
+
+#### Scenario: WEB-GLIS-02.10 -- Missing or invalid creation time
+
+- GIVEN gateway `gw-a` has no `created_at` value and gateway `gw-b` has the `created_at` value `not-a-date`
+- WHEN the gateway list renders
+- THEN the **Created** cells of `gw-a` and `gw-b` SHALL show the localized **Unknown** value
+- AND neither cell SHALL contain a `<time>` element or the text `not-a-date`
+
+#### Scenario: WEB-GLIS-02.11 -- Created sort orders same-day gateways by time
+
+- GIVEN gateways `gw-early` with `created_at` `2026-12-16T09:00:00Z`, `gw-next` with `created_at` `2026-12-16T09:00:05Z`, and `gw-late` with `created_at` `2026-12-16T15:30:00Z`
+- WHEN the user sorts the **Created** column ascending
+- THEN the gateway list request SHALL send `orderBy` `created_at asc`
+- AND the rows SHALL appear in the order `gw-early`, `gw-next`, `gw-late`
+- WHEN the user sorts the **Created** column descending
+- THEN the gateway list request SHALL send `orderBy` `created_at desc`
+- AND the rows SHALL appear in the order `gw-late`, `gw-next`, `gw-early`
 
 ---
 
@@ -372,7 +409,7 @@ The **Details** tab SHALL show an **Overview** card as the primary landing card.
 - **Active sandboxes**
 - **Cluster type**
 - **Version**
-- **Created** (timestamp)
+- **Created** (creation date and time from `created_at`, with the same format, time zone, `<time>` element, and **Unknown** value as the gateway list **Created** column in WEB-GLIS-02)
 - **Created by** (creator name from `created_by`; with the "Service account" marker when `created_by_service_account_id` is present, as in WEB-GLIS-02)
 - **Gateway endpoint** (copy control)
 
@@ -405,6 +442,14 @@ The card SHALL use PatternFly vertical description lists, with the label above t
 - WHEN any user who can access gw-1 opens the Details tab
 - THEN **Created by** SHALL show `fleet-bot` followed by a compact "Service account" label
 - AND when `created_by` is absent, **Created by** SHALL show the localized **Unknown** value with no label
+
+#### Scenario: WEB-GLIS-09.05 -- Created shows the same date, time, and time zone as the gateway list
+
+- GIVEN the browser locale is `en-US` and the browser time zone is `America/New_York`
+- AND gw-1 has `created_at` `2026-12-17T04:35:25Z`
+- WHEN a user opens the Details tab of gw-1
+- THEN **Created** SHALL show `Dec 16, 2026, 11:35:25 PM EST`, the same text as the **Created** cell of gw-1 in the gateway list
+- AND the value SHALL be in a `<time>` element whose `dateTime` attribute is `2026-12-17T04:35:25Z`
 
 ---
 
