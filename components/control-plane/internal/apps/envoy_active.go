@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -62,7 +63,10 @@ func readActiveResources(ctx context.Context, stream io.ReadWriter, resource str
 	}
 	const limit = 16 << 20
 	raw, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
-	if err != nil || len(raw) > limit {
+	if err != nil {
+		return nil, fmt.Errorf("read active Envoy configuration: %w", err)
+	}
+	if len(raw) > limit {
 		return nil, errors.New("incomplete Envoy configuration")
 	}
 	var response struct {

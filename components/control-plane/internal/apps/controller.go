@@ -101,15 +101,16 @@ type controller struct {
 	domain    string
 	kube      kubernetes.Interface
 	// Application Gateway runtime (OSG-SVCX-21 to OSG-SVCX-25).
-	appGateway     bool
-	inspection     *activeConfirmer
-	ingress        *ingress
-	clusterChecked bool
-	clusterReason  string
-	records        map[string]routingRecord
-	exposure       map[string][2]string
-	served         map[string]bool
-	servedBy       map[string]string
+	appGateway        bool
+	inspection        *activeConfirmer
+	ingress           *ingress
+	clusterGeneration uint64
+	clusterChecked    bool
+	clusterReason     string
+	records           map[string]routingRecord
+	exposure          map[string][2]string
+	served            map[string]bool
+	servedBy          map[string]string
 	// Served supervisor listener certificates (OSG-SVCX-26), by pod UID.
 	listenerProbe  ListenerProbe
 	listenerChecks map[types.UID]*listenerCheck
