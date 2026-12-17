@@ -75,7 +75,7 @@ rows and only that group's foundation and pattern IDs as columns.
 | Surface | `page-layout` | `status-vocabulary` | `icon-status-tokens` | `state-coverage` | `responsive-behavior` | `content-and-data` | `terminology` | `voice-and-tone` |
 |---|---|---|---|---|---|---|---|---|
 | shell | match | match | match | match | match | match | match | match |
-| homepage | match | match | mismatch [^icon-homepage] | match | match | match | match | match |
+| homepage | match | match | match | match | match | match | match | match |
 | gateways | match | match | match | match | match | match | match | match |
 | dashboard | match | match | match | match | match | match | match | match |
 | platform policies | match | match | match | match | match | match | match | match |
@@ -83,7 +83,7 @@ rows and only that group's foundation and pattern IDs as columns.
 | terminal | match | match | match | match | match | match | match | match |
 | docs | match | match | match | match | match | match | match | match |
 | `packages/gateway-management-ui` | match | match | match | match | match | match | match | match |
-| `packages/operational-dashboard-ui` | match | match | match | mismatch [^state-inventory] | match | match | match | match |
+| `packages/operational-dashboard-ui` | match | match | match | match | match | match | match | match |
 | mockups | match | match | exception [^icon-mockups] | match | exception [^responsive-mockups] | match | match | exception [^voice-mockups] |
 
 The issue #1353 pull request
@@ -94,23 +94,12 @@ on docs articles, the shared status mapping, icons, and chart color tokens in
 the dashboards and mockups, the required Storybook states, localized dates with
 the time zone, and `Unknown` or `Not applicable` instead of a bare hyphen.
 
-[^icon-homepage]: **Mismatch.** The homepage gateway and sandbox health cards
-    still color their donut segments and tone with hex values. Evidence:
-    `components/web-console/app/features/homepage/homepage.tsx` (the health-card
-    color maps), story `Production/Homepage`. Rule: `icon-status-tokens`
-    "Chart status colors" requires the shared PatternFly chart color tokens.
-    Fix: [#1357](https://github.com/openshift-online/hypershell/issues/1357),
-    which owns the homepage health-card tone and donut.
-
-[^state-inventory]: **Mismatch.** The Platform inventory dashboard page takes
-    no load-error flag and renders no danger or partial-warning `Alert`, so its
-    Load error story shows the failed query without the error alert and Retry
-    that PLAT-INV-09.02 and PLAT-INV-08.01 require. Evidence:
-    `packages/operational-dashboard-ui/src/pages/platform-inventory-dashboard-page.tsx`,
-    story `Production/Dashboards/Platform inventory`, Load error. Rule:
-    `state-coverage` and `error-recovery`. Fix:
-    [#1357](https://github.com/openshift-online/hypershell/issues/1357), which
-    adds the inventory failure alerts.
+The issue #1357 pull request
+([#1505](https://github.com/openshift-online/hypershell/pull/1505)) fixed the
+homepage `icon-status-tokens` cell (the Gateway health tone and donuts use the
+shared status icons and chart status colors) and the
+`packages/operational-dashboard-ui` `state-coverage` cell (the Platform
+inventory dashboard error and partial-load alerts).
 
 [^icon-mockups]: **Exception.** The delivery-pipeline mockup shows a static
     in-progress icon for a running stage instead of a Spinner. Evidence:
@@ -263,13 +252,13 @@ not apply.
 | shell | n/a | match | match | n/a | n/a |
 | homepage | n/a | exception [^er-homepage] | n/a | n/a | n/a |
 | gateways | n/a | n/a | n/a | n/a | n/a |
-| dashboard | n/a | mismatch [^er-dashboard] | exception [^pg-dashboard] | n/a | n/a |
+| dashboard | n/a | match | exception [^pg-dashboard] | n/a | n/a |
 | platform policies | mismatch [^es-policies] | mismatch [^er-policies] | match | n/a | match |
 | platform service accounts | match | match | match | n/a | exception [^or-psa] |
 | terminal | n/a | match | n/a | n/a | n/a |
 | docs | n/a | mismatch [^er-docs] | n/a | n/a | n/a |
 | `packages/gateway-management-ui` | match | match | n/a | n/a | mismatch [^or-gmui] |
-| `packages/operational-dashboard-ui` | mismatch [^es-odui] | mismatch [^er-odui] | n/a | mismatch [^mu-odui] | n/a |
+| `packages/operational-dashboard-ui` | mismatch [^es-odui] | match | n/a | mismatch [^mu-odui] | n/a |
 | mockups | match | mismatch [^er-mockups] | n/a | n/a | n/a |
 
 [^pg-dashboard]: **Exception.** `/dashboard/provisioning` and
@@ -307,12 +296,6 @@ The cells above show the result after those fixes.
     (`UnavailableContent`); story `Production/Homepage`. Rule:
     `error-recovery` (danger inline alert for API errors). Exception recorded
     in [`homepage.spec.md` WEB-HOME-10](../homepage.spec.md).
-
-[^er-dashboard]: **Mismatch.** `/dashboard/inventory` has no error state: a
-    failed inventory query renders an empty page with no alert or Retry.
-    Evidence: `components/web-console/app/routes/dashboard-inventory.tsx:17-32`
-    (no `isError` branch). Rule: `error-recovery` (inline danger alert with
-    Retry). Fix: #1357.
 
 [^es-policies]: **Mismatch.** An empty policy gateways list on the policy
     detail page renders plain text with no EmptyState. Evidence:
@@ -356,18 +339,13 @@ The cells above show the result after those fixes.
     `Production/Dashboards/Cost`. Rule: `empty-state` (EmptyState with a title
     and the reason). Fix: #1441.
 
-[^er-odui]: **Mismatch.** The platform inventory dashboard page has no error
-    alert for a failed inventory load. Evidence:
-    `packages/operational-dashboard-ui/src/pages/platform-inventory-dashboard-page.tsx`.
-    Rule: `error-recovery` (inline danger alert with Retry). Fix: #1357.
-
 [^mu-odui]: **Mismatch.** Some summary counts show `0` when the metric is
     missing, instead of the metric-unavailable treatment. Evidence:
-    `AttentionRequiredCard` in
-    `packages/operational-dashboard-ui/src/pages/operational-dashboard-page.tsx`
-    (fix: #1357), and `ProvisioningSnapshotCard` and
-    `getResourceSummaryCounts` (`?? 0` fallbacks) in the same package (fix:
-    #1441). Rule: `metric-unavailable` (never show a missing value as zero).
+    `ProvisioningSnapshotCard` and `getResourceSummaryCounts` (`?? 0`
+    fallbacks) in `packages/operational-dashboard-ui/src/`. Rule:
+    `metric-unavailable` (never show a missing value as zero). Fix: #1441.
+    The #1357 pull request fixed `AttentionRequiredCard`, which now shows the
+    metric-unavailable state (WEB-OPS-30.03).
 
 [^er-mockups]: **Mismatch.** Two mockups other than the canonical gateway list
     still say to refresh the page and offer no Retry. Evidence:
@@ -381,17 +359,54 @@ The cells above show the result after those fixes.
 
 | Surface | `dashboard-page` | `dashboard-section` | `status-summary` | `status-chart` |
 |---|---|---|---|---|
-| shell |  |  |  |  |
-| homepage |  |  |  |  |
-| gateways |  |  |  |  |
-| dashboard |  |  |  |  |
-| platform policies |  |  |  |  |
-| platform service accounts |  |  |  |  |
-| terminal |  |  |  |  |
-| docs |  |  |  |  |
-| `packages/gateway-management-ui` |  |  |  |  |
-| `packages/operational-dashboard-ui` |  |  |  |  |
-| mockups |  |  |  |  |
+| shell | n/a | n/a | n/a | n/a |
+| homepage | n/a | n/a | match | match |
+| gateways | n/a | n/a | n/a | n/a |
+| dashboard | match | match | match | match |
+| platform policies | n/a | n/a | n/a | n/a |
+| platform service accounts | n/a | n/a | n/a | n/a |
+| terminal | n/a | n/a | n/a | n/a |
+| docs | n/a | n/a | n/a | n/a |
+| `packages/gateway-management-ui` | n/a | n/a | n/a | n/a |
+| `packages/operational-dashboard-ui` | match | match | match [^ss-odui] | match |
+| mockups | match | match | match | match |
+
+These columns were audited for #1357. The cells show the result after the
+#1357 pull request
+([#1505](https://github.com/openshift-online/hypershell/pull/1505)), which:
+
+- adds the total-failure danger alert with Retry, the partial-load warning,
+  and the data age to the Platform inventory dashboard
+  ([PLAT-INV-08 and PLAT-INV-09](../../platform/platform-inventory.spec.md)),
+  and the partial-load warning and data age to the Provisioning dashboard
+  ([FR-034](../provisioning-dashboard.spec.md)), so every production
+  dashboard follows `dashboard-page`;
+- shows the metric-unavailable state in the Attention required card and
+  derives its header icon from the highest severity present
+  ([WEB-OPS-30](../operational-dashboard.spec.md));
+- derives the homepage Gateway health tone from the shared status mapping,
+  with an unknown state, and uses the shared status icon in its header
+  ([WEB-HOME-06](../homepage.spec.md));
+- draws the homepage donuts with the shared `StatusDonutChart` and chart
+  status colors, with localized legend text and a sandbox legend whose counts
+  add up to the center total ([WEB-HOME-07](../homepage.spec.md)), and makes
+  the mockup `DashboardDonut`, the homepage mockup donuts, and the mockup
+  updated labels mirror production.
+
+The homepage is not a dashboard page: it uses `page-layout` and its own cards,
+so `dashboard-page` and `dashboard-section` do not apply. The gateway pages and
+`packages/gateway-management-ui` show status with the shared status component,
+not with a summary card or a status chart.
+
+[^ss-odui]: **Match, count-only example.** The Attention required card shows
+    counts with no link to a filtered list, because no filtered list of
+    resources that need attention exists yet. The `status-summary` pattern
+    allows a count-only summary in that case. Evidence:
+    `AttentionRequiredCard` in
+    `packages/operational-dashboard-ui/src/pages/dashboard-widget.tsx`, story
+    `Production/Dashboards/Operational`, `AttentionUnavailable`. Example
+    recorded in
+    [`operational-dashboard.spec.md` WEB-OPS-30](../operational-dashboard.spec.md).
 
 ### Commands and secrets
 

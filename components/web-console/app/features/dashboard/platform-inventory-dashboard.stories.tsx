@@ -26,8 +26,11 @@ const stubNavigation: DashboardUiNavigation = {
   navigate: () => undefined,
 };
 
+/** PLAT-INV-09.02: the toolbar says the data is two minutes old. */
+const twoMinutesAgo = () => new Date(Date.now() - 2 * 60 * 1000);
+
 const deterministicMetrics = {
-  lastSuccessfulRefresh: new Date("2026-10-13T09:00:00.000Z"),
+  lastSuccessfulRefresh: twoMinutesAgo(),
   metrics: [
     {
       createdLast7Days: "1",
@@ -91,7 +94,7 @@ const partialFailureDashboard = createDashboardOperations({
       context.signal?.throwIfAborted();
       return Promise.resolve({
         failedSources: ["platform-inventory"],
-        lastSuccessfulRefresh: new Date("2026-10-13T09:00:00.000Z"),
+        lastSuccessfulRefresh: twoMinutesAgo(),
         metrics: mockOperationalDashboardMetrics.metrics.filter(
           (metric) => metric.id !== "managed-clusters",
         ),
@@ -107,7 +110,10 @@ function QueryInventoryContent() {
 
   return (
     <PlatformInventoryDashboardPage
-      isLoading={metricsQuery.isPending}
+      hasInitialLoadError={
+        metricsQuery.data === undefined && metricsQuery.errorUpdateCount > 0
+      }
+      isLoading={metricsQuery.isPending && metricsQuery.errorUpdateCount === 0}
       isRefreshing={metricsQuery.isFetching}
       metrics={metricsQuery.data}
       onRefresh={() => {
@@ -180,7 +186,16 @@ const storyArgs = {
   timeRange: 30,
 } as const;
 
-export const Default: Story = { args: storyArgs };
+export const Default: Story = {
+  args: storyArgs,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(
+      await canvas.findByText("Updated 2 minutes ago"),
+    ).toBeInTheDocument();
+  },
+};
 
 export const Last7Days: Story = {
   args: { ...storyArgs, timeRange: 7 },
@@ -193,14 +208,25 @@ export const Loading: Story = {
 };
 
 // PLAT-INV-09.02: every metric source failed on the initial load. The page
-// shows the inventory error alert with Retry once it renders one (#1357).
+// shows the inventory error alert with Retry and no widgets (#1357).
 export const LoadError: Story = {
   args: { ...storyArgs, timeRange: 7 },
   render: () => <QueryInventoryPreview dashboard={loadErrorDashboard} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(
+      await canvas.findByText(
+        "Platform inventory dashboard metrics are unavailable",
+      ),
+    ).toBeInTheDocument();
+    await expect(canvas.getByRole("button", { name: "Retry" })).toBeEnabled();
+  },
 };
 
-// PLAT-INV-09.02: the inventory widgets show the metric-unavailable state
-// while the other metric sources load.
+// PLAT-INV-09.02, WEB-OPS-35: the platform-inventory source failed, so the
+// page shows the partial-load warning and the inventory widgets show the
+// metric-unavailable state.
 export const PartialFailure: Story = {
   args: { ...storyArgs, timeRange: 7 },
   render: () => <QueryInventoryPreview dashboard={partialFailureDashboard} />,
@@ -210,5 +236,8 @@ export const PartialFailure: Story = {
     await expect(
       await canvas.findAllByText("This metric couldn't be loaded."),
     ).toHaveLength(3);
+    await expect(
+      canvas.getByText("Some dashboard metrics are unavailable"),
+    ).toBeInTheDocument();
   },
 };

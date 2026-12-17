@@ -20,7 +20,12 @@ function DashboardInventoryContent() {
 
   return (
     <PlatformInventoryDashboardPage
-      isLoading={metricsQuery.isPending}
+      // PLAT-INV-08: a Retry refetch resets a query without data to pending,
+      // so the danger alert stays and only the first request shows the spinner.
+      hasInitialLoadError={
+        metricsQuery.data === undefined && metricsQuery.errorUpdateCount > 0
+      }
+      isLoading={metricsQuery.isPending && metricsQuery.errorUpdateCount === 0}
       isRefreshing={metricsQuery.isFetching}
       metrics={metricsQuery.data}
       onRefresh={() => {
