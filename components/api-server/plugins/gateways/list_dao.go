@@ -24,14 +24,19 @@ var gatewayCreatorJoin = `LEFT JOIN (
 type gatewayListDao struct {
 	trexdao.GenericDao
 	gatewayCreatorJoined bool
+	// ctx carries the request's serviceCountScope for the
+	// exposed_service_count order.
+	ctx                context.Context
+	serviceCountJoined bool
 }
 
 func newGatewayListService(sessionFactory *db.SessionFactory) services.GenericService {
-	// created_by is not a gateways column: OrderBy below maps it to the creator
-	// join. The generic list service only accepts sorting by the model's real
-	// columns, so register it as an extra sortable name for this Kind.
-	if err := services.RegisterOrderByFields("Gateway", "created_by"); err != nil {
-		slog.Error("Could not register gateway orderBy fields; sorting by created_by will be rejected", "error", err)
+	// created_by and exposed_service_count are not gateways columns: OrderBy
+	// below maps them to the creator join and the service count join. The
+	// generic list service only accepts sorting by the model's real columns, so
+	// register them as extra sortable names for this Kind.
+	if err := services.RegisterOrderByFields("Gateway", "created_by", exposedServiceCountField); err != nil {
+		slog.Error("Could not register gateway orderBy fields; sorting by created_by and exposed_service_count will be rejected", "error", err)
 	}
 
 	// Wrap with the shared search-column validator so an unknown search column is a
@@ -48,6 +53,7 @@ func (d *gatewayListDao) GetInstanceDao(ctx context.Context, model interface{}) 
 	return &gatewayListDao{
 		GenericDao:           d.GenericDao.GetInstanceDao(ctx, model),
 		gatewayCreatorJoined: false,
+		ctx:                  ctx,
 	}
 }
 
@@ -75,14 +81,37 @@ func (d *gatewayListDao) Joins(sql string) {
 	d.GenericDao.Joins(sql)
 }
 
+// Group keeps the service count columns valid in ORDER BY when a search on a
+// related table groups the rows by gateway.
+func (d *gatewayListDao) Group(sql string) {
+	if d.serviceCountJoined {
+		sql += ",gateway_service_counts.count_missing,gateway_service_counts.exposed_service_count"
+	}
+	d.GenericDao.Group(sql)
+}
+
 func (d *gatewayListDao) OrderBy(orderBy string) {
 	field, direction, found := strings.Cut(orderBy, " ")
-	if !found || field != "created_by" || (direction != "asc" && direction != "desc") {
+	if !found || (direction != "asc" && direction != "desc") {
 		d.GenericDao.OrderBy(orderBy)
 		return
 	}
-
-	d.Joins(gatewayCreatorJoin)
-	d.GenericDao.OrderBy("gateway_creators.username " + direction)
-	d.GenericDao.OrderBy("gateways.id asc")
+	switch strings.TrimPrefix(field, "gateways.") {
+	case "created_by":
+		d.Joins(gatewayCreatorJoin)
+		d.GenericDao.OrderBy("gateway_creators.username " + direction)
+		d.GenericDao.OrderBy("gateways.id asc")
+	case exposedServiceCountField:
+		// Gateways without a count for the caller come last in both
+		// directions; the handler appends the gateway ID tiebreak after every
+		// requested term (OSG-SVCX-16, SEC-RBAC-40).
+		if !d.serviceCountJoined {
+			d.serviceCountJoined = true
+			d.GenericDao.Joins(serviceCountScopeFrom(d.ctx).countJoinSQL())
+		}
+		d.GenericDao.OrderBy("gateway_service_counts.count_missing asc")
+		d.GenericDao.OrderBy("gateway_service_counts.exposed_service_count " + direction)
+	default:
+		d.GenericDao.OrderBy(orderBy)
+	}
 }

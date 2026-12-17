@@ -566,8 +566,15 @@ func (h gatewayHandler) List(w http.ResponseWriter, r *http.Request) {
 				appendSearch(visibilitySearchFilter(ownedIDs))
 			}
 
+			// One evaluation of exposed_service_count serves both the
+			// exposed_service_count order, before pagination, and the counts on
+			// the page, so the page is in the order of the counts it shows and a
+			// count the caller cannot receive sorts as unknown (OSG-SVCX-16,
+			// SEC-RBAC-40).
+			bindings := h.callerBindings(ctx)
+			countScope := h.newServiceCountScope(manageableGatewayIDs(bindings))
 			var gateways []Gateway
-			paging, err := h.generic.List(ctx, "id", listArgs, &gateways)
+			paging, err := h.generic.List(withServiceCountScope(ctx, countScope), "id", listArgs, &gateways)
 			if err != nil {
 				return nil, err
 			}
@@ -598,8 +605,7 @@ func (h gatewayHandler) List(w http.ResponseWriter, r *http.Request) {
 					slog.WarnContext(ctx, "gateway creator lookup failed", "gateway_count", len(gatewayIDs), "error", lookupErr)
 				}
 			}
-			bindings := h.callerBindings(ctx)
-			counts := h.inventory.serviceCounts(ctx, gateways, func(id string) bool { return h.canManageServices(bindings, id) })
+			counts := h.inventory.serviceCounts(ctx, gateways, countScope)
 			for _, gateway := range gateways {
 				converted := PresentGateway(&gateway, creators[gateway.ID], h.callerCanDelete(bindings, gateway.ID), h.callerCanEdit(bindings, gateway.ID), h.canManageServices(bindings, gateway.ID))
 				if count, ok := counts[gateway.ID]; ok {
@@ -625,7 +631,7 @@ func (h gatewayHandler) List(w http.ResponseWriter, r *http.Request) {
 // with the list computation in one query, and leaves it omitted when the
 // count is unknown or the caller cannot manage services (OSG-SVCX-16).
 func (h gatewayHandler) setServiceCount(ctx context.Context, gateway *Gateway, bindings []rbac.BindingSummary, out *openapi.Gateway) {
-	counts := h.inventory.serviceCounts(ctx, []Gateway{*gateway}, func(id string) bool { return h.canManageServices(bindings, id) })
+	counts := h.inventory.serviceCounts(ctx, []Gateway{*gateway}, h.newServiceCountScope(manageableGatewayIDs(bindings)))
 	if count, ok := counts[gateway.ID]; ok {
 		out.ExposedServiceCount = openapi.PtrInt32(count)
 	}
