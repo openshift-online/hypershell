@@ -198,6 +198,87 @@ When a client root renewal replaces the root, Envoy can present the earlier
 client certificate until the projection catches up after the controller reads the new root.
 Those authorization calls fail and Envoy denies the requests (fail closed).
 
+## Request and response sanitization (OSG-SVCX-13)
+
+The authorization listener and the stream monitor apply these rules to every
+request that the application Gateway forwards to a service, including the
+opening request of a WebSocket connection, and to every response. The web
+console article `/docs/services/authentication` explains them for service
+owners
+([WEB-UDOC-14](../../../specs/web-console/user-documentation.spec.md)).
+
+**Removed request headers, in both modes** (case-insensitive names):
+`Proxy-Authorization`, every header that starts with `X-HyperShell-` or
+`X-Auth-Request-`, `X-Forwarded-Access-Token`, `X-Forwarded-User`,
+`X-Forwarded-Email`, `X-Forwarded-Groups` and
+`X-Forwarded-Preferred-Username`. HyperShell SSO also removes `Authorization`
+and then adds only the verified `X-HyperShell-User-ID`, `X-HyperShell-Name`
+and `X-HyperShell-Email`.
+
+**Authorization.** A request may carry one `Authorization` field in the RFC
+9110 `credentials` syntax. A duplicate field, an empty value or a malformed
+value is rejected with `400` in both modes, before any sign-in check or
+forwarding. With application-managed authentication (a public grant), only
+`Bearer` with one token68 is accepted; any other scheme is rejected with
+`400`. The response never echoes the value, and the controller records only
+the `authorization_rejected` count.
+
+**Reserved cookie prefixes** (case-insensitive): `__Host-hs-`,
+`_oauth2_proxy` and `hypershell_`. Reserved cookies go only to the OAuth2
+Proxy; the application receives every other cookie in the order received.
+Split HTTP/2 `Cookie` fields are joined with `; ` first. A `Cookie` header
+that cannot be parsed reaches the application as no `Cookie` header.
+
+**Set-Cookie rules.** The stream monitor removes each application
+`Set-Cookie` field that sets a reserved cookie, has a `Domain` attribute, or
+cannot be parsed as one cookie. Every other field is returned unchanged. Only
+the OAuth2 Proxy routes may set reserved cookies.
+
+**Cookies that cannot pass:** reserved names, cookies with a `Domain`
+attribute, and fields that cannot be parsed.
+
+**Reserved paths.** `/oauth2/` on every service host belongs to the OAuth2
+Proxy in both modes. An application cannot serve paths under it.
+
+**Application credentials: two opt-ins.** A service with a public grant
+receives application cookies. It receives a caller's `Bearer` credential only
+when both of these hold:
+
+1. The OpenShell declaration has the authorization mode
+   `bearer-passthrough`. The service owner sets it once:
+   `openshell service expose SANDBOX PORT SERVICE --authorization-mode bearer-passthrough`.
+   `openshell service list SANDBOX` shows it in the `AUTHORIZATION` column.
+   The OpenShell default, `strip`, removes `Authorization` at the supervisor.
+   HyperShell neither reads nor changes this setting and cannot verify it.
+2. HyperShell holds a current public grant for the exact route version. A
+   re-exposure in OpenShell changes the declaration revision and ends the
+   grant until a manager confirms application-managed authentication again.
+
+A mode switch changes only HyperShell policy and closes open streams; it never
+restarts a sandbox or rewrites the OpenShell declaration.
+
+### Rollout of Bearer forwarding
+
+* Existing public services keep the OpenShell default `strip`, so their
+  workloads still receive no `Authorization` after the upgrade. Only a service
+  that the owner re-declares with `bearer-passthrough` starts receiving it.
+* Earlier controllers removed every `Cookie` header. Services in both modes
+  now receive their own cookies and can set host-only cookies; reserved
+  cookies are still withheld.
+* Clients that send a non-`Bearer` `Authorization` value (for example
+  `Basic`) to a service with a public grant now get `400` instead of reaching
+  the service without it. Tell service owners before the upgrade.
+* The new controller adds the `Set-Cookie` response filter to the Gateway
+  configuration and serves a host only after every Gateway replica reports
+  it. Expect `404` for service hosts until each replica loads the change.
+* Verify after the upgrade: a `Basic` value to a public service returns
+  `400`; with `strip` the workload sees no `Authorization`; with
+  `bearer-passthrough` it sees the exact `Bearer` value; a HyperShell SSO
+  service never forwards it. Redact the values in evidence.
+* Roll back by deploying the previous controller. It removes the response
+  filter and stops forwarding `Authorization` and application cookies; the
+  OpenShell declarations need no change.
+
 ## Gates (OSG-SVCX-21)
 
 | Reason code | Gate |
