@@ -461,7 +461,7 @@ function PlatformOverviewCard({ state }: { state: HomepageState }) {
       color: chartStatusColor("success"),
     },
     {
-      label: "Expiring",
+      label: "Expiring soon",
       value: 9,
       color: chartStatusColor("warning"),
     },
