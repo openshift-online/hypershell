@@ -142,10 +142,12 @@ listed in `specs/id-rename-map.md`, not here.
 | `OSG-OIDC` | `platform/openshell-gateway-oidc.spec.md` | 5 |
 | `OSG-OPWS` | `platform/gateway-operator-workspaces.spec.md` | 7 |
 | `OSG-ROT` | `platform/openshell-gateway-secret-rotation.spec.md` | 2 |
-| `OSG-ROUT` | `platform/openshell-gateway-routing.spec.md` | 16 |
+| `OSG-ROUT` | `platform/openshell-gateway-routing.spec.md` | 17 |
 | `OSG-SACC` | `platform/openshell-gateway-service-accounts.spec.md` | 18 |
 | `OSG-SBX` | `platform/openshell-gateway-sandbox-count.spec.md` | 8 |
 | `OSG-SEVT` | `platform/gateway-sandbox-events.spec.md` | 6 |
+| `OSG-SVCX` | `platform/sandbox-service-exposure.spec.md` | 26 |
+| `OSG-SVXT` | `platform/sandbox-service-exposure.transitional.spec.md` | 6 |
 | `OSG-TLS` | `platform/openshell-gateway-tls.spec.md` | 5 |
 
 ### PLAT
@@ -189,7 +191,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `SEC-AUD` | `security/audit-capture.spec.md` | 8 |
 | `SEC-OIDC` | `platform/oidc-integration.spec.md` | 17 |
 | `SEC-OIDT` | `platform/oidc-integration.transitional.spec.md` | 1 |
-| `SEC-RBAC` | `security/rbac-enforcement.spec.md` | 39 |
+| `SEC-RBAC` | `security/rbac-enforcement.spec.md` | 40 |
 | `SEC-STD` | `standards/security/security.spec.md` | 5 |
 
 ### STD
@@ -235,7 +237,7 @@ the rest of `WEB` here for lookup convenience.
 | `WEB-DATA` | `web-console/architecture.spec.md` | 4 |
 | `WEB-DOCS` | `platform/openshell-install-docs-link.spec.md` | 2 |
 | `WEB-DPLY` | `web-console/architecture.spec.md` | 2 |
-| `WEB-GLIS` | `web-console/gateway-list-detail.spec.md` | 32 |
+| `WEB-GLIS` | `web-console/gateway-list-detail.spec.md` | 33 |
 | `WEB-HOME` | `web-console/homepage.spec.md` | 16 |
 | `WEB-I18N` | `web-console/architecture.spec.md` | 1 |
 | `WEB-OBS` | `web-console/architecture.spec.md` | 2 |

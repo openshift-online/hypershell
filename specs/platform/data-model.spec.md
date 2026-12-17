@@ -547,6 +547,10 @@ All fields in the table below SHALL be present on the Gateway response schema an
 
 `dedicated_route` is the table's one exception to platform management: it is the create-only user-writable request flag defined by "Requirement: Gateway Dedicated Route Request Field" (PLAT-DATA-26). It is exposed `readOnly` on Gateway responses, and an update that changes it SHALL be rejected per that requirement.
 
+`service_discovery_enabled` is the table's other exception: a user-intent field that an owner or administrator of a `managed` Gateway MAY change through REST `PATCH` (PLAT-DATA-23, SEC-RBAC-40). It is not a workload field.
+
+The Gateway list and Gateway REST representations SHALL also carry two read-only, computed values that are not stored columns: `can_manage_services` (the caller holds `gateway:owner` or `gateway:admin` on a `managed` Gateway, SEC-RBAC-40) and `exposed_service_count` (OSG-SVCX-16, omitted when unknown or not authorized).
+
 `dev_build` and `dev_build_metadata` SHALL be platform-managed desired-spec fields
 (control-plane-only, like `image`) because a change to either must be re-applied onto
 workload labels and annotations through Helm values. Sandbox workload images are
@@ -563,6 +567,16 @@ selected per sandbox through OpenShell; they are not Gateway resource fields.
 | `route_address` | text | Read-only external address populated by the control plane (e.g., `grpcs://hostname:443`) |
 | `gateway_version` | string | Read-only runtime version from the last successful gateway health response |
 | `deployed_bundle` | string | Read-only identity of the control-plane build that ran the last successful provisioning pass. See PLAT-DATA-34 |
+| `service_discovery_enabled` | boolean | Sandbox service exposure intent. Nullable: `true` on, `false` off, absent means no choice was recorded (a gateway that predates the feature). The API server stores `true` when it creates a `managed` Gateway and absent for other workspace modes; the schema migration leaves existing rows absent. Writable via REST `PATCH` only, by an owner or administrator of a `managed` Gateway (SEC-RBAC-40); every other writer and every status replacement preserves it. See [`sandbox-service-exposure.spec.md`](./sandbox-service-exposure.spec.md), OSG-SVCX-02 |
+| `service_exposure_generation` | integer | Read-only counter the API server advances on each change of `service_discovery_enabled`. Separate from `generation`. See OSG-SVCX-02 |
+| `observed_service_exposure_generation` | integer | Control-plane-owned latch for `service_exposure_generation`, written over gRPC under the PLAT-DATA-06 monotonic rules. See OSG-SVCX-02 |
+| `service_exposure_state` | text | Read-only, control-plane-owned exposure state: `not_evaluated`, `enabling`, `enabled`, `disabling`, `disabled`, `unavailable`, `unsupported`, `ineligible`, or the transitional `legacy_routing` (OSG-SVXT-01; removed with the other OSG-SVXT items). See OSG-SVCX-02 |
+| `service_exposure_reason` | text | Read-only, control-plane-owned stable reason code for the current `service_exposure_state`; absent when no reason applies. See OSG-SVCX-02 |
+| `gateway_service_routing` | text | Transitional. Read-only routing record of a `managed` Gateway: `legacy` (gateway-mediated routing from before service exposure, kept until cutover), `disabled`, or absent (not yet established, or not a `managed` Gateway). The API server stores `disabled` when it creates a `managed` Gateway on a participating cluster, and leaves it absent for an excluded or unplaced gateway until its first participating placement (OSG-SVCX-02.05); the schema migration leaves existing rows absent. It only moves from absent to `legacy` or `disabled`, and from `legacy` to `disabled`. See [`sandbox-service-exposure.transitional.spec.md`](./sandbox-service-exposure.transitional.spec.md), OSG-SVXT-01 |
+| `service_routing_cutover_phase` | text | Transitional. Read-only phase of an explicit cutover: `requested`, `blocked`, `switching`, or `completed`; absent when no cutover was requested. See OSG-SVXT-02 |
+| `service_routing_cutover_reason` | text | Transitional. Read-only stable reason code for a `blocked` or stalled `switching` cutover; absent otherwise. See OSG-SVXT-02 |
+| `service_routing_cutover_requested_by` | string | Transitional. Read-only user who confirmed the cutover. See OSG-SVXT-02 |
+| `service_routing_cutover_requested_at` | timestamp | Transitional. Read-only time of the confirmed cutover request. See OSG-SVXT-02 |
 | `target_bundle` | string | Release bundle a platform administrator wants this Gateway to run, optionally with a `#token` that forces a reapply; `current` means the controller's own bundle. Writable by `platform:admin` only. See PLAT-DATA-33 |
 | `credential_driver` | JSONB | Credential storage driver config: `{type, kubernetes_secrets, vault}`. `type` is one of `vault`, `kubernetes-secrets`, `kek-db`. When omitted/null it resolves to `vault` (the default; convention-addressed per-cluster Vault, no sub-fields required). See [`openshell-gateway-credentials.spec.md`](./openshell-gateway-credentials.spec.md) |
 | `workspace_mode` | text | How the OpenShell Kubernetes driver maps workspaces to namespaces: `shared`, `managed`, or `operator`. Platform-managed with a create-only exception: the API server defaults it to `managed` at create, and the only caller-settable value is `operator`, accepted only from a `gateway:operator-workspace-creator` caller while the `HYPERSHELL_ENABLE_OPERATOR_WORKSPACE_MODE` API server feature flag is enabled (the per-gateway operator-managed workspace opt-in). Immutable after create; the service funnel enforces the vocabulary and immutability for every writer class. Required: every stored Gateway carries a value. See [`openshell-gateway.spec.md`](./openshell-gateway.spec.md), "OSG-CORE-18 -- Gateway Workspace Mode", and [`gateway-operator-workspaces.spec.md`](./gateway-operator-workspaces.spec.md), "OSG-OPWS-01" |
@@ -605,6 +619,16 @@ fields `name` and `namespace`, which do not alter the deployed workload, or to
 control-plane-owned observed fields (`status`, `phase`, `route_address`,
 `observed_generation`). The same holds for `deployed_bundle` (PLAT-DATA-34):
 writing it never advances `generation`. A user rename therefore does not trigger a reconcile.
+A change of `service_discovery_enabled` SHALL NOT advance `generation`; it
+advances `service_exposure_generation` instead, and the control plane applies it
+through the configuration-only exposure path, never through a full provisioning
+pass (`sandbox-service-exposure.spec.md`, OSG-SVCX-02 and OSG-SVCX-03). The
+control-plane-owned exposure fields (`service_exposure_state`,
+`service_exposure_reason`, `observed_service_exposure_generation`) are observed
+fields and never advance `generation`. The same holds for the transitional
+routing record and cutover fields: a cutover request advances
+`service_exposure_generation`, never `generation`
+(`sandbox-service-exposure.transitional.spec.md`, OSG-SVXT-02).
 
 On creation, a Gateway SHALL initialize with `generation = 1` and
 `observed_generation = 0`, so that a newly created Gateway is never spuriously
@@ -702,6 +726,12 @@ permanently mask drift.
 - THEN `generation` SHALL remain N
 - AND the Gateway SHALL remain converged, so the control plane does not re-apply it
 
+#### Scenario: PLAT-DATA-06.09 -- Exposure change does not advance generation
+- GIVEN a converged `managed` Gateway with `generation` N and `service_exposure_generation` E
+- WHEN its owner changes `service_discovery_enabled`
+- THEN `generation` SHALL remain N and `service_exposure_generation` SHALL become E+1
+- AND the control plane SHALL NOT start a full provisioning pass for the change
+
 ### Requirement: PLAT-DATA-07 -- Monotonic Provisioning Conditions
 
 `provisioning_conditions` is a user-facing progress ladder (see
@@ -746,8 +776,8 @@ generation, under the same per-row lock that guards `generation`:
 
 ### Requirement: PLAT-DATA-23 -- Gateway Field Ownership and Write Policy
 
-The Gateway resource SHALL expose exactly ONE non-privileged-writable field after
-create - `name` - plus the create-only inputs at create (placement, and the
+The Gateway resource SHALL expose `name` and the field-specific REST exceptions below after
+create, plus the create-only inputs at create (placement, and the
 `dedicated_route` request flag, PLAT-DATA-26). Every other Gateway field SHALL be
 owned by the control plane and SHALL NOT be writable by an externally-authored
 caller. This is a single, authoritative, default-deny write policy: it is the
@@ -775,7 +805,10 @@ control-plane gRPC write WITHOUT import metadata) retains full write access.
 **Allowlist (the ONLY non-privileged-writable fields).**
 
 - UPDATE (REST `PATCH`, gRPC `UpdateGateway`): `name`. A `platform:admin`
-  REST `PATCH` may also change `target_bundle` (PLAT-DATA-33).
+  REST `PATCH` may also change `target_bundle` (PLAT-DATA-33). An owner or
+  administrator of a `managed` Gateway MAY change `service_discovery_enabled`
+  through REST `PATCH` only (SEC-RBAC-40); it SHALL NOT be set back to absent.
+  Control-plane writes, status replacements and imports SHALL preserve it.
 - CREATE (REST create, gRPC `CreateGateway`): `name`, exactly one of `placement`
   or `cluster_id` (per "Requirement: Gateway Placement and Late Binding"), the
   create-only `dedicated_route` request flag (PLAT-DATA-26), and the create-only
@@ -4889,7 +4922,14 @@ The `hsctl` CLI mirrors the REST API 1-for-1 except where a feature explicitly d
 | `GET /api/hypershell/v1/gateways` | `hsctl list gateways` | ✅ implemented |
 | `GET /api/hypershell/v1/gateways/{id}` | `hsctl get gateway <id>` | ✅ implemented |
 | `POST /api/hypershell/v1/gateways` | `hsctl create gateway --name <n> (--cluster-id <c> \| [--placement-selector <label>]... [--placement-exclude-selector <label>]...) [--dedicated-route] [--dry-run]` (name + placement + the create-only `dedicated_route` request, per PLAT-DATA-23 / PLAT-DATA-26; `--dedicated-route` requires the `gateway:dedicated-route-creator` role; the placement flags submit the late-bound shape, and `--cluster-id` submits the pinned shape but is accepted-yet-hidden from `--help` as a nudge toward the placement surface, see [`hsctl-placement.spec.md`](hsctl-placement.spec.md) CLI-PLC-05) | ✅ implemented |
-| `PATCH /api/hypershell/v1/gateways/{id}` | `hsctl update gateway <id> --name <n>` (rename only, per PLAT-DATA-23) | 🔲 planned |
+| `PATCH /api/hypershell/v1/gateways/{id}` | `hsctl update gateway <id> --name <n>` (PLAT-DATA-23) | 🔲 planned |
+| `PATCH /api/hypershell/v1/gateways/{id}` with `service_discovery_enabled` | `hsctl update gateway <id> --service-discovery-enabled=<true\|false>` (owner or administrator of a `managed` Gateway; the field is sent only when the flag is given; OSG-SVCX-20) | 🔲 planned |
+| `GET /api/hypershell/v1/services` | `hsctl list services [--gateway <name-or-id>]`, alias `hsctl list apps` (OSG-SVCX-20) | 🔲 planned |
+| `GET /api/hypershell/v1/gateways/{id}/services` | -- (console; the CLI uses the `gateway` filter of `GET /services`, OSG-SVCX-20) | 🔲 planned |
+| `GET /api/hypershell/v1/gateways/{id}/services/{service_id}` | `hsctl get service <service-id>` (OSG-SVCX-20) | 🔲 planned |
+| `PATCH /api/hypershell/v1/gateways/{id}/services/{service_id}` | `hsctl update service <service-id> --authentication <required\|public> [--confirm-public]` (OSG-SVCX-20) | 🔲 planned |
+| `POST /api/hypershell/v1/gateways/{id}/services/restart` | -- (console only; OSG-SVCX-17) | 🔲 planned |
+| `POST /api/hypershell/v1/gateways/{id}/services/cutover` | `hsctl update gateway <id> --service-routing=direct --confirm-cutover` (transitional; owner or administrator of a `managed` Gateway with legacy routing; OSG-SVXT-02, OSG-SVXT-06) | 🔲 planned |
 | `DELETE /api/hypershell/v1/gateways/{id}` | `hsctl delete gateway <id>` | ✅ implemented |
 | `PATCH /api/hypershell/v1/gateways/{id}` with `target_bundle` | `hsctl update gateway <id> --target-bundle <bundle>[#<token>]` (`platform:admin` only; `current` on clusters without a bundle name; PLAT-DATA-33) | ✅ implemented |
 | `GET /api/hypershell/v1/gateways/{gateway_id}/sandbox_events` | -- | planned (REST only; see [`gateway-sandbox-events.spec.md`](gateway-sandbox-events.spec.md)) |

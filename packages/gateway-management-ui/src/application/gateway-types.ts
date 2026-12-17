@@ -21,8 +21,10 @@ export type GatewayClusterType = "AWS VPN" | "IBM Public" | "IBM Public Kata";
 
 export interface GatewayRecord {
   activeSandboxCount?: number;
+  exposedServiceCount?: number;
   canDelete?: boolean;
   canEdit?: boolean;
+  canManageServices?: boolean;
   clusterId: string;
   clusterType?: GatewayClusterType;
   consoleUrl?: string;

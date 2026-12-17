@@ -58,6 +58,7 @@ var (
 	managedClusterHealthCheck          metric.Int64Gauge
 	psaNamespaceDrift                  metric.Int64Gauge
 	forgeReadFailures                  metric.Int64Counter
+	serviceEvents                      metric.Int64Counter
 )
 
 // ciBrokerOnlyExchangeValues holds the last broker-only exchange result per
@@ -439,6 +440,11 @@ func registerMetrics() error {
 		"hypershell.psa.namespace_drift",
 		metric.WithDescription("Platform service-account namespace self-check drift per check (1 drift, 0 match)"),
 	)
+	if err != nil {
+		return err
+	}
+
+	serviceEvents, err = meter.Int64Counter("sandbox.service.events", metric.WithDescription("Service exposure events by operation"))
 	if err != nil {
 		return err
 	}

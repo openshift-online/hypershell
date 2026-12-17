@@ -105,6 +105,7 @@ func TestLateBoundGatewayBindsWhenMatchingClusterRegisters(t *testing.T) {
 // re-resolution (data-model.spec.md; managed-cluster-registration.spec.md,
 // "Restart publishes configured capabilities").
 // Verifies: PLAT-DATA-02.04
+// Verifies: OSG-SVCX-02.05
 func TestLateBoundGatewayBindsWhenExistingClusterGainsCapability(t *testing.T) {
 	h, _ := test.RegisterIntegration(t)
 	h.StartControllersServer()
@@ -122,6 +123,7 @@ func TestLateBoundGatewayBindsWhenExistingClusterGainsCapability(t *testing.T) {
 	cluster, _, svcErr := clusterService.Register(ctx, name, []string{"network/public", "provider/aws"}, subject, nil)
 	Expect(svcErr).To(BeNil())
 
+	t.Setenv("HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS", cluster.ID)
 	created, err := grpcClient.CreateGateway(ctx, &pb.CreateGatewayRequest{
 		Name: "grow-" + suffix,
 		Placement: &pb.GatewayPlacementIntent{Placement: &pb.GatewayPlacementIntent_CapabilitySelector{
@@ -130,6 +132,7 @@ func TestLateBoundGatewayBindsWhenExistingClusterGainsCapability(t *testing.T) {
 	})
 	Expect(err).NotTo(HaveOccurred())
 	Expect(created.Gateway.ClusterId).To(BeEmpty())
+	Expect(created.Gateway.ServiceDiscoveryEnabled).To(BeNil())
 
 	// The same cluster re-registers with the label added, emitting an update event.
 	_, createdCluster, svcErr := clusterService.Register(ctx, name, []string{"network/public", "provider/aws", label}, subject, nil)
@@ -143,6 +146,11 @@ func TestLateBoundGatewayBindsWhenExistingClusterGainsCapability(t *testing.T) {
 		}
 		return got.Gateway.ClusterId
 	}, 10*time.Second, 200*time.Millisecond).Should(Equal(cluster.ID), "gateway should bind after the existing cluster gains the matching capability")
+	got, err := grpcClient.GetGateway(ctx, &pb.GetGatewayRequest{Id: created.Gateway.Metadata.Id})
+	Expect(err).NotTo(HaveOccurred())
+	Expect(got.Gateway.GetServiceDiscoveryEnabled()).To(BeTrue())
+	Expect(got.Gateway.GetServiceExposureGeneration()).To(Equal(int64(1)))
+	Expect(got.Gateway.GetGatewayServiceRouting()).To(Equal("disabled"))
 }
 
 func TestGRPCCreateGatewayRejectsBothClusterAndPlacement(t *testing.T) {

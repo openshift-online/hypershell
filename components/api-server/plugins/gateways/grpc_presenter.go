@@ -19,31 +19,39 @@ func gatewayToProto(d *Gateway) *pb.Gateway {
 			Traceparent: d.Traceparent,
 			Tracestate:  d.Tracestate,
 		},
-		Name:               d.Name,
-		ClusterId:          d.ClusterId,
-		Namespace:          d.Namespace,
-		ExternalDns:        d.ExternalDns,
-		TlsMode:            d.TlsMode,
-		ServiceType:        d.ServiceType,
-		Status:             d.Status,
-		Phase:              d.Phase,
-		Image:              d.Image,
-		SupervisorImage:    d.SupervisorImage,
-		RouteAddress:       d.RouteAddress,
-		ConsoleAddress:     d.ConsoleAddress,
-		GatewayVersion:     d.GatewayVersion,
-		DeployedBundle:     d.DeployedBundle,
-		TargetBundle:       d.TargetBundle,
-		Oidc:               d.Oidc,
-		Route:              d.Route,
-		DedicatedRoute:     d.DedicatedRoute,
-		CredentialDriver:   d.CredentialDriver,
-		WorkspaceMode:      d.WorkspaceMode,
-		RepositoryId:       d.RepositoryId,
-		SourceCommitSha:    d.SourceCommitSha,
-		SourcePath:         d.SourcePath,
-		Generation:         d.Generation,
-		ObservedGeneration: &d.ObservedGeneration,
+		Name:                              d.Name,
+		ClusterId:                         d.ClusterId,
+		Namespace:                         d.Namespace,
+		ExternalDns:                       d.ExternalDns,
+		TlsMode:                           d.TlsMode,
+		ServiceType:                       d.ServiceType,
+		Status:                            d.Status,
+		Phase:                             d.Phase,
+		Image:                             d.Image,
+		SupervisorImage:                   d.SupervisorImage,
+		RouteAddress:                      d.RouteAddress,
+		ConsoleAddress:                    d.ConsoleAddress,
+		GatewayVersion:                    d.GatewayVersion,
+		DeployedBundle:                    d.DeployedBundle,
+		ServiceDiscoveryEnabled:           d.ServiceDiscoveryEnabled,
+		ServiceExposureGeneration:         d.ServiceExposureGeneration,
+		ObservedServiceExposureGeneration: d.ObservedServiceExposureGeneration,
+		ServiceExposureState:              d.exposureState(),
+		ServiceExposureReason:             d.serviceExposureReason(),
+		TargetBundle:                      d.TargetBundle,
+		GatewayServiceRouting:             d.GatewayServiceRouting,
+		ServiceRoutingCutoverPhase:        derefString(d.ServiceRoutingCutoverPhase),
+		ServiceRoutingCutoverReason:       derefString(d.ServiceRoutingCutoverReason),
+		Oidc:                              d.Oidc,
+		Route:                             d.Route,
+		DedicatedRoute:                    d.DedicatedRoute,
+		CredentialDriver:                  d.CredentialDriver,
+		WorkspaceMode:                     d.WorkspaceMode,
+		RepositoryId:                      d.RepositoryId,
+		SourceCommitSha:                   d.SourceCommitSha,
+		Generation:                        d.Generation,
+		ObservedGeneration:                &d.ObservedGeneration,
+		SourcePath:                        d.SourcePath,
 		ActiveSandboxCount: func() *int32 {
 			if d.ActiveSandboxCount != nil {
 				v := int32(*d.ActiveSandboxCount)
@@ -111,4 +119,12 @@ func conditionStatusFromProto(s pb.ProvisioningConditionStatus) string {
 		slog.Warn("unknown ProvisioningConditionStatus enum value", "status", int32(s))
 		return "Pending"
 	}
+}
+
+// Absence of the rollout scope must not stall normal reconciliation.
+func (g *Gateway) serviceExposureReason() string {
+	if !serviceClusterEnabled(g.ClusterId) {
+		return "cluster_not_enabled"
+	}
+	return derefString(g.ServiceExposureReason)
 }
