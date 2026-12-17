@@ -3,7 +3,7 @@
 **Date:** 2026-11-23
 **Status:** Draft
 **ID prefix:** OBS-PRB
-**Related:** [`openshell-gateway-health.spec.md`](./openshell-gateway-health.spec.md) (gateway phase and the internal `/health` reconciler, OSG-HLTH-04), [`gateway-phase-vocabulary.spec.md`](./gateway-phase-vocabulary.spec.md) (phase values), [`data-model.spec.md`](./data-model.spec.md) (Gateway `created_at`, `deleted_at`, `phase`, `route_address`, `cluster_id`, PLAT-DATA), [`gateway-managed-cluster-attribution.spec.md`](./gateway-managed-cluster-attribution.spec.md) (`managed_cluster` label), [`ci-trust-ext-api.spec.md`](./ci-trust-ext-api.spec.md) (keyless Keycloak token exchange precedent, PLAT-CITR), [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md) (prober fleet-read role SEC-RBAC-29), [`api-reliability-metrics.spec.md`](./api-reliability-metrics.spec.md) (in-pod request SLI this prober complements), [`global-architecture.spec.md`](./global-architecture.spec.md) (Cloud Hub topology)
+**Related:** [`openshell-gateway-health.spec.md`](./openshell-gateway-health.spec.md) (gateway phase and the internal `/health` reconciler, OSG-HLTH-04), [`gateway-phase-vocabulary.spec.md`](./gateway-phase-vocabulary.spec.md) (phase values), [`data-model.spec.md`](./data-model.spec.md) (Gateway `created_at`, `deleted_at`, `phase`, `route_address`, `cluster_id`, PLAT-DATA), [`gateway-managed-cluster-attribution.spec.md`](./gateway-managed-cluster-attribution.spec.md) (`managed_cluster` label), [`ci-trust-ext-api.spec.md`](./ci-trust-ext-api.spec.md) (keyless Keycloak token exchange precedent, PLAT-CITR), [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md) (prober fleet-read role SEC-RBAC-29), [`gateway-access-management.spec.md`](./gateway-access-management.spec.md) (gateway access list GTW-ACC-03), [`openshell-gateway-service-accounts.spec.md`](./openshell-gateway-service-accounts.spec.md) (gateway service-account list, OSG-SACC), [`service-level-indicators.spec.md`](./service-level-indicators.spec.md) (synthetic caller class OBS-SLI-11), [`api-reliability-metrics.spec.md`](./api-reliability-metrics.spec.md) (in-pod request SLI this prober complements), [`global-architecture.spec.md`](./global-architecture.spec.md) (Cloud Hub topology)
 
 ## Purpose
 
@@ -28,6 +28,14 @@ defined in the parent initiative:
   counters cannot see, because a `401` is a good event for request counters yet a
   broken login makes the product unusable.
 
+A single API read and a gateway `Health` call do not exercise every dependency a
+user depends on. Some gateway reads also depend on the identity directory, the
+gateway's workspace service on its ManagedCluster, and the Keycloak admin API.
+The prober therefore also runs read-only **journey probes** (OBS-PRB-13). Each
+journey probe repeats one gateway read that a user makes, against one canary
+gateway per ManagedCluster, so a failure on such a read path shows as failed
+probes even when the in-pod request rate is too low for a burn-rate alert.
+
 The prober only emits metrics. The Service Level Objective recording rules,
 burn-rate alerts, and the worst-gateways dashboard panel live in the platform
 GitOps repository and consume the counters this spec defines; they are out of
@@ -36,8 +44,8 @@ scope here.
 ## Domain Vocabulary
 
 - **Target** - the single thing one probe measures: one gateway (for a gateway
-  health probe) or one production API instance (for an API read or API
-  authentication probe).
+  health probe or a journey probe) or one production API instance (for an API
+  read or API authentication probe).
 - **Probe** - one attempt against one target at one time. A probe is classified
   exactly once, as a **good** probe or a **failed** probe.
 - **Production instance** - one deployed, production HyperShell API environment
@@ -53,6 +61,10 @@ scope here.
   total loss of an instance hub (see OBS-PRB-01).
 - **Eligible gateway** - a gateway that the Gateway availability objective counts,
   derived from desired state (see OBS-PRB-02).
+- **Journey** - one fixed, read-only API request that a user makes on a gateway,
+  for example the list of the gateway's access grants (see OBS-PRB-13).
+- **Canary gateway** - the gateway on one ManagedCluster that the journey probes
+  use as their target (see OBS-PRB-13).
 
 ## Requirements
 
@@ -249,7 +261,8 @@ read their route addresses (OBS-PRB-06).
 ### Requirement: OBS-PRB-06 -- Keyless Workload Identity for the Prober
 
 The prober MUST read all gateways and their route addresses to build its target
-set, and it MUST authenticate for the authentication probe. It SHALL do both with
+set, it MUST authenticate for the authentication probe, and it MUST be authorized
+for the reads its journey probes make (OBS-PRB-13). It SHALL do all of this with
 one workload identity and SHALL NOT use a static secret.
 
 The prober SHALL obtain its HyperShell API access token keylessly, presenting its
@@ -312,7 +325,9 @@ The prober's authorization SHALL be the narrow, read-only fleet role
 `fleet:reader` ([`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md)
 SEC-RBAC-29), which grants read-only visibility of all gateways (enough to list
 them and read `id`, `phase`, `cluster_id`, `route_address`, `created_at`, and
-`deleted_at`) and nothing else. The prober SHALL NOT be granted `platform:admin`,
+`deleted_at`), of the ManagedCluster inventory, and of the two gateway list reads
+that the journey probes make (the access list and the service-account list,
+OBS-PRB-13), and nothing else. The prober SHALL NOT be granted `platform:admin`,
 which confers delete and access-management authority the prober does not need.
 
 The prober's access tokens carry `azp` set to its Keycloak client
@@ -389,7 +404,10 @@ The prober SHALL emit, at minimum:
 | `hypershell_probe_api_read_total` | `instance`, `result` | One API availability probe (OBS-PRB-04) |
 | `hypershell_probe_api_auth_total` | `instance`, `result` | One API authentication probe (OBS-PRB-05) |
 
-The `result` label SHALL take the value `success` for a good probe and `failure`
+The journey probes (OBS-PRB-13) and the TLS posture probe (OBS-PRB-12) export
+their series on the same metrics endpoint; their requirements define those series.
+
+The `result` label of the counters in the table above SHALL take the value `success` for a good probe and `failure`
 for a failed probe. The gateway health counter SHALL carry one series per
 gateway, keyed by `gateway_id` and `managed_cluster`, so the worst-gateways panel
 can rank individual gateways. The `managed_cluster` label SHALL be sourced
@@ -406,7 +424,10 @@ API-OBS-06). That convention governs the API server's own request and trace
 telemetry, whose identifier cardinality is unbounded (per request). The prober's
 gateway series cardinality is bounded by the eligible-gateway count (fleet size),
 and a per-gateway series is required so the worst-gateways panel can rank
-individual gateways. The prober SHALL NOT add further unbounded labels (for
+individual gateways. The journey counter (OBS-PRB-13) carries `gateway_id` under
+the same exception; its cardinality is bounded by the ManagedCluster count,
+because each ManagedCluster has at most one canary gateway. The prober SHALL NOT
+add further unbounded labels (for
 example a per-probe identifier or the route address) to these counters.
 
 #### Scenario: OBS-PRB-07.01 -- Gateway probe increments a per-gateway series
@@ -426,14 +447,17 @@ example a per-probe identifier or the route address) to these counters.
 ### Requirement: OBS-PRB-08 -- Probe Cadence, Timeouts, and Targets Are Configured
 
 The probe interval, per-probe timeout, the gateway eligibility grace window, the
-set of production instances, and the TLS target list (OBS-PRB-12) SHALL be configuration, not code, so that
+set of production instances, the TLS target list (OBS-PRB-12), and the journey
+interval (OBS-PRB-13) SHALL be configuration, not code, so that
 operators change them without a code change (consistent with the project
 "separate configuration from code" convention).
 
-The per-probe timeout SHALL be shorter than the probe interval, and the interval
-and timeout SHALL be chosen so that a newly started outage is reflected as a
-failed probe within one minute (OBS-PRB-09). The default probe interval SHALL be
-30 seconds and the default eligibility grace window SHALL be 10 minutes.
+The per-probe timeout SHALL be shorter than the probe interval and shorter than
+the journey interval, and the intervals and timeout SHALL be chosen so that a
+newly started outage is reflected as failed probes within the bounds of
+OBS-PRB-09. The default probe interval SHALL be 30 seconds, the default journey
+interval SHALL be 60 seconds, and the default eligibility grace window SHALL be
+10 minutes.
 
 A single slow or unreachable target SHALL NOT delay probes of other targets
 beyond the probe interval; the prober SHALL probe targets concurrently with a
@@ -449,9 +473,14 @@ bounded worker count.
 
 ### Requirement: OBS-PRB-09 -- Outages Are Reflected Within One Minute
 
-For every probe family, a newly started outage SHALL appear as failed probes
+For the gateway health, API availability, and API authentication probes
+(OBS-PRB-03 to OBS-PRB-05), a newly started outage SHALL appear as failed probes
 within one minute, so a burn-rate alert built on these counters can fire
 promptly.
+
+For the journey probes (OBS-PRB-13), a newly started outage on a journey's read
+path SHALL appear as failed journey probes within one journey interval plus the
+per-probe timeout: 70 seconds at the defaults.
 
 #### Scenario: OBS-PRB-09.01 -- Gateway outage within one minute
 
@@ -472,6 +501,15 @@ promptly.
 - GIVEN a production instance whose authentication was working
 - WHEN Keycloak becomes unavailable so the prober cannot obtain a token
 - THEN the prober SHALL record failed API authentication probes within one minute
+
+#### Scenario: OBS-PRB-09.04 -- Journey outage within one journey interval plus the timeout
+
+- GIVEN the journey interval and the per-probe timeout are at their defaults (60
+  seconds and 10 seconds)
+- AND the `gateway_access` journey was succeeding for a canary gateway
+- WHEN the access list of that gateway starts to fail
+- THEN the prober SHALL record a failed `gateway_access` journey probe for that
+  canary within 70 seconds
 
 ### Requirement: OBS-PRB-10 -- Prober Ships as a Probe Mode of the Control-Plane Image
 
@@ -495,8 +533,8 @@ OIDC client secret.
 
 - GIVEN the control-plane image started in its probe mode
 - WHEN the process comes up
-- THEN it SHALL run the prober probe loops (OBS-PRB-03 to OBS-PRB-05) and serve
-  the metrics endpoint (OBS-PRB-07)
+- THEN it SHALL run the prober probe loops (OBS-PRB-03 to OBS-PRB-05,
+  OBS-PRB-12, and OBS-PRB-13) and serve the metrics endpoint (OBS-PRB-07)
 - AND it SHALL NOT start the reconciler, the gRPC watch streams, gateway database
   provisioning, or Helm-based gateway management
 
@@ -530,9 +568,9 @@ The base SHALL declare:
    minutes (`expirationSeconds: 600`, the Kubernetes minimum), so the prober can
    present that token to Keycloak (OBS-PRB-06);
 3. a ConfigMap carrying the prober configuration (probe interval, per-probe
-   timeout, eligibility grace window, production instances, `HYPERSHELL_PROBE_AUTH_MODE`,
-   and the remaining Keycloak authentication settings) defined in OBS-PRB-06 and
-   OBS-PRB-08, with `HYPERSHELL_PROBE_AUTH_MODE` defaulting to `client-assertion`;
+   timeout, eligibility grace window, journey interval, production instances, `HYPERSHELL_PROBE_AUTH_MODE`,
+   and the remaining Keycloak authentication settings) defined in OBS-PRB-06,
+   OBS-PRB-08, and OBS-PRB-13, with `HYPERSHELL_PROBE_AUTH_MODE` defaulting to `client-assertion`;
 4. a Service that exposes the metrics port the instance hub's Prometheus scrapes
    (OBS-PRB-07); and
 5. readiness and liveness probes for the prober container.
@@ -633,6 +671,226 @@ eligible gateway, the prober SHALL remove that cluster's series.
 - WHEN the next handshake negotiates `X25519MLKEM768`
 - THEN only one `hypershell_probe_tls_info` series SHALL exist for the target
 
+### Requirement: OBS-PRB-13 -- Read-Only Journey Probes on Canary Gateways
+
+The prober SHALL run read-only **journey probes**. Each journey is one fixed
+`GET` request that a user makes on a gateway. The prober SHALL run these
+journeys:
+
+| Journey (`journey` label) | Request | Read path it exercises |
+| --- | --- | --- |
+| `gateway_access` | `GET /api/hypershell/v1/gateways/{gateway_id}/access` | The gateway access list ([`gateway-access-management.spec.md`](./gateway-access-management.spec.md) GTW-ACC-03), including the identity directory and the gateway's workspace service on its ManagedCluster |
+| `gateway_service_accounts` | `GET /api/hypershell/v1/gateways/{gateway_id}/service_accounts` | The gateway service-account list ([`openshell-gateway-service-accounts.spec.md`](./openshell-gateway-service-accounts.spec.md), REST API Contract), including the Keycloak admin API |
+
+The prober SHALL send each journey request with the endpoint's default list
+parameters, through the same public HyperShell API endpoint from which it lists
+gateways (OBS-PRB-01), with its access token (OBS-PRB-06). The prober SHALL NOT
+run any journey that creates, changes, or deletes a resource.
+
+**Canary gateways.** For each registered ManagedCluster, the prober SHALL choose
+one canary gateway: of the gateways attributed to that ManagedCluster (their
+`cluster_id` resolves to it, consistent with
+[`gateway-managed-cluster-attribution.spec.md`](./gateway-managed-cluster-attribution.spec.md)),
+whose `phase` is `Running` and whose `deleted_at` is unset, the gateway with the
+oldest `created_at`. When two such gateways have the same `created_at`, the
+prober SHALL choose the one with the lowest gateway id. The oldest gateway covers
+long-lived gateways with older stored state, and one canary per ManagedCluster
+covers the read path to each ManagedCluster.
+
+- A ManagedCluster with no `Running` gateway that is not being deleted SHALL have
+  no canary, and the prober SHALL record no journey result for it.
+- A gateway attributed to `managed_cluster="unknown"` (OBS-PRB-02) SHALL NOT be a
+  canary.
+- The prober SHALL compute the canary set again from a new list of gateways and
+  ManagedClusters at the start of every journey cycle.
+- When the prober cannot list the gateways or the ManagedClusters at the start of
+  a journey cycle, it SHALL record no journey result for that cycle. The API
+  availability probe (OBS-PRB-04) measures that outage.
+
+**Cadence and timeout.** In each journey cycle, the prober SHALL send one request
+for each journey to each canary gateway. Journey cycles SHALL start once per
+journey interval:
+
+| Setting | Values | Required | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `HYPERSHELL_PROBE_JOURNEY_INTERVAL` | A duration (for example `60s`) longer than `HYPERSHELL_PROBE_TIMEOUT` | No | `60s` | The time between the starts of two journey cycles |
+
+Each journey request SHALL use the per-probe timeout (`HYPERSHELL_PROBE_TIMEOUT`,
+default 10 seconds, OBS-PRB-08). The prober SHALL refuse to start, with a
+configuration error, when the journey interval is not longer than the per-probe
+timeout. Journey requests SHALL run concurrently with the bounded worker count
+of OBS-PRB-08, so a slow canary does not delay the other canaries beyond the
+journey interval.
+
+**Result.** The prober SHALL classify each journey probe exactly once:
+
+| Outcome of the journey request | `result` |
+| --- | --- |
+| An HTTP `2xx` status | `success` |
+| An HTTP `404` status, when the canary gateway no longer exists (see below) | `skipped` |
+| Any other HTTP status, including `5xx`, `401`, and `403`; a `404` for a canary gateway that still exists; a timeout; a transport failure; or no access token from Keycloak | `failure` |
+
+A `401` or `403` SHALL be a `failure`, unlike the API availability probe
+(OBS-PRB-04): the prober's identity is authorized for these reads (SEC-RBAC-29),
+so a refusal means the read path a user depends on is broken.
+
+A `404` means the canary gateway was deleted after the prober listed it, or that
+the read path refused the prober without disclosing the gateway. On a `404`, the
+prober SHALL read the canary gateway once
+(`GET /api/hypershell/v1/gateways/{gateway_id}`). When that read returns `404`,
+or returns the gateway with `deleted_at` set, the journey result SHALL be
+`skipped`, and the prober SHALL NOT send that journey to that gateway again in the
+same cycle. When that read returns the gateway without `deleted_at`, or fails, the
+journey result SHALL be `failure`.
+
+**Metrics.** The prober SHALL export these series on the metrics endpoint
+(OBS-PRB-07):
+
+| Series | Type | Labels | Meaning |
+| --- | --- | --- | --- |
+| `hypershell_probe_journey_total` | counter | `journey`, `result`, `managed_cluster`, `gateway_id` | One increment per journey probe. `result` is `success`, `failure`, or `skipped` |
+| `hypershell_probe_journey_duration_seconds` | histogram, buckets `0.1`, `0.25`, `0.5`, `1`, `2`, `5`, `10` | `journey`, `managed_cluster` | The time from the start of the journey request to its response or its timeout, for each journey probe that sent its request and is classified `success` or `failure` |
+
+`managed_cluster` is the name of the canary's ManagedCluster, and `gateway_id` is
+the canary's gateway id. The series SHALL carry no other gateway identifier, no
+user identity, and no request or response content. When a gateway stops being the
+canary of its ManagedCluster, the prober SHALL remove that gateway's
+`hypershell_probe_journey_total` series by the end of the next journey cycle, so
+the series count stays bounded by the ManagedCluster count. When a ManagedCluster
+no longer has a canary, including when it is removed from the registry, the
+prober SHALL remove its `hypershell_probe_journey_duration_seconds` series by the
+end of the next journey cycle.
+
+**Privacy.** The access list contains user identities, and the service-account
+list contains service-account metadata. The prober SHALL discard each journey
+response body without parsing it. It SHALL NOT log, store, cache, or export any
+part of a journey response body, and SHALL NOT put any part of it in an error
+message. For each journey probe the prober SHALL record only the journey, the
+canary's ManagedCluster and gateway id, the HTTP status, the duration, and the
+result.
+
+Because the prober does not parse the body, a `2xx` response that reports a
+degraded dependency (for example `workspace_visibility.status` `unavailable`,
+GTW-ACC-17) is recorded as `success`. A journey measures that the read path
+answers, not the completeness of its answer.
+
+**Traffic class.** Journey requests carry the prober's access token, whose `azp`
+is the prober's Keycloak client (OBS-PRB-06). The API server SHALL classify them
+as `synthetic`
+([`service-level-indicators.spec.md`](./service-level-indicators.spec.md)
+OBS-SLI-11), so they do not count in the user API latency and user API
+availability indicators.
+
+#### Scenario: OBS-PRB-13.01 -- The canary of a ManagedCluster is its oldest Running gateway
+
+- GIVEN ManagedCluster `hyp0-spoke0` has gateway `g-a` created on 2026-01-10 in
+  phase `Degraded`, gateway `g-b` created on 2026-02-01 in phase `Running`, and
+  gateway `g-c` created on 2026-03-01 in phase `Running`
+- AND ManagedCluster `hyp0-spoke1` has one gateway `g-d` in phase `Running`
+- WHEN the prober computes the canary set
+- THEN the canary of `hyp0-spoke0` SHALL be `g-b`
+- AND the canary of `hyp0-spoke1` SHALL be `g-d`
+- AND the prober SHALL send each journey once to `g-b` and once to `g-d` in the
+  cycle, and to no other gateway
+
+#### Scenario: OBS-PRB-13.02 -- Gateways that are not Running, or are being deleted, are not canaries
+
+- GIVEN ManagedCluster `hyp0-spoke0` has only gateways in phase `Provisioning`,
+  `Degraded`, or `Failed`, and one `Running` gateway whose `deleted_at` is set
+- WHEN the prober computes the canary set
+- THEN `hyp0-spoke0` SHALL have no canary
+- AND the prober SHALL record no journey result for `hyp0-spoke0`
+
+#### Scenario: OBS-PRB-13.03 -- The canary set is computed again each cycle
+
+- GIVEN `g-b` was the canary of `hyp0-spoke0` in the previous journey cycle
+- AND `g-b` was deleted, so `g-c` is now the oldest `Running` gateway on
+  `hyp0-spoke0`
+- WHEN the next journey cycle starts
+- THEN the canary of `hyp0-spoke0` SHALL be `g-c`
+- AND by the end of that cycle the prober SHALL no longer export
+  `hypershell_probe_journey_total` series with `gateway_id="g-b"`
+
+#### Scenario: OBS-PRB-13.04 -- A 2xx response is a success
+
+- GIVEN the canary `g-b` on `hyp0-spoke0`
+- WHEN its access list returns HTTP `200`
+- THEN the prober SHALL increment
+  `hypershell_probe_journey_total{journey="gateway_access",result="success",managed_cluster="hyp0-spoke0",gateway_id="g-b"}`
+- AND it SHALL record one observation in
+  `hypershell_probe_journey_duration_seconds{journey="gateway_access",managed_cluster="hyp0-spoke0"}`
+
+#### Scenario: OBS-PRB-13.05 -- A 5xx response is a failure
+
+- GIVEN a canary gateway
+- WHEN its service-account list returns HTTP `503`
+- THEN the prober SHALL record a `gateway_service_accounts` journey probe with
+  `result="failure"`
+
+#### Scenario: OBS-PRB-13.06 -- A 401 or 403 response is a failure
+
+- GIVEN a canary gateway
+- WHEN its access list returns HTTP `401`, or HTTP `403`
+- THEN the prober SHALL record a `gateway_access` journey probe with
+  `result="failure"`
+
+#### Scenario: OBS-PRB-13.07 -- A timeout is a failure
+
+- GIVEN a canary gateway whose service-account list does not answer within the
+  per-probe timeout
+- WHEN the prober runs the `gateway_service_accounts` journey
+- THEN the prober SHALL record a journey probe with `result="failure"`
+- AND the prober SHALL record the per-probe timeout as the duration observation
+
+#### Scenario: OBS-PRB-13.08 -- A 404 for a deleted canary is skipped
+
+- GIVEN the prober chose `g-b` as a canary
+- AND `g-b` was deleted after the prober listed the gateways
+- WHEN the access list of `g-b` returns HTTP `404`
+- AND the read of `g-b` returns HTTP `404`
+- THEN the prober SHALL record a `gateway_access` journey probe with
+  `result="skipped"`
+- AND it SHALL NOT send the `gateway_access` journey to `g-b` again in that cycle
+- AND it SHALL record no duration observation for that probe
+
+#### Scenario: OBS-PRB-13.09 -- A 404 for a canary that still exists is a failure
+
+- GIVEN the canary `g-b` exists and is not being deleted
+- WHEN the access list of `g-b` returns HTTP `404`
+- AND the read of `g-b` returns the gateway without `deleted_at`
+- THEN the prober SHALL record a `gateway_access` journey probe with
+  `result="failure"`
+
+#### Scenario: OBS-PRB-13.10 -- No journey response body is logged
+
+- GIVEN a canary gateway whose access list contains the usernames and email
+  addresses of the gateway's users
+- WHEN the prober runs the `gateway_access` journey and the request succeeds or
+  fails
+- THEN no prober log line, error message, metric label, or stored value SHALL
+  contain any part of the response body
+- AND the prober SHALL record only the journey, the ManagedCluster, the gateway
+  id, the HTTP status, the duration, and the result
+
+#### Scenario: OBS-PRB-13.11 -- Journey requests are synthetic traffic
+
+- GIVEN the API server's synthetic client list contains the prober's Keycloak
+  client
+- WHEN the API server serves a journey request that carries the prober's access
+  token
+- THEN the request's `http.server.request.duration` sample SHALL carry
+  `hypershell.caller.class` `synthetic` (OBS-SLI-11)
+- AND the request SHALL NOT count in the user API latency or user API
+  availability indicators
+
+#### Scenario: OBS-PRB-13.12 -- Journey interval not longer than the timeout is refused
+
+- GIVEN `HYPERSHELL_PROBE_JOURNEY_INTERVAL` is `10s` and `HYPERSHELL_PROBE_TIMEOUT`
+  is `10s`
+- WHEN the prober starts
+- THEN it SHALL exit with a configuration error that names
+  `HYPERSHELL_PROBE_JOURNEY_INTERVAL`
+
 ## Non-Goals
 
 - Service Level Objective recording rules, burn-rate alerts, response-label
@@ -640,7 +898,15 @@ eligible gateway, the prober SHALL remove that cluster's series.
   dashboard for OBS-PRB-12. These live in the platform
   GitOps repository and consume the counters defined here.
 - A deep gateway probe that checks the gateway database or the gateway Keycloak
-  client (explicitly out of scope in the parent initiative).
+  client directly (explicitly out of scope in the parent initiative). The journey
+  probes (OBS-PRB-13) reach their dependencies only through public HyperShell API
+  reads.
+- A web-console page-load probe. It needs a browser or the console backend.
+- Synthetic create, update, or delete journeys on canary gateways. They need an
+  identity with write authority, which the read-only prober identity
+  (SEC-RBAC-29) does not have.
+- The alerts and dashboard panels that consume the journey series (OBS-PRB-13).
+  They live in the platform GitOps repository.
 - A heartbeat that detects a broken alert path (an open question in the parent
   initiative).
 - The specific Keycloak realm wiring for either authentication mode (OBS-PRB-06):
