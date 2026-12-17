@@ -439,11 +439,15 @@ SHALL restore eligible routes with sign-in required.
 
 The controller SHALL configure Envoy's external processing filter after
 authorization on the application listener. Each request SHALL keep a
-header-only RPC to the controller. On the request path only the authority and
+monitoring RPC to the controller through the end of the stream, including
+after a WebSocket upgrade. The processor SHALL receive no message bodies.
+On the request path only the authority and
 trusted authorization metadata may reach this processor. Ingress SHALL strip
 caller-supplied `Set-Cookie` fields before this step. On the response path
-the processor SHALL inspect only `Set-Cookie` fields to enforce OSG-SVCX-13.
-It SHALL recheck the installation, access
+the processor SHALL inspect only `Set-Cookie` fields from headers and
+trailers to enforce OSG-SVCX-13. Ingress SHALL remove every `Set-Cookie`
+trailer, including on OAuth2 Proxy routes.
+The processor SHALL recheck the installation, access
 decision, active route and lease while the stream is open. It SHALL reset the
 stream on revocation. The connection SHALL use bounded HTTP/2 keepalive so a
 silent controller cannot leave a stream active indefinitely. The controller
@@ -978,8 +982,10 @@ Source: RFC 9113, section 8.2.3 (spec review of #1529, resolved gap 4).
 #### Scenario: OSG-SVCX-13.08 -- An application cannot set platform or sibling cookies
 
 - GIVEN a service in either mode whose response carries `Set-Cookie` fields for `__HOST-HS-<gateway>`, for `hypershell_session`, for `theme` with `Domain=<application domain>`, for `app_session` with `Secure; HttpOnly; Path=/`, and for `cart` with `Path=/`
+- AND the response also carries a `Set-Cookie` trailer
 - WHEN ingress returns the response
 - THEN the client SHALL receive only the `Set-Cookie` fields for `app_session` and `cart`, unchanged and in order
+- AND the client SHALL receive no `Set-Cookie` trailer
 
 #### Scenario: OSG-SVCX-13.09 -- An ambiguous Cookie header fails closed
 

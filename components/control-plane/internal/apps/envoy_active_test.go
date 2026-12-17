@@ -68,6 +68,7 @@ func TestParseEnvoyDump(t *testing.T) {
 		{"connection_keepalive", "missing", false, true},
 		{"authorized", "other", false, true},
 		{"envoy.filters.http.ext_proc", "missing", false, true},
+		{"response_trailer_mode", "missing", false, true},
 		{"encode_raw_headers", "old_listener", false, true},
 		{`"encode_raw_headers": true`, `"encode_raw_headers": true, "allowed_headers": {}`, false, true},
 		{`"encode_raw_headers": true`, `"encode_raw_headers": true, "decoder_header_mutation_rules": {}`, false, true},

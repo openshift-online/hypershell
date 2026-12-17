@@ -47,7 +47,7 @@ func (m streamMonitor) nextCheck(host, decision string, now time.Time) time.Dura
 	return min(time.Second, r.Until.Sub(now)-500*time.Millisecond)
 }
 
-// Process holds a header-only RPC for the lifetime of each HTTP stream.
+// Process holds a monitoring RPC for the lifetime of each HTTP stream.
 // Returning a gRPC error resets an already upgraded connection. Graceful EOF
 // would allow Envoy to keep forwarding after the route was withdrawn.
 func (m streamMonitor) Process(s ep.ExternalProcessor_ProcessServer) error {
@@ -106,6 +106,17 @@ func (m streamMonitor) Process(s ep.ExternalProcessor_ProcessServer) error {
 		case err := <-failed:
 			return err
 		case next := <-received:
+			// The forwarding allowlist exposes only Set-Cookie from
+			// response trailers. Never honor a cookie in trailers,
+			// including on the OAuth2 Proxy routes.
+			if next.GetResponseTrailers() != nil {
+				if err := s.Send(&ep.ProcessingResponse{Response: &ep.ProcessingResponse_ResponseTrailers{
+					ResponseTrailers: &ep.TrailersResponse{HeaderMutation: &ep.HeaderMutation{RemoveHeaders: []string{"set-cookie"}}},
+				}}); err != nil {
+					return err
+				}
+				continue
+			}
 			response := next.GetResponseHeaders()
 			if response == nil {
 				return status.Error(codes.InvalidArgument, "unexpected processing request")
@@ -170,7 +181,10 @@ func streamConfig(cluster string) object {
 		"message_timeout":  "2s",
 		"forward_rules":    object{"allowed_headers": object{"patterns": []any{object{"exact": ":authority"}, object{"exact": "set-cookie"}}}},
 		"metadata_options": object{"forwarding_namespaces": object{"untyped": []any{authzFilter}}},
-		"processing_mode":  object{"request_header_mode": "SEND", "response_header_mode": "SEND"},
+		// Envoy can close the RPC after the final header response, even
+		// after a WebSocket upgrade. Keep trailer processing enabled so
+		// the monitor can reset open streams without receiving bodies.
+		"processing_mode": object{"request_header_mode": "SEND", "response_header_mode": "SEND", "response_trailer_mode": "SEND"},
 	}
 }
 

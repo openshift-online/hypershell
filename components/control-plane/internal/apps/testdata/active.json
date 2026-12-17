@@ -82,7 +82,8 @@
                       },
                       "processing_mode": {
                         "request_header_mode": "SEND",
-                        "response_header_mode": "SEND"
+                        "response_header_mode": "SEND",
+                        "response_trailer_mode": "SEND"
                       }
                     }
                   },

@@ -343,6 +343,18 @@ func TestStreamMonitorFiltersResponseCookies(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("no response header answer")
 	}
+	s.later <- &ep.ProcessingRequest{Request: &ep.ProcessingRequest_ResponseTrailers{ResponseTrailers: &ep.HttpTrailers{Trailers: rawHeaders("set-cookie", "app=1")}}}
+	select {
+	case resp := <-s.sent:
+		m := resp.GetResponseTrailers().GetHeaderMutation()
+		if len(m.GetSetHeaders()) != 0 || !slices.Equal(m.GetRemoveHeaders(), []string{"set-cookie"}) {
+			t.Fatal("response trailer cookies must be removed")
+		}
+	case err := <-done:
+		t.Fatalf("monitor ended: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("no response trailer answer")
+	}
 	// Envoy ending its side keeps the monitor running until the stream ends.
 	close(s.later)
 	select {

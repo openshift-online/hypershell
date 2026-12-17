@@ -234,7 +234,10 @@ OAuth2 Proxy still receives each reserved cookie that parses on its own.
 `Set-Cookie` field that sets a reserved cookie, has a `Domain` attribute, or
 cannot be parsed as one cookie (the value must use RFC 6265 cookie-octets, so
 a value with a space, comma or unquoted `"` is removed). Every other field is returned unchanged. Only
-the OAuth2 Proxy routes may set reserved cookies.
+the OAuth2 Proxy routes may set reserved cookies. Ingress removes every
+`Set-Cookie` trailer, including those on OAuth2 Proxy routes. Processing
+response trailers keeps the stream monitor connected after a WebSocket
+upgrade. It receives no message bodies.
 
 **Cookies that cannot pass:** reserved names, cookies with a `Domain`
 attribute, and fields that cannot be parsed.
@@ -278,7 +281,8 @@ restarts a sandbox or rewrites the OpenShell declaration.
   Promote a matching verifier build wherever the verifier is enabled.
   Never mix old and new authorization or stream handlers behind the Service.
 * Wait for every serving Gateway replica to report raw request headers in
-  `ext_authz`, response headers set to `SEND` in `ext_proc`, and the
+  `ext_authz`, response headers and response trailers set to `SEND` in
+  `ext_proc`, and the
   `set-cookie` header in its allowlist. Old listeners and old decisions fail
   closed. Expect denials or resets during convergence. The controller
   removes the blanket route cookie strip only after fresh confirmation.
