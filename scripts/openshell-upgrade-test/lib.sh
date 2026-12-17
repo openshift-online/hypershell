@@ -37,6 +37,14 @@
 #   UPGRADE_TEST_EGRESS_HOST       internet host a sandbox policy allows (default www.redhat.com)
 #   UPGRADE_TEST_DENIED_HOST       internet host no policy allows (default www.example.com)
 #   UPGRADE_TEST_DIR               state and evidence directory
+#   UPGRADE_TEST_ALLOWED_CLUSTERS  ManagedCluster names the run may place fixtures on,
+#                                  comma or space separated. Required, with no default,
+#                                  for the generic and openshift-pr drivers; unused on
+#                                  Kind. Generic: every entry must be in
+#                                  APPROVED_QUALIFICATION_CLUSTERS. openshift-pr: every
+#                                  entry must be registered by the PR environment
+#   UPGRADE_TEST_APP_DOMAIN        application domain of sandbox services (default: the
+#                                  Domain in the hypershell-services ConfigMap)
 
 if [[ -n "${UPGRADE_TEST_CONFIG:-}" ]]; then
   # shellcheck disable=SC1090
@@ -103,6 +111,14 @@ fi
 : "${UPGRADE_TEST_DB:=}"
 : "${UPGRADE_TEST_PSQL_IMAGE:=quay.io/sclorg/postgresql-16-c9s:latest}"
 : "${UPGRADE_TEST_MAX_OUTAGE_SECONDS:=30}"
+: "${UPGRADE_TEST_APP_DOMAIN:=}"
+# No default: an unset allowlist stops doctor and every mutating phase.
+UPGRADE_TEST_ALLOWED_CLUSTERS=${UPGRADE_TEST_ALLOWED_CLUSTERS-}
+
+# The clusters a qualification run may use (CICD-UPQ-04). This is the only
+# copy in the harness; the test-openshell-upgrade skill repeats it for people.
+# A run on any other target is diagnostic and never qualifies a bump.
+APPROVED_QUALIFICATION_CLUSTERS=(hyp0 hyp0-spoke0 hyp0-spoke1 hyp0-spoke2)
 
 CURL_TLS=()
 [[ "${UPGRADE_TEST_INSECURE_TLS}" == true ]] && CURL_TLS=(-k)
@@ -158,12 +174,140 @@ mkdir -p "${WORK}"
 log() { printf '%s  %s\n' "$(date +%H:%M:%S)" "$*" >&2; }
 die() { log "ERROR: $*"; exit 1; }
 
-# check <phase> <name> <ok: 0|1 or true|false, or skip> <detail>
+CHECKS_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/checks.tsv"
+
+# redact: remove credentials from text that goes into results, evidence files
+# and reports (CICD-UPQ-13). Keeps header and cookie names, status codes, TLS
+# parameters, fingerprints, hosts and run-unique values.
+redact() {
+  sed -E \
+    -e 's/-----BEGIN ([A-Z ]*)PRIVATE KEY-----.*-----END [A-Z ]*PRIVATE KEY-----/[REDACTED PRIVATE KEY]/' \
+    -e '/-----BEGIN [A-Z ]*PRIVATE KEY-----/,/-----END [A-Z ]*PRIVATE KEY-----/{/-----BEGIN /!d;s/.*/[REDACTED PRIVATE KEY]/;}' \
+    -e 's/((^|[^A-Za-z-])([Pp][Rr][Oo][Xx][Yy]-)?[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]"?[:=] *"?)([A-Za-z]+ +)?[^ ",;]+/\1[REDACTED]/g' \
+    -e 's/([Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc]) +[A-Za-z0-9._~+\/=-]+/\1 [REDACTED]/g' \
+    -e 's/((^|[^A-Za-z-])[Xx]-([Ff]orwarded|[Aa]uth-[Rr]equest)-([Aa]ccess-[Tt]oken|[Ii]d-[Tt]oken|[Tt]oken)"?[:=] *"?)[^ ",;]+/\1[REDACTED]/g' \
+    -e 's/((^|[^A-Za-z0-9_-])(access_token|refresh_token|id_token|client_secret|password|passwd|secret|token)"?: *"?)[^ ",;]+/\1[REDACTED]/g' \
+    -e 's/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]*)?/[REDACTED JWT]/g' \
+    -e 's/([Ss]et-[Cc]ookie: *[^=; ]+=)[^;]*/\1[REDACTED]/g' \
+    -e 's/((^|[^A-Za-z-])[Cc]ookie: *)[^=; ]+=[^; ]*(; *[^=; ]+=[^; ]*)*/\1[REDACTED]/g' \
+    -e 's/("(access_token|refresh_token|id_token|client_secret|password|token|code)" *: *")[^"]*"/\1[REDACTED]"/g' \
+    -e 's/((^|[^A-Za-z0-9_])(access_token|refresh_token|id_token|client_secret|password|passwd|token|code|state)=)[^&;, "]+/\1[REDACTED]/g'
+}
+
+# check_def <id>: the line of the required check set (checks.tsv) for that id.
+check_def() {
+  local line
+  while IFS= read -r line; do
+    [[ "${line%%$'\t'*}" == "$1" ]] && { printf '%s\n' "${line}"; return 0; }
+  done < "${CHECKS_FILE}"
+  return 1
+}
+
+# check <id> <ok: 0|1 or true|false, or skip> <observed> [evidence]
+# Records one result of the required check set: verdict, class, id, fixture,
+# phase, name, expected, observed, evidence (CICD-UPQ-13). The evidence
+# defaults to the observed value. An id the check set does not list is a
+# harness bug and records a FAIL, so it cannot pass unnoticed.
 check() {
-  local verdict=FAIL
-  case "$3" in 0|true) verdict=PASS ;; skip) verdict=SKIP ;; esac
-  printf '%s\t%s\t%s\t%s\n' "${verdict}" "$1" "$2" "$4" >> "${RESULTS}"
-  log "${verdict}  [$1] $2 - $4"
+  local verdict=FAIL id=$1 def cid scope class fixture phase ev name expected observed evidence
+  case "$2" in 0|true) verdict=PASS ;; skip) verdict=SKIP ;; esac
+  observed=$(printf '%s' "$3" | tr '\t\n\r' '   ' | redact)
+  evidence=$(printf '%s' "${4-$3}" | tr '\t\n\r' '   ' | redact)
+  if def=$(check_def "${id}") && [[ -n "${def}" ]]; then
+    IFS=$'\t' read -r cid scope class fixture phase ev name expected <<<"${def}"
+  else
+    verdict=FAIL class=unlisted fixture=- phase=unknown name="unlisted check ${id}" expected="a check listed in checks.tsv"
+  fi
+  : "${cid:-}" "${scope:-}" "${ev:-}"
+  # A qualification check is mandatory on a generic run and optional on a
+  # diagnostic driver; verdict.py decides from the recorded target kind.
+  if [[ "${class}" == qualification ]]; then
+    if [[ "${UPGRADE_TEST_DRIVER}" == generic ]]; then class=mandatory; else class=optional; fi
+  fi
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "${verdict}" "${class}" "${id}" "${fixture}" "${phase}" \
+    "${name}" "${expected}" "${observed}" "${evidence}" >> "${RESULTS}"
+  log "${verdict}  [${phase}] ${id}: ${name} - ${observed}"
+}
+
+# check_skip_all <reason> <id>...: record each check as SKIP with one reason.
+check_skip_all() {
+  local reason=$1 id
+  shift
+  for id in "$@"; do check "${id}" skip "${reason}"; done
+}
+
+
+# allowed_clusters: UPGRADE_TEST_ALLOWED_CLUSTERS, one name per line.
+allowed_clusters() {
+  tr ', ' '\n\n' <<<"${UPGRADE_TEST_ALLOWED_CLUSTERS}" | sed '/^$/d'
+}
+
+approved_cluster() { # approved_cluster <name>: in APPROVED_QUALIFICATION_CLUSTERS
+  local c
+  for c in "${APPROVED_QUALIFICATION_CLUSTERS[@]}"; do [[ "$1" == "${c}" ]] && return 0; done
+  return 1
+}
+
+# cluster_scope_problems [<managed_clusters JSON>]: one line per reason the
+# run must not touch the clusters it would use (CICD-UPQ-04); nothing when
+# it may. Doctor and every mutating phase call it.
+cluster_scope_problems() {
+  [[ "${UPGRADE_TEST_DRIVER}" == kind ]] && return 0
+  local mcs=${1-} c allowed=() registered placement_cap
+  mapfile -t allowed < <(allowed_clusters)
+  if [[ ${#allowed[@]} -eq 0 ]]; then
+    echo "UPGRADE_TEST_ALLOWED_CLUSTERS is unset or blank; the ${UPGRADE_TEST_DRIVER} driver needs the ManagedCluster names the run may use"
+    return 0
+  fi
+  [[ -n "${mcs}" ]] || mcs=$(api GET '/managed_clusters?size=500' 2>/dev/null)
+  if ! jq -e '.items' >/dev/null 2>&1 <<<"${mcs}"; then
+    echo "cannot list the registered ManagedClusters to check UPGRADE_TEST_ALLOWED_CLUSTERS"
+    return 0
+  fi
+  registered=$(jq -r '.items[].name' <<<"${mcs}")
+  for c in "${allowed[@]}"; do
+    if [[ "${UPGRADE_TEST_DRIVER}" == generic ]] && ! approved_cluster "${c}"; then
+      echo "UPGRADE_TEST_ALLOWED_CLUSTERS names ${c}, which is not an approved qualification cluster (${APPROVED_QUALIFICATION_CLUSTERS[*]})"
+    fi
+    if [[ "${UPGRADE_TEST_DRIVER}" == openshift-pr ]] && ! grep -qxF -- "${c}" <<<"${registered}"; then
+      echo "UPGRADE_TEST_ALLOWED_CLUSTERS names ${c}, which the PR environment has not registered"
+    fi
+  done
+  placement_cap=${UPGRADE_TEST_PLACEMENT:-}
+  [[ -n "${placement_cap}" ]] || placement_cap=$(jq -r 'if (.items|length)==1 then (.items[0].capabilities // [])[0] // empty else empty end' <<<"${mcs}")
+  [[ -n "${placement_cap}" ]] || return 0
+  while read -r c; do
+    [[ -n "${c}" ]] || continue
+    printf '%s\n' "${allowed[@]}" | grep -qxF -- "${c}" \
+      || echo "placement ${placement_cap} selects cluster ${c}, which UPGRADE_TEST_ALLOWED_CLUSTERS does not list"
+  done < <(jq -r --arg p "${placement_cap}" '.items[] | select((.capabilities // []) | index($p)) | .name' <<<"${mcs}")
+  return 0
+}
+
+# require_cluster_scope: stop unless the run may use the clusters it targets.
+require_cluster_scope() {
+  local problems
+  problems=$(cluster_scope_problems)
+  [[ -z "${problems}" ]] || die "refusing to change anything: ${problems//$'\n'/; }"
+}
+
+# record_fixture_clusters <gateway>...: append the ManagedCluster each fixture
+# gateway runs on to fixture-clusters, and stop when one is outside the
+# allowlist. The verdict reads the file to decide the target kind.
+record_fixture_clusters() {
+  local mcs gw cid name f="${UPGRADE_TEST_DIR}/fixture-clusters"
+  mcs=$(api GET '/managed_clusters?size=500' 2>/dev/null)
+  for gw in "$@"; do
+    cid=$(gwfield "${gw}" '.cluster_id // empty' 2>/dev/null)
+    [[ -n "${cid}" ]] || continue
+    name=$(jq -r --arg id "${cid}" '.items[]? | select(.id==$id) | .name' <<<"${mcs}")
+    [[ -n "${name}" ]] || name="unknown:${cid}"
+    echo "${name}" >> "${f}"
+    if [[ "${UPGRADE_TEST_DRIVER}" != kind ]] && ! allowed_clusters | grep -qxF -- "${name}"; then
+      die "fixture gateway ${gw} runs on ${name}, which UPGRADE_TEST_ALLOWED_CLUSTERS does not list; run cleanup"
+    fi
+  done
+  sort -u -o "${f}" "${f}" 2>/dev/null || true
 }
 
 kube_context() { kubectl config current-context 2>/dev/null; }
@@ -365,24 +509,19 @@ sandbox_kernel() {
   osh "${OSH_GW:-${GW_MAIN}}" sandbox exec -n "$1" -- uname -r 2>/dev/null | quiet | tail -1 | tr -cd '[:alnum:]._-'
 }
 
-# Sandbox service route fixture: an HTTP server in a sandbox, exposed through
-# the gateway (`openshell service expose`), reached from a pod in the gateway
-# namespace. It is the path whose bookkeeping OpenShell v0.1.12 rewrote
-# (route reports instead of serving leases).
+# Sandbox service fixture: an HTTP server in a sandbox that serves a value
+# unique to this run and sandbox, exposed with `openshell service expose`.
 ROUTE_PORT=8000
 ROUTE_SERVICE=web
 
-# route_serve <sandbox>: start the server (if it does not answer yet) and expose it.
-route_serve() {
-  local sb=$1 gw=${OSH_GW:-${GW_MAIN}}
-  osh "${gw}" sandbox exec -n "${sb}" -- sh -c "mkdir -p /tmp/www && echo route-${sb} > /tmp/www/marker.txt; \
-    curl -s -m 3 -o /dev/null http://127.0.0.1:${ROUTE_PORT}/ \
-    || (cd /tmp/www && nohup python3 -m http.server ${ROUTE_PORT} >/dev/null 2>&1 &); sleep 1" >/dev/null 2>&1
-  osh "${gw}" service expose "${sb}" "${ROUTE_PORT}" "${ROUTE_SERVICE}" 2>&1 | quiet | tail -1 >&2
-}
+# run_marker <sandbox>: the run-unique value the sandbox's service returns.
+run_marker() { echo "route-$1-$(cat "${run_identity_file}" 2>/dev/null || echo none)"; }
 
-# route_probe <sandbox>: GET the sandbox's service through the gateway's HTTP
-# port, from a short-lived pod in the gateway namespace. Prints
+# route_probe <sandbox>: the gateway HTTP probe. GET the sandbox's service
+# through the OpenShell gateway's HTTP port, from a short-lived pod in the
+# gateway namespace. It is never evidence of active exposure (CICD-UPQ-08):
+# the active exposure probe uses it only to show that the gateway does not
+# return the run-unique value. Prints
 # "<code> <body>" for the service and, as a control, "control=<code>" for a
 # service that does not exist (the gateway answers 404 when it routes at all).
 route_probe() {
@@ -472,6 +611,13 @@ db_dump() {
   fi
   kubectl -n "${ns}" logs "${pod}" 2>&1
   kubectl -n "${ns}" delete pod "${pod}" --wait=true >/dev/null 2>&1
+}
+
+gateway_pod_name() { # gateway_pod_name <namespace>: the running gateway pod(s), comma-separated
+  kubectl -n "$1" get pods -o json 2>/dev/null | jq -r '[.items[]
+    | select(.metadata.name|startswith("openshell-gateway-"))
+    | select(any(.metadata.ownerReferences[]?; .kind == "ReplicaSet" or .kind == "StatefulSet"))
+    | select(.metadata.deletionTimestamp==null) | .metadata.name] | sort | join(",")'
 }
 
 gateway_pod_uid() { # gateway_pod_uid <namespace>

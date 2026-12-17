@@ -46,7 +46,9 @@
 >    with a database migration.
 > 5. Delete the code that renders `enable_gateway_service_routing = true` for a
 >    managed gateway in `components/control-plane/internal/helm/values.go`.
-> 6. Run `make check`. It fails on every `Verifies:` marker that still names an
+> 6. Remove `openshell-upgrade-qualification.transitional.spec.md` (CICD-UPQT)
+>    as its own callout describes.
+> 7. Run `make check`. It fails on every `Verifies:` marker that still names an
 >    `OSG-SVXT` ID. Delete those test cases and the ID from each marker.
 
 ---

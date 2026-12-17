@@ -621,14 +621,33 @@ patch is present, not that it renders correctly; run
    a maintainer call. If this run was triggered by a pending `needs-decision` issue
    (Step 0), close it now with a link to the PR.
 
-9. **Live-test the upgrade.** CI creates every gateway fresh on the new
-   version, so it cannot show that existing gateways survive the bump. Run
-   [`test-openshell-upgrade`](../test-openshell-upgrade/SKILL.md) on the PR's
-   own environment and judge its report. Give it the behaviours triage flagged
-   (its step 5), in particular release notes that limit rollback or require
-   gateways and supervisors to move together. Its CI job tests from
-   `origin/main`, so when a previous bump PR is still open, merge that one
-   first or the test starts from the older pin.
+9. **Record the release review.** Fill in the table of
+   [Release review and qualification](#release-review-and-qualification) in
+   the PR description, one entry per surface. **Do not mark the PR ready for
+   review without it** (CICD-UPQ-01). A release-blocking outcome keeps the PR
+   in draft until HyperShell is adapted.
+
+10. **Qualify the upgrade live.** CI creates every gateway fresh on the new
+    version, so it cannot show that existing gateways survive the bump. A bump
+    merges only with a complete `PASS` report of
+    [`test-openshell-upgrade`](../test-openshell-upgrade/SKILL.md) on a
+    qualification target (a disposable installation on an approved hyp0
+    cluster) for the PR's head commit. To start it:
+    - Ask the user for a disposable hyp0 installation and its settings (they
+      are in the private deployment repository), then follow the skill's
+      "Qualification target" section: `doctor`, `build --pr <number>`, `all`,
+      `verdict`, and `publish.sh <number>` for every verdict.
+    - For early diagnosis, the opt-in CI job on the PR's own environment
+      (`/pr-extend` plus the `pr-environment/upgrade-test` label, then a push)
+      runs the same harness. Its result is diagnostic and never qualifies the
+      bump.
+    Give the harness the behaviours triage flagged (its step 5), in particular
+    release notes that limit rollback or require gateways and supervisors to
+    move together. The harness tests from `origin/main`, so when a previous bump
+    PR is still open, merge that one first or the test starts from the older
+    pin. A new head commit (a rebase too) needs a new run; so does a base branch
+    change to the OpenShell pins, the vendored chart or the service-exposure
+    code.
 
 ## Contract surfaces to triage
 
@@ -649,6 +668,67 @@ does, the item is `needs-decision`:
 | Gateway interceptor method allowlist | The gateway rejects an interceptor binding to a method outside its allowlist, and an older gateway can crash on it | upstream `crates/openshell-gateway-interceptors/src/routes.rs`; `internal/policyinterceptor/` bindings and `bindings_test.go` |
 | Gateway database migrations | Each gateway migrates its own PostgreSQL database on start, forward only. A rollback to an older tag then runs against a newer schema | `crates/openshell-server/migrations/postgres/`; per-gateway database (`openshell-gateway-database.spec.md`). Record new migrations in the impact report so a rollback decision knows about them |
 | Image availability on Quay | A midstream tag can exist on GitHub before all its images are on Quay | Check gateway, supervisor, sandbox and CLI for the target tag (Step 1); pin the newest tag that has all four |
+
+## Release review and qualification
+
+Every bump records this review in its PR, one entry per surface, each marked
+**unchanged**, **changed and adapted**, or **changed and blocking**
+(CICD-UPQ-02). Verify each surface against the candidate images by digest: the
+capabilities the candidate gateway advertises, the configuration it renders and
+the listener the candidate supervisor serves. A successful build, a passing unit
+test or a matching version string is not evidence.
+
+| Surface | What to check |
+|---|---|
+| Upstream release notes | Every release between the old and the candidate tag, including skipped ones. |
+| Chart defaults | Every changed default in the vendored chart, in particular `enable_gateway_service_routing` and every setting for service hosts, listeners or TLS. |
+| Rendered settings | The `gateway.toml` and Helm values the candidate stack renders for a `managed` gateway, compared with the old stack. Every changed key traces to the bump or the release notes. |
+| Protocol changes | The protos HyperShell vendors, and gateway and supervisor wire behavior. |
+| Discovery | `WatchServiceRoutes` snapshot and update semantics, relist behavior, and the grant the discovery reader needs (OSG-SVCX-06). |
+| Route lifetime | Route lease length, renewal, expiry and withdrawal (OSG-SVCX-05, OSG-SVCX-06). |
+| Installation identity | The fields that identify a service installation and its route version (OSG-SVCX-14). |
+| Supervisor endpoint | The supervisor application listener, its port and the endpoint schema the gateway reports (OSG-SVCX-08, OSG-SVCX-09). |
+| TLS | TLS version, key exchange groups and certificate identity on the supervisor listener and the discovery connection (OSG-SVCX-15, OSG-SVCX-22, OSG-SVCX-26). |
+
+These outcomes block the release until HyperShell is adapted and the live run
+is repeated:
+
+- the candidate gateway does not advertise `WatchServiceRoutes`, or changes its
+  snapshot, update or lease semantics without a matching control-plane change;
+- the candidate chart or controller would render
+  `enable_gateway_service_routing = true` for a `managed` gateway whose routing
+  record is `disabled`;
+- the supervisor application listener, its port or its endpoint schema changes
+  without a matching control-plane change;
+- a required hop no longer negotiates TLS 1.3 with `X25519MLKEM768`, or the
+  supervisor certificate identity changes;
+- a rendered setting changes that neither the bump nor the release notes
+  explain;
+- a mandatory check of the live run reports `FAIL`, or the run is `INCOMPLETE`.
+
+### Managed-mode routing
+
+Gateway service routing depends on the workspace mode and the routing record
+(OSG-ROUT-13, OSG-SVXT-01, CICD-UPQ-03). Never turn routing on for every
+gateway, or for any `managed` gateway, as a compatibility fix.
+
+| Workspace mode | Routing record | Rendered `enable_gateway_service_routing` | Where services are served |
+|---|---|---|---|
+| `shared`, `operator` | absent | `true` | Gateway-mediated URLs |
+| `managed` | `disabled` | `false` | Application Gateway only, while exposure is `enabled` |
+| `managed` | `legacy` (transitional) | `true`, rendered explicitly on a chart or bundle change | Gateway-mediated URLs until cutover or opt-out |
+| `managed` | absent (transitional) | none until the controller establishes the record | As for the established record |
+
+### Verdict of the live run
+
+The harness gives an upgrade verdict and a service exposure verdict; the
+overall verdict is the worse one (CICD-UPQ-14). `FAIL`: a check reported
+`FAIL`. `INCOMPLETE`: no `FAIL`, but a mandatory check is absent, skipped or
+lacks its evidence, application ingress was unavailable, or the run is partial
+(not one `run.sh all` after one `build`). `PASS`: everything else. Only a
+complete `PASS` on a qualification target qualifies the bump; a diagnostic run
+(Kind, PR environment) never does. The full rules are in
+[`test-openshell-upgrade`](../test-openshell-upgrade/SKILL.md#verdict-rules).
 
 Note: there is no `components/control-plane/manifests/gateway/` directory in
 the current architecture (a 2026-11-04 correction - see the Learnings log).
@@ -798,11 +878,14 @@ Newest first. Each entry: version, date, what happened, what changed in the repo
     later run picks up `rhaiv.1` when its gateway image exists. PR #1128 had hit
     the same problem with `v0.1.9-rhaiv.0`. Added an image-availability check to
     Contract surfaces.
-  - **Breaking (fixed): gateway service routing is now opt-in on Kubernetes**
+  - **Historical, v0.1.10-rhaiv.0 only; not current advice.** Breaking (fixed
+    then): gateway service routing is now opt-in on Kubernetes
     (upstream #5672). The chart renders `enable_gateway_service_routing = false`
     unless the value is set. Every sandbox service URL (OSG-ROUT-13) would have
-    stopped working, with all builds and tests green. `values.go` now sets it to
-    `true` on every gateway. `TestBuild_WorkspaceModeRendersInChart` asserts it
+    stopped working, with all builds and tests green. `values.go` then set it to
+    `true` on every gateway. Today the value follows the
+    [managed-mode routing matrix](#managed-mode-routing); never turn routing on
+    for every gateway as a compatibility fix. `TestBuild_WorkspaceModeRendersInChart` asserts it
     in the rendered chart (OSG-ROUT-13.04) and fails without the fix.
   - **OIDC CA scope narrowed** (upstream #3673). The chart no longer sets a
     process-wide `SSL_CERT_FILE`. It writes `[openshell.gateway.oidc] ca_bundle`,

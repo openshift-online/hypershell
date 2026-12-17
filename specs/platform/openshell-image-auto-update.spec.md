@@ -110,12 +110,20 @@ The auto-update follows the repository's existing Renovate conventions:
 
 ### Validation Gate
 
-Every bump PR must pass the full platform PR test suite before merge:
+Every bump PR must pass these gates before merge: the full platform PR test
+suite and the OpenShell upgrade qualification.
 
 - GitHub Actions `e2e.yml` workflow
 - Tekton PR pipelines (`.tekton/*-pull-request.yaml`)
+- The release review and a complete live qualification run on a qualification
+  target (the approved hyp0 clusters) with the verdict `PASS` for the PR's head
+  commit
+  ([`openshell-upgrade-qualification.spec.md`](openshell-upgrade-qualification.spec.md),
+  CICD-UPQ-01)
 
-A red check blocks the PR. Renovate will not merge a failing PR regardless of
+A red check, a missing qualification report, a report whose verdict is `FAIL`
+or `INCOMPLETE`, or a report from a diagnostic target such as the PR environment
+blocks the PR. Renovate will not merge a failing PR regardless of
 automerge configuration.
 
 ### Merge Policy
