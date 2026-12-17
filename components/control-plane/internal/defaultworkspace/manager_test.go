@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/openshift-online/hypershell/components/control-plane/internal/serviceaccountkeycloak"
@@ -152,54 +153,148 @@ func TestManagerAddMemberReprovisionsAfterBootstrapAdminClientDisappears(t *test
 	}
 }
 
+// Verifies: GTW-BOOT-01.06
+// Verifies: GTW-BOOT-07
 func TestManagerAddMemberRebuildsAdminWhenSecretDoesNotMatchLiveClient(t *testing.T) {
-	// A stored credential that no longer matches the live client (for example a
-	// Secret restored from a different gateway, or lost and partially rewritten)
-	// is rebuilt from the authoritative Keycloak client (looked up by this
-	// gateway's own hs-bootstrap-<id> client id) rather than failing. The secret
-	// is read, not rotated, so no provision happens (HYPERSHELL-537).
+	// A Secret that names a different client (for example one restored from
+	// another gateway) is replaced from this gateway's own managed client. The
+	// credential is read, not rotated, so nothing is provisioned.
 	tokenServer := newTokenServer(t)
 	defer tokenServer.Close()
 	kube := fake.NewSimpleClientset(adminSecret("old-client-id", "old-client-uuid", "old-client-secret", "old-subject"))
-	provider := &fakeProvider{
-		issuer: tokenServer.URL,
-		clients: []serviceaccountkeycloak.ManagedClient{{
-			UUID: "live-client-uuid", ClientID: "hs-bootstrap-gateway-id",
-			GatewayID: "gateway-id", ServiceAccountID: BootstrapAdminServiceAccountID,
-		}},
-		secrets:  map[string]string{"live-client-uuid": "live-secret"},
-		subjects: map[string]string{"live-client-uuid": "live-subject"},
-	}
+	provider := newLiveClientProvider(tokenServer.URL)
 	manager := NewManager(provider, kube, &fakeOpenShellClient{})
 
 	if err := manager.AddMember(t.Context(), validMemberRequest("https://public-issuer.example/realms/hypershell")); err != nil {
 		t.Fatalf("AddMember() error = %v, want recovery", err)
 	}
-	if provider.provisionCalls != 0 {
-		t.Fatalf("provision calls = %d, want 0 (rebuild reads the secret, never rotates)", provider.provisionCalls)
-	}
-	secret, err := kube.CoreV1().Secrets("gateway-namespace").Get(
-		t.Context(), bootstrapAdminSecretName, metav1.GetOptions{},
-	)
-	if err != nil {
-		t.Fatalf("read rebuilt secret: %v", err)
-	}
-	if string(secret.Data[clientIDSecretKey]) != "hs-bootstrap-gateway-id" ||
-		string(secret.Data[clientUUIDSecretKey]) != "live-client-uuid" ||
-		string(secret.Data[clientSecretSecretKey]) != "live-secret" ||
-		string(secret.Data[subjectSecretKey]) != "live-subject" {
-		t.Fatalf("rebuilt secret data = %#v", secret.Data)
-	}
+	assertRebuiltFromLiveClient(t, kube, provider)
 }
 
+// Verifies: GTW-BOOT-01.05
+// Verifies: GTW-BOOT-07
 func TestManagerAddMemberRebuildsAdminWhenSecretMissingButClientSurvives(t *testing.T) {
 	// The credential Secret is gone (rebuilt gateway namespace) but the Keycloak
 	// client survives: rebuild the Secret from the live client, no provision.
 	tokenServer := newTokenServer(t)
 	defer tokenServer.Close()
 	kube := fake.NewSimpleClientset() // no bootstrap-admin Secret
-	provider := &fakeProvider{
-		issuer: tokenServer.URL,
+	provider := newLiveClientProvider(tokenServer.URL)
+	manager := NewManager(provider, kube, &fakeOpenShellClient{})
+
+	if err := manager.AddMember(t.Context(), validMemberRequest("https://public-issuer.example/realms/hypershell")); err != nil {
+		t.Fatalf("AddMember() error = %v, want recovery", err)
+	}
+	assertRebuiltFromLiveClient(t, kube, provider)
+}
+
+// Verifies: GTW-BOOT-01.07
+// Verifies: GTW-BOOT-07
+func TestManagerAddMemberRebuildsAdminWhenSecretIsIncomplete(t *testing.T) {
+	// A Secret that names the live client but has an empty client secret cannot
+	// authenticate. Both the lock-free fast path and the locked repair must
+	// treat it as unusable and rebuild it rather than failing on every pass.
+	tokenServer := newTokenServer(t)
+	defer tokenServer.Close()
+	kube := fake.NewSimpleClientset(adminSecret("hs-bootstrap-gateway-id", "live-client-uuid", "", "live-subject"))
+	provider := newLiveClientProvider(tokenServer.URL)
+	manager := NewManager(provider, kube, &fakeOpenShellClient{})
+
+	if err := manager.AddMember(t.Context(), validMemberRequest("https://public-issuer.example/realms/hypershell")); err != nil {
+		t.Fatalf("AddMember() error = %v, want recovery", err)
+	}
+	assertRebuiltFromLiveClient(t, kube, provider)
+}
+
+// Verifies: GTW-BOOT-01
+func TestManagerEnsureAdminReprovisionsWhenSecretIsIncompleteAndNoClientExists(t *testing.T) {
+	tokenServer := newTokenServer(t)
+	defer tokenServer.Close()
+	kube := fake.NewSimpleClientset(adminSecret("hs-bootstrap-gateway-id", "", "old-client-secret", "old-subject"))
+	provider := &fakeProvider{issuer: tokenServer.URL}
+	manager := NewManager(provider, kube, &fakeOpenShellClient{})
+
+	if err := manager.EnsureAdmin(t.Context(), validMemberRequest(tokenServer.URL).AdminSpec); err != nil {
+		t.Fatalf("EnsureAdmin() error = %v", err)
+	}
+	if provider.provisionCalls != 1 {
+		t.Fatalf("provision calls = %d, want 1", provider.provisionCalls)
+	}
+	secret, err := kube.CoreV1().Secrets("gateway-namespace").Get(t.Context(), bootstrapAdminSecretName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("read provisioned secret: %v", err)
+	}
+	if string(secret.Data[clientUUIDSecretKey]) != "client-uuid" ||
+		string(secret.Data[clientSecretSecretKey]) != "one-time-secret" {
+		t.Fatal("provisioned secret does not hold the new client's credential")
+	}
+	assertOneEvent(t, kube, "BootstrapAdminCreated")
+}
+
+// Verifies: GTW-BOOT-01.08
+func TestManagerEnsureAdminKeepsSecretWhenKeycloakReadFails(t *testing.T) {
+	cases := map[string]func(*fakeProvider){
+		"client secret read fails": func(provider *fakeProvider) { delete(provider.secrets, "live-client-uuid") },
+		"subject read fails":       func(provider *fakeProvider) { provider.subjectErr = errors.New("keycloak status 503") },
+	}
+	for name, breakRead := range cases {
+		t.Run(name, func(t *testing.T) {
+			tokenServer := newTokenServer(t)
+			defer tokenServer.Close()
+			stale := adminSecret("old-client-id", "old-client-uuid", "old-client-secret", "old-subject")
+			kube := fake.NewSimpleClientset(stale)
+			provider := newLiveClientProvider(tokenServer.URL)
+			breakRead(provider)
+			manager := NewManager(provider, kube, &fakeOpenShellClient{})
+
+			err := manager.EnsureAdmin(t.Context(), validMemberRequest(tokenServer.URL).AdminSpec)
+			if err == nil {
+				t.Fatal("EnsureAdmin() succeeded, want the Keycloak read error")
+			}
+			for _, value := range []string{"old-client-secret", "live-secret", "live-subject"} {
+				if strings.Contains(err.Error(), value) {
+					t.Fatal("EnsureAdmin() error contains a credential value")
+				}
+			}
+			secret, getErr := kube.CoreV1().Secrets("gateway-namespace").Get(t.Context(), bootstrapAdminSecretName, metav1.GetOptions{})
+			if getErr != nil {
+				t.Fatalf("existing secret was removed: %v", getErr)
+			}
+			for key, value := range stale.Data {
+				if string(secret.Data[key]) != string(value) {
+					t.Fatalf("existing secret field %q changed", key)
+				}
+			}
+			if provider.provisionCalls != 0 {
+				t.Fatalf("provision calls = %d, want 0", provider.provisionCalls)
+			}
+			assertOneEvent(t, kube, "")
+		})
+	}
+}
+
+func TestReplaceAdminRecreatesASecretOfAnotherType(t *testing.T) {
+	existing := adminSecret("old-client-id", "old-client-uuid", "old-client-secret", "old-subject")
+	existing.Type = corev1.SecretTypeBasicAuth
+	kube := fake.NewSimpleClientset(existing)
+	manager := NewManager(&fakeProvider{}, kube, &fakeOpenShellClient{})
+
+	admin := &bootstrapAdmin{ClientID: "client-id", ClientUUID: "client-uuid", ClientSecret: "client-secret", Subject: "subject"}
+	if err := manager.replaceAdmin(t.Context(), "gateway-namespace", admin); err != nil {
+		t.Fatalf("replaceAdmin() error = %v", err)
+	}
+	secret, err := kube.CoreV1().Secrets("gateway-namespace").Get(t.Context(), bootstrapAdminSecretName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("read secret: %v", err)
+	}
+	if secret.Type != corev1.SecretTypeOpaque || string(secret.Data[clientUUIDSecretKey]) != "client-uuid" {
+		t.Fatalf("secret type = %q, want Opaque with the new client", secret.Type)
+	}
+}
+
+func newLiveClientProvider(issuer string) *fakeProvider {
+	return &fakeProvider{
+		issuer: issuer,
 		clients: []serviceaccountkeycloak.ManagedClient{{
 			UUID: "live-client-uuid", ClientID: "hs-bootstrap-gateway-id",
 			GatewayID: "gateway-id", ServiceAccountID: BootstrapAdminServiceAccountID,
@@ -207,23 +302,55 @@ func TestManagerAddMemberRebuildsAdminWhenSecretMissingButClientSurvives(t *test
 		secrets:  map[string]string{"live-client-uuid": "live-secret"},
 		subjects: map[string]string{"live-client-uuid": "live-subject"},
 	}
-	manager := NewManager(provider, kube, &fakeOpenShellClient{})
+}
 
-	if err := manager.AddMember(t.Context(), validMemberRequest("https://public-issuer.example/realms/hypershell")); err != nil {
-		t.Fatalf("AddMember() error = %v, want recovery", err)
-	}
+// assertRebuiltFromLiveClient checks that the Secret holds the live client's
+// credential, that nothing was provisioned, and that the recovery was recorded.
+// Failure messages name fields, never their values.
+func assertRebuiltFromLiveClient(t *testing.T, kube *fake.Clientset, provider *fakeProvider) {
+	t.Helper()
 	if provider.provisionCalls != 0 {
-		t.Fatalf("provision calls = %d, want 0", provider.provisionCalls)
+		t.Fatalf("provision calls = %d, want 0 (rebuild reads the credential, never rotates)", provider.provisionCalls)
 	}
-	secret, err := kube.CoreV1().Secrets("gateway-namespace").Get(
-		t.Context(), bootstrapAdminSecretName, metav1.GetOptions{},
-	)
+	if provider.secretReads != 1 || provider.subjectReads != 1 {
+		t.Fatalf("client secret reads = %d, subject reads = %d, want 1 each", provider.secretReads, provider.subjectReads)
+	}
+	secret, err := kube.CoreV1().Secrets("gateway-namespace").Get(t.Context(), bootstrapAdminSecretName, metav1.GetOptions{})
 	if err != nil {
 		t.Fatalf("read rebuilt secret: %v", err)
 	}
-	if string(secret.Data[clientUUIDSecretKey]) != "live-client-uuid" ||
-		string(secret.Data[clientSecretSecretKey]) != "live-secret" {
-		t.Fatalf("rebuilt secret data = %#v", secret.Data)
+	want := map[string]string{
+		clientIDSecretKey: "hs-bootstrap-gateway-id", clientUUIDSecretKey: "live-client-uuid",
+		clientSecretSecretKey: "live-secret", subjectSecretKey: "live-subject",
+	}
+	for key, value := range want {
+		if string(secret.Data[key]) != value {
+			t.Fatalf("rebuilt secret field %q does not hold the live client's value", key)
+		}
+	}
+	assertOneEvent(t, kube, "BootstrapAdminRecovered")
+}
+
+// assertOneEvent checks that exactly one Event with reason was recorded in the
+// gateway namespace, or none when reason is empty.
+func assertOneEvent(t *testing.T, kube *fake.Clientset, reason string) {
+	t.Helper()
+	events, err := kube.CoreV1().Events("gateway-namespace").List(t.Context(), metav1.ListOptions{})
+	if err != nil {
+		t.Fatalf("list events: %v", err)
+	}
+	reasons := make([]string, 0, len(events.Items))
+	for _, event := range events.Items {
+		reasons = append(reasons, event.Reason)
+	}
+	if reason == "" {
+		if len(reasons) != 0 {
+			t.Fatalf("event reasons = %v, want none", reasons)
+		}
+		return
+	}
+	if len(reasons) != 1 || reasons[0] != reason {
+		t.Fatalf("event reasons = %v, want one %s", reasons, reason)
 	}
 }
 
@@ -298,6 +425,7 @@ type fakeProvider struct {
 	clients        []serviceaccountkeycloak.ManagedClient
 	secrets        map[string]string
 	subjects       map[string]string
+	subjectErr     error
 	issuer         string
 }
 
@@ -312,6 +440,9 @@ func (f *fakeProvider) ClientSecret(_ context.Context, clientUUID string) (strin
 
 func (f *fakeProvider) ServiceAccountSubject(_ context.Context, clientUUID string) (string, error) {
 	f.subjectReads++
+	if f.subjectErr != nil {
+		return "", f.subjectErr
+	}
 	if subject, ok := f.subjects[clientUUID]; ok {
 		return subject, nil
 	}
