@@ -57,6 +57,13 @@ func (m streamMonitor) Process(s ep.ExternalProcessor_ProcessServer) error {
 	// Only the OAuth2 Proxy routes may set reserved cookies. Any other value,
 	// including a missing one, filters the response (OSG-SVCX-13).
 	application := fields[responseFilterKey].GetStringValue() != "platform"
+	// Envoy also runs the encoder of this filter for a local reply of the
+	// authorization filter (a denial or the sign-in redirect), on a stream
+	// that starts with the response headers. Filter its cookies and end the
+	// stream without an error, so the local reply reaches the client.
+	if response := req.GetResponseHeaders(); response != nil {
+		return s.Send(&ep.ProcessingResponse{Response: &ep.ProcessingResponse_ResponseHeaders{ResponseHeaders: filterSetCookies(response, true)}})
+	}
 	delay := m.nextCheck(host, decision, time.Now())
 	if req.GetRequestHeaders() == nil || delay <= 0 {
 		return status.Error(codes.PermissionDenied, "inactive application route")
@@ -64,24 +71,20 @@ func (m streamMonitor) Process(s ep.ExternalProcessor_ProcessServer) error {
 	if err := s.Send(&ep.ProcessingResponse{Response: &ep.ProcessingResponse_RequestHeaders{RequestHeaders: &ep.HeadersResponse{}}}); err != nil {
 		return err
 	}
-	// Only this goroutine sends after the request headers. It answers the
-	// response headers with the cookie filter. When Envoy ends its side of
-	// the stream, the monitor keeps running until the HTTP stream ends, so
-	// that a withdrawal can still reset it.
-	failed := make(chan error, 1)
+	// The goroutine only receives. The handler answers the response headers
+	// with the cookie filter, so nothing sends after the handler returns.
+	// When Envoy ends its side of the stream, the monitor keeps running until
+	// the HTTP stream ends, so that a withdrawal can still reset it.
+	received := make(chan *ep.ProcessingRequest)
 	go func() {
 		for {
 			next, err := s.Recv()
 			if err != nil {
 				return
 			}
-			response := next.GetResponseHeaders()
-			if response == nil {
-				failed <- status.Error(codes.InvalidArgument, "unexpected processing request")
-				return
-			}
-			if err := s.Send(&ep.ProcessingResponse{Response: &ep.ProcessingResponse_ResponseHeaders{ResponseHeaders: filterSetCookies(response, application)}}); err != nil {
-				failed <- err
+			select {
+			case received <- next:
+			case <-s.Context().Done():
 				return
 			}
 		}
@@ -92,8 +95,14 @@ func (m streamMonitor) Process(s ep.ExternalProcessor_ProcessServer) error {
 		select {
 		case <-s.Context().Done():
 			return s.Context().Err()
-		case err := <-failed:
-			return err
+		case next := <-received:
+			response := next.GetResponseHeaders()
+			if response == nil {
+				return status.Error(codes.InvalidArgument, "unexpected processing request")
+			}
+			if err := s.Send(&ep.ProcessingResponse{Response: &ep.ProcessingResponse_ResponseHeaders{ResponseHeaders: filterSetCookies(response, application)}}); err != nil {
+				return err
+			}
 		case <-tick.C:
 			delay = m.nextCheck(host, decision, time.Now())
 			if delay <= 0 {

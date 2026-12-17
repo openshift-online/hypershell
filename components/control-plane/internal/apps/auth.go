@@ -164,7 +164,7 @@ func (c *controller) Check(ctx context.Context, in *auth.CheckRequest) (*auth.Ch
 	// The OAuth2 Proxy serves the sign-in and callback paths of the host in
 	// both modes. It receives only the reserved cookies and no application
 	// credential or identity header.
-	if c.appGateway && strings.HasPrefix(req.GetPath(), "/oauth2/") {
+	if c.appGateway && reservedOAuthPath(req.GetPath()) {
 		proxied := &auth.OkHttpResponse{HeadersToRemove: append(removedHeaders(req), "authorization")}
 		setCookies(proxied, platformCookies)
 		return permit(r, public, false, disjoint(proxied)), nil

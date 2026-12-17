@@ -227,11 +227,13 @@ the `authorization_rejected` count.
 `_oauth2_proxy` and `hypershell_`. Reserved cookies go only to the OAuth2
 Proxy; the application receives every other cookie in the order received.
 Split HTTP/2 `Cookie` fields are joined with `; ` first. A `Cookie` header
-that cannot be parsed reaches the application as no `Cookie` header.
+that cannot be parsed reaches the application as no `Cookie` header; the
+OAuth2 Proxy still receives each reserved cookie that parses on its own.
 
 **Set-Cookie rules.** The stream monitor removes each application
 `Set-Cookie` field that sets a reserved cookie, has a `Domain` attribute, or
-cannot be parsed as one cookie. Every other field is returned unchanged. Only
+cannot be parsed as one cookie (the value must use RFC 6265 cookie-octets, so
+a value with a space, comma or unquoted `"` is removed). Every other field is returned unchanged. Only
 the OAuth2 Proxy routes may set reserved cookies.
 
 **Cookies that cannot pass:** reserved names, cookies with a `Domain`

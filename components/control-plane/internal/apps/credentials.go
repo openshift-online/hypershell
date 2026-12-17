@@ -34,7 +34,11 @@ func reservedCookie(name string) bool {
 
 // requestFields returns every value of one request header as Envoy received
 // it. Envoy sends header_map when encode_raw_headers is set; otherwise it
-// sends one map entry in which repeated fields are joined with commas.
+// sends one map entry in which repeated fields are joined with commas. The
+// application Gateway does not set encode_raw_headers, so repeated
+// Authorization fields arrive comma-joined: they are never a supported Bearer
+// credential and are rejected as malformed or denied as a failed sign-in
+// (OSG-SVCX-13).
 func requestFields(req *auth.AttributeContext_HttpRequest, name string) []string {
 	if hm := req.GetHeaderMap(); hm != nil {
 		var values []string
@@ -305,15 +309,16 @@ func joinCookies(pairs []cookiePair) string {
 // splitRequestCookies separates the Cookie fields of a request into the
 // application cookies, in the order received, and the reserved platform
 // cookies. Split HTTP/2 fields are joined with "; " first (RFC 9113, section
-// 8.2.3). When the header cannot be parsed, ok is false and neither side
-// receives a cookie.
+// 8.2.3). When the header cannot be parsed, ok is false and the
+// application receives no cookie; the reserved cookies that parse on their
+// own still go to the OAuth2 Proxy.
 func splitRequestCookies(fields []string) (app, platform string, ok bool) {
 	if len(fields) == 0 {
 		return "", "", true
 	}
 	pairs, ok := parseCookieHeader(strings.Join(fields, "; "))
 	if !ok {
-		return "", "", false
+		return "", reservedCookies(fields), false
 	}
 	var a, p []cookiePair
 	for _, c := range pairs {
@@ -324,6 +329,29 @@ func splitRequestCookies(fields []string) (app, platform string, ok bool) {
 		}
 	}
 	return joinCookies(a), joinCookies(p), true
+}
+
+// reservedCookies keeps the reserved cookies of a Cookie header that cannot be
+// parsed as a whole, each one that parses on its own, so that a malformed
+// application cookie cannot end the platform session. The application
+// receives none of them.
+func reservedCookies(fields []string) string {
+	var p []cookiePair
+	for _, part := range strings.Split(strings.Join(fields, ";"), ";") {
+		name, value, ok := strings.Cut(strings.Trim(part, " "), "=")
+		if ok && isToken(name) && reservedCookie(name) && cookieValue(value) {
+			p = append(p, cookiePair{name, value})
+		}
+	}
+	return joinCookies(p)
+}
+
+// reservedOAuthPath reports whether the request path, without its query, is
+// under the /oauth2 prefix that the OAuth2 Proxy route matches. Gateway API
+// path prefixes ignore a trailing slash, so /oauth2 itself is included.
+func reservedOAuthPath(path string) bool {
+	path, _, _ = strings.Cut(path, "?")
+	return path == "/oauth2" || strings.HasPrefix(path, "/oauth2/")
 }
 
 // allowedSetCookie reports whether ingress returns one application

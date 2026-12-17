@@ -796,7 +796,9 @@ without regard to case:
   received.
 - When the `Cookie` header cannot be parsed without ambiguity as a list of
   cookie name-value pairs (RFC 6265, section 4.2), ingress SHALL forward no
-  `Cookie` header to the application.
+  `Cookie` header to the application. The OAuth2 Proxy SHALL still receive
+  each reserved cookie that parses on its own, so that a malformed application
+  cookie does not end the platform session.
 - The OAuth2 Proxy SHALL receive only reserved cookies, both for the session
   check and on its reserved paths. It SHALL NOT receive application cookies or
   the caller's `Authorization`.
@@ -809,8 +811,9 @@ each `Set-Cookie` field that:
   and no application can set a cookie for another service host or for the
   application domain;
 - cannot be parsed without ambiguity as one cookie (RFC 6265, section 4.1), for
-  example a field with no name, no `=`, a control character, or a name outside
-  the cookie-name syntax.
+  example a field with no name, no `=`, a control character, a name outside
+  the cookie-name syntax, or a value outside the cookie-value syntax of RFC
+  6265, section 4.1.1.
 
 Ingress SHALL return every other `Set-Cookie` field unchanged. Only the OAuth2
 Proxy route SHALL set reserved cookies, and these SHALL be host-only `__Host-`

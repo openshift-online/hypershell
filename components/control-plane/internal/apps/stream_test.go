@@ -21,6 +21,8 @@ type streamTestServer struct {
 	decision *structpb.Struct
 	accepted bool
 	received int
+	// first replaces the request headers as the first message.
+	first *ep.ProcessingRequest
 	// later messages after the request headers; nil blocks until the
 	// stream ends, as Envoy does while the HTTP stream is open.
 	later chan *ep.ProcessingRequest
@@ -30,6 +32,9 @@ type streamTestServer struct {
 func (s *streamTestServer) Context() context.Context { return s.ctx }
 func (s *streamTestServer) Recv() (*ep.ProcessingRequest, error) {
 	s.received++
+	if s.received == 1 && s.first != nil {
+		return s.first, nil
+	}
 	if s.received == 1 {
 		return &ep.ProcessingRequest{Request: &ep.ProcessingRequest_RequestHeaders{RequestHeaders: &ep.HttpHeaders{}}, MetadataContext: &core.Metadata{FilterMetadata: map[string]*structpb.Struct{authzFilter: s.decision}}}, nil
 	}

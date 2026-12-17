@@ -227,22 +227,54 @@ func TestRequestCookieSeparation(t *testing.T) {
 func TestReservedOAuthPath(t *testing.T) {
 	for _, public := range []bool{true, false} {
 		c, _ := credController(public)
-		resp := credCheck(t, c, &auth.AttributeContext_HttpRequest{Path: "/oauth2/start", Headers: map[string]string{"authorization": appToken, "cookie": "app_session=one; __Host-hs-gw_csrf=c", "x-hypershell-groups": "x"}})
-		ok := resp.GetOkResponse()
-		if ok == nil {
-			t.Fatal("OAuth path denied")
-		}
-		for _, k := range []string{"authorization", "x-hypershell-groups", "proxy-authorization"} {
-			if !slices.Contains(ok.HeadersToRemove, k) {
-				t.Fatalf("public %t: OAuth2 Proxy receives %s", public, k)
+		for _, path := range []string{"/oauth2/start", "/oauth2", "/oauth2?rd=%2F"} {
+			resp := credCheck(t, c, &auth.AttributeContext_HttpRequest{Path: path, Headers: map[string]string{"authorization": appToken, "cookie": "app_session=one; __Host-hs-gw_csrf=c", "x-hypershell-groups": "x"}})
+			ok := resp.GetOkResponse()
+			if ok == nil {
+				t.Fatalf("OAuth path %s denied", path)
+			}
+			for _, k := range []string{"authorization", "x-hypershell-groups", "proxy-authorization"} {
+				if !slices.Contains(ok.HeadersToRemove, k) {
+					t.Fatalf("public %t: OAuth2 Proxy receives %s", public, k)
+				}
+			}
+			if v, _ := setHeader(ok, "cookie"); v != "__Host-hs-gw_csrf=c" {
+				t.Fatalf("public %t: OAuth2 Proxy cookies %q", public, v)
+			}
+			if got := resp.GetDynamicMetadata().GetFields()[responseFilterKey].GetStringValue(); got != "platform" {
+				t.Fatalf("OAuth path response filter %q", got)
 			}
 		}
-		if v, _ := setHeader(ok, "cookie"); v != "__Host-hs-gw_csrf=c" {
-			t.Fatalf("public %t: OAuth2 Proxy cookies %q", public, v)
+	}
+	for _, path := range []string{"/oauth2x", "/app/oauth2/", "/?next=/oauth2/"} {
+		if reservedOAuthPath(path) {
+			t.Fatalf("%s treated as an OAuth2 Proxy path", path)
 		}
-		if got := resp.GetDynamicMetadata().GetFields()[responseFilterKey].GetStringValue(); got != "platform" {
-			t.Fatalf("OAuth path response filter %q", got)
-		}
+	}
+}
+
+// Verifies: OSG-SVCX-13.09
+// A malformed application cookie withholds every cookie from the application
+// but does not end the platform session.
+func TestMalformedCookieKeepsPlatformSession(t *testing.T) {
+	app, platform, ok := splitRequestCookies([]string{"app=a b; __Host-hs-gw=p", "_oauth2_proxy_csrf=c; hypershell_x=a b"})
+	if ok || app != "" || platform != "__Host-hs-gw=p; _oauth2_proxy_csrf=c" {
+		t.Fatalf("got app %q platform %q ok %t", app, platform, ok)
+	}
+}
+
+// Verifies: OSG-SVCX-13.08
+// A local reply of the authorization filter reaches the monitor as a stream
+// that starts with the response headers. It is filtered and ends cleanly.
+func TestStreamMonitorLocalReply(t *testing.T) {
+	c, _ := credController(true)
+	s := &streamTestServer{ctx: t.Context(), sent: make(chan *ep.ProcessingResponse, 1), first: &ep.ProcessingRequest{Request: &ep.ProcessingRequest_ResponseHeaders{ResponseHeaders: &ep.HttpHeaders{Headers: rawHeaders(":status", "302", "set-cookie", "__Host-hs-gw=forged", "set-cookie", "app=1")}}}}
+	if err := (streamMonitor{c: c}).Process(s); err != nil {
+		t.Fatalf("local reply failed: %v", err)
+	}
+	m := (<-s.sent).GetResponseHeaders().GetResponse().GetHeaderMutation()
+	if len(m.GetSetHeaders()) != 1 || string(m.GetSetHeaders()[0].GetHeader().GetRawValue()) != "app=1" {
+		t.Fatalf("local reply cookies not filtered: %v", m)
 	}
 }
 
