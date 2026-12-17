@@ -400,7 +400,7 @@ dispatch), the scripts SHALL use `GH_TOKEN` unchanged.
 | `TRIAGE` | `triage` | issues: write; metadata: read |
 | `CODER` | `coder` (spec-implementation, code-implementation, update-openshell, ingest, reconcile) | contents: write; pull requests: write; issues: write; metadata: read |
 | `REVIEW` | `review` (spec-review, code-review, release-verification) | pull requests: write; issues: write; contents: read; checks: read; actions: read; metadata: read |
-| `DISPATCH` | the workflow itself (SDLC-HOST-04, SDLC-HOST-06 markers and blocking, SDLC-HOST-13 attempt claims) | issues: write; pull requests: write; checks: read; metadata: read |
+| `DISPATCH` | the workflow itself (SDLC-HOST-04, SDLC-HOST-06 markers and blocking, SDLC-HOST-13 attempt claims) | issues: write; pull requests: write; checks: read; actions: read; metadata: read |
 
 No App SHALL hold the `workflows` or `administration` permission. Coder and
 reviewer SHALL be distinct Apps, so a review verdict is never authored by the

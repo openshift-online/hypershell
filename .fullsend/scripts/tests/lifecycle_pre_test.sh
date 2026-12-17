@@ -45,10 +45,13 @@ done
 case "${path}" in
   */issues/*/labels) cat "${MOCK_STATE}"; exit 0;;
   */timeline) printf '%s' "${MOCK_TIMELINE:-}"; exit 0;;   # already in post-jq form (candidate numbers)
+  */pulls/*/files) printf '%s' "${MOCK_PR_FILES:-[[]]}"; exit 0;;
+  */commits/*/check-runs) printf '%s' "${MOCK_CHECK_RUNS:-[]}"; exit 0;;
   */pulls/*)
     case "${jqexpr}" in
       .head.sha) printf '%s' "${MOCK_HEAD_SHA:-}";;
       .state)    printf '%s' "${MOCK_PR_STATE:-open}";;
+      "") printf '{"head":{"sha":"%s"},"base":{"sha":"base"}}' "${MOCK_HEAD_SHA:-}";;
       *body*)    printf '%s' "${MOCK_PR_BODY:-}";;
     esac
     exit 0;;
@@ -174,6 +177,17 @@ for phase_label in agent/code-conflicts agent/release-pending; do
   if _skipped "${R}"; then _ok "triage skips an issue labeled ${phase_label}"
   else _no "triage skips an issue labeled ${phase_label}" "relay=$(cat "${R}")"; fi
 done
+
+# OpenShell version bumps wait for their live test before code review.
+R="${WORK}/upgrade.relay"; S="${WORK}/upgrade.labels"
+_seed "${S}" agent/reviewable-code agent/allowed
+_runpre "${R}" code-review MOCK_STATE="${S}" MOCK_TIMELINE=5 MOCK_PR_STATE=open \
+  MOCK_PR_BODY="Closes #868" MOCK_HEAD_SHA=cafef00 \
+  MOCK_PR_FILES='[[{"filename":"OPENSHELL_VERSION","patch":"-OPENSHELL_TAG=v1\n+OPENSHELL_TAG=v2"}]]' \
+  MOCK_CHECK_RUNS='[{"check_runs":[]}]' > "${WORK}/upgrade.out" 2>&1
+if _skipped "${R}" && grep -q 'waiting for the OpenShift E2E' "${R}"; then
+  _ok "code review waits for upgrade E2E"
+else _no "code review waits for upgrade E2E" "relay=$(cat "${R}")"; fi
 
 printf '\n%d passed, %d failed\n' "${PASS}" "${FAIL}"
 [[ "${FAIL}" -eq 0 ]]

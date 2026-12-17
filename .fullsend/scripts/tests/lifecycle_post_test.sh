@@ -58,6 +58,7 @@ case "${path}" in
   */rules/branches/*) printf '%s' "${MOCK_RULE_PAGES:-[[]]}"; exit 0;;
   */protection/required_status_checks) if [[ "${MOCK_PROTECTION_ERROR:-0}" == 1 ]]; then printf '{"message":"Branch not protected","status":"404"}'; exit 1; fi; printf '%s' "${MOCK_REQUIRED:-}"; exit 0;;
   */timeline) if [[ -n "${MOCK_TIMELINE_PAGES:-}" ]]; then printf '%s' "${MOCK_TIMELINE_PAGES}"; exit 0; fi; jq -cn --argjson events "${MOCK_TIMELINE:-[]}" '[$events]'; exit 0;;
+  */pulls/*/files) printf '%s' "${MOCK_PR_FILES:-[[]]}"; exit 0;;
   */pulls/*)
     case "${jqexpr}" in
       *base.ref*) printf '%s\t%s' "${MOCK_HEAD_SHA:-}" "${MOCK_BASE_REF:-main}";;
@@ -798,6 +799,19 @@ else
   _no "an unparseable timeline fails the rejection closed with no label change" "rc=${rc} $(cat "${WORK}/Y.out")"
 fi
 
+
+# An upgrade review may not be approved while the live suite is pending,
+# even when all generally required checks are green.
+S="${WORK}/upgrade-pending.labels"
+_seed "${S}" agent/allowed agent/reviewable-code
+_run code-review '{"schema_version":"1","phase":"code-review","outcome":"approved","rationale":"good","pr_number":5,"head_sha":"abc1234","comment":"approved"}' \
+ MOCK_STATE="${S}" MOCK_HEAD_SHA=abc1234 LIFECYCLE_PR_NUMBER=5 LIFECYCLE_PR_HEAD_SHA=abc1234 \
+ MOCK_PR_FILES='[[{"filename":"OPENSHELL_VERSION","patch":"-OPENSHELL_TAG=v1\n+OPENSHELL_TAG=v2"}]]' \
+ MOCK_CHECKRUNS='[{"id":1,"name":"CI","status":"completed","conclusion":"success"},{"id":2,"name":"E2E / OpenShift","status":"in_progress"}]' \
+ MOCK_REQUIRED=CI > "${WORK}/upgrade-pending.out" 2>&1
+if [[ $? == 0 ]] && _has_label "${S}" agent/reviewable-code && ! _has_label "${S}" agent/review-code-approved; then
+ _ok "upgrade approval waits for live E2E despite green required CI"
+else _no "upgrade approval waits for live E2E despite green required CI" "$(cat "${WORK}/upgrade-pending.out")"; fi
 
 # Approval is a verified transition on both the execution record and linked PR.
 S="${WORK}/PR-mirror.labels"

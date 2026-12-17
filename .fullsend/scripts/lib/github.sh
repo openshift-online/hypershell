@@ -324,9 +324,15 @@ _gh_urlencode() {
 # Shared observable state for approval gates and watcher fingerprints. Unknown
 # mergeability is not a confirmed conflict and never authorizes approval.
 gh_pr_code_state() {
-  local repo="$1" number="$2" before after checks
+  local repo="$1" number="$2" before after checks upgrade sha script_dir
   before="$(gh_retry api "repos/${repo}/pulls/${number}")" || return 1
   checks="$(gh_pr_checks_state "${repo}" "${number}")"
+  sha="$(jq -r '.head.sha // empty' <<< "${before}")"
+  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  upgrade="$(python3 -I "${script_dir}/upgrade-check.py" "${repo}" "${number}" "${sha}" 2>/dev/null || echo pending)"
+  if [[ "${upgrade}" == failing ]]; then checks=failing
+  elif [[ "${upgrade}" == pending && "${checks}" != failing ]]; then checks=pending
+  fi
   after="$(gh_retry api "repos/${repo}/pulls/${number}")" || return 1
   jq -cn --argjson before "${before}" --argjson pr "${after}" --arg checks "${checks}" '
     {head_sha:$pr.head.sha, base_sha:$pr.base.sha, state:$pr.state,
