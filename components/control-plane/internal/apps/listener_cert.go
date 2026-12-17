@@ -155,7 +155,7 @@ func (c *controller) verifiedServices(ctx context.Context, g Gateway, candidates
 			withheld[r.Host] = ReasonListenerCertificate
 			continue
 		}
-		services = append(services, appService{Host: r.Host, IP: r.IP})
+		services = append(services, appService{Host: r.Host, IP: r.IP, Generation: r.Generation})
 	}
 	c.forgetListenerChecks(g, live)
 	return services, withheld

@@ -1023,7 +1023,7 @@ stale.
 
 The application Gateway SHALL forward a request for a service host only while
 every ingress control for that host is present, accepted, confirmed in the
-generated Envoy configuration and current. When a control is missing, rejected,
+generated Envoy configuration and current under OSG-SVCX-28.04 and OSG-SVCX-28.05. When a control is missing, rejected,
 stale or not confirmed, no request for the affected hosts SHALL reach a
 supervisor. This SHALL hold when:
 
@@ -1676,3 +1676,23 @@ remain effective independently of the queue.
 - THEN it SHALL reconcile the complete fleet, including idle gateways, in bounded batches with jitter or staggering
 - AND it SHALL repair drift and finish interrupted cleanup without requiring another user action
 - AND it SHALL NOT interpret a partial fleet list as proof of deletion
+
+#### Scenario: OSG-SVCX-28.04 -- Short inspection interruption on an unchanged route
+
+- GIVEN a served route and a successful inspection of all application Gateway replicas
+- WHEN pod streaming temporarily times out or terminates unexpectedly
+- THEN the controller MAY retain confirmation for that existing route for at most 150 seconds from the start of the last complete successful inspection
+- AND it SHALL verify the same ready pod UIDs and running container identities, retain only previously confirmed controls and check every reachable replica
+- AND it SHALL recheck served routes against their live resource revisions during the interruption
+- AND it SHALL require the same service generation, supervisor endpoint, service and gateway controls and accepted route
+- AND partial inspections SHALL NOT extend the deadline, authorize new attachments or cutovers, or prove withdrawal
+- AND authorization and stream heartbeats SHALL enforce expiry independently of reconciliation and all other leases
+
+#### Scenario: OSG-SVCX-28.05 -- Negative evidence takes precedence
+
+- GIVEN an active service with a recent successful inspection
+- WHEN a replica reports missing enforcement, a replica is replaced during an interruption, a required check fails or confirmation expires
+- THEN the controller SHALL deny affected routes and reset their streams without waiting for the fleet sweep
+- AND confirmed upstream loss SHALL wake the affected gateway for repair
+- AND recovery SHALL require fresh evidence before serving again
+- AND a canceled reconcile for a deleted gateway SHALL NOT invalidate unrelated routes

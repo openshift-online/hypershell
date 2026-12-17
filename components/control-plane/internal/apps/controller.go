@@ -99,6 +99,8 @@ type controller struct {
 	kube      kubernetes.Interface
 	// Application Gateway runtime (OSG-SVCX-21 to OSG-SVCX-25).
 	appGateway     bool
+	inspection     *activeConfirmer
+	ingress        *ingress
 	clusterChecked bool
 	clusterReason  string
 	records        map[string]routingRecord

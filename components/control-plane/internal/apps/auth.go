@@ -163,5 +163,5 @@ func (c *controller) Check(ctx context.Context, in *auth.CheckRequest) (*auth.Ch
 func (c *controller) isServed(host string) bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return c.served[host] && (!c.managed || time.Now().Before(c.syncExpiry[c.index[host].Gateway.Name]))
+	return c.routeVerifiedLocked(host, time.Now()) && (!c.managed || time.Now().Before(c.syncExpiry[c.index[host].Gateway.Name]))
 }

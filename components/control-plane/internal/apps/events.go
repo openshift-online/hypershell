@@ -169,6 +169,13 @@ func (c *controller) observed(in *ingress, gvr schema.GroupVersionResource, m *m
 			return
 		}
 		if e := c.pending[owner]; e != nil {
+			if gvr == gvrRoleBinding {
+				for _, role := range []string{ProbeGrantRole, EndpointGrantRole} {
+					if m.Name == grantName(role, in.cfg.SystemNamespace) {
+						in.recordGrant(m.Namespace+"/"+role, false, false)
+					}
+				}
+			}
 			e.owned.Store(true)
 			notify(e.routes)
 		}

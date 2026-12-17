@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 
 	cpotel "github.com/openshift-online/hypershell/components/control-plane/internal/otel"
@@ -35,6 +36,8 @@ const (
 // EnvoyState is what the generated Envoy configuration of the application
 // Gateway is confirmed to contain.
 type EnvoyState struct {
+	// retained marks a transport outage. Only an unchanged, previously served route can rely on this result.
+	retained bool
 	// Client is true when the port 443 filter chain for *.<Domain> enforces
 	// TLS 1.3 with X25519MLKEM768 and carries the fail-closed authorization
 	// filter.
@@ -56,11 +59,14 @@ type EnvoyConfirmer interface {
 // after every control for it is applied and confirmed, and detaches a route
 // before it removes any control (OSG-SVCX-25).
 type ingress struct {
-	writes        writeMemo
-	observedOwner func(string)
-	cfg           Config
-	d             dynamic.Interface
-	confirm       EnvoyConfirmer
+	writes          writeMemo
+	observedOwner   func(string)
+	proofs          sync.Map // host to routeProof
+	clusterControls string   // owned by clusterLoop
+	retained        bool     // owned by clusterLoop
+	cfg             Config
+	d               dynamic.Interface
+	confirm         EnvoyConfirmer
 	// authz returns the authorization material published to the
 	// application Gateway: the trust root of the controller's authorization
 	// listener and Envoy's client certificate for it. nil, or an error,
@@ -180,6 +186,9 @@ func (in *ingress) owns(o *unstructured.Unstructured) bool {
 // remove deletes one owned object and confirms it is gone. An object that
 // this controller does not own is never deleted (OSG-SVCX-18).
 func (in *ingress) remove(ctx context.Context, gvr schema.GroupVersionResource, ns, name string) error {
+	if gvr == gvrHTTPRoute {
+		in.proofs.Delete(strings.TrimPrefix(name, "hsapp-") + "." + in.cfg.Domain)
+	}
 	r := in.d.Resource(gvr).Namespace(ns)
 	o, err := r.Get(ctx, name, meta.GetOptions{})
 	if apierrors.IsNotFound(err) {
@@ -252,6 +261,9 @@ func (in *ingress) routesDetached(ctx context.Context, gvr schema.GroupVersionRe
 	state, err := in.confirm.Confirm(ctx, in.cfg)
 	if err != nil {
 		return err
+	}
+	if state.retained {
+		return errors.New("fresh inspection required for withdrawal")
 	}
 	if len(state.Routes) == 0 {
 		return nil
@@ -333,7 +345,8 @@ func (in *ingress) ensureCluster(ctx context.Context) (string, error) {
 	if pub.CA == "" || len(pub.ClientCert) == 0 || len(pub.ClientKey) == 0 {
 		return ReasonAuthorizationUnavailable, nil
 	}
-	if _, err := in.apply(ctx, gvrSecret, buildAuthzCASecret(in.cfg, pub.CA)); err != nil {
+	var controls controlVersions
+	if _, err := controls.apply(ctx, in, gvrSecret, buildAuthzCASecret(in.cfg, pub.CA)); err != nil {
 		return ReasonControlsFailed, err
 	}
 	// The listener requires a client certificate; Envoy presents this one
@@ -342,19 +355,21 @@ func (in *ingress) ensureCluster(ctx context.Context) (string, error) {
 	if err != nil {
 		return ReasonControlsFailed, err
 	}
-	if _, err := in.apply(ctx, gvrSecret, client); err != nil {
+	if _, err := controls.apply(ctx, in, gvrSecret, client); err != nil {
 		return ReasonControlsFailed, err
 	}
-	if _, err := in.apply(ctx, gvrEnvoyFilter, buildClusterEnvoyFilter(in.cfg)); err != nil {
+	if _, err := controls.apply(ctx, in, gvrEnvoyFilter, buildClusterEnvoyFilter(in.cfg)); err != nil {
 		return ReasonControlsFailed, err
 	}
 	if in.confirm == nil {
 		return ReasonClientTLSUnconfirmed, nil
 	}
 	state, err := in.confirm.Confirm(ctx, in.cfg)
-	if err != nil || !state.Client {
+	if err != nil || !state.Client || (state.retained && in.clusterControls != string(controls)) {
 		return ReasonClientTLSUnconfirmed, err
 	}
+	in.retained = state.retained
+	in.clusterControls = string(controls)
 	return "", nil
 }
 
@@ -456,6 +471,9 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 		if err != nil {
 			return res, err
 		}
+		if state.retained {
+			return res, errors.New("fresh inspection required for withdrawal")
+		}
 		for label := range stale {
 			if state.Routes[label+"."+in.cfg.Domain] {
 				return res, errors.New("withdrawn service still active on Envoy")
@@ -495,13 +513,15 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 		return res, errors.Join(errs...)
 	}
 	// Gateway-level controls.
-	if _, err := in.apply(ctx, gvrNetworkPolicy, buildNetworkPolicy(in.cfg, g)); err != nil {
+	var controls controlVersions
+	if _, err := controls.apply(ctx, in, gvrNetworkPolicy, buildNetworkPolicy(in.cfg, g)); err != nil {
 		withholdAll(ReasonNetworkPolicyFailed)
 		return res, errors.Join(append(errs, err)...)
 	}
 	trust, err := in.d.Resource(gvrSecret).Namespace(g.GatewayNamespace).Get(ctx, listener, meta.GetOptions{})
 	var ca []byte
 	if err == nil {
+		controls.record(trust)
 		ca = secretBytes(trust, "ca.crt")
 	}
 	if len(ca) == 0 {
@@ -513,11 +533,11 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 	}
 	// The CA is written before any policy and no policy is written after a
 	// failed CA write (OSG-SVCX-23).
-	if _, err := in.apply(ctx, gvrConfigMap, buildCAConfigMap(g, string(ca))); err != nil {
+	if _, err := controls.apply(ctx, in, gvrConfigMap, buildCAConfigMap(g, string(ca))); err != nil {
 		withholdAll(ReasonTrustMaterialMissing)
 		return res, errors.Join(append(errs, err)...)
 	}
-	proxyPolicy, err := in.apply(ctx, gvrBackendTLS, buildProxyBackendTLSPolicy(g))
+	proxyPolicy, err := controls.apply(ctx, in, gvrBackendTLS, buildProxyBackendTLSPolicy(g))
 	if err != nil {
 		withholdAll(ReasonBackendTLSRejected)
 		return res, errors.Join(append(errs, err)...)
@@ -528,20 +548,23 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 		return res, errors.Join(append(errs, err)...)
 	}
 	// Per-service backends and policies.
+	backends := map[string]controlVersions{}
 	policies := map[string]*unstructured.Unstructured{}
 	for _, s := range services {
+		var backend controlVersions
 		var serr error
 		for _, step := range []struct {
 			gvr schema.GroupVersionResource
 			obj *unstructured.Unstructured
 		}{{gvrService, buildService(g, s)}, {gvrEndpointSlice, buildEndpointSlice(g, s)}, {gvrBackendTLS, buildBackendTLSPolicy(g, s)}} {
-			applied, err := in.apply(ctx, step.gvr, step.obj)
+			applied, err := backend.apply(ctx, in, step.gvr, step.obj)
 			if err != nil {
 				serr = err
 				break
 			}
 			if step.gvr == gvrBackendTLS {
 				policies[s.Host] = applied
+				backends[s.Host] = backend
 			}
 		}
 		if serr != nil {
@@ -552,7 +575,7 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 			errs = append(errs, fmt.Errorf("service %s: %w", hostLabel(s.Host), serr))
 		}
 	}
-	if _, err := in.apply(ctx, gvrEnvoyFilter, buildGatewayEnvoyFilter(in.cfg, g, services)); err != nil {
+	if _, err := controls.apply(ctx, in, gvrEnvoyFilter, buildGatewayEnvoyFilter(in.cfg, g, services)); err != nil {
 		withholdAll(ReasonUpstreamTLSMissing)
 		return res, errors.Join(append(errs, err)...)
 	}
@@ -588,7 +611,22 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 			}
 			continue
 		}
-		route, err := in.apply(ctx, gvrHTTPRoute, buildHTTPRoute(in.cfg, g, s))
+		proof := routeProof{controls: controls, backend: backends[s.Host], generation: s.Generation, ip: s.IP}
+		var route *unstructured.Unstructured
+		if state.retained {
+			// A GET cannot recreate a withdrawn route or attach a new backend.
+			route, err = in.d.Resource(gvrHTTPRoute).Namespace(g.GatewayNamespace).Get(ctx, name, meta.GetOptions{})
+			old, known := in.proofs.Load(s.Host)
+			if err != nil || !known || !proof.matches(old.(routeProof), route) || !state.Routes[s.Host] {
+				res.Withheld[s.Host] = ReasonClientTLSUnconfirmed
+				if e := in.remove(ctx, gvrHTTPRoute, g.GatewayNamespace, name); e != nil {
+					errs = append(errs, e)
+				}
+				continue
+			}
+		} else {
+			route, err = in.apply(ctx, gvrHTTPRoute, buildHTTPRoute(in.cfg, g, s))
+		}
 		if err != nil {
 			res.Withheld[s.Host] = ReasonRouteNotAccepted
 			errs = append(errs, fmt.Errorf("attach route %s: %w", hostLabel(s.Host), err))
@@ -616,6 +654,10 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 				}
 			}
 			continue
+		}
+		if !state.retained {
+			proof.route.record(route)
+			in.proofs.Store(s.Host, proof)
 		}
 		res.Served[s.Host] = true
 	}

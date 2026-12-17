@@ -1,6 +1,9 @@
 package apps
 
 import (
+	"context"
+	"k8s.io/apimachinery/pkg/runtime"
+	kt "k8s.io/client-go/testing"
 	"testing"
 	"time"
 
@@ -110,5 +113,37 @@ func TestFleetAuditRequeuesStaleResourcesAfterMissedEvent(t *testing.T) {
 	}
 	if _, err := k.Resource(gvrService).Namespace(g.GatewayNamespace).Get(t.Context(), serviceObjectName(s.Host), meta.GetOptions{}); err == nil {
 		t.Fatal("stale service survived cleanup")
+	}
+}
+
+// Verifies: OSG-SVCX-28.03
+func TestProbeReleaseFailureRetainsParentAndRetries(t *testing.T) {
+	g := testGateway()
+	c := &controller{clusterChecked: true, exposure: map[string][2]string{}}
+	e := c.events(g.Name)
+	k := newCluster(t)
+	in := &ingress{cfg: testConfig(), d: k, confirm: confirmedFor(g)}
+	for _, role := range []string{EndpointGrantRole, ProbeGrantRole} {
+		if err := in.ensureGrant(t.Context(), g, role); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.observed(in, gvrRoleBinding, &meta.PartialObjectMetadata{ObjectMeta: meta.ObjectMeta{Name: grantName(ProbeGrantRole, in.cfg.SystemNamespace), Namespace: g.Namespace, Labels: map[string]string{labelController: in.cfg.SystemNamespace, labelAppGateway: g.Name}}})
+	if in.cachedGrant(g.Namespace+"/"+ProbeGrantRole, true) {
+		t.Fatal("event left stale grant cache")
+	}
+	fail := true
+	k.PrependReactor("delete", "rolebindings", func(a kt.Action) (bool, runtime.Object, error) {
+		if fail && a.GetNamespace() == g.Namespace {
+			return true, nil, context.DeadlineExceeded
+		}
+		return false, nil, nil
+	})
+	if !c.reconcileRoutes(t.Context(), in, g, time.Now()) || !e.owned.Load() || grantFor(t, k, g.GatewayNamespace, EndpointGrantRole) == nil {
+		t.Fatal("failed cleanup lost parent or retry")
+	}
+	fail = false
+	if c.reconcileRoutes(t.Context(), in, g, time.Now()) || grantFor(t, k, g.Namespace, ProbeGrantRole) != nil || grantFor(t, k, g.GatewayNamespace, EndpointGrantRole) != nil {
+		t.Fatal("retry did not finish cleanup")
 	}
 }
