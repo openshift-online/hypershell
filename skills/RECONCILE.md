@@ -50,6 +50,24 @@ skills/
 
 ## Reconciliation State
 
+### HYPERSHELL-537 -- a converged gateway whose workload is absent re-provisions (implemented, PR #1492)
+
+Scoped reconciliation of the OSG-HLTH-03 amendment in
+`platform/openshell-gateway-health.spec.md` (OSG-HLTH-03.09, with OSG-HLTH-03.02
+and OSG-HLTH-03.05 narrowed to a gateway whose workload exists). Convergence
+lives in the API server's database, so a converged gateway whose cluster
+namespace or workload is gone took the lightweight path forever.
+
+| ID | Status | Evidence |
+|----|--------|----------|
+| OSG-HLTH-03 (absent workload reopens the gate) | Present | `components/control-plane/internal/reconciler/reconciler.go`: `Handle` clears `converged` when `gatewayWorkloadMissing` reports true; the helper returns true only when the `openshell-gateway` Deployment (`gateway.GatewayDeploymentName`) and StatefulSet (`helm.ReleaseName`) Gets both return NotFound |
+| OSG-HLTH-03 (read error is unknown, STD-RCON-08) | Present | `gatewayWorkloadMissing` returns false with no client or on any other error, and logs `Gateway workload presence unknown; not forcing re-provisioning` with the kind and error |
+| OSG-HLTH-03.09 | Present | `reconciler/reconciler_test.go`: `TestConvergedGatewayWithoutWorkloadIsReprovisioned` (Handle-level: a converged Running gateway with current defaults and an empty clientset reaches the apply path; fails without the gate wiring), `TestGatewayWorkloadMissing` (present Deployment, present StatefulSet, workload gone, namespace gone, no client), `TestGatewayWorkloadMissingReadErrorIsUnknown` (Forbidden on either Get returns false) |
+| OSG-HLTH-03.02, 03.05 | Present | the existing gated-path tests (`TestGatewayReconciler_Handle_GatedPhases_*`, `TestWatchGateways_KeycloakRetryPreservesGatedPayload`, `TestConvergedGatewayWithCurrentDefaultsHashIsNotUpgraded`) run with the workload present or no client and still take the lightweight path |
+
+No API, SDK, CLI or web-console change. The behavior was validated live by the
+HYPERSHELL-537 disaster-recovery drill.
+
 ### HYPERSHELL-537 -- gateway bootstrap admin credential rebuilt from the surviving Keycloak client (implemented, PR #1493)
 
 Scoped reconciliation of the GTW-BOOT-01 credential-recovery rule and the
