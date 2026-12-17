@@ -19,7 +19,6 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	transport "google.golang.org/grpc/credentials"
-	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 
@@ -62,10 +61,11 @@ func (c *Client) Publish(ctx context.Context, ip string, replica Workload, p Pub
 type localAuth struct {
 	auth.UnimplementedAuthorizationServer
 	ep.UnimplementedExternalProcessorServer
-	mu      sync.RWMutex
-	events  map[string]*serviceCounters
-	engines map[string]*appsedge.Engine
-	pins    map[[32]byte]string
+	events      map[string]*serviceCounters
+	mu          sync.RWMutex
+	engines     map[string]*appsedge.Engine
+	pins        map[[32]byte]string
+	connections map[*pinnedConn][32]byte
 }
 
 const Hyp0Issuer = "https://keycloak.hyp0.infra.hypershell.app/realms/hypershell"
@@ -101,13 +101,20 @@ func (l *localAuth) publish(s EnvoyScope, p Publication) error {
 	pin := sha256.Sum256(cert.Raw)
 	ns := s.SystemNamespace
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	e := l.engines[ns]
 	if e == nil || (l.pins[pin] != "" && l.pins[pin] != ns) || e.ApplyForPeer(p.Snapshot, pin) != nil {
+		l.mu.Unlock()
 		return errDenied
 	}
+	var retired []net.Conn
 	for old, owner := range l.pins {
-		if owner == ns {
+		if owner == ns && old != pin {
+			for conn, leaf := range l.connections {
+				if leaf == old {
+					retired = append(retired, conn.raw)
+					delete(l.connections, conn)
+				}
+			}
 			delete(l.pins, old)
 		}
 	}
@@ -115,9 +122,21 @@ func (l *localAuth) publish(s EnvoyScope, p Publication) error {
 	if p.events != nil {
 		*p.events = l.events[ns].report(p.Receipt)
 	}
+	l.mu.Unlock()
+	for _, conn := range retired {
+		// The pin is already invalid for new RPCs. Closing the retired
+		// socket prompts a reconnect with the current SDS certificate
+		// without waiting for TLS shutdown on the old connection.
+		_ = conn.Close()
+	}
 	return nil
 }
 func (l *localAuth) authenticated(state tls.ConnectionState) *appsedge.Engine {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return l.authenticatedLocked(state)
+}
+func (l *localAuth) authenticatedLocked(state tls.ConnectionState) *appsedge.Engine {
 	if requireHybrid(state) != nil || len(state.PeerCertificates) == 0 {
 		return nil
 	}
@@ -126,8 +145,6 @@ func (l *localAuth) authenticated(state tls.ConnectionState) *appsedge.Engine {
 	if now.Before(cert.NotBefore) || !now.Before(cert.NotAfter) {
 		return nil
 	}
-	l.mu.RLock()
-	defer l.mu.RUnlock()
 	e := l.engines[l.pins[sha256.Sum256(cert.Raw)]]
 	if e == nil || !e.Valid(now) {
 		return nil
@@ -199,7 +216,7 @@ func runReplica(ctx context.Context, c *credentials, scopes map[string]EnvoyScop
 	if err != nil {
 		return fmt.Errorf("listen for Envoy: %w", err)
 	}
-	server := grpc.NewServer(grpc.Creds(transport.NewTLS(l.listenerTLS(c))), grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 2 * time.Second, PermitWithoutStream: true}))
+	server := l.newServer(c)
 	auth.RegisterAuthorizationServer(server, l)
 	ep.RegisterExternalProcessorServer(server, l)
 	stop := context.AfterFunc(ctx, server.Stop)

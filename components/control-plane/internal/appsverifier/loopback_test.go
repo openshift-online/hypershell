@@ -27,15 +27,16 @@ import (
 	"golang.org/x/net/websocket"
 	"google.golang.org/grpc"
 	transport "google.golang.org/grpc/credentials"
-	"google.golang.org/grpc/keepalive"
+	"google.golang.org/grpc/peer"
 
 	"github.com/openshift-online/hypershell/components/control-plane/internal/appsedge"
 )
 
-func loopbackClient(t *testing.T, ca issuer) (string, []byte) {
+// Replace the ..data symlink as a Kubernetes projected volume does.
+func stageClient(t *testing.T, dir string, serial int64) ([]byte, func()) {
 	t.Helper()
-	c := &credentials{dir: t.TempDir()}
-	leaf := generate(t, &ca, "application-gateway", 4)
+	ca := generate(t, nil, "", serial-1)
+	leaf := generate(t, &ca, "application-gateway", serial)
 	leaf.cert.Subject.CommonName = "hypershell-application-gateway"
 	leaf.cert.RawSubject = nil
 	leaf.cert.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}
@@ -48,10 +49,34 @@ func loopbackClient(t *testing.T, ca issuer) (string, []byte) {
 		t.Fatal(err)
 	}
 	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
-	write(t, c, "tls.crt", cert)
-	write(t, c, "tls.key", pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: key}))
-	write(t, c, "ca.crt", ca.pem)
-	return c.dir, cert
+
+	payload, err := json.Marshal(object{"resources": []any{object{
+		"@type": "type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.Secret",
+		"name":  "hsapp-hyp0-client",
+		"tls_certificate": object{
+			"certificate_chain": object{"inline_bytes": cert},
+			"private_key":       object{"inline_bytes": pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: key})},
+		},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := os.MkdirTemp(dir, "..projection-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(next, "hyp0.json"), payload, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Base(next), filepath.Join(dir, "..tmp")); err != nil {
+		t.Fatal(err)
+	}
+	return cert, func() {
+		t.Helper()
+		if err := os.Rename(filepath.Join(dir, "..tmp"), filepath.Join(dir, "..data")); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func launchLoopback(t *testing.T, bin string, vars object) string {
@@ -82,9 +107,8 @@ func launchLoopback(t *testing.T, bin string, vars object) string {
 		t.Fatal(err)
 	}
 	cmd := exec.CommandContext(t.Context(), bin, "-c", path, "--concurrency", "1", "--disable-hot-restart", "-l", "warning")
-	var logs bytes.Buffer
-	cmd.Stdout = &logs
-	cmd.Stderr = &logs
+	// Keep Envoy diagnostics private: an SDS rejection can include
+	// fragments of the temporary client certificate payload.
 	if err := ln.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -94,9 +118,6 @@ func launchLoopback(t *testing.T, bin string, vars object) string {
 	t.Cleanup(func() {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
-		if t.Failed() {
-			t.Log(logs.String())
-		}
 	})
 	for end := time.Now().Add(3 * time.Second); time.Now().Before(end); {
 		c, err := net.DialTimeout("tcp", addr, 100*time.Millisecond)
@@ -112,7 +133,7 @@ func launchLoopback(t *testing.T, bin string, vars object) string {
 
 // Run with HYPERSHELL_TEST_ENVOY pointing to the Envoy v1.37.4 executable.
 // Everything runs on ephemeral loopback ports, using temporary test roots.
-// Verifies: OSG-SVCX-05.04, OSG-SVCX-13.08, OSG-SVCX-33.03
+// Verifies: OSG-SVCX-05.04, OSG-SVCX-13.08, OSG-SVCX-33.02, OSG-SVCX-33.03
 func TestEnvoyLocalAuthorization(t *testing.T) {
 	bin := os.Getenv("HYPERSHELL_TEST_ENVOY")
 	if bin == "" {
@@ -134,7 +155,13 @@ func TestEnvoyLocalAuthorization(t *testing.T) {
 	verifier := &credentials{dir: t.TempDir(), identity: verifierDNS}
 	issue(t, &ca, controller, 2)
 	issue(t, &ca, verifier, 3)
-	clientDir, cert := loopbackClient(t, ca)
+	clientDir := t.TempDir()
+	write(t, &credentials{dir: clientDir}, "ca.crt", ca.pem)
+	if err := os.Symlink("..data/hyp0.json", filepath.Join(clientDir, "hyp0.json")); err != nil {
+		t.Fatal(err)
+	}
+	cert, install := stageClient(t, clientDir, 4)
+	install()
 
 	// Use the real controller publication transport. Only the Kubernetes
 	// inventory lookup is substituted, with a fixed workload identity.
@@ -147,7 +174,12 @@ func TestEnvoyLocalAuthorization(t *testing.T) {
 		}
 		return Answer{}, nil
 	}
-	controllerRPC := httptest.NewUnstartedServer(serveRPC(verify(scopes, replica, resolve, local.publish)))
+	var calls atomic.Int32
+	handler := serveRPC(verify(scopes, replica, resolve, local.publish))
+	controllerRPC := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		handler.ServeHTTP(w, r)
+	}))
 	controllerRPC.TLS = verifier.server(scopes)
 	controllerRPC.StartTLS()
 	t.Cleanup(controllerRPC.Close)
@@ -156,7 +188,13 @@ func TestEnvoyLocalAuthorization(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	grpcServer := grpc.NewServer(grpc.Creds(transport.NewTLS(local.listenerTLS(verifier))), grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 2 * time.Second, PermitWithoutStream: true}))
+	var observed atomic.Int64
+	record := func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handle grpc.UnaryHandler) (any, error) {
+		info, _ := peer.FromContext(ctx)
+		observed.Store(info.AuthInfo.(transport.TLSInfo).State.PeerCertificates[0].SerialNumber.Int64())
+		return handle(ctx, req)
+	}
+	grpcServer := local.newServer(verifier, grpc.UnaryInterceptor(record))
 	auth.RegisterAuthorizationServer(grpcServer, local)
 	ep.RegisterExternalProcessorServer(grpcServer, local)
 	go func() { _ = grpcServer.Serve(ln) }()
@@ -165,7 +203,9 @@ func TestEnvoyLocalAuthorization(t *testing.T) {
 	target := Target{Gateway: "openshell-0123456789abcdef", Workspace: "team-a", Sandbox: "demo", Service: "web"}
 	host := target.Host(scope.Domain)
 	route := appsedge.Route{Gateway: target.Gateway, Host: host, Workspace: target.Workspace, Sandbox: target.Sandbox, Service: target.Service, IP: "10.2.3.4", Version: "v1", Generation: "g1", PodUID: "uid", SandboxID: "id", Public: true}
+	var publications int32
 	publish := func(active bool) time.Time {
+		publications++
 		t.Helper()
 		now := time.Now()
 		route.Until = now.Add(5 * time.Second)
@@ -177,6 +217,9 @@ func TestEnvoyLocalAuthorization(t *testing.T) {
 		ev, err := exchange[Request, Evidence](t.Context(), controller, controllerRPC.Listener.Addr().String(), verifierDNS, req)
 		if err != nil || !ev.Published {
 			t.Fatalf("policy publication failed: %v", err)
+		}
+		if calls.Load() != publications {
+			t.Fatal("unexpected call to the policy endpoint")
 		}
 		return route.Until
 	}
@@ -230,7 +273,7 @@ func TestEnvoyLocalAuthorization(t *testing.T) {
 		return (&net.Dialer{}).DialContext(ctx, network, addr)
 	}}
 	t.Cleanup(tr.CloseIdleConnections)
-	status := func(want int) {
+	query := func() int {
 		t.Helper()
 		before := requests.Load()
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://"+host+"/", nil)
@@ -242,14 +285,18 @@ func TestEnvoyLocalAuthorization(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { _ = res.Body.Close() }()
-		if res.StatusCode != want {
-			t.Fatalf("HTTP status %d, want %d", res.StatusCode, want)
-		}
-		if want != 204 && requests.Load() != before {
+		if res.StatusCode != 204 && requests.Load() != before {
 			t.Fatal("denied request reached application")
 		}
-		if want == 204 && (len(res.Cookies()) != 1 || res.Cookies()[0].Name != "app") {
+		if res.StatusCode == 204 && (len(res.Cookies()) != 1 || res.Cookies()[0].Name != "app") {
 			t.Fatal("response cookie isolation failed")
+		}
+		return res.StatusCode
+	}
+	status := func(want int) {
+		t.Helper()
+		if got := query(); got != want {
+			t.Fatalf("HTTP status %d, want %d", got, want)
 		}
 	}
 	open := func() *websocket.Conn {
@@ -304,7 +351,37 @@ func TestEnvoyLocalAuthorization(t *testing.T) {
 		}
 	}
 
-	initial := publish(true)
+	publish(true)
+	status(204)
+	if observed.Load() != 4 {
+		t.Fatal("wrong initial Envoy identity")
+	}
+	rotationWS := open()
+	echo(rotationWS)
+	cert, install = stageClient(t, clientDir, 8)
+	publish(true)
+	reset(rotationWS, time.Now().Add(time.Second))
+	// Publication can precede the projected volume update. Until SDS catches
+	// up, no request authenticated with the retired identity can reach the app.
+	if got := query(); got == http.StatusNoContent {
+		t.Fatal("retired identity survived publication")
+	}
+	install()
+	for wait := time.Now().Add(3 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		got := query()
+		if got == 204 {
+			if observed.Load() != 8 {
+				t.Fatal("old identity authorized after rotation")
+			}
+			break
+		}
+		if time.Now().After(wait) {
+			t.Fatalf("rotation failed to recover: status %d, client serial %d", got, observed.Load())
+		}
+	}
+	t.Log("Envoy adopted rotated SDS certificate")
+	publish(true)
+	before := lookups.Load()
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://"+host+"/trail", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -321,15 +398,23 @@ func TestEnvoyLocalAuthorization(t *testing.T) {
 	status(204)
 	ws := open()
 	echo(ws)
-	time.Sleep(3 * time.Second)
-	publish(true)
-	time.Sleep(time.Until(initial.Add(100 * time.Millisecond)))
+	// Span multiple keepalive pings with an idle upgraded stream. Envoy's
+	// ping interval is 4s. The default gRPC enforcement can otherwise treat
+	// three consecutive idle pings as abuse and tear down a healthy stream.
+	for range 7 {
+		time.Sleep(2 * time.Second)
+		if lookups.Load() != before {
+			t.Fatal("request path called the controller")
+		}
+		publish(true)
+		before = lookups.Load()
+	}
 	echo(ws)
 	status(204)
-	if lookups.Load() != 2 {
+	if lookups.Load() != before {
 		t.Fatal("request path called the controller")
 	}
-	t.Log("HTTP and WebSocket remained available beyond the first lease")
+	t.Log("HTTP and WebSocket remained available through lease renewals and keepalive pings")
 	publish(false)
 	reset(ws, time.Now().Add(time.Second))
 	status(404)
@@ -348,6 +433,9 @@ func TestEnvoyLocalAuthorization(t *testing.T) {
 	ws = open()
 	echo(ws)
 	controllerRPC.Close()
+	if calls.Load() != publications {
+		t.Fatal("traffic caused a policy RPC")
+	}
 	status(204)
 	reset(ws, end)
 	time.Sleep(time.Until(end.Add(100 * time.Millisecond)))

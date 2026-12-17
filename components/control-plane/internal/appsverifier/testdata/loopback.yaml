@@ -1,5 +1,6 @@
 # Real Envoy listener exercising the request and stream filters over hybrid TLS.
 # The test supplies only paths to temporary certificates, and ephemeral ports.
+node: {id: gateway, cluster: local}
 static_resources:
   listeners:
   - name: application
@@ -84,7 +85,12 @@ static_resources:
               matcher: {exact: "{{.Host}}"}
   - name: local
     connect_timeout: 1s
-    http2_protocol_options: {}
+    typed_extension_protocol_options:
+      envoy.extensions.upstreams.http.v3.HttpProtocolOptions:
+        "@type": type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions
+        explicit_http_config:
+          http2_protocol_options:
+            connection_keepalive: {interval: 4s, timeout: 3s}
     load_assignment:
       cluster_name: local
       endpoints:
@@ -98,9 +104,13 @@ static_resources:
         sni: "{{.Peer}}"
         common_tls_context:
           tls_params: *tls
-          tls_certificates:
-          - certificate_chain: {filename: "{{.Client}}/tls.crt"}
-            private_key: {filename: "{{.Client}}/tls.key"}
+          tls_certificate_sds_secret_configs:
+          - name: hsapp-hyp0-client
+            sds_config:
+              resource_api_version: V3
+              path_config_source:
+                path: "{{.Client}}/hyp0.json"
+                watched_directory: {path: "{{.Client}}"}
           validation_context:
             trusted_ca: {filename: "{{.Client}}/ca.crt"}
             match_typed_subject_alt_names:
