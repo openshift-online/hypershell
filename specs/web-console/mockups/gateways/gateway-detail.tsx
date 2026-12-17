@@ -2246,6 +2246,10 @@ export function GatewayDetailContent({
                 <Label color="grey">1.8.0</Label>
               </FlexItem>
             </Flex>
+            <Content component="p">
+              Connect to this gateway, manage who can use it, and review its
+              configuration and policies.
+            </Content>
           </FlexItem>
           <FlexItem>
             <ActionList>

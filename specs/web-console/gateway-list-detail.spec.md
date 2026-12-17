@@ -1723,7 +1723,10 @@ SHALL debounce input for 250 milliseconds and cancel obsolete requests
 SHALL poll under WEB-GLIS-24 only while the exposure change or a restart is
 pending, every 15 seconds, paused while the browser tab is in the background.
 The toolbar SHALL offer search, a refresh action and pagination at the top and
-bottom.
+bottom. While the inventory loads or after it fails to load, the table and its
+toolbar are not shown, so the heading row SHALL hold a plain refresh button for
+the service list in their place (WEB-GLIS-07). The load error's **Retry** SHALL
+keep the alert on screen, with Retry in progress, until the read settles.
 
 **Columns.** Each row SHALL show the service name with its protocol, the
 workspace and sandbox, the access policy as a status label (sign-in required or
@@ -1821,6 +1824,17 @@ actions.
 - AND it SHALL mark each sandbox with the `listener_certificate_unverified` reason with a "Services offline" label
 - AND each sandbox whose restart is allowed SHALL offer the review-restart action and dialog of WEB-GLIS-33.06
 - AND neither the warning nor the truncation notice SHALL say that these supervisors lack the service listener
+
+#### Scenario: WEB-GLIS-33.09 -- Refresh while the inventory loads or fails
+
+- GIVEN a user opens the Services tab of a gateway with service exposure enabled
+- WHEN the service list request has not settled
+- THEN the heading row SHALL show a plain refresh button for the service list, in progress
+- WHEN the request fails
+- THEN the heading row SHALL keep the refresh button, enabled, above the inline danger alert with **Retry**
+- AND activating **Retry** SHALL keep the alert on screen, with Retry in progress, until the request settles
+- WHEN the request succeeds
+- THEN the table toolbar SHALL hold the refresh action and the heading row SHALL NOT repeat it
 
 ---
 

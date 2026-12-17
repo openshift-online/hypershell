@@ -739,7 +739,8 @@ function withTabLoadState(
 
 /**
  * The Services tab in the state that `GatewayServices` renders while the
- * service list is loading or after it fails: the heading block stays, and the
+ * service list is loading or after it fails: the heading block stays, with a
+ * plain refresh button in place of the table toolbar refresh, and the
  * inventory card shows the spinner or the danger alert with Retry.
  */
 function ServicesTabPreview({ state }: { state: TabLoadState }) {
@@ -748,6 +749,7 @@ function ServicesTabPreview({ state }: { state: TabLoadState }) {
       change={() => Promise.resolve({ applied: true })}
       copy={() => Promise.resolve()}
       error={state === "error" ? "unavailable" : undefined}
+      isRefreshing={state === "loading"}
       onStateChange={() => undefined}
       refresh={() => undefined}
       state={{

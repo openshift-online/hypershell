@@ -348,7 +348,7 @@ function TabSectionHeading({
   return (
     <Flex
       alignItems={{ default: "alignItemsFlexStart" }}
-      flexWrap={{ default: "nowrap" }}
+      flexWrap={{ default: "wrap" }}
       justifyContent={{ default: "justifyContentSpaceBetween" }}
     >
       <FlexItem>

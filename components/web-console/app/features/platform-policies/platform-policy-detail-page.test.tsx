@@ -470,7 +470,7 @@ describe("PlatformPolicyDetailPage", () => {
     ).toBeTruthy();
   });
 
-  // Verifies: WEB-PADM-12.02
+  // Verifies: WEB-PADM-04.09
   it("renders the load error state with Retry and a back link", async () => {
     const props = renderPage({ isError: true, policy: undefined });
     expect(
@@ -489,7 +489,7 @@ describe("PlatformPolicyDetailPage", () => {
     );
   });
 
-  // Verifies: WEB-PADM-17
+  // Verifies: WEB-PADM-04.09
   it("keeps the load error with Retry disabled while Retry runs", () => {
     renderPage({ isError: true, isRetrying: true, policy: undefined });
     expect(

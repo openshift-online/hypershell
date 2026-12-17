@@ -9575,6 +9575,10 @@
     "defaultMessage": "Refresh",
     "description": "Sandbox services, refresh"
   },
+  "sandboxServices.refreshServices": {
+    "defaultMessage": "Refresh services",
+    "description": "Sandbox services, heading refresh button label"
+  },
   "sandboxServices.require": {
     "defaultMessage": "Require sign-in",
     "description": "Sandbox services, require sign-in action"
@@ -9582,6 +9586,10 @@
   "sandboxServices.retry": {
     "defaultMessage": "Retry",
     "description": "Sandbox services, retry"
+  },
+  "sandboxServices.retrying": {
+    "defaultMessage": "Retrying",
+    "description": "Sandbox services, retry in progress"
   },
   "sandboxServices.risk": {
     "defaultMessage": "Anyone who can reach this address can connect without signing in. HyperShell will stop forwarding user identity headers.",

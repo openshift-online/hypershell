@@ -4,6 +4,7 @@ import {
   type GatewayRecord,
   type ResourceTableState,
   useDebouncedValue,
+  useRetry,
 } from "@openshift-online/hypershell-gateway-management-ui";
 import {
   Alert,
@@ -179,6 +180,18 @@ export default function GatewayServices({ gatewayId }: { gatewayId: string }) {
     query.isError && "statusCode" in query.error
       ? query.error.statusCode
       : undefined;
+  const loadError =
+    statusCode === 403
+      ? "forbidden"
+      : query.isError
+        ? "unavailable"
+        : undefined;
+  // A Retry refetch resets the query to pending; the alert stays on screen,
+  // with Retry in progress, until the request settles (error-recovery).
+  const [retriedError, setRetriedError] = useState<typeof loadError>();
+  const servicesRetry = useRetry(() => query.refetch());
+  const shownError =
+    loadError ?? (servicesRetry.isRetrying ? retriedError : undefined);
   const data = query.isError ? undefined : query.data;
   const state = data?.state;
   const reason = reasonText(intl, data?.reason);
@@ -491,15 +504,15 @@ export default function GatewayServices({ gatewayId }: { gatewayId: string }) {
       total={data?.total}
       state={table}
       onStateChange={setTable}
-      error={
-        statusCode === 403
-          ? "forbidden"
-          : query.isError
-            ? "unavailable"
-            : undefined
-      }
+      error={shownError}
       refresh={() => {
         void query.refetch();
+      }}
+      isRefreshing={query.isFetching}
+      isRetrying={servicesRetry.isRetrying}
+      retry={() => {
+        setRetriedError(loadError);
+        servicesRetry.retry();
       }}
       change={async (row) => {
         try {

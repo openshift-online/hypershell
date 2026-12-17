@@ -259,8 +259,8 @@ not apply.
 These columns were audited for #1355. The cells show the result after the #1355
 pull request, which makes these changes:
 
-- `detail-page`: the gateway detail header states what the user can do on the
-  page. The platform policy edit route tells a missing policy apart from a
+- `detail-page`: the gateway detail header, in production and in the detail
+  mockup, states what the user can do on the page. The platform policy edit route tells a missing policy apart from a
   failed load and links back to the policies list. The gateway detail and
   Provision gateway mockups show breadcrumbs, and the detail mockup has
   Loading, Not found, Denied, and Error stories.
@@ -270,10 +270,12 @@ pull request, which makes these changes:
   alert with Retry. This also fixes the `error-recovery` mismatch of the two
   platform policy tabs, which showed a failed load as plain text.
   `Production/Gateways/Gateway detail` has a loading story and a load-error
-  story for every tab. The Services tab keeps its refresh in the collection
-  toolbar (WEB-GLIS-33). The limits and rules tables of the gateway Policies
-  tab are small, fixed, read-only tables, which `collection-table` now exempts
-  from `ResourceTable`.
+  story for every tab. Once its table loads, the Services tab keeps its
+  refresh in the collection toolbar (WEB-GLIS-33); while the inventory loads
+  or after it fails to load, a plain refresh button in the heading block takes
+  its place, and Retry keeps the alert on screen until the read settles. The
+  limits and rules tables of the gateway Policies tab are small, fixed,
+  read-only tables, which `collection-table` now exempts from `ResourceTable`.
 - `create-flow` and `form-section`: Provision gateway shows an error summary
   that links to each invalid field and moves focus to the first one on submit,
   and the platform policy form moves focus to the first invalid field. A

@@ -1,4 +1,5 @@
 import {
+  ResourceRefreshButton,
   ResourceTable,
   type ResourceTableState,
   type ResourceTableColumn,
@@ -58,6 +59,12 @@ interface Props {
   onStateChange: (state: ResourceTableState) => void;
   error?: "forbidden" | "unavailable";
   refresh: () => void;
+  /** Whether the services query is fetching (the heading refresh spinner). */
+  isRefreshing?: boolean;
+  /** Whether a Retry refetch is in flight; the error alert stays on screen. */
+  isRetrying?: boolean;
+  /** Retries a failed load; defaults to refresh. */
+  retry?: () => void;
   change: (service: Service) => Promise<AccessChange>;
   copy: (url: string) => Promise<void>;
 }
@@ -73,6 +80,9 @@ export function SandboxServices({
   onStateChange,
   error,
   refresh,
+  isRefreshing = false,
+  isRetrying = false,
+  retry = refresh,
   change,
   copy,
 }: Props) {
@@ -371,6 +381,22 @@ export function SandboxServices({
     description: "Sandbox services, title",
     defaultMessage: "Sandbox services",
   });
+  // The table toolbar holds the refresh action (WEB-GLIS-33). While the
+  // inventory loads or failed to load, the table is not shown, so the heading
+  // block holds a plain refresh button instead (WEB-GLIS-07).
+  const tableShown = !error && rows !== undefined;
+  const headingRefresh =
+    showInventory && !tableShown ? (
+      <ResourceRefreshButton
+        ariaLabel={intl.formatMessage({
+          id: "sandboxServices.refreshServices",
+          description: "Sandbox services, heading refresh button label",
+          defaultMessage: "Refresh services",
+        })}
+        isRefreshing={isRefreshing}
+        onRefresh={refresh}
+      />
+    ) : undefined;
   return (
     <Stack hasGutter style={{ height: "auto" }}>
       <StackItem>
@@ -392,7 +418,15 @@ export function SandboxServices({
               })}
             </Content>
           </div>
-          {headingAction}
+          {headingRefresh || headingAction ? (
+            <Flex
+              alignItems={{ default: "alignItemsCenter" }}
+              spaceItems={{ default: "spaceItemsSm" }}
+            >
+              {headingAction}
+              {headingRefresh}
+            </Flex>
+          ) : null}
         </Flex>
       </StackItem>
       <StackItem>
@@ -431,7 +465,18 @@ export function SandboxServices({
                         })
                   }
                 >
-                  <Button variant="link" isInline onClick={refresh}>
+                  <Button
+                    variant="link"
+                    isInline
+                    isDisabled={isRetrying}
+                    isLoading={isRetrying}
+                    spinnerAriaValueText={intl.formatMessage({
+                      id: "sandboxServices.retrying",
+                      description: "Sandbox services, retry in progress",
+                      defaultMessage: "Retrying",
+                    })}
+                    onClick={retry}
+                  >
                     {intl.formatMessage({
                       id: "sandboxServices.retry",
                       description: "Sandbox services, retry",

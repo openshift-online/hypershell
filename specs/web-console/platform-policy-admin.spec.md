@@ -248,6 +248,12 @@ refetches that tab's query, and SHALL keep its heading block and toolbar
 (`patterns/error-recovery.md`). While the refetch is in flight, **Retry** SHALL be
 disabled and show progress; when it fails again, the alert SHALL stay.
 
+The detail view SHALL show the Loading, Not found, and Load error states of the
+policy request that the WEB-PADM-17 table lists, chosen from the typed policy
+failure kind, with the same presentation: Not found has no **Retry**, Load error
+keeps its **Retry** disabled and in progress until the refetch settles, and both
+link back to the platform policies list.
+
 The **Audit findings** tab title SHALL show the findings count: the `total` that the
 findings sub-collection reports for the tab's current gateway and outcome filters.
 The count is a server-computed total (UIS-PERF-02), never a tally of loaded rows. To
@@ -348,6 +354,14 @@ list (WEB-PADM-02) and of the platform service accounts list
 - THEN the console SHALL request one findings page
 - AND the **Audit findings** tab title SHALL show the count 37
 - AND the console SHALL NOT request the gateways sub-collection until the **Gateways** tab is active
+
+#### Scenario: WEB-PADM-04.09 -- A failed policy load offers Retry and a way back
+
+- GIVEN the admin opens the detail view of a policy
+- WHEN the policy request fails with a kind other than `not-found`
+- THEN the view SHALL show the load error state with an enabled **Retry** action and a link back to the platform policies list
+- WHEN the admin activates **Retry**
+- THEN the load error state SHALL stay on screen, with **Retry** disabled and showing progress, until the refetch settles
 
 ---
 
