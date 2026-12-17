@@ -3,10 +3,16 @@ import { useParams, useSearchParams } from "react-router";
 import { readBrowserRuntimeConfig } from "../composition/browser-runtime-config";
 import { PlatformServiceAccountDetailPage } from "../features/platform-service-accounts/platform-service-account-detail-page";
 import { PlatformServiceAccountToastProvider } from "../features/platform-service-accounts/platform-service-account-toasts";
-import { parsePlatformServiceAccountDetailTab } from "../features/platform-service-accounts/platform-service-account-url-state";
+import {
+  parsePlatformServiceAccountDetailTab,
+  parsePlatformServiceAccountGatewaysPaging,
+  writePlatformServiceAccountDetailTab,
+  writePlatformServiceAccountGatewaysPaging,
+} from "../features/platform-service-accounts/platform-service-account-url-state";
 import { RequirePlatformServiceAccountAccess } from "../features/platform-service-accounts/require-platform-service-account-access";
 import { usePlatformServiceAccountAccess } from "../features/platform-service-accounts/use-platform-service-account-access";
 import { createPageMeta } from "../lib/page-meta";
+import { urlStateNavigateOptions } from "../lib/url-state";
 import { gatewayDetailPath, routePaths } from "../../shared/routes";
 
 export const meta = createPageMeta(
@@ -32,16 +38,21 @@ function PlatformServiceAccountRouteContent() {
             : { username: access.username }),
         }}
         gatewayHref={gatewayDetailPath}
+        gatewaysPaging={parsePlatformServiceAccountGatewaysPaging(searchParams)}
+        onGatewaysPagingChange={(next, reason) => {
+          // A page or page-size change adds a history entry; a correction of a
+          // page past the end replaces it (WEB-DATA-05, WEB-PSA-20).
+          setSearchParams(
+            (previous) =>
+              writePlatformServiceAccountGatewaysPaging(previous, next),
+            urlStateNavigateOptions(reason),
+          );
+        }}
         onTabChange={(tab) => {
-          setSearchParams((previous) => {
-            const next = new URLSearchParams(previous);
-            if (tab === "details") {
-              next.delete("tab");
-            } else {
-              next.set("tab", tab);
-            }
-            return next;
-          });
+          setSearchParams(
+            (previous) => writePlatformServiceAccountDetailTab(previous, tab),
+            urlStateNavigateOptions("tab"),
+          );
         }}
         tab={parsePlatformServiceAccountDetailTab(searchParams)}
       />

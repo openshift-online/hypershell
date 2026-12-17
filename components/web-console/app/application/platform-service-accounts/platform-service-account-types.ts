@@ -82,7 +82,8 @@ export function isPlatformServiceAccountCostCenter(value: string): boolean {
 
 /**
  * Bounds a search text to the console maximum (UIS-PERF-02 rule 1). Applied
- * by the URL parser, the inputs, and the API adapter.
+ * by the inputs and the API adapters. The URL parser does not shorten an
+ * over-long value; it falls back to the default (WEB-DATA-05).
  */
 export function boundPlatformServiceAccountSearch(value: string): string {
   return value.slice(0, platformServiceAccountSearchMaxLength);

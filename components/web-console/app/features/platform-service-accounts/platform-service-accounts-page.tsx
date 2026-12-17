@@ -43,6 +43,7 @@ import {
   type PlatformServiceAccountFilterStatus,
   type PlatformServiceAccountListRequest,
 } from "../../application/platform-service-accounts/platform-service-account-types";
+import { urlStateNavigateOptions } from "../../lib/url-state";
 import {
   PlatformServiceAccountDialogs,
   useEnablePlatformServiceAccount,
@@ -175,7 +176,10 @@ export function PlatformServiceAccountsPage({
     listState.page > lastPage;
   useEffect(() => {
     if (isPastLastPage) {
-      onListStateChange({ ...listState, page: lastPage }, { replace: true });
+      onListStateChange(
+        { ...listState, page: lastPage },
+        urlStateNavigateOptions("page-correction"),
+      );
     }
   }, [isPastLastPage, lastPage, listState, onListStateChange]);
   // After clear-all, the unfiltered result can be the empty collection, which
@@ -239,16 +243,20 @@ export function PlatformServiceAccountsPage({
       }
     }, 0);
   };
+  // A filter change, a chip removal, and Clear all replace the current
+  // history entry, so browser Back skips filter edits (WEB-DATA-05).
   const changeFilters = (
     changes: Partial<PlatformServiceAccountListRequest>,
-    replace: boolean,
   ) => {
-    onListStateChange({ ...listState, ...changes, page: 1 }, { replace });
+    onListStateChange(
+      { ...listState, ...changes, page: 1 },
+      urlStateNavigateOptions("filter"),
+    );
   };
   const clearFilters = () => {
     onListStateChange(
       { ...listState, costCenter: "", page: 1, search: "", status: undefined },
-      { replace: false },
+      urlStateNavigateOptions("filter"),
     );
     // The clear control that had focus can unmount with the filters, so move
     // focus to the search input that stays (WEB-PSA-23).
@@ -327,7 +335,7 @@ export function PlatformServiceAccountsPage({
             (field) => field === state.sortColumnId,
           ) ?? listState.sort,
       },
-      { replace: reason === "filter" },
+      urlStateNavigateOptions(reason),
     );
   };
 
@@ -360,7 +368,7 @@ export function PlatformServiceAccountsPage({
                   platformServiceAccountStatusLabel(intl, listState.status),
                 )}
                 onClose={() => {
-                  changeFilters({ status: undefined }, false);
+                  changeFilters({ status: undefined });
                 }}
               >
                 {platformServiceAccountStatusLabel(intl, listState.status)}
@@ -376,7 +384,7 @@ export function PlatformServiceAccountsPage({
               <Label
                 closeBtnAriaLabel={removeFilterLabel(listState.costCenter)}
                 onClose={() => {
-                  changeFilters({ costCenter: "" }, false);
+                  changeFilters({ costCenter: "" });
                 }}
               >
                 {listState.costCenter}
@@ -397,7 +405,7 @@ export function PlatformServiceAccountsPage({
       <FlexItem>
         <StatusFilter
           onChange={(status) => {
-            changeFilters({ status }, false);
+            changeFilters({ status });
           }}
           value={listState.status}
         />
@@ -410,17 +418,11 @@ export function PlatformServiceAccountsPage({
             // A cost center has only letters, digits, `.`, `_`, and `-`
             // (PLAT-PSA), so other characters are dropped as they are typed
             // or pasted, and the value is bounded (UIS-PERF-02 rule 1).
-            changeFilters(
-              {
-                costCenter: value
-                  .replace(
-                    platformServiceAccountCostCenterInvalidCharacters,
-                    "",
-                  )
-                  .slice(0, platformServiceAccountCostCenterMaxLength),
-              },
-              true,
-            );
+            changeFilters({
+              costCenter: value
+                .replace(platformServiceAccountCostCenterInvalidCharacters, "")
+                .slice(0, platformServiceAccountCostCenterMaxLength),
+            });
           }}
           placeholder={intl.formatMessage(messages.costCenterFilterPlaceholder)}
           type="search"

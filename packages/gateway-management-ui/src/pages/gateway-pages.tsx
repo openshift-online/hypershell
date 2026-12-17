@@ -13,6 +13,7 @@ import { FormattedMessage, useIntl } from "react-intl";
 import {
   defaultGatewayListRequest,
   gatewayListPageSizes,
+  gatewayListSearchMaxLength,
   type GatewayListRequest,
   type GatewaySortField,
 } from "../application/gateway-types";
@@ -44,6 +45,7 @@ import { GatewayRowActions } from "../gateways/gateway-row-actions";
 import { GatewayStatus } from "../gateways/gateway-status";
 import {
   ResourceTable,
+  type GatewayCollectionStateChangeReason,
   type ResourceTableColumn,
   type ResourceTableState,
   type ResourceTableStateChangeReason,
@@ -67,7 +69,7 @@ export interface GatewaysPageProps {
   gateways?: readonly GatewayConnection[];
   onCollectionStateChange?: (
     collectionState: GatewayListRequest,
-    reason: ResourceTableStateChangeReason,
+    reason: GatewayCollectionStateChangeReason,
   ) => void;
   onDismissDeletedGateway?: () => void;
   onRefresh?: () => unknown;
@@ -220,7 +222,7 @@ export function GatewaysPage({
     if (pageExceedsResults && onCollectionStateChange) {
       onCollectionStateChange(
         { ...currentCollectionState, page: lastGatewayPage },
-        "page",
+        "page-correction",
       );
     }
   }, [
@@ -321,7 +323,12 @@ export function GatewaysPage({
     selectedIds.has(gateway.id),
   );
   const selectedCount = selectedGateways.length;
+  // Selection controls stay visible whenever the page shows rows. Bulk actions
+  // appear only while a gateway is selected, and Delete stays visible and
+  // disabled while the bulk deletion requests are in flight (WEB-UIEX-08,
+  // patterns/filter-toolbar.md).
   const showBulkControls = visibleItems.length > 0;
+  const showBulkActions = selectedCount > 0 || bulkDelete.isBusy;
   const selectEligiblePage = () => {
     setSelectedIds(new Set(eligibleGateways.map((gateway) => gateway.id)));
   };
@@ -497,7 +504,7 @@ export function GatewaysPage({
             ) : undefined
           }
           bulkActions={
-            showBulkControls ? (
+            showBulkActions ? (
               <>
                 <ToolbarItem>
                   <Button
@@ -618,6 +625,7 @@ export function GatewaysPage({
               : undefined
           }
           rows={visiblePage?.items ?? []}
+          searchMaxLength={gatewayListSearchMaxLength}
           secondaryFilterControls={
             // "Show only my gateways" is a persistent on/off list filter, so it
             // is a PatternFly Switch (an on/off control) rather than a
@@ -672,6 +680,7 @@ export function GatewaysPage({
 
 export {
   GatewayPage,
+  gatewayDetailTabs,
   toGatewayDetailAttention,
   toGatewayDetailTab,
   type GatewayDetailAttention,

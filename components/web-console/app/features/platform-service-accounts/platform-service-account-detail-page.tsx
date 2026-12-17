@@ -49,7 +49,10 @@ import {
   isPlatformServiceAccountGone,
   platformServiceAccountError,
 } from "./platform-service-account-errors";
-import { PlatformServiceAccountGatewaysTab } from "./platform-service-account-gateways-tab";
+import {
+  PlatformServiceAccountGatewaysTab,
+  type PlatformServiceAccountGatewaysPagingChangeReason,
+} from "./platform-service-account-gateways-tab";
 import { PlatformServiceAccountOwnersTab } from "./platform-service-account-owners-tab";
 import { PlatformServiceAccountSourceFile } from "./platform-service-account-source-file";
 import {
@@ -60,6 +63,7 @@ import type { PlatformServiceAccountToastNavigationState } from "./platform-serv
 import {
   parsePlatformServiceAccountDetailTab,
   type PlatformServiceAccountDetailTab,
+  type PlatformServiceAccountGatewaysPaging,
 } from "./platform-service-account-url-state";
 import { platformServiceAccountsMessages as sharedMessages } from "./platform-service-accounts-messages";
 import {
@@ -73,6 +77,17 @@ export interface PlatformServiceAccountDetailPageProps {
   costCenterLookupUrl?: string;
   currentUser: { isPlatformAdmin: boolean; username?: string };
   gatewayHref: (gatewayId: string) => string;
+  /** The Gateways tab page and page size from the URL (WEB-PSA-02). */
+  gatewaysPaging: PlatformServiceAccountGatewaysPaging;
+  /**
+   * Writes the Gateways tab paging to the URL. A page or page-size change adds
+   * a history entry; a past-the-end correction replaces it (WEB-DATA-05).
+   */
+  onGatewaysPagingChange: (
+    next: PlatformServiceAccountGatewaysPaging,
+    reason: PlatformServiceAccountGatewaysPagingChangeReason,
+  ) => void;
+  /** Writes the selected tab to the URL; a tab change adds a history entry. */
   onTabChange: (tab: PlatformServiceAccountDetailTab) => void;
   tab: PlatformServiceAccountDetailTab;
 }
@@ -399,7 +414,9 @@ function LoadedDetailPage({
   costCenterLookupUrl,
   currentUser,
   gatewayHref,
+  gatewaysPaging,
   isGone,
+  onGatewaysPagingChange,
   onTabChange,
   refreshError,
   tab,
@@ -550,6 +567,8 @@ function LoadedDetailPage({
                   <PlatformServiceAccountGatewaysTab
                     account={account}
                     gatewayHref={gatewayHref}
+                    onPagingChange={onGatewaysPagingChange}
+                    paging={gatewaysPaging}
                   />
                 </div>
               </Tab>

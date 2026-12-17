@@ -333,6 +333,17 @@ export const platformPoliciesMessages = defineMessages({
     defaultMessage: "Clear filter",
     description: "Clears the policy name filter.",
   },
+  noMatchesBody: {
+    id: "app.platformPolicies.noMatches.body",
+    defaultMessage: "Change or clear the name filter.",
+    description: "Empty state body when the name filter matches nothing.",
+  },
+  resultsCountContext: {
+    id: "app.platformPolicies.resultsCountContext",
+    defaultMessage: "policies",
+    description:
+      "Screen reader context of the result count of the policy name filter.",
+  },
   dialogEnforceAllTitle: {
     id: "app.platformPolicies.dialog.enforceAllTitle",
     defaultMessage:
@@ -695,8 +706,24 @@ export const platformPoliciesMessages = defineMessages({
   },
   gatewaysNoMatches: {
     id: "app.platformPolicies.detail.gatewaysNoMatches",
-    defaultMessage: "No gateways match these filters.",
-    description: "Text when no policy gateway matches the search or filter.",
+    defaultMessage: "No gateways match these filters",
+    description: "Title when no policy gateway matches the search or filter.",
+  },
+  gatewaysNoMatchesBody: {
+    id: "app.platformPolicies.detail.gatewaysNoMatchesBody",
+    defaultMessage: "Change or clear the search and the condition filter.",
+    description: "Body when no policy gateway matches the search or filter.",
+  },
+  gatewaysEmptyTitle: {
+    id: "app.platformPolicies.detail.gatewaysEmptyTitle",
+    defaultMessage: "No gateways",
+    description: "Empty title when the policy applies to no gateway.",
+  },
+  gatewaysResultsCountContext: {
+    id: "app.platformPolicies.detail.gatewaysResultsCountContext",
+    defaultMessage: "gateways",
+    description:
+      "Screen reader context of the result count of the policy gateway search.",
   },
   gatewaysClearFilters: {
     id: "app.platformPolicies.detail.gatewaysClearFilters",
@@ -753,6 +780,16 @@ export const platformPoliciesMessages = defineMessages({
     id: "app.platformPolicies.detail.findingsEmptyBody",
     defaultMessage: "No operations match these filters.",
     description: "Empty body when no finding matches the filters.",
+  },
+  findingsNoneBody: {
+    id: "app.platformPolicies.detail.findingsNoneBody",
+    defaultMessage: "This policy has no audit findings.",
+    description: "Empty body when the policy has no finding and no filter.",
+  },
+  findingsClearFilters: {
+    id: "app.platformPolicies.detail.findingsClearFilters",
+    defaultMessage: "Clear filters",
+    description: "Clears the findings gateway and outcome filters.",
   },
   findingsLoading: {
     id: "app.platformPolicies.detail.findingsLoading",

@@ -8,16 +8,15 @@ import type { BrowserSession } from "../../adapters/session/session-adapter";
 import { sessionQueryKey } from "../shell/use-session";
 import {
   globalEnforcementImpact,
+  manyPlatformPolicies,
   platformPolicies,
   platformPolicySettings,
 } from "./fixtures/platform-policy-fixtures";
 import { PlatformPoliciesPage } from "./platform-policies-page";
 import { PlatformPolicyDeleteToast } from "./platform-policy-delete-toast";
 import { platformPolicyQueryKeys } from "./platform-policy-query-keys";
-import type {
-  PlatformPolicyDialog,
-  PolicySortDirection,
-} from "./platform-policy-summary";
+import type { PlatformPolicyDialog } from "./platform-policy-summary";
+import type { PlatformPolicyListState } from "./platform-policy-url-state";
 import { RequirePlatformPolicyAdmin } from "./require-platform-policy-admin";
 
 const links = {
@@ -28,6 +27,13 @@ const links = {
     `/admin/platform-policies/${policyId}?tab=gateways`,
   onNavigate: () => undefined,
 };
+
+function previewPolicies(mode: PolicyMode, isEmpty: boolean, isMany: boolean) {
+  if (isEmpty) {
+    return [];
+  }
+  return isMany ? manyPlatformPolicies(45, 5) : platformPolicies(mode);
+}
 
 /** A signed-in user without the platform-policy:admin role. */
 const gatewayUserSession: BrowserSession = {
@@ -63,6 +69,7 @@ function PlatformPoliciesProductionPreview({
   deletedPolicyName,
   initialDialog,
   isEmpty = false,
+  isMany = false,
   load = "loaded",
   mode,
   noAccess = false,
@@ -70,6 +77,8 @@ function PlatformPoliciesProductionPreview({
   deletedPolicyName?: string;
   initialDialog?: PlatformPolicyDialog;
   isEmpty?: boolean;
+  /** Shows 45 policies so the list pages (WEB-PADM-02). */
+  isMany?: boolean;
   /** The state of the policies and settings reads (WEB-PADM-12). */
   load?: "error" | "loaded" | "loading";
   mode: PolicyMode;
@@ -78,9 +87,13 @@ function PlatformPoliciesProductionPreview({
 }) {
   const [dialog, setDialog] = useState(initialDialog);
   const [toastPolicyName, setToastPolicyName] = useState(deletedPolicyName);
-  const [filterText, setFilterText] = useState("");
-  const [sortDirection, setSortDirection] =
-    useState<PolicySortDirection>("asc");
+  const [listState, setListState] = useState<PlatformPolicyListState>({
+    order: "asc",
+    page: 1,
+    query: "",
+    size: 20,
+    sort: "name",
+  });
   const impact = {
     data: globalEnforcementImpact(),
     isError: false,
@@ -91,23 +104,25 @@ function PlatformPoliciesProductionPreview({
       <PlatformPoliciesPage
         dialog={dialog}
         dialogImpact={impact}
-        filterText={filterText}
         globalImpact={impact}
         isError={load === "error"}
         isLoading={load === "loading"}
         isWriting={false}
         links={links}
+        listState={listState}
         onConfirmDialog={() => {
           setDialog(undefined);
         }}
         onDialogChange={setDialog}
         onDismissWriteFailure={() => undefined}
-        onFilterTextChange={setFilterText}
+        onListStateChange={(state) => {
+          setListState(state);
+        }}
         onRetry={() => undefined}
-        onSortDirectionChange={setSortDirection}
-        policies={isEmpty || load !== "loaded" ? [] : platformPolicies(mode)}
+        policies={
+          load === "loaded" ? previewPolicies(mode, isEmpty, isMany) : []
+        }
         settings={load === "loaded" ? platformPolicySettings(mode) : undefined}
-        sortDirection={sortDirection}
       />
       <PlatformPolicyDeleteToast
         onClose={() => {
@@ -134,6 +149,8 @@ export const AuditOnly: Story = { args: { mode: "audit" } };
 export const Enforced: Story = { args: { mode: "enforce" } };
 
 export const Empty: Story = { args: { isEmpty: true, mode: "audit" } };
+
+export const ManyPolicies: Story = { args: { isMany: true, mode: "audit" } };
 
 export const Loading: Story = { args: { load: "loading", mode: "audit" } };
 

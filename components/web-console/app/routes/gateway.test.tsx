@@ -2,6 +2,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type * as GatewayUi from "@openshift-online/hypershell-gateway-management-ui";
 import type {
+  GatewayAccessListRequest,
   GatewayDetailAttention,
   OpenShellGatewayServiceAccountListRequest,
   ServiceAccountLeaveDecision,
@@ -32,6 +33,10 @@ const SA_STATUS_TESTID = "sa-status";
 const PROVISIONING_SESSION_TESTID = "provisioning-session";
 const ATTENTION_TESTID = "attention";
 const DISMISS_ATTENTION = "dismiss attention";
+const SORT_ACCESS_BY_NAME = "sort access by name";
+const APPLY_ACCESS_STATE = "apply access state";
+const ACCESS_STATE_TESTID = "access-state";
+const SA_STATE_TESTID = "sa-state";
 
 // Replace GatewayPage with a controllable stub so the test exercises only the
 // route-level navigation blocker wiring. The stub owns a leave guard exactly as
@@ -42,20 +47,27 @@ vi.mock(
   async (importOriginal) => {
     const actual = await importOriginal<typeof GatewayUi>();
     function StubGatewayPage({
+      accessCollectionState,
       activeTab,
       servicesDenied,
       attention,
       isProvisioningSession,
+      onAccessCollectionStateChange,
       onAttentionDismiss,
       onTabChange,
       onLeaveGuardChange,
       onServiceAccountCollectionStateChange,
       serviceAccountCollectionState,
     }: {
+      accessCollectionState?: GatewayAccessListRequest;
       activeTab?: string;
       servicesDenied?: React.ReactNode;
       attention?: GatewayDetailAttention;
       isProvisioningSession?: boolean;
+      onAccessCollectionStateChange?: (
+        state: GatewayAccessListRequest,
+        reason: string,
+      ) => void;
       onAttentionDismiss?: (attention: GatewayDetailAttention) => void;
       onTabChange?: (tab: string) => void;
       onLeaveGuardChange?: (guard: ServiceAccountLeaveGuard | null) => void;
@@ -119,6 +131,50 @@ vi.mock(
           <span data-testid={SA_STATUS_TESTID}>
             {serviceAccountCollectionState?.status ?? ""}
           </span>
+          <output data-testid={ACCESS_STATE_TESTID}>
+            {JSON.stringify(accessCollectionState ?? null)}
+          </output>
+          <output data-testid={SA_STATE_TESTID}>
+            {JSON.stringify(serviceAccountCollectionState ?? null)}
+          </output>
+          <button
+            onClick={() => {
+              if (accessCollectionState) {
+                onAccessCollectionStateChange?.(
+                  {
+                    ...accessCollectionState,
+                    order: "asc",
+                    page: 1,
+                    sort: "name",
+                  },
+                  "sort",
+                );
+              }
+            }}
+            type="button"
+          >
+            {SORT_ACCESS_BY_NAME}
+          </button>
+          <button
+            onClick={() => {
+              if (accessCollectionState) {
+                onAccessCollectionStateChange?.(
+                  {
+                    ...accessCollectionState,
+                    order: "asc",
+                    page: 2,
+                    role: "admin",
+                    search: "dana",
+                    sort: "name",
+                  },
+                  "page",
+                );
+              }
+            }}
+            type="button"
+          >
+            {APPLY_ACCESS_STATE}
+          </button>
           <button
             onClick={() => {
               onServiceAccountCollectionStateChange?.(
@@ -229,17 +285,27 @@ describe("GatewayRoute navigation blocker", () => {
     });
   });
 
-  it("clears attention context when the user changes tabs", async () => {
+  // Verifies: WEB-GLIS-34, WEB-DATA-05.04
+  it("clears attention context and adds history when the user changes tabs", async () => {
     const user = userEvent.setup();
     const router = renderRoute([
-      "/gateways/gateway-a?attention=gateway-health",
+      "/gateways/gateway-a?attention=gateway-health&sa-page=2",
     ]);
 
     await user.click(screen.getByRole("button", { name: CHANGE_CONNECTION }));
 
     await waitFor(() => {
-      expect(router.state.location.search).toBe("?tab=connection");
+      expect(router.state.location.search).toBe("?sa-page=2&tab=connection");
     });
+    expect(router.state.historyAction).toBe("PUSH");
+
+    await act(async () => {
+      await router.navigate(-1);
+    });
+
+    expect(router.state.location.search).toBe(
+      "?attention=gateway-health&sa-page=2",
+    );
   });
 
   it("passes provision-session navigation state to the gateway page", () => {
@@ -271,6 +337,8 @@ describe("GatewayRoute navigation blocker", () => {
       expect(router.state.location.search).toBe("");
       expect(screen.getByTestId(ATTENTION_TESTID).textContent).toBe("");
     });
+    // Dismissing attention replaces the history entry (WEB-GLIS-34).
+    expect(router.state.historyAction).toBe("REPLACE");
   });
 
   it("blocks an in-app navigation and stays when the user cancels", async () => {
@@ -349,6 +417,202 @@ describe("GatewayRoute service-account status query", () => {
     await user.click(screen.getByRole("button", { name: FILTER_DEGRADED }));
 
     expect(router.state.location.search).toContain("sa-status=degraded");
+    expect(router.state.historyAction).toBe("REPLACE");
     expect(screen.getByTestId(SA_STATUS_TESTID).textContent).toBe("degraded");
+  });
+});
+
+function renderedState(testId: string): unknown {
+  return JSON.parse(screen.getByTestId(testId).textContent) as unknown;
+}
+
+describe("GatewayRoute collection URL state", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("reads the default collection states from a bare URL", () => {
+    renderRoute();
+
+    expect(renderedState(ACCESS_STATE_TESTID)).toEqual({
+      order: "desc",
+      page: 1,
+      search: "",
+      size: 20,
+      sort: "granted_at",
+    });
+    expect(renderedState(SA_STATE_TESTID)).toEqual({
+      order: "desc",
+      page: 1,
+      search: "",
+      size: 20,
+      sort: "created_at",
+    });
+  });
+
+  // Verifies: WEB-DATA-05.01
+  it("requests the access list with no search for a 3000-character access-search", () => {
+    renderRoute([
+      `/gateways/gateway-a?tab=user-access&access-search=${"a".repeat(3000)}`,
+    ]);
+
+    expect(screen.getByText("user-access")).toBeTruthy();
+    expect(renderedState(ACCESS_STATE_TESTID)).toMatchObject({ search: "" });
+  });
+
+  // Verifies: WEB-GLIS-34
+  it("keeps a 128-character access-search and sa-search", () => {
+    const search = "a".repeat(128);
+    renderRoute([
+      `/gateways/gateway-a?access-search=${search}&sa-search=${search}`,
+    ]);
+
+    expect(renderedState(ACCESS_STATE_TESTID)).toMatchObject({ search });
+    expect(renderedState(SA_STATE_TESTID)).toMatchObject({ search });
+  });
+
+  // Verifies: WEB-DATA-05.03
+  it("keeps sa-page and drops access-page when the access table is sorted", async () => {
+    const user = userEvent.setup();
+    const router = renderRoute([
+      "/gateways/gateway-a?tab=user-access&sa-page=2&access-page=3",
+    ]);
+
+    await user.click(screen.getByRole("button", { name: SORT_ACCESS_BY_NAME }));
+
+    const params = new URLSearchParams(router.state.location.search);
+    expect(params.get("sa-page")).toBe("2");
+    expect(params.has("access-page")).toBe(false);
+    expect(params.get("access-sort")).toBe("name");
+    expect(params.get("access-order")).toBe("asc");
+    expect(params.get("tab")).toBe("user-access");
+    // A sort change adds a history entry (WEB-DATA-05).
+    expect(router.state.historyAction).toBe("PUSH");
+    expect(renderedState(SA_STATE_TESTID)).toMatchObject({ page: 2 });
+    expect(renderedState(ACCESS_STATE_TESTID)).toMatchObject({
+      page: 1,
+      sort: "name",
+    });
+  });
+
+  // Verifies: WEB-GLIS-34.01
+  it("writes the User access table state to a shareable URL", async () => {
+    const user = userEvent.setup();
+    const router = renderRoute(["/gateways/gateway-a?tab=user-access"]);
+
+    await user.click(screen.getByRole("button", { name: APPLY_ACCESS_STATE }));
+
+    const params = new URLSearchParams(router.state.location.search);
+    expect(Object.fromEntries(params)).toEqual({
+      "access-order": "asc",
+      "access-page": "2",
+      "access-role": "admin",
+      "access-search": "dana",
+      "access-sort": "name",
+      tab: "user-access",
+    });
+  });
+
+  // Verifies: WEB-GLIS-34.01
+  it("restores the User access table state from a shared URL", () => {
+    renderRoute([
+      "/gateways/gateway-a?tab=user-access&access-role=admin&access-search=dana&access-sort=name&access-order=asc&access-page=2",
+    ]);
+
+    expect(screen.getByText("user-access")).toBeTruthy();
+    expect(renderedState(ACCESS_STATE_TESTID)).toEqual({
+      order: "asc",
+      page: 2,
+      role: "admin",
+      search: "dana",
+      size: 20,
+      sort: "name",
+    });
+  });
+
+  // Verifies: WEB-GLIS-34.02
+  it("falls back to defaults for invalid access and service account values", () => {
+    renderRoute([
+      "/gateways/gateway-a?access-size=7&access-role=viewer&sa-size=500&sa-status=active",
+    ]);
+
+    expect(renderedState(ACCESS_STATE_TESTID)).toEqual({
+      order: "desc",
+      page: 1,
+      search: "",
+      size: 20,
+      sort: "granted_at",
+    });
+    expect(renderedState(SA_STATE_TESTID)).toEqual({
+      order: "desc",
+      page: 1,
+      search: "",
+      size: 20,
+      sort: "created_at",
+    });
+  });
+
+  // Verifies: WEB-GLIS-34
+  it("reads every valid access and service account value", () => {
+    renderRoute([
+      "/gateways/gateway-a?access-type=service_account&access-workspace=team-a&access-size=50&access-sort=username&sa-status=ready&sa-sort=expires_at&sa-order=asc&sa-page=4&sa-size=100",
+    ]);
+
+    expect(renderedState(ACCESS_STATE_TESTID)).toEqual({
+      order: "desc",
+      page: 1,
+      search: "",
+      size: 50,
+      sort: "username",
+      type: "service_account",
+      workspace: "team-a",
+    });
+    expect(renderedState(SA_STATE_TESTID)).toEqual({
+      order: "asc",
+      page: 4,
+      search: "",
+      size: 100,
+      sort: "expires_at",
+      status: "ready",
+    });
+  });
+
+  // Verifies: WEB-GLIS-34
+  it.each([
+    "access-workspace=Team_A",
+    "access-workspace=-team",
+    `access-workspace=${"a".repeat(64)}`,
+    "access-type=group",
+    "access-sort=created_at",
+    "access-order=up",
+    "access-page=0",
+    "access-page=1000000000",
+    "sa-sort=granted_at",
+    "sa-page=-2",
+  ])("falls back to defaults for %s", (query) => {
+    renderRoute([`/gateways/gateway-a?${query}`]);
+
+    expect(renderedState(ACCESS_STATE_TESTID)).toEqual({
+      order: "desc",
+      page: 1,
+      search: "",
+      size: 20,
+      sort: "granted_at",
+    });
+    expect(renderedState(SA_STATE_TESTID)).toEqual({
+      order: "desc",
+      page: 1,
+      search: "",
+      size: 20,
+      sort: "created_at",
+    });
+  });
+
+  // Verifies: WEB-GLIS-34
+  it("falls back to the Details tab for an unknown tab and attention", () => {
+    renderRoute(["/gateways/gateway-a?tab=settings&attention=unknown"]);
+
+    expect(screen.getByText("details")).toBeTruthy();
+    expect(screen.getByTestId(ATTENTION_TESTID).textContent).toBe("");
   });
 });
