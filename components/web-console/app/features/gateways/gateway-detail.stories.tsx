@@ -32,7 +32,7 @@ const gateway: GatewayRecord = {
   clusterId: "cluster-ibm-public",
   clusterType: "IBM Public",
   consoleUrl: "https://payments-gateway.example.com/console",
-  createdAt: "2026-10-29T09:41:00-05:00",
+  createdAt: "2026-10-29T09:41:25-05:00",
   createdBy: "kim-developer",
   externalDns: "https://payments-gateway.example.com",
   gatewayVersion: "1.8.0",

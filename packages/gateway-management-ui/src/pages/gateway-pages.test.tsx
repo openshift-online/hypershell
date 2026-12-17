@@ -162,14 +162,16 @@ function mockServiceAccountCollection() {
 function renderPage(
   Page: () => React.ReactNode,
   currentUser?: { isPlatformAdmin?: boolean; username?: string },
+  intlOptions: { locale?: string; timeZone?: string } = {},
 ) {
+  const { locale = "en", timeZone = "UTC" } = intlOptions;
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
 
   // A fixed time zone keeps date assertions stable on every machine.
   return render(
-    <IntlProvider locale="en" timeZone="UTC">
+    <IntlProvider locale={locale} timeZone={timeZone}>
       <QueryClientProvider client={queryClient}>
         <GatewayUiProvider
           currentUser={currentUser}
@@ -208,6 +210,22 @@ function getConnectionStepToggle(title: string) {
 
 function expandConnectionStep(title: string) {
   fireEvent.click(getConnectionStepToggle(title));
+}
+
+// Some ICU versions put a narrow no-break space before the day period.
+function normalizeSpaces(value: string | null | undefined) {
+  return value?.replace(/\s/gu, " ");
+}
+
+// A small-ICU runtime has no data for most locales and falls back to English.
+function hasLocaleData(locale: string) {
+  return Intl.DateTimeFormat.supportedLocalesOf([locale]).length > 0;
+}
+
+function createdCell(gatewayName: string) {
+  return screen
+    .getByRole("row", { name: new RegExp(gatewayName, "u") })
+    .querySelector("[data-label='Created']");
 }
 
 function descriptionValue(term: string): string | null | undefined {
@@ -1827,41 +1845,102 @@ describe("gateway shell pages", () => {
     ).toBeTruthy();
   });
 
-  // Verifies: WEB-I18N-01
-  it("shows the created date in the shared format and Unknown when invalid", () => {
+  // Verifies: WEB-I18N-01, WEB-GLIS-02.10
+  it("shows the created date and time in the shared format and Unknown when missing or invalid", () => {
     renderPage(() => (
       <GatewaysPage
         gateways={[
           previewGateway,
           {
             ...previewGateway,
+            createdAt: undefined,
+            id: "gw-a",
+            name: "gw-a",
+          },
+          {
+            ...previewGateway,
             createdAt: "not-a-date",
-            id: "gw-bad-date",
-            name: "gw-bad-date",
+            id: "gw-b",
+            name: "gw-b",
           },
         ]}
       />
     ));
 
-    const validCell = screen
-      .getByRole("row", { name: /openshell-gateway-test/u })
-      .querySelector("[data-label='Created']");
+    const validCell = createdCell("openshell-gateway-test");
     expect(validCell?.querySelector("time")?.getAttribute("datetime")).toBe(
       "2026-08-10T14:30:00Z",
     );
-    expect(validCell?.textContent).toBe("Aug 10, 2026");
-    const invalidCell = screen
-      .getByRole("row", { name: /gw-bad-date/u })
-      .querySelector("[data-label='Created']");
-    expect(invalidCell?.textContent).toBe("Unknown");
+    expect(normalizeSpaces(validCell?.textContent)).toBe(
+      "Aug 10, 2026, 2:30:00 PM UTC",
+    );
+    for (const name of ["gw-a", "gw-b"]) {
+      const cell = createdCell(name);
+      expect(cell?.textContent).toBe("Unknown");
+      expect(cell?.querySelector("time")).toBeNull();
+    }
     expect(screen.queryByText("not-a-date")).toBeNull();
+  });
+
+  // Verifies: WEB-GLIS-02.08
+  it("shows Created in the browser's local time to the second with the time zone", () => {
+    renderPage(
+      () => (
+        <GatewaysPage
+          gateways={[
+            {
+              ...previewGateway,
+              createdAt: "2026-12-17T04:35:25Z",
+              id: "gw-a",
+              name: "gw-a",
+            },
+          ]}
+        />
+      ),
+      undefined,
+      { locale: "en-US", timeZone: "America/New_York" },
+    );
+
+    const cell = createdCell("gw-a");
+    expect(normalizeSpaces(cell?.textContent)).toBe(
+      "Dec 16, 2026, 11:35:25 PM EST",
+    );
+    expect(cell?.querySelector("time")?.getAttribute("datetime")).toBe(
+      "2026-12-17T04:35:25Z",
+    );
+  });
+
+  // Verifies: WEB-GLIS-02.09
+  it.skipIf(!hasLocaleData("de-DE"))("formats Created for the locale", () => {
+    renderPage(
+      () => (
+        <GatewaysPage
+          gateways={[
+            {
+              ...previewGateway,
+              createdAt: "2026-12-17T04:35:25Z",
+              id: "gw-a",
+              name: "gw-a",
+            },
+          ]}
+        />
+      ),
+      undefined,
+      { locale: "de-DE", timeZone: "Europe/Berlin" },
+    );
+
+    expect(normalizeSpaces(createdCell("gw-a")?.textContent)).toBe(
+      "17. Dez. 2026, 5:35:25 MEZ",
+    );
   });
 
   it("links the gateway list to provisioning", () => {
     renderPage(() => <GatewaysPage gateways={previewGateways} />);
 
     expect(screen.getByRole("columnheader", { name: "Created" })).toBeTruthy();
-    expect(screen.getByText("Aug 10, 2026")).toBeTruthy();
+    expect(
+      normalizeSpaces(createdCell("openshell-gateway-test")?.textContent),
+    ).toBe("Aug 10, 2026, 2:30:00 PM UTC");
     expect(
       screen
         .getByRole("link", { name: "Provision gateway" })
@@ -2948,6 +3027,36 @@ describe("gateway shell pages", () => {
     const personRow = screen.getByRole("row", { name: /gw-a/u });
     expect(within(personRow).getByText("alice")).toBeTruthy();
     expect(within(personRow).queryByText("Service account")).toBeNull();
+  });
+
+  // Verifies: WEB-GLIS-09.05
+  it("shows Created on the Overview card with the same date, time, and time zone as the list", () => {
+    const createdAt = "2026-12-17T04:35:25Z";
+    renderPage(
+      () => (
+        <GatewayPage
+          gateway={{
+            ...gatewayResponse("gateway-1", "Team gateway"),
+            createdAt,
+          }}
+          gatewayId="gateway-1"
+        />
+      ),
+      undefined,
+      { locale: "en-US", timeZone: "America/New_York" },
+    );
+
+    expect(normalizeSpaces(descriptionValue("Created"))).toBe(
+      "Dec 16, 2026, 11:35:25 PM EST",
+    );
+    const createdTerm = Array.from(document.querySelectorAll("dt")).find(
+      (element) => element.textContent === "Created",
+    );
+    expect(
+      createdTerm?.nextElementSibling
+        ?.querySelector("time")
+        ?.getAttribute("datetime"),
+    ).toBe(createdAt);
   });
 
   // Verifies: WEB-GLIS-09.04
