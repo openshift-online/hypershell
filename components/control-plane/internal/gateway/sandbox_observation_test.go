@@ -108,51 +108,123 @@ func TestFindSandboxForPodByOwnerAndName(t *testing.T) {
 	}
 }
 
+func sandboxPod(name, namespace string) *corev1.Pod {
+	return &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      name,
+			Namespace: namespace,
+			Labels:    map[string]string{sandboxPodLabelKey: "h"},
+		},
+		Status: corev1.PodStatus{Phase: corev1.PodRunning},
+	}
+}
+
+func sandboxCR(name, namespace string) *unstructured.Unstructured {
+	return &unstructured.Unstructured{Object: map[string]interface{}{
+		"metadata": map[string]interface{}{"name": name, "namespace": namespace},
+	}}
+}
+
 func TestBuildAttentionObservationsFiltersNamespaces(t *testing.T) {
 	pods := []*corev1.Pod{
-		{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      "a",
-				Namespace: "openshell-eligible",
-				Labels:    map[string]string{sandboxPodLabelKey: "h"},
-			},
-			Status: corev1.PodStatus{Phase: corev1.PodRunning},
-		},
-		{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      "b",
-				Namespace: "other",
-				Labels:    map[string]string{sandboxPodLabelKey: "h"},
-			},
-			Status: corev1.PodStatus{Phase: corev1.PodRunning},
-		},
+		sandboxPod("a", "openshell-eligible"),
+		sandboxPod("b", "other"),
 	}
-	eligible := map[string]struct{}{"openshell-eligible": {}}
-	got := BuildAttentionObservations(pods, nil, eligible)
-	if len(got) != 1 || got[0].Namespace != "openshell-eligible" {
+	ownership := NewSandboxOwnership([]*corev1.Namespace{
+		ownershipNamespace("openshell-eligible", "hypershell-system"),
+		ownershipNamespace("other", ""),
+	}, "hypershell-system")
+	got := BuildAttentionObservations(pods, nil, ownership)
+	if len(got) != 1 || got[0].Namespace != "openshell-eligible" || got[0].GatewayNamespace != "openshell-eligible" {
 		t.Fatalf("got %#v", got)
+	}
+}
+
+// Verifies: OSG-SBX-08.01, OSG-SBX-08.04, OBS-SBXA-01.03, OBS-SBXA-01.04
+func TestBuildAttentionObservationsAttributesWorkspaceNamespaces(t *testing.T) {
+	const instance = "hypershell-system"
+	ownership := NewSandboxOwnership([]*corev1.Namespace{
+		ownershipNamespace("openshell-e51b8e35dd7241ce", instance),
+		ownershipNamespace("openshell-e51b8e35dd7241ce-default", ""),
+		ownershipNamespace("openshell-48016ed2d57dc5ac", "other-instance"),
+		ownershipNamespace("openshell-48016ed2d57dc5ac-default", ""),
+		ownershipNamespace("openshell-0123456789abcdef-default", ""),
+	}, instance)
+	pods := []*corev1.Pod{
+		sandboxPod("live", "openshell-e51b8e35dd7241ce-default"),
+		sandboxPod("foreign", "openshell-48016ed2d57dc5ac-default"),
+		sandboxPod("orphan", "openshell-0123456789abcdef-default"),
+	}
+
+	got := BuildAttentionObservations(pods, nil, ownership)
+	if len(got) != 2 {
+		t.Fatalf("observations = %#v, want the live and the orphaned workspace sandboxes only", got)
+	}
+	byName := map[string]SandboxObservation{}
+	for _, obs := range got {
+		byName[obs.Name] = obs
+	}
+	if live := byName["live"]; live.GatewayNamespace != "openshell-e51b8e35dd7241ce" || live.OrphanedWorkspace {
+		t.Fatalf("live workspace observation = %#v, want owner openshell-e51b8e35dd7241ce, not orphaned", live)
+	}
+	if orphan := byName["orphan"]; orphan.GatewayNamespace != "openshell-0123456789abcdef" || !orphan.OrphanedWorkspace {
+		t.Fatalf("orphaned workspace observation = %#v, want an orphaned workspace", orphan)
+	}
+	if population := SandboxPopulation(got); len(population) != 1 || population[0].Name != "live" {
+		t.Fatalf("SandboxPopulation() = %#v, want only the live workspace sandbox", population)
 	}
 }
 
 func TestProvisionedSandboxCounts(t *testing.T) {
 	sandboxes := []*unstructured.Unstructured{
-		{Object: map[string]interface{}{
-			"metadata": map[string]interface{}{"name": "a", "namespace": "openshell-a"},
-		}},
-		{Object: map[string]interface{}{
-			"metadata": map[string]interface{}{"name": "b", "namespace": "openshell-a"},
-		}},
-		{Object: map[string]interface{}{
-			"metadata": map[string]interface{}{"name": "c", "namespace": "other"},
-		}},
+		sandboxCR("a", "openshell-a"),
+		sandboxCR("b", "openshell-a"),
+		sandboxCR("c", "other"),
 		nil,
 	}
-	eligible := map[string]struct{}{"openshell-a": {}, "openshell-empty": {}}
+	ownership := NewSandboxOwnership([]*corev1.Namespace{
+		ownershipNamespace("openshell-a", "hypershell-system"),
+		ownershipNamespace("openshell-empty", "hypershell-system"),
+	}, "hypershell-system")
 
-	got := ProvisionedSandboxCounts(sandboxes, eligible)
+	got := ProvisionedSandboxCounts(sandboxes, ownership)
 	want := map[string]int{"openshell-a": 2, "openshell-empty": 0}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("ProvisionedSandboxCounts() = %#v, want %#v", got, want)
+	}
+}
+
+// Verifies: OBS-CPL-13.01, OBS-CPL-13.03, OSG-SBX-08.04
+func TestProvisionedSandboxCountsAttributesWorkspaceNamespaces(t *testing.T) {
+	const instance = "hypershell-system"
+	ownership := NewSandboxOwnership([]*corev1.Namespace{
+		ownershipNamespace("openshell-ef4a6f126afad10a", instance),
+		ownershipNamespace("openshell-e51b8e35dd7241ce", instance),
+		ownershipNamespace("openshell-e51b8e35dd7241ce-default", ""),
+		ownershipNamespace("openshell-e51b8e35dd7241ce-team", ""),
+		ownershipNamespace("openshell-48016ed2d57dc5ac", "other-instance"),
+		ownershipNamespace("openshell-48016ed2d57dc5ac-default", ""),
+		ownershipNamespace("openshell-0123456789abcdef-default", ""),
+	}, instance)
+	sandboxes := []*unstructured.Unstructured{
+		sandboxCR("s1", "openshell-ef4a6f126afad10a"),
+		sandboxCR("s2", "openshell-ef4a6f126afad10a"),
+		sandboxCR("s3", "openshell-ef4a6f126afad10a"),
+		sandboxCR("d1", "openshell-e51b8e35dd7241ce-default"),
+		sandboxCR("d2", "openshell-e51b8e35dd7241ce-default"),
+		sandboxCR("t1", "openshell-e51b8e35dd7241ce-team"),
+		sandboxCR("f1", "openshell-48016ed2d57dc5ac-default"),
+		sandboxCR("o1", "openshell-0123456789abcdef-default"),
+		sandboxCR("o2", "openshell-0123456789abcdef-default"),
+	}
+
+	got := ProvisionedSandboxCounts(sandboxes, ownership)
+	want := map[string]int{
+		"openshell-ef4a6f126afad10a": 3,
+		"openshell-e51b8e35dd7241ce": 3,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ProvisionedSandboxCounts() = %#v, want %#v (no workspace, foreign, or orphaned series)", got, want)
 	}
 }
 

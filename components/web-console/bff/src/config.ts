@@ -287,6 +287,26 @@ const configSchema = z.object({
   CLUSTER_PROMETHEUS_URL: httpOrigin.optional(),
   CLUSTER_PROMETHEUS_TOKEN_FILE: z.string().trim().min(1).optional(),
   CLUSTER_PROMETHEUS_CA_FILE: z.string().trim().min(1).optional(),
+  // Fleet metrics source (OBS-GMD-09): a Prometheus-compatible endpoint that
+  // holds the control-plane and gateway series of every physical cluster, with
+  // an instance label on each series. Unset keeps those series on
+  // PROMETHEUS_URL. The instance label has no schema default so that setting
+  // it without FLEET_PROMETHEUS_URL can be reported.
+  FLEET_PROMETHEUS_URL: httpOrigin.optional(),
+  FLEET_PROMETHEUS_TOKEN_FILE: z.string().trim().min(1).optional(),
+  FLEET_PROMETHEUS_CA_FILE: z.string().trim().min(1).optional(),
+  FLEET_PROMETHEUS_INSTANCE_LABEL: z
+    .string()
+    .trim()
+    .regex(/^[a-zA-Z_][a-zA-Z0-9_]*$/u)
+    .optional(),
+  FLEET_PROMETHEUS_INSTANCE: z
+    .string()
+    .trim()
+    .min(1)
+    .max(63)
+    .regex(/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/u)
+    .optional(),
   // Cost dashboard (WEB-COST-03). The rate card file enables the cost routes;
   // COST_PROMETHEUS_URL names the hub Prometheus that holds the fleet's
   // reserved-capacity recording rules (defaults to PROMETHEUS_URL), and
@@ -395,6 +415,8 @@ export interface ServerConfig {
   clusterPrometheusUrl?: string;
   clusterPrometheusTokenFile?: string;
   clusterPrometheusCaFile?: string;
+  /** Fleet metrics source (OBS-GMD-09). Undefined when FLEET_PROMETHEUS_URL is unset. */
+  fleetPrometheus?: FleetPrometheusConfig;
   /**
    * Optional cost center lookup page (WEB-PSA-10). Browser-visible through
    * the runtime configuration allowlist.
@@ -416,6 +438,19 @@ export interface ServerConfig {
   /** Console build time stamped into the image at build time. */
   webBuildTime: string;
 }
+
+/** Fleet metrics source settings (OBS-GMD-09). */
+export interface FleetPrometheusConfig {
+  url: string;
+  tokenFile?: string;
+  caFile?: string;
+  /** Label that names the HyperShell instance on each fleet series. */
+  instanceLabel: string;
+  /** This instance's value of `instanceLabel`, for example `hyp2`. */
+  instance: string;
+}
+
+export const DEFAULT_FLEET_PROMETHEUS_INSTANCE_LABEL = "hypershell_instance";
 
 /**
  * Configuration handed to the untrusted browser. This is an allowlist: only
@@ -487,6 +522,56 @@ export function shortSha(version: string): string {
   return /^[0-9a-f]{40}$/iu.test(version) ? version.slice(0, 7) : version;
 }
 
+/**
+ * Validates the fleet metrics source settings together (OBS-GMD-09). Every
+ * problem names the setting so a misconfigured deployment fails at startup.
+ */
+function fleetPrometheusConfig(
+  data: z.infer<typeof configSchema>,
+): FleetPrometheusConfig | undefined {
+  const url = data.FLEET_PROMETHEUS_URL;
+  if (!url) {
+    const dependent = (
+      [
+        "FLEET_PROMETHEUS_TOKEN_FILE",
+        "FLEET_PROMETHEUS_CA_FILE",
+        "FLEET_PROMETHEUS_INSTANCE",
+        "FLEET_PROMETHEUS_INSTANCE_LABEL",
+      ] as const
+    ).filter((setting) => data[setting] !== undefined);
+    if (dependent.length > 0) {
+      throw new Error(
+        `Invalid web-console BFF configuration: ${dependent
+          .map((setting) => `${setting} requires FLEET_PROMETHEUS_URL`)
+          .join("; ")}`,
+      );
+    }
+    return undefined;
+  }
+  if (!data.FLEET_PROMETHEUS_INSTANCE) {
+    throw new Error(
+      "Invalid web-console BFF configuration: FLEET_PROMETHEUS_INSTANCE is required when FLEET_PROMETHEUS_URL is set",
+    );
+  }
+  if (
+    (data.FLEET_PROMETHEUS_TOKEN_FILE || data.FLEET_PROMETHEUS_CA_FILE) &&
+    !url.startsWith("https://")
+  ) {
+    throw new Error(
+      "FLEET_PROMETHEUS_URL must be HTTPS when metrics credential files are configured",
+    );
+  }
+  return {
+    url,
+    tokenFile: data.FLEET_PROMETHEUS_TOKEN_FILE,
+    caFile: data.FLEET_PROMETHEUS_CA_FILE,
+    instanceLabel:
+      data.FLEET_PROMETHEUS_INSTANCE_LABEL ??
+      DEFAULT_FLEET_PROMETHEUS_INSTANCE_LABEL,
+    instance: data.FLEET_PROMETHEUS_INSTANCE,
+  };
+}
+
 export function loadConfig(
   environment: NodeJS.ProcessEnv = process.env,
 ): ServerConfig {
@@ -519,6 +604,8 @@ export function loadConfig(
       "COST_PROMETHEUS_URL must be HTTPS when metrics credential files are configured",
     );
   }
+
+  const fleetPrometheus = fleetPrometheusConfig(result.data);
 
   if (result.data.OIDC_ISSUER) {
     const oidcProblems: string[] = [];
@@ -573,6 +660,7 @@ export function loadConfig(
     clusterPrometheusUrl: result.data.CLUSTER_PROMETHEUS_URL,
     clusterPrometheusTokenFile: result.data.CLUSTER_PROMETHEUS_TOKEN_FILE,
     clusterPrometheusCaFile: result.data.CLUSTER_PROMETHEUS_CA_FILE,
+    fleetPrometheus,
     costCenterLookupUrl: result.data.COST_CENTER_LOOKUP_URL,
     costClusters: result.data.COST_CLUSTERS,
     costPrometheusCaFile: result.data.COST_PROMETHEUS_CA_FILE,
