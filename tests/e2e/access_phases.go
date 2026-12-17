@@ -18,6 +18,18 @@ import (
 	"github.com/openshift-online/hypershell/tests/e2e/harness"
 )
 
+// A deleted directory user with a gateway:user grant makes the shared
+// access list report workspace visibility unavailable for every subject.
+// Revoke first, with a fresh deadline if the test timed out.
+func (s *E2ESuite) revokeTemporaryUserAccess(t *testing.T, gatewayID, userID string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if _, err := s.admin.GatewayAccesses().Delete(ctx, gatewayID, userID); err != nil {
+		t.Errorf("revoke temporary gateway access before deleting directory user (HTTP status %d)", apiStatus(err))
+	}
+}
+
 // Verifies: GTW-ACC-04.02, GTW-ACC-05.03, GTW-ACC-08.01
 func (s *E2ESuite) p2_5GatewayAccessManagement(t *testing.T) {
 	if s.driver.Name() != "kind" || envOrDefault("E2E_OIDC_GRANT", "password") != "password" {
@@ -64,6 +76,8 @@ func (s *E2ESuite) p2_5GatewayAccessManagement(t *testing.T) {
 	})
 	s.Require().NoError(err, "owner grants runtime user gateway user access")
 	s.Require().NotEmpty(runtimeGrant.UserID)
+	// Registered after DeleteTestUser so this runs first, even on FailNow.
+	defer s.revokeTemporaryUserAccess(t, gatewayID, runtimeGrant.UserID)
 
 	devAPI := s.apiClientForCreds(t, s.devCreds())
 	devList, err := devAPI.GatewayAccesses().List(ctx, gatewayID, nil)
@@ -308,9 +322,7 @@ func (s *E2ESuite) p2_6GatewayServiceAccounts(t *testing.T) {
 			Role:     sdktypes.GatewayAccessRoleUser,
 		})
 		s.Require().NoError(err, "owner grants the viewer user access")
-		defer func() {
-			_, _ = s.admin.GatewayAccesses().Delete(ctx, s.primary.ID, grant.UserID)
-		}()
+		defer s.revokeTemporaryUserAccess(subt, s.primary.ID, grant.UserID)
 
 		viewerAPI := s.apiClientForCreds(subt, driver.Credentials{Username: viewerUsername, Password: viewerPassword})
 		viewerAccount, err := viewerAPI.OpenShellGatewayServiceAccounts().Create(ctx, s.primary.ID,
