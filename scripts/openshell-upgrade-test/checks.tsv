@@ -1,0 +1,140 @@
+# Required check set of the OpenShell upgrade qualification (CICD-UPQ-14).
+# One line per check, tab separated:
+#   id  scope  class  fixture  phase  evidence  name  expected
+# scope:    upgrade | exposure (the service exposure verdict)
+# class:    mandatory | optional | qualification (mandatory on a qualification
+#           target, optional on a diagnostic target)
+# evidence: an extended regular expression the evidence of a PASS must match
+#           for a mandatory check to count
+# A change to this file changes what qualifies an OpenShell bump; review it
+# against specs/platform/openshell-upgrade-qualification.spec.md.
+before.main-old-version	upgrade	mandatory	main	before	.	main gateway runs the old version	gateway_version equals the old tag
+before.idle-old-version	upgrade	mandatory	idle	before	.	idle gateway runs the old version	gateway_version equals the old tag
+before.main-old-bundle	upgrade	mandatory	main	before	.	main gateway was deployed by the old bundle	deployed_bundle equals the old bundle
+before.idle-old-bundle	upgrade	mandatory	idle	before	.	idle gateway was deployed by the old bundle	deployed_bundle equals the old bundle
+before.credential	upgrade	mandatory	main	before	.	credential reaches the endpoint	the echo endpoint receives the stored credential
+before.placeholder	upgrade	mandatory	main	before	.	sandbox sees only a placeholder	the sandbox environment holds a placeholder, not the secret
+before.marker	upgrade	mandatory	main	before	.	workspace marker written	the marker file is readable
+before.egress-allowed	upgrade	mandatory	main	before	HTTP	sandbox reaches the egress host through its policy	a 2xx or 3xx answer
+before.egress-refused	upgrade	mandatory	main	before	HTTP	sandbox is refused a host no policy allows	curl cannot connect
+pending.condition	upgrade	mandatory	main	pending	.	condition explains the wait	a provisioning condition says the bundle is not available
+pending.bundle-unchanged	upgrade	mandatory	main	pending	.	deployed bundle unchanged	deployed_bundle stays the old bundle
+pending.pod-untouched	upgrade	mandatory	main	pending	.	gateway pod untouched	the gateway pod UID is unchanged
+pending.serves	upgrade	mandatory	main	pending	.	gateway still serves	the CLI status is Connected
+pending.nothing-else	upgrade	mandatory	cluster	pending	.	nothing else changed in the environment	pods, secrets and Helm releases unchanged
+upgrade.main-upgraded	upgrade	mandatory	main	upgrade	.	main gateway upgraded with no further request	deployed_bundle becomes the new bundle
+upgrade.main-new-version	upgrade	mandatory	main	upgrade	.	main gateway reports the new version	gateway_version equals the new tag
+upgrade.outage	upgrade	mandatory	main	upgrade	longest gap	clients were cut off only briefly	longest gap within UPGRADE_TEST_MAX_OUTAGE_SECONDS
+upgrade.idle-stayed	upgrade	mandatory	idle	upgrade	.	idle gateway stayed on the old version	version and pod UID unchanged
+after.user-view	upgrade	mandatory	main	after	.	users see the same sandboxes, providers and data	no difference in the user view
+after.secrets	upgrade	mandatory	main	after	.	secrets were not regenerated	no gateway secret changed
+after.gateway-pod	upgrade	mandatory	main	after	.	gateway pod runs the new image without restarts	new image, zero restarts
+after.database	upgrade	optional	main	after	.	database kept every table and migration	every table and migration from before is present
+after.others-untouched	upgrade	mandatory	cluster	after	.	other gateways were not touched	pods outside the main gateway unchanged
+after.stopped-sandbox	upgrade	mandatory	main	after	.	stopped sandbox starts and keeps its workspace	the marker from before the upgrade is read
+after.new-sandbox-credential	upgrade	mandatory	main	after	.	new sandbox gets the stored credential	the echo endpoint receives the stored credential
+after.egress-allowed-old	upgrade	mandatory	main	after	HTTP	pre-upgrade sandbox reaches the egress host	a 2xx or 3xx answer
+after.egress-refused-old	upgrade	mandatory	main	after	HTTP	pre-upgrade sandbox is refused a host no policy allows	curl cannot connect
+after.egress-allowed-new	upgrade	mandatory	main	after	HTTP	new sandbox reaches the egress host	a 2xx or 3xx answer
+after.egress-refused-new	upgrade	mandatory	main	after	HTTP	new sandbox is refused a host no policy allows	curl cannot connect
+after.old-cli	upgrade	mandatory	main	after	.	old CLI still works against the new gateway	the old CLI lists the sandboxes
+current.idle-upgraded	upgrade	mandatory	idle	current	.	target_bundle=current upgrades the idle gateway	the idle gateway runs the new bundle
+reapply.helm-revision	upgrade	mandatory	main	reapply	.	token forces a new Helm revision	a new Helm revision
+reapply.pod-kept	upgrade	mandatory	main	reapply	.	reapply at the same version keeps the pod	the gateway pod UID is unchanged
+fresh.version	upgrade	mandatory	fresh	fresh	.	new gateway comes up on the new version	Running with the new gateway_version
+fresh.bundle	upgrade	mandatory	fresh	fresh	.	new gateway was deployed by the new bundle	deployed_bundle equals the new bundle
+fresh.image	upgrade	mandatory	fresh	fresh	.	new gateway pod runs the new image	the gateway image has the new tag
+fresh.provider	upgrade	mandatory	fresh	fresh	.	provider with a stored credential can be created	the provider is listed
+fresh.workspace	upgrade	mandatory	fresh	fresh	.	new sandbox runs and keeps a workspace file	the marker is read
+fresh.supervisor	upgrade	mandatory	fresh	fresh	.	new sandbox runs the new supervisor	one supervisor image with the new tag
+fresh.credential	upgrade	mandatory	fresh	fresh	.	new sandbox gets the stored credential	the echo endpoint receives the stored credential
+fresh.placeholder	upgrade	mandatory	fresh	fresh	.	sandbox sees only a placeholder	the sandbox environment holds a placeholder
+fresh.egress-allowed	upgrade	mandatory	fresh	fresh	HTTP	new sandbox reaches the egress host	a 2xx or 3xx answer
+fresh.egress-refused	upgrade	mandatory	fresh	fresh	HTTP	new sandbox is refused a host no policy allows	curl cannot connect
+exposure.active.before.state	exposure	mandatory	active	before	service_exposure_state=	active fixture has exposure enabled	service_discovery_enabled true, routing record disabled, state enabled
+exposure.active.before.routing-off	exposure	mandatory	active	before	enable_gateway_service_routing	active fixture renders gateway routing off	gateway.toml has enable_gateway_service_routing = false
+exposure.active.before.a.expose	exposure	mandatory	active	before	url=https://	service A: the OpenShell CLI returns a URL one label under the application domain	an https URL whose host is one label under the application domain (OSG-SVCX-08)
+exposure.active.before.a.lazy-auth	exposure	mandatory	active	before	proxy=	service A: authentication resources appear with the first service	no OAuth2 Proxy or identity-provider client before the first service; pending until ready; both after it (OSG-SVCX-11)
+exposure.active.before.a.signin-required	exposure	mandatory	active	before	status=30[0-9]	service A: an unauthenticated request is sent to sign-in	a redirect to sign-in; the workload is not reached
+exposure.active.before.a.app-response	exposure	mandatory	active	before	marker=	service A: the application Gateway listener returns the run-unique value	the run-unique value after sign-in
+exposure.active.before.a.backend	exposure	mandatory	active	before	:9443	service A: the route backend is the sandbox's supervisor on port 9443	the backend endpoint is the ready supervisor pod IP on port 9443
+exposure.active.before.a.no-gateway	exposure	mandatory	active	before	gateway-probe=	service A: the request does not traverse the OpenShell gateway	no gateway log line for the host; the gateway HTTP probe lacks the run-unique value
+exposure.active.after.state	exposure	mandatory	active	after	service_exposure_state=	active fixture keeps exposure enabled after the upgrade	service_discovery_enabled true, routing record disabled, state enabled
+exposure.active.after.routing-off	exposure	mandatory	active	after	enable_gateway_service_routing	active fixture still renders gateway routing off	gateway.toml has enable_gateway_service_routing = false
+exposure.active.after.a.app-response	exposure	mandatory	active	after	marker=	service A answers after the upgrade	the run-unique value of service A through the application path
+exposure.active.after.a.backend	exposure	mandatory	active	after	:9443	service A backend is still its supervisor on port 9443	the backend endpoint is the supervisor pod IP on port 9443
+exposure.active.after.a.no-gateway	exposure	mandatory	active	after	gateway-probe=	service A does not traverse the OpenShell gateway	no gateway log line for the host; the gateway HTTP probe lacks the run-unique value
+exposure.active.after.supervisor-stable	exposure	mandatory	active	after	uid=	service A's sandbox keeps its supervisor	pod UID and supervisor image unchanged (CICD-UPQ-06.01, CICD-UPQ-11)
+exposure.active.after.b.expose	exposure	mandatory	active	after	url=https://	service B: the OpenShell CLI returns a URL one label under the application domain	an https URL whose host is one label under the application domain (OSG-SVCX-08)
+exposure.active.after.b.lazy-auth	exposure	mandatory	active	after	proxy=	service B: the existing authentication resources protect it	the gateway's existing OAuth2 Proxy and client, no second set (OSG-SVCX-11)
+exposure.active.after.b.signin-required	exposure	mandatory	active	after	status=30[0-9]	service B: an unauthenticated request is sent to sign-in	a redirect to sign-in; the workload is not reached
+exposure.active.after.b.app-response	exposure	mandatory	active	after	marker=	service B: the application Gateway listener returns the run-unique value	the run-unique value after sign-in
+exposure.active.after.b.backend	exposure	mandatory	active	after	:9443	service B: the route backend is the sandbox's supervisor on port 9443	the backend endpoint is the ready supervisor pod IP on port 9443
+exposure.active.after.b.no-gateway	exposure	mandatory	active	after	gateway-probe=	service B: the request does not traverse the OpenShell gateway	no gateway log line for the host; the gateway HTTP probe lacks the run-unique value
+exposure.fresh.state	exposure	mandatory	fresh-active	fresh	service_exposure_state=	gateway created on the candidate has exposure enabled	service_discovery_enabled true, routing record disabled, state enabled
+exposure.fresh.routing-off	exposure	mandatory	fresh-active	fresh	enable_gateway_service_routing	gateway created on the candidate renders gateway routing off	gateway.toml has enable_gateway_service_routing = false from the first pass
+exposure.fresh.c.expose	exposure	mandatory	fresh-active	fresh	url=https://	service C: the OpenShell CLI returns a URL one label under the application domain	an https URL whose host is one label under the application domain (OSG-SVCX-08)
+exposure.fresh.c.lazy-auth	exposure	mandatory	fresh-active	fresh	proxy=	service C: authentication resources appear with the first service	no OAuth2 Proxy or identity-provider client before the first service; pending until ready; both after it (OSG-SVCX-11)
+exposure.fresh.c.signin-required	exposure	mandatory	fresh-active	fresh	status=30[0-9]	service C: an unauthenticated request is sent to sign-in	a redirect to sign-in; the workload is not reached
+exposure.fresh.c.app-response	exposure	mandatory	fresh-active	fresh	marker=	service C: the application Gateway listener returns the run-unique value	the run-unique value after sign-in
+exposure.fresh.c.backend	exposure	mandatory	fresh-active	fresh	:9443	service C: the route backend is the sandbox's supervisor on port 9443	the backend endpoint is the ready supervisor pod IP on port 9443
+exposure.fresh.c.no-gateway	exposure	mandatory	fresh-active	fresh	gateway-probe=	service C: the request does not traverse the OpenShell gateway	no gateway log line for the host; the gateway HTTP probe lacks the run-unique value
+exposure.tls.upgraded.http1	exposure	mandatory	active	protocols	.	upgraded: HTTP/1.1 request returns the run-unique value	the run-unique value; edge and workload protocol recorded
+exposure.tls.upgraded.http2	exposure	mandatory	active	protocols	.	upgraded: HTTP/2 request returns the run-unique value	the run-unique value; edge and workload protocol recorded
+exposure.tls.upgraded.websocket	exposure	mandatory	active	protocols	.	upgraded: WebSocket echo after sign-in	one message sent and its echo received
+exposure.tls.upgraded.edge-tls	exposure	mandatory	active	protocols	X25519MLKEM768	upgraded: client edge negotiates TLS 1.3 with X25519MLKEM768	TLS 1.3, X25519MLKEM768, the wildcard certificate of the application domain
+exposure.tls.upgraded.upstream-tls	exposure	mandatory	active	protocols	X25519MLKEM768	upgraded: supervisor connection negotiates TLS 1.3 with X25519MLKEM768	TLS 1.3, X25519MLKEM768, and the OSG-SVCX-22 enforcement in the Envoy configuration
+exposure.tls.upgraded.classical-rejected	exposure	mandatory	active	protocols	.	upgraded: a client offering only X25519 is rejected	the handshake fails (OSG-SVCX-22.02)
+exposure.tls.upgraded.tls12-rejected	exposure	mandatory	active	protocols	.	upgraded: a client offering only TLS 1.2 is rejected	the handshake fails (OSG-SVCX-22.02)
+exposure.tls.upgraded.sni-mismatch	exposure	mandatory	active	protocols	.	upgraded: SNI and Host that name different services are rejected	the request is rejected (OSG-SVCX-08.03)
+exposure.tls.upgraded.supervisor-identity	exposure	mandatory	active	protocols	.	upgraded: supervisor certificate verifies only against its own gateway's root	verifies with its own root and hostname, fails with the other root or hostname (OSG-SVCX-23)
+exposure.tls.fresh.http1	exposure	mandatory	fresh-active	protocols	.	fresh: HTTP/1.1 request returns the run-unique value	the run-unique value; edge and workload protocol recorded
+exposure.tls.fresh.http2	exposure	mandatory	fresh-active	protocols	.	fresh: HTTP/2 request returns the run-unique value	the run-unique value; edge and workload protocol recorded
+exposure.tls.fresh.websocket	exposure	mandatory	fresh-active	protocols	.	fresh: WebSocket echo after sign-in	one message sent and its echo received
+exposure.tls.fresh.edge-tls	exposure	mandatory	fresh-active	protocols	X25519MLKEM768	fresh: client edge negotiates TLS 1.3 with X25519MLKEM768	TLS 1.3, X25519MLKEM768, the wildcard certificate of the application domain
+exposure.tls.fresh.upstream-tls	exposure	mandatory	fresh-active	protocols	X25519MLKEM768	fresh: supervisor connection negotiates TLS 1.3 with X25519MLKEM768	TLS 1.3, X25519MLKEM768, and the OSG-SVCX-22 enforcement in the Envoy configuration
+exposure.tls.fresh.classical-rejected	exposure	mandatory	fresh-active	protocols	.	fresh: a client offering only X25519 is rejected	the handshake fails (OSG-SVCX-22.02)
+exposure.tls.fresh.tls12-rejected	exposure	mandatory	fresh-active	protocols	.	fresh: a client offering only TLS 1.2 is rejected	the handshake fails (OSG-SVCX-22.02)
+exposure.tls.fresh.sni-mismatch	exposure	mandatory	fresh-active	protocols	.	fresh: SNI and Host that name different services are rejected	the request is rejected (OSG-SVCX-08.03)
+exposure.tls.fresh.supervisor-identity	exposure	mandatory	fresh-active	protocols	.	fresh: supervisor certificate verifies only against its own gateway's root	verifies with its own root and hostname, fails with the other root or hostname (OSG-SVCX-23)
+exposure.tls.keycloak-hop	exposure	mandatory	active	protocols	X25519MLKEM768	OAuth2 Proxy to Keycloak negotiates TLS 1.3 with X25519MLKEM768	TLS 1.3 with X25519MLKEM768; classical is FAIL
+exposure.tls.broker-hops	exposure	qualification	active	protocols	.	sign-in broker hops negotiate TLS 1.3 and verify the peer	TLS 1.3 and a verified peer; classical X25519 only under the shared broker exception
+exposure.signin.return-to-service	exposure	mandatory	active	signin	.	sign-in returns to the original service URL	the browser lands on the original URL with the run-unique value
+exposure.signin.cookies	exposure	mandatory	active	signin	.	session cookies are host-only, Secure and HttpOnly	__Host- cookies with Secure, HttpOnly, Path=/ and no Domain
+exposure.signin.identity-headers	exposure	mandatory	active	signin	.	the workload receives the verified identity	X-HyperShell-User-ID equals the token subject; name and email from the verified profile
+exposure.signin.spoofed-stripped	exposure	mandatory	active	signin	.	spoofed identity headers and credentials are stripped	no caller X-HyperShell-*, Authorization, Proxy-Authorization, tokens or platform cookies reach the workload
+exposure.signin.rbac-viewer	exposure	mandatory	active	signin	.	a gateway:viewer cannot change exposure	403 and unchanged values
+exposure.signin.rbac-platform-admin	exposure	mandatory	active	signin	.	a user with only platform:admin cannot change exposure	403 and unchanged values
+exposure.signin.rbac-no-binding	exposure	mandatory	active	signin	.	a user with no binding does not see the gateway	404 and unchanged values; 403 is FAIL
+exposure.signin.rbac-gateway-admin	exposure	mandatory	active	signin	.	a gateway:admin can change exposure	the change is stored
+exposure.signin.public-anonymous	exposure	mandatory	active	signin	.	a public service answers anonymous requests	the run-unique value with no sign-in
+exposure.signin.public-no-identity	exposure	mandatory	active	signin	.	a public service injects no identity	no X-HyperShell-* header reaches the workload, also when the caller sends one
+exposure.signin.restore-protection	exposure	mandatory	active	signin	.	restoring sign-in protects the service again	an unauthenticated request is redirected to sign-in
+exposure.supervisor.same-image-restart	exposure	mandatory	restart	supervisor	.	same-image restart is allowed and keeps the image	listed with restart allowed; restart ends ready with the same digest; the service is served
+exposure.supervisor.unverifiable-blocked	exposure	mandatory	restart	supervisor	.	an unverifiable supervisor image stays blocked	restart not allowed with reason unsupported; 409; guidance to create a compatible gateway
+exposure.supervisor.stability	exposure	mandatory	cluster	supervisor	.	no supervisor changed without a requested restart	every pre-upgrade sandbox pod keeps its UID and supervisor digest
+exposure.lifecycle.controller-restart	exposure	mandatory	active	lifecycle	.	services answer again after a short controller restart	same host and access policy, no user action
+exposure.lifecycle.expiry	exposure	mandatory	active	lifecycle	.	service hosts are denied after the lease expires	denied within the lease plus UPGRADE_TEST_LEASE_GRACE_SECONDS, served again after the controller returns
+exposure.lifecycle.withdrawal	exposure	mandatory	active	lifecycle	.	a deleted service stops serving	denied within the bound (OSG-SVCX-11.03)
+exposure.lifecycle.deletion	exposure	mandatory	active	lifecycle	.	a deleted sandbox stops serving	denied within the bound
+exposure.lifecycle.no-stale-grant	exposure	mandatory	active	lifecycle	.	re-exposure does not inherit a public grant	sign-in required (OSG-SVCX-14.02)
+exposure.lifecycle.cross-gateway-session	exposure	mandatory	active	lifecycle	.	a session from one gateway is not valid on another	treated as unauthenticated (OSG-SVCX-12.02)
+exposure.lifecycle.cross-gateway-network	exposure	mandatory	active	lifecycle	.	a pod of one gateway cannot reach another gateway's supervisor or proxy	connection refused or dropped (OSG-SVCX-09.01)
+exposure.lifecycle.distinct-hosts	exposure	mandatory	active	lifecycle	.	the same service name on two gateways has distinct hosts	each host reaches only its own supervisor (OSG-SVCX-08.01)
+exposure.inactive.before.off	exposure	mandatory	inactive	before	.	inactive fixture keeps exposure off on the old stack	setting absent, inventory withheld, no application or authentication resource, no report
+exposure.inactive.after.off	exposure	mandatory	inactive	after	.	inactive fixture keeps exposure off after the upgrade	setting absent, inventory withheld, no resources, routing value unchanged
+exposure.inactive.blank	exposure	mandatory	inactive	inactive	.	a blank cluster allowlist keeps exposure off	no application route or authentication resource (CICD-UPQ-05.01)
+exposure.inactive.nonmatching	exposure	mandatory	inactive	inactive	.	a nonmatching cluster allowlist keeps exposure off	no service report; inventory withheld (CICD-UPQ-05.02)
+exposure.inactive.fresh-no-legacy-url	exposure	mandatory	inactive	inactive	.	a fresh managed gateway on a non-permitted cluster has no legacy URL	enable_gateway_service_routing = false; no legacy_url; no gateway-mediated URL answers
+exposure.optout.before	exposure	mandatory	opt-out	before	.	opt-out holds on the old stack	setting false, state disabled, host denied, no route, public grant revoked, routing off
+exposure.optout.after	exposure	mandatory	opt-out	after	.	opt-out survives the upgrade	setting false, state disabled, host denied, no route, routing off
+exposure.optout.reapply-restart	exposure	mandatory	opt-out	reconcile	.	opt-out survives a forced reapply and a controller restart	setting false, host denied, routing off
+exposure.optout.reenable-signin	exposure	mandatory	opt-out	reconcile	.	re-enabling serves the service only after sign-in	an unauthenticated request is redirected to sign-in
+exposure.optout.grant-not-restored	exposure	mandatory	opt-out	reconcile	.	re-enabling does not restore the public grant	the earlier public grant is not restored (OSG-SVCX-05.03)
+exposure.legacy.l1.before	exposure	mandatory	legacy	legacy	.	legacy fixture L1 keeps gateway routing on the old stack	record legacy, state legacy_routing, routing true, the gateway HTTP probe returns the run-unique value, no application route
+exposure.legacy.l1.after	exposure	mandatory	legacy	after	.	legacy fixture L1 keeps gateway routing after the upgrade	no implicit cutover (CICD-UPQT-01.01)
+exposure.legacy.l1.reapply-restart	exposure	mandatory	legacy	reconcile	.	legacy fixture L1 keeps gateway routing through a reapply and a controller restart	record legacy, routing true
+exposure.legacy.l2.cutover	exposure	mandatory	legacy	legacy	.	explicit cutover of L2 on the old stack	record disabled, routing false, the gateway HTTP probe lacks the value, the active exposure probe passes
+exposure.legacy.l2.after	exposure	mandatory	legacy	reconcile	.	L2 stays cut over through the upgrade, a reapply and a controller restart	routing false; the gateway HTTP probe lacks the value (CICD-UPQT-02.01)
+exposure.legacy.l1.cutover	exposure	mandatory	legacy	reconcile	.	explicit cutover of L1 on the candidate stack	record disabled, routing false, the active exposure probe passes
+exposure.legacy.l1.cutover-reapply-restart	exposure	mandatory	legacy	reconcile	.	L1 stays cut over through a reapply and a controller restart	record disabled; no gateway.toml renders true (CICD-UPQT-02.02)

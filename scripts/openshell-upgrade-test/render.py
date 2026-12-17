@@ -7,7 +7,10 @@ Reads only files `run.sh report` saved in the state directory, so it works
 after cleanup and on a machine that never saw the cluster:
 
   facts.json     versions, bundles, images, environment, run link
-  results.tsv    one check per line: verdict, phase, name, evidence
+  results.tsv    one check per line: verdict, class, id, fixture, phase, name,
+                 expected, observed, evidence
+  verdict.json   the verdict verdict.py wrote (CICD-UPQ-14); without it the
+                 run counts as INCOMPLETE
   probe.log      the client probes during the rollout
   config.diff    `diff` of the main gateway's gateway.toml, before and after
   db.diff        `diff` of its tables and migrations, before and after
@@ -47,10 +50,23 @@ def read(d, name, default=""):
     return p.read_text() if p.exists() else default
 
 
+FIELDS = ("verdict", "class", "id", "fixture", "phase", "name", "expected", "observed", "evidence")
+NO_VERDICT = {"overall": "INCOMPLETE", "upgrade": "INCOMPLETE", "exposure": "INCOMPLETE",
+              "target_kind": "diagnostic", "qualifies": False, "complete": False,
+              "partial_reasons": ["no verdict.json: run `run.sh verdict`"], "incomplete": [], "failed": []}
+
+
 def load(d):
     facts = json.loads(read(d, "facts.json", "{}"))
-    rows = [l.split("\t") for l in read(d, "results.tsv").splitlines() if l.strip()]
-    rows = [(r + ["", "", "", ""])[:4] for r in rows]
+    rows = []
+    for line in read(d, "results.tsv").splitlines():
+        if not line.strip():
+            continue
+        cols = line.split("\t")
+        if len(cols) < len(FIELDS):
+            cols = [cols[0], "unlisted", "", "", cols[1] if len(cols) > 1 else "", line, "", "", ""]
+        rows.append(dict(zip(FIELDS, cols)))
+    verdict = json.loads(read(d, "verdict.json", "null") or "null") or dict(NO_VERDICT)
     probes, offset, prev = [], 0, None
     for line in read(d, "probe.log").splitlines():
         t, _, rest = line.partition("  ")
@@ -64,7 +80,27 @@ def load(d):
         prev = sec
         ver = rest.split("Version: ")[1].strip() if "Version: " in rest else ""
         probes.append((sec, t, "Connected" in rest, ver))
-    return facts, rows, probes
+    return facts, rows, verdict, probes
+
+
+def is_exposure(r):
+    return r["id"].startswith("exposure.")
+
+
+def headline(verdict):
+    """The verdict in one sentence, never stronger than verdict.json."""
+    v, kind = verdict.get("overall", "INCOMPLETE"), verdict.get("target_kind", "diagnostic")
+    if verdict.get("qualifies"):
+        return v, "This run qualifies this bump: both scopes passed on a qualification target in one complete run."
+    if v == "FAIL":
+        why = "A check failed, so this run does not qualify the bump."
+    elif v == "INCOMPLETE":
+        why = "Mandatory evidence is missing or the run was partial, so this run does not qualify the bump."
+    else:
+        why = "Every check passed, but this run does not qualify the bump."
+    if kind != "qualification":
+        why += " The target is diagnostic: only a generic run on approved hyp0 clusters can qualify."
+    return v, why
 
 
 def diff_lines(text):
@@ -78,12 +114,19 @@ def diff_lines(text):
     return out
 
 
-def review_points(facts, rows, config, db, sandboxes):
+def review_points(facts, rows, verdict, config, db, sandboxes):
     """What a reviewer must judge, in plain sentences, most important first."""
     pts = []
     for r in rows:
-        if r[0] == "FAIL":
-            pts.append(("fail", f"**Failed: {r[2]}.** Evidence: `{r[3]}`."))
+        if r["verdict"] == "FAIL":
+            pts.append(("fail", f"**Failed: `{r['id'] or '-'}` {r['name']}.** Observed: `{r['observed']}`."))
+    for reason in verdict.get("partial_reasons") or []:
+        pts.append(("warn", f"**Partial run:** {reason}."))
+    missing = verdict.get("incomplete") or []
+    if missing:
+        pts.append(("warn", f"**{len(missing)} mandatory check{'s' if len(missing) > 1 else ''} without passing "
+                    "evidence**: " + ", ".join(f"`{i['id']}`" for i in missing[:12])
+                    + (f" and {len(missing) - 12} more" if len(missing) > 12 else "") + "."))
     migrations = [t for s, t in db if s == "+" and " cols=" not in t and not t.startswith("#")]
     if migrations:
         pts.append(("warn", "**New database migration"
@@ -114,10 +157,9 @@ def review_points(facts, rows, config, db, sandboxes):
 
 
 def step_summary(key, rows):
-    ev = {r[2]: r[3] for r in rows if r[1] == key}
+    ev = {r["id"]: r["observed"] for r in rows if r["phase"] == key}
     if key == "upgrade":
-        took = next((v for k, v in ev.items() if k.startswith("main gateway upgraded")), "")
-        gap = next((v for k, v in ev.items() if k.startswith("clients were cut off")), "")
+        took, gap = ev.get("upgrade.main-upgraded", ""), ev.get("upgrade.outage", "")
         bits = []
         if took:
             bits.append(f"the waiting gateway upgraded {took}")
@@ -126,31 +168,38 @@ def step_summary(key, rows):
             bits.append(f"clients were cut off for {m.group(1)} s at most")
         return "; ".join(bits)
     if key == "current":
-        v = next(iter(ev.values()), "")
+        v = ev.get("current.idle-upgraded", "")
         return f"the idle gateway upgraded in {v}" if v else ""
     if key == "fresh":
-        v = next((v for k, v in ev.items() if k.startswith("new gateway comes up")), "")
+        v = ev.get("fresh.version", "")
         return f"the new gateway was Running in {v}" if v else ""
     return ""
 
 
-def markdown(facts, rows, config, db, sandboxes):
-    passed = sum(r[0] == "PASS" for r in rows)
-    failed = sum(r[0] == "FAIL" for r in rows)
+def cell(text):
+    return (text or "-").replace("|", "/")
+
+
+def markdown(facts, rows, verdict, config, db, sandboxes):
     old, new = facts.get("old_tag") or "old version", facts.get("new_tag") or "new version"
-    out = [MARKER, f"## OpenShell upgrade test: {old} to {new}", ""]
+    v, why = headline(verdict)
+    out = [MARKER, f"## OpenShell upgrade test: {old} to {new}", "",
+           f"**Verdict: {v}.** {why}", "",
+           f"- Upgrade: {verdict.get('upgrade', 'INCOMPLETE')}",
+           f"- Service exposure: {verdict.get('exposure', 'INCOMPLETE')}",
+           f"- Target: {verdict.get('target_kind', 'diagnostic')}"
+           + (f" ({', '.join(verdict['fixture_clusters'])})" if verdict.get("fixture_clusters") else "")
+           + ("; TLS certificates not verified in: " + ", ".join(map(str, verdict["unverified_tls_phases"]))
+              if verdict.get("unverified_tls_phases") else ""),
+           f"- Complete run: {'yes' if verdict.get('complete') else 'no'}"]
     if not rows:
-        out.append("**No checks ran.** The test stopped before its first check; see the job log.")
-    elif failed:
-        out.append(f"**Failed: {failed} of {len(rows)} checks.** See the points below and the full report.")
-    else:
-        out.append(f"**Passed: {passed} of {len(rows)} checks.** Existing gateways moved to the new version "
-                   "without losing sandboxes, credentials, data or egress"
-                   + (", and a new gateway works on it." if any(r[1] == "fresh" for r in rows) else "."))
+        out += ["", "**No checks ran.** The test stopped before its first check; see the job log."]
     out += ["", "| What | Value |", "|---|---|",
             f"| Environment | {facts.get('environment', '-')} |",
             f"| Old stack | `{old}`, bundle `{facts.get('old_bundle', '-')}` |",
             f"| New stack | `{new}`, bundle `{facts.get('new_bundle', '-')}` |"]
+    if verdict.get("candidate_digests"):
+        out.append("| Candidate digests | " + ", ".join(f"{k} `{d}`" for k, d in sorted(verdict["candidate_digests"].items())) + " |")
     if facts.get("kernel"):
         out.append(f"| Sandbox kernel | `{facts['kernel']}` |")
     if facts.get("report_url"):
@@ -158,16 +207,31 @@ def markdown(facts, rows, config, db, sandboxes):
     if facts.get("run_url"):
         label = "job log" if facts.get("report_url") else "job log and HTML report"
         out.append(f"| Run | [{label}]({facts['run_url']}) |")
+    upgrade_rows = [r for r in rows if not is_exposure(r)]
     out += ["", "### What happened, step by step", "", "| Step | What the test did | Result |", "|---|---|---|"]
     for i, (key, title, what) in enumerate(STEPS, 1):
-        rs = [r for r in rows if r[1] == key]
+        rs = [r for r in upgrade_rows if r["phase"] == key]
         if not rs:
             continue
-        p = sum(r[0] == "PASS" for r in rs)
-        extra = step_summary(key, rows)
+        p = sum(r["verdict"] == "PASS" for r in rs)
+        extra = step_summary(key, upgrade_rows)
         mark = "" if p == len(rs) else " :x:"
         out.append(f"| {i}. {title} | {what}{' Here ' + extra + '.' if extra else ''} | {p} of {len(rs)}{mark} |")
-    pts = review_points(facts, rows, config, db, sandboxes)
+    exp = [r for r in rows if is_exposure(r)]
+    out += ["", f"### Service exposure: {verdict.get('exposure', 'INCOMPLETE')}", ""]
+    if exp:
+        out += ["| Result | Check | Fixture | Phase | Expected | Observed |", "|---|---|---|---|---|---|"]
+        out += [f"| {r['verdict']} | `{r['id']}` | {cell(r['fixture'])} | {cell(r['phase'])} | {cell(r['expected'])} "
+                f"| {cell(r['observed'])} |" for r in exp]
+    else:
+        out.append("No service exposure check ran.")
+    missing = verdict.get("incomplete") or []
+    if missing:
+        out += ["", "<details>", f"<summary>{len(missing)} mandatory checks without passing evidence</summary>", "",
+                "| Check | Fixture | Phase | Why |", "|---|---|---|---|"]
+        out += [f"| `{i['id']}` | {cell(i['fixture'])} | {cell(i['phase'])} | {cell(i['reason'])} |" for i in missing]
+        out += ["", "</details>"]
+    pts = review_points(facts, rows, verdict, config, db, sandboxes)
     if pts:
         out += ["", "### Look at these before you approve", ""]
         out += [f"{i}. {t}" for i, (_, t) in enumerate(pts, 1)]
@@ -177,12 +241,10 @@ def markdown(facts, rows, config, db, sandboxes):
     if db:
         out += ["", "<details>", "<summary>Database diff</summary>", "", "```diff"]
         out += [f"{s} {t}" for s, t in db] + ["```", "", "</details>"]
-    out += ["", "<details>", f"<summary>All {len(rows)} checks</summary>", "",
-            "| Step | Result | Check | Evidence |", "|---|---|---|---|"]
-    order = {k: i for i, (k, _, _) in enumerate(STEPS, 1)}
+    out += ["", "<details>", f"<summary>All {len(rows)} recorded checks</summary>", "",
+            "| Phase | Result | Check | Observed |", "|---|---|---|---|"]
     for r in rows:
-        ev = r[3].replace("|", "/")
-        out.append(f"| {order.get(r[1], r[1])} | {r[0]} | {r[2]} | {ev} |")
+        out.append(f"| {cell(r['phase'])} | {r['verdict']} | `{r['id'] or '-'}` {cell(r['name'])} | {cell(r['observed'])} |")
     out += ["", "</details>", "",
             "**Not covered:** the web console is not swapped; a gateway pinned to an old image cannot be "
             "created through the API.", "",
@@ -279,33 +341,41 @@ def probe_svg(probes, new_tag):
     return "".join(svg)
 
 
-def page(facts, rows, probes, config, db, sandboxes):
+def page(facts, rows, verdict, probes, config, db, sandboxes):
     esc = html.escape
-    passed = sum(r[0] == "PASS" for r in rows)
-    failed = sum(r[0] == "FAIL" for r in rows)
     old, new = facts.get("old_tag") or "old version", facts.get("new_tag") or "new version"
+    v, vsub = headline(verdict)
+    vcls = "pass" if v == "PASS" else "fail"
+    vtext = (f"{v}: upgrade {verdict.get('upgrade', 'INCOMPLETE')}, "
+             f"Service exposure {verdict.get('exposure', 'INCOMPLETE')}, {verdict.get('target_kind', 'diagnostic')} target")
     if not rows:
-        vcls, vtext, vsub = "fail", "No checks ran", "The test stopped before its first check; see the job log."
-    elif failed:
-        vcls, vtext, vsub = "fail", f"Failed: {failed} of {len(rows)} checks", "Start with the points under Review."
-    else:
-        vcls, vtext = "pass", f"Passed: {passed} of {len(rows)} checks"
-        vsub = "Existing gateways upgraded in place. Sandboxes, credentials, data and egress survived." + (" A new gateway works on the new version." if any(r[1] == "fresh" for r in rows) else "")
+        vsub = "No checks ran. The test stopped before its first check; see the job log. " + vsub
     cards, sections = [], []
-    for i, (key, title, what) in enumerate(STEPS, 1):
-        rs = [r for r in rows if r[1] == key]
+    order = list(STEPS) + [("exposure", "Service exposure", "Active, inactive, opt-out and legacy fixtures through "
+                           "the application path, recorded per fixture and phase: legacy, before, after, fresh, "
+                           "protocols, signin, lifecycle, reconcile, inactive and supervisor.")]
+    for i, (key, title, what) in enumerate(order, 1):
+        rs = [r for r in rows if (is_exposure(r) if key == "exposure" else (not is_exposure(r) and r["phase"] == key))]
         if not rs:
             continue
-        p = sum(r[0] == "PASS" for r in rs)
+        p = sum(r["verdict"] == "PASS" for r in rs)
         state = "pass" if p == len(rs) else "fail"
         cards.append(f'<li class="{state}"><span class="n">{i}</span><b>{esc(title)}</b><span class="c">{p}/{len(rs)}</span></li>')
-        trs = "".join(f'<tr><td><span class="b {r[0].lower()}">{esc(r[0])}</span></td><td>{esc(r[2])}</td>'
-                      f"<td><code>{esc(r[3])}</code></td></tr>" for r in rs)
+        trs = "".join(f'<tr><td><span class="b {esc(r["verdict"].lower())}">{esc(r["verdict"])}</span></td>'
+                      f'<td><code>{esc(r["id"])}</code> {esc(r["name"])}</td><td>{esc(r["fixture"])}</td><td>{esc(r["phase"])}</td>'
+                      f'<td>{esc(r["expected"])}</td><td><code>{esc(r["observed"])}</code></td></tr>' for r in rs)
         sections.append(f'<details{" open" if state == "fail" else ""}><summary><span class="n">{i}</span> {esc(title)} '
                         f'<span class="c">{p} of {len(rs)}</span></summary><p>{esc(what)}</p>'
-                        f"<table><thead><tr><th>Result</th><th>Check</th><th>Evidence</th></tr></thead>"
+                        f"<table><thead><tr><th>Result</th><th>Check</th><th>Fixture</th><th>Phase</th><th>Expected</th>"
+                        f"<th>Observed</th></tr></thead><tbody>{trs}</tbody></table></details>")
+    missing = verdict.get("incomplete") or []
+    if missing:
+        trs = "".join(f"<tr><td><code>{esc(i['id'])}</code></td><td>{esc(i['fixture'])}</td><td>{esc(i['phase'])}</td>"
+                      f"<td>{esc(i['reason'])}</td></tr>" for i in missing)
+        sections.append(f'<details><summary>Mandatory checks without passing evidence <span class="c">{len(missing)}</span>'
+                        f"</summary><table><thead><tr><th>Check</th><th>Fixture</th><th>Phase</th><th>Why</th></tr></thead>"
                         f"<tbody>{trs}</tbody></table></details>")
-    pts = review_points(facts, rows, config, db, sandboxes)
+    pts = review_points(facts, rows, verdict, config, db, sandboxes)
     pts_html = ("<ul class=\"pts\">" + "".join(f'<li class="{k}">{md_inline(t)}</li>' for k, t in pts) + "</ul>"
                 if pts else "<p class=\"sub\">Nothing to review beyond the checks.</p>")
     diff_html = lambda lines: ('<div class="diff">' + "".join(
@@ -321,7 +391,7 @@ def page(facts, rows, probes, config, db, sandboxes):
 <h1>OpenShell upgrade test</h1>
 <p class="sub">Can gateways that already exist move from {esc(old)} to {esc(new)} without losing anything?</p>
 <div class="verdict {vcls}"><span class="big">{esc(vtext)}</span><span>{esc(vsub)}</span></div>
-<div class="facts">{fact("Environment", facts.get("environment", "-"))}{fact("Sandbox kernel", facts["kernel"]) if facts.get("kernel") else ""}{fact("Old stack", f"{old} · {facts.get('old_bundle', '-')}", "old")}{fact("New stack", f"{new} · {facts.get('new_bundle', '-')}", "new")}</div>
+<div class="facts">{fact("Environment", facts.get("environment", "-"))}{fact("Target", verdict.get("target_kind", "diagnostic"))}{fact("Sandbox kernel", facts["kernel"]) if facts.get("kernel") else ""}{fact("Old stack", f"{old} · {facts.get('old_bundle', '-')}", "old")}{fact("New stack", f"{new} · {facts.get('new_bundle', '-')}", "new")}</div>
 <h2>The steps</h2><ol class="steps">{"".join(cards)}</ol>
 <h2>Review before you approve</h2>{pts_html}
 <h2>What a client saw during the rollout</h2>
@@ -345,12 +415,12 @@ Generated by <code>scripts/openshell-upgrade-test/render.py</code>{f' for <a hre
 
 def main():
     d = Path(sys.argv[1])
-    facts, rows, probes = load(d)
+    facts, rows, verdict, probes = load(d)
     config = diff_lines(read(d, "config.diff"))
     db = diff_lines(read(d, "db.diff"))
     sandboxes = [tuple((l.split(None, 1) + [""])[:2]) for l in read(d, "sandboxes.txt").splitlines() if l.strip()]
-    (d / "comment.md").write_text(markdown(facts, rows, config, db, sandboxes))
-    (d / "report.html").write_text(page(facts, rows, probes, config, db, sandboxes))
+    (d / "comment.md").write_text(markdown(facts, rows, verdict, config, db, sandboxes))
+    (d / "report.html").write_text(page(facts, rows, verdict, probes, config, db, sandboxes))
 
 
 if __name__ == "__main__":

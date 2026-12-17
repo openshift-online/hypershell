@@ -1276,6 +1276,17 @@ jobs:
             exit 1
           fi
 
+      - name: Limit the upgrade run to the PR environment's clusters
+        if: needs.plan-images.outputs.openshell_upgrade == 'true'
+        run: |
+          names=$(bash -c 'source scripts/openshell-upgrade-test/lib.sh && api GET "/managed_clusters?size=500"' \
+            | jq -r '.items[]?.name' | paste -sd, -)
+          if test -z "${names}"; then
+            echo "::error::The PR environment registered no ManagedCluster."
+            exit 1
+          fi
+          echo "UPGRADE_TEST_ALLOWED_CLUSTERS=${names}" >> "${GITHUB_ENV}"
+
       - name: Preflight OpenShell upgrade
         if: needs.plan-images.outputs.openshell_upgrade == 'true'
         run: scripts/openshell-upgrade-test/run.sh doctor
@@ -1306,6 +1317,8 @@ jobs:
             upgrade-test/report.html
             upgrade-test/report.md
             upgrade-test/comment.md
+            upgrade-test/verdict.json
+            upgrade-test/run-meta.json
             upgrade-test/results.tsv
             upgrade-test/probe.log
           retention-days: 7
@@ -1328,7 +1341,9 @@ jobs:
   # environment back to main's images, creates gateways and sandboxes there,
   # upgrades them to this PR's images, and restores the PR's Deployments at the
   # end. Humans have no rights in PR namespaces, so this job is how the skill
-  # reaches them.
+  # reaches them. A PR environment is a diagnostic target: the job's verdict
+  # (`run.sh verdict`, CICD-UPQ-16) decides it, but a pass never qualifies a
+  # bump; only a run on an approved hyp0 cluster does (CICD-UPQ-04).
   upgrade-openshift:
     name: OpenShell upgrade (opt-in)
     needs: [plan-images, deploy, e2e-openshift]
@@ -1383,20 +1398,34 @@ jobs:
       - name: Check that the environment is up
         run: bash scripts/ci/pr-env-is-up.sh
 
+      # The run may touch only the ManagedClusters this PR environment
+      # registered (CICD-UPQ-04.06); doctor refuses any other.
+      - name: Limit the run to the PR environment's clusters
+        run: |
+          names=$(bash -c 'source scripts/openshell-upgrade-test/lib.sh && api GET "/managed_clusters?size=500"' \
+            | jq -r '.items[]?.name' | paste -sd, -)
+          if test -z "${names}"; then
+            echo "::error::The PR environment registered no ManagedCluster."
+            exit 1
+          fi
+          echo "UPGRADE_TEST_ALLOWED_CLUSTERS=${names}" >> "${GITHUB_ENV}"
+
       - name: Preflight
         run: scripts/openshell-upgrade-test/run.sh doctor
 
       - name: Prepare both stacks
         run: scripts/openshell-upgrade-test/run.sh build --new-ref HEAD --base-ref "${UPGRADE_TEST_BASE_REF}"
 
+      # `all` exits with the verdict's status; the last step decides the job
+      # after the reports are published, whatever this step returned.
       - name: Run the upgrade test
-        run: scripts/openshell-upgrade-test/run.sh all
+        run: scripts/openshell-upgrade-test/run.sh all || echo "run.sh all exited $?; the verdict step decides the job"
 
       # `all` renders the reports on success; render again so a run that
       # stopped early still gets a comment saying how far it came.
       - name: Render the reports
         if: always()
-        run: scripts/openshell-upgrade-test/run.sh report > /dev/null || true
+        run: scripts/openshell-upgrade-test/run.sh report > /dev/null || echo "verdict status $?; decided below"
 
       - name: Publish the report in the job summary
         if: always()
@@ -1425,10 +1454,19 @@ jobs:
             upgrade-test/report.html
             upgrade-test/report.md
             upgrade-test/comment.md
+            upgrade-test/verdict.json
+            upgrade-test/run-meta.json
             upgrade-test/results.tsv
             upgrade-test/probe.log
           retention-days: 7
           if-no-files-found: ignore
+
+      # The job's result is the verdict (CICD-UPQ-16): FAIL and INCOMPLETE
+      # fail the job even when every earlier step succeeded. A PASS here is
+      # diagnostic and does not qualify the bump.
+      - name: Decide the job with the verdict
+        if: always()
+        run: scripts/openshell-upgrade-test/run.sh verdict
 
       - name: Restore the environment
         if: always()
