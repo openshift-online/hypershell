@@ -2,7 +2,7 @@
 # Resolve a commit-tagged Konflux image whose build inputs match the base tree.
 # Pipeline-only commits may not publish a tag; never cross a source change.
 main_image() {
-  local wt=$1 name=$2 sha ref
+  local wt=$1 name=$2 sha ref tree grep_status
   shift 2
   local -a inputs
   case "${name}" in
@@ -20,7 +20,24 @@ main_image() {
   esac
   while IFS= read -r sha; do
     [[ -n "${sha}" ]] || continue
-    if ! git -C "${wt}" diff --quiet "${sha}" HEAD -- "${inputs[@]}"; then
+    local -a compare_inputs=("${inputs[@]}")
+    if [[ "${name}" == hypershell-control-plane-main ]]; then
+      # Go excludes test files from production builds. Ignore plugin test
+      # changes only when neither tree embeds files in that directory: an
+      # embed directive could otherwise make a test file a runtime input.
+      local safe_to_ignore_tests=true
+      for tree in "${sha}" HEAD; do
+        grep_status=0
+        git -C "${wt}" grep -q -e '^[[:space:]]*//go:embed[[:space:]]' "${tree}" -- components/api-server/plugins || grep_status=$?
+        if [[ "${grep_status}" != 1 ]]; then
+          safe_to_ignore_tests=false
+        fi
+      done
+      if [[ "${safe_to_ignore_tests}" == true ]]; then
+        compare_inputs+=(':(exclude,glob)components/api-server/plugins/**/*_test.go')
+      fi
+    fi
+    if ! git -C "${wt}" diff --quiet "${sha}" HEAD -- "${compare_inputs[@]}"; then
       echo "no published ${name} image matches the base build inputs (stopped at ${sha})" >&2
       return 1
     fi
