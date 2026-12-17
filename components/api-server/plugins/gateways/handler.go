@@ -567,15 +567,17 @@ func (h gatewayHandler) List(w http.ResponseWriter, r *http.Request) {
 			}
 
 			// One serviceCountScope (the caller's permitted gateways, the
-			// service exposure clusters and the request time) serves both the
-			// exposed_service_count order, before pagination, and the counts on
-			// the page, so the page is in the order of the counts it shows and a
-			// count the caller cannot receive sorts as unknown (OSG-SVCX-16,
-			// SEC-RBAC-40). The order and the counts are two statements: an
-			// inventory report committed between them can change a count on
-			// the page.
+			// service exposure clusters and the request time) defines the
+			// counts, so a count the caller cannot receive sorts as unknown
+			// (SEC-RBAC-40). Ordered by exposed_service_count, the list
+			// statement orders the full filtered collection before pagination
+			// and also returns the count of each gateway on the page, so the
+			// page is in the order of the counts it shows (OSG-SVCX-16).
 			bindings := h.callerBindings(ctx)
 			countScope := h.newServiceCountScope(manageableGatewayIDs(bindings))
+			pageCounts := &pageServiceCounts{}
+			countScope.ordered = ordersByServiceCount(listArgs.OrderBy)
+			countScope.page = pageCounts
 			var gateways []Gateway
 			paging, err := h.generic.List(withServiceCountScope(ctx, countScope), "id", listArgs, &gateways)
 			if err != nil {
@@ -608,7 +610,10 @@ func (h gatewayHandler) List(w http.ResponseWriter, r *http.Request) {
 					slog.WarnContext(ctx, "gateway creator lookup failed", "gateway_count", len(gatewayIDs), "error", lookupErr)
 				}
 			}
-			counts := h.inventory.serviceCounts(ctx, gateways, countScope)
+			counts := pageCounts.counts
+			if !pageCounts.read {
+				counts = h.inventory.serviceCounts(ctx, gateways, countScope)
+			}
 			for _, gateway := range gateways {
 				converted := PresentGateway(&gateway, creators[gateway.ID], h.callerCanDelete(bindings, gateway.ID), h.callerCanEdit(bindings, gateway.ID), h.canManageServices(bindings, gateway.ID))
 				if count, ok := counts[gateway.ID]; ok {

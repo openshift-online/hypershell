@@ -16,12 +16,14 @@ import (
 // column: the list DAO maps it to the gateway_service_counts join.
 const exposedServiceCountField = "exposed_service_count"
 
+// listedServiceCountColumn is the result column that carries each listed
+// gateway's exposed_service_count when the list is ordered by it.
+const listedServiceCountColumn = "listed_exposed_service_count"
+
 // serviceCountScope is one evaluation of exposed_service_count for one
 // request: the gateways whose count the caller may receive (SEC-RBAC-40), the
 // clusters with service exposure, and the request time that freshness and
-// expiry are measured against. The list order and the counts on the returned
-// page use the same scope, so each page is in the order of the counts it
-// shows (OSG-SVCX-16).
+// expiry are measured against.
 type serviceCountScope struct {
 	// all is true when the caller may receive every gateway's count (RBAC is
 	// not enforced). Otherwise only gatewayIDs are counted.
@@ -29,6 +31,32 @@ type serviceCountScope struct {
 	gatewayIDs []string
 	clusterIDs []string
 	now        time.Time
+	// ordered is true when the list is ordered by exposed_service_count. The
+	// list statement then selects each gateway's count from the join that
+	// orders it, and stores the page counts in page, so the order and the
+	// counts on the page come from one evaluation (OSG-SVCX-16).
+	ordered bool
+	page    *pageServiceCounts
+}
+
+// pageServiceCounts receives the counts of one list page from the statement
+// that ordered the page by exposed_service_count. A gateway without a count
+// for the caller has no entry.
+type pageServiceCounts struct {
+	read   bool
+	counts map[string]int32
+}
+
+// ordersByServiceCount reports whether a list orderBy has an
+// exposed_service_count term.
+func ordersByServiceCount(orderBy []string) bool {
+	for _, term := range orderBy {
+		field, _, _ := strings.Cut(strings.TrimSpace(term), " ")
+		if strings.TrimPrefix(field, "gateways.") == exposedServiceCountField {
+			return true
+		}
+	}
+	return false
 }
 
 type serviceCountScopeKey struct{}

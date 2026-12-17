@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -117,6 +116,19 @@ func (f *serviceCountFixture) report(name string, inv inventory) {
 		f.ids[name], !inv.disconnected, seen, string(encoded)).Error).To(Succeed())
 }
 
+// inIDOrder returns ids in the gateway ID order of the database. The list
+// tiebreak compares IDs with the database collation, which can differ from
+// byte order for mixed-case IDs (for example en_US), so the expected order
+// comes from the database too.
+func (f *serviceCountFixture) inIDOrder(ids []string) []string {
+	f.t.Helper()
+	var ordered []string
+	g := environments.Environment().Database.SessionFactory.New(context.Background())
+	Expect(g.Raw(`SELECT id FROM gateways WHERE id IN ? ORDER BY id`, ids).Scan(&ordered).Error).To(Succeed())
+	Expect(ordered).To(HaveLen(len(ids)))
+	return ordered
+}
+
 // list requests the gateway list with the query parameters in params.
 func (f *serviceCountFixture) list(params url.Values) (*httptest.ResponseRecorder, openapi.GatewayList) {
 	f.t.Helper()
@@ -177,6 +189,30 @@ func TestGatewayListOrdersByExposedServiceCount(t *testing.T) {
 	Expect(counts).To(Equal([]string{"10", "2", "0", "-"}))
 }
 
+// Ordered by exposed_service_count, the counts on the page come from the
+// statement that orders the page, not from a second read, so a page is always
+// in the order of the counts it shows.
+//
+// Verifies: OSG-SVCX-16
+func TestGatewayListReadsSortedCountsFromTheOrderStatement(t *testing.T) {
+	RegisterTestingT(t)
+	f := newServiceCountFixture(t, nil)
+	f.gateway("big", inventory{managed: true, state: "enabled", live: 12})
+	f.gateway("small", inventory{managed: true, state: "enabled", live: 3})
+	f.gateway("unknown", inventory{managed: true, state: "enabled", noReport: true})
+
+	// Without an inventory store only the list statement can supply counts.
+	f.handler.inventory = inventoryStore{}
+	names, counts, _ := f.ordered("exposed_service_count desc", nil)
+	Expect(names).To(Equal([]string{"big", "small", "unknown"}))
+	Expect(counts).To(Equal([]string{"12", "3", "-"}))
+
+	// Another order reads the page counts separately.
+	names, counts, _ = f.ordered("name asc", nil)
+	Expect(names).To(Equal([]string{"big", "small", "unknown"}))
+	Expect(counts).To(Equal([]string{"-", "-", "-"}))
+}
+
 // Every reason for an omitted count sorts as unknown, after every count, in
 // gateway ID order; a later term orders equal counts before the ID tiebreak.
 //
@@ -193,7 +229,7 @@ func TestGatewayListOrdersOmittedCountsLast(t *testing.T) {
 		f.gateway("enabling", inventory{managed: true, state: "enabling", live: 4}),
 		f.gateway("disconnected", inventory{managed: true, state: "enabled", live: 4, disconnected: true}),
 	}
-	slices.Sort(omitted)
+	omitted = f.inIDOrder(omitted)
 	byID := map[string]string{}
 	for name, id := range f.ids {
 		byID[id] = name
@@ -232,7 +268,7 @@ func TestGatewayListExposedServiceCountTiesAcrossPages(t *testing.T) {
 	for i := 0; i < 25; i++ {
 		ids = append(ids, f.gateway(fmt.Sprintf("tie-%02d", i), inventory{managed: true, state: "enabled", live: 3}))
 	}
-	slices.Sort(ids)
+	ids = f.inIDOrder(ids)
 	for _, direction := range []string{"desc", "asc"} {
 		got := []string{}
 		for _, pageNumber := range []string{"1", "2"} {
@@ -273,7 +309,7 @@ func TestGatewayListSortDisclosesNoHiddenCount(t *testing.T) {
 		f.gateway("gw-b", inventory{managed: true, state: "enabled", live: 0}),
 	}
 	f.handler.bindingLookup = append(bindings, rbac.BindingSummary{Scope: "gateway", RoleName: "gateway:owner", GatewayID: &ownedID})
-	slices.Sort(hidden)
+	hidden = f.inIDOrder(hidden)
 	want := []string{"gw-own"}
 	for _, id := range hidden {
 		for name, candidate := range f.ids {
