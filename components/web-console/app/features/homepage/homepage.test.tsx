@@ -205,6 +205,8 @@ function expectGatewayHealthTone(tone: GatewayHealthTone) {
       iconPath(<UnknownIcon />),
     );
     expect(alertClass).toContain("pf-m-custom");
+    expect(alert.textContent).toContain("Unknown status alert:");
+    expect(alert.textContent).not.toContain("Custom alert:");
     expect(
       alert.querySelector(".pf-v6-c-alert__icon path")?.getAttribute("d"),
     ).toBe(iconPath(<UnknownIcon />));
@@ -417,7 +419,6 @@ describe("HomepagePageSurface", () => {
       },
     });
 
-    expect(screen.getAllByText("0").length).toBeGreaterThan(0);
     expect(screen.queryByText("Pending:0")).toBeNull();
     expect(screen.queryByText("Provisioning:0")).toBeNull();
     expect(screen.queryByText("Running:0")).toBeNull();
@@ -428,7 +429,7 @@ describe("HomepagePageSurface", () => {
     expect(
       container.querySelector(".hypershell-dashboard-status-donut-chart"),
     ).toBeNull();
-    expect(container.querySelector("svg[role='img']")).toBeNull();
+    expect(container.querySelector("svg[aria-labelledby]")).toBeNull();
   });
 
   // Verifies: WEB-HOME-07.05

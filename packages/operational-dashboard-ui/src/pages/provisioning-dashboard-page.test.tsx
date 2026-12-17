@@ -472,7 +472,9 @@ describe("ProvisioningDashboardPage", () => {
       name: "Refresh all data now",
     });
     expect(refreshButtons).toHaveLength(1);
-    fireEvent.click(refreshButtons[0]);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Refresh all data now" }),
+    );
     expect(onRefresh).toHaveBeenCalledTimes(1);
   });
 

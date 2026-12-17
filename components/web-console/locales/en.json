@@ -4563,6 +4563,10 @@
     "defaultMessage": "Gateway status is unavailable",
     "description": "Alert title when gateway health cannot be loaded."
   },
+  "app.homepage.gatewayHealth.unknownAlertLabel": {
+    "defaultMessage": "Unknown status alert:",
+    "description": "Screen reader prefix of the Gateway health alert when the health is unknown."
+  },
   "app.homepage.learn.cli": {
     "defaultMessage": "OpenShell CLI",
     "description": "External link to the OpenShell CLI installation instructions."

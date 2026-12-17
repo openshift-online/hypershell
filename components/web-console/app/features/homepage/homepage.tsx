@@ -428,6 +428,11 @@ function GatewayHealthCard({
               isInline
               title={statusTitle}
               variant={tone === "unknown" ? "custom" : tone}
+              variantLabel={
+                tone === "unknown"
+                  ? intl.formatMessage(messages.homepageUnknownStatusAlertLabel)
+                  : undefined
+              }
             />
           )}
         </StackItem>

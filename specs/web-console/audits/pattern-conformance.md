@@ -101,8 +101,6 @@ shared status icons and chart status colors) and the
 `packages/operational-dashboard-ui` `state-coverage` cell (the Platform
 inventory dashboard error and partial-load alerts).
 
-
-
 [^icon-mockups]: **Exception.** The delivery-pipeline mockup shows a static
     in-progress icon for a running stage instead of a Spinner. Evidence:
     `specs/web-console/mockups/dashboards/delivery-pipeline/delivery-pipeline-surface.tsx`,
@@ -210,7 +208,6 @@ The cells above show the result after those fixes.
     `error-recovery` (danger inline alert for API errors). Exception recorded
     in [`homepage.spec.md` WEB-HOME-10](../homepage.spec.md).
 
-
 [^es-policies]: **Mismatch.** An empty policy gateways list on the policy
     detail page renders plain text with no EmptyState. Evidence:
     `components/web-console/app/features/platform-policies/platform-policy-detail-page.tsx:425`.
@@ -253,14 +250,13 @@ The cells above show the result after those fixes.
     `Production/Dashboards/Cost`. Rule: `empty-state` (EmptyState with a title
     and the reason). Fix: #1441.
 
-
 [^mu-odui]: **Mismatch.** Some summary counts show `0` when the metric is
     missing, instead of the metric-unavailable treatment. Evidence:
     `ProvisioningSnapshotCard` and `getResourceSummaryCounts` (`?? 0`
     fallbacks) in `packages/operational-dashboard-ui/src/`. Rule:
     `metric-unavailable` (never show a missing value as zero). Fix: #1441.
     The #1357 pull request fixed `AttentionRequiredCard`, which now shows the
-    metric-unavailable state (WEB-OPS-30.05).
+    metric-unavailable state (WEB-OPS-30.03).
 
 [^er-mockups]: **Mismatch.** Two mockups other than the canonical gateway list
     still say to refresh the page and offer no Retry. Evidence:

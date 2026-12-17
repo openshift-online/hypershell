@@ -114,7 +114,7 @@ const partialLoadDashboard = createDashboardOperations({
   },
 });
 
-// WEB-OPS-30.05: the gateway-metrics source failed, so Attention required
+// WEB-OPS-30.03: the gateway-metrics source failed, so Attention required
 // shows the metric-unavailable state with the gray unknown header icon.
 const attentionUnavailableDashboard = createDashboardOperations({
   controlPlane: {
@@ -250,6 +250,9 @@ export const AttentionUnavailable: Story = {
 
     await canvas.findByText("Some dashboard metrics are unavailable");
     await expect(canvas.getAllByText("Attention required")[0]).toBeVisible();
+    await expect(
+      canvas.getAllByText("This metric couldn't be loaded.").length,
+    ).toBeGreaterThan(0);
   },
 };
 

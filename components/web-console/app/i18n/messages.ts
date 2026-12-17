@@ -227,6 +227,12 @@ export const messages = defineMessages({
     description:
       "Alert title when some gateways are not healthy and no gateway is listed as needing attention, so the health is unknown.",
   },
+  homepageUnknownStatusAlertLabel: {
+    id: "app.homepage.gatewayHealth.unknownAlertLabel",
+    defaultMessage: "Unknown status alert:",
+    description:
+      "Screen reader prefix of the Gateway health alert when the health is unknown.",
+  },
   homepageGatewayProgress: {
     id: "app.homepage.gatewayHealth.progress",
     defaultMessage: "{healthy} of {total} gateways healthy",
