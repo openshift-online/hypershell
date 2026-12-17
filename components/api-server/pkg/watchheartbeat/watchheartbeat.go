@@ -11,9 +11,10 @@ package watchheartbeat
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"log/slog"
-	"math/rand/v2"
+	"math/big"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -181,8 +182,18 @@ func (s *Stream[T]) restart() {
 }
 
 // jittered returns d moved by a random amount of up to jitterFraction of d in
-// either direction, chosen again for each period.
+// either direction, chosen again for each period. It uses crypto/rand, the only
+// random source the repository allows (SEC-STD-05).
 func jittered(d time.Duration) time.Duration {
-	offset := (rand.Float64()*2 - 1) * jitterFraction * float64(d)
-	return d + time.Duration(offset)
+	spread := int64(float64(d) * jitterFraction)
+	if spread <= 0 {
+		return d
+	}
+	n, err := rand.Int(rand.Reader, big.NewInt(2*spread+1))
+	if err != nil {
+		// crypto/rand does not fail on supported platforms. Without a random
+		// value the period is simply not jittered; the heartbeat still goes out.
+		return d
+	}
+	return d + time.Duration(n.Int64()-spread)
 }
