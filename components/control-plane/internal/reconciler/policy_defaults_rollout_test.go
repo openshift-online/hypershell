@@ -27,10 +27,30 @@ var errReachedApply = errors.New("reached the apply path past the generation gat
 type applyRecordingGatewayClient struct {
 	pb.GatewayServiceClient
 	updates int
+	// requests records every UpdateGateway request.
+	requests []*pb.UpdateGatewayRequest
+	// routingReports records service routing reports (OSG-SVXT-01); the
+	// stored record echoes the reported one.
+	routingReports []*pb.ReportServiceRoutingRequest
 }
 
-func (c *applyRecordingGatewayClient) UpdateGateway(context.Context, *pb.UpdateGatewayRequest, ...grpc.CallOption) (*pb.UpdateGatewayResponse, error) {
+func (c *applyRecordingGatewayClient) ReportServiceRouting(_ context.Context, req *pb.ReportServiceRoutingRequest, _ ...grpc.CallOption) (*pb.ReportServiceRoutingResponse, error) {
+	c.routingReports = append(c.routingReports, req)
+	resp := &pb.ReportServiceRoutingResponse{CutoverPhase: req.GetCutoverPhase(), CutoverReason: req.GetCutoverReason()}
+	if req.GetGatewayServiceRouting() != "" {
+		record := req.GetGatewayServiceRouting()
+		resp.GatewayServiceRouting = &record
+	}
+	return resp, nil
+}
+
+func (c *applyRecordingGatewayClient) UpdateGateway(_ context.Context, req *pb.UpdateGatewayRequest, _ ...grpc.CallOption) (*pb.UpdateGatewayResponse, error) {
 	c.updates++
+	c.requests = append(c.requests, req)
+	// A routing observation on a converged gateway does not apply manifests.
+	if conditions := req.GetProvisioningConditions(); len(conditions) > 0 && conditions[len(conditions)-1].GetType() == "ServiceRoutingKnown" && req.ObservedGeneration == nil {
+		return &pb.UpdateGatewayResponse{}, nil
+	}
 	return nil, errReachedApply
 }
 

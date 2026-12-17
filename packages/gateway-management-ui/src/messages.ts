@@ -577,6 +577,17 @@ export const messages = defineMessages({
     defaultMessage: "Error:",
     description: "Screen-reader prefix for an error message.",
   },
+  exposedServices: {
+    id: "app.gateway.column.services",
+    defaultMessage: "Services",
+    description: "Number of exposed services on this gateway.",
+  },
+  exposedServicesNotAvailable: {
+    id: "app.gateway.column.services.notAvailable",
+    defaultMessage: "Not available",
+    description:
+      "Shown in the gateway list Services cell when the API omits the count, because the inventory is unknown or stale or the caller cannot manage the gateway's services (WEB-GLIS-02.07).",
+  },
   filterGateways: {
     id: "app.page.gateways.filter",
     defaultMessage: "Filter by name, status, or endpoint",

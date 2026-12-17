@@ -2,6 +2,7 @@ package helm
 
 import (
 	"fmt"
+	"log/slog"
 	"regexp"
 	"slices"
 	"strings"
@@ -40,6 +41,8 @@ func ManagedGatewayID(namespace string) (string, error) {
 // GatewayConfig represents the configuration for a gateway deployment.
 // This is a local copy to avoid import cycles with the gateway package.
 type GatewayConfig struct {
+	AppDomain           string
+	DiscoveryName       string
 	Image               string
 	SupervisorImage     string
 	SandboxRuntimeImage string
@@ -52,6 +55,10 @@ type GatewayConfig struct {
 	// chart default (shared) applies (legacy gateways). "managed" also derives a
 	// per-gateway unique gateway_id from the namespace.
 	WorkspaceMode string
+	// GatewayServiceRouting is the reconciler's decision for a managed
+	// gateway's enable_gateway_service_routing (OSG-SVXT-01). Nil renders
+	// false for a managed gateway; other workspace modes always render true.
+	GatewayServiceRouting *bool
 }
 
 // OIDCConfig represents OIDC configuration.
@@ -199,6 +206,20 @@ func (b *ValuesBuilder) Build() (map[string]interface{}, error) {
 	}
 
 	b.buildPolicyInterceptorValues(values)
+	if b.Gateway.AppDomain != "" && b.Gateway.WorkspaceMode != "managed" {
+		return nil, fmt.Errorf("service discovery requires managed workspaces")
+	}
+	// Without cert-manager the service listener cannot be issued its
+	// certificates, so it is not rendered; exposure stays unavailable and
+	// gateway provisioning continues (OSG-SVCX-04.02).
+	if b.Gateway.AppDomain != "" && !b.HasCertManager {
+		slog.Warn("cert-manager not found; gateway service listener not rendered", "namespace", b.Namespace)
+	}
+	if b.Gateway.AppDomain != "" && b.HasCertManager {
+		// The same keys the configuration-only exposure change applies to an
+		// existing gateway (OSG-SVCX-03, OSG-SVCX-04).
+		SetServiceExposureValues(values, ServiceExposure{AppDomain: b.Gateway.AppDomain, DiscoveryName: b.Gateway.DiscoveryName})
+	}
 
 	return values, nil
 }
@@ -361,12 +382,15 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 	setNestedValue(values, false, "grpcRoute", "enabled")
 	setNestedValue(values, false, "grpcRoute", "backendTLSPolicy", "enabled")
 
-	// Gateway service routing: the sandbox HTTPRoute sends sandbox-service and
-	// WebSocket traffic to the gateway, which virtual-hosts it by Host header
-	// (OSG-ROUT-13). Since upstream #5672 (v0.1.10) the chart turns this off for
-	// Kubernetes unless the value is set, so set it on every gateway.
-	setNestedValue(values, true, "gatewayConfig", "openshell.gateway", "enable_gateway_service_routing")
-
+	// Gateway service routing (OSG-ROUT-13): shared and operator gateways keep
+	// gateway-mediated sandbox-service routing; since upstream PR 5672 (chart
+	// 0.1.10) the chart turns it off for Kubernetes unless the value is set.
+	// A managed gateway renders the value the reconciler decided from its
+	// routing record and deployed release (OSG-SVXT-01); without a decision it
+	// renders false, the value for a new managed gateway (OSG-ROUT-13.04). The
+	// Helm client refuses to apply managed values without a decision in the
+	// controller, so this default never replaces an unknown deployed value.
+	setNestedValue(values, b.gatewayServiceRouting(), GatewayServiceRoutingPath...)
 	// Fleet-wide durable mutation admission cap (OSG-CORE-20). The controller
 	// always supplies one (default 50000); zero only reaches here from direct
 	// builder callers and leaves OpenShell's default.
@@ -654,6 +678,14 @@ func setNestedValue(m map[string]interface{}, value interface{}, path ...string)
 	}
 
 	current[path[len(path)-1]] = value
+}
+
+// gatewayServiceRouting is the rendered enable_gateway_service_routing value.
+func (b *ValuesBuilder) gatewayServiceRouting() bool {
+	if b.Gateway.WorkspaceMode != managedWorkspaceModeValue {
+		return true
+	}
+	return b.Gateway.GatewayServiceRouting != nil && *b.Gateway.GatewayServiceRouting
 }
 
 // The per-gateway database CA: written into the tenant namespace by the database

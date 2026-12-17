@@ -246,3 +246,49 @@ func TestGatewayWorkspaceModeBackfillMigration(t *testing.T) {
 	err := g2.Exec("UPDATE gateways SET workspace_mode = NULL WHERE id = ?", current.ID).Error
 	Expect(err).To(HaveOccurred(), "workspace_mode must be NOT NULL after the backfill")
 }
+
+// Verifies: OSG-SVCX-02.01, OSG-SVCX-02.02, OSG-SVCX-02.03
+func TestServiceDiscoveryUpgrade(t *testing.T) {
+	t.Setenv("HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS", "test-cluster_id")
+	h, _ := test.RegisterIntegration(t)
+	db := h.Env().Database.SessionFactory.New(context.Background())
+	service := gateways.Service(&environments.Environment().Services)
+	type legacy struct {
+		ID, Mode   string
+		Generation int64
+	}
+	var existing []legacy
+	for _, mode := range []string{"shared", "managed", "operator"} {
+		gw, err := service.Create(controlPlaneWriteContext(), &gateways.Gateway{Name: "upgrade-" + mode, ClusterId: "test-cluster_id", WorkspaceMode: &mode})
+		Expect(err).NotTo(HaveOccurred())
+		if mode == "managed" {
+			Expect(gw.ServiceDiscoveryEnabled).NotTo(BeNil())
+			Expect(*gw.ServiceDiscoveryEnabled).To(BeTrue(), "a new managed gateway defaults on")
+			Expect(gw.ServiceExposureGeneration).To(Equal(int64(1)))
+		} else {
+			Expect(gw.ServiceDiscoveryEnabled).To(BeNil())
+		}
+		existing = append(existing, legacy{gw.ID, mode, gw.Generation})
+	}
+	// Reproduce the last schema before the feature without replacing gateways.
+	Expect(db.Exec(`DROP TABLE gateway_services;
+		ALTER TABLE gateways DROP COLUMN service_discovery_enabled, DROP COLUMN service_exposure_generation,
+			DROP COLUMN observed_service_exposure_generation, DROP COLUMN service_exposure_state, DROP COLUMN service_exposure_reason;
+		DELETE FROM migrations WHERE id IN ('2026121415000001','2026121415000002')`).Error).To(Succeed())
+	Expect(rhtrexdb.Migrate(db)).To(Succeed())
+	for _, prev := range existing {
+		var got gateways.Gateway
+		Expect(db.First(&got, "id = ?", prev.ID).Error).To(Succeed())
+		Expect(*got.WorkspaceMode).To(Equal(prev.Mode))
+		// The migration adds nullable columns only: it records no choice
+		// and does not advance generation or reopen provisioning.
+		Expect(got.ServiceDiscoveryEnabled).To(BeNil())
+		Expect(got.ServiceExposureGeneration).To(BeZero())
+		Expect(got.Generation).To(Equal(prev.Generation))
+	}
+	Expect(db.Exec("UPDATE gateways SET service_discovery_enabled=false WHERE id=?", existing[1].ID).Error).To(Succeed())
+	Expect(rhtrexdb.Migrate(db)).To(Succeed())
+	var enabled bool
+	Expect(db.Raw("SELECT service_discovery_enabled FROM gateways WHERE id=?", existing[1].ID).Row().Scan(&enabled)).To(Succeed())
+	Expect(enabled).To(BeFalse(), "an explicit opt-out survives a repeated migration")
+}

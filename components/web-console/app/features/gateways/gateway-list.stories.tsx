@@ -14,6 +14,7 @@ import { IntlProvider } from "react-intl";
 const gateways: readonly GatewayConnection[] = [
   {
     activeSandboxCount: 3,
+    exposedServiceCount: 4,
     canDelete: true,
     clusterId: "cluster-ibm-public",
     clusterName: "Cluster East",
@@ -29,6 +30,7 @@ const gateways: readonly GatewayConnection[] = [
   },
   {
     activeSandboxCount: 1,
+    exposedServiceCount: 0,
     canDelete: true,
     clusterId: "cluster-aws-vpn",
     clusterName: "Cluster North",
@@ -98,6 +100,7 @@ type Story = StoryObj<typeof meta>;
 
 export const Loaded: Story = {};
 
+// Verifies: WEB-GLIS-02.07
 export const NonAdmin: Story = {
   render: () => (
     <IntlProvider locale="en">

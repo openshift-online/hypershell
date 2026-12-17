@@ -854,7 +854,7 @@ field policy from that marker:
   internal reconcile write-back path).
 
 A `user` or `import` caller SHALL be allowed to write only the allowlist (`name` on
-update; `name` + exactly one of `placement`/`cluster_id` + the create-only
+update plus the field-specific REST exceptions SEC-RBAC-36 and SEC-RBAC-40 for entitled users; `name` + exactly one of `placement`/`cluster_id` + the create-only
 `dedicated_route` request flag + the create-only `workspace_mode` operator opt-in on
 create, PLAT-DATA-26 / OSG-OPWS-01). Any other field that differs from the stored
 value (update) or is set (create) SHALL be rejected, naming the field: `403 Forbidden`
@@ -2839,6 +2839,73 @@ NOT add a platform role to such an identity.
 - WHEN it calls `POST /api/hypershell/v1/gateways` with that token
 - THEN the management API SHALL reject the request
 - AND no `gateway:creator` RoleBinding SHALL be created for that identity
+
+### Requirement: SEC-RBAC-40 -- Gateway Service Management
+
+Only a caller with an explicit `gateway:owner` or `gateway:admin` binding on the
+target `managed` gateway SHALL list or read its sandbox services, change a
+service's access policy, change the gateway's `service_discovery_enabled`
+setting, request a service restart
+(`platform/sandbox-service-exposure.spec.md`, OSG-SVCX-16 and OSG-SVCX-17), or
+request the cutover of a gateway that still has gateway-mediated routing from
+before service exposure
+(`platform/sandbox-service-exposure.transitional.spec.md`, OSG-SVXT-02).
+`gateway:viewer`, `platform:admin`, and every other platform role SHALL NOT grant
+these actions on their own. The API SHALL enforce this in the backend for every
+caller path, including REST `PATCH` requests that combine fields: each field in a
+request SHALL be checked against its own rule, and a request SHALL fail as a
+whole when any field is denied.
+
+The API SHALL apply this check before search, counts and pagination. It SHALL NOT
+return service rows, `exposed_service_count`, internal operation IDs, or
+discovery credentials for a gateway the caller cannot manage. A singleton read or
+change on such a gateway SHALL return `404` when the caller cannot read the
+gateway, and `403` when the caller can read it but not manage services. The
+read-only `can_manage_services` capability on the Gateway representation SHALL
+reflect this check.
+
+The control plane SHALL report service inventory (`SyncServices`), routing
+records and cutover progress, and receive restart and cutover work, only for
+gateways assigned to its own cluster. The API server SHALL
+reject a report or acknowledgement for any other gateway. The controller SHALL
+perform restarts with its own managed-workspace identity and SHALL NOT disclose
+that identity, discovery credentials or operation IDs to browsers or CLIs.
+
+#### Scenario: SEC-RBAC-40.01 -- Caller with mixed bindings
+
+- GIVEN a caller who owns gateway A, administers gateway B, views gateway C, and holds `platform:admin`
+- WHEN the caller lists services through `GET /api/hypershell/v1/services`
+- THEN the collection and its `total` SHALL include only services on A and B
+- AND the caller SHALL be able to change access policy and exposure on A and B
+- AND a policy change, exposure change or restart request for C SHALL be denied with `403`
+
+#### Scenario: SEC-RBAC-40.02 -- Combined PATCH fields are checked separately
+
+- GIVEN a gateway owner without `platform:admin`
+- WHEN a gateway PATCH sets `service_discovery_enabled` and `target_bundle` together
+- THEN the request SHALL fail with `403` naming `target_bundle`
+- AND neither field SHALL change
+- AND a PATCH that sets only `service_discovery_enabled` to `false` SHALL succeed even when the controller is offline
+
+#### Scenario: SEC-RBAC-40.03 -- Restart requires a gateway role
+
+- GIVEN a caller with only `platform:admin`
+- WHEN the caller requests `POST /api/hypershell/v1/gateways/{id}/services/restart`
+- THEN the API SHALL deny the request
+- AND no restart operation SHALL be recorded
+
+#### Scenario: SEC-RBAC-40.04 -- Inventory report bound to the cluster
+
+- GIVEN a controller authenticated for cluster A
+- WHEN it sends `SyncServices` for a gateway on cluster B
+- THEN the API server SHALL reject the report
+
+#### Scenario: SEC-RBAC-40.05 -- Counts follow the same check
+
+- GIVEN a gateway list page where the caller manages some gateways and only views others
+- WHEN the page loads
+- THEN `exposed_service_count` SHALL be present only for the gateways the caller manages
+- AND `can_manage_services` SHALL be `true` only for those gateways
 
 ## API Reference
 
