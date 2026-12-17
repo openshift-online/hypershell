@@ -63,6 +63,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `CTRL-TLS` | `platform/hub-grpc-tls.spec.md` | 5 |
 | `CTRL-TRC` | `platform/reconcile-trace-correlation.spec.md` | 5 |
 | `CTRL-WDEL` | `platform/watch-delete-events.spec.md` | 4 |
+| `CTRL-WHB` | `platform/watch-stream-heartbeats.spec.md` | 8 |
 
 ### DEV
 
