@@ -93,10 +93,13 @@ func verify(scope map[string]EnvoyScope, pod Workload, resolve resolver, publish
 					publication.Snapshot.Routes[i].Until = until
 				}
 			}
+			if publication.Receipt > 0 {
+				publication.events = &ServiceCounts{}
+			}
 			if ctx.Err() != nil || publishers[0](s, *publication) != nil {
 				return Evidence{}, errDenied
 			}
-			return Evidence{Published: true}, nil
+			return Evidence{Published: true, Events: publication.events}, nil
 		}
 		a, err := resolve(ctx, lookup)
 		if err != nil {

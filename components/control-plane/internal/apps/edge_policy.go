@@ -13,6 +13,7 @@ import (
 
 	"github.com/openshift-online/hypershell/components/control-plane/internal/appsedge"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/appsverifier"
+	cpotel "github.com/openshift-online/hypershell/components/control-plane/internal/otel"
 )
 
 // The local gRPC server presents the verifier workload certificate. The
@@ -67,12 +68,13 @@ func (c *controller) edgePolicy(ns string, snap *inspection, now time.Time) apps
 }
 
 type policyPublisher interface {
-	Publish(context.Context, string, appsverifier.Workload, appsverifier.Publication) error
+	Publish(context.Context, string, appsverifier.Workload, appsverifier.Publication) (appsverifier.ServiceCounts, error)
 }
 
 type policyDelivery struct {
 	client    policyPublisher
 	withdrawn map[string]bool
+	receipts  map[string]int64
 }
 
 func (d *policyDelivery) send(ctx context.Context, c *controller, snap *inspection, p appsverifier.Publication) error {
@@ -89,18 +91,41 @@ func (d *policyDelivery) send(ctx context.Context, c *controller, snap *inspecti
 	batch, cancel := context.WithTimeout(ctx, 1400*time.Millisecond)
 	defer cancel()
 	var wg sync.WaitGroup
-	failed := make(chan error, len(snap.ready))
-	for _, pod := range snap.ready {
+	// Batches never overlap. Track each response separately so a slow
+	// sibling does not cause healthy replicas to report their counts twice.
+	type result struct {
+		events appsverifier.ServiceCounts
+		err    error
+	}
+	results := make([]result, len(snap.ready))
+	next := make(map[string]int64, len(results))
+	for i, pod := range snap.ready {
+		request := p
+		key := replica(pod)
+		request.Receipt = d.receipts[key]
+		if request.Receipt == 0 {
+			request.Receipt = time.Now().UnixNano()
+		}
+		next[key] = request.Receipt
 		wg.Go(func() {
-			if err := d.client.Publish(batch, pod.Status.PodIP, workload(pod, "istio-proxy"), p); err != nil {
-				failed <- err
-			}
+			results[i].events, results[i].err = d.client.Publish(batch, pod.Status.PodIP, workload(pod, "istio-proxy"), request)
 		})
 	}
 	wg.Wait()
-	close(failed)
-	if err := <-failed; err != nil {
-		return err
+	var failed error
+	for i, r := range results {
+		key := replica(snap.ready[i])
+		if r.err != nil {
+			failed = r.err
+			continue
+		}
+		cpotel.ServiceEvent(ctx, "auth_failure", r.events.AuthFailure)
+		cpotel.ServiceEvent(ctx, "authorization_rejected", r.events.AuthorizationRejected)
+		next[key]++
+	}
+	d.receipts = next
+	if failed != nil {
+		return failed
 	}
 	if empty {
 		d.withdrawn = maps.Clone(snap.replicas)

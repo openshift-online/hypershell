@@ -48,7 +48,8 @@ type Answer struct {
 	IP string
 }
 type Evidence struct {
-	Published bool `json:",omitempty"`
+	Events    *ServiceCounts `json:",omitempty"`
+	Published bool           `json:",omitempty"`
 	Envoy     *EnvoyEvidence
 	Chain     [][]byte
 	Failure   string

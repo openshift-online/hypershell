@@ -16,12 +16,12 @@ type recordingPublisher struct {
 	fail  atomic.Bool
 }
 
-func (p *recordingPublisher) Publish(context.Context, string, appsverifier.Workload, appsverifier.Publication) error {
+func (p *recordingPublisher) Publish(context.Context, string, appsverifier.Workload, appsverifier.Publication) (appsverifier.ServiceCounts, error) {
 	p.calls.Add(1)
 	if p.fail.Load() {
-		return errors.New("offline")
+		return appsverifier.ServiceCounts{}, errors.New("offline")
 	}
-	return nil
+	return appsverifier.ServiceCounts{}, nil
 }
 
 // Verifies: OSG-SVCX-33.01
@@ -52,4 +52,25 @@ func TestPolicyDeliveryQuiescesAfterCompleteWithdrawal(t *testing.T) {
 	send(4, false)
 	snap = &next
 	send(6, false)
+}
+
+// Verifies: OSG-SVCX-19, OSG-SVCX-33.01
+func TestPolicyDeliveryReceiptsAdvanceOnlyOnSuccess(t *testing.T) {
+	p := &recordingPublisher{}
+	d := policyDelivery{client: p}
+	c := &controller{inspection: &activeConfirmer{}}
+	snap := &inspection{ready: []*core.Pod{{}}, replicas: map[string]bool{"a": true}, until: time.Now().Add(time.Minute)}
+	c.inspection.latest.Store(snap)
+	send := func(fail bool) int64 {
+		t.Helper()
+		p.fail.Store(fail)
+		if err := d.send(t.Context(), c, snap, appsverifier.Publication{}); (err != nil) != fail {
+			t.Fatalf("unexpected delivery result: %v", err)
+		}
+		return d.receipts[replica(snap.ready[0])]
+	}
+	first := send(true)
+	if first == 0 || send(true) != first || send(false) != first+1 {
+		t.Fatal("failed publication lost pending counts or acknowledged them twice")
+	}
 }

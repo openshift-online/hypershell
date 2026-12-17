@@ -31,6 +31,7 @@ type policyRow struct {
 }
 
 type wirePolicy struct {
+	Receipt      int64 `json:",omitempty"`
 	Installation string
 	IssuedAt     time.Time
 	ClientCert   []byte
@@ -96,7 +97,7 @@ func (p Publication) MarshalJSON() ([]byte, error) {
 	if len(s.Routes) > maxPolicyRows || len(p.ClientCert) > maxRequest || !onlyCertificates(p.ClientCert) {
 		return nil, errPolicyWire
 	}
-	wire := wirePolicy{Installation: s.Installation, IssuedAt: s.IssuedAt, ClientCert: p.ClientCert}
+	wire := wirePolicy{Receipt: p.Receipt, Installation: s.Installation, IssuedAt: s.IssuedAt, ClientCert: p.ClientCert}
 	if s.Routes != nil {
 		wire.Routes = make(policyRows, 0, len(s.Routes))
 	}
@@ -163,6 +164,6 @@ func (p *Publication) UnmarshalJSON(data []byte) error {
 		}
 		s.Routes = append(s.Routes, r)
 	}
-	*p = Publication{Snapshot: s, ClientCert: wire.ClientCert}
+	*p = Publication{Receipt: wire.Receipt, Snapshot: s, ClientCert: wire.ClientCert}
 	return nil
 }

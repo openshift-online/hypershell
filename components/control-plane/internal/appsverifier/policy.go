@@ -31,23 +31,30 @@ import (
 type Publication struct {
 	Snapshot   appsedge.Snapshot
 	ClientCert []byte
+	// Receipt identifies the last response consumed by this controller.
+	// Zero leaves reporting off. The response itself is local to the RPC.
+	Receipt int64 `json:",omitempty"`
+	events  *ServiceCounts
 }
 type publisher func(EnvoyScope, Publication) error
 
-func (c *Client) Publish(ctx context.Context, ip string, replica Workload, p Publication) error {
+func (c *Client) Publish(ctx context.Context, ip string, replica Workload, p Publication) (ServiceCounts, error) {
 	addr, err := netip.ParseAddr(ip)
 	if err != nil || !addr.IsGlobalUnicast() || addr.Zone() != "" || replica.UID == "" || replica.ContainerID == "" || c.pod.UID == "" || p.Snapshot.Installation != c.installation {
-		return errDenied
+		return ServiceCounts{}, errDenied
 	}
 	q := Request{LocalAuthorization: true, Installation: c.installation, Controller: c.pod, Replica: replica, Policy: &p}
 	e, err := exchange[Request, Evidence](ctx, c.source, net.JoinHostPort(ip, "9444"), verifierDNS, q)
 	if err != nil {
-		return err
+		return ServiceCounts{}, err
 	}
 	if !e.Published || e.Envoy != nil || e.Chain != nil || e.Failure != "" {
-		return errDenied
+		return ServiceCounts{}, errDenied
 	}
-	return nil
+	if e.Events != nil && e.Events.AuthFailure >= 0 && e.Events.AuthorizationRejected >= 0 {
+		return *e.Events, nil
+	}
+	return ServiceCounts{}, nil
 }
 
 // Isolate policy and the Envoy SDS client leaf per installation, including
@@ -56,6 +63,7 @@ type localAuth struct {
 	auth.UnimplementedAuthorizationServer
 	ep.UnimplementedExternalProcessorServer
 	mu      sync.RWMutex
+	events  map[string]*serviceCounters
 	engines map[string]*appsedge.Engine
 	pins    map[[32]byte]string
 }
@@ -63,9 +71,11 @@ type localAuth struct {
 const Hyp0Issuer = "https://keycloak.hyp0.infra.hypershell.app/realms/hypershell"
 
 func newLocal(ctx context.Context, scopes map[string]EnvoyScope) (*localAuth, error) {
-	l := &localAuth{engines: map[string]*appsedge.Engine{}, pins: map[[32]byte]string{}}
+	l := &localAuth{events: map[string]*serviceCounters{}, engines: map[string]*appsedge.Engine{}, pins: map[[32]byte]string{}}
 	for _, s := range scopes {
-		e, err := appsedge.New(ctx, appsedge.Config{Installation: s.SystemNamespace, Domain: s.Domain, Issuer: Hyp0Issuer})
+		counts := &serviceCounters{}
+		l.events[s.SystemNamespace] = counts
+		e, err := appsedge.New(ctx, appsedge.Config{ServiceEvent: counts.record, Installation: s.SystemNamespace, Domain: s.Domain, Issuer: Hyp0Issuer})
 		if err != nil {
 			return nil, fmt.Errorf("local authorization: %w", err)
 		}
@@ -102,6 +112,9 @@ func (l *localAuth) publish(s EnvoyScope, p Publication) error {
 		}
 	}
 	l.pins[pin] = ns
+	if p.events != nil {
+		*p.events = l.events[ns].report(p.Receipt)
+	}
 	return nil
 }
 func (l *localAuth) authenticated(state tls.ConnectionState) *appsedge.Engine {
