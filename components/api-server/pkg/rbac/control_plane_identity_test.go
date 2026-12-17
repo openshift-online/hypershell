@@ -156,6 +156,8 @@ func TestServiceReportsAreBoundToTheCallerCluster(t *testing.T) {
 		req    interface{}
 		want   codes.Code
 	}{
+		{"leases for own cluster", gatewaySvc("SyncServiceLeases"), &pb.SyncServiceLeasesRequest{ClusterId: "cluster-spoke3"}, codes.OK},
+		{"leases for foreign cluster", gatewaySvc("SyncServiceLeases"), &pb.SyncServiceLeasesRequest{ClusterId: "other"}, codes.PermissionDenied},
 		{"inventory for own namespace", gatewaySvc("SyncServices"), &pb.SyncServicesRequest{Namespace: "ns-own"}, codes.OK},
 		{"inventory for foreign namespace", gatewaySvc("SyncServices"), &pb.SyncServicesRequest{Namespace: "ns-foreign"}, codes.PermissionDenied},
 		{"routing for own namespace", gatewaySvc("ReportServiceRouting"), &pb.ReportServiceRoutingRequest{Namespace: "ns-own"}, codes.OK},
