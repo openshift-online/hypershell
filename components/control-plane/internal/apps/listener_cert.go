@@ -151,11 +151,11 @@ func (c *controller) verifiedServices(ctx context.Context, g Gateway, candidates
 	live := map[types.UID]bool{}
 	for _, r := range candidates {
 		live[types.UID(r.PodUID)] = true
-		if !c.listenerStateFor(ctx, g, r.PodName, types.UID(r.PodUID), r.Host, now).serves() {
+		if !c.listenerStateFor(ctx, r.Gateway, r.PodName, types.UID(r.PodUID), r.Host, now).serves() {
 			withheld[r.Host] = ReasonListenerCertificate
 			continue
 		}
-		services = append(services, appService{Host: r.Host, IP: r.IP, Generation: r.Generation})
+		services = append(services, appService{Host: r.Host, IP: r.IP, Generation: r.Generation, Workspace: r.Gateway.Workspace})
 	}
 	c.forgetListenerChecks(g, live)
 	return services, withheld
@@ -297,7 +297,7 @@ func (c *controller) probeListener(ctx context.Context, g Gateway, podName strin
 		slog.WarnContext(ctx, "Supervisor listener certificate check will retry", "gateway", g.Name, "pod", podName, "error", err)
 		return listenerUnknown, nil, false, true
 	}
-	if _, ok := identifySupervisor(pod, g); !ok {
+	if _, ok := identifySupervisor(pod, g); !ok || (g.allWorkspaces && !c.liveWorkspace(ctx, g)) {
 		return listenerUnknown, nil, true, false
 	}
 	served, err := c.listenerProbe(ctx, pod, sni, pool)

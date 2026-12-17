@@ -72,11 +72,13 @@ func TestProvisionerReusesOnlyConfirmedRevision(t *testing.T) {
 		o := &unstructured.Unstructured{}
 		o.SetName("hypershell-services")
 		o.SetNamespace(ns)
+		o.SetLabels(map[string]string{labelManagedBy: appManagedBy})
 		o.SetResourceVersion(rv)
 		return true, o, nil
 	})
 	k.PrependReactor("get", "networkpolicies", func(a kt.Action) (bool, runtime.Object, error) {
 		o := &unstructured.Unstructured{}
+		o.SetLabels(map[string]string{labelManagedBy: appManagedBy})
 		o.SetResourceVersion(rv)
 		return true, o, nil
 	})

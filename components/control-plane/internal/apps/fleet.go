@@ -195,6 +195,7 @@ func (c *controller) manage(ctx context.Context, d dynamic.Interface, admin *key
 		defer c.mu.Unlock()
 		delete(c.health, g.Name)
 		delete(c.views, g.Name)
+		delete(c.readyWorkspaces, g.Name)
 		delete(c.verifiers, g.Name)
 		delete(c.enabled, g.Name)
 		delete(c.connected, g.Name)
@@ -306,11 +307,13 @@ func (c *controller) manage(ctx context.Context, d dynamic.Interface, admin *key
 				continue
 			}
 			if err := c.workspace(ctx, resources, g); err != nil {
-				c.prepared(g.Name, "service_workspace_failed")
 				retry()
 				cpotel.ServiceEvent(ctx, "workspace_error", 1)
 				slog.WarnContext(ctx, "Could not prepare the discovery workspace", "gateway", g.Name, "error", redactError(err))
-				continue
+				if _, partial := err.(workspaceFailures); !partial {
+					c.prepared(g.Name, "service_workspace_failed")
+					continue
+				}
 			}
 			c.prepared(g.Name, "")
 			if watchStop == nil {
@@ -416,7 +419,7 @@ func discoveryGateway(ns, mode string) (Gateway, bool) {
 	if mode != "managed" || !gatewayNamespace.MatchString(ns) {
 		return Gateway{}, false
 	}
-	return Gateway{Name: ns, GatewayNamespace: ns, Workspace: "default", Namespace: ns + "-default", ClientID: "hypershell-services-" + ns, Endpoint: "openshell-gateway." + ns + ".svc:8080"}, true
+	return Gateway{allWorkspaces: true, Name: ns, GatewayNamespace: ns, Workspace: "default", Namespace: ns + "-default", ClientID: "hypershell-services-" + ns, Endpoint: "openshell-gateway." + ns + ".svc:8080"}, true
 }
 
 // startDiscovery runs discovery until the returned function is called; the

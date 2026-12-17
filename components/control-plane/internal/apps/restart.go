@@ -50,6 +50,9 @@ func (s observedSupervisor) reviewVersion() string {
 
 func identifySupervisor(p *core.Pod, g Gateway) (observedSupervisor, bool) {
 	l := p.Labels
+	if workspace, ok := l["openshell.ai/sandbox-workspace"]; ok && workspace != g.Workspace {
+		return observedSupervisor{}, false
+	}
 	if p.Namespace != g.Namespace || p.DeletionTimestamp != nil || p.Spec.HostNetwork || p.UID == "" || l["openshell.ai/managed-by"] != "openshell" || l["openshell.ai/boundary-role"] != "supervisor" || l["openshell.ai/gateway-id"] != strings.TrimPrefix(g.GatewayNamespace, "openshell-") || l["openshell.ai/sandbox-id"] == "" {
 		return observedSupervisor{}, false
 	}

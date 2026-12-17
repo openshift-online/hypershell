@@ -2,6 +2,7 @@ package apps
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
@@ -80,10 +81,15 @@ func (c *controller) readPods(base context.Context, key types.NamespacedName) {
 		// Stay below the three-second Envoy authorization deadline.
 		ctx, cancel := context.WithTimeout(base, 2*time.Second)
 		pod, err := c.kube.CoreV1().Pods(key.Namespace).Get(ctx, key.Name, meta.GetOptions{})
-		cancel()
+		// Coalesce namespace verification with the pod read too. Never
+		// share completed ownership decisions between browser requests.
+		owner := workspaceOwner(key.Namespace)
 		if err == nil {
-			read.pod = pod
+			if owner == "" || c.liveWorkspace(ctx, Gateway{GatewayNamespace: owner, Namespace: key.Namespace, Workspace: strings.TrimPrefix(key.Namespace, owner+"-")}) {
+				read.pod = pod
+			}
 		}
+		cancel()
 		close(read.done)
 	}
 }

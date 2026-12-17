@@ -532,30 +532,51 @@ func (c *controller) reconcileRoutes(ctx context.Context, in *ingress, g Gateway
 // application routes and has a candidate to check (OSG-SVCX-27). Without the
 // grant every candidate is withheld.
 func (c *controller) probeAndRelease(ctx context.Context, in *ingress, g Gateway, candidates []route, serve bool, now time.Time) ([]appService, map[string]string, error) {
-	if !serve || len(candidates) == 0 {
-		c.forgetListenerChecks(g, nil)
-		if err := in.removeGrant(ctx, g, ProbeGrantRole); err != nil {
-			slog.WarnContext(ctx, "Could not remove the supervisor probe grant", "gateway", g.Name, "error", err)
-			return nil, nil, err
+	withheld := map[string]string{}
+	wanted := map[string]bool{}
+	var valid []route
+	var errs []error
+	if serve && len(candidates) > 0 {
+		parentErr := in.ensureGrant(ctx, g, EndpointGrantRole)
+		if parentErr != nil {
+			errs = append(errs, parentErr)
 		}
-		return nil, nil, nil
-	}
-	// Admission checks the parent namespace permission when binding
-	// the workspace probe. Reconcile in that order on a fresh gateway.
-	err := in.ensureGrant(ctx, g, EndpointGrantRole)
-	if err == nil {
-		err = in.ensureGrant(ctx, g, ProbeGrantRole)
-	}
-	if err != nil {
-		slog.WarnContext(ctx, "Could not grant the supervisor listener check; application routes stay withheld", "gateway", g.Name, "error", err)
-		withheld := map[string]string{}
+		checked := map[string]bool{}
 		for _, r := range candidates {
-			withheld[r.Host] = ReasonListenerCertificate
+			scoped := r.Gateway
+			if scoped.Name != g.Name || scoped.GatewayNamespace != g.GatewayNamespace || (r.Workspace != "" && scoped.Workspace != r.Workspace) || parentErr != nil {
+				withheld[r.Host] = ReasonListenerCertificate
+				continue
+			}
+			if !checked[scoped.Namespace] {
+				checked[scoped.Namespace] = true
+				if c.liveWorkspace(ctx, scoped) {
+					if err := in.ensureGrant(ctx, scoped, ProbeGrantRole); err != nil {
+						errs = append(errs, err)
+					} else {
+						wanted[scoped.Namespace] = true
+					}
+				}
+			}
+			if wanted[scoped.Namespace] {
+				valid = append(valid, r)
+			} else {
+				withheld[r.Host] = ReasonListenerCertificate
+			}
 		}
-		return nil, withheld, nil
 	}
-	services, withheld := c.verifiedServices(ctx, g, candidates, now)
-	return services, withheld, nil
+	if err := in.pruneWorkspaceObjects(ctx, g, gvrRoleBinding, grantName(ProbeGrantRole, in.cfg.SystemNamespace), wanted); err != nil {
+		errs = append(errs, err)
+	}
+	services, pending := c.verifiedServices(ctx, g, valid, now)
+	for host, reason := range pending {
+		withheld[host] = reason
+	}
+	err := errors.Join(errs...)
+	if err != nil {
+		slog.WarnContext(ctx, "Could not reconcile supervisor probe grants", "gateway", g.Name, "error", err)
+	}
+	return services, withheld, err
 }
 
 // observation is the state sync reports for a gateway; ok is false while

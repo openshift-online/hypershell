@@ -213,6 +213,7 @@ func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g 
 		c.disabled[g.Name] = err == nil && !enabled && !pending
 		if !enabled {
 			delete(c.views, g.Name)
+			delete(c.readyWorkspaces, g.Name)
 			if h := c.health[g.Name]; h != nil {
 				h.disconnected, h.last, h.preparation = false, time.Time{}, ""
 			}

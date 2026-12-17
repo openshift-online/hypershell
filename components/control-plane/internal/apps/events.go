@@ -3,7 +3,7 @@ package apps
 import (
 	"context"
 	"fmt"
-	"strings"
+
 	"sync/atomic"
 	"time"
 
@@ -108,7 +108,7 @@ func (c *controller) watchResources(ctx context.Context, in *ingress) error {
 		case "httproutes", "backendtlspolicies", "endpointslices", "configmaps", "rolebindings":
 			selector += "," + labelController + "=" + in.cfg.SystemNamespace
 		case "namespaces":
-			selector = "openshell.ai/sandbox-workspace=default"
+			selector = "openshell.ai/sandbox-workspace"
 		case "pods":
 			selector = "openshell.ai/boundary-role=supervisor"
 		}
@@ -165,7 +165,7 @@ func (c *controller) observed(in *ingress, gvr schema.GroupVersionResource, m *m
 		name = m.Name
 	}
 	if owner := m.Labels[labelAppGateway]; owner != "" {
-		if m.Labels[labelController] != in.cfg.SystemNamespace || (name != owner && name != owner+"-default") {
+		if m.Labels[labelController] != in.cfg.SystemNamespace || (name != owner && workspaceOwner(name) != owner) {
 			return
 		}
 		if e := c.pending[owner]; e != nil {
@@ -181,11 +181,15 @@ func (c *controller) observed(in *ingress, gvr schema.GroupVersionResource, m *m
 		}
 		return
 	}
-	if e := c.pending[strings.TrimSuffix(name, "-default")]; e != nil {
+	if parent := workspaceOwner(name); parent != "" {
+		name = parent
+	}
+	if e := c.pending[name]; e != nil {
 		switch gvr.Resource {
 		case "pods":
 			notify(e.supervisors)
 		case "namespaces":
+			notify(e.routes)
 			notify(e.manage)
 			notify(e.supervisors)
 		default:

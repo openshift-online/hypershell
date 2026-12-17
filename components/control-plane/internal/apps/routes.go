@@ -491,6 +491,15 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 			}
 		}
 	}
+	wantedWorkspaces := map[string]bool{}
+	for _, s := range services {
+		if scoped, ok := serviceWorkspace(g, s); ok {
+			wantedWorkspaces[scoped.Namespace] = true
+		}
+	}
+	if err := in.pruneWorkspaceObjects(ctx, g, gvrNetworkPolicy, appNetworkPolicy, wantedWorkspaces); err != nil {
+		return res, err
+	}
 	if len(services) == 0 {
 		if err := in.removeGatewayControls(ctx, g); err != nil {
 			return res, err
@@ -514,9 +523,27 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 	}
 	// Gateway-level controls.
 	var controls controlVersions
-	if _, err := controls.apply(ctx, in, gvrNetworkPolicy, buildNetworkPolicy(in.cfg, g)); err != nil {
-		withholdAll(ReasonNetworkPolicyFailed)
-		return res, errors.Join(append(errs, err)...)
+	// Track policy proofs by workspace, so changing one workspace does
+	// not invalidate the proof for an unrelated service.
+	network := map[string]controlVersions{}
+	for _, s := range services {
+		scoped, ok := serviceWorkspace(g, s)
+		if ok {
+			if _, exists := network[scoped.Namespace]; exists {
+				continue
+			}
+			var v controlVersions
+			if _, err := v.apply(ctx, in, gvrNetworkPolicy, buildNetworkPolicy(in.cfg, scoped)); err == nil {
+				network[scoped.Namespace] = v
+				continue
+			} else {
+				errs = append(errs, err)
+			}
+		}
+		res.Withheld[s.Host] = ReasonNetworkPolicyFailed
+		if err := in.remove(ctx, gvrHTTPRoute, g.GatewayNamespace, serviceObjectName(s.Host)); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	trust, err := in.d.Resource(gvrSecret).Namespace(g.GatewayNamespace).Get(ctx, listener, meta.GetOptions{})
 	var ca []byte
@@ -551,7 +578,11 @@ func (in *ingress) reconcileGatewayGrant(ctx context.Context, g Gateway, service
 	backends := map[string]controlVersions{}
 	policies := map[string]*unstructured.Unstructured{}
 	for _, s := range services {
-		var backend controlVersions
+		if res.Withheld[s.Host] != "" {
+			continue
+		}
+		scoped, _ := serviceWorkspace(g, s)
+		backend := network[scoped.Namespace]
 		var serr error
 		for _, step := range []struct {
 			gvr schema.GroupVersionResource
@@ -676,7 +707,6 @@ func (in *ingress) removeGatewayControls(ctx context.Context, g Gateway) error {
 		{gvrEnvoyFilter, in.cfg.GatewayNamespace, gatewayFilterName(g.GatewayNamespace)},
 		{gvrBackendTLS, g.GatewayNamespace, proxyPolicyName},
 		{gvrConfigMap, g.GatewayNamespace, appCAConfigMap},
-		{gvrNetworkPolicy, g.Namespace, appNetworkPolicy},
 	} {
 		if err := in.remove(ctx, item.gvr, item.ns, item.name); err != nil {
 			return err
