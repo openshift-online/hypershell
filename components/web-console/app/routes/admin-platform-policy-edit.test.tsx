@@ -55,6 +55,7 @@ vi.mock("../features/platform-policies/cedar-code-editor", () => ({
 }));
 
 const editPath = "/admin/platform-policies/policy-baseline/edit";
+const LIST_PAGE = "Platform policies list";
 
 function renderRoute() {
   const queryClient = new QueryClient({
@@ -63,7 +64,7 @@ function renderRoute() {
   const router = createMemoryRouter(
     [
       {
-        element: <p>Platform policies list</p>,
+        element: <p>{LIST_PAGE}</p>,
         path: "/admin/platform-policies",
       },
       {
@@ -132,7 +133,7 @@ describe("edit platform policy route", () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/admin/platform-policies");
     });
-    expect(screen.getByText("Platform policies list")).toBeTruthy();
+    expect(screen.getByText(LIST_PAGE)).toBeTruthy();
   });
 
   // Verifies: WEB-PADM-17.02
