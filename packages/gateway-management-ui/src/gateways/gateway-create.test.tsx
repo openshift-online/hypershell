@@ -326,17 +326,23 @@ describe("GatewayCreatePage", () => {
   });
 
   // Verifies: WEB-PLC-06.01
-  it("shows required placement and name errors without disabling submit", async () => {
+  it("disables submit until required fields are complete", async () => {
     const user = userEvent.setup();
     renderPage();
     await waitFor(() => {
       expect(radio("IBM Cloud").checked).toBe(true);
     });
     const submit = screen.getByRole("button", { name: "Provision gateway" });
-    await user.click(submit);
+    const name = screen.getByRole<HTMLInputElement>("textbox", {
+      name: "Gateway name",
+    });
 
-    expect((submit as HTMLButtonElement).disabled).toBe(false);
+    expect((submit as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getAllByText("This field is required.")).toHaveLength(1);
+    await user.type(name, "team-gateway");
+    expect((submit as HTMLButtonElement).disabled).toBe(false);
+    await user.clear(name);
+    expect((submit as HTMLButtonElement).disabled).toBe(true);
     expect(provisionGateway).not.toHaveBeenCalled();
   });
 
@@ -473,10 +479,10 @@ describe("GatewayCreatePage", () => {
       "internal-services-yes-description",
     ]);
     expect(radio("No").getAttribute("aria-describedby")).toBe(
-      "internal-services-no-description",
+      "internal-services-no-description internal-services-error",
     );
     expect(radio("Yes").getAttribute("aria-describedby")).toBe(
-      "internal-services-yes-description",
+      "internal-services-yes-description internal-services-error",
     );
     expect(
       screen.queryByText(
@@ -507,7 +513,7 @@ describe("GatewayCreatePage", () => {
     await user.type(name, "team-gateway");
     expect(name.value).toBe("team-gateway");
     const submit = screen.getByRole("button", { name: "Provision gateway" });
-    expect((submit as HTMLButtonElement).disabled).toBe(false);
+    expect((submit as HTMLButtonElement).disabled).toBe(true);
 
     resolveAvailability?.(availablePlacement);
     expect(await waitForChoices()).toBeTruthy();
@@ -555,69 +561,18 @@ describe("GatewayCreatePage", () => {
     ).toBe(true);
   });
 
-  // Verifies: WEB-PLC-06.03
-  it("summarizes invalid fields with links and focuses the first one", async () => {
+  // Verifies: WEB-PLC-06.01, WEB-PLC-06.03
+  it("shows visible required helpers while submit is disabled", async () => {
     operations.getGatewayPlacementAvailability.mockResolvedValue(
       placementAvailability([false, false, false, false]),
     );
-    const user = userEvent.setup();
     renderPage();
     await screen.findByText("No managed placement is currently available.");
 
-    await user.click(screen.getByRole("button", { name: "Provision gateway" }));
-
-    expect(
-      await screen.findByText("Fix 2 fields before you continue"),
-    ).toBeTruthy();
-    const nameInput = screen.getByRole("textbox", { name: "Gateway name" });
-    expect(document.activeElement).toBe(nameInput);
+    const submit = screen.getByRole("button", { name: "Provision gateway" });
+    expect((submit as HTMLButtonElement).disabled).toBe(true);
     expect(provisionGateway).not.toHaveBeenCalled();
-    const nameLink = screen.getByRole("link", {
-      name: "Gateway name: This field is required.",
-    });
-    expect(nameLink.getAttribute("href")).toBe("#gateway-name");
-    await user.click(
-      screen.getByRole("link", {
-        name: "Network access: This field is required.",
-      }),
-    );
-    expect(document.activeElement).toBe(
-      screen.getByRole("radiogroup", { name: networkQuestion }),
-    );
-
-    await user.type(
-      screen.getByRole("textbox", { name: "Gateway name" }),
-      "team-gateway",
-    );
-    expect(
-      await screen.findByText("Fix 1 field before you continue"),
-    ).toBeTruthy();
-    expect(
-      screen.queryByRole("link", {
-        name: "Gateway name: This field is required.",
-      }),
-    ).toBeNull();
-  });
-
-  // Verifies: WEB-PLC-06.03
-  it("removes the summary when no field is invalid", async () => {
-    const user = userEvent.setup();
-    renderPage();
-    await waitFor(() => {
-      expect(radio("IBM Cloud").checked).toBe(true);
-    });
-    await user.click(screen.getByRole("button", { name: "Provision gateway" }));
-    expect(
-      await screen.findByText("Fix 1 field before you continue"),
-    ).toBeTruthy();
-
-    await user.type(
-      screen.getByRole("textbox", { name: "Gateway name" }),
-      "team-gateway",
-    );
-    await waitFor(() => {
-      expect(screen.queryByText("Fix 1 field before you continue")).toBeNull();
-    });
+    expect(screen.getAllByText("This field is required.")).toHaveLength(2);
   });
 
   // Verifies: WEB-PLC-06.04
@@ -631,9 +586,12 @@ describe("GatewayCreatePage", () => {
       screen.getByRole("textbox", { name: "Gateway name" }),
       "   ",
     );
-    await user.click(screen.getByRole("button", { name: "Provision gateway" }));
-
-    expect(await screen.findByText("This field is required.")).toBeTruthy();
+    expect(screen.getByText("This field is required.")).toBeTruthy();
+    expect(
+      screen
+        .getByRole("button", { name: "Provision gateway" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
     expect(provisionGateway).not.toHaveBeenCalled();
   });
 
@@ -662,6 +620,11 @@ describe("GatewayCreatePage", () => {
     expect(nameInput.value).toBe("team-gateway");
     expect(radio("IBM Cloud").checked).toBe(true);
     expect(document.activeElement).not.toBe(nameInput);
+    expect(
+      screen
+        .getByRole("button", { name: "Provision gateway" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
   });
 
   // Verifies: WEB-PLC-13.02

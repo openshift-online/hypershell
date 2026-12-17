@@ -48,6 +48,7 @@ export function GatewayRenameDialog({
   // Submitting the current name changes nothing, so the submit action stays
   // disabled and the helper text says why (WEB-UIEX-03, form-section).
   const isUnchanged = trimmedName === gatewayName;
+  const isMissingName = trimmedName === "";
   const helperId = `${fieldId}-helper`;
   const rename = useMutation({
     mutationFn: () => gateways.renameGateway(gatewayId, trimmedName),
@@ -59,6 +60,7 @@ export function GatewayRenameDialog({
       });
     },
   });
+  const isSubmitDisabled = rename.isPending || isMissingName || isUnchanged;
 
   const close = () => {
     rename.reset();
@@ -109,7 +111,9 @@ export function GatewayRenameDialog({
               >
                 <TextInput
                   aria-describedby={
-                    showRequired || isUnchanged ? helperId : undefined
+                    isMissingName || showRequired || isUnchanged
+                      ? helperId
+                      : undefined
                   }
                   id={fieldId}
                   isDisabled={rename.isPending}
@@ -122,10 +126,12 @@ export function GatewayRenameDialog({
                       rename.reset();
                     }
                   }}
-                  validated={showRequired ? "error" : "default"}
+                  validated={
+                    showRequired || isMissingName ? "error" : "default"
+                  }
                   value={name}
                 />
-                {showRequired ? (
+                {isMissingName || showRequired ? (
                   <FormHelperText>
                     <HelperText>
                       <HelperTextItem id={helperId} variant="error">
@@ -150,7 +156,7 @@ export function GatewayRenameDialog({
       <ModalFooter>
         <Button
           form={formId}
-          isDisabled={rename.isPending || isUnchanged}
+          isDisabled={isSubmitDisabled}
           type="submit"
           variant="primary"
           {...(rename.isPending

@@ -2451,10 +2451,14 @@ describe("gateway shell pages", () => {
       "Enter a new name.",
     );
 
+    await user.clear(nameInput);
+    expect(submit.hasAttribute("disabled")).toBe(true);
+    expect(within(dialog).getByText("This field is required.")).toBeTruthy();
+
     // Surrounding spaces do not change the name.
     await user.type(nameInput, " ");
     expect(submit.hasAttribute("disabled")).toBe(true);
-    expect(within(dialog).getByText("Enter a new name.")).toBeTruthy();
+    expect(within(dialog).getByText("This field is required.")).toBeTruthy();
 
     await user.type(nameInput, "2");
     expect(within(dialog).queryByText("Enter a new name.")).toBeNull();

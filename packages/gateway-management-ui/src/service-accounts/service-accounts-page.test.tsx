@@ -807,6 +807,33 @@ describe("ServiceAccountsPage", () => {
     expect(mocks.create).toHaveBeenCalledOnce();
   });
 
+  it("disables create until the required name is complete", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("deploy-bot");
+
+    await user.click(
+      screen.getByRole("button", { name: "Create gateway service account" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Create gateway service account",
+    });
+    const submit = within(dialog).getByRole<HTMLButtonElement>("button", {
+      name: "Create gateway service account",
+    });
+    const name = within(dialog).getByRole("textbox", {
+      name: "Service account name",
+    });
+
+    expect(submit.disabled).toBe(true);
+    expect(within(dialog).getByText("This field is required.")).toBeTruthy();
+    await user.type(name, "release-bot");
+    expect(submit.disabled).toBe(false);
+    await user.clear(name);
+    expect(submit.disabled).toBe(true);
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
   it("explains how to recover when a service-account name exists", async () => {
     mocks.create.mockRejectedValue(
       new GatewayOperationError("conflict", {

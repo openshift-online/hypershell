@@ -244,17 +244,18 @@ Selecting Kind SHALL submit `{ placement: { selector: ["provider/kind"] } }`.
 
 ### Requirement: WEB-PLC-06 -- Form Submission Validation
 
-The Provision gateway button SHALL remain enabled regardless of whether the form is complete, valid, or displaying validation errors. Activating the button SHALL run form validation and show field-level errors for invalid or missing values. The form SHALL NOT send a provision request until validation succeeds.
+The Provision gateway button SHALL stay disabled while any required value is missing or the caller has received a definitive permission denial. Missing required values SHALL show their required-field reason in visible helper text before submission. The form SHALL NOT send a provision request while the button is disabled.
 
-When validation fails, the form SHALL show an inline danger alert at the top of the form that summarizes the invalid fields. The alert SHALL name each invalid field with its error, and each entry SHALL be a link that moves focus to that field. The form SHALL mark each invalid field with its error text and SHALL move focus to the first invalid field in form order: gateway name, network visibility, then provider. The summary SHALL update as the user corrects fields and SHALL disappear when no field is invalid. Entered values SHALL be kept. This is the error summary and focus behavior of the platform service account dialogs (`platform-service-accounts.spec.md`, WEB-PSA-09) and of `patterns/form-section.md` and `patterns/create-flow.md`.
+Each missing required field SHALL show its required-field error as visible helper text beside that field. The helper text SHALL update as the user corrects fields and SHALL disappear when the field becomes valid. Entered values SHALL be kept. This follows `patterns/form-section.md`.
 
 The gateway name is required. The form SHALL trim the name, report an empty trimmed name as the required-field error, and send the trimmed name. The gateway create endpoint that the console calls (`POST /api/hypershell/v1/gateways`) accepts any non-empty name and declares no length or character rule, so the name field SHALL show no other constraint before submit. A name that the API rejects is reported by the API failure alert of WEB-PLC-13.
 
 #### Scenario: WEB-PLC-06.01 -- Invalid form does not submit
 
 - GIVEN the gateway name or placement choices are invalid
-- WHEN the user activates Provision gateway
+- WHEN the user views or changes the form
 - THEN the corresponding field-level errors SHALL be shown
+- AND the Provision gateway button SHALL be disabled
 - AND no provision request SHALL be sent
 
 #### Scenario: WEB-PLC-06.02 -- Valid form submits
@@ -264,22 +265,21 @@ The gateway name is required. The form SHALL trim the name, report an empty trim
 - THEN the placement-intent request SHALL be sent
 - AND the button MAY show a loading state while the request is pending
 
-#### Scenario: WEB-PLC-06.03 -- The error summary links to the invalid fields and focus moves
+#### Scenario: WEB-PLC-06.03 -- Required helpers stay visible while submit is disabled
 
 - GIVEN the gateway name is empty
 - AND no provider is selected for the selected network
-- WHEN the user activates Provision gateway
-- THEN an inline danger alert SHALL list the gateway name error and the provider error, each as a link to its field
-- AND focus SHALL move to the gateway name field
+- WHEN the user views or changes the form
+- THEN the gateway name and provider fields SHALL each show the required-field error in visible helper text
 - AND no provision request SHALL be sent
-- WHEN the user activates the provider entry in the alert
-- THEN focus SHALL move to the provider choice group
+- AND the Provision gateway button SHALL be disabled
 
 #### Scenario: WEB-PLC-06.04 -- A blank name is trimmed and required
 
 - GIVEN the user enters only spaces as the gateway name
-- WHEN the user activates Provision gateway
+- WHEN the user views or changes the form
 - THEN the gateway name SHALL show the required-field error
+- AND the Provision gateway button SHALL be disabled
 - AND no provision request SHALL be sent
 
 ### Requirement: WEB-PLC-07 -- Backend Placement Resolution
