@@ -73,6 +73,15 @@ interface Notice {
 }
 
 /*
+ * OpenShell command-line text in the confirmation dialog. It is not
+ * localized; the sandbox placeholder stands in when the name is unknown.
+ */
+const passthroughFlag = "--authorization-mode bearer-passthrough";
+const sandboxPlaceholder = "<sandbox>";
+const serviceListCommand = (sandbox?: string) =>
+  `openshell service list ${sandbox ?? sandboxPlaceholder}`;
+
+/*
  * The two authentication mode names are a terminology contract shared with
  * the user documentation (WEB-GLIS-33, WEB-UDOC-14).
  */
@@ -746,12 +755,8 @@ export function SandboxServices({
                     "Bearer passthrough is a separate opt-in in the OpenShell declaration of the service ({flag}) and is off by default. HyperShell cannot verify it. {command} shows it in the AUTHORIZATION column.",
                 },
                 {
-                  flag: <code>--authorization-mode bearer-passthrough</code>,
-                  command: (
-                    <code>
-                      openshell service list {selected?.sandbox ?? "<sandbox>"}
-                    </code>
-                  ),
+                  flag: <code>{passthroughFlag}</code>,
+                  command: <code>{serviceListCommand(selected?.sandbox)}</code>,
                 },
               )}
             </p>

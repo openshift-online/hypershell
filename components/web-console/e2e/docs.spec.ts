@@ -104,7 +104,7 @@ test("a signed-out reader opens the service authentication article", async ({
   ).toBeVisible();
   await expect(page.getByRole("heading", { level: 2 })).toHaveCount(10);
   await expect(
-    page.getByRole("table", {
+    page.getByRole("grid", {
       name: "Comparison of the two authentication modes",
     }),
   ).toBeVisible();

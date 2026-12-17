@@ -2,6 +2,7 @@ package apps
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -350,7 +351,9 @@ func TestStreamMonitorFiltersResponseCookies(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 	cancel()
-	<-done
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("monitor ended with %v, want context canceled", err)
+	}
 }
 
 // Verifies: OSG-SVCX-14.06, OSG-SVCX-14.07

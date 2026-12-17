@@ -128,12 +128,17 @@ func isToken68(s string) bool {
 		return false
 	}
 	for i := 0; i < len(body); i++ {
-		c := body[i]
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("-._~+/", c) >= 0) {
+		if !isToken68Char(body[i]) {
 			return false
 		}
 	}
 	return true
+}
+
+// isToken68Char reports whether c may appear before the padding of a token68:
+// ALPHA, DIGIT, "-", ".", "_", "~", "+" or "/".
+func isToken68Char(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("-._~+/", c) >= 0
 }
 
 // visible reports whether s has only visible ASCII characters and spaces.
