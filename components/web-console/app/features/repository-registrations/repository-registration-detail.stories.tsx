@@ -391,3 +391,149 @@ export const NotFound: Story = {
     ).toBeVisible();
   },
 };
+
+/*
+ * The Import section (WEB-REPO-17). The import status is API data, so the
+ * stories set it on a verified registration that may import, unless the story
+ * says otherwise.
+ */
+
+const verified = verifiedRepositoryRegistration;
+
+const ownerRefusal =
+  'PlatformServiceAccount/ci-bot: invalid_owner: spec.owners entry "ghost" is not a user in the realm directory';
+
+/** A `<detail>` of 300 characters with a run of 120 with no space. */
+const longDetail = [
+  "spec.federatedCredentials[0].subject names the repository ",
+  "0123456789".repeat(12),
+  " that is not the repository of this registration, so HyperShell does not import the credential at the current import pass.",
+].join("");
+
+/** A registration whose response has no `import_allowed`. */
+function importUnknownRepository(importStatus: string): RepositoryRegistration {
+  const repository: RepositoryRegistration = { ...verified, importStatus };
+  delete repository.importAllowed;
+  return repository;
+}
+
+export const ImportNoProblems: Story = {
+  args: { repository: { ...verified, importAllowed: true, importStatus: "" } },
+  name: "Import no problems",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText("No import problem is reported."),
+    ).toBeVisible();
+  },
+};
+
+export const ImportNotAllowed: Story = {
+  args: {
+    repository: {
+      ...base,
+      importAllowed: false,
+      importStatus:
+        "PlatformServiceAccount/ci-bot: repository_not_verified: the registration acme/app is not Verified",
+    },
+  },
+  name: "Import not allowed",
+};
+
+export const ImportRefusal: Story = {
+  args: {
+    repository: {
+      ...verified,
+      importAllowed: true,
+      importStatus: ownerRefusal,
+    },
+  },
+  name: "Import refusal",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByRole("heading", {
+        level: 3,
+        name: /ci-bot: Invalid owner$/u,
+      }),
+    ).toBeVisible();
+  },
+};
+
+export const ImportSeveralProblems: Story = {
+  args: {
+    repository: {
+      ...verified,
+      importAllowed: true,
+      importStatus: [
+        "PlatformServiceAccount: import_error: list CI providers failed (DeadlineExceeded)",
+        ownerRefusal,
+        "PlatformServiceAccount/release-bot: name_taken: an account with this name exists that this registration did not import",
+      ].join("\n"),
+    },
+  },
+  name: "Import several problems",
+};
+
+export const ImportError: Story = {
+  args: {
+    repository: {
+      ...verified,
+      importAllowed: true,
+      importStatus:
+        'Repository: import_error: fetch failed at 4f2a9c1e8b7d6a5f4e3d2c1b0a9f8e7d6c5b4a39: no files found under import path ".hypershell" in acme/app@[redacted]',
+    },
+  },
+  name: "Import error",
+};
+
+export const ImportUnknownLine: Story = {
+  args: {
+    repository: {
+      ...verified,
+      importAllowed: true,
+      importStatus: [
+        "PlatformServiceAccount/ci-bot: quota_exceeded: too many accounts",
+        "import paused by an operator <b>now</b>",
+      ].join("\n"),
+    },
+  },
+  name: "Import unknown line",
+};
+
+export const ImportLongDetail: Story = {
+  args: {
+    repository: {
+      ...verified,
+      importAllowed: true,
+      importStatus: `PlatformServiceAccount/ci-bot: foreign_repository: ${longDetail}`,
+    },
+  },
+  name: "Import long detail",
+};
+
+export const ImportLongDetailNarrow: Story = {
+  // The detail wraps inside the alert at 320 CSS pixels (WEB-REPO-17.07).
+  args: ImportLongDetail.args,
+  decorators: [
+    (StoryComponent) => (
+      <div style={{ inlineSize: "320px" }}>
+        <StoryComponent />
+      </div>
+    ),
+  ],
+  name: "Import long detail at 320 pixels",
+};
+
+export const ImportUnknown: Story = {
+  args: { repository: importUnknownRepository("") },
+  name: "Import unknown",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText(
+        "The console cannot tell whether this registration imports.",
+      ),
+    ).toBeVisible();
+  },
+};

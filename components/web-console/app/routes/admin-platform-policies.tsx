@@ -8,6 +8,10 @@ import {
 import type { PlatformPolicyDialog } from "../features/platform-policies/platform-policy-summary";
 import { PlatformPoliciesPage } from "../features/platform-policies/platform-policies-page";
 import type { PlatformPolicyWriteFailure } from "../features/platform-policies/platform-policy-summary";
+import {
+  platformPolicyListUrlSchema,
+  type PlatformPolicyListState,
+} from "../features/platform-policies/platform-policy-url-state";
 import { RequirePlatformPolicyAdmin } from "../features/platform-policies/require-platform-policy-admin";
 import {
   usePlatformPolicies,
@@ -17,6 +21,12 @@ import {
   usePlatformPolicyWrites,
 } from "../features/platform-policies/use-platform-policies";
 import { createPageMeta } from "../lib/page-meta";
+import {
+  readUrlState,
+  urlStateNavigateOptions,
+  writeUrlState,
+  type UrlStateChangeReason,
+} from "../lib/url-state";
 import {
   platformPolicyDetailPath,
   platformPolicyEditPath,
@@ -77,18 +87,15 @@ function PlatformPoliciesRouteContent() {
       setWriteFailure(failure);
     },
   });
-  const updateParam = (name: string, value: string, fallback: string) => {
+  // Search, sort, and paging live in the URL (WEB-PADM-02, WEB-DATA-05).
+  const listState = readUrlState(platformPolicyListUrlSchema, searchParams);
+  const onListStateChange = (
+    state: PlatformPolicyListState,
+    reason: UrlStateChangeReason,
+  ) => {
     setSearchParams(
-      (previous) => {
-        const next = new URLSearchParams(previous);
-        if (value === fallback) {
-          next.delete(name);
-        } else {
-          next.set(name, value);
-        }
-        return next;
-      },
-      { replace: true },
+      (previous) => writeUrlState(platformPolicyListUrlSchema, previous, state),
+      urlStateNavigateOptions(reason),
     );
   };
 
@@ -100,7 +107,6 @@ function PlatformPoliciesRouteContent() {
         isError: dialogImpactQuery.isError,
         isLoading: dialogImpactQuery.isPending,
       }}
-      filterText={searchParams.get("q") ?? ""}
       globalImpact={{
         data: globalImpactQuery.data,
         isError: globalImpactQuery.isError,
@@ -119,6 +125,7 @@ function PlatformPoliciesRouteContent() {
           void navigate(href);
         },
       }}
+      listState={listState}
       onConfirmDialog={(confirmed) => {
         setWriteFailure(undefined);
         writes.write(confirmed);
@@ -127,19 +134,13 @@ function PlatformPoliciesRouteContent() {
       onDismissWriteFailure={() => {
         setWriteFailure(undefined);
       }}
-      onFilterTextChange={(text) => {
-        updateParam("q", text, "");
-      }}
+      onListStateChange={onListStateChange}
       onRetry={() => {
         void policiesQuery.refetch();
         void settingsQuery.refetch();
       }}
-      onSortDirectionChange={(direction) => {
-        updateParam("order", direction, "asc");
-      }}
       policies={policiesQuery.data ?? []}
       settings={settingsQuery.data}
-      sortDirection={searchParams.get("order") === "desc" ? "desc" : "asc"}
       writeFailure={writeFailure}
     />
   );

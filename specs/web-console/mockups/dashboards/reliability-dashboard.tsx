@@ -20,6 +20,13 @@ import {
   DashboardNavigation,
   DashboardPurpose,
 } from "../common/dashboard-controls";
+import {
+  DashboardLoadError,
+  DashboardLoading,
+  DashboardMetricUnavailable,
+  DashboardPartialLoadWarning,
+  type DashboardMockupState,
+} from "../common/dashboard-states";
 
 const reliabilityLayout: ExtendedTemplateConfig = {
   xl: [
@@ -347,7 +354,11 @@ function ReconciliationRetries({
     </DashboardWidget>
   );
 }
-export function ReliabilityDashboardPageSurface() {
+export function ReliabilityDashboardPageSurface({
+  state = "default",
+}: {
+  state?: DashboardMockupState;
+}) {
   return (
     <>
       <PageSection
@@ -402,99 +413,116 @@ export function ReliabilityDashboardPageSurface() {
             }
             showRange={false}
           />
-          <MockupWidgetizedLayout
-            columns={{ xl: 3, lg: 3, md: 3, sm: 1 }}
-            template={reliabilityLayout}
-          >
-            <ReliabilitySummary
-              adminOnly
-              icon={<ChartLineIcon />}
-              title="Reliability summary"
+          {state === "partial" ? <DashboardPartialLoadWarning /> : null}
+          {state === "loading" ? (
+            <DashboardLoading label="Loading reliability dashboard metrics" />
+          ) : state === "loadError" ? (
+            <DashboardLoadError
+              body="The reliability metrics couldn't be loaded. Try again."
+              title="Reliability dashboard metrics are unavailable"
             />
-            <MetricWidget
-              adminOnly
-              icon={<TachometerAltIcon />}
-              title="API request rate"
-              value="12.500 requests/sec"
-              description="The current API request rate is the average number of requests per second over the last 5 minutes. Each trend point is an hourly sample from the previous 24 hours."
-            />
-            <MetricWidget
-              adminOnly
-              icon={<ExclamationCircleIcon />}
-              title="API error rate"
-              value="1.250 %"
-              description="The current API error rate is the percentage of API requests that returned an HTTP 5xx response over the last 5 minutes."
-            />
-            <MetricWidget
-              adminOnly
-              icon={<OutlinedClockIcon />}
-              title="API latency"
-              value="0.084 sec"
-              description="The current API latency is the median response time for API requests over the last 5 minutes."
-            />
-            <MetricWidget
-              adminOnly
-              icon={<OutlinedClockIcon />}
-              title="API p95 latency"
-              value="0.142 sec"
-              description="The current API p95 latency is the 95th-percentile response time for API requests over the last 5 minutes. Target: 0.500 sec."
-            />
-            <DashboardWidget
-              adminOnly
-              icon={<CheckCircleIcon />}
-              title="OIDC client sync"
+          ) : (
+            <MockupWidgetizedLayout
+              columns={{ xl: 3, lg: 3, md: 3, sm: 1 }}
+              template={reliabilityLayout}
             >
-              <DashboardSummaryList
-                gap={8}
-                items={[
-                  { label: "Accuracy", value: "97.6%" },
-                  { label: "Synced clients", value: "41 / 42" },
-                  { label: "Expected clients", value: "42" },
-                  { label: "Keycloak status", value: "Connected" },
-                ]}
-                footnote="Shows Unknown when expected clients or Keycloak status can't be determined."
+              <ReliabilitySummary
+                adminOnly
+                icon={<ChartLineIcon />}
+                title="Reliability summary"
               />
-            </DashboardWidget>
-            <DashboardWidget
-              adminOnly
-              icon={<TachometerAltIcon />}
-              title="State accuracy"
-            >
-              <DashboardSummaryList
-                gap={8}
-                items={[
-                  { label: "Accuracy", value: "94.2%" },
-                  { label: "Observed matching desired", value: "290 / 312" },
-                  { label: "Stale resources", value: "22" },
-                ]}
-                footnote="The raw stale-resource count remains visible on the Stale resource status widget."
+              <MetricWidget
+                adminOnly
+                icon={<TachometerAltIcon />}
+                title="API request rate"
+                value="12.500 requests/sec"
+                description="The current API request rate is the average number of requests per second over the last 5 minutes. Each trend point is an hourly sample from the previous 24 hours."
               />
-            </DashboardWidget>
-            <ReconciliationFailures
-              adminOnly
-              icon={<ExclamationCircleIcon />}
-              title="Reconciliation failures"
-            />
-            <ReconciliationRetries
-              adminOnly
-              icon={<SyncAltIcon />}
-              title="Reconciliation retries"
-            />
-            <MetricWidget
-              adminOnly
-              icon={<OutlinedClockIcon />}
-              title="Reconciliation lag"
-              value="0.047 sec"
-              description="The current reconciliation lag is the median time, in seconds, from when a reconciliation becomes eligible to when it completes."
-            />
-            <MetricWidget
-              adminOnly
-              icon={<CheckCircleIcon />}
-              title="Stale resource status"
-              value="22 count"
-              description="The current value is the number of resources whose observed status hasn't caught up with their desired state."
-            />
-          </MockupWidgetizedLayout>
+              <MetricWidget
+                adminOnly
+                icon={<ExclamationCircleIcon />}
+                title="API error rate"
+                value="1.250 %"
+                description="The current API error rate is the percentage of API requests that returned an HTTP 5xx response over the last 5 minutes."
+              />
+              <MetricWidget
+                adminOnly
+                icon={<OutlinedClockIcon />}
+                title="API latency"
+                value="0.084 sec"
+                description="The current API latency is the median response time for API requests over the last 5 minutes."
+              />
+              <MetricWidget
+                adminOnly
+                icon={<OutlinedClockIcon />}
+                title="API p95 latency"
+                value="0.142 sec"
+                description="The current API p95 latency is the 95th-percentile response time for API requests over the last 5 minutes. Target: 0.500 sec."
+              />
+              <DashboardWidget
+                adminOnly
+                icon={<CheckCircleIcon />}
+                title="OIDC client sync"
+              >
+                <DashboardSummaryList
+                  gap={8}
+                  items={[
+                    { label: "Accuracy", value: "97.6%" },
+                    { label: "Synced clients", value: "41 / 42" },
+                    { label: "Expected clients", value: "42" },
+                    { label: "Keycloak status", value: "Connected" },
+                  ]}
+                  footnote="Shows Unknown when expected clients or Keycloak status can't be determined."
+                />
+              </DashboardWidget>
+              <DashboardWidget
+                adminOnly
+                icon={<TachometerAltIcon />}
+                title="State accuracy"
+              >
+                {state === "partial" ? (
+                  <DashboardMetricUnavailable reason="load-failed" />
+                ) : (
+                  <DashboardSummaryList
+                    gap={8}
+                    items={[
+                      { label: "Accuracy", value: "94.2%" },
+                      {
+                        label: "Observed matching desired",
+                        value: "290 / 312",
+                      },
+                      { label: "Stale resources", value: "22" },
+                    ]}
+                    footnote="The raw stale-resource count remains visible on the Stale resource status widget."
+                  />
+                )}
+              </DashboardWidget>
+              <ReconciliationFailures
+                adminOnly
+                icon={<ExclamationCircleIcon />}
+                title="Reconciliation failures"
+              />
+              <ReconciliationRetries
+                adminOnly
+                icon={<SyncAltIcon />}
+                title="Reconciliation retries"
+              />
+              <MetricWidget
+                adminOnly
+                icon={<OutlinedClockIcon />}
+                title="Reconciliation lag"
+                value="0.047 sec"
+                description="The current reconciliation lag is the median time, in seconds, from when a reconciliation becomes eligible to when it completes."
+              />
+              <MetricWidget
+                adminOnly
+                icon={<CheckCircleIcon />}
+                title="Stale resource status"
+                value="22 count"
+                description="The current value is the number of resources whose observed status hasn't caught up with their desired state."
+              />
+            </MockupWidgetizedLayout>
+          )}
         </div>
       </PageSection>
     </>

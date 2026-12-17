@@ -451,7 +451,7 @@ describe("register result", () => {
       screen.getAllByText("HyperShell hasn't checked the repository yet."),
     ).not.toHaveLength(0);
     const link = screen.getByRole("link", {
-      name: "Create the file on GitHub (opens in a new tab)",
+      name: "Create the file on GitHub: .hypershell/registration.yaml (opens in a new tab)",
     });
     expect(link.getAttribute("href")).toMatch(
       /^https:\/\/github\.com\/acme\/app\/new\/main\?filename=/u,

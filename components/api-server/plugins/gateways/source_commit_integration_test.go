@@ -45,3 +45,36 @@ func TestGatewayReplaceSourceCommitOnlyKeepsGeneration(t *testing.T) {
 		Expect(stored.Generation).To(Equal(created.Generation))
 	}
 }
+
+// TestGatewayReplaceSourcePathOnlyKeepsGeneration proves an import write whose
+// only change is source_path (a moved declaration file) persists the new path and
+// does not advance generation: the source path is server-owned, not desired state.
+// Verifies: PLAT-DATA-11.09, PLAT-DATA-23
+func TestGatewayReplaceSourcePathOnlyKeepsGeneration(t *testing.T) {
+	test.RegisterIntegration(t)
+
+	gatewayService := gateways.Service(&environments.Environment().Services)
+	created, err := gatewayService.Create(controlPlaneWriteContext(), &gateways.Gateway{
+		Name:      "source-path-generation",
+		ClusterId: "test-cluster_id",
+	})
+	Expect(err).NotTo(HaveOccurred())
+	Expect(created.SourcePath).To(BeNil(), "a direct create has no source path")
+
+	importCtx := rbac.WithGatewayWriterKind(context.Background(), rbac.GatewayWriterImport)
+	for _, path := range []string{".hypershell/base/gateway.yaml", ".hypershell/moved/gateway.yaml", ""} {
+		current, svcErr := gatewayService.Get(context.Background(), created.ID)
+		Expect(svcErr).To(BeNil())
+		next := *current
+		next.SourcePath = &path
+		updated, svcErr := gatewayService.Replace(importCtx, &next)
+		Expect(svcErr).To(BeNil(), "a source-path-only import write must be accepted")
+		Expect(updated.Generation).To(Equal(created.Generation), "a source-path-only change must not advance generation")
+
+		stored, svcErr := gatewayService.Get(context.Background(), created.ID)
+		Expect(svcErr).To(BeNil())
+		Expect(stored.SourcePath).NotTo(BeNil())
+		Expect(*stored.SourcePath).To(Equal(path))
+		Expect(stored.Generation).To(Equal(created.Generation))
+	}
+}

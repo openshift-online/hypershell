@@ -27,6 +27,7 @@ export const platformServiceAccountActions = [
   "search-owner-directory",
   "add-owner",
   "remove-owner",
+  "get-repository-link-context",
 ] as const;
 
 export type PlatformServiceAccountAction =

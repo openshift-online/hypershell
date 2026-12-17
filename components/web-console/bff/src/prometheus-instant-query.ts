@@ -1,8 +1,8 @@
+import { fetchMetrics, type MetricsSource } from "./metrics-source.js";
 import {
-  fetchMetrics,
-  namespaceSelector,
-  type MetricsSource,
-} from "./metrics-source.js";
+  apiServerInstanceScalar,
+  apiServerInstanceVector,
+} from "./promql-aggregation.js";
 
 interface PrometheusQueryResponse {
   status: string;
@@ -19,29 +19,11 @@ export interface PrometheusLabeledSample {
   value: number;
 }
 
-/** Build a scalar application-metric query, deduplicating API replica series. */
-export function applicationScalarQuery(
-  metric: string,
-  namespace?: string,
-): string {
-  if (!namespace) {
-    return metric;
-  }
-  return `max(${metric}${namespaceSelector(namespace)})`;
-}
+/** Scalar API-server instance query (GTW-ATTR-04), deduplicating replica series. */
+export const applicationScalarQuery = apiServerInstanceScalar;
 
-/** Build a labeled application-metric query, deduplicating API replica series. */
-export function applicationVectorQuery(
-  metric: string,
-  groupBy: readonly string[],
-  namespace?: string,
-): string {
-  if (!namespace) {
-    return metric;
-  }
-  const labels = groupBy.join(", ");
-  return `max by (${labels}) (${metric}${namespaceSelector(namespace)})`;
-}
+/** Labeled API-server instance query (GTW-ATTR-04), deduplicating replica series. */
+export const applicationVectorQuery = apiServerInstanceVector;
 
 async function queryPrometheus(
   source: MetricsSource,

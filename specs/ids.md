@@ -47,7 +47,7 @@ listed in `specs/id-rename-map.md`, not here.
 
 | Prefix | File | Requirements |
 |--------|------|--------------|
-| `CLI-EXT` | `platform/hsctl-extension-commands.spec.md` | 5 |
+| `CLI-EXT` | `platform/hsctl-extension-commands.spec.md` | 7 |
 | `CLI-GWC` | `platform/hsctl-gateway-connection.spec.md` | 2 |
 | `CLI-PLC` | `platform/hsctl-placement.spec.md` | 5 |
 | `CLI-REL` | `platform/hsctl-release.spec.md` | 6 |
@@ -108,18 +108,18 @@ listed in `specs/id-rename-map.md`, not here.
 
 | Prefix | File | Requirements |
 |--------|------|--------------|
-| `OBS-CPL` | `platform/control-plane-observability.spec.md` | 12 |
+| `OBS-CPL` | `platform/control-plane-observability.spec.md` | 13 |
 | `OBS-CPU` | `platform/cluster-cpu.spec.md` | 8 |
 | `OBS-CRM` | `platform/control-plane-reconciliation-metrics.spec.md` | 13 |
 | `OBS-GFT` | `platform/gateway-fleet-total-trend.spec.md` | 9 |
-| `OBS-GMD` | `platform/gateway-metrics-dashboard.spec.md` | 8 |
+| `OBS-GMD` | `platform/gateway-metrics-dashboard.spec.md` | 10 |
 | `OBS-GPO` | `platform/gateway-provision-outcomes.spec.md` | 9 |
 | `OBS-GPT` | `platform/gateway-provision-time.spec.md` | 9 |
 | `OBS-HCUT` | `platform/hub-cluster-utilization-trends.spec.md` | 10 |
 | `OBS-MEM` | `platform/cluster-memory.spec.md` | 8 |
 | `OBS-NODE` | `platform/cluster-nodes.spec.md` | 8 |
 | `OBS-POD` | `platform/cluster-pods.spec.md` | 8 |
-| `OBS-PRB` | `platform/outside-prober.spec.md` | 12 |
+| `OBS-PRB` | `platform/outside-prober.spec.md` | 13 |
 | `OBS-REL` | `platform/api-reliability-metrics.spec.md` | 8 |
 | `OBS-RLSD` | `platform/gateway-release-distribution.spec.md` | 7 |
 | `OBS-SBXA` | `platform/gateway-sandbox-attention-status.spec.md` | 11 |
@@ -142,10 +142,12 @@ listed in `specs/id-rename-map.md`, not here.
 | `OSG-OIDC` | `platform/openshell-gateway-oidc.spec.md` | 5 |
 | `OSG-OPWS` | `platform/gateway-operator-workspaces.spec.md` | 7 |
 | `OSG-ROT` | `platform/openshell-gateway-secret-rotation.spec.md` | 2 |
-| `OSG-ROUT` | `platform/openshell-gateway-routing.spec.md` | 16 |
+| `OSG-ROUT` | `platform/openshell-gateway-routing.spec.md` | 17 |
 | `OSG-SACC` | `platform/openshell-gateway-service-accounts.spec.md` | 18 |
-| `OSG-SBX` | `platform/openshell-gateway-sandbox-count.spec.md` | 7 |
+| `OSG-SBX` | `platform/openshell-gateway-sandbox-count.spec.md` | 8 |
 | `OSG-SEVT` | `platform/gateway-sandbox-events.spec.md` | 6 |
+| `OSG-SVCX` | `platform/sandbox-service-exposure.spec.md` | 26 |
+| `OSG-SVXT` | `platform/sandbox-service-exposure.transitional.spec.md` | 6 |
 | `OSG-TLS` | `platform/openshell-gateway-tls.spec.md` | 5 |
 
 ### PLAT
@@ -178,7 +180,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `SDLC-CONF` | `standards/sdlc/kind-conformance.spec.md` | 13 |
 | `SDLC-HOOK` | `standards/sdlc/fullsend-lifecycle-label-hooks.spec.md` | 16 |
 | `SDLC-JIRA` | `standards/sdlc/jira-github-sync.spec.md` | 15 |
-| `SDLC-HOST` | `platform/hosted-sdlc-dispatch.spec.md` | 13 |
+| `SDLC-HOST` | `platform/hosted-sdlc-dispatch.spec.md` | 14 |
 | `SDLC-LOC` | `platform/local-sdlc-dispatch.spec.md` | 13 |
 | `SDLC-VIS` | `platform/agent-sdlc-visibility-dashboard.spec.md` | 26 |
 
@@ -189,7 +191,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `SEC-AUD` | `security/audit-capture.spec.md` | 8 |
 | `SEC-OIDC` | `platform/oidc-integration.spec.md` | 17 |
 | `SEC-OIDT` | `platform/oidc-integration.transitional.spec.md` | 1 |
-| `SEC-RBAC` | `security/rbac-enforcement.spec.md` | 39 |
+| `SEC-RBAC` | `security/rbac-enforcement.spec.md` | 40 |
 | `SEC-STD` | `standards/security/security.spec.md` | 5 |
 
 ### STD
@@ -232,26 +234,26 @@ the rest of `WEB` here for lookup convenience.
 | `WEB-BFF` | `web-console/architecture.spec.md` | 1 |
 | `WEB-CIT` | `web-console/gateway-ci-trusts.spec.md` | 14 |
 | `WEB-COST` | `web-console/cost-dashboard.spec.md` | 10 |
-| `WEB-DATA` | `web-console/architecture.spec.md` | 4 |
+| `WEB-DATA` | `web-console/architecture.spec.md` | 5 |
 | `WEB-DOCS` | `platform/openshell-install-docs-link.spec.md` | 2 |
 | `WEB-DPLY` | `web-console/architecture.spec.md` | 2 |
-| `WEB-GLIS` | `web-console/gateway-list-detail.spec.md` | 32 |
+| `WEB-GLIS` | `web-console/gateway-list-detail.spec.md` | 34 |
 | `WEB-HOME` | `web-console/homepage.spec.md` | 16 |
 | `WEB-I18N` | `web-console/architecture.spec.md` | 1 |
 | `WEB-OBS` | `web-console/architecture.spec.md` | 2 |
-| `WEB-OPS` | `web-console/operational-dashboard.spec.md` | 30 |
-| `WEB-PADM` | `web-console/platform-policy-admin.spec.md` | 14 |
+| `WEB-OPS` | `web-console/operational-dashboard.spec.md` | 31 |
+| `WEB-PADM` | `web-console/platform-policy-admin.spec.md` | 15 |
 | `WEB-PKG` | `web-console/architecture.spec.md` | 4 |
 | `WEB-PLC` | `web-console/gateway-provision-placement.spec.md` | 9 |
 | `WEB-PSA` | `web-console/platform-service-accounts.spec.md` | 25 |
 | `WEB-QUAL` | `web-console/architecture.spec.md` | 3 |
-| `WEB-REPO` | `web-console/repository-registrations.spec.md` | 16 |
+| `WEB-REPO` | `web-console/repository-registrations.spec.md` | 18 |
 | `WEB-SDK` | `web-console/architecture.spec.md` | 1 |
 | `WEB-SEC` | `web-console/architecture.spec.md` | 1 |
 | `WEB-TERM` | `web-console/hsctl-browser-terminal.spec.md` | 15 |
 | `WEB-TRC` | `web-console/tracing.spec.md` | 11 |
 | `WEB-UDOC` | `web-console/user-documentation.spec.md` | 13 |
-| `WEB-UIEX` | `web-console/architecture.spec.md` | 9 |
+| `WEB-UIEX` | `web-console/architecture.spec.md` | 10 |
 | `WEB-USE` | `web-console/usage-dashboard.spec.md` | 11 |
 | `WEB-VER` | `web-console/gateway-version-visibility.spec.md` | 4 |
 

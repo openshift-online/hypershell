@@ -13,6 +13,7 @@ import { FormattedMessage, useIntl } from "react-intl";
 import {
   defaultGatewayListRequest,
   gatewayListPageSizes,
+  gatewayListSearchMaxLength,
   type GatewayListRequest,
   type GatewaySortField,
 } from "../application/gateway-types";
@@ -44,6 +45,7 @@ import { GatewayRowActions } from "../gateways/gateway-row-actions";
 import { GatewayStatus } from "../gateways/gateway-status";
 import {
   ResourceTable,
+  type GatewayCollectionStateChangeReason,
   type ResourceTableColumn,
   type ResourceTableState,
   type ResourceTableStateChangeReason,
@@ -67,7 +69,7 @@ export interface GatewaysPageProps {
   gateways?: readonly GatewayConnection[];
   onCollectionStateChange?: (
     collectionState: GatewayListRequest,
-    reason: ResourceTableStateChangeReason,
+    reason: GatewayCollectionStateChangeReason,
   ) => void;
   onDismissDeletedGateway?: () => void;
   onRefresh?: () => unknown;
@@ -220,7 +222,7 @@ export function GatewaysPage({
     if (pageExceedsResults && onCollectionStateChange) {
       onCollectionStateChange(
         { ...currentCollectionState, page: lastGatewayPage },
-        "page",
+        "page-correction",
       );
     }
   }, [
@@ -321,14 +323,19 @@ export function GatewaysPage({
     selectedIds.has(gateway.id),
   );
   const selectedCount = selectedGateways.length;
+  // Selection controls stay visible whenever the page shows rows. Bulk actions
+  // appear only while a gateway is selected, and Delete stays visible and
+  // disabled while the bulk deletion requests are in flight (WEB-UIEX-08,
+  // patterns/filter-toolbar.md).
   const showBulkControls = visibleItems.length > 0;
+  const showBulkActions = selectedCount > 0 || bulkDelete.isBusy;
   const selectEligiblePage = () => {
     setSelectedIds(new Set(eligibleGateways.map((gateway) => gateway.id)));
   };
   const clearSelection = () => {
     setSelectedIds(new Set());
   };
-  const baseColumns: readonly ResourceTableColumn<GatewayConnection>[] = [
+  const allColumns: readonly ResourceTableColumn<GatewayConnection>[] = [
     {
       id: "name",
       label: intl.formatMessage(messages.gatewayName),
@@ -338,14 +345,24 @@ export function GatewaysPage({
     {
       // The API orders this column directly; an unset (never observed)
       // count follows the database null-ordering convention and renders
-      // the localized not-available fallback rather than a misleading zero.
+      // the localized Unknown value rather than a misleading zero.
       id: "activeSandboxes",
       label: intl.formatMessage(messages.sandboxes),
       render: ({ activeSandboxCount }) =>
         typeof activeSandboxCount === "number"
           ? String(activeSandboxCount)
-          : intl.formatMessage(messages.notAvailable),
+          : intl.formatMessage(messages.unknownValue),
       width: 15,
+    },
+    {
+      id: "exposedServices",
+      label: intl.formatMessage(messages.exposedServices),
+      render: ({ exposedServiceCount }) =>
+        exposedServiceCount === undefined
+          ? intl.formatMessage(messages.exposedServicesNotAvailable)
+          : String(exposedServiceCount),
+      sortable: false,
+      width: 10,
     },
     {
       id: "status",
@@ -361,7 +378,7 @@ export function GatewaysPage({
       render: ({ gatewayVersion }) =>
         gatewayVersion?.trim()
           ? gatewayVersion
-          : intl.formatMessage(messages.versionPlaceholder),
+          : intl.formatMessage(messages.unknownValue),
       width: 10,
     },
     {
@@ -372,10 +389,23 @@ export function GatewaysPage({
     },
   ];
 
+  const showServices = visibleItems.some(
+    (gateway) =>
+      gateway.canManageServices === true ||
+      gateway.exposedServiceCount !== undefined,
+  );
+  const baseColumns = showServices
+    ? allColumns
+    : allColumns.filter((column) => column.id !== "exposedServices");
   const columns: readonly ResourceTableColumn<GatewayConnection>[] =
     currentUser?.isPlatformAdmin
       ? [
-          ...baseColumns,
+          // Let PatternFly fit the extra creator column without truncating the count headings.
+          ...baseColumns.map((column) =>
+            column.id === "activeSandboxes"
+              ? column
+              : { ...column, width: undefined },
+          ),
           {
             id: "owner",
             label: intl.formatMessage(messages.createdBy),
@@ -385,7 +415,6 @@ export function GatewaysPage({
                 createdByServiceAccountId={createdByServiceAccountId}
               />
             ),
-            width: 15,
           },
         ]
       : baseColumns;
@@ -475,7 +504,7 @@ export function GatewaysPage({
             ) : undefined
           }
           bulkActions={
-            showBulkControls ? (
+            showBulkActions ? (
               <>
                 <ToolbarItem>
                   <Button
@@ -596,6 +625,7 @@ export function GatewaysPage({
               : undefined
           }
           rows={visiblePage?.items ?? []}
+          searchMaxLength={gatewayListSearchMaxLength}
           secondaryFilterControls={
             // "Show only my gateways" is a persistent on/off list filter, so it
             // is a PatternFly Switch (an on/off control) rather than a
@@ -650,6 +680,7 @@ export function GatewaysPage({
 
 export {
   GatewayPage,
+  gatewayDetailTabs,
   toGatewayDetailAttention,
   toGatewayDetailTab,
   type GatewayDetailAttention,

@@ -1,4 +1,7 @@
-import { AlertModalHeader } from "@openshift-online/hypershell-gateway-management-ui";
+import {
+  AlertModalHeader,
+  RepositorySourceFile,
+} from "@openshift-online/hypershell-gateway-management-ui";
 import {
   Alert,
   AlertActionLink,
@@ -31,6 +34,7 @@ import { useIntl, type IntlShape, type MessageDescriptor } from "react-intl";
 import {
   matchesRepositoryDeleteConfirmation,
   repositoryDeleteConfirmationKind,
+  repositoryDeleteSourceLinks,
   repositoryRegistrationPath,
 } from "../../application/repository-registrations/repository-registration-delete";
 import { repositoryRegistrationFailureKind } from "../../application/repository-registrations/repository-registration-operations";
@@ -39,7 +43,7 @@ import {
   repositoryInUseCode,
   type RepositoryDeleteConfirmationKind,
   type RepositoryDeleteEntryPoint,
-  type RepositoryImportedResources,
+  type RepositoryImportedResourceKind,
   type RepositoryRegistration,
 } from "../../application/repository-registrations/repository-registration-types";
 import styles from "./repository-registration-delete-modal.module.css";
@@ -160,17 +164,25 @@ function byCodeUnit([left]: [string, number], [right]: [string, number]) {
   return left > right ? 1 : 0;
 }
 
-/** Names of one imported Kind, with the number of names not shown. */
+/**
+ * Names of one imported Kind, with the number of names not shown. Each name is
+ * followed by the source file links of WEB-UIEX-10, built from the matching
+ * object of `sources` and the registration (WEB-REPO-15).
+ */
 function NamedResources({
   count,
   intro,
+  kind,
   more,
   names,
+  repository,
 }: Readonly<{
   count: number;
   intro: string;
+  kind: RepositoryImportedResourceKind;
   more: string | undefined;
   names: readonly string[];
+  repository: RepositoryRegistration;
 }>) {
   if (count === 0 && names.length === 0) {
     return null;
@@ -182,6 +194,13 @@ function NamedResources({
         {names.map((resourceName, index) => (
           <ListItem key={`${resourceName}-${String(index)}`}>
             {resourceName}
+            <RepositorySourceFile
+              links={repositoryDeleteSourceLinks(
+                repository,
+                kind,
+                resourceName,
+              )}
+            />
           </ListItem>
         ))}
         {more === undefined ? null : <ListItem>{more}</ListItem>}
@@ -192,13 +211,11 @@ function NamedResources({
 
 /** What the delete removes, as the table "Impact" of WEB-REPO-15 states. */
 function DeleteImpact({
-  impact,
-  verificationMode,
-}: Readonly<{
-  impact: RepositoryImportedResources | undefined;
-  verificationMode: string;
-}>) {
+  repository,
+}: Readonly<{ repository: RepositoryRegistration }>) {
   const intl = useIntl();
+  const impact = repository.importedResources;
+  const verificationMode = repository.verificationMode;
   if (impact === undefined) {
     return (
       <List>
@@ -249,7 +266,9 @@ function DeleteImpact({
                   })
                 : undefined
             }
+            kind="Gateway"
             names={impact.gateways}
+            repository={repository}
           />
           <NamedResources
             count={accountCount}
@@ -264,7 +283,9 @@ function DeleteImpact({
                   )
                 : undefined
             }
+            kind="PlatformServiceAccount"
             names={impact.platformServiceAccounts}
+            repository={repository}
           />
         </>
       )}
@@ -695,12 +716,7 @@ export function RepositoryRegistrationDeleteModal({
                 variant="danger"
               />
             ) : null}
-            {loaded === undefined ? null : (
-              <DeleteImpact
-                impact={loaded.importedResources}
-                verificationMode={loaded.verificationMode}
-              />
-            )}
+            {loaded === undefined ? null : <DeleteImpact repository={loaded} />}
           </StackItem>
           {isTyped ? (
             <StackItem>

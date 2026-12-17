@@ -74,32 +74,48 @@ function lastListRequest(): RepositoryRegistrationListRequest | undefined {
   return listRequests().at(-1);
 }
 
+type ListStateChange = (
+  next: RepositoryRegistrationListRequest,
+  options: { replace: boolean },
+) => void;
+
 function Harness({
   initial,
-}: Readonly<{ initial: RepositoryRegistrationListRequest }>) {
+  onListStateChange,
+}: Readonly<{
+  initial: RepositoryRegistrationListRequest;
+  onListStateChange?: ListStateChange | undefined;
+}>) {
   const [listState, setListState] = useState(initial);
   return (
     <RepositoryRegistrationsPage
       detailHref={(id) => `/repositories/${id}`}
       listState={listState}
-      onListStateChange={(next) => {
+      onListStateChange={(next, options) => {
+        onListStateChange?.(next, options);
         setListState(next);
       }}
     />
   );
 }
 
-function renderPage(initial = defaultRepositoryRegistrationListRequest) {
+function renderPage(
+  initial = defaultRepositoryRegistrationListRequest,
+  onListStateChange?: ListStateChange,
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   render(
-    <IntlProvider locale="en" messages={englishMessages}>
+    <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
       <QueryClientProvider client={queryClient}>
         <RepositoryRegistrationOperationsContext.Provider value={operations}>
           <RepositoryRegistrationToastProvider>
             <MemoryRouter>
-              <Harness initial={initial} />
+              <Harness
+                initial={initial}
+                onListStateChange={onListStateChange}
+              />
             </MemoryRouter>
           </RepositoryRegistrationToastProvider>
         </RepositoryRegistrationOperationsContext.Provider>
@@ -160,7 +176,25 @@ describe("repositoryDisplayName", () => {
   });
 });
 
+const importProblemsCell = 'td[data-label="Import problems"]';
+
 describe("RepositoryRegistrationsPage", () => {
+  // Verifies: WEB-I18N-01.02
+  it("shows Unknown, never the raw value, for an invalid created date", async () => {
+    operations.listRepositoryRegistrations.mockResolvedValue({
+      items: [{ ...pendingRepositoryRegistration, createdAt: "not-a-date" }],
+      page: 1,
+      size: 20,
+      total: 1,
+    });
+    renderPage();
+    const table = await screen.findByRole("grid", {
+      name: "Repository registrations",
+    });
+    expect(within(table).getByText("Unknown")).toBeTruthy();
+    expect(within(table).queryByText("not-a-date")).toBeNull();
+  });
+
   // Verifies: WEB-REPO-03, WEB-REPO-03.01, WEB-REPO-05
   // The session user srivera registered `app` and owns `payments`.
   it("lists registrations with links, states, and unknown values", async () => {
@@ -182,11 +216,109 @@ describe("RepositoryRegistrationsPage", () => {
       within(table).getByText("None (created before verification)"),
     ).toBeTruthy();
     expect(within(table).getByText("Unknown")).toBeTruthy();
+    expect(within(table).getAllByText("Dec 1, 2026")).toHaveLength(2);
     expect(listRequests()).toEqual([defaultRepositoryRegistrationListRequest]);
     expect(operations.listRepositoryRegistrations).toHaveBeenCalledWith(
       defaultRepositoryRegistrationListRequest,
       expect.anything(),
     );
+  });
+
+  // Verifies: WEB-REPO-18, WEB-REPO-18.01, WEB-REPO-18.02, WEB-REPO-10
+  it("counts the import problems of each row and links them", async () => {
+    operations.listRepositoryRegistrations.mockResolvedValue({
+      items: [
+        {
+          ...verifiedRepositoryRegistration,
+          id: "r1",
+          importStatus: [
+            "PlatformServiceAccount: import_error: list CI providers failed (DeadlineExceeded)",
+            "PlatformServiceAccount/ci-bot: invalid_manifest: spec.owners is required",
+          ].join("\n"),
+          name: "app",
+        },
+        {
+          ...verifiedRepositoryRegistration,
+          id: "r2",
+          importStatus: "",
+          name: "tools",
+        },
+        {
+          ...verifiedRepositoryRegistration,
+          id: "r3",
+          importStatus: "PlatformServiceAccount/ci-bot: name_taken: taken",
+          name: "docs",
+        },
+      ],
+      page: 1,
+      size: 20,
+      total: 3,
+    });
+    renderPage();
+    const table = await screen.findByRole("grid", {
+      name: "Repository registrations",
+    });
+    const headers = within(table)
+      .getAllByRole("columnheader")
+      .map((header) => header.textContent);
+    const column = headers.indexOf("Import problems");
+    expect(column).toBe(headers.indexOf("Reason") + 1);
+    expect(headers.indexOf("Registrant")).toBe(column + 1);
+    expect(
+      within(table).queryByRole("button", { name: "Import problems" }),
+    ).toBeNull();
+
+    const app = within(table).getByRole("link", {
+      name: "2 problems, import of app",
+    });
+    expect(app.getAttribute("href")).toBe("/repositories/r1#import");
+    expect(app.textContent).toBe("2 problems");
+    expect(app.querySelector(".pf-m-danger")).not.toBeNull();
+
+    const docs = within(table).getByRole("link", {
+      name: "1 problem, import of docs",
+    });
+    expect(docs.getAttribute("href")).toBe("/repositories/r3#import");
+    expect(docs.querySelector(".pf-m-warning")).not.toBeNull();
+    expect(docs.querySelector(".pf-m-danger")).toBeNull();
+
+    const tools = within(table).getByRole("link", { name: "tools" });
+    const toolsCell = tools.closest("tr")?.querySelector(importProblemsCell);
+    expect(toolsCell?.textContent).toBe("None");
+    expect(toolsCell?.querySelector("svg")).toBeNull();
+    expect(toolsCell?.querySelector("a")).toBeNull();
+    expect(operations.listRepositoryRegistrations).toHaveBeenCalledTimes(1);
+    expect(operations.getRepositoryRegistration).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-REPO-18.04
+  it("adds no state of its own to an empty collection", async () => {
+    operations.listRepositoryRegistrations.mockResolvedValue(emptyPage);
+    renderPage();
+    expect(
+      await screen.findByRole("heading", { name: ownEmptyTitle }),
+    ).toBeTruthy();
+    expect(document.querySelector(importProblemsCell)).toBeNull();
+    expect(operations.getRepositoryRegistration).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-REPO-18.04
+  it("adds no state of its own to a failed collection", async () => {
+    operations.listRepositoryRegistrations.mockRejectedValue(
+      new RepositoryRegistrationOperationError("unavailable", {
+        statusCode: 503,
+      }),
+    );
+    renderPage();
+    expect(
+      await screen.findByText(
+        "The registrations could not be loaded",
+        undefined,
+        { timeout: 4000 },
+      ),
+    ).toBeTruthy();
+    expect(document.querySelector(importProblemsCell)).toBeNull();
+    expect(operations.getRepositoryRegistration).not.toHaveBeenCalled();
   });
 
   // Verifies: WEB-REPO-03
@@ -236,6 +368,58 @@ describe("RepositoryRegistrationsPage", () => {
     });
   });
 
+  // Verifies: WEB-DATA-05, WEB-DATA-05.02, WEB-REPO-02
+  it("replaces history for filter changes and Clear all, and adds it for a sort", async () => {
+    const onListStateChange = vi.fn<ListStateChange>();
+    renderPage(defaultRepositoryRegistrationListRequest, onListStateChange);
+    await screen.findByRole("grid");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Filter by state" }),
+    );
+    await userEvent.click(screen.getByRole("option", { name: "Expired" }));
+    expect(onListStateChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, state: "Expired" }),
+      { replace: true },
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove filter Expired" }),
+    );
+    expect(onListStateChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ state: undefined }),
+      { replace: true },
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Filter by state" }),
+    );
+    await userEvent.click(screen.getByRole("option", { name: "Expired" }));
+    await userEvent.click(
+      within(screen.getByRole("group", { name: "Active filters" })).getByRole(
+        "button",
+        { name: "Clear all filters" },
+      ),
+    );
+    expect(onListStateChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, search: "", state: undefined }),
+      { replace: true },
+    );
+
+    await userEvent.click(
+      within(screen.getByRole("grid")).getByRole("button", { name: "Name" }),
+    );
+    await waitFor(() => {
+      expect(onListStateChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ order: "asc", sort: "name" }),
+        { replace: false },
+      );
+    });
+    expect(
+      onListStateChange.mock.calls.filter(([, options]) => !options.replace),
+    ).toHaveLength(1);
+  });
+
   // Verifies: WEB-REPO-03
   it("sorts by name on the server and only Name and Created sort", async () => {
     renderPage();
@@ -247,7 +431,13 @@ describe("RepositoryRegistrationsPage", () => {
       expect(lastListRequest()).toMatchObject({ order: "asc", sort: "name" });
     });
     expect(within(table).getByRole("button", { name: "Created" })).toBeTruthy();
-    for (const name of ["Repository", "State", "Reason", "Registrant"]) {
+    for (const name of [
+      "Repository",
+      "State",
+      "Reason",
+      "Import problems",
+      "Registrant",
+    ]) {
       expect(within(table).queryByRole("button", { name })).toBeNull();
     }
   });

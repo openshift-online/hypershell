@@ -3,17 +3,26 @@ import {
   queryPrometheusInstantNumber,
   queryPrometheusInstantNumberAllowAbsent,
 } from "./prometheus-instant-query.js";
+import {
+  controlPlanePerClusterMin,
+  controlPlanePerClusterTotal,
+} from "./promql-aggregation.js";
 
-export const validCertificatesPromql =
-  "sum(max by (hypershell_cluster_id) (gateway_certificate_valid))";
-export const expiredCertificatesPromql =
-  "sum(max by (hypershell_cluster_id) (gateway_certificate_expired))";
-export const unavailableCertificatesPromql =
-  "sum(max by (hypershell_cluster_id) (gateway_certificate_unavailable))";
-export const soonestCertificateExpiryPromql =
-  "min(max by (hypershell_cluster_id) (gateway_certificate_days_to_expiry_min))";
-export const certificateSourceAvailablePromql =
-  "min(max by (hypershell_cluster_id) (gateway_certificate_source_available))";
+export const validCertificatesPromql = controlPlanePerClusterTotal(
+  "gateway_certificate_valid",
+);
+export const expiredCertificatesPromql = controlPlanePerClusterTotal(
+  "gateway_certificate_expired",
+);
+export const unavailableCertificatesPromql = controlPlanePerClusterTotal(
+  "gateway_certificate_unavailable",
+);
+export const soonestCertificateExpiryPromql = controlPlanePerClusterMin(
+  "gateway_certificate_days_to_expiry_min",
+);
+export const certificateSourceAvailablePromql = controlPlanePerClusterMin(
+  "gateway_certificate_source_available",
+);
 
 export interface CertificateHealthMetrics {
   valid_certificates: number;

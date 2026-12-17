@@ -46,13 +46,14 @@ import {
   ServerAltIcon,
   TerminalIcon,
 } from "@patternfly/react-icons";
-import { ChartDonut } from "@patternfly/react-charts/victory";
 
 import { useId, useState } from "react";
 
 const supportSlackChannelUrl =
   "https://redhat.enterprise.slack.com/archives/C0BR5Q2NNJ0";
-import { HealthStatus } from "../common/health-status";
+import { chartStatusColor } from "../common/chart-colors";
+import { DashboardDonut } from "../common/dashboard-widget";
+import { HealthStatus, HealthStatusIcon } from "../common/health-status";
 
 export type HomepageState =
   | "announcement"
@@ -260,7 +261,14 @@ function GatewayHealthCard({ state }: { state: HomepageState }) {
           };
 
   return (
-    <HomepageCard icon={<CubesIcon />} title="Gateway health">
+    <HomepageCard
+      icon={
+        <HealthStatusIcon
+          appearance={state === "partial" ? "unknown" : status.tone}
+        />
+      }
+      title="Gateway health"
+    >
       <Stack hasGutter>
         <StackItem>
           <Alert isInline title={status.title} variant={status.tone} />
@@ -417,12 +425,8 @@ function ClusterAvailabilityContent({ state }: { state: HomepageState }) {
   );
 }
 
-type StatusDatum = {
-  color: string;
-  label: string;
-  value: number;
-};
-
+// Keeps the PatternFly dark-mode chart text treatment of the production
+// homepage donuts (WEB-HOME-07).
 const statusDonutTextStyle = {
   "--pf-v6-chart-donut--label--subtitle--Fill":
     "var(--pf-t--global--text--color--subtle)",
@@ -432,79 +436,44 @@ const statusDonutTextStyle = {
     "var(--pf-t--global--text--color--regular)",
 } as React.CSSProperties;
 
-function StatusDonut({
-  ariaTitle,
-  data,
-  subTitle,
-  title,
-}: {
-  ariaTitle: string;
-  data: readonly StatusDatum[];
-  subTitle: string;
-  title: string;
-}) {
-  return (
-    <div style={statusDonutTextStyle}>
-      <ChartDonut
-        ariaDesc={`${ariaTitle} by status`}
-        ariaTitle={ariaTitle}
-        colorScale={data.map((status) => status.color)}
-        data={data.map((status) => ({ x: status.label, y: status.value }))}
-        height={120}
-        labels={({ datum }) => `${datum.x}: ${datum.y}`}
-        legendData={data.map((status) => ({
-          name: `${status.label}: ${status.value}`,
-        }))}
-        legendOrientation="vertical"
-        legendPosition="right"
-        padding={{ bottom: 8, left: 8, right: 100, top: 8 }}
-        subTitle={subTitle}
-        subTitlePosition="bottom"
-        title={title}
-        width={300}
-      />
-    </div>
-  );
-}
-
 function PlatformOverviewCard({ state }: { state: HomepageState }) {
   const gatewayStatuses = [
     {
       label: "Healthy",
       value: 35,
-      color: "var(--pf-t--global--color--status--success--default)",
+      color: chartStatusColor("success"),
     },
     {
       label: "Provisioning",
       value: 5,
-      color: "var(--pf-t--global--color--status--info--default)",
+      color: chartStatusColor("pending"),
     },
     {
       label: "Failed",
       value: 2,
-      color: "var(--pf-t--global--color--status--danger--default)",
+      color: chartStatusColor("danger"),
     },
   ];
   const sandboxStatuses = [
     {
       label: "Active",
       value: 112,
-      color: "var(--pf-t--global--color--status--success--default)",
+      color: chartStatusColor("success"),
     },
     {
-      label: "Expiring",
+      label: "Expiring soon",
       value: 9,
-      color: "var(--pf-t--global--color--status--warning--default)",
+      color: chartStatusColor("warning"),
     },
     {
       label: "Idle",
       value: 5,
-      color: "var(--pf-t--global--color--status--info--default)",
+      color: chartStatusColor("pending"),
     },
     {
       label: "Orphaned",
       value: 2,
-      color: "var(--pf-t--global--color--status--danger--default)",
+      color: chartStatusColor("danger"),
     },
   ];
 
@@ -534,23 +503,29 @@ function PlatformOverviewCard({ state }: { state: HomepageState }) {
                   Gateways
                 </Title>
               </StackItem>
-              <StatusDonut
-                ariaTitle="Gateways"
-                data={gatewayStatuses}
-                subTitle="gateways"
-                title="42"
-              />
+              <div style={statusDonutTextStyle}>
+                <DashboardDonut
+                  ariaDesc="Gateway count by status"
+                  ariaTitle="Gateways"
+                  label="gateways"
+                  segments={gatewayStatuses}
+                  value="42"
+                />
+              </div>
               <StackItem className="pf-v6-u-mt-md">
                 <Title headingLevel="h3" size="md">
                   Active sandboxes
                 </Title>
               </StackItem>
-              <StatusDonut
-                ariaTitle="Active sandboxes"
-                data={sandboxStatuses}
-                subTitle="sandboxes"
-                title="128"
-              />
+              <div style={statusDonutTextStyle}>
+                <DashboardDonut
+                  ariaDesc="Active sandbox count by status"
+                  ariaTitle="Active sandboxes"
+                  label="sandboxes"
+                  segments={sandboxStatuses}
+                  value="128"
+                />
+              </div>
             </>
           )}
         </StackItem>

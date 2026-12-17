@@ -4,6 +4,7 @@ import {
   canDeleteRepositoryRegistration,
   matchesRepositoryDeleteConfirmation,
   repositoryDeleteConfirmationKind,
+  repositoryDeleteSourceLinks,
   repositoryRegistrationPath,
 } from "./repository-registration-delete";
 import type { RepositoryImportedResources } from "./repository-registration-types";
@@ -19,6 +20,7 @@ const noImports: RepositoryImportedResources = {
   gateways: [],
   platformServiceAccounts: [],
   registeredCiTrusts: 0,
+  sources: [],
   total: 0,
 };
 
@@ -177,5 +179,77 @@ describe("repositoryRegistrationPath", () => {
         url: "https://github.com/acme/app",
       }),
     ).toBe("acme/app");
+  });
+});
+
+describe("repositoryDeleteSourceLinks", () => {
+  const commit = "0123456789abcdef0123456789abcdef01234567";
+  const repository = {
+    forgeDefaultBranch: "main",
+    forgeFullName: "openshift-online/hypershell",
+    importPath: "",
+    importSource: "verified_commit",
+    importedResources: {
+      ...noImports,
+      counts: { Gateway: 1, PlatformServiceAccount: 1 },
+      gateways: ["gw-a"],
+      platformServiceAccounts: ["fullsend-hosted"],
+      sources: [
+        {
+          kind: "Gateway" as const,
+          name: "gw-a",
+          sourceCommitSha: commit,
+          sourcePath: ".hypershell/gateway.yaml",
+        },
+        {
+          kind: "PlatformServiceAccount" as const,
+          name: "fullsend-hosted",
+          sourceCommitSha: commit,
+          sourcePath: "",
+        },
+      ],
+      total: 2,
+    },
+    provider: "github",
+    url: "https://github.com/openshift-online/hypershell",
+    verifiedCommitSha: commit,
+  };
+  const base = "https://github.com/openshift-online/hypershell";
+
+  // Verifies: WEB-REPO-15.07
+  it("links a named resource to its file, else to the import root", () => {
+    const file = repositoryDeleteSourceLinks(repository, "Gateway", "gw-a");
+    expect(file).toEqual({
+      editUrl: `${base}/edit/main/.hypershell/gateway.yaml`,
+      kind: "file",
+      path: ".hypershell/gateway.yaml",
+      viewUrl: `${base}/blob/${commit}/.hypershell/gateway.yaml`,
+    });
+    expect(
+      repositoryDeleteSourceLinks(
+        repository,
+        "PlatformServiceAccount",
+        "fullsend-hosted",
+      ),
+    ).toEqual({
+      importRoot: ".hypershell",
+      kind: "import_root",
+      viewUrl: `${base}/tree/${commit}/.hypershell`,
+    });
+  });
+
+  // Verifies: WEB-REPO-15.07
+  it("gives no link to a name without a matching source", () => {
+    // The kind must match as well as the name.
+    expect(
+      repositoryDeleteSourceLinks(repository, "PlatformServiceAccount", "gw-a"),
+    ).toEqual({ kind: "none" });
+    expect(
+      repositoryDeleteSourceLinks(
+        { ...repository, importedResources: undefined },
+        "Gateway",
+        "gw-a",
+      ),
+    ).toEqual({ kind: "none" });
   });
 });

@@ -206,3 +206,21 @@ func migrationAddSubjectEvents() *gormigrate.Migration {
 		},
 	}
 }
+
+// migrationAddSourcePath adds the nullable source_path column (PLAT-DATA-11,
+// "Source path"): the repository-relative path of the file that declared the
+// trust at source_commit_sha. Only an import write sets it; it is NULL for a
+// trust created directly through the REST API or hsctl apply, and for an imported
+// trust that no import has written since the column was added. Raw idempotent
+// ALTER TABLE is used instead of AutoMigrate, as for source_commit_sha.
+func migrationAddSourcePath() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "2026121512000002",
+		Migrate: func(tx *gorm.DB) error {
+			return tx.Exec("ALTER TABLE ci_trusts ADD COLUMN IF NOT EXISTS source_path text").Error
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Exec("ALTER TABLE ci_trusts DROP COLUMN IF EXISTS source_path").Error
+		},
+	}
+}

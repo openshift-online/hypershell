@@ -1,4 +1,5 @@
 import {
+  formatDateTime,
   GatewayStatus,
   ResourceRefreshButton,
 } from "@openshift-online/hypershell-gateway-management-ui";
@@ -52,6 +53,7 @@ import {
   RepositoryPullRequestStatus,
   RepositoryRegistrationGuidance,
 } from "./repository-registration-guidance";
+import { RepositoryImportSection } from "./repository-registration-import";
 import { repositoryRegistrationMessages as messages } from "./repository-registration-messages";
 import {
   repositoryLastCheckReasonExplanation,
@@ -90,15 +92,15 @@ const blockMeanings: Readonly<Record<string, MessageDescriptor>> = {
   repository_url_not_canonical: messages.blockRepositoryUrlNotCanonical,
 };
 
+/**
+ * A localized date and time with the time zone (WEB-I18N-01). A missing value
+ * is `undefined`, so the caller shows the fallback of its field; an invalid
+ * value is the localized Unknown value, never the raw API string.
+ */
 function formatTime(intl: IntlShape, value: string | undefined) {
-  if (value === undefined || value === "") {
-    return undefined;
-  }
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return value;
-  }
-  return intl.formatDate(date, { dateStyle: "medium", timeStyle: "short" });
+  return value === undefined || value === ""
+    ? undefined
+    : formatDateTime(intl, value);
 }
 
 /** The one mode and state alert above the Verification section (WEB-REPO-06). */
@@ -735,6 +737,9 @@ function LoadedDetailPage({
               repository={repository}
               verifyNow={verifyNow}
             />
+          </StackItem>
+          <StackItem>
+            <RepositoryImportSection repository={repository} />
           </StackItem>
           <StackItem>
             <Title headingLevel="h2" size="xl">

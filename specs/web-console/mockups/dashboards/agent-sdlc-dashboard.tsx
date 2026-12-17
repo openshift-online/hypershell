@@ -1,17 +1,31 @@
 import {
+  Alert,
   Card,
   CardBody,
   CardTitle,
   Content,
+  EmptyState,
+  EmptyStateBody,
+  EmptyStateVariant,
+  Flex,
   Label,
   PageSection,
   Title,
 } from "@patternfly/react-core";
 import ClockIcon from "@patternfly/react-icons/dist/esm/icons/clock-icon";
-import ExclamationCircleIcon from "@patternfly/react-icons/dist/esm/icons/exclamation-circle-icon";
-import ExclamationTriangleIcon from "@patternfly/react-icons/dist/esm/icons/exclamation-triangle-icon";
-import QuestionCircleIcon from "@patternfly/react-icons/dist/esm/icons/question-circle-icon";
 
+import {
+  chartCategoricalColor,
+  chartStatusColor,
+} from "../common/chart-colors";
+import {
+  DashboardLoadError,
+  DashboardLoading,
+} from "../common/dashboard-states";
+import {
+  HealthStatus,
+  type HealthStatusAppearance,
+} from "../common/health-status";
 import { MockupShell } from "../shell/mockup-template";
 
 // Illustrative design mockup for the Agent SDLC visibility tab
@@ -20,11 +34,20 @@ import { MockupShell } from "../shell/mockup-template";
 // conventions. It communicates the information architecture - aging board, rework
 // meter, escalation lane, and release-by-hub-cluster matrix.
 
-const SUBTLE = "#6a6e73";
-const BORDER = "#d2d2d2";
-const INFO = "#0066cc";
-const WARN = "#dca614";
-const DANGER = "#b1380b";
+/** The page state a story renders (SDLC-VIS-19: loading, stale, empty lane). */
+export type AgentSdlcMockupState =
+  | "default"
+  | "emptyLane"
+  | "loadError"
+  | "loading"
+  | "stale";
+
+const SUBTLE = "var(--pf-t--global--text--color--subtle)";
+const BORDER = "var(--pf-t--global--border--color--default)";
+const CARD_BACKGROUND =
+  "var(--pf-t--global--background--color--primary--default)";
+const TRACK_BACKGROUND =
+  "var(--pf-t--global--background--color--secondary--default)";
 
 type MockCard = {
   readonly ref: string;
@@ -110,16 +133,30 @@ const COLUMNS: readonly {
   },
 ];
 
+function reworkAppearance(
+  count: number,
+  threshold: number,
+): HealthStatusAppearance | undefined {
+  if (count >= threshold - 1) {
+    return "danger";
+  }
+  if (count / threshold >= 2 / 3) {
+    return "warning";
+  }
+  return undefined;
+}
+
 function ReworkBar({ count, threshold }: { count: number; threshold: number }) {
   const ratio = count / threshold;
-  const tone = count >= threshold - 1 ? DANGER : ratio >= 2 / 3 ? WARN : INFO;
+  const appearance = reworkAppearance(count, threshold);
+  const text = `${String(count)} of ${String(threshold)} rejections`;
   return (
     <div style={{ marginTop: 4 }}>
       <div
         style={{
           height: 6,
           borderRadius: 3,
-          background: "#f2f2f2",
+          background: TRACK_BACKGROUND,
           overflow: "hidden",
         }}
       >
@@ -127,17 +164,18 @@ function ReworkBar({ count, threshold }: { count: number; threshold: number }) {
           style={{
             width: `${String(ratio * 100)}%`,
             height: "100%",
-            background: tone,
+            background: appearance
+              ? chartStatusColor(appearance)
+              : chartCategoricalColor(0),
           }}
         />
       </div>
       <Content component="small">
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-          {count >= threshold - 1 ? (
-            <ExclamationTriangleIcon style={{ color: DANGER }} />
-          ) : null}
-          {`${String(count)} of ${String(threshold)} rejections`}
-        </span>
+        {appearance ? (
+          <HealthStatus appearance={appearance} label={text} />
+        ) : (
+          text
+        )}
       </Content>
     </div>
   );
@@ -145,7 +183,7 @@ function ReworkBar({ count, threshold }: { count: number; threshold: number }) {
 
 function AgingColumn({ column }: { column: (typeof COLUMNS)[number] }) {
   return (
-    <div style={{ flex: "1 0 180px", minWidth: 180 }}>
+    <div style={{ flex: "1 1 180px", minWidth: 180 }}>
       <div
         style={{
           display: "flex",
@@ -172,7 +210,7 @@ function AgingColumn({ column }: { column: (typeof COLUMNS)[number] }) {
             left: 0,
             right: 0,
             top: `${String(column.sle * 90)}%`,
-            borderTop: `2px dashed ${WARN}`,
+            borderTop: `2px dashed ${chartStatusColor("warning")}`,
           }}
         />
         <span
@@ -198,7 +236,7 @@ function AgingColumn({ column }: { column: (typeof COLUMNS)[number] }) {
               border: `1px solid ${BORDER}`,
               borderRadius: 6,
               padding: 6,
-              background: "#ffffff",
+              background: CARD_BACKGROUND,
             }}
           >
             <div style={{ fontWeight: 600, fontSize: 12 }}>
@@ -225,7 +263,118 @@ function AgingColumn({ column }: { column: (typeof COLUMNS)[number] }) {
   );
 }
 
-export function AgentSdlcDashboardPageSurface() {
+const ESCALATIONS: readonly {
+  readonly appearance: HealthStatusAppearance;
+  readonly reason: string;
+  readonly ref: string;
+  readonly title: string;
+}[] = [
+  {
+    appearance: "danger",
+    reason: "Blocked",
+    ref: "#540",
+    title: "Keycloak realm drift",
+  },
+  {
+    appearance: "pending",
+    reason: "Needs input",
+    ref: "#533",
+    title: "Unclear SLO target",
+  },
+  {
+    appearance: "warning",
+    reason: "Past SLE",
+    ref: "#501",
+    title: "Mesh handshake retry",
+  },
+];
+
+function EscalationLane({ isEmpty }: { isEmpty: boolean }) {
+  if (isEmpty) {
+    return (
+      <EmptyState
+        headingLevel="h3"
+        titleText="No escalations"
+        variant={EmptyStateVariant.sm}
+      >
+        <EmptyStateBody>
+          No work is blocked, waiting for input, or past its SLE.
+        </EmptyStateBody>
+      </EmptyState>
+    );
+  }
+  return (
+    <Flex gap={{ default: "gapSm" }} flexWrap={{ default: "wrap" }}>
+      {ESCALATIONS.map((item) => (
+        <div
+          key={item.ref}
+          style={{
+            flex: "1 1 260px",
+            border: `1px solid ${BORDER}`,
+            borderRadius: 6,
+            padding: 8,
+          }}
+        >
+          <HealthStatus appearance={item.appearance} label={item.reason} />
+          <div style={{ fontWeight: 600, fontSize: 12, marginTop: 4 }}>
+            {`${item.ref} ${item.title}`}
+          </div>
+        </div>
+      ))}
+    </Flex>
+  );
+}
+
+function AgentSdlcBody({ state }: { state: AgentSdlcMockupState }) {
+  if (state === "loading") {
+    return <DashboardLoading label="Loading Agent SDLC data" />;
+  }
+  if (state === "loadError") {
+    return (
+      <DashboardLoadError
+        body="The SDLC source hasn't refreshed yet. Try again."
+        title="Agent SDLC data is unavailable"
+      />
+    );
+  }
+  return (
+    <>
+      {state === "stale" ? (
+        <Alert
+          isInline
+          style={{ marginBottom: 12 }}
+          title="Agent SDLC data may be out of date"
+          variant="warning"
+        >
+          The last refresh failed. Showing data from 25 minutes ago.
+        </Alert>
+      ) : null}
+      <Card>
+        <CardTitle>Aging work-in-progress</CardTitle>
+        <CardBody>
+          <Flex gap={{ default: "gapSm" }} flexWrap={{ default: "wrap" }}>
+            {COLUMNS.map((column) => (
+              <AgingColumn key={column.key} column={column} />
+            ))}
+          </Flex>
+        </CardBody>
+      </Card>
+
+      <Card style={{ marginTop: 12 }}>
+        <CardTitle>Escalation lane</CardTitle>
+        <CardBody>
+          <EscalationLane isEmpty={state === "emptyLane"} />
+        </CardBody>
+      </Card>
+    </>
+  );
+}
+
+export function AgentSdlcDashboardPageSurface({
+  state = "default",
+}: {
+  state?: AgentSdlcMockupState;
+}) {
   return (
     <>
       <PageSection data-page-region="header" hasBodyWrapper={false}>
@@ -246,90 +395,20 @@ export function AgentSdlcDashboardPageSurface() {
         isFilled
         variant="secondary"
       >
-        <Card>
-          <CardTitle>Aging work-in-progress</CardTitle>
-          <CardBody>
-            <div style={{ display: "flex", gap: 8, overflowX: "auto" }}>
-              {COLUMNS.map((column) => (
-                <AgingColumn key={column.key} column={column} />
-              ))}
-            </div>
-          </CardBody>
-        </Card>
-
-        <Card style={{ marginTop: 12 }}>
-          <CardTitle>Escalation lane</CardTitle>
-          <CardBody>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-              <div
-                style={{
-                  flex: "1 1 260px",
-                  border: `1px solid ${BORDER}`,
-                  borderRadius: 6,
-                  padding: 8,
-                }}
-              >
-                <Label
-                  isCompact
-                  icon={<ExclamationCircleIcon />}
-                  style={{ borderColor: DANGER }}
-                >
-                  Blocked
-                </Label>
-                <div style={{ fontWeight: 600, fontSize: 12, marginTop: 4 }}>
-                  #540 Keycloak realm drift
-                </div>
-              </div>
-              <div
-                style={{
-                  flex: "1 1 260px",
-                  border: `1px solid ${BORDER}`,
-                  borderRadius: 6,
-                  padding: 8,
-                }}
-              >
-                <Label
-                  isCompact
-                  icon={<QuestionCircleIcon />}
-                  style={{ borderColor: INFO }}
-                >
-                  Needs input
-                </Label>
-                <div style={{ fontWeight: 600, fontSize: 12, marginTop: 4 }}>
-                  #533 Unclear SLO target
-                </div>
-              </div>
-              <div
-                style={{
-                  flex: "1 1 260px",
-                  border: `1px solid ${BORDER}`,
-                  borderRadius: 6,
-                  padding: 8,
-                }}
-              >
-                <Label
-                  isCompact
-                  icon={<ClockIcon />}
-                  style={{ borderColor: WARN }}
-                >
-                  Past SLE
-                </Label>
-                <div style={{ fontWeight: 600, fontSize: 12, marginTop: 4 }}>
-                  #501 Mesh handshake retry
-                </div>
-              </div>
-            </div>
-          </CardBody>
-        </Card>
+        <AgentSdlcBody state={state} />
       </PageSection>
     </>
   );
 }
 
-export function AgentSdlcDashboardMockup() {
+export function AgentSdlcDashboardMockup({
+  state = "default",
+}: {
+  state?: AgentSdlcMockupState;
+}) {
   return (
     <MockupShell activeSection="dashboard">
-      <AgentSdlcDashboardPageSurface />
+      <AgentSdlcDashboardPageSurface state={state} />
     </MockupShell>
   );
 }

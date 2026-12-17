@@ -5,7 +5,8 @@ import {
   queryPrometheusRangeScalarSamples,
   utcCalendarRange,
 } from "./prometheus-range-query.js";
-import { namespaceSetSelector, type MetricsSource } from "./metrics-source.js";
+import { type MetricsSource } from "./metrics-source.js";
+import { seriesSelector } from "./promql-aggregation.js";
 
 import type {
   UsageDailyPoint,
@@ -31,7 +32,13 @@ function lifetimeSelector(
   suffix: string,
   namespaces?: readonly string[],
 ): string {
-  return `${lifetimeMetric}${suffix}${namespaceSetSelector(namespaces)}`;
+  // The control plane labels each observation with its owning gateway
+  // namespace (WEB-USE-08, OBS-CPL-13).
+  return seriesSelector(`${lifetimeMetric}${suffix}`, [
+    namespaces === undefined
+      ? undefined
+      : { label: "gateway_namespace", values: namespaces },
+  ]);
 }
 
 export function sandboxLifetimeMeanQuery(

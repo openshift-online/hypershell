@@ -274,7 +274,7 @@ spec:
 `,
 	})
 
-	got, err := renderImportables(fSys, "/root")
+	got, err := renderImportables(fSys, "/root", defaultImportPath)
 	if err != nil {
 		t.Fatalf("renderImportables() error = %v", err)
 	}
@@ -317,7 +317,7 @@ spec:
   image: example.com/img:v1
 `,
 	})
-	_, err := renderImportables(fSys, "/root")
+	_, err := renderImportables(fSys, "/root", defaultImportPath)
 	if err == nil {
 		t.Fatal("renderImportables() expected error for missing metadata.name, got nil")
 	}
@@ -492,12 +492,16 @@ type fakeConditionalFetcher struct {
 	root       string
 	revision   string
 	revErr     error
+	fetchErr   error
 	fetchCount int
 	revCount   int
 }
 
 func (f *fakeConditionalFetcher) Fetch(ctx context.Context, repo *pb.Repository, token string) (filesys.FileSystem, string, error) {
 	f.fetchCount++
+	if f.fetchErr != nil {
+		return nil, "", f.fetchErr
+	}
 	return f.fsys, f.root, nil
 }
 

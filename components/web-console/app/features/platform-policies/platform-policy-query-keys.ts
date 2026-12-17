@@ -27,6 +27,7 @@ export const platformPolicyQueryKeys = {
       policyId,
       request.gatewayId ?? "",
       request.outcome ?? "",
+      request.order ?? "desc",
       request.page,
       request.size,
     ] as const,

@@ -16,7 +16,7 @@ import {
   Title,
 } from "@patternfly/react-core";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 
 import { accessListQueryKey } from "../access/access-data";
@@ -25,6 +25,7 @@ import {
   defaultGatewayAccessListRequest,
   defaultOpenShellGatewayServiceAccountListRequest,
   gatewayAccessPageSizes,
+  gatewayCollectionSearchMaxLength,
   GatewayOperationError,
   openShellGatewayServiceAccountPageSizes,
   type OpenShellGatewayServiceAccountListRequest,
@@ -35,8 +36,10 @@ import {
 import { useGatewayUi } from "../gateway-ui-provider";
 import { GatewayStatus } from "../gateways/gateway-status";
 import { messages } from "../messages";
+import { formatDateTime, parseDateValue } from "../shared/date-format";
 import {
   ResourceTable,
+  type GatewayCollectionStateChangeReason,
   type ResourceTableColumn,
   type ResourceTableState,
   type ResourceTableStateChangeReason,
@@ -83,16 +86,10 @@ function serviceAccountStatusLabel(
 
 function LocalDate({ value }: { value: string }) {
   const intl = useIntl();
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? (
-    intl.formatMessage(messages.notAvailable)
+  return parseDateValue(value) === undefined ? (
+    intl.formatMessage(messages.unknownValue)
   ) : (
-    <time dateTime={value}>
-      {intl.formatDate(date, {
-        dateStyle: "medium",
-        timeStyle: "short",
-      })}
-    </time>
+    <time dateTime={value}>{formatDateTime(intl, value)}</time>
   );
 }
 
@@ -117,7 +114,7 @@ function AccountDetails({
             {intl.formatMessage(messages.serviceAccountDescription)}
           </DescriptionListTerm>
           <DescriptionListDescription>
-            {account.description ?? intl.formatMessage(messages.notAvailable)}
+            {account.description ?? intl.formatMessage(messages.unknownValue)}
           </DescriptionListDescription>
         </DescriptionListGroup>
         <DescriptionListGroup>
@@ -178,7 +175,7 @@ export interface ServiceAccountsPageProps {
   isActive?: boolean;
   onCollectionStateChange?: (
     state: OpenShellGatewayServiceAccountListRequest,
-    reason: ResourceTableStateChangeReason,
+    reason: GatewayCollectionStateChangeReason,
   ) => void;
   registerLeaveGuard?: (guard: ServiceAccountLeaveGuard | null) => void;
 }
@@ -277,6 +274,42 @@ export function ServiceAccountsPage({
       setLocalState(next);
     }
   };
+  // A page past the last page of results, for example after the last account
+  // of the last page was deleted or from a shared URL with a large `sa-page`,
+  // moves to the last page (WEB-ACC-03.05, WEB-PSA-06.05). An empty page with
+  // matching rows shows loading, not the empty state. The move waits for
+  // settled results of the current request, so it never uses the previous page
+  // that keepPreviousData keeps while a request is in flight.
+  const lastAccountPage = Math.max(
+    1,
+    Math.ceil((page?.total ?? 0) / currentState.size),
+  );
+  const isPastLastPage = page?.items.length === 0 && page.total > 0;
+  const pageExceedsResults =
+    isPastLastPage &&
+    !accounts.isFetching &&
+    !accounts.isPlaceholderData &&
+    currentState.page > lastAccountPage;
+  // Uncontrolled: adjust own state during render. The new request makes the
+  // condition false on the next render, so it runs once and does not loop.
+  if (pageExceedsResults && !onCollectionStateChange) {
+    setLocalState((previous) => ({ ...previous, page: lastAccountPage }));
+  }
+  // Controlled: notify the host after render. The host owns the state and
+  // replaces the current history entry for a page correction.
+  useEffect(() => {
+    if (pageExceedsResults && onCollectionStateChange) {
+      onCollectionStateChange(
+        { ...currentState, page: lastAccountPage },
+        "page-correction",
+      );
+    }
+  }, [
+    currentState,
+    lastAccountPage,
+    onCollectionStateChange,
+    pageExceedsResults,
+  ]);
   const changeTableState = (
     next: ResourceTableState,
     reason: ResourceTableStateChangeReason,
@@ -334,6 +367,7 @@ export function ServiceAccountsPage({
       {
         id: "workspaces",
         label: intl.formatMessage(messages.accessWorkspacesColumn),
+        sortable: false,
         render: ({ defaultWorkspace, role, workspaces }) => {
           if (role === "openshell-admin") {
             return intl.formatMessage(messages.adminWorkspaceAccess);
@@ -557,7 +591,17 @@ export function ServiceAccountsPage({
               />
             )}
             rows={page.items}
+            searchMaxLength={gatewayCollectionSearchMaxLength}
             state={tableState}
+            statusContent={
+              isPastLastPage && (accounts.isFetching || pageExceedsResults) ? (
+                <Spinner
+                  aria-label={intl.formatMessage(
+                    messages.loadingServiceAccount,
+                  )}
+                />
+              ) : undefined
+            }
           />
         </StackItem>
       ) : null}

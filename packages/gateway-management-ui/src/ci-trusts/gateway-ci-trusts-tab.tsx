@@ -33,11 +33,13 @@ import {
   defaultCiTrustListRequest,
 } from "../application/ci-trust-types";
 import { GatewayOperationError } from "../application/gateway-types";
+import { buildRepositorySourceLinks } from "../application/repository-source-links";
 import { useGatewayLink, useGatewayUi } from "../gateway-ui-provider";
 import { CommandBlock } from "../gateways/editable-command";
 import type { GatewayStatusAppearance } from "../gateways/gateway-connections";
 import { GatewayStatus } from "../gateways/gateway-status";
 import { messages as commonMessages } from "../messages";
+import { RepositorySourceFile } from "../shared/repository-source-file";
 import { ResourceRefreshButton } from "../shared/resource-refresh-button";
 import {
   ResourceTable,
@@ -51,6 +53,8 @@ import {
   ciTrustOptionsQueryKey,
   ciTrustSettingUpPollMilliseconds,
   ciTrustStaleMilliseconds,
+  repositoryLinkContextQueryKey,
+  repositoryLinkContextStaleMilliseconds,
 } from "./ci-trust-data";
 import { ciTrustMessages as messages } from "./ci-trust-messages";
 import { CiTrustRowActions } from "./ci-trust-row-actions";
@@ -160,6 +164,47 @@ function RegistrationLink({
   );
 }
 
+/**
+ * The source file links of an expanded repository-managed trust (WEB-CIT-06,
+ * WEB-UIEX-10). It is rendered only while the row is expanded, so the tab
+ * reads no `Repository` on load or for a collapsed row, and the rows of one
+ * `Repository` share one request. While the read loads, after `403` or `404`,
+ * and after any other failure, it shows nothing and the message stays.
+ */
+function TrustSourceFile({
+  repositoryId,
+  trust,
+}: {
+  repositoryId: string;
+  trust: CiTrustRecord;
+}) {
+  const { gateways } = useGatewayUi();
+  const context = useQuery({
+    enabled: gateways.getRepositoryLinkContext !== undefined,
+    queryFn: ({ signal }) => {
+      if (!gateways.getRepositoryLinkContext) {
+        throw new GatewayOperationError("unknown");
+      }
+      return gateways.getRepositoryLinkContext(repositoryId, signal);
+    },
+    queryKey: repositoryLinkContextQueryKey(repositoryId),
+    retry: retryOnce,
+    staleTime: repositoryLinkContextStaleMilliseconds,
+  });
+  if (!context.isSuccess) {
+    return null;
+  }
+  const links = buildRepositorySourceLinks(context.data, {
+    sourceCommitSha: trust.sourceCommitSha ?? "",
+    sourcePath: trust.sourcePath ?? "",
+  });
+  return links.kind === "none" ? null : (
+    <StackItem>
+      <RepositorySourceFile links={links} />
+    </StackItem>
+  );
+}
+
 function TrustDetails({
   options,
   trust,
@@ -172,7 +217,7 @@ function TrustDetails({
   const status = ciTrustStatus(trust, options);
   const body = statusBody(intl, status);
   const registration = ciTrustRegistrationState(trust.repositoryRegistration);
-  const notAvailable = intl.formatMessage(commonMessages.notAvailable);
+  const unknownValue = intl.formatMessage(commonMessages.unknownValue);
   return (
     <ExpandableSection
       isExpanded={isExpanded}
@@ -191,7 +236,7 @@ function TrustDetails({
                 {intl.formatMessage(messages.workspace)}
               </DescriptionListTerm>
               <DescriptionListDescription>
-                {trust.status.workspace ?? notAvailable}
+                {trust.status.workspace ?? unknownValue}
               </DescriptionListDescription>
             </DescriptionListGroup>
             <DescriptionListGroup>
@@ -199,7 +244,7 @@ function TrustDetails({
                 {intl.formatMessage(messages.exchangeEndpoint)}
               </DescriptionListTerm>
               <DescriptionListDescription>
-                {trust.status.exchangeEndpoint ?? notAvailable}
+                {trust.status.exchangeEndpoint ?? unknownValue}
               </DescriptionListDescription>
             </DescriptionListGroup>
             {body ? (
@@ -252,6 +297,9 @@ function TrustDetails({
             </Content>
           </StackItem>
         ) : null}
+        {trust.repositoryId && isExpanded ? (
+          <TrustSourceFile repositoryId={trust.repositoryId} trust={trust} />
+        ) : null}
       </Stack>
     </ExpandableSection>
   );
@@ -268,11 +316,11 @@ function ProviderCell({
   const provider = options?.providers.find(
     ({ id }) => id === trust.ciProviderId,
   );
-  const notAvailable = intl.formatMessage(commonMessages.notAvailable);
+  const unknownValue = intl.formatMessage(commonMessages.unknownValue);
   return (
     <Stack>
       <StackItem>{provider?.name ?? trust.ciProviderId}</StackItem>
-      <StackItem>{ciForgeLabel(intl, provider?.forge, notAvailable)}</StackItem>
+      <StackItem>{ciForgeLabel(intl, provider?.forge, unknownValue)}</StackItem>
     </Stack>
   );
 }

@@ -366,7 +366,7 @@ The GatewayReconciler SHALL validate Gateway resource fields before applying K8s
 - THEN validation SHALL fail with a descriptive error
 - AND the Gateway SHALL not be reconciled until the configuration is corrected
 
-> **Image tag convention:** OpenShell gateway and supervisor images are published on `quay.io/opendatahub/` with semver tags (e.g., `v0.1.11-rhaiv.1`) and pinned by digest for reproducibility. The GatewayReconciler continuously reconciles the image field, so the gitops overlay must be the source of truth for the image tag - manual image changes on the Deployment will be reverted.
+> **Image tag convention:** OpenShell gateway and supervisor images are published on `quay.io/opendatahub/` with semver tags (e.g., `v0.1.12-rhaiv.2`) and pinned by digest for reproducibility. The GatewayReconciler continuously reconciles the image field, so the gitops overlay must be the source of truth for the image tag - manual image changes on the Deployment will be reverted.
 
 #### Scenario: OSG-CORE-07.03 -- Invalid DNS name
 
@@ -611,6 +611,7 @@ rendered ConfigMap.
 | `certManager.serverDnsNames`, `pkiInitJob.serverDnsNames` | Gateway `serverDnsNames` | `[openshell.gateway].server_sans` and the server certificate SANs |
 | `server.defaultRuntimeClassName` | `GATEWAY_SANDBOX_RUNTIME_CLASS`; omitted when unset | `[openshell.gateway].default_runtime_class_name` |
 | `server.workspaceStorageClass` | `GATEWAY_WORKSPACE_STORAGE_CLASS`; omitted when unset (OSG-CORE-22) | Kubernetes driver `workspace_storage_class`, the `storageClassName` of each new sandbox workspace PVC |
+| `gatewayConfig."openshell.gateway".enable_sandbox_updates` | `GATEWAY_ENABLE_SANDBOX_UPDATES`, `true` when unset, every workspace mode (OSG-CORE-23) | `[openshell.gateway].enable_sandbox_updates`: OpenShell's stopped-sandbox updates (`SandboxUpdates/UpdateSandbox`) |
 | `gatewayConfig."openshell.drivers.kubernetes".allowed_pod_labels` | `GATEWAY_ALLOWED_POD_LABELS` in every workspace mode, plus an operator gateway's `GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels`; omitted when neither supplies a pattern (OSG-CORE-21) | Kubernetes driver `allowed_pod_labels` |
 | `server.drivers.kubernetes.workspaceMode` | Gateway `workspace_mode` (see OSG-CORE-18) | Kubernetes driver `workspace_mode` |
 | `server.sandboxJwt.gatewayId` | Derived from the namespace, `managed` mode only (see OSG-CORE-18) | Gateway JWT `gateway_id` |
@@ -641,7 +642,7 @@ on restricted-egress clusters. The control plane SHALL NOT set a workload image.
 
 The chart renders `server_sans` from the `serverDnsNames` on the Gateway resource. The gateway derives its exposed-service base domains from wildcard SANs in this list: it strips the `*.` prefix and uses the remainder as the base domain for ExposeService URLs (`<sandbox>--<service>.<base-domain>`). Without a wildcard SAN naming its external domain, the gateway cannot generate correct external service URLs and falls back to internal base domains.
 
-The control plane SHALL append `*.openshell.localhost` to the server DNS name values of every Gateway, in every workspace mode, unless the list already holds it. In-cluster clients, such as OpenClaw Enterprise, reach sandbox services as `<workspace>--<sandbox>.openshell.localhost` on the gateway's TLS port (gateway service routing, OSG-ROUT-13), so the server certificate must cover that name. OpenShell always adds `openshell.localhost` as the last service-routing base domain, after the domains it derives from wildcard SANs. Appending the SAN last therefore leaves the base domain used for ExposeService URLs unchanged.
+The control plane SHALL append `*.openshell.localhost` to the server DNS name values of every Gateway, in every workspace mode, unless the list already holds it. On a gateway whose gateway service routing is on (OSG-ROUT-13), in-cluster clients, such as OpenClaw Enterprise, reach sandbox services as `<workspace>--<sandbox>.openshell.localhost` on the gateway's TLS port, so the server certificate must cover that name. OpenShell always adds `openshell.localhost` as the last service-routing base domain, after the domains it derives from wildcard SANs. Appending the SAN last therefore leaves the base domain used for ExposeService URLs unchanged. A `managed` gateway has gateway service routing off (OSG-ROUT-13) and does not serve these in-cluster URLs (a managed gateway that predates service exposure keeps them until its cutover, `sandbox-service-exposure.transitional.spec.md`, OSG-SVXT-01); its sandbox services are reached through the application Gateway (`sandbox-service-exposure.spec.md`). The SAN stays in its server DNS names so that the rendered values of existing gateways do not change.
 
 For a Gateway that opts in via `route.certificate`, the reconciler SHALL add both `gw-<ns>.<base-domain>` and `*.gw-<ns>.<base-domain>` to the server DNS name values, so the chart renders them into `server_sans`, so exposed-service URLs are served under the Gateway's own domain subtree and covered by the per-gateway wildcard certificate (see [`openshell-gateway-tls.spec.md`](./openshell-gateway-tls.spec.md) § Per-Gateway External Certificate).
 
@@ -1137,6 +1138,68 @@ HyperShell gateway. The control plane SHALL NOT expose a setting for it.
 - THEN a sandbox created after that upgrade SHALL get a workspace claim with `storageClassName: B`
 - AND the existing workspace claim SHALL keep StorageClass `A` and its data
 
+### Requirement: OSG-CORE-23 -- Stopped-Sandbox Updates
+
+OpenShell can change a stopped sandbox in place through
+`SandboxUpdates/UpdateSandbox`: its workload image, command, environment,
+labels and annotations, keeping the sandbox, its name and its workspace volume.
+OpenShell answers every such call with `FAILED_PRECONDITION` ("sandbox updates
+are disabled") unless the gateway sets
+`[openshell.gateway].enable_sandbox_updates = true`. The switch defaults to off
+in OpenShell as a rollout guard: it is meant to be turned on only after every
+gateway writing to the same store runs a version that supports updates.
+
+A client that keeps one sandbox per long-lived workload needs the call on every
+redeploy. OpenClaw Enterprise (OCE) stops an Agent's sandbox, updates it to the
+new revision and starts it again; without the switch an OCE Agent can be
+deployed once but never redeployed.
+
+The control plane SHALL read an optional boolean from the
+`GATEWAY_ENABLE_SANDBOX_UPDATES` environment variable on the control-plane
+deployment. When unset or empty, the value SHALL be `true`. The control plane
+SHALL pass the value to the chart as
+`gatewayConfig."openshell.gateway".enable_sandbox_updates` for every gateway on
+the cluster, in every workspace mode. A value that is not a boolean SHALL fail
+controller startup and name the variable. To restore OpenShell's default, set
+the variable to `false`.
+
+Every HyperShell gateway runs one gateway replica with its own database, and
+every supported OpenShell pin (v0.1.11 and later) implements the call, so the
+rollout condition is met. A HyperShell admission check still applies: the policy
+interceptor validates `UpdateSandbox` (OSG-CORE-19).
+
+The setting is cluster-wide. There is no per-gateway field, and no caller can set
+it through the API. The value reaches a gateway at its next Helm install or
+upgrade, in the same way as OSG-CORE-20. Changing the variable alone does not
+redeploy existing gateways.
+
+#### Scenario: OSG-CORE-23.01 -- The switch is rendered for every gateway
+
+- GIVEN `GATEWAY_ENABLE_SANDBOX_UPDATES=true`
+- WHEN the control plane builds a gateway's Helm values, in any workspace mode
+- THEN `gatewayConfig."openshell.gateway".enable_sandbox_updates` SHALL be `true`
+- AND the rendered `gateway.toml` SHALL contain `enable_sandbox_updates = true`
+- AND the other `gatewayConfig."openshell.gateway"` keys SHALL be kept
+
+#### Scenario: OSG-CORE-23.02 -- Unset enables sandbox updates
+
+- GIVEN `GATEWAY_ENABLE_SANDBOX_UPDATES` is unset or empty
+- WHEN the controller loads its configuration
+- THEN sandbox updates SHALL be enabled for every gateway
+
+#### Scenario: OSG-CORE-23.03 -- An invalid value fails startup
+
+- GIVEN `GATEWAY_ENABLE_SANDBOX_UPDATES` is not a boolean, for example `yes`
+- WHEN the controller starts
+- THEN startup SHALL fail with an error that names `GATEWAY_ENABLE_SANDBOX_UPDATES`
+
+#### Scenario: OSG-CORE-23.04 -- False restores OpenShell's default
+
+- GIVEN `GATEWAY_ENABLE_SANDBOX_UPDATES=false`
+- WHEN the control plane builds a gateway's Helm values
+- THEN `gatewayConfig."openshell.gateway".enable_sandbox_updates` SHALL be `false`
+
+
 ## Configuration
 
 ### Gateway Resource Schema (Consolidated)
@@ -1172,8 +1235,8 @@ HyperShell gateway. The control plane SHALL NOT expose a setting for it.
 | Variable | Default | Description |
 |---|---|---|
 | `HYPERSHELL_CLUSTER_PLATFORM` | *(required; no default)* | Host platform: `openshift` or `kubernetes`. Selects platform-specific pod security and SCC integration (OSG-CORE-14). Validated at startup (CTRL-CORE-16). |
-| `GATEWAY_IMAGE` | *(required)* | Gateway container image reference with digest (e.g., `quay.io/opendatahub/odh-openshell-gateway:v0.1.11-rhaiv.1@sha256:...`). Sets the default when a Gateway resource does not specify `image`. |
-| `GATEWAY_SUPERVISOR_IMAGE` | *(required)* | Supervisor sidecar container image reference with digest (e.g., `quay.io/opendatahub/odh-openshell-supervisor:v0.1.11-rhaiv.1@sha256:...`). Sets the default when a Gateway resource does not specify `supervisor_image`. |
+| `GATEWAY_IMAGE` | *(required)* | Gateway container image reference with digest (e.g., `quay.io/opendatahub/odh-openshell-gateway:v0.1.12-rhaiv.2@sha256:...`). Sets the default when a Gateway resource does not specify `image`. |
+| `GATEWAY_SUPERVISOR_IMAGE` | *(required)* | Supervisor sidecar container image reference with digest (e.g., `quay.io/opendatahub/odh-openshell-supervisor:v0.1.12-rhaiv.2@sha256:...`). Sets the default when a Gateway resource does not specify `supervisor_image`. |
 | `GATEWAY_SANDBOX_RUNTIME_CLASS` | *(unset - cluster default RuntimeClass)* | Kubernetes `RuntimeClass` name applied to every sandbox pod on the cluster (e.g. `kata`, `kata-remote`). Passed to the chart as `server.defaultRuntimeClassName`. Omitted from chart values when unset, so sandbox pods carry no `runtimeClassName` field and the cluster default (runc) is used. Requires the named `RuntimeClass` to exist on the cluster. |
 | `GATEWAY_WORKSPACE_STORAGE_CLASS` | *(unset - cluster default StorageClass)* | Kubernetes StorageClass name, a DNS-1123 subdomain, for the workspace PVC of every new sandbox on the cluster, e.g. a `WaitForFirstConsumer` class such as `ibmc-vpc-block-metro-10iops-tier`. Passed to the chart as `server.workspaceStorageClass` for every gateway in every workspace mode. Omitted from chart values when unset, so new workspace claims use the cluster default StorageClass. An invalid value fails controller startup. Reaches a gateway at its next Helm install or upgrade; existing workspace claims keep their StorageClass (OSG-CORE-22). |
 | `GATEWAY_ALLOWED_POD_LABELS` | *(unset - no client-settable Pod labels)* | Comma-separated Pod label keys or `<prefix>/*` patterns a gateway client may set on its sandbox Pods, e.g. `openclaw.dev/*,app.kubernetes.io/name`. Passed to the chart as `gatewayConfig."openshell.drivers.kubernetes".allowed_pod_labels` for every workspace mode, so an integration that labels its own sandbox Pods (OCE's Harness labels) works on a `managed` gateway; an operator gateway also renders `GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels`, the union of the two apply. Omitted from chart values when unset, leaving the OpenShell driver default. An invalid entry fails controller startup. Resolved on each provisioning pass: an already-converged gateway picks up a change when it is next re-rendered (OSG-CORE-21). |

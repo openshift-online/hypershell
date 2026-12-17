@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 
 	"sigs.k8s.io/yaml"
@@ -21,6 +22,15 @@ type ShellClient struct {
 	HelmBinary string
 	// ChartPath is the path to the Helm chart archive or directory
 	ChartPath string
+	// ReleaseSecrets reads Helm's release records, which hold the deployed
+	// chart (OSG-SVCX-03). Without it no configuration-only change is proven.
+	ReleaseSecrets ReleaseSecretReader
+
+	// routingDecisions holds the gateway service routing value the reconciler
+	// decided for each managed gateway namespace (OSG-SVXT-01).
+	routingMu              sync.Mutex
+	routingDecisions       map[string]bool
+	requireRoutingDecision bool
 }
 
 // ReleaseName is the name of the Helm release for a gateway.
@@ -29,6 +39,9 @@ const ReleaseName = "openshell-gateway"
 // Install installs a new Helm release for a gateway.
 // It returns an error if the install fails.
 func (c *ShellClient) Install(ctx context.Context, namespace string, values map[string]interface{}) error {
+	if err := c.applyServiceRoutingDecision(namespace, values); err != nil {
+		return err
+	}
 	valuesFile, err := writeValuesFile(values)
 	if err != nil {
 		return fmt.Errorf("write values file: %w", err)
@@ -140,6 +153,9 @@ func (c *ShellClient) GetReleaseStatus(ctx context.Context, namespace string) (*
 // Upgrade upgrades an existing Helm release.
 // This is used to retry failed installs (status=failed or pending-install).
 func (c *ShellClient) Upgrade(ctx context.Context, namespace string, values map[string]interface{}) error {
+	if err := c.applyServiceRoutingDecision(namespace, values); err != nil {
+		return err
+	}
 	valuesFile, err := writeValuesFile(values)
 	if err != nil {
 		return fmt.Errorf("write values file: %w", err)

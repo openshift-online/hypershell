@@ -31,6 +31,10 @@ type itemResponse struct {
 	// SourceCommitSha is the read-only import source commit (PLAT-DATA-11); null
 	// for a REST-created account.
 	SourceCommitSha *string `json:"source_commit_sha"`
+	// SourcePath is the read-only repository file that declared the account at
+	// SourceCommitSha (PLAT-DATA-11, "Source path"); null for a REST-created
+	// account.
+	SourcePath *string `json:"source_path"`
 	// Conditions is always present: the observed state the control plane
 	// reports for an imported account, and empty for a REST-created account
 	// (PLAT-PSA-29).
@@ -135,6 +139,7 @@ func presentItem(account *PlatformServiceAccount) itemResponse {
 		FederatedCredentials: presentFederatedCredentials(account.FederatedCredentials),
 		RepositoryID:         account.RepositoryID, RepositoryURL: account.RepositoryURL,
 		SourceCommitSha: account.SourceCommitSha,
+		SourcePath:      account.SourcePath,
 		Conditions:      presentConditions(account.Conditions),
 	}
 }

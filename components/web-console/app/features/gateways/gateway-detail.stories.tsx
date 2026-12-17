@@ -12,6 +12,7 @@ import type {
   GatewayUiNavigation,
   OpenShellGatewayServiceAccountRecord,
   PolicyMode,
+  RepositoryLinkContext,
 } from "@openshift-online/hypershell-gateway-management-ui";
 import {
   GatewayOperationError,
@@ -31,7 +32,7 @@ const gateway: GatewayRecord = {
   clusterId: "cluster-ibm-public",
   clusterType: "IBM Public",
   consoleUrl: "https://payments-gateway.example.com/console",
-  createdAt: "2026-10-29T09:41:00-05:00",
+  createdAt: "2026-10-29T09:41:25-05:00",
   createdBy: "kim-developer",
   externalDns: "https://payments-gateway.example.com",
   gatewayVersion: "1.8.0",
@@ -565,6 +566,8 @@ const ciTrustRecords: readonly CiTrustRecord[] = [
     repositoryId: "repo-fullsend",
     repositoryRegistration: "repository_not_verified",
     role: "openshell-admin",
+    sourceCommitSha: "4f2c9e1b7a3d5c6e8f9a0b1c2d3e4f5a6b7c8d9e",
+    sourcePath: ".hypershell/platform/fullsend-main-ci-trust.yaml",
     status: {},
     subject: [
       { key: "repository", value: "acme/fullsend" },
@@ -592,6 +595,38 @@ const ciTrustRecords: readonly CiTrustRecord[] = [
 ];
 
 type CiTrustStoryState = "broker-unavailable" | "empty" | "manage" | "view";
+
+/**
+ * What the read of the `Repository` of a repository-managed trust answers
+ * (WEB-CIT-06, WEB-UIEX-10): its link context, or `403`.
+ */
+type RepositoryLinkStoryState = "denied" | "linked";
+
+const fullsendLinkContext: RepositoryLinkContext = {
+  forgeDefaultBranch: "main",
+  forgeFullName: "acme/fullsend",
+  importPath: "",
+  importSource: "verified_commit",
+  provider: "github",
+  url: "https://github.com/acme/fullsend",
+  verifiedCommitSha: "4f2c9e1b7a3d5c6e8f9a0b1c2d3e4f5a6b7c8d9e",
+};
+
+function withRepositoryLinks(
+  operations: GatewayOperations,
+  state: RepositoryLinkStoryState | undefined,
+): GatewayOperations {
+  if (state === undefined) {
+    return operations;
+  }
+  return {
+    ...operations,
+    getRepositoryLinkContext: () =>
+      state === "linked"
+        ? Promise.resolve(fullsendLinkContext)
+        : Promise.reject(new GatewayOperationError("denied")),
+  };
+}
 
 function ciTrustOptions(state: CiTrustStoryState): CiTrustOptions {
   return {
@@ -679,6 +714,7 @@ function GatewayDetailProductionPreview({
   defaultWorkspace,
   globalMode = "audit",
   initialPolicyName,
+  repositoryLinks,
   serviceAccountDefaultWorkspace,
 }: {
   activeTab:
@@ -695,6 +731,8 @@ function GatewayDetailProductionPreview({
   defaultWorkspace?: GatewayAccessDefaultWorkspace["status"];
   globalMode?: PolicyMode;
   initialPolicyName?: string;
+  /** What the read of the `Repository` of a managed trust answers. */
+  repositoryLinks?: RepositoryLinkStoryState;
   /**
    * The default-workspace state of the created service account release-bot
    * after its creation answers `pending`.
@@ -711,13 +749,16 @@ function GatewayDetailProductionPreview({
       }),
   );
   const operations = useMemo(() => {
-    const base = withCiTrusts(
-      {
-        ...gatewayOperations,
-        getGatewayEffectivePolicies: () =>
-          Promise.resolve(effectivePolicies(globalMode)),
-      },
-      ciTrusts,
+    const base = withRepositoryLinks(
+      withCiTrusts(
+        {
+          ...gatewayOperations,
+          getGatewayEffectivePolicies: () =>
+            Promise.resolve(effectivePolicies(globalMode)),
+        },
+        ciTrusts,
+      ),
+      repositoryLinks,
     );
     const granted =
       defaultWorkspace === undefined
@@ -726,7 +767,13 @@ function GatewayDetailProductionPreview({
     return serviceAccountDefaultWorkspace === undefined
       ? granted
       : withReleaseBot(granted, serviceAccountDefaultWorkspace);
-  }, [ciTrusts, defaultWorkspace, globalMode, serviceAccountDefaultWorkspace]);
+  }, [
+    ciTrusts,
+    defaultWorkspace,
+    globalMode,
+    repositoryLinks,
+    serviceAccountDefaultWorkspace,
+  ]);
   return (
     <IntlProvider locale="en">
       <QueryClientProvider client={queryClient}>
@@ -773,6 +820,31 @@ export const Connection: Story = {
 
 export const UserAccess: Story = {
   args: { activeTab: "user-access" },
+};
+
+export const UserAccessSelfRoleChange: Story = {
+  args: { activeTab: "user-access" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      await canvas.findByRole("button", {
+        name: "Change gateway role: Ada Lovelace",
+      }),
+    );
+    await userEvent.click(await body.findByRole("option", { name: /Admin/u }));
+    const dialog = await body.findByRole("dialog", {
+      name: "Change your own gateway role?",
+    });
+    const confirm = within(dialog).getByRole("button", {
+      name: "Change my gateway role",
+    });
+    await expect(confirm.className).toContain("pf-m-primary");
+    await expect(confirm.className).not.toContain("pf-m-danger");
+    await expect(
+      dialog.querySelector(".pf-v6-c-modal-box__title-icon"),
+    ).toBeNull();
+  },
 };
 
 /**
@@ -839,6 +911,60 @@ export const CiTrusts: Story = {
     await expect(
       canvas.getByText("Events: push, workflow_dispatch"),
     ).toBeInTheDocument();
+  },
+};
+
+/**
+ * An expanded repository-managed trust names its declaring file and links to
+ * it at the imported commit and on the default branch (WEB-CIT-06,
+ * WEB-UIEX-10).
+ */
+export const CiTrustRepositoryManagedSourceFile: Story = {
+  args: { activeTab: "ci-trusts", repositoryLinks: "linked" },
+  name: "Repository-managed source file",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Details of fullsend-main" }),
+    );
+    await expect(
+      await canvas.findByRole("link", {
+        name: "View file .hypershell/platform/fullsend-main-ci-trust.yaml in the repository (opens in a new tab)",
+      }),
+    ).toHaveAttribute(
+      "href",
+      `${fullsendLinkContext.url}/blob/${fullsendLinkContext.verifiedCommitSha}/.hypershell/platform/fullsend-main-ci-trust.yaml`,
+    );
+    await expect(
+      canvas.getByRole("link", {
+        name: "Edit file .hypershell/platform/fullsend-main-ci-trust.yaml in the repository (opens in a new tab)",
+      }),
+    ).toHaveAttribute(
+      "href",
+      `${fullsendLinkContext.url}/edit/main/.hypershell/platform/fullsend-main-ci-trust.yaml`,
+    );
+  },
+};
+
+/**
+ * The viewer cannot read the `Repository` (`403`): the expanded trust keeps
+ * its repository-managed message and shows no source file (WEB-CIT-06).
+ */
+export const CiTrustRepositoryManagedWithoutRepositoryAccess: Story = {
+  args: { activeTab: "ci-trusts", repositoryLinks: "denied" },
+  name: "Repository-managed without repository access",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Details of fullsend-main" }),
+    );
+    await expect(
+      await canvas.findByText(
+        /The \.hypershell declaration of its repository manages this trust/u,
+      ),
+    ).toBeInTheDocument();
+    await expect(canvas.queryByText(/Declared in/u)).toBeNull();
+    await expect(canvas.queryByRole("link", { name: /View file/u })).toBeNull();
   },
 };
 
@@ -999,11 +1125,13 @@ export const GrantAccessDefaultWorkspaceFailed: Story = {
 async function createReleaseBot({ canvasElement }: PlayContext) {
   const canvas = within(canvasElement);
   const body = within(canvasElement.ownerDocument.body);
-  await userEvent.click(
-    await canvas.findByRole("button", {
-      name: "Create gateway service account",
-    }),
-  );
+  const [createButton] = await canvas.findAllByRole("button", {
+    name: "Create gateway service account",
+  });
+  if (!createButton) {
+    throw new Error("Create gateway service account button was not found");
+  }
+  await userEvent.click(createButton);
   const dialog = within(
     await body.findByRole("dialog", {
       name: "Create gateway service account",
@@ -1033,6 +1161,28 @@ export const ServiceAccountDefaultWorkspacePending: Story = {
         "Service account created. Adding it to the default workspace... The default workspace is shared with other gateway users.",
       ),
     ).toBeVisible();
+  },
+};
+
+export const ServiceAccountSecretLeave: Story = {
+  args: {
+    activeTab: "service-accounts",
+    serviceAccountDefaultWorkspace: "ready",
+  },
+  name: "Service account secret leave confirmation",
+  play: async (context) => {
+    const setup = await createReleaseBot(context);
+    await userEvent.click(setup.getByRole("button", { name: "Close" }));
+    const body = within(context.canvasElement.ownerDocument.body);
+    const dialog = await body.findByRole("dialog", {
+      name: /Leave without saving the client secret\?$/u,
+    });
+    await expect(
+      dialog.querySelector(".pf-v6-c-modal-box__title-icon"),
+    ).not.toBeNull();
+    await expect(
+      within(dialog).getByRole("button", { name: "Leave setup" }).className,
+    ).toContain("pf-m-danger");
   },
 };
 
@@ -1128,17 +1278,20 @@ export const RemoveServiceAccountAccess: Story = {
       await canvas.findByRole("button", { name: "Remove access: fleet-bot" }),
     );
     await expect(
-      await body.findByRole("dialog", { name: "Remove access for fleet-bot?" }),
+      await body.findByRole("dialog", {
+        name: /Remove access for fleet-bot\?/u,
+      }),
     ).toBeVisible();
   },
 };
 
-// The gateway request fails with the given kind, so the page shows only its
-// load state and a link back to the gateway list (WEB-GLIS-30).
-function GatewayDetailLoadFailurePreview({
+// The gateway request never settles (`loading`) or fails with the given kind,
+// so the page shows only its load state and a link back to the gateway list
+// (WEB-GLIS-30).
+function GatewayDetailLoadStatePreview({
   kind,
 }: {
-  kind: "denied" | "not-found" | "unavailable";
+  kind: "denied" | "loading" | "not-found" | "unavailable";
 }) {
   const [queryClient] = useState(
     () =>
@@ -1151,7 +1304,10 @@ function GatewayDetailLoadFailurePreview({
   const operations = useMemo(
     () => ({
       ...gatewayOperations,
-      getGateway: () => Promise.reject(new GatewayOperationError(kind)),
+      getGateway: () =>
+        kind === "loading"
+          ? new Promise<never>(() => undefined)
+          : Promise.reject(new GatewayOperationError(kind)),
     }),
     [kind],
   );
@@ -1170,19 +1326,26 @@ function GatewayDetailLoadFailurePreview({
   );
 }
 
+// Loading: the first gateway request shows the spinner (WEB-GLIS-30).
+export const Loading: Story = {
+  // The custom render ignores args; meta requires activeTab on every story.
+  args: { activeTab: "details" },
+  render: () => <GatewayDetailLoadStatePreview kind="loading" />,
+};
+
 // Recoverable load failure: an inline danger alert with Retry (WEB-GLIS-30).
 export const LoadError: Story = {
   name: "Load error",
   // The custom render ignores args; meta requires activeTab on every story.
   args: { activeTab: "details" },
-  render: () => <GatewayDetailLoadFailurePreview kind="unavailable" />,
+  render: () => <GatewayDetailLoadStatePreview kind="unavailable" />,
 };
 
 // Denied: no Retry, because repeating the request cannot change the result.
 export const Denied: Story = {
   // The custom render ignores args; meta requires activeTab on every story.
   args: { activeTab: "details" },
-  render: () => <GatewayDetailLoadFailurePreview kind="denied" />,
+  render: () => <GatewayDetailLoadStatePreview kind="denied" />,
 };
 
 // Not found: no Retry, and Go to gateways leads back to the list.
@@ -1190,5 +1353,5 @@ export const NotFound: Story = {
   name: "Not found",
   // The custom render ignores args; meta requires activeTab on every story.
   args: { activeTab: "details" },
-  render: () => <GatewayDetailLoadFailurePreview kind="not-found" />,
+  render: () => <GatewayDetailLoadStatePreview kind="not-found" />,
 };

@@ -67,28 +67,131 @@ func IsActiveSandboxPod(pod *corev1.Pod) bool {
 	return hasSandboxLabel(pod) && isActivePod(pod)
 }
 
-// managedSandboxNamespaceRegex matches the per-workspace namespaces the
-// OpenShell Kubernetes driver creates in managed workspace mode:
-// openshell-{gateway_id}-{workspace}. The control plane provisions managed
-// gateways with gateway_id set to the hexadecimal suffix of the gateway's
-// API-assigned namespace, so the owning gateway's namespace is recoverable
-// from the pod namespace alone (openshell-gateway.spec.md, "Gateway Workspace
-// Mode"). A gateway namespace itself (openshell-{id-suffix}) never matches:
-// the pattern requires a workspace segment after the sixteen hex characters.
-var managedSandboxNamespaceRegex = regexp.MustCompile(`^openshell-([0-9a-f]{16})-`)
+// sandboxOwnerNamespaceRegex is the namespace-shape half of the sandbox
+// ownership rule (openshell-gateway-sandbox-count.spec.md OSG-SBX-08). It
+// matches an API-assigned gateway namespace, openshell-{id-suffix}, and the
+// per-workspace namespaces the OpenShell Kubernetes driver creates for a
+// managed workspace mode gateway, openshell-{id-suffix}-{workspace}. The
+// id-suffix is exactly sixteen lowercase hexadecimal characters: the control
+// plane provisions managed gateways with gateway_id set to the hexadecimal
+// suffix of the gateway's API-assigned namespace (openshell-gateway.spec.md
+// OSG-CORE-18), so the owning gateway namespace is recoverable from the
+// sandbox namespace alone. The first capture group is that gateway namespace.
+var sandboxOwnerNamespaceRegex = regexp.MustCompile(`^(openshell-[0-9a-f]{16})(?:-.+)?$`)
+
+// OwningGatewayNamespace returns the gateway namespace that the shape of a
+// sandbox namespace names: openshell-{id-suffix} for both openshell-{id-suffix}
+// and openshell-{id-suffix}-{workspace}. It reports false for any other
+// namespace (OSG-SBX-08.03). It is the pure shape mapping only; whether the
+// named gateway namespace belongs to this control-plane instance is decided by
+// SandboxOwnership.
+func OwningGatewayNamespace(namespace string) (string, bool) {
+	m := sandboxOwnerNamespaceRegex.FindStringSubmatch(namespace)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
+}
+
+// isWorkspaceNamespace reports whether namespace has the managed-mode
+// workspace shape openshell-{id-suffix}-{workspace}.
+func isWorkspaceNamespace(namespace string) bool {
+	owner, ok := OwningGatewayNamespace(namespace)
+	return ok && owner != namespace
+}
 
 // SandboxGatewayNamespace returns the gateway namespace a sandbox pod
-// namespace belongs to. A gateway's own namespace is returned unchanged
-// (shared workspace mode keeps every sandbox there). A managed-mode
-// per-workspace namespace maps to the owning gateway's namespace. Any other
-// namespace is returned unchanged; the API server floors an unknown namespace
-// to a no-op, so unrecognized namespaces cost only a dropped adjustment that
-// the periodic self-heal corrects.
+// namespace belongs to, by the shape mapping of OwningGatewayNamespace. A
+// gateway's own namespace is returned unchanged (shared workspace mode keeps
+// every sandbox there). A managed-mode per-workspace namespace maps to the
+// owning gateway's namespace. Any other namespace is returned unchanged; the
+// API server floors an unknown namespace to a no-op, so unrecognized
+// namespaces cost only a dropped adjustment that the periodic self-heal
+// corrects.
 func SandboxGatewayNamespace(namespace string) string {
-	if m := managedSandboxNamespaceRegex.FindStringSubmatch(namespace); m != nil {
-		return "openshell-" + m[1]
+	if owner, ok := OwningGatewayNamespace(namespace); ok {
+		return owner
 	}
 	return namespace
+}
+
+// SandboxOwnership is the instance-aware sandbox ownership rule (OSG-SBX-08):
+// it resolves the namespace of a sandbox to the gateway namespace that owns it
+// for one control-plane instance. Every sandbox observation of the attention
+// reconciler (provisioned, ready, lifetime, and attention counts) resolves
+// ownership through it, so they all describe the same sandbox population
+// (control-plane-observability.spec.md OBS-CPL-13).
+type SandboxOwnership struct {
+	// managed holds the gateway namespaces this instance manages.
+	managed map[string]struct{}
+	// existing holds every namespace on the cluster, whichever instance (if
+	// any) manages it, so a workspace namespace of another instance's gateway
+	// is never mistaken for an orphaned workspace namespace.
+	existing map[string]struct{}
+}
+
+// NewSandboxOwnership builds the ownership rule from every namespace on the
+// cluster. A gateway namespace this instance manages is one that
+// IsGatewayNamespaceForGC accepts and that is not itself a workspace namespace,
+// so a workspace namespace never becomes a gateway of its own.
+func NewSandboxOwnership(namespaces []*corev1.Namespace, instance string) SandboxOwnership {
+	o := SandboxOwnership{
+		managed:  make(map[string]struct{}),
+		existing: make(map[string]struct{}, len(namespaces)),
+	}
+	for _, ns := range namespaces {
+		if ns == nil {
+			continue
+		}
+		o.existing[ns.Name] = struct{}{}
+		if IsGatewayNamespaceForGC(ns, instance) && !isWorkspaceNamespace(ns.Name) {
+			o.managed[ns.Name] = struct{}{}
+		}
+	}
+	return o
+}
+
+// ManagedGatewayNamespaces returns the gateway namespaces this instance
+// manages. Callers must not modify the returned set.
+func (o SandboxOwnership) ManagedGatewayNamespaces() map[string]struct{} {
+	return o.managed
+}
+
+// Owner returns the owning gateway namespace of a sandbox in namespace: the
+// namespace itself when it is a gateway namespace this instance manages, or
+// openshell-{id-suffix} for a workspace namespace openshell-{id-suffix}-{workspace}
+// whose gateway namespace this instance manages. Any other namespace, including
+// a workspace namespace of another instance's gateway (OSG-SBX-08.04), has no
+// owner.
+func (o SandboxOwnership) Owner(namespace string) (string, bool) {
+	if _, ok := o.managed[namespace]; ok {
+		return namespace, true
+	}
+	if !isWorkspaceNamespace(namespace) {
+		return "", false
+	}
+	owner, _ := OwningGatewayNamespace(namespace)
+	if _, ok := o.managed[owner]; ok {
+		return owner, true
+	}
+	return "", false
+}
+
+// OrphanedWorkspace reports whether namespace is an orphaned workspace
+// namespace: a workspace namespace openshell-{id-suffix}-{workspace} whose
+// gateway namespace openshell-{id-suffix} does not exist on the cluster. It
+// also returns that (absent) gateway namespace. Active sandboxes in such a
+// namespace count as orphaned and in no other sandbox metric
+// (gateway-sandbox-attention-status.spec.md OBS-SBXA-01).
+func (o SandboxOwnership) OrphanedWorkspace(namespace string) (string, bool) {
+	if !isWorkspaceNamespace(namespace) {
+		return "", false
+	}
+	owner, _ := OwningGatewayNamespace(namespace)
+	if _, exists := o.existing[owner]; exists {
+		return "", false
+	}
+	return owner, true
 }
 
 // CountActiveSandboxes returns the number of active sandbox pods in a gateway

@@ -32,6 +32,7 @@ import (
 )
 
 type ServiceLocator struct {
+	inventory inventoryStore
 	gateway   func() GatewayService
 	list      services.GenericService
 	ownership GatewayOwnershipLookup
@@ -52,6 +53,7 @@ func NewServiceLocator(env *environments.Env) ServiceLocator {
 	RegisterGatewayBillingOwnerMetrics(ownership)
 
 	return ServiceLocator{
+		inventory: inventoryStore{&env.Database.SessionFactory},
 		gateway: func() GatewayService {
 			return newGatewayService(
 				db.NewAdvisoryLockFactory(env.Database.SessionFactory),
@@ -473,6 +475,7 @@ func init() {
 		gatewayService := Service(envServices)
 		gatewayHandler := NewGatewayHandler(gatewayService, listService(envServices), ownerBinding, visibilityFilter, ownerLookup, ownershipLookup(envServices), bindingLookup, registeredClusterLookup(envServices), enforceRBAC, placement.Resolve, placement.Availability)
 
+		gatewayHandler.inventory = envServices.GetService("Gateways").(ServiceLocator).inventory
 		sandboxEventsHandler := sandboxEvents.NewHandler(sandboxEvents.Store(envServices), func(ctx context.Context, gatewayID string) (string, bool) {
 			gateway, serviceErr := gatewayService.Get(ctx, gatewayID)
 			if serviceErr != nil || gateway == nil || gateway.Namespace == "" {
@@ -484,6 +487,11 @@ func init() {
 		sandboxEventsRouter.HandleFunc("", sandboxEventsHandler.List).Methods(http.MethodGet)
 
 		gatewaysRouter := routes.Resource(apiRouter, "gateways").PathPrefix("/gateways").Subrouter()
+		routes.Resource(apiRouter, "gateways").HandleFunc("/services", gatewayHandler.services).Methods(http.MethodGet)
+		gatewaysRouter.HandleFunc("/{id}/services", gatewayHandler.services).Methods(http.MethodGet)
+		gatewaysRouter.HandleFunc("/{id}/services/restart", gatewayHandler.services).Methods(http.MethodPost)
+		gatewaysRouter.HandleFunc("/{id}/services/cutover", gatewayHandler.services).Methods(http.MethodPost)
+		gatewaysRouter.HandleFunc("/{id}/services/{service_id}", gatewayHandler.services).Methods(http.MethodGet, http.MethodPatch)
 		gatewaysRouter.HandleFunc("", gatewayHandler.List).Methods(http.MethodGet)
 		gatewaysRouter.HandleFunc("/placement-availability", gatewayHandler.GetPlacementAvailability).Methods(http.MethodPost)
 		gatewaysRouter.HandleFunc("/{id}", gatewayHandler.Get).Methods(http.MethodGet)
@@ -544,6 +552,7 @@ func init() {
 		}
 		placement := newRegisteredPlacementService(envServices)
 		grpcHandler := NewGatewayGRPCHandler(gatewayService, genericService, brokerFunc, registeredClusterLookup(envServices), gatewaySubjectResolver{services: envServices}, newDedicatedRouteAuthorizer(gatewayBindingLookup(envServices), rbac.Enforced()), newOperatorWorkspaceAuthorizer(gatewayBindingLookup(envServices), rbac.Enforced()), newClusterTargetingAuthorizer(gatewayBindingLookup(envServices), rbac.Enforced()), placement.Resolve)
+		grpcHandler.(*gatewayGRPCHandler).inventory = envServices.GetService("Gateways").(ServiceLocator).inventory
 		SetSandboxEventStore(grpcHandler, sandboxEvents.Store(envServices))
 		pb.RegisterGatewayServiceServer(grpcServer, grpcHandler)
 	}, gatewayGRPCResources())
@@ -581,6 +590,10 @@ func init() {
 	db.RegisterMigration(migrationReplaceRetiredPlacementLabels())
 	db.RegisterMigration(migrationAddTargetAndDeployedBundle())
 	db.RegisterMigration(migrationAddSourceCommit())
+	db.RegisterMigration(migrationAddSourcePath())
+	db.RegisterMigration(migrationGatewayServices())
+	db.RegisterMigration(migrationSupervisorRestart())
+	db.RegisterMigration(migrationServiceRouting())
 }
 
 // gatewayGRPCResources declares every GatewayService method for authorization.
@@ -598,6 +611,8 @@ func gatewayGRPCResources() authz.GRPCResources {
 	// before HyperShell's authorizer runs, so an omission would refuse the
 	// control-plane identity its own-cluster-tombstone finalization.
 	resources[method("FinalizeGatewayDeletion")] = authz.GRPCResource{Kind: "gateways", Action: authz.ActionUpdate}
+	resources[method("SyncServices")] = authz.GRPCResource{Kind: "gateways", Action: authz.ActionUpdate}
+	resources[method("ReportServiceRouting")] = authz.GRPCResource{Kind: "gateways", Action: authz.ActionUpdate}
 	resources[method("ReportSandboxEvents")] = authz.GRPCResource{Kind: "sandbox_events", Action: authz.ActionCreate}
 	return resources
 }

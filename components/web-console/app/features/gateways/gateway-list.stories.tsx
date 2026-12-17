@@ -14,11 +14,14 @@ import { IntlProvider } from "react-intl";
 const gateways: readonly GatewayConnection[] = [
   {
     activeSandboxCount: 3,
+    exposedServiceCount: 4,
     canDelete: true,
     clusterId: "cluster-ibm-public",
     clusterName: "Cluster East",
     consoleUrl: "https://console.dev.example.com",
-    createdAt: "2026-10-29T09:41:00-05:00",
+    // Created shows the time to the second, so two gateways created in the
+    // same minute stay distinct (WEB-GLIS-02).
+    createdAt: "2026-10-29T09:41:25-05:00",
     createdBy: "kim-developer",
     endpoint: "https://gw-openshell-87adafc506ea322b.gw.localhost:443",
     gatewayVersion: "1.8.0",
@@ -29,11 +32,12 @@ const gateways: readonly GatewayConnection[] = [
   },
   {
     activeSandboxCount: 1,
+    exposedServiceCount: 0,
     canDelete: true,
     clusterId: "cluster-aws-vpn",
     clusterName: "Cluster North",
     consoleUrl: "https://console.prod.example.com",
-    createdAt: "2026-10-28T16:12:00-05:00",
+    createdAt: "2026-10-29T09:41:07-05:00",
     // Created by a platform service account (WEB-GLIS-02.06).
     createdBy: "fleet-bot",
     createdByServiceAccountId: "35GtY7",
@@ -98,6 +102,7 @@ type Story = StoryObj<typeof meta>;
 
 export const Loaded: Story = {};
 
+// Verifies: WEB-GLIS-02.07
 export const NonAdmin: Story = {
   render: () => (
     <IntlProvider locale="en">
@@ -121,6 +126,26 @@ function failingGatewayOperations(
     listGateways: () => Promise.reject(new GatewayOperationError(kind)),
   } as unknown as GatewayOperations;
 }
+
+// The list request never settles, so the page shows its initial loading
+// spinner in place of the table (WEB-GLIS-30.07).
+const pendingGatewayOperations = {
+  listGateways: () => new Promise<never>(() => undefined),
+} as unknown as GatewayOperations;
+
+export const Loading: Story = {
+  render: () => (
+    <IntlProvider locale="en">
+      <GatewayUiProvider
+        currentUser={{ isPlatformAdmin: true }}
+        gateways={pendingGatewayOperations}
+        navigation={navigation}
+      >
+        <GatewaysPage onRefresh={() => undefined} />
+      </GatewayUiProvider>
+    </IntlProvider>
+  ),
+};
 
 // Initial empty list: the empty state offers Provision gateway (WEB-GLIS-31).
 export const Empty: Story = {

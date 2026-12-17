@@ -115,47 +115,73 @@ func nestedTime(obj *unstructured.Unstructured, fields ...string) *time.Time {
 }
 
 // BuildAttentionObservations correlates sandbox pods with Sandbox CRs. Only pods
-// in eligibleNamespaces are included. Pods without a matching Sandbox still
-// contribute using pod metadata alone.
+// that have an owning gateway namespace (OSG-SBX-08) or are in an orphaned
+// workspace namespace are included, each attributed to its owning gateway
+// namespace. Pods without a matching Sandbox still contribute using pod
+// metadata alone.
 func BuildAttentionObservations(
 	pods []*corev1.Pod,
 	sandboxes SandboxLookup,
-	eligibleNamespaces map[string]struct{},
+	ownership SandboxOwnership,
 ) []SandboxObservation {
 	out := make([]SandboxObservation, 0, len(pods))
 	for _, pod := range pods {
 		if pod == nil {
 			continue
 		}
-		if _, ok := eligibleNamespaces[pod.Namespace]; !ok {
-			continue
-		}
 		if !hasSandboxLabel(pod) {
 			continue
 		}
+		owner, owned := ownership.Owner(pod.Namespace)
+		orphanedWorkspace := false
+		if !owned {
+			owner, orphanedWorkspace = ownership.OrphanedWorkspace(pod.Namespace)
+			if !orphanedWorkspace {
+				continue
+			}
+		}
 		sb := FindSandboxForPod(pod, sandboxes)
-		out = append(out, ObservationFromPod(pod, sb))
+		obs := ObservationFromPod(pod, sb)
+		obs.GatewayNamespace = owner
+		obs.OrphanedWorkspace = orphanedWorkspace
+		out = append(out, obs)
 	}
 	return out
 }
 
-// ProvisionedSandboxCounts returns the number of Sandbox custom resources in
-// each eligible namespace, including namespaces with zero sandboxes.
+// SandboxPopulation returns the observations in the sandbox population of this
+// instance (OBS-CPL-13): every observation except those in an orphaned
+// workspace namespace.
+func SandboxPopulation(observations []SandboxObservation) []SandboxObservation {
+	out := make([]SandboxObservation, 0, len(observations))
+	for _, obs := range observations {
+		if !obs.OrphanedWorkspace {
+			out = append(out, obs)
+		}
+	}
+	return out
+}
+
+// ProvisionedSandboxCounts returns the number of Sandbox custom resources owned
+// by each gateway namespace this instance manages, including gateway namespaces
+// with zero sandboxes. A sandbox in a workspace namespace counts for its owning
+// gateway namespace (OSG-SBX-08), so the result never has a workspace
+// namespace key (OBS-CPL-13).
 func ProvisionedSandboxCounts(
 	sandboxes []*unstructured.Unstructured,
-	eligibleNamespaces map[string]struct{},
+	ownership SandboxOwnership,
 ) map[string]int {
-	counts := make(map[string]int, len(eligibleNamespaces))
-	for namespace := range eligibleNamespaces {
+	managed := ownership.ManagedGatewayNamespaces()
+	counts := make(map[string]int, len(managed))
+	for namespace := range managed {
 		counts[namespace] = 0
 	}
 	for _, sandbox := range sandboxes {
 		if sandbox == nil {
 			continue
 		}
-		namespace := sandbox.GetNamespace()
-		if _, eligible := eligibleNamespaces[namespace]; eligible {
-			counts[namespace]++
+		if owner, ok := ownership.Owner(sandbox.GetNamespace()); ok {
+			counts[owner]++
 		}
 	}
 	return counts

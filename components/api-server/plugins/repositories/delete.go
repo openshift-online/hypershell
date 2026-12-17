@@ -52,10 +52,22 @@ type NamedResource struct {
 }
 
 // ImportedResource is a live resource whose repository_id names a Repository.
+// SourcePath and SourceCommitSha are its declaration (PLAT-DATA-11); the full
+// read of a delete does not select them, so they are nil there.
 type ImportedResource struct {
-	Kind string `gorm:"column:kind"`
-	ID   string `gorm:"column:id"`
-	Name string `gorm:"column:name"`
+	Kind            string  `gorm:"column:kind"`
+	ID              string  `gorm:"column:id"`
+	Name            string  `gorm:"column:name"`
+	SourcePath      *string `gorm:"column:source_path"`
+	SourceCommitSha *string `gorm:"column:source_commit_sha"`
+}
+
+// ResourceSource is the declaration of one imported resource that the read of
+// a Repository names (PLAT-DATA-46, imported_resources.sources).
+type ResourceSource struct {
+	Name            string  `gorm:"column:name"`
+	SourcePath      *string `gorm:"column:source_path"`
+	SourceCommitSha *string `gorm:"column:source_commit_sha"`
 }
 
 // SoleOwnerAccount is an imported PlatformServiceAccount that is the only
@@ -80,6 +92,11 @@ type DeleteImpact struct {
 	// resources of those Kinds, in ascending order, at most refusalListLimit.
 	Gateways                []string
 	PlatformServiceAccounts []string
+	// GatewaySources and AccountSources are the declarations of the resources
+	// that Gateways and PlatformServiceAccounts name, in the same order
+	// (PLAT-DATA-46, imported_resources.sources).
+	GatewaySources []ResourceSource
+	AccountSources []ResourceSource
 	// Runtimes are the AgentRuntimes that reference the Repository, in
 	// ascending order of name, at most refusalListLimit; RuntimeTotal counts
 	// them all.
@@ -106,18 +123,21 @@ func NewDeleteImpact(resources []ImportedResource, runtimes []NamedResource, sol
 		SoleOwnerTotal:     int64(len(soleOwners)),
 		RegisteredCITrusts: registeredCITrusts,
 	}
-	var gateways, accounts []string
+	var gateways, accounts []ResourceSource
 	for _, r := range resources {
 		out.Counts[r.Kind]++
+		source := ResourceSource{Name: r.Name, SourcePath: r.SourcePath, SourceCommitSha: r.SourceCommitSha}
 		switch r.Kind {
 		case kindGateway:
-			gateways = append(gateways, r.Name)
+			gateways = append(gateways, source)
 		case kindPlatformServiceAccount:
-			accounts = append(accounts, r.Name)
+			accounts = append(accounts, source)
 		}
 	}
-	out.Gateways = firstNames(gateways)
-	out.PlatformServiceAccounts = firstNames(accounts)
+	out.GatewaySources = firstSources(gateways)
+	out.AccountSources = firstSources(accounts)
+	out.Gateways = sourceNames(out.GatewaySources)
+	out.PlatformServiceAccounts = sourceNames(out.AccountSources)
 	out.Runtimes = firstRuntimes(runtimes)
 	out.SoleOwners = firstSoleOwners(soleOwners)
 	return out
@@ -134,6 +154,23 @@ func firstNames(names []string) []string {
 	sorted := append([]string{}, names...)
 	sort.Strings(sorted)
 	return sorted[:min(len(sorted), refusalListLimit)]
+}
+
+// firstSources returns the sources in ascending order of name, at most
+// refusalListLimit, as firstNames orders the names.
+func firstSources(sources []ResourceSource) []ResourceSource {
+	sorted := append([]ResourceSource{}, sources...)
+	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
+	return sorted[:min(len(sorted), refusalListLimit)]
+}
+
+// sourceNames returns the names of sources, in their order.
+func sourceNames(sources []ResourceSource) []string {
+	names := make([]string, 0, len(sources))
+	for _, source := range sources {
+		names = append(names, source.Name)
+	}
+	return names
 }
 
 // firstRuntimes returns the runtimes in ascending order of name, then ID, at

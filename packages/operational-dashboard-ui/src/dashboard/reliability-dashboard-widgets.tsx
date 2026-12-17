@@ -201,7 +201,6 @@ export function ReliabilitySummaryCard({
   metrics,
 }: Readonly<{ metrics: readonly OperationalMetric[] }>) {
   const intl = useIntl();
-  const summaryUnavailableValue = "-";
 
   const renderSummaryColumn = (
     metricIds: readonly ReliabilitySummaryMetricId[],
@@ -220,7 +219,7 @@ export function ReliabilitySummaryCard({
                 <ReliabilitySummaryValue metric={metric} metricId={metricId} />
               ) : (
                 <span className="hypershell-dashboard-summary-unavailable">
-                  {summaryUnavailableValue}
+                  <UnknownValue />
                 </span>
               )}
             </DescriptionListDescription>

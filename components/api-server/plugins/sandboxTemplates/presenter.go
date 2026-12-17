@@ -38,6 +38,7 @@ func PresentSandboxTemplate(st *SandboxTemplate) openapi.SandboxTemplate {
 		Policy:          st.Policy,
 		RepositoryId:    st.RepositoryId,
 		SourceCommitSha: *openapi.NewNullableString(st.SourceCommitSha),
+		SourcePath:      *openapi.NewNullableString(st.SourcePath),
 		Status:          st.Status,
 	}
 }

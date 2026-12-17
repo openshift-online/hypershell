@@ -77,37 +77,18 @@ namespace `hypershell-ci-pr-<number>` on the shared CI cluster
 run this test for a PR: real OpenShift nodes, the PR's own CI images, and no
 build on your machine.
 
-People cannot run the test there by hand. Only CI's service account has rights
-in those namespaces; a personal `oc login` sees none of them. So CI runs it: the
-opt-in job `OpenShell upgrade (opt-in)` in `.github/workflows/e2e.yml`.
+CI automatically runs the upgrade test after successful OpenShift E2E on an
+origin PR when `OPENSHELL_TAG` differs from the event's base. The same job holds
+the per-PR lock for both suites, cleans up the fixtures, and destroys the
+unretained environment. No label, comment, or extra commit is needed. A failed
+regular E2E skips the upgrade test. Read the job summary and the
+`openshell-upgrade-test-<number>` artifact, and judge the report as step 4 says.
+The base is the event's base commit, not a moving `origin/main`.
 
-1. Ask the user before posting on the PR. Posting is their call. The PR must
-   come from a branch of this repository, not a fork, and the person
-   commenting needs write access.
-2. Comment `/pr-extend` on the PR. The job runs only on a retained environment.
-   The comment does not start the test: it keeps the environment after e2e and
-   redeploys it (about 15 minutes).
-3. Add the label `pr-environment/upgrade-test` to the PR.
-4. Push a commit (`git commit --allow-empty` is enough). The labels are read
-   from the event that starts the run. Re-running the E2E workflow replays the
-   old event, so the job is skipped again; adding a label starts nothing.
-5. The job waits for the OpenShift e2e job, so the two never share the
-   environment. It then runs `doctor`, `build` and `all` with
-   `UPGRADE_TEST_PR_ENV` set, and restores the PR's Deployments at the end.
-6. Read the result. `publish.sh` keeps one comment on the PR up to date: the
-   verdict, a line per step, and what a reviewer must judge (new migrations,
-   new gateway settings, failures). `report.html`, which adds a timeline of the
-   client probes, is stored as an artifact on a closed issue titled
-   "OpenShell upgrade report for PR #<number>", because a PR cannot show one.
-   The comment's "HTML report" row links to it; select **Preview** there,
-   signed in. Each run updates the same artifact. The job summary and the
-   `openshell-upgrade-test-<number>` run artifact hold the same reports. Judge
-   it as step 4 says.
-7. Comment `/pr-destroy` when you are done. `/pr-extend` retains the
-   environment for the rest of the PR's life, on a shared cluster.
-
-The job takes the base from `UPGRADE_TEST_BASE_REF` (`origin/main`). A push to
-the PR while the job runs cancels it; the restore step still runs.
+For other PRs, the existing opt-in job remains available: a human with write
+access may comment `/pr-extend`, add `pr-environment/upgrade-test`, and push a
+commit. Ask the user before posting. The opt-in job publishes a PR comment;
+`/pr-destroy` frees the retained environment when finished.
 
 With `UPGRADE_TEST_PR_ENV=<number>`, the scripts read the API URL, the Keycloak
 issuer and the seeded `admin` test user from the environment, and `build` takes
@@ -145,18 +126,25 @@ Done when the last two log lines show two different OpenShell versions.
 scripts/openshell-upgrade-test/run.sh all
 ```
 
+Each run gets a short identity: CI hashes the workflow run ID and attempt, while
+a local run uses a random suffix. Gateway names are `up-plain-<run>`,
+`up-idle-<run>`, and `up-fresh-<run>`. The suffix is stored in the state
+directory so resumed phases and cleanup use the same gateways. After successful
+cleanup, the next build starts a new identity; failed cleanup retains the old one.
+Use separate state directories for concurrent local runs.
+
 It takes about 5 minutes once the images are built; run it in the background. If a phase stops, fix the
 cause and continue with the single phases from that one on. A phase run again
 replaces its earlier results.
 
 | Phase | What happens | Claim it tests |
 |---|---|---|
-| `old`, `fixtures`, `before` | Old stack rolled in. Gateways `up-plain` and `up-idle`, four sandboxes (running, stopped, with a credential, with a policy that allows `www.redhat.com` and an exposed HTTP service), an echo service. Records the sandbox kernel. | The fixtures work before anything changes, including internet egress and the service route. |
+| `old`, `fixtures`, `before` | Old stack rolled in. Gateways `up-plain-<run>` and `up-idle-<run>`, four sandboxes (running, stopped, with a credential, with a policy that allows `www.redhat.com` and an exposed HTTP service), an echo service. Records the sandbox kernel. | The fixtures work before anything changes, including internet egress and the service route. |
 | `pending` | `target_bundle` set to the new bundle while the old controller runs. | Nothing moves until the right controller arrives, and the gateway says why. |
 | `upgrade` | New stack rolled in while a CLI probe polls the gateway. | The waiting gateway upgrades by itself. Clients stay connected. A gateway with no target stays behind. |
-| `after` | State compared; stopped sandbox started; new sandbox created; egress tried from an old-supervisor and a new-supervisor sandbox; old CLI used; the service exposed before the upgrade fetched through the gateway. | Data, secrets, database, credentials, egress and service routes survive, and the policy still blocks what it does not allow. |
+| `after` | State compared; stopped sandbox started; new sandbox created; egress tried from an old-supervisor and a new-supervisor sandbox; old CLI used; the service exposed before the upgrade fetched through the gateway, and a service exposed in the new sandbox fetched through the same gateway. | Data, secrets, database, credentials, egress and service routes survive, and the policy still blocks what it does not allow. |
 | `current`, `reapply` | `target_bundle=current` on the idle gateway; a `#token` on the upgraded one. | The other two ways to ask for a deploy work. |
-| `fresh` | Gateway `up-fresh` created on the new stack, with the credential provider and sandbox `s-fresh`. | A new install works on the new version: new supervisor, credential injection, egress allowed and refused, a service route. |
+| `fresh` | Gateway `up-fresh-<run>` created on the new stack, with the credential provider and sandbox `s-fresh`. | A new install works on the new version: new supervisor, credential injection, egress allowed and refused, a service route. |
 
 Done when `report.md` exists in the state directory. It explains each step, lists
 the checks with their evidence, and shows the config and database diffs. `report`
@@ -184,13 +172,13 @@ Done when every FAIL and every diff line has a cause written next to it.
 The fixtures are generic. Read the PR description and the contract triage that
 `skills/tooling/update-openshell/SKILL.md` asks its author to write. For each
 behavior the new version adds or changes, run one probe against the upgraded
-gateway `up-plain`, which was born on the old version:
+gateway `up-plain-<run>`, which was born on the old version:
 
 ```bash
-scripts/openshell-upgrade-test/run.sh osh up-plain <openshell arguments>
+scripts/openshell-upgrade-test/run.sh osh up-plain-abc123def0 <openshell arguments>
 ```
 
-Run the same probe on `up-fresh`, born on the new version, to tell an upgrade
+Run the same probe on `up-fresh-<run>`, born on the new version, to tell an upgrade
 problem from a problem of the new version itself. Set `CLI_TAG=<tag>` to pick
 the CLI version. When a probe is worth keeping for
 every future upgrade, add it to `cmd_after` in `run.sh`.
@@ -251,8 +239,8 @@ uses, so the name is known before that controller runs.
 | secrets were not regenerated | `diff snap-before/secrets.tsv snap-after/secrets.tsv`; a regenerated TLS or JWT secret breaks every existing client and sandbox |
 | database kept... | `snap-*/db-gw_*.txt`, then the gateway pod log for the migration error |
 | stored credential checks | gateway pod log, and the `os-supervisor-*` pod of that sandbox in `<gateway ns>-default` |
-| egress checks | `run.sh osh up-plain policy get <sandbox>`, then the `os-supervisor-*` log. If the `before` egress check fails, test the cluster's own internet access first. A refused-host check that answers means the policy fails open: a security finding. "curl did not run" is a fault of the probe (sandbox gone, gateway unreachable), not a refusal. |
-| service route checks | `run.sh osh up-plain service list`; the `os-supervisor-*` log of that sandbox; the gateway log. A SKIP means a pod in the gateway namespace cannot reach the gateway's HTTP port at all (the control request did not get a 404), so routes were not tested |
+| egress checks | `run.sh osh up-plain-abc123def0 policy get <sandbox>`, then the `os-supervisor-*` log. If the `before` egress check fails, test the cluster's own internet access first. A refused-host check that answers means the policy fails open: a security finding. "curl did not run" is a fault of the probe (sandbox gone, gateway unreachable), not a refusal. |
+| service route checks | `run.sh osh up-plain-abc123def0 service list`; the `os-supervisor-*` log of that sandbox; the gateway log. A SKIP means a pod in the gateway namespace cannot reach the gateway's HTTP port at all (the control request did not get a 404), so routes were not tested |
 
 ## Limits
 
@@ -271,7 +259,7 @@ uses, so the name is known before that controller runs.
   multi-cluster placement are not exercised there.
 - Rolling back is not exercised. When the release notes limit rollback, test
   it by hand after `upgrade`: `run.sh old`, then set `target_bundle` of
-  `up-plain` to the old bundle (in `env` in the state directory) through the
+  `up-plain-<run>` to the old bundle (in `env` in the state directory) through the
   API, and repeat the probes.
 - The CI job takes the base from `origin/main`. A bump that follows one not yet
   merged is tested from the older pin; merge the earlier bump first.

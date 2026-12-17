@@ -1,4 +1,5 @@
 import {
+  formatDate,
   ResourceRefreshButton,
   ResourceTable,
   type ResourceTableColumn,
@@ -40,6 +41,9 @@ import {
   type RepositoryRegistrationListRequest,
   type RepositoryVerificationState as VerificationState,
 } from "../../application/repository-registrations/repository-registration-types";
+import { urlStateNavigateOptions } from "../../lib/url-state";
+import { RepositoryImportProblemsCell } from "./repository-registration-import";
+import { repositoryImportMessages as importMessages } from "./repository-registration-import-messages";
 import { repositoryRegistrationMessages as messages } from "./repository-registration-messages";
 import { RepositoryRegisterDialog } from "./repository-registration-register-dialog";
 import { repositoryRegisterMessages as registerMessages } from "./repository-registration-register-messages";
@@ -174,7 +178,10 @@ export function RepositoryRegistrationsPage({
     listState.page > lastPage;
   useEffect(() => {
     if (isPastLastPage) {
-      onListStateChange({ ...listState, page: lastPage }, { replace: true });
+      onListStateChange(
+        { ...listState, page: lastPage },
+        urlStateNavigateOptions("page-correction"),
+      );
     }
   }, [isPastLastPage, lastPage, listState, onListStateChange]);
   // After clear-all, the unfiltered result can be the Empty state, which
@@ -234,16 +241,20 @@ export function RepositoryRegistrationsPage({
     }, 0);
   };
 
+  // A filter change, a chip removal, and Clear all replace the current
+  // history entry, so browser Back skips filter edits (WEB-DATA-05).
   const changeFilters = (
     changes: Partial<RepositoryRegistrationListRequest>,
-    replace: boolean,
   ) => {
-    onListStateChange({ ...listState, ...changes, page: 1 }, { replace });
+    onListStateChange(
+      { ...listState, ...changes, page: 1 },
+      urlStateNavigateOptions("filter"),
+    );
   };
   const clearFilters = () => {
     onListStateChange(
       { ...listState, page: 1, search: "", state: undefined },
-      { replace: false },
+      urlStateNavigateOptions("filter"),
     );
     focusCheckAfterClearRef.current = true;
     window.setTimeout(() => {
@@ -331,6 +342,17 @@ export function RepositoryRegistrationsPage({
       sortable: false,
     },
     {
+      id: "import_problems",
+      label: intl.formatMessage(importMessages.columnImportProblems),
+      render: (repository) => (
+        <RepositoryImportProblemsCell
+          detailHref={detailHref(repository.id)}
+          repository={repository}
+        />
+      ),
+      sortable: false,
+    },
+    {
       id: "registrant",
       label: intl.formatMessage(messages.columnRegistrant),
       render: (repository) =>
@@ -342,10 +364,7 @@ export function RepositoryRegistrationsPage({
     {
       id: "created_at",
       label: intl.formatMessage(messages.columnCreated),
-      render: (repository) =>
-        Number.isNaN(Date.parse(repository.createdAt))
-          ? unknown
-          : intl.formatDate(repository.createdAt, { dateStyle: "medium" }),
+      render: (repository) => formatDate(intl, repository.createdAt),
     },
   ];
   const tableState: ResourceTableState = {
@@ -375,7 +394,7 @@ export function RepositoryRegistrationsPage({
             (field) => field === state.sortColumnId,
           ) ?? listState.sort,
       },
-      { replace: reason === "filter" },
+      urlStateNavigateOptions(reason),
     );
   };
 
@@ -394,7 +413,7 @@ export function RepositoryRegistrationsPage({
                 value: repositoryVerificationStateLabel(intl, listState.state),
               })}
               onClose={() => {
-                changeFilters({ state: undefined }, false);
+                changeFilters({ state: undefined });
               }}
             >
               {repositoryVerificationStateLabel(intl, listState.state)}
@@ -474,7 +493,7 @@ export function RepositoryRegistrationsPage({
           filterControls={
             <StateFilter
               onChange={(state) => {
-                changeFilters({ state }, false);
+                changeFilters({ state });
               }}
               value={listState.state}
             />

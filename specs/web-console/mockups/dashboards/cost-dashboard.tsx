@@ -27,6 +27,13 @@ import {
   futureDashboards,
 } from "../common/dashboard-controls";
 import {
+  DashboardLoadError,
+  DashboardLoading,
+  DashboardMetricUnavailable,
+  DashboardPartialLoadWarning,
+  type DashboardMockupState,
+} from "../common/dashboard-states";
+import {
   DashboardSparkline,
   DashboardWidget,
 } from "../common/dashboard-widget";
@@ -126,7 +133,11 @@ export function CostAboutEstimates() {
   );
 }
 
-export function CostDashboardPageSurface() {
+export function CostDashboardPageSurface({
+  state = "default",
+}: {
+  state?: DashboardMockupState;
+}) {
   return (
     <>
       <PageSection
@@ -150,7 +161,11 @@ export function CostDashboardPageSurface() {
         isFilled
         variant="secondary"
       >
-        <DashboardNavigation current="Cost" destinations={futureDashboards} />
+        <DashboardNavigation
+          current="Cost"
+          destinations={futureDashboards}
+          updatedLabel="Updated 2 minutes ago"
+        />
         <DashboardPurpose>
           This dashboard answers: What is the directional operating cost of the
           platform, where is it concentrated, and how much may be tied to idle
@@ -167,130 +182,146 @@ export function CostDashboardPageSurface() {
             About these estimates
           </Button>
         </Alert>
-        <div
-          style={{
-            display: "grid",
-            gap: 8,
-            gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-            gridTemplateRows: "230px 300px auto",
-            marginTop: 8,
-          }}
-        >
-          <DashboardWidget
-            adminOnly
-            title="Cost summary"
-            style={{ gridColumn: "1 / span 2" }}
+        {state === "partial" ? <DashboardPartialLoadWarning /> : null}
+        {state === "loading" ? (
+          <DashboardLoading label="Loading cost dashboard metrics" />
+        ) : state === "loadError" ? (
+          <DashboardLoadError
+            body="The cost metrics couldn't be loaded. Try again."
+            title="Cost dashboard metrics are unavailable"
+          />
+        ) : (
+          <div
+            style={{
+              display: "grid",
+              gap: 8,
+              gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+              gridTemplateRows: "230px 300px auto",
+              marginTop: 8,
+            }}
           >
-            <Title headingLevel="h3" size="lg">
-              $18,420 / month
-            </Title>
-            <div style={{ display: "grid", gap: 14, marginTop: 22 }}>
-              <Row label="Idle resource cost" value="$2,180" />
-              <Row label="Cost per active user" value="$46.05" />
-              <Row label="Cost per gateway" value="$189.90" />
-              <Row label="Cost per sandbox" value="$54.18" />
-            </div>
-          </DashboardWidget>
-          <DashboardWidget adminOnly title="Idle resource cost">
-            <Title headingLevel="h3" size="lg">
-              $2,180
-            </Title>
-            <Content component="small">12% of estimated monthly cost</Content>
-            <DashboardSparkline
-              data={[12, 15, 14, 18, 17, 20, 19, 23, 22, 21, 25, 27]}
-              caption="Last 30 days"
-            />
-            <Row label="Unused gateways" value="$410" />
-          </DashboardWidget>
-          <DashboardWidget adminOnly title="Cost per active user">
-            <Title headingLevel="h3" size="lg">
-              $46.05
-            </Title>
-            <Content component="small">
-              Directional estimate for selected period
-            </Content>
-            <DashboardSparkline
-              data={[35, 39, 38, 42, 40, 43, 44, 45, 46, 47, 46, 46]}
-              caption="Last 30 days"
-            />
-          </DashboardWidget>
-          <DashboardWidget
-            adminOnly
-            title="By environment"
-            style={{ gridColumn: "1 / span 2" }}
-          >
-            <Content style={{ fontSize: 12 }}>Estimated monthly cost</Content>
-            <DashboardSparkline
-              data={[20, 23, 22, 28, 30, 29, 34, 37, 35, 39, 42, 45]}
-              caption="Development · staging · production"
-            />
-            <Row label="Production" value="$11,240" />
-            <Row label="Staging" value="$4,810" />
-            <Row label="Development" value="$2,370" />
-          </DashboardWidget>
-          <DashboardWidget adminOnly title="By cluster">
-            <Content style={{ fontSize: 12 }}>Estimated monthly cost</Content>
-            <DashboardSparkline
-              data={[18, 22, 25, 24, 31, 30, 34, 36, 41, 39, 44, 48]}
-              caption="Top clusters · selected period"
-            />
-            <Row label="Cluster alpha" value="$8,420" />
-            <Row label="Cluster beta" value="$5,180" />
-          </DashboardWidget>
-          <DashboardWidget adminOnly title="By resource class">
-            <Content style={{ fontSize: 12 }}>Estimated monthly cost</Content>
-            <DashboardSparkline
-              data={[15, 18, 17, 20, 22, 25, 24, 27, 29, 31, 30, 34]}
-              caption="Gateways · sandboxes · clusters"
-            />
-            <Row label="Gateways" value="$9,820" />
-            <Row label="Sandboxes" value="$6,440" />
-            <Row label="Platform overhead" value="$0" />
-            <Row label="Idle capacity" value="$2,180" />
-          </DashboardWidget>
-          <DashboardWidget
-            adminOnly
-            title="Most expensive gateways"
-            style={{ gridColumn: "1 / span 2" }}
-          >
-            <Table
-              columns={[
-                "Gateway",
-                "Cluster",
-                "Billing owner",
-                "Monthly estimate",
-              ]}
-              rows={[
-                ["payments-agents", "Cluster alpha", "alice", "$612"],
-                [
-                  <>
-                    ci-sandbox{" "}
-                    <Label color="orange" isCompact>
-                      Unused
-                    </Label>
-                  </>,
-                  "Cluster beta",
-                  "bob",
-                  "$410",
-                ],
-              ]}
-            />
-          </DashboardWidget>
-          <DashboardWidget
-            adminOnly
-            title="By billing owner"
-            style={{ gridColumn: "3 / span 2" }}
-          >
-            <Table
-              columns={["Billing owner", "Gateways", "Monthly estimate"]}
-              rows={[
-                ["alice", "6", "$1,320"],
-                ["bob", "4", "$860"],
-                ["carol", "3", "$540"],
-              ]}
-            />
-          </DashboardWidget>
-        </div>
+            <DashboardWidget
+              adminOnly
+              title="Cost summary"
+              style={{ gridColumn: "1 / span 2" }}
+            >
+              <Title headingLevel="h3" size="lg">
+                $18,420 / month
+              </Title>
+              <div style={{ display: "grid", gap: 14, marginTop: 22 }}>
+                <Row label="Idle resource cost" value="$2,180" />
+                <Row label="Cost per active user" value="$46.05" />
+                <Row label="Cost per gateway" value="$189.90" />
+                <Row label="Cost per sandbox" value="$54.18" />
+              </div>
+            </DashboardWidget>
+            <DashboardWidget adminOnly title="Idle resource cost">
+              <Title headingLevel="h3" size="lg">
+                $2,180
+              </Title>
+              <Content component="small">12% of estimated monthly cost</Content>
+              <DashboardSparkline
+                data={[12, 15, 14, 18, 17, 20, 19, 23, 22, 21, 25, 27]}
+                caption="Last 30 days"
+              />
+              <Row label="Unused gateways" value="$410" />
+            </DashboardWidget>
+            <DashboardWidget adminOnly title="Cost per active user">
+              {state === "partial" ? (
+                <DashboardMetricUnavailable reason="load-failed" />
+              ) : (
+                <>
+                  <Title headingLevel="h3" size="lg">
+                    $46.05
+                  </Title>
+                  <Content component="small">
+                    Directional estimate for selected period
+                  </Content>
+                  <DashboardSparkline
+                    data={[35, 39, 38, 42, 40, 43, 44, 45, 46, 47, 46, 46]}
+                    caption="Last 30 days"
+                  />
+                </>
+              )}
+            </DashboardWidget>
+            <DashboardWidget
+              adminOnly
+              title="By environment"
+              style={{ gridColumn: "1 / span 2" }}
+            >
+              <Content style={{ fontSize: 12 }}>Estimated monthly cost</Content>
+              <DashboardSparkline
+                data={[20, 23, 22, 28, 30, 29, 34, 37, 35, 39, 42, 45]}
+                caption="Development · staging · production"
+              />
+              <Row label="Production" value="$11,240" />
+              <Row label="Staging" value="$4,810" />
+              <Row label="Development" value="$2,370" />
+            </DashboardWidget>
+            <DashboardWidget adminOnly title="By cluster">
+              <Content style={{ fontSize: 12 }}>Estimated monthly cost</Content>
+              <DashboardSparkline
+                data={[18, 22, 25, 24, 31, 30, 34, 36, 41, 39, 44, 48]}
+                caption="Top clusters · selected period"
+              />
+              <Row label="Cluster alpha" value="$8,420" />
+              <Row label="Cluster beta" value="$5,180" />
+            </DashboardWidget>
+            <DashboardWidget adminOnly title="By resource class">
+              <Content style={{ fontSize: 12 }}>Estimated monthly cost</Content>
+              <DashboardSparkline
+                data={[15, 18, 17, 20, 22, 25, 24, 27, 29, 31, 30, 34]}
+                caption="Gateways · sandboxes · clusters"
+              />
+              <Row label="Gateways" value="$9,820" />
+              <Row label="Sandboxes" value="$6,440" />
+              <Row label="Platform overhead" value="$0" />
+              <Row label="Idle capacity" value="$2,180" />
+            </DashboardWidget>
+            <DashboardWidget
+              adminOnly
+              title="Most expensive gateways"
+              style={{ gridColumn: "1 / span 2" }}
+            >
+              <Table
+                columns={[
+                  "Gateway",
+                  "Cluster",
+                  "Billing owner",
+                  "Monthly estimate",
+                ]}
+                rows={[
+                  ["payments-agents", "Cluster alpha", "alice", "$612"],
+                  [
+                    <>
+                      ci-sandbox{" "}
+                      <Label color="orange" isCompact>
+                        Unused
+                      </Label>
+                    </>,
+                    "Cluster beta",
+                    "bob",
+                    "$410",
+                  ],
+                ]}
+              />
+            </DashboardWidget>
+            <DashboardWidget
+              adminOnly
+              title="By billing owner"
+              style={{ gridColumn: "3 / span 2" }}
+            >
+              <Table
+                columns={["Billing owner", "Gateways", "Monthly estimate"]}
+                rows={[
+                  ["alice", "6", "$1,320"],
+                  ["bob", "4", "$860"],
+                  ["carol", "3", "$540"],
+                ]}
+              />
+            </DashboardWidget>
+          </div>
+        )}
         <CostAboutEstimates />
       </PageSection>
     </>

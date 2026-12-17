@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -474,8 +475,9 @@ func (s *E2ESuite) p1_5Connectivity(t *testing.T) {
 // its own gateway so the count assertion is isolated, and discovers the gateway
 // endpoint from the API-published route_address, so the user-facing path needs no
 // Kubernetes context (E2E-CORE-39). Long mode adds the pod-level readiness wait before
-// the CLI exec (E2E-CORE-13.05).
-// Verifies: E2E-CORE-13.05, E2E-CORE-13.06, E2E-CORE-14.01, E2E-CORE-14.02
+// the CLI exec (E2E-CORE-13.05). On kind it checks that gateway_sandbox_total counts
+// the managed gateway's workspace sandboxes under its gateway namespace (OBS-CPL-13).
+// Verifies: E2E-CORE-13.05, E2E-CORE-13.06, E2E-CORE-14.01, E2E-CORE-14.02, OBS-CPL-13
 func (s *E2ESuite) p2_1SandboxLifecycle(t *testing.T) {
 	ctx := t.Context()
 
@@ -548,6 +550,15 @@ func (s *E2ESuite) p2_1SandboxLifecycle(t *testing.T) {
 		return true
 	}), "sandbox exec id -u readiness")
 	s.Assert().NotEmpty(strings.TrimSpace(stripANSI(userID)), "id -u output")
+
+	// OBS-CPL-13: the control plane attributes the sandboxes in this managed
+	// gateway's workspace namespace to its gateway namespace in
+	// gateway_sandbox_total. Checked before the policy canary creates its own
+	// sandbox on this gateway, so the gauge counts exactly these sandboxes.
+	s.Run("sandbox-total-metric", func() {
+		s.assertGatewaySandboxTotal(s.T(), running.WorkspaceMode, running.Namespace, len(names))
+	})
+
 	s.longOnly("workspace-listing", func(t *testing.T) {
 		out, err := s.cli(t, local, "sandbox", "exec", "-n", name, "--", "ls", "-la", "/workspace")
 		if err != nil && strings.Contains(out, "No such file or directory") {
@@ -1649,6 +1660,103 @@ func (s *E2ESuite) waitPodRunning(ctx context.Context, ns, substr string, timeou
 		return fmt.Errorf("wait for sandbox pod %q with workload image %q: %w", substr, s.sandboxImage, err)
 	}
 	return nil
+}
+
+// prometheusPort is the HTTP port of the kind cluster Prometheus pod.
+const prometheusPort = 9090
+
+// gatewaySandboxTotalQuery returns the PromQL for the provisioned-sandbox count
+// of one gateway namespace, with the replica copies deduplicated before the sum
+// (control-plane-observability.spec.md OBS-CPL-13).
+func gatewaySandboxTotalQuery(gatewayNamespace string) string {
+	return fmt.Sprintf(`sum(max by (hypershell_cluster_id, gateway_namespace) (gateway_sandbox_total{gateway_namespace=%q}))`, gatewayNamespace)
+}
+
+// promInstantValue returns the value of the single sample of a Prometheus
+// instant-query response. It reports false when the result is empty, which
+// means the series is not exported yet.
+func promInstantValue(body []byte) (string, bool, error) {
+	var resp struct {
+		Status string `json:"status"`
+		Data   struct {
+			Result []struct {
+				Value []interface{} `json:"value"`
+			} `json:"result"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return "", false, fmt.Errorf("decode Prometheus query response: %w", err)
+	}
+	if resp.Status != "success" {
+		return "", false, fmt.Errorf("prometheus query status %q: %s", resp.Status, string(body))
+	}
+	if len(resp.Data.Result) == 0 {
+		return "", false, nil
+	}
+	if len(resp.Data.Result) != 1 || len(resp.Data.Result[0].Value) != 2 {
+		return "", false, fmt.Errorf("unexpected Prometheus query result: %s", string(body))
+	}
+	value, ok := resp.Data.Result[0].Value[1].(string)
+	if !ok {
+		return "", false, fmt.Errorf("unexpected Prometheus sample value: %s", string(body))
+	}
+	return value, true, nil
+}
+
+// assertGatewaySandboxTotal polls the kind cluster Prometheus until
+// gateway_sandbox_total for gatewayNamespace reports want (OBS-CPL-13). The
+// control plane exports the gauge from its sandbox attention tick, and the
+// series reaches Prometheus through the OTel collector scrape, so it is polled
+// rather than read once. It runs on kind only, where the overlay deploys that
+// Prometheus in the platform namespace, and for a managed mode gateway, whose
+// sandboxes run in workspace namespaces.
+func (s *E2ESuite) assertGatewaySandboxTotal(t *testing.T, workspaceMode, gatewayNamespace string, want int) {
+	t.Helper()
+	if s.driver.Name() != "kind" {
+		t.Skipf("gateway_sandbox_total check reads the kind cluster Prometheus; driver is %s", s.driver.Name())
+	}
+	if workspaceMode != "managed" {
+		t.Skipf("gateway_sandbox_total check covers a managed mode gateway; gateway workspace mode is %q", workspaceMode)
+	}
+	ctx := t.Context()
+	namespace := s.driver.PlatformNamespace()
+	pods, err := s.clients.Kube.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{LabelSelector: "app.kubernetes.io/name=prometheus"})
+	s.Require().NoError(err, "list Prometheus pods")
+	podName := ""
+	for _, pod := range pods.Items {
+		if pod.Status.Phase == corev1.PodRunning {
+			podName = pod.Name
+			break
+		}
+	}
+	s.Require().NotEmptyf(podName, "a Running Prometheus pod in %s", namespace)
+
+	forwardCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	address, closeForward, err := s.clients.PortForwardPod(forwardCtx, namespace, podName, prometheusPort)
+	s.Require().NoError(err, "port-forward the Prometheus pod")
+	defer closeForward()
+
+	query := gatewaySandboxTotalQuery(gatewayNamespace)
+	wantValue := fmt.Sprint(want)
+	last := "no series"
+	timeout := durationSecondsEnv("E2E_METRICS_TIMEOUT", 300*time.Second)
+	err = harness.Poll(ctx, 10*time.Second, timeout, func(context.Context) (bool, error) {
+		status, body, err := s.rawGet("http://"+address+"/api/v1/query?query="+url.QueryEscape(query), "")
+		if err != nil || status != http.StatusOK {
+			last = fmt.Sprintf("query error: status %d: %v", status, err)
+			return false, nil
+		}
+		value, found, err := promInstantValue(body)
+		if err != nil {
+			return false, err
+		}
+		if found {
+			last = value
+		}
+		return found && value == wantValue, nil
+	})
+	s.Require().NoErrorf(err, "%s never reported %d within %s (last: %s)", query, want, timeout, last)
 }
 
 // pollActiveSandboxCount polls the gateway's active_sandbox_count until it reaches

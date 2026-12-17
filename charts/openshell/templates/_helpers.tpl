@@ -698,6 +698,25 @@ default to enabled; an explicit false must not be replaced by that default.
 {{- if contains ":" . -}}[{{ . }}]{{- else -}}{{ . }}{{- end -}}
 {{- end }}
 
+{{- define "openshell.supervisorMetricsPort" -}}
+{{- $metrics := .Values.supervisor.metrics | default dict -}}
+{{- if hasKey $metrics "enabled" -}}
+{{- if not (kindIs "bool" $metrics.enabled) -}}
+{{- fail "supervisor.metrics.enabled must be a boolean" -}}
+{{- end -}}
+{{- if $metrics.enabled -}}
+{{- $port := "9090" -}}
+{{- if hasKey $metrics "port" -}}
+{{- $port = toString $metrics.port -}}
+{{- end -}}
+{{- if or (not (regexMatch `^[0-9]+$` $port)) (lt (int $port) 1024) (gt (int $port) 65535) -}}
+{{- fail "supervisor.metrics.port must be an integer between 1024 and 65535" -}}
+{{- end -}}
+{{- int $port -}}
+{{- end -}}
+{{- end -}}
+{{- end }}
+
 {{/*
 Validate a non-empty, user-provided Kubernetes Secret name. Secret data never
 passes through Helm values into gateway.toml; only this reference is rendered.

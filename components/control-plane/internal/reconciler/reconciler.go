@@ -15,6 +15,7 @@ import (
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/gatewayhealth"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/apps"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/config"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/defaultworkspace"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/exposure"
@@ -22,6 +23,7 @@ import (
 	"github.com/openshift-online/hypershell/components/control-plane/internal/helm"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/keycloak"
 	cpotel "github.com/openshift-online/hypershell/components/control-plane/internal/otel"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/servicerouting"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/watcher"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -119,6 +121,10 @@ type GatewayReconciler struct {
 	// mutation admission cap rendered into every gateway (OSG-CORE-20); zero
 	// keeps OpenShell's default.
 	mutationAdmissionLimitPerCaller uint32
+	// enableSandboxUpdates is the fleet-wide OpenShell stopped-sandbox updates
+	// switch rendered into every gateway (OSG-CORE-23); nil keeps OpenShell's
+	// default.
+	enableSandboxUpdates *bool
 	// workspaceStorageClass is the StorageClass of every new sandbox workspace
 	// claim (GATEWAY_WORKSPACE_STORAGE_CLASS, OSG-CORE-22); empty uses the
 	// cluster default StorageClass.
@@ -192,6 +198,25 @@ type GatewayReconciler struct {
 	// trustClientOverride, when non-nil, replaces clientset for the
 	// converged-gateway destination trust refresh. Production leaves it nil.
 	trustClientOverride kubernetes.Interface
+	// serviceRoutingHelmOverride, when non-nil, replaces helmClient for the
+	// service routing record and cutover (OSG-SVXT-01, OSG-SVXT-02); tests
+	// inject a fake.
+	serviceRoutingHelmOverride serviceRoutingHelm
+	// routingConfirmedOff remembers namespaces whose deployed routing value
+	// was confirmed off after the record became disabled, so the opt-out
+	// check (OSG-SVXT-04) reads each release once per controller run.
+	routingConfirmedOff sync.Map
+	// cutoverReadiness returns the reason code of the first unmet application
+	// ingress gate or control, or "" (OSG-SVXT-02 precondition 3). Nil is
+	// never ready.
+	cutoverReadiness func(ctx context.Context, now time.Time) string
+	// exposureReported remembers the last exposure outcome reported per
+	// namespace by the configuration-only exposure change (OSG-SVCX-03,
+	// OSG-SVCX-04), so an unchanged outcome is not reported again.
+	exposureReported sync.Map
+	// exposureCompatibilityOverride, when non-nil, reads a gateway's
+	// service exposure capabilities (OSG-SVCX-01). Nil fails closed.
+	exposureCompatibilityOverride func(ctx context.Context, namespace string) (servicerouting.Compatibility, error)
 }
 
 // trustClient returns the Kubernetes client for the converged-gateway trust
@@ -313,6 +338,11 @@ func NewGatewayReconciler(
 	// dependencies (cert-manager, Gateway API) are evaluated per reconcile through
 	// the shared dependency discovery (CTRL-CORE-18).
 	isOpenShift := clusterPlatform == config.ClusterPlatformOpenShift
+	// No managed gateway's routing value is rendered from a default: every
+	// apply needs the reconciler's OSG-SVXT-01 decision.
+	if helmClient != nil {
+		helmClient.RequireServiceRoutingDecisions()
+	}
 	deps := gateway.NewDependencyDiscovery(clientset.Discovery())
 
 	// Keycloak is mandatory: every gateway gets a generated OIDC configuration
@@ -595,6 +625,7 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 
 		reconcileErr = errors.Join(deleteErrs...)
 		if reconcileErr == nil {
+			r.forgetServiceExposure(namespace)
 			// Every Gateway-owned resource class is reclaimed (GTW-DEL-01). Report
 			// finalization complete so the API server converges the durable delete
 			// window within budget (OBS-SLI-01.03, GTW-DEL-10).
@@ -608,6 +639,23 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		"gateway_name", gw.Name,
 		"namespace", gw.Namespace,
 		"event_type", event.Type)
+
+	// The explicit cutover and the opt-out change run on every reconcile of a
+	// managed gateway, also at an equal generation, and never advance
+	// observed_generation (OSG-SVXT-02, OSG-SVXT-04). A pending desired change
+	// still provisions; it renders false once the record is disabled.
+	routingErr := r.reconcileServiceRoutingCutover(ctx, gw)
+	if routingErr != nil {
+		slog.InfoContext(ctx, "Gateway service routing change not complete; retrying", "gateway_id", event.ResourceID, "error", routingErr)
+	}
+	// routingRetry keeps an incomplete cutover or opt-out on the retry queue
+	// on every path that otherwise ends this reconcile without error.
+	routingRetry := func() error {
+		if routingErr == nil {
+			return nil
+		}
+		return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(routingErr), cpotel.ReasonDependencyNotReady)
+	}
 
 	// The convergence gate prevents redundant re-provisioning: skip re-applying
 	// manifests only when the Gateway is converged (observed_generation ==
@@ -632,7 +680,7 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 				if gw.GetStatus() == gatewayKeycloakClientInvalidStatus {
 					outcome = cpotel.OutcomeFailed
 					reason = cpotel.ReasonIdentityInvalid
-					return nil
+					return routingRetry()
 				}
 				if statusErr := r.updateGatewayStatus(ctx, event.ResourceID, gatewayKeycloakClientInvalidStatus); statusErr != nil {
 					outcome = cpotel.OutcomeRetryable
@@ -645,7 +693,7 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 				}
 				outcome = cpotel.OutcomeFailed
 				reason = cpotel.ReasonIdentityInvalid
-				return nil
+				return routingRetry()
 			}
 			if errors.Is(err, errGatewayKeycloakClientMissing) && gw.GetStatus() != gatewayKeycloakClientMissingStatus {
 				if statusErr := r.updateGatewayStatus(ctx, event.ResourceID, gatewayKeycloakClientMissingStatus); statusErr != nil {
@@ -739,6 +787,32 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		// still needs full provisioning, so those fall through instead of
 		// returning here.
 		if !needsDefaultsUpdate && !needsDBMigration && !lastPassFailed {
+			// Service exposure drift never reopens full provisioning: a
+			// provisioning pass can carry changed controller defaults or images
+			// into an existing gateway (OSG-SVCX-03.03).
+			// Establish the routing record of an existing managed gateway
+			// without rendering anything (OSG-SVXT-01).
+			if err := r.establishServiceRouting(ctx, event.ResourceID, gw, gw.GetNamespace()); err != nil {
+				outcome = cpotel.OutcomeRetryable
+				reason = cpotel.ReasonDependencyNotReady
+				reconcileErr = err
+				return err
+			}
+			// Activate or repair service exposure only through a proven
+			// configuration-only change (OSG-SVCX-03, OSG-SVCX-04).
+			if err := r.reconcileServiceExposureActivation(ctx, gw); err != nil {
+				err = errors.Join(err, routingErr)
+				outcome = cpotel.OutcomeRetryable
+				reason = cpotel.ReasonDependencyNotReady
+				reconcileErr = err
+				return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(err), reason)
+			}
+			if routingErr != nil {
+				outcome = cpotel.OutcomeRetryable
+				reason = cpotel.ReasonDependencyNotReady
+				reconcileErr = routingErr
+				return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(routingErr), reason)
+			}
 			return nil
 		}
 		if needsDefaultsUpdate {
@@ -764,7 +838,29 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 			r.updateProvisioningConditions(ctx, event.ResourceID, conditions)
 		}
 		outcome = cpotel.OutcomeNoop
-		return nil
+		return routingRetry()
+	}
+
+	// Decide the managed gateway's routing value immediately before the pass
+	// renders values (OSG-SVXT-01). An unknown deployed value defers the whole
+	// change: nothing is written or applied and observed_generation stays.
+	if gw.GetWorkspaceMode() == managedWorkspaceMode && gw.GetNamespace() != "" {
+		err := r.refreshCutoverRecord(ctx, event.ResourceID, gw, routingErr)
+		var render bool
+		if err == nil {
+			render, err = r.resolveServiceRouting(ctx, gw, gw.GetNamespace(), true)
+		}
+		if err != nil {
+			outcome = cpotel.OutcomeRetryable
+			reason = cpotel.ReasonDependencyNotReady
+			reconcileErr = r.deferServiceRouting(ctx, event.ResourceID, gw, gw.GetNamespace(), err)
+			return reconcileErr
+		}
+		if h := r.routingHelm(); h != nil {
+			routingNamespace := gw.GetNamespace()
+			h.SetServiceRoutingDecision(routingNamespace, render)
+			defer h.ClearServiceRoutingDecision(routingNamespace)
+		}
 	}
 
 	gatewayClientID, err := gatewayKeycloakClientID(event.ResourceID, gw)
@@ -818,6 +914,34 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		WorkspaceMode:  gw.GetWorkspaceMode(),
 	}
 
+	// A gateway that still has gateway-mediated routing, or whose cutover is
+	// in progress, keeps how it issues and serves service URLs: no
+	// application-domain host or listener keys (OSG-SVXT-01).
+	wantsExposure := gw.ServiceDiscoveryEnabled == nil || gw.GetServiceDiscoveryEnabled()
+	if gw.GetWorkspaceMode() == "managed" && wantsExposure && servesApplicationRoutes(gw) && serviceExposureConfigured(gw) {
+		// Missing application ingress configuration leaves exposure
+		// unavailable; it never fails gateway provisioning (OSG-SVCX-04.02).
+		if domain, name, err := apps.Settings(os.Getenv("HYPERSHELL_APPS_CONFIG"), gw.GetNamespace()); err != nil {
+			slog.InfoContext(ctx, "Application ingress not configured; service listener not rendered", "gateway_id", gw.GetMetadata().GetId(), "error", err)
+		} else {
+			render := gw.GetServiceDiscoveryEnabled()
+			if !render {
+				// A gateway without a recorded choice keeps the exposure
+				// configuration its activation applied (OSG-SVCX-04); the
+				// full pass resets values, so it must render it again.
+				keep, err := r.keepsActivatedExposure(ctx, gw, helm.ServiceExposure{AppDomain: domain, DiscoveryName: name})
+				if err != nil {
+					reconcileErr = fmt.Errorf("check activated service exposure for gateway %s: %w", gw.Name, err)
+					return reconcileErr
+				}
+				render = keep
+			}
+			if render {
+				gwConfig.AppDomain = domain
+				gwConfig.DiscoveryName = name
+			}
+		}
+	}
 	// Select the direct image or platform default before Helm values are built.
 	image, err := r.selectGatewayImage(gw)
 	if err != nil {
@@ -897,6 +1021,7 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		OperatorSandboxRuntimeClass: r.operatorSandboxRuntimeClass,
 
 		MutationAdmissionLimitPerCaller: r.mutationAdmissionLimitPerCaller,
+		EnableSandboxUpdates:            r.enableSandboxUpdates,
 	}
 
 	if r.policyInterceptor != nil {
@@ -1005,7 +1130,7 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		r.updateProvisioningConditions(ctx, event.ResourceID, conditions)
 		r.updateGatewayHealth(ctx, event.ResourceID, string(gatewayhealth.PhaseDegraded), reason)
 		slog.WarnContext(ctx, "Gateway applied but not ready", "gateway_name", gw.Name, "namespace", namespace, "reason", reason)
-		return nil
+		return routingRetry()
 	}
 
 	// The Deployment is Ready. The gateway is not Running until its external
@@ -1034,7 +1159,7 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 	// background so the address appears without waiting for the next health tick.
 	// The health reconciler continues to publish and retract the address.
 	go r.publishConsoleAddressWhenReady(ctx, event.ResourceID, gw)
-	return nil
+	return routingRetry()
 }
 
 const (
@@ -1743,10 +1868,24 @@ func (r *GatewayReconciler) SetMutationAdmissionLimitPerCaller(limit uint32) {
 	r.mutationAdmissionLimitPerCaller = limit
 }
 
+// SetEnableSandboxUpdates sets OpenShell's stopped-sandbox updates switch
+// rendered into every gateway's Helm values (GATEWAY_ENABLE_SANDBOX_UPDATES,
+// OSG-CORE-23).
+func (r *GatewayReconciler) SetEnableSandboxUpdates(enabled bool) {
+	r.enableSandboxUpdates = &enabled
+}
+
 // SetWorkspaceStorageClass sets the StorageClass rendered as
 // server.workspaceStorageClass into every gateway's Helm values, in every
 // workspace mode (GATEWAY_WORKSPACE_STORAGE_CLASS, OSG-CORE-22). Empty omits the
 // key, so new sandbox workspace claims use the cluster default StorageClass.
 func (r *GatewayReconciler) SetWorkspaceStorageClass(class string) {
 	r.workspaceStorageClass = class
+}
+
+// SetCutoverReadiness sets the application ingress readiness check that the
+// explicit cutover repeats immediately before each mutation (OSG-SVXT-02
+// precondition 3). Without it no cutover switches.
+func (r *GatewayReconciler) SetCutoverReadiness(fn func(ctx context.Context, now time.Time) string) {
+	r.cutoverReadiness = fn
 }

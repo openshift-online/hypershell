@@ -18,6 +18,7 @@ const { operations, getSession } = vi.hoisted(() => ({
     disablePlatformServiceAccount: vi.fn(),
     enablePlatformServiceAccount: vi.fn(),
     getPlatformServiceAccount: vi.fn(),
+    getPlatformServiceAccountRepositoryLinkContext: vi.fn(),
     listPlatformServiceAccountGateways: vi.fn(),
     listPlatformServiceAccountOwners: vi.fn(),
     listPlatformServiceAccounts: vi.fn(),
@@ -231,4 +232,53 @@ describe("platform service account routes", () => {
       );
     });
   });
+
+  // Verifies: WEB-PSA-02.05
+  it.each([
+    ["gateways-page=3&gateways-size=10", { page: 3, size: 10 }],
+    ["gateways-page=0&gateways-size=7", { page: 1, size: 20 }],
+  ])(
+    "requests the Gateways tab page from %s",
+    async (query, expectedRequest) => {
+      getSession.mockResolvedValue({
+        authEnabled: true,
+        authenticated: true,
+        roles: ["platform:admin"],
+      });
+      operations.getPlatformServiceAccount.mockResolvedValue({
+        clientId: "psa-fleet-bot",
+        connection: {
+          accessTokenLifetimeSeconds: 300,
+          clientId: "psa-fleet-bot",
+          issuer: "https://sso.example.com/realms/hypershell",
+          managementScope: "hypershell-api-access",
+          tokenEndpoint:
+            "https://sso.example.com/realms/hypershell/protocol/openid-connect/token",
+        },
+        createdAt: "2026-11-02T10:00:00Z",
+        createdByUserId: "user-ada",
+        federatedCredentials: [],
+        id: "psa-1",
+        name: "fleet-bot",
+        owners: [],
+        status: "ready",
+        subject: "service-account-psa-fleet-bot",
+        updatedAt: "2026-11-02T10:00:00Z",
+      });
+      operations.listPlatformServiceAccountGateways.mockResolvedValue({
+        hiddenCount: 0,
+        items: [{ id: "gw-1", name: "gw-1", role: "user", soleOwner: false }],
+        page: expectedRequest.page,
+        size: expectedRequest.size,
+        total: 45,
+      });
+      renderRoute(`/platform-service-accounts/psa-1?tab=gateways&${query}`);
+
+      await waitFor(() => {
+        expect(
+          operations.listPlatformServiceAccountGateways,
+        ).toHaveBeenCalledWith("psa-1", expectedRequest, expect.anything());
+      });
+    },
+  );
 });

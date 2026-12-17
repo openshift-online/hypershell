@@ -6,7 +6,7 @@
 **Status:** Draft
 **Applies to:** `components/web-console` (host routes, primary navigation, the platform service accounts feature, API adapter, composition root, BFF runtime configuration), `packages/gateway-management-ui` (shared resource table, status, command, secret, and dialog typeahead components that this area reuses through the package's public exports)
 **Parent:** `web-console/architecture.spec.md` -- console stack, routing, BFF, and SDK boundary
-**Related:** `platform/platform-service-accounts.spec.md` (PLAT-PSA) -- the PlatformServiceAccount API, owners, gateways, delete refusal, and cost center rules this surface consumes; `platform/openshell-gateway-service-accounts.spec.md` -- gateway-scoped service accounts, the comparison point for this area; `web-console/gateway-list-detail.spec.md` (WEB-GLIS-01 primary navigation, WEB-GLIS-21 tab loading); `web-console/gateway-access-management.spec.md` (WEB-ACC directory picker and self-change confirmation precedents); `web-console/architecture.spec.md` (WEB-UIEX-05 one-time credential handling, WEB-DATA-02 validated search parameters, WEB-DPLY-02 runtime configuration); `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/trust-performance.spec.md` (UIS-PERF-02), `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/patternfly.spec.md`; pattern library `specs/web-console/patterns/`
+**Related:** `web-console/architecture.spec.md` (WEB-UIEX-10 repository source links); `platform/platform-service-accounts.spec.md` (PLAT-PSA) -- the PlatformServiceAccount API, owners, gateways, delete refusal, and cost center rules this surface consumes; `platform/openshell-gateway-service-accounts.spec.md` -- gateway-scoped service accounts, the comparison point for this area; `web-console/gateway-list-detail.spec.md` (WEB-GLIS-01 primary navigation, WEB-GLIS-21 tab loading); `web-console/gateway-access-management.spec.md` (WEB-ACC directory picker and self-change confirmation precedents); `web-console/architecture.spec.md` (WEB-UIEX-05 one-time credential handling, WEB-DATA-02 validated search parameters, WEB-DPLY-02 runtime configuration); `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/trust-performance.spec.md` (UIS-PERF-02), `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/patternfly.spec.md`; pattern library `specs/web-console/patterns/`
 **Design reference:** interactive mockup (design intent, not a contract). The story names below are the state vocabulary for this area.
 
 ```markdown
@@ -17,7 +17,7 @@ Mockup source: kdoberst/hypershell branch mockups/platform-service-accounts
 
 - **Collection:** Default, Platform admin, Empty, Filtered empty, Loading, Load error, No access, Create, Create validation error, Create API error, Secret after create, Edit, Edit validation error, Regenerate secret, Regenerated secret, Disable, Enabled, Delete, Delete with gateway access, Delete blocked, Deleted.
 - **Detail:** Details, Owners, Gateways, Last owner, Add owner, Remove owner, Gateways empty, Disabled, Provisioning, Applying change, Loading, Not found, Delete blocked.
-- **Detail, added without a mockup (WEB-PSA-25):** Repository-managed, Repository-managed disabled, Repository-managed unknown repository. These states reuse the patterns of the existing detail states; no mockup is required for them.
+- **Detail, added without a mockup (WEB-PSA-25):** Repository-managed, Repository-managed disabled, Repository-managed unknown repository, Repository-managed source file, Repository-managed without a source file, Repository-managed without repository access. These states reuse the patterns of the existing detail states and the source links of WEB-UIEX-10; no mockup is required for them.
 - **Collection, added without a mockup (WEB-PSA-25):** Repository-managed row actions.
 
 ---
@@ -47,6 +47,7 @@ Every value, list, and count in this area comes from the PlatformServiceAccount 
 | Account detail, status, and connection values | `GET .../platform_service_accounts/{id}` (including `connection`) | Not applicable |
 | Federated credentials and managing repository | `GET .../platform_service_accounts/{id}` (`federated_credentials`, `repository_id`, `repository_url`; PLAT-PSA-23, PLAT-PSA-24, PLAT-PSA-27) | Not paged; bounded by the maximum of 20 federated credentials |
 | Row action availability for a repository-managed account | `repository_id` embedded in each list item | Not applicable |
+| Source file links of a repository-managed account (WEB-PSA-25, WEB-UIEX-10) | `source_path` and `source_commit_sha` of the account detail, and `GET /api/hypershell/ext/repositories/{repository_id}` through `getRepositoryLinkContext`, on the detail page only | Not applicable |
 | Owners tab rows | `GET .../platform_service_accounts/{id}/owners` (PLAT-PSA-20) | Not paged; bounded by the owner maximum (PLAT-PSA-05) |
 | Owner candidates | `GET .../platform_service_accounts/{id}/owners/directory?search=` (PLAT-PSA-21) | Server-capped result set |
 | Gateways tab rows, visible total, and hidden count | `GET .../platform_service_accounts/{id}/gateways` (`page`, `size`; `total`, `hidden_count`) | 20 by default; options 10, 20, 50, 100 |
@@ -65,8 +66,9 @@ The work item author approved these departures from the issue text and the patte
 | The secret dialog uses an info alert. It has no acknowledgement checkbox and no leave confirmation. | `patterns/one-time-secret.md` (acknowledgement and leave guard) | WEB-PSA-11 |
 | The API status `degraded` shows as a progress status labeled as a change being applied, not as a warning. | `foundations/status-vocabulary.md` (`degraded` is a warning) | WEB-PSA-07 |
 | The API status `error` is not offered as a filter value. | Issue status list | WEB-PSA-05, WEB-PSA-07 |
-| `disabled` uses the inactive status treatment. This extends the bounded mapping in `foundations/icon-status-tokens.md`. | `foundations/icon-status-tokens.md` | WEB-PSA-07 |
 | Cost center and Owners columns are not sortable, because the API sorts only by name, status, and creation time. | `patterns/collection-table.md` (sort every column) | WEB-PSA-05 |
+| The Gateways tab columns are not sortable, because the API returns the account's gateways in one fixed order (gateway name, ascending) and accepts no sort parameter (PLAT-PSA-19). | `patterns/collection-table.md` (sort every column) | WEB-PSA-20 |
+| The Owners tab keeps its sort in local component state, not in the URL. The owners list is loaded whole and is bounded by the owner maximum of 20 (PLAT-PSA-05), so the sort sends no request and a default order is enough for a shared link. | `patterns/url-state-persistence.md` (sort is encoded in the URL) | WEB-PSA-18 |
 | Delete opens an explanatory dialog when the account solely owns a gateway, instead of a disabled menu item, because a menu item cannot show the list of gateways. | Issue text ("disabled up front"), `patterns/destructive-action.md` | WEB-PSA-15 |
 | A failed Enable is reported with a danger toast, because Enable is a one-click row action with no dialog or inline result area. | `patterns/operation-result.md` and `patterns/error-recovery.md` (an operation that failed uses an inline alert, not a toast) | WEB-PSA-14 |
 
@@ -150,9 +152,19 @@ The collection page SHALL keep its table state in validated URL search parameter
 | `page` | Integer from 1 to 999999999 | `1` |
 | `size` | `10`, `20`, `50`, `100` | `20` |
 
-The console SHALL omit parameters that equal their default. It SHALL replace an invalid value with the default. A `cost_center` outside the cost center format can never match an account, so it is invalid. These limits keep every request URL that the collection sends shorter than 2 KiB (UIS-PERF-02 rule 1). Typing in a text filter SHALL replace the history entry rather than add one per keystroke. A change to search or a filter SHALL return to page 1.
+The console SHALL omit parameters that equal their default. It SHALL replace an invalid value with the default. A `cost_center` outside the cost center format can never match an account, so it is invalid. These limits keep every request URL that the collection sends shorter than 2 KiB (UIS-PERF-02 rule 1). Typing in a text filter SHALL replace the history entry rather than add one per keystroke. A change of the Status filter, the removal of a filter chip, and Clear all SHALL also replace the history entry, and a change of sort, page, or page size SHALL add one (WEB-DATA-05). A change to search or a filter SHALL return to page 1.
 
-The detail page SHALL keep the selected tab in the validated `tab` search parameter with the values `details`, `owners`, and `gateways`. A missing or invalid value SHALL select Details. Refresh and browser Back and Forward SHALL restore the selection.
+The collection page and the detail page SHALL read and write their URL state through the shared URL-state module (`architecture.spec.md`, WEB-DATA-05).
+
+The detail page SHALL keep its selected tab and the Gateways tab paging in validated URL search parameters. The Gateways tab parameters SHALL use the `gateways-` prefix:
+
+| Parameter | Accepted values | Default |
+| --- | --- | --- |
+| `tab` | `details`, `owners`, `gateways` | `details` |
+| `gateways-page` | Integer from 1 to 999999999 | `1` |
+| `gateways-size` | `10`, `20`, `50`, `100` | `20` |
+
+A missing or invalid value SHALL select the default. Refresh and browser Back and Forward SHALL restore the selected tab and the Gateways tab page. A change of tab, page, or page size SHALL add a history entry (WEB-DATA-05).
 
 The detail page breadcrumb SHALL have the collection page as its parent and the account name as the current item. While the account loads, and when it is not found, the current item SHALL name that state instead. When the account fails to load for any other reason, the current item SHALL be the generic "Platform service account" label, never the loading text.
 
@@ -181,6 +193,15 @@ The detail page breadcrumb SHALL have the collection page as its parent and the 
 - WHEN the collection page loads
 - THEN the console SHALL request the list with no search, no cost center filter, and page 1
 - AND a `search` of 128 characters and a 64-character `cost_center` in the cost center format SHALL be kept
+
+#### Scenario: WEB-PSA-02.05 -- Gateways tab page is addressable
+
+- GIVEN `fleet-bot` holds roles on 45 gateways the user can view
+- WHEN the user opens the Gateways tab, sets 10 rows per page, and opens page 3
+- THEN the URL SHALL contain `tab=gateways`, `gateways-size=10`, and `gateways-page=3`
+- AND reloading the page SHALL show page 3 with 10 rows per page
+- AND browser Back SHALL show page 1 of the tab
+- AND `gateways-size=7` SHALL show 20 rows per page
 
 ---
 
@@ -337,7 +358,7 @@ When a page after the last page returns no rows and `total` is greater than 0 (f
 
 ### Requirement: WEB-PSA-07 -- Status Presentation
 
-The console SHALL show an account status with the shared production status component (`foundations/icon-status-tokens.md`), as an icon or spinner with adjacent visible text. It SHALL map the API status in one place:
+The console SHALL show an account status with the shared production status component and its bounded status mapping (`patterns/inline-status.md`, `foundations/icon-status-tokens.md`), as an icon or spinner with adjacent visible text. The shared mapping SHALL give the appearance of every platform service account status word except `degraded`, which the console overrides to `progress` through the shared component's appearance override. A word outside the platform service account status set is shown as Unknown, so the console SHALL override it to `unknown`, even when the shared mapping gives that word another appearance for another resource (for example `active` or `failed`). The icon then agrees with its label. The console SHALL NOT keep a second mapping for the other words. The console supplies the localized label of each status. The resulting appearances are:
 
 | API status | Appearance | Meaning shown to the user |
 | --- | --- | --- |
@@ -353,7 +374,7 @@ For a platform service account, `degraded` only means that a requested disable o
 
 The API sets `error` only on a failed create and deletes the record at once, so the console does not normally receive it. When it does, the console SHALL show the danger appearance and SHALL NOT show the account as ready or unknown.
 
-The status mapping of other resources SHALL NOT change: `degraded` stays a warning for gateways. The `disabled` to `inactive` mapping is an extension of the shared mapping (`foundations/icon-status-tokens.md`).
+The status mapping of other resources SHALL NOT change: `degraded` stays a warning for gateways. The shared mapping gives `disabled` the `inactive` appearance for every resource.
 
 While a page, tab, or table shows an account in `provisioning`, `degraded`, or `deleting`, the console SHALL refetch that query every 5 seconds while the document is visible, and SHALL stop when no shown account is in one of those statuses. This matches the gateway service account list.
 
@@ -378,6 +399,13 @@ While a page, tab, or table shows an account in `provisioning`, `degraded`, or `
 - WHEN the account becomes `ready` on the server
 - THEN the table SHALL show Ready within about 5 seconds without user action
 - AND the console SHALL stop the periodic refetch when no row is transitional
+
+#### Scenario: WEB-PSA-07.04 -- A status word from another resource shows as unknown
+
+- GIVEN an account whose status is `active`, a word that the shared mapping shows as success for other resources
+- WHEN the account appears in the table
+- THEN its status SHALL use the unknown appearance and the visible text Unknown
+- AND it SHALL NOT use the success, danger, or progress appearance
 
 ---
 
@@ -827,8 +855,8 @@ The Details tab SHALL have two sections.
 | Cost center | `cost_center` | "Not set" |
 | Status | `status` (WEB-PSA-07) | Unknown status treatment |
 | Platform role | Fixed text: the account can provision gateways, and its gateway roles come from each gateway's access list (PLAT-PSA-02) | Not applicable |
-| Created | `created_at` as a localized date and time | Unknown |
-| Secret generated | `secret_generated_at` as a localized date and time | For a repository-managed account: the account has no client secret (WEB-PSA-25). While `provisioning`: available when provisioning finishes. Otherwise: Unknown |
+| Created | `created_at` as a localized date and time with the time zone (WEB-I18N-01) | Unknown |
+| Secret generated | `secret_generated_at` as a localized date and time with the time zone (WEB-I18N-01) | For a repository-managed account: the account has no client secret (WEB-PSA-25). While `provisioning`: available when provisioning finishes. Otherwise: Unknown |
 
 For a repository-managed account, the Details tab SHALL show the Federated credentials section of WEB-PSA-25 in place of the Connection section.
 
@@ -864,9 +892,9 @@ When the account is not `provisioning` and the client ID is present, the section
 
 ### Requirement: WEB-PSA-18 -- Owners Tab
 
-The Owners tab SHALL have a section header with a description and a refresh control scoped to the owners query. The description SHALL say that owners can edit, regenerate the secret, disable, and delete the account; that owning it gives no access to its gateways; and that an account always keeps at least one owner. For a repository-managed account (WEB-PSA-25), the description SHALL instead say that the owners come from the repository declaration and change only there, that owners can disable and enable the account, and that owning it gives no access to its gateways.
+The Owners tab SHALL have a section header with a description and a refresh control scoped to the owners query. The description SHALL say that owners can edit, regenerate the secret, disable, and delete the account; that owning it gives no access to its gateways; and that an account always keeps at least one owner. For a repository-managed account (WEB-PSA-25), the description SHALL instead say that the owners come from the repository declaration and change only there, that owners can disable and enable the account, and that owning it gives no access to its gateways, followed by the source file links of WEB-PSA-25.
 
-The tab SHALL show the owners from `GET .../owners` in the shared resource table with these columns: Name (`name`, or `username` when `name` is `null`), User ID (`username`), Added (`created_at` as a localized date), and a row action menu. The row of the signed-in user, recognized by matching `username` to the session's preferred username, SHALL mark the name as the user's own. The owners list is bounded by the owner maximum (PLAT-PSA-05), so the table SHALL show it without paging and MAY sort it in the browser by Name, User ID, and Added. The default order SHALL be Name, ascending.
+The tab SHALL show the owners from `GET .../owners` in the shared resource table with these columns: Name (`name`, or `username` when `name` is `null`), User ID (`username`), Added (`created_at` as a localized date, or the localized **Unknown** value when it is missing or invalid; WEB-I18N-01), and a row action menu. The row of the signed-in user, recognized by matching `username` to the session's preferred username, SHALL mark the name as the user's own. The owners list is bounded by the owner maximum (PLAT-PSA-05), so the table SHALL show every owner with no pagination controls, and SHALL sort in the browser by Name, User ID, and Added, the only data columns. The default order SHALL be Name, ascending. The sort SHALL stay in local component state and SHALL NOT be written to the URL (see Approved Departures).
 
 The toolbar SHALL have an Add owner action (WEB-PSA-19). Each row menu SHALL have a Remove owner action (WEB-PSA-19).
 
@@ -916,7 +944,7 @@ On submit, the console SHALL send `POST .../owners` with `{"username": "<selecte
 
 **Remove owner** SHALL open a small confirmation modal that names the person and the account, says that the person will no longer be able to manage the account, and says that the account itself and its gateway access do not change. The confirm action SHALL name the action.
 
-When the person is the signed-in user, the confirmation SHALL instead warn that the user is removing their own ability to manage the account. When the user is not a platform admin, it SHALL also say that the account will no longer appear in their list. This follows the self-change confirmation of WEB-ACC-05. After a successful self-removal by a user who is not a platform admin, the console SHALL go to the collection page and show a success toast.
+When the person is the signed-in user, the confirmation SHALL instead warn in its body that the user is removing their own ability to manage the account. When the user is not a platform admin, it SHALL also say that the account will no longer appear in their list. This follows the reversible self-change confirmation of WEB-ACC-05: the confirm button SHALL use the ordinary PatternFly `primary` variant and the title SHALL have no warning icon. After a successful self-removal by a user who is not a platform admin, the console SHALL go to the collection page and show a success toast.
 
 On `204`, the console SHALL close the modal, show a success toast, and refresh the owners query and the list query. On `409 service_account_last_owner`, it SHALL show that an account must keep at least one owner and refresh the owners query. On `403`, it SHALL show the denied-operation message.
 
@@ -966,7 +994,7 @@ The tab SHALL show one page of `GET .../gateways` (PLAT-PSA-19) in the shared re
 | Role | `items[].role`, as Owner, Admin, or User |
 | Ownership | Only owner when `items[].sole_owner` is true; shared with other owners when the role is `owner` and `sole_owner` is false; not an owner otherwise |
 
-The columns SHALL NOT be sortable, because the API does not sort this list. Pagination controls SHALL appear above and below the table, with page sizes 10, 20, 50, and 100 and a default of 20. When a response has no rows but a `total` above 0 (the selected page is now past the end, for example after roles were removed and the user refreshed), the tab SHALL show loading and move to the last page, as the collection page does (source: WEB-PSA-06.05).
+The columns SHALL NOT be sortable, because the API does not sort this list (see Approved Departures). Pagination controls SHALL appear above and below the table, with page sizes 10, 20, 50, and 100 and a default of 20. The page and the page size SHALL be kept in the `gateways-page` and `gateways-size` URL parameters (WEB-PSA-02). When a response has no rows but a `total` above 0 (the selected page is now past the end, for example after roles were removed and the user refreshed), the tab SHALL show loading and replace the URL state with the last page, as the collection page does (source: WEB-PSA-06.05).
 
 When `hidden_count` is greater than 0, the tab SHALL state below the table how many other gateways the account has access to that the user cannot view, and that a platform admin can give details. The text SHALL disclose nothing else about those gateways.
 
@@ -1047,7 +1075,7 @@ The area SHALL load server state through the console's shared TanStack Query cli
 
 The area's workflows SHALL be application-owned operations on an application port named in domain language, for example `listPlatformServiceAccounts`, `getPlatformServiceAccount`, `createPlatformServiceAccount`, `updatePlatformServiceAccount`, `regeneratePlatformServiceAccountSecret`, `disablePlatformServiceAccount`, `enablePlatformServiceAccount`, `deletePlatformServiceAccount`, `listPlatformServiceAccountGateways`, `listPlatformServiceAccountOwners`, `searchPlatformServiceAccountOwnerDirectory`, `addPlatformServiceAccountOwner`, and `removePlatformServiceAccountOwner`. React, TanStack Query, routing, the generated SDK, and the BFF SHALL stay outside the application core (`standards/ui/hexagonal-architecture.spec.md`).
 
-The host API adapter SHALL map the PlatformServiceAccount endpoints to domain types. It SHALL map transport errors to typed operation errors: `403` to denied, `404` to not found, `409` to conflicted with the API error code, and `400` to invalid with the API message. It SHALL map the `409 service_account_sole_gateway_owner` body to a typed value with the visible gateway IDs and the hidden count. It SHALL map `repository_id`, `repository_url`, and `federated_credentials` of each account, with every subject key including the list `events`, into the domain account type (WEB-PSA-25). The domain create and update inputs SHALL have no federated credential field, and the adapter SHALL never put `federated_credentials` into a request body, so no console path can send it (PLAT-PSA-24).
+The host API adapter SHALL map the PlatformServiceAccount endpoints to domain types. It SHALL map transport errors to typed operation errors: `403` to denied, `404` to not found, `409` to conflicted with the API error code, and `400` to invalid with the API message. It SHALL map the `409 service_account_sole_gateway_owner` body to a typed value with the visible gateway IDs and the hidden count. It SHALL map `repository_id`, `repository_url`, `source_path`, `source_commit_sha`, and `federated_credentials` of each account, with every subject key including the list `events`, into the domain account type (WEB-PSA-25). The domain create and update inputs SHALL have no federated credential field, and the adapter SHALL never put `federated_credentials` into a request body, so no console path can send it (PLAT-PSA-24).
 
 Every operation SHALL run through the shared use-case executor, so that each invocation publishes exactly one started fact and one terminal fact (succeeded, failed, cancelled, denied, or conflicted), and each API attempt publishes its dependency facts, through the fan-out probe port (`standards/ui/domain-observability.spec.md`). New action values SHALL be added to the action catalog and kept in agreement with the probe schema. No probe, log, or error SHALL contain a client secret. No `console.*` call or vendor telemetry SHALL appear in production code.
 
@@ -1124,12 +1152,13 @@ For a repository-managed account the console SHALL show:
 - **Provisioning alert.** The `provisioning` status alert SHALL use the repository-managed content of WEB-PSA-16. It SHALL NOT mention connection details or a client secret, because a repository-managed account has no Connection section.
 - **Owners tab description.** The Owners tab SHALL use the repository-managed description of WEB-PSA-18.
 - **API refusals.** When an Edit, Delete, or owner change still returns `409 service_account_managed_by_repository`, or a regenerate returns `409 service_account_federation_only`, the open dialog SHALL say that the account is managed by its repository and has no client secret, as applicable, and the console SHALL refresh the account.
+- **Source file links.** Each place where the console tells the user to change the account in its repository SHALL show the source file links of WEB-UIEX-10 for the account (its `source_path` and `source_commit_sha`, and its `Repository`): the repository alert, after its text; the Owners tab description (WEB-PSA-18); the empty state of the Federated credentials section; and the alert of the `409 service_account_managed_by_repository` refusal in an open dialog. The links SHALL follow the states of WEB-UIEX-10, so a user who cannot read the `Repository` sees the text of each place without a path or links. The repository alert SHALL keep its link to `repository_url` in every state, because the account representation carries it (PLAT-DATA-41, "References from other resources"). The collection page SHALL NOT read the `Repository` of a row. The reason of a disabled action (Edit, Delete, Add owner, Remove owner) is the description of a disabled control and SHALL stay text without a link, because a tooltip cannot hold a control that the user can reach (`standards/ui/accessibility.spec.md`; WCAG 1.4.13); the repository alert on the same page has the links.
 
 The console SHALL NOT create, edit, or remove federated credentials, and SHALL offer no control that sends `federated_credentials` to the API (PLAT-PSA-24). The create form SHALL keep creating REST-created accounts with a client secret (WEB-PSA-09).
 
 All new text SHALL follow WEB-PSA-23. Each disabled action SHALL keep the focusable disabled item behavior of WEB-PSA-08.
 
-Sources for the states that the work item does not show: the disabled menu item with a visible reason (WEB-PSA-08, `patterns/collection-table.md`), the inline info alert of WEB-PSA-16 (`patterns/inline-status.md`), the bounded owners table of WEB-PSA-18, the empty state pattern (`patterns/empty-state.md`), the missing-value rule (`foundations/content-and-data.md`), the disable and import rules of PLAT-PSA-12 and PLAT-PSA-27 for the Disable, Enable, and disabled alert content, the provisioning of an imported account as PLAT-PSA-01 defines (PLAT-PSA-27) and the Federated credentials section of this requirement for the provisioning alert content (WEB-PSA-17), and the subject keys of PLAT-DATA-25 and the required environment of PLAT-CITR-26 for the Subject column.
+Sources for the states that the work item does not show: the disabled menu item with a visible reason (WEB-PSA-08, `patterns/collection-table.md`), the inline info alert of WEB-PSA-16 (`patterns/inline-status.md`), the bounded owners table of WEB-PSA-18, the empty state pattern (`patterns/empty-state.md`), the missing-value rule (`foundations/content-and-data.md`), the disable and import rules of PLAT-PSA-12 and PLAT-PSA-27 for the Disable, Enable, and disabled alert content, the provisioning of an imported account as PLAT-PSA-01 defines (PLAT-PSA-27) and the Federated credentials section of this requirement for the provisioning alert content (WEB-PSA-17), the subject keys of PLAT-DATA-25 and the required environment of PLAT-CITR-26 for the Subject column, and the states of WEB-UIEX-10 for the source file links.
 
 #### Scenario: WEB-PSA-25.01 -- Repository-managed account offers no secret action
 
@@ -1205,6 +1234,24 @@ Sources for the states that the work item does not show: the disabled menu item 
 - AND it SHALL show the events line with `issues`, `push`, `schedule`, `workflow_dispatch`, and `workflow_run` in that order, untranslated
 - AND the console SHALL offer no control that changes either value
 
+#### Scenario: WEB-PSA-25.11 -- Source file links of a repository-managed account
+
+- GIVEN `fullsend-hosted` has `repository_id` R1, `source_path` `.hypershell/base/platform/fullsend-hosted-psa.yaml`, and `source_commit_sha` C1, and R1 has `forge_full_name` `openshift-online/hypershell` and `forge_default_branch` `main`
+- AND the signed-in owner of `fullsend-hosted` is an owner of R1
+- WHEN the owner opens the detail page of `fullsend-hosted`
+- THEN the repository alert SHALL show `.hypershell/base/platform/fullsend-hosted-psa.yaml`, a link that views it at C1, and a link that edits it on `main` (WEB-UIEX-10.01)
+- AND the Owners tab description SHALL show the same path and links
+- AND the disabled Add owner action SHALL keep its reason as text without a link
+- AND when the account has no federated credentials, the empty state of the Federated credentials section SHALL show the same path and links
+
+#### Scenario: WEB-PSA-25.12 -- A repository-managed account without repository access
+
+- GIVEN `fullsend-hosted` of WEB-PSA-25.11, and the signed-in owner of `fullsend-hosted` is not an owner or the registrant of R1 and is not a platform admin
+- WHEN the owner opens the detail page, and the read of R1 returns `404`
+- THEN the repository alert SHALL keep its text and its link to `repository_url`
+- AND the page SHALL show no source path and no link to a file of R1
+- AND the console SHALL NOT read R1 from the collection page
+
 ---
 
 ### Requirement: WEB-PSA-24 -- Verification
@@ -1218,7 +1265,7 @@ The area SHALL have component and use-case tests, run against fake adapters, for
 - the cost center lookup link with and without `cost_center_lookup_url`;
 - the secret dialog, including reveal, copy success and failure, regenerated text, and the absence of the secret from the query cache, URL, and probes;
 - edit, regenerate, disable and enable with `200` and `202`, and the three delete outcomes with the `409 service_account_sole_gateway_owner` backstop;
-- repository-managed accounts (WEB-PSA-25): action availability, the Federated credentials section with and without credentials, the Subject presentation including `ref_protected`, the required-environment line, the `events` list, the event list sentence of the section description, and an unknown key, the repository alert with and without `repository_url`, the repository-managed Disable modal, Enable toast, disabled and provisioning alerts, and Owners tab description, a REST-created account without change, the absence of any control that sends `federated_credentials`, and the `409 service_account_federation_only` and `409 service_account_managed_by_repository` responses;
+- repository-managed accounts (WEB-PSA-25): action availability, the Federated credentials section with and without credentials, the Subject presentation including `ref_protected`, the required-environment line, the `events` list, the event list sentence of the section description, and an unknown key, the repository alert with and without `repository_url`, the source file links of each place of WEB-PSA-25 with a source path, without one, and for a user who cannot read the `Repository`, the repository-managed Disable modal, Enable toast, disabled and provisioning alerts, and Owners tab description, a REST-created account without change, the absence of any control that sends `federated_credentials`, and the `409 service_account_federation_only` and `409 service_account_managed_by_repository` responses;
 - the detail page states and status alerts, the Details tab during provisioning, the Owners tab with the last owner, the owner maximum, add, and self-removal, and the Gateways tab with a hidden count, sole ownership, and no gateways;
 - the Person field of Add owner as WEB-UIEX-09 requires: options that stay exposed to assistive technologies after the modal renders again with the menu open, ArrowUp and ArrowDown with `aria-activedescendant`, selection with Enter, skipped status options, Escape that closes the menu before the modal, Tab that closes the menu without a selection change, and Enter that never submits the modal; and
 - probe emission: one started and one terminal fact per operation, including denied and conflicted.

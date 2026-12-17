@@ -394,6 +394,65 @@ func TestGatewayListDefaultsToNewestFirst(t *testing.T) {
 	}
 }
 
+// TestGatewayListCreatedSortOrdersSameDayBySecond asserts WEB-GLIS-02.11: the
+// Created sort orders gateways by the full created_at timestamp on the server,
+// so gateways created on the same day appear in creation order, down to the
+// second, in both directions. Gateways with equal created_at values keep the
+// stable gateway id order in both directions (WEB-ARCH-02).
+func TestGatewayListCreatedSortOrdersSameDayBySecond(t *testing.T) {
+	h, client := test.RegisterIntegration(t)
+
+	account := h.NewRandAccount()
+	ctx := h.NewAuthenticatedContext(account)
+
+	createdAt := map[string]string{
+		"gw-early": "2026-12-16T09:00:00Z",
+		"gw-next":  "2026-12-16T09:00:05Z",
+		"gw-tie-1": "2026-12-16T12:00:00Z",
+		"gw-tie-2": "2026-12-16T12:00:00Z",
+		"gw-late":  "2026-12-16T15:30:00Z",
+	}
+	// Insert in an order that differs from the creation times, then pin each
+	// created_at so the result does not depend on how fast the test runs.
+	sessionFactory := environments.Environment().Database.SessionFactory
+	nameByID := map[string]string{}
+	for _, name := range []string{"gw-late", "gw-tie-1", "gw-early", "gw-tie-2", "gw-next"} {
+		gw, err := newGateway(name)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(sessionFactory.New(context.Background()).Exec(
+			`UPDATE gateways SET created_at = ? WHERE id = ?`, createdAt[name], gw.ID,
+		).Error).To(Succeed())
+		nameByID[gw.ID] = name
+	}
+
+	listOrder := func(orderBy string) []string {
+		list, _, err := client.DefaultAPI.ListGateways(ctx).OrderBy(orderBy).Execute()
+		Expect(err).NotTo(HaveOccurred(), "Error listing gateways by %q: %v", orderBy, err)
+		names := make([]string, 0, len(list.Items))
+		for _, item := range list.Items {
+			names = append(names, nameByID[item.GetId()])
+		}
+		return names
+	}
+
+	ascending := listOrder("created_at asc")
+	descending := listOrder("created_at desc")
+	Expect(ascending).To(HaveLen(5))
+	Expect(descending).To(HaveLen(5))
+
+	// Distinct timestamps on the same day follow the creation time, to the
+	// second, in both directions.
+	Expect(ascending[0:2]).To(Equal([]string{"gw-early", "gw-next"}))
+	Expect(ascending[4]).To(Equal("gw-late"))
+	Expect(descending[0]).To(Equal("gw-late"))
+	Expect(descending[3:5]).To(Equal([]string{"gw-next", "gw-early"}))
+
+	// Equal timestamps sit together and keep the same id order in both
+	// directions; the database collation decides that id order.
+	Expect(ascending[2:4]).To(ConsistOf("gw-tie-1", "gw-tie-2"))
+	Expect(descending[1:3]).To(Equal(ascending[2:4]))
+}
+
 // TestGatewayListOnlyMineFilter asserts WEB-UIEX-07/WEB-API-01: the response
 // advertises whether the authorized list contains a gateway the caller does not
 // own (so a console can decide whether to show the toggle), and the `mine`

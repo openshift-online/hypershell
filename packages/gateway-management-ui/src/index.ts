@@ -56,13 +56,38 @@ export type {
 } from "./application/gateway-types";
 export { externalLinkUrls } from "./application/external-links";
 export {
+  buildRegistrationFileLinks,
+  buildRepositorySourceLinks,
+  encodeForgeComponent,
+  encodeForgePath,
+  registrationFilePath,
+  repositoryImportRoot,
+} from "./application/repository-source-links";
+export type {
+  RegistrationFileLinkInput,
+  RegistrationFileLinks,
+  RepositoryLinkContext,
+  RepositoryResourceSource,
+  RepositorySourceLinks,
+} from "./application/repository-source-links";
+export {
+  RepositorySourceFile,
+  type RepositorySourceFileProps,
+} from "./shared/repository-source-file";
+export {
+  repositoryLinkContextQueryKey,
+  repositoryLinkContextStaleMilliseconds,
+} from "./ci-trusts/ci-trust-data";
+export {
   kataRuntimeSelector,
   kindPlacementSelector,
   defaultGatewayAccessListRequest,
   defaultOpenShellGatewayServiceAccountListRequest,
   defaultGatewayListRequest,
   gatewayAccessPageSizes,
+  gatewayCollectionSearchMaxLength,
   gatewayListPageSizes,
+  gatewayListSearchMaxLength,
   GatewayOperationError,
   grantablePlatformServiceAccountPageSize,
   grantablePlatformServiceAccountStatuses,
@@ -104,6 +129,7 @@ export type { GatewayConnection } from "./gateways/gateway-connections";
 export {
   GatewayPage,
   GatewaysPage,
+  gatewayDetailTabs,
   toGatewayDetailAttention,
   toGatewayDetailTab,
   type GatewayDetailAttention,
@@ -197,12 +223,32 @@ export {
   gatewayEffectivePoliciesStaleMilliseconds,
 } from "./policies/policy-data";
 export { GatewayStatus } from "./gateways/gateway-status";
-export type { GatewayStatusAppearance } from "./gateways/gateway-connections";
+export {
+  chartCategoricalColor,
+  chartCategoricalColors,
+  chartNeutralColor,
+  chartStatusColor,
+  chartStatusColors,
+  gatewayStatusAppearance,
+  StatusIcon,
+  type GatewayStatusAppearance,
+} from "./status";
+export {
+  dateFormatOptions,
+  dateTimeFormatOptions,
+  dateTimeWithSecondsFormatOptions,
+  formatDate,
+  formatDateTime,
+  formatDateTimeWithSeconds,
+  parseDateValue,
+  type DateInput,
+} from "./shared/date-format";
 
 // Shared collection and dialog building blocks reused by host areas such as
 // platform service accounts (WEB-PKG-04, WEB-PSA-22).
 export {
   ResourceTable,
+  type GatewayCollectionStateChangeReason,
   type ResourceTableColumn,
   type ResourceTableState,
   type ResourceTableStateChangeReason,

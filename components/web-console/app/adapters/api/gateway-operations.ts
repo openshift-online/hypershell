@@ -29,6 +29,7 @@ import type {
   OpenShellGatewayServiceAccountRecord,
   ProvisioningCondition,
   ProvisioningConditionStatus,
+  RepositoryLinkContext,
   WorkspaceVisibility,
 } from "@openshift-online/hypershell-gateway-management-ui";
 import {
@@ -64,6 +65,7 @@ import {
   toGatewayEffectivePolicies,
 } from "./policy-mapping";
 import type { PolicyTransportFactory } from "./policy-transport";
+import { readRepositoryLinkContext } from "./repository-registrations";
 
 type GatewayApi = Pick<
   SDKClient["gateways"],
@@ -222,6 +224,10 @@ function toGatewayRecord(gateway: Gateway): GatewayRecord {
   const createdByServiceAccountId = optionalString(
     gateway.created_by_service_account_id,
   );
+  const exposedServiceCount =
+    "exposed_service_count" in gateway
+      ? optionalNumber(gateway.exposed_service_count)
+      : undefined;
   const activeSandboxCount = optionalNumber(gateway.active_sandbox_count);
   const consoleUrl = optionalString(gateway.console_address);
   const gatewayVersion = optionalString(gateway.gateway_version);
@@ -230,7 +236,12 @@ function toGatewayRecord(gateway: Gateway): GatewayRecord {
   );
 
   return {
+    ...(exposedServiceCount !== undefined ? { exposedServiceCount } : {}),
     ...(activeSandboxCount !== undefined ? { activeSandboxCount } : {}),
+    ...("can_manage_services" in gateway &&
+    typeof gateway.can_manage_services === "boolean"
+      ? { canManageServices: gateway.can_manage_services }
+      : {}),
     ...(typeof gateway.can_delete === "boolean"
       ? { canDelete: gateway.can_delete }
       : {}),
@@ -599,6 +610,8 @@ function toCiTrust(value: unknown): CiTrustRecord {
   const repositoryRegistration = asOptionalString(
     record.repository_registration,
   );
+  const sourceCommitSha = asOptionalString(record.source_commit_sha);
+  const sourcePath = asOptionalString(record.source_path);
   return {
     ciProviderId: asString(record.ci_provider_id),
     createdAt: asString(record.created_at),
@@ -609,6 +622,8 @@ function toCiTrust(value: unknown): CiTrustRecord {
     ...(repositoryId ? { repositoryId } : {}),
     ...(repositoryRegistration ? { repositoryRegistration } : {}),
     role: asString(record.role),
+    ...(sourceCommitSha ? { sourceCommitSha } : {}),
+    ...(sourcePath ? { sourcePath } : {}),
     status: {
       ...(exchangeEndpoint ? { exchangeEndpoint } : {}),
       ...(workflowHint ? { workflowHint } : {}),
@@ -825,6 +840,22 @@ export function createGatewayControlPlaneAdapter(
                 { signal: context.signal },
               );
             });
+          },
+          // The `Repository` fields of the source links of an imported
+          // resource (WEB-UIEX-10): one read by ID, mapped to only those
+          // fields. `403` and `404` become denied and not found, which the
+          // query does not retry.
+          async getRepositoryLinkContext(
+            repositoryId: string,
+            context: GatewayInvocationContext,
+          ): Promise<RepositoryLinkContext> {
+            return mapFailure(() =>
+              readRepositoryLinkContext(
+                policyTransportFactory(context.correlationId),
+                repositoryId,
+                context.signal,
+              ),
+            );
           },
           async getGatewayEffectivePolicies(
             gatewayId: string,

@@ -162,13 +162,16 @@ function mockServiceAccountCollection() {
 function renderPage(
   Page: () => React.ReactNode,
   currentUser?: { isPlatformAdmin?: boolean; username?: string },
+  intlOptions: { locale?: string; timeZone?: string } = {},
 ) {
+  const { locale = "en", timeZone = "UTC" } = intlOptions;
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
 
+  // A fixed time zone keeps date assertions stable on every machine.
   return render(
-    <IntlProvider locale="en">
+    <IntlProvider locale={locale} timeZone={timeZone}>
       <QueryClientProvider client={queryClient}>
         <GatewayUiProvider
           currentUser={currentUser}
@@ -209,6 +212,29 @@ function expandConnectionStep(title: string) {
   fireEvent.click(getConnectionStepToggle(title));
 }
 
+// Some ICU versions put a narrow no-break space before the day period.
+function normalizeSpaces(value: string | null | undefined) {
+  return value?.replace(/\s/gu, " ");
+}
+
+// A small-ICU runtime has no data for most locales and falls back to English.
+function hasLocaleData(locale: string) {
+  return Intl.DateTimeFormat.supportedLocalesOf([locale]).length > 0;
+}
+
+function createdCell(gatewayName: string) {
+  return screen
+    .getByRole("row", { name: new RegExp(gatewayName, "u") })
+    .querySelector("[data-label='Created']");
+}
+
+function descriptionValue(term: string): string | null | undefined {
+  const termElement = Array.from(document.querySelectorAll("dt")).find(
+    (element) => element.textContent === term,
+  );
+  return termElement?.nextElementSibling?.textContent;
+}
+
 describe("gateway shell pages", () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -232,6 +258,61 @@ describe("gateway shell pages", () => {
     navigateMock.mockResolvedValue(undefined);
   });
 
+  // Verifies: WEB-GLIS-33.03
+  it("mounts the services panel only in its gateway tab", () => {
+    const gateway = {
+      ...previewGateway,
+      canManageServices: true,
+      namespace: "demo",
+    };
+    const panel = "Service from this gateway";
+    renderPage(
+      () => (
+        <GatewayPage
+          gatewayId={gateway.id}
+          gateway={gateway}
+          services={panel}
+        />
+      ),
+      { isPlatformAdmin: false },
+    );
+    expect(screen.queryByText(panel)).toBeNull();
+    const tabs = screen.getAllByRole("tab");
+    const connection = screen.getByRole("tab", { name: "Connection" });
+    const services = screen.getByRole("tab", { name: "Services" });
+    expect(tabs[tabs.indexOf(connection) + 1]).toBe(services);
+    fireEvent.click(services);
+    expect(screen.getByText(panel)).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Details" }));
+    expect(screen.queryByText(panel)).toBeNull();
+  });
+  // Verifies: WEB-GLIS-33.03
+  it.each([false, true])(
+    "gates service deep links without a gateway role (platform admin %s)",
+    (isPlatformAdmin) => {
+      const gateway = {
+        ...previewGateway,
+        namespace: "demo",
+        canManageServices: false,
+      };
+      const panel = "Restricted service";
+      renderPage(
+        () => (
+          <GatewayPage
+            gatewayId={gateway.id}
+            gateway={gateway}
+            activeTab={toGatewayDetailTab("services")}
+            services={panel}
+            servicesDenied="Service permission required"
+          />
+        ),
+        { isPlatformAdmin },
+      );
+      expect(screen.queryByRole("tab", { name: "Services" })).toBeNull();
+      expect(screen.queryByText(panel)).toBeNull();
+      expect(screen.getByText("Service permission required")).toBeTruthy();
+    },
+  );
   // Verifies: OSG-HLTH-06.02
   it("renders gateway details with the shared connection actions", async () => {
     const user = userEvent.setup();
@@ -750,11 +831,16 @@ describe("gateway shell pages", () => {
     await user.click(
       screen.getByRole("tab", { hidden: true, name: "Connection" }),
     );
+    const dialog = screen.getByRole("dialog", {
+      name: /Leave without saving the client secret\?$/u,
+    });
+    expect(dialog).toBeTruthy();
     expect(
-      screen.getByRole("dialog", {
-        name: "Leave without saving the client secret?",
-      }),
-    ).toBeTruthy();
+      dialog.querySelector(".pf-v6-c-modal-box__title-icon"),
+    ).not.toBeNull();
+    expect(
+      within(dialog).getByRole("button", { name: "Leave setup" }).className,
+    ).toContain("pf-m-danger");
 
     // Returning keeps the secret available and stays on the tab.
     await user.click(screen.getByRole("button", { name: "Return to setup" }));
@@ -843,11 +929,13 @@ describe("gateway shell pages", () => {
     await user.click(
       screen.getByRole("tab", { hidden: true, name: "Connection" }),
     );
+    const dialog = screen.getByRole("dialog", {
+      name: /Leave without saving the client secret\?$/u,
+    });
+    expect(dialog).toBeTruthy();
     expect(
-      screen.getByRole("dialog", {
-        name: "Leave without saving the client secret?",
-      }),
-    ).toBeTruthy();
+      dialog.querySelector(".pf-v6-c-modal-box__title-icon"),
+    ).not.toBeNull();
 
     resolveCreate(serviceAccountCreateResult);
   });
@@ -1764,11 +1852,102 @@ describe("gateway shell pages", () => {
     ).toBeTruthy();
   });
 
+  // Verifies: WEB-I18N-01, WEB-GLIS-02.10
+  it("shows the created date and time in the shared format and Unknown when missing or invalid", () => {
+    renderPage(() => (
+      <GatewaysPage
+        gateways={[
+          previewGateway,
+          {
+            ...previewGateway,
+            createdAt: undefined,
+            id: "gw-a",
+            name: "gw-a",
+          },
+          {
+            ...previewGateway,
+            createdAt: "not-a-date",
+            id: "gw-b",
+            name: "gw-b",
+          },
+        ]}
+      />
+    ));
+
+    const validCell = createdCell("openshell-gateway-test");
+    expect(validCell?.querySelector("time")?.getAttribute("datetime")).toBe(
+      "2026-08-10T14:30:00Z",
+    );
+    expect(normalizeSpaces(validCell?.textContent)).toBe(
+      "Aug 10, 2026, 2:30:00 PM UTC",
+    );
+    for (const name of ["gw-a", "gw-b"]) {
+      const cell = createdCell(name);
+      expect(cell?.textContent).toBe("Unknown");
+      expect(cell?.querySelector("time")).toBeNull();
+    }
+    expect(screen.queryByText("not-a-date")).toBeNull();
+  });
+
+  // Verifies: WEB-GLIS-02.08
+  it("shows Created in the browser's local time to the second with the time zone", () => {
+    renderPage(
+      () => (
+        <GatewaysPage
+          gateways={[
+            {
+              ...previewGateway,
+              createdAt: "2026-12-17T04:35:25Z",
+              id: "gw-a",
+              name: "gw-a",
+            },
+          ]}
+        />
+      ),
+      undefined,
+      { locale: "en-US", timeZone: "America/New_York" },
+    );
+
+    const cell = createdCell("gw-a");
+    expect(normalizeSpaces(cell?.textContent)).toBe(
+      "Dec 16, 2026, 11:35:25 PM EST",
+    );
+    expect(cell?.querySelector("time")?.getAttribute("datetime")).toBe(
+      "2026-12-17T04:35:25Z",
+    );
+  });
+
+  // Verifies: WEB-GLIS-02.09
+  it.skipIf(!hasLocaleData("de-DE"))("formats Created for the locale", () => {
+    renderPage(
+      () => (
+        <GatewaysPage
+          gateways={[
+            {
+              ...previewGateway,
+              createdAt: "2026-12-17T04:35:25Z",
+              id: "gw-a",
+              name: "gw-a",
+            },
+          ]}
+        />
+      ),
+      undefined,
+      { locale: "de-DE", timeZone: "Europe/Berlin" },
+    );
+
+    expect(normalizeSpaces(createdCell("gw-a")?.textContent)).toBe(
+      "17. Dez. 2026, 5:35:25 MEZ",
+    );
+  });
+
   it("links the gateway list to provisioning", () => {
     renderPage(() => <GatewaysPage gateways={previewGateways} />);
 
     expect(screen.getByRole("columnheader", { name: "Created" })).toBeTruthy();
-    expect(screen.getByText("Aug 10, 2026")).toBeTruthy();
+    expect(
+      normalizeSpaces(createdCell("openshell-gateway-test")?.textContent),
+    ).toBe("Aug 10, 2026, 2:30:00 PM UTC");
     expect(
       screen
         .getByRole("link", { name: "Provision gateway" })
@@ -1776,19 +1955,20 @@ describe("gateway shell pages", () => {
     ).toBe("/gateways/new");
   });
 
-  // Verifies: OSG-SBX-05.01, OSG-SBX-05.02
-  it("shows the active sandbox count with a not-available fallback when unset", () => {
+  // Verifies: OSG-SBX-05.01, OSG-SBX-05.02, WEB-GLIS-02.07
+  it("shows Unknown for an unset sandbox count and Not available for an omitted service count", () => {
     renderPage(() => (
       <GatewaysPage
         gateways={[
           {
             ...previewGateway,
             activeSandboxCount: 3,
+            exposedServiceCount: 0,
             id: "gw-busy",
             name: "gw-busy",
           },
           // activeSandboxCount deliberately omitted: an unset count must render
-          // the not-available fallback rather than a misleading zero.
+          // the Unknown value rather than a misleading zero.
           { ...previewGateway, id: "gw-idle", name: "gw-idle" },
         ]}
       />
@@ -1803,7 +1983,13 @@ describe("gateway shell pages", () => {
 
     const idleRow = screen.getByRole("row", { name: /gw-idle/u });
     const sandboxCell = idleRow.querySelector("[data-label='Sandboxes']");
-    expect(sandboxCell?.textContent).toBe("Not available");
+    expect(busyRow.querySelector("[data-label='Services']")?.textContent).toBe(
+      "0",
+    );
+    expect(idleRow.querySelector("[data-label='Services']")?.textContent).toBe(
+      "Not available",
+    );
+    expect(sandboxCell?.textContent).toBe("Unknown");
   });
 
   it("sorts the gateway list by creation date", async () => {
@@ -1855,7 +2041,10 @@ describe("gateway shell pages", () => {
       screen.getByRole("columnheader", { name: "Created by" }),
     ).toBeTruthy();
     expect(screen.getByText("kim-developer")).toBeTruthy();
-    expect(screen.getAllByText("Not available").length).toBeGreaterThan(0);
+    const noCreatorRow = screen.getByRole("row", { name: /no-creator/u });
+    expect(
+      noCreatorRow.querySelector("[data-label='Created by']")?.textContent,
+    ).toBe("Unknown");
 
     adminPage.unmount();
     renderPage(() => <GatewaysPage gateways={previewGateways} />);
@@ -1944,11 +2133,31 @@ describe("gateway shell pages", () => {
     ).toBeTruthy();
   });
 
+  // Verifies: WEB-GLIS-02.07
+  it("omits the Services column without an enabled gateway", () => {
+    renderPage(() => (
+      <GatewaysPage
+        gateways={[{ ...previewGateway, canManageServices: false }]}
+      />
+    ));
+    expect(screen.queryByRole("columnheader", { name: "Services" })).toBeNull();
+  });
+
+  it("shows the Services column while an eligible gateway awaits inventory", () => {
+    renderPage(() => (
+      <GatewaysPage
+        gateways={[{ ...previewGateway, canManageServices: true }]}
+      />
+    ));
+    expect(screen.getByRole("columnheader", { name: "Services" })).toBeTruthy();
+  });
+
   it("renders the mockup table columns, headers, and widths", () => {
     renderPage(() => <GatewaysPage gateways={previewGateways} />);
     const expectedColumns = [
       { name: "Gateway name", width: "25%" },
       { name: "Sandboxes", width: "15%" },
+
       { name: "Status", width: "15%" },
       { name: "Version", width: "10%" },
       { name: "Created", width: "20%" },
@@ -2264,7 +2473,7 @@ describe("gateway shell pages", () => {
   });
 
   // Verifies: WEB-VER-01.02
-  it("shows the running version as its own column with a placeholder (WEB-VER-01)", () => {
+  it("shows the running version as its own column with Unknown (WEB-VER-01)", () => {
     renderPage(() => (
       <GatewaysPage
         gateways={[
@@ -2284,8 +2493,10 @@ describe("gateway shell pages", () => {
     expect(versionCell?.getAttribute("data-label")).toBe("Version");
     // No chip on list rows (WEB-VER-01).
     expect(versionCell?.querySelector(".pf-v6-c-label")).toBeNull();
-    const placeholderRow = screen.getByText("no-version").closest("tr");
-    expect(within(placeholderRow as HTMLElement).getByText("-")).toBeTruthy();
+    const noVersionRow = screen.getByRole("row", { name: /no-version/u });
+    expect(
+      noVersionRow.querySelector("[data-label='Version']")?.textContent,
+    ).toBe("Unknown");
   });
 
   it("sorts the gateway list by the version column (WEB-VER-01)", async () => {
@@ -2353,7 +2564,7 @@ describe("gateway shell pages", () => {
   });
 
   // Verifies: WEB-VER-02.02
-  it("omits the header chip and shows a Details placeholder without a version (WEB-VER-02)", async () => {
+  it("omits the header chip and shows Unknown in Details without a version (WEB-VER-02)", async () => {
     const user = userEvent.setup();
     renderPage(() => (
       <GatewayPage
@@ -2372,10 +2583,7 @@ describe("gateway shell pages", () => {
     expect(screen.queryByLabelText(/Running version/)).toBeNull();
 
     await user.click(screen.getByRole("tab", { name: "Details" }));
-    const detailsList = screen
-      .getByText("Version", { exact: true })
-      .closest("dl");
-    expect(within(detailsList as HTMLElement).getByText("-")).toBeTruthy();
+    expect(descriptionValue("Version")).toBe("Unknown");
   });
 
   const bulkGateway = (
@@ -2411,12 +2619,8 @@ describe("gateway shell pages", () => {
     });
     expect((viewOnly as HTMLInputElement).disabled).toBe(true);
 
-    // Delete starts disabled with nothing selected.
-    expect(
-      screen
-        .getByRole("button", { name: "Delete 0 selected gateways" })
-        .hasAttribute("disabled"),
-    ).toBe(true);
+    // With nothing selected the toolbar shows no bulk action (WEB-UIEX-08.10).
+    expect(screen.queryByRole("button", { name: /^Delete / })).toBeNull();
 
     await user.click(
       screen.getByRole("checkbox", { name: "Select gateway gw-a" }),
@@ -2443,6 +2647,98 @@ describe("gateway shell pages", () => {
         name: "Select gateways on this page",
       }),
     ).toBeTruthy();
+  });
+
+  // Verifies: WEB-UIEX-08.10
+  it("shows the selection control and no bulk action until a gateway is selected", async () => {
+    const user = userEvent.setup();
+    renderPage(() => (
+      <GatewaysPage
+        gateways={[
+          bulkGateway("gw-a", "gw-a", true),
+          bulkGateway("gw-b", "gw-b", true),
+        ]}
+      />
+    ));
+
+    // The header bulk-selection control is visible before any selection, but
+    // no bulk action is shown, enabled or disabled.
+    expect(
+      screen.getByRole("checkbox", { name: "Select gateways on this page" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Delete / })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Clear selection" }),
+    ).toBeNull();
+
+    const rowCheckbox = screen.getByRole("checkbox", {
+      name: "Select gateway gw-a",
+    });
+    await user.click(rowCheckbox);
+    expect(
+      screen
+        .getByRole("button", { name: "Delete 1 selected gateway" })
+        .hasAttribute("disabled"),
+    ).toBe(false);
+    expect(
+      screen.getByRole("button", { name: "Clear selection" }),
+    ).toBeTruthy();
+
+    // Deselecting the only selected gateway removes the bulk actions again.
+    await user.click(rowCheckbox);
+    expect(screen.queryByRole("button", { name: /^Delete / })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Clear selection" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("checkbox", { name: "Select gateways on this page" }),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-UIEX-08.10
+  it("keeps bulk Delete visible and disabled while deletion requests run", async () => {
+    const user = userEvent.setup();
+    let finishDeletion: () => void = () => undefined;
+    deleteGatewayMock.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finishDeletion = resolve;
+        }),
+    );
+    renderPage(() => (
+      <GatewaysPage
+        gateways={[
+          bulkGateway("gw-a", "gw-a", true),
+          bulkGateway("gw-b", "gw-b", true),
+        ]}
+      />
+    ));
+
+    await user.click(
+      screen.getByRole("checkbox", { name: "Select gateway gw-a" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Delete 1 selected gateway" }),
+    );
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Delete",
+      }),
+    );
+    await waitFor(() => {
+      expect(deleteGatewayMock).toHaveBeenCalledWith("gw-a");
+    });
+
+    // While the request runs, bulk Delete stays visible but cannot start a
+    // second deletion.
+    const bulkDeleteButton = screen.getByRole("button", {
+      hidden: true,
+      name: /^Delete \d+ selected gateways?$/u,
+    });
+    expect(bulkDeleteButton.hasAttribute("disabled")).toBe(true);
+
+    finishDeletion();
+    await screen.findByText("1 gateway deletion accepted");
   });
 
   // Verifies: WEB-UIEX-08.01, WEB-UIEX-08.03
@@ -2828,6 +3124,36 @@ describe("gateway shell pages", () => {
     expect(within(personRow).queryByText("Service account")).toBeNull();
   });
 
+  // Verifies: WEB-GLIS-09.05
+  it("shows Created on the Overview card with the same date, time, and time zone as the list", () => {
+    const createdAt = "2026-12-17T04:35:25Z";
+    renderPage(
+      () => (
+        <GatewayPage
+          gateway={{
+            ...gatewayResponse("gateway-1", "Team gateway"),
+            createdAt,
+          }}
+          gatewayId="gateway-1"
+        />
+      ),
+      undefined,
+      { locale: "en-US", timeZone: "America/New_York" },
+    );
+
+    expect(normalizeSpaces(descriptionValue("Created"))).toBe(
+      "Dec 16, 2026, 11:35:25 PM EST",
+    );
+    const createdTerm = Array.from(document.querySelectorAll("dt")).find(
+      (element) => element.textContent === "Created",
+    );
+    expect(
+      createdTerm?.nextElementSibling
+        ?.querySelector("time")
+        ?.getAttribute("datetime"),
+    ).toBe(createdAt);
+  });
+
   // Verifies: WEB-GLIS-09.04
   it("marks a platform service account creator on the Overview card", () => {
     const page = renderPage(() => (
@@ -2853,7 +3179,7 @@ describe("gateway shell pages", () => {
         gatewayId="gateway-1"
       />
     ));
-    expect(screen.getAllByText("Not available").length).toBeGreaterThan(0);
+    expect(descriptionValue("Created by")).toBe("Unknown");
     expect(screen.queryByText("Service account")).toBeNull();
   });
 

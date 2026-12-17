@@ -58,8 +58,8 @@ Attention chips are PatternFly Labels with icons (OBS-SBXA-09): Expiring soon = 
 ## Domain Vocabulary
 
 - **Active sandbox** - an agent sandbox pod in the `Pending` or `Running` phase, identified by the `agents.x-k8s.io/sandbox-name-hash` label (same meaning as `openshell-gateway-sandbox-count.spec.md`).
-- **Owning Gateway** - the HyperShell Gateway whose assigned `openshell-*` namespace contains the sandbox pod. Attribution is by namespace only.
-- **Orphaned sandbox** - an active sandbox whose owning Gateway does not exist in HyperShell (no live Gateway record for that namespace).
+- **Owning Gateway** - the HyperShell Gateway whose assigned `openshell-*` namespace is the owning gateway namespace of the sandbox: the gateway namespace that contains the sandbox pod, or the gateway namespace of the workspace namespace that contains it (`openshell-gateway-sandbox-count.spec.md` OSG-SBX-08). Attribution is by namespace only.
+- **Orphaned sandbox** - an active sandbox whose owning Gateway does not exist in HyperShell (no live Gateway record for its owning gateway namespace), or an active sandbox in an orphaned workspace namespace (a workspace namespace whose gateway namespace does not exist on the cluster, OSG-SBX-08).
 - **Sandbox expiry time** - the absolute expiry instant from the upstream agent-sandbox lifecycle field `spec.lifecycle.shutdownTime` on the Sandbox (or SandboxClaim lifecycle equivalent when that is the resource HyperShell observes). When unset, the sandbox has no expiry.
 - **Expiring-soon sandbox** - an active sandbox with a sandbox expiry time `T` such that `T <= now + 24 hours` (includes sandboxes whose expiry time is already in the past but whose pod is still active).
 - **Last activity time** - the upstream agent-sandbox status field `status.lastActivityTime` (updated by the router/SDK when activity is reported). When unset, HyperShell has no observed activity signal for that sandbox.
@@ -77,7 +77,7 @@ Attention chips are PatternFly Labels with icons (OBS-SBXA-09): Expiring soon = 
 
 ### Requirement: OBS-SBXA-01 -- Orphaned Sandbox Definition
 
-An orphaned sandbox SHALL be an active sandbox whose namespace has no live owning Gateway in HyperShell.
+An orphaned sandbox SHALL be an active sandbox whose owning gateway namespace (OSG-SBX-08) has no live Gateway in HyperShell, or an active sandbox in an orphaned workspace namespace (a workspace namespace `openshell-{id-suffix}-{workspace}` whose gateway namespace `openshell-{id-suffix}` does not exist on the cluster).
 
 Succeeded, Failed, and Unknown sandbox pods SHALL NOT count as orphaned.
 Active sandboxes whose owning Gateway still exists SHALL NOT count as orphaned, even if the sandbox is idle or unused.
@@ -95,6 +95,21 @@ Active sandboxes whose owning Gateway still exists SHALL NOT count as orphaned, 
 - GIVEN a Gateway whose namespace contains 3 active sandbox pods
 - WHEN the platform evaluates the orphaned count
 - THEN those 3 sandboxes SHALL NOT contribute to the orphaned count
+
+#### Scenario: OBS-SBXA-01.03 -- Workspace-namespace sandbox of a live Gateway is not orphaned
+
+- GIVEN a live `managed` mode Gateway with namespace `openshell-e51b8e35dd7241ce`
+- AND its workspace namespace `openshell-e51b8e35dd7241ce-default` contains 2 active sandbox pods
+- WHEN the platform evaluates the attention counts
+- THEN those 2 sandboxes SHALL NOT contribute to the orphaned count
+- AND they SHALL be evaluated for the expiring-soon and idle counts
+
+#### Scenario: OBS-SBXA-01.04 -- Sandbox in an orphaned workspace namespace is orphaned
+
+- GIVEN workspace namespace `openshell-0123456789abcdef-default` contains 1 `Running` sandbox pod
+- AND gateway namespace `openshell-0123456789abcdef` does not exist on the cluster
+- WHEN the platform evaluates the orphaned count
+- THEN the orphaned count SHALL include `1`
 
 ---
 
@@ -220,7 +235,7 @@ Each attention count SHALL be an independent tally. The platform SHALL NOT force
 
 ### Requirement: OBS-SBXA-05 -- Fleet Attention Derivation
 
-The control plane SHALL derive **orphaned**, **expiring-soon**, and **idle** counts for the managed clusters it reconciles by observing active sandbox state in managed gateway namespaces, not by summing Gateway `active_sandbox_count` fields alone.
+The control plane SHALL derive **orphaned**, **expiring-soon**, and **idle** counts for the managed clusters it reconciles by observing active sandbox state in managed gateway namespaces and in their workspace namespaces (the sandbox population of `control-plane-observability.spec.md` OBS-CPL-13), plus orphaned workspace namespaces, not by summing Gateway `active_sandbox_count` fields alone.
 
 Orphaned derivation SHALL compare observed active sandbox pods (or equivalent Sandbox objects tied to those pods) against the set of live Gateway namespaces. The control plane MAY obtain that live-namespace set by reading HyperShell Gateway inventory (for example a gRPC list scoped to the control plane's cluster). That read SHALL NOT write attention tallies into HyperShell storage.
 
@@ -274,13 +289,13 @@ When exported to Prometheus, the gauges SHALL appear as:
 | `gateway_sandbox_expiring` | Expiring-soon count from `gateway.sandbox.expiring` |
 | `gateway_sandbox_idle` | Idle count from `gateway.sandbox.idle` |
 
-The Prometheus instance configured for the web-console BFF (`PROMETHEUS_URL`, same origin as provision-time metrics) SHALL expose those series. Deploy and local-development configuration SHALL route control-plane OTLP metrics into that Prometheus instance, matching the pipeline used for `gateway_provision_duration_seconds` (OBS-GPT-09). Control-plane OTLP resources SHALL include `k8s.namespace.name` set to the instance namespace (`HYPERSHELL_NAMESPACE`) so BFF queries can scope series with `k8s_namespace_name` the same way as provision-time metrics.
+The web-console BFF SHALL read those series from its metrics source for control-plane and gateway series (`platform/gateway-metrics-dashboard.spec.md` OBS-GMD-09): the fleet metrics source when it is configured, and otherwise `PROMETHEUS_URL`. Deploy and local-development configuration SHALL route control-plane OTLP metrics into the cluster Prometheus instance, matching the pipeline used for `gateway_provision_duration_seconds` (OBS-GPT-09). Control-plane OTLP resources SHALL include `k8s.namespace.name` set to the instance namespace (`HYPERSHELL_NAMESPACE`) so BFF queries can scope series with `k8s_namespace_name` the same way as provision-time metrics.
 
-Fleet-wide attention totals for the dashboard SHALL dedupe control-plane replicas per managed cluster, then sum across clusters (for example `sum(max by (hypershell_cluster_id) (gateway_sandbox_orphaned))`). When `PROMETHEUS_NAMESPACE` is set, the series selector SHALL use `k8s_namespace_name`, not scrape `namespace`. When a control plane stops exporting, Prometheus staleness SHALL drop that instance from the sum so a silent or removed cluster does not inflate fleet totals indefinitely.
+Fleet-wide attention totals for the dashboard SHALL dedupe control-plane replicas per managed cluster, then sum across clusters (for example `sum(max by (hypershell_cluster_id) (gateway_sandbox_orphaned))`, `control-plane-observability.spec.md` OBS-CPL-13). When the BFF reads `PROMETHEUS_URL` and `PROMETHEUS_NAMESPACE` is set, the series selector SHALL use `k8s_namespace_name`, not scrape `namespace`. When the BFF reads the fleet metrics source, the selector SHALL use the instance matcher of OBS-GMD-09. When a control plane stops exporting, Prometheus staleness SHALL drop that instance from the sum so a silent or removed cluster does not inflate fleet totals indefinitely.
 
 When OTLP metrics are disabled (`OTEL_EXPORTER_OTLP_ENDPOINT` unset, or `OTEL_METRICS_EXPORTER=none`), attention gauges SHALL NOT be exported. The BFF SHALL treat missing attention series as attention unavailable (OBS-SBXA-07) rather than synthesizing zeros.
 
-The Active gauge `hypershell_gateways_active_sandboxes_total` SHALL remain unchanged in meaning (sum of live Gateway `active_sandbox_count` values) and SHALL remain an API-server scrape metric. Attention gauges SHALL NOT be exposed from the API server `/metrics` endpoint.
+The Active gauge `hypershell_gateways_active_sandboxes_total` SHALL remain unchanged in meaning (sum of live Gateway `active_sandbox_count` values, aggregated as in `gateway-managed-cluster-attribution.spec.md` GTW-ATTR-04) and SHALL remain an API-server scrape metric. Attention gauges SHALL NOT be exposed from the API server `/metrics` endpoint.
 
 #### Scenario: OBS-SBXA-06.01 -- Exported gauges report cluster-local attention totals
 

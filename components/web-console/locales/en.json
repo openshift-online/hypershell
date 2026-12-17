@@ -619,9 +619,21 @@
     "defaultMessage": "Inventory exceptions",
     "description": "Managed cluster count in a failed, degraded, or pending state."
   },
+  "app.dashboard.inventory.exceptions.danger": {
+    "defaultMessage": "{count, plural, one {Failed: # cluster} other {Failed: # clusters}}",
+    "description": "Accessible name and tooltip of the danger icon in the inventory exceptions row. States the severity and the number of failed managed clusters."
+  },
+  "app.dashboard.inventory.exceptions.warning": {
+    "defaultMessage": "{count, plural, one {Warning: # cluster} other {Warning: # clusters}}",
+    "description": "Accessible name and tooltip of the warning icon in the inventory exceptions row. States the severity and the number of degraded or pending managed clusters."
+  },
   "app.dashboard.inventory.healthyClusters": {
     "defaultMessage": "Healthy clusters",
     "description": "Managed cluster count currently reporting Ready."
+  },
+  "app.dashboard.inventory.loadError.title": {
+    "defaultMessage": "Platform inventory dashboard metrics are unavailable",
+    "description": "Title shown when Platform inventory dashboard metrics cannot be loaded."
   },
   "app.dashboard.inventory.managedClusters": {
     "defaultMessage": "Managed clusters",
@@ -1527,6 +1539,18 @@
     "defaultMessage": "{value} {unit}",
     "description": "Primary value label for a utilization donut chart."
   },
+  "app.dashboard.utilization.level.danger": {
+    "defaultMessage": "Critical utilization: {percentage}%",
+    "description": "Visible utilization level next to a utilization donut at or above 90%."
+  },
+  "app.dashboard.utilization.level.ok": {
+    "defaultMessage": "Normal utilization: {percentage}%",
+    "description": "Visible utilization level next to a utilization donut below 60%."
+  },
+  "app.dashboard.utilization.level.warning": {
+    "defaultMessage": "High utilization: {percentage}%",
+    "description": "Visible utilization level next to a utilization donut from 60% to below 90%."
+  },
   "app.dashboard.utilization.subtitle": {
     "defaultMessage": "of {total} {unit}",
     "description": "Subtitle for a utilization donut chart."
@@ -1754,10 +1778,6 @@
   "app.dashboardAccess.signedIn.signedOutBody": {
     "defaultMessage": "You need a HyperShell account to view this dashboard.",
     "description": "Shown to a signed-out user on a dashboard that every signed-in user can open."
-  },
-  "app.docs.backToDocs": {
-    "defaultMessage": "All documentation",
-    "description": "Link from a docs page back to the docs home"
   },
   "app.docs.copied": {
     "defaultMessage": "Copied",
@@ -3291,6 +3311,14 @@
     "defaultMessage": "Sandboxes",
     "description": "Heading for the gateways table column showing the active sandbox count."
   },
+  "app.gateway.column.services": {
+    "defaultMessage": "Services",
+    "description": "Number of exposed services on this gateway."
+  },
+  "app.gateway.column.services.notAvailable": {
+    "defaultMessage": "Not available",
+    "description": "Shown in the gateway list Services cell when the API omits the count, because the inventory is unknown or stale or the caller cannot manage the gateway's services (WEB-GLIS-02.07)."
+  },
   "app.gateway.column.version": {
     "defaultMessage": "Version",
     "description": "Heading for the gateway running-version column and the Details tab version field."
@@ -3867,10 +3895,6 @@
     "defaultMessage": "No platform policies",
     "description": "Empty state title when no policy applies to the gateway."
   },
-  "app.gateway.policies.notApplicable": {
-    "defaultMessage": "-",
-    "description": "Placeholder for a count that does not apply because the policy is enforced."
-  },
   "app.gateway.policies.outcomeFilter": {
     "defaultMessage": "Outcome",
     "description": "Accessible name of the outcome filter."
@@ -4427,10 +4451,6 @@
     "defaultMessage": "Running version {version}",
     "description": "Accessible name for the running-version chip beside the gateway status indicator."
   },
-  "app.gateway.version.placeholder": {
-    "defaultMessage": "-",
-    "description": "Placeholder shown for a gateway that has no observed running version yet."
-  },
   "app.gateway.view.denied.body": {
     "defaultMessage": "You do not have permission to do this. Ask a platform admin for help.",
     "description": "Body shown when the caller lacks permission to read the gateway list or a gateway record."
@@ -4527,6 +4547,10 @@
     "defaultMessage": "Loading gateway health",
     "description": "Visible and accessible loading text in the gateway health card."
   },
+  "app.homepage.gatewayHealth.partiallyHealthy": {
+    "defaultMessage": "{healthy} of {total, plural, one {# gateway is} other {# gateways are}} healthy",
+    "description": "Alert title when some gateways are not healthy and no gateway is listed as needing attention, so the health is unknown."
+  },
   "app.homepage.gatewayHealth.progress": {
     "defaultMessage": "{healthy} of {total} gateways healthy",
     "description": "Progress label for healthy gateway count."
@@ -4538,6 +4562,10 @@
   "app.homepage.gatewayHealth.unavailable": {
     "defaultMessage": "Gateway status is unavailable",
     "description": "Alert title when gateway health cannot be loaded."
+  },
+  "app.homepage.gatewayHealth.unknownAlertLabel": {
+    "defaultMessage": "Unknown status alert:",
+    "description": "Screen reader prefix of the Gateway health alert when the health is unknown."
   },
   "app.homepage.learn.cli": {
     "defaultMessage": "OpenShell CLI",
@@ -4583,6 +4611,14 @@
     "defaultMessage": "Gateways",
     "description": "Title of the gateway status donut chart."
   },
+  "app.homepage.platformOverview.gatewaysDescription": {
+    "defaultMessage": "Gateway count by status",
+    "description": "Accessible description of the gateway status donut chart."
+  },
+  "app.homepage.platformOverview.gatewaysEmpty": {
+    "defaultMessage": "{count, plural, one {# gateway} other {# gateways}}",
+    "description": "Text shown instead of the gateway status donut chart when there are no gateways."
+  },
   "app.homepage.platformOverview.gatewaysSubTitle": {
     "defaultMessage": "gateways",
     "description": "Center subtitle for the gateway status donut chart."
@@ -4594,6 +4630,14 @@
   "app.homepage.platformOverview.sandboxes": {
     "defaultMessage": "Active sandboxes",
     "description": "Title of the active sandbox status donut chart."
+  },
+  "app.homepage.platformOverview.sandboxesDescription": {
+    "defaultMessage": "Active sandbox count by status",
+    "description": "Accessible description of the active sandbox status donut chart."
+  },
+  "app.homepage.platformOverview.sandboxesEmpty": {
+    "defaultMessage": "{count, plural, one {# active sandbox} other {# active sandboxes}}",
+    "description": "Text shown instead of the active sandbox status donut chart when there are no active sandboxes."
   },
   "app.homepage.platformOverview.sandboxesSubTitle": {
     "defaultMessage": "sandboxes",
@@ -4657,7 +4701,7 @@
   },
   "app.homepage.welcome.title": {
     "defaultMessage": "Pick a gateway. Ship your sandboxes.",
-    "description": "Primary heading on the HyperShell homepage."
+    "description": "Heading of the welcome card on the HyperShell homepage."
   },
   "app.logout": {
     "defaultMessage": "Log out",
@@ -5017,11 +5061,11 @@
   },
   "app.page.homepage.description": {
     "defaultMessage": "Gateway health, quick gateway creation, dashboards, support, and learning resources.",
-    "description": "Browser metadata description for the HyperShell homepage."
+    "description": "Browser metadata description and visible page description below the HyperShell homepage heading."
   },
   "app.page.homepage.title": {
     "defaultMessage": "HyperShell homepage",
-    "description": "Browser metadata title for the HyperShell homepage."
+    "description": "Browser metadata title and visible page heading of the HyperShell homepage."
   },
   "app.page.metrics.description": {
     "defaultMessage": "Gateway phase metrics dashboard showing running, provisioning, degraded, and failed gateway counts.",
@@ -5219,6 +5263,10 @@
     "defaultMessage": "All outcomes",
     "description": "Findings outcome filter option for every outcome."
   },
+  "app.platformPolicies.detail.findingsClearFilters": {
+    "defaultMessage": "Clear filters",
+    "description": "Clears the findings gateway and outcome filters."
+  },
   "app.platformPolicies.detail.findingsEmptyBody": {
     "defaultMessage": "No operations match these filters.",
     "description": "Empty body when no finding matches the filters."
@@ -5251,6 +5299,10 @@
     "defaultMessage": "Loading audit findings",
     "description": "Accessible label while findings load."
   },
+  "app.platformPolicies.detail.findingsNoneBody": {
+    "defaultMessage": "This policy has no audit findings.",
+    "description": "Empty body when the policy has no finding and no filter."
+  },
   "app.platformPolicies.detail.findingsOutcomeFilter": {
     "defaultMessage": "Outcome",
     "description": "Accessible name of the findings outcome filter."
@@ -5271,6 +5323,10 @@
     "defaultMessage": "Rollout condition",
     "description": "Label of the rollout condition filter on the policy Gateways tab."
   },
+  "app.platformPolicies.detail.gatewaysEmptyTitle": {
+    "defaultMessage": "No gateways",
+    "description": "Empty title when the policy applies to no gateway."
+  },
   "app.platformPolicies.detail.gatewaysError": {
     "defaultMessage": "Couldn't load the gateways of this policy.",
     "description": "Text when the policy gateways could not be loaded."
@@ -5280,8 +5336,16 @@
     "description": "Accessible label while the policy gateways load."
   },
   "app.platformPolicies.detail.gatewaysNoMatches": {
-    "defaultMessage": "No gateways match these filters.",
-    "description": "Text when no policy gateway matches the search or filter."
+    "defaultMessage": "No gateways match these filters",
+    "description": "Title when no policy gateway matches the search or filter."
+  },
+  "app.platformPolicies.detail.gatewaysNoMatchesBody": {
+    "defaultMessage": "Change or clear the search and the condition filter.",
+    "description": "Body when no policy gateway matches the search or filter."
+  },
+  "app.platformPolicies.detail.gatewaysResultsCountContext": {
+    "defaultMessage": "gateways",
+    "description": "Screen reader context of the result count of the policy gateway search."
   },
   "app.platformPolicies.detail.gatewaysSearchLabel": {
     "defaultMessage": "Search gateways by name or ID",
@@ -5462,6 +5526,10 @@
   "app.platformPolicies.editor.createPolicy": {
     "defaultMessage": "Create policy",
     "description": "Button that creates the policy."
+  },
+  "app.platformPolicies.editor.defaultUnknown": {
+    "defaultMessage": "Unknown",
+    "description": "Value of a fleet default request in the defaults helper text when the server did not report it."
   },
   "app.platformPolicies.editor.defaultsForbidden": {
     "defaultMessage": "These rules reject the fleet defaults (CPU request {cpu}, memory request {memory}, GPUs 0). Every sandbox that omits a value would be rejected, so you can't save them.",
@@ -6199,6 +6267,10 @@
     "defaultMessage": "Platform policies",
     "description": "Navigation entry and breadcrumb for platform policies."
   },
+  "app.platformPolicies.noMatches.body": {
+    "defaultMessage": "Change or clear the name filter.",
+    "description": "Empty state body when the name filter matches nothing."
+  },
   "app.platformPolicies.noMatches.clear": {
     "defaultMessage": "Clear filter",
     "description": "Clears the policy name filter."
@@ -6208,8 +6280,8 @@
     "description": "Empty state when the name filter matches nothing."
   },
   "app.platformPolicies.notApplicable": {
-    "defaultMessage": "-",
-    "description": "Placeholder when a value does not apply."
+    "defaultMessage": "Not applicable",
+    "description": "Value of a cell that does not apply, such as the Would reject count of an enforced policy or the revision of a gateway that has not reported one."
   },
   "app.platformPolicies.note.cannotEnforce": {
     "defaultMessage": "Can't enforce. {message}",
@@ -6246,6 +6318,10 @@
   "app.platformPolicies.policiesTitle": {
     "defaultMessage": "Policies",
     "description": "Heading of the platform policies table card."
+  },
+  "app.platformPolicies.resultsCountContext": {
+    "defaultMessage": "policies",
+    "description": "Screen reader context of the result count of the policy name filter."
   },
   "app.platformPolicies.retry": {
     "defaultMessage": "Try again",
@@ -7170,14 +7246,6 @@
   "app.platformServiceAccounts.gateways.ownershipSole": {
     "defaultMessage": "Only owner",
     "description": "Ownership when the account is the gateway's only owner."
-  },
-  "app.platformServiceAccounts.gateways.paginationBottom": {
-    "defaultMessage": "Gateways pagination, bottom",
-    "description": "Accessible name of the pagination below the table."
-  },
-  "app.platformServiceAccounts.gateways.paginationTop": {
-    "defaultMessage": "Gateways pagination, top",
-    "description": "Accessible name of the pagination above the table."
   },
   "app.platformServiceAccounts.gateways.refresh": {
     "defaultMessage": "Refresh gateways",
@@ -8279,6 +8347,10 @@
     "defaultMessage": "Create the file on GitHub",
     "description": "Link button that opens the new-file page."
   },
+  "app.repositories.guidance.openViewFile": {
+    "defaultMessage": "View the file on GitHub",
+    "description": "Link that opens the registration file on GitHub, shown before the link that edits it."
+  },
   "app.repositories.guidance.ownersNote": {
     "defaultMessage": "The users that the entry lists become the owners of this registration. Before you commit it, you can change the list to 1 to 20 HyperShell usernames.",
     "description": "Owners note of the registration guidance."
@@ -8286,6 +8358,10 @@
   "app.repositories.guidance.prefilledNote": {
     "defaultMessage": "GitHub opens a new .hypershell/registration.yaml on the default branch with the file content filled in. Commit the file.",
     "description": "Helper text of the new-file link in step 1."
+  },
+  "app.repositories.guidance.registrationFileLink": {
+    "defaultMessage": "{label}: {path} (opens in a new tab)",
+    "description": "Accessible name of a link that creates, views, or edits the registration file on GitHub and opens in a new tab. label is the visible link text; path is the repository path of the registration file and is data."
   },
   "app.repositories.guidance.stepCreateFile": {
     "defaultMessage": "Create the registration file on GitHub.",
@@ -8303,6 +8379,14 @@
     "defaultMessage": "Verified commit: {sha}",
     "description": "Verified commit of a Verified registration."
   },
+  "app.repositories.guidance.verifiedFile": {
+    "defaultMessage": "The registration file {path} verified this registration.",
+    "description": "Names the registration file of a Verified registration before the link that views it. path is the file path, shown as code; it is data and is not translated."
+  },
+  "app.repositories.guidance.verifiedFileOwnersChange": {
+    "defaultMessage": "The owners are listed in the registration file {path}. To change them, change that file.",
+    "description": "Names the registration file of a Verified registration before the links that view and edit it. path is the file path, shown as code; it is data and is not translated."
+  },
   "app.repositories.guidance.verifiedOwners": {
     "defaultMessage": "Owners: {owners}",
     "description": "Owners of a Verified registration."
@@ -8310,6 +8394,138 @@
   "app.repositories.guidance.verifiedText": {
     "defaultMessage": "The repository verified this registration.",
     "description": "Guidance text of the Verified kind."
+  },
+  "app.repositories.import.noProblem": {
+    "defaultMessage": "No import problem is reported.",
+    "description": "Import section text when the import status of a registration that may import is empty. It does not say that resources were imported."
+  },
+  "app.repositories.import.problem.title": {
+    "defaultMessage": "{subject}: {reason}",
+    "description": "Title of an import problem alert. {subject} is the account name, or the Kind of the subject when it has no name (API data). {reason} is the short label of the reason."
+  },
+  "app.repositories.import.problemCount": {
+    "defaultMessage": "{count, plural, one {# problem} other {# problems}}",
+    "description": "Visible text of the Import problems cell of a registration row: the number of lines of its import status."
+  },
+  "app.repositories.import.problemCountLink": {
+    "defaultMessage": "{count, plural, one {# problem} other {# problems}}, import of {name}",
+    "description": "Accessible name of the link from the Import problems cell to the Import section. It starts with the visible count text. {name} is the registration name."
+  },
+  "app.repositories.import.reason.eventNotAllowed.explanation": {
+    "defaultMessage": "A federated credential lists an event that HyperShell does not allow.",
+    "description": "One-sentence explanation of the import reason event_not_allowed."
+  },
+  "app.repositories.import.reason.eventNotAllowed.label": {
+    "defaultMessage": "Event not allowed",
+    "description": "Short label of the import reason event_not_allowed."
+  },
+  "app.repositories.import.reason.fieldNotSupportedByProvider.explanation": {
+    "defaultMessage": "A federated credential uses a subject key that the forge of its provider does not define.",
+    "description": "One-sentence explanation of the import reason field_not_supported_by_provider."
+  },
+  "app.repositories.import.reason.fieldNotSupportedByProvider.label": {
+    "defaultMessage": "Subject key not supported",
+    "description": "Short label of the import reason field_not_supported_by_provider."
+  },
+  "app.repositories.import.reason.foreignRepository.explanation": {
+    "defaultMessage": "A federated credential trusts another repository, or a provider of another forge; a repository declares an identity only for its own CI.",
+    "description": "One-sentence explanation of the import reason foreign_repository."
+  },
+  "app.repositories.import.reason.foreignRepository.label": {
+    "defaultMessage": "Other repository trusted",
+    "description": "Short label of the import reason foreign_repository."
+  },
+  "app.repositories.import.reason.importError.callExplanation": {
+    "defaultMessage": "A call of the import failed; HyperShell tries again at the next import pass.",
+    "description": "One-sentence explanation of the import reason import_error for a subject other than Repository."
+  },
+  "app.repositories.import.reason.importError.contentExplanation": {
+    "defaultMessage": "HyperShell could not read or render the content of the repository, so the import pass imported and removed nothing; HyperShell reads the content again at the next import pass.",
+    "description": "One-sentence explanation of the import reason import_error for the subject Repository (the content line)."
+  },
+  "app.repositories.import.reason.importError.label": {
+    "defaultMessage": "Import error",
+    "description": "Short label of the import reason import_error."
+  },
+  "app.repositories.import.reason.invalidContent.explanation": {
+    "defaultMessage": "A declared field is not valid.",
+    "description": "One-sentence explanation of the import reason invalid_content."
+  },
+  "app.repositories.import.reason.invalidContent.label": {
+    "defaultMessage": "Invalid field",
+    "description": "Short label of the import reason invalid_content."
+  },
+  "app.repositories.import.reason.invalidManifest.explanation": {
+    "defaultMessage": "The manifest breaks the rules for a declared account, for example a required field is missing or a field is not defined.",
+    "description": "One-sentence explanation of the import reason invalid_manifest."
+  },
+  "app.repositories.import.reason.invalidManifest.label": {
+    "defaultMessage": "Invalid manifest",
+    "description": "Short label of the import reason invalid_manifest."
+  },
+  "app.repositories.import.reason.invalidOwner.explanation": {
+    "defaultMessage": "An entry of spec.owners is not a HyperShell user, or is the user of an account.",
+    "description": "One-sentence explanation of the import reason invalid_owner."
+  },
+  "app.repositories.import.reason.invalidOwner.label": {
+    "defaultMessage": "Invalid owner",
+    "description": "Short label of the import reason invalid_owner."
+  },
+  "app.repositories.import.reason.nameTaken.explanation": {
+    "defaultMessage": "An account with this name exists that this registration did not import, and HyperShell does not take it over.",
+    "description": "One-sentence explanation of the import reason name_taken."
+  },
+  "app.repositories.import.reason.nameTaken.label": {
+    "defaultMessage": "Name taken",
+    "description": "Short label of the import reason name_taken."
+  },
+  "app.repositories.import.reason.notDefaultBranchRoot.explanation": {
+    "defaultMessage": "The declaration is not in the .hypershell directory of the default branch that the forge reports.",
+    "description": "One-sentence explanation of the import reason not_default_branch_root."
+  },
+  "app.repositories.import.reason.notDefaultBranchRoot.label": {
+    "defaultMessage": "Not on the default branch",
+    "description": "Short label of the import reason not_default_branch_root."
+  },
+  "app.repositories.import.reason.pruneRefused.explanation": {
+    "defaultMessage": "The declaration was removed, but the account is the only owner of a gateway, so HyperShell disabled the account and kept it.",
+    "description": "One-sentence explanation of the import reason prune_refused."
+  },
+  "app.repositories.import.reason.pruneRefused.label": {
+    "defaultMessage": "Removal refused",
+    "description": "Short label of the import reason prune_refused."
+  },
+  "app.repositories.import.reason.repositoryNotVerified.explanation": {
+    "defaultMessage": "This registration may not import, so HyperShell imports none of its accounts.",
+    "description": "One-sentence explanation of the import reason repository_not_verified."
+  },
+  "app.repositories.import.reason.repositoryNotVerified.label": {
+    "defaultMessage": "Import not allowed",
+    "description": "Short label of the import reason repository_not_verified."
+  },
+  "app.repositories.import.reason.unknown.explanation": {
+    "defaultMessage": "The console does not know this reason.",
+    "description": "Explanation of an import reason that the console does not know. The raw reason is shown as its label."
+  },
+  "app.repositories.import.refused": {
+    "defaultMessage": "This registration does not import now. The Verification section above says what it needs.",
+    "description": "Import section text when the registration may not import (import_allowed false)."
+  },
+  "app.repositories.import.title": {
+    "defaultMessage": "Import",
+    "description": "Heading of the Import section of the repository registration detail page."
+  },
+  "app.repositories.import.unknownStatus": {
+    "defaultMessage": "Unknown",
+    "description": "Label of the unknown status of the Import section when the response does not say whether the registration imports."
+  },
+  "app.repositories.import.unknownText": {
+    "defaultMessage": "The console cannot tell whether this registration imports.",
+    "description": "Import section text when the response does not say whether the registration imports and the import status is empty."
+  },
+  "app.repositories.import.unrecognized.title": {
+    "defaultMessage": "The console does not recognize the form of this line",
+    "description": "Title of an import problem alert for a line that does not have the form subject: reason: detail."
   },
   "app.repositories.lastCheck.detailsValue": {
     "defaultMessage": "{time} ({label})",
@@ -8389,6 +8605,10 @@
   },
   "app.repositories.list.column.created": {
     "defaultMessage": "Created",
+    "description": "Registrations table column header."
+  },
+  "app.repositories.list.column.importProblems": {
+    "defaultMessage": "Import problems",
     "description": "Registrations table column header."
   },
   "app.repositories.list.column.name": {
@@ -8887,6 +9107,38 @@
     "defaultMessage": "The next check is possible in {seconds, plural, one {# second} other {# seconds}}.",
     "description": "Live announcement when the wait starts."
   },
+  "app.repositorySourceFile.declaredIn": {
+    "defaultMessage": "Declared in {path}",
+    "description": "Names the repository file that declares an imported resource. path is the repository-relative path, shown as code; it is data and is not translated."
+  },
+  "app.repositorySourceFile.editFile": {
+    "defaultMessage": "Edit file",
+    "description": "Visible text of the link that opens the declaring file for editing on the default branch of the repository."
+  },
+  "app.repositorySourceFile.editFileAriaLabel": {
+    "defaultMessage": "Edit file {path} in the repository (opens in a new tab)",
+    "description": "Accessible name of the link that opens the declaring file for editing on the default branch. path is the repository-relative path of the file and is data."
+  },
+  "app.repositorySourceFile.noDeclaringFile": {
+    "defaultMessage": "No file of the repository declares this resource, for example because a remote base or a generator produces it.",
+    "description": "Shown for an imported resource whose declaration has no file in the repository, before the link that views the import root."
+  },
+  "app.repositorySourceFile.viewFile": {
+    "defaultMessage": "View file",
+    "description": "Visible text of the link that opens the declaring file at the imported commit in the repository."
+  },
+  "app.repositorySourceFile.viewFileAriaLabel": {
+    "defaultMessage": "View file {path} in the repository (opens in a new tab)",
+    "description": "Accessible name of the link that opens the declaring file at the imported commit. path is the repository-relative path of the file and is data."
+  },
+  "app.repositorySourceFile.viewImportRoot": {
+    "defaultMessage": "View import root",
+    "description": "Visible text of the link that opens the import root directory of the repository at the imported commit."
+  },
+  "app.repositorySourceFile.viewImportRootAriaLabel": {
+    "defaultMessage": "View import root {importRoot} in the repository (opens in a new tab)",
+    "description": "Accessible name of the link that opens the import root directory at the imported commit. importRoot is a repository path and is data."
+  },
   "app.session.unavailable.body": {
     "defaultMessage": "HyperShell can't verify your session right now. The console retries automatically, or you can retry now.",
     "description": "Recovery guidance shown when the BFF session store is temporarily unavailable."
@@ -9123,9 +9375,13 @@
     "defaultMessage": "Switch to light mode",
     "description": "Accessible label for the color scheme toggle when dark mode is active."
   },
-  "app.value.notAvailable": {
-    "defaultMessage": "Not available",
-    "description": "Shown when the API does not provide a value."
+  "app.value.notApplicable": {
+    "defaultMessage": "Not applicable",
+    "description": "Shown in place of a value that the resource or its state cannot have."
+  },
+  "app.value.unknown": {
+    "defaultMessage": "Unknown",
+    "description": "Shown when a value could exist but is missing, unread, invalid, or not recognized."
   },
   "app.version.api": {
     "defaultMessage": "API build: {version}",
@@ -9138,5 +9394,565 @@
   "app.version.consoleBuildTime": {
     "defaultMessage": "Console built: {buildTime}",
     "description": "Web console build time shown in the identity menu. The build time is when the console image was built."
+  },
+  "gateway.services.area": {
+    "defaultMessage": "sandbox services",
+    "description": "Area protected by gateway service permissions."
+  },
+  "gateway.services.backToDetails": {
+    "defaultMessage": "Back to gateway details",
+    "description": "Return to the gateway from its Services permission gate."
+  },
+  "gateway.services.noRoleBody": {
+    "defaultMessage": "Only gateway owners and administrators can manage sandbox services. Ask a gateway owner for access.",
+    "description": "Permission required to manage services on this gateway."
+  },
+  "gateway.tab.services": {
+    "defaultMessage": "Services",
+    "description": "Services exposed through the selected gateway"
+  },
+  "sandboxServices.accepted": {
+    "defaultMessage": "Access change requested for {host}. It shows as applying until the gateway applies it.",
+    "description": "Sandbox services, access change accepted and waiting for the controller"
+  },
+  "sandboxServices.access": {
+    "defaultMessage": "Access",
+    "description": "Sandbox services, access"
+  },
+  "sandboxServices.actions": {
+    "defaultMessage": "Actions",
+    "description": "Sandbox services, actions"
+  },
+  "sandboxServices.active": {
+    "defaultMessage": "Active",
+    "description": "Sandbox services, access applied status"
+  },
+  "sandboxServices.cancel": {
+    "defaultMessage": "Cancel",
+    "description": "Sandbox services, cancel"
+  },
+  "sandboxServices.clear": {
+    "defaultMessage": "Clear filters",
+    "description": "Sandbox services, clear"
+  },
+  "sandboxServices.confirm": {
+    "defaultMessage": "Make service public?",
+    "description": "Sandbox services, confirm"
+  },
+  "sandboxServices.conflict": {
+    "defaultMessage": "Access could not be updated. Refresh and check the current service.",
+    "description": "Sandbox services, conflict"
+  },
+  "sandboxServices.conflictCode": {
+    "defaultMessage": "Access could not be updated (reason: {code}). Refresh and check the current service.",
+    "description": "Sandbox services, access change rejected with an API reason code"
+  },
+  "sandboxServices.copied": {
+    "defaultMessage": "Address copied.",
+    "description": "Sandbox services, copied"
+  },
+  "sandboxServices.copy": {
+    "defaultMessage": "Copy address",
+    "description": "Sandbox services, copy"
+  },
+  "sandboxServices.copyFailed": {
+    "defaultMessage": "Select the address and copy it manually.",
+    "description": "Sandbox services, copy failed"
+  },
+  "sandboxServices.count": {
+    "defaultMessage": "services",
+    "description": "Sandbox services, count"
+  },
+  "sandboxServices.empty": {
+    "defaultMessage": "No exposed services",
+    "description": "Sandbox services, empty"
+  },
+  "sandboxServices.emptyBody": {
+    "defaultMessage": "Expose a service using the OpenShell CLI.",
+    "description": "Sandbox services, empty body"
+  },
+  "sandboxServices.endpoint": {
+    "defaultMessage": "Endpoint",
+    "description": "Sandbox services, endpoint"
+  },
+  "sandboxServices.error": {
+    "defaultMessage": "Service inventory unavailable.",
+    "description": "Sandbox services, error"
+  },
+  "sandboxServices.forbidden": {
+    "defaultMessage": "You do not have permission to manage services.",
+    "description": "Sandbox services, forbidden"
+  },
+  "sandboxServices.legacyEndpoint": {
+    "defaultMessage": "Current gateway address",
+    "description": "Sandbox services, column with the gateway address a service uses before the cutover"
+  },
+  "sandboxServices.legacyEndpointUnknown": {
+    "defaultMessage": "Unknown",
+    "description": "Sandbox services, the controller has not reported the current gateway address"
+  },
+  "sandboxServices.legacyRouting": {
+    "defaultMessage": "Legacy routing",
+    "description": "Sandbox services, status of a service served through its current gateway address before the cutover"
+  },
+  "sandboxServices.loading": {
+    "defaultMessage": "Loading services",
+    "description": "Sandbox services, loading"
+  },
+  "sandboxServices.login": {
+    "defaultMessage": "Sign-in required",
+    "description": "Sandbox services, sign-in required access label"
+  },
+  "sandboxServices.makePublic": {
+    "defaultMessage": "Make public",
+    "description": "Sandbox services, make public"
+  },
+  "sandboxServices.noResults": {
+    "defaultMessage": "No matching services",
+    "description": "Sandbox services, no results"
+  },
+  "sandboxServices.noResultsBody": {
+    "defaultMessage": "Try another search.",
+    "description": "Sandbox services, no results body"
+  },
+  "sandboxServices.pending": {
+    "defaultMessage": "Applying change…",
+    "description": "Waiting for a service access change"
+  },
+  "sandboxServices.placeholder": {
+    "defaultMessage": "Search services",
+    "description": "Sandbox services, placeholder"
+  },
+  "sandboxServices.protected": {
+    "defaultMessage": "Sign-in required for {host}.",
+    "description": "Sandbox services, protected"
+  },
+  "sandboxServices.public": {
+    "defaultMessage": "Public",
+    "description": "Sandbox services, public"
+  },
+  "sandboxServices.published": {
+    "defaultMessage": "Public access enabled for {host}.",
+    "description": "Sandbox services, published"
+  },
+  "sandboxServices.refresh": {
+    "defaultMessage": "Refresh",
+    "description": "Sandbox services, refresh"
+  },
+  "sandboxServices.require": {
+    "defaultMessage": "Require sign-in",
+    "description": "Sandbox services, require sign-in action"
+  },
+  "sandboxServices.retry": {
+    "defaultMessage": "Retry",
+    "description": "Sandbox services, retry"
+  },
+  "sandboxServices.risk": {
+    "defaultMessage": "Anyone who can reach this address can connect without signing in. HyperShell will stop forwarding user identity headers.",
+    "description": "Sandbox services, risk"
+  },
+  "sandboxServices.search": {
+    "defaultMessage": "Search services",
+    "description": "Sandbox services, search"
+  },
+  "sandboxServices.service": {
+    "defaultMessage": "Service",
+    "description": "Sandbox services, service"
+  },
+  "sandboxServices.stale": {
+    "defaultMessage": "The service changed. Cancel and refresh.",
+    "description": "Sandbox services, stale"
+  },
+  "sandboxServices.staleVersion": {
+    "defaultMessage": "The service changed after you reviewed it. Refresh and review the current service.",
+    "description": "Sandbox services, the service changed before the access change"
+  },
+  "sandboxServices.status": {
+    "defaultMessage": "Status",
+    "description": "Sandbox services, status column"
+  },
+  "sandboxServices.subtitle": {
+    "defaultMessage": "Services exposed through OpenShell require sign-in by default.",
+    "description": "Sandbox services, subtitle"
+  },
+  "sandboxServices.title": {
+    "defaultMessage": "Sandbox services",
+    "description": "Sandbox services, title"
+  },
+  "sandboxServices.web": {
+    "defaultMessage": "HTTPS",
+    "description": "Sandbox services, web"
+  },
+  "sandboxServices.workspace": {
+    "defaultMessage": "Sandbox",
+    "description": "Sandbox services, workspace"
+  },
+  "services.cutover.activeBody": {
+    "defaultMessage": "The current gateway addresses stop working when the switch starts. The gateway restarts once, and its services then get addresses under the application domain with sign-in required. This can take several minutes.",
+    "description": "Cutover panel while the cutover runs"
+  },
+  "services.cutover.activeTitle": {
+    "defaultMessage": "Moving services to the application domain",
+    "description": "Cutover panel title while the cutover runs"
+  },
+  "services.cutover.addresses": {
+    "defaultMessage": "Current addresses",
+    "description": "Cutover confirmation, heading of the current addresses"
+  },
+  "services.cutover.addressesPartial": {
+    "defaultMessage": "Showing {shown} of {count}. The service table lists every current address.",
+    "description": "Cutover confirmation, only one page of addresses is listed"
+  },
+  "services.cutover.affected": {
+    "defaultMessage": "{count, plural, one {# discovered service uses a current gateway address.} other {# discovered services use current gateway addresses.}}",
+    "description": "Cutover panel, number of services the cutover affects"
+  },
+  "services.cutover.blocked": {
+    "defaultMessage": "Cutover blocked. Nothing changed, and the current gateway addresses keep working.",
+    "description": "Cutover result, blocked before any change"
+  },
+  "services.cutover.body": {
+    "defaultMessage": "It serves its services through the gateway addresses it used before service exposure. A cutover permanently turns off those addresses and moves the services to addresses under the application domain with sign-in required.",
+    "description": "Cutover panel, what legacy routing means and what the cutover does"
+  },
+  "services.cutover.cancel": {
+    "defaultMessage": "Cancel",
+    "description": "Cancel the cutover"
+  },
+  "services.cutover.completed": {
+    "defaultMessage": "Cutover completed. Services use addresses under the application domain with sign-in required.",
+    "description": "Cutover result, completed"
+  },
+  "services.cutover.confirm": {
+    "defaultMessage": "Cut over",
+    "description": "Confirm the cutover"
+  },
+  "services.cutover.currentAddress": {
+    "defaultMessage": "{name}: {address}",
+    "description": "Service name and current address in the cutover confirmation"
+  },
+  "services.cutover.dialogTitle": {
+    "defaultMessage": "Cut over gateway {gateway}?",
+    "description": "Cutover confirmation title naming the gateway"
+  },
+  "services.cutover.effect": {
+    "defaultMessage": "Each service gets a new address under the application domain with sign-in required. The gateway restarts once.",
+    "description": "Cutover confirmation, new addresses and gateway restart"
+  },
+  "services.cutover.error": {
+    "defaultMessage": "Could not request the cutover. Try again.",
+    "description": "Cutover request failure"
+  },
+  "services.cutover.loss": {
+    "defaultMessage": "{count, plural, one {# service is affected.} other {# services are affected.}} The current gateway addresses of this gateway stop working permanently, including in-cluster addresses under openshell.localhost.",
+    "description": "Cutover confirmation, permanent loss of the current addresses"
+  },
+  "services.cutover.permanent": {
+    "defaultMessage": "You can’t undo this change.",
+    "description": "Cutover confirmation, the change cannot be undone"
+  },
+  "services.cutover.reason.configuration": {
+    "defaultMessage": "HyperShell couldn’t prove that the cutover changes only the routing of this gateway (reason: {code}).",
+    "description": "Cutover reason, the change cannot be proven to touch routing only"
+  },
+  "services.cutover.reason.disabled": {
+    "defaultMessage": "Service exposure is turned off for this gateway.",
+    "description": "Cutover reason, exposure turned off"
+  },
+  "services.cutover.reason.image": {
+    "defaultMessage": "HyperShell couldn’t verify that the gateway keeps the same images during the cutover.",
+    "description": "Cutover reason, gateway images cannot be proven equal"
+  },
+  "services.cutover.reason.inProgress": {
+    "defaultMessage": "A cutover is already in progress for this gateway.",
+    "description": "Cutover reason, a cutover is already running"
+  },
+  "services.cutover.reason.ingress": {
+    "defaultMessage": "Application ingress on this cluster is not ready for the cutover (reason: {code}).",
+    "description": "Cutover reason, application ingress on the cluster not ready"
+  },
+  "services.cutover.reason.inventory": {
+    "defaultMessage": "The service inventory of this gateway is out of date, or the cluster controller is not reporting.",
+    "description": "Cutover reason, service inventory out of date"
+  },
+  "services.cutover.reason.notLegacy": {
+    "defaultMessage": "This gateway no longer serves services through its previous gateway addresses.",
+    "description": "Cutover reason, gateway no longer has legacy routing"
+  },
+  "services.cutover.reason.rejected": {
+    "defaultMessage": "The cutover request was rejected.",
+    "description": "Cutover reason, the API rejected the request"
+  },
+  "services.cutover.reason.stale": {
+    "defaultMessage": "The services or the gateway configuration changed after you opened this review.",
+    "description": "Cutover reason, services or configuration changed during review"
+  },
+  "services.cutover.reason.unknown": {
+    "defaultMessage": "A cutover precondition is not met.",
+    "description": "Cutover reason, no reason reported"
+  },
+  "services.cutover.recovery.disabled": {
+    "defaultMessage": "Enable service exposure. Services then use addresses under the application domain.",
+    "description": "Cutover recovery, exposure turned off"
+  },
+  "services.cutover.recovery.ingress": {
+    "defaultMessage": "Ask a platform administrator to finish setting up application ingress on this cluster, then review the cutover again.",
+    "description": "Cutover recovery, application ingress on the cluster"
+  },
+  "services.cutover.recovery.inventory": {
+    "defaultMessage": "Wait until the gateway reports its services, then refresh this tab.",
+    "description": "Cutover recovery, wait for a fresh inventory"
+  },
+  "services.cutover.recovery.newGateway": {
+    "defaultMessage": "Your current addresses keep working. To use addresses under the application domain, create a new compatible gateway with service exposure enabled.",
+    "description": "Cutover recovery when the gateway cannot be cut over safely"
+  },
+  "services.cutover.recovery.other": {
+    "defaultMessage": "Resolve the reported reason, then review the cutover again.",
+    "description": "Cutover recovery, unrecognized reason"
+  },
+  "services.cutover.recovery.refresh": {
+    "defaultMessage": "Refresh this tab to see the current state.",
+    "description": "Cutover recovery, refresh to see the current state"
+  },
+  "services.cutover.recovery.reviewAgain": {
+    "defaultMessage": "Close this dialog and review the cutover again.",
+    "description": "Cutover recovery, review again"
+  },
+  "services.cutover.recovery.settle": {
+    "defaultMessage": "Your current addresses keep working. Wait for pending gateway changes to finish, then review the cutover again.",
+    "description": "Cutover recovery when the deployed gateway configuration cannot be proven"
+  },
+  "services.cutover.recovery.wait": {
+    "defaultMessage": "Wait for it to finish. Progress shows on this tab.",
+    "description": "Cutover recovery, wait for the running cutover"
+  },
+  "services.cutover.requested": {
+    "defaultMessage": "Cutover requested. Waiting for the cluster controller to check the cutover.",
+    "description": "Cutover progress, intent recorded"
+  },
+  "services.cutover.restartBody": {
+    "defaultMessage": "{count, plural, one {Its supervisor started without the service listener. Its services stay unreachable until it is restarted after the cutover completes.} other {Their supervisors started without the service listener. Their services stay unreachable until each one is restarted after the cutover completes.}}",
+    "description": "Cutover confirmation, services of sandboxes without the service listener"
+  },
+  "services.cutover.restartMore": {
+    "defaultMessage": "{count, plural, one {# more} other {# more}}",
+    "description": "Cutover panel, the number of further sandboxes that need a restart and are not named"
+  },
+  "services.cutover.restartSummary": {
+    "defaultMessage": "{count, plural, one {# sandbox needs a restart after the cutover before its services can be reached: {names}.} other {# sandboxes need a restart after the cutover before their services can be reached: {names}.}}",
+    "description": "Cutover panel, sandboxes that need a restart after the cutover"
+  },
+  "services.cutover.restartTitle": {
+    "defaultMessage": "{count, plural, one {# sandbox needs a restart after the cutover} other {# sandboxes need a restart after the cutover}}",
+    "description": "Cutover confirmation, sandboxes that need a restart after the cutover"
+  },
+  "services.cutover.review": {
+    "defaultMessage": "Review cutover",
+    "description": "Open the cutover confirmation"
+  },
+  "services.cutover.switching": {
+    "defaultMessage": "Cutover in progress. The gateway is moving its services to the application domain.",
+    "description": "Cutover progress, routing being switched"
+  },
+  "services.cutover.title": {
+    "defaultMessage": "This gateway still uses its current gateway addresses",
+    "description": "Cutover panel title for a gateway with legacy routing"
+  },
+  "services.cutover.unavailable": {
+    "defaultMessage": "Cutover is not available",
+    "description": "Cutover panel, cutover cannot be requested now"
+  },
+  "services.description": {
+    "defaultMessage": "Enabling service exposure restarts this gateway. Services exposed from new sandboxes require sign-in by default.",
+    "description": "Gateway restart warning"
+  },
+  "services.disable": {
+    "defaultMessage": "Disable service exposure",
+    "description": "Gateway exposure action"
+  },
+  "services.disableBody": {
+    "defaultMessage": "The gateway may restart, and every public and sign-in-protected service on it stops being reachable once the controller applies the change. OpenShell service declarations remain. Re-enabling exposure requires sign-in by default.",
+    "description": "Consequences of turning off exposure"
+  },
+  "services.disableCancel": {
+    "defaultMessage": "Cancel",
+    "description": "Cancel disabling gateway exposure"
+  },
+  "services.disableConfirm": {
+    "defaultMessage": "Disable exposure",
+    "description": "Confirm disabling gateway exposure"
+  },
+  "services.disableError": {
+    "defaultMessage": "Could not disable exposure. Try again.",
+    "description": "Exposure shutdown failure"
+  },
+  "services.disableLegacy": {
+    "defaultMessage": "The current gateway addresses of this gateway stop working permanently, including in-cluster addresses. If you enable service exposure again later, services use addresses under the application domain with sign-in required.",
+    "description": "Disabling exposure on a gateway with legacy routing"
+  },
+  "services.disableTitle": {
+    "defaultMessage": "Disable service exposure for this gateway?",
+    "description": "Gateway shutdown confirmation"
+  },
+  "services.disabling": {
+    "defaultMessage": "Disabling service exposure. Services stop being reachable once the gateway applies the change.",
+    "description": "Pending gateway exposure shutdown"
+  },
+  "services.enable": {
+    "defaultMessage": "Enable service exposure",
+    "description": "Gateway exposure action"
+  },
+  "services.enabling": {
+    "defaultMessage": "Enabling service exposure…",
+    "description": "Pending gateway exposure"
+  },
+  "services.failed": {
+    "defaultMessage": "Could not enable service exposure. Check gateway health and try again.",
+    "description": "Enable exposure failure"
+  },
+  "services.ineligible": {
+    "defaultMessage": "Service exposure needs a managed gateway.",
+    "description": "Gateway workspace mode does not support services"
+  },
+  "services.reason.disconnected": {
+    "defaultMessage": "The cluster controller is not reporting for this gateway.",
+    "description": "Exposure reason, cluster controller disconnected"
+  },
+  "services.reason.evaluation": {
+    "defaultMessage": "The cluster controller has not evaluated this gateway.",
+    "description": "Exposure reason, controller has not evaluated"
+  },
+  "services.reason.gateway": {
+    "defaultMessage": "The application gateway is not configured on this cluster.",
+    "description": "Exposure reason, application gateway missing"
+  },
+  "services.reason.ingress": {
+    "defaultMessage": "Application ingress is not configured on this cluster.",
+    "description": "Exposure reason, application ingress missing"
+  },
+  "services.reason.mode": {
+    "defaultMessage": "Service exposure needs a managed gateway.",
+    "description": "Exposure reason, gateway is not managed"
+  },
+  "services.reason.other": {
+    "defaultMessage": "Reason: {code}",
+    "description": "Exposure reason, unrecognized code"
+  },
+  "services.reason.routes": {
+    "defaultMessage": "Application routes are not ready yet.",
+    "description": "Exposure reason, routes not ready"
+  },
+  "services.reason.tls": {
+    "defaultMessage": "The ingress TLS enforcement that service exposure needs is not approved on this cluster.",
+    "description": "Exposure reason, TLS enforcement not approved"
+  },
+  "services.retry": {
+    "defaultMessage": "Retry",
+    "description": "Retry reading the service exposure state"
+  },
+  "services.unavailable": {
+    "defaultMessage": "Service exposure is unavailable.",
+    "description": "Service exposure not configured"
+  },
+  "services.unsupported": {
+    "defaultMessage": "This gateway cannot expose services. Create a new compatible gateway with service exposure enabled.",
+    "description": "Gateway cannot expose services"
+  },
+  "supervisors.cancel": {
+    "defaultMessage": "Cancel",
+    "description": "Cancel sandbox restart"
+  },
+  "supervisors.certificateOffline": {
+    "defaultMessage": "Some of these supervisors use a certificate that could not be verified. Services in those sandboxes stay offline until the sandbox restarts.",
+    "description": "Services are withheld while a supervisor certificate cannot be verified"
+  },
+  "supervisors.certificateWarning": {
+    "defaultMessage": "{count, plural, one {One sandbox needs a restart to keep its services available} other {# sandboxes need a restart to keep their services available}}",
+    "description": "Sandboxes whose supervisor serves an earlier service certificate"
+  },
+  "supervisors.certificateWhy": {
+    "defaultMessage": "These supervisors still use an earlier or unverified service certificate. Restart each sandbox with the same image to load the current certificate before the earlier one expires. HyperShell does not restart sandboxes automatically.",
+    "description": "Why an earlier or unverified service certificate needs a sandbox restart"
+  },
+  "supervisors.downtime": {
+    "defaultMessage": "Downtime",
+    "description": "Downtime heading"
+  },
+  "supervisors.estimate": {
+    "defaultMessage": "Allow several minutes for scheduling and image downloads. You may need to start your application again. If the restart fails, check the sandbox in OpenShell and start it if it is stopped.",
+    "description": "Restart timing depends on scheduling and application readiness"
+  },
+  "supervisors.failed": {
+    "defaultMessage": "Could not verify the restart of {sandbox}. Check its status in OpenShell. If it stopped, start it before trying again.",
+    "description": "Restart recovery"
+  },
+  "supervisors.imageMismatch": {
+    "defaultMessage": "HyperShell couldn’t verify that these supervisors use the image configured for this gateway. Restarting could change their version. Create a new gateway with service exposure enabled and run the affected workloads there.",
+    "description": "Image compatibility and recovery for affected sandboxes"
+  },
+  "supervisors.impact": {
+    "defaultMessage": "OpenShell will stop this sandbox and start it with a new supervisor. Running processes end, terminal sessions disconnect, and services in this sandbox go offline. Other sandboxes keep running.",
+    "description": "Effect of stop and start"
+  },
+  "supervisors.incompatible": {
+    "defaultMessage": "Service exposure requires a new gateway",
+    "description": "Service exposure requires a compatible supervisor"
+  },
+  "supervisors.offline": {
+    "defaultMessage": "Services offline",
+    "description": "Services of this sandbox are withheld until it restarts"
+  },
+  "supervisors.ready": {
+    "defaultMessage": "{sandbox} restarted. Its supervisor is ready for service exposure.",
+    "description": "Supervisor with application listener ready"
+  },
+  "supervisors.restart": {
+    "defaultMessage": "Restart sandbox",
+    "description": "Confirm disruptive restart"
+  },
+  "supervisors.review": {
+    "defaultMessage": "Review restart",
+    "description": "Open restart confirmation"
+  },
+  "supervisors.reviewLabel": {
+    "defaultMessage": "Review restart for {sandbox}",
+    "description": "Review downtime for one sandbox"
+  },
+  "supervisors.running": {
+    "defaultMessage": "Restarting {sandbox} and waiting for its supervisor…",
+    "description": "Sandbox restart in progress"
+  },
+  "supervisors.save": {
+    "defaultMessage": "Save your work first. Persistent workspace files are retained. Unsaved work, memory, and temporary files can be lost.",
+    "description": "What persists across a sandbox restart"
+  },
+  "supervisors.stale": {
+    "defaultMessage": "The restart could not be confirmed. Close this dialog and check the latest sandbox status.",
+    "description": "Restart unavailable"
+  },
+  "supervisors.starting": {
+    "defaultMessage": "Starting {sandbox} with a new supervisor…",
+    "description": "Starting one sandbox"
+  },
+  "supervisors.title": {
+    "defaultMessage": "Restart sandbox {sandbox}?",
+    "description": "Confirm one sandbox restart"
+  },
+  "supervisors.truncated": {
+    "defaultMessage": "Showing the first {shown} of {total} sandboxes that need a supervisor restart. Restart these to see the rest.",
+    "description": "Only the first sandboxes that need a restart are listed"
+  },
+  "supervisors.verifying": {
+    "defaultMessage": "Checking the service listener for {sandbox}…",
+    "description": "Checking the replacement supervisor"
+  },
+  "supervisors.warning": {
+    "defaultMessage": "{count, plural, one {One sandbox needs a restart to expose services} other {# sandboxes need a restart to expose services}}",
+    "description": "Preexisting sandbox supervisors"
+  },
+  "supervisors.why": {
+    "defaultMessage": "These supervisors started without the service listener. Restart each affected sandbox when you can interrupt its work.",
+    "description": "Reason legacy supervisors cannot expose services"
   }
 }

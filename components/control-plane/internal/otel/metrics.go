@@ -58,6 +58,7 @@ var (
 	managedClusterHealthCheck          metric.Int64Gauge
 	psaNamespaceDrift                  metric.Int64Gauge
 	forgeReadFailures                  metric.Int64Counter
+	serviceEvents                      metric.Int64Counter
 )
 
 // ciBrokerOnlyExchangeValues holds the last broker-only exchange result per
@@ -443,6 +444,11 @@ func registerMetrics() error {
 		return err
 	}
 
+	serviceEvents, err = meter.Int64Counter("sandbox.service.events", metric.WithDescription("Service exposure events by operation"))
+	if err != nil {
+		return err
+	}
+
 	// Forge read health (CTRL-CORE-06, "Forge read health"). Bounded: the one
 	// attribute reason has five values, and no token, URL, repository name, or
 	// Repository ID (OBS-CPL-06).
@@ -622,14 +628,22 @@ func RecordSandboxAttentionCounts(ctx context.Context, clusterID string, orphane
 	}
 }
 
+// GatewayNamespaceAttribute is the per-gateway attribute of gateway.sandbox.total
+// and gateway.sandbox.lifetime: the owning gateway namespace of the sandboxes.
+// It is deliberately not "namespace", which collides with the scrape-target
+// namespace label of a collector (OBS-CPL-13). No other control-plane metric
+// carries a per-gateway attribute.
+const GatewayNamespaceAttribute = "gateway_namespace"
+
 // RecordSandboxTotal exports the total provisioned Sandbox count for one
-// namespace. The gauge is cluster-local and includes inactive sandboxes.
-func RecordSandboxTotal(ctx context.Context, clusterID, namespace string, count int) {
+// owning gateway namespace (OBS-CPL-13). The gauge is cluster-local and
+// includes inactive sandboxes.
+func RecordSandboxTotal(ctx context.Context, clusterID, gatewayNamespace string, count int) {
 	if gatewaySandboxTotal == nil {
 		return
 	}
 	gatewaySandboxTotal.Record(ctx, int64(max(0, count)), metric.WithAttributes(
-		attribute.String("namespace", namespace),
+		attribute.String(GatewayNamespaceAttribute, gatewayNamespace),
 		attribute.String("hypershell.cluster_id", AttentionClusterID(clusterID)),
 	))
 }
@@ -731,13 +745,14 @@ func clusterMetricAttributes(clusterID string) metric.MeasurementOption {
 	return metric.WithAttributes(attribute.String("hypershell.cluster_id", AttentionClusterID(clusterID)))
 }
 
-// RecordSandboxLifetime exports one observed sandbox lifetime in seconds.
-func RecordSandboxLifetime(ctx context.Context, clusterID, namespace string, lifetime time.Duration) {
+// RecordSandboxLifetime exports one observed sandbox lifetime in seconds,
+// attributed to the owning gateway namespace of the sandbox (OBS-CPL-13).
+func RecordSandboxLifetime(ctx context.Context, clusterID, gatewayNamespace string, lifetime time.Duration) {
 	if gatewaySandboxLifetime == nil || lifetime < 0 {
 		return
 	}
 	gatewaySandboxLifetime.Record(ctx, lifetime.Seconds(), metric.WithAttributes(
-		attribute.String("namespace", namespace),
+		attribute.String(GatewayNamespaceAttribute, gatewayNamespace),
 		attribute.String("hypershell.cluster_id", AttentionClusterID(clusterID)),
 	))
 }

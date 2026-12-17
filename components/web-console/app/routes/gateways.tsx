@@ -6,6 +6,7 @@ import {
   serializeGatewayListState,
 } from "../features/gateways/gateway-list-state";
 import { createPageMeta } from "../lib/page-meta";
+import { urlStateNavigateOptions } from "../lib/url-state";
 
 export const meta = createPageMeta(
   "app.nav.gateways",
@@ -34,9 +35,12 @@ export default function GatewaysRoute() {
         });
       }}
       onCollectionStateChange={(state, reason) => {
-        setSearchParameters(serializeGatewayListState(state), {
-          replace: reason === "filter",
-        });
+        // A search or filter change replaces the history entry; a sort, page,
+        // or page-size change adds one (WEB-DATA-05). Foreign parameters stay.
+        setSearchParameters(
+          (previous) => serializeGatewayListState(state, previous),
+          urlStateNavigateOptions(reason),
+        );
       }}
     />
   );

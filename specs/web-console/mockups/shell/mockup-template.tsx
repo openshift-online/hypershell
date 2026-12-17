@@ -30,7 +30,12 @@ import {
   ToolbarItem,
   Title,
 } from "@patternfly/react-core";
-import { MoonIcon, SyncAltIcon, UserIcon } from "@patternfly/react-icons";
+import {
+  MoonIcon,
+  SyncAltIcon,
+  TerminalIcon,
+  UserIcon,
+} from "@patternfly/react-icons";
 import { useState } from "react";
 
 import logo from "../../../../images/brand/logo.png";
@@ -39,19 +44,15 @@ import styles from "./mockup-template.module.css";
 export type MockupNavigationSection =
   | "overview"
   | "gateways"
-  | "gateway-compare"
   | "dashboard"
+  | "documentation"
   | "platform-policies";
 
 const primaryNavigation = [
   { href: "/", label: "Overview", section: "overview" },
   { href: "/gateways", label: "Gateways", section: "gateways" },
-  {
-    href: "/gateways/compare",
-    label: "Gateway compare",
-    section: "gateway-compare",
-  },
   { href: "/dashboard", label: "Dashboard", section: "dashboard" },
+  { href: "/docs", label: "Documentation", section: "documentation" },
 ] as const;
 
 export type MockupTemplateProps = {
@@ -115,6 +116,13 @@ function MockupMasthead() {
               <Button
                 aria-label="Toggle dark mode"
                 icon={<MoonIcon />}
+                variant="plain"
+              />
+            </ToolbarItem>
+            <ToolbarItem>
+              <Button
+                aria-label="Open hsctl terminal"
+                icon={<TerminalIcon />}
                 variant="plain"
               />
             </ToolbarItem>
@@ -201,7 +209,7 @@ export function MockupTemplate({
   title,
 }: MockupTemplateProps) {
   const breadcrumb = breadcrumbs.length ? (
-    <Breadcrumb>
+    <Breadcrumb aria-label="Breadcrumb">
       {breadcrumbs.map((item, index) => (
         <BreadcrumbItem
           key={item}

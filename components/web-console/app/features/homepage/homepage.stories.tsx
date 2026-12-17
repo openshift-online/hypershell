@@ -65,14 +65,67 @@ const platformOverview: HomepagePlatformOverview = {
   },
 };
 
+const unavailableSummary: HomepageSummary = {
+  gatewayHealth: { available: false },
+};
+
+/** WEB-HOME-06.06: only degraded gateways need attention. */
+const degradedOnlySummary: HomepageSummary = {
+  quickCreate: summary.quickCreate,
+  gatewayHealth: {
+    attention: [
+      {
+        gatewayId: "research-gateway",
+        name: "research-gateway",
+        reason: "Connection health is degraded",
+        status: "Degraded",
+      },
+    ],
+    attentionCount: 1,
+    healthy: 4,
+    total: 5,
+  },
+};
+
+/** WEB-HOME-06.08: fewer healthy gateways and no attention entries. */
+const partiallyHealthySummary: HomepageSummary = {
+  quickCreate: summary.quickCreate,
+  gatewayHealth: {
+    attention: [],
+    attentionCount: 0,
+    healthy: 3,
+    total: 5,
+  },
+};
+
+/** WEB-HOME-07.03: no gateways and no active sandboxes. */
+const emptyPlatformOverview: HomepagePlatformOverview = {
+  clusters: platformOverview.clusters,
+  gatewayStatuses: { available: true, counts: {}, total: 0 },
+  sandboxStatuses: { available: true, counts: {}, total: 0 },
+};
+
 function HomepagePreview({
   announcement = homepageAnnouncement,
   isAdmin = true,
+  isLoading = false,
+  overviewValue = platformOverview,
+  summaryUnavailable = false,
+  summaryValue = summary,
 }: Readonly<{
   announcement?: HomepageAnnouncement | null;
   isAdmin?: boolean;
+  /** The summary and platform-overview queries have not settled yet. */
+  isLoading?: boolean;
+  /** The platform-overview response. */
+  overviewValue?: HomepagePlatformOverview;
+  /** The summary query failed, so Gateway health offers Retry. */
+  summaryUnavailable?: boolean;
+  /** The summary response. */
+  summaryValue?: HomepageSummary;
 }>) {
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
+  const loadedSummary = summaryUnavailable ? unavailableSummary : summaryValue;
   return (
     <MemoryRouter>
       <HomepagePageSurface
@@ -80,8 +133,8 @@ function HomepagePreview({
         isAdmin={isAdmin}
         onRetryPlatformOverview={() => undefined}
         onRetrySummary={() => undefined}
-        platformOverview={platformOverview}
-        platformOverviewIsLoading={false}
+        platformOverview={isLoading ? undefined : overviewValue}
+        platformOverviewIsLoading={isLoading}
         platformOverviewIsRetrying={false}
         quickCreate={() => {
           setQuickCreateOpen(false);
@@ -91,8 +144,8 @@ function HomepagePreview({
         quickCreateOpen={quickCreateOpen}
         sessionIsLoading={false}
         setQuickCreateOpen={setQuickCreateOpen}
-        summary={summary}
-        summaryIsLoading={false}
+        summary={isLoading ? undefined : loadedSummary}
+        summaryIsLoading={isLoading}
         summaryIsRetrying={false}
       />
     </MemoryRouter>
@@ -103,9 +156,7 @@ const meta = {
   title: "Production/Homepage",
   component: HomepagePreview,
   parameters: { layout: "fullscreen" },
-  render: ({ isAdmin, announcement }) => (
-    <HomepagePreview announcement={announcement} isAdmin={isAdmin} />
-  ),
+  render: (args) => <HomepagePreview {...args} />,
 } satisfies Meta<typeof HomepagePreview>;
 
 export default meta;
@@ -119,6 +170,41 @@ export const Announcement: Story = {
 
 export const NonAdministrator: Story = {
   args: { isAdmin: false },
+};
+
+/** Every data-backed card shows its stable loading state (WEB-HOME-10). */
+export const Loading: Story = {
+  args: { isAdmin: true, isLoading: true },
+};
+
+/**
+ * The summary query failed: Gateway health shows its warning alert with Retry
+ * while the other cards render (WEB-HOME-10).
+ */
+export const GatewayHealthUnavailable: Story = {
+  args: { isAdmin: true, summaryUnavailable: true },
+  name: "Gateway health unavailable",
+};
+
+/** Only degraded gateways need attention: the warning tone (WEB-HOME-06.06). */
+export const GatewayHealthWarning: Story = {
+  args: { isAdmin: true, summaryValue: degradedOnlySummary },
+  name: "Gateway health warning",
+};
+
+/**
+ * Fewer healthy gateways and no attention entries: the gray unknown tone with
+ * the healthy count (WEB-HOME-06.08).
+ */
+export const GatewayHealthUnknown: Story = {
+  args: { isAdmin: true, summaryValue: partiallyHealthySummary },
+  name: "Gateway health unknown",
+};
+
+/** Zero totals show the zero count in text and no chart (WEB-HOME-07.03). */
+export const EmptyPlatformOverview: Story = {
+  args: { isAdmin: true, overviewValue: emptyPlatformOverview },
+  name: "Empty platform overview",
 };
 
 export const PartialPlatformData: Story = {

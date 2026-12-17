@@ -21,6 +21,13 @@ import {
   futureDashboards,
 } from "../common/dashboard-controls";
 import {
+  DashboardLoadError,
+  DashboardLoading,
+  DashboardMetricUnavailable,
+  DashboardPartialLoadWarning,
+  type DashboardMockupState,
+} from "../common/dashboard-states";
+import {
   DashboardSparkline,
   DashboardWidget,
 } from "../common/dashboard-widget";
@@ -69,8 +76,10 @@ const charged = (
 
 export function MyCostDashboardPageSurface({
   isAdmin = false,
+  state = "default",
 }: {
   isAdmin?: boolean;
+  state?: DashboardMockupState;
 }) {
   return (
     <>
@@ -95,7 +104,11 @@ export function MyCostDashboardPageSurface({
         isFilled
         variant="secondary"
       >
-        <DashboardNavigation current="Cost" destinations={futureDashboards} />
+        <DashboardNavigation
+          current="Cost"
+          destinations={futureDashboards}
+          updatedLabel="Updated 2 minutes ago"
+        />
         <DashboardPurpose>
           What do the gateways I am the billing owner of cost to run, and what
           do the gateways shared with me cost? Each gateway is charged in full
@@ -111,88 +124,114 @@ export function MyCostDashboardPageSurface({
             About these estimates
           </Button>
         </Alert>
-        <div
-          style={{
-            display: "grid",
-            gap: 8,
-            gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-            marginTop: 8,
-          }}
-        >
-          <DashboardWidget
-            title="Cost charged to me"
-            style={{ gridColumn: "1 / span 2" }}
+        {state === "partial" ? <DashboardPartialLoadWarning /> : null}
+        {state === "loading" ? (
+          <DashboardLoading label="Loading my cost dashboard metrics" />
+        ) : state === "loadError" ? (
+          <DashboardLoadError
+            body="Your cost estimates couldn't be loaded. Try again."
+            title="My cost dashboard metrics are unavailable"
+          />
+        ) : (
+          <div
+            style={{
+              display: "grid",
+              gap: 8,
+              gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+              marginTop: 8,
+            }}
           >
-            <Title headingLevel="h3" size="lg">
-              $740.40 / month
-            </Title>
-            <Content component="small">
-              2 gateways where you are the billing owner
-            </Content>
-          </DashboardWidget>
-          <DashboardWidget
-            title="Shared with me"
-            style={{ gridColumn: "3 / span 2" }}
-          >
-            <Title headingLevel="h3" size="lg">
-              $287.50 / month
-            </Title>
-            <Content component="small">
-              1 gateway charged to another billing owner
-            </Content>
-          </DashboardWidget>
-          <DashboardWidget
-            title="Daily cost charged to me"
-            style={{ gridColumn: "1 / -1" }}
-          >
-            <DashboardSparkline
-              caption="Daily cost, selected period"
-              data={[23, 24, 24, 25, 24, 25, 25]}
-            />
-          </DashboardWidget>
-          <DashboardWidget
-            title="Cost by gateway"
-            style={{ gridColumn: "1 / -1" }}
-          >
-            <Table
-              columns={[
-                "Gateway",
-                "My role",
-                "Billing owner",
-                "Cluster",
-                "Monthly estimate",
-              ]}
-              rows={[
-                ["payments-agents", "Owner", charged, "Cluster alpha", "$612"],
-                [
-                  <>
-                    docs-bot{" "}
-                    <Label color="orange" isCompact>
-                      Unused
-                    </Label>
-                  </>,
-                  "Owner",
-                  charged,
-                  "Cluster beta",
-                  "$128.40",
-                ],
-                ["team-research", "Viewer", "dana", "Cluster alpha", "$287.50"],
-              ]}
-            />
-          </DashboardWidget>
-          <DashboardWidget
-            title="Cost by workspace"
-            style={{ gridColumn: "1 / -1" }}
-          >
-            <Table
-              columns={["Workspace", "Gateway", "Monthly estimate"]}
-              rows={[
-                ["checkout", "payments-agents", "$438.20"],
-                ["refunds", "payments-agents", "$121.60"],
-              ]}
-            />
-          </DashboardWidget>
-        </div>
+            <DashboardWidget
+              title="Cost charged to me"
+              style={{ gridColumn: "1 / span 2" }}
+            >
+              <Title headingLevel="h3" size="lg">
+                $740.40 / month
+              </Title>
+              <Content component="small">
+                2 gateways where you are the billing owner
+              </Content>
+            </DashboardWidget>
+            <DashboardWidget
+              title="Shared with me"
+              style={{ gridColumn: "3 / span 2" }}
+            >
+              <Title headingLevel="h3" size="lg">
+                $287.50 / month
+              </Title>
+              <Content component="small">
+                1 gateway charged to another billing owner
+              </Content>
+            </DashboardWidget>
+            <DashboardWidget
+              title="Daily cost charged to me"
+              style={{ gridColumn: "1 / -1" }}
+            >
+              {state === "partial" ? (
+                <DashboardMetricUnavailable reason="load-failed" />
+              ) : (
+                <DashboardSparkline
+                  caption="Daily cost, selected period"
+                  data={[23, 24, 24, 25, 24, 25, 25]}
+                />
+              )}
+            </DashboardWidget>
+            <DashboardWidget
+              title="Cost by gateway"
+              style={{ gridColumn: "1 / -1" }}
+            >
+              <Table
+                columns={[
+                  "Gateway",
+                  "My role",
+                  "Billing owner",
+                  "Cluster",
+                  "Monthly estimate",
+                ]}
+                rows={[
+                  [
+                    "payments-agents",
+                    "Owner",
+                    charged,
+                    "Cluster alpha",
+                    "$612",
+                  ],
+                  [
+                    <>
+                      docs-bot{" "}
+                      <Label color="orange" isCompact>
+                        Unused
+                      </Label>
+                    </>,
+                    "Owner",
+                    charged,
+                    "Cluster beta",
+                    "$128.40",
+                  ],
+                  [
+                    "team-research",
+                    "Viewer",
+                    "dana",
+                    "Cluster alpha",
+                    "$287.50",
+                  ],
+                ]}
+              />
+            </DashboardWidget>
+            <DashboardWidget
+              title="Cost by workspace"
+              style={{ gridColumn: "1 / -1" }}
+            >
+              <Table
+                columns={["Workspace", "Gateway", "Monthly estimate"]}
+                rows={[
+                  ["checkout", "payments-agents", "$438.20"],
+                  ["refunds", "payments-agents", "$121.60"],
+                ]}
+              />
+            </DashboardWidget>
+          </div>
+        )}
         <CostAboutEstimates />
       </PageSection>
     </>

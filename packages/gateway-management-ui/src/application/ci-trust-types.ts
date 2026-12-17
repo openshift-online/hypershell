@@ -54,6 +54,10 @@ export interface CiTrustRecord {
   /** `verified`, `repository_not_verified`, `repository_not_registered`, or a value the console does not know (PLAT-DATA-42). */
   repositoryRegistration?: string;
   role: string;
+  /** `source_commit_sha`: the commit of the last import write (PLAT-DATA-11). */
+  sourceCommitSha?: string;
+  /** `source_path`: the declaring file at that commit (PLAT-DATA-11). */
+  sourcePath?: string;
   status: CiTrustStatusFields;
   /** The keys that `subject` sets, in API order. */
   subject: readonly CiSubjectEntry[];

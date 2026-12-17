@@ -368,11 +368,7 @@ describe("usage metrics routes", () => {
     ).toHaveLength(7);
     expect(prometheusQueries.length).toBeGreaterThan(0);
     for (const query of prometheusQueries) {
-      if (query.includes("hypershell_gateways_active_sandboxes_total")) {
-        expect(query).toContain('{gateway_namespace=""}');
-      } else {
-        expect(query).toContain('{namespace=""}');
-      }
+      expect(query).toContain('gateway_namespace=""');
     }
   });
 

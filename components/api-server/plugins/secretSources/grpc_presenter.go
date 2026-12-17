@@ -28,5 +28,6 @@ func secretSourceToProto(s *SecretSource) *pb.SecretSource {
 		KeyMappings:     s.KeyMappings,
 		RepositoryId:    s.RepositoryId,
 		SourceCommitSha: s.SourceCommitSha,
+		SourcePath:      s.SourcePath,
 	}
 }

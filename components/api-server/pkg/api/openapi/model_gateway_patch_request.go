@@ -17,9 +17,11 @@ import (
 // checks if the GatewayPatchRequest type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &GatewayPatchRequest{}
 
-// GatewayPatchRequest The only user-writable gateway field on update is name (rename). Every other gateway field is platform-managed and control-plane-only; it is not part of the update contract and is rejected if a user or import caller changes it (data-model.spec.md \"Requirement: Gateway Field Ownership and Write Policy\", PLAT-DATA-23). A platform:admin caller may also set target_bundle (PLAT-DATA-33, SEC-RBAC-36); an empty string clears it.
+// GatewayPatchRequest Gateway owners and administrators may rename their gateway and change service_discovery_enabled (SEC-RBAC-40). A platform:admin caller may set target_bundle (PLAT-DATA-33, SEC-RBAC-36); an empty string clears it.
 type GatewayPatchRequest struct {
 	Name *string `json:"name,omitempty"`
+	// Turn sandbox service exposure on or off for a managed gateway. Only owners and administrators of the gateway may change it (SEC-RBAC-40). It advances service_exposure_generation, not generation. It cannot be set back to absent.
+	ServiceDiscoveryEnabled *bool `json:"service_discovery_enabled,omitempty"`
 	// Release bundle to run, \"<bundle>[#<token>]\". platform:admin only. The token is ignored for matching and only forces a reapply; \"current\" means the bundle the gateway's controller runs.
 	TargetBundle *string `json:"target_bundle,omitempty"`
 }
@@ -73,6 +75,38 @@ func (o *GatewayPatchRequest) SetName(v string) {
 	o.Name = &v
 }
 
+// GetServiceDiscoveryEnabled returns the ServiceDiscoveryEnabled field value if set, zero value otherwise.
+func (o *GatewayPatchRequest) GetServiceDiscoveryEnabled() bool {
+	if o == nil || IsNil(o.ServiceDiscoveryEnabled) {
+		var ret bool
+		return ret
+	}
+	return *o.ServiceDiscoveryEnabled
+}
+
+// GetServiceDiscoveryEnabledOk returns a tuple with the ServiceDiscoveryEnabled field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *GatewayPatchRequest) GetServiceDiscoveryEnabledOk() (*bool, bool) {
+	if o == nil || IsNil(o.ServiceDiscoveryEnabled) {
+		return nil, false
+	}
+	return o.ServiceDiscoveryEnabled, true
+}
+
+// HasServiceDiscoveryEnabled returns a boolean if a field has been set.
+func (o *GatewayPatchRequest) HasServiceDiscoveryEnabled() bool {
+	if o != nil && !IsNil(o.ServiceDiscoveryEnabled) {
+		return true
+	}
+
+	return false
+}
+
+// SetServiceDiscoveryEnabled gets a reference to the given bool and assigns it to the ServiceDiscoveryEnabled field.
+func (o *GatewayPatchRequest) SetServiceDiscoveryEnabled(v bool) {
+	o.ServiceDiscoveryEnabled = &v
+}
+
 // GetTargetBundle returns the TargetBundle field value if set, zero value otherwise.
 func (o *GatewayPatchRequest) GetTargetBundle() string {
 	if o == nil || IsNil(o.TargetBundle) {
@@ -117,6 +151,9 @@ func (o GatewayPatchRequest) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	if !IsNil(o.Name) {
 		toSerialize["name"] = o.Name
+	}
+	if !IsNil(o.ServiceDiscoveryEnabled) {
+		toSerialize["service_discovery_enabled"] = o.ServiceDiscoveryEnabled
 	}
 	if !IsNil(o.TargetBundle) {
 		toSerialize["target_bundle"] = o.TargetBundle
