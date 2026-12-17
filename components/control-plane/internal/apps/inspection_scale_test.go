@@ -37,6 +37,22 @@ func scalingFixture(t *testing.T, mode string) (*activeConfirmer, route, time.Ti
 			{TargetRef: &core.ObjectReference{Kind: "Pod", Namespace: ns, Name: p.Name, UID: p.UID}, Addresses: []string{p.Status.PodIP}, Conditions: discovery.EndpointConditions{Ready: &no, Serving: &no, Terminating: &no}},
 		}}
 	switch mode {
+	case "existing unready", "existing unknown", "missing condition":
+		pods := i.kube.CoreV1().Pods(ns)
+		old, err := pods.Get(ctx, "two", meta.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		old.Status.Conditions[0].Status = core.ConditionFalse
+		if mode == "existing unknown" {
+			old.Status.Conditions[0].Status = core.ConditionUnknown
+		}
+		if mode == "missing condition" {
+			old.Status.Conditions = nil
+		}
+		if _, err := pods.UpdateStatus(ctx, old, meta.UpdateOptions{}); err != nil {
+			t.Fatal(err)
+		}
 	case "restarted":
 		p.Status.ContainerStatuses[0].RestartCount = 1
 	case "terminating":
@@ -101,6 +117,7 @@ func TestStartingReplicaCannotRenewProof(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			p.Status.Conditions = []core.PodCondition{{Type: core.PodReady, Status: core.ConditionTrue}}
 			p.Status.ContainerStatuses = []core.ContainerStatus{{Name: "istio-proxy", Ready: true, ContainerID: "third", State: core.ContainerState{Running: &core.ContainerStateRunning{}}}}
 			if _, err := pods.UpdateStatus(t.Context(), p, meta.UpdateOptions{}); err != nil {
 				t.Fatal(err)
@@ -115,7 +132,7 @@ func TestStartingReplicaCannotRenewProof(t *testing.T) {
 
 // Verifies: OSG-SVCX-28.06
 func TestStartingReplicaRejectsUncertainPublication(t *testing.T) {
-	for _, mode := range []string{"restarted", "terminating", "old", "readiness loss", "ready endpoint", "serving address", "unknown", "publish", "missing service", "no serving backend", "unreachable", "negative", "cold", "expired"} {
+	for _, mode := range []string{"existing unready", "existing unknown", "missing condition", "restarted", "terminating", "old", "readiness loss", "ready endpoint", "serving address", "unknown", "publish", "missing service", "no serving backend", "unreachable", "negative", "cold", "expired"} {
 		t.Run(mode, func(t *testing.T) {
 			i, r, _ := scalingFixture(t, mode)
 			state, err := i.Confirm(t.Context(), testConfig())

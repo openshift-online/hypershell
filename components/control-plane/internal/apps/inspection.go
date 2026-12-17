@@ -65,6 +65,16 @@ func replica(p *core.Pod) string {
 	if p.DeletionTimestamp != nil || p.UID == "" {
 		return ""
 	}
+	ready := false
+	for _, condition := range p.Status.Conditions {
+		if condition.Type == core.PodReady {
+			ready = condition.Status == core.ConditionTrue
+			break
+		}
+	}
+	if !ready {
+		return ""
+	}
 	for _, s := range p.Status.ContainerStatuses {
 		if s.Name == "istio-proxy" && s.Ready && s.State.Running != nil && s.ContainerID != "" {
 			return string(p.UID) + "/" + s.ContainerID
