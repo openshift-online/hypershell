@@ -362,3 +362,56 @@ func TestFailedHeartbeatSendEndsTheStream(t *testing.T) {
 		t.Fatal("the loop must end on the failed heartbeat send, not on the test deadline")
 	}
 }
+
+// blockingStream blocks the first event send until release is closed, like a
+// stream loop stuck on a slow client.
+type blockingStream struct {
+	fakeStream
+	release chan struct{}
+	once    sync.Once
+}
+
+func (b *blockingStream) Send(m *frame) error {
+	if !m.heartbeat {
+		b.once.Do(func() { <-b.release })
+	}
+	return b.fakeStream.Send(m)
+}
+
+// While the stream loop is blocked, the heartbeat timer fires but no heartbeat
+// goes out, because heartbeats are sent from that same loop; the client sees
+// silence. After the blocked send completes, the timer restarts.
+// Verifies: CTRL-WHB-04.02
+func TestBlockedLoopSendsNoHeartbeats(t *testing.T) {
+	t.Cleanup(SetIntervalForTest(20 * time.Millisecond))
+	stream := &blockingStream{fakeStream: fakeStream{ctx: optedIn()}, release: make(chan struct{})}
+	hb := Wrap[frame](stream, newHeartbeatFrame)
+	defer hb.Stop()
+	ctx, cancel := context.WithCancel(context.Background())
+	events := make(chan string, 1)
+	done := make(chan error, 1)
+	go func() { done <- runLoop(ctx, hb, events) }()
+
+	events <- "e1"
+	// Ten heartbeat intervals pass while the loop is blocked on e1.
+	time.Sleep(200 * time.Millisecond)
+	if got := stream.sent(); len(got) != 0 {
+		t.Fatalf("frames sent while the loop was blocked = %v, want none", got)
+	}
+	close(stream.release)
+	deadline := time.Now().Add(5 * time.Second)
+	for len(stream.sent()) < 2 {
+		if time.Now().After(deadline) {
+			t.Fatal("no heartbeat after the loop was released")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	got := stream.sent()
+	if got[0].id != "e1" || got[0].heartbeat || !got[1].heartbeat {
+		t.Fatalf("frames = %v, want e1 first and then heartbeats", got)
+	}
+}

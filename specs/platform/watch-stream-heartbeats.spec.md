@@ -88,7 +88,7 @@ does without this feature.
 
 The opt-in is part of the permanent watch contract, not a rollout workaround.
 The `Watch*` RPCs serve callers that upgrade on their own schedule: spoke
-control planes on remote clusters, `hsctl`, and other gRPC clients. A client
+control planes on remote clusters and any future gRPC client. A client
 built before `EVENT_TYPE_HEARTBEAT` existed cannot interpret a heartbeat frame,
 so the API server sends heartbeats only to a client that states it understands
 them.
@@ -301,6 +301,18 @@ reconnected.
 - WHEN it receives a heartbeat frame
 - THEN its desired-state map, deleted set, and change sequence SHALL stay unchanged
 
+#### Scenario: CTRL-WHB-07.05 -- Opted-in stream to an API server that sends no heartbeats
+
+Source: spec-review resolved gap on issue #1540, from CTRL-CORE-07,
+CTRL-CORE-07.02, and CTRL-WHB-02.
+
+- GIVEN `HYPERSHELL_WATCH_IDLE_TIMEOUT` is `10m` on the control plane
+- AND the control plane opens its watch streams with `x-hypershell-watch-heartbeat: 1`
+- AND the API server sends no heartbeat frames, because it was built before this specification or runs with `HYPERSHELL_WATCH_HEARTBEAT_INTERVAL=0`
+- WHEN a stream delivers no frame for 10 minutes
+- THEN the idle watchdog SHALL cancel the stream attempt, reconnect with backoff, and re-run its seed or resync (CTRL-CORE-07.02)
+- AND the control plane SHALL behave exactly as it did before this specification
+
 ### Requirement: CTRL-WHB-08 -- Unknown Event Types Are Skipped
 
 A control-plane watch consumer SHALL handle `EVENT_TYPE_CREATED`,
@@ -339,7 +351,7 @@ A consumer SHALL NOT map an unknown `type` to a create, update, or delete.
 |----------|-----------|
 | A new `EventType` value instead of a new message or a `oneof` | Every typed watch response already carries the shared `EventType`. One enum value adds heartbeats to all of them with no change to the 16 response messages and no new generated types per Kind. |
 | Opt-in request metadata instead of a request field | One metadata entry works the same on all 16 RPCs, needs no change to each request message, and is ignored by an API server that does not know it. |
-| Opt-in is permanent | Watch clients (remote spokes, `hsctl`, other gRPC callers) upgrade on their own schedule. An older client decodes `EVENT_TYPE_HEARTBEAT` as an unknown value and, before CTRL-WHB-08, treated it as a create with an empty resource. Sending heartbeats only to clients that ask for them keeps the wire contract safe for every client version. |
+| Opt-in is permanent | Watch clients (remote spokes and future gRPC callers) upgrade on their own schedule. An older client decodes `EVENT_TYPE_HEARTBEAT` as an unknown value and, before CTRL-WHB-08, treated it as a create with an empty resource. Sending heartbeats only to clients that ask for them keeps the wire contract safe for every client version. |
 | Server heartbeat plus client idle watchdog, not removal of the watchdog | HTTP/2 keepalive probes only the shared connection. The watchdog detects one stream that stays open but stops delivering. Heartbeats let the watchdog tell a quiet stream from a stalled one, so both stay. |
 | Heartbeat sent from the stream loop | A heartbeat from a separate goroutine would prove only that a timer runs. Sending it from the loop that also sends events shows that the loop and its send path still run. |
 | Heartbeats do not prove that the event broker still publishes | A broker that stops publishing to a subscription that is still open is not visible to the stream loop. Seed on reconnect and the periodic resyncs (CTRL-CORE-08, CTRL-CORE-20, CTRL-CORE-21) remain the recovery path for missed events. |

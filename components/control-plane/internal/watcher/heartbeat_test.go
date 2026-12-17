@@ -512,3 +512,62 @@ func TestResourceEventType(t *testing.T) {
 		})
 	}
 }
+
+// silentRoleBindingServer ignores the heartbeat opt-in, like an API server built
+// before heartbeats existed or one with HYPERSHELL_WATCH_HEARTBEAT_INTERVAL=0:
+// it sends the subscription header and then no frame at all. It counts stream
+// opens and seed LISTs.
+type silentRoleBindingServer struct {
+	pb.UnimplementedRoleBindingServiceServer
+	opens  atomic.Int32
+	lists  atomic.Int32
+	optIns atomic.Int32
+}
+
+func (s *silentRoleBindingServer) ListRoleBindings(context.Context, *pb.ListRoleBindingsRequest) (*pb.ListRoleBindingsResponse, error) {
+	s.lists.Add(1)
+	return &pb.ListRoleBindingsResponse{}, nil
+}
+
+func (s *silentRoleBindingServer) WatchRoleBindings(_ *pb.WatchRoleBindingsRequest, stream pb.RoleBindingService_WatchRoleBindingsServer) error {
+	s.opens.Add(1)
+	if md, _ := metadata.FromIncomingContext(stream.Context()); slices.Equal(md.Get(watchheartbeat.MetadataKey), []string{watchheartbeat.MetadataValue}) {
+		s.optIns.Add(1)
+	}
+	if err := stream.SendHeader(metadata.MD{}); err != nil {
+		return err
+	}
+	<-stream.Context().Done()
+	return nil
+}
+
+// An opted-in stream to an API server that sends no heartbeats is torn down by
+// the idle watchdog, reconnected, and seeded again, as before heartbeats.
+// Verifies: CTRL-WHB-07.02, CTRL-WHB-07.05
+func TestWatchRoleBindingsSilentStreamStillReconnects(t *testing.T) {
+	logs := captureLogs(t)
+	srv := &silentRoleBindingServer{}
+	conn := newWatchTestConn(t, func(s *grpc.Server) { pb.RegisterRoleBindingServiceServer(s, srv) })
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- WatchRoleBindings(ctx, conn, noopHandler[*pb.RoleBinding]{}, "cluster-x", 100*time.Millisecond, 0)
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for srv.opens.Load() < 2 || srv.lists.Load() < 2 {
+		if time.Now().After(deadline) {
+			t.Fatalf("opens = %d, seed lists = %d; want the silent stream reconnected and seeded again", srv.opens.Load(), srv.lists.Load())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	<-done //nolint:errcheck // The watch ends because the test cancelled it.
+
+	if srv.optIns.Load() != srv.opens.Load() {
+		t.Fatalf("%d of %d streams carried the opt-in, want all", srv.optIns.Load(), srv.opens.Load())
+	}
+	if got := matchingLines(logs.lines(), "level=WARN", "Watch stream idle", "kind=RoleBinding"); len(got) == 0 {
+		t.Fatal("no WARN record for the idle stream")
+	}
+}
