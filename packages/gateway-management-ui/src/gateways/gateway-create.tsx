@@ -879,7 +879,25 @@ export function GatewayCreatePage({ onCreated }: GatewayCreatePageProps = {}) {
 
   const submit = handleSubmit(
     (values) => {
-      submitValid(values);
+      if (values.kind) {
+        createGateway.mutate({
+          name: values.name.trim(),
+          placement: { selector: [kindPlacementSelector] },
+        });
+        return;
+      }
+      if (values.network === null || values.provider === null) return;
+      const selector = [
+        `network/${values.network}`,
+        `provider/${values.provider}`,
+      ];
+      const placement = values.kata
+        ? { selector: [...selector, kataRuntimeSelector] }
+        : { excludedSelector: [kataRuntimeSelector], selector };
+      createGateway.mutate({
+        name: values.name.trim(),
+        placement,
+      });
     },
     (fieldErrors) => {
       // WEB-PLC-06: the previous API failure no longer describes the form;
@@ -890,27 +908,6 @@ export function GatewayCreatePage({ onCreated }: GatewayCreatePageProps = {}) {
         .some((field) => focusProvisionField(field));
     },
   );
-  function submitValid(values: GatewayFormValues) {
-    if (values.kind) {
-      createGateway.mutate({
-        name: values.name.trim(),
-        placement: { selector: [kindPlacementSelector] },
-      });
-      return;
-    }
-    if (values.network === null || values.provider === null) return;
-    const selector = [
-      `network/${values.network}`,
-      `provider/${values.provider}`,
-    ];
-    const placement = values.kata
-      ? { selector: [...selector, kataRuntimeSelector] }
-      : { excludedSelector: [kataRuntimeSelector], selector };
-    createGateway.mutate({
-      name: values.name.trim(),
-      placement,
-    });
-  }
   useEffect(() => {
     if (!kataAvailable && kata) {
       setValue("kata", false, { shouldValidate: true });

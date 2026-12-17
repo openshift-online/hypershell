@@ -160,7 +160,9 @@ export const Default: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
-    await expect(await canvas.findByRole("radio", { name: "No" })).toBeVisible();
+    await expect(
+      await canvas.findByRole("radio", { name: "No" }),
+    ).toBeVisible();
     await expect(canvas.queryByRole("radio", { name: "Use Kind" })).toBeNull();
     await expect(
       canvas.getByRole("radio", { name: "Yes (requires Red Hat VPN)" }),
