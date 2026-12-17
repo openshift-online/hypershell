@@ -21,7 +21,7 @@ func inspectionFixture(t *testing.T) (*activeConfirmer, route, func(string, erro
 	good.Routes = map[string]bool{r.Host: true}
 	k := fake.NewSimpleClientset()
 	for _, name := range []string{"one", "two"} {
-		p := &core.Pod{ObjectMeta: meta.ObjectMeta{Name: name, Namespace: cfg.GatewayNamespace, UID: types.UID(name), Labels: map[string]string{labelGatewayName: cfg.GatewayName}}, Status: core.PodStatus{ContainerStatuses: []core.ContainerStatus{{Name: "istio-proxy", Ready: true, ContainerID: name, State: core.ContainerState{Running: &core.ContainerStateRunning{}}}}}}
+		p := &core.Pod{ObjectMeta: meta.ObjectMeta{Name: name, Namespace: cfg.GatewayNamespace, UID: types.UID(name), Labels: map[string]string{labelGatewayName: cfg.GatewayName}}, Status: core.PodStatus{Conditions: []core.PodCondition{{Type: core.PodReady, Status: core.ConditionTrue}}, ContainerStatuses: []core.ContainerStatus{{Name: "istio-proxy", Ready: true, ContainerID: name, State: core.ContainerState{Running: &core.ContainerStateRunning{}}}}}}
 		if _, err := k.CoreV1().Pods(cfg.GatewayNamespace).Create(t.Context(), p, meta.CreateOptions{}); err != nil {
 			t.Fatal(err)
 		}
