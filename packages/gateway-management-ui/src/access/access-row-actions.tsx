@@ -24,6 +24,7 @@ import type {
 } from "../application/gateway-types";
 import { useGatewayUi } from "../gateway-ui-provider";
 import { messages } from "../messages";
+import { AlertModalHeader } from "../shared/alert-modal-header";
 import { accessListQueryRoot } from "./access-data";
 import {
   actionErrorMessage,
@@ -172,7 +173,6 @@ export function AccessRoleControl({
           </ModalBody>
           <ModalFooter>
             <Button
-              isDanger
               isDisabled={mutation.isPending}
               isLoading={mutation.isPending}
               onClick={() => {
@@ -182,7 +182,6 @@ export function AccessRoleControl({
                   },
                 });
               }}
-              variant="primary"
             >
               {intl.formatMessage(messages.accessSelfRoleChangeConfirm)}
             </Button>
@@ -271,7 +270,7 @@ export function AccessRemoveAction({
           onClose={mutation.isPending ? undefined : close}
           variant={ModalVariant.small}
         >
-          <ModalHeader
+          <AlertModalHeader
             labelId={titleId}
             title={intl.formatMessage(messages.accessRemoveTitle, {
               userName: userDisplayName(grant),

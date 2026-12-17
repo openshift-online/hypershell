@@ -74,32 +74,48 @@ function lastListRequest(): RepositoryRegistrationListRequest | undefined {
   return listRequests().at(-1);
 }
 
+type ListStateChange = (
+  next: RepositoryRegistrationListRequest,
+  options: { replace: boolean },
+) => void;
+
 function Harness({
   initial,
-}: Readonly<{ initial: RepositoryRegistrationListRequest }>) {
+  onListStateChange,
+}: Readonly<{
+  initial: RepositoryRegistrationListRequest;
+  onListStateChange?: ListStateChange | undefined;
+}>) {
   const [listState, setListState] = useState(initial);
   return (
     <RepositoryRegistrationsPage
       detailHref={(id) => `/repositories/${id}`}
       listState={listState}
-      onListStateChange={(next) => {
+      onListStateChange={(next, options) => {
+        onListStateChange?.(next, options);
         setListState(next);
       }}
     />
   );
 }
 
-function renderPage(initial = defaultRepositoryRegistrationListRequest) {
+function renderPage(
+  initial = defaultRepositoryRegistrationListRequest,
+  onListStateChange?: ListStateChange,
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   render(
-    <IntlProvider locale="en" messages={englishMessages}>
+    <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
       <QueryClientProvider client={queryClient}>
         <RepositoryRegistrationOperationsContext.Provider value={operations}>
           <RepositoryRegistrationToastProvider>
             <MemoryRouter>
-              <Harness initial={initial} />
+              <Harness
+                initial={initial}
+                onListStateChange={onListStateChange}
+              />
             </MemoryRouter>
           </RepositoryRegistrationToastProvider>
         </RepositoryRegistrationOperationsContext.Provider>
@@ -163,6 +179,22 @@ describe("repositoryDisplayName", () => {
 const importProblemsCell = 'td[data-label="Import problems"]';
 
 describe("RepositoryRegistrationsPage", () => {
+  // Verifies: WEB-I18N-01.02
+  it("shows Unknown, never the raw value, for an invalid created date", async () => {
+    operations.listRepositoryRegistrations.mockResolvedValue({
+      items: [{ ...pendingRepositoryRegistration, createdAt: "not-a-date" }],
+      page: 1,
+      size: 20,
+      total: 1,
+    });
+    renderPage();
+    const table = await screen.findByRole("grid", {
+      name: "Repository registrations",
+    });
+    expect(within(table).getByText("Unknown")).toBeTruthy();
+    expect(within(table).queryByText("not-a-date")).toBeNull();
+  });
+
   // Verifies: WEB-REPO-03, WEB-REPO-03.01, WEB-REPO-05
   // The session user srivera registered `app` and owns `payments`.
   it("lists registrations with links, states, and unknown values", async () => {
@@ -184,6 +216,7 @@ describe("RepositoryRegistrationsPage", () => {
       within(table).getByText("None (created before verification)"),
     ).toBeTruthy();
     expect(within(table).getByText("Unknown")).toBeTruthy();
+    expect(within(table).getAllByText("Dec 1, 2026")).toHaveLength(2);
     expect(listRequests()).toEqual([defaultRepositoryRegistrationListRequest]);
     expect(operations.listRepositoryRegistrations).toHaveBeenCalledWith(
       defaultRepositoryRegistrationListRequest,
@@ -333,6 +366,58 @@ describe("RepositoryRegistrationsPage", () => {
     await waitFor(() => {
       expect(lastListRequest()?.state).toBeUndefined();
     });
+  });
+
+  // Verifies: WEB-DATA-05, WEB-DATA-05.02, WEB-REPO-02
+  it("replaces history for filter changes and Clear all, and adds it for a sort", async () => {
+    const onListStateChange = vi.fn<ListStateChange>();
+    renderPage(defaultRepositoryRegistrationListRequest, onListStateChange);
+    await screen.findByRole("grid");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Filter by state" }),
+    );
+    await userEvent.click(screen.getByRole("option", { name: "Expired" }));
+    expect(onListStateChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, state: "Expired" }),
+      { replace: true },
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove filter Expired" }),
+    );
+    expect(onListStateChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ state: undefined }),
+      { replace: true },
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Filter by state" }),
+    );
+    await userEvent.click(screen.getByRole("option", { name: "Expired" }));
+    await userEvent.click(
+      within(screen.getByRole("group", { name: "Active filters" })).getByRole(
+        "button",
+        { name: "Clear all filters" },
+      ),
+    );
+    expect(onListStateChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, search: "", state: undefined }),
+      { replace: true },
+    );
+
+    await userEvent.click(
+      within(screen.getByRole("grid")).getByRole("button", { name: "Name" }),
+    );
+    await waitFor(() => {
+      expect(onListStateChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ order: "asc", sort: "name" }),
+        { replace: false },
+      );
+    });
+    expect(
+      onListStateChange.mock.calls.filter(([, options]) => !options.replace),
+    ).toHaveLength(1);
   });
 
   // Verifies: WEB-REPO-03

@@ -27,8 +27,17 @@ perform bulk operations.
 ## HyperShell decision
 
 Use one PatternFly toolbar above the collection. Keep search, filters, result
-count, and bulk actions in consistent groups. Bulk controls appear only after
-selection and clearly identify affected objects.
+count, and bulk controls in consistent groups.
+
+Bulk controls are of two kinds:
+
+- **Selection controls** (the header bulk-select control and the row
+  checkboxes) stay visible whenever the collection shows selectable rows,
+  including before anything is selected, so users can start a selection.
+- **Bulk actions** (for example bulk Delete) and the clear-selection action
+  appear only while at least one item is selected. They clearly identify the
+  affected objects. With no selection, the toolbar shows no bulk action, not
+  even a disabled one.
 
 ## Canonical example
 
@@ -36,8 +45,8 @@ selection and clearly identify affected objects.
 
 ## Required states
 
-- No selection.
-- Selection active.
+- No selection: selection controls visible, no bulk actions.
+- Selection active: selected count and bulk actions visible.
 - Bulk confirmation.
 - Bulk partial failure.
 - Filtered empty result.
@@ -54,17 +63,20 @@ selection and clearly identify affected objects.
 
 - Collapse secondary filters and actions into approved menus.
 - Keep search visible when it is the primary way to find resources.
-- Keep the selected-count and primary bulk action available.
+- Keep the selected count and the primary bulk action available while a
+  selection exists.
 
 ## Do
 
 - Preserve filters while pagination changes.
 - Show the active filter count or visible filter chips.
-- Disable unavailable bulk actions with an explanatory reason.
+- While a selection exists, disable a bulk action that is unavailable for that
+  selection or while a bulk operation is in flight, and give the reason.
 
 ## Don't
 
-- Show bulk actions before anything is selected.
+- Show bulk actions, enabled or disabled, before anything is selected.
+- Hide the selection controls until something is selected.
 - Use different filter terminology than the owning data model.
 - Hide the selected count during a bulk operation.
 

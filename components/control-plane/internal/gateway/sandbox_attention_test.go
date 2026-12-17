@@ -153,3 +153,26 @@ func TestClassifyAttentionCounts(t *testing.T) {
 		})
 	}
 }
+
+// Verifies: OBS-SBXA-01.03, OBS-SBXA-01.04
+func TestClassifyAttentionCountsUsesOwningGatewayNamespace(t *testing.T) {
+	now := time.Date(2026, 9, 21, 12, 0, 0, 0, time.UTC)
+	live := map[string]struct{}{"openshell-e51b8e35dd7241ce": {}}
+	expiring := now.Add(time.Hour)
+	observations := []SandboxObservation{
+		// Workspace-namespace sandboxes of a live Gateway: not orphaned, and
+		// evaluated for expiring-soon and idle.
+		{Namespace: "openshell-e51b8e35dd7241ce-default", GatewayNamespace: "openshell-e51b8e35dd7241ce", Active: true, ShutdownTime: &expiring, CreationTime: now.Add(-time.Hour)},
+		{Namespace: "openshell-e51b8e35dd7241ce-default", GatewayNamespace: "openshell-e51b8e35dd7241ce", Active: true, CreationTime: now.Add(-48 * time.Hour)},
+		// An orphaned workspace namespace is orphaned even if a live Gateway
+		// record still names its absent gateway namespace.
+		{Namespace: "openshell-0123456789abcdef-default", GatewayNamespace: "openshell-0123456789abcdef", OrphanedWorkspace: true, Active: true, CreationTime: now.Add(-time.Hour)},
+	}
+	live["openshell-0123456789abcdef"] = struct{}{}
+
+	got := ClassifyAttentionCounts(now, live, observations)
+	want := AttentionCounts{Orphaned: 1, Expiring: 1, Idle: 1}
+	if got != want {
+		t.Fatalf("ClassifyAttentionCounts() = %+v, want %+v", got, want)
+	}
+}

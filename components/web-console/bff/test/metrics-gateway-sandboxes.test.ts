@@ -54,16 +54,13 @@ describe("queryGatewaySandboxes", () => {
     expect(attentionFleetQuery(gatewayOrphanedSandboxesPromql)).toBe(
       "sum(max by (hypershell_cluster_id) (gateway_sandbox_orphaned))",
     );
-    expect(attentionFleetQuery(gatewayOrphanedSandboxesPromql, "hyp1")).toBe(
-      'sum(max by (hypershell_cluster_id) (gateway_sandbox_orphaned{k8s_namespace_name="hyp1"}))',
-    );
-    // Active sandboxes come from the api-server gauge (scrape `namespace` label),
-    // deduped per spoke with `max by (managed_cluster)` then summed across spokes.
+    // Active sandboxes come from the API-server per-gateway gauge (GTW-ATTR-04):
+    // dedupe replicas per gateway, then add the gateways.
     expect(activeSandboxesFleetQuery()).toBe(
-      "sum(max by (managed_cluster) (hypershell_gateways_active_sandboxes_total))",
+      "sum(max by (namespace, managed_cluster, gateway_namespace) (hypershell_gateways_active_sandboxes_total))",
     );
     expect(activeSandboxesFleetQuery("hyp1")).toBe(
-      'sum(max by (managed_cluster) (hypershell_gateways_active_sandboxes_total{namespace="hyp1"}))',
+      'sum(max by (managed_cluster, gateway_namespace) (hypershell_gateways_active_sandboxes_total{namespace="hyp1"}))',
     );
   });
 
@@ -87,9 +84,11 @@ describe("queryGatewaySandboxes", () => {
 
     try {
       await queryGatewaySandboxes(
-        `http://127.0.0.1:${String(prometheus.port)}`,
+        {
+          prometheusUrl: `http://127.0.0.1:${String(prometheus.port)}`,
+          prometheusNamespace: "hyp1",
+        },
         5_000,
-        "hyp1",
       );
       const attentionQueries = queries.filter((query) =>
         query.includes("gateway_sandbox_"),
@@ -101,13 +100,13 @@ describe("queryGatewaySandboxes", () => {
         expect(query).not.toContain("{namespace=");
       }
 
-      // The active-sandbox query targets the api-server gauge: scrape `namespace`
-      // label and per-spoke dedupe via managed_cluster (not the OTLP attention path).
+      // The active-sandbox query targets the API-server gauge: scrape
+      // `namespace` label, deduped per gateway (not the OTLP attention path).
       const activeQuery = queries.find((query) =>
         query.includes("hypershell_gateways_active_sandboxes_total"),
       );
       expect(activeQuery).toBe(
-        'sum(max by (managed_cluster) (hypershell_gateways_active_sandboxes_total{namespace="hyp1"}))',
+        'sum(max by (managed_cluster, gateway_namespace) (hypershell_gateways_active_sandboxes_total{namespace="hyp1"}))',
       );
     } finally {
       prometheus.close();
@@ -146,7 +145,7 @@ describe("queryGatewaySandboxes", () => {
 
     try {
       const counts = await queryGatewaySandboxes(
-        `http://127.0.0.1:${String(prometheus.port)}`,
+        { prometheusUrl: `http://127.0.0.1:${String(prometheus.port)}` },
         5_000,
       );
       expect(counts.active_sandboxes).toBe(214);
@@ -187,7 +186,7 @@ describe("queryGatewaySandboxes", () => {
 
     try {
       const counts = await queryGatewaySandboxes(
-        `http://127.0.0.1:${String(prometheus.port)}`,
+        { prometheusUrl: `http://127.0.0.1:${String(prometheus.port)}` },
         5_000,
       );
       expect(counts.active_sandboxes).toBe(8);
@@ -227,7 +226,7 @@ describe("queryGatewaySandboxes", () => {
 
     try {
       const counts = await queryGatewaySandboxes(
-        `http://127.0.0.1:${String(prometheus.port)}`,
+        { prometheusUrl: `http://127.0.0.1:${String(prometheus.port)}` },
         5_000,
       );
       expect(counts.active_sandboxes).toBe(9);

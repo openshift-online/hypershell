@@ -1880,7 +1880,7 @@ deliver deletions.
 
 ### Requirement: CTRL-CORE-09 -- gRPC Transport Security
 
-The control plane SHALL select gRPC transport credentials from `HYPERSHELL_GRPC_SERVER_ADDR`
+For ordinary controller watches, the control plane SHALL select gRPC transport credentials from `HYPERSHELL_GRPC_SERVER_ADDR`
 at dial time, without a separate TLS-enable flag:
 
 - The address is **in-cluster** (plaintext, `insecure.NewCredentials()`) when its host is
@@ -1906,6 +1906,11 @@ like any other watch-stream connection failure: logged and retried with exponent
 not fatal. It is not fail-closed the way missing `managed-cluster-registrar` is (see
 `managed-cluster-registration.spec.md`), since a certificate renewal on the hub should not
 require an operator to restart the control plane.
+
+Service inventory and policy synchronization use a separate connection to the
+same API server address. OSG-SVCX-15 requires hybrid TLS for that connection
+even for an in-cluster address. The development plaintext rule does not apply
+to service exposure.
 
 #### Scenario: CTRL-CORE-09.01 -- In-cluster address dials plaintext
 

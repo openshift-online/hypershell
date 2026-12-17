@@ -207,6 +207,21 @@ describe("GatewayCiTrustsTab", () => {
     );
   });
 
+  // Verifies: WEB-CIT-02.02
+  it("shows a provider outside the options as its ID with an Unknown forge", async () => {
+    renderTab({
+      list: vi.fn(() =>
+        Promise.resolve(page([{ ...directTrust, ciProviderId: "prov-9" }])),
+      ),
+    });
+
+    await screen.findByRole("grid", { name: "CI trusts" });
+    const providerCell = rowOf("acme-ci").querySelector(
+      '[data-label="Provider"]',
+    );
+    expect(providerCell?.textContent).toBe("prov-9Unknown");
+  });
+
   // Verifies: WEB-CIT-07.01
   it("shows a viewer the list with a disabled create action and no row actions", async () => {
     renderTab({

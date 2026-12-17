@@ -1,9 +1,12 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useState } from "react";
 import { IntlProvider } from "react-intl";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import {
+  createMemoryRouter,
+  RouterProvider,
+  useSearchParams,
+} from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -14,10 +17,17 @@ import {
   type PlatformServiceAccountOwner,
 } from "../../application/platform-service-accounts/platform-service-account-types";
 import { englishMessages } from "../../i18n/catalog";
+import { urlStateNavigateOptions } from "../../lib/url-state";
 import { PlatformServiceAccountDetailPage } from "./platform-service-account-detail-page";
 import { buildPlatformServiceAccountLoginCommand } from "./platform-service-account-details-tab";
 import { platformServiceAccountQueryKeys } from "./platform-service-account-query-keys";
-import type { PlatformServiceAccountDetailTab } from "./platform-service-account-url-state";
+import {
+  parsePlatformServiceAccountDetailTab,
+  parsePlatformServiceAccountGatewaysPaging,
+  writePlatformServiceAccountDetailTab,
+  writePlatformServiceAccountGatewaysPaging,
+  type PlatformServiceAccountDetailTab,
+} from "./platform-service-account-url-state";
 
 const collectionHeading = "Collection page";
 const { enable, operations } = vi.hoisted(() => ({
@@ -111,37 +121,49 @@ function gatewayPage(
   return { hiddenCount, items, page: 1, size: 20, total };
 }
 
-function Harness({
-  isPlatformAdmin,
-  tab: initialTab,
-}: {
-  isPlatformAdmin: boolean;
-  tab: PlatformServiceAccountDetailTab;
-}) {
-  const [tab, setTab] = useState(initialTab);
+/** Keeps the tab and the Gateways tab paging in the URL, as the route does. */
+function Harness({ isPlatformAdmin }: { isPlatformAdmin: boolean }) {
+  const [searchParams, setSearchParams] = useSearchParams();
   return (
     <PlatformServiceAccountDetailPage
       accountId="psa-1"
       collectionHref="/platform-service-accounts"
       currentUser={{ isPlatformAdmin, username: "alovelace" }}
       gatewayHref={(gatewayId) => `/gateways/${gatewayId}`}
-      onTabChange={setTab}
-      tab={tab}
+      gatewaysPaging={parsePlatformServiceAccountGatewaysPaging(searchParams)}
+      onGatewaysPagingChange={(next, reason) => {
+        setSearchParams(
+          (previous) =>
+            writePlatformServiceAccountGatewaysPaging(previous, next),
+          urlStateNavigateOptions(reason),
+        );
+      }}
+      onTabChange={(tab) => {
+        setSearchParams(
+          (previous) => writePlatformServiceAccountDetailTab(previous, tab),
+          urlStateNavigateOptions("tab"),
+        );
+      }}
+      tab={parsePlatformServiceAccountDetailTab(searchParams)}
     />
   );
 }
 
 function renderPage(
   tab: PlatformServiceAccountDetailTab = "details",
-  { isPlatformAdmin = false } = {},
+  { isPlatformAdmin = false, search = "" } = {},
 ) {
+  const query = writePlatformServiceAccountDetailTab(
+    new URLSearchParams(search),
+    tab,
+  ).toString();
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   const router = createMemoryRouter(
     [
       {
-        element: <Harness isPlatformAdmin={isPlatformAdmin} tab={tab} />,
+        element: <Harness isPlatformAdmin={isPlatformAdmin} />,
         path: "/platform-service-accounts/:accountId",
       },
       {
@@ -149,16 +171,25 @@ function renderPage(
         path: "/platform-service-accounts",
       },
     ],
-    { initialEntries: ["/platform-service-accounts/psa-1"] },
+    {
+      initialEntries: [
+        `/platform-service-accounts/psa-1${query === "" ? "" : `?${query}`}`,
+      ],
+    },
   );
   render(
-    <IntlProvider locale="en" messages={englishMessages}>
+    <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
       <QueryClientProvider client={queryClient}>
         <RouterProvider router={router} />
       </QueryClientProvider>
     </IntlProvider>,
   );
   return { queryClient, router };
+}
+
+/** The search parameters of the current location, in any order. */
+function searchOf(router: ReturnType<typeof renderPage>["router"]) {
+  return Object.fromEntries(new URLSearchParams(router.state.location.search));
 }
 
 /**
@@ -228,6 +259,35 @@ describe("PlatformServiceAccountDetailPage", () => {
     expect(
       operations.listPlatformServiceAccountGateways,
     ).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-PSA-16, WEB-I18N-01.01
+  it("shows the created and secret generated times with their time zone", async () => {
+    operations.getPlatformServiceAccount.mockResolvedValue(
+      account({
+        createdAt: "2026-10-05T21:35:00Z",
+        secretGeneratedAt: "2026-10-06T08:05:00Z",
+      }),
+    );
+    renderPage();
+    // Intl may separate the time and the day period with a narrow space.
+    expect(
+      await screen.findByText(/^Oct 5, 2026, 9:35\sPM UTC$/u),
+    ).toBeTruthy();
+    expect(screen.getByText(/^Oct 6, 2026, 8:05\sAM UTC$/u)).toBeTruthy();
+  });
+
+  // Verifies: WEB-PSA-16, WEB-I18N-01.02
+  it("shows Unknown for an invalid created time", async () => {
+    operations.getPlatformServiceAccount.mockResolvedValue(
+      account({ createdAt: "not-a-date" }),
+    );
+    renderPage();
+    await screen.findByRole("heading", { level: 1, name: "fleet-bot" });
+    const created = screen.getByText("Created").closest("div");
+    expect(created).not.toBeNull();
+    expect(within(created as HTMLElement).getByText("Unknown")).toBeTruthy();
+    expect(screen.queryByText("not-a-date")).toBeNull();
   });
 
   // Verifies: WEB-PSA-11, WEB-PSA-17
@@ -447,6 +507,68 @@ describe("PlatformServiceAccountDetailPage", () => {
     expect(
       operations.listPlatformServiceAccountGateways,
     ).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-PSA-18.01
+  it("sorts the owners in the browser by Name, User ID, and Added", async () => {
+    operations.listPlatformServiceAccountOwners.mockResolvedValue([
+      owner("zed", "Ada Zed", "2026-11-05T09:00:00Z"),
+      owner("amy", "Cy Amy", "2026-11-01T09:00:00Z"),
+      owner("bo", "Bo Bo", "2026-11-03T09:00:00Z"),
+    ]);
+    const { router } = renderPage("owners");
+    const table = await screen.findByRole("grid", {
+      name: "Owners of fleet-bot",
+    });
+    // The User ID cells, in row order.
+    const userIds = () =>
+      within(table)
+        .getAllByText(/^(?:amy|bo|zed)$/u)
+        .map((cell) => cell.textContent);
+    expect(userIds()).toEqual(["zed", "bo", "amy"]);
+    const search = searchOf(router);
+
+    const sortBy = async (column: string) => {
+      await userEvent.click(
+        within(table).getByRole("button", { name: column }),
+      );
+    };
+    await sortBy("User ID");
+    expect(userIds()).toEqual(["amy", "bo", "zed"]);
+    await sortBy("User ID");
+    expect(userIds()).toEqual(["zed", "bo", "amy"]);
+    await sortBy("Added");
+    expect(userIds()).toEqual(["amy", "bo", "zed"]);
+    // The sort stays in local state, not in the URL.
+    expect(searchOf(router)).toEqual(search);
+    // The bounded list has no pagination and no search.
+    expect(
+      screen.queryByRole("navigation", { name: /pagination/u }),
+    ).toBeNull();
+    expect(screen.queryByRole("searchbox")).toBeNull();
+  });
+
+  // Verifies: WEB-PSA-18, WEB-I18N-01.02
+  it("shows the Added date, or Unknown for an invalid date", async () => {
+    operations.listPlatformServiceAccountOwners.mockResolvedValue([
+      owner("alovelace", "Ada Lovelace"),
+      owner("lokafor", "Lee Okafor", "not-a-date"),
+    ]);
+    renderPage("owners");
+    const table = await screen.findByRole("grid", {
+      name: "Owners of fleet-bot",
+    });
+    const ada = within(
+      within(table)
+        .getByText("Ada Lovelace (you)")
+        .closest("tr") as HTMLElement,
+    );
+    expect(ada.getByText("Nov 3, 2026")).toBeTruthy();
+    const lee = within(
+      within(table).getByText("lokafor").closest("tr") as HTMLElement,
+    );
+    expect(lee.getByText("Unknown")).toBeTruthy();
+    expect(within(table).queryByText("not-a-date")).toBeNull();
   });
 
   // Verifies: WEB-PSA-18.02
@@ -759,6 +881,10 @@ describe("PlatformServiceAccountDetailPage", () => {
       screen.getByRole("menuitem", { name: "Remove owner" }),
     );
     const modal = screen.getByRole("dialog");
+    expect(modal.querySelector(".pf-v6-c-modal-box__title-icon")).toBeNull();
+    expect(
+      within(modal).getByRole("button", { name: "Remove owner" }).className,
+    ).toContain("pf-m-primary");
     expect(
       within(modal).getByText(/You are removing your own ability to manage/u),
     ).toBeTruthy();
@@ -872,7 +998,7 @@ describe("PlatformServiceAccountDetailPage", () => {
     expect(operations.listPlatformServiceAccountOwners).not.toHaveBeenCalled();
   });
 
-  // Verifies: WEB-PSA-20.06
+  // Verifies: WEB-PSA-20.06, WEB-PSA-02.05
   it("moves a Gateways page after the last page to the last page", async () => {
     let total = 45;
     operations.listPlatformServiceAccountGateways.mockImplementation(
@@ -893,7 +1019,7 @@ describe("PlatformServiceAccountDetailPage", () => {
         });
       },
     );
-    renderPage("gateways");
+    const { router } = renderPage("gateways");
     await screen.findByRole("grid", { name: "Gateways of fleet-bot" });
     for (const expected of ["gw-021", "gw-041"]) {
       await userEvent.click(
@@ -903,6 +1029,9 @@ describe("PlatformServiceAccountDetailPage", () => {
       );
       expect(await screen.findByRole("link", { name: expected })).toBeTruthy();
     }
+    // A page change adds a history entry and keeps the page in the URL.
+    expect(router.state.historyAction).toBe("PUSH");
+    expect(searchOf(router)).toEqual({ "gateways-page": "3", tab: "gateways" });
     // Roles were removed meanwhile: only 40 gateways remain.
     total = 40;
 
@@ -919,6 +1048,93 @@ describe("PlatformServiceAccountDetailPage", () => {
       .filter((request) => request.soleOwner !== true)
       .map((request) => request.page);
     expect(pages.at(-1)).toBe(3);
+    // The correction replaces the history entry of the page past the end.
+    await waitFor(() => {
+      expect(searchOf(router)).toEqual({
+        "gateways-page": "2",
+        tab: "gateways",
+      });
+    });
+    expect(router.state.historyAction).toBe("REPLACE");
+  });
+
+  // Verifies: WEB-PSA-02.05, WEB-PSA-20
+  it("opens the Gateways page and size from the URL and goes Back", async () => {
+    operations.listPlatformServiceAccountGateways.mockImplementation(
+      (_id: string, request: PlatformServiceAccountGatewayListRequest) => {
+        if (request.soleOwner) {
+          return Promise.resolve(gatewayPage([], 0, 0));
+        }
+        const start = (request.page - 1) * request.size;
+        const count = Math.max(0, Math.min(request.size, 45 - start));
+        return Promise.resolve({
+          hiddenCount: 0,
+          items: Array.from({ length: count }, (_, index) =>
+            gateway(start + index + 1),
+          ),
+          page: request.page,
+          size: request.size,
+          total: 45,
+        });
+      },
+    );
+    const { router } = renderPage("gateways", {
+      search: "gateways-page=2&gateways-size=10",
+    });
+    expect(await screen.findByRole("link", { name: "gw-011" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "gw-021" })).toBeNull();
+    expect(operations.listPlatformServiceAccountGateways).toHaveBeenCalledWith(
+      "psa-1",
+      { page: 2, size: 10 },
+      expect.anything(),
+    );
+    expect(
+      screen.getByRole("navigation", {
+        name: "Gateways of fleet-bot top pagination",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("navigation", {
+        name: "Gateways of fleet-bot bottom pagination",
+      }),
+    ).toBeTruthy();
+    // No column of the API-ordered list is sortable.
+    expect(screen.queryByRole("button", { name: "Gateway" })).toBeNull();
+
+    await userEvent.click(
+      screen.getAllByRole("button", { name: "Go to next page" })[0] as Element,
+    );
+    expect(await screen.findByRole("link", { name: "gw-021" })).toBeTruthy();
+    expect(router.state.historyAction).toBe("PUSH");
+    expect(searchOf(router)).toEqual({
+      "gateways-page": "3",
+      "gateways-size": "10",
+      tab: "gateways",
+    });
+
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    expect(await screen.findByRole("link", { name: "gw-011" })).toBeTruthy();
+    expect(searchOf(router)).toEqual({
+      "gateways-page": "2",
+      "gateways-size": "10",
+      tab: "gateways",
+    });
+  });
+
+  // Verifies: WEB-PSA-02.05
+  it("reads an invalid Gateways page size as the default", async () => {
+    operations.listPlatformServiceAccountGateways.mockResolvedValue(
+      gatewayPage([gateway(1)]),
+    );
+    renderPage("gateways", { search: "gateways-size=7&gateways-page=0" });
+    await screen.findByRole("grid", { name: "Gateways of fleet-bot" });
+    expect(operations.listPlatformServiceAccountGateways).toHaveBeenCalledWith(
+      "psa-1",
+      { page: 1, size: 20 },
+      expect.anything(),
+    );
   });
 
   // Verifies: WEB-PSA-20.03
@@ -964,10 +1180,14 @@ describe("PlatformServiceAccountDetailPage", () => {
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
   });
 
+  // Verifies: WEB-PSA-02.03
   it("loads tab data only when the tab is selected", async () => {
-    renderPage();
+    const { router } = renderPage();
     await userEvent.click(await screen.findByRole("tab", { name: "Owners" }));
     await screen.findByRole("grid", { name: "Owners of fleet-bot" });
+    // A tab change adds a history entry.
+    expect(router.state.historyAction).toBe("PUSH");
+    expect(searchOf(router)).toEqual({ tab: "owners" });
     expect(operations.listPlatformServiceAccountOwners).toHaveBeenCalledTimes(
       1,
     );

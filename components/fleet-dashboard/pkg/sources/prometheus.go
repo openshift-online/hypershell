@@ -32,6 +32,7 @@ type Prometheus struct {
 	sandboxMetric       string
 	clusterLabel        string
 	managedClusterLabel string
+	sandboxGatewayLabel string
 	userMetric          string
 	userLoginsMetric    string
 	client              *http.Client
@@ -52,6 +53,7 @@ func NewPrometheus(c *config.Config) *Prometheus {
 		sandboxMetric:       c.SandboxMetric,
 		clusterLabel:        c.ClusterLabel,
 		managedClusterLabel: c.ManagedClusterLabel,
+		sandboxGatewayLabel: c.SandboxGatewayLabel,
 		userMetric:          c.UserMetric,
 		userLoginsMetric:    c.UserLoginsMetric,
 		client:              &http.Client{Timeout: 20 * time.Second, Transport: tr},
@@ -267,6 +269,10 @@ type SandboxClusterCount struct {
 	Count          int    `json:"count"`
 }
 
+// managedClustersMetric is the API server's registered managed-cluster count, an
+// instance-scalar gauge.
+const managedClustersMetric = "hypershell_managed_clusters_total"
+
 // managedClusterUnknown buckets samples whose managed_cluster label is absent or
 // empty. During rollout (before the api-server emits the label) a blank value maps
 // here, matching the api-server collector's own "unknown" bucket so the BFF
@@ -367,8 +373,9 @@ func (p *Prometheus) Fleet(ctx context.Context) (any, error) {
 	// name) alongside phase; summing across managed clusters recovers the
 	// per-instance phase counts. Attributing by the scrape-injected cluster label
 	// instead would lump every spoke's gateways under the emitting hub
-	// (gateway-managed-cluster-attribution.spec.md).
-	if res, ok := runInstant(fmt.Sprintf("sum by (%s,%s,phase) (%s{%s=~%q})", p.instLabel, p.managedClusterLabel, p.metric, p.instLabel, nsRE)); ok {
+	// (gateway-managed-cluster-attribution.spec.md). Replica copies are merged
+	// with an inner max before the outer sum (GTW-ATTR-04).
+	if res, ok := runInstant(p.gatewayPhaseExpr(nsRE, p.instLabel, p.managedClusterLabel, "phase")); ok {
 		// instance -> managed cluster -> phase -> count
 		byMC := map[string]map[string]map[string]int{}
 		for _, r := range res {
@@ -413,7 +420,9 @@ func (p *Prometheus) Fleet(ctx context.Context) (any, error) {
 		}
 	}
 
-	// Simple by-namespace gauges.
+	// Simple by-namespace gauges. The instance scalars are identical in every
+	// API-server replica copy, so they take the max per instance, never a sum
+	// (GTW-ATTR-04).
 	byNS := func(expr string, set func(f *InstanceFleet, v float64)) {
 		if res, ok := runInstant(expr); ok {
 			for _, r := range res {
@@ -421,27 +430,24 @@ func (p *Prometheus) Fleet(ctx context.Context) (any, error) {
 			}
 		}
 	}
-	byNS(fmt.Sprintf("sum by (%s) (hypershell_managed_clusters_total{%s=~%q})", p.instLabel, p.instLabel, nsRE),
+	byNS(p.instanceScalarExpr(managedClustersMetric, nsRE),
 		func(f *InstanceFleet, v float64) { f.ManagedCluster = v })
-	byNS(fmt.Sprintf("sum by (%s) (%s{%s=~%q})", p.instLabel, p.userMetric, p.instLabel, nsRE),
+	byNS(p.instanceScalarExpr(p.userMetric, nsRE),
 		func(f *InstanceFleet, v float64) { f.Users = v })
-	byNS(fmt.Sprintf("sum by (%s) (%s{%s=~%q})", p.instLabel, p.userLoginsMetric, p.instLabel, nsRE),
+	byNS(p.instanceScalarExpr(p.userLoginsMetric, nsRE),
 		func(f *InstanceFleet, v float64) { f.Logins = v })
 	byNS(fmt.Sprintf("1000 * histogram_quantile(0.95, sum by (%s,le) (rate(gateway_provision_duration_seconds_bucket{%s=~%q}[30m])))", p.instLabel, p.instLabel, nsRE),
 		func(f *InstanceFleet, v float64) { f.ProvisionP95Ms = v })
 
-	// Active sandboxes, broken down per managed cluster. The gauge is reported
-	// per-gateway (the cluster/gateway labels are scrape-injected, not emitted by
-	// the metric), so dedupe scrape series with an inner max by (cluster,instance,
-	// gateway) then sum the gateways within each cluster - mirroring the fleet
-	// Grafana "Sandboxes by cluster" panel. The per-instance total is summed in Go
-	// from the per-cluster rows (one query instead of two). Best-effort.
-	if res, ok := runInstant(fmt.Sprintf(
-		"sum by (%s,%s,%s) (max by (%s,%s,%s,gateway) (%s{%s=~%q}))",
-		p.instLabel, p.clusterLabel, p.managedClusterLabel,
-		p.clusterLabel, p.instLabel, p.managedClusterLabel,
-		p.sandboxMetric, p.instLabel, nsRE,
-	)); ok {
+	// Active sandboxes, broken down per managed cluster (node cards). The gauge is
+	// emitted per gateway: the API server labels each series with the managed
+	// cluster and the gateway namespace (FD_SANDBOX_GATEWAY_LABEL), while the hub
+	// cluster label is scrape-injected. Every API-server replica exports a full
+	// copy, so the inner max over the entity labels merges the replica copies of
+	// one gateway, and the outer sum adds every gateway on the managed cluster
+	// (GTW-ATTR-04/05). The per-instance total is summed in Go from these rows, so
+	// it equals the sum of the node cards. Best-effort.
+	if res, ok := runInstant(p.activeSandboxExpr(nsRE, p.instLabel, p.clusterLabel, p.managedClusterLabel)); ok {
 		for _, r := range res {
 			f := get(r.Metric[p.instLabel])
 			n := int(sampleValue(r.Value))
@@ -574,7 +580,7 @@ func (p *Prometheus) Fleet(ctx context.Context) (any, error) {
 		// Gateway phase mix: one series per (instance, phase); stack the three plotted
 		// phases and ignore the rest, matching the node-card sand chart.
 		rangeInto(
-			fmt.Sprintf("sum by (%s,phase) (%s{%s=~%q})", p.instLabel, p.metric, p.instLabel, nsRE),
+			p.gatewayPhaseExpr(nsRE, p.instLabel, "phase"),
 			func(pt *histPoint, phase string, v float64) {
 				switch phase {
 				case "running":
@@ -586,20 +592,20 @@ func (p *Prometheus) Fleet(ctx context.Context) (any, error) {
 				}
 			},
 		)
-		// Sandbox total across clusters, deduping scrape replicas with the same inner
-		// max-by-(cluster,instance,gateway) the instant snapshot uses before summing.
+		// Sandbox total of the instance: the same per-gateway deduplication the node
+		// cards use, summed over every managed cluster, so each history point equals
+		// the sum of the per-managed-cluster history at that point.
 		rangeInto(
-			fmt.Sprintf("sum by (%s) (max by (%s,%s,gateway) (%s{%s=~%q}))",
-				p.instLabel, p.clusterLabel, p.instLabel, p.sandboxMetric, p.instLabel, nsRE),
+			p.activeSandboxExpr(nsRE, p.instLabel),
 			func(pt *histPoint, _ string, v float64) { pt.sandbox += v },
 		)
 		// Registered users and rolling 7-day unique logins.
 		rangeInto(
-			fmt.Sprintf("sum by (%s) (%s{%s=~%q})", p.instLabel, p.userMetric, p.instLabel, nsRE),
+			p.instanceScalarExpr(p.userMetric, nsRE),
 			func(pt *histPoint, _ string, v float64) { pt.users += v },
 		)
 		rangeInto(
-			fmt.Sprintf("sum by (%s) (%s{%s=~%q})", p.instLabel, p.userLoginsMetric, p.instLabel, nsRE),
+			p.instanceScalarExpr(p.userLoginsMetric, nsRE),
 			func(pt *histPoint, _ string, v float64) { pt.logins += v },
 		)
 		// Per-managed-cluster gateway phase mix and sandbox total: the same two series as
@@ -608,7 +614,7 @@ func (p *Prometheus) Fleet(ctx context.Context) (any, error) {
 		// instance series; attributing by the scrape-injected cluster label instead would
 		// collapse every spoke onto the hub (gateway-managed-cluster-attribution.spec.md).
 		rangeIntoCluster(
-			fmt.Sprintf("sum by (%s,%s,phase) (%s{%s=~%q})", p.instLabel, p.managedClusterLabel, p.metric, p.instLabel, nsRE),
+			p.gatewayPhaseExpr(nsRE, p.instLabel, p.managedClusterLabel, "phase"),
 			func(pt *clusterHistPoint, phase string, v float64) {
 				switch phase {
 				case "running":
@@ -621,10 +627,7 @@ func (p *Prometheus) Fleet(ctx context.Context) (any, error) {
 			},
 		)
 		rangeIntoCluster(
-			fmt.Sprintf("sum by (%s,%s) (max by (%s,%s,%s,gateway) (%s{%s=~%q}))",
-				p.instLabel, p.managedClusterLabel,
-				p.clusterLabel, p.instLabel, p.managedClusterLabel,
-				p.sandboxMetric, p.instLabel, nsRE),
+			p.activeSandboxExpr(nsRE, p.instLabel, p.managedClusterLabel),
 			func(pt *clusterHistPoint, _ string, v float64) { pt.sandbox += v },
 		)
 

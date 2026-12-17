@@ -1,0 +1,98 @@
+# Permissions that only managed sandbox service exposure needs
+# (specs/platform/sandbox-service-exposure.spec.md). The base controller
+# ClusterRole already manages Services, BackendTLSPolicies, HTTPRoutes,
+# NetworkPolicies, RoleBindings and cert-manager resources.
+#
+# Namespace-scoped controller permissions (OSG-SVCX-27): nothing below grants
+# a cluster-wide EndpointSlice write or pod stream. The controller binds the
+# two grant roles itself, with a RoleBinding in the one namespace of one
+# gateway that needs it, while that gateway serves application routes.
+# admission.yaml rejects every other binding of these roles.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: hypershell-services-controller
+rules:
+  # Read-only, so cleanup can find owned EndpointSlices of deleted gateways.
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["get", "list", "watch"]
+  # Bind only the two grant roles. No escalate.
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterroles"]
+    resourceNames: ["hypershell-services-endpoints", "hypershell-services-supervisor-probe"]
+    verbs: ["bind"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: hypershell-services-controller
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: hypershell-services-controller
+subjects:
+  - kind: ServiceAccount
+    name: hypershell-controller
+    namespace: hypershell-system
+---
+# Bound by the controller in an openshell-<id> gateway namespace only.
+# One selectorless Service and EndpointSlice per service host (OSG-SVCX-09).
+# OpenShift admits EndpointSlices that name pod addresses only with create on
+# endpointslices/restricted. No ClusterRoleBinding may reference this role.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: hypershell-services-endpoints
+rules:
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices/restricted"]
+    verbs: ["create"]
+---
+# Bound by the controller in an openshell-<id>-<workspace> workspace namespace
+# only, while its gateway serves application routes. An authenticated pod
+# stream checks the listener certificate each supervisor serves (OSG-SVCX-26)
+# with no new listening socket or NetworkPolicy grant. No ClusterRoleBinding
+# may reference this role.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: hypershell-services-supervisor-probe
+rules:
+  - apiGroups: [""]
+    resources: ["pods/portforward"]
+    verbs: ["create"]
+---
+# TLS enforcement and authorization filters on the application Gateway
+# (OSG-SVCX-22, OSG-SVCX-24), and the pod stream that reads the active Envoy
+# configuration of that Gateway (OSG-SVCX-24). Change the namespace with
+# GatewayNamespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: hypershell-services-controller
+  namespace: openshift-ingress
+rules:
+  - apiGroups: ["networking.istio.io"]
+    resources: ["envoyfilters"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/portforward"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: hypershell-services-controller
+  namespace: openshift-ingress
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: hypershell-services-controller
+subjects:
+  - kind: ServiceAccount
+    name: hypershell-controller
+    namespace: hypershell-system

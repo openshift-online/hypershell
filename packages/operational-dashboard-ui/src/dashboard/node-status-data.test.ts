@@ -1,9 +1,9 @@
+import { chartStatusColors } from "@openshift-online/hypershell-gateway-management-ui/status";
 import { createIntl, createIntlCache } from "react-intl";
 import { describe, expect, it } from "vitest";
 
 import { messages } from "../messages";
 import { buildNodeStatusData, NODE_STATUS_ORDER } from "./node-status-data";
-import { STATUS_DONUT_COLORS } from "./status-donut-colors";
 
 const intlMessages = Object.fromEntries(
   Object.values(messages).map((message) => [
@@ -28,8 +28,8 @@ describe("buildNodeStatusData", () => {
       { x: "Not ready", y: 1 },
     ]);
     expect(result.colorScale).toEqual([
-      STATUS_DONUT_COLORS.healthy,
-      STATUS_DONUT_COLORS.failed,
+      chartStatusColors.success,
+      chartStatusColors.danger,
     ]);
     expect(result.legendData).toHaveLength(2);
   });
@@ -41,7 +41,7 @@ describe("buildNodeStatusData", () => {
     });
 
     expect(result.data).toEqual([{ x: "Ready", y: 8 }]);
-    expect(result.colorScale).toEqual([STATUS_DONUT_COLORS.healthy]);
+    expect(result.colorScale).toEqual([chartStatusColors.success]);
     expect(result.legendData).toHaveLength(1);
   });
 

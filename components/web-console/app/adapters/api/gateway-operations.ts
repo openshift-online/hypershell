@@ -224,6 +224,10 @@ function toGatewayRecord(gateway: Gateway): GatewayRecord {
   const createdByServiceAccountId = optionalString(
     gateway.created_by_service_account_id,
   );
+  const exposedServiceCount =
+    "exposed_service_count" in gateway
+      ? optionalNumber(gateway.exposed_service_count)
+      : undefined;
   const activeSandboxCount = optionalNumber(gateway.active_sandbox_count);
   const consoleUrl = optionalString(gateway.console_address);
   const gatewayVersion = optionalString(gateway.gateway_version);
@@ -232,7 +236,12 @@ function toGatewayRecord(gateway: Gateway): GatewayRecord {
   );
 
   return {
+    ...(exposedServiceCount !== undefined ? { exposedServiceCount } : {}),
     ...(activeSandboxCount !== undefined ? { activeSandboxCount } : {}),
+    ...("can_manage_services" in gateway &&
+    typeof gateway.can_manage_services === "boolean"
+      ? { canManageServices: gateway.can_manage_services }
+      : {}),
     ...(typeof gateway.can_delete === "boolean"
       ? { canDelete: gateway.can_delete }
       : {}),

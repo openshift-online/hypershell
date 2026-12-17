@@ -43,6 +43,15 @@ export interface ResourceTableState {
 export type ResourceTableStateChangeReason =
   "filter" | "page" | "page-size" | "sort";
 
+/**
+ * Why a gateway collection asks its host to change the collection state. The
+ * table reasons come from the user; "page-correction" means the collection
+ * moved a page past the last page of results to the last page, so the host
+ * replaces the current history entry instead of adding one (WEB-DATA-05).
+ */
+export type GatewayCollectionStateChangeReason =
+  ResourceTableStateChangeReason | "page-correction";
+
 interface ResourceTableLabels {
   actions: string;
   clearFilters: string;
@@ -117,6 +126,13 @@ interface ResourceTableProps<Row> {
    */
   showBottomPagination?: boolean;
   /**
+   * Whether to show any pagination control. Defaults to true. A bounded list
+   * that the caller shows unpaged, such as the Owners tab of a platform
+   * service account (WEB-PSA-18), sets it to false, which hides both the top
+   * and the bottom pagination.
+   */
+  showPagination?: boolean;
+  /**
    * Whether to show the search input. Defaults to true. A collection with no
    * search, such as the CI trusts of one gateway (WEB-CIT-02), sets it to
    * false.
@@ -157,14 +173,18 @@ export function ResourceTable<Row>({
   secondaryFilterControls,
   selectionColumnLabel,
   showBottomPagination = true,
+  showPagination = true,
   showSearch = true,
   state,
   statusContent,
 }: ResourceTableProps<Row>) {
-  const activeSortIndex = Math.max(
-    0,
-    columns.findIndex(({ id: columnId }) => columnId === state.sortColumnId),
+  // A sort that is not a sortable column, such as a default server sort with
+  // no column, marks no column header as the active sort.
+  const sortColumnIndex = columns.findIndex(
+    ({ id: columnId, sortable }) =>
+      sortable !== false && columnId === state.sortColumnId,
   );
+  const activeSortIndex = sortColumnIndex === -1 ? undefined : sortColumnIndex;
   const hasFilter = hasActiveFilters ?? state.query.trim().length > 0;
 
   const getSortParams = (columnIndex: number): ThProps["sort"] => ({
@@ -197,7 +217,7 @@ export function ResourceTable<Row>({
     }
   };
 
-  const topPagination = (
+  const topPagination = showPagination ? (
     <ToolbarItem
       align={{ default: "alignStart", md: "alignEnd" }}
       variant="pagination"
@@ -226,7 +246,7 @@ export function ResourceTable<Row>({
         widgetId={`${id}-pagination`}
       />
     </ToolbarItem>
-  );
+  ) : null;
 
   return (
     <>
@@ -340,7 +360,7 @@ export function ResourceTable<Row>({
               </Tbody>
             </Table>
             {/* Bottom pagination for long lists (WEB-GLIS-02.03) */}
-            {showBottomPagination ? (
+            {showPagination && showBottomPagination ? (
               <div className={styles.bottomPagination}>
                 <Pagination
                   isCompact

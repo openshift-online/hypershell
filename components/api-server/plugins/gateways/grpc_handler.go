@@ -24,6 +24,7 @@ import (
 )
 
 type gatewayGRPCHandler struct {
+	inventory inventoryStore
 	pb.UnimplementedGatewayServiceServer
 	service           GatewayService
 	generic           services.GenericService

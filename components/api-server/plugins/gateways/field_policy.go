@@ -53,8 +53,12 @@ var gatewayFieldOwnership = map[string]gatewayFieldClass{
 	"dedicated_route": fieldUserWritable, // create-only
 	"workspace_mode":  fieldUserWritable,
 
-	// Platform-admin desired state.
-	"target_bundle": fieldPlatformAdmin, // create-only, operator value only, gated by gateway:operator-workspace-creator (OSG-OPWS-01); otherwise server-defaulted to managed and immutable
+	// Gateway owner or administrator desired state, REST PATCH only
+	// (SEC-RBAC-40). The class keeps it out of generic writes; the handler
+	// checks the per-gateway binding and enforceGatewayFieldPolicyUpdate
+	// preserves it for every other writer.
+	"service_discovery_enabled": fieldPlatformAdmin,
+	"target_bundle":             fieldPlatformAdmin, // create-only, operator value only, gated by gateway:operator-workspace-creator (OSG-OPWS-01); otherwise server-defaulted to managed and immutable
 	// additional_ca_bundle is user-writable (create + update): it is user-authored
 	// trust material (which private CAs a gateway's sandboxes trust for egress),
 	// not platform provisioning config. See openshell-gateway-additional-ca.spec.md
@@ -73,20 +77,24 @@ var gatewayFieldOwnership = map[string]gatewayFieldClass{
 	"credential_driver": fieldPlatformManaged,
 
 	// Control-plane-observed.
-	"status":                  fieldObserved,
-	"phase":                   fieldObserved,
-	"route_address":           fieldObserved,
-	"console_address":         fieldObserved,
-	"gateway_version":         fieldObserved,
-	"observed_generation":     fieldObserved,
-	"active_sandbox_count":    fieldObserved,
-	"deployed_bundle":         fieldObserved,
-	"provisioning_conditions": fieldObserved,
+	"observed_service_exposure_generation": fieldObserved,
+	"service_exposure_state":               fieldObserved,
+	"service_exposure_reason":              fieldObserved,
+	"status":                               fieldObserved,
+	"phase":                                fieldObserved,
+	"route_address":                        fieldObserved,
+	"console_address":                      fieldObserved,
+	"gateway_version":                      fieldObserved,
+	"observed_generation":                  fieldObserved,
+	"active_sandbox_count":                 fieldObserved,
+	"deployed_bundle":                      fieldObserved,
+	"provisioning_conditions":              fieldObserved,
 
 	// Server-owned (no caller writes).
-	"namespace":     fieldServerOwned,
-	"generation":    fieldServerOwned,
-	"repository_id": fieldServerOwned,
+	"service_exposure_generation": fieldServerOwned,
+	"namespace":                   fieldServerOwned,
+	"generation":                  fieldServerOwned,
+	"repository_id":               fieldServerOwned,
 	// source_commit_sha (PLAT-DATA-11) is set by the import handler from the import
 	// metadata, like repository_id; it is not in gatewayUpdateViolation, so an
 	// import write that records a new commit is not rejected.
@@ -96,6 +104,15 @@ var gatewayFieldOwnership = map[string]gatewayFieldClass{
 	// gatewayUpdateViolation or desiredStateChanged, so an import write that records
 	// a moved file is not rejected and does not advance generation.
 	"source_path": fieldServerOwned,
+	// The transitional routing record and cutover (OSG-SVXT-01, OSG-SVXT-02)
+	// are never written through the Replace funnel: every writer there keeps
+	// the stored values, and only the dedicated, locked writers change them
+	// (changeServiceRouting, the cutover request, ReportServiceRouting).
+	"gateway_service_routing":              fieldServerOwned,
+	"service_routing_cutover_phase":        fieldServerOwned,
+	"service_routing_cutover_reason":       fieldServerOwned,
+	"service_routing_cutover_requested_by": fieldServerOwned,
+	"service_routing_cutover_requested_at": fieldServerOwned,
 }
 
 // createWorkloadFields are the platform-managed workload fields that are never set by
@@ -105,6 +122,9 @@ var gatewayFieldOwnership = map[string]gatewayFieldClass{
 // phase/status server-side for an awaiting-placement gateway; a caller-supplied observed
 // field is rejected earlier, at the request boundary.
 func gatewayCreateWorkloadViolation(g *Gateway) string {
+	if g.ServiceDiscoveryEnabled != nil {
+		return "service_discovery_enabled"
+	}
 	switch {
 	case g.ExternalDns != nil:
 		return "external_dns"
@@ -147,6 +167,22 @@ func enforceGatewayFieldPolicyCreate(kind rbac.GatewayWriterKind, incoming *Gate
 // so idempotent clients that resend the whole object still work (PLAT-DATA-23.03). A
 // control-plane internal write retains full access.
 func enforceGatewayFieldPolicyUpdate(ctx context.Context, kind rbac.GatewayWriterKind, current, incoming *Gateway) *errors.ServiceError {
+	// Every writer except the owner/admin REST PATCH preserves the exposure
+	// setting and its generation counters; the control plane writes exposure
+	// observations only through SyncServices (OSG-SVCX-02).
+	if ctx.Value(serviceManagerKey{}) != true {
+		if !boolPtrEq(current.ServiceDiscoveryEnabled, incoming.ServiceDiscoveryEnabled) && kind != rbac.GatewayWriterControlPlane {
+			return errors.Forbidden("service_discovery_enabled requires gateway:owner or gateway:admin")
+		}
+		incoming.ServiceDiscoveryEnabled = current.ServiceDiscoveryEnabled
+		incoming.ServiceExposureGeneration = current.ServiceExposureGeneration
+	} else if incoming.ServiceDiscoveryEnabled == nil && current.ServiceDiscoveryEnabled != nil {
+		return errors.BadRequest("service_discovery_enabled cannot be cleared once a value is stored")
+	}
+	incoming.ObservedServiceExposureGeneration = current.ObservedServiceExposureGeneration
+	incoming.ServiceExposureState = current.ServiceExposureState
+	incoming.ServiceExposureReason = current.ServiceExposureReason
+	preserveServiceRouting(current, incoming)
 	// target_bundle is checked before the control-plane bypass: only a
 	// platform:admin REST caller, marked by the handler, may change it
 	// (SEC-RBAC-36). Re-sending the stored value is a no-op.

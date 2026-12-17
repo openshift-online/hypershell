@@ -1,9 +1,13 @@
+import {
+  chartStatusColor,
+  type GatewayStatusAppearance,
+} from "@openshift-online/hypershell-gateway-management-ui/status";
 import type { IntlShape } from "react-intl";
 
 import type { OperationalMetricStatus } from "../application/dashboard-types";
 import { messages } from "../messages";
 import {
-  GATEWAY_STATUS_COLORS,
+  GATEWAY_STATUS_APPEARANCES,
   GATEWAY_STATUS_ORDER,
 } from "./gateway-status-data";
 import {
@@ -13,9 +17,34 @@ import {
   type StatusDonutSeries,
 } from "./status-donut-data";
 
-export const SANDBOX_STATUS_COLORS = GATEWAY_STATUS_COLORS;
-
 export const SANDBOX_STATUS_ORDER = GATEWAY_STATUS_ORDER;
+
+/**
+ * WEB-OPS-12: sandbox lifecycle buckets and their status appearances. Active
+ * uses the success color, Expiring the warning color, Orphaned the danger
+ * color, and Idle the info color.
+ */
+export const SANDBOX_LIFECYCLE_APPEARANCES = {
+  active: "success",
+  expiring: "warning",
+  idle: "pending",
+  orphaned: "danger",
+} as const satisfies Record<string, GatewayStatusAppearance>;
+
+export type SandboxLifecycleBucket = keyof typeof SANDBOX_LIFECYCLE_APPEARANCES;
+
+/**
+ * WEB-OPS-16: the status appearance of a sandbox lifecycle bucket, so other
+ * surfaces (the web console homepage, WEB-HOME-07) use the same sandbox
+ * vocabulary. An unrecognized bucket is unknown.
+ */
+export function sandboxLifecycleAppearance(
+  bucket: string,
+): GatewayStatusAppearance {
+  return Object.hasOwn(SANDBOX_LIFECYCLE_APPEARANCES, bucket)
+    ? SANDBOX_LIFECYCLE_APPEARANCES[bucket as SandboxLifecycleBucket]
+    : "unknown";
+}
 
 export type SandboxStatusKey = (typeof SANDBOX_STATUS_ORDER)[number];
 
@@ -45,7 +74,7 @@ function buildSandboxStatusBreakdownData(
       const label = sandboxStatusLabel(intl, key);
 
       return {
-        color: SANDBOX_STATUS_COLORS[key],
+        color: chartStatusColor(GATEWAY_STATUS_APPEARANCES[key]),
         count,
         label,
         legendName: intl.formatMessage(messages.statusDonutLegend, {
@@ -65,7 +94,7 @@ function buildSandboxActiveTotalData(
 
   return buildStatusDonutData([
     {
-      color: SANDBOX_STATUS_COLORS.healthy,
+      color: chartStatusColor(SANDBOX_LIFECYCLE_APPEARANCES.active),
       count: activeCount,
       label,
       legendName: intl.formatMessage(messages.statusDonutLegend, {
@@ -91,23 +120,31 @@ function buildSandboxLifecycleData(
   const orphaned = metric.orphanedSandboxes ?? 0;
   const active = Math.max(0, total - expiring - idle - orphaned);
   const entries = [
-    [messages.sandboxStatusActive, active, SANDBOX_STATUS_COLORS.healthy],
+    [
+      messages.sandboxStatusActive,
+      active,
+      SANDBOX_LIFECYCLE_APPEARANCES.active,
+    ],
     [
       messages.sandboxAttentionExpiringSoon,
       expiring,
-      SANDBOX_STATUS_COLORS.degraded,
+      SANDBOX_LIFECYCLE_APPEARANCES.expiring,
     ],
-    [messages.sandboxAttentionIdle, idle, SANDBOX_STATUS_COLORS.provisioning],
-    [messages.sandboxAttentionOrphaned, orphaned, SANDBOX_STATUS_COLORS.failed],
+    [messages.sandboxAttentionIdle, idle, SANDBOX_LIFECYCLE_APPEARANCES.idle],
+    [
+      messages.sandboxAttentionOrphaned,
+      orphaned,
+      SANDBOX_LIFECYCLE_APPEARANCES.orphaned,
+    ],
   ] as const;
 
   return buildStatusDonutData(
-    entries.map(([message, count, color]) => {
+    entries.map(([message, count, appearance]) => {
       const label = intl
         .formatMessage(message, { count })
         .replace(/^\d+\s*/, "");
       return {
-        color,
+        color: chartStatusColor(appearance),
         count,
         label,
         legendName: intl.formatMessage(messages.statusDonutLegend, {

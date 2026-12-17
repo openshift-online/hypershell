@@ -7,10 +7,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as DashboardUi from "@openshift-online/hypershell-operational-dashboard-ui";
 import type { BrowserSession } from "../adapters/session/session-adapter";
 
-const { getSessionMock, useGetMetricsDataMock } = vi.hoisted(() => ({
-  getSessionMock: vi.fn(),
-  useGetMetricsDataMock: vi.fn(),
-}));
+const { getSessionMock, inventoryPageMock, useGetMetricsDataMock } = vi.hoisted(
+  () => ({
+    getSessionMock: vi.fn(),
+    inventoryPageMock: vi.fn(),
+    useGetMetricsDataMock: vi.fn(),
+  }),
+);
 
 vi.mock("../composition/session-composition", () => ({
   sessionGateway: { getSession: getSessionMock },
@@ -23,9 +26,10 @@ vi.mock("@openshift-online/hypershell-operational-dashboard-ui", async () => {
 
   return {
     ...actual,
-    PlatformInventoryDashboardPage: () => (
-      <div data-testid="platform-inventory-page" />
-    ),
+    PlatformInventoryDashboardPage: (props: unknown) => {
+      inventoryPageMock(props);
+      return <div data-testid="platform-inventory-page" />;
+    },
     useGetMetricsData: useGetMetricsDataMock,
   };
 });
@@ -35,6 +39,7 @@ import { englishMessages } from "../i18n/catalog";
 
 const metricsQuery = {
   data: { lastSuccessfulRefresh: new Date(), metrics: [] },
+  errorUpdateCount: 0,
   isFetching: false,
   isPending: false,
   refetch: vi.fn(),
@@ -82,6 +87,50 @@ describe("DashboardInventoryRoute", () => {
 
     expect(await screen.findByTestId("platform-inventory-page")).toBeTruthy();
     expect(useGetMetricsDataMock).toHaveBeenCalled();
+  });
+
+  // Verifies: PLAT-INV-08.02
+  it("passes the initial-load error and keeps it while a Retry is in flight", async () => {
+    getSessionMock.mockResolvedValue(session(["platform:admin"]));
+    useGetMetricsDataMock.mockReturnValue({
+      ...metricsQuery,
+      data: undefined,
+      errorUpdateCount: 1,
+      isFetching: true,
+      isPending: true,
+    });
+
+    renderRoute();
+
+    await screen.findByTestId("platform-inventory-page");
+    expect(inventoryPageMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        hasInitialLoadError: true,
+        isLoading: false,
+        isRefreshing: true,
+      }),
+    );
+  });
+
+  // Verifies: PLAT-INV-08
+  it("shows the spinner, not the error, on the first request", async () => {
+    getSessionMock.mockResolvedValue(session(["platform:admin"]));
+    useGetMetricsDataMock.mockReturnValue({
+      ...metricsQuery,
+      data: undefined,
+      isFetching: true,
+      isPending: true,
+    });
+
+    renderRoute();
+
+    await screen.findByTestId("platform-inventory-page");
+    expect(inventoryPageMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        hasInitialLoadError: false,
+        isLoading: true,
+      }),
+    );
   });
 
   it("renders for a dashboard viewer without platform:admin", async () => {

@@ -589,7 +589,6 @@ export function RemovePlatformServiceAccountOwnerDialog({
           isSelf ? messages.removeSelfTitle : messages.removeTitle,
           values,
         )}
-        titleIconVariant={isSelf ? "warning" : undefined}
       />
       <ModalBody>
         <Stack hasGutter id={descriptionId}>

@@ -184,6 +184,28 @@ func (s *sqlGatewayService) Create(ctx context.Context, gateway *Gateway) (*Gate
 	if svcErr := applyGatewayWorkspaceCreateDefault(gateway); svcErr != nil {
 		return nil, svcErr
 	}
+	// A new managed gateway defaults exposure on; every other mode records no
+	// choice (OSG-SVCX-02.01).
+	gateway.ServiceDiscoveryEnabled = nil
+	gateway.ServiceExposureGeneration = 0
+	gateway.ObservedServiceExposureGeneration = 0
+	gateway.ServiceExposureState = nil
+	gateway.ServiceExposureReason = nil
+	// A gateway created with service exposure never has gateway-mediated
+	// service routing: a new managed gateway stores the routing record
+	// disabled, and every other mode leaves it absent (OSG-SVXT-01).
+	gateway.GatewayServiceRouting = nil
+	gateway.ServiceRoutingCutoverPhase = nil
+	gateway.ServiceRoutingCutoverReason = nil
+	gateway.ServiceRoutingCutoverRequestedBy = nil
+	gateway.ServiceRoutingCutoverRequestedAt = nil
+	if gateway.supportsServices() {
+		enabled := true
+		gateway.ServiceDiscoveryEnabled = &enabled
+		gateway.ServiceExposureGeneration = 1
+		disabled := serviceRoutingDisabled
+		gateway.GatewayServiceRouting = &disabled
+	}
 	gateway.CaptureTraceContext(ctx)
 	gateway, err := s.gatewayDao.Create(ctx, gateway)
 	if err != nil {
@@ -272,6 +294,19 @@ func (s *sqlGatewayService) Replace(ctx context.Context, gateway *Gateway) (*Gat
 	if svcErr := enforceGatewayCredentialDriverUpdateSemantics(current, gateway); svcErr != nil {
 		return nil, svcErr
 	}
+	// An owner/admin exposure PATCH changes the setting only when it differs
+	// from the value stored under this lock. Deciding here, not from the
+	// handler's earlier read, keeps concurrent PATCHes from skipping the
+	// generation increment, the grant and restart cleanup, or the opt-out
+	// (OSG-SVCX-03, OSG-SVXT-04). The DAO advances
+	// service_exposure_generation in SQL.
+	if ctx.Value(serviceManagerKey{}) == true {
+		changed := gateway.ServiceDiscoveryEnabled != nil && !boolPtrEq(current.ServiceDiscoveryEnabled, gateway.ServiceDiscoveryEnabled)
+		if gateway.ServiceDiscoveryEnabled == nil {
+			gateway.ServiceDiscoveryEnabled = current.ServiceDiscoveryEnabled
+		}
+		ctx = context.WithValue(ctx, exposureChangedKey{}, changed)
+	}
 	newGeneration := current.Generation
 	if desiredStateChanged(current, gateway) {
 		newGeneration = current.Generation + 1
@@ -303,6 +338,12 @@ func (s *sqlGatewayService) Replace(ctx context.Context, gateway *Gateway) (*Gat
 		}
 	}
 
+	// An unplaced gateway has no controller. Initialize the service choice
+	// exactly once on first placement, under the gateway lock (OSG-SVCX-02.05).
+	if current.ClusterId == "" && gateway.ClusterId != "" && gateway.supportsServices() &&
+		current.ServiceDiscoveryEnabled == nil && current.GatewayServiceRouting == nil && current.ServiceExposureGeneration == 0 {
+		ctx = context.WithValue(ctx, initialServicePlacementKey{}, true)
+	}
 	gateway, err = s.gatewayDao.Replace(ctx, gateway)
 	if err != nil {
 		return nil, services.HandleUpdateError("Gateway", err)

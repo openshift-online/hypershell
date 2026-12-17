@@ -588,6 +588,8 @@ func (f *fakeAccessDao) serviceAccountByClientID(_ context.Context, clientID str
 
 type fakeBindingService struct {
 	byUserGateway map[string]string
+	// globalByUser holds global-scope roles (for example fleet:reader) by user.
+	globalByUser map[string]string
 }
 
 func (f *fakeBindingService) currentRole(userID, gatewayID string) string {
@@ -608,6 +610,9 @@ func (f *fakeBindingService) FindBindingsByUserID(_ context.Context, userID stri
 		summaries = append(summaries, rbac.BindingSummary{
 			RoleName: roleName, Scope: roleBindings.ScopeGateway, GatewayID: strPtr(gatewayID),
 		})
+	}
+	if roleName, ok := f.globalByUser[userID]; ok {
+		summaries = append(summaries, rbac.BindingSummary{RoleName: roleName, Scope: roleBindings.ScopeGlobal})
 	}
 	return summaries, nil
 }

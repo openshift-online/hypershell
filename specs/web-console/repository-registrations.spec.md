@@ -146,8 +146,9 @@ The detail page SHALL show a breadcrumb with Repositories, which links to the co
 page, and the registration `name`. While the registration loads, or when it is not
 found, the last breadcrumb item SHALL be a localized placeholder.
 
-The collection page SHALL keep its table state in validated URL search parameters
-(WEB-DATA-02, `patterns/url-state-persistence.md`):
+The collection page SHALL keep its table state in validated URL search parameters,
+read and written through the shared URL-state module (`architecture.spec.md`,
+WEB-DATA-05; WEB-DATA-02, `patterns/url-state-persistence.md`):
 
 | Parameter | Accepted values | Default |
 | --- | --- | --- |
@@ -160,7 +161,9 @@ The collection page SHALL keep its table state in validated URL search parameter
 
 The console SHALL omit parameters that equal their default, and SHALL replace an invalid
 value with the default. Typing in the search input SHALL replace the history entry
-rather than add one per keystroke. A change to search or the state filter SHALL return
+rather than add one per keystroke. A change of the state filter, the removal of its chip,
+and Clear all SHALL also replace the history entry, and a change of sort, page, or page
+size SHALL add one (WEB-DATA-05). A change to search or the state filter SHALL return
 to page 1. No URL of the area SHALL contain a challenge.
 
 #### Scenario: WEB-REPO-02.01 -- Invalid URL state falls back to defaults
@@ -287,13 +290,13 @@ The Details section SHALL be a description list with these items:
 | Provider | `provider` | Not applicable |
 | Registrant | `registrant` | A localized "none" value |
 | Owners | `owners`, one per line, in API order | A localized value that says the owners come from the registration file once it verifies |
-| Created | `created_at`, as a localized date and time | Unknown |
-| Verified | `verified_at`, as a localized date and time | A localized "never" value |
+| Created | `created_at`, as a localized date and time with the time zone (WEB-I18N-01) | Unknown |
+| Verified | `verified_at`, as a localized date and time with the time zone (WEB-I18N-01) | A localized "never" value |
 | Verified commit | The first 12 characters of `verified_commit_sha`, as selectable text with the full value as its accessible description | A localized "none" value |
 | Import | Whether the registration imports (`import_allowed`), and from where: the verified commit, as before verification, or nothing (`import_source`) | Unknown |
-| Expires | `pending_expires_at`, as a localized date and time, only for a `Pending` registration in the mode `enforce` | Not shown |
-| Last verification request | `verification_requested_at`, as a localized date and time | A localized "none" value |
-| Last check | `last_checked_at`, as a localized date and time, with the localized label of `last_check_reason` (WEB-REPO-05) | A localized value that says HyperShell has not checked the repository yet |
+| Expires | `pending_expires_at`, as a localized date and time with the time zone (WEB-I18N-01), only for a `Pending` registration in the mode `enforce` | Not shown |
+| Last verification request | `verification_requested_at`, as a localized date and time with the time zone (WEB-I18N-01) | A localized "none" value |
+| Last check | `last_checked_at`, as a localized date and time with the time zone (WEB-I18N-01), with the localized label of `last_check_reason` (WEB-REPO-05) | A localized value that says HyperShell has not checked the repository yet |
 
 The external link SHALL have an accessible name that is its visible text, the `url`, which
 names the repository, followed by the words that say it opens in a new tab, and SHALL use

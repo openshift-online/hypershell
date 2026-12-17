@@ -625,10 +625,30 @@ export const messages = defineMessages({
     description:
       "Managed cluster count in a failed, degraded, or pending state.",
   },
+  platformInventoryExceptionsDanger: {
+    id: "app.dashboard.inventory.exceptions.danger",
+    defaultMessage:
+      "{count, plural, one {Failed: # cluster} other {Failed: # clusters}}",
+    description:
+      "Accessible name and tooltip of the danger icon in the inventory exceptions row. States the severity and the number of failed managed clusters.",
+  },
+  platformInventoryExceptionsWarning: {
+    id: "app.dashboard.inventory.exceptions.warning",
+    defaultMessage:
+      "{count, plural, one {Warning: # cluster} other {Warning: # clusters}}",
+    description:
+      "Accessible name and tooltip of the warning icon in the inventory exceptions row. States the severity and the number of degraded or pending managed clusters.",
+  },
   platformInventoryHealthyClusters: {
     id: "app.dashboard.inventory.healthyClusters",
     defaultMessage: "Healthy clusters",
     description: "Managed cluster count currently reporting Ready.",
+  },
+  platformInventoryLoadErrorTitle: {
+    id: "app.dashboard.inventory.loadError.title",
+    defaultMessage: "Platform inventory dashboard metrics are unavailable",
+    description:
+      "Title shown when Platform inventory dashboard metrics cannot be loaded.",
   },
   platformInventoryManagedClusters: {
     id: "app.dashboard.inventory.managedClusters",
@@ -1520,6 +1540,24 @@ export const messages = defineMessages({
     id: "app.dashboard.utilization.label",
     defaultMessage: "{value} {unit}",
     description: "Primary value label for a utilization donut chart.",
+  },
+  utilizationLevelDanger: {
+    id: "app.dashboard.utilization.level.danger",
+    defaultMessage: "Critical utilization: {percentage}%",
+    description:
+      "Visible utilization level next to a utilization donut at or above 90%.",
+  },
+  utilizationLevelOk: {
+    id: "app.dashboard.utilization.level.ok",
+    defaultMessage: "Normal utilization: {percentage}%",
+    description:
+      "Visible utilization level next to a utilization donut below 60%.",
+  },
+  utilizationLevelWarning: {
+    id: "app.dashboard.utilization.level.warning",
+    defaultMessage: "High utilization: {percentage}%",
+    description:
+      "Visible utilization level next to a utilization donut from 60% to below 90%.",
   },
   utilizationSubtitle: {
     id: "app.dashboard.utilization.subtitle",

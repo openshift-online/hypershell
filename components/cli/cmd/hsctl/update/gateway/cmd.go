@@ -16,10 +16,11 @@ import (
 )
 
 var args struct {
-	additionalCaBundle string
-	name               string
-	targetBundle       string
-	bodyFile           string
+	additionalCaBundle      string
+	name                    string
+	serviceDiscoveryEnabled bool
+	targetBundle            string
+	bodyFile                string
 }
 
 var Cmd = &cobra.Command{
@@ -28,7 +29,7 @@ var Cmd = &cobra.Command{
 	Short:   "Update a gateway by ID",
 	Long: "Update a gateway by ID using PATCH. Only the flags that are set are sent.\n\n" +
 		"Examples:\n" +
-		"  hsctl update gateway ID --additional-ca-bundle <value> --name <value> --target-bundle <value>\n" +
+		"  hsctl update gateway ID --additional-ca-bundle <value> --name <value> --service-discovery-enabled <value> --target-bundle <value>\n" +
 		"  hsctl update gateway ID --body request.json",
 	Args: cobra.ExactArgs(1),
 	RunE: run,
@@ -38,6 +39,7 @@ func init() {
 	fs := Cmd.Flags()
 	fs.StringVar(&args.additionalCaBundle, "additional-ca-bundle", "", "additional_ca_bundle value.")
 	fs.StringVar(&args.name, "name", "", "name value.")
+	fs.BoolVar(&args.serviceDiscoveryEnabled, "service-discovery-enabled", false, "service_discovery_enabled value.")
 	fs.StringVar(&args.targetBundle, "target-bundle", "", "target_bundle value.")
 	fs.StringVar(&args.bodyFile, "body", "", "File containing the request body as JSON.")
 }
@@ -59,6 +61,9 @@ func run(cmd *cobra.Command, argv []string) error {
 		}
 		if cmd.Flags().Changed("name") {
 			request["name"] = args.name
+		}
+		if cmd.Flags().Changed("service-discovery-enabled") {
+			request["service_discovery_enabled"] = args.serviceDiscoveryEnabled
 		}
 		if cmd.Flags().Changed("target-bundle") {
 			request["target_bundle"] = args.targetBundle

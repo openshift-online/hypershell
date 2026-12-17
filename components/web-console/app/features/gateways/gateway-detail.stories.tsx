@@ -32,7 +32,7 @@ const gateway: GatewayRecord = {
   clusterId: "cluster-ibm-public",
   clusterType: "IBM Public",
   consoleUrl: "https://payments-gateway.example.com/console",
-  createdAt: "2026-10-29T09:41:00-05:00",
+  createdAt: "2026-10-29T09:41:25-05:00",
   createdBy: "kim-developer",
   externalDns: "https://payments-gateway.example.com",
   gatewayVersion: "1.8.0",
@@ -822,6 +822,31 @@ export const UserAccess: Story = {
   args: { activeTab: "user-access" },
 };
 
+export const UserAccessSelfRoleChange: Story = {
+  args: { activeTab: "user-access" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      await canvas.findByRole("button", {
+        name: "Change gateway role: Ada Lovelace",
+      }),
+    );
+    await userEvent.click(await body.findByRole("option", { name: /Admin/u }));
+    const dialog = await body.findByRole("dialog", {
+      name: "Change your own gateway role?",
+    });
+    const confirm = within(dialog).getByRole("button", {
+      name: "Change my gateway role",
+    });
+    await expect(confirm.className).toContain("pf-m-primary");
+    await expect(confirm.className).not.toContain("pf-m-danger");
+    await expect(
+      dialog.querySelector(".pf-v6-c-modal-box__title-icon"),
+    ).toBeNull();
+  },
+};
+
 /**
  * The browser refuses the clipboard write: the command block shows the inline
  * failure alert and announces it, and never shows Copied (WEB-GLIS-29.02).
@@ -1100,11 +1125,13 @@ export const GrantAccessDefaultWorkspaceFailed: Story = {
 async function createReleaseBot({ canvasElement }: PlayContext) {
   const canvas = within(canvasElement);
   const body = within(canvasElement.ownerDocument.body);
-  await userEvent.click(
-    await canvas.findByRole("button", {
-      name: "Create gateway service account",
-    }),
-  );
+  const [createButton] = await canvas.findAllByRole("button", {
+    name: "Create gateway service account",
+  });
+  if (!createButton) {
+    throw new Error("Create gateway service account button was not found");
+  }
+  await userEvent.click(createButton);
   const dialog = within(
     await body.findByRole("dialog", {
       name: "Create gateway service account",
@@ -1134,6 +1161,28 @@ export const ServiceAccountDefaultWorkspacePending: Story = {
         "Service account created. Adding it to the default workspace... The default workspace is shared with other gateway users.",
       ),
     ).toBeVisible();
+  },
+};
+
+export const ServiceAccountSecretLeave: Story = {
+  args: {
+    activeTab: "service-accounts",
+    serviceAccountDefaultWorkspace: "ready",
+  },
+  name: "Service account secret leave confirmation",
+  play: async (context) => {
+    const setup = await createReleaseBot(context);
+    await userEvent.click(setup.getByRole("button", { name: "Close" }));
+    const body = within(context.canvasElement.ownerDocument.body);
+    const dialog = await body.findByRole("dialog", {
+      name: /Leave without saving the client secret\?$/u,
+    });
+    await expect(
+      dialog.querySelector(".pf-v6-c-modal-box__title-icon"),
+    ).not.toBeNull();
+    await expect(
+      within(dialog).getByRole("button", { name: "Leave setup" }).className,
+    ).toContain("pf-m-danger");
   },
 };
 
@@ -1229,17 +1278,20 @@ export const RemoveServiceAccountAccess: Story = {
       await canvas.findByRole("button", { name: "Remove access: fleet-bot" }),
     );
     await expect(
-      await body.findByRole("dialog", { name: "Remove access for fleet-bot?" }),
+      await body.findByRole("dialog", {
+        name: /Remove access for fleet-bot\?/u,
+      }),
     ).toBeVisible();
   },
 };
 
-// The gateway request fails with the given kind, so the page shows only its
-// load state and a link back to the gateway list (WEB-GLIS-30).
-function GatewayDetailLoadFailurePreview({
+// The gateway request never settles (`loading`) or fails with the given kind,
+// so the page shows only its load state and a link back to the gateway list
+// (WEB-GLIS-30).
+function GatewayDetailLoadStatePreview({
   kind,
 }: {
-  kind: "denied" | "not-found" | "unavailable";
+  kind: "denied" | "loading" | "not-found" | "unavailable";
 }) {
   const [queryClient] = useState(
     () =>
@@ -1252,7 +1304,10 @@ function GatewayDetailLoadFailurePreview({
   const operations = useMemo(
     () => ({
       ...gatewayOperations,
-      getGateway: () => Promise.reject(new GatewayOperationError(kind)),
+      getGateway: () =>
+        kind === "loading"
+          ? new Promise<never>(() => undefined)
+          : Promise.reject(new GatewayOperationError(kind)),
     }),
     [kind],
   );
@@ -1271,19 +1326,26 @@ function GatewayDetailLoadFailurePreview({
   );
 }
 
+// Loading: the first gateway request shows the spinner (WEB-GLIS-30).
+export const Loading: Story = {
+  // The custom render ignores args; meta requires activeTab on every story.
+  args: { activeTab: "details" },
+  render: () => <GatewayDetailLoadStatePreview kind="loading" />,
+};
+
 // Recoverable load failure: an inline danger alert with Retry (WEB-GLIS-30).
 export const LoadError: Story = {
   name: "Load error",
   // The custom render ignores args; meta requires activeTab on every story.
   args: { activeTab: "details" },
-  render: () => <GatewayDetailLoadFailurePreview kind="unavailable" />,
+  render: () => <GatewayDetailLoadStatePreview kind="unavailable" />,
 };
 
 // Denied: no Retry, because repeating the request cannot change the result.
 export const Denied: Story = {
   // The custom render ignores args; meta requires activeTab on every story.
   args: { activeTab: "details" },
-  render: () => <GatewayDetailLoadFailurePreview kind="denied" />,
+  render: () => <GatewayDetailLoadStatePreview kind="denied" />,
 };
 
 // Not found: no Retry, and Go to gateways leads back to the list.
@@ -1291,5 +1353,5 @@ export const NotFound: Story = {
   name: "Not found",
   // The custom render ignores args; meta requires activeTab on every story.
   args: { activeTab: "details" },
-  render: () => <GatewayDetailLoadFailurePreview kind="not-found" />,
+  render: () => <GatewayDetailLoadStatePreview kind="not-found" />,
 };

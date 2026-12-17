@@ -103,6 +103,7 @@
       ".github/workflows/unit-tests.yml",
       ".github/workflows/tests.yml",
       "components/web-console/domain-probes/**",
+      "packages/gateway-management-ui/**",
       ".node-version",
       "scripts/bootstrap_pnpm.sh"
     ],

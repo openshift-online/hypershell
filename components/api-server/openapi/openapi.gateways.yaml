@@ -254,6 +254,262 @@ paths:
                 $ref: 'openapi.yaml#/components/schemas/Error'
     parameters:
       - $ref: '#/components/parameters/id'
+  /api/hypershell/v1/services:
+    get:
+      operationId: listSandboxServices
+      summary: List sandbox services on the gateways the caller manages (OSG-SVCX-16, SEC-RBAC-40)
+      security:
+      - Bearer: []
+      parameters:
+      - $ref: '#/components/parameters/page'
+      - name: size
+        in: query
+        description: Page size, 1 to 100 (OSG-SVCX-16)
+        required: false
+        schema:
+          type: integer
+          default: 20
+          minimum: 1
+          maximum: 100
+      - name: search
+        in: query
+        description: >-
+          Filter in the collection search language (STD-API-02) over name, sandbox,
+          workspace, host and gateway, for example `name ilike '%web%' or host = 'h.example'`.
+          An invalid value is rejected with 400 naming search.
+        required: false
+        schema:
+          type: string
+      - name: orderBy
+        in: query
+        description: >-
+          Comma-separated `<field> asc` or `<field> desc` terms over name, sandbox, access,
+          host and gateway. The default is `gateway asc, name asc`; the gateway ID and service
+          ID are always the final tiebreak.
+        required: false
+        schema:
+          type: string
+      - name: gateway
+        in: query
+        description: Narrow the collection to one gateway, by name or ID (at most 256 characters)
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Authorized, paged service collection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxServiceList'
+        '400':
+          description: Invalid page, size, search, orderBy or gateway; the message names the parameter
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+  /api/hypershell/v1/gateways/{id}/services:
+    get:
+      operationId: getGatewayServices
+      summary: Get the exposure state and a page of services for one gateway
+      security:
+      - Bearer: []
+      parameters:
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/page'
+      - name: size
+        in: query
+        description: Page size, 1 to 100 (OSG-SVCX-16)
+        required: false
+        schema:
+          type: integer
+          default: 20
+          minimum: 1
+          maximum: 100
+      - name: search
+        in: query
+        description: >-
+          Filter in the collection search language (STD-API-02) over name, sandbox,
+          workspace, host and gateway, for example `name ilike '%web%' or host = 'h.example'`.
+          An invalid value is rejected with 400 naming search.
+        required: false
+        schema:
+          type: string
+      - name: orderBy
+        in: query
+        description: >-
+          Comma-separated `<field> asc` or `<field> desc` terms over name, sandbox, access,
+          host and gateway. The default is `gateway asc, name asc`; the gateway ID and service
+          ID are always the final tiebreak.
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Exposure state and paged service inventory
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxServiceInventory'
+        '400':
+          description: Invalid page, size, search or orderBy; the message names the parameter
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '403':
+          description: Gateway owner or gateway administrator required
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '404':
+          description: Gateway not found or not readable
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '409':
+          description: The gateway workspace mode does not support service exposure
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+  /api/hypershell/v1/gateways/{id}/services/restart:
+    post:
+      operationId: restartServiceSandbox
+      summary: Stop and start a default-workspace sandbox whose supervisor lacks the application listener
+      security:
+      - Bearer: []
+      parameters:
+      - $ref: '#/components/parameters/id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceRestartRequest'
+      responses:
+        '202':
+          description: Restart intent recorded. Poll the gateway service inventory for the outcome.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accepted]
+                properties:
+                  accepted:
+                    type: boolean
+        '400':
+          description: Missing target or explicit confirmation
+        '403':
+          description: Gateway owner or gateway administrator required
+        '409':
+          description: Stale supervisor version, stale or disconnected inventory (reason inventory_unavailable), exposure disabled, restart not allowed, or another restart in progress
+        '503':
+          description: The service inventory could not be read or updated
+  /api/hypershell/v1/gateways/{id}/services/cutover:
+    post:
+      operationId: cutoverServiceRouting
+      summary: Request the explicit cutover of a legacy gateway from gateway-mediated routing to the application Gateway (OSG-SVXT-02)
+      security:
+      - Bearer: []
+      parameters:
+      - $ref: '#/components/parameters/id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceRoutingCutoverRequest'
+      responses:
+        '202':
+          description: Cutover intent recorded, or the same pending cutover was confirmed again. Poll the gateway service inventory for progress.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceRoutingCutoverResponse'
+        '400':
+          description: Missing confirmation or version
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '403':
+          description: Gateway owner or gateway administrator required
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '404':
+          description: Gateway not found or not readable
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '409':
+          description: Stale review, routing record not legacy, exposure turned off, stale inventory or an unmet precondition
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+  /api/hypershell/v1/gateways/{id}/services/{service_id}:
+    get:
+      operationId: getSandboxService
+      summary: Get one sandbox service on a gateway the caller manages
+      security:
+      - Bearer: []
+      parameters:
+      - $ref: '#/components/parameters/id'
+      - in: path
+        name: service_id
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The service
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxService'
+        '403':
+          description: Gateway owner or gateway administrator required
+        '404':
+          description: Gateway or service not found
+        '409':
+          description: The gateway workspace mode does not support service exposure
+    patch:
+      operationId: updateSandboxService
+      summary: Change the sign-in requirement on a current service installation
+      security:
+      - Bearer: []
+      parameters:
+      - $ref: '#/components/parameters/id'
+      - in: path
+        name: service_id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SandboxServicePatch'
+      responses:
+        '202':
+          description: Desired policy saved. applied reports whether the control plane has applied it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxService'
+        '400':
+          description: Invalid update or missing public confirmation
+        '409':
+          description: Service expired or installation changed
+        '403':
+          description: Gateway owner or gateway administrator required
 components:
   schemas:
     # NEW SCHEMA START
@@ -334,6 +590,66 @@ components:
               type: string
               readOnly: true
               description: Control-plane build (release bundle name, or controller image) that ran the last successful provisioning pass (PLAT-DATA-34)
+            service_discovery_enabled:
+              type: boolean
+              nullable: true
+              readOnly: true
+              description: >-
+                Sandbox service exposure intent (OSG-SVCX-02). true on, false off, null when no
+                choice was recorded (a gateway that predates the feature). Stored true when a
+                managed gateway is created. Changed only through PATCH by an owner or
+                administrator of a managed gateway (SEC-RBAC-40).
+            service_exposure_generation:
+              type: integer
+              format: int64
+              readOnly: true
+              description: Advanced on each change of service_discovery_enabled. Separate from generation (PLAT-DATA-06.09).
+            observed_service_exposure_generation:
+              type: integer
+              format: int64
+              readOnly: true
+              description: Control-plane latch for service_exposure_generation. A smaller value means the change is pending.
+            service_exposure_state:
+              type: string
+              readOnly: true
+              enum: [not_evaluated, enabling, enabled, disabling, disabled, unavailable, unsupported, ineligible, legacy_routing]
+              description: >-
+                Control-plane-reported exposure state (OSG-SVCX-02). legacy_routing is
+                transitional (OSG-SVXT-01): the gateway predates service exposure and still
+                serves its services through gateway-mediated URLs until an explicit cutover.
+            service_exposure_reason:
+              type: string
+              readOnly: true
+              description: Stable reason code for service_exposure_state. Absent when no reason applies.
+            gateway_service_routing:
+              type: string
+              nullable: true
+              readOnly: true
+              enum: [legacy, disabled]
+              description: >-
+                Transitional routing record of a managed gateway (OSG-SVXT-01). legacy keeps the
+                gateway's deployed gateway-mediated service routing until an explicit cutover or
+                opt-out; disabled means that routing is off for the rest of the gateway's life;
+                null while the control plane has not established the deployed value, and for
+                gateways that are not managed.
+            service_routing_cutover_phase:
+              type: string
+              readOnly: true
+              enum: [requested, blocked, switching, completed]
+              description: Phase of the explicit cutover from legacy routing (OSG-SVXT-02). Absent when no cutover was requested.
+            service_routing_cutover_reason:
+              type: string
+              readOnly: true
+              description: Stable reason code for a blocked or stalled cutover, with recovery text in the console and CLI.
+            service_routing_cutover_requested_by:
+              type: string
+              readOnly: true
+              description: User who requested the cutover.
+            service_routing_cutover_requested_at:
+              type: string
+              format: date-time
+              readOnly: true
+              description: Time the cutover was requested.
             target_bundle:
               type: string
               readOnly: true
@@ -377,6 +693,11 @@ components:
                 pre-provisioned namespaces. Platform-managed (PLAT-DATA-23): the API
                 server defaults it to "managed" at create, and no caller can set or
                 change it. Always present on a stored gateway.
+            exposed_service_count:
+              type: integer
+              format: int32
+              readOnly: true
+              description: Unexpired public and protected services on this gateway at list time. Omitted without service management access or a fresh managed inventory.
             active_sandbox_count:
               type: integer
               format: int32
@@ -435,6 +756,10 @@ components:
               nullable: true
               readOnly: true
               description: The path, relative to the repository root, of the file that declared this resource at source_commit_sha (PLAT-DATA-11, "Source path"). Empty for an imported resource that no file of the repository declares (a remote base or a generator), and null for a resource created directly through the REST API or hsctl apply. Set server-side only by an import write; read-only in the client contract. A REST value is ignored.
+            can_manage_services:
+              type: boolean
+              readOnly: true
+              description: Whether the caller is an owner or administrator of this gateway and can manage service exposure.
             can_delete:
               type: boolean
               readOnly: true
@@ -540,6 +865,248 @@ components:
           items:
             $ref: '#/components/schemas/GatewayPlacementAvailabilityItem'
     # NEW SCHEMA START
+    SandboxService:
+      type: object
+      required:
+      - id
+      - gateway_id
+      - gateway
+      - host
+      - workspace
+      - sandbox
+      - name
+      - protocol
+      - version
+      - access
+      - expires_unix
+      - applied
+      properties:
+        id:
+          type: string
+          description: Stable service identifier (gateway, workspace, sandbox and service name)
+        gateway_id:
+          type: string
+        gateway:
+          type: string
+          description: Gateway name
+        host:
+          type: string
+          description: HTTPS host OpenShell returned for the service
+        workspace:
+          type: string
+        sandbox:
+          type: string
+        name:
+          type: string
+        protocol:
+          type: string
+          description: Application protocol OpenShell reports for the service, for example http
+        version:
+          type: string
+          description: Opaque installation and route version; send it back on a policy change
+        access:
+          type: string
+          description: Desired access policy. authenticated means sign-in required.
+          enum: &id001
+          - authenticated
+          - public
+        expires_unix:
+          type: integer
+          format: int64
+          description: Route lease expiry reported by OpenShell
+        applied:
+          type: boolean
+          description: Whether the control plane has applied the desired access policy
+        legacy_url:
+          type: string
+          description: >-
+            Gateway-mediated URL the gateway serves for this service now. Present only while
+            the gateway's routing record is legacy (OSG-SVXT-02). It stops working at cutover.
+    SandboxServiceList:
+      type: object
+      required: [kind, page, size, total, items]
+      properties:
+        kind:
+          type: string
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        total:
+          type: integer
+          format: int32
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SandboxService'
+    SandboxServicePatch:
+      type: object
+      required:
+      - version
+      - access
+      properties:
+        version:
+          type: string
+        access:
+          type: string
+          enum: *id001
+        confirm:
+          type: boolean
+          description: Required and true for public access.
+    ServiceRestartRequest:
+      type: object
+      required: [sandbox, version, confirm]
+      properties:
+        sandbox:
+          type: string
+        version:
+          type: string
+        confirm:
+          type: boolean
+          description: Must be true after acknowledging sandbox downtime.
+    ServiceSupervisor:
+      type: object
+      required: [sandbox, version]
+      properties:
+        sandbox:
+          type: string
+        version:
+          type: string
+          description: Opaque identity of the observed supervisor (sandbox ID and pod UID).
+        restart_allowed:
+          type: boolean
+          description: True only when the supervisor image is proven identical by digest (OSG-SVCX-17).
+        reason:
+          type: string
+          description: Stable reason code when restart is not allowed.
+        state:
+          type: string
+          enum: [queued, restarting, starting, verifying, ready, failed]
+        at:
+          type: integer
+          format: int64
+    ServiceRoutingCutoverReview:
+      type: object
+      description: >-
+        Cutover review for a gateway whose routing record is legacy (OSG-SVXT-02). The
+        cutover turns off every gateway-mediated URL of the gateway permanently, including
+        in-cluster *.openshell.localhost URLs. Services then get hosts under the application
+        domain with sign-in required, and the gateway workload restarts once.
+      required: [allowed, version, affected_services]
+      properties:
+        allowed:
+          type: boolean
+          description: Whether a cutover can be requested now.
+        reason:
+          type: string
+          description: Stable reason code when a cutover is not allowed, or cutover_available.
+        version:
+          type: string
+          description: Opaque version binding the routing record, the inventory snapshot and the deployed configuration. Send it back with the confirmation.
+        affected_services:
+          type: integer
+          format: int32
+          description: Number of discovered services whose gateway-mediated URL stops working.
+        phase:
+          type: string
+          enum: [requested, blocked, switching, completed]
+          description: Current cutover phase, when one was requested.
+        cutover_reason:
+          type: string
+          description: >-
+            Stable reason code the control plane reported for a blocked cutover, or for a
+            switching cutover that stalled before or after the routing change (OSG-SVXT-02).
+            Absent when the cutover is not blocked or stalled.
+        restart_required:
+          type: array
+          maxItems: 100
+          description: >-
+            Sandboxes whose supervisor lacks the application listener, at most the first 100
+            by name. Their services stay unreachable after the cutover until each sandbox is
+            restarted (OSG-SVCX-17).
+          items:
+            type: string
+        restart_required_total:
+          type: integer
+          format: int64
+          description: >-
+            Number of sandboxes that need a restart. Present only when restart_required lists
+            the first 100 of more.
+    ServiceRoutingCutoverRequest:
+      type: object
+      required: [version, confirm]
+      properties:
+        version:
+          type: string
+          description: The version of the reviewed cutover.
+        confirm:
+          type: boolean
+          description: Must be true after reviewing the permanent loss of the gateway-mediated URLs.
+    ServiceRoutingCutoverResponse:
+      type: object
+      required: [accepted, phase]
+      properties:
+        accepted:
+          type: boolean
+        phase:
+          type: string
+          enum: [requested, blocked, switching, completed]
+    SandboxServiceInventory:
+      type: object
+      required:
+      - state
+      - pending
+      - page
+      - size
+      - total
+      - items
+      properties:
+        exposure_enabled:
+          type: boolean
+          nullable: true
+          description: Desired exposure setting as stored. null when no choice was recorded.
+        state:
+          type: string
+          enum: [not_evaluated, enabling, enabled, disabling, disabled, unavailable, unsupported, ineligible, legacy_routing]
+        reason:
+          type: string
+          description: Stable reason code for state.
+        pending:
+          type: boolean
+          description: True while observed_service_exposure_generation is behind service_exposure_generation.
+        missing_listeners:
+          type: array
+          maxItems: 100
+          description: >-
+            Sandboxes whose ready supervisor lacks the application listener, at most the first
+            100 by name (OSG-SVCX-17).
+          items:
+            $ref: '#/components/schemas/ServiceSupervisor'
+        missing_listeners_total:
+          type: integer
+          format: int64
+          description: >-
+            Number of sandboxes whose supervisor lacks the listener. Present only when
+            missing_listeners lists the first 100 of more.
+        restart:
+          $ref: '#/components/schemas/ServiceSupervisor'
+        cutover:
+          $ref: '#/components/schemas/ServiceRoutingCutoverReview'
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        total:
+          type: integer
+          format: int32
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SandboxService'
     GatewayList:
     # NEW SCHEMA END
       allOf:
@@ -568,13 +1135,11 @@ components:
     # NEW SCHEMA END
       type: object
       description: >-
-        The only user-writable gateway fields on update are name (rename) and
-        additional_ca_bundle (user-authored trust material, PLAT-DATA-23 allowlist
-        exception). Every other gateway field is platform-managed and
-        control-plane-only; it is not part of the update contract and is rejected if a
-        user or import caller changes it (data-model.spec.md "Requirement: Gateway
-        Field Ownership and Write Policy", PLAT-DATA-23). A platform:admin caller may
-        also set target_bundle (PLAT-DATA-33, SEC-RBAC-36); an empty string clears it.
+        Gateway owners and administrators may rename their gateway and change
+        service_discovery_enabled (SEC-RBAC-40). A platform:admin caller may set target_bundle
+        (PLAT-DATA-33, SEC-RBAC-36); an empty string clears it. A caller who may update
+        the gateway may also set additional_ca_bundle (user-authored trust material,
+        PLAT-DATA-23 allowlist exception).
       properties:
         name:
           type: string
@@ -583,6 +1148,12 @@ components:
           nullable: true
           description: User-supplied PEM bundle of additional destination CA certificates for sandbox egress to private-PKI destinations; empty means default trust roots. Set to null or empty string to clear the bundle. User-writable on update (PLAT-DATA-23 allowlist exception)
           x-file-input: true
+        service_discovery_enabled:
+          type: boolean
+          description: >-
+            Turn sandbox service exposure on or off for a managed gateway. Only owners and
+            administrators of the gateway may change it (SEC-RBAC-40). It advances
+            service_exposure_generation, not generation. It cannot be set back to absent.
         target_bundle:
           type: string
           description: >-

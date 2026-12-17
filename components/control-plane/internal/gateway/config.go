@@ -88,6 +88,8 @@ type NamespaceConfig struct {
 }
 
 type GatewayConfig struct {
+	AppDomain       string
+	DiscoveryName   string
 	Image           string `yaml:"image"`
 	SupervisorImage string `yaml:"supervisorImage"`
 	// AdditionalCABundle is the per-gateway destination CA PEM bundle. See
@@ -374,6 +376,10 @@ type ReconcileOpts struct {
 	// admission cap (GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER, OSG-CORE-20).
 	// Zero leaves OpenShell's default.
 	MutationAdmissionLimitPerCaller uint32
+	// EnableSandboxUpdates is the fleet-wide OpenShell stopped-sandbox updates
+	// switch (GATEWAY_ENABLE_SANDBOX_UPDATES, OSG-CORE-23). Nil leaves
+	// OpenShell's default (off).
+	EnableSandboxUpdates *bool
 }
 
 // OrphanRecorder records a durable, operator-visible signal that a gateway-owned

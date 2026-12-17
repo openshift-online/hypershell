@@ -16,18 +16,31 @@ const statusLabel = "Resources are loading";
 
 function renderTable({
   query = "",
+  sortColumnId = "name",
   tableRows = [],
   ...props
 }: {
   emptyAction?: React.ReactNode;
   query?: string;
+  showBottomPagination?: boolean;
+  showPagination?: boolean;
+  sortColumnId?: string;
   statusContent?: React.ReactNode;
   tableRows?: readonly TestRow[];
 }) {
   return render(
     <ResourceTable
       ariaLabel="Test resources"
-      columns={[{ id: "name", label: "Name", render: ({ name }) => name }]}
+      columns={[
+        { id: "name", label: "Name", render: ({ name }) => name },
+        { id: "id", label: "ID", render: ({ id }) => id },
+        {
+          id: "note",
+          label: "Note",
+          render: () => "-",
+          sortable: false,
+        },
+      ]}
       getRowKey={({ id }) => id}
       id="test-resources"
       itemCount={tableRows.length}
@@ -50,11 +63,19 @@ function renderTable({
         page: 1,
         pageSize: 10,
         query,
-        sortColumnId: "name",
+        sortColumnId,
         sortDirection: "asc",
       }}
       {...props}
     />,
+  );
+}
+
+/** The header's sort state; a header without `aria-sort` is not sorted. */
+function columnSortState(name: string): string {
+  return (
+    screen.getByRole("columnheader", { name }).getAttribute("aria-sort") ??
+    "none"
   );
 }
 
@@ -223,5 +244,65 @@ describe("ResourceTable", () => {
       screen.getByRole("textbox", { name: "Filter resources" }),
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: createLabel })).toBeTruthy();
+  });
+
+  it("marks the sorted column header as the active sort", () => {
+    renderTable({ sortColumnId: "id", tableRows: rows });
+
+    expect(columnSortState("ID")).toBe("ascending");
+    expect(columnSortState("Name")).toBe("none");
+  });
+
+  it("marks no column header as active when the sort is not a sortable column", () => {
+    renderTable({ sortColumnId: "granted_at", tableRows: rows });
+
+    for (const name of ["Name", "ID"]) {
+      expect(columnSortState(name)).toBe("none");
+    }
+  });
+
+  it("marks no column header as active when the sort names an unsortable column", () => {
+    renderTable({ sortColumnId: "note", tableRows: rows });
+
+    for (const name of ["Name", "ID"]) {
+      expect(columnSortState(name)).toBe("none");
+    }
+  });
+
+  it("shows the top and bottom pagination by default", () => {
+    renderTable({ tableRows: rows });
+
+    expect(
+      screen.getByRole("navigation", {
+        name: "Test resources top pagination",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("navigation", {
+        name: "Test resources bottom pagination",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("keeps the top pagination when only the bottom pagination is hidden", () => {
+    renderTable({ showBottomPagination: false, tableRows: rows });
+
+    expect(
+      screen.getByRole("navigation", {
+        name: "Test resources top pagination",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("navigation", {
+        name: "Test resources bottom pagination",
+      }),
+    ).toBeNull();
+  });
+
+  it("shows no pagination in unpaged mode", () => {
+    renderTable({ showPagination: false, tableRows: rows });
+
+    expect(screen.getByText("Test row")).toBeTruthy();
+    expect(screen.queryByRole("navigation")).toBeNull();
   });
 });

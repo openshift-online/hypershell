@@ -1,3 +1,7 @@
+import {
+  chartNeutralColor,
+  chartStatusColors,
+} from "@openshift-online/hypershell-gateway-management-ui/status";
 import { createIntl, createIntlCache } from "react-intl";
 import { describe, expect, it } from "vitest";
 
@@ -6,7 +10,6 @@ import {
   buildPodCapacityData,
   POD_CAPACITY_PHASE_ORDER,
 } from "./pod-capacity-data";
-import { STATUS_DONUT_COLORS } from "./status-donut-colors";
 
 const intlMessages = Object.fromEntries(
   Object.values(messages).map((message) => [
@@ -37,12 +40,41 @@ describe("buildPodCapacityData", () => {
       { x: "Unused", y: 1452 },
     ]);
     expect(result.colorScale).toEqual([
-      STATUS_DONUT_COLORS.healthy,
-      STATUS_DONUT_COLORS.provisioning,
-      STATUS_DONUT_COLORS.failed,
-      STATUS_DONUT_COLORS.degraded,
-      STATUS_DONUT_COLORS.unused,
+      chartStatusColors.success,
+      chartStatusColors.pending,
+      chartStatusColors.danger,
+      chartStatusColors.success,
+      chartNeutralColor,
     ]);
+  });
+
+  it("uses success for succeeded pods and gray for unknown and unused (WEB-OPS-17.04)", () => {
+    const result = buildPodCapacityData(intl, 551, 2000, {
+      failed: 16,
+      pending: 12,
+      running: 500,
+      succeeded: 20,
+      unknown: 3,
+    });
+    const colorByLabel = new Map(
+      result.data.map((datum, index) => [datum.x, result.colorScale[index]]),
+    );
+
+    expect(colorByLabel.get("Running")).toBe(
+      "var(--pf-t--global--color--status--success--default)",
+    );
+    expect(colorByLabel.get("Succeeded")).toBe(
+      "var(--pf-t--global--color--status--success--default)",
+    );
+    expect(colorByLabel.get("Pending")).toBe(
+      "var(--pf-t--global--color--status--info--default)",
+    );
+    expect(colorByLabel.get("Failed")).toBe(
+      "var(--pf-t--global--color--status--danger--default)",
+    );
+    expect(colorByLabel.get("Unknown")).toBe(chartNeutralColor);
+    expect(colorByLabel.get("Unused")).toBe(chartNeutralColor);
+    expect(result.colorScale).not.toContain(chartStatusColors.warning);
   });
 
   it("omits zero-count phase buckets but keeps unused when positive", () => {

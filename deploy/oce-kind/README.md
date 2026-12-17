@@ -99,6 +99,13 @@ All components run in the Docker kind cluster **`hypershell-oce`**:
 | OCE | Runs its API, workers, and browser listener in `oce-system`. Manages tenant namespaces, Agent configuration, deployments, and per-Agent OpenClaw gateways. |
 | `codex-test` Agent | Runs Codex in dedicated execution mode with `gpt-6-luna`, scoped EnMaaS credentials, and the native Agent UI enabled. |
 
+`dev-gateway` is a new managed gateway, so it renders OpenShell gateway
+service routing off from its first pass (OSG-ROUT-13, OSG-SVXT-01). OCE paths
+that depend on `<workspace>--<sandbox>.openshell.localhost` URLs served by the
+gateway do not work on it. New gateways have no service URL until application ingress is available.
+Keep legacy routing off, as agreed in [#1435](https://github.com/openshift-online/hypershell/issues/1435#issuecomment-7774131178). For OCE compatibility,
+see [Path A of the OCE runbook](../../docs/runbooks/oce-gateway.md#path-a-a-managed-gateway).
+
 The cluster uses kind's built-in networking and NetworkPolicy enforcement.
 Network grants allow the required Agent and gateway connections, and OCE's
 controller may reach only the gateway and the Keycloak token endpoint; the shared gateway's external

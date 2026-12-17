@@ -1167,7 +1167,7 @@ func TestBuild_AllowedPodLabels(t *testing.T) {
 // control-plane-built values must reach the chart's rendered gateway.toml as
 // workspace_mode = "managed" and the derived gateway_id must land in both the
 // gateway JWT identity and the Kubernetes driver section. Skipped without helm.
-// It also checks that gateway service routing is on in every mode.
+// Managed gateways must never enable gateway forwarding.
 // Verifies: OSG-OPWS-08.01, OSG-OPWS-08.03, OSG-ROUT-13.04
 func TestBuild_WorkspaceModeRendersInChart(t *testing.T) {
 	helmBin, err := exec.LookPath("helm")
@@ -1184,6 +1184,7 @@ func TestBuild_WorkspaceModeRendersInChart(t *testing.T) {
 		optIn bool
 	}{
 		{name: "managed", mode: "managed"},
+		{name: "shared", mode: "shared"},
 		{name: "operator defaults", mode: "operator"},
 		{name: "operator opt-in", mode: "operator", optIn: true},
 	} {
@@ -1210,6 +1211,15 @@ func TestBuild_WorkspaceModeRendersInChart(t *testing.T) {
 					MTLSAuth:                 tc.optIn,
 					AllowedPodLabels:         []string{"openclaw.dev/*"},
 				},
+			}
+			builder.Gateway.AppDomain = "apps.example.test"
+			builder.Gateway.DiscoveryName = "openshell-deadbeefdeadbeef"
+			if mode != "managed" {
+				if _, err := builder.Build(); err == nil {
+					t.Fatal("discovery must reject non-managed gateways")
+				}
+				builder.Gateway.AppDomain = ""
+				builder.Gateway.DiscoveryName = ""
 			}
 			values, err := builder.Build()
 			if err != nil {
@@ -1242,9 +1252,9 @@ func TestBuild_WorkspaceModeRendersInChart(t *testing.T) {
 
 				allowedPodLabels,
 
-				// The chart defaults this to false for Kubernetes since upstream
-				// #5672; sandbox-service routing needs it on (OSG-ROUT-13).
-				"enable_gateway_service_routing = true",
+				// Shared and operator gateways keep gateway-mediated service
+				// routing; managed gateways never use it (OSG-ROUT-13.04).
+				fmt.Sprintf("enable_gateway_service_routing = %t", mode != "managed"),
 
 				// In-cluster clients reach sandbox services through OpenShell's
 				// internal routing domain in every mode, so the server
@@ -1252,6 +1262,8 @@ func TestBuild_WorkspaceModeRendersInChart(t *testing.T) {
 				`server_sans = ["gateway.example.com", "*.openshell.localhost"]`, `- "*.openshell.localhost"`,
 			}
 			if mode == "managed" {
+				want = append(want, `discovery_grants_file = "/run/discovery/grants.json"`, "[openshell.supervisor.app_listener]", `base_url = "https://apps.example.test"`)
+
 				want = append(want, `gateway_id = "deadbeefdeadbeef"`)
 			}
 			if mode == "operator" {

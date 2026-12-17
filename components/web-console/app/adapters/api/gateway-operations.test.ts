@@ -1,4 +1,7 @@
-import { GatewayOperationError } from "@openshift-online/hypershell-gateway-management-ui";
+import {
+  gatewayListSearchMaxLength,
+  GatewayOperationError,
+} from "@openshift-online/hypershell-gateway-management-ui";
 import {
   SDKAPIError,
   type Gateway,
@@ -63,6 +66,8 @@ function gateway(overrides: Partial<Gateway> = {}): Gateway {
     active_sandbox_count: 0,
     additional_ca_bundle: null,
     can_delete: false,
+    can_manage_services: false,
+    service_discovery_enabled: true,
     can_edit: false,
     cluster_id: "",
     console_address: "",
@@ -72,7 +77,9 @@ function gateway(overrides: Partial<Gateway> = {}): Gateway {
     credential_driver: "",
     dedicated_route: false,
     deployed_bundle: "",
+    exposed_service_count: 0,
     external_dns: "gateway.example.com",
+    gateway_service_routing: null,
     gateway_version: "",
     generation: 1,
     href: "/api/hypershell/v1/gateways/gateway-1",
@@ -82,6 +89,7 @@ function gateway(overrides: Partial<Gateway> = {}): Gateway {
     name: "Team gateway",
     namespace: "openshell",
     observed_generation: 1,
+    observed_service_exposure_generation: 0,
     oidc: "",
     phase: "",
     provisioning_conditions: [],
@@ -89,6 +97,13 @@ function gateway(overrides: Partial<Gateway> = {}): Gateway {
     route: "",
     route_address: "",
     server_dns_names: [],
+    service_exposure_generation: 0,
+    service_exposure_reason: "",
+    service_exposure_state: "enabling",
+    service_routing_cutover_phase: "requested",
+    service_routing_cutover_reason: "",
+    service_routing_cutover_requested_at: "",
+    service_routing_cutover_requested_by: "",
     service_type: "",
     source_commit_sha: null,
     source_path: null,
@@ -659,6 +674,40 @@ describe("gateway API operations adapter", () => {
     );
   });
 
+  // Verifies: WEB-GLIS-06.04, UIS-PERF-02
+  it.each(["a", "_", "'", "\\", "é", "界", "😀"])(
+    "keeps a maximum-length %s gateway search URL shorter than 2 KiB",
+    async (character) => {
+      const page = 999999999;
+      // The adapter rejects a response for a different page, so echo it.
+      gatewayApi.list.mockResolvedValue(gatewayList([], 0, page));
+      const search = character.repeat(
+        Math.floor(gatewayListSearchMaxLength / character.length),
+      );
+
+      await controlPlane.listGateways(
+        {
+          ...listRequest,
+          onlyMine: true,
+          page,
+          search,
+          searchCreatedBy: true,
+          size: 100,
+          sortField: "activeSandboxes",
+        },
+        context,
+      );
+
+      const [[request]] = gatewayApi.list.mock.calls as [
+        [Record<string, boolean | number | string>],
+      ];
+      const url = `/api/hypershell/v1/gateways?${new URLSearchParams(
+        Object.entries(request).map(([key, value]) => [key, String(value)]),
+      ).toString()}`;
+      expect(url.length).toBeLessThan(2048);
+    },
+  );
+
   it("sorts gateway creators by the API created-by field", async () => {
     gatewayApi.list.mockResolvedValue(gatewayList([], 0, 1));
 
@@ -819,6 +868,30 @@ describe("gateway API operations adapter", () => {
       { signal: undefined },
     );
   });
+
+  // Verifies: WEB-GLIS-02.11
+  it.each(["asc", "desc"] as const)(
+    "sorts Created %s on the server by the full creation timestamp",
+    async (sortDirection) => {
+      gatewayApi.list.mockResolvedValue(gatewayList([], 0, 1));
+
+      await controlPlane.listGateways(
+        {
+          ...listRequest,
+          page: 1,
+          search: "",
+          sortDirection,
+          sortField: "created",
+        },
+        context,
+      );
+
+      expect(gatewayApi.list).toHaveBeenCalledWith(
+        { orderBy: `created_at ${sortDirection}`, page: 1, size: 20 },
+        { signal: undefined },
+      );
+    },
+  );
 
   it("sorts gateways by the API creation timestamp", async () => {
     gatewayApi.list.mockResolvedValue(gatewayList([], 0, 1));

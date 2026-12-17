@@ -1,10 +1,15 @@
+import type { DashboardMockupState } from "../common/dashboard-states";
 import { AdoptionDashboardPageSurface } from "./adoption-dashboard";
 import { MockupShell } from "../shell/mockup-template";
 
-export function AdoptionDashboardMockup() {
+export function AdoptionDashboardMockup({
+  state = "default",
+}: {
+  state?: DashboardMockupState;
+}) {
   return (
     <MockupShell activeSection="dashboard">
-      <AdoptionDashboardPageSurface />
+      <AdoptionDashboardPageSurface state={state} />
     </MockupShell>
   );
 }

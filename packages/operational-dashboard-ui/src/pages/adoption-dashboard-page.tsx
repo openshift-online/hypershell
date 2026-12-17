@@ -169,6 +169,7 @@ function AdoptionSummaryCard({
 
   const newRegistrations =
     timeRange === 7 ? metric.createdLast7Days : metric.createdLast30Days;
+  const unknownValue = intl.formatMessage(messages.unknown);
 
   return (
     <DashboardWidgetContent>
@@ -184,39 +185,39 @@ function AdoptionSummaryCard({
           {
             key: "new-registrations",
             label: <FormattedMessage {...messages.adoptionNewRegistrations} />,
-            value: newRegistrations ?? "-",
+            value: newRegistrations ?? unknownValue,
           },
           {
             key: "daily-active-users",
             label: <FormattedMessage {...messages.adoptionDailyActiveUsers} />,
-            value: metric.dailyActiveUsers ?? "-",
+            value: metric.dailyActiveUsers ?? unknownValue,
           },
           {
             key: "weekly-active-users",
             label: <FormattedMessage {...messages.adoptionWeeklyActiveUsers} />,
-            value: metric.uniqueLoginsLast7Days ?? "-",
+            value: metric.uniqueLoginsLast7Days ?? unknownValue,
           },
           {
             key: "monthly-active-users",
             label: (
               <FormattedMessage {...messages.adoptionMonthlyActiveUsers} />
             ),
-            value: metric.uniqueLoginsLast30Days ?? "-",
+            value: metric.uniqueLoginsLast30Days ?? unknownValue,
           },
           {
             key: "inactive-users",
             label: <FormattedMessage {...messages.adoptionInactiveUsers} />,
-            value: metric.inactiveUsersLast30Days ?? "-",
+            value: metric.inactiveUsersLast30Days ?? unknownValue,
           },
           {
             key: "retention-7-days",
             label: <FormattedMessage {...messages.adoptionRetention} />,
-            value: metric.retention7DaysPercent ?? "-",
+            value: metric.retention7DaysPercent ?? unknownValue,
           },
           {
             key: "retention-30-days",
             label: <FormattedMessage {...messages.adoptionRetention30Days} />,
-            value: "-",
+            value: unknownValue,
           },
         ]}
       />
@@ -237,6 +238,8 @@ function AdoptionConversionCard({
     return <DashboardMetricUnavailable reason={unavailableReason} />;
   }
 
+  const unknownValue = intl.formatMessage(messages.unknown);
+
   return (
     <DashboardWidgetContent bodyClassName="hypershell-dashboard-status-donut-card--compact">
       <Content className="hypershell-dashboard-status-donut-card">
@@ -254,14 +257,14 @@ function AdoptionConversionCard({
             label: (
               <FormattedMessage {...messages.adoptionFirstGatewayConversion} />
             ),
-            value: metric.usersWithGateway ?? "-",
+            value: metric.usersWithGateway ?? unknownValue,
           },
           {
             key: "first-sandbox-conversion",
             label: (
               <FormattedMessage {...messages.adoptionFirstSandboxConversion} />
             ),
-            value: "-",
+            value: unknownValue,
           },
           {
             key: "median-time-to-first-resource",
@@ -270,7 +273,7 @@ function AdoptionConversionCard({
                 {...messages.adoptionMedianTimeToFirstResource}
               />
             ),
-            value: "-",
+            value: unknownValue,
           },
         ]}
       />

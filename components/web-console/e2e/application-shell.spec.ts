@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 const gateway = {
   cluster_id: "cluster-east",
   created_at: "2026-08-10T14:30:00Z",
+  exposed_service_count: 3,
   external_dns: "gateway.example.test",
   href: "/api/hypershell/v1/gateways/openshell-gateway-test",
   id: "openshell-gateway-test",
@@ -165,7 +166,15 @@ test("makes gateway management the primary HyperShell experience", async ({
     page.getByRole("link", { name: "Provision gateway" }),
   ).toBeVisible();
   const gatewayGrid = page.getByRole("grid", { name: "OpenShell gateways" });
-  await expect(gatewayGrid.getByText("Not available")).toBeVisible();
+  // The fixture reports neither a sandbox count nor a version, so more than one
+  // cell shows the shared Unknown value.
+  await expect(
+    gatewayGrid.getByText("Unknown", { exact: true }).first(),
+  ).toBeVisible();
+  await expect(
+    gatewayGrid.getByRole("columnheader", { name: "Services", exact: true }),
+  ).toBeVisible();
+  await expect(gatewayGrid.getByText("3", { exact: true })).toBeVisible();
   await expect(
     gatewayGrid.getByRole("columnheader", { name: "Created", exact: true }),
   ).toBeVisible();
@@ -286,7 +295,7 @@ test("operates gateway rows and opens provisioning", async ({ page }) => {
   await expect(
     page.getByRole("link", { name: "openshell-gateway-test", exact: true }),
   ).toBeVisible();
-  await expect(page).toHaveURL(/\?q=Cluster\+East&sort=name&direction=asc$/u);
+  await expect(page).toHaveURL(/\?sort=name&direction=asc&q=Cluster\+East$/u);
   await page.goBack();
   await expect(page).toHaveURL(/\/gateways$/u);
   await expect(
@@ -598,7 +607,7 @@ test("provisions a gateway on an existing managed cluster", async ({
   await expect(gatewayEndpoint).toBeVisible();
   await expect(
     gatewayEndpoint.locator("xpath=ancestor::dt[1]/following-sibling::dd[1]"),
-  ).toHaveText("Not available");
+  ).toHaveText("Unknown");
   expect(requestBody).toEqual({
     name: "team-gateway",
     placement: {
@@ -680,4 +689,29 @@ test("reflows the gateway table without horizontal page overflow", async ({
 
   const results = await new AxeBuilder({ page }).analyze();
   expect(results.violations).toEqual([]);
+});
+
+// Verifies: WEB-GLIS-33.03
+test("denies a Services deep link before inventory loads", async ({ page }) => {
+  const inventory: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/") && path.endsWith("/services"))
+      inventory.push(path);
+  });
+  await page.goto("/gateways/openshell-gateway-test?tab=services");
+  await expect(
+    page.getByRole("heading", {
+      name: "You don't have access to sandbox services",
+      level: 1,
+    }),
+  ).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Services" })).toHaveCount(0);
+  const results = await new AxeBuilder({ page }).analyze();
+  expect(results.violations).toEqual([]);
+  await page.getByRole("link", { name: "Back to gateway details" }).click();
+  await expect(
+    page.getByRole("tab", { name: "Details", selected: true }),
+  ).toBeVisible();
+  expect(inventory).toEqual([]);
 });

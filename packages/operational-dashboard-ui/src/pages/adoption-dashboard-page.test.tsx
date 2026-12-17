@@ -132,7 +132,7 @@ describe("AdoptionDashboardPage", () => {
       screen.getAllByText("Last 7 days - daily bucket - UTC"),
     ).toHaveLength(2);
     expect(getValue("7-day retention")).toBe("78.0");
-    expect(getValue("30-day retention")).toBe("-");
+    expect(getValue("30-day retention")).toBe("Unknown");
   });
 
   it("changes the selected registration window without a page reload", () => {
@@ -157,6 +157,16 @@ describe("AdoptionDashboardPage", () => {
     ).toBeTruthy();
     expect(screen.getAllByText("Metric unavailable")).toHaveLength(3);
     expect(screen.getAllByText("No data is available yet.")).toHaveLength(3);
+  });
+
+  // Verifies: ADO-DASH-08.01
+  it("shows Unknown, not a hyphen, in summary rows for omitted fields", () => {
+    renderPage(mockAdoptionDashboardUnavailableMetrics);
+
+    expect(getValue("Daily active users")).toBe("Unknown");
+    expect(getValue("7-day retention")).toBe("Unknown");
+    expect(getValue("First gateway conversion")).toBe("Unknown");
+    expect(screen.queryByText("-")).toBeNull();
   });
 
   // Verifies: WEB-OPS-08

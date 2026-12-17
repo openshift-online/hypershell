@@ -1,10 +1,12 @@
-import { Content, PageSection, Spinner, Title } from "@patternfly/react-core";
 import {
-  ClusterIcon,
-  DatabaseIcon,
-  ExclamationCircleIcon,
-  ExclamationTriangleIcon,
-} from "@patternfly/react-icons";
+  Alert,
+  AlertActionLink,
+  Content,
+  PageSection,
+  Spinner,
+  Title,
+} from "@patternfly/react-core";
+import { ClusterIcon, DatabaseIcon } from "@patternfly/react-icons";
 import {
   GridLayout,
   WidgetDrawer,
@@ -24,6 +26,7 @@ import type {
 import {
   DASHBOARD_METRIC_SOURCE_METRIC_IDS,
   getMissingMetricReason,
+  hasFailedSourceForMetrics,
 } from "../dashboard/dashboard-metric-sources";
 import {
   DashboardFilterToolbar,
@@ -34,12 +37,14 @@ import {
   sanitizeDashboardTemplate,
   stripRemovedWidgetTypes,
 } from "../dashboard/dashboard-layout-persistence";
+import { useUpdatedMinutesAgo } from "../dashboard/use-updated-minutes-ago";
 import { messages } from "../messages";
 import { dashboardResizeWidgetConfig } from "./dashboard-resize-handle";
 import { DashboardPurpose } from "./dashboard-purpose";
 import {
   DashboardMetricUnavailable,
   getInventoryExceptionCounts,
+  InventoryExceptionIndicators,
   ManagedClusterProvidersCard,
   ManagedClusterRegionsCard,
   DashboardSummaryList,
@@ -50,6 +55,8 @@ import "./platform-inventory-dashboard-page.css";
 
 const STORAGE_KEY = "hypershell.platform-inventory-dashboard.layout.v1";
 const columns: Record<Variants, number> = { xl: 4, lg: 4, md: 4, sm: 1 };
+/** The shared metrics that this page shows (WEB-OPS-35, PLAT-INV-08). */
+const PLATFORM_INVENTORY_METRIC_IDS = ["managed-clusters"] as const;
 
 function getDesktopLayout() {
   return [
@@ -133,6 +140,8 @@ function getHealthyClusterCount(metric: OperationalMetric): number {
 }
 
 export interface PlatformInventoryDashboardPageProps {
+  /** No metrics have loaded and the first fetch failed (PLAT-INV-08). */
+  hasInitialLoadError?: boolean;
   isLoading: boolean;
   isRefreshing: boolean;
   metrics?: OperationalDashboardMetrics;
@@ -142,6 +151,7 @@ export interface PlatformInventoryDashboardPageProps {
 }
 
 export function PlatformInventoryDashboardPage({
+  hasInitialLoadError = false,
   isLoading,
   isRefreshing,
   metrics,
@@ -162,12 +172,24 @@ export function PlatformInventoryDashboardPage({
     metrics?.failedSources,
     DASHBOARD_METRIC_SOURCE_METRIC_IDS,
   );
+  const updatedMinutesAgo = useUpdatedMinutesAgo(
+    metrics?.lastSuccessfulRefresh,
+  );
+  const showPartialLoadWarning =
+    metrics !== undefined &&
+    hasFailedSourceForMetrics(
+      PLATFORM_INVENTORY_METRIC_IDS,
+      metrics.failedSources,
+      DASHBOARD_METRIC_SOURCE_METRIC_IDS,
+    );
+  const showTotalInitialLoadError = !metrics && hasInitialLoadError;
   const activeWidgetTypes = useMemo(
     () => getActiveWidgetTypes(layout),
     [layout],
   );
   const mapping = useMemo<WidgetMapping>(() => {
-    const summaryValue = (value: string | undefined) => value ?? "-";
+    const unknownValue = intl.formatMessage(messages.unknown);
+    const summaryValue = (value: string | undefined) => value ?? unknownValue;
     const recentValue =
       timeRange === 7 ? metric?.createdLast7Days : metric?.createdLast30Days;
     const healthyClusters = metric ? getHealthyClusterCount(metric) : undefined;
@@ -216,14 +238,9 @@ export function PlatformInventoryDashboardPage({
                         {
                           indicator: {
                             content: (
-                              <>
-                                {inventoryExceptions.danger > 0 ? (
-                                  <ExclamationCircleIcon aria-hidden />
-                                ) : null}
-                                {inventoryExceptions.warning > 0 ? (
-                                  <ExclamationTriangleIcon aria-hidden />
-                                ) : null}
-                              </>
+                              <InventoryExceptionIndicators
+                                counts={inventoryExceptions}
+                              />
                             ),
                             tone:
                               inventoryExceptions.danger > 0
@@ -271,7 +288,7 @@ export function PlatformInventoryDashboardPage({
                     ),
                     value:
                       clustersNeedingAttention === undefined
-                        ? "-"
+                        ? unknownValue
                         : String(clustersNeedingAttention),
                   },
                 ]}
@@ -369,6 +386,7 @@ export function PlatformInventoryDashboardPage({
           active="inventory"
           isRefreshing={isRefreshing}
           onRefresh={onRefresh}
+          updatedMinutesAgo={updatedMinutesAgo}
         />
         <DashboardPurpose
           heading={
@@ -388,29 +406,61 @@ export function PlatformInventoryDashboardPage({
         {!metrics && isLoading ? (
           <Spinner aria-label={intl.formatMessage(messages.loading)} />
         ) : null}
-        <WidgetDrawer
-          currentlyUsedWidgets={activeWidgetTypes}
-          isOpen={drawerOpen}
-          onOpenChange={setDrawerOpen}
-          onWidgetDragEnd={() => {
-            setDroppingWidgetType(undefined);
-          }}
-          onWidgetDragStart={setDroppingWidgetType}
-          widgetMapping={mapping}
-        >
-          <div className="hypershell-dashboard-widget-layout">
-            <GridLayout
-              key={gridLayoutKey}
-              columns={columns}
-              droppingWidgetType={droppingWidgetType}
-              onDrawerExpandChange={setDrawerOpen}
-              onTemplateChange={handleTemplateChange}
-              resizeWidgetConfig={dashboardResizeWidgetConfig}
-              template={layout}
-              widgetMapping={mapping}
-            />
-          </div>
-        </WidgetDrawer>
+        {showTotalInitialLoadError ? (
+          <Alert
+            actionLinks={
+              <AlertActionLink isDisabled={isRefreshing} onClick={onRefresh}>
+                <FormattedMessage {...messages.loadErrorRetryAction} />
+              </AlertActionLink>
+            }
+            className="hypershell-dashboard-data-alert"
+            title={intl.formatMessage(messages.platformInventoryLoadErrorTitle)}
+            variant="danger"
+          >
+            <FormattedMessage {...messages.loadErrorBody} />
+          </Alert>
+        ) : null}
+        {showPartialLoadWarning ? (
+          <Alert
+            actionLinks={
+              <AlertActionLink isDisabled={isRefreshing} onClick={onRefresh}>
+                <FormattedMessage
+                  {...messages.partialLoadWarningRefreshAction}
+                />
+              </AlertActionLink>
+            }
+            className="hypershell-dashboard-data-alert"
+            title={intl.formatMessage(messages.partialLoadWarningTitle)}
+            variant="warning"
+          >
+            <FormattedMessage {...messages.partialLoadWarningBody} />
+          </Alert>
+        ) : null}
+        {showTotalInitialLoadError ? null : (
+          <WidgetDrawer
+            currentlyUsedWidgets={activeWidgetTypes}
+            isOpen={drawerOpen}
+            onOpenChange={setDrawerOpen}
+            onWidgetDragEnd={() => {
+              setDroppingWidgetType(undefined);
+            }}
+            onWidgetDragStart={setDroppingWidgetType}
+            widgetMapping={mapping}
+          >
+            <div className="hypershell-dashboard-widget-layout">
+              <GridLayout
+                key={gridLayoutKey}
+                columns={columns}
+                droppingWidgetType={droppingWidgetType}
+                onDrawerExpandChange={setDrawerOpen}
+                onTemplateChange={handleTemplateChange}
+                resizeWidgetConfig={dashboardResizeWidgetConfig}
+                template={layout}
+                widgetMapping={mapping}
+              />
+            </div>
+          </WidgetDrawer>
+        )}
       </PageSection>
     </>
   );

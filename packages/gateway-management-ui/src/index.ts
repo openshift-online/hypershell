@@ -85,7 +85,9 @@ export {
   defaultOpenShellGatewayServiceAccountListRequest,
   defaultGatewayListRequest,
   gatewayAccessPageSizes,
+  gatewayCollectionSearchMaxLength,
   gatewayListPageSizes,
+  gatewayListSearchMaxLength,
   GatewayOperationError,
   grantablePlatformServiceAccountPageSize,
   grantablePlatformServiceAccountStatuses,
@@ -127,6 +129,7 @@ export type { GatewayConnection } from "./gateways/gateway-connections";
 export {
   GatewayPage,
   GatewaysPage,
+  gatewayDetailTabs,
   toGatewayDetailAttention,
   toGatewayDetailTab,
   type GatewayDetailAttention,
@@ -220,12 +223,32 @@ export {
   gatewayEffectivePoliciesStaleMilliseconds,
 } from "./policies/policy-data";
 export { GatewayStatus } from "./gateways/gateway-status";
-export type { GatewayStatusAppearance } from "./gateways/gateway-connections";
+export {
+  chartCategoricalColor,
+  chartCategoricalColors,
+  chartNeutralColor,
+  chartStatusColor,
+  chartStatusColors,
+  gatewayStatusAppearance,
+  StatusIcon,
+  type GatewayStatusAppearance,
+} from "./status";
+export {
+  dateFormatOptions,
+  dateTimeFormatOptions,
+  dateTimeWithSecondsFormatOptions,
+  formatDate,
+  formatDateTime,
+  formatDateTimeWithSeconds,
+  parseDateValue,
+  type DateInput,
+} from "./shared/date-format";
 
 // Shared collection and dialog building blocks reused by host areas such as
 // platform service accounts (WEB-PKG-04, WEB-PSA-22).
 export {
   ResourceTable,
+  type GatewayCollectionStateChangeReason,
   type ResourceTableColumn,
   type ResourceTableState,
   type ResourceTableStateChangeReason,

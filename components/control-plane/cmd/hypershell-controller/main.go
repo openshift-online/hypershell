@@ -16,6 +16,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/keepalive"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/metadata"
@@ -24,6 +25,7 @@ import (
 	provisionerpb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/provisioner/v1"
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/secretstore"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/apps"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/auth"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/config"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/defaultworkspace"
@@ -180,6 +182,36 @@ func main() {
 		return
 	}
 
+	if len(os.Args) == 2 && os.Args[1] == "apps-list" {
+		if err := apps.ListLocalServices(os.Stdout); err != nil {
+			fatal("Listing services", "error", err)
+		}
+		return
+	}
+	if len(os.Args) == 5 && os.Args[1] == "apps-access" {
+		if err := apps.SetLocalAccess(os.Args[2], os.Args[3], os.Args[4]); err != nil {
+			fatal("Changing local application access", "error", err)
+		}
+		return
+	}
+	// Run just the ingress loop for isolated integration testing.
+	if len(os.Args) == 3 && os.Args[1] == "apps" {
+		ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		defer cancel()
+		rc, err := rest.InClusterConfig()
+		if err != nil {
+			fatal("Loading cluster configuration", "error", err)
+		}
+		kube, err := kubernetes.NewForConfig(rc)
+		if err != nil {
+			fatal("Creating Kubernetes client", "error", err)
+		}
+		if err := apps.Run(ctx, kube, os.Args[2], nil, nil, "", nil); err != nil {
+			fatal("Running apps reconciler", "error", err)
+		}
+		return
+	}
+
 	cfg, err := config.Load()
 	if err != nil {
 		fatal("Failed to load config", "error", err)
@@ -252,8 +284,7 @@ func main() {
 		tokenProvider.SetTokenEndpoint(cfg.OIDCTokenEndpoint)
 		slog.InfoContext(ctx, "Using explicit OIDC token endpoint", "url", cfg.OIDCTokenEndpoint)
 	}
-	dialOpts := []grpc.DialOption{
-		grpc.WithTransportCredentials(grpctransport.Credentials(cfg.GRPCServerAddr)),
+	sharedOpts := []grpc.DialOption{
 		grpc.WithPerRPCCredentials(auth.NewGRPCCredentials(tokenProvider)),
 		// HTTP/2 keepalive on the one shared client connection all watch streams
 		// multiplex over. Without it a wedged or half-open connection carrying only
@@ -267,7 +298,8 @@ func main() {
 			PermitWithoutStream: true,
 		}),
 	}
-	dialOpts = append(dialOpts, cpotel.GRPCDialOptions()...)
+	sharedOpts = append(sharedOpts, cpotel.GRPCDialOptions()...)
+	dialOpts := append([]grpc.DialOption{grpc.WithTransportCredentials(grpctransport.Credentials(cfg.GRPCServerAddr))}, sharedOpts...)
 
 	conn, err := grpc.NewClient(cfg.GRPCServerAddr, dialOpts...)
 	if err != nil {
@@ -342,6 +374,18 @@ func main() {
 		ChartPath:  cfg.HelmChartPath,
 		HelmBinary: helmBin,
 	}
+	if clientset != nil {
+		helmClient.ReleaseSecrets = func(ctx context.Context, namespace, name string) (map[string][]byte, error) {
+			secret, err := clientset.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{})
+			if err != nil {
+				return nil, fmt.Errorf("get secret %s/%s: %w", namespace, name, err)
+			}
+			if secret.Labels["owner"] != "helm" || secret.Type != "helm.sh/release.v1" {
+				return nil, fmt.Errorf("secret %s/%s is not a Helm release record", namespace, name)
+			}
+			return secret.Data, nil
+		}
+	}
 
 	// Keycloak is mandatory wherever this process deploys gateways: wait for a
 	// complete admin Secret before anything Keycloak-backed starts. Without a
@@ -406,12 +450,14 @@ func main() {
 	}
 
 	var defaultWorkspaceBootstrapper *defaultworkspace.Manager
+	// A spoke with service exposure needs the local workspace identity for
+	// same-image restarts even if it has no inbound provisioner server.
+	if workspaceKeycloak != nil && clientset != nil && (cfg.ServiceAccountProvisionerAddress != "" || os.Getenv("HYPERSHELL_APPS_CONFIG") != "") {
+		defaultWorkspaceBootstrapper = defaultworkspace.NewManager(
+			workspaceKeycloak, clientset, defaultworkspace.NewGRPCOpenShellClient(clientset),
+		)
+	}
 	if cfg.ServiceAccountProvisionerAddress != "" {
-		if serviceAccountProvider != nil && clientset != nil {
-			defaultWorkspaceBootstrapper = defaultworkspace.NewManager(
-				workspaceKeycloak, clientset, defaultworkspace.NewGRPCOpenShellClient(clientset),
-			)
-		}
 		provisionerServer := serviceaccountprovisioner.NewServerWithDefaultWorkspace(serviceAccountProvider, defaultWorkspaceBootstrapper)
 		// PlatformServiceAccounts share the provisioner Keycloak client and the
 		// channel (specs/platform/platform-service-accounts.spec.md).
@@ -539,6 +585,11 @@ func main() {
 			cfg.PolicyCanaryEnabled, cfg.PolicyResyncInterval, appliedRevisions)
 	}
 
+	// The exposure controller publishes its application ingress evaluation;
+	// the gateway reconciler checks it immediately before each cutover
+	// mutation (OSG-SVXT-02 precondition 3).
+	appReadiness := apps.NewReadiness()
+
 	if clientset != nil && dynamicClient != nil {
 		gr, grErr := reconciler.NewGatewayReconciler(
 			dynamicClient,
@@ -577,7 +628,12 @@ func main() {
 			deployedBundle := reconciler.DeployedBundle(cfg.ReleaseBundle, ownImage)
 			gr.SetDeployedBundle(deployedBundle)
 			gr.SetMutationAdmissionLimitPerCaller(cfg.MutationAdmissionLimitPerCaller)
+			gr.SetEnableSandboxUpdates(cfg.EnableSandboxUpdates)
 			gr.SetWorkspaceStorageClass(cfg.WorkspaceStorageClass)
+			gr.SetCutoverReadiness(appReadiness.Unmet)
+			// A restarted controller reads each gateway's exposure activation
+			// back from its deployed release (OSG-SVCX-04).
+			apps.SetActivationResolver(gr.DeployedServiceExposureActivation)
 			slog.InfoContext(ctx, "Gateway deployed_bundle identity", "deployed_bundle", deployedBundle)
 			if cfg.PolicyEnabled {
 				if imgErr != nil {
@@ -842,6 +898,42 @@ func main() {
 		slog.InfoContext(ctx, "Repository import reconciler launched (event-driven via Repository watch)", "interval", cfg.RepositoryImportInterval)
 	} else {
 		slog.InfoContext(ctx, "Repository import reconciler disabled", "setting", "HYPERSHELL_REPOSITORY_IMPORT_ENABLED=false")
+	}
+
+	if path := os.Getenv("HYPERSHELL_APPS_CONFIG"); path != "" && clientset != nil {
+		if grpcTransport == grpctransport.Plaintext {
+			// The service connection always uses hybrid TLS 1.3 and the system
+			// trust store; a plaintext hub address never connects (OSG-SVCX-15).
+			slog.WarnContext(ctx, "Service sync needs a hub gRPC endpoint with hybrid TLS 1.3 trusted by the system trust store; this address is plaintext, so service inventory and policy sync cannot connect", "address", cfg.GRPCServerAddr)
+		}
+		supervise("application discovery", func(ctx context.Context) error {
+			// Keep discovery reads off the provisioning and health clients' rate limiter.
+			appConfig := rest.CopyConfig(k8sConfig)
+			appConfig.QPS, appConfig.Burst = 15, 30
+			appClient, err := kubernetes.NewForConfig(appConfig)
+			if err != nil {
+				return fmt.Errorf("create application discovery client: %w", err)
+			}
+			var restart apps.RestartSandbox
+			if defaultWorkspaceBootstrapper.Configured() {
+				restart = defaultWorkspaceBootstrapper.RestartForListener
+			}
+			// Inventory and access policy must never use the development plaintext
+			// transport or fall back to classical TLS (OSG-SVCX-15).
+			opts := append([]grpc.DialOption{grpc.WithTransportCredentials(grpctransport.ServiceCredentials())}, sharedOpts...)
+			serviceConn, err := grpc.NewClient(cfg.GRPCServerAddr, opts...)
+			if err != nil {
+				return fmt.Errorf("create service sync connection to %s: %w", cfg.GRPCServerAddr, err)
+			}
+			defer func() { _ = serviceConn.Close() }()
+			// The dynamic client performs route and proxy writes. Give it its
+			// own budget, separate from fleet provisioning and gateway health.
+			appDynamic, err := dynamic.NewForConfig(appConfig)
+			if err != nil {
+				return fmt.Errorf("create application ingress client: %w", err)
+			}
+			return apps.RunWithReadiness(ctx, appClient, path, serviceConn, appDynamic, clusterID, restart, appReadiness)
+		})
 	}
 
 	// The continuous gateway health reconciler keeps each Gateway's phase and

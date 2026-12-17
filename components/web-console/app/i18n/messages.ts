@@ -109,18 +109,20 @@ export const messages = defineMessages({
   homepageTitle: {
     id: "app.page.homepage.title",
     defaultMessage: "HyperShell homepage",
-    description: "Browser metadata title for the HyperShell homepage.",
+    description:
+      "Browser metadata title and visible page heading of the HyperShell homepage.",
   },
   homepageMetaDescription: {
     id: "app.page.homepage.description",
     defaultMessage:
       "Gateway health, quick gateway creation, dashboards, support, and learning resources.",
-    description: "Browser metadata description for the HyperShell homepage.",
+    description:
+      "Browser metadata description and visible page description below the HyperShell homepage heading.",
   },
   homepageWelcomeTitle: {
     id: "app.homepage.welcome.title",
     defaultMessage: "Pick a gateway. Ship your sandboxes.",
-    description: "Primary heading on the HyperShell homepage.",
+    description: "Heading of the welcome card on the HyperShell homepage.",
   },
   homepageWelcomeBody: {
     id: "app.homepage.welcome.body",
@@ -218,6 +220,19 @@ export const messages = defineMessages({
     defaultMessage: "{count} gateways need attention",
     description: "Alert title when gateways need attention.",
   },
+  homepageGatewaysPartiallyHealthy: {
+    id: "app.homepage.gatewayHealth.partiallyHealthy",
+    defaultMessage:
+      "{healthy} of {total, plural, one {# gateway is} other {# gateways are}} healthy",
+    description:
+      "Alert title when some gateways are not healthy and no gateway is listed as needing attention, so the health is unknown.",
+  },
+  homepageUnknownStatusAlertLabel: {
+    id: "app.homepage.gatewayHealth.unknownAlertLabel",
+    defaultMessage: "Unknown status alert:",
+    description:
+      "Screen reader prefix of the Gateway health alert when the health is unknown.",
+  },
   homepageGatewayProgress: {
     id: "app.homepage.gatewayHealth.progress",
     defaultMessage: "{healthy} of {total} gateways healthy",
@@ -276,6 +291,30 @@ export const messages = defineMessages({
     id: "app.homepage.platformOverview.sandboxes",
     defaultMessage: "Active sandboxes",
     description: "Title of the active sandbox status donut chart.",
+  },
+  homepageGatewaysChartDescription: {
+    id: "app.homepage.platformOverview.gatewaysDescription",
+    defaultMessage: "Gateway count by status",
+    description: "Accessible description of the gateway status donut chart.",
+  },
+  homepageSandboxesChartDescription: {
+    id: "app.homepage.platformOverview.sandboxesDescription",
+    defaultMessage: "Active sandbox count by status",
+    description:
+      "Accessible description of the active sandbox status donut chart.",
+  },
+  homepageGatewaysZeroCount: {
+    id: "app.homepage.platformOverview.gatewaysEmpty",
+    defaultMessage: "{count, plural, one {# gateway} other {# gateways}}",
+    description:
+      "Text shown instead of the gateway status donut chart when there are no gateways.",
+  },
+  homepageSandboxesZeroCount: {
+    id: "app.homepage.platformOverview.sandboxesEmpty",
+    defaultMessage:
+      "{count, plural, one {# active sandbox} other {# active sandboxes}}",
+    description:
+      "Text shown instead of the active sandbox status donut chart when there are no active sandboxes.",
   },
   homepageGatewaysSubTitle: {
     id: "app.homepage.platformOverview.gatewaysSubTitle",
