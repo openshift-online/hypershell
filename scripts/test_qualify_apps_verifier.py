@@ -55,6 +55,7 @@ class Qualification(unittest.TestCase):
         for event in (
             "listener_shadow_mismatch",
             "listener_shadow_error",
+            "listener_shadow_invalid",
             "envoy_shadow_error",
             "envoy_shadow_mismatch",
         ):

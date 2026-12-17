@@ -133,7 +133,7 @@ func TestEnvoyProjectionRequiresMatchingServiceSNI(t *testing.T) {
 		responses := []string{
 			fmt.Sprintf(`{"configs":[{"active_state":{"listener":%s}}]}`, fixture.Configs[1]),
 			fmt.Sprintf(`{"configs":[{"cluster":%s},{"cluster":%s},{"cluster":%s},{"cluster":%s},{"cluster":%s}]}`, fixture.Configs[2], service, peer, proxyConfig(peerNS), proxyConfig(ownNS)),
-			fmt.Sprintf(`{"configs":[{"route_config":{"virtual_hosts":[{"domains":%s}]}}]}`, hosts),
+			fmt.Sprintf(`{"configs":[{"route_config":{"name":"https.443","virtual_hosts":[{"domains":%s}]}}]}`, hosts),
 			`{"configs":[{"name":"hsapp-hyp0-client"},{"name":"peer-private-secret"}]}`,
 		}
 		resources := []string{"dynamic_listeners", "dynamic_active_clusters", "dynamic_route_configs", "dynamic_active_secrets&mask=name"}
@@ -198,5 +198,52 @@ func TestEnvoyRejectsUntrustedInputs(t *testing.T) {
 	})
 	if err == nil || calls != 1 {
 		t.Fatal("accepted or followed an admin redirect")
+	}
+}
+
+// Verifies: OSG-SVCX-31.01, OSG-SVCX-28.05
+func TestIncompleteRouteConfigurationCannotProveWithdrawal(t *testing.T) {
+	scope := EnvoyScope{SystemNamespace: "hyp0", GatewayNamespace: "hypershell-apps", Domain: "apps.invalid"}
+	for _, tc := range []struct {
+		name, entry string
+		valid       bool
+	}{
+		{"omitted empty list", `{"route_config":{"name":"empty"}}`, true},
+		{"explicit empty list", `{"route_config":{"name":"empty","virtual_hosts":[]}}`, true},
+		{"missing route", `{}`, false},
+		{"null route", `{"route_config":null}`, false},
+		{"unidentified route", `{"route_config":{}}`, false},
+		{"virtual hosts object", `{"route_config":{"name":"bad","virtual_hosts":{}}}`, false},
+		{"null virtual hosts", `{"route_config":{"name":"bad","virtual_hosts":null}}`, false},
+		{"missing domains", `{"route_config":{"name":"bad","virtual_hosts":[{}]}}`, false},
+		{"empty domains", `{"route_config":{"name":"bad","virtual_hosts":[{"domains":[]}]}}`, false},
+		{"domains string", `{"route_config":{"name":"bad","virtual_hosts":[{"domains":"unknown"}]}}`, false},
+		{"non-string domain", `{"route_config":{"name":"bad","virtual_hosts":[{"domains":[null]}]}}`, false},
+		{"empty domain", `{"route_config":{"name":"bad","virtual_hosts":[{"domains":[""]}]}}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// A valid sibling must not mask a partial observation.
+			responses := []string{
+				`{"configs":[{"active_state":{"listener":{"name":"https"}}}]}`,
+				`{"configs":[{"cluster":{"name":"local"}}]}`,
+				`{"configs":[{"route_config":{"name":"active","virtual_hosts":[{"domains":["abcdefghijklmnop.apps.invalid"]}]}},` + tc.entry + `]}`,
+				`{"configs":[{"name":"secret"}]}`,
+			}
+			e, err := InspectStreams(t.Context(), scope, func(n int) (io.ReadWriteCloser, error) {
+				body := responses[n]
+				raw := fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s", len(body), body)
+				return struct {
+					io.ReadCloser
+					io.Writer
+				}{io.NopCloser(strings.NewReader(raw)), io.Discard}, nil
+			})
+			if tc.valid {
+				if err != nil || !slices.Equal(e.Routes, []string{"abcdefghijklmnop.apps.invalid"}) {
+					t.Fatalf("lost valid observation: %v", err)
+				}
+			} else if err == nil || e.Routes != nil || e.Upstreams != nil || e.Client {
+				t.Fatal("returned evidence from a partial route table")
+			}
+		})
 	}
 }

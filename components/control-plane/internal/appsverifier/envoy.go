@@ -104,6 +104,13 @@ func InspectStreams(ctx context.Context, scope EnvoyScope, open func(int) (io.Re
 			if json.Unmarshal(raw, &obj) != nil || obj == nil {
 				return EnvoyEvidence{}, errors.New("invalid active Envoy resource")
 			}
+			if resource == "dynamic_route_configs" {
+				// Protobuf omits virtual_hosts for a named route table with no
+				// routes. An unidentified object cannot prove an empty table.
+				if name, _ := obj["name"].(string); name == "" {
+					return EnvoyEvidence{}, errInvalidEvidence
+				}
+			}
 			if err := snapshot.add(obj); err != nil {
 				return EnvoyEvidence{}, err
 			}
@@ -173,7 +180,12 @@ func readActiveResources(ctx context.Context, stream io.ReadWriter, resource str
 		if resource == "dynamic_listeners" && entry.ActiveState != nil && len(entry.ActiveState.Listener) > 0 {
 			result = append(result, entry.ActiveState.Listener)
 		}
-		if resource == "dynamic_route_configs" && len(entry.Route) > 0 {
+		if resource == "dynamic_route_configs" {
+			// Dropping even one unreadable entry can incorrectly confirm a
+			// withdrawal and allow removal of its upstream TLS controls.
+			if len(entry.Route) == 0 || string(entry.Route) == "null" {
+				return nil, errInvalidEvidence
+			}
 			result = append(result, entry.Route)
 		}
 		if resource == "dynamic_active_clusters" && len(entry.Cluster) > 0 {
@@ -380,10 +392,19 @@ func (s *envoySnapshot) add(obj map[string]any) error {
 	if obj["active_secret"] == authzClientSecret(cfg) {
 		s.loaded = true
 	}
-	for _, vh := range entries(obj, "virtual_hosts") {
-		for _, domain := range entries(vh, "domains") {
+	hosts, present := obj["virtual_hosts"]
+	virtualHosts, ok := hosts.([]any)
+	if present && !ok {
+		return errInvalidEvidence
+	}
+	for _, vh := range virtualHosts {
+		domains := entries(vh, "domains")
+		if len(domains) == 0 {
+			return errInvalidEvidence
+		}
+		for _, domain := range domains {
 			host, ok := domain.(string)
-			if !ok {
+			if !ok || host == "" {
 				return errInvalidEvidence
 			}
 			host = strings.TrimSuffix(host, ":443")
