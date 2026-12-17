@@ -125,6 +125,20 @@ openssl_hybrid() { # openssl_hybrid: the local openssl can offer X25519MLKEM768
   openssl list -kem-algorithms 2>/dev/null | grep -qi 'mlkem768' || openssl list -key-exchange-algorithms 2>/dev/null | grep -qi 'mlkem'
 }
 
+# tls_refused <tls_hello output>: the check result of a handshake that must be
+# refused. 0 when the server refused it with a TLS alert or handshake failure, 1
+# when it completed, skip when the server never answered: a timeout or a closed
+# port is not a refusal.
+tls_refused() {
+  if [[ "$1" == connected=yes* ]]; then
+    echo 1
+  elif grep -qE 'reason=(alert_|handshake_failure|no_protocols_available|unsupported_protocol)' <<<"$1"; then
+    echo 0
+  else
+    echo skip
+  fi
+}
+
 # tls_hello <host> <port> <server name> [openssl args...]: one handshake.
 # Prints "connected=<yes|no> protocol=<v> group=<g> verify=<result>
 # san=<subjectAltName>".
@@ -264,22 +278,59 @@ check_summary() {
   esac
 }
 
-# denied_within <url> <deadline epoch>: poll an anonymous and a signed-in
-# request until both are denied or the deadline passes. Prints
-# "denied=<yes|no> after=<seconds> last=<answer>".
+# denied_within <url> <deadline epoch> <marker>: poll an anonymous and a
+# signed-in request until both are denied or the deadline passes. Only an
+# explicit HTTP answer counts: an anonymous answer other than 200, and a
+# signed-in answer without the run-unique value. A connection error or a
+# sign-in that could not complete proves nothing. Prints
+# "denied=<yes|no|unobserved> after=<seconds> anonymous=[...] signin=[...]".
 denied_within() {
   local url=$1 deadline=$2 start=${SECONDS} a s marker=${3:-}
   while :; do
     a=$(app_probe anonymous "${url%/}/marker.txt")
     s=$(app_probe signin "${url%/}/marker.txt" "${marker:-no-marker}")
-    if [[ "${a}" != status=200* && "${s}" != *"marker=found"* ]]; then
+    if [[ "${a}" == status=* && "${a}" != status=200* && "${s}" == status=* && "${s}" != *"marker=found"* ]]; then
       echo "denied=yes after=$((SECONDS - start))s anonymous=[${a}] signin=[${s%% body=*}]"
       return 0
     fi
     (( $(date +%s) >= deadline )) && break
     sleep 5
   done
-  echo "denied=no after=$((SECONDS - start))s anonymous=[${a}] signin=[${s%% body=*}]"
+  if [[ "${a}" == status=200* || "${s}" == *"marker=found"* ]]; then
+    echo "denied=no after=$((SECONDS - start))s anonymous=[${a}] signin=[${s%% body=*}]"
+  else
+    echo "denied=unobserved after=$((SECONDS - start))s anonymous=[${a}] signin=[${s%% body=*}]"
+  fi
+}
+
+# served <url> <marker> <tries>: wait until a signed-in request returns the
+# run-unique value; the positive control before a denial check. Prints the
+# last answer; returns nonzero when the value never came back.
+served() {
+  local url=$1 marker=$2 tries=${3:-24} r=""
+  for _ in $(seq 1 "${tries}"); do
+    r=$(app_probe signin "${url%/}/marker.txt" "${marker}")
+    [[ "${r}" == "status=200 marker=found"* ]] && { echo "${r%% body=*}"; return 0; }
+    sleep 5
+  done
+  echo "${r%% body=*}"
+  return 1
+}
+
+# denial_check <id> <served answer or ""> <denied_within output> <evidence>:
+# PASS only after a served positive control and an explicit denial; SKIP when
+# either could not be observed; FAIL when the service kept serving.
+denial_check() {
+  local id=$1 pos=$2 den=$3 ev=$4
+  if [[ "${pos}" != "status=200 marker=found"* ]]; then
+    check "${id}" skip "${ev}: the service never served the run-unique value before the change, so a denial proves nothing (positive control: ${pos:-none})"
+  elif [[ "${den}" == denied=yes* ]]; then
+    check "${id}" 0 "${ev}: served before (${pos}); ${den}"
+  elif [[ "${den}" == denied=unobserved* ]]; then
+    check "${id}" skip "${ev}: no explicit answer after the change; ${den}"
+  else
+    check "${id}" 1 "${ev}: served before (${pos}); ${den}"
+  fi
 }
 
 # --------------------------------------------------------------- legacy
@@ -334,7 +385,8 @@ cutover() {
 }
 
 # restart_sandbox <gateway> <sandbox>: request a supervisor restart through
-# OSG-SVCX-17 and wait for it to end. Prints "HTTP <code> <code> state=<s>".
+# OSG-SVCX-17 and wait for it to end. Prints "HTTP <code> <code> restart_state=<s>".
+# Not "state=": redact treats a bare state= as an OAuth state value.
 restart_sandbox() {
   local gw=$1 sb=$2 id entry ver state=""
   id=$(gwfield "${gw}" .id)
@@ -351,7 +403,38 @@ restart_sandbox() {
       sleep 5
     done
   fi
-  echo "HTTP ${code} $(jq -r '.code // empty' <<<"${body}" 2>/dev/null) state=${state:-none} entry=${entry}"
+  echo "HTTP ${code} $(jq -r '.code // empty' <<<"${body}" 2>/dev/null) restart_state=${state:-none} entry=${entry}"
+}
+
+# read_gateways: list every gateway of the installation into GATEWAYS_JSON and
+# the names the run does not own into FOREIGN (comma-separated). Returns 1, with
+# the reason in FOREIGN, when the list cannot be read completely: a caller that
+# would change installation-wide state then treats the installation as shared.
+read_gateways() {
+  GATEWAYS_JSON=$(api GET '/gateways?size=500' 2>/dev/null) || GATEWAYS_JSON=""
+  if ! jq -e '(.items | type) == "array" and ((.total // (.items | length)) <= (.items | length))' \
+    <<<"${GATEWAYS_JSON}" >/dev/null 2>&1; then
+    FOREIGN="cannot list every gateway of the installation (answer: $(jq -c '{code, total}' <<<"${GATEWAYS_JSON}" 2>/dev/null || echo 'no JSON'))"
+    return 1
+  fi
+  FOREIGN=$(jq -r --arg own "$(run_gateways | paste -sd, -)" \
+    '[.items[] | select(.name as $n | ($own | split(",") | index($n)) | not) | .name] | join(",")' <<<"${GATEWAYS_JSON}")
+}
+
+# shared_reason <what>: empty when the installation holds only this run's
+# gateways; otherwise why <what> must not run on it.
+shared_reason() {
+  if ! read_gateways; then
+    echo "${FOREIGN}; $1 changes installation-wide state, so it runs only when every gateway is known to belong to this run"
+  elif [[ -n "${FOREIGN}" ]]; then
+    echo "the installation has gateways this run does not own (${FOREIGN}); $1 would affect them, so it needs a disposable installation"
+  fi
+}
+
+# restore_exposure_ids <original>: put HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS
+# back to the value read before a phase changed it.
+restore_exposure_ids() {
+  if [[ "$1" == "<unset>" ]]; then exposure_ids_env --unset; else exposure_ids_env "$1"; fi
 }
 
 # cmd_legacy: create L1 and L2 with the legacy-origin stack, roll in the old
@@ -359,18 +442,20 @@ restart_sandbox() {
 cmd_legacy() {
   load_env
   rm -f "${UPGRADE_TEST_DIR}/legacy-skipped"
-  local reason="" disabled n sb
-  local foreign all
-  all=$(api GET '/gateways?size=500')
+  local reason="" disabled="" n sb
   # The legacy-origin controller reconciles every gateway of the installation,
   # so it runs only on an installation with no gateway the run does not own,
-  # and none whose routing record is already disabled.
-  foreign=$(jq -r --arg own "$(run_gateways | paste -sd, -)" '[.items[]? | select(.name as $n | ($own | split(",") | index($n)) | not) | .name] | join(",")' <<<"${all}")
-  disabled=$(jq -r '[.items[]? | select(.gateway_service_routing=="disabled") | .name] | join(",")' <<<"${all}")
+  # and none whose routing record is already disabled. A gateway list that
+  # cannot be read counts as a shared installation.
   if [[ -n "${LEGACY_UNAVAILABLE:-}" ]]; then
     reason="no legacy-origin stack: ${LEGACY_UNAVAILABLE}"
-  elif [[ -n "${foreign}" ]]; then
-    reason="the installation has gateways this run does not own (${foreign}); the legacy-origin controller would reconcile them, so the legacy fixtures need a disposable installation"
+  else
+    reason=$(shared_reason "the legacy-origin controller")
+    [[ -z "${reason}" ]] && read_gateways \
+      && disabled=$(jq -r '[.items[] | select(.gateway_service_routing=="disabled") | .name] | join(",")' <<<"${GATEWAYS_JSON}")
+  fi
+  if [[ -n "${reason}" ]]; then
+    :
   elif [[ -n "${disabled}" ]]; then
     reason="the installation has gateways whose routing record is disabled (${disabled}); the legacy-origin stack must not run on it (CICD-UPQT-01.02)"
   fi
@@ -516,8 +601,16 @@ inactive_setup() {
 # by cleanup.
 exposure_ids_env() {
   if [[ $# -eq 0 ]]; then
-    kubectl -n "${HYPERSHELL_NAMESPACE}" get deploy hypershell-api-server -o json \
-      | jq -r '[.spec.template.spec.containers[] | select(.name=="api-server") | .env[]? | select(.name=="HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS") | .value][0] // "<unset>"'
+    local entry
+    entry=$(kubectl -n "${HYPERSHELL_NAMESPACE}" get deploy hypershell-api-server -o json \
+      | jq -c '[.spec.template.spec.containers[] | select(.name=="api-server") | .env[]? | select(.name=="HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS")][0] // empty') \
+      || die "cannot read the API server Deployment"
+    [[ -z "${entry}" ]] && { echo "<unset>"; return 0; }
+    # A valueFrom reference cannot be restored with set env: stop rather than
+    # replace it with a literal.
+    jq -e 'has("valueFrom") | not' <<<"${entry}" >/dev/null \
+      || die "HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS comes from valueFrom; the harness does not change it"
+    jq -r '.value // ""' <<<"${entry}"
     return 0
   fi
   save_originals
@@ -581,14 +674,15 @@ tls_service_checks() {
   else
     edge=$(tls_hello "${host}" 443 "${host}" -groups X25519MLKEM768:X25519 ${verify_args[@]+"${verify_args[@]}"})
     check "${p}.edge-tls" "$([[ "${edge}" == "connected=yes protocol=TLSv1.3 group=X25519MLKEM768 "* && "${edge}" == *"DNS:*.${domain}"* \
-      && ( "${UPGRADE_TEST_INSECURE_TLS}" == true || "${edge}" == *verify=OK* || "${edge}" == *"verify=0_(ok)"* ) ]]; echo $?)" "${edge} domain=${domain:-unknown}"
+      && ( "${UPGRADE_TEST_INSECURE_TLS}" == true || "${edge}" == *verify=OK* || "${edge}" == *"verify=0_(ok)"* ) ]]; echo $?)" \
+      "${edge} domain=${domain:-unknown} certificate_verification=$([[ "${UPGRADE_TEST_INSECURE_TLS}" == true ]] && echo off || echo on)"
     if [[ "${edge}" != connected=yes* ]]; then
       check_skip_all "no positive control: the hybrid handshake itself did not complete (${edge})" "${p}.classical-rejected" "${p}.tls12-rejected"
     else
       classic=$(tls_hello "${host}" 443 "${host}" -groups X25519)
-      check "${p}.classical-rejected" "$([[ "${classic}" == connected=no* ]]; echo $?)" "X25519 only: ${classic}; control: hybrid connected"
+      check "${p}.classical-rejected" "$(tls_refused "${classic}")" "X25519 only: ${classic}; control: hybrid connected"
       tls12=$(tls_hello "${host}" 443 "${host}" -tls1_2)
-      check "${p}.tls12-rejected" "$([[ "${tls12}" == connected=no* ]]; echo $?)" "TLS 1.2 only: ${tls12}; control: hybrid connected"
+      check "${p}.tls12-rejected" "$(tls_refused "${tls12}")" "TLS 1.2 only: ${tls12}; control: hybrid connected"
     fi
   fi
   # SNI of this service, Host and session of the other one.
@@ -601,9 +695,12 @@ tls_service_checks() {
     sni=$(app_probe sni "${url%/}/marker.txt" "${ohost}" "$(jar "${l}-other")")
     if [[ "${orr}" == unreachable:* || "${orr}" == signin:* ]]; then
       check "${p}.sni-mismatch" skip "no session for ${ohost}: ${orr}"
+    elif [[ "${sni}" == *"${omarker}"* || "${sni}" =~ ^status=2 ]]; then
+      check "${p}.sni-mismatch" 1 "sni=${host} host=${ohost}: ${sni}"
+    elif [[ "${sni}" == rejected:* || "${sni}" =~ ^status=[345] ]]; then
+      check "${p}.sni-mismatch" 0 "sni=${host} host=${ohost}: ${sni}"
     else
-      check "${p}.sni-mismatch" "$([[ ( "${sni}" == rejected:* || ! "${sni}" =~ ^status=2 ) && "${sni}" != *"${omarker}"* ]]; echo $?)" \
-        "sni=${host} host=${ohost}: ${sni}"
+      check "${p}.sni-mismatch" skip "no answer from the gateway, so no rejection was observed: sni=${host} host=${ohost}: ${sni}"
     fi
   fi
   tls_upstream_checks "${p}" "${gw}" "${sb}" "${host}" "${ogw}"
@@ -830,33 +927,41 @@ active_services() { printf '%s\n' "${GW_MAIN} s-web" "${GW_MAIN} s-new" "${GW_FR
 
 cmd_lifecycle() {
   load_env
-  local gw sb url before after out ok
+  local gw sb url before after out ok unobserved
   # Controller restart shorter than the lease.
   before=$(for gw in "${GW_MAIN}" "${GW_FRESH}"; do services_json "${gw}" | jq -r '.items[]? | "\(.sandbox) \(.host) \(.access)"'; done | sort)
   kubectl -n "${HYPERSHELL_NAMESPACE}" rollout restart deploy/hypershell-controller >&2
   kubectl -n "${HYPERSHELL_NAMESPACE}" rollout status deploy/hypershell-controller --timeout=300s >&2
-  ok=0 out=""
+  ok=0 out="" unobserved=""
   while read -r gw sb; do
     url=$(service_url "${sb}")
+    if [[ -z "${url}" ]]; then
+      unobserved+="${sb} has no service URL; "
+      continue
+    fi
     local s=""
-    for _ in $(seq 1 24); do
-      s=$(app_probe signin "${url%/}/marker.txt" "$(run_marker "${sb}")")
-      [[ "${s}" == "status=200 marker=found"* ]] && break
-      sleep 5
-    done
-    [[ "${s}" == "status=200 marker=found"* ]] || ok=1
-    out+="${sb}: ${s%% body=*}; "
+    s=$(served "${url}" "$(run_marker "${sb}")" 24) || {
+      if [[ "${s}" == status=* ]]; then ok=1; else unobserved+="${sb}: ${s}; "; fi
+    }
+    out+="${sb}: ${s}; "
   done < <(active_services)
   after=$(for gw in "${GW_MAIN}" "${GW_FRESH}"; do services_json "${gw}" | jq -r '.items[]? | "\(.sandbox) \(.host) \(.access)"'; done | sort)
   [[ -n "${before}" && "${before}" == "${after}" ]] || ok=1
-  check exposure.lifecycle.controller-restart "${ok}" "${out}hosts and access $([[ "${before}" == "${after}" ]] && echo unchanged || echo "changed: $(diff <(echo "${before}") <(echo "${after}") | grep '^[<>]' | paste -sd' ' -)")"
+  out+="hosts and access $([[ "${before}" == "${after}" ]] && echo unchanged || echo "changed: $(diff <(echo "${before}") <(echo "${after}") | grep '^[<>]' | paste -sd' ' -)")"
+  if [[ "${ok}" == 0 && -n "${unobserved}" ]]; then
+    check exposure.lifecycle.controller-restart skip "${out}; not observed: ${unobserved%; }"
+  else
+    check exposure.lifecycle.controller-restart "${ok}" "${out}"
+  fi
 
   # Expiry: the controller is stopped past the lease of service A.
   url=$(service_url s-web)
-  local exp now deadline den back=""
+  local exp now deadline den back="" pos
   exp=$(service_item "${GW_MAIN}" s-web | jq -r '.expires_unix // empty')
   if [[ -z "${url}" || -z "${exp}" ]]; then
     check exposure.lifecycle.expiry skip "service A has no URL or no lease expiry (expires_unix) in the inventory"
+  elif ! pos=$(served "${url}" "$(run_marker s-web)" 12); then
+    check exposure.lifecycle.expiry skip "service A did not serve the run-unique value before the controller stopped, so a denial proves nothing: ${pos}"
   else
     kubectl -n "${HYPERSHELL_NAMESPACE}" scale deploy/hypershell-controller --replicas=0 >&2
     kubectl -n "${HYPERSHELL_NAMESPACE}" wait --for=delete pod -l app=hypershell-controller --timeout=120s >/dev/null 2>&1
@@ -871,8 +976,10 @@ cmd_lifecycle() {
       [[ "${back}" == "status=200 marker=found"* ]] && break
       sleep 5
     done
-    check exposure.lifecycle.expiry "$([[ "${den}" == denied=yes* && "${back}" == "status=200 marker=found"* ]]; echo $?)" \
-      "lease ends $(date -u -d "@${exp}" +%H:%M:%SZ 2>/dev/null || echo "${exp}"), grace ${UPGRADE_TEST_LEASE_GRACE_SECONDS}s: ${den}; after the controller returned: ${back%% body=*}"
+    ok=$([[ "${den}" == denied=yes* && "${back}" == "status=200 marker=found"* ]]; echo $?)
+    [[ "${den}" == denied=unobserved* ]] && ok=skip
+    check exposure.lifecycle.expiry "${ok}" \
+      "served before (${pos}); lease ends $(date -u -d "@${exp}" +%H:%M:%SZ 2>/dev/null || echo "${exp}"), grace ${UPGRADE_TEST_LEASE_GRACE_SECONDS}s: ${den}; after the controller returned: ${back%% body=*}"
   fi
 
   # Service B: public, deleted, exposed again (no stale grant); deleted again
@@ -898,18 +1005,21 @@ cmd_lifecycle() {
     check exposure.lifecycle.no-stale-grant "$([[ -n "${nurl}" && "${anon}" =~ ^status=30[1278] && "${anon}" == *" signin=yes"* ]]; echo $?)" \
       "re-exposed url=${nurl:-none} access=$(service_item "${GW_MAIN}" s-new | jq -r '.access // "none"'): ${anon}"
     [[ -n "${nurl}" ]] && burl=${nurl}
+    pos=$(served "${burl}" "$(run_marker s-new)" 24)
     osh "${GW_MAIN}" service delete s-new "${ROUTE_SERVICE}" 2>&1 | quiet | tail -1 >&2
     den=$(denied_within "${burl}" $(( $(date +%s) + 60 + UPGRADE_TEST_LEASE_GRACE_SECONDS )) "$(run_marker s-new)")
-    check exposure.lifecycle.withdrawal "$([[ "${den}" == denied=yes* ]]; echo $?)" "service delete: ${den}"
+    denial_check exposure.lifecycle.withdrawal "${pos}" "${den}" "service delete"
     nurl=$(osh "${GW_MAIN}" service expose s-new "${ROUTE_PORT}" "${ROUTE_SERVICE}" 2>&1 | quiet | grep -oE 'https://[^[:space:]"]+' | tail -1)
-    for _ in $(seq 1 40); do
-      [[ "$(app_probe signin "${nurl%/}/marker.txt" "$(run_marker s-new)")" == "status=200 marker=found"* ]] && break
-      sleep 5
-    done
+    pos=""
+    [[ -n "${nurl}" ]] && pos=$(served "${nurl}" "$(run_marker s-new)" 40)
     osh "${GW_MAIN}" sandbox delete s-new 2>&1 | quiet | tail -1 >&2
     printf '%s\n' s-new >> "${UPGRADE_TEST_DIR}/deleted-sandboxes"
-    den=$(denied_within "${nurl:-${burl}}" $(( $(date +%s) + 60 + UPGRADE_TEST_LEASE_GRACE_SECONDS )) "$(run_marker s-new)")
-    check exposure.lifecycle.deletion "$([[ -n "${nurl}" && "${den}" == denied=yes* ]]; echo $?)" "sandbox delete, url=${nurl:-none}: ${den}"
+    if [[ -z "${nurl}" ]]; then
+      check exposure.lifecycle.deletion skip "exposing service B again returned no URL: nothing to observe after the sandbox delete"
+    else
+      den=$(denied_within "${nurl}" $(( $(date +%s) + 60 + UPGRADE_TEST_LEASE_GRACE_SECONDS )) "$(run_marker s-new)")
+      denial_check exposure.lifecycle.deletion "${pos}" "${den}" "sandbox delete, url=${nurl}"
+    fi
   fi
 
   # Cross-gateway isolation between the main and the fresh gateway.
@@ -922,15 +1032,23 @@ cmd_lifecycle() {
     session "${url%/}/marker.txt" "$(run_marker s-web)" cross >/dev/null
     fresh_name="__Host-hs-$(gwfield "${GW_FRESH}" .namespace)"
     cs=$(app_probe replay "${url%/}/marker.txt" "$(jar cross)" "${fresh_url%/}/marker.txt" "$(run_marker s-fresh)" "${fresh_name}")
-    check exposure.lifecycle.cross-gateway-session "$([[ "${cs}" == *"signin=yes"* || "${cs}" =~ status=40[13] ]] && [[ "${cs}" != *"marker=found"* ]]; echo $?)" \
-      "session of ${GW_MAIN} on ${GW_FRESH}'s host: ${cs}"
+    if [[ "${cs}" != status=* ]]; then
+      check exposure.lifecycle.cross-gateway-session skip "session of ${GW_MAIN} on ${GW_FRESH}'s host could not be observed: ${cs}"
+    else
+      check exposure.lifecycle.cross-gateway-session "$([[ "${cs}" == *"signin=yes"* || "${cs}" =~ status=40[13] ]] && [[ "${cs}" != *"marker=found"* ]]; echo $?)" \
+        "session of ${GW_MAIN} on ${GW_FRESH}'s host: ${cs}"
+    fi
     rm -f "$(jar cross)"
     local a c
     a=$(app_probe signin "${url%/}/marker.txt" "$(run_marker s-web)")
     c=$(app_probe signin "${fresh_url%/}/marker.txt" "$(run_marker s-fresh)")
-    check exposure.lifecycle.distinct-hosts "$([[ "$(url_host "${url}")" != "$(url_host "${fresh_url}")" && "${a}" == "status=200 marker=found"* && "${c}" == "status=200 marker=found"* \
-      && "${a}" != *"$(run_marker s-fresh)"* && "${c}" != *"$(run_marker s-web)"* ]]; echo $?)" \
-      "service ${ROUTE_SERVICE}: ${GW_MAIN} $(url_host "${url}") -> ${a%% body=*}; ${GW_FRESH} $(url_host "${fresh_url}") -> ${c%% body=*}"
+    if [[ "${a}" != status=* || "${c}" != status=* ]]; then
+      check exposure.lifecycle.distinct-hosts skip "a service could not be fetched: ${GW_MAIN} -> ${a%% body=*}; ${GW_FRESH} -> ${c%% body=*}"
+    else
+      check exposure.lifecycle.distinct-hosts "$([[ "$(url_host "${url}")" != "$(url_host "${fresh_url}")" && "${a}" == "status=200 marker=found"* && "${c}" == "status=200 marker=found"* \
+        && "${a}" != *"$(run_marker s-fresh)"* && "${c}" != *"$(run_marker s-web)"* ]]; echo $?)" \
+        "service ${ROUTE_SERVICE}: ${GW_MAIN} $(url_host "${url}") -> ${a%% body=*}; ${GW_FRESH} $(url_host "${fresh_url}") -> ${c%% body=*}"
+    fi
   fi
   # A pod in the main gateway's namespace against the fresh gateway's
   # supervisor listener and OAuth2 Proxy (OSG-SVCX-09.01).
@@ -1041,7 +1159,22 @@ cmd_inactive() {
     check_skip_all "$(inactive_reason)" exposure.inactive.blank exposure.inactive.nonmatching exposure.inactive.fresh-no-legacy-url
     return 0
   fi
-  orig=$(exposure_ids_env)
+  local reason
+  reason=$(shared_reason "changing the cluster allowlist")
+  if [[ -n "${reason}" ]]; then
+    check_skip_all "${reason}" exposure.inactive.blank exposure.inactive.nonmatching exposure.inactive.fresh-no-legacy-url
+    return 0
+  fi
+  orig=$(exposure_ids_env) || {
+    check_skip_all "the cluster allowlist of the API server cannot be read or restored" \
+      exposure.inactive.blank exposure.inactive.nonmatching exposure.inactive.fresh-no-legacy-url
+    return 0
+  }
+  # A phase that stops part way still puts the allowlist back.
+  local prev_trap
+  prev_trap=$(trap -p EXIT)
+  # shellcheck disable=SC2064
+  trap "restore_exposure_ids $(printf '%q' "${orig}")" EXIT
   local before
   before=$(cat "${UPGRADE_TEST_DIR}/inactive-routing-before" 2>/dev/null)
   # Each variant: a user exposes a service, then nothing may appear.
@@ -1074,7 +1207,8 @@ cmd_inactive() {
   else
     check exposure.inactive.fresh-no-legacy-url 1 "the gateway ${gw} did not become Running on the non-permitted cluster"
   fi
-  if [[ "${orig}" == "<unset>" ]]; then exposure_ids_env --unset; else exposure_ids_env "${orig}"; fi
+  if [[ -n "${prev_trap}" ]]; then eval "${prev_trap}"; else trap - EXIT; fi
+  restore_exposure_ids "${orig}"
   wait_gw "${GW_MAIN}" '.service_exposure_state=="enabled"' 300 || log "WARNING: ${GW_MAIN} did not return to exposure enabled"
 }
 
@@ -1104,7 +1238,7 @@ cmd_supervisor() {
     now=$(for n in $(env_namespaces all); do kubectl -n "${n}" get pods -o json 2>/dev/null | jq -r '.items[]
       | [.metadata.namespace,.metadata.name,.metadata.uid,"-",([.spec.containers[].image]|join(","))] | @tsv'; done | sort)
     changed=$(awk -F'\t' '$1 ~ /-default$/ {print $1 "\t" $2 "\t" $3 "\t" $5}' "${UPGRADE_TEST_DIR}/snap-before/pods.tsv" \
-      | { if [[ -n "${skip_re}" ]]; then grep -vE $'\t'"(${skip_re})"; else cat; fi; } \
+      | { if [[ -n "${skip_re}" ]]; then grep -vE $'\t'"(${skip_re})(-[^-]+)*"$'\t'; else cat; fi; } \
       | while IFS=$'\t' read -r pns pname puid pimg; do
           grep -qF -- "${pns}"$'\t'"${pname}"$'\t'"${puid}"$'\t-\t'"${pimg}" <<<"${now}" || echo "${pns}/${pname}"
         done | paste -sd, -)
@@ -1116,8 +1250,22 @@ cmd_supervisor() {
       exposure.supervisor.same-image-restart exposure.supervisor.unverifiable-blocked
     return 0
   fi
+  local reason
+  reason=$(shared_reason "permitting the inactive fixture's cluster")
+  if [[ -n "${reason}" ]]; then
+    check_skip_all "${reason}" exposure.supervisor.same-image-restart exposure.supervisor.unverifiable-blocked
+    return 0
+  fi
   # Permit the inactive fixture's cluster, then turn exposure on there.
-  orig=$(exposure_ids_env)
+  orig=$(exposure_ids_env) || {
+    check_skip_all "the cluster allowlist of the API server cannot be read or restored" \
+      exposure.supervisor.same-image-restart exposure.supervisor.unverifiable-blocked
+    return 0
+  }
+  local prev_trap
+  prev_trap=$(trap -p EXIT)
+  # shellcheck disable=SC2064
+  trap "restore_exposure_ids $(printf '%q' "${orig}")" EXIT
   cid=$(gwfield "${GW_INACTIVE}" '.cluster_id // empty')
   if [[ "${orig}" == "<unset>" || -z "${orig// /}" ]]; then exposure_ids_env "${cid}"; else exposure_ids_env "${orig},${cid}"; fi
   set_discovery "${GW_INACTIVE}" true
@@ -1146,7 +1294,7 @@ cmd_supervisor() {
       [[ "${s}" == "status=200 marker=found"* ]] && break
       sleep 5
     done
-    check exposure.supervisor.same-image-restart "$([[ "${r}" == "HTTP 202 "*"state=ready"* && -n "${dig0}" && "${dig0}" == "${dig1}" && "${s}" == "status=200 marker=found"* ]]; echo $?)" \
+    check exposure.supervisor.same-image-restart "$([[ "${r}" == "HTTP 202 "*"restart_state=ready"* && -n "${dig0}" && "${dig0}" == "${dig1}" && "${s}" == "status=200 marker=found"* ]]; echo $?)" \
       "${same}: restart ${r%% entry=*}; digests $([[ "${dig0}" == "${dig1}" ]] && echo unchanged || echo "changed ${dig0} -> ${dig1}"); service: ${s%% body=*}"
   fi
   # Unverifiable supervisor image: listed as unsupported, the restart is refused.
@@ -1161,7 +1309,8 @@ cmd_supervisor() {
     check exposure.supervisor.unverifiable-blocked "$([[ "${r}" == "HTTP 409 unsupported "* ]] && grep -qi 'compatible gateway' <<<"${API_BODY}"; echo $?)" \
       "${usb}: ${r%% entry=*}; guidance: $(jq -r '.reason // empty' <<<"${API_BODY}" 2>/dev/null)"
   fi
-  if [[ "${orig}" == "<unset>" ]]; then exposure_ids_env --unset; else exposure_ids_env "${orig}"; fi
+  if [[ -n "${prev_trap}" ]]; then eval "${prev_trap}"; else trap - EXIT; fi
+  restore_exposure_ids "${orig}"
 }
 
 # ---------------------------------------------------------------- after

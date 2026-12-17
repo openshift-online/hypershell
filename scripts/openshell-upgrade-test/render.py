@@ -188,7 +188,9 @@ def markdown(facts, rows, verdict, config, db, sandboxes):
            f"- Upgrade: {verdict.get('upgrade', 'INCOMPLETE')}",
            f"- Service exposure: {verdict.get('exposure', 'INCOMPLETE')}",
            f"- Target: {verdict.get('target_kind', 'diagnostic')}"
-           + (f" ({', '.join(verdict['fixture_clusters'])})" if verdict.get("fixture_clusters") else ""),
+           + (f" ({', '.join(verdict['fixture_clusters'])})" if verdict.get("fixture_clusters") else "")
+           + ("; TLS certificates not verified in: " + ", ".join(map(str, verdict["unverified_tls_phases"]))
+              if verdict.get("unverified_tls_phases") else ""),
            f"- Complete run: {'yes' if verdict.get('complete') else 'no'}"]
     if not rows:
         out += ["", "**No checks ran.** The test stopped before its first check; see the job log."]

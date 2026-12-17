@@ -120,9 +120,18 @@ def completeness(meta):
     return reasons
 
 
+def unverified_tls(meta):
+    """The phases that did not verify TLS certificates (CICD-UPQ-09)."""
+    return [p.get("phase") for p in meta.get("phases") or [] if p.get("tls") != "verified"]
+
+
 def target_kind(meta):
     approved = set(meta.get("approved_clusters") or [])
     clusters = meta.get("fixture_clusters") or []
+    # A run that accepted any certificate proves nothing about the edge
+    # certificate, so it is diagnostic whatever the cluster.
+    if unverified_tls(meta):
+        return "diagnostic"
     if meta.get("driver") == "generic" and clusters and approved and set(clusters) <= approved:
         return "qualification"
     return "diagnostic"
@@ -182,6 +191,7 @@ def judge(checks, rows, meta):
         "complete": not partial,
         "partial_reasons": partial,
         "target_kind": kind,
+        "unverified_tls_phases": unverified_tls(meta),
         "qualifies": overall == "PASS" and not partial and kind == "qualification",
         "failed": failed["upgrade"] + failed["exposure"],
         "incomplete": incomplete["upgrade"] + incomplete["exposure"],
@@ -208,7 +218,7 @@ def main(argv):
     out = {
         "schema_version": 1,
         **{k: result[k] for k in ("overall", "upgrade", "exposure", "complete", "partial_reasons",
-                                  "target_kind", "qualifies")},
+                                  "target_kind", "unverified_tls_phases", "qualifies")},
         "old_version": meta.get("old_version", ""),
         "candidate_version": meta.get("candidate_version", ""),
         "old_bundle": meta.get("old_bundle", ""),

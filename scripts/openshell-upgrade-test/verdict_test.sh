@@ -29,7 +29,7 @@ HEAD_SHA=2222222222222222222222222222222222222222
 BUILD_ID=build-1
 EOF
 printf 'RUN_DRIVER=generic\n' > "${UPGRADE_TEST_DIR}/run"
-for p in "${phases[@]}"; do printf '%s\tall:run-1\tbuild-1\n' "${p}"; done > "${UPGRADE_TEST_DIR}/phases.log"
+for p in "${phases[@]}"; do printf '%s\tall:run-1\tbuild-1\tverified\n' "${p}"; done > "${UPGRADE_TEST_DIR}/phases.log"
 for p in upgrade fresh; do
   printf '{"gateway":"sha256:g","controller":"sha256:c","api":"sha256:a"}\n' > "${UPGRADE_TEST_DIR}/digests-${p}.json"
 done
@@ -89,7 +89,7 @@ expect "${d}" 0 '.overall=="PASS" and .qualifies'
 
 # A phase run alone, or run again, makes the run partial.
 d=$(case_dir partial)
-printf 'fresh\tsingle\tbuild-1\n' >> "${d}/phases.log"
+printf 'fresh\tsingle\tbuild-1\tverified\n' >> "${d}/phases.log"
 expect "${d}" 3 '.overall=="INCOMPLETE" and (.complete|not) and (.qualifies|not) and (.partial_reasons|length>0)'
 d=$(case_dir other-build)
 sed -i 's/^BUILD_ID=build-1$/BUILD_ID=build-2/' "${d}/env"
@@ -121,6 +121,14 @@ expect "${d}" 1 '.exposure=="FAIL" and (.failed|index("exposure.tls.broker-hops"
 d=$(case_dir broker-hops)
 grep -v -F 'exposure.tls.broker-hops' "${d}/results.tsv" > "${d}/r" && mv "${d}/r" "${d}/results.tsv"
 expect "${d}" 3 'any(.incomplete[]; .id=="exposure.tls.broker-hops")'
+
+# A phase run without certificate verification cannot qualify (CICD-UPQ-09).
+d=$(case_dir insecure-tls)
+sed -i -E 's/^(signin\t.*)\tverified$/\1\tinsecure/' "${d}/phases.log"
+expect "${d}" 0 '.overall=="PASS" and (.qualifies|not) and .target_kind=="diagnostic" and .unverified_tls_phases==["signin"]'
+d=$(case_dir tls-unrecorded)
+sed -i -E 's/\tverified$//' "${d}/phases.log"
+expect "${d}" 0 '(.qualifies|not) and .target_kind=="diagnostic" and (.unverified_tls_phases|length)==16'
 
 # An unlisted check id is a harness bug and fails.
 d=$(case_dir unlisted)

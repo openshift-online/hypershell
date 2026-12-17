@@ -1407,7 +1407,7 @@ write_run_meta() {
   local d="${UPGRADE_TEST_DIR}" RUN_DRIVER="" phases digests clusters
   # shellcheck disable=SC1091
   [[ -f "${d}/run" ]] && source "${d}/run"
-  phases=$(jq -R -s -c 'split("\n") | map(select(length>0) | split("\t") | {phase:.[0],mode:.[1],build:.[2]})' \
+  phases=$(jq -R -s -c 'split("\n") | map(select(length>0) | split("\t") | {phase:.[0],mode:.[1],build:.[2],tls:(.[3] // "unrecorded")})' \
     < <(cat "${d}/phases.log" 2>/dev/null))
   digests=$(for f in "${d}"/digests-*.json; do
       [[ -f "${f}" ]] || continue
@@ -1451,12 +1451,15 @@ cmd_report() {
 }
 
 # record_phase <phase>: append to phases.log, which tells a complete run (one
-# `all` after one build, every phase once, in order) from a partial one.
+# `all` after one build, every phase once, in order) from a partial one. The
+# last column says whether the phase verified TLS certificates: a phase run with
+# UPGRADE_TEST_INSECURE_TLS=true cannot qualify (CICD-UPQ-09).
 record_phase() {
-  local mode=single build
+  local mode=single build tls=verified
   [[ -n "${UPGRADE_TEST_ALL_ID:-}" ]] && mode="all:${UPGRADE_TEST_ALL_ID}"
+  [[ "${UPGRADE_TEST_INSECURE_TLS}" == true ]] && tls=insecure
   build=$(sed -n 's/^BUILD_ID=//p' "${UPGRADE_TEST_DIR}/env" 2>/dev/null)
-  printf '%s\t%s\t%s\n' "$1" "${mode}" "${build:-none}" >> "${UPGRADE_TEST_DIR}/phases.log"
+  printf '%s\t%s\t%s\t%s\n' "$1" "${mode}" "${build:-none}" "${tls}" >> "${UPGRADE_TEST_DIR}/phases.log"
 }
 
 cmd_cleanup() {
@@ -1506,7 +1509,7 @@ cmd_purge() {
   cmd_cleanup
   local repo wt
   repo=$(git -C "${SCRIPT_DIR}" rev-parse --show-toplevel)
-  for wt in "${UPGRADE_TEST_DIR}/old" "${UPGRADE_TEST_DIR}/new"; do
+  for wt in "${UPGRADE_TEST_DIR}/old" "${UPGRADE_TEST_DIR}/new" "${UPGRADE_TEST_DIR}/legacy"; do
     [[ -d "${wt}" ]] && git -C "${repo}" worktree remove --force "${wt}"
   done
   rm -rf "${UPGRADE_TEST_DIR}"

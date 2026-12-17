@@ -24,6 +24,9 @@ import os
 import struct
 import sys
 
+# The largest WebSocket payload the echo endpoint reads.
+MAX_WS_FRAME = 4096
+
 NAME_ONLY = {"authorization", "proxy-authorization", "x-forwarded-access-token", "x-auth-request-access-token",
              "x-forwarded-id-token", "x-auth-request-id-token", "x-id-token", "x-access-token"}
 
@@ -82,6 +85,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             length = struct.unpack(">H", self.rfile.read(2))[0]
         elif length == 127:
             length = struct.unpack(">Q", self.rfile.read(8))[0]
+        if length > MAX_WS_FRAME:
+            # 1009: message too big. The probe sends a few bytes only.
+            self.wfile.write(bytes([0x88, 2]) + struct.pack(">H", 1009))
+            self.wfile.flush()
+            self.close_connection = True
+            return
         mask = self.rfile.read(4) if head[1] & 0x80 else b"\0\0\0\0"
         payload = bytes(b ^ mask[i % 4] for i, b in enumerate(self.rfile.read(length)))
         frame = bytes([0x81]) + (bytes([len(payload)]) if len(payload) < 126 else bytes([126]) + struct.pack(">H", len(payload)))

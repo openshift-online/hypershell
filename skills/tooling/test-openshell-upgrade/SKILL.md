@@ -25,7 +25,9 @@ the phases. State and evidence land in `~/.cache/hypershell-upgrade-test`.
 installation on an approved hyp0 cluster, see step 1), against the candidate
 images of the PR's head commit, with overall verdict `PASS`. A run on Kind or in
 a PR environment is diagnostic: it helps find problems and never qualifies a
-bump, whatever its verdict. A new head commit (a rebase too) needs a new run.
+bump, whatever its verdict. So is a run with any phase run with
+`UPGRADE_TEST_INSECURE_TLS=true`: it did not verify the certificates it
+qualifies. A new head commit (a rebase too) needs a new run.
 
 The required checks are listed in `scripts/openshell-upgrade-test/checks.tsv`:
 id, scope (upgrade or service exposure), class, fixture, phase, required

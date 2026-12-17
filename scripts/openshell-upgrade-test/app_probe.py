@@ -223,7 +223,11 @@ def signin(url, expected, cookie_file=None):
             resp = opener.open(urllib.request.Request(action, data=urllib.parse.urlencode(fields).encode(),
                                                       method="POST"), timeout=TIMEOUT)
         except urllib.error.HTTPError as e:
-            print(f"signin: the login form answered {e.code}")
+            if urllib.parse.urlsplit(e.geturl() or "").hostname == urllib.parse.urlsplit(url).hostname:
+                # Sign-in completed and the service host itself refused.
+                print(f"status={e.code} marker=absent http=- body=-")
+            else:
+                print(f"signin: the login form answered {e.code}")
             return 0
         except (urllib.error.URLError, OSError) as e:
             print(f"signin: cannot submit the login form: {getattr(e, 'reason', e)}")
@@ -359,7 +363,7 @@ def sni(url, host_header, cookie_file):
     try:
         cookie = cookie_header(load_jar(cookie_file), "https://" + host_header + "/")
     except OSError as e:
-        print(f"rejected: no saved session: {e}")
+        print(f"unobserved: no saved session: {e}")
         return 0
     try:
         conn = http.client.HTTPSConnection(u.hostname, u.port or 443, timeout=TIMEOUT, context=context())
@@ -371,8 +375,15 @@ def sni(url, host_header, cookie_file):
         resp = conn.getresponse()
         body = resp.read(4096).decode("utf-8", "replace")
         conn.close()
-    except (OSError, ssl.SSLError, http.client.HTTPException) as e:
-        print(f"rejected: {e}")
+    except ssl.SSLError as e:
+        print(f"rejected: tls: {e}")
+        return 0
+    except http.client.HTTPException as e:
+        # The TLS session was up and the gateway closed it without answering.
+        print(f"rejected: closed: {type(e).__name__}")
+        return 0
+    except OSError as e:
+        print(f"unreachable: {e}")
         return 0
     print(f"status={resp.status} body={' '.join(body[:200].split()) or '-'}")
     return 0
