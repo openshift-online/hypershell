@@ -523,6 +523,49 @@ during the upload, including a revoked public grant, is never overwritten.
 - AND the next snapshot reply SHALL NOT grant X public access
 - AND between the pages the collection SHALL still list the last complete snapshot
 
+### Requirement: OSG-SVCX-32 -- Batch service inventory leases by cluster
+
+The controller SHALL send full inventory reports on material changes, startup,
+recovery, pending restart work and staggered drift checks. It SHALL coalesce
+events and bound concurrency. When discovery only extends a service expiry,
+the controller SHALL defer reporting until the API needs the new deadline.
+Shortened deadlines and withdrawals SHALL take effect locally at once.
+The controller SHALL NOT upload an unchanged inventory every two seconds.
+
+A complete report MAY issue a revision for the controller's cluster and the
+current gateway, setting generation, routing mode and snapshot. The controller
+SHALL use the same authenticated service channel for a jittered cluster
+heartbeat (`SyncServiceLeases`) of at most 256 distinct namespaces per call.
+The API SHALL read a batch together and store freshness separately from the
+inventory. Unchanged leases SHALL NOT update gateway rows or snapshot rows.
+A policy change, restart request, replacement snapshot, partial upload or
+exposure change SHALL invalidate the prior revision. An expired connected
+inventory SHALL require a full report.
+
+#### Scenario: OSG-SVCX-32.01 -- Idle gateways share a heartbeat
+
+- GIVEN two connected managed gateways on one controller with unchanged inventories
+- WHEN both revisions are current
+- THEN one lease request SHALL renew both without changing either inventory row
+- AND the inventory SHALL become stale within 15 seconds without successful reporting
+- AND a heartbeat SHALL NOT extend a service's stored route expiry
+
+#### Scenario: OSG-SVCX-32.02 -- Policy changes and failures
+
+- GIVEN an existing service authorization
+- WHEN a batch fails, omits a gateway or no longer matches its current revision
+- THEN the controller SHALL NOT extend that authorization
+- AND a confirmed revision change SHALL wake a full inventory report
+- AND streams and requests SHALL fail closed by the original ten-second authorization deadline
+- AND only a matching response measured from RPC start SHALL extend a current lease
+
+#### Scenario: OSG-SVCX-32.03 -- Rolling update
+
+- GIVEN an older peer that does not issue or understand inventory revisions
+- WHEN the controller exchanges an inventory with that peer
+- THEN compatibility reporting SHALL preserve the existing authorization deadline
+- AND the controller SHALL switch to batched renewal once the API issues a usable revision
+
 ### Requirement: OSG-SVCX-08 -- Service Hosts and Route Validation
 
 Each service host SHALL be one stable, hashed DNS label directly under the
