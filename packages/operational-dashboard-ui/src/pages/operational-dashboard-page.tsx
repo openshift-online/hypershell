@@ -1,12 +1,9 @@
 /* eslint-disable @typescript-eslint/no-unused-vars, formatjs/no-literal-string-in-jsx */
+import { StatusIcon } from "@openshift-online/hypershell-gateway-management-ui/status";
 import {
   Alert,
   AlertActionLink,
   Bullseye,
-  Card,
-  CardBody,
-  CardHeader,
-  CardTitle,
   Content,
   PageSection,
   PageSectionTypes,
@@ -98,6 +95,7 @@ import {
   GatewayStatusCard,
   AttentionRequiredCard,
   ActiveSandboxesCard,
+  getAttentionRequiredAppearance,
   SandboxStatusCard,
   InventorySummaryCard,
   ManagedClusterProvidersCard,
@@ -127,25 +125,6 @@ const CUSTOM_COLUMNS: Record<Variants, number> = {
   md: 4,
   sm: 1,
 };
-
-function OverviewCard({
-  title,
-  children,
-  span = 1,
-}: Readonly<{
-  title: string;
-  children: ReactNode;
-  span?: number;
-}>) {
-  return (
-    <Card isFullHeight style={{ gridColumn: `span ${String(span)}` }}>
-      <CardHeader>
-        <CardTitle>{title}</CardTitle>
-      </CardHeader>
-      <CardBody>{children}</CardBody>
-    </Card>
-  );
-}
 
 function getAddedWidgetTypes(
   currentTemplate: ExtendedTemplateConfig,
@@ -383,7 +362,12 @@ function createWidgetMapping(
     "attention-required": {
       ...systemWidgetConfig(
         messages.attentionRequiredWidget,
-        <ExclamationCircleIcon />,
+        <StatusIcon
+          appearance={getAttentionRequiredAppearance(
+            metrics.metrics,
+            metrics.failedSources,
+          )}
+        />,
       ),
       defaults: {
         h: ADOPTION_SANDBOX_STATUS_WIDGET_HEIGHT,
@@ -391,7 +375,12 @@ function createWidgetMapping(
         minH: METRIC_WIDGET_DEFAULTS.minH,
         w: 1,
       },
-      renderWidget: () => <AttentionRequiredCard metrics={metrics.metrics} />,
+      renderWidget: () => (
+        <AttentionRequiredCard
+          failedSources={metrics.failedSources}
+          metrics={metrics.metrics}
+        />
+      ),
     },
     "system-summary": {
       defaults: {

@@ -644,6 +644,12 @@ export const messages = defineMessages({
     defaultMessage: "Healthy clusters",
     description: "Managed cluster count currently reporting Ready.",
   },
+  platformInventoryLoadErrorTitle: {
+    id: "app.dashboard.inventory.loadError.title",
+    defaultMessage: "Platform inventory dashboard metrics are unavailable",
+    description:
+      "Title shown when Platform inventory dashboard metrics cannot be loaded.",
+  },
   platformInventoryManagedClusters: {
     id: "app.dashboard.inventory.managedClusters",
     defaultMessage: "Managed clusters",

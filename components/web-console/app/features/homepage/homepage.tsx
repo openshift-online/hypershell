@@ -43,8 +43,12 @@ import {
   ServerAltIcon,
   TerminalIcon,
 } from "@patternfly/react-icons";
-import { ChartDonut } from "@patternfly/react-charts/victory";
-import { FormattedMessage, useIntl, type MessageDescriptor } from "react-intl";
+import {
+  FormattedMessage,
+  useIntl,
+  type IntlShape,
+  type MessageDescriptor,
+} from "react-intl";
 import { Link, useNavigate } from "react-router";
 import { useId, useState } from "react";
 
@@ -53,6 +57,21 @@ import {
   externalLinkUrls,
   GatewayStatus,
 } from "@openshift-online/hypershell-gateway-management-ui";
+import {
+  chartStatusColor,
+  gatewayStatusAppearance,
+  StatusIcon,
+  type GatewayStatusAppearance,
+} from "@openshift-online/hypershell-gateway-management-ui/status";
+import {
+  buildSandboxStatusData,
+  buildStatusDonutData,
+  StatusDonutChart,
+  statusDonutDataLabel,
+  statusDonutLegendName,
+  type StatusDonutDatum,
+  type StatusDonutSeries,
+} from "@openshift-online/hypershell-operational-dashboard-ui";
 import type {
   HomepagePlatformOverview,
   HomepageSummary,
@@ -72,12 +91,45 @@ import { isKindQuickCreatePlacement } from "../../application/homepage/quick-cre
 import { useSession } from "../shell/use-session";
 import { hasDashboardViewerRole } from "../../lib/session-roles";
 
-type StatusTone = "success" | "warning" | "danger";
+/** WEB-HOME-06: the Gateway health summary tone. */
+type GatewayHealthTone = Extract<
+  GatewayStatusAppearance,
+  "danger" | "success" | "unknown" | "warning"
+>;
 
-interface StatusDatum {
-  color: string;
-  label: string;
-  value: number;
+interface AvailableGatewayHealth {
+  attention: readonly { status: string }[];
+  attentionCount: number;
+  healthy: number;
+  total: number;
+}
+
+/**
+ * WEB-HOME-06: one tone from the summary, in the `patterns/status-summary.md`
+ * precedence danger > warning > good > unknown. Each attention entry takes its
+ * appearance from the shared status mapping; an attention entry never makes
+ * the tone good.
+ */
+function getGatewayHealthTone(
+  health: AvailableGatewayHealth,
+): GatewayHealthTone {
+  const appearances = health.attention.map((gateway) =>
+    gatewayStatusAppearance(gateway.status),
+  );
+  if (appearances.includes("danger")) {
+    return "danger";
+  }
+  if (appearances.includes("warning")) {
+    return "warning";
+  }
+  if (
+    health.attention.length === 0 &&
+    health.attentionCount === 0 &&
+    health.healthy === health.total
+  ) {
+    return "success";
+  }
+  return "unknown";
 }
 
 const statusDonutTextStyle = {
@@ -88,23 +140,6 @@ const statusDonutTextStyle = {
   "--pf-v6-chart-global--label--Fill":
     "var(--pf-t--global--text--color--regular)",
 } as React.CSSProperties;
-
-const chartColors: Record<string, string> = {
-  Active: "var(--pf-t--global--color--status--success--default)",
-  Degraded: "#f0ab00",
-  Expiring: "#f0ab00",
-  Failed: "#c9190b",
-  Healthy: "var(--pf-t--global--color--status--success--default)",
-  Idle: "#0066cc",
-  Orphaned: "#c9190b",
-  Pending: "#0066cc",
-  Provisioning: "#0066cc",
-  Running: "var(--pf-t--global--color--status--success--default)",
-  active: "var(--pf-t--global--color--status--success--default)",
-  expiring: "#f0ab00",
-  idle: "#0066cc",
-  orphaned: "#c9190b",
-};
 
 function HomepageCard({
   children,
@@ -348,11 +383,32 @@ function GatewayHealthCard({
   const attentionCount = availableHealth?.attentionCount ?? 0;
   const total = availableHealth?.total ?? 0;
   const healthy = availableHealth?.healthy ?? 0;
-  const tone: StatusTone = attentionCount > 0 ? "danger" : "success";
+  // While the summary is loading or unavailable the tone is unknown.
+  const tone: GatewayHealthTone =
+    isLoading || !availableHealth
+      ? "unknown"
+      : getGatewayHealthTone(availableHealth);
+  const statusTitle =
+    attentionCount > 0 ? (
+      <FormattedMessage
+        {...messages.homepageGatewaysNeedAttention}
+        values={{ count: attentionCount }}
+      />
+    ) : healthy === total ? (
+      <FormattedMessage
+        {...messages.homepageAllGatewaysHealthy}
+        values={{ total }}
+      />
+    ) : (
+      <FormattedMessage
+        {...messages.homepageGatewaysPartiallyHealthy}
+        values={{ healthy, total }}
+      />
+    );
 
   return (
     <HomepageCard
-      icon={<CubesIcon />}
+      icon={<StatusIcon appearance={tone} />}
       title={<FormattedMessage {...messages.homepageGatewayHealthTitle} />}
     >
       <Stack hasGutter>
@@ -369,21 +425,22 @@ function GatewayHealthCard({
             />
           ) : (
             <Alert
-              isInline
-              title={
-                attentionCount === 0 ? (
-                  <FormattedMessage
-                    {...messages.homepageAllGatewaysHealthy}
-                    values={{ total }}
-                  />
-                ) : (
-                  <FormattedMessage
-                    {...messages.homepageGatewaysNeedAttention}
-                    values={{ count: attentionCount }}
-                  />
-                )
+              className={
+                tone === "unknown" ? styles.unknownStatusAlert : undefined
               }
-              variant={tone}
+              customIcon={
+                tone === "unknown" ? (
+                  <StatusIcon appearance="unknown" />
+                ) : undefined
+              }
+              isInline
+              title={statusTitle}
+              variant={tone === "unknown" ? "custom" : tone}
+              variantLabel={
+                tone === "unknown"
+                  ? intl.formatMessage(messages.homepageUnknownStatusAlertLabel)
+                  : undefined
+              }
             />
           )}
         </StackItem>
@@ -405,7 +462,7 @@ function GatewayHealthCard({
                 max={total}
                 measureLocation={ProgressMeasureLocation.outside}
                 value={healthy}
-                variant={tone}
+                variant={tone === "unknown" ? undefined : tone}
               />
             </StackItem>
             {attentionCount > 0 ? (
@@ -479,53 +536,84 @@ function DashboardCard() {
   );
 }
 
+/**
+ * WEB-HOME-07: the gateway status buckets. Each color comes from the shared
+ * status mapping of the API status, and each legend entry is the localized
+ * status donut legend text.
+ */
+function gatewayStatusSeries(
+  intl: IntlShape,
+  counts: Record<string, number>,
+): StatusDonutSeries {
+  return buildStatusDonutData(
+    Object.entries(counts).map(([status, count]) => ({
+      color: chartStatusColor(gatewayStatusAppearance(status)),
+      count,
+      label: status,
+      legendName: statusDonutLegendName(intl, status, count),
+    })),
+  );
+}
+
+/**
+ * WEB-HOME-07: the active-sandbox buckets through the shared Sandbox status
+ * builder of the operational dashboard (WEB-OPS-16). Expiring, idle, and
+ * orphaned sandboxes are part of the active total, so the `active` segment is
+ * the remainder and the legend sum equals the center total.
+ */
+function sandboxStatusSeries(
+  intl: IntlShape,
+  counts: Record<string, number>,
+  total: number,
+): StatusDonutSeries {
+  return buildSandboxStatusData(intl, {
+    expiringSandboxes: counts.expiring,
+    idleSandboxes: counts.idle,
+    orphanedSandboxes: counts.orphaned,
+    value: String(total),
+  });
+}
+
+/**
+ * WEB-HOME-07: a Platform overview status donut through the shared
+ * `StatusDonutChart` at its compact size. A zero total draws no chart and
+ * shows the localized zero count in text.
+ */
 function StatusDonut({
+  ariaDesc,
   ariaTitle,
-  counts,
+  emptyLabel,
+  series,
   subTitle,
-  title,
+  total,
 }: Readonly<{
+  ariaDesc: string;
   ariaTitle: string;
-  counts: Record<string, number>;
+  emptyLabel: string;
+  series: StatusDonutSeries;
   subTitle: string;
-  title: string;
+  total: number;
 }>) {
-  const data: StatusDatum[] = Object.entries(counts).map(([label, value]) => ({
-    color: chartColors[label] ?? "#8a8d90",
-    label,
-    value,
-  }));
-  const visibleData = data.filter((status) => status.value > 0);
+  const intl = useIntl();
+
+  if (total === 0 || series.data.length === 0) {
+    return <Content component="p">{emptyLabel}</Content>;
+  }
+
   return (
-    <div
-      style={{
-        ...statusDonutTextStyle,
-        height: 120,
-        width: 300,
-      }}
-    >
-      <ChartDonut
-        ariaDesc={`${ariaTitle} by status`}
+    <div style={statusDonutTextStyle}>
+      <StatusDonutChart
+        ariaDesc={ariaDesc}
         ariaTitle={ariaTitle}
-        colorScale={visibleData.map((status) => status.color)}
-        data={visibleData.map((status) => ({
-          x: status.label,
-          y: status.value,
-        }))}
-        height={120}
-        labels={({ datum }: { datum: { x?: string | number; y?: number } }) =>
-          `${String(datum.x ?? "")}:${String(datum.y ?? 0)}`
+        colorScale={series.colorScale}
+        data={series.data}
+        dataLabel={(datum: StatusDonutDatum) =>
+          statusDonutDataLabel(intl, datum.x, datum.y)
         }
-        legendData={visibleData.map((status) => ({
-          name: `${status.label}:${String(status.value)}`,
-        }))}
-        legendOrientation="vertical"
-        legendPosition="right"
-        padding={{ bottom: 8, left: 8, right: 100, top: 8 }}
+        legendData={series.legendData}
+        size="compact"
         subTitle={subTitle}
-        subTitlePosition="bottom"
-        title={title}
-        width={300}
+        title={String(total)}
       />
     </div>
   );
@@ -577,12 +665,19 @@ function PlatformOverviewCard({
             </StackItem>
             <StackItem>
               <StatusDonut
+                ariaDesc={intl.formatMessage(
+                  messages.homepageGatewaysChartDescription,
+                )}
                 ariaTitle={intl.formatMessage(
                   messages.homepageGatewaysChartTitle,
                 )}
-                counts={gatewayStatuses.counts}
+                emptyLabel={intl.formatMessage(
+                  messages.homepageGatewaysZeroCount,
+                  { count: gatewayStatuses.total },
+                )}
+                series={gatewayStatusSeries(intl, gatewayStatuses.counts)}
                 subTitle={intl.formatMessage(messages.homepageGatewaysSubTitle)}
-                title={String(gatewayStatuses.total)}
+                total={gatewayStatuses.total}
               />
             </StackItem>
           </>
@@ -607,14 +702,25 @@ function PlatformOverviewCard({
             </StackItem>
             <StackItem>
               <StatusDonut
+                ariaDesc={intl.formatMessage(
+                  messages.homepageSandboxesChartDescription,
+                )}
                 ariaTitle={intl.formatMessage(
                   messages.homepageSandboxesChartTitle,
                 )}
-                counts={sandboxStatuses.counts}
+                emptyLabel={intl.formatMessage(
+                  messages.homepageSandboxesZeroCount,
+                  { count: sandboxStatuses.total },
+                )}
+                series={sandboxStatusSeries(
+                  intl,
+                  sandboxStatuses.counts,
+                  sandboxStatuses.total,
+                )}
                 subTitle={intl.formatMessage(
                   messages.homepageSandboxesSubTitle,
                 )}
-                title={String(sandboxStatuses.total)}
+                total={sandboxStatuses.total}
               />
             </StackItem>
           </>

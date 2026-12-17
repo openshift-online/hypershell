@@ -161,7 +161,11 @@ export function CostDashboardPageSurface({
         isFilled
         variant="secondary"
       >
-        <DashboardNavigation current="Cost" destinations={futureDashboards} />
+        <DashboardNavigation
+          current="Cost"
+          destinations={futureDashboards}
+          updatedLabel="Updated 2 minutes ago"
+        />
         <DashboardPurpose>
           This dashboard answers: What is the directional operating cost of the
           platform, where is it concentrated, and how much may be tied to idle

@@ -229,6 +229,8 @@ export function OperationalDashboardPageSurface({
               style={{ order: 2 }}
             >
               <DashboardDonut
+                ariaDesc="Gateway count by status"
+                ariaTitle="Gateway status chart"
                 label="Gateways"
                 value="12"
                 segments={[
@@ -264,6 +266,8 @@ export function OperationalDashboardPageSurface({
                 <DashboardMetricUnavailable reason="load-failed" />
               ) : (
                 <DashboardDonut
+                  ariaDesc="Sandbox count by status"
+                  ariaTitle="Sandbox status chart"
                   label="Sandboxes"
                   value="28"
                   segments={[
