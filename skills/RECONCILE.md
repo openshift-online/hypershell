@@ -50,6 +50,24 @@ skills/
 
 ## Reconciliation State
 
+### Issue #1537 -- configurable access token lifespan of imported PlatformServiceAccount clients (implemented, PR #1541)
+
+Scoped reconciliation of the PLAT-PSA-29 setting
+`HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_ACCESS_TOKEN_LIFESPAN_SECONDS` and the
+client attribute `access.token.lifespan` in
+`platform/platform-service-accounts.spec.md` (PLAT-PSA-29.28 to PLAT-PSA-29.30),
+and of the PLAT-CITR-24 "no tolerance" rule in `platform/ci-trust-ext-api.spec.md`
+(PLAT-CITR-24.08). The fixed value `180` let a token whose `iat` and `exp`
+crossed a second boundary live 181 seconds, which the broker refused with
+`token_lifetime_exceeded`.
+
+| ID | Status | Evidence |
+|----|--------|----------|
+| PLAT-PSA-29 (Settings: access token lifespan) | Present | `components/control-plane/internal/config/config.go` `parseAccessTokenLifespan`: unset or empty is `175`, otherwise digits only, from `1` to `180`; any other value fails `Load` with an error that names the setting; `cmd/hypershell-controller/main.go` passes it to `psaidentity.Identity` and logs it |
+| PLAT-PSA-29 (Service-account client: `access.token.lifespan`) | Present | `psaidentity/steps.go` puts `Identity.AccessTokenLifespanSeconds` in the `ImportedClientSpec` of the provision and the pass; `serviceaccountkeycloak/imported_client.go` writes it (zero is `DefaultImportedAccessTokenLifespanSeconds` 175), compares it in `importedClientConverged`, and refuses a value outside 1 to 180 before any Keycloak request |
+| PLAT-PSA-29.28 to 29.30 (unit) | Present | `config/psa_identity_test.go` `TestLoadPlatformServiceAccountAccessTokenLifespan` (default unset and empty, limits `1` and `180`, each invalid value of 29.30 names the setting); `serviceaccountkeycloak/imported_lifespan_test.go` (configured value on a new client, a pass that converges `180` to `170` and then makes no write, out-of-range spec makes no request); `psaidentity/lifespan_test.go` (the value reaches the pass and the provision); `imported_client_test.go` expects the default `175` |
+| PLAT-CITR-24.08 | Present | `api-server/plugins/ciBroker/singleuse_test.go` `TestLifetimeCapHasNoTolerance`: on the `CITrust` and the account paths `exp - iat` 181 is refused with `502`, `token_lifetime_exceeded`, and a released row; 176 and 180 are returned. The broker check is unchanged |
+
 ### HYPERSHELL-537 -- a converged gateway whose workload is absent re-provisions (implemented, PR #1492)
 
 Scoped reconciliation of the OSG-HLTH-03 amendment in

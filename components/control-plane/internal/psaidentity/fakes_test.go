@@ -39,6 +39,8 @@ type fakeKeycloak struct {
 	kube        kubernetes.Interface
 	namespace   string
 	saMissingAt []string
+	// lifespans records the AccessTokenLifespanSeconds of each converge.
+	lifespans []int
 }
 
 var _ serviceaccountkeycloak.ImportedIdentityKeycloak = (*fakeKeycloak)(nil)
@@ -93,6 +95,7 @@ func (f *fakeKeycloak) ConvergeImportedClient(ctx context.Context, spec servicea
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.lifespans = append(f.lifespans, spec.AccessTokenLifespanSeconds)
 	if f.idpRefused {
 		return nil, fmt.Errorf("create client %s%s: %w", NamePrefix, spec.AccountID, serviceaccountkeycloak.ErrIdentityProviderMissing)
 	}
