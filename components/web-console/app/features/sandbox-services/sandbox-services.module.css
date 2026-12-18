@@ -1,0 +1,12 @@
+/* On narrow screens PatternFly centers the menu between the arrows.
+   Give the bottom pagination the full row to keep them apart. */
+.inventory :global(.pf-v6-c-pagination.pf-m-bottom) {
+  flex-grow: 1;
+}
+
+/* Wrap between the option and its value so the leading dashes stay with the name. */
+.flag > span {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}

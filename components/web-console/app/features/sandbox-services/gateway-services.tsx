@@ -272,7 +272,7 @@ export default function GatewayServices({ gatewayId }: { gatewayId: string }) {
               <FormattedMessage
                 id="services.disableBody"
                 description="Consequences of turning off exposure"
-                defaultMessage="The gateway may restart, and every public and sign-in-protected service on it stops being reachable once the controller applies the change. OpenShell service declarations remain. Re-enabling exposure requires sign-in by default."
+                defaultMessage="The gateway may restart, and every service on it stops being reachable once the controller applies the change, whether it uses HyperShell SSO or application-managed authentication. OpenShell service declarations remain. If you enable exposure again, services use HyperShell SSO by default."
               />
             </p>
             {legacyRecord && (
@@ -280,7 +280,7 @@ export default function GatewayServices({ gatewayId }: { gatewayId: string }) {
                 <FormattedMessage
                   id="services.disableLegacy"
                   description="Disabling exposure on a gateway with legacy routing"
-                  defaultMessage="The current gateway addresses of this gateway stop working permanently, including in-cluster addresses. If you enable service exposure again later, services use addresses under the application domain with sign-in required."
+                  defaultMessage="The current gateway addresses of this gateway stop working permanently, including in-cluster addresses. If you enable service exposure again later, services use addresses under the application domain with HyperShell SSO."
                 />
               </p>
             )}
@@ -363,7 +363,7 @@ export default function GatewayServices({ gatewayId }: { gatewayId: string }) {
           <FormattedMessage
             id="services.description"
             description="Gateway restart warning"
-            defaultMessage="Enabling service exposure restarts this gateway. Services exposed from new sandboxes require sign-in by default."
+            defaultMessage="Enabling service exposure restarts this gateway. New services exposed with OpenShell use HyperShell SSO by default."
           />
         </p>
         <div>

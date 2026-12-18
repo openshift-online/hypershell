@@ -267,6 +267,11 @@ func guarded(chain any, cfg EnvoyScope, authz string) bool {
 		}
 	}
 	a := nested(filters[0], "typed_config")
+	// The controller must see all original fields and be able to remove
+	// untrusted credentials before dispatch to either backend.
+	if nested(a, "encode_raw_headers") != true || nested(a, "allowed_headers") != nil || nested(a, "disallowed_headers") != nil || nested(a, "decoder_header_mutation_rules") != nil || nested(a, "with_request_body") != nil || nested(a, "clear_route_cache") == true || nested(a, "enable_dynamic_metadata_ingestion") == false {
+		return false
+	}
 	if nested(a, "failure_mode_allow") == true || nested(a, "include_tls_session") != true || nested(a, "grpc_service", "envoy_grpc", "cluster_name") != authz || nested(a, "filter_enabled") != nil || nested(a, "filter_enabled_metadata") != nil {
 		return false
 	}
@@ -288,14 +293,21 @@ func upstreamCluster(name, ns string, port int) string {
 }
 
 // StreamConfig is shared by the control-plane renderer and the independent verifier.
+// Send only the authority, the response Set-Cookie fields for the cookie
+// filter and the trusted authorization decision. In particular the processor
+// never receives request cookies, access tokens or bodies. Envoy omits
+// default values in its active configuration dump.
 func StreamConfig(cluster string) object {
 	return object{
 		"@type":            "type.googleapis.com/envoy.extensions.filters.http.ext_proc.v3.ExternalProcessor",
 		"grpc_service":     object{"envoy_grpc": object{"cluster_name": cluster}},
 		"message_timeout":  "2s",
-		"forward_rules":    object{"allowed_headers": object{"patterns": []any{object{"exact": ":authority"}}}},
+		"forward_rules":    object{"allowed_headers": object{"patterns": []any{object{"exact": ":authority"}, object{"exact": "set-cookie"}}}},
 		"metadata_options": object{"forwarding_namespaces": object{"untyped": []any{authzFilter}}},
-		"processing_mode":  object{"request_header_mode": "SEND", "response_header_mode": "SKIP"},
+		// Envoy can close the RPC after the final header response, even
+		// after a WebSocket upgrade. Keep trailer processing enabled so
+		// the monitor can reset open streams without receiving bodies.
+		"processing_mode": object{"request_header_mode": "SEND", "response_header_mode": "SEND", "response_trailer_mode": "SEND"},
 	}
 }
 
