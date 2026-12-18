@@ -39,6 +39,7 @@ Machine-readable index for autonomous reconciliation (`/reconcile` skill).
 | `platform/data-model.spec.md` | platform | Gateway, ManagedCluster, AgentRuntime, SandboxTemplate, ProviderSpec, ProviderBinding, InferenceRoute, SecretSource, Repository | API, CP, CLI | managed-cluster-registration, openshell-gateway-service-accounts |
 | `platform/control-plane.spec.md` | platform | Watcher, Reconciler, gRPC streams | CP | data-model |
 | `platform/openshell-gateway.spec.md` | platform | Gateway, GatewayReconciler, provisioning | CP | data-model, control-plane |
+| `platform/openshell-gateway-app-listener.spec.md` | platform | Supervisor application listener: per-gateway chart values, listener certificate from the gateway CA, additive ingress NetworkPolicy, lifecycle and rotation | CP | openshell-gateway, openshell-gateway-helm-adoption, openshell-gateway-tls, openshell-gateway-routing, openshell-gateway-secret-rotation |
 | `platform/openshell-gateway-database.spec.md` | platform | Mounted admin credential Secret, per-gateway PostgreSQL provisioning, admin TLS verify-full, tenant TLS require, cleanup | CP, deploy | openshell-gateway, gateway-deletion-finalization |
 | `platform/openshell-gateway-tls.spec.md` | platform | cert-manager, TLS certificates, SAN management | CP | openshell-gateway |
 | `platform/openshell-gateway-routing.spec.md` | platform | GRPCRoute, BackendTLSPolicy | CP | openshell-gateway, openshell-gateway-tls |

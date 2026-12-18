@@ -616,6 +616,8 @@ func main() {
 			cfg.OperatorWorkspace,
 			cfg.OperatorNamespaceLabelKey,
 			cfg.OperatorSandboxRuntimeClass,
+			cfg.AppListenerEnabled,
+			os.Getenv("GATEWAY_API_BASE_DOMAIN"),
 			defaultWorkspaceBootstrapper,
 		)
 		if grErr != nil {

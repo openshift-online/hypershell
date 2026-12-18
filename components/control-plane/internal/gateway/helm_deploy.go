@@ -220,6 +220,7 @@ func newValuesBuilder(
 		OperatorNamespaceLabelKey:   opts.OperatorNamespaceLabelKey,
 		OperatorSandboxRuntimeClass: opts.OperatorSandboxRuntimeClass,
 		PolicyInterceptor:           opts.PolicyInterceptor,
+		AppListener:                 opts.AppListener,
 
 		MutationAdmissionLimitPerCaller: opts.MutationAdmissionLimitPerCaller,
 		EnableSandboxUpdates:            opts.EnableSandboxUpdates,
