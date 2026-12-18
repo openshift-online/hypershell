@@ -672,7 +672,14 @@ func (s *E2ESuite) skipOrFailPendingCanary(t *testing.T, canary effectivePolicy,
 func (s *E2ESuite) assertCanaryAllowsDefaults(t *testing.T, gw *sdktypes.Gateway, local, allowName string, defaults fleetDefaults) {
 	defer s.deleteSandboxIfPresent(t, local, allowName)
 	s.Require().Truef(fitsGatewaySandboxName(allowName), "canary sandbox name %q exceeds the %d-character gateway limit", allowName, gatewaySandboxNameMax)
+	env, bin, args := s.cliCommand(t, local, "sandbox", "get", allowName, "-o", "json")
+	stop := observeSlowCanary(t.Context(), func(ctx context.Context) string {
+		return readCanaryStatus(ctx, allowName, env, bin, args...)
+	})
 	out, err := s.cli(t, local, "sandbox", "create", "--from", s.sandboxImage, "--name", allowName)
+	if summary := stop(); summary != "" {
+		s.Logf("slow canary create after 45s (sandbox get): %s", summary)
+	}
 	s.Require().Falsef(isPolicyRejection(out), "E2E-CORE-49.02: %s with no resources was rejected by a platform policy:\n%s", allowName, out)
 	s.Require().Falsef(isInterceptorFailedClosed(out), "E2E-CORE-49.02: the policy interceptor failed closed for %s:\n%s", allowName, out)
 	s.Require().Truef(s.waitSandboxListed(t, local, allowName, 60*time.Second),
