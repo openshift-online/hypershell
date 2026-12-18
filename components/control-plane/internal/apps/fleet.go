@@ -289,6 +289,7 @@ func (c *controller) manage(ctx context.Context, d dynamic.Interface, admin *key
 				slog.WarnContext(ctx, "Could not revoke discovery reader", "gateway", g.Name, "error", redactError(err))
 				retry()
 			}
+			c.readers.forget(g.Name)
 		}
 		if !enabled && !disabled {
 			continue

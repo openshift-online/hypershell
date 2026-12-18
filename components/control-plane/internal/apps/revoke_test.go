@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -173,6 +174,33 @@ func TestReaderCertificateLifetime(t *testing.T) {
 	}
 	if renew <= 0 || renew >= d {
 		t.Fatalf("renewBefore %s must fall inside duration %s", renew, d)
+	}
+	// The applied Certificate carries the lifetime for the reader only.
+	const ns = "openshell-0123456789abcdef"
+	specs := map[string]map[string]interface{}{}
+	client := newCertificateClient(t)
+	client.PrependReactor("patch", "certificates", func(a clienttesting.Action) (bool, runtime.Object, error) {
+		p := a.(clienttesting.PatchAction)
+		var body struct {
+			Spec map[string]interface{} `json:"spec"`
+		}
+		if err := json.Unmarshal(p.GetPatch(), &body); err != nil {
+			t.Fatal(err)
+		}
+		specs[p.GetName()] = body.Spec
+		return true, readerCertificate(ns, appManagedBy), nil
+	})
+	k := fake.NewSimpleClientset()
+	for _, tc := range []struct{ name, dns string }{{reader, ""}, {proxy + "-tls", proxy + "." + ns + ".svc"}} {
+		if _, err := certificate(t.Context(), k, &provisioner{Interface: client}, ns, tc.name, tc.dns); err != nil && !apierrors.IsNotFound(err) {
+			t.Fatal(err)
+		}
+	}
+	if got := specs[reader]; got["duration"] != readerCertificateDuration || got["renewBefore"] != readerCertificateRenewBefore {
+		t.Errorf("reader Certificate spec %v, want duration %s and renewBefore %s", got, readerCertificateDuration, readerCertificateRenewBefore)
+	}
+	if got := specs[proxy+"-tls"]; got == nil || got["duration"] != nil || got["renewBefore"] != nil {
+		t.Errorf("server Certificate spec %v, want the cert-manager default lifetime", got)
 	}
 }
 

@@ -22,7 +22,10 @@ func discoveryEntries(values map[string]interface{}, path ...string) int {
 
 // The configuration-only change renders the reader form of the deployed
 // chart, keeps that chart, is recognised as activated after a controller
-// restart, and its withdrawal removes the form that is deployed.
+// restart, and its withdrawal removes the form that is deployed. The proof
+// requires the controller chart to equal the deployed chart, so the fake
+// controller chart follows the case: a controller that bundles a newer chart
+// reports chart_version_mismatch for an older gateway instead.
 // Verifies: OSG-SVXT-07.01, OSG-SVCX-06.04
 func TestExposureRendersTheReaderFormOfTheDeployedChart(t *testing.T) {
 	for _, tc := range []struct {

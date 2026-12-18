@@ -41,8 +41,10 @@ var (
 // DiscoveryGrantFileForChart reports whether a gateway deployed from the
 // chart version needs the discovery grant file form (OSG-SVXT-07): true below
 // 0.1.13-rhaiv.1, false at or above it. Versions compare as SemVer without
-// build metadata, so the "+hs" stamp is ignored. A missing version, one that
-// is not SemVer, and the unstamped 0.0.0 return an error that names it.
+// build metadata, so the "+hs" stamp is ignored. Stamped versions carry no
+// leading "v" (OSG-HELM-07), so one is rejected as unreadable. A missing
+// version, one that is not SemVer, and the unstamped 0.0.0 return an error
+// that names it.
 //
 // The chart version stands in for the gateway binary: the stamp follows the
 // OpenShell tag the chart was vendored from (OSG-HELM-07). A gateway whose

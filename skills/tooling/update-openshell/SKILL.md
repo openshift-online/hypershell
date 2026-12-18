@@ -731,7 +731,10 @@ Newest first. Each entry: version, date, what happened, what changed in the repo
   - **Reader certificate.** With no fingerprint grant, revocation deletes the
     reader key and certificate, and the reader certificate lives 24 hours
     (renewed 8 hours before expiry) instead of the cert-manager default of
-    90 days (OSG-SVCX-06).
+    90 days (OSG-SVCX-06). A grant file gateway accepts a renewed reader only
+    after the kubelet refreshes its grant mount, so discovery retries with the
+    last accepted certificate when the gateway rejects the renewed one
+    (`internal/apps/discovery_reader.go`).
   - **Sandbox updates.** Upstream #6351 removes the opt-in. The control plane
     no longer renders `enable_sandbox_updates` or reads
     `GATEWAY_ENABLE_SANDBOX_UPDATES` (OSG-CORE-23). Deployed overlays that set

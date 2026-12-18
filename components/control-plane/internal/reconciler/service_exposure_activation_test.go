@@ -294,6 +294,12 @@ func TestProvisioningKeepsActivatedExposureOfAbsentChoice(t *testing.T) {
 	if err := json.Unmarshal(raw, &activated.Values); err != nil {
 		t.Fatal(err)
 	}
+	// A release whose chart version cannot be read matches either reader
+	// form, so a full pass does not strip an activated exposure.
+	unstamped := *activated
+	unstamped.ChartVersion = ""
+	unstampedNever := *olderManagedRelease()
+	unstampedNever.ChartVersion = ""
 	routing := servicerouting.RecordDisabled
 	enabled := true
 	cases := []struct {
@@ -307,6 +313,8 @@ func TestProvisioningKeepsActivatedExposureOfAbsentChoice(t *testing.T) {
 		{name: "activated absent choice keeps its configuration", release: activated, want: true},
 		{name: "never activated absent choice renders nothing", release: olderManagedRelease()},
 		{name: "recorded choice is rendered by its own value", release: activated, choice: &enabled},
+		{name: "unreadable chart version keeps an activated configuration", release: &unstamped, want: true},
+		{name: "unreadable chart version without activation renders nothing", release: &unstampedNever},
 		{name: "unreadable release retries instead of stripping", release: activated, readErr: errors.New("helm unavailable"), wantErr: true},
 	}
 	for _, tc := range cases {
