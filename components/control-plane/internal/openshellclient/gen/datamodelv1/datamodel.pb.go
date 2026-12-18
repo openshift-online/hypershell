@@ -79,9 +79,8 @@ func (WorkspacePhase) EnumDescriptor() ([]byte, []int) {
 // Selects the workspace scope for a public API request.
 //
 // Requests that operate on one workspace require a non-empty `workspace`.
-// Cross-workspace list requests additionally accept `all_workspaces`. The
-// containing request documents which selections it supports; an omitted
-// selector is invalid for workspace-scoped operations.
+// Cross-workspace requests additionally accept `all_workspaces` when documented.
+// An omitted selector is invalid for workspace-scoped operations.
 type WorkspaceSelector struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Selection:

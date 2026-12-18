@@ -6,6 +6,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	openshellv1 "github.com/openshift-online/hypershell/components/control-plane/internal/openshellclient/gen/openshellv1"
@@ -154,5 +155,23 @@ func TestNormalizeEndpoint(t *testing.T) {
 		if got := normalizeEndpoint(in); got != want {
 			t.Errorf("normalizeEndpoint(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// TestAuthCtxCarriesBearerOnlyWhenPresent proves the bearer metadata is
+// unchanged for existing sessions and absent for a certificate-authenticated
+// session.
+// Verifies: OSG-DISC-05.04, OSG-DISC-06.03
+func TestAuthCtxCarriesBearerOnlyWhenPresent(t *testing.T) {
+	bearer := &Session{tok: "admin-token"}
+	md, ok := metadata.FromOutgoingContext(bearer.authCtx(context.Background()))
+	if !ok || len(md.Get("authorization")) != 1 || md.Get("authorization")[0] != "Bearer admin-token" {
+		t.Fatalf("bearer session metadata = %v, want authorization: Bearer admin-token", md)
+	}
+
+	certificate := &Session{}
+	md, ok = metadata.FromOutgoingContext(certificate.authCtx(context.Background()))
+	if ok && len(md.Get("authorization")) != 0 {
+		t.Fatalf("certificate session metadata = %v, want no authorization metadata", md)
 	}
 }
