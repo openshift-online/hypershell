@@ -177,8 +177,7 @@ The sideways strip is an approved departure from the web console
 form one timeline ordered by merge time, and the user compares the same stage
 across neighboring changes; stacking the panels would break that comparison.
 The scroll stays inside the strip, which is keyboard reachable and shows its
-edges, so the page itself never scrolls sideways. The audit file
-`specs/web-console/audits/pattern-conformance.md` links this exception.
+edges, so the page itself never scrolls sideways.
 
 Each panel SHALL carry a progress stepper (FLT-DLV-19) with one step per
 stage, in this order: **Merged**, **Build**, **Policy check**, **Release**,
@@ -239,8 +238,7 @@ web console `icon-status-tokens` foundation, which shows progress with an
 inline spinner (`specs/web-console/patterns/foundations/icon-status-tokens.md`).
 The strip can show many running stages at once, and many spinning indicators
 would add motion that the user cannot stop. The elapsed time next to the icon
-shows that the stage is moving. The audit file
-`specs/web-console/audits/pattern-conformance.md` links this exception.
+shows that the stage is moving.
 
 #### Scenario: FLT-DLV-04.01 -- Overdue stage is flagged
 
