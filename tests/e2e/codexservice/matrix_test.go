@@ -11,13 +11,14 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -35,6 +36,7 @@ type matrixRun struct {
 	ctx, gateway, workspace, sandbox, namespace, endpoint string
 	authorization, marker, process                        string
 	seq                                                   int
+	declared                                              map[string]bool
 }
 
 type app struct {
@@ -137,11 +139,14 @@ func (r *matrixRun) start() {
 	if !ok {
 		t.Fatalf("sandbox creation did not complete; check disposable sandbox %s", r.sandbox)
 	}
+	r.declared = make(map[string]bool)
 	t.Cleanup(func() {
 		// Only the fresh random sandbox and its declarations belong to this run.
 		ctx := context.WithoutCancel(t.Context())
-		for _, svc := range []string{"strip", "pass"} {
-			_, _ = r.shell(ctx, "service", "delete", r.sandbox, svc)
+		for svc := range r.declared {
+			if _, ok := r.shell(ctx, "service", "delete", r.sandbox, svc); !ok {
+				t.Errorf("could not delete service %s from %s", svc, r.sandbox)
+			}
 		}
 		if _, ok := r.shell(ctx, "sandbox", "delete", r.sandbox); !ok {
 			t.Errorf("could not delete disposable sandbox %s", r.sandbox)
@@ -153,6 +158,7 @@ func (r *matrixRun) expose(a *app) {
 	if _, ok := r.shell(r.t.Context(), "service", "expose", "--authorization-mode", a.mode, r.sandbox, strconv.Itoa(a.port), a.service); !ok {
 		r.t.Fatal("OpenShell could not declare the test service")
 	}
+	r.declared[a.service] = true
 }
 
 func (r *matrixRun) declaration(a *app) declaration {
@@ -301,8 +307,16 @@ func (r *matrixRun) request(a *app, p probe, ws bool, want int, auth string, ide
 		t.Cleanup(func() { _ = conn.Close() })
 	}
 	if want == 0 {
-		if conn != nil || resp.StatusCode < 300 || resp.StatusCode >= 500 {
-			t.Fatal("reserved OAuth path reached the workload or failed")
+		if conn != nil {
+			t.Fatal("reserved OAuth path upgraded to the workload")
+		}
+		if p.path == "/oauth2/start" {
+			location, err := url.Parse(resp.Header.Get("Location"))
+			if resp.StatusCode != 302 || err != nil || location.Scheme != "https" || location.Host == "" || location.Query().Get("state") == "" || location.Query().Get("client_id") == "" {
+				t.Fatalf("OAuth sign-in did not return an OIDC redirect (status %d)", resp.StatusCode)
+			}
+		} else if resp.StatusCode != 302 && resp.StatusCode != 403 && resp.StatusCode != 404 {
+			t.Fatalf("unexpected response to reserved OAuth prefix (status %d)", resp.StatusCode)
 		}
 		return nil
 	}
@@ -392,10 +406,8 @@ func (r *matrixRun) cases(a *app, public bool) {
 		call(probe{auth: []string{r.authorization, r.authorization}}, 400, "")
 		call(probe{foreign: true, session: !public}, 403, "")
 		call(probe{misdirected: true, session: !public}, 421, "")
-		if !ws {
-			for _, path := range []string{"/oauth2", "/oauth2/start"} {
-				call(probe{auth: []string{r.authorization}, path: path}, 0, "")
-			}
+		for _, path := range []string{"/oauth2", "/oauth2/start"} {
+			call(probe{auth: []string{r.authorization}, path: path}, 0, "")
 		}
 		call(probe{session: !public, malformed: true}, 200, "none")
 		call(p, 200, "none")
@@ -420,17 +432,33 @@ func (r *matrixRun) reset(conn *websocket.Conn, mutate func()) {
 		t.Fatal("stream not live before change")
 	}
 	defer func() { _ = conn.Close() }()
-	deadline := time.Now().Add(10 * time.Second)
-	if conn.SetReadDeadline(deadline) != nil {
+	// Start the observation window when the mutation has completed. A
+	// slow CLI must not consume the revocation allowance.
+	mutate()
+	if conn.SetReadDeadline(time.Now().Add(10*time.Second)) != nil {
 		t.Fatal("cannot set revocation deadline")
 	}
-	done := make(chan error, 1)
-	go func() { _, _, err := conn.ReadMessage(); done <- err }()
-	mutate()
-	err := <-done
-	var ne net.Error
-	if err == nil || errors.As(err, &ne) && ne.Timeout() {
-		t.Fatal("stream survived the authorization deadline")
+	_, _, err := conn.ReadMessage()
+	if !streamClosed(err) {
+		t.Fatal("expected a closed stream before the authorization deadline")
+	}
+}
+
+func streamClosed(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) ||
+		websocket.IsCloseError(err, websocket.CloseNormalClosure, websocket.CloseGoingAway, websocket.CloseAbnormalClosure, websocket.ClosePolicyViolation)
+}
+
+func TestStreamClosed(t *testing.T) {
+	for _, err := range []error{nil, os.ErrDeadlineExceeded, errors.New("invalid frame"), &websocket.CloseError{Code: websocket.CloseProtocolError}} {
+		if streamClosed(err) {
+			t.Error("unrelated read failure accepted as revocation")
+		}
+	}
+	for _, err := range []error{io.EOF, io.ErrUnexpectedEOF, syscall.ECONNRESET, &websocket.CloseError{Code: websocket.CloseAbnormalClosure}} {
+		if !streamClosed(err) {
+			t.Error("missed connection close")
+		}
 	}
 }
 
@@ -481,6 +509,7 @@ func (r *matrixRun) replace(a *app) {
 					if _, ok := r.shell(r.t.Context(), "service", "delete", r.sandbox, a.service); !ok {
 						r.t.Fatal("service deletion failed")
 					}
+					delete(r.declared, a.service)
 				} else {
 					if a.port == 18081 {
 						a.port = 18082
@@ -500,6 +529,42 @@ func (r *matrixRun) replace(a *app) {
 			r.t.Logf("%s delete=%t: closed stream and required a fresh grant", mode, remove)
 		}
 	}
+}
+
+// Changing only OpenShell's authorization flag must invalidate the grant.
+// Reusing the previous mode without confirmation would disclose credentials.
+func (r *matrixRun) replaceFlag(a *app) {
+	r.switchMode(a, true)
+	g := r.wait(a, "public", "")
+	expected := r.declaration(a)
+	expected.Mode = "bearer_passthrough"
+	caller := probe{auth: []string{r.authorization}}
+	conn := r.request(a, caller, true, 200, "none", false)
+	r.reset(conn, func() {
+		a.mode = "bearer-passthrough"
+		r.expose(a)
+	})
+	fresh := r.wait(a, "authenticated", g.Version)
+	if r.declaration(a) != expected {
+		r.t.Fatal("flag-only change also changed the target")
+	}
+	if _, ok := command(r.t.Context(), 15*time.Second, "hsctl", "update", "service", fresh.ID, "--gateway", fresh.GatewayID, "--authentication", "public"); ok {
+		r.t.Fatal("flag change accepted an unconfirmed grant")
+	}
+	for _, ws := range []bool{false, true} {
+		r.request(a, caller, ws, 401, "", false)
+		if c := r.request(a, probe{session: true}, ws, 200, "none", true); c != nil {
+			_ = c.Close()
+		}
+	}
+	r.switchMode(a, true)
+	for _, ws := range []bool{false, true} {
+		if c := r.request(a, caller, ws, 200, "exact", false); c != nil {
+			_ = c.Close()
+		}
+	}
+	r.switchMode(a, false)
+	r.t.Log("flag-only change closed the stream and required a new confirmed grant")
 }
 
 // Verifies: OSG-SVCX-30.01, OSG-SVCX-13.08, OSG-SVCX-14.06, OSG-SVCX-14.07
@@ -528,5 +593,6 @@ func TestManagedServiceMatrix(t *testing.T) {
 		r.cases(a, true)
 		r.switchMode(a, false)
 	}
+	r.replaceFlag(apps[0])
 	r.replace(apps[1])
 }
