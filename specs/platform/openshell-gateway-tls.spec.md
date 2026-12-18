@@ -114,7 +114,7 @@ The issuer is cluster-configured (`GATEWAY_EXTERNAL_ISSUER` / `GATEWAY_EXTERNAL_
 #### Scenario: OSG-TLS-06.02 -- Rotation reaches the serving path without pod involvement
 
 - GIVEN an opted-in Gateway whose external certificate is served by the per-tenant Gateway's listeners
-- WHEN cert-manager renews the `Certificate` (`rotationPolicy: Always`)
+- WHEN cert-manager renews the `Certificate` (`spec.privateKey.rotationPolicy: Always`)
 - THEN the renewed Secret SHALL be picked up by the Gateway API implementation's listener hot-reload
 - AND the gateway pod SHALL NOT restart, and no reloader mechanism SHALL be required
 - AND the pod's internal certificate renewal (SAN Management and Cert Rotation) SHALL remain unchanged and orthogonal
