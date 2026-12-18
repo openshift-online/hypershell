@@ -4,9 +4,12 @@ import (
 	"context"
 	"io"
 	"runtime"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/openshift-online/hypershell/components/control-plane/internal/appsverifier"
 
 	core "k8s.io/api/core/v1"
 	discovery "k8s.io/api/discovery/v1"
@@ -172,5 +175,121 @@ func TestCoalesceOnlyQueuedInspections(t *testing.T) {
 	}
 	if calls.Load() != 4 {
 		t.Fatal("later request reused a stale inspection")
+	}
+}
+
+// Verifies: OSG-SVCX-28.05, OSG-SVCX-28.06, OSG-SVCX-31.01
+func TestReplicaPublishedDuringInspection(t *testing.T) {
+	for _, mode := range []string{"legacy", "shadow", "enforce", "unready", "replaced", "draining", "restart", "old changed", "unreachable", "missing controls", "unknown endpoint", "bad reference", "old negative"} {
+		t.Run(mode, func(t *testing.T) {
+			i, r, _ := scalingFixture(t, "running")
+			cfg := testConfig()
+			switch mode {
+			case "legacy":
+			case "shadow":
+				i.mode = "shadow"
+			default:
+				i.mode = "enforce"
+			}
+			ctx := t.Context()
+			ns := cfg.GatewayNamespace
+			slices := i.kube.DiscoveryV1().EndpointSlices(ns)
+			eps, err := slices.Get(ctx, "gateway", meta.GetOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ep := &eps.Endpoints[1]
+			yes := true
+			ep.Conditions.Ready, ep.Conditions.Serving = &yes, &yes
+			if mode == "unknown endpoint" {
+				ep.Conditions.Terminating = nil
+			}
+			if mode == "bad reference" {
+				ep.TargetRef.UID = "foreign"
+			}
+			if _, err = slices.Update(ctx, eps, meta.UpdateOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			var once sync.Once
+			transition := func() {
+				once.Do(func() {
+					pods := i.kube.CoreV1().Pods(ns)
+					p, err := pods.Get(ctx, "third", meta.GetOptions{})
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					p.Status.Conditions[0].Status = core.ConditionTrue
+					p.Status.ContainerStatuses[0].Ready = true
+					switch mode {
+					case "unready":
+						return
+					case "draining":
+						now := meta.Now()
+						p.DeletionTimestamp = &now
+					case "replaced":
+						p.UID = "other"
+					case "restart":
+						p.Status.ContainerStatuses[0].RestartCount = 1
+					case "old changed":
+						old, err := pods.Get(ctx, "one", meta.GetOptions{})
+						if err != nil {
+							t.Error(err)
+							return
+						}
+						old.Status.ContainerStatuses[0].ContainerID = "replacement"
+						if _, err := pods.UpdateStatus(ctx, old, meta.UpdateOptions{}); err != nil {
+							t.Error(err)
+							return
+						}
+					}
+					if _, err := pods.Update(ctx, p, meta.UpdateOptions{}); err != nil {
+						t.Error(err)
+					}
+				})
+			}
+			var legacy, verifier atomic.Int32
+			read := i.read
+			i.read = func(ctx context.Context, p *core.Pod, cfg Config) (EnvoyState, error) {
+				if p.Name == "third" {
+					legacy.Add(1)
+				} else {
+					transition()
+				}
+				return read(ctx, p, cfg)
+			}
+			i.verifier = func(_ context.Context, p *core.Pod, scope appsverifier.EnvoyScope) (appsverifier.EnvoyEvidence, error) {
+				if scope != envoyScope(cfg) {
+					t.Error("wrong verifier scope")
+				}
+				if p.Name == "third" {
+					verifier.Add(1)
+					if i.latest.Load() != nil {
+						t.Error("partial fleet remains authorized during verification")
+					}
+					if mode == "unreachable" {
+						return appsverifier.EnvoyEvidence{}, appsverifier.ErrInterrupted
+					}
+				} else {
+					transition()
+				}
+				missing := mode == "missing controls" && p.Name == "third" || mode == "old negative" && p.Name == "one"
+				return appsverifier.EnvoyEvidence{Client: !missing, Routes: []string{r.Host}, Upstreams: []string{upstreamCluster(proxy, r.Gateway.GatewayNamespace, 4443), upstreamCluster(serviceObjectName(r.Host), r.Gateway.GatewayNamespace, supervisorPort)}}, nil
+			}
+			s, err := i.Confirm(ctx, cfg)
+			switch mode {
+			case "legacy", "shadow", "enforce":
+				if err != nil || !s.Client || s.retained || !i.permits(r, time.Now()) || len(i.latest.Load().ready) != 3 || !i.latest.Load().replicas["three/third"] {
+					t.Fatalf("missing full confirmation: %v", err)
+				}
+				if (legacy.Load() == 1) != (i.mode != "enforce") || (verifier.Load() == 1) != (i.mode != "") {
+					t.Error("newly serving pod did not participate in configured inspections")
+				}
+			default:
+				if err == nil && s.Client || i.permits(r, time.Now()) {
+					t.Error("uncertain or negative observation accepted")
+				}
+			}
+		})
 	}
 }
