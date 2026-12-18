@@ -71,6 +71,7 @@ export type GatewaySortField =
   | "cluster"
   | "created"
   | "endpoint"
+  | "exposedServices"
   | "name"
   | "owner"
   | "status"
