@@ -42,6 +42,8 @@ type inventory struct {
 	noReport bool
 	// disconnected reports the inventory from a disconnected controller.
 	disconnected bool
+	// pulse records a current fleet lease heartbeat for the gateway.
+	pulse bool
 }
 
 func newServiceCountFixture(t *testing.T, bindings serviceTestBindings) *serviceCountFixture {
@@ -114,6 +116,12 @@ func (f *serviceCountFixture) report(name string, inv inventory) {
 	}
 	Expect(g.Exec(`INSERT INTO gateway_services (gateway_id, connected, seen, items) VALUES (?, ?, ?, ?)`,
 		f.ids[name], !inv.disconnected, seen, string(encoded)).Error).To(Succeed())
+	if inv.pulse {
+		pulses, err := json.Marshal(map[string]time.Time{f.ids[name]: now})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(g.Exec(`INSERT INTO gateway_service_leases AS l (cluster_id, pulses) VALUES (?, ?::jsonb)
+			ON CONFLICT (cluster_id) DO UPDATE SET pulses = l.pulses || EXCLUDED.pulses`, f.cluster, string(pulses)).Error).To(Succeed())
+	}
 }
 
 // inIDOrder returns ids in the gateway ID order of the database. The list
@@ -187,6 +195,26 @@ func TestGatewayListOrdersByExposedServiceCount(t *testing.T) {
 	names, counts, _ = f.ordered("exposed_service_count desc", search)
 	Expect(names).To(Equal([]string{"team-a", "team-c", "team-b", "team-d"}))
 	Expect(counts).To(Equal([]string{"10", "2", "0", "-"}))
+}
+
+// A fleet lease heartbeat keeps an older full report fresh, as it does for
+// the gateway services inventory, so the list counts and orders that gateway.
+//
+// Verifies: OSG-SVCX-16
+func TestGatewayListCountsInventoryKeptFreshByLeaseHeartbeat(t *testing.T) {
+	RegisterTestingT(t)
+	f := newServiceCountFixture(t, nil)
+	f.gateway("pulsed", inventory{managed: true, state: "enabled", live: 4, stale: true, pulse: true})
+	f.gateway("stale", inventory{managed: true, state: "enabled", live: 9, stale: true})
+	f.gateway("fresh", inventory{managed: true, state: "enabled", live: 1})
+
+	names, counts, _ := f.ordered("exposed_service_count desc", nil)
+	Expect(names).To(Equal([]string{"pulsed", "fresh", "stale"}))
+	Expect(counts).To(Equal([]string{"4", "1", "-"}))
+
+	names, counts, _ = f.ordered("name asc", nil)
+	Expect(names).To(Equal([]string{"fresh", "pulsed", "stale"}))
+	Expect(counts).To(Equal([]string{"1", "4", "-"}))
 }
 
 // Ordered by exposed_service_count, the counts on the page come from the

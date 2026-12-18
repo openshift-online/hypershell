@@ -118,7 +118,8 @@ func (s serviceCountScope) allowed(id string) bool {
 // fresh: a managed gateway on a service exposure cluster whose services the
 // caller manages, with no pending exposure change, counts 0 while its exposure
 // is disabled, and its unexpired services while exposure is enabled or legacy
-// routed and its controller reported a fresh, connected inventory. A gateway
+// routed and its controller reported a connected inventory that is fresh by
+// its last full report or fleet lease heartbeat (inventorySeen). A gateway
 // without an inventory row has no count. Every value is a quoted literal
 // because the list DAO can add only parameterless joins.
 func (s serviceCountScope) countSQL(g string) string {
@@ -134,7 +135,7 @@ func (s serviceCountScope) countSQL(g string) string {
 	live := "(SELECT count(*) FROM jsonb_array_elements(" + jsonArray("s.items") + ") AS live(item) WHERE (live.item->>'expires_unix')::bigint > " + strconv.FormatInt(s.now.Unix(), 10) + ")"
 	return "CASE WHEN " + strings.Join(guard, " AND ") + " THEN (SELECT CASE" +
 		" WHEN " + g + ".service_exposure_state = 'disabled' THEN 0" +
-		" WHEN " + g + ".service_exposure_state IN ('enabled', '" + exposureLegacyRouting + "') AND s.connected AND s.seen >= " + cutoff + " THEN " + live +
+		" WHEN " + g + ".service_exposure_state IN ('enabled', '" + exposureLegacyRouting + "') AND s.connected AND " + inventorySeenFor(g, "s") + " >= " + cutoff + " THEN " + live +
 		" END FROM gateway_services s WHERE s.gateway_id = " + g + ".id) END"
 }
 
