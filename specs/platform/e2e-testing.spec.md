@@ -300,6 +300,13 @@ The `E2EInfraDriver` interface SHALL declare the methods in the [Driver Interfac
 
 The exchange is the default (`E2E_GATEWAY_AUTH=identity`) and needs an OIDC client with exchange rights, such as `hypershell-e2e`. A short-mode run that must not hold those rights (an unattended release gate) SHALL set `E2E_GATEWAY_AUTH=service_account`: the same `client_credentials` grant authenticates only the management identity, and per-gateway tokens come from a gateway service account created through the public API, with no token exchange. The OIDC client named by `E2E_OIDC_SA_CLIENT_ID` then needs only the realm roles `gateway:creator` and `hypershell-users`, and token exchange MAY be disabled on it (`standard.token.exchange.enabled=false`). See [Gateway Service-Account Authentication](#requirement-gateway-service-account-authentication).
 
+Before each CLI command, the suite SHALL renew a registered owner's gateway
+token within one minute of expiry using the same identity and gateway client.
+It SHALL NOT replace credentials for alternate identities or replay a CLI
+operation after an authentication failure. For admin OIDC acquisition only,
+the suite MAY retry a token POST once after a transport EOF before receiving
+a response. It SHALL NOT retry an authentication rejection.
+
 The pull-request workflow SHALL set `E2E_OIDC_GRANT=client_credentials`. Kind CI SHALL leave it unset or set `password`.
 
 The suite SHALL call `DeSeedTestUsers` from `TearDownSuite` alongside `RestoreNamespaceGCTiming`, on every exit path (success, failed assertion, or panic), using a cleanup registered so it runs even when `SetupSuite` fails partway. Kind and OpenShift SHALL both no-op. Test-tier principals last for the environment lifetime, as `ephemeral-test-credentials.spec.md` defines.
@@ -1806,7 +1813,9 @@ the short-mode constraints of E2E-CORE-39 (a single identity holding only
 `gateway:creator` and `hypershell-users`, no `platform:admin`, no Kubernetes context,
 and no mutation of shared enforcement settings), so the step is safe in a live
 promotion environment and runs on each cluster the matrix covers
-(E2E-CORE-30):
+(E2E-CORE-30). Run this check after the lifecycle sandboxes are fully
+deleted to free their capacity. Verify the active sandbox count returns to
+zero after canary cleanup.
 
 1. **Bundle applied.** `GET /gateways/{id}/effective_policies` SHALL list
    `e2e-enforcement-canary` with effective mode Enforced and status `Applied` within
