@@ -633,6 +633,20 @@ across polling, retries, and partial GitHub writes.
 - AND code implementation becomes eligible without a fresh review LLM
 - AND unchanged polling neither posts duplicate records nor consumes more retries
 
+For a pull request changing `OPENSHELL_TAG`, the code-review pre-script SHALL
+defer review while the current head's OpenShift E2E and upgrade test are pending
+or unknown. Approval eligibility SHALL require successful completion of both
+steps, even when OpenShift E2E is not a generally required check. A failed or
+skipped step SHALL NOT be interpreted as a pass. CI completion or scheduled
+discovery SHALL reconsider a deferred review.
+
+#### Scenario: SDLC-HOOK-14.06 -- OpenShell upgrade review waits for live tests
+
+- GIVEN an origin PR changes `OPENSHELL_TAG` and the current head's OpenShift E2E and upgrade test are pending or unknown
+- THEN Fullsend SHALL defer code review without rejecting the work, and reconsider it on CI completion or the scheduled sweep
+- AND it SHALL NOT grant merge approval unless both steps succeeded on the current head
+- AND a failed or skipped upgrade test SHALL NOT count as success
+
 ### Requirement: SDLC-HOOK-16 -- Human UI Review Gate
 
 A code-implementation result MAY request a human UI review with a boolean

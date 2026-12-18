@@ -68,7 +68,7 @@ create these Apps with webhooks disabled:
 | triage | `hypershell/fullsend/github-app/triage` | Issues: read and write |
 | coder | `hypershell/fullsend/github-app/coder` | Contents, Pull requests, Issues: read and write |
 | review | `hypershell/fullsend/github-app/review` | Pull requests, Issues: read and write; Contents, Checks, Actions: read |
-| dispatch | `hypershell/fullsend/github-app/dispatch` | Issues, Pull requests: read and write; Checks: read |
+| dispatch | `hypershell/fullsend/github-app/dispatch` | Issues, Pull requests: read and write; Checks, Actions: read |
 
 Metadata (read) is implied for all four. Do not grant `Workflows` or
 `Administration`. Coder and review must be separate Apps, because GitHub does

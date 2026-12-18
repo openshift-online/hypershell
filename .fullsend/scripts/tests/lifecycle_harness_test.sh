@@ -82,6 +82,7 @@ case "${path}" in
   */rules/branches/*) printf '[[]]'; exit 0;;
   */protection/required_status_checks) printf '%s' "${MOCK_REQUIRED:-}"; exit 0;;
   */timeline) jq -cn --argjson events "${MOCK_TIMELINE:-[]}" '[$events]'; exit 0;;
+  */pulls/*/files) printf '[[]]'; exit 0;;
   */pulls/*)
     case "${jqexpr}" in
       *base.ref*) printf '%s\t%s' "${MOCK_HEAD_SHA:-}" "${MOCK_BASE_REF:-main}";;
