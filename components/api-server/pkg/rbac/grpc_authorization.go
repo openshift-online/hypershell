@@ -179,6 +179,15 @@ func authorizeControlPlaneGRPC(ctx context.Context, clusterID, fullMethod string
 				return unexpectedRequest()
 			}
 			return requireNamespaceOnCluster(ctx, gateways, r.GetNamespace(), clusterID)
+		case "SyncServiceLeases":
+			r, ok := req.(*pb.SyncServiceLeasesRequest)
+			if !ok {
+				return unexpectedRequest()
+			}
+			if r.GetClusterId() != clusterID {
+				return denied()
+			}
+			return nil
 		case "SyncServices":
 			r, ok := req.(*pb.SyncServicesRequest)
 			if !ok {

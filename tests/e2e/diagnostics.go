@@ -468,6 +468,12 @@ func writePodDescription(w io.Writer, pod *corev1.Pod) {
 	}
 	for _, status := range append(append([]corev1.ContainerStatus{}, pod.Status.InitContainerStatuses...), pod.Status.ContainerStatuses...) {
 		writeDiagnosticf(w, "  container %s image=%q ready=%t restarts=%d state=%s\n", status.Name, status.Image, status.Ready, status.RestartCount, containerState(status.State))
+		// The current state is often Running or BackOff by collection time.
+		// Avoid termination messages and IDs, which may contain workload data.
+		if previous := status.LastTerminationState.Terminated; previous != nil {
+			writeDiagnosticf(w, "    previous termination reason=%q exit=%d signal=%d started=%s finished=%s\n",
+				previous.Reason, previous.ExitCode, previous.Signal, previous.StartedAt.UTC().Format(time.RFC3339), previous.FinishedAt.UTC().Format(time.RFC3339))
+		}
 	}
 }
 

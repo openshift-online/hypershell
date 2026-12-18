@@ -260,3 +260,44 @@ func TestAcceptIgnoresCallerCancellation(t *testing.T) {
 		t.Fatalf("the single-use insert saw the caller's cancellation: %v", h.used.acceptCtxErr)
 	}
 }
+
+// PLAT-CITR-24: the lifetime check has no tolerance. On both paths a token
+// with exp - iat of 181 seconds is withheld and its row released, and a token
+// within the cap, such as one from a client with the default lifespan of 175
+// that crossed a second boundary (176), is returned.
+// Verifies: PLAT-CITR-24.08, PLAT-PSA-29.28
+func TestLifetimeCapHasNoTolerance(t *testing.T) {
+	now := testNow.Unix()
+	paths := map[string]struct{ audience, account string }{
+		"citrust":         {"gw-1", ""},
+		"service account": {AudienceManagement, "ci-bot"},
+	}
+	for pathName, path := range paths {
+		for _, life := range []int64{176, 180, 181} {
+			t.Run(fmt.Sprintf("%s exp minus iat %d", pathName, life), func(t *testing.T) {
+				h := newHarness(t)
+				tok := accessToken(fmt.Sprintf(`{"iat":%d,"exp":%d}`, now, now+life))
+				h.keycloak.responses = []func(url.Values) (TokenResponse, error){func(url.Values) (TokenResponse, error) {
+					return TokenResponse{AccessToken: tok, ExpiresIn: 180, HasExpiresIn: true}, nil
+				}}
+				rec := h.post(reqBody("github-actions", h.token(githubClaims()), path.audience, path.account))
+				if life <= MaxTokenLifetimeSeconds {
+					if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), tok) {
+						t.Fatalf("status %d body %s, want the token", rec.Code, rec.Body)
+					}
+					return
+				}
+				if rec.Code != http.StatusBadGateway || strings.Contains(rec.Body.String(), "access_token") ||
+					!strings.Contains(rec.Body.String(), "ci_exchange_failed") {
+					t.Fatalf("status %d body %s", rec.Code, rec.Body)
+				}
+				if f := h.lastFact(); f.Outcome != outcomeFailed || f.Reason != reasonTokenLifetimeExceeded {
+					t.Fatalf("fact %+v", f)
+				}
+				if h.used.count() != 0 {
+					t.Fatal("the row was not released")
+				}
+			})
+		}
+	}
+}

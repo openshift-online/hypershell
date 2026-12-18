@@ -8,11 +8,14 @@ import (
 	"log/slog"
 	"math/big"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"google.golang.org/protobuf/proto"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	cpotel "github.com/openshift-online/hypershell/components/control-plane/internal/otel"
@@ -96,21 +99,52 @@ func matchesSetting(desired *bool, state string) bool {
 // private trust roots and routing decisions remain in the managed cluster.
 func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g Gateway) {
 	client := pb.NewGatewayServiceClient(conn)
-	var lastGood time.Time
-	delay := 2 * time.Second
+	ev := c.events(g.Name)
 	done := make(chan *pb.SupervisorRestart, 1)
-	var result *pb.SupervisorRestart
-	busy := false
-	var changes <-chan struct{}
-	c.mu.RLock()
-	if e := c.pending[g.Name]; e != nil {
-		changes = e.supervisors
-	}
-	c.mu.RUnlock()
-	var nextRead time.Time
+	var result, command *pb.SupervisorRestart
 	var missing []*pb.SupervisorRestart
+	var acknowledged *pb.SyncServicesRequest
 	var last *pb.SyncServicesResponse
-	for {
+	var retry, readRetry, expiry, restartRetry <-chan time.Time
+	busy, readSupervisors := false, true
+	failures := 0
+	for ctx.Err() == nil {
+		force := acknowledged == nil || failures > 0
+		if failures > 0 {
+			// Coalesce events through the retry deadline, even after a previous
+			// successful report. Local withdrawals and hard expiry do not wait.
+			select {
+			case <-ctx.Done():
+				return
+			case <-retry:
+			}
+		}
+		if !force {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ev.inventory:
+			case <-ev.supervisors:
+				readSupervisors = true
+			case <-readRetry:
+				readSupervisors = true
+			case <-ev.refresh:
+				force = true
+			case <-retry:
+				force = true
+			case <-expiry:
+			case <-restartRetry:
+				restartRetry = nil
+				if !busy && command != nil {
+					busy = true
+					go c.restartOne(ctx, g, command, done)
+				}
+				continue
+			case result = <-done:
+				busy = false
+				readSupervisors = true
+			}
+		}
 		req := &pb.SyncServicesRequest{Namespace: g.GatewayNamespace, Domain: c.domain}
 		if last != nil {
 			// The application Gateway runtime reports the state its route
@@ -128,31 +162,23 @@ func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g 
 			}
 		}
 		c.mu.RUnlock()
-		select {
-		case result = <-done:
-			busy = false
-		default:
-		}
 		req.Result = result
-		select {
-		case <-changes:
-			nextRead = time.Time{}
-		default:
-		}
-		if !req.Connected || result != nil {
-			nextRead = time.Time{}
+		if !req.Connected {
 			missing = nil
+			readRetry = nil
+			readSupervisors = true
 		}
-		if req.Connected && c.restart != nil && time.Now().After(nextRead) {
+		if req.Connected && c.restart != nil && readSupervisors {
+			readSupervisors = false
+			readRetry = nil
 			read, stop := context.WithTimeout(ctx, 3*time.Second)
 			list, err := c.supervisors(read, g)
 			stop()
 			missing = nil
-			nextRead = time.Now().Add(jitterDelay(driftInterval))
+
 			if err != nil {
-				nextRead = time.Now().Add(retryDelay(2))
-			}
-			if err == nil {
+				readRetry = time.After(retryDelay(2))
+			} else {
 				for _, s := range list {
 					if !s.listener || s.certificate != "" {
 						item := &pb.SupervisorRestart{Sandbox: s.name, Version: s.reviewVersion(), RestartAllowed: s.restartAllowed, Reason: s.certificate}
@@ -165,7 +191,18 @@ func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g 
 			}
 		}
 		req.MissingListeners = missing
+		slices.SortFunc(req.Services, func(a, b *pb.SandboxService) int { return strings.Compare(a.Host, b.Host) })
+		slices.SortFunc(req.MissingListeners, func(a, b *pb.SupervisorRestart) int { return strings.Compare(a.Sandbox, b.Sandbox) })
 		started := time.Now()
+		if !force && !snapshotChanged(acknowledged, req, started) {
+			expiry = inventoryDeadline(acknowledged, started)
+			continue
+		}
+		// Fence overlapping lease replies before sending an updated snapshot.
+		c.mu.Lock()
+		ev.lease = nil
+		c.mu.Unlock()
+
 		call, cancel := context.WithTimeout(ctx, 4*time.Second)
 		reply, err := limitedSnapshot(call, client, req)
 		cancel()
@@ -174,18 +211,18 @@ func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g 
 			slog.WarnContext(ctx, "Service inventory sync failed", "gateway", g.Name, "error", err)
 		}
 		if err != nil {
-			delay = min(8*time.Second, delay*2)
-			// Keep the last authorization for one transient failure. Never
-			// renew its deadline with a failed heartbeat or a discovery update.
-			if transientSync(err) && time.Since(lastGood) < syncLifetime {
-				if !waitForSync(ctx, time.Second) {
-					return
-				}
+			failures++
+			retry = time.After(retryDelay(failures))
+			c.mu.RLock()
+			deadline := c.syncExpiry[g.Name]
+			c.mu.RUnlock()
+			if transientSync(err) && time.Now().Before(deadline) {
+				retry = time.After(jitterDelay(time.Second))
 				continue
 			}
 		} else {
-			lastGood = started
-			delay = 2 * time.Second
+			failures = 0
+			retry = nil
 		}
 		// Discovery runs for a stored true; an absent setting waits for the
 		// OSG-SVCX-04 evaluation and runs once it activated exposure. After a
@@ -200,12 +237,31 @@ func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g 
 		}
 		if err == nil {
 			last = reply
+			acknowledged = req
+
+			expiry = inventoryDeadline(acknowledged, time.Now())
+			if pending || reply.GetLeaseRevision() == "" || reply.GetRestart() != nil {
+				// Compatibility with older hubs, pending operations or an
+				// unresolved activation. A retry never extends authorization.
+				retry = time.After(jitterDelay(2 * time.Second))
+			}
 		}
 		c.mu.Lock()
 		if c.syncExpiry == nil {
 			c.syncExpiry = map[string]time.Time{}
 		}
-		c.syncExpiry[g.Name] = lastGood.Add(syncLifetime)
+		if c.pending[g.Name] != ev {
+			c.mu.Unlock()
+			return
+		}
+		if err == nil {
+			c.syncExpiry[g.Name] = started.Add(syncLifetime)
+			if revision := reply.GetLeaseRevision(); revision != "" && !pending && reply.GetRestart() == nil {
+				ev.lease = &pb.ServiceLease{Namespace: g.GatewayNamespace, Revision: revision}
+			}
+		} else {
+			delete(c.syncExpiry, g.Name)
+		}
 		if c.enabled[g.Name] != enabled || c.disabled[g.Name] != (err == nil && !enabled && !pending) {
 			c.signalLocked(g.Name)
 		}
@@ -234,17 +290,63 @@ func (c *controller) sync(ctx context.Context, conn grpc.ClientConnInterface, g 
 		}
 		c.mu.Unlock()
 		if err == nil {
-			result = nil
+			// A changed applied policy, generation or activation needs an
+			// immediate acknowledgement. The in-memory diff suppresses echoes.
+			notify(ev.inventory)
 			c.restartPhase(g.Name, reply.GetRestart().GetState(), time.Now())
-			if cmd := reply.GetRestart(); cmd != nil && !busy {
-				busy = true
-				go c.restartOne(ctx, g, cmd, done)
+			command = reply.GetRestart()
+			if command != nil && !busy && restartRetry == nil {
+				if result != nil && result.Operation == command.Operation && result.State == command.State {
+					restartRetry = time.After(jitterDelay(2 * time.Second))
+				} else {
+					busy = true
+					go c.restartOne(ctx, g, command, done)
+				}
 			}
-		}
-		if !waitForSync(ctx, delay) {
-			return
+			result = nil
 		}
 	}
+}
+
+// Upstream advances deadlines in five-second increments. Publish before
+// the old deadline with room for a failed RPC and retry. A shorter deadline
+// is a withdrawal of authority and must be sent immediately.
+const inventoryRefreshMargin = 8 * time.Second
+
+func snapshotChanged(previous, current *pb.SyncServicesRequest, now time.Time) bool {
+	if previous == nil || current.Result != nil || current.Connected != previous.Connected ||
+		current.ExposureState != previous.ExposureState || current.ExposureReason != previous.ExposureReason ||
+		current.ObservedExposureGeneration != previous.ObservedExposureGeneration ||
+		len(current.Services) != len(previous.Services) || len(current.MissingListeners) != len(previous.MissingListeners) {
+		return true
+	}
+	for i, s := range current.Services {
+		old := previous.Services[i]
+		if s.Host != old.Host || s.Version != old.Version || s.Workspace != old.Workspace || s.Sandbox != old.Sandbox || s.Name != old.Name || s.PublicAccess != old.PublicAccess ||
+			s.ExpiresUnix < old.ExpiresUnix || s.ExpiresUnix > old.ExpiresUnix && old.ExpiresUnix <= now.Add(inventoryRefreshMargin).Unix() {
+			return true
+		}
+	}
+	for i, s := range current.MissingListeners {
+		if !proto.Equal(s, previous.MissingListeners[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+func inventoryDeadline(previous *pb.SyncServicesRequest, now time.Time) <-chan time.Time {
+	var next time.Time
+	for _, item := range previous.GetServices() {
+		at := time.Unix(item.ExpiresUnix, 0).Add(-inventoryRefreshMargin)
+		if at.After(now) && (next.IsZero() || at.Before(next)) {
+			next = at
+		}
+	}
+	if next.IsZero() {
+		return nil
+	}
+	return time.After(next.Sub(now))
 }
 
 // sendSnapshot publishes a single immutable inventory. Apply policy replies
@@ -312,16 +414,6 @@ func jitterDelay(delay time.Duration) time.Duration {
 	}
 	return delay
 }
-func waitForSync(ctx context.Context, delay time.Duration) bool {
-	delay = jitterDelay(delay)
-	select {
-	case <-ctx.Done():
-		return false
-	case <-time.After(delay):
-		return true
-	}
-}
-
 func transientSync(err error) bool {
 	switch status.Code(err) {
 	case codes.DeadlineExceeded, codes.Unavailable, codes.Aborted:
