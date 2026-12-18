@@ -1,3 +1,4 @@
+import { detailTabPanelClassName } from "@openshift-online/hypershell-gateway-management-ui";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
@@ -691,6 +692,71 @@ describe("PlatformPolicyDetailPage", () => {
     expect(updated).not.toBeNull();
     expect(within(updated as HTMLElement).getByText("Unknown")).toBeTruthy();
     expect(screen.queryByText("not-a-date")).toBeNull();
+  });
+
+  // Verifies: WEB-PADM-18.05
+  it("shows Unknown for a missing updated time and keeps the summary order", () => {
+    renderPage({ policy: { ...baselinePolicy(), updatedAt: undefined } });
+    const summary = screen.getByRole("region", { name: "Policy summary" });
+    const terms = within(summary)
+      .getAllByRole("term")
+      .map((term) => term.textContent);
+    expect(terms).toEqual([
+      "Applies to",
+      "Enforcement",
+      "Applied",
+      "Last updated",
+    ]);
+    const updated = within(summary).getByText("Last updated").closest("div");
+    expect(updated).not.toBeNull();
+    expect(within(updated as HTMLElement).getByText("Unknown")).toBeTruthy();
+  });
+
+  // Verifies: WEB-PADM-18.03
+  it("lays out the Overview as labeled sections with h2 headings", () => {
+    renderPage();
+    const headings = screen
+      .getAllByRole("heading", { level: 2 })
+      .map((heading) => heading.textContent);
+    expect(headings).toEqual([
+      "Rules",
+      "Message for gateway members",
+      "Policy summary",
+    ]);
+    for (const name of headings) {
+      expect(screen.getByRole("region", { name: name ?? "" })).toBeTruthy();
+    }
+    const summary = screen.getByRole("region", { name: "Policy summary" });
+    expect(within(summary).getAllByRole("term")).toHaveLength(4);
+  });
+
+  // Verifies: WEB-PADM-18.01, WEB-PADM-18.02
+  it.each<{ label: string; show: () => unknown }>([
+    { label: "Overview", show: () => renderPage() },
+    { label: "Gateways", show: () => renderTab("gateways", {}) },
+    {
+      label: "Gateways loading",
+      show: () => renderTab("gateways", { isLoading: true }),
+    },
+    {
+      label: "Gateways load error",
+      show: () => renderTab("gateways", { isError: true }),
+    },
+    { label: "Audit findings", show: () => renderTab("findings", {}) },
+    {
+      label: "Audit findings loading",
+      show: () => renderTab("findings", { isLoading: true }),
+    },
+    {
+      label: "Audit findings load error",
+      show: () => renderTab("findings", { isError: true }),
+    },
+  ])("spaces the $label tab content below the tab bar", ({ show }) => {
+    show();
+    // One medium spacer on the panel's single root element, never inline.
+    const content = screen.getByRole("tabpanel").children;
+    expect(content).toHaveLength(1);
+    expect(content[0]?.classList.contains(detailTabPanelClassName)).toBe(true);
   });
 
   // Verifies: WEB-PADM-11, WEB-I18N-01.03

@@ -1,3 +1,4 @@
+import { detailTabPanelClassName } from "@openshift-online/hypershell-gateway-management-ui";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -1207,6 +1208,20 @@ describe("PlatformServiceAccountDetailPage", () => {
       ),
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+  });
+
+  // Verifies: WEB-PSA-16.05
+  it("spaces each tab panel once below the tab bar", async () => {
+    renderPage();
+    for (const name of ["Details", "Owners", "Gateways"]) {
+      await userEvent.click(await screen.findByRole("tab", { name }));
+      // The medium top spacer is on the panel's single root element.
+      const content = screen.getByRole("tabpanel").children;
+      expect(content).toHaveLength(1);
+      expect(content[0]?.classList.contains(detailTabPanelClassName)).toBe(
+        true,
+      );
+    }
   });
 
   // Verifies: WEB-PSA-02.03

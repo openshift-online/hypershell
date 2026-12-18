@@ -5927,6 +5927,10 @@
     "defaultMessage": "Rules",
     "description": "Heading of the policy rules."
   },
+  "app.platformPolicies.detail.summaryTitle": {
+    "defaultMessage": "Policy summary",
+    "description": "Heading of the policy detail Overview section with the targets, enforcement, rollout, and update time."
+  },
   "app.platformPolicies.detail.tabFindings": {
     "defaultMessage": "Audit findings ({count})",
     "description": "Policy detail tab with audit findings and their count."

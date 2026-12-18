@@ -67,6 +67,7 @@ import { AccessPage } from "../access/access-page";
 import { type GatewayCollectionStateChangeReason } from "../shared/resource-table";
 import { ServiceAccountsPage } from "../service-accounts/service-accounts-page";
 import { GatewayCreatedBy } from "../shared/service-account-marker";
+import { detailTabPanelClassName } from "../shared/detail-tab-panel";
 import { useRetry } from "../shared/use-retry";
 import { type ServiceAccountLeaveGuard } from "../service-accounts/service-account-create-dialog";
 import {
@@ -221,7 +222,7 @@ function servicesTab(
         </TabTitleText>
       }
     >
-      <div key={id} style={{ paddingTop: "1rem" }}>
+      <div className={detailTabPanelClassName} key={id}>
         {active === "services" ? content : null}
       </div>
     </Tab>
@@ -462,7 +463,7 @@ export function GatewayPage({
               </TabTitleText>
             }
           >
-            <Stack hasGutter>
+            <Stack className={detailTabPanelClassName} hasGutter>
               <StackItem>
                 {showGatewayHealthAttention ? (
                   <Alert
@@ -777,7 +778,7 @@ export function GatewayPage({
               </TabTitleText>
             }
           >
-            <Stack hasGutter>
+            <Stack className={detailTabPanelClassName} hasGutter>
               <StackItem>
                 <Flex
                   justifyContent={{ default: "justifyContentSpaceBetween" }}
@@ -859,13 +860,15 @@ export function GatewayPage({
               </TabTitleText>
             }
           >
-            <AccessPage
-              collectionState={accessCollectionState}
-              gatewayId={gatewayId}
-              isActive={currentTab === "user-access"}
-              key={gatewayId}
-              onCollectionStateChange={onAccessCollectionStateChange}
-            />
+            <div className={detailTabPanelClassName}>
+              <AccessPage
+                collectionState={accessCollectionState}
+                gatewayId={gatewayId}
+                isActive={currentTab === "user-access"}
+                key={gatewayId}
+                onCollectionStateChange={onAccessCollectionStateChange}
+              />
+            </div>
           </Tab>
           <Tab
             eventKey="service-accounts"
@@ -875,15 +878,17 @@ export function GatewayPage({
               </TabTitleText>
             }
           >
-            <ServiceAccountsPage
-              collectionState={serviceAccountCollectionState}
-              expiringServiceAccounts={expiringServiceAccounts}
-              gatewayId={gatewayId}
-              isActive={currentTab === "service-accounts"}
-              key={gatewayId}
-              onCollectionStateChange={onServiceAccountCollectionStateChange}
-              registerLeaveGuard={registerLeaveGuard}
-            />
+            <div className={detailTabPanelClassName}>
+              <ServiceAccountsPage
+                collectionState={serviceAccountCollectionState}
+                expiringServiceAccounts={expiringServiceAccounts}
+                gatewayId={gatewayId}
+                isActive={currentTab === "service-accounts"}
+                key={gatewayId}
+                onCollectionStateChange={onServiceAccountCollectionStateChange}
+                registerLeaveGuard={registerLeaveGuard}
+              />
+            </div>
           </Tab>
           <Tab
             eventKey="policies"
@@ -893,13 +898,15 @@ export function GatewayPage({
               </TabTitleText>
             }
           >
-            <GatewayPoliciesTab
-              gatewayId={gatewayId}
-              gatewayName={connection.name}
-              initialPolicyName={initialPolicyName}
-              isActive={currentTab === "policies"}
-              key={gatewayId}
-            />
+            <div className={detailTabPanelClassName}>
+              <GatewayPoliciesTab
+                gatewayId={gatewayId}
+                gatewayName={connection.name}
+                initialPolicyName={initialPolicyName}
+                isActive={currentTab === "policies"}
+                key={gatewayId}
+              />
+            </div>
           </Tab>
           <Tab
             eventKey="ci-trusts"
@@ -909,11 +916,13 @@ export function GatewayPage({
               </TabTitleText>
             }
           >
-            <GatewayCiTrustsTab
-              gatewayId={gatewayId}
-              isActive={currentTab === "ci-trusts"}
-              key={gatewayId}
-            />
+            <div className={detailTabPanelClassName}>
+              <GatewayCiTrustsTab
+                gatewayId={gatewayId}
+                isActive={currentTab === "ci-trusts"}
+                key={gatewayId}
+              />
+            </div>
           </Tab>
         </Tabs>
       </PageSection>
