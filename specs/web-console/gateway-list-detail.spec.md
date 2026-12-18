@@ -4,7 +4,7 @@
 **Status:** Draft
 **Applies to:** `packages/gateway-management-ui` (gateway list, detail pages, connection guidance, application shell), `components/web-console` (host routes, BFF, composition root)
 **Parent:** `web-console/architecture.spec.md` -- console stack and trust boundaries
-**Related:** [Issue #976](https://github.com/openshift-online/hypershell/issues/976) - default-workspace UI feedback and opt-out; `web-console/gateway-access-management.spec.md` -- user access tab; `web-console/gateway-ci-trusts.spec.md` (WEB-CIT) -- CI trusts tab; `web-console/homepage.spec.md` -- attention continuity from homepage; `platform/openshell-gateway.spec.md` -- gateway provisioning states; `platform/openshell-gateway-service-accounts.spec.md` -- gateway service account lifecycle; `platform/platform-service-accounts.spec.md` (PLAT-PSA) and `web-console/platform-service-accounts.spec.md` (WEB-PSA) -- platform service accounts, the automation identities that span gateways; `platform/data-model.spec.md` (PLAT-DATA-36) -- gateway creator fields; `platform/default-workspace-membership-bootstrap.spec.md` -- default-workspace membership and visibility; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`
+**Related:** [Issue #976](https://github.com/openshift-online/hypershell/issues/976) - default-workspace UI feedback and opt-out; `web-console/gateway-access-management.spec.md` -- user access tab; `web-console/gateway-ci-trusts.spec.md` (WEB-CIT) -- CI trusts tab; `web-console/homepage.spec.md` -- attention continuity from homepage; `platform/openshell-gateway.spec.md` -- gateway provisioning states; `platform/openshell-gateway-service-accounts.spec.md` -- gateway service account lifecycle; `platform/platform-service-accounts.spec.md` (PLAT-PSA) and `web-console/platform-service-accounts.spec.md` (WEB-PSA) -- platform service accounts, the automation identities that span gateways; `platform/data-model.spec.md` (PLAT-DATA-36) -- gateway creator fields; `platform/default-workspace-membership-bootstrap.spec.md` -- default-workspace membership and visibility; `platform/sandbox-service-exposure.spec.md` (OSG-SVCX) and `web-console/user-documentation.spec.md` (WEB-UDOC-14) -- sandbox service authentication modes and their help article; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`
 **Design reference:** `specs/web-console/mockups/gateways/gateway-list.stories.tsx`, `specs/web-console/mockups/gateways/gateway-detail.stories.tsx` (design intent, not a contract)
 
 The platform service account changes (WEB-GLIS-02, WEB-GLIS-09, WEB-GLIS-12, WEB-GLIS-16, WEB-GLIS-28) are shown in this interactive mockup (design intent, not a contract). It shows whole pages; only the regions those requirements describe are part of this specification:
@@ -217,7 +217,7 @@ list request.)
 
 - GIVEN a gateway list page with a service-management capability or a reported service count
 - WHEN a user loads or refreshes the page
-- THEN the **Services** cell SHALL show the server-computed `exposed_service_count` of each gateway (`platform/sandbox-service-exposure.spec.md`, OSG-SVCX-16): the unexpired public and sign-in-protected services from a fresh inventory, counting each service on a sandbox that has several
+- THEN the **Services** cell SHALL show the server-computed `exposed_service_count` of each gateway (`platform/sandbox-service-exposure.spec.md`, OSG-SVCX-16): the unexpired services in either authentication mode from a fresh inventory, counting each service on a sandbox that has several
 - AND a gateway whose fresh inventory is empty, or whose exposure is disabled, SHALL show `0`
 - AND a gateway for which the API omits the count (unknown, stale, disconnected while enabled, unsupported, ineligible, or the caller cannot manage its services, including a platform administrator without a gateway role) SHALL show the localized **Not available** value, not `0`, **Unknown** or a bare hyphen
 - AND the console SHALL take every count from the gateway list response for that page and SHALL NOT request a service collection per row
@@ -1779,6 +1779,15 @@ operation SHALL go through the gateway application ports and emit domain probes
 (WEB-GLIS-22). Localized wording belongs in the message catalog; the
 requirements below name the semantic action.
 
+**Authentication mode names.** A service has one of two authentication modes
+(`platform/sandbox-service-exposure.spec.md`, Terminology, OSG-SVCX-13 and
+OSG-SVCX-14). The tab SHALL name them **HyperShell SSO** and
+**Application-managed authentication** in every access label, action, dialog,
+success and failure message and help text. These two names are a terminology
+contract shared with the user documentation (WEB-UDOC-14). The tab SHALL NOT
+call application-managed authentication "public", and SHALL NOT name HyperShell
+SSO only as "sign-in required". Other wording stays in the message catalog.
+
 **Visual source.** The five local console screenshots attached to issue #1435
 (gateway list with service counts, Services tab with protected services and
 the disable action, exposure disabled, restart review, and restart not allowed)
@@ -1787,7 +1796,10 @@ interactive mockup. This requirement and WEB-GLIS-02.07 capture what they show;
 states that they do not show come from the patterns named above.
 
 **Section heading.** The tab SHALL show a **Sandbox services** heading with a
-description that services exposed through OpenShell require sign-in by default.
+description that services exposed through OpenShell use HyperShell SSO by
+default, followed by a link to the service authentication article
+(`/docs/services/authentication`, `user-documentation.spec.md`, WEB-UDOC-14)
+that opens in the same browser tab.
 While exposure is `enabled`, `enabling` or `unavailable`, the heading row SHALL
 end with the disable-exposure action as an outlined (secondary) danger button;
 on narrow screens it SHALL wrap below the heading.
@@ -1804,10 +1816,23 @@ The toolbar SHALL offer search, a refresh action and pagination at the top and
 bottom.
 
 **Columns.** Each row SHALL show the service name with its protocol, the
-workspace and sandbox, the access policy as a status label (sign-in required or
-public), the HTTPS address as an external link with a copy action, the current
-status (for example, applying), and the row action. Service, access and address
-SHALL be sortable; service name ascending SHALL be the default order.
+workspace and sandbox, the authentication mode in effect as a status label, the
+HTTPS address as an external link with a copy action, the current status (for
+example, applying), and the row action. Service, access and address SHALL be
+sortable; service name ascending SHALL be the default order. Sorting by access
+SHALL use the desired access policy of the API (OSG-SVCX-16).
+
+**Mode in effect.** The access label SHALL show the mode in effect that
+OSG-SVCX-16 defines: the desired mode when `applied` is `true`, and the other
+mode when `applied` is `false`. The labels SHALL keep the existing status label
+treatments: the treatment of the former sign-in-required label for HyperShell
+SSO, and the treatment of the former public label for application-managed
+authentication. While `applied` is `false`, the status SHALL say that the change
+to the desired mode is being applied and SHALL name that mode. The row action
+SHALL follow the desired mode: a service whose desired mode is HyperShell SSO
+offers the switch-to-application-managed-authentication action, and a service
+whose desired mode is application-managed authentication offers the
+restore-HyperShell-SSO action, so that a pending switch can be reversed.
 
 **States.** The tab SHALL distinguish, in text, these states: loading; exposure
 disabled; exposure enabling; inventory unavailable, with the reason the API
@@ -1827,15 +1852,51 @@ the cutover panel instead of the enable action of WEB-GLIS-33.04, keeps the
 disable-exposure action in the section heading, and offers no access-policy
 actions.
 
-#### Scenario: WEB-GLIS-33.01 -- Make one service public
+#### Scenario: WEB-GLIS-33.01 -- Switch one service to application-managed authentication
 
-- GIVEN a gateway owner viewing a service that requires sign-in
-- WHEN the owner chooses the make-public action on its row
-- THEN a modal confirmation SHALL name the service and its address, and explain that anyone with the address can reach it without signing in and that the application stops receiving HyperShell identity headers
+- GIVEN a gateway owner viewing a service whose desired mode is HyperShell SSO
+- WHEN the owner chooses the switch-to-application-managed-authentication action on its row
+- THEN a modal confirmation SHALL open with the treatment of the destructive-action pattern that the dialog uses today: a warning icon beside the title and a confirming button with the danger variant
+- AND it SHALL name the service and its address
+- AND before the confirming button it SHALL warn that anyone on the internet can reach the service, that the application can receive caller `Bearer` tokens if OpenShell bearer passthrough is enabled for the service, that anyone can use the application if it does not check credentials, and that the owner must confirm that the application protects its data and actions before continuing
+- AND it SHALL say that bearer passthrough is a separate opt-in in the OpenShell declaration of the service (`--authorization-mode bearer-passthrough`, off by default), that HyperShell cannot verify it, and that `openshell service list <sandbox>` shows it in the `AUTHORIZATION` column. The console SHALL NOT claim that bearer passthrough is enabled or verified
+- AND it SHALL say that the application stops receiving HyperShell identity headers, that clients must never send HyperShell, Red Hat SSO or gateway tokens to the service, and that the owner can restore HyperShell SSO at any time from the service row
+- AND it SHALL link to the service authentication article (WEB-UDOC-14). The link SHALL open the article in a new browser tab so that the dialog stays open, and its accessible name SHALL say that it opens a new tab
 - AND cancelling SHALL change nothing and return focus to the row action
-- AND confirming SHALL send the reviewed service version with the confirmation, prevent a duplicate submission, refresh the row, and announce the result to assistive technology
+- AND confirming SHALL send the access policy `public` with the reviewed service version and the confirmation, prevent a duplicate submission, refresh the row, and announce the result to assistive technology
+- AND the success message SHALL name the address and say that application-managed authentication is in effect, or, when the API reports the change as not yet applied, that it is being applied
 - AND a `409` stale-version response SHALL tell the user to refresh and SHALL NOT report success
-- AND the row of a public service SHALL offer the require-sign-in action, which restores sign-in without a confirmation
+- AND any other failure, for example `403`, `404` `service_not_found`, `409` `inventory_unavailable` or `503`, SHALL show the reason and the recovery step in the dialog and SHALL NOT report success
+
+Source of the last clause: WEB-GLIS-33.09 and the `error-recovery` pattern
+that WEB-GLIS-33 names; the API returns these errors
+(`components/api-server/plugins/gateways/services.go`). Spec review of #1529,
+resolved gap 1.
+
+#### Scenario: WEB-GLIS-33.09 -- Restore HyperShell SSO
+
+- GIVEN a gateway owner viewing a service whose desired mode is application-managed authentication
+- WHEN the owner chooses the restore-HyperShell-SSO action on its row
+- THEN the console SHALL send the access policy `authenticated` with the reviewed service version, without a confirmation dialog, and SHALL prevent a duplicate submission
+- AND the success message SHALL name the address and say that HyperShell SSO is in effect, or, when the API reports the change as not yet applied, that it is being applied
+- AND the result SHALL be announced to assistive technology
+- AND a failure, including a `409` stale-version response, SHALL show the reason and the recovery and SHALL NOT report success
+
+#### Scenario: WEB-GLIS-33.10 -- Mode in effect while a change is applied
+
+- GIVEN a service with `access` `public` and `applied` `false`
+- WHEN the Services tab lists it
+- THEN the access label SHALL show HyperShell SSO
+- AND the status SHALL say that the switch to application-managed authentication is being applied
+- AND the row SHALL offer the restore-HyperShell-SSO action
+- AND once the API reports `applied` `true`, the access label SHALL show application-managed authentication
+
+#### Scenario: WEB-GLIS-33.11 -- Help for the authentication modes
+
+- GIVEN a gateway owner on the Services tab
+- WHEN the tab renders in any state that shows the section heading
+- THEN the heading description SHALL link to the service authentication article (WEB-UDOC-14)
+- AND the link SHALL be reachable by keyboard, with an accessible name that names the article
 
 #### Scenario: WEB-GLIS-33.02 -- Inventory states
 
@@ -1857,16 +1918,16 @@ actions.
 
 - GIVEN a `managed` gateway whose exposure is disabled, or whose setting is absent and whose state is not `enabled`
 - WHEN the owner opens the Services tab
-- THEN the tab SHALL explain, before the action, that enabling restarts the gateway and that new services require sign-in by default
+- THEN the tab SHALL explain, before the action, that enabling restarts the gateway and that new services use HyperShell SSO by default
 - AND the enable action SHALL be a primary button that sends `service_discovery_enabled: true`, prevents a duplicate submission, and shows the enabling state until the inventory reports `enabled`
 - AND a failed request, or an `unavailable` or `unsupported` result, SHALL show the reason with a retry action where a retry can help
-- AND a new service exposed with OpenShell SHALL then appear with sign-in required without further configuration
+- AND a new service exposed with OpenShell SHALL then appear with HyperShell SSO without further configuration
 
 #### Scenario: WEB-GLIS-33.05 -- Disable service exposure
 
 - GIVEN the owner opens the Services tab while exposure is enabled or enabling
 - WHEN the owner chooses the disable-exposure action in the section heading
-- THEN a modal confirmation with the danger treatment SHALL explain that the gateway may restart and that every public and sign-in-protected service on the gateway stops being reachable
+- THEN a modal confirmation with the danger treatment SHALL explain that the gateway may restart and that every service on the gateway stops being reachable, in either authentication mode
 - AND cancelling SHALL keep the setting and return focus to the action
 - AND confirming SHALL send `service_discovery_enabled: false`, prevent a duplicate submission, and show the change as pending until the inventory reports `disabled`
 - AND a failure SHALL show recovery without reporting success

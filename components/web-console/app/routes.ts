@@ -48,6 +48,10 @@ export default [
       routes.docsRefusalResourceLimits,
       "./routes/docs-refusal-resource-limits.tsx",
     ),
+    route(
+      routes.docsServicesAuthentication,
+      "./routes/docs-services-authentication.tsx",
+    ),
     route(routes.adminPlatformPolicies, "./routes/admin-platform-policies.tsx"),
     route(
       routes.adminPlatformPolicyNew,

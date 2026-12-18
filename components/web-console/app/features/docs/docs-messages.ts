@@ -38,7 +38,7 @@ export const docsMessages = defineMessages({
   },
   homeMoreHelp: {
     id: "app.docs.home.moreHelp",
-    defaultMessage: "Also see {installLink} and {limitsLink}.",
+    defaultMessage: "Also see {installLink}, {limitsLink} and {servicesLink}.",
     description:
       "Muted line under the docs home cards with links to other help pages",
   },
@@ -51,6 +51,11 @@ export const docsMessages = defineMessages({
     id: "app.docs.home.limitsLink",
     defaultMessage: "View resource limit help",
     description: "Docs home link to the resource limit help page",
+  },
+  homeServicesLink: {
+    id: "app.docs.home.servicesLink",
+    defaultMessage: "Sandbox service authentication",
+    description: "Docs home link to the sandbox service authentication article",
   },
   signInToRun: {
     id: "app.docs.signInToRun",

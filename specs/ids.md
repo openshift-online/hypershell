@@ -148,7 +148,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `OSG-SACC` | `platform/openshell-gateway-service-accounts.spec.md` | 18 |
 | `OSG-SBX` | `platform/openshell-gateway-sandbox-count.spec.md` | 8 |
 | `OSG-SEVT` | `platform/gateway-sandbox-events.spec.md` | 6 |
-| `OSG-SVCX` | `platform/sandbox-service-exposure.spec.md` | 30 |
+| `OSG-SVCX` | `platform/sandbox-service-exposure.spec.md` | 32 |
 | `OSG-SVXT` | `platform/sandbox-service-exposure.transitional.spec.md` | 6 |
 | `OSG-TLS` | `platform/openshell-gateway-tls.spec.md` | 5 |
 
@@ -254,7 +254,7 @@ the rest of `WEB` here for lookup convenience.
 | `WEB-SEC` | `web-console/architecture.spec.md` | 1 |
 | `WEB-TERM` | `web-console/hsctl-browser-terminal.spec.md` | 15 |
 | `WEB-TRC` | `web-console/tracing.spec.md` | 11 |
-| `WEB-UDOC` | `web-console/user-documentation.spec.md` | 13 |
+| `WEB-UDOC` | `web-console/user-documentation.spec.md` | 14 |
 | `WEB-UIEX` | `web-console/architecture.spec.md` | 10 |
 | `WEB-USE` | `web-console/usage-dashboard.spec.md` | 11 |
 | `WEB-VER` | `web-console/gateway-version-visibility.spec.md` | 4 |
