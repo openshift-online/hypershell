@@ -531,40 +531,54 @@ func (r *matrixRun) replace(a *app) {
 	}
 }
 
-// Changing only OpenShell's authorization flag must invalidate the grant.
-// Reusing the previous mode without confirmation would disclose credentials.
-func (r *matrixRun) replaceFlag(a *app) {
-	r.switchMode(a, true)
-	g := r.wait(a, "public", "")
-	expected := r.declaration(a)
-	expected.Mode = "bearer_passthrough"
-	caller := probe{auth: []string{r.authorization}}
-	conn := r.request(a, caller, true, 200, "none", false)
-	r.reset(conn, func() {
-		a.mode = "bearer-passthrough"
-		r.expose(a)
-	})
-	fresh := r.wait(a, "authenticated", g.Version)
-	if r.declaration(a) != expected {
-		r.t.Fatal("flag-only change also changed the target")
-	}
-	if _, ok := command(r.t.Context(), 15*time.Second, "hsctl", "update", "service", fresh.ID, "--gateway", fresh.GatewayID, "--authentication", "public"); ok {
-		r.t.Fatal("flag change accepted an unconfirmed grant")
-	}
-	for _, ws := range []bool{false, true} {
-		r.request(a, caller, ws, 401, "", false)
-		if c := r.request(a, probe{session: true}, ws, 200, "none", true); c != nil {
-			_ = c.Close()
+// reflag exposes the same service again on the same port and changes only
+// its OpenShell authorization mode, in both directions. HyperShell cannot
+// see the flag, so this proves that OpenShell reports a new declaration
+// revision for a flag-only change and that the revision ends the earlier
+// public grant and its streams (owner decision item 3, OSG-SVCX-14.07).
+func (r *matrixRun) reflag(a *app) {
+	t := r.t
+	for range 2 {
+		r.switchMode(a, true)
+		g := r.wait(a, "public", "")
+		before := r.snapshot(a, g)
+		conn := r.request(a, probe{}, true, 200, "none", false)
+		old := a.mode
+		a.mode = map[string]string{"strip": "bearer-passthrough", "bearer-passthrough": "strip"}[old]
+		r.reset(conn, func() { r.expose(a) })
+		after := r.wait(a, "authenticated", g.Version)
+		d := r.declaration(a)
+		expected := before.declaration
+		expected.Mode = strings.ReplaceAll(a.mode, "-", "_")
+		if d != expected {
+			t.Fatal("re-exposure changed the port or kept the authorization mode")
 		}
-	}
-	r.switchMode(a, true)
-	for _, ws := range []bool{false, true} {
-		if c := r.request(a, caller, ws, 200, "exact", false); c != nil {
-			_ = c.Close()
+		if r.pods(false) != before.gateway || r.pods(true) != before.supervisor {
+			t.Fatal("re-exposure restarted the gateway or supervisor")
 		}
+		// HyperShell SSO applies until the new revision is confirmed.
+		r.request(a, probe{}, false, 302, "", false)
+		for _, ws := range []bool{false, true} {
+			r.request(a, probe{auth: []string{r.authorization}}, ws, 401, "", false)
+		}
+		if _, ok := command(t.Context(), 15*time.Second, "hsctl", "update", "service", after.ID, "--gateway", after.GatewayID, "--authentication", "public"); ok {
+			t.Fatal("new revision accepted application-managed access without confirmation")
+		}
+		r.request(a, probe{session: true}, false, 200, "none", true)
+		// After confirmation the new flag alone decides delivery.
+		r.switchMode(a, true)
+		want := "none"
+		if a.mode == "bearer-passthrough" {
+			want = "exact"
+		}
+		for _, ws := range []bool{false, true} {
+			if conn := r.request(a, probe{auth: []string{r.authorization}}, ws, 200, want, false); conn != nil {
+				_ = conn.Close()
+			}
+		}
+		r.switchMode(a, false)
+		t.Logf("%s to %s: new revision, closed stream, HyperShell SSO until confirmed", old, a.mode)
 	}
-	r.switchMode(a, false)
-	r.t.Log("flag-only change closed the stream and required a new confirmed grant")
 }
 
 // Verifies: OSG-SVCX-30.01, OSG-SVCX-13.08, OSG-SVCX-14.06, OSG-SVCX-14.07
@@ -593,6 +607,6 @@ func TestManagedServiceMatrix(t *testing.T) {
 		r.cases(a, true)
 		r.switchMode(a, false)
 	}
-	r.replaceFlag(apps[0])
+	r.reflag(apps[1])
 	r.replace(apps[1])
 }
