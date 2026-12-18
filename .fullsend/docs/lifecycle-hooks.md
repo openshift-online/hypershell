@@ -129,7 +129,8 @@ dedicated `Human UI review checklist` comment on the PR, rendered from
 `human_review_checklist`: the post-script validates the items (no placeholders,
 `TBD`/`TODO`/`FIXME`, or generic actions), supplies the heading, start commands,
 checkboxes, and final label-removal item, and posts it under its own sticky
-marker (`<!-- fullsend:human-review-checklist -->`) before any label is added. An
+marker (`fullsend:human-review-checklist`, defined in
+`lib/human-review-checklist.sh`) before any label is added. An
 invalid checklist or a failed post fails the run with no label change, so a
 rerun retries it and updates the same comment. `DRY_RUN` prints the checklist
 instead. No checklist is posted when human review is not requested. Automated code
