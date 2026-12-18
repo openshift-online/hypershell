@@ -337,6 +337,32 @@ describe("gateway shell pages", () => {
       expect(screen.getByText("Service permission required")).toBeTruthy();
     },
   );
+  // Verifies: WEB-GLIS-07.04
+  it("states the page purpose under the gateway name", () => {
+    renderPage(() => (
+      <GatewayPage
+        gatewayId="gateway-1"
+        gateway={{
+          clusterId: "cluster-east",
+          id: "gateway-1",
+          name: "team-a",
+          namespace: "openshell",
+          phase: "Running",
+          status: "Ready",
+        }}
+      />
+    ));
+
+    const heading = screen.getByRole("heading", { level: 1, name: "team-a" });
+    const purpose = screen.getByText(
+      "Connect to this gateway, manage who can use it, and review its configuration and policies.",
+    );
+    expect(purpose.tagName).toBe("P");
+    const header = heading.closest('[data-page-region="header"]');
+    expect(header?.contains(purpose)).toBe(true);
+    expect(purpose.textContent).not.toContain("team-a");
+    expect(purpose.textContent).not.toContain("Ready");
+  });
   // Verifies: OSG-HLTH-06.02
   it("renders gateway details with the shared connection actions", async () => {
     const user = userEvent.setup();
@@ -2564,6 +2590,56 @@ describe("gateway shell pages", () => {
     expect(within(dialog).queryByText(/active sandbox/u)).toBeNull();
   });
 
+  // Verifies: WEB-UIEX-03
+  it("explains the disabled rename while the name is unchanged", async () => {
+    const user = userEvent.setup();
+    renderPage(() => <GatewaysPage gateways={previewGateways} />);
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Actions for openshell-gateway-test",
+      }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Rename gateway" }));
+    const dialog = screen.getByRole("dialog", {
+      name: "Rename openshell-gateway-test",
+    });
+    const nameInput = within(dialog).getByRole("textbox", {
+      name: "Gateway name",
+    });
+    const submit = within(dialog).getByRole("button", {
+      name: "Rename gateway",
+    });
+    expect(submit.hasAttribute("disabled")).toBe(true);
+    expect(within(dialog).getByText("Enter a new name.")).toBeTruthy();
+    const describedBy = nameInput.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(describedBy)?.textContent).toContain(
+      "Enter a new name.",
+    );
+
+    await user.clear(nameInput);
+    expect(submit.hasAttribute("disabled")).toBe(true);
+    expect(within(dialog).getByText("This field is required.")).toBeTruthy();
+
+    // A name of only spaces is still missing.
+    await user.type(nameInput, " ");
+    expect(submit.hasAttribute("disabled")).toBe(true);
+    expect(within(dialog).getByText("This field is required.")).toBeTruthy();
+
+    // Surrounding spaces do not change the name.
+    await user.clear(nameInput);
+    await user.type(nameInput, "openshell-gateway-test ");
+    expect(submit.hasAttribute("disabled")).toBe(true);
+    expect(within(dialog).getByText("Enter a new name.")).toBeTruthy();
+    expect(within(dialog).queryByText("This field is required.")).toBeNull();
+
+    await user.type(nameInput, "2");
+    expect(within(dialog).queryByText("Enter a new name.")).toBeNull();
+    expect(nameInput.getAttribute("aria-describedby")).toBeNull();
+    expect(submit.hasAttribute("disabled")).toBe(false);
+    expect(renameGatewayMock).not.toHaveBeenCalled();
+  });
+
   it("validates and recovers from a failed gateway rename", async () => {
     const user = userEvent.setup();
     renameGatewayMock.mockRejectedValue(new Error("conflict"));
@@ -2582,12 +2658,12 @@ describe("gateway shell pages", () => {
       name: "Gateway name",
     });
     await user.clear(nameInput);
-    await user.click(
-      within(dialog).getByRole("button", { name: "Rename gateway" }),
-    );
     expect(
-      await within(dialog).findByText("This field is required."),
-    ).toBeTruthy();
+      within(dialog)
+        .getByRole("button", { name: "Rename gateway" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    expect(within(dialog).getByText("This field is required.")).toBeTruthy();
     expect(renameGatewayMock).not.toHaveBeenCalled();
 
     await user.type(nameInput, "Existing gateway");

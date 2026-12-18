@@ -152,10 +152,17 @@ function HelperMessage({
       );
       break;
     default:
+      // No account is entered, so the Grant access action stays disabled; say
+      // what is missing (WEB-ACC-04).
       item = (
-        <HelperTextItem>
-          {intl.formatMessage(messages.serviceAccountFinderHelp)}
-        </HelperTextItem>
+        <>
+          <HelperTextItem>
+            {intl.formatMessage(messages.serviceAccountFinderRequired)}
+          </HelperTextItem>
+          <HelperTextItem>
+            {intl.formatMessage(messages.serviceAccountFinderHelp)}
+          </HelperTextItem>
+        </>
       );
   }
   return (
@@ -312,6 +319,7 @@ export function PlatformServiceAccountFinder({
             "aria-autocomplete": "list",
             "aria-busy": isSearchPending || accounts.isFetching,
             "aria-describedby": helperId,
+            "aria-required": true,
             autoComplete: "off",
           }}
           isExpanded={isMenuOpen}

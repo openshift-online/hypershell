@@ -802,6 +802,40 @@ describe("AccessPage", () => {
     });
   });
 
+  // Verifies: WEB-ACC-04.04
+  it("says that a person is missing while Grant access is disabled", async () => {
+    const user1 = userEvent.setup();
+    mocks.search.mockResolvedValue([{ name: "Dana Scully", username: "dana" }]);
+    renderPage();
+    await screen.findByText("Olivia Owner");
+
+    await user1.click(screen.getByRole("button", { name: "Grant access" }));
+    const dialog = screen.getByRole("dialog", { name: "Grant access" });
+    const picker = within(dialog).getByRole("combobox", {
+      name: "Search the identity directory",
+    });
+    const confirm = within(dialog).getByRole("button", {
+      name: "Grant access",
+    });
+    const label = dialog.querySelector('label[for="gateway-access-directory"]');
+    // The required marker of the form group label.
+    expect(label?.textContent).toContain("*");
+    expect(picker.getAttribute("aria-required")).toBe("true");
+    expect(confirm.hasAttribute("disabled")).toBe(true);
+    expect(within(dialog).getByText("Select a person.")).toBeTruthy();
+    const describedBy = picker.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(describedBy)?.textContent).toContain(
+      "Select a person.",
+    );
+
+    await user1.click(picker);
+    await user1.click(await screen.findByText(/Dana Scully/u));
+    expect(within(dialog).queryByText("Select a person.")).toBeNull();
+    expect(picker.getAttribute("aria-describedby")).toBeNull();
+    expect(confirm.hasAttribute("disabled")).toBe(false);
+    expect(mocks.grant).not.toHaveBeenCalled();
+  });
+
   /** Types into the Person picker and waits for the people it lists. */
   async function searchPeople(user1: ReturnType<typeof userEvent.setup>) {
     await user1.click(screen.getByRole("button", { name: "Grant access" }));
@@ -1969,6 +2003,66 @@ describe("AccessPage", () => {
           .getByRole("button", { name: "Grant access" })
           .hasAttribute("disabled"),
       ).toBe(true);
+    });
+
+    // Verifies: WEB-ACC-04.04
+    it("says that an account is missing while Grant access is disabled", async () => {
+      mocks.lookup.mockResolvedValue({
+        hasAccess: false,
+        id: "Pc2",
+        name: "payments-ci",
+        status: "disabled",
+      });
+      const { dialog, finder, user1 } = await openAccountChoice();
+      const required = "Select or paste a platform service account.";
+      const confirm = within(dialog).getByRole("button", {
+        name: "Grant access",
+      });
+      const label = dialog.querySelector(
+        'label[for="gateway-access-service-account"]',
+      );
+      // The required marker of the form group label.
+      expect(label?.textContent).toContain("*");
+      expect(finder.getAttribute("aria-required")).toBe("true");
+      expect(confirm.hasAttribute("disabled")).toBe(true);
+      expect(within(dialog).getByText(required)).toBeTruthy();
+      const describedBy = finder.getAttribute("aria-describedby") ?? "";
+      expect(document.getElementById(describedBy)?.textContent).toContain(
+        required,
+      );
+
+      // The lookup result is the reason; the missing-account text goes away.
+      await user1.click(finder);
+      await user1.paste("hs-psa-Pc2");
+      expect(
+        await within(dialog).findByText(
+          "Found payments-ci. Disabled - enable it before granting access",
+        ),
+      ).toBeTruthy();
+      expect(within(dialog).queryByText(required)).toBeNull();
+      expect(confirm.hasAttribute("disabled")).toBe(true);
+
+      mocks.lookup.mockResolvedValue({
+        hasAccess: false,
+        id: "Rp1",
+        name: "release-pipeline",
+        status: "ready",
+      });
+      await user1.click(
+        within(dialog).getByRole("button", {
+          name: "Clear platform service account search",
+        }),
+      );
+      expect(within(dialog).getByText(required)).toBeTruthy();
+      await user1.click(finder);
+      await user1.click(
+        await screen.findByRole("option", { name: /release-pipeline/u }),
+      );
+      expect(
+        await within(dialog).findByText("Client ID hs-psa-Rp1"),
+      ).toBeTruthy();
+      expect(within(dialog).queryByText(required)).toBeNull();
+      expect(confirm.hasAttribute("disabled")).toBe(false);
     });
 
     // Verifies: WEB-ACC-12.05

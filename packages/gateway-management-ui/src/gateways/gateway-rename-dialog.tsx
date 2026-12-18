@@ -43,8 +43,13 @@ export function GatewayRenameDialog({
   const formId = useId();
   const titleId = useId();
   const [name, setName] = useState(gatewayName);
-  const [showRequired, setShowRequired] = useState(false);
   const trimmedName = name.trim();
+  // An empty name cannot succeed and the current name changes nothing, so the
+  // submit action stays disabled and the helper text says why (WEB-UIEX-03,
+  // form-section).
+  const isUnchanged = trimmedName === gatewayName;
+  const isMissingName = trimmedName === "";
+  const helperId = `${fieldId}-helper`;
   const rename = useMutation({
     mutationFn: () => gateways.renameGateway(gatewayId, trimmedName),
     onSuccess: async (gateway) => {
@@ -55,6 +60,7 @@ export function GatewayRenameDialog({
       });
     },
   });
+  const isSubmitDisabled = rename.isPending || isMissingName || isUnchanged;
 
   const close = () => {
     rename.reset();
@@ -62,10 +68,7 @@ export function GatewayRenameDialog({
   };
   const submit = (event: React.SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!trimmedName) {
-      setShowRequired(true);
-      return;
-    }
+    if (isSubmitDisabled) return;
     rename.mutate();
   };
 
@@ -105,7 +108,7 @@ export function GatewayRenameDialog({
               >
                 <TextInput
                   aria-describedby={
-                    showRequired ? `${fieldId}-helper` : undefined
+                    isMissingName || isUnchanged ? helperId : undefined
                   }
                   id={fieldId}
                   isDisabled={rename.isPending}
@@ -113,19 +116,26 @@ export function GatewayRenameDialog({
                   name="name"
                   onChange={(_event, value) => {
                     setName(value);
-                    setShowRequired(false);
                     if (rename.isError) {
                       rename.reset();
                     }
                   }}
-                  validated={showRequired ? "error" : "default"}
+                  validated={isMissingName ? "error" : "default"}
                   value={name}
                 />
-                {showRequired ? (
+                {isMissingName ? (
                   <FormHelperText>
                     <HelperText>
-                      <HelperTextItem id={`${fieldId}-helper`} variant="error">
+                      <HelperTextItem id={helperId} variant="error">
                         <FormattedMessage {...messages.requiredField} />
+                      </HelperTextItem>
+                    </HelperText>
+                  </FormHelperText>
+                ) : isUnchanged ? (
+                  <FormHelperText>
+                    <HelperText>
+                      <HelperTextItem id={helperId}>
+                        <FormattedMessage {...messages.gatewayRenameNewName} />
                       </HelperTextItem>
                     </HelperText>
                   </FormHelperText>
@@ -138,7 +148,7 @@ export function GatewayRenameDialog({
       <ModalFooter>
         <Button
           form={formId}
-          isDisabled={rename.isPending || trimmedName === gatewayName}
+          isDisabled={isSubmitDisabled}
           type="submit"
           variant="primary"
           {...(rename.isPending

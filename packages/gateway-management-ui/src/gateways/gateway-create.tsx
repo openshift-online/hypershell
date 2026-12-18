@@ -21,6 +21,7 @@ import {
   LabelGroup,
   PageSection,
   Radio,
+  Skeleton,
   Stack,
   StackItem,
   TextInput,
@@ -37,11 +38,11 @@ import { useEffect, useMemo, type ReactNode } from "react";
 import { Controller, useForm, useWatch, type Control } from "react-hook-form";
 import { FormattedMessage, useIntl } from "react-intl";
 import { SlidersHIcon, StarIcon } from "@patternfly/react-icons";
-import { Tooltip } from "@patternfly/react-core";
 import { z } from "zod";
 
 import { useGatewayUi } from "../gateway-ui-provider";
 import {
+  GatewayOperationError,
   kataRuntimeSelector,
   kindPlacementSelector,
 } from "../application/gateway-types";
@@ -100,6 +101,42 @@ function placementReasonKey(
   ) ?? "no-eligible-cluster") as keyof typeof placementReasonMessages;
 }
 
+const nameFieldId = "gateway-name";
+const networkFieldId = "internal-services";
+const providerFieldId = "cloud-provider";
+
+// WEB-PLC-04: while availability loads, skeleton placeholders take the place
+// and approximate shape of the network and provider choices.
+function PlacementChoicesSkeleton() {
+  const intl = useIntl();
+  return (
+    <Stack hasGutter>
+      {[
+        { key: "network", labelWidth: "70%" },
+        { key: "provider", labelWidth: "25%" },
+      ].map(({ key, labelWidth }) => (
+        <StackItem key={key}>
+          <Stack hasGutter>
+            <Skeleton
+              fontSize="sm"
+              screenreaderText={
+                key === "network"
+                  ? intl.formatMessage(messages.placementAvailabilityLoading)
+                  : undefined
+              }
+              width={labelWidth}
+            />
+            <span className={styles.placementSkeletonChoices}>
+              <Skeleton height="1.5rem" width="10rem" />
+              <Skeleton height="1.5rem" width="10rem" />
+            </span>
+          </Stack>
+        </StackItem>
+      ))}
+    </Stack>
+  );
+}
+
 export interface GatewayCreatePageProps {
   onCreated?: (gatewayId: string) => Promise<void> | void;
 }
@@ -117,6 +154,7 @@ interface GatewayTextFieldProps {
   fieldId: string;
   isDisabled: boolean;
   label: string;
+  requiredMessage: string;
   name: "name";
 }
 
@@ -229,6 +267,7 @@ function Choice({
 
 function ChoiceQuestion({
   disabledOption,
+  error,
   id,
   label,
   onChange,
@@ -236,6 +275,7 @@ function ChoiceQuestion({
   value,
 }: {
   disabledOption?: { reason: string; value: string };
+  error?: string;
   id: string;
   label: string;
   onChange: (value: string) => void;
@@ -248,6 +288,7 @@ function ChoiceQuestion({
   value: string;
 }) {
   const intl = useIntl();
+  const errorId = `${id}-error`;
   return (
     <FormGroup fieldId={id} isInline isRequired label={label} role="radiogroup">
       {options.map((option) => {
@@ -258,40 +299,47 @@ function ChoiceQuestion({
           (disabledOption?.value === option.value
             ? disabledOption.reason
             : intl.formatMessage(messages.choiceUnavailable));
-        const radio = (
-          <Radio
-            id={`${id}-${option.value}`}
-            isChecked={value === option.value}
-            isDisabled={isDisabled}
-            aria-describedby={
-              isDisabled ? `${id}-${option.value}-description` : undefined
-            }
-            label={option.label}
-            name={id}
-            onChange={() => {
-              onChange(option.value);
-            }}
-            value={option.value}
-          />
-        );
-        return isDisabled ? (
-          <Tooltip content={disabledReason} key={option.value} position="top">
-            <span className={styles.choiceTooltip}>
-              {radio}
-              <span
-                className={styles.visuallyHidden}
-                id={`${id}-${option.value}-description`}
-              >
-                {disabledReason}
-              </span>
-            </span>
-          </Tooltip>
-        ) : (
-          <span className={styles.choiceTooltip} key={option.value}>
-            {radio}
+        const descriptionId = `${id}-${option.value}-description`;
+        // WEB-PLC-04, WEB-PLC-10: a disabled choice shows its reason as
+        // visible helper text and references it as its accessible
+        // description; the reason is never tooltip-only or hidden.
+        const describedBy = [
+          isDisabled ? descriptionId : undefined,
+          error ? errorId : undefined,
+        ]
+          .filter((describedById) => describedById !== undefined)
+          .join(" ");
+        return (
+          <span className={styles.choiceOption} key={option.value}>
+            <Radio
+              aria-describedby={describedBy === "" ? undefined : describedBy}
+              description={
+                isDisabled ? (
+                  <span id={descriptionId}>{disabledReason}</span>
+                ) : undefined
+              }
+              id={`${id}-${option.value}`}
+              isChecked={value === option.value}
+              isDisabled={isDisabled}
+              label={option.label}
+              name={id}
+              onChange={() => {
+                onChange(option.value);
+              }}
+              value={option.value}
+            />
           </span>
         );
       })}
+      {error ? (
+        <FormHelperText>
+          <HelperText>
+            <HelperTextItem id={errorId} variant="error">
+              {error}
+            </HelperTextItem>
+          </HelperText>
+        </FormHelperText>
+      ) : null}
     </FormGroup>
   );
 }
@@ -450,39 +498,52 @@ function GatewayTextField({
   isDisabled,
   label,
   name,
+  requiredMessage,
 }: GatewayTextFieldProps) {
   return (
     <Controller
       control={control}
       name={name}
-      render={({ field, fieldState }) => (
-        <FormGroup fieldId={fieldId} isRequired label={label}>
-          <TextInput
-            aria-describedby={
-              fieldState.error ? `${fieldId}-helper` : undefined
-            }
-            id={fieldId}
-            isDisabled={isDisabled}
-            isRequired
-            name={field.name}
-            onBlur={field.onBlur}
-            onChange={(_event, value) => {
-              field.onChange(value);
-            }}
-            validated={fieldState.error ? "error" : "default"}
-            value={field.value}
-          />
-          {fieldState.error ? (
-            <FormHelperText>
-              <HelperText>
-                <HelperTextItem id={`${fieldId}-helper`} variant="error">
-                  {fieldState.error.message}
-                </HelperTextItem>
-              </HelperText>
-            </FormHelperText>
-          ) : null}
-        </FormGroup>
-      )}
+      render={({ field, fieldState }) => {
+        const helperId = `${fieldId}-helper`;
+        const helperMessage =
+          fieldState.error?.message ??
+          (field.value.trim() === "" ? requiredMessage : undefined);
+        return (
+          <FormGroup fieldId={fieldId} isRequired label={label}>
+            <TextInput
+              aria-describedby={
+                field.value.trim() === "" || fieldState.error
+                  ? helperId
+                  : undefined
+              }
+              id={fieldId}
+              isDisabled={isDisabled}
+              isRequired
+              name={field.name}
+              onBlur={field.onBlur}
+              onChange={(_event, value) => {
+                field.onChange(value);
+              }}
+              validated={
+                fieldState.error || field.value.trim() === ""
+                  ? "error"
+                  : "default"
+              }
+              value={field.value}
+            />
+            {field.value.trim() === "" || fieldState.error ? (
+              <FormHelperText>
+                <HelperText>
+                  <HelperTextItem id={helperId} variant="error">
+                    {helperMessage}
+                  </HelperTextItem>
+                </HelperText>
+              </FormHelperText>
+            ) : null}
+          </FormGroup>
+        );
+      }}
     />
   );
 }
@@ -576,6 +637,19 @@ export function GatewayCreatePage({ onCreated }: GatewayCreatePageProps = {}) {
         : ({ signal }) => getPlacementAvailability(requestedSelectors, signal),
     staleTime: 30_000,
   });
+  // WEB-PLC-04: skeleton choices while the first availability request is in
+  // flight; once it settles without data, the choices render disabled with
+  // the reason that availability could not be checked.
+  const availabilityLoading = availability.isLoading;
+  const availabilityUnchecked =
+    availability.data === undefined && !availabilityLoading;
+  const uncheckedReason = intl.formatMessage(
+    messages.placementAvailabilityUnchecked,
+  );
+  // WEB-PLC-13: the alert follows the typed failure kind, never the status.
+  const createDenied =
+    createGateway.error instanceof GatewayOperationError &&
+    createGateway.error.kind === "denied";
   const awsPublic = placementResult(
     availability.data,
     placementSelectors.awsPublic,
@@ -630,6 +704,7 @@ export function GatewayCreatePage({ onCreated }: GatewayCreatePageProps = {}) {
   const provider = useWatch({ control, name: "provider" });
   const kind = useWatch({ control, name: "kind" });
   const kata = useWatch({ control, name: "kata" });
+  const name = useWatch({ control, name: "name" });
   const kataAvailability =
     network === "public"
       ? provider === "aws"
@@ -710,6 +785,10 @@ export function GatewayCreatePage({ onCreated }: GatewayCreatePageProps = {}) {
         ),
       }
     : null;
+  const requiredFieldsComplete =
+    name.trim() !== "" && (kind || (network !== null && provider !== null));
+  const canSubmit =
+    requiredFieldsComplete && !createDenied && !createGateway.isPending;
 
   const submit = handleSubmit((values) => {
     if (values.kind) {
@@ -836,12 +915,20 @@ export function GatewayCreatePage({ onCreated }: GatewayCreatePageProps = {}) {
         variant="secondary"
       >
         <Grid hasGutter>
-          <GridItem span={7}>
+          <GridItem md={7}>
             <Form
               aria-label={intl.formatMessage(messages.provisionGateway)}
               onSubmit={(event) => void submit(event)}
             >
-              {createGateway.isError ? (
+              {createDenied ? (
+                <Alert
+                  isInline
+                  title={intl.formatMessage(messages.gatewayProvisionDenied)}
+                  variant="danger"
+                >
+                  <FormattedMessage {...messages.gatewayViewDeniedBody} />
+                </Alert>
+              ) : createGateway.isError ? (
                 <Alert
                   isInline
                   title={intl.formatMessage(messages.gatewayProvisionError)}
@@ -852,9 +939,10 @@ export function GatewayCreatePage({ onCreated }: GatewayCreatePageProps = {}) {
               ) : null}
               <GatewayTextField
                 control={control}
-                fieldId="gateway-name"
+                fieldId={nameFieldId}
                 isDisabled={createGateway.isPending}
                 label={intl.formatMessage(messages.gatewayName)}
+                requiredMessage={requiredMessage}
                 name="name"
               />
               {canUseKind ? (
@@ -885,12 +973,19 @@ export function GatewayCreatePage({ onCreated }: GatewayCreatePageProps = {}) {
                   )}
                 />
               ) : null}
-              {!kindOnlyPlacement ? (
+              {availabilityLoading ? <PlacementChoicesSkeleton /> : null}
+              {!availabilityLoading && !kindOnlyPlacement ? (
                 <Controller
                   control={control}
                   name="network"
-                  render={({ field }) => (
+                  render={({ field, fieldState }) => (
                     <ChoiceQuestion
+                      error={
+                        fieldState.error?.message ??
+                        (!kind && field.value === null
+                          ? requiredMessage
+                          : undefined)
+                      }
                       disabledOption={
                         availability.data && !publicPlacementAvailable
                           ? {
@@ -934,7 +1029,7 @@ export function GatewayCreatePage({ onCreated }: GatewayCreatePageProps = {}) {
                               }
                             : undefined
                       }
-                      id="internal-services"
+                      id={networkFieldId}
                       label={intl.formatMessage(
                         messages.internalServicesQuestion,
                       )}
@@ -966,6 +1061,9 @@ export function GatewayCreatePage({ onCreated }: GatewayCreatePageProps = {}) {
                           label: intl.formatMessage(
                             messages.internalServicesNo,
                           ),
+                          unavailableReason: availabilityUnchecked
+                            ? uncheckedReason
+                            : undefined,
                           value: "no",
                         },
                         {
@@ -975,6 +1073,9 @@ export function GatewayCreatePage({ onCreated }: GatewayCreatePageProps = {}) {
                           label: intl.formatMessage(
                             messages.internalServicesYesVpn,
                           ),
+                          unavailableReason: availabilityUnchecked
+                            ? uncheckedReason
+                            : undefined,
                           value: "yes",
                         },
                       ]}
@@ -993,10 +1094,14 @@ export function GatewayCreatePage({ onCreated }: GatewayCreatePageProps = {}) {
                 <Controller
                   control={control}
                   name="provider"
-                  render={({ field }) => (
+                  render={({ field, fieldState }) => (
                     <ChoiceQuestion
                       disabledOption={undefined}
-                      id="cloud-provider"
+                      error={
+                        fieldState.error?.message ??
+                        (field.value === null ? requiredMessage : undefined)
+                      }
+                      id={providerFieldId}
                       label={intl.formatMessage(messages.cloudProvider)}
                       onChange={(value) => {
                         field.onChange(value);
@@ -1122,7 +1227,7 @@ export function GatewayCreatePage({ onCreated }: GatewayCreatePageProps = {}) {
               </p>
               <ActionGroup>
                 <Button
-                  isDisabled={createGateway.isPending}
+                  isDisabled={!canSubmit}
                   type="submit"
                   variant="primary"
                   {...(createGateway.isPending
@@ -1150,7 +1255,7 @@ export function GatewayCreatePage({ onCreated }: GatewayCreatePageProps = {}) {
             </Form>
           </GridItem>
           {recommendation ? (
-            <GridItem span={5}>
+            <GridItem md={5}>
               <RecommendationCard {...recommendation} />
             </GridItem>
           ) : null}

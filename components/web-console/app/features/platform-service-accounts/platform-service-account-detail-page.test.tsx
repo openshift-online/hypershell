@@ -639,6 +639,35 @@ describe("PlatformServiceAccountDetailPage", () => {
     ).toHaveBeenCalledWith("psa-1", "da", expect.any(AbortSignal));
   });
 
+  // Verifies: WEB-PSA-19.05
+  it("says that an owner is missing while Add owner is disabled", async () => {
+    operations.searchPlatformServiceAccountOwnerDirectory.mockResolvedValue([
+      { name: "Dana Diaz", username: "dana" },
+    ]);
+    renderPage("owners");
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Add owner" }),
+    );
+    const modal = screen.getByRole("dialog");
+    const picker = within(modal).getByRole("combobox", { name: "Person" });
+    const submit = within(modal).getByRole("button", { name: "Add owner" });
+    const ownersHelp = /Owners can edit the account/u;
+    expect(submit.hasAttribute("disabled")).toBe(true);
+    expect(within(modal).getByText("Select an owner.")).toBeTruthy();
+    expect(within(modal).getByText(ownersHelp)).toBeTruthy();
+    const describedBy = picker.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(describedBy)?.textContent).toContain(
+      "Select an owner.",
+    );
+
+    await chooseDirectoryPerson(modal);
+    expect(within(modal).queryByText("Select an owner.")).toBeNull();
+    // The helper text about what owners can do stays.
+    expect(within(modal).getByText(ownersHelp)).toBeTruthy();
+    expect(submit.hasAttribute("disabled")).toBe(false);
+    expect(operations.addPlatformServiceAccountOwner).not.toHaveBeenCalled();
+  });
+
   // Verifies: WEB-PSA-23.04, WEB-UIEX-09.02, WEB-UIEX-09.03
   it("chooses an owner with the keyboard without submitting the modal", async () => {
     const user1 = userEvent.setup();

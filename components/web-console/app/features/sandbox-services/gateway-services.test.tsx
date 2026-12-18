@@ -550,3 +550,74 @@ it("states the total of a cut restart list in the cutover review", async () => {
   ).toBeTruthy();
   expect(body.getByText("119 more")).toBeTruthy();
 });
+
+// Verifies: WEB-GLIS-07, WEB-GLIS-33.12
+it("keeps the heading block while the services load", () => {
+  api.list.mockReturnValue(new Promise(() => undefined));
+  setup();
+  expect(
+    screen.getByRole("heading", { level: 2, name: "Sandbox services" }),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(
+      /Services exposed through OpenShell use HyperShell SSO by default\./,
+    ),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("progressbar", { name: "Loading services" }),
+  ).toBeTruthy();
+  // The heading refresh is in progress while the first read is pending.
+  const refresh = screen.getByRole("button", { name: "Refresh services" });
+  expect(refresh.hasAttribute("disabled")).toBe(true);
+});
+
+// Verifies: WEB-GLIS-07, WEB-GLIS-33.12
+it("keeps the heading block after a load error and retries the services", async () => {
+  let settle: (value: unknown) => void = () => undefined;
+  const pending = new Promise((resolve) => {
+    settle = resolve;
+  });
+  api.list
+    .mockRejectedValueOnce(new Error("unavailable"))
+    .mockReturnValueOnce(pending);
+  const user = setup();
+  const alertTitle = await screen.findByText("Service inventory unavailable.");
+  expect(
+    screen.getByRole("heading", { level: 2, name: "Sandbox services" }),
+  ).toBeTruthy();
+  const alert = alertTitle.closest(".pf-v6-c-alert");
+  expect(alert?.classList.contains("pf-m-danger")).toBe(true);
+  const refresh = screen.getByRole("button", { name: "Refresh services" });
+  expect(refresh.hasAttribute("disabled")).toBe(false);
+  await user.click(screen.getByRole("button", { name: "Retry" }));
+  // The alert stays on screen, with Retry in progress, until the read settles.
+  expect(screen.getByText("Service inventory unavailable.")).toBeTruthy();
+  expect(
+    screen.queryByRole("progressbar", { name: "Loading services" }),
+  ).toBeNull();
+  await waitFor(() => {
+    expect(
+      screen.getByRole("button", { name: /Retry/ }).hasAttribute("disabled"),
+    ).toBe(true);
+  });
+  settle({ state: "enabled", exposure_enabled: true, items: [] });
+  await screen.findByText("No exposed services");
+  expect(api.list).toHaveBeenCalledTimes(2);
+  // With the table shown, its toolbar holds the refresh action instead.
+  expect(screen.queryByRole("button", { name: "Refresh services" })).toBeNull();
+  expect(
+    screen.getAllByRole("button", { name: "Refresh" }).length,
+  ).toBeGreaterThan(0);
+});
+
+// Verifies: WEB-GLIS-33.12
+it("refreshes the services from the heading after a load error", async () => {
+  api.list
+    .mockRejectedValueOnce(new Error("unavailable"))
+    .mockResolvedValue({ state: "enabled", exposure_enabled: true, items: [] });
+  const user = setup();
+  await screen.findByText("Service inventory unavailable.");
+  await user.click(screen.getByRole("button", { name: "Refresh services" }));
+  await screen.findByText("No exposed services");
+  expect(api.list).toHaveBeenCalledTimes(2);
+});
