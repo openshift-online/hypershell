@@ -680,6 +680,32 @@ patches:
                   - name: GATEWAY_OIDC_ISSUER_URL
                     value: "https://keycloak.pending.invalid/realms/hypershell"
 EOF
+  # OpenShift PR suites provision several gateways in parallel. The
+  # controller and its Helm subprocesses share one container memory limit.
+  # Leave room for child processes without changing developer or hub settings.
+  if is_ci_owned_pr_environment; then
+    cat >> "${tmp}/kustomization.yaml" <<'EOF'
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: hypershell-controller
+        namespace: hypershell-system
+      spec:
+        template:
+          spec:
+            containers:
+              - name: controller
+                resources:
+                  requests:
+                    memory: 256Mi
+                  limits:
+                    memory: 512Mi
+                env:
+                  - name: GOMEMLIMIT
+                    value: 256MiB
+EOF
+  fi
   rendered="$(mktemp)"
   if ! kustomize build --load-restrictor=LoadRestrictionsNone "${tmp}" \
     | python3 "${CLUSTER_SCRIPT_DIR}/rewrite-namespaces.py" \
