@@ -678,7 +678,9 @@ describe("ServiceAccountsPage", () => {
       // The 3-second refresh, not the 5-second transitional one, reads it.
       await new Promise((resolve) => setTimeout(resolve, 3_600));
       expect(mocks.list.mock.calls.length).toBeGreaterThan(firstCalls);
-      const alert = await findToast("ci-pipeline added to the default workspace");
+      const alert = await findToast(
+        "ci-pipeline added to the default workspace",
+      );
       expect(alert.className).toContain("pf-m-success");
       expect(spinnerOf("ci-pipeline")).toBeNull();
       expect(listedWorkspaces("ci-pipeline")).toEqual(["default"]);
