@@ -2234,29 +2234,29 @@ export const messages = defineMessages({
     description:
       "Result shown after a user grant on a gateway where HyperShell does not track default-workspace membership.",
   },
-  accessDefaultWorkspacePending: {
-    id: "app.gateway.access.defaultWorkspace.pending",
-    defaultMessage: "Adding to the default workspace",
+  defaultWorkspacePendingSpinner: {
+    id: "app.gateway.access.defaultWorkspace.pendingSpinner",
+    defaultMessage: "Adding {name} to the default workspace",
     description:
-      "Access or service-account row status while HyperShell adds the member to the default workspace.",
+      "Accessible name of the inline spinner after the default workspace name in the Workspaces cell of an access or service-account row while HyperShell adds the member; name is the person or account.",
   },
-  accessDefaultWorkspaceReady: {
-    id: "app.gateway.access.defaultWorkspace.ready",
-    defaultMessage: "Added to the default workspace",
+  defaultWorkspaceAddedToast: {
+    id: "app.gateway.access.defaultWorkspace.addedToast",
+    defaultMessage: "{name} added to the default workspace",
     description:
-      "Access or service-account row status after HyperShell added the member to the default workspace.",
+      "Success toast title when the access list or service-account list observes that HyperShell added the member to the default workspace; name is the person or account.",
   },
-  accessDefaultWorkspaceFailed: {
-    id: "app.gateway.access.defaultWorkspace.failed",
-    defaultMessage: "Not added to the default workspace",
+  defaultWorkspaceFailedToast: {
+    id: "app.gateway.access.defaultWorkspace.failedToast",
+    defaultMessage: "HyperShell couldn't add {name} to the default workspace",
     description:
-      "Access or service-account row status when HyperShell couldn't add the member to the default workspace yet.",
+      "Danger toast title when the access list or service-account list observes that HyperShell couldn't add the member to the default workspace; name is the person or account.",
   },
   accessDefaultWorkspaceFailedDetail: {
     id: "app.gateway.access.defaultWorkspace.failedDetail",
     defaultMessage: "{reason}. HyperShell retries automatically.",
     description:
-      "Detail under a failed default-workspace status; reason is the server's explanation.",
+      "Body of the danger toast for a failed default-workspace membership; reason is the server's explanation or a fallback.",
   },
   accessDefaultWorkspaceFailedReasonFallback: {
     id: "app.gateway.access.defaultWorkspace.failedReasonFallback",

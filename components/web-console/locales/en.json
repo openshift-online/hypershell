@@ -2819,17 +2819,21 @@
     "defaultMessage": "Automatically add this account to the default workspace",
     "description": "Checkbox that controls default-workspace membership for a platform service account."
   },
-  "app.gateway.access.defaultWorkspace.failed": {
-    "defaultMessage": "Not added to the default workspace",
-    "description": "Access or service-account row status when HyperShell couldn't add the member to the default workspace yet."
+  "app.gateway.access.defaultWorkspace.addedToast": {
+    "defaultMessage": "{name} added to the default workspace",
+    "description": "Success toast title when the access list or service-account list observes that HyperShell added the member to the default workspace; name is the person or account."
   },
   "app.gateway.access.defaultWorkspace.failedDetail": {
     "defaultMessage": "{reason}. HyperShell retries automatically.",
-    "description": "Detail under a failed default-workspace status; reason is the server's explanation."
+    "description": "Body of the danger toast for a failed default-workspace membership; reason is the server's explanation or a fallback."
   },
   "app.gateway.access.defaultWorkspace.failedReasonFallback": {
     "defaultMessage": "The gateway did not accept the request",
     "description": "Reason shown for a failed default-workspace membership when the server gives none; the surrounding message adds the final punctuation."
+  },
+  "app.gateway.access.defaultWorkspace.failedToast": {
+    "defaultMessage": "HyperShell couldn't add {name} to the default workspace",
+    "description": "Danger toast title when the access list or service-account list observes that HyperShell couldn't add the member to the default workspace; name is the person or account."
   },
   "app.gateway.access.defaultWorkspace.help": {
     "defaultMessage": "The default workspace is shared with other gateway users.",
@@ -2839,13 +2843,9 @@
     "defaultMessage": "Automatically add this person to the default workspace",
     "description": "Checkbox that controls default-workspace membership."
   },
-  "app.gateway.access.defaultWorkspace.pending": {
-    "defaultMessage": "Adding to the default workspace",
-    "description": "Access or service-account row status while HyperShell adds the member to the default workspace."
-  },
-  "app.gateway.access.defaultWorkspace.ready": {
-    "defaultMessage": "Added to the default workspace",
-    "description": "Access or service-account row status after HyperShell added the member to the default workspace."
+  "app.gateway.access.defaultWorkspace.pendingSpinner": {
+    "defaultMessage": "Adding {name} to the default workspace",
+    "description": "Accessible name of the inline spinner after the default workspace name in the Workspaces cell of an access or service-account row while HyperShell adds the member; name is the person or account."
   },
   "app.gateway.access.description": {
     "defaultMessage": "Manage which people and platform service accounts can access this gateway and at what gateway role.",

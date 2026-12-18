@@ -73,6 +73,7 @@ import {
   defaultWorkspaceGrantResult,
   isDefaultWorkspacePending,
 } from "./default-workspace-status";
+import type { DefaultWorkspaceHandoff } from "./default-workspace-observation";
 import {
   PlatformServiceAccountFinder,
   type ServiceAccountLookupView,
@@ -406,12 +407,24 @@ export function GrantAccessDialog({
   initialSubjectChoice = "person",
   isOpen,
   onClose,
+  onMembershipFollow,
 }: {
   capabilities: GatewayAccessCapabilities;
   gatewayId: string;
   initialSubjectChoice?: SubjectChoice;
   isOpen: boolean;
-  onClose: () => void;
+  /**
+   * Called when the dialog closes. After a `user` grant, `handoff` carries
+   * the default-workspace membership state that the result last showed, so
+   * the access list does not report the same outcome again (WEB-ACC-05).
+   */
+  onClose: (handoff?: DefaultWorkspaceHandoff) => void;
+  /**
+   * Called with the grantee's user ID after a `user` grant, before the list
+   * refreshes, so the access list holds back its membership toast while this
+   * dialog reports it.
+   */
+  onMembershipFollow?: (userId: string) => void;
 }) {
   const intl = useIntl();
   const { gateways } = useGatewayUi();
@@ -495,7 +508,10 @@ export function GrantAccessDialog({
       const record = await gateways.grantGatewayAccess(gatewayId, input);
       return { addToDefault, record, subject: selected.subject };
     },
-    onSuccess: () => {
+    onSuccess: (granted) => {
+      if (role === "user") {
+        onMembershipFollow?.(granted.record.userId);
+      }
       void queryClient.invalidateQueries({
         queryKey: accessListQueryRoot(gatewayId),
       });
@@ -514,7 +530,14 @@ export function GrantAccessDialog({
 
   const close = () => {
     mutation.reset();
-    onClose();
+    onClose(
+      grantedForWorkspace
+        ? {
+            key: grantedForWorkspace.record.userId,
+            state: membership,
+          }
+        : undefined,
+    );
   };
 
   const chooseSubject = (choice: SubjectChoice) => {

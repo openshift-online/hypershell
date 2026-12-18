@@ -48,6 +48,26 @@ export function serviceAccountNeedsPolling(
   );
 }
 
+/**
+ * How often the list refreshes the page: every 3 seconds while a row's
+ * default-workspace membership is pending, at the transitional-status
+ * interval while a row is only transitional, and not at all otherwise
+ * (WEB-GLIS-18).
+ */
+export function serviceAccountRefetchInterval(
+  accounts: readonly Pick<
+    OpenShellGatewayServiceAccountRecord,
+    "defaultWorkspace" | "role" | "status"
+  >[],
+): number | false {
+  if (accounts.some(isServiceAccountDefaultWorkspacePending)) {
+    return serviceAccountDefaultWorkspaceRefreshMilliseconds;
+  }
+  return accounts.some(serviceAccountNeedsPolling)
+    ? serviceAccountStatusPollMilliseconds
+    : false;
+}
+
 export function isServiceAccountExpiringSoon(
   account: Pick<OpenShellGatewayServiceAccountRecord, "expiresAt" | "status">,
   now = Date.now(),

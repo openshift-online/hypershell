@@ -164,13 +164,15 @@ patterns:
     path: patterns/operation-result.md
     status: approved
     story: Production/Gateways/Gateway list
-    tags: [success, toast, notification, result]
-    intent: Learn that an operation succeeded or was accepted, without losing context.
-    use_when: A non-destructive operation completed, or a destructive one was accepted, and the user stays on a useful page.
+    tags: [success, toast, notification, result, asynchronous]
+    intent: Learn that an operation succeeded or was accepted, or how its background step ended, without losing context.
+    use_when: A non-destructive operation completed, a destructive one was accepted, or a background step of an accepted operation completed or failed, and the user stays on a useful page.
     not_when:
       - when: A load error or an operation that failed before changing state
         use: error-recovery
       - when: Partial bulk-operation outcomes (use a result banner)
+      - when: A stable resource status that stays meaningful after a refresh
+        use: inline-status
   - id: empty-state
     path: patterns/empty-state.md
     status: approved
@@ -277,6 +279,8 @@ patterns:
         use: status-chart
       - when: A resource that is still being provisioned
         use: provisioning-progress
+      - when: The progress or outcome of a background step of an accepted operation, reported once
+        use: operation-result
   - id: status-chart
     path: patterns/status-chart.md
     status: approved
