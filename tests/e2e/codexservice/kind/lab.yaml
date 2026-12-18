@@ -23,7 +23,7 @@ certManager:
   clientCaFromServerTlsSecret: false
 gatewayConfig:
   openshell.gateway:
-    name: lab
+    name: openshell-1529152915291529
     service_hostname_format: hashed
     enable_gateway_service_routing: false
   openshell.gateway.mtls_auth:

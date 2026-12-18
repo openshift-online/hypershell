@@ -143,90 +143,21 @@ func TestEnvoyLocalAuthorization(t *testing.T) {
 	if err != nil || !bytes.Contains(version, []byte("/1.37.4/")) {
 		t.Fatal("requires Envoy v1.37.4")
 	}
-	const ns = "hyp0"
-	scope := EnvoyScope{SystemNamespace: ns, Domain: "apps.example.invalid", LocalAuthorization: true}
-	scopes := map[string]EnvoyScope{controllerDNS(ns): scope}
-	local, err := newLocal(t.Context(), scopes)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ca := generate(t, nil, "", 1)
-	controller := &credentials{dir: t.TempDir(), identity: controllerDNS(ns)}
-	verifier := &credentials{dir: t.TempDir(), identity: verifierDNS}
-	issue(t, &ca, controller, 2)
-	issue(t, &ca, verifier, 3)
-	clientDir := t.TempDir()
-	write(t, &credentials{dir: clientDir}, "ca.crt", ca.pem)
-	if err := os.Symlink("..data/hyp0.json", filepath.Join(clientDir, "hyp0.json")); err != nil {
-		t.Fatal(err)
-	}
-	cert, install := stageClient(t, clientDir, 4)
-	install()
-
-	// Use the real controller publication transport. Only the Kubernetes
-	// inventory lookup is substituted, with a fixed workload identity.
-	replica := Workload{"gateway", "uid", "container"}
-	var lookups atomic.Int32
-	resolve := func(_ context.Context, q Resolve) (Answer, error) {
-		lookups.Add(1)
-		if q.Request.Replica != replica || q.Request.Policy != nil {
-			return Answer{}, errDenied
-		}
-		return Answer{}, nil
-	}
-	var calls atomic.Int32
-	handler := serveRPC(verify(scopes, replica, resolve, local.publish))
-	controllerRPC := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		handler.ServeHTTP(w, r)
-	}))
-	controllerRPC.TLS = verifier.server(scopes)
-	controllerRPC.StartTLS()
-	t.Cleanup(controllerRPC.Close)
-
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var observed atomic.Int64
-	record := func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handle grpc.UnaryHandler) (any, error) {
-		info, _ := peer.FromContext(ctx)
-		observed.Store(info.AuthInfo.(transport.TLSInfo).State.PeerCertificates[0].SerialNumber.Int64())
-		return handle(ctx, req)
-	}
-	grpcServer := local.newServer(verifier, grpc.UnaryInterceptor(record))
-	auth.RegisterAuthorizationServer(grpcServer, local)
-	ep.RegisterExternalProcessorServer(grpcServer, local)
-	gate := &pausedListener{Listener: ln, resume: make(chan struct{})}
-	go func() { _ = grpcServer.Serve(gate) }()
-	t.Cleanup(grpcServer.Stop)
-	t.Cleanup(func() {
-		if gate.paused.Load() {
-			close(gate.resume)
-		}
-	})
-
+	fixture := startReplica(t, "", nil)
 	target := Target{Gateway: "openshell-0123456789abcdef", Workspace: "team-a", Sandbox: "demo", Service: "web"}
-	host := target.Host(scope.Domain)
+	host := target.Host("apps.example.invalid")
 	route := appsedge.Route{Gateway: target.Gateway, Host: host, Workspace: target.Workspace, Sandbox: target.Sandbox, Service: target.Service, IP: "10.2.3.4", Version: "v1", Generation: "g1", PodUID: "uid", SandboxID: "id", Public: true}
-	var publications int32
+
 	publish := func(active bool) time.Time {
-		publications++
+
 		t.Helper()
 		now := time.Now()
 		route.Until = now.Add(5 * time.Second)
-		snap := appsedge.Snapshot{Installation: ns, IssuedAt: now}
+		snap := appsedge.Snapshot{Installation: "hyp0", IssuedAt: now}
 		if active {
 			snap.Routes = []appsedge.Route{route}
 		}
-		req := Request{Installation: ns, Controller: Workload{"controller", "uid", "container"}, Replica: replica, LocalAuthorization: true, Policy: &Publication{Snapshot: snap, ClientCert: cert}}
-		ev, err := exchange[Request, Evidence](t.Context(), controller, controllerRPC.Listener.Addr().String(), verifierDNS, req)
-		if err != nil || !ev.Published {
-			t.Fatalf("policy publication failed: %v", err)
-		}
-		if calls.Load() != publications {
-			t.Fatal("unexpected call to the policy endpoint")
-		}
+		fixture.publish(t, snap)
 		return route.Until
 	}
 
@@ -270,7 +201,7 @@ func TestEnvoyLocalAuthorization(t *testing.T) {
 	backend.TLS.Certificates = []tls.Certificate{pair}
 	backend.StartTLS()
 	t.Cleanup(backend.Close)
-	addr := launchLoopback(t, bin, object{"Client": clientDir, "App": app.dir, "Host": host, "Backend": backend.Listener.Addr().(*net.TCPAddr).Port, "Local": ln.Addr().(*net.TCPAddr).Port})
+	addr := launchLoopback(t, bin, object{"Client": fixture.clientDir, "App": app.dir, "Host": host, "Backend": backend.Listener.Addr().(*net.TCPAddr).Port, "Local": fixture.port})
 	tlsConfig := hybridConfig()
 	tlsConfig.ServerName = host
 	tlsConfig.RootCAs = x509.NewCertPool()
@@ -359,12 +290,13 @@ func TestEnvoyLocalAuthorization(t *testing.T) {
 
 	publish(true)
 	status(204)
-	if observed.Load() != 4 {
+	if fixture.observed.Load() != 4 {
 		t.Fatal("wrong initial Envoy identity")
 	}
 	rotationWS := open()
 	echo(rotationWS)
-	cert, install = stageClient(t, clientDir, 8)
+	cert, install := stageClient(t, fixture.clientDir, 8)
+	fixture.cert = cert
 	publish(true)
 	reset(rotationWS, time.Now().Add(time.Second))
 	// Publication can precede the projected volume update. Until SDS catches
@@ -376,18 +308,18 @@ func TestEnvoyLocalAuthorization(t *testing.T) {
 	for wait := time.Now().Add(3 * time.Second); ; time.Sleep(100 * time.Millisecond) {
 		got := query()
 		if got == 204 {
-			if observed.Load() != 8 {
+			if fixture.observed.Load() != 8 {
 				t.Fatal("old identity authorized after rotation")
 			}
 			break
 		}
 		if time.Now().After(wait) {
-			t.Fatalf("rotation failed to recover: status %d, client serial %d", got, observed.Load())
+			t.Fatalf("rotation failed to recover: status %d, client serial %d", got, fixture.observed.Load())
 		}
 	}
 	t.Log("Envoy adopted rotated SDS certificate")
 	publish(true)
-	before := lookups.Load()
+	before := fixture.lookups.Load()
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://"+host+"/trail", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -409,15 +341,15 @@ func TestEnvoyLocalAuthorization(t *testing.T) {
 	// three consecutive idle pings as abuse and tear down a healthy stream.
 	for range 7 {
 		time.Sleep(2 * time.Second)
-		if lookups.Load() != before {
+		if fixture.lookups.Load() != before {
 			t.Fatal("request path called the controller")
 		}
 		publish(true)
-		before = lookups.Load()
+		before = fixture.lookups.Load()
 	}
 	echo(ws)
 	status(204)
-	if lookups.Load() != before {
+	if fixture.lookups.Load() != before {
 		t.Fatal("request path called the controller")
 	}
 	t.Log("HTTP and WebSocket remained available through lease renewals and keepalive pings")
@@ -429,7 +361,7 @@ func TestEnvoyLocalAuthorization(t *testing.T) {
 	ws = open()
 	echo(ws)
 	route.Public = false
-	route.ProxyCA = ca.pem
+	route.ProxyCA = appCA.pem
 	publish(true)
 	reset(ws, time.Now().Add(time.Second))
 	t.Log("switch to protected access reset the public WebSocket")
@@ -441,16 +373,16 @@ func TestEnvoyLocalAuthorization(t *testing.T) {
 	// Stop verifier replies, including HTTP/2 PING acknowledgements,
 	// while leaving its TCP socket open. Envoy must reset the backend
 	// without receiving the verifier's policy expiry response.
-	gate.paused.Store(true)
+	fixture.gate.paused.Store(true)
 	reset(ws, end)
-	gate.paused.Store(false)
-	close(gate.resume)
+	fixture.gate.paused.Store(false)
+	close(fixture.gate.resume)
 
 	end = publish(true)
 	ws = open()
 	echo(ws)
-	controllerRPC.Close()
-	if calls.Load() != publications {
+	fixture.controllerRPC.Close()
+	if fixture.calls.Load() != fixture.publications {
 		t.Fatal("traffic caused a policy RPC")
 	}
 	status(204)
@@ -483,4 +415,113 @@ func (c *pausedConn) Write(p []byte) (int, error) {
 		<-c.gate.resume
 	}
 	return c.Conn.Write(p)
+}
+
+type replicaFixture struct {
+	controller                      *credentials
+	controllerRPC                   *httptest.Server
+	replica                         Workload
+	clientDir                       string
+	cert                            []byte
+	gate                            *pausedListener
+	port                            int
+	lookups, calls, checks, streams *atomic.Int32
+	observed                        *atomic.Int64
+	publications                    int32
+}
+
+func startReplica(t *testing.T, issuer string, issuerCA []byte) *replicaFixture {
+	t.Helper()
+	const ns = "hyp0"
+	scope := EnvoyScope{SystemNamespace: ns, Domain: "apps.example.invalid", LocalAuthorization: true}
+	scopes := map[string]EnvoyScope{controllerDNS(ns): scope}
+	local, err := newLocal(t.Context(), scopes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if issuer != "" {
+		local.engines[ns], err = appsedge.New(t.Context(), appsedge.Config{Installation: ns, Domain: scope.Domain, Issuer: issuer, IssuerCA: issuerCA})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	ca := generate(t, nil, "", 1)
+	controller := &credentials{dir: t.TempDir(), identity: controllerDNS(ns)}
+	verifier := &credentials{dir: t.TempDir(), identity: verifierDNS}
+	issue(t, &ca, controller, 2)
+	issue(t, &ca, verifier, 3)
+	clientDir := t.TempDir()
+	write(t, &credentials{dir: clientDir}, "ca.crt", ca.pem)
+	if err := os.Symlink("..data/hyp0.json", filepath.Join(clientDir, "hyp0.json")); err != nil {
+		t.Fatal(err)
+	}
+	cert, install := stageClient(t, clientDir, 4)
+	install()
+
+	// Use the real controller publication transport. Only the Kubernetes
+	// inventory lookup is substituted, with a fixed workload identity.
+	replica := Workload{"gateway", "uid", "container"}
+	var lookups atomic.Int32
+	resolve := func(_ context.Context, q Resolve) (Answer, error) {
+		lookups.Add(1)
+		if q.Request.Replica != replica || q.Request.Policy != nil {
+			return Answer{}, errDenied
+		}
+		return Answer{}, nil
+	}
+	var calls atomic.Int32
+	handler := serveRPC(verify(scopes, replica, resolve, local.publish))
+	controllerRPC := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		handler.ServeHTTP(w, r)
+	}))
+	controllerRPC.TLS = verifier.server(scopes)
+	controllerRPC.StartTLS()
+	t.Cleanup(controllerRPC.Close)
+
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var observed atomic.Int64
+	var checks, streams atomic.Int32
+	record := func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handle grpc.UnaryHandler) (any, error) {
+		checks.Add(1)
+		info, _ := peer.FromContext(ctx)
+		observed.Store(info.AuthInfo.(transport.TLSInfo).State.PeerCertificates[0].SerialNumber.Int64())
+		return handle(ctx, req)
+	}
+	grpcServer := local.newServer(verifier, grpc.UnaryInterceptor(record), grpc.StreamInterceptor(func(srv any, stream grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+		streams.Add(1)
+		return handler(srv, stream)
+	}))
+	auth.RegisterAuthorizationServer(grpcServer, local)
+	ep.RegisterExternalProcessorServer(grpcServer, local)
+	gate := &pausedListener{Listener: ln, resume: make(chan struct{})}
+	go func() { _ = grpcServer.Serve(gate) }()
+	t.Cleanup(grpcServer.Stop)
+	t.Cleanup(func() {
+		if gate.paused.Load() {
+			close(gate.resume)
+		}
+	})
+
+	return &replicaFixture{
+		controller: controller, controllerRPC: controllerRPC, replica: replica,
+		clientDir: clientDir, cert: cert, gate: gate, port: ln.Addr().(*net.TCPAddr).Port,
+		lookups: &lookups, calls: &calls, checks: &checks, streams: &streams, observed: &observed,
+	}
+}
+
+func (f *replicaFixture) publish(t *testing.T, snap appsedge.Snapshot) {
+	t.Helper()
+	f.publications++
+	req := Request{Installation: "hyp0", Controller: Workload{"controller", "uid", "container"}, Replica: f.replica, LocalAuthorization: true, Policy: &Publication{Snapshot: snap, ClientCert: f.cert}}
+	ev, err := exchange[Request, Evidence](t.Context(), f.controller, f.controllerRPC.Listener.Addr().String(), verifierDNS, req)
+	if err != nil || !ev.Published {
+		t.Fatalf("policy publication failed: %v", err)
+	}
+	if f.calls.Load() != f.publications {
+		t.Fatal("unexpected call to the policy endpoint")
+	}
 }

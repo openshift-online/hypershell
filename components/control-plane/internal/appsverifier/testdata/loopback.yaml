@@ -82,7 +82,7 @@ static_resources:
             trusted_ca: {filename: "{{.App}}/ca.crt"}
             match_typed_subject_alt_names:
             - san_type: DNS
-              matcher: {exact: "{{.Host}}"}
+              matcher: {exact: "{{if .Kind}}*.apps.example.invalid{{else}}{{.Host}}{{end}}"}
   - name: local
     connect_timeout: 1s
     typed_extension_protocol_options:
