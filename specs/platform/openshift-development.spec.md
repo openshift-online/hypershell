@@ -403,12 +403,6 @@ get-modify-replace of the live Deployment races status updates and fails with
 - THEN the scripts delete those leftover instance-managed namespaces
 - AND the scripts do not delete namespaces labeled `hyp4` or `hyp5`
 
-#### Scenario: DEV-OCP-02.09 -- Controller memory headroom
-
-- GIVEN an environment deployed from the OpenShift development overlay
-- THEN the controller memory request SHALL be `512Mi` and its limit SHALL be `1Gi`
-- AND the controller SHALL retain the base CPU request and limit
-
 #### Scenario: DEV-OCP-02.08 -- No target cluster is available
 
 - GIVEN the developer has no reachable OpenShift cluster in the current kubeconfig
@@ -416,6 +410,12 @@ get-modify-replace of the live Deployment races status updates and fails with
 - WHEN the developer runs `make openshift-up`
 - THEN the command stops with an error that asks for an OpenShift cluster target
 - AND the command does not deploy any resources
+
+#### Scenario: DEV-OCP-02.09 -- Controller memory headroom
+
+- GIVEN an environment deployed from the OpenShift development overlay
+- THEN the controller memory request SHALL be `512Mi` and its limit SHALL be `1Gi`
+- AND the controller SHALL retain the base CPU request and limit
 
 ### Requirement: DEV-OCP-03 -- Standalone Seed Command
 
