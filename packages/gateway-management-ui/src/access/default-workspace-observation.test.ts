@@ -67,9 +67,7 @@ describe("default-workspace observation", () => {
   it("forgets a row that a read no longer returns", () => {
     // The row left the page while pending and came back ready: the return is
     // a new baseline, so the change was not observed.
-    expect(
-      observeAll([row(pending)], [], [row(ready)]).outcomes,
-    ).toEqual([]);
+    expect(observeAll([row(pending)], [], [row(ready)]).outcomes).toEqual([]);
   });
 
   // Verifies: WEB-ACC-05.17
@@ -118,9 +116,9 @@ describe("default-workspace observation", () => {
     });
     expect(released.heldKey).toBeUndefined();
     expect(released.outcomes).toEqual([]);
-    expect(observeDefaultWorkspaceRead(released, [row(ready)]).outcomes).toEqual(
-      [],
-    );
+    expect(
+      observeDefaultWorkspaceRead(released, [row(ready)]).outcomes,
+    ).toEqual([]);
   });
 
   // Verifies: WEB-ACC-05.16, WEB-GLIS-18.12

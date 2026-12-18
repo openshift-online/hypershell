@@ -647,7 +647,9 @@ describe("ServiceAccountsPage", () => {
       expect(listedWorkspaces("scanner")).toEqual([]);
       expect(spinnerOf("scanner")).toBeNull();
       expect(spinnerOf("nightly")).toBeNull();
-      expect(within(rowOf("deploy-bot")).getByText("All workspaces")).toBeTruthy();
+      expect(
+        within(rowOf("deploy-bot")).getByText("All workspaces"),
+      ).toBeTruthy();
       expect(screen.queryByText(/to the default workspace/u)).toBeNull();
       expect(screen.queryByText(/HyperShell retries/u)).toBeNull();
       const toasts = screen.getByRole("list", { name: "Notifications" });
@@ -710,7 +712,9 @@ describe("ServiceAccountsPage", () => {
       expect(alert.textContent).toContain(
         "OpenShell is not reachable. HyperShell retries automatically.",
       );
-      expect(within(alert).queryByRole("button", { name: /Retry/u })).toBeNull();
+      expect(
+        within(alert).queryByRole("button", { name: /Retry/u }),
+      ).toBeNull();
       expect(listedWorkspaces("ci-pipeline")).toEqual([]);
 
       await refreshAccounts(user);
@@ -938,8 +942,12 @@ describe("ServiceAccountsPage", () => {
       await screen.findByText("ci-pipeline");
       expect(listedWorkspaces("ci-pipeline")).toEqual(["default"]);
       expect(spinnerOf("ci-pipeline")).not.toBeNull();
-      expect(within(rowOf("release-bot")).getByText("Unavailable")).toBeTruthy();
-      expect(within(rowOf("deploy-bot")).getByText("All workspaces")).toBeTruthy();
+      expect(
+        within(rowOf("release-bot")).getByText("Unavailable"),
+      ).toBeTruthy();
+      expect(
+        within(rowOf("deploy-bot")).getByText("All workspaces"),
+      ).toBeTruthy();
     });
   });
 

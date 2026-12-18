@@ -1230,7 +1230,9 @@ describe("AccessPage", () => {
       // A failed row lists only what the server reports; no `default` is added.
       expect(listedWorkspaces("Finn Failed")).toEqual(["billing"]);
       expect(spinnerOf("Finn Failed", "Finn Failed")).toBeNull();
-      expect(within(rowOf("Amy Admin")).getByText("All workspaces")).toBeTruthy();
+      expect(
+        within(rowOf("Amy Admin")).getByText("All workspaces"),
+      ).toBeTruthy();
       expect(screen.queryAllByRole("progressbar")).toHaveLength(1);
       // No status sentence and no toast for a first observation.
       expect(screen.queryByText(/to the default workspace/u)).toBeNull();
@@ -1274,7 +1276,11 @@ describe("AccessPage", () => {
 
       serve([
         creator,
-        { ...dana, defaultWorkspace: { status: "ready" }, workspaces: ["default"] },
+        {
+          ...dana,
+          defaultWorkspace: { status: "ready" },
+          workspaces: ["default"],
+        },
       ]);
       // The 3-second refresh follows the pending row.
       await waitFor(
@@ -1369,7 +1375,9 @@ describe("AccessPage", () => {
       expect(alert.textContent).toContain(
         "gateway OIDC client is not ready. HyperShell retries automatically.",
       );
-      expect(within(alert).queryByRole("button", { name: /Retry/u })).toBeNull();
+      expect(
+        within(alert).queryByRole("button", { name: /Retry/u }),
+      ).toBeNull();
       expect(failedToast("Fay Fallback")?.textContent).toContain(
         "The gateway did not accept the request. HyperShell retries automatically.",
       );
@@ -1421,7 +1429,9 @@ describe("AccessPage", () => {
       await waitFor(() => {
         expect(screen.queryByText("Ella Gone")).toBeNull();
       });
-      expect(within(rowOf("Dana Scully")).getByText("All workspaces")).toBeTruthy();
+      expect(
+        within(rowOf("Dana Scully")).getByText("All workspaces"),
+      ).toBeTruthy();
       expect(screen.queryByText(/to the default workspace/u)).toBeNull();
     });
 
@@ -1600,7 +1610,9 @@ describe("AccessPage", () => {
       const serve = serveAccess([creator, erin]);
       renderPage();
       await screen.findByText("Erin Admin");
-      expect(within(rowOf("Erin Admin")).getByText("All workspaces")).toBeTruthy();
+      expect(
+        within(rowOf("Erin Admin")).getByText("All workspaces"),
+      ).toBeTruthy();
 
       serve([
         creator,
