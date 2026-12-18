@@ -50,6 +50,58 @@ skills/
 
 ## Reconciliation State
 
+### Issue #1537 -- configurable access token lifespan of imported PlatformServiceAccount clients (implemented, PR #1541)
+
+Scoped reconciliation of the PLAT-PSA-29 setting
+`HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_ACCESS_TOKEN_LIFESPAN_SECONDS` and the
+client attribute `access.token.lifespan` in
+`platform/platform-service-accounts.spec.md` (PLAT-PSA-29.28 to PLAT-PSA-29.30),
+and of the PLAT-CITR-24 "no tolerance" rule in `platform/ci-trust-ext-api.spec.md`
+(PLAT-CITR-24.08). The fixed value `180` let a token whose `iat` and `exp`
+crossed a second boundary live 181 seconds, which the broker refused with
+`token_lifetime_exceeded`.
+
+| ID | Status | Evidence |
+|----|--------|----------|
+| PLAT-PSA-29 (Settings: access token lifespan) | Present | `components/control-plane/internal/config/config.go` `parseAccessTokenLifespan`: unset or empty is `175`, otherwise digits only, from `1` to `180`; any other value fails `Load` with an error that names the setting; `cmd/hypershell-controller/main.go` passes it to `psaidentity.Identity` and logs it |
+| PLAT-PSA-29 (Service-account client: `access.token.lifespan`) | Present | `psaidentity/steps.go` puts `Identity.AccessTokenLifespanSeconds` in the `ImportedClientSpec` of the provision and the pass; `serviceaccountkeycloak/imported_client.go` writes it (zero is `DefaultImportedAccessTokenLifespanSeconds` 175), compares it in `importedClientConverged`, and refuses a value outside 1 to 180 before any Keycloak request |
+| PLAT-PSA-29.28 to 29.30 (unit) | Present | `config/psa_identity_test.go` `TestLoadPlatformServiceAccountAccessTokenLifespan` (default unset and empty, limits `1` and `180`, each invalid value of 29.30 names the setting); `serviceaccountkeycloak/imported_lifespan_test.go` (configured value on a new client, a pass that converges `180` to `170` and then makes no write, out-of-range spec makes no request); `psaidentity/lifespan_test.go` (the value reaches the pass and the provision); `imported_client_test.go` expects the default `175` |
+| PLAT-CITR-24.08 | Present | `api-server/plugins/ciBroker/singleuse_test.go` `TestLifetimeCapHasNoTolerance`: on the `CITrust` and the account paths `exp - iat` 181 is refused with `502`, `token_lifetime_exceeded`, and a released row; 176 and 180 are returned. The broker check is unchanged |
+
+### HYPERSHELL-537 -- a converged gateway whose workload is absent re-provisions (implemented, PR #1492)
+
+Scoped reconciliation of the OSG-HLTH-03 amendment in
+`platform/openshell-gateway-health.spec.md` (OSG-HLTH-03.09, with OSG-HLTH-03.02
+and OSG-HLTH-03.05 narrowed to a gateway whose workload exists). Convergence
+lives in the API server's database, so a converged gateway whose cluster
+namespace or workload is gone took the lightweight path forever.
+
+| ID | Status | Evidence |
+|----|--------|----------|
+| OSG-HLTH-03 (absent workload reopens the gate) | Present | `components/control-plane/internal/reconciler/reconciler.go`: `Handle` clears `converged` when `gatewayWorkloadMissing` reports true; the helper returns true only when the `openshell-gateway` Deployment (`gateway.GatewayDeploymentName`) and StatefulSet (`helm.ReleaseName`) Gets both return NotFound |
+| OSG-HLTH-03 (read error is unknown, STD-RCON-08) | Present | `gatewayWorkloadMissing` returns false with no client or on any other error, and logs `Gateway workload presence unknown; not forcing re-provisioning` with the kind and error |
+| OSG-HLTH-03.09 | Present | `reconciler/reconciler_test.go`: `TestConvergedGatewayWithoutWorkloadIsReprovisioned` (Handle-level: a converged Running gateway with current defaults and an empty clientset reaches the apply path; fails without the gate wiring), `TestGatewayWorkloadMissing` (present Deployment, present StatefulSet, workload gone, namespace gone, no client), `TestGatewayWorkloadMissingReadErrorIsUnknown` (Forbidden on either Get returns false) |
+| OSG-HLTH-03.02, 03.05 | Present | the existing gated-path tests (`TestGatewayReconciler_Handle_GatedPhases_*`, `TestWatchGateways_KeycloakRetryPreservesGatedPayload`, `TestConvergedGatewayWithCurrentDefaultsHashIsNotUpgraded`) run with the workload present or no client and still take the lightweight path |
+
+No API, SDK, CLI or web-console change. The behavior was validated live by the
+HYPERSHELL-537 disaster-recovery drill.
+
+### HYPERSHELL-537 -- gateway bootstrap admin credential rebuilt from the surviving Keycloak client (implemented, PR #1493)
+
+Scoped reconciliation of the GTW-BOOT-01 credential-recovery rule and the
+GTW-BOOT-07 `BootstrapAdminRecovered` Event and test item in
+`platform/default-workspace-membership-bootstrap.spec.md` (GTW-BOOT-01.05 to
+GTW-BOOT-01.08). A disaster-recovery drill lost a gateway namespace while its
+Keycloak bootstrap client survived; the control plane then failed every pass.
+
+| ID | Status | Evidence |
+|----|--------|----------|
+| GTW-BOOT-01 (credential recovery) | Present | `components/control-plane/internal/defaultworkspace/manager.go`: under the per-gateway lock, `ensureAdmin` treats a missing Secret, an incomplete one (`errBootstrapAdminCredentialMissing` from `readAdmin`), or one naming another client as unusable; when `GetManagedClient` confirms this gateway's managed `hs-bootstrap-<id>` client, `rebuildAdminFromLiveClient` reads `ClientSecret` and `ServiceAccountSubject` (`serviceaccountkeycloak/client.go`) and only then writes the Secret with `replaceAdmin` (update in place, create when missing); no rotation, role change or provision. With no client it deletes the unusable Secret and provisions. The lock-free `existingAdmin` returns not-ok for an incomplete Secret so the call reaches the repair |
+| GTW-BOOT-01.05 to 01.07 | Present | `defaultworkspace/manager_test.go` `TestManagerAddMemberRebuildsAdminWhenSecretMissingButClientSurvives`, `...WhenSecretDoesNotMatchLiveClient`, `...WhenSecretIsIncomplete` (Secret holds the live client's values, one read of each, no provision, one `BootstrapAdminRecovered` Event); `TestManagerEnsureAdminReprovisionsWhenSecretIsIncompleteAndNoClientExists` |
+| GTW-BOOT-01.08 | Present | `TestManagerEnsureAdminKeepsSecretWhenKeycloakReadFails` (client-secret and subject read failures leave the Secret unchanged, no Event, no credential in the error) |
+| GTW-BOOT-07 (`BootstrapAdminRecovered`) | Present | `rebuildAdminFromLiveClient` records the Event in the gateway namespace; the message carries no credential |
+| Not specified (stale credential, matching client) | Follow-up | A Secret whose client ID and UUID match but whose client secret predates a Keycloak regeneration passes the match check and fails at token time; not covered by this change (review finding 5, follow-up) |
+
 ### Issue #1455 -- account ServiceAccounts accept only the verified OpenShift registry pull secret (implemented, PR #1457)
 
 Scoped reconciliation of the PLAT-PSA-29 "Account ServiceAccount match",

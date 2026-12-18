@@ -516,8 +516,9 @@ func TestMultiPageSnapshotKeepsPolicyChangedMidUpload(t *testing.T) {
 	Expect(list.Items[0].GetApplied()).To(BeFalse())
 	last := report(y)
 	last.PageCount, last.PageIndex, last.SnapshotId = 2, 1, "snapshot-1"
-	_, err = cp.SyncServices(t.Context(), last)
-	Expect(err).NotTo(HaveOccurred())
+	reply, err = cp.SyncServices(t.Context(), last)
+	Expect(grpcstatus.Code(err)).To(Equal(codes.Aborted))
+	Expect(reply.GetLeaseRevision()).To(BeEmpty())
 	list, _, err = api.GetGatewayServices(ctx, id).Search("name = 'web'").Execute()
 	Expect(err).NotTo(HaveOccurred())
 	Expect(list.Items).To(HaveLen(1))
@@ -560,4 +561,57 @@ func TestServiceExposureClusterScope(t *testing.T) {
 		Expect(err).To(HaveOccurred())
 		Expect(resp.StatusCode).To(Equal(409))
 	}
+}
+
+// Verifies: OSG-SVCX-32.01, OSG-SVCX-32.02
+func TestBatchServiceLeases(t *testing.T) {
+	h, client := test.RegisterIntegration(t)
+	ctx := h.NewAuthenticatedContext(h.NewRandAccount())
+	cp, cluster := newControlPlaneGatewayClient(t, h)
+	t.Setenv("HYPERSHELL_SERVICE_EXPOSURE_CLUSTER_IDS", cluster)
+	db := h.Env().Database.SessionFactory.New(t.Context())
+	batch := &pb.SyncServiceLeasesRequest{ClusterId: cluster}
+	var ids []string
+	for i := range 2 {
+		created, err := cp.CreateGateway(t.Context(), &pb.CreateGatewayRequest{Name: fmt.Sprintf("leases-%d", i), ClusterId: cluster})
+		Expect(err).NotTo(HaveOccurred())
+		ids = append(ids, created.Gateway.Metadata.Id)
+		report := &pb.SyncServicesRequest{Namespace: created.Gateway.Namespace, Domain: "apps.example.test", Connected: true, ExposureState: "enabled", ObservedExposureGeneration: 1}
+		if i == 0 {
+			report.Services = []*pb.SandboxService{{Host: "abcdefghijklmnop.apps.example.test", Workspace: "default", Sandbox: "demo", Name: "web", Version: "one", ExpiresUnix: time.Now().Add(time.Minute).Unix()}}
+		}
+		full, err := cp.SyncServices(t.Context(), report)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(full.LeaseRevision).NotTo(BeEmpty())
+		batch.Leases = append(batch.Leases, &pb.ServiceLease{Namespace: report.Namespace, Revision: full.LeaseRevision})
+	}
+	// The fast path keeps both service rows unchanged, even across a database
+	// freshness write. The two gateways share one lease record.
+	var before, after []string
+	versions := func(dst *[]string) {
+		Expect(db.Raw("SELECT xmin::text FROM gateway_services WHERE gateway_id IN ? ORDER BY gateway_id", ids).Scan(dst).Error).NotTo(HaveOccurred())
+	}
+	versions(&before)
+	Expect(before).To(HaveLen(2))
+	time.Sleep(4100 * time.Millisecond)
+	renew := func() []string {
+		response, err := cp.SyncServiceLeases(t.Context(), batch)
+		Expect(err).NotTo(HaveOccurred())
+		return response.Renewed
+	}
+	Expect(renew()).To(ConsistOf(batch.Leases[0].Namespace, batch.Leases[1].Namespace))
+	versions(&after)
+	Expect(after).To(Equal(before))
+	var pulses int
+	Expect(db.Raw("SELECT count(*) FROM gateway_service_leases WHERE cluster_id=? AND pulses->>? IS NOT NULL AND pulses->>? IS NOT NULL", cluster, ids[0], ids[1]).Scan(&pulses).Error).NotTo(HaveOccurred())
+	Expect(pulses).To(Equal(1))
+	_, resp, err := client.DefaultAPI.UpdateSandboxService(ctx, ids[0], "abcdefghijklmnop").SandboxServicePatch(openapi.SandboxServicePatch{Access: "public", Version: "one", Confirm: openapi.PtrBool(true)}).Execute()
+	Expect(err).NotTo(HaveOccurred())
+	Expect(resp.StatusCode).To(Equal(202))
+	Expect(renew()).To(ConsistOf(batch.Leases[1].Namespace))
+	batch.Leases[1].Revision = "stale"
+	Expect(renew()).To(BeEmpty())
+	batch.Leases[1].Namespace = batch.Leases[0].Namespace
+	_, err = cp.SyncServiceLeases(t.Context(), batch)
+	Expect(grpcstatus.Code(err)).To(Equal(codes.InvalidArgument))
 }

@@ -131,6 +131,9 @@ func reportUnmet(ctx context.Context, conn grpc.ClientConnInterface, in *ingress
 			if !ok {
 				return
 			}
+			if gw.GetServiceExposureState() == state && gw.GetServiceExposureReason() == reason && gw.GetObservedServiceExposureGeneration() == gw.GetServiceExposureGeneration() {
+				return
+			}
 			req := &pb.SyncServicesRequest{Namespace: gw.GetNamespace(), ObservedExposureGeneration: gw.GetServiceExposureGeneration(), ExposureState: state, ExposureReason: reason}
 			call, cancel := context.WithTimeout(ctx, 4*time.Second)
 			_, err := client.SyncServices(call, req)
@@ -510,6 +513,8 @@ func (c *controller) reconcileRoutes(ctx context.Context, in *ingress, g Gateway
 		if c.clusterGeneration != generation {
 			return
 		}
+		// Whether an enabled report is ready also depends on served hosts.
+		c.inventoryChangedLocked(g.Name)
 		if ok {
 			c.exposure[g.Name] = [2]string{state, reason}
 		} else {

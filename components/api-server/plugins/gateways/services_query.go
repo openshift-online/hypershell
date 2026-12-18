@@ -56,7 +56,7 @@ func jsonArray(column string) string {
 var liveServiceRows = `FROM gateways g
  JOIN gateway_services s ON s.gateway_id = g.id
  CROSS JOIN LATERAL jsonb_array_elements(` + jsonArray("s.items") + `) AS live(item)
- WHERE g.deleted_at IS NULL AND g.workspace_mode = 'managed' AND s.connected AND s.seen >= ?
+ WHERE g.deleted_at IS NULL AND g.workspace_mode = 'managed' AND s.connected AND ` + inventorySeen + ` >= ?
  AND g.service_exposure_state IN ('enabled', 'legacy_routing')
  AND NOT (g.service_discovery_enabled IS NOT NULL AND g.observed_service_exposure_generation < g.service_exposure_generation)
  AND (live.item->>'expires_unix')::bigint > ?`

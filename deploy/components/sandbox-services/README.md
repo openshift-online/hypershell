@@ -445,6 +445,26 @@ Only a `gateway:owner` or `gateway:admin` binding on the target gateway grants
 management access. The CLI equivalent of the Services tab switch is
 `hsctl update gateway ID --service-discovery-enabled=false`.
 
+### Monitor inventory traffic
+
+Count gRPC completion records by method and managed cluster. Count each call
+once. Audit records describe the same requests. Compare a ten-minute window
+before and after promotion with the same enabled gateways and service count.
+An idle fleet should show jittered `SyncServiceLeases` calls per controller,
+plus staggered drift reports. Repeated `SyncServices` calls every two seconds
+per idle gateway indicate an old peer, a missing revision or a sync failure.
+Active services also report new expiration times before stored deadlines.
+Check restart state, discovery connectivity, incomplete pages and error rates
+before investigating drift. Do not increase the authorization lifetime.
+
+The API migration adds snapshot revision columns and one shared freshness
+row per cluster. The database trigger invalidates an old revision even when
+an older API replica changes the policy during a rollout. Deploy through
+the regular bundle. Check that both endpoints and existing streams stop
+by their deadlines when authorization fails. For rollback, restore the
+previous compatible controller and API before reverting the additive
+migration. Older peers continue to use full reports.
+
 ## Availability and sizing
 
 One active controller serves authorization for each instance. Restarting the
