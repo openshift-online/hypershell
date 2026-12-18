@@ -677,6 +677,11 @@ func (s *E2ESuite) assertCanaryAllowsDefaults(t *testing.T, gw *sdktypes.Gateway
 	s.Require().Falsef(isInterceptorFailedClosed(out), "E2E-CORE-49.02: the policy interceptor failed closed for %s:\n%s", allowName, out)
 	s.Require().Truef(s.waitSandboxListed(t, local, allowName, 60*time.Second),
 		"E2E-CORE-49.02: %s with no resources was not created (err %v):\n%s", allowName, err, out)
+	if err != nil {
+		// The CLI may fail after admission while waiting for a pod. Preserve
+		// that signal without replaying create or printing its output.
+		s.Logf("canary %s was listed after a failed create command (pending=%t), checking exec readiness", allowName, strings.Contains(out, "Pending"))
+	}
 	sandboxTimeout := durationSecondsEnv("E2E_SANDBOX_TIMEOUT", 120*time.Second)
 	s.Require().NoErrorf(pollNoCtx(sandboxTimeout, 5*time.Second, func() bool {
 		_, execErr := s.cli(t, local, "sandbox", "exec", "-n", allowName, "--", "id", "-u")

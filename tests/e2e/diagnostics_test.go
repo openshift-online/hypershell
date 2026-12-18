@@ -19,6 +19,45 @@ import (
 	"github.com/openshift-online/hypershell/tests/e2e/harness"
 )
 
+type diagnosticDriver struct {
+	driver.E2EInfraDriver
+	instance string
+}
+
+func (d diagnosticDriver) PlatformNamespace() string { return d.instance }
+
+// Verifies: E2E-CORE-47
+func TestManagedNamespaceDiagnosticsIsolateInstallations(t *testing.T) {
+	const instance = "hypershell-ci-pr-100"
+	namespace := func(name, owner, managedBy, managed string) *corev1.Namespace {
+		return &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{
+			"hypershell.redhat.io/instance": owner,
+			"app.kubernetes.io/managed-by":  managedBy,
+			"hypershell.redhat.io/managed":  managed,
+		}}}
+	}
+	const manager = "hypershell-control-plane"
+	kube := fake.NewSimpleClientset(
+		namespace("correct", instance, manager, "true"),
+		namespace("other-pr", "hypershell-ci-pr-101", manager, "true"),
+		namespace("unowned", "", manager, "true"),
+		namespace("different-manager", instance, "someone-else", "true"),
+		namespace("not-managed", instance, manager, "false"),
+	)
+	s := &E2ESuite{clients: &harness.Clients{Kube: kube}, driver: diagnosticDriver{instance: instance}}
+	d := &failureDiagnostics{suite: s}
+	if got := d.managedNamespaces(t.Context(), io.Discard); len(got) != 1 || got[0] != "correct" {
+		t.Fatalf("managed namespaces = %q", got)
+	}
+	kube.ClearActions()
+	for _, instance := range []string{"", "invalid,selector"} {
+		s.driver = diagnosticDriver{instance: instance}
+		if got := d.managedNamespaces(t.Context(), io.Discard); len(got) != 0 || len(kube.Actions()) != 0 {
+			t.Fatalf("invalid instance %q triggered a namespace scan", instance)
+		}
+	}
+}
+
 func TestGitHubActionsDiagnosticGroup(t *testing.T) {
 	t.Setenv("GITHUB_ACTIONS", "true")
 	var out bytes.Buffer

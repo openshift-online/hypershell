@@ -163,9 +163,17 @@ func (d *sqlGatewayDao) Replace(ctx context.Context, gateway *Gateway) (*Gateway
 		// concurrent write from a stale read cannot revert it.
 		omit = append(omit, "ServiceDiscoveryEnabled")
 	}
-	if err := g2.Omit(omit...).Save(gateway).Error; err != nil {
-		db.MarkForRollback(ctx, err)
-		return nil, err
+	// A delete can commit after the service read the row. Save falls back
+	// to an upsert on zero matches, which clears deleted_at on a tombstone.
+	// Use only a scoped update, including zero values for cleared fields.
+	omit = append(omit, "ID", "CreatedAt", "DeletedAt")
+	write := g2.Model(&Gateway{}).Where("id = ?", gateway.ID).Select("*").Omit(omit...).Updates(gateway)
+	if write.Error != nil {
+		db.MarkForRollback(ctx, write.Error)
+		return nil, write.Error
+	}
+	if write.RowsAffected == 0 {
+		return nil, gorm.ErrRecordNotFound
 	}
 	if ctx.Value(initialServicePlacementKey{}) == true {
 		result := g2.Exec(`UPDATE gateways SET service_discovery_enabled = true,
