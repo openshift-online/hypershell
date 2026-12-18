@@ -29,6 +29,12 @@ const (
 	EventType_EVENT_TYPE_CREATED     EventType = 1
 	EventType_EVENT_TYPE_UPDATED     EventType = 2
 	EventType_EVENT_TYPE_DELETED     EventType = 3
+	// A liveness frame on a watch stream. It carries no resource_id and no
+	// resource, and describes no change. The API server sends it only to a
+	// client that opened the stream with the request metadata entry
+	// x-hypershell-watch-heartbeat: 1 (watch-stream-heartbeats.spec.md,
+	// CTRL-WHB-01, CTRL-WHB-02).
+	EventType_EVENT_TYPE_HEARTBEAT EventType = 4
 )
 
 // Enum value maps for EventType.
@@ -38,12 +44,14 @@ var (
 		1: "EVENT_TYPE_CREATED",
 		2: "EVENT_TYPE_UPDATED",
 		3: "EVENT_TYPE_DELETED",
+		4: "EVENT_TYPE_HEARTBEAT",
 	}
 	EventType_value = map[string]int32{
 		"EVENT_TYPE_UNSPECIFIED": 0,
 		"EVENT_TYPE_CREATED":     1,
 		"EVENT_TYPE_UPDATED":     2,
 		"EVENT_TYPE_DELETED":     3,
+		"EVENT_TYPE_HEARTBEAT":   4,
 	}
 )
 
@@ -394,12 +402,13 @@ const file_hypershell_v1_common_proto_rawDesc = "" +
 	"\x04href\x18\x03 \x01(\tR\x04href\x12\x12\n" +
 	"\x04code\x18\x04 \x01(\x05R\x04code\x12\x16\n" +
 	"\x06reason\x18\x05 \x01(\tR\x06reason\x12!\n" +
-	"\foperation_id\x18\x06 \x01(\tR\voperationId*o\n" +
+	"\foperation_id\x18\x06 \x01(\tR\voperationId*\x89\x01\n" +
 	"\tEventType\x12\x1a\n" +
 	"\x16EVENT_TYPE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12EVENT_TYPE_CREATED\x10\x01\x12\x16\n" +
 	"\x12EVENT_TYPE_UPDATED\x10\x02\x12\x16\n" +
-	"\x12EVENT_TYPE_DELETED\x10\x03BgZegithub.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1;hypershell_v1b\x06proto3"
+	"\x12EVENT_TYPE_DELETED\x10\x03\x12\x18\n" +
+	"\x14EVENT_TYPE_HEARTBEAT\x10\x04BgZegithub.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1;hypershell_v1b\x06proto3"
 
 var (
 	file_hypershell_v1_common_proto_rawDescOnce sync.Once

@@ -22,6 +22,7 @@ import (
 	"github.com/openshift-online/hypershell/components/api-server/pkg/cedar"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/gateway"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/policybundle"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/watchframe"
 )
 
 // Rollout conditions written back into PlatformGatewayPolicy status
@@ -167,12 +168,18 @@ func (r *PolicyBundleReconciler) Run(ctx context.Context) error {
 func (r *PolicyBundleReconciler) watchPolicies(ctx context.Context) {
 	backoff := time.Second
 	for ctx.Err() == nil {
-		stream, err := r.policies.WatchPlatformGatewayPolicies(ctx, &pb.WatchPlatformGatewayPoliciesRequest{})
+		stream, err := r.policies.WatchPlatformGatewayPolicies(watchframe.OptIn(ctx), &pb.WatchPlatformGatewayPoliciesRequest{})
 		if err == nil {
 			backoff = time.Second
 			for {
-				if _, err = stream.Recv(); err != nil {
+				var event *pb.WatchPlatformGatewayPoliciesResponse
+				if event, err = stream.Recv(); err != nil {
 					break
+				}
+				// A heartbeat or an unknown frame does not trigger a bundle
+				// reconcile (CTRL-WHB-07, CTRL-WHB-08).
+				if !watchframe.Admit(ctx, nil, "PlatformGatewayPolicy", event.GetType(), event.GetResourceId()) {
+					continue
 				}
 				r.Nudge()
 			}
