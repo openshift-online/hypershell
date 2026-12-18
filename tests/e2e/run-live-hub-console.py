@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the browser journey on a confirmed hyp0, hyp1, or hyp2 hub.
 
-Set E2E_RECORD_VIDEO=1 to keep a titled video for every test.
+Titled video recording is on by default; set E2E_RECORD_VIDEO=0 to disable it.
 Set E2E_OIDC_USERNAME and/or E2E_DEV_USERNAME to reuse existing local users;
 E2E_OIDC_PASSWORD and E2E_DEV_PASSWORD can supply their passwords.
 """
@@ -11,6 +11,7 @@ import getpass
 import json
 import os
 from pathlib import Path
+import secrets
 import shutil
 import subprocess
 import sys
@@ -91,8 +92,12 @@ def preflight_tools(record_video):
         raise RuntimeError("E2E_MODE must be short or long")
 
 
+def video_recording_enabled():
+    return os.environ.get("E2E_RECORD_VIDEO", "1") == "1"
+
+
 def main():
-    record_video = os.environ.get("E2E_RECORD_VIDEO") == "1"
+    record_video = video_recording_enabled()
     preflight_tools(record_video)
     context = kubectl("config", "current-context")
     kubectl("get", "--raw=/version")
@@ -173,20 +178,21 @@ def prepare_identity(kc, token, users_url, *, name_variable, password_variable,
         if not name:
             raise RuntimeError(f"{name_variable} must not be empty")
     else:
-        name = input(f"{label} username [{default_name}]: ").strip() or default_name
+        name = f"{default_name}-{secrets.token_hex(8)}"
+        print(f"{name_variable} is not set; generating temporary {label.lower()} user: {name}", flush=True)
     users = request(f"{users_url}?{urlencode({'username': name, 'exact': 'true'})}", token=token)
     if len(users) > 1:
         raise RuntimeError(f"Multiple users matched {name}; refusing to continue")
-    if supplied_name is not None and not users:
-        raise RuntimeError(f"{name_variable} names a user that does not exist: {name}")
-    if users and not users[0].get("enabled"):
-        raise RuntimeError(f"Existing {label.lower()} user {name} is disabled")
-    password = os.environ.get(password_variable)
-    if password is None:
-        password = getpass.getpass(f"{label} password (existing password or new password): ")
-    if not password:
-        raise RuntimeError(f"{label} password must not be empty")
-    if users:
+    if supplied_name is not None:
+        if not users:
+            raise RuntimeError(f"{name_variable} names a user that does not exist: {name}")
+        if not users[0].get("enabled"):
+            raise RuntimeError(f"Existing {label.lower()} user {name} is disabled")
+        password = os.environ.get(password_variable)
+        if password is None:
+            password = getpass.getpass(f"{label} password for {name}: ")
+        if not password:
+            raise RuntimeError(f"{label} password must not be empty")
         effective = request(f"{users_url}/{users[0]['id']}/role-mappings/realm/composite", token=token)
         missing = set(required_roles) - {role["name"] for role in effective}
         if missing:
@@ -194,8 +200,9 @@ def prepare_identity(kc, token, users_url, *, name_variable, password_variable,
         print(f"Using existing {label.lower()} {name}; its password and roles will not be changed.")
         roles = []
     else:
-        if password_variable not in os.environ and password != getpass.getpass(f"Confirm new {label.lower()} password: "):
-            raise RuntimeError(f"{label} passwords do not match")
+        if users:
+            raise RuntimeError(f"Generated user {name} already exists; retry the run")
+        password = secrets.token_urlsafe(32)
         roles = [request(f"{kc}/admin/realms/hypershell/roles/{role}", token=token)
                  for role in required_roles]
     return {"name": name, "password": password, "user": users[0] if users else None, "roles": roles}
@@ -237,6 +244,7 @@ def run_suite(kc, token, hub, console_host, record_video, created_users):
     member_name, member_password = member["name"], member["password"]
     del token
     env = os.environ.copy()
+    env["E2E_RECORD_VIDEO"] = "1" if record_video else "0"
     env.update({"E2E_CONSOLE_URL": f"https://{console_host}", "E2E_INFRA_DRIVER": "openshift",
                 "E2E_LOCAL_KEYCLOAK_ORIGIN": kc,
                 "E2E_SEED_CLUSTER_NAME": f"{hub}-hub", "E2E_OIDC_USERNAME": username,
