@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+
+gatewayConfig:
+  openshell.drivers.kubernetes:
+    supervisor_topology: gateway
+  openshell.supervisor.app_listener:
+    enabled: true
+    port: 9443
+    base_url: https://services.example.com
+  openshell.drivers.kubernetes.sandbox_runtime.app_listener:
+    tls_secret_name: openshell-app-tls
+proxy:
+  enabled: true
+  discovery:
+    clientTlsSecretName: openshell-proxy-client-tls
+  gateway:
+    enabled: true
+    create: true

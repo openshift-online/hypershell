@@ -352,6 +352,19 @@ Name of the Secret holding gateway-minted sandbox JWT signing material.
 {{- end }}
 
 {{/*
+appProtocol for the gateway gRPC Service ports. A missing service.appProtocol,
+as in values reused from an older release, keeps the previous grpc hint; an
+explicit empty string omits the field.
+*/}}
+{{- define "openshell.serviceAppProtocol" -}}
+{{- if hasKey .Values.service "appProtocol" -}}
+{{- .Values.service.appProtocol -}}
+{{- else -}}
+grpc
+{{- end -}}
+{{- end }}
+
+{{/*
 gRPC endpoint sandbox pods use to call back into the gateway. An explicit
 .Values.server.grpcEndpoint is used verbatim. Otherwise it is derived from
 the in-cluster Service DNS, release namespace, service port, and disableTls
@@ -359,12 +372,21 @@ flag — so the default value works for any release name or namespace without
 override.
 */}}
 {{/*
-Whether the gateway supervisor topology is enabled. Read from the
-raw gateway configuration so openshell.effectiveKubernetesConfig can use it.
+Whether a shared supervisor topology (gateway or node) is enabled. Read from
+the raw gateway configuration so openshell.effectiveKubernetesConfig can use it.
 */}}
 {{- define "openshell.supervisorEnabled" -}}
 {{- $kubernetes := get (.Values.gatewayConfig | default dict) "openshell.drivers.kubernetes" | default dict -}}
-{{- if eq (get $kubernetes "supervisor_topology" | default "") "gateway" -}}true{{- end -}}
+{{- if has (get $kubernetes "supervisor_topology" | default "") (list "gateway" "node") -}}true{{- end -}}
+{{- end }}
+
+{{/*
+Whether the shared supervisor runs one Pod per node (a DaemonSet) instead of a
+replicated Deployment.
+*/}}
+{{- define "openshell.supervisorNodeTopology" -}}
+{{- $kubernetes := get (.Values.gatewayConfig | default dict) "openshell.drivers.kubernetes" | default dict -}}
+{{- if eq (get $kubernetes "supervisor_topology" | default "") "node" -}}true{{- end -}}
 {{- end }}
 
 {{/*
@@ -514,9 +536,14 @@ key, default, and optionally max.
 {{- end -}}
 {{- end }}
 
-{{/* Most sandboxes one supervisor runs (supervisor.pool.maxInstancesPerMember). */}}
+{{/*
+Most sandboxes one supervisor runs (supervisor.pool.maxInstancesPerMember).
+A node supervisor takes the sandboxes the kubelet admits on its node, so the
+node topology defaults to more than the kubelet's default maxPods.
+*/}}
 {{- define "openshell.supervisorMaxInstancesPerMember" -}}
-{{- include "openshell.supervisorPoolLimit" (dict "root" . "key" "maxInstancesPerMember" "max" 1024 "default" 128) -}}
+{{- $default := ternary 300 128 (eq (include "openshell.supervisorNodeTopology" .) "true") -}}
+{{- include "openshell.supervisorPoolLimit" (dict "root" . "key" "maxInstancesPerMember" "max" 1024 "default" $default) -}}
 {{- end }}
 
 {{/* Most supervisors one gateway replica serves (supervisor.pool.maxMembersPerGateway). */}}
@@ -563,7 +590,9 @@ TOML form.
 {{- fail "supervisor_pool is rendered by the chart; set supervisor.replicas, supervisor.pool, and supervisor.recoveryTimeoutSeconds" -}}
 {{- end -}}
 {{- if include "openshell.supervisorEnabled" . -}}
+{{- if not (include "openshell.supervisorNodeTopology" .) -}}
 {{- include "openshell.validateSupervisorMembers" . -}}
+{{- end -}}
 {{- $table := dict "max_instances_per_member" (int64 (include "openshell.supervisorMaxInstancesPerMember" .)) "max_members_per_gateway" (int64 (include "openshell.supervisorMaxMembersPerGateway" .)) -}}
 {{- $recoveryTimeout := include "openshell.supervisorRecoveryTimeoutSeconds" . -}}
 {{- if $recoveryTimeout -}}
@@ -851,7 +880,7 @@ like user-supplied schema-v2 fields during compatibility resolution. */}}
 {{- $_ := set $kubernetes "sandbox_runtime" $runtimeConfig -}}
 {{/* The chart owns the shared supervisor and the Secret that delivers its token. */}}
 {{- if include "openshell.supervisorEnabled" . -}}
-{{- $_ := set $kubernetes "shared_supervisor" (dict "service_name" (include "openshell.supervisorName" .) "service_namespace" .Release.Namespace "runtime_port" 5500 "token_secret_name" (printf "%s-token" (include "openshell.supervisorName" .))) -}}
+{{- $_ := set $kubernetes "shared_supervisor" (dict "service_name" (include "openshell.supervisorName" .) "service_namespace" .Release.Namespace "runtime_port" 5500 "token_secret_name" (printf "%s-token" (include "openshell.supervisorName" .)) "service_account_name" (include "openshell.supervisorName" .) "require_identity_token" (.Values.supervisor.requireIdentityToken | default false)) -}}
 {{- end -}}
 {{- toYaml $kubernetes -}}
 {{- end }}
@@ -864,8 +893,8 @@ Validate chart values that Helm would otherwise accept silently.
 {{- $kubernetes := include "openshell.effectiveKubernetesConfig" . | fromYaml -}}
 {{- if hasKey $kubernetes "supervisor_topology" -}}
 {{- $topology := get $kubernetes "supervisor_topology" -}}
-{{- if not (has $topology (list "gateway" "workspace")) -}}
-{{- fail "supervisor_topology must be gateway or workspace; omit it to disable the shared supervisor" -}}
+{{- if not (has $topology (list "gateway" "node" "workspace")) -}}
+{{- fail "supervisor_topology must be gateway, node, or workspace; omit it to disable the shared supervisor" -}}
 {{- end -}}
 {{- if eq $topology "workspace" -}}
 {{- fail "supervisor_topology=workspace is not implemented" -}}
@@ -875,22 +904,22 @@ Validate chart values that Helm would otherwise accept silently.
 {{- fail "supervisor_topology requires the kubernetes compute driver" -}}
 {{- end -}}
 {{- if or (get $kubernetes "https_proxy") (get $kubernetes "proxy_ca_bundle") (get $kubernetes "proxy_auth_secret_name") -}}
-{{- fail "supervisor_topology=gateway does not support upstream proxy settings" -}}
+{{- fail (printf "supervisor_topology=%s does not support upstream proxy settings" $topology) -}}
 {{- end -}}
 {{- if .Values.server.disableTls -}}
-{{- fail "supervisor_topology=gateway requires gateway TLS; the supervisor token travels only over TLS" -}}
+{{- fail (printf "supervisor_topology=%s requires gateway TLS; the supervisor token travels only over TLS" $topology) -}}
 {{- end -}}
 {{- if and (eq (get $kubernetes "workspace_mode" | default "shared") "operator") (not (regexMatch "^[A-Za-z0-9][-A-Za-z0-9_./]*==?[-A-Za-z0-9_.]*$" (get $kubernetes "operator_namespace_label" | default ""))) -}}
-{{- fail "supervisor_topology=gateway in operator workspace mode requires operator_namespace_label of the form key=value" -}}
+{{- fail (printf "supervisor_topology=%s in operator workspace mode requires operator_namespace_label of the form key=value" $topology) -}}
 {{- end -}}
 {{- end -}}
 {{- $broker := get (.Values.gatewayConfig | default dict) "openshell.gateway.spiffe_broker" | default dict -}}
-{{- if and (eq (get $kubernetes "supervisor_topology" | default "") "gateway") (get $kubernetes "provider_spiffe_workload_api_socket_path") (empty $broker) -}}
+{{- if and (include "openshell.supervisorEnabled" .) (get $kubernetes "provider_spiffe_workload_api_socket_path") (empty $broker) -}}
 {{- fail "shared supervisor SPIFFE grants require spiffe_broker; remove provider_spiffe_workload_api_socket_path from the shared supervisor" -}}
 {{- end -}}
 {{- if $broker -}}
-{{- if ne (get $kubernetes "supervisor_topology" | default "") "gateway" -}}
-{{- fail "spiffe_broker requires supervisor_topology=gateway" -}}
+{{- if not (include "openshell.supervisorEnabled" .) -}}
+{{- fail "spiffe_broker requires supervisor_topology=gateway or node" -}}
 {{- end -}}
 {{- include "openshell.validateSpiffeBroker" (dict "broker" $broker) -}}
 {{- end -}}
@@ -956,6 +985,7 @@ Validate chart values that Helm would otherwise accept silently.
 {{- if and $metricsEnabled (or (eq $metricsPort $servicePort) (eq $metricsPort $healthPort)) -}}
 {{- fail "service.metricsPort must differ from service.port and service.healthPort when metrics.enabled=true" -}}
 {{- end -}}
+{{- include "openshell.validateApiTlsPassthrough" . -}}
 {{- if and .Values.grpcRoute.enabled (dig "replicaRouting" "enabled" false .Values.grpcRoute) -}}
 {{- if ne $workloadKind "statefulset" -}}
 {{- fail "grpcRoute.replicaRouting.enabled requires workload.kind=statefulset so each replica has a stable name." -}}
@@ -993,6 +1023,7 @@ Validate chart values that Helm would otherwise accept silently.
 {{- if and (eq $workloadKind "statefulset") $dataStorageSize (not (regexMatch "^[0-9]+(\\.[0-9]+)?([KMGTPE]i|[kMGTPE])$" (toString $dataStorageSize))) -}}
 {{- fail "server.dataStorageSize must be a Kubernetes quantity with a unit, such as 20Gi" -}}
 {{- end -}}
+{{- include "openshell.validateProxy" . -}}
 {{- end }}
 
 {{/* Common app settings are separate from driver-owned TLS/Service details. */}}

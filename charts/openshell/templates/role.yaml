@@ -1,6 +1,7 @@
 {{- $kubernetesConfig := include "openshell.effectiveKubernetesConfig" . | fromYaml -}}
 {{- $workspaceMode := get $kubernetesConfig "workspace_mode" | default "shared" -}}
 {{- $allowDriverConfig := get $kubernetesConfig "allow_driver_config" | default false -}}
+{{- $allowImagePullSecrets := get $kubernetesConfig "allow_driver_config_image_pull_secrets" | default false -}}
 {{- $supervisorNetwork := .Values.supervisor.network | default dict -}}
 {{- $additionalCaEnabled := ne (get $supervisorNetwork "additionalCaConfigMapName" | default "") "" -}}
 {{- if and (eq $workspaceMode "shared") (or (include "openshell.workspaceResourcesEnabled" .) $additionalCaEnabled) (include "openshell.rbacCreate" .) }}
@@ -66,6 +67,17 @@ rules:
     resources: ["secrets"]
     # Warm pooling uses gateway persistence for recovery.
     verbs: ["create", "delete"]
+  {{- if and $allowDriverConfig $allowImagePullSecrets }}
+  # Admission of caller-selected image-pull Secrets requires get on Secrets.
+  # Kubernetes RBAC cannot restrict this to metadata: a get returns the full
+  # data of every Secret in this namespace. Nested under allowDriverConfig (the
+  # selection travels in driver config) and additionally gated on this flag
+  # because it widens read access to Secrets. To limit blast radius, give the
+  # gateway a sandbox namespace separate from its own TLS/database Secrets.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get"]
+  {{- end }}
   - apiGroups: ["networking.k8s.io"]
     resources: ["networkpolicies"]
     verbs: ["create", "get"]
